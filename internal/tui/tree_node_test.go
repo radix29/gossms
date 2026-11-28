@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/radix29/gosmo"
@@ -53,6 +54,30 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 	}
 	if got := nodeIcon(nodeData{Type: NodeAvailabilityDatabase}, config.IconStyleSymbols, false); got != '⛁' {
 		t.Errorf("availability database icon = %q, want ⛁", got)
+	}
+}
+
+func TestFabricMasterKeepsOrdinaryDatabaseIcon(t *testing.T) {
+	for _, name := range []string{"master", "MASTER"} {
+		qp := newTestQueryPanelWithInventory(t, name, testCustomersOrders())
+		qp.conn.Server = fabricConn(t).Server
+		for _, style := range config.AllIconStyles() {
+			qp.app.cfg.IconStyle = style
+			want := '⛁'
+			if style == config.IconStyleEmoji {
+				want = '🛢'
+			} else if style == config.IconStyleNone {
+				want = 0
+			}
+			node := &explorerNode{data: nodeData{Type: NodeDatabase, DBName: name, conn: qp.conn}}
+			if got := qp.app.explorer.row(node, 1).Icon; got != want {
+				t.Errorf("%s, style %v: Explorer icon = %q, want %q", name, style, got, want)
+			}
+			items := qp.databaseItems(strings.ToLower(name))
+			if len(items) != 1 || items[0].Icon != want {
+				t.Errorf("%s, style %v: completions = %v, want one with icon %q", name, style, items, want)
+			}
+		}
 	}
 }
 
