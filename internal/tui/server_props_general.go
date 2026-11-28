@@ -12,6 +12,24 @@ func pageServerGeneral(sc *db.ServerConn) propPage {
 		title: "General",
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			info := sc.Server.Info()
+			rows := []propsheet.Row{
+				propsheet.Section("Server information"),
+				propsheet.Static("Name", sc.Opts.Server),
+				propsheet.Static("Product", "Microsoft SQL Server"),
+				propsheet.Static("Version", info.ProductVersion),
+				propsheet.Static("Edition", info.Edition),
+				propsheet.Static("Engine edition", info.EngineEdition.String()),
+				propsheet.Static("Collation", info.Collation),
+				propsheet.Static("Language", "English"),
+				propsheet.Static("Platform", platformText(info)),
+				// @@VERSION verbatim, collapsed to one line. The row clips at
+				// the sheet's value width — Ctrl+C on it copies the whole
+				// banner, which is what it is here for.
+				propsheet.Static("Version string", versionBanner(info)),
+			}
+			if !explorerSupport(sc).has(oeServerInstanceProperties) {
+				return propsheet.NewForm(rows...), nil, nil
+			}
 			sec, err := sc.Server.SecurityInfo(ctx)
 			if err != nil {
 				return nil, nil, err
@@ -33,20 +51,7 @@ func pageServerGeneral(sc *db.ServerConn) propPage {
 				return nil, nil, err
 			}
 
-			rows := []propsheet.Row{
-				propsheet.Section("Server information"),
-				propsheet.Static("Name", sc.Opts.Server),
-				propsheet.Static("Product", "Microsoft SQL Server"),
-				propsheet.Static("Version", info.ProductVersion),
-				propsheet.Static("Edition", info.Edition),
-				propsheet.Static("Engine edition", info.EngineEdition.String()),
-				propsheet.Static("Collation", info.Collation),
-				propsheet.Static("Language", "English"),
-				propsheet.Static("Platform", platformText(info)),
-				// @@VERSION verbatim, collapsed to one line. The row clips at
-				// the sheet's value width — Ctrl+C on it copies the whole
-				// banner, which is what it is here for.
-				propsheet.Static("Version string", versionBanner(info)),
+			rows = append(rows,
 				propsheet.Section("Availability"),
 				propsheet.Static("Is clustered", boolStr(info.IsClustered)),
 				propsheet.Static("HADR enabled", boolStr(info.IsHADREnabled)),
@@ -57,7 +62,7 @@ func pageServerGeneral(sc *db.ServerConn) propPage {
 				propsheet.Static("CPU count", sysInfoInt(info, int64(info.LogicalCPUCount))),
 				propsheet.Static("Memory", memText),
 				propsheet.Static("Max worker threads", configValue(configs, "max worker threads")),
-			}
+			)
 			if memErr != nil || info.SysInfoUnavailable {
 				rows = append(rows, deniedReadNote(viewServerStateAdvice))
 			}

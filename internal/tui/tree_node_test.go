@@ -25,7 +25,7 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 		{"Azure SQL", azure, '⛁'},
 		{"Managed Instance", managedInstance, '⛁'},
 		{"Fabric SQL database", fabricSQL, '⛁'},
-		{"Fabric Warehouse", fabricConn(t), '⬟'},
+		{"Fabric Warehouse", fabricConn(t), '⌂'},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := newTestApp()
@@ -36,6 +36,9 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 					want := tt.want
 					if style == config.IconStyleEmoji {
 						want = '🛢'
+						if tt.name == "Fabric Warehouse" {
+							want = '🏫'
+						}
 					} else if style == config.IconStyleNone {
 						want = 0
 					}
@@ -60,7 +63,7 @@ func TestDatabaseCompletionIconsDistinguishFabricWarehouse(t *testing.T) {
 		want := '⛁'
 		if fabric {
 			qp.conn.Server = fabricConn(t).Server
-			want = '⬟'
+			want = '⌂'
 		}
 		items := qp.databaseItems("test")
 		if len(items) != 1 || items[0].Icon != want {

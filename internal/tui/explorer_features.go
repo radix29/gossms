@@ -6,8 +6,8 @@ import (
 )
 
 // explorerFeatures describes engine support, not login permissions or runtime
-// state. Object Explorer, its Details folders and menus, Tools and the toolbar
-// share it.
+// state. Object Explorer, its Details folders and menus, Tools, the toolbar,
+// and Properties dialogs share it.
 type explorerFeatures uint64
 
 const (
@@ -68,6 +68,10 @@ const (
 	oeCreateServerRole
 	// Tools preserve legacy permission gates independently of Explorer folders.
 	oeMonitorTools
+	oeCreateDatabase
+	oeScriptDatabase
+	oeServerInstanceProperties
+	oeFullDatabaseProperties
 	oeFeatureEnd
 )
 
@@ -100,7 +104,8 @@ func explorerSupport(sc *db.ServerConn) explorerFeatures {
 			oeSecurityPolicies | oeAlwaysEncrypted | oeSystemTables | oeFileTables |
 			oeExternalTables | oeGraphTables | oeCheckConstraints | oeTableTriggers |
 			oeTableIndexes | oeViewTriggers | oeIndexedViews | oeFullText | oeDatabaseRename |
-			oeDatabaseDrop | oeCreateUser | oeShrink
+			oeDatabaseDrop | oeCreateUser | oeShrink | oeCreateDatabase | oeScriptDatabase |
+			oeServerInstanceProperties | oeFullDatabaseProperties
 		f |= oeExternalFunctions
 	}
 	if info.IsDatabaseScoped() {

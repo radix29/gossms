@@ -9,7 +9,52 @@ import (
 	"testing"
 
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDatabaseScriptMenuIsUnavailableOnlyOnFabricDW(t *testing.T) {
+	for _, edition := range []int{0, 5, 6, 8, 11, 12} {
+		sc, inst := newGConnFabric(t, edition == 11)
+		if edition != 0 && edition != 11 {
+			sc, inst = newGConnOnAzure(t, edition)
+		}
+		a := newTestApp()
+		before := len(inst.Reads(""))
+		for _, typ := range []NodeType{NodeDatabase, NodeTable} {
+			node := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Name: "Orders", Schema: "dbo", conn: sc}}
+			items := a.contextMenuItemsForNode(node)
+			label := "Script Database as"
+			if typ == NodeTable {
+				label = "Script Table as"
+			}
+			item := findMenuItem(items, label)
+			if item == nil {
+				t.Fatalf("edition %d, type %v: missing %q in context menu", edition, typ, label)
+			}
+			unavailable := edition == 11 && typ == NodeDatabase
+			if enabled := item.Enabled == nil || item.Enabled(); enabled == unavailable {
+				t.Errorf("edition %d, type %v: enabled = %v, want %v", edition, typ, enabled, !unavailable)
+			}
+			if unavailable {
+				if item.Note != "N/A" || item.NoteWhen == nil || !item.NoteWhen() {
+					t.Errorf("Fabric database scripting has no N/A note: %+v", item)
+				}
+				s := tuikittest.NewScreen(100, 6)
+				menu := controls.ContextMenu{}
+				menu.Show(0, 0, []controls.MenuItem{*item})
+				menu.DrawOverlay(s)
+				if _, _, found := s.Find("N/A"); !found {
+					t.Fatalf("unavailability note is missing:\n%s", s.Snapshot())
+				}
+			} else if item.Note == "N/A" {
+				t.Errorf("edition %d, type %v: unaffected scripting gained N/A", edition, typ)
+			}
+		}
+		if len(inst.Reads("")) != before {
+			t.Errorf("edition %d: building script menus issued queries", edition)
+		}
+	}
+}
 
 // The Script cascade is the only way to script an object, so a node type
 // missing from the scriptables table can't be scripted at all.

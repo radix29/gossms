@@ -216,6 +216,11 @@ func (a *App) scriptMenuItems(node *explorerNode) []controls.MenuItem {
 	if rights := scriptReadRights[node.data.Type]; len(rights) > 0 {
 		item = gate.Item(item, sc, "", rights...)
 	}
+	if node.data.Type == NodeDatabase && !explorerSupport(sc).has(oeScriptDatabase) {
+		item.Enabled = func() bool { return false }
+		item.Note = "N/A"
+		item.NoteWhen = func() bool { return true }
+	}
 	return []controls.MenuItem{item}
 }
 

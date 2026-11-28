@@ -9,9 +9,75 @@ import (
 	"strings"
 	"testing"
 
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 )
+
+func TestServerPropPagesHideOnlyUnsupportedFabricPages(t *testing.T) {
+	for _, edition := range []int{0, 5, 6, 8, 11, 12} {
+		sc, _ := newGConnFabric(t, edition == 11)
+		if edition != 0 && edition != 11 {
+			sc, _ = newGConnOnAzure(t, edition)
+		}
+		want := []string{"General", "Memory", "Processors", "Security", "Connections",
+			"Database Settings", "Advanced", "Permissions"}
+		if edition == 11 {
+			want = []string{"General", "Permissions"}
+		}
+		pages := serverPropPages(sc)
+		if got := propPageTitles(pages); !slices.Equal(got, want) {
+			t.Errorf("edition %d: pages = %v, want %v", edition, got, want)
+		}
+		if p := pages[len(pages)-1]; len(p.requires) != 1 || p.requires[0].Name != "CONTROL SERVER" {
+			t.Errorf("edition %d: Permissions lost its write gate: %v", edition, p.requires)
+		}
+	}
+}
+
+func TestServerGeneralHidesOnlyFabricInstanceInformation(t *testing.T) {
+	for _, edition := range []int{0, 5, 6, 8, 11, 12} {
+		t.Run(strconv.Itoa(edition), func(t *testing.T) {
+			var sc *db.ServerConn
+			var inst *gFake
+			if edition == 11 {
+				sc, inst = newGConnFabric(t, true)
+			} else if edition == 0 {
+				sc, inst = newGConn(t, configResponses()...)
+			} else {
+				sc, inst = newGConnOnAzure(t, edition, configResponses()...)
+			}
+			before := len(inst.Reads(""))
+			form, apply := loadPageG(t, pageServerGeneral(sc), inst)
+			if apply != nil {
+				t.Fatal("General became writable")
+			}
+			for _, label := range []string{"Name", "Product", "Version", "Edition", "Engine edition",
+				"Collation", "Language", "Platform", "Version string"} {
+				if _, ok := findStatic(form, label); !ok {
+					t.Errorf("basic information %q is missing", label)
+				}
+			}
+			if got := staticValue(t, form, "Engine edition"); got != gosmo.EngineEdition(edition).String() && edition != 0 {
+				t.Errorf("Engine edition = %q, want %q", got, gosmo.EngineEdition(edition).String())
+			}
+			for _, label := range []string{"Is clustered", "HADR enabled", "Single-user mode",
+				"Authentication", "CPU count", "Memory", "Max worker threads"} {
+				if _, ok := findStatic(form, label); ok != (edition != 11) {
+					t.Errorf("instance information %q present = %v, want %v", label, ok, edition != 11)
+				}
+			}
+			if edition == 11 {
+				if len(inst.Reads("")) != before {
+					t.Errorf("Fabric General issued instance queries: %v", inst.Reads("")[before:])
+				}
+				if hasNoteMentioning(form, "VIEW SERVER STATE") {
+					t.Error("Fabric General asks for permissions to hidden instance information")
+				}
+			}
+		})
+	}
+}
 
 // The Memory, Processors, Advanced, Connections, Database Settings and
 // Security pages are one mechanism seen six times: a label, an sp_configure
