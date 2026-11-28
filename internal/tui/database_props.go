@@ -42,14 +42,13 @@ const unsetItem = "(not set)"
 // Governance page follows them. Fabric DW omits unsupported pages.
 func databasePropPages(sc *db.ServerConn, dbName string) []propPage {
 	w := gate.DatabaseWriteRights()
-	// Fabric DW has no files, filegroups, Query Store, extended properties,
-	// scoped configurations or resource governance to show: its list is the
-	// supported subset, in the same order, built rather than filtered by title.
-	if sc != nil && sc.IsFabricDW() {
+	// Fabric DW has no files, filegroups, change tracking, Query Store, extended
+	// properties, scoped configurations or resource governance to show: its list
+	// is the supported subset, in the same order, built rather than filtered by title.
+	if !explorerSupport(sc).has(oeFullDatabaseProperties) {
 		return []propPage{
 			withRequires(pageDatabaseGeneral(sc, dbName), dbName, w...),
 			withRequires(pageDatabaseOptions(sc, dbName), dbName, w...),
-			withRequires(pageDatabaseChangeTracking(sc, dbName), dbName, w...),
 			withRequires(pageDatabasePermissions(sc, dbName), dbName, gate.ControlDB, gate.AlterAnyDatabase),
 		}
 	}

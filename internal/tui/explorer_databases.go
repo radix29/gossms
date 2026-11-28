@@ -271,14 +271,29 @@ func loadQueryStoreChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, e
 // The context menus for this family's nodes, looked up through nodeMenus
 // (explorer_loaders.go).
 
+func (a *App) newDatabaseMenuItem(sc *db.ServerConn) controls.MenuItem {
+	item := gate.Item(controls.MenuItem{Label: "New Database...", Action: func() {
+		if !explorerSupport(sc).has(oeCreateDatabase) {
+			a.setStatus("Database creation is not available on this engine")
+			return
+		}
+		a.showNewDatabaseDialog(sc)
+	}}, sc, "", gate.CreateAnyDatabase, gate.AlterAnyDatabase)
+	if !explorerSupport(sc).has(oeCreateDatabase) {
+		item.Enabled = func() bool { return false }
+		item.Note = "N/A"
+		item.NoteWhen = func() bool { return true }
+	}
+	return item
+}
+
 func serverMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	items := []controls.MenuItem{
 		newQuery,
 		{Divider: true},
 		{Label: "Disconnect", Action: func() { a.disconnectActive() }},
 		{Divider: true},
-		gate.Item(controls.MenuItem{Label: "New Database...", Action: func() { a.showNewDatabaseDialog(sc) }},
-			sc, "", gate.CreateAnyDatabase, gate.AlterAnyDatabase),
+		a.newDatabaseMenuItem(sc),
 	}
 	features := explorerSupport(sc)
 	if features&(oeActivityMonitor|oeServerLogs) != 0 {
@@ -304,8 +319,7 @@ func databasesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery,
 	items := []controls.MenuItem{
 		newQuery,
 		{Divider: true},
-		gate.Item(controls.MenuItem{Label: "New Database...", Action: func() { a.showNewDatabaseDialog(sc) }},
-			sc, "", gate.CreateAnyDatabase, gate.AlterAnyDatabase),
+		a.newDatabaseMenuItem(sc),
 		gateAzure(gate.Item(controls.MenuItem{Label: "Attach Database...", Action: func() { a.showAttachDatabaseDialog(sc) }},
 			sc, "", gate.CreateAnyDatabase, gate.AlterAnyDatabase), sc),
 	}

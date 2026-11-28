@@ -52,16 +52,16 @@ func propPageTitles(pages []propPage) []string {
 
 func TestDatabasePropPagesHideUnsupportedFabricPages(t *testing.T) {
 	// edition 11 is Fabric Warehouse: gosmo decides IsFabricDW from it.
-	for _, edition := range []int{0, 5, 8, 11} {
+	for _, edition := range []int{0, 5, 6, 8, 11, 12} {
 		fabric := edition == 11
 		sc, _ := newGConnFabric(t, fabric)
-		if edition == 5 || edition == 8 {
+		if edition != 0 && !fabric {
 			sc, _ = newGConnOnAzure(t, edition)
 		}
 		want := []string{"General", "Files", "Filegroups", "Options", "Change Tracking",
 			"Query Store", "Permissions", "Extended Properties", "Scoped Configurations"}
 		if fabric {
-			want = []string{"General", "Options", "Change Tracking", "Permissions"}
+			want = []string{"General", "Options", "Permissions"}
 		} else if edition != 0 {
 			want = append(want, "Resource Governance")
 		}

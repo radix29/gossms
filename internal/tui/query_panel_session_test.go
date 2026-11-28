@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -19,15 +18,16 @@ import (
 )
 
 func TestUseDatabasePreservesQuerySessionAndResults(t *testing.T) {
-	for _, fabric := range []bool{false, true} {
-		t.Run(fmt.Sprintf("fabric=%v", fabric), func(t *testing.T) {
+	for _, edition := range []gosmo.EngineEdition{gosmo.EngineEnterprise, gosmo.EngineAzureManagedInst, gosmo.EngineAzureSynapseSrvls} {
+		t.Run(edition.String(), func(t *testing.T) {
 			a := newTestApp()
-			qp, inst := hostedSessionPanelOn(t, a, fabric, 2)
+			qp, inst := hostedSessionPanelOn(t, a, edition == gosmo.EngineAzureSynapseSrvls, 2)
+			qp.conn.Server.Info().EngineEdition = edition
 			inst.Rescript([]fakeResponse{
 				{match: "USE [Sa]]les]"},
 				{match: "@@TRANCOUNT", cols: 3, rows: [][]driver.Value{{int64(61), "Sa]les", int64(2)}}},
 			})
-			sc := &db.ServerConn{Opts: qp.conn.Opts}
+			sc := &db.ServerConn{Opts: qp.conn.Opts, Server: qp.conn.Server}
 			node := &explorerNode{data: nodeData{Type: NodeDatabase, DBName: "Sa]les", conn: sc}}
 			oldSession := qp.session
 			qp.editor.SetText("SELECT * FROM #kept")

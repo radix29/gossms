@@ -7,7 +7,63 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestNewDatabaseIsUnavailableOnlyOnFabricDW(t *testing.T) {
+	for _, edition := range []int{0, 5, 6, 8, 11, 12} {
+		for _, allowed := range []bool{false, true} {
+			rights := []string{"CREATE ANY DATABASE", "ALTER ANY DATABASE"}
+			var granted, denied []string
+			if allowed {
+				granted = rights
+			} else {
+				denied = rights
+			}
+			responses := capabilityResponses(true, granted, denied, nil, nil)
+			sc, inst := newGConnFabric(t, edition == 11, responses...)
+			if edition != 0 && edition != 11 {
+				sc, inst = newGConnOnAzure(t, edition, responses...)
+			}
+			sc.ProbeCapabilities(sc.Server.Context())
+			before := len(inst.Reads(""))
+			a := newTestApp()
+			for _, typ := range []NodeType{NodeServer, NodeDatabases} {
+				node := &explorerNode{data: nodeData{Type: typ, conn: sc}}
+				item := findMenuItem(a.contextMenuItemsForNode(node), "New Database...")
+				if item == nil {
+					t.Fatalf("edition %d, type %v: New Database is hidden", edition, typ)
+				}
+				want := allowed && edition != 11
+				if item.Enabled == nil || item.Enabled() != want {
+					t.Errorf("edition %d, allowed %v, type %v: New Database enabled, want %v", edition, allowed, typ, want)
+				}
+				if edition == 11 {
+					if item.Note != "N/A" || item.NoteWhen == nil || !item.NoteWhen() {
+						t.Errorf("Fabric New Database has no N/A note: %+v", item)
+					}
+					s := tuikittest.NewScreen(100, 4)
+					menu := controls.ContextMenu{}
+					menu.Show(0, 0, []controls.MenuItem{*item})
+					menu.DrawOverlay(s)
+					if _, _, found := s.Find("N/A"); !found {
+						t.Fatalf("N/A is missing:\n%s", s.Snapshot())
+					}
+					item.Action()
+					if _, built := builtDialog[*NewDatabaseDialog](a); built {
+						t.Fatal("unavailable New Database opened its dialog")
+					}
+				} else if item.Note == "N/A" {
+					t.Errorf("edition %d: New Database gained an engine refusal", edition)
+				}
+			}
+			if len(inst.Reads("")) != before {
+				t.Errorf("edition %d: menu handling issued queries", edition)
+			}
+		}
+	}
+}
 
 func TestExplorerRootSupportUsesEditionNotConnectionHostname(t *testing.T) {
 	azure, azureFake := newGConnOnAzure(t, int(gosmo.EngineAzureSQLDatabase))

@@ -16,6 +16,12 @@ import (
 // editable too: a group of sp_configure rows over a read-only grid of every
 // remaining option (see pageServerAdvanced).
 func serverPropPages(sc *db.ServerConn) []propPage {
+	if !explorerSupport(sc).has(oeServerInstanceProperties) {
+		return []propPage{
+			pageServerGeneral(sc),
+			withRequires(pageServerPermissions(sc), "", gate.ControlServer),
+		}
+	}
 	// Every page but General writes through sp_configure + RECONFIGURE, which
 	// is ALTER SETTINGS; Permissions issues GRANT/DENY at the server, which is
 	// CONTROL SERVER. General has no apply at all and so needs nothing.
