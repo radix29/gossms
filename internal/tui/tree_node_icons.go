@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 )
@@ -36,7 +38,7 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 	if d.Type == NodeColumn && d.IsPrimaryKey {
 		return primaryKeyIcon(style)
 	}
-	if d.Type == NodeDatabase && d.conn.IsFabricDW() {
+	if d.Type == NodeDatabase && d.conn.IsFabricDW() && !strings.EqualFold(d.DBName, "master") {
 		if style == config.IconStyleEmoji {
 			return '🏫'
 		}
