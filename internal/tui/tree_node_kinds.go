@@ -131,7 +131,7 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeStatistics:                  {kindFolder, "Statistics", 0, 0},
 	NodeStatistic:                   {kindLeaf, "Statistic", '📊', '▥'},
 	NodeViews:                       {kindFolder, "Views", 0, 0},
-	NodeView:                        {kindExpandable, "View", '👁', '◫'},
+	NodeView:                        {kindExpandable, "View", '🪟', '◫'},
 	NodeSystemViews:                 {kindFolder, "System Views", 0, 0},
 	NodeStoredProcedures:            {kindFolder, "Stored Procedures", 0, 0},
 	NodeStoredProcedure:             {kindLeaf, "Stored Procedure", '⚙', '⚙'},
