@@ -15,8 +15,12 @@
 package version
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
+	"sync"
 
 	gosmoversion "github.com/radix29/gosmo/version"
 )
@@ -76,6 +80,68 @@ func init() {
 // Runtime returns the "GOOS/GOARCH" pair the binary was built for.
 func Runtime() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
+}
+
+// StoreInstall reports whether this process runs from a Microsoft Store (MSIX)
+// install, whose updates the Store owns: Help > Check for Updates must not send
+// such a user to GitHub for a download (Store policy 10.2,
+// docs/release/windows_store.md § 7). Evaluated once.
+var StoreInstall = sync.OnceValue(func() bool {
+	return packageDir() != ""
+})
+
+// PackageFamilyName returns the MSIX package family name ("Name_PublisherId")
+// of a Store install, or "" when StoreInstall is false or the install folder's
+// name does not parse. The family name locates the package's private data
+// folder, where Windows redirects the app's %AppData% writes
+// (config.OnDiskPath, docs/release/windows_store.md § 7). Evaluated once.
+var PackageFamilyName = sync.OnceValue(func() string {
+	dir := packageDir()
+	if dir == "" {
+		return ""
+	}
+	return familyName(filepath.Base(dir))
+})
+
+// packageDir returns the folder gossms.exe runs from when it is an MSIX
+// package root, else "".
+func packageDir() string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if dir := filepath.Dir(exe); isPackageRoot(dir) {
+		return dir
+	}
+	return ""
+}
+
+// familyName derives the package family name from a package full name, the
+// name Windows gives the install folder under WindowsApps:
+// Name_Version_Architecture_ResourceId_PublisherId (ResourceId usually empty,
+// hence the "__"). The family name is Name_PublisherId. A package Name cannot
+// contain '_', so the split is exact; anything else (a folder registered with
+// Add-AppxPackage -Register, say) yields "".
+func familyName(fullName string) string {
+	parts := strings.Split(fullName, "_")
+	if len(parts) != 5 || parts[0] == "" || parts[4] == "" {
+		return ""
+	}
+	return parts[0] + "_" + parts[4]
+}
+
+// isPackageRoot reports whether dir is an MSIX package's install folder:
+// Windows always deploys the package's AppxManifest.xml at its root, next to
+// gossms.exe (packaging/windows), and a zip or source install has none. A
+// file check, not GetCurrentPackageFullName, because a Win32 call would need
+// a GOOS-suffixed file, and the Store package reuses the release zip's exe
+// unchanged, so a build-time flag would not reach it.
+func isPackageRoot(dir string) bool {
+	fi, err := os.Stat(filepath.Join(dir, "AppxManifest.xml"))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // Field is one line of build metadata: Key is the stable machine name (the

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gossms/internal/version"
 )
 
 // AuthMethod is gossms's auth-method enum for the UI and JSON. Its values are
@@ -475,6 +476,37 @@ func configPath() string {
 		dir = "."
 	}
 	return filepath.Join(dir, "gossms", "config.json")
+}
+
+// OnDiskPath returns where path, a file gossms wrote under the config
+// directory, can be found from outside gossms. That is path itself, except in
+// a Microsoft Store (MSIX) install: Windows redirects the package's writes
+// under %AppData% to
+// %LocalAppData%\Packages\<PackageFamilyName>\LocalCache\Roaming, so
+// Explorer or an editor opening the %AppData% path finds nothing (or an older
+// copy). gossms itself keeps reading and writing the %AppData% path, which
+// also lets a Store install read a zip install's existing config through the
+// redirection (docs/release/windows_store.md § 7). Use it for paths shown to
+// the user, never for file I/O.
+func OnDiskPath(path string) string {
+	roaming, err1 := os.UserConfigDir()
+	local, err2 := os.UserCacheDir() // %LocalAppData% on Windows
+	if err1 != nil || err2 != nil {
+		return path
+	}
+	return onDiskPath(path, version.PackageFamilyName(), roaming, local)
+}
+
+// onDiskPath is OnDiskPath with the package and the two folders injected.
+func onDiskPath(path, family, roaming, local string) string {
+	if family == "" {
+		return path
+	}
+	rel, err := filepath.Rel(roaming, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return filepath.Join(local, "Packages", family, "LocalCache", "Roaming", rel)
 }
 
 // LogFilePath returns the log file path, beside the config file. Creates the

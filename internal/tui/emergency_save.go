@@ -74,7 +74,7 @@ func (a *App) saveOnSignal(sig os.Signal, wait time.Duration, save func() ([]str
 		saveOnce()
 	}
 	for _, path := range paths {
-		log.Printf("unsaved query recovered to %s", path)
+		log.Printf("unsaved query recovered to %s", config.OnDiskPath(path))
 	}
 	for _, err := range errs {
 		log.Printf("unsaved query not recovered: %v", err)

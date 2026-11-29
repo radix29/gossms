@@ -196,7 +196,7 @@ func (d Deps) profileShow(_ context.Context, inv *spec.Invocation) (*output.Resu
 	if c.PasswordUnreadable() {
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
 			"The saved password cannot be opened (the key file in %s is missing or replaced, or the entry was edited by hand); "+
-				"reconnect in the TUI with Remember Password ticked to save it again.", config.ConfigDir()))
+				"reconnect in the TUI with Remember Password ticked to save it again.", config.OnDiskPath(config.ConfigDir())))
 	}
 	return res, nil
 }

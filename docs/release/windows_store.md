@@ -7,8 +7,9 @@ often, so **verify each console screen and CLI flag against the live docs**
 (<https://learn.microsoft.com/windows/apps/publish/>) the first time through,
 and correct this file where it has drifted.
 
-Nothing in this document is implemented in the repo yet. The files it proposes
-(manifest, logo assets, workflow job) are listed in [§ 9](#9-what-to-add-to-the-repo).
+The manifest template is in the repo (`packaging/windows/AppxManifest.xml.in`,
+real Partner Center identity filled in). The logo assets, build script and
+workflow job are not yet; see [§ 9](#9-what-to-add-to-the-repo).
 
 ## 0. Decide the packaging route
 
@@ -50,7 +51,7 @@ exe, a manifest and a few logos. The rest of this document assumes MSIX.
    unless a submission is made.
 3. Open **Product management → Product identity** and copy three values. They
    go into `AppxManifest.xml` and must match exactly:
-   - `Package/Identity/Name`, like `12345Radix29.goSSMS`
+   - `Package/Identity/Name`, like `radix29.goSSMS`
    - `Package/Identity/Publisher`, like `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`
    - `Package/Properties/PublisherDisplayName`
    - Also note the **Store ID** (12 characters, like `9NXXXXXXXXXX`); the
@@ -66,15 +67,10 @@ this step runs on Windows (a `windows-latest` CI job, or the `win10cli` box).
 
 MSIX versions are four-part `Major.Minor.Build.Revision`, and the Store
 **reserves the last part: it must be `0`**. Versions must also increase with
-every submission and cannot be reused. The Store may additionally reject a
-leading `0` major (goSSMS is `v0.2.x`); test this with the first upload. Pick
-the mapping once, because it can never go backwards:
-
-- If a leading `0` is accepted: `v0.2.3` → `0.2.3.0`.
-- If not: `v0.2.3` → `1.2.3.0` for ever (the Store version is an internal
-  number; the user-facing listing text can still say v0.2.3). Take care that
-  when goSSMS itself reaches `v1.0.0` the mapped version is still higher
-  (e.g. switch to `2.0.0.0` at that point).
+every submission and cannot be reused. goSSMS reaches `v1.0.0` with the next
+release, so the mapping is direct and the leading-`0` major problem never
+arises: append `.0` to the tag (`v1.0.0` → `1.0.0.0`, `v1.2.3` → `1.2.3.0`).
+No version below `1.0.0` was ever submitted, so nothing needs to be offset.
 
 The mapping belongs in one place (the CI step in [§ 8](#8-automate-submissions-from-releaseyml)).
 
@@ -110,7 +106,7 @@ Use a transparent background and keep the glyph inside the safe area.
   <Identity
     Name="PASTE_IDENTITY_NAME"
     Publisher="PASTE_IDENTITY_PUBLISHER"
-    Version="0.2.3.0"
+    Version="1.0.0.0"
     ProcessorArchitecture="x64" />   <!-- "arm64" for the arm64 package -->
 
   <Properties>
@@ -178,7 +174,7 @@ makeappx pack /d msix_amd64 /p dist\gossms_x64.msix
 makeappx pack /d msix_arm64 /p dist\gossms_arm64.msix
 
 :: bundle both into a single submission artifact
-makeappx bundle /d dist\bundle_in /p dist\gossms.msixbundle /bv 0.2.3.0
+makeappx bundle /d dist\bundle_in /p dist\gossms.msixbundle /bv 1.0.0.0
 ```
 
 `dist\bundle_in` contains the two `.msix` files. The bundle version `/bv`
@@ -199,6 +195,12 @@ The Store signs the package, but a local install needs a signature:
    - The Start menu tile launches the TUI.
    - Connect, run a query, save/load a connection profile and restart
      (see the AppData gotcha in [§ 7](#7-known-gotchas)).
+     Confirm the profile landed in
+     `%LocalAppData%\Packages\radix29.goSSMS_<id>\LocalCache\Roaming\gossms`,
+     and that `gossms profile show` for a profile whose password cannot be
+     opened names that folder, not `%AppData%\gossms`.
+   - Help > Check for Updates says the Store delivers updates and shows no
+     GitHub link.
    - `Remove-AppxPackage` leaves no residue you care about.
 4. Run the **Windows App Certification Kit** (`appcert.exe`, ships with the
    SDK) against the package. It is the same test the Store runs; failures there
@@ -292,25 +294,34 @@ a gate.
 
 ## 7. Known gotchas
 
-- **AppData virtualization.** A packaged full-trust app that writes under
-  `%AppData%` (goSSMS config comes from `os.UserConfigDir()`, in
+- **AppData virtualization — accepted.** A packaged full-trust app that writes
+  under `%AppData%` (goSSMS config comes from `os.UserConfigDir()`, in
   `internal/config/config.go`) has those writes redirected into
-  `%LocalAppData%\Packages\<PackageFamilyName>\LocalCache\Roaming`. Consequences:
-  - Reads fall through to the real `%AppData%`, so a user's existing zip-install
-    profiles are visible, but edits made by the Store build do not propagate back
-    to the zip build, and the two diverge.
-  - Uninstalling the Store app **deletes** those virtualized profiles.
-  Decide before launch: accept it and document it in the listing and README, or
-  declare the `unvirtualizedResources` restricted capability (needs
-  `desktop6` namespace and Partner Center justification) so writes go to the
-  real path. Test it both ways in § 3.5.
+  `%LocalAppData%\Packages\<PackageFamilyName>\LocalCache\Roaming`
+  (copy-on-write: reads fall through to the real `%AppData%`). goSSMS keeps
+  this default rather than declaring the `unvirtualizedResources` restricted
+  capability, which needs Partner Center justification and risks
+  certification. Consequences, documented in README § Configuration:
+  - A user's existing zip-install config is visible to the Store build, but
+    edits made by the Store build stay in its private copy; the two diverge.
+  - Uninstalling the Store app **deletes** its copy (profiles, saved-password
+    key, log, recovered queries).
+  - Explorer and editors look at the real `%AppData%\gossms` and do not see
+    what the Store build wrote. Paths goSSMS *shows* (crash log, recovered
+    queries, the CLI's key-file warning) therefore go through
+    `config.OnDiskPath`, which maps them to the `LocalCache\Roaming` folder;
+    the family name comes from the install folder's name
+    (`version.PackageFamilyName`). File I/O keeps the `%AppData%` path.
+  - A zip `gossms.exe` earlier on `PATH` than the execution alias reads the
+    real `%AppData%` only, so CLI and TUI may see different profiles.
 - **"Check for Updates".** The Help menu action (`internal/tui/update_check.go`)
   points at the GitHub releases. In a Store install the Store owns updates, and
   an app that tells users to download a binary elsewhere can fail policy 10.2.
-  Before the first submission add a build-time or runtime switch (for example
-  detect a packaged process via `GetCurrentPackageFullName`) that hides or
-  redirects it to the Store page. That is a code change in gossms, not in this
-  process.
+  Handled at runtime: `version.StoreInstall` reports a package install by the
+  `AppxManifest.xml` beside `gossms.exe`, and the dialog then makes no GitHub
+  request and says updates come from the Store. No build flag is involved, so
+  the package keeps reusing the release zip's exe unchanged. Keep the manifest
+  at the package root (§ 3.2), next to the exe.
 - **Execution alias vs. an existing `gossms.exe`.** If a user also has the zip
   install earlier on `PATH`, that one wins. Note it in the README Windows
   section.
@@ -378,8 +389,7 @@ versioned as preview.
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          $v = $env:TAG.TrimStart('v')              # 0.2.3
-          # see docs/release/windows_store.md 3.1 for the leading-0 rule
+          $v = $env:TAG.TrimStart('v')              # 1.0.0
           "MSIX_VERSION=$v.0" | Out-File -Append $env:GITHUB_ENV
 
       - name: Assemble and pack
@@ -432,12 +442,12 @@ None of this exists yet:
 
 | Path | Purpose |
 |---|---|
-| `packaging/windows/AppxManifest.xml.in` | Manifest template (§ 3.3) with `@VERSION@` and `@ARCH@` placeholders |
+| `packaging/windows/AppxManifest.xml.in` | **Exists.** Manifest template (§ 3.3) with `@VERSION@` and `@ARCH@` placeholders and the real Partner Center identity |
 | `packaging/windows/Assets/*.png` | Store logos generated from `docs/ico/win/` (§ 3.2) |
 | `packaging/windows/build-msix.ps1` | Assemble, pack and bundle (§ 3.4); used by CI and by hand |
 | A privacy policy page | Required URL for the listing (§ 4) |
 | `.github/workflows/release.yml` job | § 8.2 |
-| Code change | Hide or redirect *Check for Updates* when running packaged (§ 7) |
+| Code change | **Done.** *Check for Updates* defers to the Store when running packaged (§ 7) |
 | `README.md` § Install | Add the Store link once published |
 
 Per the repo rules, a new document owner row belongs in `ARCHITECTURE.md`

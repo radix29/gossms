@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/radix29/gossms/internal/version"
 )
 
 func TestCompareVersions(t *testing.T) {
@@ -175,5 +177,31 @@ func TestUpdateCheckDropsAnEarlierShowingsResult(t *testing.T) {
 	}
 	if has("slow failure") || !has("v9.9.9") {
 		t.Errorf("a superseded check overwrote the newer result: %q", a.updateDialog().lines)
+	}
+}
+
+// TestUpdateCheckStoreInstallSkipsGitHub: a Microsoft Store install must not
+// query GitHub or offer a download link (Store policy 10.2); the dialog
+// points at the Store's own updates instead.
+func TestUpdateCheckStoreInstallSkipsGitHub(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, NewUpdateDialog(a))
+
+	defer func(f func() bool) { version.StoreInstall = f }(version.StoreInstall)
+	version.StoreInstall = func() bool { return true }
+	defer func(f func(context.Context) (githubRelease, error)) { releaseFetcher = f }(releaseFetcher)
+	releaseFetcher = func(context.Context) (githubRelease, error) {
+		t.Error("a Store install queried GitHub")
+		return githubRelease{}, nil
+	}
+
+	a.checkForUpdates()
+	d := a.updateDialog()
+	joined := strings.Join(d.lines, "\n")
+	if !strings.Contains(joined, "Microsoft Store") || strings.Contains(joined, "github") {
+		t.Errorf("lines = %q, want the Store notice and no GitHub reference", joined)
+	}
+	if d.linkRow >= 0 || !slices.Equal(d.buttonLabels(), []string{"Close"}) {
+		t.Errorf("linkRow = %d, buttons = %q; want no link and only Close", d.linkRow, d.buttonLabels())
 	}
 }

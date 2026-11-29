@@ -45,6 +45,21 @@ func (d *UpdateDialog) ShowChecking(installed string) {
 	d.MessageDialog.Show()
 }
 
+// ShowStoreManaged opens the dialog for a Microsoft Store install, where the
+// Store, not a GitHub download, delivers updates: no request, no link.
+func (d *UpdateDialog) ShowStoreManaged(installed string) {
+	d.lines = []string{
+		"Installed version : " + installed,
+		"",
+		"goSSMS was installed from the Microsoft Store, which keeps it",
+		"up to date. To update now, open the Microsoft Store and choose",
+		"Library > Get updates.",
+	}
+	d.linkRow = -1
+	d.sync(0)
+	d.MessageDialog.Show()
+}
+
 // ShowResult replaces the loading state with the outcome of the check. rel
 // is the zero value and err is non-nil when the request failed.
 func (d *UpdateDialog) ShowResult(installed string, rel githubRelease, err error) {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Template for the Microsoft Store MSIX package (docs/release/windows_store.md).
-  The build step substitutes @VERSION@ (four-part, last part 0; see § 3.1) and
+  The build step substitutes @VERSION@ (four-part, last part 0: tag v1.0.0 → 1.0.0.0; see § 3.1) and
   @ARCH@ (x64 or arm64) and writes the result as AppxManifest.xml next to
   gossms.exe. Identity values come from Partner Center → Product identity and
   must match it exactly.

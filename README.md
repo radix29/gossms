@@ -462,6 +462,11 @@ of those) are saved automatically in:
 
 - Linux/macOS: `~/.config/gossms/config.json`
 - Windows: `%APPDATA%\gossms\config.json`
+- Windows, Microsoft Store install: Windows keeps the app's writes in
+  `%LOCALAPPDATA%\Packages\radix29.goSSMS_<id>\LocalCache\Roaming\gossms\`.
+  It starts from an existing `%APPDATA%\gossms\config.json` (a zip install's),
+  but its changes stay in its own copy, and uninstalling the app deletes that
+  copy.
 
 Tools > Options sets icon style, color theme (Dark, the default, Light, mc
 — blue panels, grey dialogs and cyan menus after mc's default skin in a modern

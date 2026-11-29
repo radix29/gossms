@@ -56,15 +56,15 @@ Watch upstream (unreleased)
 check for go.mod updates
 commit before both projects
 
-prepare gosmo for release v0.4.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare gosmo for release v0.5.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 
-prepare tuikit for release v0.1.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare tuikit for release v0.2.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 
 fix go.mod before, reference the new :
 
-prepare gossms for release v0.2.2. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare gossms for release v1.0.0. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 make the text in the RELEASE.md shorter and conciser. the long explanation is in CHANGELOG.md
 update the docs/dicord.md file for this release. it should be below 2000 characters.
@@ -88,3 +88,52 @@ based on this, fix my claude.md files on both projects and also the memory file
 show me the changes before you write any change.
 
 
+------------------
+
+windows store:
+
+Next steps before tagging v1.0.0
+
+1. Release-ready go.mod: remove the replace => ../gosmo and ../tuikit lines and pin tagged gosmo/tuikit versions. Both the release and the PR's workflow need this.
+2. Reconcile the versions: use 1.0.0.0 in the build script.
+3. Take PR 79's scripts and workflow, not a merge:
+   - Cherry-pick package-msix.ps1, test-msix.ps1, msix-version.ps1, msix-checks.yml and msix-store.yml.
+   - Point them at our manifest template and Assets/, and apply the version fix.
+   - Merge the release.yml change by hand.
+   - I can do this once you say so.
+4. Code change: hide or redirect "Check for Updates" when running as a packaged app (§ 7, policy 10.2). It is also a decision whether to accept AppData virtualization or add unvirtualizedResources.
+5. Privacy policy page: required URL for the listing, with the wording from § 4.
+6. Test locally on Windows: self-signed package, run appcert.exe, then Add-AppxPackage and check the gossms alias.
+7. Listing in Partner Center:
+   - Screenshots.
+   - The 300×300 store logo; I need a larger master icon for that, since the 256px one would be soft.
+   - Description with the "not affiliated with Microsoft" line.
+   - Age rating, and notes for certification with a reachable test SQL Server.
+8. First submission by hand, once the v1.0.0 release exists: download or build the bundle from the tagged commit and upload it to Partner Center. Automation only handles updates after that.
+9. Then automate: create the Entra app with the Manager role, and set the secrets and variables. Leave MSSTORE_AUTO_PUBLISH unset until the manual run is live, and consider a draft submission (--noCommit) for the first few automated releases.
+
+
+----------------
+
+What in PR 79 is useful
+
+- Build and publish workflow (msix-store.yml, called from release.yml after the release, Homebrew and apt jobs):
+  - Build and publish are separate jobs. The build runs on tag pushes and always uploads the bundle as a 14-day workflow artifact, never a GitHub Release asset.
+  - It publishes only when the repo is radix29/gossms, the commit is the tag commit, and the tag is reachable from main. Publishing needs MSSTORE_AUTO_PUBLISH=true, so it defaults to build-only.
+  - The microsoft-store environment holds the secrets. The submission is serialized with concurrency, and the Store CLI's output is suppressed.
+  - It aborts if go.mod still has local replace directives.
+  - It builds both architectures with the same ldflags as release.yml, and checks that --version reports the tag.
+  - Actions are pinned by SHA and the msstore CLI to v0.4.4.
+- Scripts: package-msix.ps1 checks the PE architecture and console subsystem, fills the manifest template, then runs makeappx to pack and bundle. test-msix.ps1 asserts the result, and msix-checks.yml runs secret-free checks on PRs.
+- Manifest differences worth taking: desktop4:Subsystem="console" on the app and the alias, and AppListEntry="none". The latter drops the Start tile, so a Store install is launched from a shell as gossms. Do you want a tile? I'd lean towards no.
+- Runbook: docs/msix-store.md is a 560-line owner handoff.
+
+What I would not take as is
+
+- The version mapping is wrong for you. It maps tag vM.m.p to (M+1).m.p.0, so v1.0.0 becomes 2.0.0.0. That was written for the leading-0 worry, which no longer applies. Use 1.0.0.0 (§ 3.1 of the doc I updated) and drop the +1 in msix-version.ps1. Bumping to 2.0.0.0 would waste a major version for good.
+- It overlaps what we already have:
+  - Its manifest template and Assets/ live under packaging/windows/msix/, duplicating packaging/windows/AppxManifest.xml.in and the Assets/ folder I generated.
+  - Its three assets are 0-byte diffs, so they were presumably binary.
+  - Its identity values come from repo variables. Yours are real and already known, but keeping them in variables is fine.
+- It adds go test -p 1 ./... and go-winres to a Windows job. Check this against your existing release.yml and avoid building twice. The release.yml Windows builds already exist.
+- Unverified. I read the diff but did not run it or check it against live Microsoft docs. msstore publish flags and the secret names (AZURE_AD_*, SELLER_ID) differ from the sketch in windows_store.md § 8, so reconcile them.

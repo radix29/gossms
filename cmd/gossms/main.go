@@ -166,12 +166,12 @@ func run(app *tui.App) (err error) {
 			log.Printf("panic: %v\n%s", r, stack)
 			fmt.Fprintf(os.Stderr, "gossms panicked: %v\n", r)
 			if path, perr := config.LogFilePath(); perr == nil {
-				fmt.Fprintf(os.Stderr, "A stack trace was written to %s\n", path)
+				fmt.Fprintf(os.Stderr, "A stack trace was written to %s\n", config.OnDiskPath(path))
 			}
 			saved, failed := app.EmergencySave()
 			for _, path := range saved {
-				log.Printf("unsaved query recovered to %s", path)
-				fmt.Fprintf(os.Stderr, "Unsaved query recovered to %s\n", path)
+				log.Printf("unsaved query recovered to %s", config.OnDiskPath(path))
+				fmt.Fprintf(os.Stderr, "Unsaved query recovered to %s\n", config.OnDiskPath(path))
 			}
 			for _, ferr := range failed {
 				log.Printf("unsaved query not recovered: %v", ferr)

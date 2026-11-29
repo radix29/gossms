@@ -47,13 +47,19 @@ func (r githubRelease) releasesURL() string {
 
 // checkForUpdates opens UpdateDialog in its loading state, then fetches the
 // latest release from GitHub on a background goroutine — same postAndWake
-// handoff as connectServer (see app_connections.go).
+// handoff as connectServer (see app_connections.go). A Microsoft Store
+// install makes no request: the Store owns its updates, so the dialog says so
+// instead of pointing at a GitHub download (version.StoreInstall).
 //
 // Latest-only (d.check): a check left running by an earlier showing must not
 // land in this one, where a late failure would overwrite this showing's
 // success.
 func (a *App) checkForUpdates() {
 	d := a.updateDialog()
+	if version.StoreInstall() {
+		d.ShowStoreManaged(version.Version)
+		return
+	}
 	d.ShowChecking(version.Version)
 	ctx, seq := d.check.BeginTimeout(context.Background(), 10*time.Second)
 
