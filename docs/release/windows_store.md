@@ -7,9 +7,16 @@ often, so **verify each console screen and CLI flag against the live docs**
 (<https://learn.microsoft.com/windows/apps/publish/>) the first time through,
 and correct this file where it has drifted.
 
-The manifest template is in the repo (`packaging/windows/AppxManifest.xml.in`,
-real Partner Center identity filled in). The logo assets, build script and
-workflow job are not yet; see [§ 9](#9-what-to-add-to-the-repo).
+### Status (2026-11-29)
+
+| Done | Not yet |
+|---|---|
+| Partner Center account; name `goSSMS` reserved; identity known (§ 2) | Store ID recorded here (§ 2) |
+| Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | Local sideload test and WACK run (§ 3.5) |
+| Logo assets (`packaging/windows/Assets/`, § 3.2) | Privacy policy page, listing, first submission (§ 4, § 5) |
+| Store-aware *Check for Updates* and on-disk path mapping (§ 7) | Entra app + secrets, workflow job (§ 8); PR 79 to mine (§ 11) |
+| README § Configuration documents the Store data folder | |
+| Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli | |
 
 ## 0. Decide the packaging route
 
@@ -22,6 +29,9 @@ goSSMS is a single static `gossms.exe` console binary, so an MSIX is just that
 exe, a manifest and a few logos. The rest of this document assumes MSIX.
 
 ## 1. One-time account setup
+
+**Done:** the account exists and publishes as `radix29` (the
+`PublisherDisplayName`, § 2). The steps stay for reference.
 
 1. **Create a Partner Center developer account** at
    <https://partner.microsoft.com/dashboard/registration> and choose the
@@ -50,13 +60,23 @@ exe, a manifest and a few logos. The rest of this document assumes MSIX.
    affiliated with or endorsed by Microsoft. A reservation lasts 3 months
    unless a submission is made.
 3. Open **Product management → Product identity** and copy three values. They
-   go into `AppxManifest.xml` and must match exactly:
-   - `Package/Identity/Name`, like `radix29.goSSMS`
-   - `Package/Identity/Publisher`, like `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`
-   - `Package/Properties/PublisherDisplayName`
-   - Also note the **Store ID** (12 characters, like `9NXXXXXXXXXX`); the
-     automation in [§ 8](#8-automate-submissions-from-releaseyml) needs it, and
-     it forms the listing URL `https://apps.microsoft.com/detail/<StoreID>`.
+   go into `AppxManifest.xml` and must match exactly. **Done**; the reserved
+   name is `goSSMS` and the values, already in
+   `packaging/windows/AppxManifest.xml.in`, are:
+
+   | Manifest field | Value |
+   |---|---|
+   | `Package/Identity/Name` | `radix29.goSSMS` |
+   | `Package/Identity/Publisher` | `CN=E4FB932C-2294-4BD4-9A1A-8BFA1EACA1BE` |
+   | `Package/Properties/PublisherDisplayName` | `radix29` |
+
+   The package family name (`Name_PublisherId`) is therefore
+   `radix29.goSSMS_<publisher hash>`; README § Configuration writes it as
+   `radix29.goSSMS_<id>`. Check the exact family name on the Product identity
+   page and in the sideload test (§ 3.5).
+   - Still to record here: the **Store ID** (12 characters, like `9NXXXXXXXXXX`);
+     the automation in [§ 8](#8-automate-submissions-from-releaseyml) needs it,
+     and it forms the listing URL `https://apps.microsoft.com/detail/<StoreID>`.
 
 ## 3. Build the MSIX package
 
@@ -88,11 +108,16 @@ msix_root/
     Wide310x150Logo.png           # 310x150 (optional)
 ```
 
-Generate the logos from `docs/ico/win/gossms-256.png` (or `gossms_logo.png`).
-Plain file names (no `.scale-200` qualifiers) work without a `resources.pri`.
-Use a transparent background and keep the glyph inside the safe area.
+The four logos are generated and committed in `packaging/windows/Assets/`
+(RGBA PNGs at exactly the sizes above), from `docs/ico/win/`. Plain file names
+(no `.scale-200` qualifiers) work without a `resources.pri`. Regenerate them
+only if the icon changes: transparent background, glyph inside the safe area.
 
 ### 3.3 `AppxManifest.xml`
+
+The source of truth is `packaging/windows/AppxManifest.xml.in`; the build step
+substitutes `@VERSION@` (§ 3.1) and `@ARCH@` (`x64` or `arm64`) and writes it
+as `AppxManifest.xml` next to `gossms.exe`. Its current content:
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -104,20 +129,18 @@ Use a transparent background and keep the glyph inside the safe area.
   IgnorableNamespaces="uap uap5 rescap">
 
   <Identity
-    Name="PASTE_IDENTITY_NAME"
-    Publisher="PASTE_IDENTITY_PUBLISHER"
-    Version="1.0.0.0"
-    ProcessorArchitecture="x64" />   <!-- "arm64" for the arm64 package -->
+    Name="radix29.goSSMS"
+    Publisher="CN=E4FB932C-2294-4BD4-9A1A-8BFA1EACA1BE"
+    Version="@VERSION@"
+    ProcessorArchitecture="@ARCH@" />
 
   <Properties>
     <DisplayName>goSSMS</DisplayName>
-    <PublisherDisplayName>PASTE_PUBLISHER_DISPLAY_NAME</PublisherDisplayName>
+    <PublisherDisplayName>radix29</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
   <Dependencies>
-    <!-- Windows 10 1809 minimum; MSIX itself needs 1709+, console apps and
-         execution aliases are fine from here. -->
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
@@ -154,6 +177,10 @@ Use a transparent background and keep the glyph inside the safe area.
 
 Notes:
 
+- `MinVersion` 10.0.17763.0 is Windows 10 1809. MSIX needs 1709+; console apps
+  and execution aliases work from 1809.
+- PR 79 adds `desktop4:Subsystem="console"` (on the application and the alias)
+  and `AppListEntry="none"` (no Start tile). Open decision, see § 11.
 - `runFullTrust` is a restricted capability: Partner Center asks you to justify
   it at submission. Answer: "a native Win32 console application; it needs
   unrestricted access to the network and local files (query files, certificate
@@ -166,7 +193,13 @@ Notes:
 
 ### 3.4 Pack, bundle, and wrap
 
-Run on Windows with the SDK on `PATH` (`C:\Program Files (x86)\Windows Kits\10\bin\<ver>\x64`):
+`scripts\package-msix.ps1` does this (finds `makeappx` on `PATH` or under Windows Kits; checks each exe's architecture):
+
+```powershell
+scripts\package-msix.ps1 -Version v1.0.0 -X64Exe dist\x64\gossms.exe -Arm64Exe dist\arm64\gossms.exe -OutDir dist
+```
+
+The manual equivalent, with the SDK on `PATH` (`C:\Program Files (x86)\Windows Kits\10\bin\<ver>\x64`):
 
 ```bat
 :: one package per architecture (manifest ProcessorArchitecture differs)
@@ -349,18 +382,28 @@ Store API cannot create a product, only submit updates to an existing one.
 3. Record: **Tenant ID**, **Client ID**, **Client secret**, **Seller ID**
    (Account settings → Organisation profile → Legal info) and the product
    **Store ID** (§ 2).
-4. Add four repository secrets in GitHub: `PARTNER_CENTER_TENANT_ID`,
-   `PARTNER_CENTER_CLIENT_ID`, `PARTNER_CENTER_CLIENT_SECRET`,
-   `PARTNER_CENTER_SELLER_ID`; and a repository variable `STORE_PRODUCT_ID`.
+4. Create a GitHub **environment** `microsoft-store` (with required reviewers,
+   so a release waits for approval before it submits) and put the values there,
+   not in repository-wide secrets. Names follow PR 79's workflow, so it can be
+   taken without renaming:
+   - secrets `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
+     `AZURE_AD_APPLICATION_SECRET`, `SELLER_ID`;
+   - variables `MSSTORE_PRODUCT_ID` (the Store ID) and `MSSTORE_AUTO_PUBLISH`
+     (`false` until the first hand-made submission is live; exactly `true`
+     enables submission from a tag).
+   - PR 79 also reads `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`,
+     `MSIX_PUBLISHER_DISPLAY_NAME` as variables. The template here hard-codes
+     them (§ 2); keep one or the other, not both.
 5. Put the **secret's expiry date** in your calendar. An expired secret makes
    the job fail on the next release; rotate it and update the GitHub secret.
 
 ### 8.2 Workflow job (sketch)
 
 Add a job after `release`, Windows runner, gated on a real tag like the
-`homebrew` and `apt` jobs. This is a sketch, not a tested file; check the
-`msstore` options with `msstore publish --help` since the CLI is still
-versioned as preview.
+`homebrew` and `apt` jobs. This is a sketch, not a tested file. The `msstore`
+invocation below matches PR 79's (`microsoft/setup-msstore-cli` v1.4 pinned by
+SHA, CLI `version: v0.4.4`); still confirm it with `msstore publish --help`,
+since the CLI is versioned as preview.
 
 ```yaml
   microsoft-store:
@@ -399,19 +442,25 @@ versioned as preview.
           # ProcessorArchitecture substituted) into msix_<arch>, then
           # makeappx pack, then makeappx bundle /bv $env:MSIX_VERSION
 
-      - uses: microsoft/setup-msstore-cli@v1
+      - uses: microsoft/setup-msstore-cli@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.4
 
       - name: Configure and publish
         shell: pwsh
         env:
-          T: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
-          C: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
-          S: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
-          SELLER: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
-          PRODUCT: ${{ vars.STORE_PRODUCT_ID }}
+          T: ${{ secrets.AZURE_AD_TENANT_ID }}
+          C: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          S: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER: ${{ secrets.SELLER_ID }}
+          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID }}
         run: |
-          msstore reconfigure --tenantId $env:T --clientId $env:C --clientSecret $env:S --sellerId $env:SELLER
-          msstore publish dist/gossms.msixbundle --appId $env:PRODUCT
+          try {
+            msstore reconfigure --tenantId $env:T --sellerId $env:SELLER --clientId $env:C --clientSecret $env:S *> $null
+            msstore publish dist/gossms.msixbundle -id $env:PRODUCT *> $null
+          } finally {
+            msstore reconfigure --reset *> $null   # don't leave credentials on the runner
+          }
 ```
 
 Design points that matter:
@@ -438,17 +487,17 @@ Design points that matter:
 
 ## 9. What to add to the repo
 
-None of this exists yet:
-
-| Path | Purpose |
-|---|---|
-| `packaging/windows/AppxManifest.xml.in` | **Exists.** Manifest template (§ 3.3) with `@VERSION@` and `@ARCH@` placeholders and the real Partner Center identity |
-| `packaging/windows/Assets/*.png` | Store logos generated from `docs/ico/win/` (§ 3.2) |
-| `packaging/windows/build-msix.ps1` | Assemble, pack and bundle (§ 3.4); used by CI and by hand |
-| A privacy policy page | Required URL for the listing (§ 4) |
-| `.github/workflows/release.yml` job | § 8.2 |
-| Code change | **Done.** *Check for Updates* defers to the Store when running packaged (§ 7) |
-| `README.md` § Install | Add the Store link once published |
+| Path | State | Purpose |
+|---|---|---|
+| `packaging/windows/AppxManifest.xml.in` | **Done** | Manifest template (§ 3.3), `@VERSION@`/`@ARCH@` placeholders, real identity |
+| `packaging/windows/Assets/*.png` | **Done** | The four logos (§ 3.2) |
+| Code: `version.StoreInstall`, `version.PackageFamilyName`, `config.OnDiskPath` | **Done** | *Check for Updates* defers to the Store; shown paths name the redirected folder (§ 7) |
+| `README.md` § Configuration | **Done** | The Store install's data folder |
+| `scripts/package-msix.ps1` | **Done** | Assemble, pack and bundle (§ 3.4) from prebuilt exes; unsigned output |
+| Package test script, PR check | To do | PR 79's `scripts/test-msix.ps1` and `msix-checks.yml` |
+| A privacy policy page | To do | Required URL for the listing (§ 4) |
+| Workflow job | To do | § 8.2, or PR 79's `msix-store.yml` (§ 11) |
+| `README.md` § Install, Windows section | To do | Store link once published; the zip-on-`PATH` vs. alias note (§ 7) |
 
 Per the repo rules, a new document owner row belongs in `ARCHITECTURE.md`
 § Which document owns what only if this file becomes the authority others cite;
@@ -462,3 +511,58 @@ as a runbook it is referenced from `RELEASE.md`'s release steps once it is real.
 - Store policies: <https://learn.microsoft.com/windows/apps/publish/store-policies>
 - `msstore` CLI: <https://learn.microsoft.com/windows/apps/publish/msstore-dev-cli/overview>
 - Submission API (REST alternative to the CLI): <https://learn.microsoft.com/windows/uwp/monetize/create-and-manage-submissions-using-windows-store-services>
+
+## 11. PR 79: an external MSIX implementation to mine
+
+<https://github.com/radix29/gossms/pull/79> (open, titled *[DO NOT MERGE TO
+MAIN]*) adds Store packaging and a 560-line owner runbook in its own branch.
+Read but not run, and not checked against the live
+Microsoft docs. Take parts of it; don't merge it whole.
+
+### Worth taking
+
+- **Workflow.** `msix-store.yml` is a reusable workflow (`workflow_call`),
+  called from `release.yml` by a `microsoft-store` job after `release`,
+  `homebrew` and `apt`, only for `radix29/gossms` and tags without `-`/`+`.
+  - Build and publish are separate jobs. The build always uploads the bundle as
+    a 14-day workflow artifact, never a GitHub Release asset.
+  - It publishes only when the commit is the tag commit, the tag is reachable
+    from `main`, and `MSSTORE_AUTO_PUBLISH` is exactly `true`; otherwise it is
+    build-only.
+  - Secrets live in the `microsoft-store` environment (§ 8.1); the submission
+    is serialised with `concurrency`; the CLI's output is suppressed and its
+    credentials reset afterwards.
+  - It aborts if `go.mod` still has local `replace` directives.
+  - It builds both architectures with `release.yml`'s `-ldflags` and checks
+    that `--version` reports the tag.
+  - Actions are pinned by SHA; the `msstore` CLI to v0.4.4.
+- **Scripts.** `package-msix.ps1` checks the PE architecture and console
+  subsystem, fills the manifest template, then runs `makeappx` pack and bundle.
+  `test-msix.ps1` asserts the result; `msix-checks.yml` runs those checks,
+  secret-free, on PRs.
+- **Manifest.** `desktop4:Subsystem="console"` on the application and on the
+  alias. Also `AppListEntry="none"`, which drops the Start tile, so a Store
+  install starts from a shell as `gossms`. **Open decision: keep the tile or
+  not.** Leaning no: a tile launch lands in whatever the default console host
+  is (§ 7), and goSSMS is a terminal program.
+
+### Not as is
+
+- **Version mapping.** `scripts/msix-version.ps1` maps `vM.m.p` to
+  `(M+1).m.p.0`, so `v1.0.0` would ship as `2.0.0.0`. It answers the
+  leading-`0` problem, which no longer applies (§ 3.1). Drop the `+1`; the
+  first Store version is `1.0.0.0`. A version once used can never go back
+  down, so shipping `2.0.0.0` would waste a major version permanently.
+- **Duplicate files.** Its template and assets live under
+  `packaging/windows/msix/` (`Package.appxmanifest.template.xml`, three
+  binary PNGs, no `Wide310x150Logo.png`), duplicating
+  `packaging/windows/AppxManifest.xml.in` and `packaging/windows/Assets/`.
+  Point its scripts at the existing files.
+- **Identity in variables.** It reads the identity from repository variables
+  (`MSIX_IDENTITY_NAME`, …); ours is hard-coded in the template (§ 2). Either
+  is fine; pick one.
+- **Double build.** Its Windows job runs `go test -p 1 ./...` and `go-winres`
+  and builds the exes itself, while `release.yml` already builds the Windows
+  zips (with `go-winres`). Prefer packaging the published, checksummed zips
+  (§ 8.2) so the Store gets byte-identical binaries, keeping its `--version`
+  check.
