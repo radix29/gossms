@@ -44,6 +44,9 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 	f := cc.frame
 	statement, statementStart := keywordDMLStatement(f.tokens)
 	defer func() {
+		if !bracket && !columnType {
+			items = append(items, p.windowContinuationItems(buf, tokens, query, from, cursor, prefix, cc)...)
+		}
 		if !sourceComplete && !bracket {
 			if cc.scalar && strings.HasPrefix("CASE", strings.ToUpper(prefix)) {
 				items = append(items, caseCompletionItem(buf, cursor))

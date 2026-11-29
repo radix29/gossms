@@ -150,7 +150,7 @@ func (p *QueryPanel) procedureCandidates(inv *completionInventory, chain []strin
 			Text: text, Label: label, Detail: "stored procedure", Partial: partial, AppendSpace: true,
 		})
 	}
-	sortCompletionItemsInContext(items, false, false)
+	sortCompletionItemsInContext(items, false, false, false)
 	return items
 }
 
@@ -398,7 +398,7 @@ func (p *QueryPanel) columnItemsFor(cols []gosmo.CatalogColumn, prefix string) [
 			Detail: formatColumnType(col), Icon: p.columnIcon(), Partial: partial,
 		})
 	}
-	sortCompletionItemsInContext(items, false, false)
+	sortCompletionItemsInContext(items, false, false, false)
 	return items
 }
 
@@ -445,7 +445,7 @@ func (p *QueryPanel) scopedColumnCandidates(rels []relation, collation, prefix s
 			Partial: partial,
 		})
 	}
-	sortCompletionItemsInContext(items, false, false)
+	sortCompletionItemsInContext(items, false, false, false)
 	return items
 }
 
@@ -495,16 +495,20 @@ func indexLowerASCII(name, pl string) (i int, ascii bool) {
 }
 
 func sortCompletionItems(items []editor.CompletionItem) {
-	sortCompletionItemsInContext(items, true, false)
+	sortCompletionItemsInContext(items, true, false, false)
 }
 
 // Prefix matches stay ahead of partial matches so automatic selection never
 // commits a substring match when a prefix match is available.
-func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggregatesFirst bool) {
+func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggregatesFirst, windowsFirst bool) {
 	group := func(item editor.CompletionItem) int {
 		if aggregatesFirst && item.Detail == "function" &&
 			completionBuiltins[strings.ToUpper(item.Label)].kind&(builtinAggregate|builtinFabricAggregate) != 0 {
 			return -1
+		}
+		if windowsFirst && item.Detail == "function" &&
+			completionBuiltins[strings.ToUpper(item.Label)].kind&builtinWindow != 0 {
+			return 2
 		}
 		return completionGroup(item, source)
 	}

@@ -75,7 +75,7 @@ func spatialCompletionItems(methods []string, buf []rune, cursor int, prefix str
 		}
 		items = append(items, item)
 	}
-	sortCompletionItemsInContext(items, false, false)
+	sortCompletionItemsInContext(items, false, false, false)
 	return items
 }
 

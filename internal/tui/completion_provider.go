@@ -140,10 +140,11 @@ type completionPost struct {
 	callBuf  []rune // the statement up to its end, for completionCallItem
 	callFrom int    // the forward-scan start, for completionCallItem
 
-	keywords          []editor.CompletionItem
-	keywordsNoPrefix  bool
-	keywordsTableSort bool // clause == sqlparse.ClauseTable
-	keywordsHavingAgg bool // a HAVING frame expecting an aggregate
+	keywords           []editor.CompletionItem
+	keywordsNoPrefix   bool
+	keywordsTableSort  bool // clause == sqlparse.ClauseTable
+	keywordsHavingAgg  bool // a HAVING frame expecting an aggregate
+	keywordsQualifyWin bool // a QUALIFY frame expecting a window function
 
 	shift int
 
@@ -181,7 +182,7 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 				items = append(items, item)
 			}
 		}
-		sortCompletionItemsInContext(items, post.keywordsTableSort, post.keywordsHavingAgg)
+		sortCompletionItemsInContext(items, post.keywordsTableSort, post.keywordsHavingAgg, post.keywordsQualifyWin)
 		items = append(leadingKeywords, items...)
 	}
 	if post.shift != 0 {
@@ -490,6 +491,9 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 		post.keywordsNoPrefix = pos.prefix == ""
 		post.keywordsTableSort = pos.clause == sqlparse.ClauseTable
 		post.keywordsHavingAgg = pos.cc.frame.having && pos.cc.aggregate
+		// QUALIFY allows analytic calls but not bare aggregates, including
+		// inside scalar parentheses where cc.clause is empty.
+		post.keywordsQualifyWin = pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW()
 	}
 	return nil, false
 }
@@ -656,7 +660,15 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		// pull, so fall back to the object list.
 		return p.tableCandidates(inv, sysInv, nil, bindings, prefix)
 	default:
-		return p.scopedColumnCandidates(rels, inv.collation, prefix)
+		items := p.scopedColumnCandidates(rels, inv.collation, prefix)
+		if pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
+			pl := strings.ToLower(prefix)
+			items = append(items, p.schemaItems(inv.catalog.Schemas, pl)...)
+			if sysInv != nil && sysInv.catalog != nil {
+				items = append(items, p.schemaItems(sysInv.catalog.Schemas, pl)...)
+			}
+		}
+		return items
 	}
 }
 

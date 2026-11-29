@@ -255,6 +255,150 @@ func TestSQLExpressionCompletionAccepts(t *testing.T) {
 	}
 }
 
+func TestSQLCompletionWindowCallContinuation(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		if fabric {
+			qp.conn.Server = fabricConn(t).Server
+		}
+		for _, function := range windowCompletions {
+			name := strings.TrimSuffix(function, "(")
+			if !qp.builtinCompletionSupported(name, false) {
+				continue
+			}
+			call := name + "(Id)"
+			kind := completionBuiltins[name].kind
+			if kind&builtinNoArgs != 0 {
+				call = name + "()"
+			}
+			if kind&builtinOrdered != 0 {
+				call += " WITHIN GROUP (ORDER BY Id)"
+			}
+			t.Run(fmt.Sprintf("%v/%s", fabric, name), func(t *testing.T) {
+				lines, row, col := linesAndCursor(t, "SELECT "+call+" ov| FROM dbo.Customers")
+				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+				if !containsLabel(items, "OVER") {
+					t.Fatalf("missing OVER after %s: %v", call, labels(items))
+				}
+			})
+		}
+	}
+}
+
+func TestSQLCompletionWindowCallContinuationContexts(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want bool
+	}{
+		{"SELECT Name, Id, ANY_VALUE(Name) | FROM dbo.Customers", true},
+		{"FROM dbo.Customers SELECT ANY_VALUE(Name) |", true},
+		{"SELECT COALESCE(SUM(Id) |, 0) FROM dbo.Customers", true},
+		{"SELECT Name FROM dbo.Customers ORDER BY SUM(Id) |", true},
+		{"SELECT Name FROM dbo.Customers QUALIFY ROW_NUMBER() | = 1", true},
+		{"SELECT LAG(Id) IGNORE NULLS | FROM dbo.Customers", true},
+		{"SELECT FIRST_VALUE(Id) RESPECT NULLS ov| FROM dbo.Customers", true},
+		{"SELECT SUM(ABS(Id)) /* keep */ ov| FROM dbo.Customers", true},
+		{"SELECT SUM(Id) + | FROM dbo.Customers", false},
+		{"SELECT SUM(Id) + 'text' | FROM dbo.Customers", false},
+		{"SELECT SUM(Id) AS total | FROM dbo.Customers", false},
+		{"SELECT COUNT(DISTINCT Id) | FROM dbo.Customers", false},
+		{"SELECT COUNT(/* keep */ DISTINCT Id) | FROM dbo.Customers", false},
+		{"SELECT COUNT(ALL Id) | FROM dbo.Customers", true},
+		{"SELECT ANY_VALUE(DISTINCT Name) | FROM dbo.Customers", true},
+		{"SELECT (SUM(Id)) | FROM dbo.Customers", false},
+		{"SELECT ABS(Id) | FROM dbo.Customers", false},
+		{"SELECT dbo.SUM(Id) | FROM dbo.Customers", false},
+		{"SELECT [SUM](Id) | FROM dbo.Customers", false},
+		{"SELECT SUM(Id) | OVER (PARTITION BY Name) FROM dbo.Customers", false},
+		{"SELECT SUM(Id) ov| -- keep\nOVER () FROM dbo.Customers", false},
+		{"SELECT SUM(Id) OVER () | FROM dbo.Customers", false},
+		{"SELECT LAG(Id) IGNORE | FROM dbo.Customers", false},
+		{"SELECT PERCENTILE_CONT(0.5) | FROM dbo.Customers", false},
+		{"SELECT STRING_AGG(Name, ',') WITHIN GROUP (ORDER BY Name) | FROM dbo.Customers", false},
+		{"SELECT SUM(AVG(Id) |) FROM dbo.Customers", false},
+		{"SELECT SUM(Id) OVER (ORDER BY AVG(Id) |) FROM dbo.Customers", false},
+		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING SUM(Id) |", false},
+		{"SELECT Name FROM dbo.Customers WHERE SUM(Id) |", false},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.conn.Server = fabricConn(t).Server
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			if got := containsLabel(items, "OVER"); got != tt.want {
+				t.Fatalf("OVER present=%v, want %v: %v", got, tt.want, labels(items))
+			}
+		})
+	}
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, "SELECT ANY_VALUE(Name) ov| FROM dbo.Customers")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	if containsLabel(items, "OVER") {
+		t.Fatal("warehouse-only ANY_VALUE must not get OVER on SQL Server")
+	}
+}
+
+func TestSQLCompletionWindowClauseAccepts(t *testing.T) {
+	for _, tt := range []struct{ before, after, want string }{
+		{"SELECT ANY_VALUE(Name) ", "", "SELECT ANY_VALUE(Name) OVER (|)"},
+		{"SELECT ROW_NUMBER() ", "", "SELECT ROW_NUMBER() OVER (ORDER BY |)"},
+		{"SELECT RANK() ", "", "SELECT RANK() OVER (ORDER BY |)"},
+		{"SELECT DENSE_RANK() ", "", "SELECT DENSE_RANK() OVER (ORDER BY |)"},
+		{"SELECT NTILE(4) ", "", "SELECT NTILE(4) OVER (ORDER BY |)"},
+		{"SELECT PERCENT_RANK() ", "", "SELECT PERCENT_RANK() OVER (ORDER BY |)"},
+		{"SELECT CUME_DIST() ", "", "SELECT CUME_DIST() OVER (ORDER BY |)"},
+		{"SELECT LAG(Id) ", "", "SELECT LAG(Id) OVER (ORDER BY |)"},
+		{"SELECT LEAD(Id) ", "", "SELECT LEAD(Id) OVER (ORDER BY |)"},
+		{"SELECT FIRST_VALUE(Id) ", "", "SELECT FIRST_VALUE(Id) OVER (ORDER BY |)"},
+		{"SELECT LAST_VALUE(Id) ", "", "SELECT LAST_VALUE(Id) OVER (ORDER BY |)"},
+		{"SELECT AVG(Id) ", "", "SELECT AVG(Id) OVER (|)"},
+		{"SELECT COUNT(Id) ", "", "SELECT COUNT(Id) OVER (|)"},
+		{"SELECT MEDIAN(Id) ", "", "SELECT MEDIAN(Id) OVER (|)"},
+		{"SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Id) ", "", "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Id) OVER (|)"},
+		{"SELECT LAG(Id) IGNORE NULLS ", "", "SELECT LAG(Id) IGNORE NULLS OVER (ORDER BY |)"},
+		{"SELECT SUM(Id)", "", "SELECT SUM(Id) OVER (|)"},
+		{"SELECT SUM(Id) ", " /* keep */ (PARTITION BY Name)", "SELECT SUM(Id) OVER /* keep */ (|PARTITION BY Name)"},
+		{"SELECT ROW_NUMBER() ", " ()", "SELECT ROW_NUMBER() OVER (ORDER BY |)"},
+		{"SELECT LAG(Id) ", " /* outer */ ( /* inner */ )", "SELECT LAG(Id) OVER /* outer */ ( /* inner */ ORDER BY |)"},
+		{"SELECT LAG(Id) ", " (\n /* inner */\n ) AS value", "SELECT LAG(Id) OVER (\n /* inner */\n ORDER BY |) AS value"},
+		{"SELECT RANK() ", " (", "SELECT RANK() OVER (ORDER BY |)"},
+		{"SELECT ROW_NUMBER() ", " () AS rn", "SELECT ROW_NUMBER() OVER (ORDER BY |) AS rn"},
+		{"SELECT N'\u4e2d' AS Label,\n ROW_NUMBER() ", " (ORDER BY Name)", "SELECT N'\u4e2d' AS Label,\n ROW_NUMBER() OVER (|ORDER BY Name)"},
+		{"SELECT ROW_NUMBER() ", " (PARTITION BY Name ORDER BY Id)", "SELECT ROW_NUMBER() OVER (|PARTITION BY Name ORDER BY Id)"},
+	} {
+		for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyEnter} {
+			t.Run(fmt.Sprintf("%s/%d", tt.want, key), func(t *testing.T) {
+				qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+				qp.conn.Server = fabricConn(t).Server
+				qp.editor.SetText(tt.before + tt.after)
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				for range []rune(tt.after) {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+				}
+				for _, r := range "ov" {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+				}
+				if !qp.editor.OverlayActive() {
+					t.Fatal("OVER completion popup did not open")
+				}
+				qp.editor.HandleKey(tcell.NewEventKey(key, "", tcell.ModNone))
+				if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "", 1) {
+					t.Fatalf("accepted text=%q, want %q", got, tt.want)
+				}
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+				if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "x", 1) {
+					t.Fatalf("cursor text=%q, want %q", got, tt.want)
+				}
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModNone))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModNone))
+				if got, want := qp.editor.Text(), tt.before+"ov"+tt.after; got != want {
+					t.Fatalf("undo text=%q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestSQLCompletionPreservesExistingCompoundExpressions(t *testing.T) {
 	for _, marked := range []string{
 		"SELECT CASE| Id WHEN 1 THEN Name ELSE Email END FROM dbo.Customers",
