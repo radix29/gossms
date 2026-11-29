@@ -5,8 +5,97 @@ import (
 	"strings"
 
 	"github.com/radix29/gossms/internal/sqltext"
+	"github.com/radix29/gossms/internal/tui/sqlparse"
 	"github.com/radix29/tuikit/controls/editor"
 )
+
+func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, from, cursor int, prefix string, cc completionContext) []editor.CompletionItem {
+	if cc.only || !strings.HasPrefix("OVER", strings.ToUpper(prefix)) || keywordNextIs(buf, cursor, "OVER") {
+		return nil
+	}
+	tail := cc.frame.tokens
+	if len(tail) < 2 {
+		return nil
+	}
+	end := keywordNextToken(buf, tail[len(tail)-1].Start).End
+	modifier := keywordIs(tail[len(tail)-1], "NULLS") &&
+		(keywordIs(tail[len(tail)-2], "IGNORE") || keywordIs(tail[len(tail)-2], "RESPECT"))
+	if modifier {
+		tail = tail[:len(tail)-2]
+	}
+	if len(tail) < 2 || tail[len(tail)-1].Kind != sqlparse.TokenParenClose ||
+		keywordNextToken(buf[:from], end).Kind != sqltext.KindEnd {
+		return nil
+	}
+	i := len(tail) - 2
+	ordered := i >= 3 && keywordIs(tail[i], "GROUP") && keywordIs(tail[i-1], "WITHIN") &&
+		tail[i-2].Kind == sqlparse.TokenParenClose
+	close := tail[len(tail)-1]
+	if ordered {
+		close, i = tail[i-2], i-3
+	}
+	function := tail[i]
+	if function.Quoted || i > 0 && tail[i-1].Kind == sqlparse.TokenDot {
+		return nil
+	}
+	name := strings.ToUpper(function.Text)
+	kind := completionBuiltins[name].kind
+	if kind&builtinWindow == 0 || !p.builtinCompletionSupported(name, false) ||
+		ordered != (kind&builtinOrdered != 0) ||
+		modifier && !slices.Contains([]string{"LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE"}, name) {
+		return nil
+	}
+	open := keywordNextToken(buf, keywordNextToken(buf, function.Start).End)
+	callEnd, closed := keywordCallEnd(buf, open)
+	if !closed || callEnd != close.Start+1 {
+		return nil
+	}
+	if kind&builtinAggregate != 0 && keywordNextIs(buf, open.End, "DISTINCT") {
+		return nil
+	}
+	if ordered {
+		if !keywordNextIs(buf, callEnd, "WITHIN GROUP") {
+			return nil
+		}
+		group := keywordNextToken(buf, keywordNextToken(buf, callEnd).End)
+		groupEnd, closed := keywordCallEnd(buf, keywordNextToken(buf, group.End))
+		if !closed || groupEnd != tail[len(tail)-1].Start+1 {
+			return nil
+		}
+	}
+	if modifier && !keywordNextIs(buf, callEnd, "IGNORE NULLS") && !keywordNextIs(buf, callEnd, "RESPECT NULLS") {
+		return nil
+	}
+	// Check the call's original frame: WITHIN GROUP changes the later clause
+	// scan, but must not hide a valid window continuation.
+	callContext := p.analyzeCompletionContext(buf, tokens, query, function.Start)
+	if !callContext.frame.analytic {
+		return nil
+	}
+	item := completionCallItem(buf, cursor, "OVER", "keyword", false)
+	next := keywordNextToken(buf, cursor)
+	requiresOrder := kind&builtinPartitionOnly == 0 && kind&(builtinAggregate|builtinFabricAggregate) == 0
+	if next.Kind != sqltext.KindPunct || buf[next.Start] != '(' {
+		item.Text = "OVER ()"
+		if requiresOrder {
+			item.Text = "OVER (ORDER BY )"
+		}
+		item.CursorOffset = -1
+	} else if requiresOrder {
+		contents := keywordNextToken(buf, next.End)
+		if contents.Kind == sqltext.KindPunct && buf[contents.Start] == ')' ||
+			contents.Kind == sqltext.KindEnd && strings.TrimSpace(string(buf[next.End:contents.Start])) == "" {
+			item.Text = "OVER" + string(buf[cursor:contents.Start]) + "ORDER BY )"
+			item.ReplaceAfter = contents.End - cursor
+			item.CursorOffset = -1
+		}
+	}
+	if from > 0 && !keywordWhitespace(buf[from-1]) {
+		item.Text = " " + item.Text
+	}
+	item.Soft = prefix == ""
+	return []editor.CompletionItem{item}
+}
 
 func completionCallItem(buf []rune, cursor int, label, detail string, window bool) editor.CompletionItem {
 	if completionBuiltins[label].kind&builtinBare != 0 {

@@ -1126,6 +1126,122 @@ func TestSQLCompletionHavingAggregatesFirst(t *testing.T) {
 	}
 }
 
+func TestSQLCompletionQualifyWindowsAfterColumns(t *testing.T) {
+	for _, sql := range []string{
+		"SELECT Name FROM dbo.Customers c QUALIFY |",
+		"SELECT Name FROM dbo.Customers c QUALIFY Id = 1 AND |",
+		"SELECT Name FROM dbo.Customers c QUALIFY (|)",
+		"SELECT Name FROM dbo.Customers c QUALIFY COALESCE(|, 0) = 1",
+		"FROM dbo.Customers c SELECT Name QUALIFY |",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.conn.Server = fabricConn(t).Server
+			sysKey := sysCompletionInventoryKey(qp.conn.Opts)
+			qp.app.completion.sysInventories[sysKey] = newCompletionInventory(sysCatalogFixture())
+			lines, row, col := linesAndCursor(t, sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			positions := map[string]int{}
+			for i, item := range items {
+				positions[item.Label] = i
+			}
+			for _, pair := range [][2]string{
+				{"Name", "AVG"},
+				{"Name", "ROW_NUMBER"},
+				{"ROW_NUMBER", "ABS"},
+				{"AVG", "ABS"},
+				{"ABS", "dbo"},
+				{"dbo", "sys"},
+			} {
+				before, beforeOK := positions[pair[0]]
+				after, afterOK := positions[pair[1]]
+				if !beforeOK || !afterOK || before >= after {
+					t.Fatalf("%s must precede %s: %v", pair[0], pair[1], labels(items))
+				}
+			}
+		})
+	}
+}
+
+func TestSQLCompletionQualifyContextIsolation(t *testing.T) {
+	for _, tt := range []struct {
+		sql    string
+		fabric bool
+		window bool
+	}{
+		{"SELECT | FROM dbo.Customers", true, true},
+		{"SELECT * FROM dbo.Customers ORDER BY |", true, true},
+		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING |", true, false},
+		{"SELECT * FROM dbo.Customers WHERE |", true, false},
+		{"SELECT Name FROM dbo.Customers QUALIFY |", false, false},
+		{"SELECT Name FROM dbo.Customers QUALIFY AVG(|) OVER () = 1", true, false},
+		{"SELECT Name FROM dbo.Customers QUALIFY (SELECT | FROM dbo.Orders) = 1", true, true},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				qp.conn.Server = fabricConn(t).Server
+			}
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			scalar, window := -1, -1
+			for i, item := range items {
+				if item.Detail == "schema" {
+					t.Fatalf("QUALIFY schemas leaked into a different context: %v", labels(items))
+				}
+				switch item.Label {
+				case "ABS":
+					scalar = i
+				case "ROW_NUMBER":
+					window = i
+				}
+			}
+			if tt.fabric && scalar < 0 || (window >= 0) != tt.window || tt.window && window < scalar {
+				t.Fatalf("unexpected function availability/order: %v", labels(items))
+			}
+		})
+	}
+}
+
+func TestSQLCompletionQualifyPrefixBeforePartialColumns(t *testing.T) {
+	objects := testCustomersOrders()
+	objects[0].Columns = append(objects[0].Columns, gosmo.CatalogColumn{Name: "xRANK", DataType: "int"})
+	qp := newTestQueryPanelWithInventory(t, "testdb", objects)
+	qp.conn.Server = fabricConn(t).Server
+	lines, row, col := linesAndCursor(t, "SELECT Name FROM dbo.Customers QUALIFY r|")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	window, column := -1, -1
+	for i, item := range items {
+		switch item.Label {
+		case "RANK":
+			window = i
+		case "xRANK":
+			column = i
+			if !item.Partial {
+				t.Fatal("xRANK must remain a partial match")
+			}
+		}
+	}
+	if window < 0 || column <= window {
+		t.Fatalf("prefix window match must precede partial column: %v", labels(items))
+	}
+}
+
+func TestSQLCompletionQualifyWindowPopupAcceptance(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	qp.conn.Server = fabricConn(t).Server
+	qp.editor.SetText("SELECT Name FROM dbo.Customers QUALIFY ")
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModNone))
+	if !qp.editor.OverlayActive() {
+		t.Fatal("QUALIFY completion popup did not open")
+	}
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	if got, want := qp.editor.Text(), "SELECT Name FROM dbo.Customers QUALIFY ANY_VALUE() OVER ()"; got != want {
+		t.Fatalf("accepted text = %q, want %q", got, want)
+	}
+}
+
 func TestSQLCompletionWindowVersion(t *testing.T) {
 	for _, version := range []string{"15.0.2000.5", "16.0.1000.6"} {
 		t.Run(version, func(t *testing.T) {
