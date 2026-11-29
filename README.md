@@ -45,6 +45,13 @@ sudo apt-get update && sudo apt-get install gossms
 `amd64` and `arm64`. Details at
 [radix29.github.io/apt](https://radix29.github.io/apt).
 
+#### Microsoft Store — Windows (publishing setup)
+
+Microsoft Store packaging and rollout are documented in
+[Microsoft Store distribution](docs/msix-store.md). This is not yet a Store
+installation link. Once published, Store users will start `gossms` from
+Windows Terminal; direct downloads below remain available.
+
 #### Direct download
 
 Download the latest release for your platform:

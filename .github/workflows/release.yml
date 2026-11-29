@@ -11,6 +11,20 @@ permissions:
   id-token: write
 
 jobs:
+  microsoft-store:
+    name: Package optional Microsoft Store update
+    needs: [release, homebrew, apt]
+    if: >-
+      github.repository == 'radix29/gossms' && github.ref_type == 'tag' &&
+      !contains(github.ref_name, '-') && !contains(github.ref_name, '+')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/msix-store.yml
+    with:
+      tag: ${{ github.ref_name }}
+      source_ref: ${{ github.sha }}
+      automatic: true
+
   release:
     name: Build and publish release
     runs-on: ubuntu-latest

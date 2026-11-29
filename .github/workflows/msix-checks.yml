@@ -1,0 +1,89 @@
+name: MSIX infrastructure checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/msix-*.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/*msix*.ps1"
+      - "packaging/windows/msix/**"
+      - "docs/msix-store.md"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/msix-*.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/*msix*.ps1"
+      - "packaging/windows/msix/**"
+      - "docs/msix-store.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yaml:
+    name: Validate workflow YAML
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go for actionlint
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install pinned actionlint and check workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint -shellcheck= .github/workflows/*.yml
+
+  powershell:
+    name: Validate PowerShell and version mapping
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run version conversion assertions
+        run: .\scripts\test-msix.ps1
+
+      - name: Install pinned analyzer and check packaging scripts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $modules = Join-Path $env:RUNNER_TEMP ("msix-check-modules-" + [guid]::NewGuid())
+          $archive = "$modules.zip"
+          Invoke-WebRequest `
+            'https://github.com/PowerShell/PSScriptAnalyzer/releases/download/1.25.0/PSScriptAnalyzer.1.25.0.nupkg' `
+            -OutFile $archive
+          $expected = '14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'PowerShell analyzer download checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $modules
+          Remove-Item -LiteralPath $archive
+          Import-Module (Join-Path $modules 'PSScriptAnalyzer.psd1')
+          $findings = foreach ($file in 'package-msix.ps1', 'msix-version.ps1', 'test-msix.ps1') {
+            Invoke-ScriptAnalyzer -Path ".\scripts\$file" -Severity Warning,Error
+          }
+          if ($findings) {
+            $findings | Format-Table -AutoSize
+            throw 'MSIX PowerShell scripts have analyzer warnings/errors.'
+          }
+
+      - name: Check summary
+        run: |
+          '## MSIX infrastructure checks passed' >> $env:GITHUB_STEP_SUMMARY
+          'Version conversion and PowerShell warnings/errors checks passed.' >> $env:GITHUB_STEP_SUMMARY
+          'No Store environment, credentials, authentication or submission were used.' >> $env:GITHUB_STEP_SUMMARY

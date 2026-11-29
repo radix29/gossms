@@ -1,0 +1,352 @@
+name: Microsoft Store MSIX
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable application version (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      source_ref:
+        description: Exact source commit; must match tag when publishing
+        default: ""
+        type: string
+      publish:
+        description: Explicitly submit an update to an already live Store product
+        default: false
+        type: boolean
+      automatic:
+        description: Release caller; honor the protected environment auto-publish variable
+        default: false
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable application version (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      source_ref:
+        description: Optional source commit/ref (build-only); blank uses tag
+        default: ""
+        type: string
+      publish:
+        description: Submit an update (first Store publication must already be live)
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned Store bundle
+    runs-on: windows-latest
+    environment: microsoft-store
+    outputs:
+      publish: ${{ steps.policy.outputs.publish }}
+      commit: ${{ steps.policy.outputs.commit }}
+      version: ${{ steps.package.outputs.version }}
+      bundle: ${{ steps.package.outputs.bundle }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CGO_ENABLED: "0"
+      TAG: ${{ inputs.tag }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      PUBLISH_REQUESTED: ${{ inputs.publish }}
+      AUTOMATIC: ${{ inputs.automatic || false }}
+      MSSTORE_AUTO_PUBLISH: ${{ vars.MSSTORE_AUTO_PUBLISH }}
+      MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - name: Check publishing origin
+        run: |
+          $publish = $env:PUBLISH_REQUESTED -eq 'true' -or (
+            $env:AUTOMATIC -eq 'true' -and $env:MSSTORE_AUTO_PUBLISH -ceq 'true')
+          if ($publish) {
+            if ($env:GITHUB_REPOSITORY -cne 'radix29/gossms') {
+              throw 'Store publishing is disabled on forks.'
+            }
+            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+              if ($env:GITHUB_REF -cne 'refs/heads/main') {
+                throw 'Manual publishing must run the workflow from main.'
+              }
+            } elseif ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REF -cne "refs/tags/$env:TAG") {
+              throw 'Automatic publishing requires a release tag push.'
+            }
+            foreach ($name in 'MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER', 'MSIX_PUBLISHER_DISPLAY_NAME') {
+              if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+                throw "Missing protected environment variable: $name"
+              }
+            }
+          }
+
+      - name: Verify Windows SDK is available
+        run: |
+          $sdk = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\MakeAppx.exe" `
+            -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $sdk) { throw 'The Windows runner needs the Windows SDK with x64 MakeAppx.exe.' }
+          "Windows SDK packaging tool available: $($sdk.FullName)"
+
+      - name: Checkout exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_ref || inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Validate tag, source and identity
+        id: policy
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publish = $env:PUBLISH_REQUESTED -eq 'true' -or (
+            $env:AUTOMATIC -eq 'true' -and $env:MSSTORE_AUTO_PUBLISH -ceq 'true')
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve source commit.' }
+          if ($publish) {
+            $tagCommit = git rev-parse "refs/tags/$env:TAG^{commit}"
+            if ($LASTEXITCODE -ne 0 -or $commit -cne $tagCommit) {
+              throw 'Publishing source must be exactly the stable release tag commit.'
+            }
+            git merge-base --is-ancestor $commit refs/remotes/origin/main
+            if ($LASTEXITCODE -ne 0) { throw 'Release tag must be reachable from main.' }
+          }
+          . .\scripts\msix-version.ps1
+          ConvertTo-MsixVersion $env:TAG | Out-Null
+          $names = @('MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER', 'MSIX_PUBLISHER_DISPLAY_NAME')
+          $missing = @($names | Where-Object {
+            [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_))
+          })
+          if ($missing.Count -eq 3 -and -not $publish) {
+            'MSIX_IDENTITY_NAME=goSSMS.Development' >> $env:GITHUB_ENV
+            'MSIX_PUBLISHER=CN=goSSMS Development' >> $env:GITHUB_ENV
+            'MSIX_PUBLISHER_DISPLAY_NAME=goSSMS Development' >> $env:GITHUB_ENV
+            'DEVELOPMENT_IDENTITY=true' >> $env:GITHUB_ENV
+          } elseif ($missing.Count -gt 0) {
+            throw 'Configure all three package identity variables, or none for a development build.'
+          } else {
+            if ($publish -and (
+              $env:MSIX_IDENTITY_NAME -eq 'goSSMS.Development' -or
+              $env:MSIX_PUBLISHER -eq 'CN=goSSMS Development' -or
+              $env:MSIX_PUBLISHER_DISPLAY_NAME -eq 'goSSMS Development')) {
+              throw 'Development identities cannot be submitted to the Store.'
+            }
+            'DEVELOPMENT_IDENTITY=false' >> $env:GITHUB_ENV
+          }
+          $modJson = go mod edit -json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read source go.mod.' }
+          $mod = $modJson | ConvertFrom-Json
+          if (@($mod.Replace | Where-Object { -not $_.New.Version }).Count) {
+            throw 'Release source contains local module replacements. Use a release-ready commit with tagged gosmo/tuikit dependencies.'
+          }
+          "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+
+      - name: Test and vet
+        run: |
+          go test -count=1 -p 1 ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go tests failed.' }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go vet failed.' }
+          .\scripts\test-msix.ps1
+
+      - name: Generate Windows resources and build both architectures
+        env:
+          COMMIT: ${{ steps.policy.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          go install github.com/tc-hib/go-winres@v0.3.3
+          if ($LASTEXITCODE -ne 0) { throw 'go-winres install failed.' }
+          go-winres simply --arch amd64,arm64 --out .\cmd\gossms\rsrc `
+            --icon .\docs\ico\win\gossms.ico --manifest cli --product-name goSSMS `
+            --file-description 'goSSMS - terminal SQL Server Management Studio' `
+            --original-filename gossms.exe --product-version ($env:TAG.Substring(1)) `
+            --file-version ($env:TAG.Substring(1))
+          if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
+          $date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+          $commit = $env:COMMIT.Substring(0, 12)
+          $pkg = 'github.com/radix29/gossms/internal/version'
+          $flags = "-s -w -X $pkg.Version=$env:TAG -X $pkg.Commit=$commit -X $pkg.Date=$date"
+          $env:GOOS = 'windows'
+          foreach ($arch in 'amd64', 'arm64') {
+            $env:GOARCH = $arch
+            go build -trimpath -ldflags $flags -o ".\dist\msix-build\$arch\gossms.exe" .\cmd\gossms
+            if ($LASTEXITCODE -ne 0) { throw "Build failed: windows/$arch" }
+          }
+          $output = @(& .\dist\msix-build\amd64\gossms.exe --version)
+          if ($LASTEXITCODE -ne 0 -or $output.Count -eq 0 -or $output[0] -cne "gossms $env:TAG") {
+            throw 'x64 executable does not report the original application tag.'
+          }
+          $output
+          $metadata = go version -m .\dist\msix-build\arm64\gossms.exe
+          if ($LASTEXITCODE -ne 0 -or ($metadata -join "`n") -notmatch 'GOARCH=arm64') {
+            throw 'arm64 build metadata mismatch.'
+          }
+          $metadata
+          "BUILD_DATE=$date" >> $env:GITHUB_ENV
+
+      - name: Package and inspect unsigned MSIX bundle
+        id: package
+        run: |
+          .\scripts\package-msix.ps1 -Tag $env:TAG `
+            -X64Executable .\dist\msix-build\amd64\gossms.exe `
+            -Arm64Executable .\dist\msix-build\arm64\gossms.exe `
+            -IdentityName $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER `
+            -PublisherDisplayName $env:MSIX_PUBLISHER_DISPLAY_NAME -OutputDirectory .\dist\msix
+          .\scripts\test-msix.ps1 -PackageDirectory .\dist\msix -Tag $env:TAG `
+            -IdentityName $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER `
+            -PublisherDisplayName $env:MSIX_PUBLISHER_DISPLAY_NAME
+          . .\scripts\msix-version.ps1
+          $version = ConvertTo-MsixVersion $env:TAG
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "bundle=gossms_$($env:TAG)_$version.msixbundle" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Store-ingestion artifacts (never GitHub Release assets)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: msix-store-${{ inputs.tag }}
+          path: |
+            dist/msix/*.msix
+            dist/msix/*.msixbundle
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build summary
+        env:
+          COMMIT: ${{ steps.policy.outputs.commit }}
+          MSIX_VERSION: ${{ steps.package.outputs.version }}
+          WILL_PUBLISH: ${{ steps.policy.outputs.publish }}
+        run: |
+          @"
+          ## Unsigned Store-ingestion bundle
+          Application/tag: $env:TAG
+          Commit: $env:COMMIT
+          Build date: $env:BUILD_DATE
+          MSIX version: $env:MSIX_VERSION
+          Architectures: x64, arm64
+          Development identity: $env:DEVELOPMENT_IDENTITY
+          Publishing requested: $env:WILL_PUBLISH
+
+          These unsigned artifacts are not direct-install downloads.
+          "@ >> $env:GITHUB_STEP_SUMMARY
+          Get-ChildItem .\dist\msix -File | ForEach-Object {
+            "$($_.Name): SHA256 $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" >> $env:GITHUB_STEP_SUMMARY
+          }
+
+  publish:
+    name: Submit Store update (not certification confirmation)
+    needs: build
+    if: needs.build.outputs.publish == 'true' && github.repository == 'radix29/gossms'
+    runs-on: windows-latest
+    environment: microsoft-store
+    concurrency:
+      group: microsoft-store-submission
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Validate protected configuration before authenticating
+        env:
+          MSSTORE_PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          foreach ($name in @(
+            'MSSTORE_PRODUCT_ID', 'MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER', 'MSIX_PUBLISHER_DISPLAY_NAME',
+            'AZURE_AD_TENANT_ID', 'AZURE_AD_APPLICATION_CLIENT_ID', 'AZURE_AD_APPLICATION_SECRET', 'SELLER_ID'
+          )) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing protected Store setting: $name"
+            }
+          }
+          if ($env:MSIX_IDENTITY_NAME -eq 'goSSMS.Development' -or
+              $env:MSIX_PUBLISHER -eq 'CN=goSSMS Development' -or
+              $env:MSIX_PUBLISHER_DISPLAY_NAME -eq 'goSSMS Development') {
+            throw 'Development identity cannot be published.'
+          }
+
+      - name: Download this run's Store bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: msix-store-${{ inputs.tag }}
+          path: store-artifacts
+
+      - name: Verify bundle matches current Partner Center identity
+        env:
+          BUNDLE: ${{ needs.build.outputs.bundle }}
+          MSIX_VERSION: ${{ needs.build.outputs.version }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path "$pwd\store-artifacts" $env:BUNDLE))
+          try {
+            $reader = [IO.StreamReader]::new($zip.GetEntry('AppxMetadata/AppxBundleManifest.xml').Open())
+            try { $manifest = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+            if ($manifest.Bundle.Identity.Name -cne $env:MSIX_IDENTITY_NAME -or
+                $manifest.Bundle.Identity.Publisher -cne $env:MSIX_PUBLISHER -or
+                $manifest.Bundle.Identity.Version -cne $env:MSIX_VERSION) {
+              throw 'Bundle identity changed or does not match protected configuration.'
+            }
+            foreach ($package in $manifest.Bundle.Packages.Package) {
+              $stream = [IO.MemoryStream]::new()
+              try {
+                $inputStream = $zip.GetEntry($package.FileName).Open()
+                try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
+                $stream.Position = 0
+                $payload = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read, $true)
+                try {
+                  $reader = [IO.StreamReader]::new($payload.GetEntry('AppxManifest.xml').Open())
+                  try { $app = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+                  if ($app.Package.Properties.PublisherDisplayName -cne $env:MSIX_PUBLISHER_DISPLAY_NAME) {
+                    throw 'Package publisher display name does not match protected configuration.'
+                  }
+                } finally { $payload.Dispose() }
+              } finally { $stream.Dispose() }
+            }
+          } finally { $zip.Dispose() }
+
+      - name: Install official Microsoft Store Developer CLI
+        uses: microsoft/setup-msstore-cli@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.4
+
+      - name: Authenticate and submit update
+        env:
+          BUNDLE: ${{ needs.build.outputs.bundle }}
+          MSSTORE_PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          msstore --version
+          if ($LASTEXITCODE -ne 0) { throw 'Store CLI is unavailable.' }
+          try {
+            msstore reconfigure --tenantId $env:AZURE_AD_TENANT_ID --sellerId $env:SELLER_ID `
+              --clientId $env:AZURE_AD_APPLICATION_CLIENT_ID --clientSecret $env:AZURE_AD_APPLICATION_SECRET *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Store authentication configuration failed (output suppressed).' }
+            msstore publish (Join-Path "$pwd\store-artifacts" $env:BUNDLE) -id $env:MSSTORE_PRODUCT_ID *> $null
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Store submission failed. Check Partner Center; a pending submission may already exist.'
+            }
+            '## Store update submitted' >> $env:GITHUB_STEP_SUMMARY
+            'The CLI accepted the submission. Certification and live publication must be checked in Partner Center.' >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            msstore reconfigure --reset *> $null
+          }
