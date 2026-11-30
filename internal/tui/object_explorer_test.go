@@ -12,6 +12,69 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestExplorerSelectionColorsAllModes(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	a := newTestApp()
+	qp, _ := hostedSessionPanel(t, a, 0)
+	sc := &db.ServerConn{Opts: qp.conn.Opts}
+	sc.Opts.Database = "initial"
+	addTestConnOf(a, sc)
+	root := a.explorer.Selected()
+	root.Expanded = true
+	master := &explorerNode{label: "master", data: nodeData{Type: NodeDatabase, DBName: "master", conn: sc}}
+	sales := &explorerNode{label: "Sales", data: nodeData{Type: NodeDatabase, DBName: "Sales", conn: sc}}
+	disabled := testLogin(sc, "disabled")
+	disabled.data.LoginDisabled = true
+	a.explorer.SetChildren(root, []*explorerNode{master, sales, disabled})
+	a.explorer.tree.OnSelect = nil
+	a.explorer.SetBounds(0, 0, 55, 12)
+	s := tuikittest.NewScreen(55, 12)
+	for _, color := range config.AllColorThemes() {
+		a.cfg.Theme = color
+		applyColorTheme(nil, color)
+		for _, icons := range config.AllIconStyles() {
+			t.Run(config.ColorThemeName(color)+"/"+config.IconStyleName(icons), func(t *testing.T) {
+				a.cfg.IconStyle = icons
+				qp.setResult(&query.Result{Database: "master"}, false)
+				a.handleEvent(tcell.NewEventInterrupt(nil))
+				a.explorer.rebuild()
+				check := func(n *explorerNode, current bool) {
+					t.Helper()
+					a.explorer.Draw(s)
+					x, y, found := s.Find(n.label)
+					if !found || a.explorer.Selected() != n {
+						t.Fatalf("selected node %q is missing or changed", n.label)
+					}
+					fg, bg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
+					if current {
+						fg, bg = tcell.NewRGBColor(255, 255, 0), tcell.NewRGBColor(0, 114, 191)
+					}
+					for _, col := range []int{x, 52} {
+						st := s.StyleAt(col, y)
+						if st.GetForeground() != fg || st.GetBackground() != bg || st.HasBold() != current {
+							t.Fatalf("%s at column %d: unexpected selected style %v", n.label, col, st)
+						}
+					}
+				}
+				for _, focused := range []bool{false, true} {
+					a.explorer.Focus(focused)
+					for _, n := range []*explorerNode{master, sales, disabled} {
+						a.explorer.tree.Select(n)
+						check(n, n == master)
+					}
+				}
+				a.explorer.tree.Select(master)
+				qp.setResult(&query.Result{Database: "Sales"}, false)
+				a.handleEvent(tcell.NewEventInterrupt(nil))
+				check(master, false)
+				a.explorer.tree.Select(sales)
+				check(sales, true)
+			})
+		}
+	}
+}
+
 func TestExplorerActiveDatabaseMarker(t *testing.T) {
 	a := newTestApp()
 	qp, _ := hostedSessionPanel(t, a, 0)

@@ -222,7 +222,7 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 		style := bg
 		switch {
 		case tr.node.ID == v.selectedID:
-			style = theme.StyleSelected()
+			style = theme.StyleTreeSelected()
 		case costAtLeast(v.nodeCostPct(tr.node), expensiveCostThreshold):
 			style = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Error)
 		case len(tr.node.Warnings) > 0:
