@@ -21,6 +21,51 @@ func newTreeTabView(t *testing.T) *PlanView {
 	return v
 }
 
+func TestTreeSelectedNodeIsWhiteOnBlue(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	v := newTreeTabView(t)
+	v.SetBounds(0, 0, 160, 40)
+	v.currentStatement().Root.Warnings = []string{"Review warning"}
+	s := tuikittest.NewScreen(160, 40)
+	for _, live := range []bool{false, true} {
+		mode := "static"
+		if live {
+			mode = "live"
+			counters := liveCountersFor(v.Plan())
+			root := v.currentStatement().Root
+			counters[root.ID] = showplan.LiveCounters{
+				NodeID: root.ID, Rows: 500, EstRows: 1000, State: showplan.LiveRunning,
+			}
+			v.SetLive(v.Plan(), counters)
+		}
+		for name, p := range map[string]theme.Palette{
+			"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				theme.SetPalette(p)
+				for _, focused := range []bool{false, true} {
+					v.SetActive(focused)
+					v.Draw(s)
+					x, y := v.treePaneRect.X, v.treePaneRect.Y
+					if live {
+						var found bool
+						x, y, found = s.Find("500 of 1000")
+						if !found || y != v.treePaneRect.Y {
+							t.Fatal("selected root's live counters are not visible")
+						}
+					}
+					st := s.StyleAt(x, y)
+					if st.GetForeground() != tcell.NewRGBColor(255, 255, 255) ||
+						st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
+						t.Fatalf("focused=%t: selected operator is not white on blue: %v", focused, st)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestTreeScrollbarDragScrolls confirms dragging the tree pane's scrollbar
 // scrolls it instead of being read as a click that selects whatever row
 // sits under it.
