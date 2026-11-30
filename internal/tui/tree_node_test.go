@@ -38,7 +38,7 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 					if style == config.IconStyleEmoji {
 						want = '🛢'
 						if tt.name == "Fabric Warehouse" {
-							want = '🏫'
+							want = '🏦'
 						}
 					} else if style == config.IconStyleNone {
 						want = 0

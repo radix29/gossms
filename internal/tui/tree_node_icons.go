@@ -40,7 +40,7 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 	}
 	if d.Type == NodeDatabase && d.conn.IsFabricDW() && !strings.EqualFold(d.DBName, "master") {
 		if style == config.IconStyleEmoji {
-			return '🏫'
+			return '🏦'
 		}
 		return '⌂'
 	}
