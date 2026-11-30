@@ -507,9 +507,12 @@ func (oe *ObjectExplorer) row(n *explorerNode, depth int) controls.TreeNode {
 	if n.data.Filter.active() {
 		label += " (filtered)"
 	}
+	style := oe.app.cfg.IconStyle
+	icon := nodeIcon(n.data, style, n.Expanded)
 	return controls.TreeNode{
 		Label:    label,
-		Icon:     nodeIcon(n.data, oe.app.cfg.IconStyle, n.Expanded),
+		Icon:     icon,
+		IconText: nodeIconText(icon, style),
 		Dim:      n.data.dimmed(),
 		Emphasis: current,
 		HasKids:  hasChildren(n.data.Type),
