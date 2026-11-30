@@ -8,7 +8,36 @@ import (
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/core"
 )
+
+func TestExplorerEmojiIconPresentation(t *testing.T) {
+	a := newTestApp()
+	for _, style := range config.AllIconStyles() {
+		a.cfg.IconStyle = style
+		for typ := range nodeKinds {
+			for _, enabled := range []bool{false, true} {
+				for _, expanded := range []bool{false, true} {
+					n := &explorerNode{label: "node", Expanded: expanded,
+						data: nodeData{Type: NodeType(typ), IsEnabled: enabled}}
+					row := a.explorer.row(n, 0)
+					want := ""
+					if style == config.IconStyleEmoji && row.Icon != 0 &&
+						core.RuneWidth(row.Icon) == 1 && !strings.ContainsRune("▤ƒ🖧•", row.Icon) {
+						want = string(row.Icon) + "\uFE0F"
+					}
+					if row.IconText != want {
+						t.Errorf("%s, style %v, enabled %v, expanded %v: icon text %q, want %q",
+							nodeKinds[typ].name, style, enabled, expanded, row.IconText, want)
+					}
+					if want != "" && core.DisplayWidth(row.IconText) != 2 {
+						t.Errorf("%s: emoji icon does not occupy two columns", nodeKinds[typ].name)
+					}
+				}
+			}
+		}
+	}
+}
 
 func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 	sqlServer, _ := newGConn(t)
@@ -38,7 +67,7 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 					if style == config.IconStyleEmoji {
 						want = '🛢'
 						if tt.name == "Fabric Warehouse" {
-							want = '🏫'
+							want = '🏦'
 						}
 					} else if style == config.IconStyleNone {
 						want = 0

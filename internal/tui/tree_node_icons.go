@@ -40,7 +40,7 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 	}
 	if d.Type == NodeDatabase && d.conn.IsFabricDW() && !strings.EqualFold(d.DBName, "master") {
 		if style == config.IconStyleEmoji {
-			return '🏫'
+			return '🏦'
 		}
 		return '⌂'
 	}
@@ -54,6 +54,20 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 		return publicationIcon(d.ReplPubType, style)
 	}
 	return objectIcon(d.Type, style)
+}
+
+// nodeIconText requests emoji presentation for text-default pictographs.
+// Only standardized emoji variations belong here: symbols such as the table's
+// ▤ must keep their single-column presentation even in Emoji mode.
+func nodeIconText(icon rune, style config.IconStyle) string {
+	if style == config.IconStyleEmoji {
+		switch icon {
+		case '🖥', '🛢', '🏷', '🗝', '⚙', '⏱', '🗂', '✉', '🛎',
+			'🛣', '🎚', '✔', '🗄', '🛡', '🗒', '⚠', '⏹':
+			return string(icon) + "\uFE0F"
+		}
+	}
+	return ""
 }
 
 // publicationIcon returns a NodePublication's glyph by its kind, as SSMS
