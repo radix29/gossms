@@ -469,7 +469,7 @@ func TestSecurityCompletionTypedCatalogs(t *testing.T) {
 			f.On("FROM   sys.database_principals dp", gosmotest.Rows(principal("TargetUser", "SQL_USER"),
 				principal("TargetRole", "DATABASE_ROLE"), principal("TargetApp", "APPLICATION_ROLE")))
 			f.On("LEFT JOIN sys.sql_logins", gosmotest.Rows([]any{"TargetLogin", []byte{1}, "SQL_LOGIN", false, "testdb", now, now, "English", false, false}))
-			f.On("WHERE r.type = 'R'", gosmotest.Rows([]any{"TargetServerRole", int64(10), false, "dbo", "[]"}))
+			f.On("WHERE r.type = 'R'", gosmotest.Rows([]any{"TargetServerRole", int64(10), false, "dbo", "[]", now, now}))
 			f.On("FROM   sys.endpoints", gosmotest.Rows([]any{int64(10), "TargetEndpoint", "dbo", "TCP", "DATABASE_MIRRORING", "STARTED", false, int64(5022)}))
 			f.On("FROM sys.availability_groups", gosmotest.Rows([]any{"guid", "TargetGroup", "", "", "WSFC", "PRIMARY",
 				int64(1), int64(1), int64(1), false, false, false, false, int64(0), false, "", "", ""}))
@@ -589,7 +589,7 @@ func TestSecurityCompletionNameLifecycle(t *testing.T) {
 		release := make(chan struct{})
 		staleStarted, purgeStarted := make(chan struct{}), make(chan struct{})
 		role := func(name string) gosmotest.Responder {
-			return gosmotest.Rows([]any{name, int64(10), false, "dbo", "[]"})
+			return gosmotest.Rows([]any{name, int64(10), false, "dbo", "[]", time.Time{}, time.Time{}})
 		}
 		f.On("WHERE r.type = 'R'", func(q gosmotest.Query) gosmotest.Result {
 			switch calls.Add(1) {

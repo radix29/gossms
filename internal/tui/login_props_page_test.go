@@ -209,7 +209,10 @@ func serverRolesResponse() fakeResponse {
 		{"setupadmin", int64(9), true, "sa", member()},
 		{"sysadmin", int64(10), true, "sa", member("sa")},
 	}
-	return fakeResponse{match: "WHERE r.type = 'R'", cols: 5, rows: rows}
+	for i := range rows {
+		rows[i] = append(rows[i], time.Time{}, time.Time{})
+	}
+	return fakeResponse{match: "WHERE r.type = 'R'", cols: 7, rows: rows}
 }
 
 // TestServerRolesGrantsTheRoleTheRowIsNamedFor is the index-alignment test.

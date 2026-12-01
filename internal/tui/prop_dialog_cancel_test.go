@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gosmo"
 )
 
 // Cancel while an Apply is in flight stops the run and leaves the dialog open
@@ -57,6 +58,45 @@ func TestPropDialogCancelStopsTheApplyInFlight(t *testing.T) {
 	escape()
 	if d.Visible() || closes != 1 {
 		t.Errorf("visible=%v closes=%d after Escape on an idle dialog, want it closed", d.Visible(), closes)
+	}
+}
+
+func TestPropDialogUnobservedCancellationRefreshesOnlyRealWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cancelled bool
+		scripted  bool
+		refresh   bool
+	}{
+		{"cancelled real write", true, false, true},
+		{"cancelled script", true, true, false},
+		{"uncommitted failure", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			a.detailBrowser = NewDetailBrowser("Details")
+			node := &explorerNode{label: "edited object"}
+			a.detailBrowser.cache[node] = &detailResult{}
+			d := newSheetDialog(t, []propPage{{title: "General"}}, nil, nil)
+			d.app, d.detailNode = a, node
+			d.run.cancelled = tc.cancelled
+			saved := false
+			d.onSaved = func() { saved = true }
+			ctx := context.Background()
+			if tc.scripted {
+				ctx, _ = gosmo.WithScript(ctx)
+			}
+			d.applyFailed(ctx, context.Canceled, applyProgress{stopped: 0, scripted: tc.scripted}, []int{0})
+			if saved != tc.refresh {
+				t.Errorf("saved hook ran=%v, want %v", saved, tc.refresh)
+			}
+			if _, cached := a.detailBrowser.cache[node]; cached == tc.refresh {
+				t.Errorf("edited Details cached=%v, want %v", cached, !tc.refresh)
+			}
+			if len(d.DirtyPages()) != 1 {
+				t.Error("unobserved write failure discarded the user's pending edits")
+			}
+		})
 	}
 }
 

@@ -504,6 +504,10 @@ func (d *PropDialog) applyFailed(runCtx context.Context, runErr error, progress 
 	case len(landed) > 0:
 		d.InvalidatePages(landed)
 	default:
+		if d.run.cancelled && !gosmo.Scripting(runCtx) {
+			// A cancelled Exec may have committed without notifying the observer.
+			d.saved()
+		}
 		return
 	}
 	if !gosmo.Scripting(runCtx) {
@@ -612,8 +616,10 @@ func (d *PropDialog) staleDetails() {
 	if node == nil {
 		return
 	}
+	related := tableChildDetailDependents(node.data, false)
 	d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
-		return n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node
+		return n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
+			related != nil && resolveConn(n) == resolveConn(node) && related(n.data)
 	})
 }
 

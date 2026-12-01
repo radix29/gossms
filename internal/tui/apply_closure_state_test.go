@@ -113,6 +113,13 @@ func TestApplyClosuresDoNotWritePageState(t *testing.T) {
 			if !ok {
 				return true
 			}
+			// The package-level runner's sixth argument is its worker,
+			// not an Apply closure. Do not exempt its other arguments.
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "goPageActionOnce" && len(call.Args) > 5 {
+				if lit, ok := call.Args[5].(*ast.FuncLit); ok {
+					exempt[lit] = true
+				}
+			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
 			if !ok {
 				return true

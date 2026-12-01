@@ -121,6 +121,9 @@ func TestDeleteColumnDropsFromItsOwnTable(t *testing.T) {
 	sc, inst := opTestConn(t)
 	// The column's Schema is the table's; its Name is the column's own.
 	node := opTestNode(sc, NodeColumn, "sales", "flagged", "Orders")
+	a.detailBrowser = NewDetailBrowser("Details")
+	stats := &explorerNode{data: nodeData{Type: NodeStatistics, DBName: "appdb", Schema: "sales", Name: "Orders", conn: sc}}
+	a.detailBrowser.cache[stats] = &detailResult{}
 
 	a.deleteObject(node)
 	answerConfirm(t, a, false)
@@ -133,23 +136,47 @@ func TestDeleteColumnDropsFromItsOwnTable(t *testing.T) {
 	if got := stmts[0]; got != "ALTER TABLE [sales].[Orders] DROP COLUMN [flagged]" {
 		t.Errorf("statement = %q; the owning table comes from TableName, not Name", got)
 	}
+	if _, cached := a.detailBrowser.cache[stats]; cached {
+		t.Error("Statistics still lists the dropped column's auto-created statistics")
+	}
 }
 
 func TestMoveToSchemaTransfersTheObject(t *testing.T) {
-	a := newTestApp()
-	sc, inst := opTestConn(t)
-	node := opTestNode(sc, NodeView, "sales", "vOrders", "")
+	for _, tc := range []struct {
+		typ  NodeType
+		name string
+	}{{NodeView, "vOrders"}, {NodeTable, "Orders"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			sc, inst := opTestConn(t)
+			node := opTestNode(sc, tc.typ, "sales", tc.name, "")
+			a.detailBrowser = NewDetailBrowser("Details")
+			related := map[*explorerNode]bool{}
+			for _, conn := range []*db.ServerConn{sc, {}} {
+				for _, database := range []string{"appdb", "otherdb"} {
+					n := &explorerNode{data: nodeData{Type: NodeKeys, DBName: database, Schema: "dbo", Name: "Child", conn: conn}}
+					a.detailBrowser.cache[n] = &detailResult{}
+					related[n] = tc.typ == NodeTable && conn == sc && database == "appdb"
+				}
+			}
 
-	a.confirmMoveToSchema(sc, node, objectOpFor(NodeView), "archive")
-	answerConfirm(t, a, false)
-	waitAndDrain(t, a)
+			a.confirmMoveToSchema(sc, node, objectOpFor(tc.typ), "archive")
+			answerConfirm(t, a, false)
+			waitAndDrain(t, a)
 
-	stmts := inst.StatementsIn("appdb")
-	if len(stmts) != 1 {
-		t.Fatalf("statements = %q, want exactly the ALTER SCHEMA", stmts)
-	}
-	if got := stmts[0]; got != "ALTER SCHEMA [archive] TRANSFER [sales].[vOrders]" {
-		t.Errorf("statement = %q", got)
+			stmts := inst.StatementsIn("appdb")
+			if len(stmts) != 1 {
+				t.Fatalf("statements = %q, want exactly the ALTER SCHEMA", stmts)
+			}
+			if got := stmts[0]; got != "ALTER SCHEMA [archive] TRANSFER [sales].["+tc.name+"]" {
+				t.Errorf("statement = %q", got)
+			}
+			for n, stale := range related {
+				if _, cached := a.detailBrowser.cache[n]; cached == stale {
+					t.Errorf("referencing Keys db=%s cached=%v, want %v", n.data.DBName, cached, !stale)
+				}
+			}
+		})
 	}
 }
 
@@ -218,6 +245,17 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 	a := newTestApp()
 	sc, inst := opTestConn(t)
 	node := opTestNode(sc, NodeColumn, "sales", "flagged", "Orders")
+	a.detailBrowser = NewDetailBrowser("Details")
+	related := map[*explorerNode]bool{}
+	for _, typ := range []NodeType{NodeKeys, NodeIndexes, NodeChecks} {
+		for _, conn := range []*db.ServerConn{sc, {}} {
+			n := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Schema: "sales", Name: "Orders", conn: conn}}
+			a.detailBrowser.cache[n] = &detailResult{}
+			related[n] = conn == sc
+		}
+	}
+	other := &explorerNode{data: nodeData{Type: NodeIndexes, DBName: "appdb", Schema: "sales", Name: "Other", conn: sc}}
+	a.detailBrowser.cache[other], related[other] = &detailResult{}, false
 
 	a.renameObject(node)
 	answerPrompt(t, a, "is_flagged")
@@ -239,6 +277,77 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 	}
 	if args, ok := inst.ExecArgs("sp_rename"); !ok || len(args) != 2 || args[0] != "[sales].[Orders].[flagged]" || args[1] != "is_flagged" {
 		t.Errorf("sp_rename args = %v (ran %v), want [[sales].[Orders].[flagged]] [is_flagged]", args, ok)
+	}
+	for n, stale := range related {
+		if _, cached := a.detailBrowser.cache[n]; cached == stale {
+			t.Errorf("related folder %v %s cached=%v, want %v", n.data.Type, n.data.Name, cached, !stale)
+		}
+	}
+}
+
+func TestDeletingKeyStalesItsBackingIndexAndStatisticDetails(t *testing.T) {
+	a := newTestApp()
+	sc, inst := opTestConn(t)
+	a.detailBrowser = NewDetailBrowser("Details")
+	var related []*explorerNode
+	for _, typ := range []NodeType{NodeIndexes, NodeStatistics, NodeColumns} {
+		n := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Schema: "sales", Name: "Orders", conn: sc}}
+		a.detailBrowser.cache[n] = &detailResult{}
+		related = append(related, n)
+	}
+	a.deleteObject(opTestNode(sc, NodeKey, "sales", "PK_Orders", "Orders"))
+	answerConfirm(t, a, false)
+	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the key delete")
+	if !strings.Contains(strings.Join(inst.StatementsIn("appdb"), "\n"), "ALTER TABLE [sales].[Orders] DROP CONSTRAINT [PK_Orders]") {
+		t.Fatalf("the key delete did not run: %q", inst.StatementsIn("appdb"))
+	}
+	for _, n := range related {
+		if _, cached := a.detailBrowser.cache[n]; cached {
+			t.Errorf("folder %v kept its pre-delete key metadata", n.data.Type)
+		}
+	}
+}
+
+func TestRenamingLoginStalesRelatedDetailsWithoutReloadingTheirTree(t *testing.T) {
+	a := newTestApp()
+	sc, inst := opTestConn(t)
+	node := opTestNode(sc, NodeLogin, "", "app_reader", "")
+	node.data.DBName = ""
+	node.Parent.data = nodeData{Type: NodeLogins, conn: sc}
+	a.explorer.AddRoot("testsrv", sc)
+	root := a.explorer.Selected()
+	a.detailBrowser = NewDetailBrowser("Details")
+	want := map[*explorerNode]bool{}
+	folders := []*explorerNode{node.Parent}
+	for _, data := range []nodeData{
+		{Type: NodeServerRoles}, {Type: NodeDatabaseRoles, DBName: "appdb"},
+		{Type: NodeDatabaseRoles, DBName: "otherdb"}, {Type: NodeUsers, DBName: "appdb"},
+		{Type: NodeSchemas, DBName: "appdb"},
+	} {
+		for _, conn := range []*db.ServerConn{sc, {}} {
+			data.conn = conn
+			n := &explorerNode{data: data}
+			a.explorer.SetChildren(n, []*explorerNode{{label: "unchanged child"}})
+			folders = append(folders, n)
+			a.detailBrowser.cache[n] = &detailResult{}
+			want[n] = conn == sc && data.Type != NodeSchemas
+		}
+	}
+	a.explorer.SetChildren(root, folders)
+
+	a.renameObject(node)
+	answerPrompt(t, a, "renamed_reader")
+	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the login rename to finish")
+	if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, "ALTER LOGIN [app_reader] WITH NAME = [renamed_reader]") {
+		t.Fatalf("the login was not renamed: %s", got)
+	}
+	for n, stale := range want {
+		if _, cached := a.detailBrowser.cache[n]; cached == stale {
+			t.Errorf("type=%v database=%q conn=%p cached=%v, want %v", n.data.Type, n.data.DBName, n.data.conn, cached, !stale)
+		}
+		if n.Children[0].Retired() {
+			t.Errorf("renaming a login reloaded related tree folder %v", n.data.Type)
+		}
 	}
 }
 

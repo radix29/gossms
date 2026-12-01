@@ -4,11 +4,98 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 )
+
+func TestModuleFoldersShareCreatedAndModifiedDetails(t *testing.T) {
+	created := time.Date(2026, 10, 20, 9, 15, 0, 0, time.UTC)
+	modified := created.Add(48 * time.Hour)
+	for _, tc := range []struct {
+		name   string
+		folder NodeType
+		leaf   NodeType
+		extra  []driver.Value
+		system bool
+		source string
+		kind   string
+	}{
+		{"views", NodeViews, NodeView, []driver.Value{false}, false, "sys.views o", "o.is_ms_shipped = 0"},
+		{"system views", NodeSystemViews, NodeView, []driver.Value{false}, true, "sys.all_objects o", "o.type = 'V'"},
+		{"procedures", NodeStoredProcedures, NodeStoredProcedure, nil, false, "sys.procedures o", "o.is_ms_shipped = 0"},
+		{"system procedures", NodeSystemProcedures, NodeStoredProcedure, nil, true, "sys.all_objects o", "o.type IN ('P','PC')"},
+		{"functions", NodeFunctions, NodeFunction, []driver.Value{"IF"}, false, "sys.objects o", "o.type IN ('FN','TF','IF','FS','FT')"},
+		{"system functions", NodeSystemFunctions, NodeFunction, []driver.Value{"FN"}, true, "sys.all_objects o", "o.type IN ('FN','TF','IF')"},
+		{"external functions", NodeExternalFunctions, NodeFunction, []driver.Value{"XF"}, false, "sys.objects o", "o.type = 'XF'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first := append([]driver.Value{int64(1), "sales", "First", created, modified}, tc.extra...)
+			second := append([]driver.Value{int64(2), "sales", "Second", time.Time{}, time.Time{}}, tc.extra...)
+			sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), fakeResponse{
+				match: "o.object_id", db: idxDatabase, cols: len(first),
+				rows: [][]driver.Value{first, second},
+			})
+			node := &explorerNode{data: nodeData{Type: tc.folder, DBName: idxDatabase, conn: sc}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(headers, []string{"Name", "Created", "Modified"}) {
+				t.Fatalf("headers = %v, want Name, Created, Modified", headers)
+			}
+			want := [][]string{
+				{"sales.First", "2026-10-20 09:15:00", "2026-10-22 09:15:00"},
+				{"sales.Second", "", ""},
+			}
+			if tc.folder == NodeFunctions {
+				want = append([][]string{{"System Functions", "", ""}}, want...)
+			}
+			if !slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
+				t.Fatalf("details = %v with %d objects, want %v", rows, len(objects), want)
+			}
+			offset := len(rows) - 2
+			if offset == 1 && (objects[0].Type != NodeSystemFunctions || objects[0].DBName != idxDatabase) {
+				t.Fatal("Functions lost navigation into its System Functions subfolder")
+			}
+			for i, name := range []string{"First", "Second"} {
+				o := objects[offset+i]
+				if o.Name != name || o.Schema != "sales" || o.DBName != idxDatabase ||
+					o.Type != tc.leaf || o.IsSystem != tc.system {
+					t.Errorf("row %d lost its object identity: %+v", i, o)
+				}
+				if tc.leaf == NodeFunction && string(o.FuncType) != tc.extra[0] {
+					t.Errorf("function lost its type: %+v", o)
+				}
+			}
+			node.data.Filter = nameFilter("Second")
+			objects = nil
+			_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+			want = want[:0]
+			if tc.folder == NodeFunctions {
+				want = append(want, []string{"System Functions", "", ""})
+			}
+			want = append(want, []string{"sales.Second", "", ""})
+			if err != nil || !slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) ||
+				objects[len(objects)-1].Name != "Second" {
+				t.Fatalf("filtered details = %v, %v, %v", rows, objects, err)
+			}
+			reads := inst.Reads("o.object_id")
+			if len(reads) != 2 || !strings.Contains(reads[1], "LIKE LOWER(@p1)") {
+				t.Fatalf("listing lost filter pushdown or added per-object reads: %v", reads)
+			}
+			for _, read := range reads {
+				if !strings.Contains(read, tc.source) || !strings.Contains(read, tc.kind) {
+					t.Errorf("%s used the wrong module listing: %s", tc.name, read)
+				}
+			}
+		})
+	}
+}
 
 // The Detail Browser's view of the Phase 3 tree families.
 //

@@ -186,6 +186,9 @@ func (a *App) maintainIndex(sc *db.ServerConn, node *explorerNode, verb indexVer
 				a.detailBrowser.Invalidate(a, node)
 				a.setStatus(fmt.Sprintf("Index %s on %s %s", display, gosmo.QualifiedName(d.Schema, d.TableName), done))
 			}
+			if verb != indexReorganize && (err == nil || cancelled) {
+				a.staleTableChildDetails(sc, verb == indexDisable && !d.OnView, d)
+			}
 		})
 	})
 }

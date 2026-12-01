@@ -87,12 +87,15 @@ type NewIndexDialog struct {
 func NewNewIndexDialog(app *App) *NewIndexDialog {
 	d := &NewIndexDialog{}
 	d.init(app, newObjectConfig[nidxPrefetch]{
-		title:   "New Index",
-		noun:    "Index",
-		pages:   nidxPagesFor(gosmo.IndexTypeNonClustered, false),
-		fetch:   d.fetchPrefetch,
-		build:   d.buildPages,
-		refresh: func(sc *db.ServerConn) { d.app.explorer.ReloadFolders(sc, sameNodeAs(d.node)) },
+		title: "New Index",
+		noun:  "Index",
+		pages: nidxPagesFor(gosmo.IndexTypeNonClustered, false),
+		fetch: d.fetchPrefetch,
+		build: d.buildPages,
+		refresh: func(sc *db.ServerConn) {
+			d.app.explorer.ReloadFolders(sc, sameNodeAs(d.node))
+			d.app.staleTableChildDetails(sc, false, d.node.data)
+		},
 	})
 	return d
 }

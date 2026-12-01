@@ -160,11 +160,19 @@ func (d *PropDialog) show(sc *db.ServerConn, database, title, headerLeft, header
 // its object: a rename, or a state its label or icon carries ("(Disabled)", a
 // job's greyed icon). After a write the folders matching folder are reloaded
 // (ObjectExplorer.ReloadFolders); matching the folder rather than the object
-// survives a rename, and a second one in the same showing.
+// survives a rename, and a second one in the same showing. relatedDetails only
+// invalidates cached Details, without reloading related tree folders.
 func (d *PropDialog) showReloading(sc *db.ServerConn, database, title, headerLeft, headerRight string, pages func() []propPage,
-	folder func(nodeData) bool) {
+	folder func(nodeData) bool, relatedDetails ...func(nodeData) bool) {
 	if d.showWith(sc, database, title, headerLeft, headerRight, pages, nil) {
-		d.onSaved = func() { d.app.explorer.ReloadFolders(sc, folder) }
+		d.onSaved = func() {
+			d.app.explorer.ReloadFolders(sc, folder)
+			for _, match := range relatedDetails {
+				d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
+					return resolveConn(n) == sc && match(n.data)
+				})
+			}
+		}
 	}
 }
 
@@ -377,14 +385,18 @@ func (d *PropDialog) runPageActionOnce(inFlight *bool, fn func(ctx context.Conte
 // goroutine (see runPageAction); current reads the dialog's context again when
 // the result arrives. A result for a showing since closed or reopened is
 // dropped: each showing builds its forms afresh with its own latch, so the rows
-// onDone would fill are no longer on screen.
+// onDone would fill are no longer on screen. after runs before that guard, for
+// write side effects that outlive the showing; it must not access page rows.
 func goPageActionOnce(app *App, what string, inFlight *bool, sessionCtx context.Context, current func() context.Context,
-	fn func(ctx context.Context) error, onDone func(err error)) {
+	fn func(ctx context.Context) error, onDone func(err error), after ...func()) {
 	app.runner().GoOnce(inFlight, what, func() func() {
 		ctx, cancel := context.WithTimeout(sessionCtx, propFetchTimeout)
 		defer cancel()
 		err := fn(ctx)
 		return func() {
+			for _, done := range after {
+				done()
+			}
 			if current() != sessionCtx {
 				return
 			}
@@ -393,10 +405,11 @@ func goPageActionOnce(app *App, what string, inFlight *bool, sessionCtx context.
 	})
 }
 
-// asyncStatusButton returns a button that runs fn via runPageAction, showing
+// asyncStatusButton returns a button that runs fn off the UI goroutine, showing
 // busyText in statusRow while in flight and fn's returned text or "Error: ..." on
-// completion.
-func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.StaticRow, busyText string, fn func(ctx context.Context) (string, error)) *widgets.Button {
+// completion. afterWrite invalidates captured object metadata after a real
+// successful or uncertain cancelled write, even if the showing ended.
+func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.StaticRow, busyText string, fn func(ctx context.Context) (string, error), afterWrite ...func()) *widgets.Button {
 	var inFlight bool
 	return widgets.NewButton(label, func() {
 		if inFlight {
@@ -404,9 +417,11 @@ func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.Static
 		}
 		statusRow.SetValue(busyText)
 		var result string
-		d.runPageActionOnce(&inFlight, func(ctx context.Context) error {
+		var mayHaveWritten bool
+		goPageActionOnce(d.app, "a properties page action", &inFlight, d.ctx, func() context.Context { return d.ctx }, func(ctx context.Context) error {
 			r, err := fn(ctx)
 			result = r
+			mayHaveWritten = !gosmo.Scripting(ctx) && (err == nil || ctx.Err() != nil)
 			return err
 		}, func(err error) {
 			if err != nil {
@@ -414,6 +429,12 @@ func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.Static
 				return
 			}
 			statusRow.SetValue(result)
+		}, func() {
+			if mayHaveWritten {
+				for _, done := range afterWrite {
+					done()
+				}
+			}
 		})
 	})
 }

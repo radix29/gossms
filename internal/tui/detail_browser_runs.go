@@ -92,8 +92,8 @@ func (r *detailRuns) evict(node *explorerNode, token int) {
 func (r *detailRuns) forget(node *explorerNode) { delete(r.pending, node) }
 
 // fetch dispatches to a per-node-type loader. Types worth more than one round
-// trip (NodeServer, NodeDatabases, NodeLogins) show their fast fields first and
-// backfill progressively; the rest go through fetchNodeDetails.
+// trip show their fast fields first and backfill progressively; the rest go
+// through fetchNodeDetails.
 //
 // fetchCtx is the fetch's own, cancelled by detailRuns.stop on supersede; every
 // loader derives each read's timeout from it, never from sc.Server.Context(),
@@ -319,9 +319,26 @@ var detailLoaders = map[NodeType]detailLoader{
 	NodeSQLServerLog:  nodeDetail(errorLogFileDetail),
 	NodeAgentErrorLog: nodeDetail(errorLogFileDetail),
 
-	NodeSystemDatabases:  systemDatabasesDetail,
-	NodeViews:            viewsFolderDetail,
-	NodeStoredProcedures: storedProceduresFolderDetail,
+	NodeSystemDatabases:   systemDatabasesDetail,
+	NodeViews:             viewsFolderDetail,
+	NodeSystemViews:       viewsFolderDetail,
+	NodeStoredProcedures:  storedProceduresFolderDetail,
+	NodeSystemProcedures:  storedProceduresFolderDetail,
+	NodeFunctions:         functionsFolderDetail,
+	NodeSystemFunctions:   functionsFolderDetail,
+	NodeExternalFunctions: functionsFolderDetail,
+	NodeColumns:           columnsFolderDetail,
+	NodeViewColumns:       columnsFolderDetail,
+	NodeKeys:              keysFolderDetail,
+	NodeChecks:            constraintsFolderDetail,
+	NodeIndexes:           indexesFolderDetail,
+	NodeStatistics:        statisticsFolderDetail,
+	NodeTriggers:          triggersFolderDetail,
+	NodeServerRoles:       serverRolesFolderDetail,
+	NodeDatabaseRoles:     databaseRolesFolderDetail,
+	NodeApplicationRoles:  applicationRolesFolderDetail,
+	NodeUsers:             usersFolderDetail,
+	NodeSchemas:           schemasFolderDetail,
 
 	NodePartitionFunction:   nodeDetail(storageSecurityDetail),
 	NodePartitionScheme:     nodeDetail(storageSecurityDetail),
@@ -449,12 +466,19 @@ func systemDatabasesDetail(ctx context.Context, sc *dbconn.ServerConn, node *exp
 	return []string{"Name", "State", "Recovery"}, rows, nil
 }
 
+var moduleFolderColumns = []string{"Name", "Created", "Modified"}
+
 func viewsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
 	dbObj, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
 	if err != nil {
 		return nil, nil, err
 	}
-	views, err := dbObj.Views(ctx, serverFilter(node.data.Filter))
+	list := dbObj.Views
+	system := node.data.Type == NodeSystemViews
+	if system {
+		list = dbObj.SystemViews
+	}
+	views, err := list(ctx, serverFilter(node.data.Filter))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -463,10 +487,10 @@ func viewsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	})
 	rows := make([][]string, 0, len(views))
 	for _, v := range views {
-		rows = append(rows, []string{v.Schema + "." + v.Name, formatSQLDate(v.CreateDate)})
-		*objs = append(*objs, nodeData{Type: NodeView, DBName: node.data.DBName, Schema: v.Schema, Name: v.Name})
+		rows = append(rows, []string{v.Schema + "." + v.Name, formatSQLDate(v.CreateDate), formatSQLDate(v.ModifyDate)})
+		*objs = append(*objs, nodeData{Type: NodeView, DBName: node.data.DBName, Schema: v.Schema, Name: v.Name, IsSystem: system})
 	}
-	return []string{"Name", "Created"}, rows, nil
+	return moduleFolderColumns, rows, nil
 }
 
 func storedProceduresFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
@@ -474,7 +498,12 @@ func storedProceduresFolderDetail(ctx context.Context, sc *dbconn.ServerConn, no
 	if err != nil {
 		return nil, nil, err
 	}
-	procs, err := dbObj.StoredProcedures(ctx, serverFilter(node.data.Filter))
+	list := dbObj.StoredProcedures
+	system := node.data.Type == NodeSystemProcedures
+	if system {
+		list = dbObj.SystemStoredProcedures
+	}
+	procs, err := list(ctx, serverFilter(node.data.Filter))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -484,9 +513,45 @@ func storedProceduresFolderDetail(ctx context.Context, sc *dbconn.ServerConn, no
 	rows := make([][]string, 0, len(procs))
 	for _, p := range procs {
 		rows = append(rows, []string{p.Schema + "." + p.Name, formatSQLDate(p.CreateDate), formatSQLDate(p.ModifyDate)})
-		*objs = append(*objs, nodeData{Type: NodeStoredProcedure, DBName: node.data.DBName, Schema: p.Schema, Name: p.Name})
+		*objs = append(*objs, nodeData{Type: NodeStoredProcedure, DBName: node.data.DBName, Schema: p.Schema, Name: p.Name, IsSystem: system})
 	}
-	return []string{"Name", "Created", "Modified"}, rows, nil
+	return moduleFolderColumns, rows, nil
+}
+
+func functionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	n := node.data
+	dbObj, err := sc.Server.DatabaseByName(ctx, n.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	list := dbObj.UserDefinedFunctions
+	switch n.Type {
+	case NodeSystemFunctions:
+		list = dbObj.SystemFunctions
+	case NodeExternalFunctions:
+		list = dbObj.ExternalFunctions
+	}
+	functions, err := list(ctx, serverFilter(n.Filter))
+	if err != nil {
+		return nil, nil, err
+	}
+	object := func(f *gosmo.UserDefinedFunction) nodeData {
+		return nodeData{
+			Type: NodeFunction, DBName: n.DBName, Schema: f.Schema, Name: f.Name,
+			CreateDate: f.CreateDate, FuncType: f.FuncType, IsSystem: n.Type == NodeSystemFunctions, conn: sc,
+		}
+	}
+	functions = filterObjects(n.Filter, functions, object)
+	rows := make([][]string, 0, len(functions)+1)
+	if n.Type == NodeFunctions {
+		rows = append(rows, []string{"System Functions", "", ""})
+		*objs = append(*objs, nodeData{Type: NodeSystemFunctions, DBName: n.DBName, conn: sc})
+	}
+	for _, f := range functions {
+		rows = append(rows, []string{f.Schema + "." + f.Name, formatSQLDate(f.CreateDate), formatSQLDate(f.ModifyDate)})
+		*objs = append(*objs, object(f))
+	}
+	return moduleFolderColumns, rows, nil
 }
 
 // fetchChildObjectsDetail is the fallback detail view for a node type with

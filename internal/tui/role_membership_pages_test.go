@@ -54,10 +54,10 @@ func membershipResponses() []fakeResponse {
 
 		// The server's roles, its role members, and its logins — same
 		// ordering rule as the database half above.
-		{match: "FROM sys.server_principals r", cols: 5, rows: [][]driver.Value{
-			{"public", int64(0), true, "sa", nil},
-			{"sysadmin", int64(1), true, "sa", jsonNames("appuser", "svcuser")},
-			{"securityadmin", int64(2), true, "sa", nil},
+		{match: "FROM sys.server_principals r", cols: 7, rows: [][]driver.Value{
+			{"public", int64(0), true, "sa", nil, principalEpoch, principalEpoch},
+			{"sysadmin", int64(1), true, "sa", jsonNames("appuser", "svcuser"), principalEpoch, principalEpoch},
+			{"securityadmin", int64(2), true, "sa", nil, principalEpoch, principalEpoch},
 		}},
 		{match: "FROM   sys.server_role_members rm", cols: 2, rows: [][]driver.Value{
 			{"appuser", "SQL_LOGIN"}, {"svcuser", "SQL_LOGIN"},

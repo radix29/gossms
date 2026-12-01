@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,6 +16,427 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 )
+
+func TestConstraintsDetailsShowSelectedColumns(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+		fakeResponse{match: "FROM   sys.check_constraints cc", db: idxDatabase, cols: 6, rows: [][]driver.Value{
+			{"CK_Amount", "([Amount]>(0))", false, "Amount", false, true},
+			{"CK_Table", "([Start]<=[End])", true, "", true, false},
+			{"CK_Hidden", "", false, "Code", false, false},
+		}})
+	node := &explorerNode{data: nodeData{
+		Type: NodeChecks, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+	}}
+	var objects []nodeData
+	headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"CK_Amount", "True", "Amount", "([Amount]>(0))", "True"},
+		{"CK_Table", "False", "", "([Start]<=[End])", "False"},
+		{"CK_Hidden", "True", "Code", "", "False"},
+	}
+	if !slices.Equal(headers, []string{"Name", "Enabled", "Column", "Definition", "Not for Replication"}) ||
+		!slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
+		t.Fatalf("constraints = %v, %v, %v", headers, rows, objects)
+	}
+	for i, o := range objects {
+		if o.Type != NodeCheck || o.Name != want[i][0] || o.DBName != idxDatabase ||
+			o.Schema != idxSchema || o.TableName != idxTable {
+			t.Errorf("constraint identity was lost: %+v", o)
+		}
+	}
+	node.data.Filter = nameFilter("Amount")
+	objects = nil
+	_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+	if err != nil || len(rows) != 1 || !slices.Equal(rows[0], want[0]) ||
+		len(objects) != 1 || objects[0].Name != "CK_Amount" {
+		t.Fatalf("filtered constraints = %v, %v, %v", rows, objects, err)
+	}
+	if len(inst.Reads("FROM   sys.check_constraints cc")) != 2 {
+		t.Fatal("constraints must use one collection read per fetch")
+	}
+}
+
+func TestIndexesDetailsShowSelectedColumns(t *testing.T) {
+	for _, onView := range []bool{false, true} {
+		t.Run(fmt.Sprintf("view=%v", onView), func(t *testing.T) {
+			first := idxListResp("IX_First", 1, plainIndex())
+			selectedOpts := plainIndex()
+			selectedOpts.unique, selectedOpts.hypothetical = true, true
+			selectedOpts.filter = "([Amount]>(0))"
+			selected := idxListResp("IX_Selected", 2, selectedOpts)
+			selected.rows[0][6] = true
+			columnstoreOpts := plainIndex()
+			columnstoreOpts.typeDesc = "CLUSTERED COLUMNSTORE"
+			columnstore := idxListResp("IX_Columnstore", 3, columnstoreOpts)
+			hidden := idxListResp("IX_Hidden", 4, plainIndex())
+			hidden.rows[0][9] = nil
+			first.rows = append(first.rows, selected.rows[0], columnstore.rows[0], hidden.rows[0])
+			sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(), idxViewResp(), first,
+				idxColumnsResp(
+					[]driver.Value{int64(1), "ID", false, false},
+					[]driver.Value{int64(2), "TenantID", false, false},
+					[]driver.Value{int64(2), "Code", true, false},
+					[]driver.Value{int64(2), "Title", false, true},
+					[]driver.Value{int64(2), "Amount", false, true},
+					[]driver.Value{int64(3), "OrderDate", false, true},
+					[]driver.Value{int64(4), "ID", false, false},
+				))
+			name := idxTable
+			if onView {
+				name = idxView
+			}
+			node := &explorerNode{data: nodeData{
+				Type: NodeIndexes, DBName: idxDatabase, Schema: idxSchema, Name: name, OnView: onView, conn: sc,
+			}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := [][]string{
+				{"IX_First", "Nonclustered", "False", "True", "ID", "", ""},
+				{"IX_Selected", "Nonclustered", "True", "False", "TenantID, Code", "Title, Amount", "([Amount]>(0))"},
+				{"IX_Columnstore", "Clustered columnstore", "False", "True", "", "OrderDate", ""},
+				{"IX_Hidden", "Nonclustered", "False", "True", "ID", "", "N/A"},
+			}
+			if !slices.Equal(headers, []string{"Name", "Type", "Unique", "Enabled", "Key Columns", "Included Columns", "Filter"}) ||
+				!slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
+				t.Fatalf("indexes = %v, %v, %v", headers, rows, objects)
+			}
+			for i, o := range objects {
+				if o.Type != NodeIndex || o.Name != want[i][0] || o.DBName != idxDatabase ||
+					o.Schema != idxSchema || o.TableName != name || o.OnView != onView ||
+					o.IsEnabled != (i != 1) || o.IsHypothetical != (i == 1) {
+					t.Errorf("index identity or state was lost: %+v", o)
+				}
+			}
+			if objects[2].IndexType != gosmo.IndexTypeClusteredColumnStore {
+				t.Errorf("columnstore index type was lost: %+v", objects[2])
+			}
+			node.data.Filter = nameFilter("Selected")
+			objects = nil
+			_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil || len(rows) != 1 || !slices.Equal(rows[0], want[1]) ||
+				len(objects) != 1 || objects[0].Name != "IX_Selected" {
+				t.Fatalf("filtered indexes = %v, %v, %v", rows, objects, err)
+			}
+			if len(inst.Reads("FROM   sys.indexes i")) != 2 || len(inst.Reads("ic.key_ordinal")) != 2 {
+				t.Fatal("index columns must be bulk-loaded, not read per index")
+			}
+		})
+	}
+}
+
+func TestTriggersDetailsShowSelectedColumns(t *testing.T) {
+	for _, name := range []string{idxTable, idxView} {
+		t.Run(name, func(t *testing.T) {
+			sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5),
+				fakeResponse{match: "FROM   sys.triggers tr", db: idxDatabase, cols: 5, rows: [][]driver.Value{
+					{"TR_First", name, idxSchema, false, nil},
+					{"TR_Selected", name, idxSchema, true, `[{"v":"UPDATE"},{"v":"DELETE"}]`},
+				}})
+			node := &explorerNode{data: nodeData{
+				Type: NodeTriggers, DBName: idxDatabase, Schema: idxSchema, Name: name, conn: sc,
+			}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := [][]string{{"TR_First", "True", ""}, {"TR_Selected", "False", "UPDATE, DELETE"}}
+			if !slices.Equal(headers, []string{"Name", "Enabled", "Events"}) ||
+				!slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
+				t.Fatalf("triggers = %v, %v, %v", headers, rows, objects)
+			}
+			for i, o := range objects {
+				if o.Type != NodeTrigger || o.Name != want[i][0] || o.DBName != idxDatabase ||
+					o.Schema != idxSchema || o.TableName != name || o.IsEnabled != (i == 0) {
+					t.Errorf("trigger identity or state was lost: %+v", o)
+				}
+			}
+			if args, ok := inst.ReadArgs("tr.parent_id = OBJECT_ID(@p1)"); !ok || len(args) != 1 ||
+				args[0] != gosmo.QualifiedName(idxSchema, name) {
+				t.Fatalf("triggers read the wrong owning table/view: %v", args)
+			}
+			node.data.Filter = nameFilter("Selected")
+			objects = nil
+			_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil || len(rows) != 1 || !slices.Equal(rows[0], want[1]) ||
+				len(objects) != 1 || objects[0].Name != "TR_Selected" {
+				t.Fatalf("filtered triggers = %v, %v, %v", rows, objects, err)
+			}
+			if len(inst.Reads("FROM   sys.triggers tr")) != 2 {
+				t.Fatal("triggers must use one collection read per fetch")
+			}
+		})
+	}
+}
+
+func TestTableFolderDetailsDoNotHideCatalogErrors(t *testing.T) {
+	refused := errors.New("object metadata access refused")
+	for _, tc := range []struct {
+		folder NodeType
+		match  string
+	}{
+		{NodeChecks, "FROM   sys.check_constraints cc"},
+		{NodeIndexes, "FROM   sys.indexes i"},
+		{NodeIndexes, "ic.key_ordinal"},
+		{NodeTriggers, "FROM   sys.triggers tr"},
+	} {
+		t.Run(tc.match, func(t *testing.T) {
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+				fakeResponse{match: tc.match, db: idxDatabase, err: refused}, idxListResp("IX_First", 1, plainIndex()))
+			node := &explorerNode{data: nodeData{
+				Type: tc.folder, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+			}}
+			var objects []nodeData
+			_, _, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if !errors.Is(err, refused) {
+				t.Fatalf("error = %v, want the actual catalog failure", err)
+			}
+		})
+	}
+}
+
+func TestSecurityFolderDetailsShowAvailableMetadata(t *testing.T) {
+	date := formatSQLDate(principalEpoch)
+	dbRoles := principalsResponse(databaseRoleResponses()[2])
+	dbRoles.match = "WHERE  dp.type IN ('R')"
+	users := databaseUsersResponse()
+	users.rows[2][8] = "reporting_login"
+	for _, tc := range []struct {
+		name      string
+		folder    NodeType
+		leaf      NodeType
+		target    string
+		responses []fakeResponse
+		headers   []string
+		row       []string
+		system    bool
+		schema    string
+		read      string
+	}{
+		{"server roles", NodeServerRoles, NodeServerRole, "sysadmin", serverRoleResponses(),
+			[]string{"Name", "Type", "Owner", "Members", "Created", "Modified"},
+			[]string{"sysadmin", "Fixed", "sa", "0", date, date}, true, "", "FROM sys.server_principals r"},
+		{"server user role", NodeServerRoles, NodeServerRole, principalSrvRole, serverRoleResponses(),
+			[]string{"Name", "Type", "Owner", "Members", "Created", "Modified"},
+			[]string{principalSrvRole, "User-defined", "sa", "1", date, date}, false, "", "FROM sys.server_principals r"},
+		{"database roles", NodeDatabaseRoles, NodeDatabaseRole, "public", []fakeResponse{dbRoles},
+			[]string{"Name", "Type", "Owner", "Members", "Created", "Modified"},
+			[]string{"public", "Public", "dbo", "N/A", date, date}, true, "", "WHERE  dp.type IN ('R')"},
+		{"database user role", NodeDatabaseRoles, NodeDatabaseRole, principalRole, []fakeResponse{dbRoles},
+			[]string{"Name", "Type", "Owner", "Members", "Created", "Modified"},
+			[]string{principalRole, "User-defined", "dbo", "1", date, date}, false, "", "WHERE  dp.type IN ('R')"},
+		{"users", NodeUsers, NodeUser, "reporting", []fakeResponse{users},
+			[]string{"Name", "Type", "Authentication", "Login", "Default Schema", "Created", "Modified"},
+			[]string{"reporting", "SQL_USER", "INSTANCE", "reporting_login", "dbo", date, date}, false, "", usersListRead},
+		{"schemas", NodeSchemas, NodeSchema, "dbo", databaseSchemaResponses(),
+			[]string{"Name", "Owner", "System"}, []string{"dbo", "dbo", "False"}, true, "dbo", "FROM   sys.schemas s"},
+		{"application roles", NodeApplicationRoles, NodeApplicationRole, principalAppRoleOwner, []fakeResponse{databaseApplicationRolesResponse()},
+			[]string{"Name", "Default Schema", "Created", "Modified"},
+			[]string{principalAppRoleOwner, "dbo", date, date}, false, "", "WHERE  type = 'A'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := append([]fakeResponse{dbByNameResp(idxDatabase, 5)}, tc.responses...)
+			sc, inst := newGConn(t, responses...)
+			dbName := idxDatabase
+			if tc.folder == NodeServerRoles {
+				dbName = ""
+			}
+			node := &explorerNode{data: nodeData{Type: tc.folder, DBName: dbName, conn: sc}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(headers, tc.headers) || len(rows) != len(objects) {
+				t.Fatalf("headers = %v, rows = %d, objects = %d", headers, len(rows), len(objects))
+			}
+			selected := slices.IndexFunc(objects, func(o nodeData) bool { return o.Name == tc.target })
+			if selected < 0 || !slices.Equal(rows[selected], tc.row) {
+				t.Fatalf("details = %v, want %v", rows, tc.row)
+			}
+			o := objects[selected]
+			if o.Type != tc.leaf || o.DBName != dbName || o.Schema != tc.schema || o.IsSystem != tc.system {
+				t.Errorf("selected object lost its identity or built-in flag: %+v", o)
+			}
+			node.data.Filter = nameFilter(tc.target)
+			objects = nil
+			_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil || len(rows) != 1 || !slices.Equal(rows[0], tc.row) ||
+				len(objects) != 1 || objects[0].Name != tc.target {
+				t.Fatalf("filtered details = %v, %v, %v", rows, objects, err)
+			}
+			if reads := inst.Reads(tc.read); len(reads) != 2 {
+				t.Fatalf("listing made extra per-object reads: %v", reads)
+			}
+		})
+	}
+}
+
+func TestSecurityFolderDetailsDoNotHideCatalogErrors(t *testing.T) {
+	refused := errors.New("principal metadata access refused")
+	for _, tc := range []struct {
+		folder NodeType
+		match  string
+	}{
+		{NodeServerRoles, "FROM sys.server_principals r"},
+		{NodeDatabaseRoles, "WHERE  dp.type IN ('R')"},
+		{NodeUsers, usersListRead},
+		{NodeSchemas, "FROM   sys.schemas s"},
+		{NodeApplicationRoles, "WHERE  type = 'A'"},
+	} {
+		t.Run(nodeKinds[tc.folder].name, func(t *testing.T) {
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), fakeResponse{match: tc.match, err: refused})
+			node := &explorerNode{data: nodeData{Type: tc.folder, DBName: idxDatabase, conn: sc}}
+			var objects []nodeData
+			_, _, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if !errors.Is(err, refused) {
+				t.Fatalf("error = %v, want the actual catalog failure", err)
+			}
+		})
+	}
+}
+
+func TestDetailsKeepObjectsWithHiddenRelatedMetadata(t *testing.T) {
+	role := fakeResponse{match: "FROM   sys.database_principals r", cols: 5,
+		rows: [][]driver.Value{{"readers", int64(20), false, nil, nil}}}
+	principals := principalsResponse(role)
+	principals.match = "WHERE  dp.type IN ('R')"
+	for _, tc := range []struct {
+		name      string
+		folder    NodeType
+		responses []fakeResponse
+		want      []string
+	}{
+		{"role owner", NodeDatabaseRoles, []fakeResponse{principals, role},
+			[]string{"readers", "User-defined", "", "0", formatSQLDate(principalEpoch), formatSQLDate(principalEpoch)}},
+		{"schema owner", NodeSchemas, []fakeResponse{{
+			match: "FROM   sys.schemas s", cols: 3,
+			rows: [][]driver.Value{{"sales", int64(5), nil}},
+		}}, []string{"sales", "", "False"}},
+		{"foreign key reference", NodeKeys, []fakeResponse{
+			idxTableResp(), {match: "FROM   sys.indexes i", cols: 39},
+			{match: "FROM   sys.foreign_keys fk", cols: 10, rows: [][]driver.Value{
+				{"FK_parent", true, true, false, "NO_ACTION", "NO_ACTION", nil, nil, `[{"v":"parent_id"}]`, nil},
+			}},
+		}, []string{"FK_parent", "Foreign Key", "False", "parent_id", "N/A"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConn(t, append([]fakeResponse{dbByNameResp(idxDatabase, 5)}, tc.responses...)...)
+			node := &explorerNode{data: nodeData{
+				Type: tc.folder, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+			}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil || len(rows) != 1 || !slices.Equal(rows[0], tc.want) || len(objects) != 1 {
+				t.Fatalf("details lost visible object: %v, %v, %v", rows, objects, err)
+			}
+			children, err := childLoaders[tc.folder](loaderCtx{ctx: t.Context(), sc: sc}, node)
+			if err != nil || len(children) != 1 || children[0].data.key() != objects[0].key() {
+				t.Fatalf("tree and details disagree: %v, %v, %v", children, objects, err)
+			}
+			a, pane, folder := drillTree(t, objects, false)
+			folder.data = node.data
+			a.explorer.SetChildren(folder, children)
+			pane.showRows(headers, rows, objects)
+			doubleClickRow(pane, 0)
+			if a.explorer.Selected() != children[0] {
+				t.Fatal("double-click did not reach the visible object")
+			}
+			if len(inst.Reads("DBCC")) != 0 {
+				t.Fatal("metadata visibility handling added a DBCC read")
+			}
+		})
+	}
+}
+
+func TestKeysDetailsShowKindEnabledColumnsAndReference(t *testing.T) {
+	pkOpts := plainIndex()
+	pkOpts.primaryKey, pkOpts.unique = true, true
+	pk := idxListResp("PK_Orders", 1, pkOpts)
+	uqOpts := plainIndex()
+	uqOpts.uniqueConstraint, uqOpts.unique = true, true
+	uq := idxListResp("UQ_Orders_Code", 2, uqOpts)
+	uq.rows[0][6] = true
+	ixOpts := plainIndex()
+	ixOpts.unique = true
+	ix := idxListResp("IX_Orders_Lookup", 3, ixOpts)
+	pk.rows = [][]driver.Value{ix.rows[0], pk.rows[0], uq.rows[0]}
+	sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(), pk,
+		idxColumnsResp(
+			[]driver.Value{int64(1), "TenantID", false, false},
+			[]driver.Value{int64(1), "OrderID", true, false},
+			[]driver.Value{int64(2), "Code", false, false},
+			[]driver.Value{int64(3), "Lookup", false, false},
+		),
+		fakeResponse{match: "FROM   sys.foreign_keys fk", db: idxDatabase, cols: 10, rows: [][]driver.Value{
+			{"FK_Orders_Customers", false, false, false, "NO_ACTION", "NO_ACTION",
+				"crm", "Customers", `[{"v":"TenantID"},{"v":"CustomerID"}]`, `[{"v":"TenantID"},{"v":"ID"}]`},
+			{"FK_Orders_Parent", true, true, false, "NO_ACTION", "NO_ACTION",
+				idxSchema, idxTable, `[{"v":"ParentID"}]`, `[{"v":"OrderID"}]`},
+		}})
+	node := &explorerNode{data: nodeData{
+		Type: NodeKeys, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+	}}
+	var objects []nodeData
+	headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(headers, []string{"Name", "Type", "Enabled", "Columns", "Referenced Table"}) {
+		t.Fatalf("headers = %v", headers)
+	}
+	want := [][]string{
+		{"PK_Orders", "Primary Key", "True", "TenantID, OrderID", ""},
+		{"UQ_Orders_Code", "Unique", "False", "Code", ""},
+		{"FK_Orders_Customers", "Foreign Key", "True", "TenantID, CustomerID", "crm.Customers"},
+		{"FK_Orders_Parent", "Foreign Key", "False", "ParentID", "sales.Orders"},
+	}
+	if !slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
+		t.Fatalf("details = %v with %d objects, want %v", rows, len(objects), want)
+	}
+	for i, o := range objects {
+		wantType := NodeKey
+		if i >= 2 {
+			wantType = NodeForeignKey
+		}
+		if o.Name != want[i][0] || o.Type != wantType || o.TableName != idxTable ||
+			o.Schema != idxSchema || o.DBName != idxDatabase || o.IsPrimaryKey != (i == 0) {
+			t.Errorf("row %d lost its key identity: %+v", i, o)
+		}
+	}
+	node.data.Filter = nameFilter("Customers")
+	objects = nil
+	_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+	if err != nil || len(rows) != 1 || !slices.Equal(rows[0], want[2]) ||
+		len(objects) != 1 || objects[0].Name != "FK_Orders_Customers" {
+		t.Fatalf("filtered keys = %v, %v, %v", rows, objects, err)
+	}
+}
+
+func TestKeysDetailsDoNotHideCatalogErrors(t *testing.T) {
+	refused := errors.New("key metadata access refused")
+	for _, match := range []string{"FROM   sys.indexes i", "FROM   sys.foreign_keys fk"} {
+		t.Run(match, func(t *testing.T) {
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+				fakeResponse{match: match, db: idxDatabase, err: refused},
+				fakeResponse{match: "FROM   sys.indexes i", db: idxDatabase, cols: 39})
+			node := &explorerNode{data: nodeData{
+				Type: NodeKeys, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+			}}
+			var objects []nodeData
+			_, _, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if !errors.Is(err, refused) {
+				t.Fatalf("error = %v, want the actual catalog failure", err)
+			}
+		})
+	}
+}
 
 // newConnectedNode builds a standalone explorerNode of an unhandled type
 // (falls to fetchNodeDetails' fallback, which never touches sc.Server)

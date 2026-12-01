@@ -12,13 +12,159 @@ import (
 )
 
 // detail_browser_security.go is the Detail Browser's view of the server-level
-// Security families that are not logins — Credentials, Cryptographic
-// Providers, Audits and Server Audit Specifications — plus a database's own
-// Audit Specifications, Scoped Credentials, Certificates and asymmetric and
-// symmetric keys, which share their rendering.
+// Security families that are not logins, plus a database's users, roles,
+// schemas, audit specifications, credentials and keys.
 // The Logins folder has its own progressive loader
-// (detail_browser_logins.go); everything here answers from a single round
-// trip.
+// (detail_browser_logins.go). Listings use collection reads, not per-object
+// lookups.
+
+var roleFolderColumns = []string{"Name", "Type", "Owner", "Members", "Created", "Modified"}
+
+// principalDetailDependents names cross-folder metadata changed by a principal
+// write. Its own listing is refreshed by the caller's existing tree reload.
+func principalDetailDependents(source nodeData) func(nodeData) bool {
+	switch source.Type {
+	case NodeLogin, NodeLogins:
+		return func(n nodeData) bool {
+			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers
+		}
+	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
+		return folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas)
+	case NodeDatabaseRole, NodeDatabaseRoles:
+		return folderOf(source.DBName, NodeSchemas)
+	}
+	return nil
+}
+
+func (a *App) stalePrincipalDetails(sc *dbconn.ServerConn, source nodeData) {
+	match := principalDetailDependents(source)
+	if match == nil {
+		return
+	}
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		return resolveConn(n) == sc && match(n.data)
+	})
+}
+
+func roleFolderRow(name, owner string, fixed bool, members []string, created, modified time.Time) []string {
+	kind, count := "User-defined", strconv.Itoa(len(members))
+	if fixed {
+		kind = "Fixed"
+	}
+	if name == publicRoleName {
+		kind, count = "Public", "N/A"
+	}
+	return []string{name, kind, owner, count, formatSQLDate(created), formatSQLDate(modified)}
+}
+
+func serverRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	roles, err := sc.Server.ServerRoles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	roles = filterObjects(node.data.Filter, roles, func(r *gosmo.ServerRole) nodeData {
+		return nodeData{Name: r.Name}
+	})
+	rows := make([][]string, 0, len(roles))
+	for _, r := range roles {
+		rows = append(rows, roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate))
+		*objs = append(*objs, nodeData{Type: NodeServerRole, Name: r.Name, IsSystem: isSystemServerRole(r), conn: sc})
+	}
+	return roleFolderColumns, rows, nil
+}
+
+func databaseRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	d, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	principals, err := d.Principals(ctx, gosmo.PrincipalKindRole)
+	if err != nil {
+		return nil, nil, err
+	}
+	roles := filterObjects(node.data.Filter, principals.Roles, func(r *gosmo.DatabaseRole) nodeData {
+		return nodeData{Name: r.Name}
+	})
+	rows := make([][]string, 0, len(roles))
+	for _, r := range roles {
+		rows = append(rows, roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate))
+		*objs = append(*objs, nodeData{
+			Type: NodeDatabaseRole, DBName: node.data.DBName, Name: r.Name, IsSystem: isSystemDatabaseRole(r), conn: sc,
+		})
+	}
+	return roleFolderColumns, rows, nil
+}
+
+func usersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	d, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	users, err := d.Users(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	users = filterObjects(node.data.Filter, users, func(u *gosmo.User) nodeData {
+		return nodeData{Name: u.Name}
+	})
+	rows := make([][]string, 0, len(users))
+	for _, u := range users {
+		rows = append(rows, []string{
+			u.Name, string(u.UserType), u.AuthType, u.LoginName, u.DefaultSchema,
+			formatSQLDate(u.CreateDate), formatSQLDate(u.ModifyDate),
+		})
+		*objs = append(*objs, nodeData{
+			Type: NodeUser, DBName: node.data.DBName, Name: u.Name, IsSystem: isSystemUser(u.Name), conn: sc,
+		})
+	}
+	return []string{"Name", "Type", "Authentication", "Login", "Default Schema", "Created", "Modified"}, rows, nil
+}
+
+func schemasFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	d, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	schemas, err := d.Schemas(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	schemas = filterObjects(node.data.Filter, schemas, func(s *gosmo.Schema) nodeData {
+		return nodeData{Name: s.Name}
+	})
+	rows := make([][]string, 0, len(schemas))
+	for _, s := range schemas {
+		rows = append(rows, []string{s.Name, s.Owner, boolStr(s.IsSystem())})
+		*objs = append(*objs, nodeData{
+			Type: NodeSchema, DBName: node.data.DBName, Schema: s.Name, Name: s.Name, IsSystem: isFixedSchema(s.Name), conn: sc,
+		})
+	}
+	return []string{"Name", "Owner", "System"}, rows, nil
+}
+
+func applicationRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	d, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	roles, err := d.ApplicationRoles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows := make([][]string, 0, len(roles))
+	if len(roles) == 0 && applicationRolesNeedVisibilityNote(loaderCtx{ctx: ctx, sc: sc}, node.data.DBName) {
+		rows = append(rows, []string{applicationRolesNotVisibleLabel, "", "", ""})
+		*objs = append(*objs, nodeData{Type: NodeError, DBName: node.data.DBName, conn: sc})
+	}
+	roles = filterObjects(node.data.Filter, roles, func(r *gosmo.ApplicationRole) nodeData {
+		return nodeData{Name: r.Name}
+	})
+	for _, r := range roles {
+		rows = append(rows, []string{r.Name, r.DefaultSchema, formatSQLDate(r.CreateDate), formatSQLDate(r.ModifyDate)})
+		*objs = append(*objs, nodeData{Type: NodeApplicationRole, DBName: node.data.DBName, Name: r.Name, conn: sc})
+	}
+	return []string{"Name", "Default Schema", "Created", "Modified"}, rows, nil
+}
 
 // credentialsFolderDetail lists every server-level credential. It reads gosmo
 // independently of the tree, so the folder's filter is applied here too — over

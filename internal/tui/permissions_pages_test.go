@@ -329,9 +329,9 @@ func loginListResponse() fakeResponse {
 }
 
 func serverRoleListResponse() fakeResponse {
-	return fakeResponse{match: "WHERE r.type = 'R'", cols: 5, rows: [][]driver.Value{
-		{"reportrole", int64(10), false, "sa", nil},
-		{"sysadmin", int64(3), true, "sa", nil},
+	return fakeResponse{match: "WHERE r.type = 'R'", cols: 7, rows: [][]driver.Value{
+		{"reportrole", int64(10), false, "sa", nil, time.Time{}, time.Time{}},
+		{"sysadmin", int64(3), true, "sa", nil, time.Time{}, time.Time{}},
 	}}
 }
 

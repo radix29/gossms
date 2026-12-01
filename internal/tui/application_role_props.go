@@ -137,5 +137,5 @@ func pageApplicationRoleGeneral(sc *db.ServerConn, dbName string, roleName *stri
 func (a *App) showApplicationRolePropertiesFor(sc *db.ServerConn, dbName, roleName string) {
 	a.propDialog().showReloading(sc, dbName, "Application Role Properties", "Role: "+roleName, "Database: "+dbName,
 		func() []propPage { return applicationRolePropPages(a.propDialog(), sc, dbName, roleName) },
-		folderOf(dbName, NodeApplicationRoles))
+		folderOf(dbName, NodeApplicationRoles), principalDetailDependents(nodeData{Type: NodeApplicationRole, DBName: dbName}))
 }

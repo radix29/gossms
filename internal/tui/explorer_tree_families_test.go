@@ -298,7 +298,8 @@ func TestFabricDWExternalFunctionsUseTheFunctionListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cols, []string{"Name"}) || len(rows) != 1 || rows[0][0] != want[0] ||
+	if !slices.Equal(cols, []string{"Name", "Created", "Modified"}) || len(rows) != 1 ||
+		!slices.Equal(rows[0], []string{want[0], formatSQLDate(treeFamilyCreated), formatSQLDate(treeFamilyCreated)}) ||
 		len(objs) != 1 || objs[0] != filtered[0].data {
 		t.Fatalf("filtered external function details = %v %v, objects = %+v", cols, rows, objs)
 	}

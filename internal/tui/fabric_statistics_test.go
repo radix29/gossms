@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,161 @@ func TestFabricDWStatisticsFolderAndGeneral(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStatisticsFolderCatalogMetadata(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, onView := range []bool{false, true} {
+			t.Run(fmt.Sprintf("fabric=%v/view=%v", fabric, onView), func(t *testing.T) {
+				response := fabricStatisticResponse(fabric, false)
+				missing := append([]driver.Value(nil), response.rows[0]...)
+				missing[0], missing[6] = "ST_Missing", nil
+				for _, i := range []int{7, 8, 9, 10, 13} {
+					missing[i] = nil
+				}
+				empty := append([]driver.Value(nil), response.rows[0]...)
+				empty[0], empty[7], empty[8] = "ST_Empty", int64(0), int64(0)
+				response.rows = [][]driver.Value{empty, response.rows[0], missing, response.rows[1]}
+				if fabric {
+					missing[2], missing[3] = true, false
+				}
+				name := idxTable
+				if onView {
+					name = idxView
+				}
+				sc, inst := newGConnFabric(t, fabric,
+					dbByNameResp(idxDatabase, 5), idxTableResp(), idxViewResp(), response)
+				node := &explorerNode{data: nodeData{
+					Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: name,
+					OnView: onView, conn: sc,
+				}}
+				var objects []nodeData
+				headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantHeaders := []string{"Name", "Rows", "Sampling Rate", "Last Updated"}
+				want := [][]string{
+					{"ST_Empty", "0", "N/A", "2026-10-22 08:00:00"},
+					{"ST_First", "100", "50.0 %", "2026-10-22 08:00:00"},
+					{"ST_Missing", "N/A", "N/A", "N/A"},
+					{"ST_Selected", "100", "50.0 %", "2026-10-22 08:00:00"},
+				}
+				if fabric {
+					wantHeaders = []string{"Name", "Auto Created", "User Created", "Last Updated"}
+					for i, row := range want {
+						row[1], row[2] = "False", "True"
+						if i == 2 {
+							row[1], row[2] = "True", "False"
+						}
+					}
+				}
+				if !reflect.DeepEqual(headers, wantHeaders) {
+					t.Fatalf("headers = %v, want %v", headers, wantHeaders)
+				}
+				if !reflect.DeepEqual(rows, want) {
+					t.Fatalf("rows = %v, want %v", rows, want)
+				}
+				if len(objects) != len(want) {
+					t.Fatalf("row objects = %d, want %d", len(objects), len(want))
+				}
+				for i, object := range objects {
+					if object.Type != NodeStatistic || object.Name != want[i][0] ||
+						object.TableName != name || object.OnView != onView ||
+						object.DBName != idxDatabase || object.Schema != idxSchema {
+						t.Errorf("row %d lost statistic identity: %+v", i, object)
+					}
+				}
+				node.data.Filter = nameFilter("Selected")
+				objects = nil
+				_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
+				if err != nil || len(rows) != 1 || !reflect.DeepEqual(rows[0], want[3]) ||
+					len(objects) != 1 || objects[0].Name != "ST_Selected" {
+					t.Fatalf("filtered details = %v, %v, %v", rows, objects, err)
+				}
+				if len(inst.Reads("DBCC SHOW_STATISTICS")) != 0 {
+					t.Fatal("the catalog stage must not wait for per-statistic header reads")
+				}
+			})
+		}
+	}
+}
+
+func TestStatisticsFolderDetailsPreserveCatalogErrors(t *testing.T) {
+	refused := errors.New("statistics access refused")
+	sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+		fakeResponse{match: "FROM   sys.stats s", db: idxDatabase, err: refused})
+	node := &explorerNode{data: nodeData{
+		Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+	}}
+	var objects []nodeData
+	_, _, err := statisticsFolderDetail(t.Context(), sc, node, &objects)
+	if !errors.Is(err, refused) {
+		t.Fatalf("error = %v, want the actual catalog failure", err)
+	}
+}
+
+func TestStatisticsFolderDetailsUseOnlyCatalogReads(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, onView := range []bool{false, true} {
+			t.Run(fmt.Sprintf("fabric=%v/view=%v", fabric, onView), func(t *testing.T) {
+				sc, inst := newGConnFabric(t, fabric,
+					dbByNameResp(idxDatabase, 5), idxTableResp(), idxViewResp(),
+					fabricStatisticResponse(fabric, false),
+					fakeResponse{match: "DBCC SHOW_STATISTICS", err: errors.New("folder must not read headers")})
+				a := newTestApp()
+				a.detailBrowser = a.newDetailBrowser()
+				db := a.detailBrowser
+				name := idxTable
+				if onView {
+					name = idxView
+				}
+				folder := &explorerNode{label: "Statistics", data: nodeData{
+					Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: name, OnView: onView, conn: sc,
+				}}
+				db.ShowNodeDetails(a, folder)
+				drainUntil(t, a, func() bool { _, ok := db.cache[folder]; return ok }, "the statistics catalog")
+				result := db.cache[folder]
+				want := [][]string{
+					{"ST_First", "100", "50.0 %", "2026-10-22 08:00:00"},
+					{"ST_Selected", "100", "50.0 %", "2026-10-22 08:00:00"},
+				}
+				if fabric {
+					for _, row := range want {
+						row[1], row[2] = "False", "True"
+					}
+				}
+				if result.err != nil || !reflect.DeepEqual(result.rows, want) {
+					t.Fatalf("statistics details = %v, %v; want %v", result.rows, result.err, want)
+				}
+				db.sortByColumn(0)
+				for i := range want {
+					row := db.grid.Row(i)
+					obj := db.rowObjs[i]
+					if obj.Type != NodeStatistic || obj.Name != row[0] || obj.TableName != name ||
+						obj.OnView != onView || obj.DBName != idxDatabase || obj.Schema != idxSchema {
+						t.Fatalf("sort lost statistic identity: %v, %+v", row, obj)
+					}
+				}
+				db.ShowNodeDetails(a, folder)
+				if len(inst.Reads("FROM   sys.stats s")) != 1 {
+					t.Fatal("reselection bypassed the completed folder cache")
+				}
+				folder.data.Filter = nameFilter("Selected")
+				db.RefreshCurrent(a)
+				drainUntil(t, a, func() bool { _, ok := db.cache[folder]; return ok }, "the filtered statistics refresh")
+				filtered := db.cache[folder]
+				if filtered.err != nil || !reflect.DeepEqual(filtered.rows, want[1:]) ||
+					len(filtered.objs) != 1 || filtered.objs[0].Name != "ST_Selected" {
+					t.Fatalf("filtered statistics = %+v", filtered)
+				}
+				if len(inst.Reads("DBCC SHOW_STATISTICS")) != 0 ||
+					len(inst.Reads("FROM   sys.stats s")) != 2 {
+					t.Fatal("statistics folder added per-statistic reads")
+				}
+			})
+		}
 	}
 }
 
