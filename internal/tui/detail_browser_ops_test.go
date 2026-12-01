@@ -232,6 +232,10 @@ func TestTheDetailPaneStillDeletesOnePrincipal(t *testing.T) {
 		{Type: NodeLogin, Name: "app_reader"},
 		{Type: NodeLogin, Name: "app_writer"},
 	})
+	a.detailBrowser = pane
+	roles := &explorerNode{data: nodeData{Type: NodeServerRoles, conn: sc}}
+	other := &explorerNode{data: nodeData{Type: NodeServerRoles, conn: &db.ServerConn{}}}
+	pane.cache[roles], pane.cache[other] = &detailResult{}, &detailResult{}
 	selectPaneRows(pane, 1, 1)
 
 	label, enabled, _, run := paneDeleteItem(t, a, pane)
@@ -248,6 +252,12 @@ func TestTheDetailPaneStillDeletesOnePrincipal(t *testing.T) {
 	}
 	if strings.Contains(joined, "app_reader") {
 		t.Errorf("the unselected login was dropped too:\n%s", joined)
+	}
+	if _, cached := pane.cache[roles]; cached {
+		t.Error("server role Members still cached after deleting a login")
+	}
+	if _, cached := pane.cache[other]; !cached {
+		t.Error("deleting a login invalidated another connection")
 	}
 }
 
@@ -359,6 +369,46 @@ func TestRowObjectsThatDoNotLineUpAreDropped(t *testing.T) {
 	}
 	if items := a.detailMenuItems(pane); items != nil {
 		t.Error("Delete was offered over a mapping that does not line up with the rows")
+	}
+}
+
+func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
+	a := newTestApp()
+	sc, inst := opTestConn(t)
+	objs := []nodeData{
+		{Type: NodeKey, DBName: "appdb", Schema: "sales", TableName: "Orders", Name: "PK_Orders"},
+		{Type: NodeForeignKey, DBName: "appdb", Schema: "sales", TableName: "Orders", Name: "FK_Self"},
+	}
+	pane := newOpsPane(a, sc, objs)
+	a.detailBrowser = pane
+	pane.currentNode.data.Type, pane.currentNode.data.Schema, pane.currentNode.data.Name = NodeKeys, "sales", "Orders"
+	pane.applyResult(&detailResult{cols: []string{"Name"}, rows: [][]string{{"PK_Orders"}, {"FK_Self"}}, objs: objs})
+	clickHeader(pane, 0)
+	selectPaneRows(pane, 0, 1)
+	if selected := pane.selectedRowObjects(); len(selected) != 2 || selected[0].Type != NodeForeignKey {
+		t.Fatalf("the sorted selection did not put the foreign key first: %+v", selected)
+	}
+	var related []*explorerNode
+	for _, typ := range []NodeType{NodeIndexes, NodeStatistics, NodeColumns} {
+		n := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Schema: "sales", Name: "Orders", conn: sc}}
+		pane.cache[n] = &detailResult{}
+		related = append(related, n)
+	}
+	_, enabled, note, run := paneDeleteItem(t, a, pane)
+	if !enabled {
+		t.Fatalf("the mixed key delete was refused: %s", note)
+	}
+	run()
+	answerConfirm(t, a, false)
+	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the mixed key delete")
+	stmts := inst.StatementsIn("appdb")
+	if len(stmts) != 2 || !strings.Contains(stmts[0], "DROP CONSTRAINT [FK_Self]") || !strings.Contains(stmts[1], "DROP CONSTRAINT [PK_Orders]") {
+		t.Fatalf("the sorted delete did not execute both constraints in order: %q", stmts)
+	}
+	for _, n := range related {
+		if _, cached := pane.cache[n]; cached {
+			t.Errorf("backing folder %v stayed cached because the first row was a foreign key", n.data.Type)
+		}
 	}
 }
 

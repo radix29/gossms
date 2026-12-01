@@ -263,6 +263,24 @@ to every connected server, keeps expanded nodes open, and is off at each
 start. Names keep their `schema.` prefix; dragging a schema node into a query
 inserts `[schema]`.
 
+Object Explorer Details shows column names, data types, nullability and collation
+in separate columns. SQL Server statistics folders show names, row counts,
+sampling rates and last-update times; unavailable metadata appears as `N/A`.
+On Fabric Warehouse, statistics folders show Name, Auto Created, User Created
+and Last Updated from the existing catalog query, without per-statistic header
+reads. Select a statistic to load its header and available row counts.
+Views, stored procedures, functions and external functions share Name, Created
+and Modified columns.
+Keys show Name, Type, Enabled, Columns and, for foreign keys, Referenced Table.
+Constraints show Name, Enabled, Column, Definition and Not for Replication.
+Indexes show Name, Type, Unique, Enabled, Key Columns, Included Columns and Filter;
+a filter hidden by metadata permissions appears as `N/A`.
+Table and view triggers show Name, Enabled and Events.
+Security folders show role owners, visible direct-member counts and dates;
+application roles show their default schema and dates. Users show type,
+authentication, mapped login, default schema and dates; schemas show owner and
+system status. Unavailable user-to-login mappings stay blank.
+
 **Double-click** a row in the Object Explorer Details pane to navigate into that
 object. Right-click a folder to create a Schema, Database Role, Application
 Role, Server Role, Sequence or Synonym; each dialog checks your permissions first. In a

@@ -102,8 +102,8 @@ func TestUserDefinedServerRoleIsUnratedWithoutItsGrants(t *testing.T) {
 func customServerRoleResponses() []fakeResponse {
 	roles := serverRolesResponse()
 	roles.rows = append(roles.rows,
-		[]driver.Value{"##MS_LoginManager##", int64(11), true, "sa", nil},
-		[]driver.Value{"r_control", int64(300), false, "sa", nil})
+		[]driver.Value{"##MS_LoginManager##", int64(11), true, "sa", nil, principalEpoch, principalEpoch},
+		[]driver.Value{"r_control", int64(300), false, "sa", nil, principalEpoch, principalEpoch})
 	return []fakeResponse{roles, {match: "FROM   sys.server_permissions sp", cols: 5, rows: [][]driver.Value{
 		{"r_control", "SERVER_ROLE", "sa", "CONTROL SERVER", "GRANT"},
 	}}}

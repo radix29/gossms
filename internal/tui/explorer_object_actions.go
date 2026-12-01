@@ -319,6 +319,10 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 		// count: the cancel can reach the server after the interrupted drop committed.
 		if done > 0 || failedErr == nil || cancelled {
 			after()
+			a.staleTableChildDetails(sc, option, objs...)
+			if len(objs) == 1 {
+				a.stalePrincipalDetails(sc, objs[0])
+			}
 		}
 	})
 }
@@ -390,6 +394,10 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 			a.setStatus(fmt.Sprintf("%s %q renamed to %q", op.noun, oldName, newName))
 			a.explorer.Follow(node, renamedKey(data, newName))
 			a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+		}
+		if err == nil || cancelled {
+			a.stalePrincipalDetails(sc, data)
+			a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 		}
 	})
 }
@@ -486,6 +494,9 @@ func (a *App) confirmMoveToSchema(sc *db.ServerConn, node *explorerNode, op *obj
 					to.Schema = target
 					a.explorer.Follow(node, to)
 					a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				}
+				if err == nil || cancelled {
+					a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 				}
 			})
 		})

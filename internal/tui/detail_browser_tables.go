@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"slices"
+	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -14,6 +15,282 @@ import (
 // queries return (see loadTablesFolderDetails).
 var tablesFolderColumns = []string{
 	"Name", "Row Count", "Data (MB)", "Index (MB)", "Unused (MB)",
+}
+
+// Table-child catalogs overlap: a key owns an index/statistic, and column
+// names appear in several folders. Invalidate their caches, not their trees.
+// The source folder is already refreshed by the write's completion callback.
+func tableChildDetailDependents(source nodeData, cascade bool) func(nodeData) bool {
+	folder, table := source.Type, source.Name
+	var related []NodeType
+	switch source.Type {
+	case NodeColumn:
+		folder, table = NodeColumns, source.TableName
+	case NodeViewColumn:
+		folder, table = NodeViewColumns, source.TableName
+	case NodeKey:
+		folder, table = NodeKeys, source.TableName
+	case NodeIndex:
+		folder, table = NodeIndexes, source.TableName
+	case NodeStatistic:
+		folder, table = NodeStatistics, source.TableName
+	case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics:
+	case NodeTable:
+		if !cascade {
+			return nil
+		}
+	default:
+		return nil
+	}
+	if table == "" || source.DBName == "" {
+		return nil
+	}
+	switch folder {
+	case NodeColumns, NodeViewColumns:
+		related = []NodeType{NodeKeys, NodeIndexes, NodeChecks, NodeStatistics}
+	case NodeKeys:
+		related = []NodeType{NodeIndexes, NodeStatistics, NodeColumns}
+	case NodeIndexes:
+		related = []NodeType{NodeKeys, NodeStatistics, NodeColumns}
+	case NodeStatistics:
+		related = []NodeType{NodeKeys, NodeIndexes}
+	}
+	return func(n nodeData) bool {
+		if n.DBName != source.DBName {
+			return false
+		}
+		sameOwner := n.Schema == source.Schema && n.Name == table
+		if sameOwner && n.Type == folder {
+			return false
+		}
+		if cascade && n.Type == NodeKeys {
+			return true
+		}
+		if cascade && source.Type == NodeIndex && indexClustered(source.IndexType) && n.Type == NodeIndexes && n.OnView {
+			return true
+		}
+		return sameOwner && slices.Contains(related, n.Type)
+	}
+}
+
+func (a *App) staleTableChildDetails(sc *dbconn.ServerConn, cascade bool, sources ...nodeData) {
+	var matches []func(nodeData) bool
+	for _, source := range sources {
+		if match := tableChildDetailDependents(source, cascade); match != nil {
+			matches = append(matches, match)
+		}
+	}
+	if len(matches) == 0 {
+		return
+	}
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		if resolveConn(n) != sc {
+			return false
+		}
+		for _, match := range matches {
+			if match(n.data) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, rebuild bool) {
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		data := n.data
+		if resolveConn(n) != sc || data.DBName != source.DBName || data.Schema != source.Schema {
+			return false
+		}
+		switch data.Type {
+		case NodeStatistics:
+			return data.Name == source.TableName
+		case NodeStatistic:
+			return data.TableName == source.TableName && data.Name == source.Name
+		case NodeIndexes, NodeKeys:
+			return rebuild && data.Name == source.TableName
+		}
+		return false
+	})
+}
+
+func constraintsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	table, err := tableFor(loaderCtx{ctx: ctx, sc: sc}, node)
+	if err != nil {
+		return nil, nil, err
+	}
+	constraints, err := table.CheckConstraints(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := node.data
+	object := func(c *gosmo.CheckConstraint) nodeData {
+		return nodeData{Type: NodeCheck, DBName: n.DBName, Schema: n.Schema, Name: c.Name, TableName: n.Name, conn: sc}
+	}
+	constraints = filterObjects(n.Filter, constraints, object)
+	rows := make([][]string, 0, len(constraints))
+	for _, c := range constraints {
+		rows = append(rows, []string{c.Name, boolStr(!c.IsDisabled), c.Column, c.Definition, boolStr(c.IsNotForReplication)})
+		*objs = append(*objs, object(c))
+	}
+	return []string{"Name", "Enabled", "Column", "Definition", "Not for Replication"}, rows, nil
+}
+
+func indexesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	owner, err := indexedFor(loaderCtx{ctx: ctx, sc: sc}, node)
+	if err != nil {
+		return nil, nil, err
+	}
+	indexes, err := owner.Indexes(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := node.data
+	object := func(idx *gosmo.Index) nodeData {
+		return nodeData{
+			Type: NodeIndex, DBName: n.DBName, Schema: n.Schema, Name: idx.Name, TableName: n.Name,
+			OnView: n.OnView, IsEnabled: !idx.IsDisabled, IndexType: idx.Type, IsHypothetical: idx.IsHypothetical, conn: sc,
+		}
+	}
+	indexes = filterObjects(n.Filter, indexes, object)
+	rows := make([][]string, 0, len(indexes))
+	for _, idx := range indexes {
+		filter := idx.FilterDefinition
+		if idx.IsFilterHidden {
+			filter = "N/A"
+		}
+		rows = append(rows, []string{
+			idx.Name, indexTypeName(idx.Type), boolStr(idx.IsUnique), boolStr(!idx.IsDisabled),
+			detailIndexColumnNames(idx.KeyColumns), detailIndexColumnNames(idx.IncludedColumns), filter,
+		})
+		*objs = append(*objs, object(idx))
+	}
+	return []string{"Name", "Type", "Unique", "Enabled", "Key Columns", "Included Columns", "Filter"}, rows, nil
+}
+
+func detailIndexColumnNames(columns []gosmo.IndexColumn) string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+func triggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	n := node.data
+	d, err := sc.Server.DatabaseByName(ctx, n.DBName)
+	if err != nil {
+		return nil, nil, err
+	}
+	triggers, err := d.ObjectTriggers(ctx, n.Schema, n.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	object := func(t *gosmo.Trigger) nodeData {
+		return nodeData{
+			Type: NodeTrigger, DBName: n.DBName, Schema: n.Schema, Name: t.Name,
+			TableName: t.TableName, IsEnabled: t.IsEnabled, conn: sc,
+		}
+	}
+	triggers = filterObjects(n.Filter, triggers, object)
+	rows := make([][]string, 0, len(triggers))
+	for _, t := range triggers {
+		rows = append(rows, []string{t.Name, boolStr(t.IsEnabled), strings.Join(t.Events, ", ")})
+		*objs = append(*objs, object(t))
+	}
+	return []string{"Name", "Enabled", "Events"}, rows, nil
+}
+
+func keysFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	table, err := tableFor(loaderCtx{ctx: ctx, sc: sc}, node)
+	if err != nil {
+		return nil, nil, err
+	}
+	indexes, err := table.Indexes(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	foreignKeys, err := table.ForeignKeys(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := node.data
+	indexes = filterObjects(n.Filter, indexes, func(idx *gosmo.Index) nodeData {
+		return nodeData{Name: idx.Name}
+	})
+	foreignKeys = filterObjects(n.Filter, foreignKeys, func(fk *gosmo.ForeignKey) nodeData {
+		return nodeData{Name: fk.Name}
+	})
+	rows := make([][]string, 0, len(indexes)+len(foreignKeys))
+	for _, idx := range indexes {
+		if !idx.IsPrimaryKey && !idx.IsUniqueConstraint {
+			continue
+		}
+		kind := "Unique"
+		if idx.IsPrimaryKey {
+			kind = "Primary Key"
+		}
+		names := make([]string, len(idx.KeyColumns))
+		for i, c := range idx.KeyColumns {
+			names[i] = c.Name
+		}
+		rows = append(rows, []string{idx.Name, kind, boolStr(!idx.IsDisabled), strings.Join(names, ", "), ""})
+		*objs = append(*objs, nodeData{
+			Type: NodeKey, DBName: n.DBName, Schema: n.Schema, Name: idx.Name,
+			TableName: n.Name, IsPrimaryKey: idx.IsPrimaryKey, conn: sc,
+		})
+	}
+	for _, fk := range foreignKeys {
+		rows = append(rows, []string{
+			fk.Name, "Foreign Key", boolStr(!fk.IsDisabled), strings.Join(fk.Columns, ", "),
+			orDefault(dottedName(fk.ReferencedSchema, fk.ReferencedTable), "N/A"),
+		})
+		*objs = append(*objs, nodeData{
+			Type: NodeForeignKey, DBName: n.DBName, Schema: n.Schema, Name: fk.Name, TableName: n.Name, conn: sc,
+		})
+	}
+	return []string{"Name", "Type", "Enabled", "Columns", "Referenced Table"}, rows, nil
+}
+
+func columnsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	n := node.data
+	var columns []*gosmo.Column
+	var err error
+	columnType := NodeColumn
+	if n.Type == NodeViewColumns {
+		columnType = NodeViewColumn
+		d, loadErr := sc.Server.DatabaseByName(ctx, n.DBName)
+		if loadErr != nil {
+			return nil, nil, loadErr
+		}
+		columns, err = d.ObjectColumns(ctx, n.Schema, n.Name)
+	} else {
+		table, loadErr := tableFor(loaderCtx{ctx: ctx, sc: sc}, node)
+		if loadErr != nil {
+			return nil, nil, loadErr
+		}
+		columns, err = table.Columns(ctx)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	object := func(c *gosmo.Column) nodeData {
+		return nodeData{
+			Type: columnType, DBName: n.DBName, Schema: n.Schema,
+			Name: c.Name, TableName: n.Name, IsPrimaryKey: columnType == NodeColumn && c.IsPrimaryKey,
+		}
+	}
+	columns = filterObjects(n.Filter, columns, object)
+	rows := make([][]string, 0, len(columns))
+	for _, c := range columns {
+		nullable := "NOT NULL"
+		if c.IsNullable {
+			nullable = "NULL"
+		}
+		rows = append(rows, []string{c.Name, c.TypeString(), nullable, c.Collation})
+		*objs = append(*objs, object(c))
+	}
+	return []string{"Name", "Data Type", "Nullability", "Collation"}, rows, nil
 }
 
 // tableKindForNode maps a table folder's node type to the gosmo listing it

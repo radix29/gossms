@@ -127,7 +127,8 @@ func (a *App) showBackupHistoryFor(sc *db.ServerConn, dbName string) {
 // showLoginProperties opens Login Properties for a login on sc.
 func (a *App) showLoginProperties(sc *db.ServerConn, loginName string) {
 	a.propDialog().showReloading(sc, "", "Login Properties", "Login: "+loginName, "Server: "+sc.Opts.Server,
-		func() []propPage { return loginPropPages(a.propDialog(), sc, loginName) }, folderOf("", NodeLogins))
+		func() []propPage { return loginPropPages(a.propDialog(), sc, loginName) }, folderOf("", NodeLogins),
+		principalDetailDependents(nodeData{Type: NodeLogin}))
 }
 
 // showTablePropertiesFor opens Table Properties for a known connection,
@@ -191,7 +192,7 @@ func (a *App) showKeyPropertiesFor(sc *db.ServerConn, dbName, schema, table, key
 func (a *App) showRolePropertiesFor(sc *db.ServerConn, dbName, roleName string) {
 	a.propDialog().showReloading(sc, dbName, "Database Role Properties", "Role: "+roleName, "Database: "+dbName,
 		func() []propPage { return rolePropPages(a.propDialog(), sc, dbName, roleName) },
-		folderOf(dbName, NodeDatabaseRoles))
+		folderOf(dbName, NodeDatabaseRoles), principalDetailDependents(nodeData{Type: NodeDatabaseRole, DBName: dbName}))
 }
 
 // showServerRolePropertiesFor opens Server Role Properties for a known
@@ -326,7 +327,8 @@ func (a *App) showNewBackupDeviceDialog(sc *db.ServerConn) {
 // database, and user name.
 func (a *App) showUserPropertiesFor(sc *db.ServerConn, dbName, userName string) {
 	a.propDialog().showReloading(sc, dbName, "Database User Properties", "User: "+userName, "Database: "+dbName,
-		func() []propPage { return userPropPages(a.propDialog(), sc, dbName, userName) }, folderOf(dbName, NodeUsers))
+		func() []propPage { return userPropPages(a.propDialog(), sc, dbName, userName) }, folderOf(dbName, NodeUsers),
+		principalDetailDependents(nodeData{Type: NodeUser, DBName: dbName}))
 }
 
 // showSchemaPropertiesFor opens Schema Properties for a known connection,

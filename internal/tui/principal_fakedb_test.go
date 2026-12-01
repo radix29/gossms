@@ -156,11 +156,11 @@ func serverRoleResponses() []fakeResponse {
 		{match: "\tWHERE r.type = 'R' AND r.name = @p1", arg: "sysadmin", cols: 8, rows: [][]driver.Value{
 			{"sysadmin", int64(3), true, "sa", []byte{0x0D}, principalEpoch, principalEpoch, nil},
 		}},
-		{match: "FROM sys.server_principals r", cols: 5, rows: [][]driver.Value{
-			{principalSrvRole, int64(20), false, "sa", jsonNames("appuser")},
-			{"app_readers", int64(21), false, principalSrvRole, nil},
-			{"app_writers", int64(22), false, principalSrvRole, nil},
-			{"sysadmin", int64(3), true, "sa", nil},
+		{match: "FROM sys.server_principals r", cols: 7, rows: [][]driver.Value{
+			{principalSrvRole, int64(20), false, "sa", jsonNames("appuser"), principalEpoch, principalEpoch},
+			{"app_readers", int64(21), false, principalSrvRole, nil, principalEpoch, principalEpoch},
+			{"app_writers", int64(22), false, principalSrvRole, nil, principalEpoch, principalEpoch},
+			{"sysadmin", int64(3), true, "sa", nil, principalEpoch, principalEpoch},
 		}},
 	}
 }

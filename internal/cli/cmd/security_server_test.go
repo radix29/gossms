@@ -313,7 +313,7 @@ func (s *secServer) rules() {
 			members := s.memberNames("server:" + r.Name)
 			switch {
 			case !has(q, "@p1"):
-				rows = append(rows, clitest.RoleRow(r.Name, 100+i, r.IsFixedRole, r.Owner, members))
+				rows = append(rows, append(clitest.RoleRow(r.Name, 100+i, r.IsFixedRole, r.Owner, members), catalogAt, catalogAt))
 			case r.Name == byName(q):
 				rows = append(rows, clitest.RoleByNameRow(r.Name, 100+i, r.IsFixedRole, r.Owner, members, catalogAt))
 			}

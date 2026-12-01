@@ -215,13 +215,14 @@ func pageStatisticDetails(d *PropDialog, sc *db.ServerConn, dbName, schema, tabl
 				}
 			}
 
+			source := nodeData{Type: NodeStatistic, DBName: dbName, Schema: schema, TableName: table, Name: st.Name}
 			statusRow := propsheet.Static("Last action", "")
 			updateBtn := d.asyncStatusButton("Update Statistics", statusRow, "Updating...", func(ctx context.Context) (string, error) {
 				if err := st.Update(ctx, gosmo.StatisticsUpdateOptions{FullScan: true}); err != nil {
 					return "", err
 				}
 				return "Statistics updated (full scan)", nil
-			})
+			}, func() { d.app.staleMaintenanceDetails(sc, source, false) })
 			// gosmo's Scripter, the same statement Object Explorer's Script
 			// Statistics as ▸ CREATE To emits: a hand-built CREATE here once
 			// dropped the filter, NORECOMPUTE and INCREMENTAL, so a filtered

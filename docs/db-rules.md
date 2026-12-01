@@ -151,6 +151,12 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   the statement checks on the object it names (`gate.ReferencesOn…`), not the
   wider-looking one.
 
+- **Hidden related metadata must not hide a visible object.** A role or
+  schema can be visible while its owner is not, and a foreign key while its
+  referenced table is not. Catalog reads keep those rows with nullable outer
+  joins; unavailable related names stay blank (or `N/A`), never an invented
+  owner or reference.
+
 ## T-SQL and filters
 
 - **Quote names with gosmo's helpers, never `"[" + x + "]"` or
@@ -203,6 +209,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   folder). gosmo's clause builder keeps `LOWER(col) LIKE LOWER(@p)` (bare LIKE
   follows a case-sensitive collation) and `likeEscape` + `ESCAPE` (`%`, `_`,
   `[` are legal in identifiers — `pct_1` would match `pct1100`).
+- **Keep statistics folders catalog-only.** Fabric's catalog returns creation
+  flags and `STATS_DATE`, but NULL counts. Show those flags instead of issuing
+  a DBCC header read per statistic just for presentation; load a header only
+  for the selected statistic. SQL Server counts already come from its listing.
 - **`sys.database_audit_specification_details.class_desc` isn't the ADD
   keyword.** Object rows say `OBJECT_OR_COLUMN`, which `ADD (SELECT ON
   OBJECT_OR_COLUMN::x BY y)` rejects and a `WHEN 'OBJECT'` arm never matches.

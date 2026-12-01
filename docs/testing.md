@@ -27,6 +27,16 @@ caught by driving the built binary. For TUI or database changes, run it:
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
 
+**Batch-write refreshes cover every selected kind, not the first row.**
+A Keys folder starts with PK/unique keys before FKs, but a header sort can put
+an FK first. Drive that sort and the actual mixed delete; assert all backing
+catalog caches are invalidated together, without repeated refetches.
+
+**Immediate Properties buttons bypass Apply.** Exercise their real buttons
+and check Details invalidation even if the showing closes or is replaced before
+completion. Dropping obsolete page updates must not drop a completed write's
+cache invalidation; scripts and ordinary failures must leave the caches alone.
+
 **Static checks are part of "done", not of a tag.** Both run clean today; keep
 them clean (`go install honnef.co/go/tools/cmd/staticcheck@latest`,
 `golang.org/x/tools/cmd/deadcode@latest`):

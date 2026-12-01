@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
@@ -162,6 +163,52 @@ func TestPageActionOnceDropsAResultForAClosedShowing(t *testing.T) {
 			drainUntil(t, a, func() bool { return !busy }, "the latch to clear")
 			if doneRan {
 				t.Error("onDone ran for a showing that had ended")
+			}
+		})
+	}
+}
+
+func TestImmediateWriteRefreshSkipsScriptsAndOrdinaryFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cancelled bool
+		scripted  bool
+		refresh   bool
+	}{
+		{"failed", false, false, false},
+		{"cancelled", true, false, true},
+		{"scripted", false, true, false},
+		{"cancelled script", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			a.detailBrowser = NewDetailBrowser("Details")
+			sc := &db.ServerConn{}
+			node := &explorerNode{data: nodeData{Type: NodeStatistics, DBName: "appdb", Schema: "dbo", Name: "T", conn: sc}}
+			a.detailBrowser.cache[node] = &detailResult{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.scripted {
+				ctx, _ = gosmo.WithScript(ctx)
+			}
+			d := &PropDialog{app: a, ctx: ctx}
+			status := propsheet.Static("Last action", "")
+			button := d.asyncStatusButton("Update", status, "Updating...", func(ctx context.Context) (string, error) {
+				if tc.cancelled {
+					cancel()
+					return "", ctx.Err()
+				}
+				if tc.scripted {
+					return "scripted", nil
+				}
+				return "", errors.New("write refused")
+			}, func() {
+				a.staleMaintenanceDetails(sc, nodeData{DBName: "appdb", Schema: "dbo", TableName: "T", Name: "ST"}, false)
+			})
+			button.OnClick()
+			waitAndDrain(t, a)
+			if _, cached := a.detailBrowser.cache[node]; cached == tc.refresh {
+				t.Errorf("Statistics cached=%v, want %v", cached, !tc.refresh)
 			}
 		})
 	}

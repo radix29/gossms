@@ -215,6 +215,13 @@ func loadRolesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error)
 // read-only right, to fit the tree's width.
 const applicationRolesNotVisibleLabel = "None visible — VIEW DEFINITION is needed"
 
+func applicationRolesNeedVisibilityNote(l loaderCtx, dbName string) bool {
+	// knownDenied fails open: an unprobed or failed probe leaves the folder
+	// empty as before, rather than claiming a limit nobody measured.
+	c := l.sc.DatabaseCapabilities(l.ctx, dbName)
+	return knownDenied(c, "VIEW DEFINITION") && knownDenied(c, "ALTER ANY APPLICATION ROLE")
+}
+
 func loadApplicationRolesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	kids, err := listDatabaseChildren(l, node, (*gosmo.Database).ApplicationRoles,
 		func(r *gosmo.ApplicationRole) *explorerNode {
@@ -223,10 +230,7 @@ func loadApplicationRolesChildren(l loaderCtx, node *explorerNode) ([]*explorerN
 	if err != nil || len(kids) > 0 {
 		return kids, err
 	}
-	// knownDenied fails open: an unprobed or failed probe leaves the folder
-	// empty as before, rather than claiming a limit nobody measured.
-	c := l.sc.DatabaseCapabilities(l.ctx, node.data.DBName)
-	if knownDenied(c, "VIEW DEFINITION") && knownDenied(c, "ALTER ANY APPLICATION ROLE") {
+	if applicationRolesNeedVisibilityNote(l, node.data.DBName) {
 		return []*explorerNode{l.node(applicationRolesNotVisibleLabel, NodeError, "", "", node.data.DBName)}, nil
 	}
 	return kids, nil

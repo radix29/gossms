@@ -2,6 +2,7 @@ package tui
 
 import (
 	"database/sql/driver"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -103,5 +104,59 @@ func TestViewColumnsLoadAndOfferNoTableColumnOps(t *testing.T) {
 	}
 	if op := objectOpFor(NodeViewColumn); op != nil {
 		t.Errorf("objectOpFor(NodeViewColumn) = %+v, want nil — a view column cannot be dropped or renamed", op)
+	}
+}
+
+func TestColumnsDetailsShowSeparateMetadataAndKeepRowObjects(t *testing.T) {
+	for _, folder := range []NodeType{NodeColumns, NodeViewColumns} {
+		t.Run(nodeKinds[folder].name, func(t *testing.T) {
+			response := typedColumnResp()
+			response.rows[0][6] = false
+			response.rows[0][16] = true
+			response.rows[1][13] = "Latin1_General_100_CI_AS"
+			stringColumn := append([]driver.Value(nil), response.rows[1]...)
+			stringColumn[0], stringColumn[1] = "Description", int64(3)
+			stringColumn[2], stringColumn[3] = "nvarchar", int64(-1)
+			stringColumn[17], stringColumn[18] = "sys", false
+			response.rows = append(response.rows, stringColumn)
+			childType := NodeColumn
+			if folder == NodeViewColumns {
+				response.match = "OBJECT_ID(@p1)"
+				response.arg = "[" + idxSchema + "].[" + idxTable + "]"
+				childType = NodeViewColumn
+			}
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(), response)
+			node := &explorerNode{data: nodeData{
+				Type: folder, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+			}}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, node, &objects)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"Name", "Data Type", "Nullability", "Collation"}; !reflect.DeepEqual(headers, want) {
+				t.Fatalf("headers = %v, want %v", headers, want)
+			}
+			want := [][]string{
+				{"PlacedAt", "datetime2(0)", "NOT NULL", ""},
+				{"ContactPhone", "[sales].[Phone]", "NULL", "Latin1_General_100_CI_AS"},
+				{"Description", "nvarchar(MAX)", "NULL", "Latin1_General_100_CI_AS"},
+			}
+			if !reflect.DeepEqual(rows, want) {
+				t.Fatalf("rows = %v, want %v", rows, want)
+			}
+			if len(objects) != len(want) {
+				t.Fatalf("row objects = %d, want %d", len(objects), len(want))
+			}
+			for i, object := range objects {
+				if object.Type != childType || object.Name != want[i][0] ||
+					object.TableName != idxTable || object.Schema != idxSchema || object.DBName != idxDatabase {
+					t.Errorf("row %d object = %+v, want its original column identity", i, object)
+				}
+				if object.IsPrimaryKey != (i == 0 && folder == NodeColumns) {
+					t.Errorf("row %d primary key = %v", i, object.IsPrimaryKey)
+				}
+			}
+		})
 	}
 }

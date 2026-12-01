@@ -228,14 +228,26 @@ func TestEmptyApplicationRolesFolderSaysWhenItIsLimited(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var objects []nodeData
+			headers, rows, err := fetchNodeDetails(t.Context(), sc, folder, &objects)
+			if err != nil || !slices.Equal(headers, []string{"Name", "Default Schema", "Created", "Modified"}) {
+				t.Fatalf("Application Roles details = %v, %v", headers, err)
+			}
 			if !tc.wantNote {
 				if len(kids) != 0 {
 					t.Fatalf("children = %q, want none", labelsOfNodes(kids))
+				}
+				if len(rows) != 0 || len(objects) != 0 {
+					t.Fatalf("empty Application Roles details = %v, %v", rows, objects)
 				}
 				return
 			}
 			if len(kids) != 1 || kids[0].label != applicationRolesNotVisibleLabel || kids[0].data.Type != NodeError {
 				t.Fatalf("children = %q, want the one not-visible note", labelsOfNodes(kids))
+			}
+			if len(rows) != 1 || rows[0][0] != applicationRolesNotVisibleLabel ||
+				len(objects) != 1 || objects[0].Type != NodeError {
+				t.Fatalf("Application Roles details lost the visibility note: %v, %v", rows, objects)
 			}
 		})
 	}
