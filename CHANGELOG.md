@@ -4,6 +4,73 @@ All notable changes to goSSMS are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); detailed
 entries start with v0.0.2 onward.
 
+## [1.0.0] - 2026-12-01
+
+The first stable release. Object Explorer learns which database a query tab
+is using and can switch it, Details gains catalog-backed columns for most
+folders, Azure SQL Database is recognised by engine edition, IntelliSense
+completes security statements, and the command line checks parameter values
+more strictly. Built on gosmo v0.5.0 and tuikit v0.2.0.
+
+### Added
+
+- **Active database in Object Explorer**: the current database of the active
+  query tab is drawn in bold (bright yellow in the dark theme) in every icon
+  style. **Use Database**, first in a database's right-click menu, changes
+  that tab's session without editing its SQL or clearing results; it is
+  disabled while busy, for another connection identity and where `USE` is not
+  possible (Azure SQL Database, SQL database in Fabric, Synapse dedicated
+  pools).
+- **Object Explorer Details**: column names, types, nullability and collation;
+  keys, constraints, indexes (key, included columns, filter), table and view
+  triggers; statistics folders with row counts, sampling and last update
+  (Fabric: creation flags, header on selection); security folders with owners,
+  member counts, authentication and mapped logins. Unavailable metadata shows
+  `N/A`.
+- **Azure SQL Database** is identified by engine edition; Object Explorer, its
+  menus and Details omit what the service lacks.
+- **IntelliSense**: `GRANT`, `DENY` and `REVOKE` (permission lists, `ON
+  <class>::` securables, columns, principals, options) with the permission
+  vocabulary from `sys.fn_builtin_permissions`, loaded lazily and refreshed
+  with Ctrl+R; `QUALIFY` ordering; `OVER` and required `ORDER BY` after window
+  functions, including Fabric `ANY_VALUE(DISTINCT ...)`.
+- **Microsoft Store**: MSIX packaging script, manifest and assets, with the
+  publishing guide in `docs/release/windows_store.md`.
+- **Activity Monitor article** with a load-generation script.
+- Application Role has its own Object Explorer glyph.
+
+### Fixed
+
+- Name comparison follows the database collation across the command line, new
+  object dialogs and write-target checks.
+- Backup and snapshot names are made file-name safe.
+- **Command line**: dates are ISO 8601 only; `time`, `bit`, `money`,
+  `smallmoney` and `uniqueidentifier` values are validated before sending;
+  `char`/`varchar` values are checked against the session collation's code
+  page; `--timeout` range is enforced; `SET ANSI_DEFAULTS ON`, uncounted DDL
+  and `ALTER TABLE` operations are guarded under `--max-rows-affected`.
+- Unqualified object candidates insert schema-qualified names (#65).
+- Plan tree: drag gestures no longer select by accident, and its scroll is
+  clamped after a collapse. Scrollbar drags in Activity Monitor, the picture
+  panel and plans are recognised correctly.
+- Activity Monitor keeps dragged column widths across column changes.
+- `datetime` and `smalldatetime` parsing follows server rounding rules.
+- SQL input preserves line endings.
+- Selected nodes are readable in every theme (white on blue; the current
+  database yellow on blue); 17 text-default emoji icons render with emoji
+  presentation.
+- Offline and dimmed databases keep the right icon.
+
+### Changed
+
+- Built on `gosmo` v0.5.0 (`AcquireConn` returns a `PinnedConn`) and `tuikit`
+  v0.2.0 (tree selection roles, column state follows header text).
+- Query execution and database-context changes share one session launcher.
+- Fabric Warehouse databases use the bank emoji; `master` keeps the ordinary
+  database icon.
+- Object Explorer platform support is centralised in one feature table.
+- The Discord announcement lives in `docs/articles/discord.md`.
+
 ## [0.2.2] - 2026-11-24
 
 A hardening and completion release: Object Explorer can be hidden and

@@ -4,23 +4,26 @@ What changed in the current goSSMS release. Detail, and every earlier release,
 is in [CHANGELOG.md](CHANGELOG.md). Questions and feedback:
 [goSSMS on Discord](https://discord.gg/7YVKzB3vZ).
 
-## v0.2.2 — 2026-11-24
+## v1.0.0 — 2026-12-01
 
 ### New
 
-- Hide and restore Object Explorer.
-- IntelliSense: user-defined types, DDL positions, more built-ins and `OPENROWSET(BULK)` options.
-- Picture viewer brightness and contrast.
-- CSV/TSV formula neutralization.
-- Stricter CLI `--max-rows-affected` and parameter checks.
+- Object Explorer shows the active query database in bold; **Use Database** switches it.
+- Richer Object Explorer Details: columns, keys, constraints, indexes, triggers, statistics, security.
+- Azure SQL Database support in Object Explorer.
+- IntelliSense: `GRANT`/`DENY`/`REVOKE`, `QUALIFY` and `OVER` completion.
+- Microsoft Store packaging.
+- Activity Monitor article.
 
 ### Fixes
 
-- Plan cost badges and columnstore scans; no panic on plan-less statements.
-- Safer CLI output: control characters, JSON integers, Markdown cells.
-- Windows file, lock and clipboard issues.
+- Names compared by database collation.
+- Stricter CLI parameter and safety checks (dates, money, GUIDs, `char`, `ANSI_DEFAULTS`, `ALTER TABLE`).
+- Plan tree and scrollbar drag gestures.
+- Readable selection colors and emoji icons across themes.
+- Unqualified object completion inserts schema-qualified names.
 
 ### Changes
 
-- `gosmo` v0.4.0, `tuikit` v0.1.0.
-- Fabric DW detected by engine edition.
+- `gosmo` v0.5.0, `tuikit` v0.2.0.
+- Fabric Warehouse uses the bank icon; `master` keeps the database icon.
