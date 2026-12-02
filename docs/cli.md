@@ -998,9 +998,17 @@ commit on their own). The record's `transaction` says how it ended:
   DML trigger the statement fires, or referenced by an enabled foreign key
   whose action for it is not `NO ACTION`. It fails closed: a view, a name the
   login cannot see or that is found nowhere, and a linked server's table are
-  refused too; a CTE, a derived table or a rowset function as the target
-  already before connecting (and so under `--dry-run`, which never
-  connects). A table variable or `#temp` table carries neither and passes. A
+  refused too, and so is an `UPDATE`, `DELETE` or `MERGE` of a table foreign
+  keys reference when the login cannot see them all. SQL Server shows a key
+  only to a login with a permission on the key's own table, yet runs its
+  cascade without one; the list is trusted for a table no key references, for
+  `dbo`, and for a login holding `VIEW DEFINITION`, `SELECT`, `INSERT`,
+  `UPDATE`, `DELETE`, `REFERENCES`, `ALTER` or `CONTROL` on the database
+  (`db_datareader` counts) with none of those denied to it on an object,
+  schema or the database. Grant `VIEW DEFINITION` on the database, or run
+  with `--transaction rollback` first and check the child tables. A CTE, a
+  derived table or a rowset function as the target is refused already before
+  connecting (and so under `--dry-run`, which never connects). A table variable or `#temp` table carries neither and passes. A
   name is looked for in the run's database and every database a `USE` in the
   script names (a three-part name in its own), a one-part name in every
   schema: a same-named table with a trigger elsewhere refuses too. When the

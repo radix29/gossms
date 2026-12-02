@@ -268,3 +268,11 @@ work; close an item by deleting it when fixed.
   37525 for it and the bare form); on `t-qmi-01` the bare form, run by hand
   as SQL-auth sysadmin, created working user and service-principal logins.
   Run the dialog's `WITH OBJECT_ID` form on MI.
+- **V10 — gosmo's per-database pools never met Azure SQL Database.** Since
+  2026-12-02 a database other than the login database gets a pool capped at 2
+  idle sessions for a minute, at most 8 cached (least recently used retired),
+  retired on drop/rename, and a cross-database call inside `InTransaction`
+  refuses with `ErrUnsupported` before Msg 40508. All pinned by fake-driver
+  tests only (`gosmo/connection_database_test.go`). To run: browse more than
+  8 databases in Object Explorer and watch `sys.dm_exec_sessions` per
+  database; drop and rename one, then expand it again.

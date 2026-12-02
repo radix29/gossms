@@ -81,6 +81,8 @@ func writeTargetServer(t *testing.T, collation, run string, dbs map[string][]wri
 			return nil
 		}))
 	f.On("FROM   sys.foreign_keys fk", gosmotest.Rows())
+	// Referenced by no key: the list is complete.
+	f.On("TableHasForeignRef", gosmotest.Rows([]any{false, true}))
 	srv, err := f.Connect(t.Context())
 	if err != nil {
 		t.Fatal(err)

@@ -231,9 +231,14 @@ func tableReasons(ctx context.Context, verb string, d *gosmo.Database, o *gosmo.
 	if verb == "INSERT" {
 		return reasons, nil
 	}
-	keys, err := t.ReferencingForeignKeys(ctx)
+	keys, complete, err := t.ReferencingForeignKeys(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// A key on a table the login cannot see is missing from keys, and its
+	// CASCADE still runs: fail closed.
+	if !complete {
+		reasons = append(reasons, fmt.Sprintf("foreign keys referencing %s on tables the login cannot see are not visible (needs VIEW DEFINITION on the database)", t.FullName()))
 	}
 	for _, fk := range keys {
 		if fk.IsDisabled {
