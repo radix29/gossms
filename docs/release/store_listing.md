@@ -68,7 +68,7 @@ sql client
 |---|---|
 | Category | Developer tools |
 | Price | Free |
-| Privacy policy URL | https://github.com/radix29/gossms/blob/main/docs/privacy.md (live once pushed) |
+| Privacy policy URL | https://github.com/radix29/gossms/blob/main/docs/privacy.md |
 | Website | https://github.com/radix29/gossms |
 | Support contact | https://github.com/radix29/gossms/issues |
 | Copyright and trademark info | Copyright 2026 radix29 |
