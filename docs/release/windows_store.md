@@ -7,16 +7,17 @@ often, so **verify each console screen and CLI flag against the live docs**
 (<https://learn.microsoft.com/windows/apps/publish/>) the first time through,
 and correct this file where it has drifted.
 
-### Status (2026-11-29)
+### Status (2026-12-02)
 
 | Done | Not yet |
 |---|---|
-| Partner Center account; name `goSSMS` reserved; identity known (§ 2) | Store ID recorded here (§ 2) |
-| Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | Local sideload test and WACK run (§ 3.5) |
+| Partner Center account; name `goSSMS` reserved; identity and Store ID `9N8KB271SVXK` known (§ 2) | Start-menu tile launch (§ 3.5; console launches through the alias were tested) |
+| Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | |
 | Logo assets (`packaging/windows/Assets/`, § 3.2) | Privacy policy page, listing, first submission (§ 4, § 5) |
 | Store-aware *Check for Updates* and on-disk path mapping (§ 7) | Entra app + secrets, workflow job (§ 8); PR 79 to mine (§ 11) |
 | README § Configuration documents the Store data folder | |
-| Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli | |
+| Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli and win11cli | |
+| Local sideload test and WACK run on win11cli, 2026-12-02 (§ 3.5 results) | |
 
 ## 0. Decide the packaging route
 
@@ -74,14 +75,15 @@ exe, a manifest and a few logos. The rest of this document assumes MSIX.
    `radix29.goSSMS_<publisher hash>`; README § Configuration writes it as
    `radix29.goSSMS_<id>`. Check the exact family name on the Product identity
    page and in the sideload test (§ 3.5).
-   - Still to record here: the **Store ID** (12 characters, like `9NXXXXXXXXXX`);
-     the automation in [§ 8](#8-automate-submissions-from-releaseyml) needs it,
-     and it forms the listing URL `https://apps.microsoft.com/detail/<StoreID>`.
+   - The **Store ID** is `9N8KB271SVXK` (recorded 2026-12-02). The automation
+     in [§ 8](#8-automate-submissions-from-releaseyml) needs it (it is
+     `MSSTORE_PRODUCT_ID`), and it forms the listing URL
+     `https://apps.microsoft.com/detail/9N8KB271SVXK`.
 
 ## 3. Build the MSIX package
 
 An MSIX is a zip with a manifest. `makeappx.exe` (Windows SDK) builds it, so
-this step runs on Windows (a `windows-latest` CI job, or the `win10cli` box).
+this step runs on Windows (a `windows-latest` CI job, or the `win11cli` box).
 
 ### 3.1 Version mapping
 
@@ -241,6 +243,39 @@ The Store signs the package, but a local install needs a signature:
 
 Never upload the self-signed copy: upload the unsigned package.
 
+**Results, 2026-12-02 (win11cli, Windows 11, `v1.0.0` package, x64 only).**
+Everything in the list above passed except the Start-menu tile, which was not
+tried (the console was opened through the alias).
+
+- Needs the Windows SDK (`winget install Microsoft.WindowsSDK.10.0.26100`);
+  `package-msix.ps1` then finds `makeappx` by itself.
+- **`Add-AppxPackage` and `Remove-AppxPackage` fail over ssh** with
+  `0x80070005` ("Failed to initialize PLM"): the ssh session is not
+  interactive. Run them (and the app, and WACK) through
+  `schtasks /create /sc once /st 23:59 /it /ru radu_ /tr <cmd>` then
+  `schtasks /run`; the user's session may be disconnected. Starting the app
+  that way with `cmd.exe /k gossms` opens a Windows Terminal window in the
+  session for an RDP-driven test.
+- Install gave `radix29.goSSMS_1.0.0.0_x64__87avdprvvwptr`, so the package
+  family name is `radix29.goSSMS_87avdprvvwptr` (the hash comes from the
+  Publisher in the manifest, so the signing certificate subject does not
+  change it).
+- `gossms` resolves to `%LOCALAPPDATA%\Microsoft\WindowsApps\gossms.exe`
+  (the alias); `--version` and `profile list/show/test` work.
+- Help > Check for Updates shows the Store text ("installed from the Microsoft
+  Store, which keeps it up to date") and no GitHub link.
+- Connect dialog with Remember Password, then a query: works. The profile was
+  written to `...\Packages\radix29.goSSMS_87avdprvvwptr\LocalCache\Roaming\gossms\`
+  (`config.json`, `gossms.key`, `gossms.log`) and nothing to `%AppData%\gossms`.
+  After a restart `profile list --all` shows the password as saved and
+  `profile test` connects with it.
+- `Remove-AppxPackage` removed the package, its data folder and the alias, and
+  left no `%AppData%\gossms`.
+- **WACK** (`appcert.exe test -appxpackagepath ... -reportoutputpath ...`, run
+  elevated in the user's session, ~2 minutes): overall WARNING, every test
+  PASS except `DPIAwarenessValidation` ("gossms.exe is not DPI Aware"). That is
+  expected for a console binary and does not block certification.
+
 ## 4. Prepare the listing
 
 Prepare all of this once; per-release submissions reuse it.
@@ -388,9 +423,10 @@ Store API cannot create a product, only submit updates to an existing one.
    taken without renaming:
    - secrets `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
      `AZURE_AD_APPLICATION_SECRET`, `SELLER_ID`;
-   - variables `MSSTORE_PRODUCT_ID` (the Store ID) and `MSSTORE_AUTO_PUBLISH`
-     (`false` until the first hand-made submission is live; exactly `true`
-     enables submission from a tag).
+   - variable `MSSTORE_AUTO_PUBLISH` (`false` until the first hand-made
+     submission is live; exactly `true` enables submission from a tag).
+     `MSSTORE_PRODUCT_ID` (the Store ID) is not a variable here: it is a
+     public value, set as a workflow-level `env` in `release.yml`.
    - PR 79 also reads `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`,
      `MSIX_PUBLISHER_DISPLAY_NAME` as variables. The template here hard-codes
      them (§ 2); keep one or the other, not both.

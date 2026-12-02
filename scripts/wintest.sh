@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run `go test` (or any go subcommand) on the Windows dev box (ssh host alias
-# "win10cli"). Syncs gossms + the sibling gosmo/tuikit checkouts (go.mod
+# "win11cli"). Syncs gossms + the sibling gosmo/tuikit checkouts (go.mod
 # replace directives) as tar over ssh, then runs the command remotely.
 #   scripts/wintest.sh                      -> go test ./...
 #   scripts/wintest.sh test ./internal/tui/...
 #   scripts/wintest.sh vet ./...
-# Env: WIN_HOST (default win10cli), WIN_ROOT (default C:\src; must contain no spaces).
+# Env: WIN_HOST (default win11cli), WIN_ROOT (default C:\src; must contain no spaces).
 set -euo pipefail
-host=${WIN_HOST:-win10cli}
+host=${WIN_HOST:-win11cli}
 root=${WIN_ROOT:-'C:\src'}
 here=$(cd "$(dirname "$0")/.." && pwd)
 parent=$(dirname "$here")

@@ -10,6 +10,11 @@ permissions:
   contents: write
   id-token: write
 
+env:
+  # Microsoft Store product (Partner Center Store ID; public, not a secret).
+  # Read by the Store submission job (docs/release/windows_store.md § 8).
+  MSSTORE_PRODUCT_ID: 9N8KB271SVXK
+
 jobs:
   release:
     name: Build and publish release
