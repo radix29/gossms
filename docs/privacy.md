@@ -3,7 +3,7 @@
 Last updated: 2026-12-02
 
 goSSMS is a free, open-source terminal application for Microsoft SQL Server,
-published by Radu Colceriu. Source code:
+published by radix29. Source code:
 <https://github.com/radix29/gossms>.
 
 **Summary: goSSMS collects no data about you. It has no telemetry, no

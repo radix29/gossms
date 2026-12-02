@@ -11,7 +11,7 @@ and correct this file where it has drifted.
 
 | Done | Not yet |
 |---|---|
-| Partner Center account; name `goSSMS` reserved; identity and Store ID `9N8KB271SVXK` known (§ 2) | Start-menu tile launch (§ 3.5; console launches through the alias were tested) |
+| Partner Center account; name `goSSMS` reserved; identity and Store ID `9N8KB271SVXK` known (§ 2) | |
 | Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | |
 | Logo assets (`packaging/windows/Assets/`, § 3.2) | Privacy policy page, listing, first submission (§ 4, § 5) |
 | Store-aware *Check for Updates* and on-disk path mapping (§ 7) | Entra app + secrets, workflow job (§ 8); PR 79 to mine (§ 11) |
@@ -244,8 +244,8 @@ The Store signs the package, but a local install needs a signature:
 Never upload the self-signed copy: upload the unsigned package.
 
 **Results, 2026-12-02 (win11cli, Windows 11, `v1.0.0` package, x64 only).**
-Everything in the list above passed except the Start-menu tile, which was not
-tried (the console was opened through the alias).
+Everything in the list above passed. The Start-menu tile was tried in a second
+run the same day (below).
 
 - Needs the Windows SDK (`winget install Microsoft.WindowsSDK.10.0.26100`);
   `package-msix.ps1` then finds `makeappx` by itself.
@@ -271,6 +271,11 @@ tried (the console was opened through the alias).
   `profile test` connects with it.
 - `Remove-AppxPackage` removed the package, its data folder and the alias, and
   left no `%AppData%\gossms`.
+- **Start-menu tile**, second run (rebuilt `v1.0.0` x64 package, self-signed):
+  `Get-StartApps` lists `goSSMS` (`radix29.goSSMS_87avdprvvwptr!gossms`), and
+  `shell:AppsFolder\<PFN>!gossms` started in the user's session opened a
+  Windows Terminal window running `gossms.exe` that was still alive 12 s later.
+  No `desktop4:Subsystem="console"` was needed. The package was removed again.
 - **WACK** (`appcert.exe test -appxpackagepath ... -reportoutputpath ...`, run
   elevated in the user's session, ~2 minutes): overall WARNING, every test
   PASS except `DPIAwarenessValidation` ("gossms.exe is not DPI Aware"). That is
