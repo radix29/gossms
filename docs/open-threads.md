@@ -286,3 +286,10 @@ work; close an item by deleting it when fixed.
   tests only (`gosmo/connection_database_test.go`). To run: browse more than
   8 databases in Object Explorer and watch `sys.dm_exec_sessions` per
   database; drop and rename one, then expand it again.
+- **V11 — `--max-rows-affected` on a case-sensitive server never run.** Its
+  `USE` targets compare under the server collation (`USE Sales` and `USE
+  sales` are two databases on a `_CS_` server, both checked), pinned by
+  `TestWriteTargetsUseSpellings` (fake collation) only — no test instance has
+  a case-sensitive server collation (2026-12-03 second review, C1). To run:
+  on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
+  `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.

@@ -1014,9 +1014,12 @@ commit on their own). The record's `transaction` says how it ended:
   schema or the database. Grant `VIEW DEFINITION` on the database, or run
   with `--transaction rollback` first and check the child (or edge) tables. A CTE, a
   derived table or a rowset function as the target is refused already before
-  connecting (and so under `--dry-run`, which never connects). A table variable or `#temp` table carries neither and passes. A
+  connecting (and so under `--dry-run`, which never connects), and so is an
+  alias the target matches only ignoring case (`DELETE t FROM dbo.Other T`:
+  under a `_CS_` collation `t` is the table `dbo.t`, not the alias; match the
+  case). A table variable or `#temp` table carries neither and passes. A
   name is looked for in the run's database and every database a `USE` in the
-  script names (a three-part name in its own), a one-part name in every
+  script names, compared under the server collation (a three-part name in its own), a one-part name in every
   schema: a same-named table with a trigger elsewhere refuses too. When the
   limit cannot hold a script, run it without: `--transaction rollback`
   first, and check the changed tables themselves, since its `rowsAffected`

@@ -179,6 +179,34 @@ func TestWriteTargetsCaseSensitiveServer(t *testing.T) {
 	}
 }
 
+// TestWriteTargetsUseSpellings: USE Sales and USE sales in one script are two
+// databases on a case-sensitive server, and the second's trigger refuses the
+// write. safety.UseDatabases once folded them into Sales, leaving sales
+// unchecked (2026-12-03 second review, C1).
+func TestWriteTargetsUseSpellings(t *testing.T) {
+	dbs := map[string][]writeTargetTable{
+		"run":   nil,
+		"Sales": {{id: 1, name: "x"}},
+		"sales": {{id: 1, name: "x", trigger: "tr_x"}},
+	}
+	script := "USE Sales\nUPDATE dbo.x SET a = 1\nUSE sales\nUPDATE dbo.x SET a = 1"
+	for _, tc := range []struct {
+		collation string
+		refused   bool
+	}{
+		{"Latin1_General_CS_AS", true},
+		// A case-insensitive server has one of them: Sales, read once.
+		{"Latin1_General_CI_AS", false},
+	} {
+		t.Run(tc.collation, func(t *testing.T) {
+			b := checkWrites(t, writeTargetServer(t, tc.collation, "run", dbs), script)
+			if got := b != nil && strings.Contains(b.Describe(), "has trigger [dbo].[tr_x]"); got != tc.refused {
+				t.Errorf("refusal %v, want refused %v", b, tc.refused)
+			}
+		})
+	}
+}
+
 // TestWriteTargetsEdgeConstraints: an ON DELETE CASCADE edge constraint
 // deletes a node's edges uncounted, and is no foreign key, so a DELETE or
 // MERGE of the node table is refused for it — and for one the login cannot

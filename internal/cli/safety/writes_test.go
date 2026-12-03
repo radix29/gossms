@@ -41,6 +41,7 @@ func TestWritesNameTheTableWritten(t *testing.T) {
 		{"UPDATE c SET a = 1 FROM dbo.Customer AS c JOIN dbo.o o ON o.c = c.id", []string{"UPDATE dbo.Customer"}},
 		{"DELETE c FROM dbo.o o JOIN Sales.Customer c ON o.c = c.id", []string{"DELETE Sales.Customer"}},
 		{"DELETE FROM c FROM dbo.Customer c", []string{"DELETE dbo.Customer"}},
+		{"DELETE x FROM dbo.Other x", []string{"DELETE dbo.Other"}},
 		{"UPDATE c SET a = (SELECT x c FROM dbo.z) FROM dbo.Customer c", []string{"UPDATE dbo.Customer"}},
 		// A name no FROM clause aliases is the table itself.
 		{"UPDATE t SET a = 1 FROM t JOIN dbo.u ON u.id = t.id", []string{"UPDATE t"}},
@@ -71,6 +72,12 @@ func TestWritesTheCheckCannotName(t *testing.T) {
 		{"UPDATE c SET a = 1 FROM srv.db.dbo.t c", "linked server"},
 		{"INSERT OPENQUERY(srv, 'SELECT a FROM t') VALUES (1)", "rowset function"},
 		{"UPDATE 42 SET a = 1", "no table name"},
+		// Under a _CS_ collation t is the table dbo.t, not the alias T.
+		{"DELETE t FROM dbo.Other T", "matches only ignoring case"},
+		{"DELETE X FROM dbo.Other x", "matches only ignoring case"},
+		{"UPDATE c SET a = 1 FROM dbo.Customer [C]", "matches only ignoring case"},
+		// Two names under one alias, differing only in case: two tables.
+		{"UPDATE x SET a = 1 FROM dbo.t x JOIN dbo.u y ON 1 = 1, dbo.T x", "derived table"},
 	} {
 		w := Classify(tt.script).Writes()
 		if len(w) != 1 || !strings.Contains(w[0].Unresolvable, tt.why) {
@@ -122,7 +129,9 @@ func TestCheckRefusesUnnameableWritesUnderMaxRows(t *testing.T) {
 func TestUseDatabases(t *testing.T) {
 	script := "USE app\nGO\nIF @x = 1 USE [Other DB] ELSE USE APP\n" +
 		"SELECT 1 OPTION (USE HINT ('X'))\nSELECT 1 OPTION (USE PLAN N'<x/>')\n-- USE commented\nSELECT 'USE quoted'"
-	if got, want := UseDatabases(script), []string{"app", "Other DB"}; !slices.Equal(got, want) {
+	// Each spelling once: on a case-sensitive server app and APP are two
+	// databases, and only the caller knows the server's collation.
+	if got, want := UseDatabases(script), []string{"app", "Other DB", "APP"}; !slices.Equal(got, want) {
 		t.Errorf("UseDatabases = %q, want %q", got, want)
 	}
 }

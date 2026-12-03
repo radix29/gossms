@@ -1,6 +1,7 @@
 package safety
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/radix29/gossms/internal/sqltext"
@@ -112,10 +113,12 @@ func readWrite(toks []token, i int) (Write, bool) {
 		if w.Verb != "UPDATE" && w.Verb != "DELETE" {
 			return w, true
 		}
-		if base, derived, found := aliasOf(toks, i+at+1, toks[i].depth, parts[0]); derived {
+		switch base, res := aliasOf(toks, i+at+1, toks[i].depth, parts[0]); res {
+		case aliasDerived:
 			w.Parts, w.Unresolvable = nil, "a derived table, whose base tables the check cannot see"
-			return w, true
-		} else if found {
+		case aliasCaseOnly:
+			w.Parts, w.Unresolvable = nil, "an alias that matches only ignoring case, which the check cannot resolve without the database collation"
+		case aliasFound:
 			w.Target, w.Parts = base.raw, base.parts
 			if len(w.Parts) >= 4 {
 				w.Parts, w.Unresolvable = nil, "a linked server's table, which the check cannot read"
@@ -151,7 +154,7 @@ func dmlTargetIndex(toks []token) int {
 // cteNamed reports whether toks, a statement, opens with WITH and defines a
 // common table expression called name: WITH name [(cols)] AS (…), compared
 // without case, as the server compares identifiers under a case-insensitive
-// collation (a false match only refuses more).
+// collation. Unlike aliasOf it may fold: a false match only refuses more.
 func cteNamed(toks []token, name string) bool {
 	if len(toks) == 0 || !toks[0].is("WITH") {
 		return false
@@ -180,15 +183,32 @@ func cteNamed(toks []token, name string) bool {
 	return false
 }
 
+// aliasResult is what aliasOf found for an alias.
+type aliasResult int
+
+const (
+	aliasNone     aliasResult = iota // no FROM clause defines it: the name is a table's
+	aliasFound                       // one table name, returned
+	aliasDerived                     // a derived table or rowset result, or two different names
+	aliasCaseOnly                    // an alias spelled differently only in case
+)
+
 // aliasOf looks in toks, from index from on, for alias defined in the FROM
 // clause of the statement at depth d — FROM or JOIN, or a comma after FROM,
 // then a table name, then [AS] alias — and returns the name it stands for.
-// derived is set when alias names a derived table or a rowset function's
+// aliasDerived is when alias names a derived table or a rowset function's
 // result (FROM (SELECT …) alias, CROSS APPLY f(x) alias), whose base tables
-// are unknowable, or stands for two different names; found when one table
+// are unknowable, or stands for two different names; aliasFound when one table
 // name was found.
-func aliasOf(toks []token, from, d int, alias string) (name dottedName, derived, found bool) {
-	inFrom := false
+//
+// Names compare exactly: this package has no collation. An alias that matches
+// only ignoring case (DELETE t FROM dbo.Other T) is aliasCaseOnly — under a
+// _CS_ database collation t is not that alias but the table dbo.t, under a _CI_
+// one it is, and only the caller's refusal is safe either way. Two table names
+// differing only in case count as two (aliasDerived): refusing more is safe.
+func aliasOf(toks []token, from, d int, alias string) (dottedName, aliasResult) {
+	var name dottedName
+	inFrom, found, caseOnly := false, false, false
 	for j := from; j < len(toks); j++ {
 		t := toks[j]
 		if t.depth != d {
@@ -210,7 +230,7 @@ func aliasOf(toks []token, from, d int, alias string) (name dottedName, derived,
 			k--
 		}
 		if toks[k].punct(")") {
-			return dottedName{}, true, false
+			return dottedName{}, aliasDerived
 		}
 		if !isIdent(toks[k]) {
 			continue
@@ -231,12 +251,22 @@ func aliasOf(toks []token, from, d int, alias string) (name dottedName, derived,
 		if !ok {
 			continue
 		}
-		if found && !strings.EqualFold(n.raw, name.raw) {
-			return dottedName{}, true, false
+		if aliasText(t) != alias {
+			caseOnly = true
+			continue
+		}
+		if found && n.raw != name.raw {
+			return dottedName{}, aliasDerived
 		}
 		name, found = n, true
 	}
-	return name, false, found
+	switch {
+	case caseOnly:
+		return dottedName{}, aliasCaseOnly
+	case found:
+		return name, aliasFound
+	}
+	return dottedName{}, aliasNone
 }
 
 func isIdent(t token) bool { return t.kind == sqltext.KindWord || t.kind == sqltext.KindQuotedIdent }
@@ -251,7 +281,8 @@ func aliasText(t token) string {
 }
 
 // UseDatabases is every database a USE statement in script names, in order,
-// each once (compared without case): the databases the script's writes may
+// each spelling once — the caller compares them under the server collation,
+// since on a case-sensitive server Sales and sales are two: the databases the script's writes may
 // land in besides the run's own. USE behind IF or ELSE counts too — the check
 // cannot know which branch runs, so it looks in every one. USE HINT and USE
 // PLAN are query hints, not statements.
@@ -268,19 +299,10 @@ func UseDatabases(script string) []string {
 				continue
 			}
 			name := aliasText(n)
-			if !containsFold(out, name) {
+			if !slices.Contains(out, name) {
 				out = append(out, name)
 			}
 		}
 	}
 	return out
-}
-
-func containsFold(list []string, s string) bool {
-	for _, v := range list {
-		if strings.EqualFold(v, s) {
-			return true
-		}
-	}
-	return false
 }

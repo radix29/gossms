@@ -1,12 +1,9 @@
 package cmd
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/radix29/gossms/internal/cli/clitest"
 )
 
 // equalFoldAllowed is every function of this package that may call
@@ -54,69 +51,8 @@ var equalFoldAllowed = map[string]string{
 // TestCLIComparesNamesUnderCollation fails on any strings.EqualFold call in
 // this package's non-test files outside equalFoldAllowed, and on an entry
 // that no longer calls it. The rule was broken here three reviews running
-// (2026-11-23 B4, 2026-11-27 B3, 2026-11-27 second pass B3).
+// (2026-11-23 B4, 2026-11-27 B3, 2026-11-27 second pass B3); package safety
+// has its own (TestSafetyComparesNoNamesCaseBlind).
 func TestCLIComparesNamesUnderCollation(t *testing.T) {
-	names, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatalf("listing the package: %v", err)
-	}
-	fset := token.NewFileSet()
-	used := map[string]bool{}
-	for _, name := range names {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatalf("parsing %s: %v", name, err)
-		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			key := funcKey(fn)
-			ast.Inspect(fn, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "EqualFold" {
-					return true
-				}
-				if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "strings" {
-					return true
-				}
-				if _, ok := equalFoldAllowed[key]; ok {
-					used[key] = true
-					return true
-				}
-				t.Errorf("%s: %s calls strings.EqualFold: compare a SQL Server name with gosmo.SameName under "+
-					"serverCollation or catalogCollation (docs/db-rules.md), or add %s to equalFoldAllowed with why it is not one",
-					fset.Position(call.Pos()), key, key)
-				return true
-			})
-		}
-	}
-	for key := range equalFoldAllowed {
-		if !used[key] {
-			t.Errorf("equalFoldAllowed: %s no longer calls strings.EqualFold: remove the entry", key)
-		}
-	}
-}
-
-// funcKey is fn's name, Type.name for a method.
-func funcKey(fn *ast.FuncDecl) string {
-	if fn.Recv == nil || len(fn.Recv.List) == 0 {
-		return fn.Name.Name
-	}
-	typ := fn.Recv.List[0].Type
-	if star, ok := typ.(*ast.StarExpr); ok {
-		typ = star.X
-	}
-	if id, ok := typ.(*ast.Ident); ok {
-		return id.Name + "." + fn.Name.Name
-	}
-	return fn.Name.Name
+	clitest.CheckNoEqualFold(t, equalFoldAllowed)
 }

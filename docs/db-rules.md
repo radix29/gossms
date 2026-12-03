@@ -191,7 +191,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   one misses and only when it is unique (the CLI's `matchName`) is a
   convenience over catalog spelling, not a comparison, and may keep it.
   In `internal/cli/cmd`, `TestCLIComparesNamesUnderCollation` fails on any
-  `EqualFold` outside its allowlist, each entry with its reason.
+  `EqualFold` outside its allowlist, each entry with its reason;
+  `TestSafetyComparesNoNamesCaseBlind` does the same in `internal/cli/safety`,
+  which has no collation, so it reports spellings exactly and leaves the
+  comparison to its caller, or refuses (review 2026-12-03 second pass, C1).
 - **Never give a procedure installed outside `master` an `sp_` prefix** — `sp_`
   falls back to `master`: `CREATE OR ALTER dbo.sp_x` in tempdb fails "Invalid
   object name", and `DROP PROCEDURE IF EXISTS dbo.sp_x` in tempdb **deleted
