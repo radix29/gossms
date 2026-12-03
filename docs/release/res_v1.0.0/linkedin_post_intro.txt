@@ -1,0 +1,17 @@
+🚀 goSSMS v1.0.0 is out, the first stable release!
+
+Two big things:
+🪟 goSSMS is now in the Microsoft Store. Install it with one click, or `winget install 9N8KB271SVXK --source msstore`. The Store keeps it updated and puts `gossms` on your PATH.
+🏭 Microsoft Fabric Data Warehouse support: a Fabric-aware Object Explorer, working statistics, Fabric T-SQL (QUALIFY, named WINDOW, MEDIAN, QUANTILE) and estimated plans.
+
+In this article you'll find:
+• What the Store version gives Windows users
+• How goSSMS adapts to a Fabric Data Warehouse
+• Other 1.0 changes: active database in Object Explorer, richer Details, GRANT/DENY/REVOKE IntelliSense
+• Install and upgrade steps for the Store, Homebrew, APT and direct download
+
+goSSMS is free, open source and runs on macOS, Linux and Windows. Give it a try, and star and watch the repo to follow new releases. Feedback and contributions are always welcome!
+
+https://github.com/radix29/gossms
+
+#goSSMS #SQLServer #MicrosoftFabric #MicrosoftStore #OpenSource #DatabaseTools #TerminalUI #macOS #Linux #Windows

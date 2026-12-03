@@ -45,6 +45,20 @@ sudo apt-get update && sudo apt-get install gossms
 `amd64` and `arm64`. Details at
 [radix29.github.io/apt](https://radix29.github.io/apt).
 
+#### Microsoft Store — Windows
+
+[**Get goSSMS from the Microsoft Store**](https://apps.microsoft.com/detail/9N8KB271SVXK),
+or from a terminal:
+
+```powershell
+winget install 9N8KB271SVXK --source msstore
+```
+
+The Store keeps it up to date and puts `gossms` on your `PATH`, so it starts
+from any terminal. Windows 10 and 11, amd64 and arm64. The Store build is
+signed, so SmartScreen does not warn. Settings live in the app's own data
+folder (see [Configuration](#configuration)).
+
 #### Direct download
 
 Download the latest release for your platform:
@@ -73,13 +87,15 @@ cosign verify-blob \
   checksums.txt
 ```
 
-Packages installed through Homebrew or APT are covered without any of this:
-Homebrew checks the formula's `sha256`, and APT checks the repository's
-GPG-signed `Release` file.
+Packages installed through Homebrew, APT or the Microsoft Store are covered
+without any of this: Homebrew checks the formula's `sha256`, APT checks the
+repository's GPG-signed `Release` file, and the Store signs and verifies its
+packages.
 
 ### 2. Start goSSMS
 
-Installed through Homebrew or APT, `gossms` is already on your `PATH`:
+Installed through Homebrew, APT or the Microsoft Store, `gossms` is already on
+your `PATH`:
 
 ```bash
 gossms
