@@ -265,6 +265,53 @@ func TestFlattenMarksFilteredFolder(t *testing.T) {
 // means. These pin the mapping criterion by criterion; the equivalence itself
 // (server answer == client answer) is asserted live in gosmo's
 // live_objectfilter_test.go.
+// A name with trailing spaces: SQL's `=` pads, so the pushed-down clause
+// returns `[Orders ]` for "equals Orders" and withholds it from "does not
+// equal Orders". The client pass has to agree, or the table shows under
+// neither (C2, 2026-12-03 review). Schema follows the same rule.
+func TestMatchCriterionTextIgnoresTrailingSpacesOnEquals(t *testing.T) {
+	d := nodeData{Schema: "sales ", Name: "Orders "}
+	tests := []struct {
+		prop  filterProp
+		op    filterOp
+		value string
+		want  bool
+	}{
+		{nameProp(), opEquals, "Orders", true},
+		{nameProp(), opNotEquals, "Orders", false},
+		{schemaProp(), opEquals, "SALES", true},
+		{schemaProp(), opNotEquals, "sales", false},
+		// LIKE keeps a value's trailing spaces, so Contains sees them.
+		{nameProp(), opContains, "rs", true},
+		{nameProp(), opNotContains, "rs", false},
+	}
+	for _, tt := range tests {
+		c := filterCriterion{prop: tt.prop, op: tt.op, value: tt.value}
+		if got := matchCriterion(c, d); got != tt.want {
+			t.Errorf("%s %v %q on %q = %v, want %v", tt.prop.name, tt.op, tt.value, d.Name, got, tt.want)
+		}
+	}
+}
+
+// Each text operator and its negation split every name in two: exactly one
+// keeps it. Names with trailing, leading and non-space padding are where a
+// client comparison drifting from the server's showed an object under
+// neither.
+func TestTextOperatorsPartitionEveryName(t *testing.T) {
+	names := []string{"Orders", "Orders ", "Orders  ", " Orders", "Orders\t", "orders\u00a0", "Orders2", "ORDERS"}
+	values := []string{"Orders", "orders ", "rs", "s ", "x"}
+	for _, pair := range [][2]filterOp{{opEquals, opNotEquals}, {opContains, opNotContains}} {
+		for _, name := range names {
+			for _, v := range values {
+				a, b := matchText(pair[0], name, v), matchText(pair[1], name, v)
+				if a == b {
+					t.Errorf("%q: %v %q = %v and %v %q = %v, want exactly one", name, pair[0], v, a, pair[1], v, b)
+				}
+			}
+		}
+	}
+}
+
 func TestNodeFilterPushdown(t *testing.T) {
 	day := func(s string) time.Time {
 		d, err := time.Parse(filterDateLayout, s)

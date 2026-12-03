@@ -211,7 +211,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   days like `matchDate`) or refuses (`serverFilter` then reads the whole
   folder). gosmo's clause builder keeps `LOWER(col) LIKE LOWER(@p)` (bare LIKE
   follows a case-sensitive collation) and `likeEscape` + `ESCAPE` (`%`, `_`,
-  `[` are legal in identifiers — `pct_1` would match `pct1100`).
+  `[` are legal in identifiers — `pct_1` would match `pct1100`). Text
+  matching on the client *is* `gosmo.MatchText`, the clause's Go twin, never
+  a local comparison: `=`/`<>` pad trailing spaces and `LIKE` does not, and a
+  byte compare hid `[Orders ]` from both Equals and Not Equals `Orders`.
 - **Keep statistics folders catalog-only.** Fabric's catalog returns creation
   flags and `STATS_DATE`, but NULL counts. Show those flags instead of issuing
   a DBCC header read per statistic just for presentation; load a header only

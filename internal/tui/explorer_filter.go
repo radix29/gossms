@@ -244,20 +244,18 @@ func filterBoolValue(id filterPropID, d nodeData) bool {
 	return false
 }
 
-// matchText compares case-insensitively, as SQL Server's default collation
-// does.
+// matchText is gosmo.MatchText, the client-side twin of the clause pushdown
+// sends, so the two halves of one filter cannot disagree on a name: case is
+// ignored, and Equals/Not Equals ignore trailing spaces as SQL's `=` does.
+// Comparing bytes hid `[Orders ]` from both "equals Orders" (the client
+// dropped what the server returned) and "does not equal Orders" (the server
+// never returned it). The typed value is trimmed, as pushdown trims it.
 func matchText(op filterOp, got, want string) bool {
-	got, want = strings.ToLower(got), strings.ToLower(strings.TrimSpace(want))
-	switch op {
-	case opNotContains:
-		return !strings.Contains(got, want)
-	case opEquals:
-		return got == want
-	case opNotEquals:
-		return got != want
-	default:
-		return strings.Contains(got, want)
+	top, ok := pushdownTextOp(op)
+	if !ok {
+		top = gosmo.TextContains
 	}
+	return gosmo.MatchText(top, got, strings.TrimSpace(want))
 }
 
 // matchDate compares by calendar day: a criterion is typed as a date, so
