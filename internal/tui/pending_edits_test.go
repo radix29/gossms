@@ -69,6 +69,27 @@ func TestFilegroupAddFollowsTheDatabaseCollation(t *testing.T) {
 	}
 }
 
+// TestFilegroupAddIgnoresTrailingSpaces: the server pads sysname, so
+// `STAGING ` beside STAGING is a duplicate under every collation, binary
+// ones included (Msg 5035 at Apply, after earlier phases ran, before gosmo's
+// NameKey dropped trailing spaces; B2 of the 2026-12-03 review).
+func TestFilegroupAddIgnoresTrailingSpaces(t *testing.T) {
+	for _, collation := range []string{"SQL_Latin1_General_CP1_CI_AS", "Latin1_General_CS_AS", "Latin1_General_BIN2"} {
+		responses := filegroupsPageResponses()
+		responses[0].rows[0][5] = collation
+		responses[0].rows[0][6] = collation
+		sc, inst := newGConn(t, responses...)
+		form, _ := loadPageG(t, pageDatabaseFilegroups(sc, "appdb"), inst)
+
+		textRow(t, form, "New filegroup name").Edit("STAGING  ")
+		clickButton(t, form, "Add")
+
+		if hint := hintText(t, form); !strings.Contains(hint, "already listed") {
+			t.Errorf("%s: \"STAGING  \" beside STAGING not refused (hint %q)", collation, hint)
+		}
+	}
+}
+
 // msdbOpposite is the server collation that disagrees with msdb's: each
 // msdb-scoped page test runs its server under it, so a page comparing under
 // the server's collation instead of msdb's gets the wrong answer in both runs.
@@ -154,6 +175,8 @@ func TestPendingNamesRefusal(t *testing.T) {
 		{"Ops and ops, case-insensitive", ci,
 			[]pendingName{{"A", "Ops", false}, {"B", "ops", false}}, "two profiles are named ops"},
 		{"Ops and ops, case-sensitive", cs, []pendingName{{"A", "Ops", false}, {"B", "ops", false}}, ""},
+		{"Ops and Ops plus a trailing space, case-sensitive", cs,
+			[]pendingName{{"", "Ops", false}, {"", "Ops ", false}}, "two profiles are named Ops "},
 		{"removed then added, case-sensitive other case", cs,
 			[]pendingName{{"Ops", "Ops", true}, {"", "ops", false}}, ""},
 		{"a row recased in place", ci, []pendingName{{"ops", "OPS", false}, {"B", "B", false}}, ""},
