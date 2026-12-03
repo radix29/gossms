@@ -80,8 +80,8 @@ func TestQueryClassifyAllow(t *testing.T) {
 // write blocks it; COPY INTO is one write statement naming its target.
 func TestQueryClassifyServerTriggerAndSensitivity(t *testing.T) {
 	for _, tt := range []struct{ script, allow, detected, stmt string }{
-		{"DROP TRIGGER audit_logon ON ALL SERVER", "ddl", "admin", "DROP TRIGGER audit_logon (line 1): a server-scoped trigger"},
-		{"IF 1=1 DISABLE TRIGGER ALL ON ALL SERVER", "ddl", "admin", "DISABLE TRIGGER (line 1): a server-scoped trigger"},
+		{"DROP TRIGGER audit_logon ON ALL SERVER", "ddl", "admin", "DROP TRIGGER audit_logon ON ALL SERVER (line 1): a server-scoped trigger"},
+		{"IF 1=1 DISABLE TRIGGER ALL ON ALL SERVER", "ddl", "admin", "DISABLE TRIGGER ALL ON ALL SERVER (line 1): a server-scoped trigger"},
 		{"ADD SENSITIVITY CLASSIFICATION TO dbo.t.c WITH (LABEL = 'x')", "write", "ddl",
 			"ADD SENSITIVITY CLASSIFICATION dbo.t.c (line 1)"},
 	} {

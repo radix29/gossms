@@ -96,23 +96,29 @@ var objectWords = map[string]bool{
 	"RESOURCE POOL": true, "RESOURCE GOVERNOR": true, "WORKLOAD GROUP": true,
 	"FULLTEXT CATALOG": true, "FULLTEXT INDEX": true, "FULLTEXT STOPLIST": true,
 	"CRYPTOGRAPHIC PROVIDER": true, "EXTERNAL RESOURCE": true, "EXTERNAL RESOURCE POOL": true,
+	"COUNTER SIGNATURE": true, "SENSITIVITY CLASSIFICATION": true, "SERVICE MASTER": true, "SERVICE MASTER KEY": true, "XML INDEX": true, "SELECTIVE XML": true,
+	"SELECTIVE XML INDEX": true, "XML SCHEMA": true, "XML SCHEMA COLLECTION": true,
 }
 
 // unnamedObjects are the object types that name no object: ALTER SERVER
-// CONFIGURATION SET …, not an object called SET.
+// CONFIGURATION SET …, not an object called SET; ALTER MASTER KEY
+// REGENERATE …, not one called REGENERATE.
 var unnamedObjects = map[string]bool{
 	"DATABASE SCOPED CONFIGURATION": true, "SERVER CONFIGURATION": true, "RESOURCE GOVERNOR": true,
+	"DATABASE ENCRYPTION KEY": true, "MASTER KEY": true, "SERVICE MASTER KEY": true,
 }
 
 // adminObjects make CREATE/ALTER/DROP of them admin: databases, the server,
 // security principals and secrets, high availability, resource governance and
-// event sessions.
+// event sessions. Keyed by the object type word, or by the whole type
+// (objectType) where the word alone is not admin: SERVICE MASTER KEY, but a
+// Service Broker SERVICE is ddl.
 var adminObjects = map[string]bool{
 	"DATABASE": true, "SERVER": true, "LOGIN": true, "USER": true, "ROLE": true,
 	"APPLICATION": true, "AUTHORIZATION": true, "CERTIFICATE": true, "CREDENTIAL": true,
 	"MASTER": true, "SYMMETRIC": true, "ASYMMETRIC": true, "CRYPTOGRAPHIC": true,
 	"ENDPOINT": true, "AVAILABILITY": true, "RESOURCE": true, "WORKLOAD": true,
-	"EVENT": true,
+	"EVENT": true, "SERVICE MASTER KEY": true,
 }
 
 // notInTransactionObjects are the CREATE/ALTER/DROP objects SQL Server refuses
