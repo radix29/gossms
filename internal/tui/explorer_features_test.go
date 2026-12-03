@@ -194,7 +194,7 @@ func TestAzureSQLExplorerMenusHideOnlyUnsupportedActions(t *testing.T) {
 		missing []string
 		present []string
 	}{
-		{NodeServer, []string{"Activity Monitor", "View SQL Server Log"}, []string{"New Database...", "Disconnect", "Properties..."}},
+		{NodeServer, []string{"View SQL Server Log"}, []string{"Activity Monitor", "New Database...", "Disconnect", "Properties..."}},
 		{NodeDatabases, []string{"Back Up Database...", "Restore Database..."}, []string{"New Database...", "Refresh"}},
 		{NodeDatabase, []string{"Back Up Database...", "Restore Database...", "View Backup History"},
 			[]string{"New Query", "Generate Scripts...", "Script Database Security", "Rename...", "Delete...", "Shrink", "Properties..."}},
@@ -267,9 +267,12 @@ func TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct(t *testing.T) 
 				}
 			}
 			server := &explorerNode{data: nodeData{Type: NodeServer, conn: tc.sc}}
-			for _, label := range []string{"Activity Monitor", "View SQL Server Log"} {
+			for _, label := range []string{"View SQL Server Log"} {
 				if got := findMenuItem(a.contextMenuItemsForNode(server), label) != nil; got != tc.want {
 					t.Errorf("server %q present = %v, want %v", label, got, tc.want)
+				}
+				if findMenuItem(a.contextMenuItemsForNode(server), "Activity Monitor") == nil {
+					t.Error("Activity Monitor must be available on every engine")
 				}
 			}
 			roles := &explorerNode{data: nodeData{Type: NodeServerRoles, conn: tc.sc}}

@@ -170,6 +170,9 @@ func refreshStateLabel[S stateApplier](a *App, sc *db.ServerConn, t NodeType, wh
 
 func (a *App) onNodeSelected(node *explorerNode) {
 	a.setStatus(a.nodePath(node))
+	if am, ok := a.panels.ActivePanel().(*ActivityMonitor); ok && am.bindFabricWarehouse(node) {
+		a.connectForActivityMonitor(am, am.conn)
+	}
 	if node.data.Type == NodeStatistic {
 		if sc := resolveConn(node); sc != nil && sc.IsFabricDW() {
 			a.activateObjectExplorerDetails()

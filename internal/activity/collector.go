@@ -36,7 +36,7 @@ func normalizeRate(d time.Duration) time.Duration {
 }
 
 // backoff is the tick interval after n consecutive failed probes: rate doubled
-// per failure, capped at maxFailureBackoff; n <= 0 is rate itself. It bounds
+// per failure, capped at maxFailureBackoff but never below rate; n <= 0 is rate itself. It bounds
 // retries against an unreachable server (a dropped connection doesn't cancel
 // the context; only ErrNoPermission is fatal). A non-positive rate is returned
 // unchanged.
@@ -51,7 +51,7 @@ func backoff(rate time.Duration, n int) time.Duration {
 		}
 		d *= 2
 	}
-	return min(d, maxFailureBackoff)
+	return max(rate, min(d, maxFailureBackoff))
 }
 
 // collector is the ticking half of Collector and TempDBCollector, which differ
@@ -74,6 +74,7 @@ type collector[S, Snap any] struct {
 
 	stop    chan struct{}
 	stopped sync.Once
+	cancel  context.CancelFunc
 }
 
 // pendingState is the changes asked for since Run last looked; nil leaves
@@ -81,6 +82,8 @@ type collector[S, Snap any] struct {
 type pendingState struct {
 	rate   *time.Duration
 	paused *bool
+
+	trigger bool
 }
 
 // newCollector builds the shared half.
@@ -102,42 +105,60 @@ func newCollector[S, Snap any](src Source,
 // Run collects until ctx is cancelled or Stop is called; it blocks. A
 // non-positive rate falls back to defaultRate.
 //
-// The permission check runs once, first: without VIEW SERVER STATE it reports
-// ErrNoPermission and stops rather than draw an idle-looking server.
+// For a native source, the permission check runs once, first: without VIEW
+// SERVER STATE it reports ErrNoPermission rather than draw an idle-looking server.
 // SetRate/SetPaused never block (see pending). Exits are silent except the error
 // one. Failed probes back off the interval (see backoff); the first success
 // resets it.
 func (c *collector[S, Snap]) Run(ctx context.Context, rate time.Duration) {
 	defer c.Stop()
 
-	if ok, err := c.src.HasViewServerState(ctx); err != nil {
-		c.fail(err)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.mu.Lock()
+	c.cancel = cancel
+	c.mu.Unlock()
+	select {
+	case <-ctx.Done():
 		return
-	} else if !ok {
-		c.fail(ErrNoPermission)
+	case <-c.stop:
 		return
+	default:
+	}
+	if c.src != nil {
+		ok, err := c.src.HasViewServerState(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			c.fail(err)
+			return
+		} else if !ok {
+			c.fail(ErrNoPermission)
+			return
+		}
 	}
 
 	state := collectorState{rate: normalizeRate(rate)}
 	ticker := time.NewTicker(state.rate)
 	defer ticker.Stop()
 
-	// fails counts consecutive failed probes; running is the ticker's current
-	// interval. Only retune resets the ticker, so backoff and the user's rate
-	// can't clobber each other. Unguarded: state.rate is normalized on write.
-	fails, running := 0, state.rate
+	// Each read or control change starts a fresh interval. Backoff must never
+	// make a failed read retry faster than the selected rate.
+	fails := 0
 	retune := func() {
-		d := backoff(state.rate, fails)
-		if d == running {
-			return
-		}
-		running = d
-		ticker.Reset(d)
+		ticker.Reset(backoff(state.rate, fails))
 	}
 
 	var prev *Snap
 	tick := func() {
+		if ctx.Err() != nil {
+			return
+		}
 		cur, err := c.probe(ctx, c.src)
+		if ctx.Err() != nil {
+			return
+		}
 		if err != nil {
 			c.fail(err)
 			fails++
@@ -169,7 +190,11 @@ func (c *collector[S, Snap]) Run(ctx context.Context, rate time.Duration) {
 				state.rate = normalizeRate(*p.rate)
 			}
 			if p.paused != nil {
+				p.trigger = p.trigger || (state.paused && !*p.paused)
 				state.paused = *p.paused
+			}
+			if p.trigger {
+				tick()
 			}
 			retune()
 		case <-ticker.C:
@@ -202,6 +227,12 @@ func (c *collector[S, Snap]) SetPaused(v bool) {
 // Stop ends the collector. Idempotent, and safe to call from any goroutine.
 func (c *collector[S, Snap]) Stop() {
 	c.stopped.Do(func() { close(c.stop) })
+	c.mu.Lock()
+	cancel := c.cancel
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // signal tells Run there is a pending change. Never blocks: a full slot already

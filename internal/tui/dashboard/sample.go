@@ -17,7 +17,7 @@ func DrawSample(s tcell.Screen, r core.Rect, v SampleView) []charts.PlotHit {
 	if r.W <= 0 || r.H <= 0 {
 		return nil
 	}
-	drawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: sampleHeaderH}, v.Header)
+	DrawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: sampleHeaderH}, v.Header)
 
 	hits := make([]charts.PlotHit, 0, 1)
 	y := r.Y + sampleHeaderH

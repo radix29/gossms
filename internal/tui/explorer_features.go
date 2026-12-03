@@ -64,7 +64,6 @@ const (
 	oeDatabaseDrop
 	oeCreateUser
 	oeShrink
-	oeActivityMonitor
 	oeCreateServerRole
 	// Tools preserve legacy permission gates independently of Explorer folders.
 	oeMonitorTools
@@ -82,7 +81,7 @@ const (
 
 	oeInstanceFeatures = oeServerObjectFeatures | oeManagementFeatures | oeAgent |
 		oeReplication | oeAlwaysOn | oeServerCredentials | oeCryptographicProviders |
-		oeServerAudits | oeBackup | oeRestore | oeBackupHistory | oeActivityMonitor
+		oeServerAudits | oeBackup | oeRestore | oeBackupHistory
 )
 
 func (f explorerFeatures) has(required explorerFeatures) bool { return f&required == required }

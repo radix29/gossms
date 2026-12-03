@@ -7,7 +7,6 @@ import (
 	gosmoversion "github.com/radix29/gosmo/version"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/gossms/internal/version"
 	"github.com/radix29/tuikit/controls"
@@ -155,12 +154,7 @@ func (a *App) buildMenus() []controls.Menu {
 					node := a.explorer.Selected()
 					return node != nil && node.data.DBName != ""
 				}},
-			{Label: "Activity Monitor", Action: func() { a.showActivityMonitor() },
-				Enabled: func() bool {
-					return len(a.connections) > 0 &&
-						explorerSupport(a.activeServerConn()).has(oeMonitorTools) &&
-						gate.Allows(a.activeServerConn(), "", gate.ViewServerState)
-				}},
+			{Label: "Activity Monitor", Action: a.showActivityMonitor, Enabled: a.activityMonitorEnabled},
 			a.xeProfilerMenu(),
 			{Label: "Replication Monitor", Action: func() { a.showReplicationMonitor() },
 				Enabled: func() bool {

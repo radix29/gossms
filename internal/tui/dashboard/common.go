@@ -38,23 +38,41 @@ const (
 	sampleHeaderH       = 2
 )
 
-// drawHeader draws the identification strip at the top of a dashboard:
+// DrawMonitorHeader draws the shared, fixed server/refresh-time row.
+func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header) {
+	r.H = min(r.H, 1)
+	if h.Version != "" {
+		h.Instance += " (" + h.Version + ")"
+		h.Version = ""
+	}
+	h.SampleTimeLabel = "Refresh time"
+	h.Status = ""
+	DrawHeader(s, r, h, theme.StyleChartSectionText(), theme.StyleChartSection().Bold(true))
+}
+
+// DrawHeader draws the identification strip at the top of a dashboard:
 // instance and version on the left, sample position on the right, and the
 // collector's status in between when it has something to say.
-func drawHeader(s tcell.Screen, r core.Rect, h Header) {
+func DrawHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
 	pal := theme.Active()
 	style := tcell.StyleDefault.Background(pal.MenuBar).Foreground(pal.MenuText)
+	leftStyle := theme.StyleMenuBarEmphasis()
+	if len(override) > 0 {
+		style, leftStyle = override[0], override[0]
+	}
+	rightStyle := style
+	if len(override) > 1 {
+		leftStyle, rightStyle = override[1], override[1]
+	}
 	core.FillRect(s, r, ' ', style)
 
 	left := h.Instance
 	if h.Version != "" {
 		left += "  " + h.Version
 	}
-	core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, theme.StyleMenuBarEmphasis(), left)
-
 	right := h.SampleTime
 	switch {
 	case h.Paused && right != "":
@@ -67,8 +85,22 @@ func drawHeader(s tcell.Screen, r core.Rect, h Header) {
 	if h.Resolution != "" {
 		right += "  (" + h.Resolution + ")"
 	}
+	leftWidth, caption := max(r.W-2, 0), ""
+	if h.SampleTimeLabel != "" && right != "" {
+		leftWidth = max(r.W-3-core.DisplayWidth(right), 0)
+		label := h.SampleTimeLabel + ": "
+		if h.SampleTime != "" && core.DisplayWidth(left)+core.DisplayWidth(label) <= leftWidth {
+			caption = label
+			leftWidth -= core.DisplayWidth(caption)
+		}
+	}
+	core.DrawTextClipped(s, r.X+1, r.Y, leftWidth, leftStyle, left)
 	if right != "" {
-		core.DrawTextRight(s, r.X, r.Y, r.W-1, style, right)
+		if caption != "" {
+			width := max(r.W-1-core.DisplayWidth(right), 0)
+			core.DrawTextRight(s, r.X, r.Y, width, style, caption)
+		}
+		core.DrawTextRight(s, r.X, r.Y, r.W-1, rightStyle, right)
 	}
 
 	if r.H > 1 && h.Host != "" {

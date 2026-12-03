@@ -8,7 +8,9 @@ import (
 
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
+	fabricdata "github.com/radix29/gossms/internal/fabricdw"
 	"github.com/radix29/gossms/internal/tui/dashboard"
+	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
@@ -26,25 +28,31 @@ const (
 	amTabSessions
 	amTabBlock
 	amTabInstance
-	amTabCount = 6
+	amTabFabricPools
+	amTabFabricWarehouse
+	amTabCount
 )
 
 // amTabLabels are the tab-bar labels, indexed by amTab.
-var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Sessions", "Block", "Instance"}
+var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Sessions", "Block", "Instance", "Pool Activity", "Warehouse Activity"}
 
 // amAllTabs is every tab in bar order. Per-tab arrays stay indexed by amTab and
 // sized amTabCount (an unoffered tab just keeps an unreachable scroll
 // position); only the bar is a slice.
-var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabSessions, amTabBlock, amTabInstance}
+var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabSessions, amTabBlock, amTabInstance, amTabFabricPools, amTabFabricWarehouse}
 
 // dashboardTab reports whether t is fed by the shared activity collector
 // (History and Sample, one rate and Pause). TempDB and Instance have their own
 // feeds.
 func (t amTab) dashboardTab() bool { return t == amTabHistory || t == amTabSample }
 
+func (t amTab) fabricTab() bool { return t == amTabFabricPools || t == amTabFabricWarehouse }
+
 // canvasTab reports whether t draws a scrolling canvas rather than a grid;
 // gates scrolling input and the toolbar's rate/Pause arm.
-func (t amTab) canvasTab() bool { return t.dashboardTab() || t == amTabTempDB || t == amTabInstance }
+func (t amTab) canvasTab() bool {
+	return t.dashboardTab() || t == amTabTempDB || t == amTabInstance || t.fabricTab()
+}
 
 // azureOnly reports whether t needs an Azure engine edition. Instance reads
 // sys.server_resource_stats, sys.dm_instance_resource_governance and
@@ -108,12 +116,13 @@ type ActivityMonitor struct {
 	// sets the active one's geometry. Each holds its scrollbar drag latches.
 	vp [amTabCount]core.Viewport
 
-	// act, td and inst are the collector state of the three dashboard feeds
-	// (History/Sample, TempDB, Instance). Tab-dependent reads go through
-	// feed().
-	act  amFeed
-	td   amFeed
-	inst amInstanceFeed
+	// act, td and inst own the native dashboard feeds. Fabric reads Query
+	// Insights instead; feed() selects the active feed.
+	act       amFeed
+	td        amFeed
+	inst      amInstanceFeed
+	fabric    amFabricFeed
+	warehouse string
 
 	// store holds collected samples; collector fills it. History plots the
 	// store, Sample draws its newest entry.
@@ -137,7 +146,8 @@ type ActivityMonitor struct {
 
 	// feedConn is the dashboard collectors' connection (also in owned), kept so a
 	// stopped collector can restart without reopening the panel.
-	feedConn *db.ServerConn
+	feedConn   *db.ServerConn
+	connecting bool
 
 	// owned are connections this panel opened and must close on teardown.
 	owned []*db.ServerConn
@@ -214,6 +224,8 @@ type amFeed struct {
 	// restart starts a new collector on the panel's connection (the Retry
 	// control).
 	restart func()
+	cancel  context.CancelFunc
+	done    <-chan struct{}
 }
 
 // rate is this feed's tick interval.
@@ -304,6 +316,9 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	am.act.restart = am.startActivityCollector
 	am.td.restart = am.startTempDBCollector
 	am.inst.restart = am.startInstancePoller
+	if sc.IsFabricDW() {
+		am.initFabric()
+	}
 	am.blk = am.newProcTab(activity.BlockProc, "")
 	am.sess = am.newProcTab(activity.WhoIsActiveProc, whoIsActiveCredit())
 	// The gate is the cells' own Disabled and Reason, which buildTools latches.
@@ -316,11 +331,23 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 func (am *ActivityMonitor) Title() string { return "Activity Monitor" }
 
 // SetActive implements Activatable.
-func (am *ActivityMonitor) SetActive(v bool) { am.active = v }
+func (am *ActivityMonitor) SetActive(v bool) {
+	am.active = v
+	if am.conn.IsFabricDW() {
+		am.fabric.State.SetActive(v)
+	}
+}
 
 // Close releases the collector goroutines, per-tab connections and samples.
 func (am *ActivityMonitor) Close() {
+	if am.fabric.stopDial != nil {
+		am.fabric.stopDial()
+		am.fabric.stopDial = nil
+	}
 	for _, f := range am.feeds() {
+		if f.cancel != nil {
+			f.cancel()
+		}
 		if f.runner != nil {
 			f.runner.Stop()
 			f.runner = nil
@@ -346,18 +373,25 @@ func (am *ActivityMonitor) Close() {
 	am.sample = dashboard.SampleView{}
 	am.tempdb = dashboard.TempDBView{}
 	am.instance = dashboard.InstanceView{}
+	am.fabric.State.Close()
+	am.fabric.refreshPending = false
 	am.invalidateView()
 	// The views are empty now, so drop it outright.
 	am.tooltip = nil
 	am.canvas = nil
 }
 
-// startCollector takes ownership of the connection and starts both dashboard
-// collectors. Called once from the connect callback; each restarts
-// independently afterwards.
+// startCollector takes ownership of the connection and starts its engine's
+// feeds. Called once from the connect callback; each restarts independently.
 func (am *ActivityMonitor) startCollector(conn *db.ServerConn) {
 	am.adopt(conn)
 	am.feedConn = conn
+	if am.conn.IsFabricDW() {
+		if !am.fabric.paused || am.fabric.refreshPending {
+			am.startFabricPoller()
+		}
+		return
+	}
 	am.startActivityCollector()
 	am.startTempDBCollector()
 	am.startInstancePoller()
@@ -365,6 +399,9 @@ func (am *ActivityMonitor) startCollector(conn *db.ServerConn) {
 
 // feeds lists the panel's feeds, for what is done to each alike.
 func (am *ActivityMonitor) feeds() []*amFeed {
+	if am.conn.IsFabricDW() {
+		return []*amFeed{&am.fabric.amFeed}
+	}
 	return []*amFeed{&am.act, &am.td, &am.inst.amFeed}
 }
 
@@ -420,9 +457,33 @@ func (am *ActivityMonitor) startInstancePoller() {
 // ends or it stops.
 func startFeed[S any](am *ActivityMonitor, f *amFeed, ctx context.Context, what string,
 	build func(onSample func(S), onError func(error)) amRunner, apply func(S)) {
-	r := build(
-		func(s S) { am.app.postAndWake(func() { apply(s) }) },
-		func(err error) { am.app.postAndWake(func() { am.feedError(f, err) }) })
+	if f.cancel != nil {
+		f.cancel()
+	}
+	if f.runner != nil {
+		f.runner.Stop()
+	}
+	previous := f.done
+	done := make(chan struct{})
+	f.done = done
+	ctx, cancel := context.WithCancel(ctx)
+	f.cancel = cancel
+	var r amRunner
+	r = build(
+		func(s S) {
+			am.app.postAndWake(func() {
+				if f.runner == r && am.app.panelHosted(am) {
+					apply(s)
+				}
+			})
+		},
+		func(err error) {
+			am.app.postAndWake(func() {
+				if f.runner == r {
+					am.feedError(f, err)
+				}
+			})
+		})
 	f.runner = r
 	f.started, f.collecting, f.status = true, true, ""
 	if f.paused {
@@ -436,7 +497,15 @@ func startFeed[S any](am *ActivityMonitor, f *amFeed, ctx context.Context, what 
 	// second half, which a panic skips; feedStopped is guarded on the runner.
 	am.app.safegoRepair(what,
 		func() { am.feedStopped(f, r) },
-		func() { am.runFeed(f, r, ctx, rate) })
+		func() {
+			defer close(done)
+			defer cancel()
+			if previous != nil {
+				// Even a superseded waiter must preserve predecessor ordering.
+				<-previous
+			}
+			am.runFeed(f, r, ctx, rate)
+		})
 }
 
 // runFeed runs r, then tells the panel it stopped. Run reports only
@@ -444,7 +513,9 @@ func startFeed[S any](am *ActivityMonitor, f *amFeed, ctx context.Context, what 
 // silently, and without this the toolbar would claim to collect with a dead
 // Pause.
 func (am *ActivityMonitor) runFeed(f *amFeed, r amRunner, ctx context.Context, rate time.Duration) {
-	r.Run(ctx, rate)
+	if ctx.Err() == nil {
+		r.Run(ctx, rate)
+	}
 	am.app.postAndWake(func() { am.feedStopped(f, r) })
 }
 
@@ -469,6 +540,15 @@ func (am *ActivityMonitor) feedError(f *amFeed, err error) {
 		return
 	}
 	f.status = err.Error()
+	if f == &am.fabric.amFeed {
+		am.fabric.SourceErrors = &fabricdata.FabricSourceErrors{Pool: err, Request: err}
+		if sourceErrors, ok := errors.AsType[*fabricdata.FabricSourceErrors](err); ok {
+			am.fabric.SourceErrors = sourceErrors
+		}
+	}
+	if f == &am.fabric.amFeed && am.fabric.Snapshot != nil {
+		f.status = "Stale: " + f.status
+	}
 	if errors.Is(err, activity.ErrNoPermission) {
 		f.collecting = false
 		am.buildTools()
@@ -548,12 +628,23 @@ func (am *ActivityMonitor) adopt(sc *db.ServerConn) {
 	am.owned = append(am.owned, sc)
 }
 
-// SetBounds lays out a tab row, a toolbar row, and the active tab's content.
+// SetBounds lays out the shared heading, tab/tool rows and active content.
 func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
+	oldWidth := am.viewRect.W
 	am.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	am.tabRect = core.Rect{X: x, Y: y, W: w, H: 1}
-	am.toolRect = core.Rect{X: x, Y: y + 1, W: w, H: 1}
-	am.contentRect = core.Rect{X: x, Y: y + 2, W: w, H: max(h-2, 0)}
+	am.tabRect = core.Rect{X: x, Y: y + 2, W: w, H: min(max(h-2, 0), 1)}
+	am.toolRect = core.Rect{X: x, Y: y + 3, W: w, H: min(max(h-3, 0), 1)}
+	am.contentRect = core.Rect{X: x, Y: y + 4, W: w, H: max(h-4, 0)}
+	if am.tab.fabricTab() {
+		am.fabric.HeaderRect = core.Rect{X: x, Y: y, W: w, H: min(h, fabricui.FabricHeaderHeight)}
+		am.toolRect = core.Rect{X: x, Y: y + fabricui.FabricHeaderHeight, W: w, H: min(max(h-fabricui.FabricHeaderHeight, 0), 1)}
+		am.tabRect = core.Rect{X: x, Y: am.toolRect.Y + 2, W: w, H: min(max(h-fabricui.FabricHeaderHeight-2, 0), 1)}
+		top := fabricui.FabricHeaderHeight + 4
+		if am.tab == amTabFabricWarehouse {
+			top--
+		}
+		am.contentRect = core.Rect{X: x, Y: y + top, W: w, H: max(h-top, 0)}
+	}
 
 	// Scrollbars are always present: bars appearing on overflow change the
 	// viewport, which changes overflow, oscillating at certain sizes.
@@ -565,16 +656,22 @@ func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
 	}
 	am.blk.layout()
 	am.sess.layout()
+	if am.tab.fabricTab() && oldWidth != am.viewRect.W {
+		am.resizeFabric()
+	}
 	am.buildTools()
 }
 
-// canvasSize is the active tab's dashboard size. A wider viewport widens the
-// canvas (more time buckets) instead of stretching it.
+// canvasSize keeps Fabric's selected history independently of viewport width.
+// Native dashboards widen their time series when the viewport grows.
 func (am *ActivityMonitor) canvasSize() (int, int) {
 	var cw, ch int
 	switch am.tab {
+	case amTabFabricPools, amTabFabricWarehouse:
+		cw = am.viewRect.W
+		return cw, fabricui.FabricCanvasHeight(1, am.tab == amTabFabricWarehouse)
 	case amTabSample:
-		cw, ch = dashboard.SampleCanvasW, dashboard.SampleCanvasH
+		cw, ch = dashboard.SampleCanvasW, dashboard.SampleCanvasH-1
 	case amTabTempDB:
 		cw, ch = dashboard.TempDBCanvasW, dashboard.TempDBCanvasH
 	case amTabInstance:
@@ -582,7 +679,7 @@ func (am *ActivityMonitor) canvasSize() (int, int) {
 	default:
 		cw, ch = dashboard.HistoryCanvasW, dashboard.HistoryCanvasH
 	}
-	return max(cw, am.viewRect.W), ch
+	return max(cw, am.viewRect.W), ch - 1
 }
 
 // viewport is the active tab's viewport, its geometry refreshed from viewRect
@@ -613,9 +710,15 @@ func (am *ActivityMonitor) panned(moved bool) bool {
 // engine edition has no data for (Instance is Azure-only). Per-tab arrays stay
 // indexed by amTab.
 func (am *ActivityMonitor) visibleTabs() []amTab {
+	if am.conn.IsFabricDW() {
+		return []amTab{amTabFabricPools, amTabFabricWarehouse}
+	}
 	azure := serverIsAzure(am.conn)
 	out := make([]amTab, 0, len(amAllTabs))
 	for _, t := range amAllTabs {
+		if t.fabricTab() {
+			continue
+		}
 		if t.azureOnly() && !azure {
 			continue
 		}
@@ -636,7 +739,12 @@ func (am *ActivityMonitor) setTab(t amTab) {
 	}
 	am.tab = t
 	am.tooltip = nil
-	am.buildTools()
+	if t.fabricTab() {
+		am.resizeFabric()
+		am.SetBounds(am.rect.X, am.rect.Y, am.rect.W, am.rect.H)
+	} else {
+		am.buildTools()
+	}
 	if pt := am.procTab(); pt != nil {
 		pt.activate()
 	}
@@ -662,6 +770,8 @@ func (am *ActivityMonitor) stepTab(d int) {
 // Procedure tabs get the activity feed, which their header shows.
 func (am *ActivityMonitor) feed() *amFeed {
 	switch am.tab {
+	case amTabFabricPools, amTabFabricWarehouse:
+		return &am.fabric.amFeed
 	case amTabTempDB:
 		return &am.td
 	case amTabInstance:
@@ -683,5 +793,8 @@ func (am *ActivityMonitor) setRate(i int) bool {
 // setPaused pauses or resumes the active tab's feed; the feeds are independent.
 func (am *ActivityMonitor) setPaused(v bool) {
 	am.feed().setPaused(v)
+	if am.tab.fabricTab() && !v && !am.fabric.collecting && am.fabric.Columns > 0 {
+		am.refreshFabric()
+	}
 	am.buildTools()
 }

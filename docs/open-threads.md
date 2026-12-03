@@ -17,6 +17,39 @@ by deleting it. Settled answers move to `docs/decisions.md`, not history here.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
+## Fabric DW Activity Monitor: live verification
+
+The Query Insights reader and Fabric tab are covered offline, not run against
+a live Fabric warehouse in this environment. Verify both source schemas and
+role-specific denial/empty behavior, bound `datetime2`/`DATE_BUCKET` parameters,
+correlated `GENERATE_SERIES` CPU/scan overlap expansion and its scan cost
+at fixed five-minute resolution over the maximum 24-hour history,
+warehouse identity, late arrival/retention, bounded scan cost and cancellation
+of server work. Drive opening, custom pools, refresh/Pause/scale/resize, source
+failures and closing mid-load against Fabric, plus a native-server regression.
+Offline tests and rendering do not establish those runtime facts.
+Also confirm the default non-SELECT pool's exact source name: current Microsoft
+references disagree between `NONSELECT` and `NON SELECT`. Keep actual returned
+pool names visible rather than guessing that they are aliases.
+
+## Activity Monitor: deferred structural cleanup
+
+A standalone Fabric panel, a redesigned common feed/controller API, and broad
+renaming/comment/style cleanup belong in a separate PR if justified. This
+change keeps Fabric's physical separation and required integration; the
+explicitly requested native heading move is presentation-only.
+
+## Fabric DW Activity Monitor: reported pin-time mismatch
+
+A reported intermittent compact-pin clock mismatch remains unconfirmed.
+The cropped screenshot shows `02:23` in the tooltip and its axis callout;
+the same absolute HH:mm is intentionally shown in both places. Checks across
+the prior history/bucket choices, scrolling, redraws and refresh did not
+reproduce an incorrect clock. A full screenshot with Refresh time, Period,
+History and the clicked position is needed to verify the reported case.
+The fixed-resolution display now resolves fitted peaks to their actual source
+buckets; Details identifies the local day, month and clock time explicitly.
+
 ## Version support: the policy, and how it is held
 
 Target: **SQL Server 2016 SP1 and later** (SP1 because `procedure.go`,

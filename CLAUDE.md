@@ -54,6 +54,7 @@ first. Standing gotchas:
 
 - tcell v3 has no `Screen.PollEvent`/`PostEvent` — use the `EventQ()` channel.
   The modifier accessor is `Modifiers()`, not `Mod()`.
+  Styles use `GetForeground()`/`GetBackground()`, not `Decompose()`.
 - gosmo catalog state is exported *fields* (`Database.Name`, `.State`, …);
   only derivations (`IsSystem()`, `IsSnapshot()`) and back-pointers
   (`Server()`) are methods.

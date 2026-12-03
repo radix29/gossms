@@ -355,18 +355,52 @@ func (a *App) dialQueryPanel(ctx context.Context, qp *QueryPanel, opts config.Co
 // like connectForQueryPanel) and starts the collector. The panel owns and
 // closes it; frequent DMV reads mustn't queue ahead of Object Explorer's work.
 func (a *App) connectForActivityMonitor(am *ActivityMonitor, sc *db.ServerConn) {
+	a.dialActivityMonitor(am, sc, db.Connect)
+}
+
+func (a *App) dialActivityMonitor(am *ActivityMonitor, sc *db.ServerConn,
+	dial func(context.Context, config.Connection, db.Role) (*db.ServerConn, error)) {
+	if am.connecting {
+		return
+	}
+	am.connecting = true
 	opts := sc.CloneOpts()
+	if sc.IsFabricDW() {
+		opts.Database = am.warehouse
+	}
 	// Scoped to sc for the duration of the dial only, exactly as
 	// connectForQueryPanel is.
 	parent := sc.Server.Context()
-	a.safego("connecting Activity Monitor", func() {
-		newConn, err := db.Connect(parent, opts, db.RoleActivityMonitor)
+	cancel := func() {}
+	if sc.IsFabricDW() {
+		parent, cancel = context.WithCancel(parent)
+		am.fabric.stopDial = cancel
+	}
+	a.safegoRepair("connecting Activity Monitor", func() {
+		if !sc.IsFabricDW() {
+			return
+		}
+		am.connecting = false
+		am.fabric.stopDial = nil
+		if a.panelHosted(am) {
+			am.feedError(am.feed(), errors.New("connection attempt failed; retry"))
+			am.buildTools()
+		}
+	}, func() {
+		defer cancel()
+		if sc.IsFabricDW() {
+			defer am.fabric.BeginLoad(parent)()
+		}
+		newConn, err := dial(parent, opts, db.RoleActivityMonitor)
 		a.postAndWake(func() {
+			am.connecting = false
+			am.fabric.stopDial = nil
 			if err != nil {
 				// Both feeds: neither collector will start, and TempDB would
 				// otherwise wait forever for a sample.
 				am.act.status = "Connection failed: " + firstErrorLine(err.Error())
 				am.td.status = am.act.status
+				am.fabric.status = am.act.status
 				return
 			}
 			if !a.panelHosted(am) {

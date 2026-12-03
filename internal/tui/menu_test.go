@@ -22,7 +22,8 @@ func TestToolsMenuAndToolbarPreserveLegacyGates(t *testing.T) {
 		{"Azure SQL", gosmo.EngineAzureSQLDatabase, false, [4]bool{true, true, false, false}},
 		{"Managed Instance", gosmo.EngineAzureManagedInst, false, [4]bool{true, true, true, true}},
 		{"Fabric SQL database", gosmo.EngineFabricSQLDatabase, false, [4]bool{true, true, false, false}},
-		{"Fabric Warehouse", gosmo.EngineAzureSynapseSrvls, false, [4]bool{false, false, false, false}},
+		{"Fabric Warehouse", gosmo.EngineAzureSynapseSrvls, false, [4]bool{true, false, false, false}},
+		{"Fabric Warehouse denied server state", gosmo.EngineAzureSynapseSrvls, true, [4]bool{true, false, false, false}},
 		{"SQL Server denied", gosmo.EngineEnterprise, true, [4]bool{false, true, true, false}},
 		{"Azure SQL denied", gosmo.EngineAzureSQLDatabase, true, [4]bool{false, true, false, false}},
 	} {
@@ -101,7 +102,8 @@ func TestToolsMenuAndToolbarRefreshForSelectedConnection(t *testing.T) {
 			if !present {
 				t.Fatalf("%s: %s disappeared:\n%s", node.label, label, s.Snapshot())
 			}
-			if _, style, _ := s.Get(x, y); (style == theme.StyleDisabled()) != node.data.conn.IsFabricDW() {
+			disabled := node.data.conn.IsFabricDW() && label != "Activity Monitor"
+			if _, style, _ := s.Get(x, y); (style == theme.StyleDisabled()) != disabled {
 				t.Fatalf("%s: wrong disabled style for %s:\n%s", node.label, label, s.Snapshot())
 			}
 		}
@@ -112,7 +114,7 @@ func TestToolsMenuAndToolbarRefreshForSelectedConnection(t *testing.T) {
 		if !present {
 			t.Fatalf("%s: Activity Monitor toolbar button disappeared:\n%s", node.label, s.Snapshot())
 		}
-		if _, style, _ := s.Get(x, y); (style == theme.StyleDisabled()) != node.data.conn.IsFabricDW() {
+		if _, style, _ := s.Get(x, y); style == theme.StyleDisabled() {
 			t.Fatalf("%s: wrong Activity Monitor toolbar style:\n%s", node.label, s.Snapshot())
 		}
 	}
