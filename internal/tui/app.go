@@ -156,6 +156,12 @@ type App struct {
 	// reclaim rather than one per panel — a second sweep over a heap the first
 	// is still walking buys nothing and costs another full GC.
 	reclaiming atomic.Bool
+
+	// startupPath is the file OpenAtStartup named, "" for none, and
+	// startupPanel the query panel Run opened it in until the first connect
+	// connects it (connectStartupPanel).
+	startupPath  string
+	startupPanel *QueryPanel
 }
 
 // NewApp constructs the application.
@@ -191,6 +197,8 @@ func (a *App) Run() error {
 	a.layoutAll()
 	installEntraSignIn(a)
 	a.resealLegacyPasswords()
+	// Before the Connect dialog, so the dialog opens over the file's panel.
+	a.openStartupFile()
 	// Open Connect on startup — nothing works without a server. modals.Sync
 	// must run before the first draw: draw() renders the open dialogs, which are
 	// otherwise synced only inside the event loop, so the dialog wouldn't

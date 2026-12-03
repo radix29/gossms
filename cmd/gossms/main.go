@@ -8,7 +8,9 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,7 +28,8 @@ func main() {
 	// Decided before anything opens a file or a tcell screen: `brew test` and CI
 	// run without a TTY, where App.Run cannot start, and the command line must
 	// never open the TUI's log file (two processes would share it).
-	switch selectMode(os.Args[1:], int(os.Stdin.Fd()), int(os.Stdout.Fd())) {
+	m := selectMode(os.Args[1:], int(os.Stdin.Fd()), int(os.Stdout.Fd()))
+	switch m {
 	case modeVersion:
 		printVersion(os.Stdout)
 		return
@@ -45,6 +48,9 @@ func main() {
 	}
 
 	app := tui.NewApp()
+	if m == modeOpenFile {
+		app.OpenAtStartup(os.Args[1])
+	}
 	loopReturned := watchTermSignals(app)
 	err := run(app)
 	loopReturned()
@@ -69,7 +75,8 @@ const (
 	modeTUI        mode = iota // bare gossms on a terminal
 	modeVersion                // --version, -version, -v: the shipped version block
 	modeCLI                    // any other argument: internal/cli
-	modeNoTerminal             // bare gossms with stdin or stdout not a terminal
+	modeNoTerminal             // the UI wanted, stdin or stdout not a terminal
+	modeOpenFile               // gossms <existing file>.sql on a terminal: the TUI, the file open
 )
 
 // noTerminalMessage is bare gossms's refusal when stdio is redirected; it
@@ -82,12 +89,20 @@ const noTerminalMessage = "gossms: the interactive UI needs a terminal on stdin 
 var isTerminal = term.IsTerminal
 
 // selectMode is the mode rule: no arguments means the TUI, any argument the
-// command line, the version flags being the one shipped exception. Bare gossms
-// also needs both stdin and stdout on a terminal: with them piped inside a
-// terminal session tcell would still open /dev/tty (CONIN$ on Windows) and the
-// TUI would start and wait for keys no one sends.
+// command line, with two exceptions: the version flags, and a single argument
+// naming an existing .sql file, which opens the TUI with that file — how
+// Windows starts a .sql double-clicked under the MSIX package's file type
+// association (packaging/windows/AppxManifest.xml.in). No command or option is
+// spelled like a path ending in .sql, and the file must exist, so the command
+// line loses nothing. The TUI also needs both stdin and stdout on a terminal:
+// with them piped inside a terminal session tcell would still open /dev/tty
+// (CONIN$ on Windows) and the TUI would start and wait for keys no one sends.
 func selectMode(args []string, stdin, stdout int) mode {
-	if len(args) > 0 {
+	ui := modeTUI
+	switch {
+	case len(args) == 1 && isSQLFile(args[0]):
+		ui = modeOpenFile
+	case len(args) > 0:
 		switch args[0] {
 		case "--version", "-version", "-v":
 			return modeVersion
@@ -97,7 +112,17 @@ func selectMode(args []string, stdin, stdout int) mode {
 	if !isTerminal(stdin) || !isTerminal(stdout) {
 		return modeNoTerminal
 	}
-	return modeTUI
+	return ui
+}
+
+// isSQLFile reports whether arg names an existing regular file with a .sql
+// extension, in any case (Windows hands the association FILE.SQL as named).
+func isSQLFile(arg string) bool {
+	if !strings.EqualFold(filepath.Ext(arg), ".sql") {
+		return false
+	}
+	fi, err := os.Stat(arg)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // errPanicked marks run's error for a recovered panic, which run reports to

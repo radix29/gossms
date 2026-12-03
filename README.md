@@ -120,8 +120,13 @@ chmod +x ./gossms
 `gossms --version` prints the version, commit, build date and licence and exits,
 without starting the interface — quote it when reporting a bug.
 
+`gossms script.sql` (one argument naming an existing `.sql` file) starts the
+interface with that file open in a query panel; the first server you connect
+to connects it too. The Microsoft Store build registers goSSMS for `.sql`
+files, so it is offered under *Open with* and a double-click does the same.
+
 Any other argument runs the command-line mode instead of the interface (start
-with `gossms help`; see [Command line](#command-line)); bare `gossms` needs a
+with `gossms help`; see [Command line](#command-line)); the interface needs a
 terminal on both stdin and stdout.
 
 You need a modern terminal with UTF-8 and 256-colour support, plus network access

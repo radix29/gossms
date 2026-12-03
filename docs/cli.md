@@ -40,10 +40,12 @@ parser), `internal/cli/output` (envelope, renderers, exit codes),
 |---|---|
 | `gossms` (no argument at all) | Starts the interactive UI — but only with **both stdin and stdout on a terminal**. Otherwise it exits `1` at once, with one stderr line pointing at `gossms agent guide` |
 | `gossms --version` / `-version` / `-v` | The version block, byte-identical to every earlier release (`release.yml`'s Homebrew test matches it). Extra arguments are ignored |
+| `gossms <file>.sql` (one argument, an existing regular file, extension in any case) | Starts the interactive UI with the file open in a query panel, under the same terminal check. The panel waits disconnected for the Connect dialog's first connect. This is how Windows launches a double-clicked `.sql` under the MSIX file type association. A missing file, a directory or any further argument goes to the command line |
 | `gossms <anything else>` | The command line. The interactive UI is never started, the TUI's log file is never opened, and the terminal is never put in raw mode |
 
 The rule: **no argument means the UI, any argument means the command line**;
-the version flags are the one exception, kept for compatibility.
+the exceptions are the version flags, kept for compatibility, and a lone `.sql`
+file, which no command or option is spelled like.
 
 Without the terminal check, bare gossms with piped stdio inside a terminal
 session would open `/dev/tty` (`CONIN$` on Windows) and wait for keys no one

@@ -50,6 +50,16 @@
             <uap5:ExecutionAlias Alias="gossms.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!-- Double-clicking a .sql runs `gossms.exe <path>`, which opens the UI
+             with the file in a query panel (cmd/gossms selectMode, docs/cli.md § Modes). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="sqlfiles">
+            <uap:DisplayName>SQL Script</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.sql</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>

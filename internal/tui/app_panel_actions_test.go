@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +190,62 @@ func TestQueryWindowHasNoResultsPaneBeforeItsFirstRun(t *testing.T) {
 	}
 	if got := qp.editor.Bounds().H; got >= 23 {
 		t.Errorf("editor height after a run = %d, want it to share the panel", got)
+	}
+}
+
+// TestStartupFileOpensDisconnectedAndConnectsOnFirstConnect: a .sql named on
+// the command line (a double-clicked file under the MSIX association) opens in
+// a disconnected query panel before the Connect dialog, and the first server
+// connected dials it once.
+func TestStartupFileOpensDisconnectedAndConnectsOnFirstConnect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "script.sql")
+	if err := os.WriteFile(path, []byte("select 1;\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := newTestApp()
+	a.OpenAtStartup(path)
+	a.openStartupFile()
+	qp := a.activeQueryPanel()
+	if qp == nil || qp != a.startupPanel {
+		t.Fatalf("active query panel %p, startupPanel %p: want the startup file's panel", qp, a.startupPanel)
+	}
+	if qp.filePath != path || qp.editor.Text() != "select 1;\n" || qp.conn != nil {
+		t.Errorf("panel: filePath %q, text %q, conn %v; want %q, the file's text, disconnected", qp.filePath, qp.editor.Text(), qp.conn, path)
+	}
+
+	sc, _ := newGConn(t)
+	sc.Opts.Server = "127.0.0.1,1" // refused at once: only the dial's start is checked
+	a.connectStartupPanel(sc)
+	if qp.connectingTo != "127.0.0.1,1" {
+		t.Errorf("connectingTo = %q after the first connect, want the server", qp.connectingTo)
+	}
+	if a.startupPanel != nil {
+		t.Error("startupPanel kept after the first connect; a second would dial again")
+	}
+}
+
+// TestStartupPanelClosedOrConnectedIsLeftAlone: a startup panel the user closed,
+// or connected by hand, before the first connect is not dialled.
+func TestStartupPanelClosedOrConnectedIsLeftAlone(t *testing.T) {
+	sc, _ := newGConn(t)
+	for _, tc := range []struct {
+		name  string
+		setup func(a *App, qp *QueryPanel)
+	}{
+		{"closed", func(a *App, qp *QueryPanel) { a.panels.RemovePanel(a.panels.ActiveIndex()) }},
+		{"connecting by hand", func(a *App, qp *QueryPanel) { qp.connectingTo = "other" }},
+	} {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Query 1")
+		a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+		a.startupPanel = qp
+		tc.setup(a, qp)
+		a.connectStartupPanel(sc)
+		if qp.connectingTo != "" && qp.connectingTo != "other" {
+			t.Errorf("%s: dialled %q", tc.name, qp.connectingTo)
+		}
+		if a.startupPanel != nil {
+			t.Errorf("%s: startupPanel kept", tc.name)
+		}
 	}
 }

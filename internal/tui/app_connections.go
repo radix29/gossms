@@ -70,6 +70,7 @@ func (a *App) connectServer(ctx context.Context, opts config.Connection, phase f
 			a.ensureSysCompletionInventory(sc)
 			a.ensureCompletionDirectory(sc)
 			a.rememberConnection(opts)
+			a.connectStartupPanel(sc)
 		})
 	})
 }

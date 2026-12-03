@@ -167,6 +167,16 @@ as `AppxManifest.xml` next to `gossms.exe`. Its current content:
             <uap5:ExecutionAlias Alias="gossms.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!-- Double-clicking a .sql runs `gossms.exe <path>`, which opens the UI
+             with the file in a query panel (cmd/gossms selectMode, docs/cli.md § Modes). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="sqlfiles">
+            <uap:DisplayName>SQL Script</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.sql</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
@@ -190,6 +200,11 @@ Notes:
 - The Start menu tile and `gossms` from any shell both work. A tile launch opens
   the default terminal host, so tell users to prefer Windows Terminal (the
   README already says so).
+- The `.sql` file type association makes goSSMS a choice in *Open with* and
+  *Default apps*; Windows never takes the default from SSMS or an editor on
+  its own. A double-clicked script starts `gossms.exe "<path>"`, the UI with
+  the file open and the Connect dialog over it; the first connect connects
+  the script's panel too.
 - Do **not** add `internetClient` etc.: full-trust apps are not sandboxed by
   capabilities.
 
@@ -228,6 +243,8 @@ The Store signs the package, but a local install needs a signature:
 3. `Add-AppxPackage .\gossms_x64.msix`, then check:
    - `gossms --version` from a fresh terminal (alias works).
    - The Start menu tile launches the TUI.
+   - Double-click a `.sql` (choose goSSMS under *Open with* first): the UI
+     opens with the file in a query panel, and connecting connects it.
    - Connect, run a query, save/load a connection profile and restart
      (see the AppData gotcha in [§ 7](#7-known-gotchas)).
      Confirm the profile landed in
