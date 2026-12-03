@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,10 +14,19 @@ import (
 )
 
 // writeTargetTable is one dbo table of writeTargetServer's, with the AFTER
-// UPDATE trigger it has ("" for none).
+// UPDATE trigger it has ("" for none). A node table has edges: the edge
+// constraints naming it, and hidden when the login cannot see every table.
 type writeTargetTable struct {
 	id            int
 	name, trigger string
+	node, hidden  bool
+	edges         []writeTargetEdge
+}
+
+// writeTargetEdge is an edge constraint on dbo.Knows naming a node table.
+type writeTargetEdge struct {
+	name, action string
+	disabled     bool
 }
 
 // writeTargetServer is a server whose catalog compares every name exactly —
@@ -68,7 +78,7 @@ func writeTargetServer(t *testing.T, collation, run string, dbs map[string][]wri
 			if tb == nil {
 				return nil
 			}
-			return [][]any{clitest.TableRow(&gosmo.Table{ObjectID: tb.id, Schema: "dbo", Name: tb.name}, catalogAt)}
+			return [][]any{clitest.TableRow(&gosmo.Table{ObjectID: tb.id, Schema: "dbo", Name: tb.name, IsNode: tb.node}, catalogAt)}
 		}))
 	f.OnFunc(func(q gosmotest.Query) bool { return has(q, "FROM   sys.triggers tr") },
 		rows(func(q gosmotest.Query) [][]any {
@@ -83,6 +93,31 @@ func writeTargetServer(t *testing.T, collation, run string, dbs map[string][]wri
 	f.On("FROM   sys.foreign_keys fk", gosmotest.Rows())
 	// Referenced by no key: the list is complete.
 	f.On("TableHasForeignRef", gosmotest.Rows([]any{false, true}))
+	byID := func(q gosmotest.Query) *writeTargetTable {
+		id, _ := q.Arg(0).(int64)
+		for i, tb := range dbs[q.Database] {
+			if tb.id == int(id) {
+				return &dbs[q.Database][i]
+			}
+		}
+		return nil
+	}
+	f.OnFunc(func(q gosmotest.Query) bool { return has(q, "FROM   sys.edge_constraints ec") },
+		rows(func(q gosmotest.Query) [][]any {
+			var out [][]any
+			if tb := byID(q); tb != nil {
+				for _, e := range tb.edges {
+					clauses := fmt.Sprintf(`[{"fs":"dbo","ft":%q,"ts":"dbo","tt":%q}]`, tb.name, tb.name)
+					out = append(out, []any{e.name, e.action, e.disabled, e.disabled, clauses, "dbo", "Knows"})
+				}
+			}
+			return out
+		}))
+	f.OnFunc(func(q gosmotest.Query) bool { return has(q, "sys.user_token") },
+		rows(func(q gosmotest.Query) [][]any {
+			tb := byID(q)
+			return [][]any{{tb == nil || !tb.hidden}}
+		}))
 	srv, err := f.Connect(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +174,43 @@ func TestWriteTargetsCaseSensitiveServer(t *testing.T) {
 			b := checkWrites(t, writeTargetServer(t, tc.collation, "sales", dbs), script)
 			if got := b != nil && strings.Contains(b.Describe(), "has trigger [dbo].[tr_x]"); got != tc.refused {
 				t.Errorf("refusal %v, want refused %v", b, tc.refused)
+			}
+		})
+	}
+}
+
+// TestWriteTargetsEdgeConstraints: an ON DELETE CASCADE edge constraint
+// deletes a node's edges uncounted, and is no foreign key, so a DELETE or
+// MERGE of the node table is refused for it — and for one the login cannot
+// see. An UPDATE cannot move a node, and NO ACTION or a disabled constraint
+// changes nothing.
+func TestWriteTargetsEdgeConstraints(t *testing.T) {
+	const cascade = "edge constraint [ec_knows] on [dbo].[Knows] is ON DELETE CASCADE"
+	const hidden = "edge constraints referencing [dbo].[Person] on edge tables the login cannot see are not visible (needs VIEW DEFINITION on the database)"
+	for _, tc := range []struct {
+		name   string
+		person writeTargetTable
+		script string
+		want   string // "" for allowed
+	}{
+		{"cascade, delete", writeTargetTable{edges: []writeTargetEdge{{"ec_knows", "CASCADE", false}}}, "DELETE Person WHERE id = 1", cascade},
+		{"cascade, merge", writeTargetTable{edges: []writeTargetEdge{{"ec_knows", "CASCADE", false}}},
+			"MERGE Person AS t USING (SELECT 1 AS id) s ON t.id = s.id WHEN MATCHED THEN DELETE;", cascade},
+		{"cascade, update", writeTargetTable{edges: []writeTargetEdge{{"ec_knows", "CASCADE", false}}}, "UPDATE Person SET a = 1", ""},
+		{"no action", writeTargetTable{edges: []writeTargetEdge{{"ec_knows", "NO_ACTION", false}}}, "DELETE Person WHERE id = 1", ""},
+		{"disabled", writeTargetTable{edges: []writeTargetEdge{{"ec_knows", "CASCADE", true}}}, "DELETE Person WHERE id = 1", ""},
+		{"hidden edge table", writeTargetTable{hidden: true}, "DELETE Person WHERE id = 1", hidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.person
+			p.id, p.name, p.node = 1, "Person", true
+			srv := writeTargetServer(t, "Latin1_General_CI_AS", "g", map[string][]writeTargetTable{"g": {p}})
+			b := checkWrites(t, srv, tc.script)
+			switch {
+			case tc.want == "" && b != nil:
+				t.Errorf("refused: %s", b.Describe())
+			case tc.want != "" && (b == nil || !strings.Contains(b.Describe(), tc.want)):
+				t.Errorf("refusal %v, want one naming %q", b, tc.want)
 			}
 		})
 	}

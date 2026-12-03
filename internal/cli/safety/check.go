@@ -114,16 +114,17 @@ func Check(sc *Script, p Policy) *Blocked {
 
 // RefuseUncounted is the refusal of the writes --max-rows-affected's check on
 // the server found it cannot count — statements describes each, with what it
-// found: a trigger, a cascading foreign key, foreign keys the login cannot
-// see, a view, no table at all. Nil when statements is empty.
+// found: a trigger, a cascading foreign key or edge constraint, foreign keys
+// or edge constraints the login cannot see, a view, no table at all. Nil when statements is empty.
 func (p Policy) RefuseUncounted(sc *Script, statements []Statement) *Blocked {
 	if len(statements) == 0 {
 		return nil
 	}
 	return &Blocked{Detected: sc.Class, Allowed: p.Allowed(), Statements: statements,
-		Message: "--max-rows-affected cannot count every row this script changes: a trigger or a foreign key's " +
-			"ON DELETE/ON UPDATE action changes rows the server does not count, and a view's or an unknown " +
-			"name's tables, or foreign keys the login cannot see, cannot be checked for either",
+		Message: "--max-rows-affected cannot count every row this script changes: a trigger, a foreign key's " +
+			"ON DELETE/ON UPDATE action or an edge constraint's ON DELETE CASCADE changes rows the server does not " +
+			"count, and a view's or an unknown name's tables, or foreign keys or edge constraints the login cannot " +
+			"see, cannot be checked for either",
 		Hint: uncountedHint}
 }
 
