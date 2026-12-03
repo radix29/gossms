@@ -48,6 +48,9 @@ type fakeMsg struct {
 	counted  bool
 	types    []string
 	nullable []bool
+	// lengthPanic, if set, is what ColumnTypeLength panics with, as go-mssqldb
+	// does for a CLR user-defined type column it cannot describe.
+	lengthPanic string
 }
 
 // fakeMsgConn replays one scripted batch per QueryContext call carrying a
@@ -219,6 +222,13 @@ func (r *fakeMsgRows) ColumnTypeNullable(i int) (nullable, ok bool) {
 		return n[i], true
 	}
 	return false, false
+}
+
+func (r *fakeMsgRows) ColumnTypeLength(int) (int64, bool) {
+	if p := r.sets[r.set].lengthPanic; p != "" {
+		panic(p)
+	}
+	return 0, false
 }
 
 func (r *fakeMsgRows) Next(dest []driver.Value) error {
@@ -411,6 +421,52 @@ func TestExecuteToSinkForwardsNoticesAndErrors(t *testing.T) {
 	if hasMessage(res, "Commands completed successfully.") {
 		t.Errorf("messages = %v, want no success notice after an error", messageTexts(res))
 	}
+}
+
+// A set with a CLR user-defined type column, whose type go-mssqldb panics
+// describing, is an error line, not a crashed run: the sets before and after
+// it and the messages after it survive, on both the retained and the
+// streaming path.
+func TestCLRTypeColumnIsAnErrorNotAPanic(t *testing.T) {
+	udt := set([]string{"shape"}, []driver.Value{[]byte{1, 2}})
+	udt.lengthPanic = "not implemented makeGoLangTypeLength for user defined type Point"
+	script := []fakeMsg{
+		set([]string{"n"}, []driver.Value{int64(1)}),
+		udt,
+		{kind: msgNotice, text: "after"},
+		set([]string{"m"}, []driver.Value{int64(2)}),
+	}
+	check := func(t *testing.T, res *Result) {
+		t.Helper()
+		if !res.HasErrors() || !slices.ContainsFunc(res.Messages, func(m Message) bool {
+			return strings.Contains(m.Text, "CLR user-defined type (Point)")
+		}) {
+			t.Errorf("messages = %v, want the CLR type error", messageTexts(res))
+		}
+		if !hasMessage(res, "after") {
+			t.Errorf("messages = %v, want the later notice kept", messageTexts(res))
+		}
+	}
+
+	t.Run("retained", func(t *testing.T) {
+		db := openFakeMsgDB(script)
+		defer db.Close()
+		res := Execute(context.Background(), db, "SELECT 1")
+		if len(res.Sets) != 2 || res.Sets[0].Columns[0] != "n" || res.Sets[1].Columns[0] != "m" {
+			t.Errorf("sets = %+v, want n and m", res.Sets)
+		}
+		check(t, res)
+	})
+	t.Run("streamed", func(t *testing.T) {
+		s, _, _ := openFakeSession(t, script)
+		defer s.Close()
+		sink := &recordingSink{}
+		res := s.ExecuteToSink(context.Background(), "SELECT 1", sink)
+		if res.RowsWritten != 2 {
+			t.Errorf("RowsWritten = %d, want 2 (the sets around the CLR one)", res.RowsWritten)
+		}
+		check(t, res)
+	})
 }
 
 // A sink failing mid-set abandons that set, closed out at the rows written, and

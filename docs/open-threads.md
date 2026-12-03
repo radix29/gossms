@@ -179,6 +179,16 @@ Settled design: `docs/decisions.md` § Format Document.
   `SupportsOnlineIndexOperations`) was never driven. An Express or Standard
   instance would close it.
 
+## go-mssqldb: CLR user-defined type columns
+
+go-mssqldb v1.12.0 panics in `ColumnTypeLength` for a CLR UDT other than
+hierarchyid/geometry/geography. `gosmo.ColumnTypes` (used by `newRowScanner`
+and `Statistic.Histogram`) recovers that panic as an `ErrUnsupported` error,
+so such a set is an error line, not data. The upstream fix is
+microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
+release carries it, bump the dependency: CLR columns then render as hex and
+the recover never fires (keep it as a fallback).
+
 ## Fix order
 
 Outstanding work by priority. Each item points to where
