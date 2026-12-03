@@ -989,20 +989,37 @@ commit on their own). The record's `transaction` says how it ended:
 - **The server counts a write's own target only.** A trigger's changes are
   hidden by the `SET NOCOUNT ON` most triggers open with, and a foreign key's
   `ON DELETE`/`ON UPDATE` action (`CASCADE`, `SET NULL`, `SET DEFAULT`) is
-  never counted: a one-row `DELETE` of a parent can remove thousands of
-  children and report `(1 rows affected)`. So after connecting, before the
+  never counted, nor are the edges a graph edge constraint's `ON DELETE
+  CASCADE` removes with a node (SQL Server 2019+; no foreign key, so
+  `sys.foreign_keys` does not show it): a one-row `DELETE` of a parent can
+  remove thousands of children and report `(1 rows affected)`. So after connecting, before the
   script is sent, `--max-rows-affected` reads every `INSERT`, `UPDATE`,
   `DELETE` and `MERGE` target — nested behind `IF` or `WHILE` too, an alias
   resolved to its table, a synonym to its base — and refuses (BLOCKED, exit
   7, `statements` naming each write and what it found) one with an enabled
-  DML trigger the statement fires, or referenced by an enabled foreign key
-  whose action for it is not `NO ACTION`. It fails closed: a view, a name the
-  login cannot see or that is found nowhere, and a linked server's table are
-  refused too; a CTE, a derived table or a rowset function as the target
-  already before connecting (and so under `--dry-run`, which never
-  connects). A table variable or `#temp` table carries neither and passes. A
+  DML trigger the statement fires, referenced by an enabled foreign key
+  whose action for it is not `NO ACTION`, or — a `DELETE` or `MERGE` of a
+  node table — named by an enabled `ON DELETE CASCADE` edge constraint. It
+  fails closed: a view, a name the login cannot see or that is found
+  nowhere, and a linked server's table are refused too, and so is an
+  `UPDATE`, `DELETE` or `MERGE` of a table foreign keys reference when the
+  login cannot see them all, and a `DELETE` or `MERGE` of a node table when
+  the login cannot see every table (there is no catalog flag for "no edge
+  constraint names it", so the list is trusted only under the rule below). SQL Server shows a key
+  (or an edge constraint) only to a login with a permission on its own
+  table, yet runs its cascade without one; the list is trusted for a table no key references, for
+  `dbo`, and for a login holding `VIEW DEFINITION`, `SELECT`, `INSERT`,
+  `UPDATE`, `DELETE`, `REFERENCES`, `ALTER` or `CONTROL` on the database
+  (`db_datareader` counts) with none of those denied to it on an object,
+  schema or the database. Grant `VIEW DEFINITION` on the database, or run
+  with `--transaction rollback` first and check the child (or edge) tables. A CTE, a
+  derived table or a rowset function as the target is refused already before
+  connecting (and so under `--dry-run`, which never connects), and so is an
+  alias the target matches only ignoring case (`DELETE t FROM dbo.Other T`:
+  under a `_CS_` collation `t` is the table `dbo.t`, not the alias; match the
+  case). A table variable or `#temp` table carries neither and passes. A
   name is looked for in the run's database and every database a `USE` in the
-  script names (a three-part name in its own), a one-part name in every
+  script names, compared under the server collation (a three-part name in its own), a one-part name in every
   schema: a same-named table with a trigger elsewhere refuses too. When the
   limit cannot hold a script, run it without: `--transaction rollback`
   first, and check the changed tables themselves, since its `rowsAffected`

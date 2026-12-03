@@ -95,4 +95,52 @@ func TestLiveWriteTargets(t *testing.T) {
 			t.Errorf("%q: refusal %v, want %q", tc.script, b, tc.want)
 		}
 	}
+
+	// A login with DELETE on p alone cannot see fk_c_p, yet its cascade runs:
+	// the check refuses the write as unprovable. db_datareader shows every
+	// table, so the key itself is named again.
+	login := name + "_l"
+	const pw = "Zz_gossms!9w"
+	if _, err := pool.ExecContext(ctx, "CREATE LOGIN ["+login+"] WITH PASSWORD = N'"+pw+"', CHECK_POLICY = OFF"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := pool.ExecContext(context.Background(), "DROP LOGIN ["+login+"]"); err != nil {
+			t.Errorf("drop login: %v", err)
+		}
+	}()
+	for _, q := range []string{
+		"CREATE USER [" + login + "] FOR LOGIN [" + login + "]",
+		"GRANT SELECT, DELETE ON dbo.p TO [" + login + "]",
+		"GRANT SELECT, DELETE ON dbo.plain TO [" + login + "]",
+	} {
+		if _, err := pool.ExecContext(ctx, "USE ["+name+"]; EXEC (N'"+strings.ReplaceAll(q, "'", "''")+"')"); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	lc, err := db.Connect(ctx, config.Connection{Server: *liveServer, Database: name, User: login, Password: pw,
+		TrustServerCertificate: true, Encrypt: config.EncryptMandatory}, db.RoleCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lc.Close()
+	limited := func(script, want string) {
+		t.Helper()
+		sc2 := safety.Classify(script)
+		b, err := checkWriteTargets(ctx, lc.Server, sc2, script, p)
+		switch {
+		case err != nil:
+			t.Errorf("%q as %s: %v", script, login, err)
+		case want == "" && b != nil:
+			t.Errorf("%q as %s: refused: %s", script, login, b.Describe())
+		case want != "" && (b == nil || !strings.HasPrefix(b.Describe(), want)):
+			t.Errorf("%q as %s: refusal %v, want %q", script, login, b, want)
+		}
+	}
+	limited("DELETE dbo.p WHERE id = 1", "DELETE dbo.p (line 1): foreign keys referencing [dbo].[p] on tables the login cannot see are not visible")
+	limited("DELETE dbo.plain", "")
+	if _, err := pool.ExecContext(ctx, "USE ["+name+"]; ALTER ROLE db_datareader ADD MEMBER ["+login+"]"); err != nil {
+		t.Fatal(err)
+	}
+	limited("DELETE dbo.p WHERE id = 1", "DELETE dbo.p (line 1): foreign key [fk_c_p] on [dbo].[c] is ON DELETE CASCADE")
 }

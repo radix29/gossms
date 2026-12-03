@@ -211,8 +211,9 @@ func (c *targetCheck) object(ctx context.Context, verb string, d *gosmo.Database
 }
 
 // tableReasons is what in table o changes rows verb's count leaves out: each
-// enabled DML trigger verb fires, and each enabled foreign key referencing o
-// whose action for verb is not NO ACTION.
+// enabled DML trigger verb fires, each enabled foreign key referencing o
+// whose action for verb is not NO ACTION, and for DELETE or MERGE each
+// enabled ON DELETE CASCADE edge constraint naming o (a node table).
 func tableReasons(ctx context.Context, verb string, d *gosmo.Database, o *gosmo.ObjectInfo) ([]string, error) {
 	t, err := d.TableByName(ctx, o.Schema, o.Name)
 	if err != nil {
@@ -231,9 +232,14 @@ func tableReasons(ctx context.Context, verb string, d *gosmo.Database, o *gosmo.
 	if verb == "INSERT" {
 		return reasons, nil
 	}
-	keys, err := t.ReferencingForeignKeys(ctx)
+	keys, complete, err := t.ReferencingForeignKeys(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// A key on a table the login cannot see is missing from keys, and its
+	// CASCADE still runs: fail closed.
+	if !complete {
+		reasons = append(reasons, fmt.Sprintf("foreign keys referencing %s on tables the login cannot see are not visible (needs VIEW DEFINITION on the database)", t.FullName()))
 	}
 	for _, fk := range keys {
 		if fk.IsDisabled {
@@ -244,6 +250,25 @@ func tableReasons(ctx context.Context, verb string, d *gosmo.Database, o *gosmo.
 				reasons = append(reasons, fmt.Sprintf("foreign key %s on %s is ON %s %s", gosmo.QuoteName(fk.Name),
 					gosmo.QualifiedName(fk.Schema, fk.TableName), a.on, strings.ReplaceAll(a.action, "_", " ")))
 			}
+		}
+	}
+	// A node's $node_id cannot be updated, so only a delete cascades.
+	if verb == "UPDATE" {
+		return reasons, nil
+	}
+	ecs, complete, err := t.ReferencingEdgeConstraints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// An edge constraint is no foreign key: sys.foreign_keys and
+	// TableHasForeignRef miss it, and its cascade is as uncounted.
+	if !complete {
+		reasons = append(reasons, fmt.Sprintf("edge constraints referencing %s on edge tables the login cannot see are not visible (needs VIEW DEFINITION on the database)", t.FullName()))
+	}
+	for _, ec := range ecs {
+		if !ec.IsDisabled && ec.DeleteAction == "CASCADE" {
+			reasons = append(reasons, fmt.Sprintf("edge constraint %s on %s is ON DELETE CASCADE", gosmo.QuoteName(ec.Name),
+				gosmo.QualifiedName(ec.Schema, ec.TableName)))
 		}
 	}
 	return reasons, nil

@@ -1,6 +1,7 @@
 // Package clitest is test support shared by the command line's test packages
-// (internal/cli and internal/cli/cmd): gosmo's catalog reads as gosmotest
-// rows, one encoder per read.
+// (internal/cli, internal/cli/cmd and internal/cli/safety): gosmo's catalog
+// reads as gosmotest rows, one encoder per read, and CheckNoEqualFold, the
+// guard on case-blind name comparison.
 //
 // Each encoder returns one row of the result set exactly as the server sends
 // it, column for column in the order gosmo's query selects them, so a gosmo
@@ -43,7 +44,7 @@ func ObjectInfoRow(o *gosmo.ObjectInfo) []any {
 // TableRow is t, created and modified at, as one row of the table list's
 // and TableByName's select.
 func TableRow(t *gosmo.Table, at time.Time) []any {
-	return []any{t.ObjectID, t.Schema, t.Name, at, at, false, false, t.IsSystem, false, false, false, false}
+	return []any{t.ObjectID, t.Schema, t.Name, at, at, false, false, t.IsSystem, false, false, t.IsNode, t.IsEdge}
 }
 
 // ViewRow is v, created and modified at, as one row of ViewByName's select.

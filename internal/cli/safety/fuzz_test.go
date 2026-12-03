@@ -114,4 +114,5 @@ var fuzzSeeds = []string{
 	"SELECT 1DELETE FROM t", "SELECT 1e5DROP TABLE t", "SELECT 1e5SHUTDOWN", "SELECT 1a", "SELECT 1eDELETE FROM t",
 	"SELECT $1e5DELETE FROM t", "SELECT 0x1DELETE FROM t", "SELECT 1.2.3e+DROP TABLE t",
 	"a:", ":", "[", "EXEC", "EXEC @", "EXEC @x =", "SET", "UPDATE TOP (", "CREATE OR", "DROP X IF",
+	"USE Sales;\nDELETE dbo.t;\nUSE sales;\nDELETE dbo.t;", "DELETE t FROM dbo.Other T", "DELETE X FROM dbo.Other x",
 }

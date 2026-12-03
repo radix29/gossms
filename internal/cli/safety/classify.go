@@ -227,7 +227,7 @@ func moduleStatement(toks []token) Statement {
 	for i < len(toks) && !toks[i].is(obj) && !(obj == "PROCEDURE" && toks[i].is("PROC")) {
 		i++
 	}
-	st.Object = objectName(toks, i+1)
+	st.Object = objectList(toks, i+1, obj, false)
 	if obj == "TRIGGER" && onAllServer(toks, i+1) {
 		st.Class, st.Reason = spec.ClassAdmin, serverTriggerReason
 	}
@@ -320,7 +320,12 @@ func leaderRule(st *Statement, toks []token, first bool) {
 		}
 	case "INSERT", "UPDATE", "DELETE", "MERGE":
 		st.Class = spec.ClassWrite
-		st.Object = dmlTarget(toks)
+		// readWrite resolves an alias to its table: UPDATE x … FROM dbo.t x is dbo.t.
+		if wr, ok := readWrite(toks, 0); ok {
+			st.Object = wr.Target
+		} else {
+			st.Object = dmlTarget(toks)
+		}
 		if w == "UPDATE" && next(1).is("STATISTICS") {
 			st.Class, st.Leader, st.Object = spec.ClassDDL, "UPDATE STATISTICS", objectName(toks, 2)
 		}
@@ -337,15 +342,15 @@ func leaderRule(st *Statement, toks []token, first bool) {
 		st.Class, st.Leader, st.Object = spec.ClassDDL, "TRUNCATE TABLE", objectName(toks, 2)
 	case "DISABLE", "ENABLE":
 		st.Class, st.Leader = spec.ClassDDL, w+" TRIGGER"
-		if next(1).is("TRIGGER") && onAllServer(toks, 2) {
-			st.Class, st.Reason = spec.ClassAdmin, serverTriggerReason
+		if next(1).is("TRIGGER") {
+			st.Object = objectList(toks, 2, "TRIGGER", true)
+			if onAllServer(toks, 2) {
+				st.Class, st.Reason = spec.ClassAdmin, serverTriggerReason
+			}
 		}
 	case "BACKUP", "RESTORE":
 		st.Class = spec.ClassAdmin
-		if n := next(1); n.kind == sqltext.KindWord {
-			st.Leader += " " + n.word
-			st.Object = objectName(toks, 2)
-		}
+		backupRestore(st, toks)
 	case "RECONFIGURE":
 		st.Class = spec.ClassAdmin
 	case "DBCC":
@@ -463,12 +468,19 @@ func createAlterDrop(st *Statement, toks []token) {
 	if verb == "DROP" && i+2 < len(toks) && toks[i+1].is("IF") && toks[i+2].is("EXISTS") {
 		i += 2
 	}
-	if !unnamedObjects[typ] {
-		st.Object = objectName(toks, i+1)
+	if verb == "DROP" && i+1 < len(toks) && toks[i+1].is("FROM") {
+		i++ // DROP SIGNATURE FROM p, DROP SENSITIVITY CLASSIFICATION FROM t.c
 	}
-	if adminObjects[obj] {
+	if !unnamedObjects[typ] {
+		st.Object = objectList(toks, i+1, typ, verb == "DROP")
+	}
+	switch {
+	case adminObjects[obj]:
 		st.Class = spec.ClassAdmin
 		st.Reason = verb + " " + obj + " is administration"
+	case adminObjects[typ]: // SERVICE MASTER KEY, not a Service Broker SERVICE
+		st.Class = spec.ClassAdmin
+		st.Reason = verb + " " + typ + " is administration"
 	}
 	if obj == "TRIGGER" && onAllServer(toks, i+1) {
 		st.Class, st.Reason = spec.ClassAdmin, serverTriggerReason
@@ -648,7 +660,7 @@ func floor(st *Statement, toks []token) {
 		case w == "CREATE" || w == "ALTER" || w == "DROP":
 			// A CREATE/ALTER/DROP the splitter did not cut at: an administration
 			// object makes it admin, as the leader rule would.
-			if obj := next.word; next.kind == sqltext.KindWord && adminObjects[obj] {
+			if obj := next.word; next.kind == sqltext.KindWord && (adminObjects[obj] || adminObjects[objectType(toks, i+1)]) {
 				c = spec.ClassAdmin
 				st.raise(c, "keyword "+w+" "+obj+at)
 				continue

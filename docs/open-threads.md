@@ -179,6 +179,16 @@ Settled design: `docs/decisions.md` § Format Document.
   `SupportsOnlineIndexOperations`) was never driven. An Express or Standard
   instance would close it.
 
+## go-mssqldb: CLR user-defined type columns
+
+go-mssqldb v1.12.0 panics in `ColumnTypeLength` for a CLR UDT other than
+hierarchyid/geometry/geography. `gosmo.ColumnTypes` (used by `newRowScanner`
+and `Statistic.Histogram`) recovers that panic as an `ErrUnsupported` error,
+so such a set is an error line, not data. The upstream fix is
+microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
+release carries it, bump the dependency: CLR columns then render as hex and
+the recover never fires (keep it as a fallback).
+
 ## Fix order
 
 Outstanding work by priority. Each item points to where
@@ -268,3 +278,18 @@ work; close an item by deleting it when fixed.
   37525 for it and the bare form); on `t-qmi-01` the bare form, run by hand
   as SQL-auth sysadmin, created working user and service-principal logins.
   Run the dialog's `WITH OBJECT_ID` form on MI.
+- **V10 — gosmo's per-database pools never met Azure SQL Database.** Since
+  2026-12-02 a database other than the login database gets a pool capped at 2
+  idle sessions for a minute, at most 8 cached (least recently used retired),
+  retired on drop/rename, and a cross-database call inside `InTransaction`
+  refuses with `ErrUnsupported` before Msg 40508. All pinned by fake-driver
+  tests only (`gosmo/connection_database_test.go`). To run: browse more than
+  8 databases in Object Explorer and watch `sys.dm_exec_sessions` per
+  database; drop and rename one, then expand it again.
+- **V11 — `--max-rows-affected` on a case-sensitive server never run.** Its
+  `USE` targets compare under the server collation (`USE Sales` and `USE
+  sales` are two databases on a `_CS_` server, both checked), pinned by
+  `TestWriteTargetsUseSpellings` (fake collation) only — no test instance has
+  a case-sensitive server collation (2026-12-03 second review, C1). To run:
+  on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
+  `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.

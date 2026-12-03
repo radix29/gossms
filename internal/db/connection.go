@@ -21,7 +21,9 @@ import (
 // maxOpenConns and maxIdleConns bound gosmo's pool per connection. Detail panels
 // fan out one connection per row; gosmo's default MaxIdleConns (2) would close
 // them again and pay full setup on every refresh. sql.DB queues past
-// MaxOpenConns rather than erroring.
+// MaxOpenConns rather than erroring. On Azure SQL Database both are per pool,
+// and gosmo opens one per database browsed; it caps those pools' idle
+// sessions itself (see gosmo.ConnectionOptions.MaxOpenConns).
 //
 // ConnMaxIdleTime is left at gosmo's default (5 minutes). gossms held it at
 // 60 s while a database-scoped write left its pooled session inside the

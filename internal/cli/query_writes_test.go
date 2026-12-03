@@ -18,7 +18,8 @@ import (
 // targetServer answers the reads of --max-rows-affected's check on the write
 // targets (cmd.checkWriteTargets) through gosmo's own queries: the session's
 // database, databases by name, objects by name, tables, their triggers, the
-// foreign keys referencing them and synonyms. Everything lives in the
+// foreign keys referencing them, whether those are all visible, and
+// synonyms. Everything lives in the
 // databases of objects; a database not there does not exist.
 type targetServer struct {
 	*gosmotest.Fake
@@ -28,6 +29,10 @@ type targetServer struct {
 	triggers map[int][]*gosmo.Trigger    // by the table's ObjectID
 	refs     map[int][]*gosmo.ForeignKey // the keys referencing the table, by its ObjectID
 	synonyms map[int]string              // base object, by the synonym's ObjectID
+	// hidden marks a table, by its ObjectID, that a key on a table the login
+	// cannot see references: gosmo's visibility probe calls the list
+	// incomplete.
+	hidden map[int]bool
 }
 
 func tableObject(id int, schema, name string) *gosmo.ObjectInfo {
@@ -39,7 +44,7 @@ func tableObject(id int, schema, name string) *gosmo.ObjectInfo {
 func newTargetServer(t *testing.T) *targetServer {
 	s := &targetServer{Fake: gosmotest.New(t), current: "app",
 		objects:  map[string][]*gosmo.ObjectInfo{"app": {tableObject(1, "dbo", "t")}},
-		triggers: map[int][]*gosmo.Trigger{}, refs: map[int][]*gosmo.ForeignKey{}, synonyms: map[int]string{}}
+		triggers: map[int][]*gosmo.Trigger{}, refs: map[int][]*gosmo.ForeignKey{}, synonyms: map[int]string{}, hidden: map[int]bool{}}
 	on := func(fn func(gosmotest.Query) [][]any, subs ...string) {
 		s.OnFunc(func(q gosmotest.Query) bool { return has(q, subs...) },
 			func(q gosmotest.Query) gosmotest.Result {
@@ -88,6 +93,10 @@ func newTargetServer(t *testing.T) *targetServer {
 		}
 		return rows
 	}, "FROM   sys.foreign_keys fk", "fk.referenced_object_id = @p1")
+	on(func(q gosmotest.Query) [][]any {
+		id := int(q.Arg(0).(int64))
+		return [][]any{{len(s.refs[id]) > 0 || s.hidden[id], !s.hidden[id]}}
+	}, "TableHasForeignRef", "sys.user_token")
 	on(func(q gosmotest.Query) [][]any {
 		for _, o := range s.objects[q.Database] {
 			if o.Type == "SN" && o.Schema == q.Arg(0) && o.Name == q.Arg(1) {
@@ -139,7 +148,8 @@ func TestMaxRowsAffectedChecksTheTargets(t *testing.T) {
 			&gosmo.ObjectInfo{ObjectID: 5, Schema: "dbo", Name: "v", Type: "V", TypeDesc: "VIEW"},
 			&gosmo.ObjectInfo{ObjectID: 6, Schema: "dbo", Name: "syn", Type: "SN", TypeDesc: "SYNONYM"},
 			&gosmo.ObjectInfo{ObjectID: 7, Schema: "dbo", Name: "remote", Type: "SN", TypeDesc: "SYNONYM"},
-			&gosmo.ObjectInfo{ObjectID: 8, Schema: "dbo", Name: "p", Type: "P", TypeDesc: "SQL_STORED_PROCEDURE"})
+			&gosmo.ObjectInfo{ObjectID: 8, Schema: "dbo", Name: "p", Type: "P", TypeDesc: "SQL_STORED_PROCEDURE"},
+			tableObject(9, "dbo", "hid"))
 		ts.objects["other"] = []*gosmo.ObjectInfo{tableObject(20, "dbo", "audited")}
 		ts.refs[2] = []*gosmo.ForeignKey{
 			{Name: "fk_child", Schema: "dbo", TableName: "child", ReferencedSchema: "dbo", ReferencedTable: "parent",
@@ -152,6 +162,7 @@ func TestMaxRowsAffectedChecksTheTargets(t *testing.T) {
 		}
 		ts.triggers[20] = []*gosmo.Trigger{{Name: "tr_all", TableName: "audited", Schema: "dbo", IsEnabled: true,
 			Events: []string{"INSERT", "UPDATE", "DELETE"}}}
+		ts.hidden[9] = true
 		ts.synonyms[6] = "[app].[dbo].[audited]"
 		ts.synonyms[7] = "[srv].[db].[dbo].[t]"
 		return ts
@@ -185,6 +196,9 @@ func TestMaxRowsAffectedChecksTheTargets(t *testing.T) {
 		{"not a table", "DELETE dbo.p", "DELETE dbo.p (line 1): [dbo].[p] is a sql stored procedure, not a table"},
 		{"not found", "DELETE dbo.nope", "DELETE dbo.nope (line 1): no table by that name in app that the login can see"},
 		{"a one-part name in every schema", "DELETE t", ""},
+		{"referenced by a key the login cannot see", "DELETE dbo.hid",
+			"DELETE dbo.hid (line 1): foreign keys referencing [dbo].[hid] on tables the login cannot see are not visible (needs VIEW DEFINITION on the database)"},
+		{"an INSERT cannot cascade", "INSERT dbo.hid VALUES (1)", ""},
 		{"a USE of a database the server lacks", "USE gone\nDELETE dbo.t", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

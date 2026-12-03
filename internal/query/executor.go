@@ -608,12 +608,17 @@ type rowScanner struct {
 //
 // sql_variant scans as its inner value with the type dropped; isVariant routes
 // it through appendVariant.
+//
+// The types come through gosmo.ColumnTypes: go-mssqldb panics describing a
+// column of a CLR user-defined type (a user's dbo.Point), which took down the
+// whole run — every later set and message lost. As an error, the caller
+// abandons just this set.
 func newRowScanner(rows *sql.Rows) (*rowScanner, error) {
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
 	}
-	types, err := rows.ColumnTypes()
+	types, err := gosmo.ColumnTypes(rows)
 	if err != nil {
 		return nil, err
 	}

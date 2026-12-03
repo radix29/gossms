@@ -360,6 +360,7 @@ func TestClassifyMergedStatementsAreFloored(t *testing.T) {
 		// A CREATE/ALTER/DROP the splitter did not cut at (after AS) still makes
 		// an administration object admin.
 		{"SELECT 1 AS\nDROP DATABASE d", "", admin},
+		{"SELECT 1 AS\nALTER SERVICE MASTER KEY REGENERATE", "", admin},
 		// UPDATE STATISTICS is ddl wherever it stands, not UPDATE's write.
 		{"SELECT 1 AS\nUPDATE STATISTICS t", "UPDATE STATISTICS", ddl},
 		{"SELECT kill FROM t", "", admin}, // KILL is a cut: "KILL FROM t" is its own statement
@@ -474,6 +475,70 @@ func TestClassifyStatementsAndLines(t *testing.T) {
 		if got := Classify(script).Statements[0].Object; got != want {
 			t.Errorf("Classify(%q) object = %q, want %q", script, got, want)
 		}
+	}
+}
+
+// W4: Statement.Object names what the statement acts on — not the FROM of a
+// RESTORE HEADERONLY, the ALL of ALTER INDEX ALL, an UPDATE's alias, or an
+// index or trigger without its table — and every name of a DROP list.
+func TestClassifyObjectNames(t *testing.T) {
+	for _, tt := range []struct{ script, leader, object string }{
+		{"RESTORE HEADERONLY FROM DISK = 'x'", "RESTORE HEADERONLY", ""},
+		{"RESTORE FILELISTONLY FROM DISK = 'x'", "RESTORE FILELISTONLY", ""},
+		{"RESTORE VERIFYONLY FROM URL = 'x'", "RESTORE VERIFYONLY", ""},
+		{"RESTORE LABELONLY FROM DISK = 'x'", "RESTORE LABELONLY", ""},
+		{"RESTORE DATABASE d FROM DISK = 'x'", "RESTORE DATABASE", "d"},
+		{"RESTORE DATABASE [d] WITH RECOVERY", "RESTORE DATABASE", "[d]"},
+		{"BACKUP LOG d TO DISK = 'x'", "BACKUP LOG", "d"},
+		{"BACKUP CERTIFICATE c TO FILE = 'x'", "BACKUP CERTIFICATE", "c"},
+		{"BACKUP SYMMETRIC KEY k TO FILE = 'x' ENCRYPTION BY PASSWORD = 'p'", "BACKUP SYMMETRIC KEY", "k"},
+		{"BACKUP MASTER KEY TO FILE = 'x' ENCRYPTION BY PASSWORD = 'p'", "BACKUP MASTER KEY", ""},
+		{"RESTORE SERVICE MASTER KEY FROM FILE = 'x' DECRYPTION BY PASSWORD = 'p'", "RESTORE SERVICE MASTER KEY", ""},
+		{"ALTER SERVICE MASTER KEY REGENERATE", "ALTER SERVICE MASTER KEY", ""},
+		{"ALTER MASTER KEY REGENERATE WITH ENCRYPTION BY PASSWORD = 'p'", "ALTER MASTER KEY", ""},
+		{"CREATE DATABASE ENCRYPTION KEY WITH ALGORITHM = AES_256 ENCRYPTION BY SERVER CERTIFICATE c", "CREATE DATABASE ENCRYPTION KEY", ""},
+		{"ALTER INDEX ALL ON dbo.t REBUILD", "ALTER INDEX", "dbo.t"},
+		{"ALTER INDEX ix ON dbo.t REORGANIZE", "ALTER INDEX", "ix ON dbo.t"},
+		{"CREATE UNIQUE CLUSTERED INDEX ix ON dbo.t (c)", "CREATE INDEX", "ix ON dbo.t"},
+		{"CREATE PRIMARY XML INDEX ix ON dbo.t (c)", "CREATE XML INDEX", "ix ON dbo.t"},
+		{"CREATE SELECTIVE XML INDEX ix ON dbo.t (c) FOR (p = '/a')", "CREATE SELECTIVE XML INDEX", "ix ON dbo.t"},
+		{"CREATE FULLTEXT INDEX ON dbo.t (c) KEY INDEX pk", "CREATE FULLTEXT INDEX", "dbo.t"},
+		{"DROP INDEX ix ON dbo.t", "DROP INDEX", "ix ON dbo.t"},
+		{"DROP INDEX IF EXISTS ix ON dbo.t, ix2 ON [s].[u]", "DROP INDEX", "ix ON dbo.t, ix2 ON [s].[u]"},
+		{"DROP INDEX ix ON dbo.t WITH (ONLINE = ON), ix2 ON dbo.u", "DROP INDEX", "ix ON dbo.t, ix2 ON dbo.u"},
+		{"DROP INDEX dbo.t.ix", "DROP INDEX", "dbo.t.ix"},
+		{"CREATE STATISTICS s ON dbo.t (c)", "CREATE STATISTICS", "s ON dbo.t"},
+		{"DROP STATISTICS dbo.t.s, dbo.u.s", "DROP STATISTICS", "dbo.t.s, dbo.u.s"},
+		{"DISABLE TRIGGER tr ON dbo.t", "DISABLE TRIGGER", "tr ON dbo.t"},
+		{"ENABLE TRIGGER ALL ON dbo.t", "ENABLE TRIGGER", "dbo.t"},
+		{"DISABLE TRIGGER a, b ON DATABASE", "DISABLE TRIGGER", "a, b ON DATABASE"},
+		{"DISABLE TRIGGER ALL ON ALL SERVER", "DISABLE TRIGGER", "ALL ON ALL SERVER"},
+		{"ENABLE TRIGGER ALL ON DATABASE", "ENABLE TRIGGER", "ALL ON DATABASE"},
+		{"DROP TRIGGER IF EXISTS tr ON ALL SERVER", "DROP TRIGGER", "tr ON ALL SERVER"},
+		{"DROP TRIGGER dbo.tr", "DROP TRIGGER", "dbo.tr"},
+		{"CREATE TRIGGER tr ON dbo.t AFTER INSERT AS SELECT 1", "CREATE TRIGGER", "tr ON dbo.t"},
+		{"UPDATE x SET c = 1 FROM dbo.t AS x", "UPDATE", "dbo.t"},
+		{"DELETE x FROM dbo.t x JOIN dbo.u y ON 1 = 1", "DELETE", "dbo.t"},
+		{"UPDATE x SET c = 1 FROM (SELECT * FROM t) x", "UPDATE", "x"}, // a derived table: no base name
+		{"MERGE dbo.t AS x USING dbo.s ON 1 = 1 WHEN MATCHED THEN DELETE;", "MERGE", "dbo.t"},
+		{"DROP TABLE a, b", "DROP TABLE", "a, b"},
+		{"DROP TABLE IF EXISTS a, [b c]", "DROP TABLE", "a, [b c]"},
+		{"DROP SIGNATURE FROM dbo.p BY CERTIFICATE c", "DROP SIGNATURE", "dbo.p"},
+		{"DROP SENSITIVITY CLASSIFICATION FROM dbo.t.c, dbo.t.d", "DROP SENSITIVITY CLASSIFICATION", "dbo.t.c, dbo.t.d"},
+		{"CREATE XML SCHEMA COLLECTION dbo.x AS N'<a/>'", "CREATE XML SCHEMA COLLECTION", "dbo.x"},
+		{"CREATE EVENT SESSION s ON SERVER ADD EVENT x", "CREATE EVENT SESSION", "s"},
+	} {
+		st := Classify(tt.script).Statements[0]
+		if st.Leader != tt.leader || st.Object != tt.object {
+			t.Errorf("Classify(%q) = %q %q, want %q %q", tt.script, st.Leader, st.Object, tt.leader, tt.object)
+		}
+	}
+	// A Service Broker SERVICE stays ddl; only SERVICE MASTER KEY is admin.
+	if c := Classify("CREATE SERVICE s ON QUEUE q").Class; c != ddl {
+		t.Errorf("CREATE SERVICE = %s, want ddl", c)
+	}
+	if c := Classify("ALTER SERVICE MASTER KEY REGENERATE").Class; c != admin {
+		t.Errorf("ALTER SERVICE MASTER KEY = %s, want admin", c)
 	}
 }
 
