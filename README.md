@@ -124,6 +124,8 @@ without starting the interface — quote it when reporting a bug.
 interface with that file open in a query panel; the first server you connect
 to connects it too. The Microsoft Store build registers goSSMS for `.sql`
 files, so it is offered under *Open with* and a double-click does the same.
+On Linux the `.deb` package's desktop launcher declares `.sql` files too, so
+goSSMS is offered under *Open with* (making it the default is your choice).
 
 Any other argument runs the command-line mode instead of the interface (start
 with `gossms help`; see [Command line](#command-line)); the interface needs a

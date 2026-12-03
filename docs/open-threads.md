@@ -179,6 +179,22 @@ Settled design: `docs/decisions.md` § Format Document.
   `SupportsOnlineIndexOperations`) was never driven. An Express or Standard
   instance would close it.
 
+## Packaging: .sql file association
+
+- **macOS has no `.sql` association.** Windows registers one in the MSIX
+  manifest (`packaging/windows/AppxManifest.xml.in`), and Linux lists goSSMS
+  under Open With via `MimeType=` in `packaging/linux/gossms.desktop`. A
+  Homebrew formula cannot do the same, because LaunchServices learns document
+  types only from an `.app` bundle's `Info.plist` (`CFBundleDocumentTypes` plus
+  a `UTImportedTypeDeclarations` entry for `.sql`). Closing this would take
+  three things: a launcher `goSSMS.app` that receives the open-document event
+  and runs `gossms <file>` in a terminal, a Homebrew Cask that installs it to
+  `/Applications`, and Developer ID signing plus notarization so Gatekeeper
+  lets the app run.
+- **The Linux association goes unverified in a desktop session**, and under
+  Linuxbrew it is usually invisible: `/home/linuxbrew/.linuxbrew/share` is
+  not on `XDG_DATA_DIRS` by default. The same applies to the launcher itself.
+
 ## go-mssqldb: CLR user-defined type columns
 
 go-mssqldb v1.12.0 panics in `ColumnTypeLength` for a CLR UDT other than
