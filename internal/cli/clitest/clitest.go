@@ -75,7 +75,10 @@ func ColumnRow(c *gosmo.Column) []any {
 		"", "", false,
 		0, "",
 		"", "", "", "",
-		c.IsTypeHidden}
+		c.IsTypeHidden,
+		// IsANSIPaddingOff, then the unexported "paddable", which an
+		// unpadded column always is.
+		c.IsANSIPaddingOff, c.IsANSIPaddingOff}
 }
 
 // IndexRow is ix as one row of gosmo's index list: a rowstore index on
