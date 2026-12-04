@@ -48,22 +48,26 @@ func (a *App) showActivityMonitor() {
 
 // showActivityMonitorFor opens Activity Monitor for a known connection — the
 // shared entry point for the Tools menu/toolbar and the Object Explorer server
-// node's context menu. One panel per server: reopening raises the existing one
-// instead of starting a second collector against the same instance.
+// node's context menu. Reopening raises the existing panel for that connection
+// (and warehouse on Fabric) rather than starting duplicate collectors.
 func (a *App) showActivityMonitorFor(sc *db.ServerConn) {
 	if !a.requireConn(sc) {
 		return
 	}
+	warehouse := a.activityMonitorWarehouse(sc)
 	idx := a.panels.FindIndex(func(p layout.Panel) bool {
 		am, ok := p.(*ActivityMonitor)
-		return ok && am.conn == sc
+		return ok && am.conn == sc && (!sc.IsFabricDW() || gosmo.SameName(serverCollation(sc), am.warehouse, warehouse))
 	})
 	if idx < 0 {
 		am := NewActivityMonitor(a, sc)
+		am.warehouse = warehouse
 		idx = a.panels.AddPanel(am)
 		// After AddPanel: the connect callback checks panelHosted, which is
 		// only true once the panel is in a.panels.
-		a.connectForActivityMonitor(am, sc)
+		if !sc.IsFabricDW() || warehouse != "" {
+			a.connectForActivityMonitor(am, sc)
+		}
 	}
 	a.panels.SetActiveIndex(idx)
 	a.focusPanels()

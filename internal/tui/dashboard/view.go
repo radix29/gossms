@@ -21,6 +21,8 @@ type Header struct {
 	Status string
 	// Paused marks the collector stopped: the numbers are retained, not live.
 	Paused bool
+
+	SampleTimeLabel string
 }
 
 // HistoryView is everything the History dashboard draws: one series set per

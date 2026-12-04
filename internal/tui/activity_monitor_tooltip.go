@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
@@ -18,7 +19,24 @@ func (am *ActivityMonitor) pinTooltip(mx, my int) *charts.Pin {
 	if !am.chartTab() {
 		return nil
 	}
-	return charts.PinAt(am.hits, am.viewport(), mx, my, am.bucketTime)
+	if am.tab.fabricTab() && am.canvasKey.gen != am.viewGen {
+		return nil
+	}
+	index := -1
+	p := charts.PinAt(am.hits, am.viewport(), mx, my, func(i int) string {
+		index = i
+		return am.bucketTime(i)
+	})
+	if am.tab.fabricTab() && p != nil {
+		p.Time = am.fabric.DisplayTime(p.Chart, index)
+		if p.Time == "" {
+			return nil
+		}
+		end, interval := am.fabric.TimeAxis(p.Plot.W)
+		am.fabric.PinTime = end.Add(-time.Duration(p.Plot.Right()-1-p.Col) * interval)
+	}
+	am.fabricPinDetails(p)
+	return p
 }
 
 // refreshTooltip re-resolves the pin from its sample so the box tracks its
@@ -33,6 +51,7 @@ func (am *ActivityMonitor) refreshTooltip() {
 	if am.tooltip != nil && !am.tooltip.Refresh(am.hits, am.viewport(), am.bucketIndex, am.bucketTime) {
 		am.tooltip = nil
 	}
+	am.fabricPinDetails(am.tooltip)
 }
 
 // chartTab reports whether the active tab's charts resolve clicks. Includes
@@ -42,6 +61,9 @@ func (am *ActivityMonitor) chartTab() bool { return am.tab.canvasTab() }
 // bucketTimes are the active tab's plotted bucket times, oldest first, aligned
 // with its series.
 func (am *ActivityMonitor) bucketTimes() []string {
+	if am.tab.fabricTab() {
+		return am.fabricTimes()
+	}
 	if am.tab == amTabTempDB {
 		return am.tempdb.Times
 	}
@@ -70,6 +92,9 @@ func (am *ActivityMonitor) bucketTime(idx int) string {
 // newest first, so samples sharing a second resolve consistently.
 func (am *ActivityMonitor) bucketIndex(at string) int {
 	times := am.bucketTimes()
+	if am.tab.fabricTab() && am.tooltip != nil && at == am.tooltip.Time && !am.fabric.PinTime.IsZero() {
+		return am.fabric.PinIndex(am.tooltip, am.hits, at, times)
+	}
 	for i, ts := range slices.Backward(times) {
 		if ts == at {
 			return i
@@ -83,6 +108,10 @@ func (am *ActivityMonitor) bucketIndex(at string) int {
 // series in its colour. c is that canvas; see charts.DrawAxisCallout.
 func (am *ActivityMonitor) drawTooltip(s tcell.Screen, c *core.Buffer) {
 	if am.tooltip != nil {
+		if am.tab.fabricTab() {
+			am.fabric.DrawPin(s, c, am.tooltip, am.viewport(), am.hits)
+			return
+		}
 		am.tooltip.Draw(s, c, am.viewport())
 	}
 }

@@ -27,6 +27,14 @@ caught by driving the built binary. For TUI or database changes, run it:
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
 
+**A dialect-adapted SQL test does not validate T-SQL syntax.** Parse the original
+batch with Microsoft's ScriptDom or run it on the target engine too. DuckDB
+accepted the unquoted `offsets` alias that Fabric rejected (error 156).
+
+**Build the exact executable you launch.** A temporary verification build does
+not update the repository's `gossms.exe`. Check its path and timestamp before
+launching it; never replace a binary while the user is still running it.
+
 **Batch-write refreshes cover every selected kind, not the first row.**
 A Keys folder starts with PK/unique keys before FKs, but a header sort can put
 an FK first. Drive that sort and the actual mixed delete; assert all backing
@@ -175,6 +183,9 @@ or gone, so a post or a goroutine that should not exist has shown itself
 in a bubble). If the goroutine always posts and the post must be *ignored*,
 `waitAndDrain` for it instead. A goroutine parked on a `sync.Mutex` is not
 durably blocked, so `Wait` hangs on it (`clipboard_test.go` keeps its sleeps).
+
+**Test trigger coalescing while a read is blocked.** A burst against an
+immediate read can legitimately span several completed reads, even in synctest.
 
 **A `-race`-only failure can be a stale build cache.** After a mutation check
 edited and restored a file, `go test -race` kept failing on byte-identical

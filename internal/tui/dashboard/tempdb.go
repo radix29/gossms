@@ -31,7 +31,7 @@ func DrawTempDB(s tcell.Screen, r core.Rect, v TempDBView) []charts.PlotHit {
 	if r.W <= 0 || r.H <= 0 {
 		return nil
 	}
-	drawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: tempdbHeaderH}, v.Header)
+	DrawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: tempdbHeaderH}, v.Header)
 
 	hits := make([]charts.PlotHit, 0, 6)
 	y := r.Y + tempdbHeaderH

@@ -31,6 +31,19 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   wait), the wait categories, rates and the stores. The Block and Sessions
   helper procedures stay too — sp_WhoIsActive is GPL-3.0 and does not belong
   in a library.
+- **Fabric Query Insights is the narrow monitoring-SQL exception**:
+  `internal/fabricdw` owns its clock/context read and two parameterized aggregate
+  queries, using existing gosmo pinned `database/sql` access (including its
+  connection-context checks). The reader needs no new gosmo API.
+  Shared tuikit controls supply age units, pin captions and styled tool rows;
+  chart primitives remain library-owned; Fabric presentation lives in
+  `internal/tui/fabricdw`. `internal/fabricdw` owns complete UTC windows and
+  `internal/activity` supplies polling; actual reads enforce independent
+  source permissions, never a fake `VIEW SERVER STATE` result. Native DMV
+  ownership and default refresh rates are unchanged. All feeds share
+  completion-based intervals and immediate reads on resume. Fabric shows only
+  its Fabric tabs and never starts native collectors or procedures. Activity Monitor has
+  no engine-availability flag; non-Fabric server-state permission gates remain.
 - **The Instance tab's charts scale by the server's 15-second window**, not the
   refresh rate, and `internal/activity.Poller` keeps pre-aggregated sources out
   of `rates.go` (see `drawInterval`'s and `Poller`'s doc comments). IO ceilings
@@ -1740,7 +1753,7 @@ Query Store metric across views) each state their reason.
   weren't reproducible (sleeping blockers keep a handle; `DBCC FREEPROCCACHE`
   doesn't evict a live transaction's text), and `cross apply` keeps system
   sessions out. **Author's call: as is.**
-- **Activity Monitor probes `VIEW SERVER STATE` once per collector** (twice per
+- **Native Activity Monitor probes `VIEW SERVER STATE` once per collector** (twice per
   open) — Retry starts a new collector, and a cached answer would fail without
   asking. One extra round trip is cheaper.
 - **`counterInstances` (`""`, `_Total`, `internal/activity/counters.go`) drops

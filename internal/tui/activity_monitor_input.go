@@ -78,6 +78,15 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		}
 	}
 	switch r {
+	case 'v', 'V':
+		if am.tab != amTabFabricPools {
+			return false
+		}
+		x, y := am.fabric.PoolTools.MenuAnchor(0, am.fabric.PoolRect)
+		am.fabric.ShowPoolMenu(x, y)
+		return true
+	case 'd', 'D':
+		return am.showFabricPinDetails()
 	case 'p', 'P':
 		if !am.tab.canvasTab() {
 			return false
@@ -85,6 +94,10 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		am.setPaused(!am.feed().paused)
 		return true
 	case 'r', 'R':
+		if am.tab.fabricTab() {
+			am.refreshFabric()
+			return true
+		}
 		pt := am.procTab()
 		if pt == nil {
 			return false
@@ -170,6 +183,12 @@ func (am *ActivityMonitor) press(ev *tcell.EventMouse) bool {
 	if am.tabRect.Contains(mx, my) {
 		am.dragZone.Arm(ev, amZoneTabs)
 		am.tabBar().HandleMouse(ev)
+		return true
+	}
+	if am.tab.fabricTab() &&
+		(am.fabric.PoolTools.Press(am.fabric.PoolRect, mx, my, am.app.contextMenu, am.rect) ||
+			am.fabric.RefreshTools.Press(am.fabric.RefreshRect, mx, my, am.app.contextMenu, am.rect)) {
+		am.dragZone.Arm(ev, amZoneTools)
 		return true
 	}
 	// Claimed either way, so a disabled control or gap swallows the press.

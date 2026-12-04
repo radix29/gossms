@@ -213,8 +213,83 @@ contains only Users, Roles, and Schemas. Context menus drop what Fabric does
 not support: Back Up, Restore, Backup History, Rename, Delete and Shrink on a
 database; Back Up and Restore on **Databases**; New User on **Users**; Rebuild
 All Indexes and Full-Text index on a table. This layout is per connection; other
-connected servers keep their usual folders. The Fabric server menu also omits
-Activity Monitor and View SQL Server Log.
+connected servers keep their usual folders. The Fabric server menu omits
+View SQL Server Log.
+
+**Activity Monitor** remains available from Tools, the toolbar and the server
+menu on every engine. Fabric DW shows shared server and warehouse
+information above two tabs: **Pool Activity** and **Warehouse Activity**.
+Both tabs can open without a warehouse;
+they explain the missing selection and read nothing until a warehouse is selected
+in Object Explorer or specified in the connection. The monitor never silently
+chooses a warehouse or falls back to master. Pool Activity shows one workspace
+pool usage chart. Above the chart at left, **Pool:** labels a separate dropdown
+(**V**) containing only **SELECT** (default), **NONSELECT** and other discovered pools.
+Switching pools changes only the
+displayed chart, without reloading history. Warehouse Activity
+filters request history to the selected warehouse and shows estimated CPU
+allocation (CPU-seconds per second), **Data Read (MB)** and memory cache hit by
+scanned MB, not live CPU or RAM use. Data Read shows the estimated amount read
+during each time interval, split into stacked remote/disk/memory reads, not a
+speed or an average. CPU contributions are also stacked.
+Each completed query's CPU and scan MB are spread uniformly across
+its execution interval. Each bucket receives only its overlapping share.
+CPU is divided by the full bucket duration for CPU-s/s; IO shows the attributed MB
+without dividing by bucket duration.
+Queries crossing either history boundary contribute only their overlap.
+Queries still running or not yet reported cannot contribute, and missing,
+zero-length or reversed execution intervals cannot be distributed.
+`2` means two estimated allocated CPU-seconds per second, not 2% CPU.
+Memory Cache Hit uses the same overlap-weighted scan contributions:
+`100 * memory MB / (remote + disk + memory MB)` for requests with all three
+nonnegative measurements; 100% means all reported scan MB came from memory,
+not that RAM is full or every query hit the cache. Missing contributions and
+empty denominators remain unknown and add no plotted area; a partial stack is
+not a complete total. Both readouts display missing numeric values as `0`, so
+displayed zero alone does not establish a measurement or idle activity.
+Click a chart for compact pinned values; **D** opens its full diagnostic rows
+in a scrollable dialog with copyable values.
+An animated ASCII **Loading...** indicator appears above the charts while
+connecting or reading; completed empty windows and source errors are distinct.
+The green server header shows the saved profile name, or the host before its
+first dot, with the green database name directly below.
+
+Pool Usage is `100 * sum(vnodes_used) / sum(max_vnodes_available)` over valid,
+deduplicated observations in each bucket, not CPU or CU consumption. This is a
+capacity-weighted ratio of reported event maxima, not a time average or peak.
+A larger pool limit lowers the percentage for the same vnode use. Pin details
+show mean observed used vnodes and limit, valid observation counts and raw sums;
+the mean limit is not a claim about the current capacity SKU. Cache-warm vnodes
+can be included, and gaps do not imply an idle pool.
+
+Fabric defaults to **24 hours of history**, fixed **5-minute buckets**
+and a **15-minute refresh**. The toolbar offers **History: 1 h, 6 h, 24 h**
+above both tabs, with no bucket selector.
+The **Refresh** dropdown at the right of the shared toolbar offers **5, 15 or 30 minutes**,
+**Refresh now** and Pause/Continue. History and refresh apply to both tabs;
+the pool selector belongs only to Pool Activity.
+An inactive warehouse stays empty until you explicitly widen History.
+The complete history fits the chart without horizontal scrolling or changing
+SQL resolution. When several buckets share a screen column, that chart selects
+the whole five-minute observation with the largest sum of its plotted series.
+CPU/IO series therefore remain from the same observation, preserving real
+peaks without inventing combined per-pool maxima. A fitted column shows a
+representative peak, not an average of its time span. Short series expand
+without inventing observations. Clicking shows the selected source bucket's local
+day, three-letter month and time (`03 Dec 17:25`); **D** opens its full Details.
+Both readouts round values below one to one decimal and larger values to whole
+numbers, without scientific notation; unavailable numeric values display as 0
+without changing the original observations. X-axis labels retain relative ages
+and a local `HH:mm` endpoint. The range header and source bucket identities keep
+UTC offsets to distinguish daylight-saving transitions.
+Buckets and query bounds remain in UTC. Every window ends 15 minutes behind
+server time, rounded down to the minute for ingestion. Buckets count backward
+from that cutoff rather than fixed clock-hour or quarter-hour boundaries.
+**R** refreshes once even while paused, and **P** pauses/resumes.
+Later arrivals are still possible. Gaps are unavailable, not idle zeros.
+Source failures are independent and an entirely failed refresh retains an
+explicitly stale snapshot. Each read uses its actual Query Insights rights,
+without a `VIEW SERVER STATE` prerequisite on Fabric.
 
 Azure SQL Database is identified by the server's reported engine edition, not
 its connection address. Object Explorer omits unsupported instance folders,
@@ -335,10 +410,12 @@ will fail.
 
 goSSMS adds no privileges: each action needs the same permission it would in
 other clients. Connecting needs `CONNECT SQL`; listing databases may need
-`VIEW ANY DATABASE`. Live data such as Activity Monitor and Live Query
+`VIEW ANY DATABASE`. Native Activity Monitor and Live Query
 Statistics needs `VIEW SERVER STATE` (on SQL Server 2022+, `VIEW SERVER
 PERFORMANCE STATE` or `VIEW SERVER SECURITY STATE`); without it a query still
 runs and returns its actual plan, but shows no live view.
+Fabric's historical Activity Monitor instead uses each Query Insights source's
+read rights in the selected warehouse; it has no server-state permission probe.
 
 Where a permission is missing, the action is disabled, the page opens read-only,
 or values show as `N/A`.

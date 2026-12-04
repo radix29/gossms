@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -35,10 +34,6 @@ func (a *App) buildToolbar() []controls.ToolbarButton {
 			On: func() bool { return a.metaEnabled }},
 		{Divider: true, Icon: "|"},
 		{Icon: "📈", Tooltip: "Activity Monitor", Action: func() { a.showActivityMonitor() }, DropRank: 4,
-			Enabled: func() bool {
-				return len(a.connections) > 0 &&
-					explorerSupport(a.activeServerConn()).has(oeMonitorTools) &&
-					gate.Allows(a.activeServerConn(), "", gate.ViewServerState)
-			}},
+			Enabled: a.activityMonitorEnabled},
 	}
 }

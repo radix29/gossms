@@ -131,7 +131,7 @@ func TestActivityMonitorProcTabInstallButtonGating(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			am := hostedProcMonitor(t, tc.tab)
 
-			toolbar := func() string { return amRender(am, 100, 30)[1] }
+			toolbar := func() string { return amRender(am, 100, 30)[am.toolRect.Y] }
 			if !strings.Contains(toolbar(), "Install in master") {
 				t.Error("the toolbar offered no Install in master button")
 			}
@@ -288,7 +288,7 @@ func TestActivityMonitorProcTabOffersUpdateForAStaleMasterCopy(t *testing.T) {
 				t.Errorf("masterStale = %v, want %v", pt.masterStale, tc.offer)
 			}
 			am.buildTools()
-			bar := amRender(am, 100, 30)[1]
+			bar := amRender(am, 100, 30)[am.toolRect.Y]
 			if got := strings.Contains(bar, "Update in master"); got != tc.offer {
 				t.Errorf("Update in master offered = %v, want %v; toolbar %q", got, tc.offer, bar)
 			}
@@ -319,7 +319,7 @@ func TestActivityMonitorProcTabUpdateInMasterNeedsControlServer(t *testing.T) {
 			pt.conn, _ = newGConn(t)
 			pt.loc, pt.masterStale = activity.ProcMaster, true
 			am.buildTools()
-			if got := strings.Contains(amRender(am, 100, 30)[1], "Update in master"); got != tc.granted {
+			if got := strings.Contains(amRender(am, 100, 30)[am.toolRect.Y], "Update in master"); got != tc.granted {
 				t.Errorf("Update in master offered = %v, want %v", got, tc.granted)
 			}
 		})
@@ -505,7 +505,7 @@ func TestActivityMonitorProcTabInstallRefusalNamesTheRightOnlyWhenDenied(t *test
 // re-runs with its parameter and shows it checked.
 func TestActivityMonitorSessionsOptionSwitches(t *testing.T) {
 	am := hostedProcMonitor(t, amTabSessions)
-	toolbar := func() string { return amRender(am, 120, 30)[1] }
+	toolbar := func() string { return amRender(am, 120, 30)[am.toolRect.Y] }
 	for _, o := range activity.WhoIsActiveProc.Options {
 		if !strings.Contains(toolbar(), "☐ "+o.Label) {
 			t.Errorf("toolbar = %q, want %q off", toolbar(), o.Label)

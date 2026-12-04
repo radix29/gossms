@@ -2,7 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/gossms/internal/tui/gate"
@@ -15,6 +17,15 @@ import (
 func (am *ActivityMonitor) buildTools() {
 	am.tools.Cells = am.tools.Cells[:0]
 	switch {
+	case am.tab.fabricTab():
+		am.toolPrefix = "History:"
+		for i, label := range amFabricHistoryLabels {
+			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
+				Label: label, Selected: i == am.fabric.HistoryIndex,
+				Action: func() { am.setFabricHistory(i) },
+			})
+		}
+		am.buildFabricControls()
 	case am.tab.canvasTab():
 		// One arm for all dashboards, via feed().
 		f := am.feed()
@@ -104,28 +115,27 @@ func (am *ActivityMonitor) prefixVisible() bool {
 	return am.tools.PrefixShown(am.toolRect)
 }
 
-// resolution names what one plotted column covers. Follows drawInterval, not
-// the feed rate: TempDB and Instance columns differ from the activity rate. The
-// toolbar selector shows the poll rate.
+// resolution names the bucket interval, not the refresh rate. Fabric may draw a
+// bucket across several columns; TempDB and Instance have their own intervals.
 func (am *ActivityMonitor) resolution() string {
+	if am.tab.fabricTab() {
+		return am.fabricBucketLabel() + "/bucket"
+	}
 	return fmt.Sprintf("%d sec", int(am.drawInterval().Seconds()))
 }
 
-// collectionState is the toolbar's right-hand summary: collecting or not, the
-// sample shown, and sample spacing. Longest variant first; the caller draws the
+// collectionState is the toolbar's right-hand summary: collecting or not and
+// sample spacing. Longest variant first; the caller draws the
 // first that fits, so narrow panels drop the message before the stopped state.
 func (am *ActivityMonitor) collectionState() []string {
 	f := am.feed()
-	paused, collecting, sampleTime, status := f.paused, f.collecting, f.sampleTime, f.status
+	paused, collecting, status := f.paused, f.collecting, f.status
 	state := "not collecting"
 	switch {
 	case paused:
 		state = "PAUSED"
 	case collecting:
 		state = "collecting"
-	}
-	if sampleTime != "" {
-		state += "  " + sampleTime
 	}
 	short := state + "  (" + am.resolution() + ")"
 	if status == "" {
@@ -149,6 +159,15 @@ func (am *ActivityMonitor) header() dashboard.Header {
 		info := am.conn.Server.Info()
 		h.Version = "SQL Server " + info.ProductVersion
 		h.Host = info.Edition
+	}
+	if am.tab.fabricTab() {
+		h.Version = "Fabric DW"
+		h.Resolution = f.rateLabels[f.rateIdx]
+		h.Instance = am.app.profileOf(am.conn.Opts)
+		if h.Instance == "" {
+			host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
+			h.Instance, _, _ = strings.Cut(host, ".")
+		}
 	}
 	return h
 }

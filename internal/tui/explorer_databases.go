@@ -296,13 +296,7 @@ func serverMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 		a.newDatabaseMenuItem(sc),
 	}
 	features := explorerSupport(sc)
-	if features&(oeActivityMonitor|oeServerLogs) != 0 {
-		items = append(items, controls.MenuItem{Divider: true})
-	}
-	if features.has(oeActivityMonitor) {
-		items = append(items, gate.Item(controls.MenuItem{Label: "Activity Monitor",
-			Action: func() { a.showActivityMonitorFor(sc) }}, sc, "", gate.ViewServerState))
-	}
+	items = append(items, controls.MenuItem{Divider: true}, a.activityMonitorMenuItem(sc))
 	if features.has(oeServerLogs) {
 		items = append(items, controls.MenuItem{Label: "View SQL Server Log", Action: func() {
 			a.showLogViewerFor(sc, gosmo.ErrorLogSQLServer, 0)
@@ -341,6 +335,9 @@ func databaseMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, 
 		a.useDatabaseMenuItem(sc, node),
 		newQuery,
 		{Divider: true},
+	}
+	if sc.IsFabricDW() {
+		items = append(items, a.activityMonitorMenuItem(sc))
 	}
 	features := explorerSupport(sc)
 	if features.has(oeBackup) {

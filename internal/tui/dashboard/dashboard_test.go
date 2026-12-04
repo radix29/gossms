@@ -11,6 +11,28 @@ import (
 	"github.com/radix29/tuikit/core"
 )
 
+func TestMonitorHeaderParenthesizesServerDescription(t *testing.T) {
+	for _, description := range []string{"SQL Server 17.0", "Fabric DW", ""} {
+		t.Run(description, func(t *testing.T) {
+			c := core.NewBuffer(130, 1)
+			DrawMonitorHeader(c, c.Rect(), Header{
+				Instance: "SQLDEMO01", Version: description, SampleTime: "12:34:56",
+			})
+			want := "SQLDEMO01"
+			if description != "" {
+				want += " (" + description + ")"
+			}
+			row := c.Row(0)
+			if !strings.HasPrefix(strings.TrimSpace(row), want+" ") || strings.Contains(row, "()") {
+				t.Fatalf("want server description in parentheses without an empty suffix: %q", row)
+			}
+			if !strings.Contains(row, "Refresh time: 12:34:56") {
+				t.Fatalf("server description disturbed the refresh timestamp: %q", row)
+			}
+		})
+	}
+}
+
 func testSeries(label string, values ...float64) []charts.Series {
 	return []charts.Series{{Label: label, Color: tcell.NewRGBColor(9, 9, 9), Values: values}}
 }
