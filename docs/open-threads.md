@@ -17,6 +17,12 @@ by deleting it. Settled answers move to `docs/decisions.md`, not history here.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
+## Fabric DW IntelliSense: live metadata verification
+
+Verify discovery of visible `queryinsights` views and their columns through
+`sys.all_objects`/`sys.all_columns`, including role-specific metadata visibility.
+Offline catalog and editor tests do not probe a live Fabric warehouse.
+
 ## Fabric DW Activity Monitor: live verification
 
 The Query Insights reader and Fabric tab are covered offline, not run against

@@ -16,6 +16,81 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 )
 
+func TestCompletionInventoryLoadsFabricQueryInsights(t *testing.T) {
+	for _, visible := range []bool{true, false} {
+		name := "visible"
+		if !visible {
+			name = "metadata hidden"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := gosmotest.New(t)
+			f.Info.EngineEdition = gosmo.EngineAzureSynapseSrvls
+			srv := f.Server()
+			f.OnFunc(func(q gosmotest.Query) bool {
+				return q.Database == "warehouse" && strings.Contains(q.Text, "o.type IN ('U','V')")
+			}, func(q gosmotest.Query) gosmotest.Result {
+				objects := gosmotest.Set{
+					Columns: []string{"object_id", "schema", "name", "type"},
+					Rows:    [][]any{{int64(1), "dbo", "Orders", "U"}},
+				}
+				columns := gosmotest.Set{
+					Columns: []string{"object_id", "name", "type", "length", "precision", "scale", "nullable", "hidden"},
+					Rows:    [][]any{{int64(1), "OrderID", "int", int64(4), int64(10), int64(0), false, false}},
+				}
+				if visible && strings.Contains(q.Text, "sys.all_objects") &&
+					strings.Contains(q.Text, "sys.all_columns") && strings.Contains(q.Text, "queryinsights") {
+					objects.Rows = append(objects.Rows,
+						[]any{int64(10), "queryinsights", "exec_requests_history", "V"},
+						[]any{int64(20), "queryinsights", "sql_pool_insights", "V"})
+					columns.Rows = append(columns.Rows,
+						[]any{int64(10), "distributed_statement_id", "varchar", int64(64), int64(0), int64(0), false, false},
+						[]any{int64(20), "current_workspace_capacity", "nvarchar", int64(32), int64(0), int64(0), true, false})
+				}
+				empty := gosmotest.Set{Columns: []string{"unused"}}
+				return gosmotest.Sets(objects, columns, empty, empty, empty, empty)(q)
+			})
+			f.OnFunc(func(gosmotest.Query) bool { return true }, gosmotest.Fail(errors.New("optional metadata unavailable")))
+			qp := newTestQueryPanelWithInventory(t, "warehouse", nil)
+			qp.conn.Server = srv
+			inv := qp.currentInventory()
+			qp.app.refreshCompletionInventory(qp.conn, qp.database)
+			drainUntil(t, qp.app, func() bool { return !inv.loading }, "the Fabric catalog to load")
+			if inv.err != nil {
+				t.Fatalf("catalog load failed: %v", inv.err)
+			}
+			for _, tt := range []struct {
+				sql   string
+				label string
+				want  bool
+			}{
+				{"SELECT * FROM |", "dbo.Orders", true},
+				{"SELECT * FROM query|", "queryinsights", visible},
+				{"SELECT * FROM queryinsights.|", "queryinsights.exec_requests_history", visible},
+				{"SELECT * FROM [queryinsights].sql_|", "queryinsights.sql_pool_insights", visible},
+				{"SELECT h.| FROM queryinsights.exec_requests_history AS h", "distributed_statement_id", visible},
+				{"SELECT p.| FROM queryinsights.sql_pool_insights AS p", "current_workspace_capacity", visible},
+			} {
+				lines, row, col := linesAndCursor(t, tt.sql)
+				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+				if got := containsLabel(items, tt.label); got != tt.want {
+					t.Errorf("%s: %q present = %v, want %v; items = %v", tt.sql, tt.label, got, tt.want, labels(items))
+				}
+			}
+			if visible {
+				qp.editor.SetText("SELECT * FROM queryinsights.")
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				for _, r := range "sql_p" {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+				}
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+				if got, want := qp.editor.Text(), "SELECT * FROM queryinsights.sql_pool_insights"; got != want {
+					t.Fatalf("accepting view produced %q, want %q", got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestCompletionInventoryLoadsProcedureSuggestions(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
