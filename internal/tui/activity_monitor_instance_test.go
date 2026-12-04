@@ -158,10 +158,6 @@ func TestInstanceColumnsKeepTheServersResolution(t *testing.T) {
 	if got := am.drawInterval(); got != instanceWindow {
 		t.Errorf("drawInterval = %v at a 60 s poll rate, want the server's %v window", got, instanceWindow)
 	}
-	if got, want := am.resolution(), "15 sec"; got != want {
-		t.Errorf("resolution = %q, want %q", got, want)
-	}
-
 	am.setTab(amTabHistory)
 	if got := am.drawInterval(); got != am.act.rate() {
 		t.Errorf("History's interval = %v, want its own collection rate %v", got, am.act.rate())

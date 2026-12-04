@@ -70,6 +70,7 @@ type FabricSnapshot struct {
 	Window                      FabricWindow
 	At                          time.Time
 	Database                    string
+	WorkspaceCapacity           string // Latest reported SKU, not a bucket value.
 	Times                       []time.Time
 	Pools                       []FabricPool
 	CPU                         []FabricSeries

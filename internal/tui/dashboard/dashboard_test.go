@@ -16,7 +16,7 @@ func TestMonitorHeaderParenthesizesServerDescription(t *testing.T) {
 		t.Run(description, func(t *testing.T) {
 			c := core.NewBuffer(130, 1)
 			DrawMonitorHeader(c, c.Rect(), Header{
-				Instance: "SQLDEMO01", Version: description, SampleTime: "12:34:56",
+				Instance: "SQLDEMO01", Version: description, SampleTime: "12:34:56 +01:00", Resolution: "15 min",
 			})
 			want := "SQLDEMO01"
 			if description != "" {
@@ -26,7 +26,7 @@ func TestMonitorHeaderParenthesizesServerDescription(t *testing.T) {
 			if !strings.HasPrefix(strings.TrimSpace(row), want+" ") || strings.Contains(row, "()") {
 				t.Fatalf("want server description in parentheses without an empty suffix: %q", row)
 			}
-			if !strings.Contains(row, "Refresh time: 12:34:56") {
+			if !strings.Contains(row, "Refresh time: 12:34:56 +01:00") || strings.Contains(row, "(15 min)") {
 				t.Fatalf("server description disturbed the refresh timestamp: %q", row)
 			}
 		})

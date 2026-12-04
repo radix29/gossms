@@ -1,14 +1,15 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/tui/dashboard"
+	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 )
 
 // buildTools rebuilds the toolbar for the active tab: rate and Pause/Continue
@@ -16,21 +17,16 @@ import (
 // SetBounds calls this too.
 func (am *ActivityMonitor) buildTools() {
 	am.tools.Cells = am.tools.Cells[:0]
+	history := -1
 	switch {
-	case am.tab.fabricTab():
-		am.toolPrefix = "History:"
-		for i, label := range amFabricHistoryLabels {
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
-				Label: label, Selected: i == am.fabric.HistoryIndex,
-				Action: func() { am.setFabricHistory(i) },
-			})
-		}
-		am.buildFabricControls()
 	case am.tab.canvasTab():
 		// One arm for all dashboards, via feed().
 		f := am.feed()
 		am.toolPrefix = f.prefix
 		off := f.stopped()
+		if am.tab.fabricTab() && f.paused {
+			off = false
+		}
 		for i, label := range f.rateLabels {
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
 				Label:    label,
@@ -39,17 +35,42 @@ func (am *ActivityMonitor) buildTools() {
 				Action:   func() { am.setRate(i) },
 			})
 		}
-		if off {
+		retry := off
+		if am.tab.fabricTab() {
+			retry = !am.connecting && !f.paused && (off || (!f.collecting && am.feedConn == nil))
+		}
+		if retry {
 			// A stopped collector leaves nothing to pause; Retry is the one
 			// control that can act.
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: "Retry", Action: am.restartCollector})
-			break
+			cell := controls.ToolCell{Label: "Retry", Action: am.restartCollector}
+			if am.tab.fabricTab() {
+				cell.Action = am.refreshFabric
+				cell.Disabled = am.warehouse == "" || am.fabric.Columns <= 0
+				cell.Reason = "Select a warehouse or widen the panel"
+			}
+			am.tools.Cells = append(am.tools.Cells, cell)
+		} else {
+			label := "Pause"
+			if f.paused {
+				label = "Continue"
+			}
+			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: label, Action: func() { am.setPaused(!f.paused) }})
 		}
-		label := "Pause"
-		if f.paused {
-			label = "Continue"
+		if am.tab.fabricTab() {
+			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: "Refresh", Action: am.refreshFabric})
+			history = len(am.tools.Cells)
+			historyWidth := min(core.DisplayWidth(fabricui.HistoryNote)+2,
+				am.toolRect.W-core.DisplayWidth(controls.Strings.More)-2-controls.ToolRowGap-1)
+			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
+				Label:       "History: " + amFabricHistoryLabels[am.fabric.HistoryIndex] + " [v]",
+				KeepVisible: true,
+				MinWidth:    historyWidth,
+				Action: func() {
+					x, y := am.tools.MenuAnchor(history, am.toolRect)
+					am.fabric.ShowHistoryMenu(x, y)
+				},
+			})
 		}
-		am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: label, Action: func() { am.setPaused(!f.paused) }})
 	default:
 		pt := am.procTab()
 		am.toolPrefix = ""
@@ -102,6 +123,9 @@ func (am *ActivityMonitor) buildTools() {
 		}
 	}
 	am.layoutTools()
+	if history >= 0 {
+		am.buildFabricControls(history)
+	}
 }
 
 // layoutTools assigns control rects, collapsing what doesn't fit into "More ▾".
@@ -115,33 +139,16 @@ func (am *ActivityMonitor) prefixVisible() bool {
 	return am.tools.PrefixShown(am.toolRect)
 }
 
-// resolution names the bucket interval, not the refresh rate. Fabric may draw a
-// bucket across several columns; TempDB and Instance have their own intervals.
-func (am *ActivityMonitor) resolution() string {
-	if am.tab.fabricTab() {
-		return am.fabricBucketLabel() + "/bucket"
+func (am *ActivityMonitor) collectionText() string {
+	if am.toolRect.H != 1 {
+		return ""
 	}
-	return fmt.Sprintf("%d sec", int(am.drawInterval().Seconds()))
-}
-
-// collectionState is the toolbar's right-hand summary: collecting or not and
-// sample spacing. Longest variant first; the caller draws the
-// first that fits, so narrow panels drop the message before the stopped state.
-func (am *ActivityMonitor) collectionState() []string {
-	f := am.feed()
-	paused, collecting, status := f.paused, f.collecting, f.status
-	state := "not collecting"
-	switch {
-	case paused:
-		state = "PAUSED"
-	case collecting:
-		state = "collecting"
+	status := am.feed().status
+	avail := am.toolRect.Right() - am.toolsEnd - 1
+	if core.DisplayWidth(status) <= avail {
+		return status
 	}
-	short := state + "  (" + am.resolution() + ")"
-	if status == "" {
-		return []string{short, state}
-	}
-	return []string{status + "  \u2014  " + short, short, state}
+	return ""
 }
 
 // header is both dashboards' identification strip, from the connection and
@@ -150,19 +157,17 @@ func (am *ActivityMonitor) header() dashboard.Header {
 	f := am.feed()
 	h := dashboard.Header{
 		Instance:   am.conn.Opts.Server,
-		Resolution: am.resolution(),
 		SampleTime: f.sampleTime,
+		SampleAt:   f.sampleAt,
 		Status:     f.status,
 		Paused:     f.paused,
 	}
 	if am.conn.Server != nil && am.conn.Server.Info() != nil {
 		info := am.conn.Server.Info()
 		h.Version = "SQL Server " + info.ProductVersion
-		h.Host = info.Edition
 	}
 	if am.tab.fabricTab() {
 		h.Version = "Fabric DW"
-		h.Resolution = f.rateLabels[f.rateIdx]
 		h.Instance = am.app.profileOf(am.conn.Opts)
 		if h.Instance == "" {
 			host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)

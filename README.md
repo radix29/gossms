@@ -217,8 +217,13 @@ connected servers keep their usual folders. The Fabric server menu omits
 View SQL Server Log.
 
 **Activity Monitor** remains available from Tools, the toolbar and the server
-menu on every engine. Fabric DW shows shared server and warehouse
-information above two tabs: **Pool Activity** and **Warehouse Activity**.
+menu on every engine. Fabric DW shows shared server information above two
+tabs: **Pool Activity** and **Warehouse Activity**. The warehouse name appears
+inside Warehouse Activity, above the CPU chart.
+Pool Activity shows **Pool capacity: F64** (or the actual reported value) in
+the same section bar above its chart. This is the latest reported workspace
+capacity from Query Insights, independent of History, not a live SKU lookup;
+missing or unavailable metadata shows **N/A** without hiding historical data.
 Both tabs can open without a warehouse;
 they explain the missing selection and read nothing until a warehouse is selected
 in Object Explorer or specified in the connection. The monitor never silently
@@ -263,11 +268,16 @@ the mean limit is not a claim about the current capacity SKU. Cache-warm vnodes
 can be included, and gaps do not imply an idle pool.
 
 Fabric defaults to **24 hours of history**, fixed **5-minute buckets**
-and a **15-minute refresh**. The toolbar offers **History: 1 h, 6 h, 24 h**
-above both tabs, with no bucket selector.
-The **Refresh** dropdown at the right of the shared toolbar offers **5, 15 or 30 minutes**,
-**Refresh now** and Pause/Continue. History and refresh apply to both tabs;
+and a **15-minute refresh**. Below the tabs, the toolbar uses the same refresh-rate
+buttons and Pause/Continue control as the native monitor, with **5, 15 or 30 minutes**,
+**Refresh** beside Pause/Continue, and a **History** dropdown on the right
+offering **1 h, 2 h, 6 h, 12 h, 24 h**. History stays directly visible
+when pausing or continuing; on narrow panels other controls move into More first.
+There is no bucket selector. History and refresh apply to both tabs;
 the pool selector belongs only to Pool Activity.
+The ingestion-lag note appears immediately below the History dropdown.
+Both native and Fabric monitors show Refresh time in the computer's local time
+with its UTC offset; the refresh rate appears only in the toolbar.
 An inactive warehouse stays empty until you explicitly widen History.
 The complete history fits the chart without horizontal scrolling or changing
 SQL resolution. When several buckets share a screen column, that chart selects
@@ -276,7 +286,12 @@ CPU/IO series therefore remain from the same observation, preserving real
 peaks without inventing combined per-pool maxima. A fitted column shows a
 representative peak, not an average of its time span. Short series expand
 without inventing observations. Clicking shows the selected source bucket's local
-day, three-letter month and time (`03 Dec 17:25`); **D** opens its full Details.
+day, three-letter month and time (`03 Dec 17:25`). Press **D** to open full
+Details, as the `Press D for details` hint indicates.
+The click popup and Details both show the same source bucket's UTC time
+immediately below the local time, formatted as `MM-YY HH:mm:ss (UTC)`.
+The clicked axis callout shows the same source bucket's local time as the
+popup, including when a display column represents several buckets.
 Both readouts round values below one to one decimal and larger values to whole
 numbers, without scientific notation; unavailable numeric values display as 0
 without changing the original observations. X-axis labels retain relative ages

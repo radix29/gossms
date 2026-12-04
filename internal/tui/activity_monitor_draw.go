@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -21,6 +22,9 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		chrome.H = min(chrome.H, am.tabRect.Bottom()-chrome.Y)
 		core.FillRect(s, chrome, ' ', theme.StyleChartSectionText())
 		v := am.fabricHeader()
+		if strings.Contains(am.collectionText(), v.Header.Status) {
+			v.Header.Status = ""
+		}
 		if snap := am.fabric.Snapshot; snap != nil && len(snap.Times) > 0 {
 			v.Times = []time.Time{snap.Times[0].Local(), snap.Times[len(snap.Times)-1].Local()}
 			v.Interval = snap.Window.Interval
@@ -29,18 +33,12 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 			v.Header.Status = "Loading" + widgets.SpinnerDots3.Frame(time.Since(am.fabric.LoadingAt))
 		}
 		fabricui.DrawFabricHeader(s, am.fabric.HeaderRect, v)
-		am.fabric.PoolTools.DrawWithStyle(s, am.fabric.PoolRect, theme.StylePanel(), nil, false)
-		if am.tab == amTabFabricPools && am.fabric.PoolRect.H == 1 && am.fabric.PoolTools.PrefixShown(am.fabric.PoolRect) {
-			core.DrawTextClipped(s, am.fabric.PoolRect.X+1, am.fabric.PoolRect.Y, max(am.fabric.PoolRect.W-2, 0),
-				theme.On(theme.Active().PanelBg, theme.Active().TextDim), "Pool:")
-		}
-		am.fabric.RefreshTools.DrawWithStyle(s, am.fabric.RefreshRect, theme.StyleChartSectionText(), nil, false)
+		am.fabric.DrawControls(s)
 	} else {
 		r := am.rect
 		r.H = min(r.H, 2)
 		core.FillRect(s, r, ' ', theme.StyleChartSectionText())
 		h := am.header()
-		h.Resolution = ""
 		dashboard.DrawMonitorHeader(s, r, h)
 	}
 	am.drawTabBar(s)
@@ -96,29 +94,19 @@ func (am *ActivityMonitor) drawToolbar(s tcell.Screen) {
 	// per control once opened. The prefix and collection state below go into
 	// columns the cells leave free.
 	prefixStyle := theme.StyleMenuDim()
-	if am.tab.fabricTab() {
-		prefixStyle = theme.StyleChartSectionText()
-		am.tools.DrawWithStyle(s, am.toolRect, prefixStyle, nil, false)
-	} else {
-		am.tools.Draw(s, am.toolRect, nil, false)
-	}
+	am.tools.Draw(s, am.toolRect, nil, false)
 	if am.toolPrefix != "" && am.prefixVisible() {
 		core.DrawTextClipped(s, am.toolRect.X+1, am.toolRect.Y, am.toolRect.W-2,
 			prefixStyle, am.toolPrefix)
 	}
-	// Keep collector state, failures and sample spacing beside the controls;
+	// Keep collector messages and failures beside the controls;
 	// the fixed heading above the tabs carries the refresh time.
-	if am.tab.canvasTab() && !am.tab.fabricTab() {
+	if am.tab.canvasTab() {
 		// Fit into the space the controls leave, rather than right-aligned over
 		// the row and partly overpainted by buttons.
 		avail := am.toolRect.Right() - am.toolsEnd - 1
-		for _, text := range am.collectionState() {
-			if core.DisplayWidth(text) <= avail {
-				core.DrawTextRight(s, am.toolsEnd, am.toolRect.Y, avail,
-					theme.StyleMenuDim(), text)
-				break
-			}
-		}
+		core.DrawTextRight(s, am.toolsEnd, am.toolRect.Y, avail,
+			theme.StyleMenuDim(), am.collectionText())
 	}
 
 }

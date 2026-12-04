@@ -13,6 +13,9 @@ type Header struct {
 	Version    string
 	Host       string
 	SampleTime string
+	// SampleAt supplies the fixed refresh heading's local time and UTC offset;
+	// SampleTime stays the chart/pin clock label.
+	SampleAt time.Time
 	// Resolution names the sampling interval ("2 sec"), shown beside the sample
 	// time so it's clear what one column covers.
 	Resolution string
