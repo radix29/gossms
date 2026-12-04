@@ -34,7 +34,7 @@ type State struct {
 	Columns, Gutter int
 	Pool            string
 	Snapshot        *fabricdata.FabricSnapshot
-	PinTime         time.Time
+	PinTime         time.Time // the clicked column's instant; relocates the pin
 	Buckets         map[string][]int
 	SourceErrors    *fabricdata.FabricSourceErrors
 

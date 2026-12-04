@@ -625,3 +625,40 @@ func TestFabricCustomPoolAndSmallClippedView(t *testing.T) {
 		t.Fatalf("small view painted outside its rectangle: %q", row)
 	}
 }
+
+// gossms passes NaN ("no Query Insights sample") straight to tuikit's stacked
+// chart, relying on tuikit treating a non-finite value as a gap: the series
+// stacked above it draw exactly the cells they draw when the lower value is 0.
+// Before tuikit did, NaN poisoned the running total and hid the upper series.
+func TestFabricNaNInLowerSeriesStacksLikeZero(t *testing.T) {
+	first, second := theme.Active().ChartGreen, theme.Active().ChartYellow
+	draw := func(lower float64) (*core.Buffer, core.Rect) {
+		v := testFabricView(4)
+		v.WarehouseActivity = true
+		v.CPU = []charts.Series{
+			{Label: "A", Color: first, Values: []float64{2, lower, 1, lower}},
+			{Label: "B", Color: second, Values: []float64{1, 3, 2, 4}},
+		}
+		c := core.NewBuffer(100, FabricCanvasHeight(2, true))
+		c.Fill(' ', theme.StylePanel())
+		hits, _ := DrawFabric(c, c.Rect(), v)
+		return c, hits[0].Plot
+	}
+	upper := func(c *core.Buffer, plot core.Rect) []bool {
+		var out []bool
+		for y := plot.Y; y < plot.Bottom(); y++ {
+			for x := plot.X; x < plot.Right(); x++ {
+				st := c.StyleAt(x, y)
+				out = append(out, st.GetForeground() == second || st.GetBackground() == second)
+			}
+		}
+		return out
+	}
+	want := upper(draw(0))
+	if !slices.Contains(want, true) {
+		t.Fatal("zero-filled baseline drew no upper series")
+	}
+	if got := upper(draw(math.NaN())); !slices.Equal(got, want) {
+		t.Error("a NaN lower value changed the upper series' cells from the zero-filled case")
+	}
+}

@@ -75,7 +75,10 @@ func ColumnRow(c *gosmo.Column) []any {
 		"", "", false,
 		0, "",
 		"", "", "", "",
-		c.IsTypeHidden}
+		c.IsTypeHidden,
+		// IsANSIPaddingOff, then the unexported "paddable", which an
+		// unpadded column always is.
+		c.IsANSIPaddingOff, c.IsANSIPaddingOff}
 }
 
 // IndexRow is ix as one row of gosmo's index list: a rowstore index on
@@ -111,7 +114,7 @@ func ParameterRow(name string, ordinal int, typ string, precision, scale int, ou
 // from none; the properties are NULL (nil) for a statistic never computed.
 func StatisticRow(name string, id int, auto, user, hasFilter bool, filter string,
 	lastUpdated, sampled, rows, steps, modified any, noRecompute bool) []any {
-	return []any{name, id, auto, user, hasFilter, filter, lastUpdated, sampled, rows, steps, nil, noRecompute, false, modified}
+	return []any{name, id, auto, user, hasFilter, filter, lastUpdated, sampled, rows, steps, nil, noRecompute, false, modified, false, nil}
 }
 
 // LoginRow is l as one row of Logins' and LoginByName's select: an empty
