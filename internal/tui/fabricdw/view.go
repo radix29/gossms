@@ -29,7 +29,7 @@ func (f *State) PoolNames() []string {
 
 func (f *State) Header(header dashboard.Header, warehouse string) FabricView {
 	v := FabricView{
-		Header: header, Database: warehouse,
+		Header: header, Database: warehouse, Capacity: "N/A",
 	}
 	if warehouse == "" {
 		v.Database = "(not selected)"
@@ -57,7 +57,7 @@ func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseAc
 	}
 	v.CPU = []charts.Series{{Label: "No pool", Short: "No pool", Color: green}}
 	v.IO = []charts.Series{
-		{Label: "Remote", Short: "Remote", Color: blue},
+		{Label: "Remote", Short: "Remote", Color: neutral},
 		{Label: "Disk", Short: "Disk", Color: yellow},
 		{Label: "Memory", Short: "Memory", Color: purple},
 	}
@@ -65,6 +65,9 @@ func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseAc
 	s := f.Snapshot
 	poolErr, requestErr := error(nil), error(nil)
 	if s != nil {
+		if s.WorkspaceCapacity != "" {
+			v.Capacity = s.WorkspaceCapacity
+		}
 		poolErr, requestErr = s.PoolError, s.RequestError
 	}
 	if errs := f.SourceErrors; errs != nil {

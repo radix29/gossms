@@ -44,6 +44,11 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   completion-based intervals and immediate reads on resume. Fabric shows only
   its Fabric tabs and never starts native collectors or procedures. Activity Monitor has
   no engine-availability flag; non-Fabric server-state permission gates remain.
+- **Fabric's clicked axis callout, popup and Details identify the same source
+  bucket**, not the geometric time of a compressed display column. The physical
+  click instant is retained only for pin positioning and refresh/resize tracking;
+  using it as a displayed clock can disagree with the source by several buckets.
+  Displayed clocks are local, with an additional UTC row in the readouts.
 - **The Instance tab's charts scale by the server's 15-second window**, not the
   refresh rate, and `internal/activity.Poller` keeps pre-aggregated sources out
   of `rates.go` (see `drawInterval`'s and `Poller`'s doc comments). IO ceilings

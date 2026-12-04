@@ -190,37 +190,46 @@ func TestActivityMonitorPauseAndRate(t *testing.T) {
 	if got := am.act.rate().Seconds(); got != 3 {
 		t.Errorf("rate = %vs, want 3s after one step slower", got)
 	}
-	if !amRowsContain(amRender(am, 100, 30), "3 sec") {
-		t.Error("the header doesn't report the selected resolution")
+	if !strings.Contains(amRender(am, 100, 30)[am.toolRect.Y], "3 s") || !am.tools.Cells[1].Selected {
+		t.Error("the refresh control doesn't report the selected rate")
 	}
 }
 
-// The toolbar retains the collector's real state beside its controls.
-func TestActivityMonitorToolbarReportsCollectorState(t *testing.T) {
-	am := newTestActivityMonitor(100, 30)
-
-	full := am.collectionState()[0]
-	if !strings.Contains(full, "not collecting") {
-		t.Errorf("state = %q, want it to say nothing is being collected", full)
-	}
-	if !strings.Contains(full, am.act.status) {
-		t.Errorf("state = %q, want it to carry the collector's status %q", full, am.act.status)
-	}
-
-	am.act.collecting = true
-	if got := am.collectionState()[0]; strings.Contains(got, "not collecting") {
-		t.Errorf("state = %q, want it to say collection is running", got)
-	}
-
-	// Every fallback still says whether collection stopped.
-	am.setPaused(true)
-	for _, got := range am.collectionState() {
-		if !strings.Contains(got, "PAUSED") {
-			t.Errorf("state variant %q doesn't mark the collector paused", got)
+func TestActivityMonitorToolbarShowsOnlyCollectorMessages(t *testing.T) {
+	native := newTestActivityMonitor(240, 40)
+	defer native.Close()
+	fabric := newFabricActivityMonitor(t)
+	for _, am := range []*ActivityMonitor{native, fabric} {
+		tabs := []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance}
+		if am == fabric {
+			tabs = []amTab{amTabFabricPools, amTabFabricWarehouse}
 		}
-	}
-	if !strings.Contains(amRender(am, 100, 30)[am.toolRect.Y], "PAUSED") {
-		t.Error("the toolbar row doesn't show the collector as paused")
+		for _, tab := range tabs {
+			am.tab = tab
+			am.SetBounds(0, 0, 240, 40)
+			f := am.feed()
+			for _, paused := range []bool{false, true} {
+				f.paused = paused
+				for _, message := range []string{"", "Permission denied", collectionStoppedStatus} {
+					f.status = message
+					f.collecting = message != collectionStoppedStatus
+					am.buildTools()
+					rows := amRender(am, 240, 40)
+					row := rows[am.toolRect.Y]
+					for _, redundant := range []string{"collecting", " sec)", "/bucket)", "PAUSED"} {
+						if strings.Contains(row, redundant) {
+							t.Fatalf("%s: redundant collector text %q remains in %q", amTabLabels[tab], redundant, row)
+						}
+					}
+					if message != "" && !strings.Contains(row, message) {
+						t.Fatalf("%s: removing collecting lost message %q", amTabLabels[tab], message)
+					}
+					if strings.Contains(rows[am.rect.Y], "PAUSED") != paused {
+						t.Fatalf("%s: removing collecting changed the paused heading", amTabLabels[tab])
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -228,13 +237,14 @@ func TestActivityMonitorToolbarReportsCollectorState(t *testing.T) {
 func TestActivityMonitorToolbarStateDoesNotOverlapControls(t *testing.T) {
 	for _, w := range []int{60, 80, 100, 150} {
 		am := newTestActivityMonitor(w, 30)
+		am.act.status = "Source unavailable"
 		row := amRender(am, w, 30)[am.toolRect.Y]
 		for _, label := range []string{"2 s", "10 s", "Pause"} {
 			if !strings.Contains(row, " "+label+" ") {
 				t.Errorf("at width %d the toolbar row %q lost %q", w, row, label)
 			}
 		}
-		if controls := string([]rune(row)[:am.toolsEnd]); strings.Contains(controls, "collecting") {
+		if controls := string([]rune(row)[:am.toolsEnd]); strings.Contains(controls, am.act.status) {
 			t.Errorf("at width %d the state text was drawn among the controls: %q", w, controls)
 		}
 	}
@@ -888,8 +898,8 @@ func TestActivityMonitorCollectorStoppedClearsCollecting(t *testing.T) {
 	if am.act.status != collectionStoppedStatus {
 		t.Errorf("status = %q, want %q for a Run that returned without reporting why", am.act.status, collectionStoppedStatus)
 	}
-	if state := am.collectionState(); !strings.Contains(state[len(state)-1], "not collecting") {
-		t.Errorf("collectionState() = %q, want it to say collection stopped", state)
+	if got := am.collectionText(); got != collectionStoppedStatus {
+		t.Errorf("collector message = %q, want %q", got, collectionStoppedStatus)
 	}
 }
 

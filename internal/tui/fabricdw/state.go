@@ -13,29 +13,20 @@ import (
 
 var Rates = []time.Duration{5 * time.Minute, 15 * time.Minute, 30 * time.Minute}
 var RateLabels = []string{"5 min", "15 min", "30 min"}
-var Histories = []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour}
-var HistoryLabels = []string{"1 h", "6 h", "24 h"}
+var Histories = []time.Duration{time.Hour, 2 * time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+var HistoryLabels = []string{"1 h", "2 h", "6 h", "12 h", "24 h"}
 
 const Interval = 5 * time.Minute
-
-type FeedState struct {
-	RateIndex                                          int
-	Paused, Stopped, Collecting, Connecting, Connected bool
-	Warehouse                                          string
-}
 
 // Host connects feature controls and progress to the application's UI goroutine.
 // BeginLoad posts worker updates through Post; the other callbacks run on the UI.
 type Host struct {
-	Post      func(func())
-	Hosted    func() bool
-	Animate   func(string, time.Duration, <-chan struct{})
-	Changed   func()
-	ShowMenu  func(int, int, []controls.MenuItem)
-	Feed      func() FeedState
-	Refresh   func()
-	SetRate   func(int) bool
-	SetPaused func(bool)
+	Post       func(func())
+	Hosted     func() bool
+	Animate    func(string, time.Duration, <-chan struct{})
+	Changed    func()
+	ShowMenu   func(int, int, []controls.MenuItem)
+	SetHistory func(int)
 }
 
 type State struct {
@@ -47,8 +38,8 @@ type State struct {
 	Buckets         map[string][]int
 	SourceErrors    *fabricdata.FabricSourceErrors
 
-	HeaderRect, PoolRect, RefreshRect core.Rect
-	PoolTools, RefreshTools           controls.ToolRow
+	HeaderRect, PoolRect, NoteRect core.Rect
+	PoolTools                      controls.ToolRow
 
 	Loading   <-chan struct{}
 	LoadingAt time.Time

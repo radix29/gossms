@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/radix29/gosmo"
@@ -120,7 +121,21 @@ func Read(ctx context.Context, server *gosmo.Server, warehouse string, interval 
 	if poolErr != nil && requestErr != nil {
 		return nil, &FabricSourceErrors{Pool: poolErr, Request: requestErr}
 	}
-	return fabricSnapshot(window, now.UTC(), database.String, pools, requests, poolErr, requestErr), nil
+	s := fabricSnapshot(window, now.UTC(), database.String, pools, requests, poolErr, requestErr)
+	if poolErr == nil {
+		s.WorkspaceCapacity = readFabricCapacity(ctx, pin.Conn)
+	}
+	return s, nil
+}
+
+func readFabricCapacity(ctx context.Context, conn *sql.Conn) string {
+	ctx, cancel := context.WithTimeout(ctx, fabricReadTimeout)
+	defer cancel()
+	var capacity sql.NullString
+	if err := conn.QueryRowContext(ctx, fabricCapacitySQL).Scan(&capacity); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(capacity.String)
 }
 
 func releaseFabricConn(ctx context.Context, pin *gosmo.PinnedConn) {

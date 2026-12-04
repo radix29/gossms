@@ -39,7 +39,7 @@ func testFabricView(n int) FabricView {
 	}
 	return FabricView{
 		Header:   dashboard.Header{Instance: "Fabric test", Version: "Fabric DW"},
-		Database: "Warehouse A", Interval: time.Minute, Times: times,
+		Database: "Warehouse A", Capacity: "F64", Interval: time.Minute, Times: times,
 		Pools: []FabricPoolView{
 			{Name: "SELECT", Series: testSeries("Usage %", values...)},
 			{Name: "NONSELECT", Series: testSeries("Usage %", values...)},
@@ -62,9 +62,8 @@ func TestFabricHeaderLabelsAndValuesUseSharedChromeStyles(t *testing.T) {
 		label, value string
 	}{
 		{0, "", v.Header.Instance + " (" + v.Header.Version + ")"},
-		{1, "Warehouse: ", v.Database},
-		{0, "Refresh time: ", "PAUSED  12:34:56  (15 min)"},
-		{2, "Period: ", "01 Dec 00:00 +00:00 - 01 Dec 00:03 +00:00"},
+		{0, "Refresh time: ", "PAUSED  12:34:56"},
+		{1, "Period: ", "01 Dec 00:00 +00:00 - 01 Dec 00:03 +00:00"},
 	} {
 		row := c.Rows()[field.y]
 		index := strings.Index(row, field.label+field.value)
@@ -83,7 +82,7 @@ func TestFabricHeaderLabelsAndValuesUseSharedChromeStyles(t *testing.T) {
 			}
 		}
 	}
-	for _, duplicate := range []string{"Server:", "History:", "Bucket:", "Refresh:", "15 min/bucket"} {
+	for _, duplicate := range []string{"Server:", "Warehouse:", "History:", "Bucket:", "Refresh:", "15 min/bucket"} {
 		if strings.Contains(strings.Join(c.Rows(), "\n"), duplicate) {
 			t.Fatalf("shared header contains an unwanted label or repeated control: %s", duplicate)
 		}
@@ -124,10 +123,10 @@ func TestFabricHeaderPeriodOmitsYearAndKeepsOffsets(t *testing.T) {
 	c.Fill(' ', theme.StylePanel())
 	DrawFabricHeader(c, c.Rect(), v)
 	want := "Period: 02 Dec 10:00 +01:00 - 03 Dec 10:00 +01:00"
-	if got := strings.TrimSpace(c.Rows()[2]); got != want {
+	if got := strings.TrimSpace(c.Rows()[1]); got != want {
 		t.Fatalf("period = %q, want %q", got, want)
 	}
-	if strings.Contains(c.Rows()[2], "latest 15 min excluded") {
+	if strings.Contains(c.Rows()[1], "latest 15 min excluded") {
 		t.Fatal("period metadata still contains the relocated ingestion note")
 	}
 }
@@ -140,7 +139,7 @@ func TestFabricHeaderKeepsPausedTimestampClearOfStatus(t *testing.T) {
 	c.Fill(' ', theme.StylePanel())
 	DrawFabricHeader(c, c.Rect(), v)
 	if !strings.Contains(c.Rows()[0], "PAUSED  12:34:56") ||
-		strings.Contains(c.Rows()[0], v.Header.Status) || !strings.Contains(c.Rows()[2], v.Header.Status) {
+		strings.Contains(c.Rows()[0], v.Header.Status) || !strings.Contains(c.Rows()[1], v.Header.Status) {
 		t.Fatal("collector status overwrote the paused timestamp instead of using the range/status row")
 	}
 }
@@ -185,7 +184,7 @@ func TestFabricLabelsRemainReadableInAllPalettes(t *testing.T) {
 			var c *core.Buffer
 			for _, status := range []string{"", "Pool: permission denied"} {
 				v.Header.Status = status
-				for _, height := range []int{1, 2, FabricHeaderHeight} {
+				for _, height := range []int{1, FabricHeaderHeight} {
 					c = core.NewBuffer(160, height)
 					c.Fill(' ', theme.StylePanel())
 					DrawFabricHeader(c, c.Rect(), v)
@@ -227,13 +226,11 @@ func TestFabricHeaderValuesFollowPaletteAndStayClipped(t *testing.T) {
 			c.Fill('!', theme.StylePanel())
 			r := core.Rect{X: 3, Y: 2, W: width, H: 14}
 			DrawFabricHeader(c, r, v)
-			if !strings.HasPrefix(c.Rows()[r.Y][r.X+1:], "finance-prod (Fabric DW)") ||
-				!strings.HasPrefix(c.Rows()[r.Y+1][r.X+1:], "Warehouse: Warehouse A") {
-				t.Fatalf("missing readable server/database header at width %d: %v", width, c.Rows()[r.Y:r.Y+2])
+			if !strings.HasPrefix(c.Rows()[r.Y][r.X+1:], "finance-prod (Fabric DW)") {
+				t.Fatalf("missing readable server header at width %d: %v", width, c.Rows()[r.Y:r.Y+2])
 			}
 			for _, pos := range []struct{ x, y int }{
 				{r.X + 1, r.Y},
-				{r.X + 1 + core.DisplayWidth("Warehouse: "), r.Y + 1},
 			} {
 				_, style, _ := c.Get(pos.x, pos.y)
 				if style != theme.StyleChartSection().Bold(true) {
@@ -252,6 +249,51 @@ func TestFabricHeaderValuesFollowPaletteAndStayClipped(t *testing.T) {
 			}
 			v = testFabricView(3)
 			v.Header.Instance = "finance-prod"
+		}
+	}
+}
+
+func TestFabricSectionHeadingsAreLocalAndUseNativeSectionStyle(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, warehouse := range []bool{false, true} {
+			v := testFabricView(3)
+			v.WarehouseActivity = warehouse
+			c := core.NewBuffer(110, FabricCanvasHeight(len(v.Pools), warehouse))
+			c.Fill(' ', theme.StylePanel())
+			hits, _ := DrawFabric(c, c.Rect(), v)
+			if rowsContain(c.Rows(), "Warehouse: Warehouse A") != warehouse {
+				t.Fatal("Warehouse heading must appear only in Warehouse Activity")
+			}
+			heading, firstChart := "Pool capacity: F64", "SELECT Pool Usage (%)"
+			if warehouse {
+				heading, firstChart = "Warehouse: Warehouse A", "CPU Allocation"
+			}
+			if !strings.Contains(c.Rows()[0], heading) || !strings.Contains(c.Rows()[1], firstChart) {
+				t.Fatal("section heading must start without a blank row and immediately precede its chart")
+			}
+			for x := range c.Rect().W {
+				if _, style, _ := c.Get(x, 0); style != theme.StyleChartSection() {
+					t.Fatal("heading does not use the native section bar surface")
+				}
+			}
+			if last := hits[len(hits)-1]; last.TimeRow.Y >= c.Rect().Bottom() {
+				t.Fatal("heading clipped the last chart's time axis")
+			}
+			v.RequestStatus = "Unavailable: request access denied"
+			v.PoolStatus = v.RequestStatus
+			c.Fill(' ', theme.StylePanel())
+			hits, _ = DrawFabric(c, c.Rect(), v)
+			if !strings.Contains(c.Rows()[0], v.RequestStatus) ||
+				!strings.Contains(c.Rows()[1], heading) ||
+				!strings.Contains(c.Rows()[2], firstChart) {
+				t.Fatal("source warnings must not be hidden or separate the heading from its chart")
+			}
+			if last := hits[len(hits)-1]; last.TimeRow.Y >= c.Rect().Bottom() {
+				t.Fatal("source warning clipped the last chart's time axis")
+			}
 		}
 	}
 }

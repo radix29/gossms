@@ -170,14 +170,64 @@ func TestFabricSnapshotDetailsUseRoundedDecimalNumbers(t *testing.T) {
 	}
 }
 
-func fabricTestConn(t *testing.T, pool, request gosmotest.Responder) (*gosmo.Server, *gosmotest.Fake) {
+func fabricTestConn(t *testing.T, pool, request gosmotest.Responder, capacity ...gosmotest.Responder) (*gosmo.Server, *gosmotest.Fake) {
 	t.Helper()
 	f := gosmotest.New(t)
 	f.On("SELECT DB_NAME()", gosmotest.Rows([]any{"dw"}))
 	f.On("SELECT SYSUTCDATETIME(), DB_NAME()", gosmotest.Rows([]any{time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "dw"}))
+	metadata := gosmotest.Rows()
+	if len(capacity) > 0 {
+		metadata = capacity[0]
+	}
+	f.On("SELECT TOP (1) current_workspace_capacity", metadata)
 	f.On("FROM queryinsights.sql_pool_insights", pool)
 	f.On("FROM queryinsights.exec_requests_history", request)
 	return f.Server(), f
+}
+
+func TestFabricCapacityIsLatestMetadataAndCannotDiscardHistory(t *testing.T) {
+	denied := errors.New("capacity read denied")
+	for _, tc := range []struct {
+		name string
+		rows gosmotest.Responder
+		want string
+	}{
+		{"reported", gosmotest.Rows([]any{"F64"}), "F64"},
+		{"trimmed", gosmotest.Rows([]any{" F128 "}), "F128"},
+		{"null", gosmotest.Rows([]any{nil}), ""},
+		{"empty", gosmotest.Rows(), ""},
+		{"failed", gosmotest.Fail(denied), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := gosmotest.Rows([]any{"SELECT", time.Date(2026, 12, 1, 11, 40, 0, 0, time.UTC),
+				int64(1), int64(1), float64(2), float64(4), false})
+			sc, f := fabricTestConn(t, pool, gosmotest.Rows(), tc.rows)
+			s, err := Read(context.Background(), sc, "dw", 5*time.Minute, 12)
+			if err != nil || s == nil {
+				t.Fatalf("capacity metadata discarded source history: %v", err)
+			}
+			if s.WorkspaceCapacity != tc.want ||
+				s.PoolError != nil || s.RequestError != nil || len(s.Times) != 12 || s.Pools[0].Usage[11] != 50 {
+				t.Fatalf("want capacity %q, got %q; pool=%v request=%v buckets=%d",
+					tc.want, s.WorkspaceCapacity, s.PoolError, s.RequestError, len(s.Times))
+			}
+			reads := 0
+			for _, q := range f.Queries() {
+				if strings.Contains(q.Text, "SELECT TOP (1) current_workspace_capacity") {
+					reads++
+					if len(q.Args) != 0 || !strings.Contains(q.Text, "ORDER BY [timestamp] DESC") {
+						t.Fatal("latest capacity must not be restricted to the selected history window")
+					}
+					if _, ok := q.Ctx.Deadline(); !ok {
+						t.Fatal("capacity read has no timeout")
+					}
+				}
+			}
+			if reads != 1 || sc.DB().Stats().InUse != 0 {
+				t.Fatal("latest capacity must be read once without leaking the pinned connection")
+			}
+		})
+	}
 }
 
 func TestFabricActivityRecoversRequestsAfterThePoolSessionDies(t *testing.T) {
@@ -263,6 +313,19 @@ func TestFabricActivityIndependentSourcesAndBoundParameters(t *testing.T) {
 			}
 			sc, f := fabricTestConn(t, pool, request)
 			s, err := Read(context.Background(), sc, "dw", time.Minute, 15)
+			capacityReads := 0
+			for _, q := range f.Queries() {
+				if q.Text == fabricCapacitySQL {
+					capacityReads++
+				}
+			}
+			wantCapacityReads := 1
+			if tc.poolErr {
+				wantCapacityReads = 0
+			}
+			if capacityReads != wantCapacityReads {
+				t.Fatalf("capacity reads = %d, want %d", capacityReads, wantCapacityReads)
+			}
 			if tc.poolErr && tc.requestErr {
 				causes, ok := errors.AsType[*FabricSourceErrors](err)
 				if !ok || !errors.Is(causes.Pool, poolDenied) || !errors.Is(causes.Request, requestDenied) ||
@@ -282,7 +345,7 @@ func TestFabricActivityIndependentSourcesAndBoundParameters(t *testing.T) {
 			}
 			reads := 0
 			for _, q := range f.Queries() {
-				if strings.Contains(q.Text, "queryinsights.") {
+				if strings.Contains(q.Text, "queryinsights.") && len(q.Args) > 0 {
 					reads++
 					if strings.Contains(q.Text, "USE ") || !strings.Contains(q.Text, "CAST(@from_bound AS datetime2(6))") {
 						t.Fatal("unsafe context/type")
@@ -429,7 +492,7 @@ func TestFabricActivityUsesSlidingOriginAndRejectsCalendarBuckets(t *testing.T) 
 				t.Fatal("valid sliding CPU/IO observation was lost")
 			}
 			for _, q := range f.Queries() {
-				if strings.Contains(q.Text, "queryinsights.") &&
+				if strings.Contains(q.Text, "queryinsights.") && len(q.Args) > 0 &&
 					(q.Arg(0) != "2026-12-03T14:11:00.000000" || q.Arg(1) != "2026-12-03T14:41:00.000000" || q.Arg(2) != int64(15)) {
 					t.Fatalf("source bounds do not share the sliding origin: %v", q.Args)
 				}

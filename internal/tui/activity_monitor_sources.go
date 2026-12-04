@@ -33,25 +33,20 @@ type amFabricFeed struct {
 
 func (am *ActivityMonitor) initFabric() {
 	am.fabric.State = fabricui.NewState(fabricui.Host{
-		Post:     am.app.postAndWake,
-		Hosted:   func() bool { return am.app.panelHosted(am) },
-		Animate:  am.app.animateUntil,
-		Changed:  func() { am.tooltip = nil; am.invalidateView(); am.buildTools() },
-		ShowMenu: am.app.contextMenu.Show,
-		Feed: func() fabricui.FeedState {
-			f := &am.fabric.amFeed
-			return fabricui.FeedState{RateIndex: f.rateIdx, Paused: f.paused,
-				Stopped: f.stopped(), Collecting: f.collecting, Connecting: am.connecting,
-				Connected: am.feedConn != nil, Warehouse: am.warehouse}
-		},
-		Refresh: am.refreshFabric, SetRate: am.setRate, SetPaused: am.setPaused,
+		Post:       am.app.postAndWake,
+		Hosted:     func() bool { return am.app.panelHosted(am) },
+		Animate:    am.app.animateUntil,
+		Changed:    func() { am.tooltip = nil; am.invalidateView(); am.buildTools() },
+		ShowMenu:   am.app.contextMenu.Show,
+		SetHistory: am.setFabricHistory,
 	})
 	am.fabric.amFeed = amFeed{
-		rates: amFabricRates, rateLabels: amFabricRateLabels, rateIdx: 1,
+		prefix: am.act.prefix,
+		rates:  amFabricRates, rateLabels: amFabricRateLabels, rateIdx: 1,
 		status: noSamplesStatus, restart: am.startFabricPoller,
 	}
 	am.tab = amTabFabricPools
-	am.fabric.HistoryIndex = 2
+	am.fabric.HistoryIndex = slices.Index(amFabricHistories, 24*time.Hour)
 	am.warehouse = am.app.activityMonitorWarehouse(am.conn)
 }
 
@@ -105,10 +100,6 @@ func (am *ActivityMonitor) fabricInterval() time.Duration {
 	return amFabricInterval
 }
 
-func (am *ActivityMonitor) fabricBucketLabel() string {
-	return "5 min"
-}
-
 func (am *ActivityMonitor) fabricBuckets() int {
 	return int(amFabricHistories[am.fabric.HistoryIndex] / am.fabricInterval())
 }
@@ -138,15 +129,6 @@ func (am *ActivityMonitor) refreshFabric() {
 		}
 		return
 	}
-	if conn := am.feedConn; conn != nil {
-		target := conn.CloneOpts().Database
-		if target != "" && !gosmo.SameName(serverCollation(conn), target, am.warehouse) {
-			am.stopFabricPoller()
-			am.feedConn = nil
-			am.owned = slices.DeleteFunc(am.owned, func(sc *db.ServerConn) bool { return sc == conn })
-			conn.Close()
-		}
-	}
 	if r, ok := am.fabric.runner.(interface{ Trigger() }); ok && am.fabric.collecting {
 		r.Trigger()
 		return
@@ -173,7 +155,7 @@ func (am *ActivityMonitor) resetFabricWindow() {
 	am.fabric.Snapshot = nil
 	am.fabric.Buckets = nil
 	am.fabric.SourceErrors = nil
-	am.fabric.sampleTime = ""
+	am.fabric.setSampleTime(time.Time{})
 	am.fabric.status = noSamplesStatus
 	am.tooltip = nil
 	am.invalidateView()
@@ -228,7 +210,7 @@ func (am *ActivityMonitor) resizeFabric() {
 func (am *ActivityMonitor) applyFabricSnapshot(s fabricdata.FabricSnapshot) {
 	am.fabric.Snapshot = &s
 	am.fabric.SourceErrors = nil
-	am.fabric.sampleTime = s.At.Local().Format("15:04:05 -07:00")
+	am.fabric.setSampleTime(s.At)
 	var statuses []string
 	if s.PoolError != nil {
 		statuses = append(statuses, "Pool: "+s.PoolError.Error())
@@ -250,7 +232,11 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 	if am.canvasKey.gen != am.viewGen {
 		return true
 	}
-	rows := []PropertyRow{{Key: "Time", Value: p.Caption}}
+	rows := []PropertyRow{
+		{Key: "Time", Value: p.Caption},
+		{Key: "UTC time", Value: am.fabric.UTCSourceTime(p.Time)},
+	}
+	firstSeries := len(rows)
 	for _, row := range p.Rows {
 		rows = append(rows, PropertyRow{Key: row.Label, Value: row.Value})
 	}
@@ -260,7 +246,7 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 		}
 		for i, series := range hit.Series {
 			value := hit.Value(series, hit.Bucket(p.Col))
-			rows[i+1].Value = fabricdata.FormatFabricNumber(value)
+			rows[firstSeries+i].Value = fabricdata.FormatFabricNumber(value)
 		}
 		break
 	}
@@ -276,10 +262,10 @@ func (am *ActivityMonitor) fabricHeader() fabricui.FabricView {
 	return am.fabric.Header(am.header(), am.warehouse)
 }
 
-func (am *ActivityMonitor) buildFabricControls() {
-	am.toolRect = am.fabric.BuildControls(fabricui.ToolbarLayout{
-		Bounds: am.rect, Tab: am.tabRect, Rect: am.toolRect,
-		PoolTab: am.tab == amTabFabricPools, Tools: &am.tools,
+func (am *ActivityMonitor) buildFabricControls(history int) {
+	am.fabric.BuildControls(fabricui.ToolbarLayout{
+		Bounds: am.rect, Rect: am.toolRect, History: am.tools.Cells[history].Rect,
+		PoolTab: am.tab == amTabFabricPools,
 	})
 }
 

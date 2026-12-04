@@ -3,9 +3,13 @@ package fabricdw
 import (
 	"slices"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
+
+const HistoryNote = "(latest 15 min excluded)"
 
 func (f *State) ShowPoolMenu(x, y int) {
 	items := controls.ChoiceItems(f.PoolNames(), f.Pool,
@@ -21,78 +25,37 @@ func (f *State) SetPool(name string) {
 	f.host.Changed()
 }
 
-func (f *State) ShowRefreshMenu(x, y int) {
-	feed := f.host.Feed()
-	items := []controls.MenuItem{{Label: "Refresh now", Action: f.host.Refresh}, {Divider: true}}
-	rates := controls.ChoiceItems(RateLabels, RateLabels[feed.RateIndex],
-		func(label string) string { return "Refresh: " + label },
-		func(label string) { f.host.SetRate(slices.Index(RateLabels, label)) })
-	for i := range rates {
-		rates[i].Enabled = func() bool {
-			current := f.host.Feed()
-			return !current.Stopped || current.Paused
-		}
-	}
-	items = append(items, rates...)
-	items = append(items, controls.MenuItem{Divider: true})
-	if !feed.Connecting && !feed.Paused && (feed.Stopped || (!feed.Collecting && !feed.Connected)) {
-		items = append(items, controls.MenuItem{
-			Label: "Retry", Action: f.host.Refresh,
-			Enabled: func() bool { return f.host.Feed().Warehouse != "" && f.Columns > 0 },
-			Note:    "Select a warehouse or widen the panel",
-		})
-	} else {
-		label := "Pause"
-		if feed.Paused {
-			label = "Continue"
-		}
-		items = append(items, controls.MenuItem{
-			Label: label, Action: func() { f.host.SetPaused(!f.host.Feed().Paused) },
-		})
-	}
+func (f *State) ShowHistoryMenu(x, y int) {
+	items := controls.ChoiceItems(HistoryLabels, HistoryLabels[f.HistoryIndex],
+		func(label string) string { return label },
+		func(label string) { f.host.SetHistory(slices.Index(HistoryLabels, label)) })
 	f.host.ShowMenu(x, y, items)
 }
 
 type ToolbarLayout struct {
-	Bounds, Tab, Rect core.Rect
-	PoolTab           bool
-	Tools             *controls.ToolRow
+	Bounds, Rect, History core.Rect
+	PoolTab               bool
 }
 
-func (f *State) BuildControls(view ToolbarLayout) core.Rect {
-	y := view.Rect.Y
-	row := core.Rect{X: view.Bounds.X, Y: y, W: view.Bounds.W, H: min(max(view.Bounds.Bottom()-y, 0), 1)}
-	label := "Refresh: " + RateLabels[f.host.Feed().RateIndex] + " v"
-	if core.DisplayWidth(label)+3 > row.W {
-		label = "Refresh v"
+func (f *State) BuildControls(view ToolbarLayout) {
+	y := view.Rect.Bottom()
+	f.PoolRect = core.Rect{X: view.Bounds.X, Y: y, W: view.Bounds.W, H: min(max(view.Bounds.Bottom()-y, 0), 1)}
+	noteWidth := min(core.DisplayWidth(HistoryNote), max(f.PoolRect.W-2, 0))
+	poolMinimum := 0
+	if view.PoolTab {
+		poolMinimum = core.DisplayWidth("Pool:") + core.DisplayWidth("[v]") + 4
+		noteWidth = min(noteWidth, max(f.PoolRect.W-poolMinimum-2, 0))
 	}
-	width := min(row.W, core.DisplayWidth(label)+3)
-	f.RefreshRect = core.Rect{X: row.Right() - width, Y: row.Y, W: width, H: row.H}
-	f.RefreshTools = controls.ToolRow{NoOverflow: true}
-	view.Rect.W = max(f.RefreshRect.X-row.X-1, 0)
-	if view.Rect.W < core.DisplayWidth(controls.Strings.More)+3 {
-		view.Rect.W = row.W
-		f.RefreshRect = core.Rect{}
-		refresh := len(view.Tools.Cells)
-		view.Tools.Cells = append(view.Tools.Cells, controls.ToolCell{
-			Label: "Refresh: " + RateLabels[f.host.Feed().RateIndex] + " v",
-			Action: func() {
-				x, y := view.Tools.MenuAnchor(refresh, view.Rect)
-				f.ShowRefreshMenu(x, y)
-			},
-		})
-	} else {
-		f.RefreshTools.Cells = []controls.ToolCell{{
-			Label: core.Truncate(label, max(width-3, 0)),
-			Action: func() {
-				x, y := f.RefreshTools.MenuAnchor(0, f.RefreshRect)
-				f.ShowRefreshMenu(x, y)
-			},
-		}}
-		f.RefreshTools.Layout(f.RefreshRect, "")
+	x := f.PoolRect.Right() - 1 - noteWidth
+	if !view.History.IsZero() {
+		x = view.History.X + 1
 	}
-	y = view.Tab.Y + 1
-	f.PoolRect = core.Rect{X: row.X, Y: y, W: row.W, H: min(max(view.Bounds.Bottom()-y, 0), 1)}
+	x = max(x, f.PoolRect.X+poolMinimum+1)
+	noteWidth = min(noteWidth, max(f.PoolRect.Right()-1-x, 0))
+	f.NoteRect = core.Rect{X: x, Y: y, W: noteWidth, H: f.PoolRect.H}
+	if noteWidth > 0 {
+		f.PoolRect.W = max(f.NoteRect.X-f.PoolRect.X-1, 0)
+	}
 	f.PoolTools = controls.ToolRow{NoOverflow: true}
 	if view.PoolTab {
 		poolLabel := core.Truncate(f.Pool, max(f.PoolRect.W-3-core.DisplayWidth("Pool:")-1-core.DisplayWidth(" [v]"), 0))
@@ -111,5 +74,16 @@ func (f *State) BuildControls(view ToolbarLayout) core.Rect {
 		f.PoolRect.H = 0
 	}
 	f.PoolTools.Layout(f.PoolRect, "Pool:")
-	return view.Rect
+}
+
+func (f *State) DrawControls(s tcell.Screen) {
+	p := theme.Active()
+	style := theme.On(p.PanelBg, p.TextDim)
+	f.PoolTools.DrawWithStyle(s, f.PoolRect, theme.StylePanel(), nil, false)
+	if f.PoolRect.H == 1 && f.PoolTools.PrefixShown(f.PoolRect) {
+		core.DrawTextClipped(s, f.PoolRect.X+1, f.PoolRect.Y, max(f.PoolRect.W-2, 0), style, "Pool:")
+	}
+	if f.NoteRect.H == 1 {
+		core.DrawTextClipped(s, f.NoteRect.X, f.NoteRect.Y, f.NoteRect.W, style, HistoryNote)
+	}
 }
