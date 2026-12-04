@@ -17,6 +17,12 @@ by deleting it. Settled answers move to `docs/decisions.md`, not history here.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
+## Fabric DW IntelliSense: live metadata verification
+
+Verify discovery of visible `queryinsights` views and their columns through
+`sys.all_objects`/`sys.all_columns`, including role-specific metadata visibility.
+Offline catalog and editor tests do not probe a live Fabric warehouse.
+
 ## Fabric DW Activity Monitor: live verification
 
 The Query Insights reader and Fabric tab are covered offline, not run against
@@ -28,16 +34,38 @@ warehouse identity, late arrival/retention, bounded scan cost and cancellation
 of server work. Drive opening, custom pools, refresh/Pause/scale/resize, source
 failures and closing mid-load against Fabric, plus a native-server regression.
 Offline tests and rendering do not establish those runtime facts.
+Also verify the separate `TOP (1)` latest `current_workspace_capacity` read
+and its section bar against actual capacity changes, null/empty data and
+metadata-read failures. It is latest reported workspace metadata, independent
+of the historical window and its ingestion-lag cutoff, not a live SKU lookup.
 Also confirm the default non-SELECT pool's exact source name: current Microsoft
 references disagree between `NONSELECT` and `NON SELECT`. Keep actual returned
 pool names visible rather than guessing that they are aliases.
 
 ## Activity Monitor: deferred structural cleanup
 
+Native collector error text can disappear when it does not fit beside the
+toolbar controls; the fixed native heading also omits status. This predates
+the Fabric control refinements. Retry/Pause and the PAUSED marker remain,
+but full failure details need a separate fallback-display UX change.
+
 A standalone Fabric panel, a redesigned common feed/controller API, and broad
 renaming/comment/style cleanup belong in a separate PR if justified. This
 change keeps Fabric's physical separation and required integration; the
 explicitly requested native heading move is presentation-only.
+
+## Fabric DW Activity Monitor: reported pin-time mismatch
+
+The earlier intermittent report remains unconfirmed: its cropped screenshot
+showed `02:23` in both the tooltip and its axis callout.
+
+Later screenshots (`18:58` versus `19:03`, then `18:54` versus `19:14`)
+confirmed a display inconsistency: the popup named the selected source bucket,
+but the axis callout named the geometric click time. That case is now fixed:
+the callout, popup and Details identify the same source bucket. The physical
+click time remains only for pin tracking through redraws, refresh and resize.
+The displayed clock is local; the popup's additional UTC row is the same
+source instant. No source-value or bucket-selection change was needed.
 
 ## Version support: the policy, and how it is held
 

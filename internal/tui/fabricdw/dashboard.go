@@ -14,12 +14,12 @@ import (
 )
 
 const fabricChartHeight = 9
-const FabricHeaderHeight = 3
+const FabricHeaderHeight = 2
 
 // FabricView supplies unchanged charts with Query Insights buckets in display time.
 type FabricView struct {
 	Header                    dashboard.Header
-	Database                  string
+	Database, Capacity        string
 	PoolStatus, RequestStatus string
 	Interval                  time.Duration
 	Times                     []time.Time
@@ -41,9 +41,9 @@ type fabricChart struct {
 
 func FabricCanvasHeight(pools int, warehouse bool) int {
 	if warehouse {
-		return 1 + 3*fabricChartHeight
+		return 2 + 3*fabricChartHeight
 	}
-	return 1 + max(pools, 1)*fabricChartHeight
+	return 2 + max(pools, 1)*fabricChartHeight
 }
 
 func (v FabricView) charts() []fabricChart {
@@ -115,16 +115,6 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
 	valueStyle := theme.StyleChartSection().Bold(true)
 	core.FillRect(s, r, ' ', style)
 	dashboard.DrawMonitorHeader(s, r, header)
-	const warehouseLabel = "Warehouse: "
-	const note = "(local; latest 15 min excluded)"
-	warehouseWidth := max(r.W-2, 0)
-	if available := warehouseWidth - core.DisplayWidth(note) - 1; available > core.DisplayWidth(warehouseLabel) {
-		warehouseWidth = available
-		core.DrawTextRight(s, r.X+1, r.Y+1, max(r.W-2, 0), style, note)
-	}
-	core.DrawTextClipped(s, r.X+1, r.Y+1, warehouseWidth, style, warehouseLabel)
-	core.DrawTextClipped(s, r.X+1+core.DisplayWidth(warehouseLabel), r.Y+1,
-		max(warehouseWidth-core.DisplayWidth(warehouseLabel), 0), valueStyle, v.Database)
 	if status != "" {
 		row := core.Rect{X: r.X, Y: r.Y + min(r.H-1, FabricHeaderHeight-1), W: r.W, H: 1}
 		core.FillRect(s, row, ' ', style)
@@ -137,8 +127,8 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
 			period = fmt.Sprintf("%s - %s", from.Format("02 Jan 15:04 -07:00"), to.Format("02 Jan 15:04 -07:00"))
 		}
 		const periodLabel = "Period: "
-		core.DrawTextClipped(s, r.X+1, r.Y+2, max(r.W-2, 0), style, periodLabel)
-		core.DrawTextClipped(s, r.X+1+core.DisplayWidth(periodLabel), r.Y+2,
+		core.DrawTextClipped(s, r.X+1, r.Y+1, max(r.W-2, 0), style, periodLabel)
+		core.DrawTextClipped(s, r.X+1+core.DisplayWidth(periodLabel), r.Y+1,
 			max(r.W-2-core.DisplayWidth(periodLabel), 0), valueStyle, period)
 	}
 }
@@ -161,7 +151,15 @@ func DrawFabric(s tcell.Screen, r core.Rect, v FabricView) ([]charts.PlotHit, ma
 	if v.WarehouseActivity {
 		status = v.RequestStatus
 	}
-	core.DrawTextClipped(s, r.X+1, y, max(r.W-2, 0), style, status)
+	if status != "" {
+		core.DrawTextClipped(s, r.X+1, y, max(r.W-2, 0), style, status)
+		y++
+	}
+	title := "Pool capacity: " + v.Capacity
+	if v.WarehouseActivity {
+		title = "Warehouse: " + v.Database
+	}
+	charts.DrawSectionBar(s, core.Rect{X: r.X, Y: y, W: r.W, H: 1}, title, nil)
 	y++
 	for _, c := range all {
 		indices := fabricDisplayBuckets(c.chart.Series, len(v.Times), columns)

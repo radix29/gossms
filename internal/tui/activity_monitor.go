@@ -216,6 +216,7 @@ type amFeed struct {
 
 	// sampleTime is the on-screen sample's clock time, empty until the first.
 	sampleTime string
+	sampleAt   time.Time
 
 	// runner is the feed's collector or poller, nil until started; startFeed
 	// replaces it on every start.
@@ -230,6 +231,14 @@ type amFeed struct {
 
 // rate is this feed's tick interval.
 func (f *amFeed) rate() time.Duration { return f.rates[f.rateIdx] }
+
+func (f *amFeed) setSampleTime(at time.Time) {
+	f.sampleAt = at
+	f.sampleTime = ""
+	if !at.IsZero() {
+		f.sampleTime = at.Format("15:04:05")
+	}
+}
 
 // setRate selects an interval by index and reports whether it changed.
 // Out-of-range is a no-op, not a wrap.
@@ -565,7 +574,7 @@ func (am *ActivityMonitor) applyInstanceSample(s amInstanceSample) {
 	// The tab's own clock, not the newest row's: rows carry the server's window
 	// boundaries, which don't vouch for freshness. The time axis labels what
 	// each bucket covers.
-	am.inst.sampleTime = s.At.Format("15:04:05")
+	am.inst.setSampleTime(s.At)
 	am.inst.status = ""
 	am.instance = am.buildInstanceView()
 	am.invalidateView()
@@ -589,7 +598,7 @@ func (am *ActivityMonitor) applyTempDBSample(s activity.TempDBSample) {
 		return
 	}
 	am.tdStore.Append(s)
-	am.td.sampleTime = s.At.Format("15:04:05")
+	am.td.setSampleTime(s.At)
 	am.td.status = ""
 	am.tempdb = am.buildTempDBView()
 	am.invalidateView()
@@ -602,7 +611,7 @@ func (am *ActivityMonitor) applySample(s activity.Sample) {
 		return
 	}
 	am.store.Append(s)
-	am.act.sampleTime = s.At.Format("15:04:05")
+	am.act.setSampleTime(s.At)
 	am.act.status = ""
 	am.rebuild()
 }
@@ -637,12 +646,10 @@ func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
 	am.contentRect = core.Rect{X: x, Y: y + 4, W: w, H: max(h-4, 0)}
 	if am.tab.fabricTab() {
 		am.fabric.HeaderRect = core.Rect{X: x, Y: y, W: w, H: min(h, fabricui.FabricHeaderHeight)}
-		am.toolRect = core.Rect{X: x, Y: y + fabricui.FabricHeaderHeight, W: w, H: min(max(h-fabricui.FabricHeaderHeight, 0), 1)}
-		am.tabRect = core.Rect{X: x, Y: am.toolRect.Y + 2, W: w, H: min(max(h-fabricui.FabricHeaderHeight-2, 0), 1)}
+		tabY := y + fabricui.FabricHeaderHeight + 1
+		am.tabRect = core.Rect{X: x, Y: tabY, W: w, H: min(max(y+h-tabY, 0), 1)}
+		am.toolRect = core.Rect{X: x, Y: tabY + 1, W: w, H: min(max(y+h-tabY-1, 0), 1)}
 		top := fabricui.FabricHeaderHeight + 4
-		if am.tab == amTabFabricWarehouse {
-			top--
-		}
 		am.contentRect = core.Rect{X: x, Y: y + top, W: w, H: max(h-top, 0)}
 	}
 

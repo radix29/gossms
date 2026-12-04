@@ -8,6 +8,12 @@ DECLARE @ToUtc datetime2(6) = CAST(@to_bound AS datetime2(6));
 DECLARE @IntervalMinutes int = CAST(@interval_bound AS int);
 `
 
+const fabricCapacitySQL = `
+SELECT TOP (1) current_workspace_capacity
+FROM queryinsights.sql_pool_insights
+ORDER BY [timestamp] DESC;
+`
+
 const fabricPoolSQL = fabricBoundsSQL + `
 ;WITH observations AS (
  SELECT DISTINCT sql_pool_name, [timestamp], max_resource_percentage,

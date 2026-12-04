@@ -187,7 +187,7 @@ func (am *ActivityMonitor) press(ev *tcell.EventMouse) bool {
 	}
 	if am.tab.fabricTab() &&
 		(am.fabric.PoolTools.Press(am.fabric.PoolRect, mx, my, am.app.contextMenu, am.rect) ||
-			am.fabric.RefreshTools.Press(am.fabric.RefreshRect, mx, my, am.app.contextMenu, am.rect)) {
+			am.fabric.NoteRect.Contains(mx, my)) {
 		am.dragZone.Arm(ev, amZoneTools)
 		return true
 	}

@@ -47,6 +47,10 @@ func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header) {
 	}
 	h.SampleTimeLabel = "Refresh time"
 	h.Status = ""
+	h.Resolution = ""
+	if !h.SampleAt.IsZero() {
+		h.SampleTime = h.SampleAt.Local().Format("15:04:05 -07:00")
+	}
 	DrawHeader(s, r, h, theme.StyleChartSectionText(), theme.StyleChartSection().Bold(true))
 }
 

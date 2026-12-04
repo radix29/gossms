@@ -365,6 +365,9 @@ func (a *App) dialActivityMonitor(am *ActivityMonitor, sc *db.ServerConn,
 		return
 	}
 	am.connecting = true
+	if a.panelHosted(am) {
+		am.buildTools()
+	}
 	opts := sc.CloneOpts()
 	if sc.IsFabricDW() {
 		opts.Database = am.warehouse
@@ -402,6 +405,9 @@ func (a *App) dialActivityMonitor(am *ActivityMonitor, sc *db.ServerConn,
 				am.act.status = "Connection failed: " + firstErrorLine(err.Error())
 				am.td.status = am.act.status
 				am.fabric.status = am.act.status
+				if a.panelHosted(am) {
+					am.buildTools()
+				}
 				return
 			}
 			if !a.panelHosted(am) {
@@ -411,6 +417,7 @@ func (a *App) dialActivityMonitor(am *ActivityMonitor, sc *db.ServerConn,
 			}
 			newConn.SetPeerCredentials(a.peerCredentialsFor)
 			am.startCollector(newConn)
+			am.buildTools()
 		})
 	})
 }

@@ -46,6 +46,22 @@ func (f *State) DisplayTime(chart string, index int) string {
 	return BucketTime(s.Times[indices[index]], s.Window.Interval)
 }
 
+func (f *State) sourceIndex(at string) int {
+	if f.Snapshot == nil {
+		return -1
+	}
+	return slices.IndexFunc(f.Snapshot.Times, func(t time.Time) bool {
+		return BucketTime(t, f.Snapshot.Window.Interval) == at
+	})
+}
+
+func (f *State) UTCSourceTime(at string) string {
+	if i := f.sourceIndex(at); i >= 0 {
+		return f.Snapshot.Times[i].UTC().Format("01-06 15:04:05") + " (UTC)"
+	}
+	return "N/A (UTC)"
+}
+
 func (f *State) TimeAxis(columns int) (time.Time, time.Duration) {
 	s := f.Snapshot
 	if s == nil || len(s.Times) == 0 || s.Window.Interval <= 0 {
@@ -92,14 +108,10 @@ func (f *State) PinDetails(p *charts.Pin) {
 		return
 	}
 	s := f.Snapshot
-	i := slices.IndexFunc(s.Times, func(at time.Time) bool {
-		return BucketTime(at, s.Window.Interval) == p.Time
-	})
+	i := f.sourceIndex(p.Time)
 	if i < 0 {
-		f.PinBucket = time.Time{}
 		return
 	}
-	f.PinBucket = s.Times[i]
 	p.Caption = s.Times[i].Local().Format("02 Jan 15:04")
 	if i >= len(s.Details) {
 		return
@@ -122,16 +134,9 @@ func (f *State) PinDetails(p *charts.Pin) {
 }
 
 func (f *State) DrawPin(s tcell.Screen, c *core.Buffer, pin *charts.Pin, viewport *core.Viewport, hits []charts.PlotHit) {
-	// The callout names the pinned bucket's start, as PinDetails' caption
-	// does, not PinTime: a column's instant lies inside its bucket (expanded
-	// plot) or in a later one (compressed plot, peak bucket), so it showed
-	// 10:54 against the readout's 10:50.
 	p := *pin
-	switch {
-	case !f.PinBucket.IsZero():
-		p.Time = f.PinBucket.Local().Format("15:04")
-	case !f.PinTime.IsZero():
-		p.Time = f.PinTime.Local().Format("15:04")
+	if i := f.sourceIndex(pin.Time); i >= 0 {
+		p.Time = f.Snapshot.Times[i].Local().Format("15:04")
 	}
 	for _, hit := range hits {
 		if hit.Title == p.Chart {
@@ -142,5 +147,6 @@ func (f *State) DrawPin(s tcell.Screen, c *core.Buffer, pin *charts.Pin, viewpor
 			break
 		}
 	}
-	p.DrawFitted(s, c, viewport, charts.ReadoutRow{Label: "Details...", Value: "[D]", Color: theme.Active().TextDim})
+	p.Rows = append([]charts.ReadoutRow{{Label: f.UTCSourceTime(pin.Time), Color: theme.Active().TooltipFg}}, p.Rows...)
+	p.DrawFitted(s, c, viewport, charts.ReadoutRow{Label: "Press D for details", Color: theme.Active().TextDim})
 }
