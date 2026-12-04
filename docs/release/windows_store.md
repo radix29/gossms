@@ -13,7 +13,7 @@ and correct this file where it has drifted.
 |---|---|
 | Partner Center account; name `goSSMS` reserved; identity and Store ID `9N8KB271SVXK` known (§ 2) | |
 | Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | |
-| Logo assets (`packaging/windows/Assets/`, § 3.2) | Entra app + secrets, `microsoft-store` environment (§ 8.1) |
+| Logo assets (`packaging/windows/Assets/`, § 3.2) | Entra app + secrets, `microsoft-store` environment (§ 8.1); auto-submit steps are commented out in `msstore.yml` until then (§ 8.2) |
 | Store-aware *Check for Updates* and on-disk path mapping (§ 7) | First automated submission, run as `draft` (§ 8.2); PR 79's package tests (§ 11) |
 | README § Configuration documents the Store data folder | |
 | Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli and win11cli | |
@@ -501,6 +501,15 @@ sign-in; the workflow authenticates with the client secret.
 
 ### 8.2 Workflow job
 
+> **Currently disabled (2026-12-04): packaging only.** The Entra tenant needs
+> a credit card, so the `environment: microsoft-store` line and the two
+> submit steps (install CLI, submit) in `msstore.yml` are commented out. The
+> workflow downloads, verifies and packs the bundle and keeps
+> `gossms.msixbundle` as a 14-day artifact; upload it by hand in Partner
+> Center (§ 6). To enable: finish § 8.1, then uncomment those three places
+> (marked `DISABLED` in the file). Steps 4 below and `MSSTORE_AUTO_PUBLISH`
+> apply only once enabled.
+
 The submission is its own workflow, `.github/workflows/msstore.yml`, taking
 the tag as input. Two ways in:
 
@@ -522,7 +531,7 @@ then:
    verifies them, and checks `gossms.exe --version` reports the tag;
 2. runs `scripts/package-msix.ps1` and wraps the bundle as
    `gossms.msixupload` (the CLI documents `.msix`/`.msixupload` input only);
-3. keeps the upload as a 14-day workflow artifact on every run;
+3. keeps the `.msixbundle` as a 14-day workflow artifact on every run (upload it by hand in Partner Center while `MSSTORE_AUTO_PUBLISH` is unset);
 4. if `MSSTORE_AUTO_PUBLISH` is `true` or `draft`, installs the CLI
    (`microsoft/microsoft-store-apppublisher`, the renamed
    `setup-msstore-cli`, v1.4 pinned by SHA; CLI v0.4.4), then runs
