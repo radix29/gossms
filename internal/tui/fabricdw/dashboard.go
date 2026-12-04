@@ -166,7 +166,7 @@ func DrawFabric(s tcell.Screen, r core.Rect, v FabricView) ([]charts.PlotHit, ma
 	for _, c := range all {
 		indices := fabricDisplayBuckets(c.chart.Series, len(v.Times), columns)
 		series := fabricDisplaySeries(c.chart.Series, len(v.Times), indices)
-		c.chart.Series = fabricStackSeries(series)
+		c.chart.Series = series
 		panel := core.Rect{X: r.X, Y: y, W: r.W, H: fabricChartHeight}
 		inner := charts.DrawPanelTitle(s, panel, c.title)
 		if columns > 0 {
@@ -223,23 +223,6 @@ func fabricDisplaySeries(series []charts.Series, buckets int, indices []int) []c
 		out[i].Values = make([]float64, len(indices))
 		for col, bucket := range indices {
 			out[i].Values[col] = s.AtBucket(bucket, buckets)
-		}
-	}
-	return out
-}
-
-func fabricStackSeries(series []charts.Series) []charts.Series {
-	if len(series) < 2 {
-		return series
-	}
-	out := slices.Clone(series)
-	for i, s := range series {
-		out[i].Values = slices.Clone(s.Values)
-		for j, v := range out[i].Values {
-			// Missing contributions add no area; source and pin values stay NaN.
-			if math.IsNaN(v) {
-				out[i].Values[j] = 0
-			}
 		}
 	}
 	return out
