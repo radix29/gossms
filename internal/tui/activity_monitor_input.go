@@ -68,8 +68,7 @@ func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
 	return am.panned(moved)
 }
 
-// handleRune runs letter shortcuts gated by tab: Pause/Continue and rate on
-// dashboards, Refresh and the option switches on procedure tabs.
+// handleRune routes the common Refresh and the active tab's shortcuts.
 func (am *ActivityMonitor) handleRune(r rune) bool {
 	if pt := am.procTab(); pt != nil {
 		if i := pt.optionByKey(r); i >= 0 {
@@ -94,15 +93,7 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		am.setPaused(!am.feed().paused)
 		return true
 	case 'r', 'R':
-		if am.tab.fabricTab() {
-			am.refreshFabric()
-			return true
-		}
-		pt := am.procTab()
-		if pt == nil {
-			return false
-		}
-		pt.refresh()
+		am.refreshTools.RunCell(0)
 		return true
 	case '+', '=':
 		// Faster: a shorter interval, earlier in the list.
@@ -192,6 +183,10 @@ func (am *ActivityMonitor) press(ev *tcell.EventMouse) bool {
 		return true
 	}
 	// Claimed either way, so a disabled control or gap swallows the press.
+	if am.refreshTools.Press(am.refreshRect, mx, my, am.app.contextMenu, am.rect) {
+		am.dragZone.Arm(ev, amZoneTools)
+		return true
+	}
 	if am.tools.Press(am.toolRect, mx, my, am.app.contextMenu, am.rect) {
 		am.dragZone.Arm(ev, amZoneTools)
 		return true

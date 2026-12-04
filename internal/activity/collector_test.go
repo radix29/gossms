@@ -13,6 +13,30 @@ import (
 // the schedule predicts, regardless of machine load or -race, and costs no
 // wall time. The fake source does no I/O, which a bubble requires.
 
+func TestCollectorTriggerReadsOnceWithoutResuming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var samples []Sample
+		c := NewCollector(snapshotSource(), func(s Sample) { samples = append(samples, s) }, nil)
+		c.SetPaused(true)
+		defer c.Stop()
+		go c.Run(t.Context(), time.Hour)
+		synctest.Wait()
+		if len(samples) != 1 {
+			t.Fatalf("initial samples = %d, want 1", len(samples))
+		}
+		time.Sleep(2 * time.Hour)
+		c.Trigger()
+		synctest.Wait()
+		if len(samples) != 2 || samples[1].Interval != 2*time.Hour {
+			t.Fatal("manual Refresh did not append one sample using the real elapsed time")
+		}
+		time.Sleep(2 * time.Hour)
+		if len(samples) != 2 {
+			t.Fatal("manual Refresh resumed collection")
+		}
+	})
+}
+
 // backoff's schedule is the retry policy, so it's pinned directly.
 func TestBackoffDoublesUntilCapped(t *testing.T) {
 	const rate = time.Second

@@ -54,6 +54,31 @@ renaming/comment/style cleanup belong in a separate PR if justified. This
 change keeps Fabric's physical separation and required integration; the
 explicitly requested native heading move is presentation-only.
 
+## Activity Monitor: Azure SQL Database empty feeds
+
+The Instance tab and poller use `serverIsAzure`, and gosmo's
+`ServerResourceStats` likewise accepts any `IsAzure()` edition before querying
+`sys.server_resource_stats`. That view is Managed-Instance-only;
+`ServerInfo.IsManagedInstance()` already exists. Decide separately whether to
+restrict the tab to MI or provide a database-scoped source, with edition tests.
+This capability mismatch is not fixed by adding a common Refresh button.
+
+Empty charts and missing timestamps were also reported on History and other
+Azure SQL Database tabs; the actual collector errors have not been captured.
+The Instance mismatch alone does not explain those tabs. Inactivity is not an
+explanation for a missing successful-read time: an empty successful Instance
+read still sets its timestamp. Investigate separately from the Refresh refactor,
+including the error-display gap above.
+
+## Activity Monitor: retry after failed procedure preparation
+
+Sessions/Block keep their connection when procedure discovery or installation
+fails, but leave the location as `ProcNone`. `amProcTab.refresh` then reports
+"is not available" instead of retrying preparation. A transient preparation
+failure therefore needs closing and reopening the monitor after its cause is
+resolved. This predates the shared Refresh changes (`activity_monitor_proctab.go`).
+Consider a separate retry path for preparation; do not loop permission failures.
+
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
 The earlier intermittent report remains unconfirmed: its cropped screenshot

@@ -60,9 +60,10 @@ type amProcTab struct {
 	masterStale bool
 	// on is which of proc.Options are switched on, by index; all off at first.
 	// Per panel, not saved: a switch changes what the next run shows.
-	on     []bool
-	status string
-	busy   bool
+	on       []bool
+	status   string
+	busy     bool
+	sampleAt time.Time
 
 	// rect is the content area, gridRect the grid's part; they differ by the
 	// credit row.
@@ -483,7 +484,7 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 		return
 	}
 	pt.busy = false
-	pt.am.buildTools()
+	defer pt.am.buildTools()
 	qualified := pt.proc.Qualified(pt.loc)
 	if res.HasErrors() {
 		for _, m := range res.Messages {
@@ -495,6 +496,7 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 		pt.setStatus(qualified + " failed")
 		return
 	}
+	pt.sampleAt = time.Now()
 	pt.result = res
 	if len(res.Sets) == 0 {
 		pt.grid.SetData(nil, nil)
@@ -516,7 +518,7 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 	pt.grid.SetColumnAlignments(resultColumnAligns(set))
 	pt.grid.SetSelectedRow(0)
 	pt.setStatus(fmt.Sprintf("%d row(s)  %s  (%s)",
-		len(set.Rows), time.Now().Format("15:04:05"), qualified))
+		len(set.Rows), pt.sampleAt.Format("15:04:05"), qualified))
 }
 
 // confirmInstallInMaster asks before writing to master, the one thing these

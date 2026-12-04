@@ -33,7 +33,7 @@ import (
 )
 
 func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance, amTabSessions, amTabBlock} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
 		t.Run(amTabLabels[tab], func(t *testing.T) {
 			am := newTestActivityMonitor(150, 40)
 			am.app.panels.AddPanel(am)
@@ -71,6 +71,68 @@ func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
 	}
 }
 
+func TestMonitorInitialLoadingClockStopsWithItsVisibleLoad(t *testing.T) {
+	for _, outcome := range []string{"sample", "error", "stop", "inactive", "close"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				am := newTestActivityMonitor(130, 30)
+				am.app.panels.AddPanel(am)
+				am.SetBounds(0, 0, 130, 30)
+				defer am.Close()
+				scr := &eventQScreen{Screen: tuikittest.NewScreen(130, 30), q: make(chan tcell.Event, 8)}
+				am.app.wake.SetScreen(scr)
+				r := &fabricRunnerTest{started: make(chan struct{})}
+				var report func(error)
+				startFeed(am, &am.act, t.Context(), "test first load",
+					func(emit func(int), onError func(error)) amRunner {
+						r.emit, report = emit, onError
+						return r
+					}, func(int) { am.applySample(activity.Sample{At: time.Now()}) })
+				synctest.Wait()
+				clock := am.loadingDone
+				if clock == nil {
+					t.Fatal("the active initial load has no animation clock")
+				}
+				if !am.refreshRect.IsZero() {
+					t.Fatal("Refresh appeared before the first successful load time")
+				}
+				time.Sleep(widgets.SpinnerDots3.Interval())
+				synctest.Wait()
+				select {
+				case <-scr.q:
+				default:
+					t.Fatal("the spinner did not wake the idle UI")
+				}
+				switch outcome {
+				case "sample":
+					r.emit(1)
+					am.app.drainPending()
+					if am.refreshRect.IsZero() ||
+						!strings.Contains(amRender(am, 130, 30)[0], "Refresh time: ") {
+						t.Fatal("first success did not show Refresh with its stored time")
+					}
+				case "error":
+					report(errors.New("read failed"))
+					am.app.drainPending()
+				case "stop":
+					am.act.cancel()
+					synctest.Wait()
+					am.app.drainPending()
+				case "inactive":
+					am.SetActive(false)
+				case "close":
+					am.Close()
+				}
+				select {
+				case <-clock:
+				default:
+					t.Fatalf("%s left the animation clock running", outcome)
+				}
+			})
+		})
+	}
+}
+
 func newFabricActivityMonitor(t *testing.T) *ActivityMonitor {
 	t.Helper()
 	sc := fabricConn(t)
@@ -82,9 +144,29 @@ func newFabricActivityMonitor(t *testing.T) *ActivityMonitor {
 	return am
 }
 
+func TestFabricRefreshButtonWaitsForSuccessfulSnapshot(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	am.feedError(&am.fabric.amFeed, errors.New("first read failed"))
+	if !am.refreshRect.IsZero() {
+		t.Fatal("an unread Fabric source already offers the Refresh button")
+	}
+	am.applyFabricSnapshot(fabricdata.FabricSnapshot{At: time.Now()})
+	for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
+		am.setTab(tab)
+		if am.refreshRect.IsZero() ||
+			!strings.Contains(amRender(am, 110, 30)[0], "Refresh time: ") {
+			t.Fatal("loaded Fabric tabs must share the Refresh button and successful time")
+		}
+	}
+}
+
 func clickFabricTool(t *testing.T, am *ActivityMonitor, label string) {
 	t.Helper()
-	for _, cell := range am.tools.Cells {
+	cells := am.tools.Cells
+	if label == "Refresh" {
+		cells = am.refreshTools.Cells
+	}
+	for _, cell := range cells {
 		if cell.Label != label {
 			continue
 		}
@@ -116,6 +198,7 @@ func TestMonitorRefreshTimeMatchesAcrossEngines(t *testing.T) {
 	native.applySample(activity.Sample{At: at})
 	native.applyTempDBSample(activity.TempDBSample{At: at})
 	native.applyInstanceSample(amInstanceSample{At: at})
+	native.blk.sampleAt, native.sess.sampleAt = at, at
 	fabric.applyFabricSnapshot(fabricdata.FabricSnapshot{At: at.UTC()})
 	want := "Refresh time: " + at.Local().Format("15:04:05 -07:00")
 	for _, am := range []*ActivityMonitor{native, fabric} {
@@ -126,7 +209,7 @@ func TestMonitorRefreshTimeMatchesAcrossEngines(t *testing.T) {
 			if !strings.Contains(rows[am.rect.Y], want) {
 				t.Fatalf("%s: refresh time differs from the shared local clock: %q", amTabLabels[tab], rows[am.rect.Y])
 			}
-			if am == native && (am.header().SampleTime != at.Format("15:04:05") ||
+			if am == native && ((am.procTab() == nil && am.header().SampleTime != at.Format("15:04:05")) ||
 				(tab == amTabSample && am.bucketTime(0) != native.history.Times[len(native.history.Times)-1])) {
 				t.Fatal("refresh heading formatting changed native chart/pin clock labels")
 			}
@@ -380,6 +463,9 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				}
 				for x := am.rect.X; x < am.rect.Right(); x++ {
 					for _, y := range []int{am.fabric.HeaderRect.Y, am.fabric.HeaderRect.Y + 1, am.fabric.HeaderRect.Y + 2, am.tabRect.Y - 1} {
+						if am.refreshTools.CellAt(x, y) >= 0 {
+							continue
+						}
 						if _, style, _ := c.Get(x, y); style.GetBackground() != barStyle.GetBackground() {
 							t.Fatal("metadata, shared controls and blank separator must share one background")
 						}
@@ -463,7 +549,7 @@ func TestFabricMonitorHasOnlyApplicableTabsAndControls(t *testing.T) {
 		amRowsContain(rows, "Pool Usage (%)") {
 		t.Fatal("warehouse tab did not isolate its charts")
 	}
-	for _, want := range []string{"5 min", "15 min", "30 min", "History: 24 h [v]", "Refresh"} {
+	for _, want := range []string{"5 min", "15 min", "30 min", "History: 24 h [v]"} {
 		found := false
 		for _, cell := range am.tools.Cells {
 			found = found || cell.Label == want
@@ -588,9 +674,9 @@ func TestFabricRefreshButtonsReuseNativeControlsAcrossTabsAndWidths(t *testing.T
 			if am.toolPrefix != "Refresh rate:" || am.toolRect.Y != am.tabRect.Y+1 {
 				t.Fatal("Fabric refresh controls do not match the native toolbar")
 			}
-			for i, want := range []string{"Pause", "Refresh", "History: 24 h [v]"} {
+			for i, want := range []string{"Pause", "History: 24 h [v]"} {
 				if got := am.tools.Cells[len(amFabricRates)+i].Label; got != want {
-					t.Fatalf("want Pause, Refresh, History in that order; got %q at offset %d", got, i)
+					t.Fatalf("want Pause, History in that order; got %q at offset %d", got, i)
 				}
 			}
 			clickFabricTool(t, am, "5 min")
@@ -613,7 +699,7 @@ func TestFabricRefreshButtonsReuseNativeControlsAcrossTabsAndWidths(t *testing.T
 	}
 }
 
-func TestFabricHistoryStaysVisibleAndOpensBelowItselfWhilePaused(t *testing.T) {
+func TestFabricHistoryRemainsReachableAndOpensBelowItsControlWhilePaused(t *testing.T) {
 	for _, width := range []int{32, 60, 78, 79, 80, 81, 82, 83, 84, 110} {
 		for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
 			am := newFabricActivityMonitor(t)
@@ -624,23 +710,26 @@ func TestFabricHistoryStaysVisibleAndOpensBelowItselfWhilePaused(t *testing.T) {
 				am.fabric.paused = paused
 				am.buildTools()
 				history := am.tools.Cells[len(am.tools.Cells)-1]
-				if history.Rect.IsZero() || !strings.HasPrefix(history.Label, "History:") {
-					t.Fatalf("width %d, tab %v, paused %v: History was replaced by More", width, tab, paused)
+				if !strings.HasPrefix(history.Label, "History:") ||
+					am.tools.Cells[len(amFabricRates)].Rect.IsZero() {
+					t.Fatalf("width %d, tab %v, paused %v: Pause/Continue lost priority", width, tab, paused)
 				}
-				x, y := history.Rect.X+1, history.Rect.Y
-				am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
-				am.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				anchor := history.Rect
+				if anchor.IsZero() {
+					anchor = am.tools.More.Rect
+				}
+				clickFabricTool(t, am, history.Label)
 				items := am.app.contextMenu.Items()
 				if !am.app.contextMenu.OverlayActive() || len(items) != 5 ||
 					strings.TrimPrefix(items[0].Label, controls.ChoiceMark) != "1 h" {
-					t.Fatal("the first History click must open the range choices, not an overflow entry")
+					t.Fatal("History did not open the range choices")
 				}
 				c := core.NewBuffer(width+30, 40)
 				c.Fill(' ', theme.StylePanel())
 				am.app.contextMenu.DrawOverlay(c)
-				for col := 0; col <= history.Rect.X; col++ {
-					text, _, _ := c.Get(col, history.Rect.Bottom())
-					if (text != " ") != (col == history.Rect.X) {
+				for col := 0; col <= anchor.X; col++ {
+					text, _, _ := c.Get(col, anchor.Bottom())
+					if (text != " ") != (col == anchor.X) {
 						t.Fatalf("width %d, paused %v: History menu did not stay under the dropdown", width, paused)
 					}
 				}
@@ -858,6 +947,7 @@ func TestFabricManualRefreshDoesNotResumePausedFeed(t *testing.T) {
 			am.SetBounds(0, 0, width, 30)
 			r := &fabricRunnerTest{}
 			am.fabric.runner, am.fabric.collecting = r, true
+			am.fabric.setSampleTime(time.Now())
 			am.setPaused(true)
 			if !amRune(am, 'r') || r.triggers != 1 || !am.fabric.paused {
 				t.Fatal("manual Refresh must request one read without resuming")
@@ -1297,6 +1387,7 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 	if !has("Retry") {
 		t.Fatal("a disconnected Fabric monitor must offer Retry")
 	}
+	am.fabric.setSampleTime(time.Now())
 	release := make(chan struct{})
 	t.Cleanup(func() {
 		select {
@@ -1315,6 +1406,12 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 		})
 	if !am.connecting || has("Retry") || !has("Pause") {
 		t.Fatal("connecting monitor did not replace Retry with Pause")
+	}
+	am.app.statusText = "Connecting"
+	amRune(am, 'r')
+	clickFabricTool(t, am, "Refresh")
+	if am.app.statusText != "Connecting" {
+		t.Fatal("Refresh blamed the warehouse or panel width during a connection attempt")
 	}
 	close(release)
 	drainUntil(t, am.app, func() bool { return !am.connecting }, "failed redial toolbar")
