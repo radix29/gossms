@@ -794,13 +794,27 @@ func sysCatalogFixture() *gosmo.Catalog {
 func TestSQLCompletionSysSchemaDotOffersSystemCatalogViews(t *testing.T) {
 	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
 	sysKey := sysCompletionInventoryKey(qp.conn.Opts)
-	qp.app.completion.sysInventories[sysKey] = newCompletionInventory(sysCatalogFixture())
+	cat := sysCatalogFixture()
+	cat.Objects = append(cat.Objects, gosmo.CatalogObject{
+		ObjectID: 102, Schema: "sys", Name: "query_store_query", Type: gosmo.CatalogView,
+		Columns: []gosmo.CatalogColumn{{Name: "query_id", DataType: "bigint"}},
+	})
+	qp.app.completion.sysInventories[sysKey] = newCompletionInventory(cat)
 
-	lines, row, col := linesAndCursor(t, "SELECT * FROM sys.|")
-	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-	for _, want := range []string{"sys.objects", "sys.columns"} {
-		if !containsLabel(items, want) {
-			t.Errorf("items %v missing %q", labels(items), want)
+	for _, tt := range []struct {
+		sql  string
+		want []string
+	}{
+		{"SELECT * FROM sys.|", []string{"sys.objects", "sys.columns", "sys.query_store_query"}},
+		{"SELECT * FROM sys.query_store_|", []string{"sys.query_store_query"}},
+		{"SELECT q.| FROM sys.query_store_query q", []string{"query_id"}},
+	} {
+		lines, row, col := linesAndCursor(t, tt.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		for _, want := range tt.want {
+			if !containsLabel(items, want) {
+				t.Errorf("%s: items %v missing %q", tt.sql, labels(items), want)
+			}
 		}
 	}
 }
