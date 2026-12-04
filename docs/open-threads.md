@@ -39,17 +39,6 @@ renaming/comment/style cleanup belong in a separate PR if justified. This
 change keeps Fabric's physical separation and required integration; the
 explicitly requested native heading move is presentation-only.
 
-## Fabric DW Activity Monitor: reported pin-time mismatch
-
-A reported intermittent compact-pin clock mismatch remains unconfirmed.
-The cropped screenshot shows `02:23` in the tooltip and its axis callout;
-the same absolute HH:mm is intentionally shown in both places. Checks across
-the prior history/bucket choices, scrolling, redraws and refresh did not
-reproduce an incorrect clock. A full screenshot with Refresh time, Period,
-History and the clicked position is needed to verify the reported case.
-The fixed-resolution display now resolves fitted peaks to their actual source
-buckets; Details identifies the local day, month and clock time explicitly.
-
 ## Version support: the policy, and how it is held
 
 Target: **SQL Server 2016 SP1 and later** (SP1 because `procedure.go`,

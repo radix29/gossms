@@ -96,8 +96,10 @@ func (f *State) PinDetails(p *charts.Pin) {
 		return BucketTime(at, s.Window.Interval) == p.Time
 	})
 	if i < 0 {
+		f.PinBucket = time.Time{}
 		return
 	}
+	f.PinBucket = s.Times[i]
 	p.Caption = s.Times[i].Local().Format("02 Jan 15:04")
 	if i >= len(s.Details) {
 		return
@@ -120,8 +122,15 @@ func (f *State) PinDetails(p *charts.Pin) {
 }
 
 func (f *State) DrawPin(s tcell.Screen, c *core.Buffer, pin *charts.Pin, viewport *core.Viewport, hits []charts.PlotHit) {
+	// The callout names the pinned bucket's start, as PinDetails' caption
+	// does, not PinTime: a column's instant lies inside its bucket (expanded
+	// plot) or in a later one (compressed plot, peak bucket), so it showed
+	// 10:54 against the readout's 10:50.
 	p := *pin
-	if !f.PinTime.IsZero() {
+	switch {
+	case !f.PinBucket.IsZero():
+		p.Time = f.PinBucket.Local().Format("15:04")
+	case !f.PinTime.IsZero():
 		p.Time = f.PinTime.Local().Format("15:04")
 	}
 	for _, hit := range hits {

@@ -1294,7 +1294,7 @@ func TestFabricDetailsRoundRawSeriesWithoutChangingThePin(t *testing.T) {
 	}
 }
 
-func TestFabricClickedAxisTimeUsesCompactPointWithoutChangingBucket(t *testing.T) {
+func TestFabricClickedAxisCalloutNamesItsBucketWithoutMovingThePin(t *testing.T) {
 	for _, tc := range []struct {
 		tab     amTab
 		history int
@@ -1344,15 +1344,16 @@ func TestFabricClickedAxisTimeUsesCompactPointWithoutChangingBucket(t *testing.T
 			col := hit.Plot.X + (first+last)/2
 			x, y := am.viewport().ToScreen(col, hit.Plot.Y)
 			amClick(am, x, y)
-			point := snapshot.Window.To.Add(-span * time.Duration(hit.Plot.Right()-1-col) / time.Duration(hit.Plot.W))
-			want := point.Format("15:04")
+			// The callout names the bucket, as the readout does, not the
+			// clicked column's instant inside or after it.
+			want := times[bucketIndex].Local().Format("15:04")
 			bucket := fabricui.BucketTime(snapshot.Times[bucketIndex], snapshot.Window.Interval)
 			wantValue := charts.FormatValue(values[bucketIndex])
 			for range 3 {
 				rows := amRender(am, 110, 40)
 				_, axisY := am.viewport().ToScreen(0, hit.TimeRow.Y)
 				if am.tooltip == nil || !strings.Contains(rows[axisY], want) {
-					t.Fatalf("clicked axis does not show compact point %q: %v", want, rows)
+					t.Fatalf("clicked axis does not show its bucket's start %q: %v", want, rows)
 				}
 				if strings.Contains(rows[axisY], "Dec") {
 					t.Fatal("the readout's date changed the compact axis callout")
@@ -1780,8 +1781,8 @@ func TestFabricLeftEdgePinSurvivesShrinkingWhenItsSourceRemains(t *testing.T) {
 		t.Fatal("shrinking dropped or changed a still-represented source identity")
 	}
 	_, axisY := am.viewport().ToScreen(0, am.hits[0].TimeRow.Y)
-	if !strings.Contains(rows[axisY], physical.Local().Format("15:04")) {
-		t.Fatal("shrinking changed the physical axis callout")
+	if !strings.Contains(rows[axisY], from.Local().Format("15:04")) {
+		t.Fatal("shrinking changed the axis callout away from its bucket")
 	}
 	am.showFabricPinDetails()
 	if am.app.propsDialog().SelectedText() != from.Local().Format("02 Jan 15:04") {
@@ -2356,5 +2357,88 @@ func TestFabricDataReadPinKeepsAmountsAndIODetails(t *testing.T) {
 	pin = am.pinTooltip(x, y)
 	if pin == nil || len(pin.Rows) == 0 || pin.Rows[0].Color != palette.ChartGreen {
 		t.Fatalf("memory cache hit must use green: %+v", pin)
+	}
+}
+
+// A pin's time-axis callout names the same bucket as its readout. The clicked
+// column's instant (PinTime) lies inside its bucket on an expanded plot and in
+// a later bucket on a compressed one, so a callout taken from it read 10:54
+// against the readout's 02 Dec 10:50. Every plot column is pinned and the
+// rendered row is read; both windows straddle Europe/Berlin's fall-back, where
+// a local clock repeats.
+func TestFabricPinCalloutMatchesReadoutOnEveryColumn(t *testing.T) {
+	const child = "GOSSMS_TEST_FABRIC_CALLOUT"
+	if os.Getenv(child) != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestFabricPinCalloutMatchesReadoutOnEveryColumn$", "-test.timeout=120s")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("isolated callout fixture: %v\n%s", err, output)
+		}
+		return
+	}
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Local = zone
+	for _, tc := range []struct {
+		name    string
+		history int
+		buckets int
+		from    time.Time
+	}{
+		{"1 h expanded", 0, 12, time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC)},
+		{"24 h compressed", 2, 288, time.Date(2026, 10, 24, 13, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.setFabricHistory(tc.history)
+			interval := 5 * time.Minute
+			s := fabricdata.FabricSnapshot{
+				Window: fabricdata.FabricWindow{From: tc.from, To: tc.from.Add(time.Duration(tc.buckets) * interval), Interval: interval},
+				Times:  make([]time.Time, tc.buckets),
+				Pools:  []fabricdata.FabricPool{{Name: "SELECT", Usage: make([]float64, tc.buckets)}},
+			}
+			for i := range s.Times {
+				s.Times[i] = tc.from.Add(time.Duration(i) * interval)
+				s.Pools[0].Usage[i] = float64(i%7 + 1)
+			}
+			am.applyFabricSnapshot(s)
+			const w, h = 120, 50
+			amRender(am, w, h)
+			plot := am.hits[0].Plot
+			pinned, disagreed := 0, 0
+			for col := plot.X; col < plot.Right(); col++ {
+				am.tooltip = nil
+				x, y := am.viewport().ToScreen(col, plot.Y)
+				amClick(am, x, y)
+				if am.tooltip == nil {
+					continue
+				}
+				rows := amRender(am, w, h)
+				p := am.tooltip
+				if p == nil || len(p.Caption) < 5 {
+					t.Fatalf("column %d: pin lost or uncaptioned: %+v", col, p)
+				}
+				want := p.Caption[len(p.Caption)-5:]
+				rowX, rowY := am.viewport().ToScreen(p.TimeRow.X, p.TimeRow.Y)
+				px, _ := am.viewport().ToScreen(p.Col, p.TimeRow.Y)
+				at := min(max(px-2, rowX), rowX+p.TimeRow.W-5)
+				line := []rune(rows[rowY])
+				if got := string(line[at : at+5]); got != want {
+					disagreed++
+					if disagreed <= 3 {
+						t.Errorf("column %d: callout %q, readout %q", col, got, p.Caption)
+					}
+				}
+				pinned++
+			}
+			if pinned < plot.W {
+				t.Errorf("pinned %d of %d plot columns", pinned, plot.W)
+			}
+			if disagreed > 0 {
+				t.Errorf("%d of %d columns disagree", disagreed, pinned)
+			}
+		})
 	}
 }
