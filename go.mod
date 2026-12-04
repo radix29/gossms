@@ -40,4 +40,4 @@ require (
 
 replace github.com/radix29/gosmo => ../gosmo
 
-//replace github.com/radix29/tuikit => ../tuikit
+replace github.com/radix29/tuikit => ../tuikit
