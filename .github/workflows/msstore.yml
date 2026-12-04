@@ -46,7 +46,7 @@ jobs:
     # The environment holds the Entra secrets and MSSTORE_AUTO_PUBLISH, and its
     # required reviewers make every release wait for approval before this job
     # starts (docs/release/windows_store.md § 8.1).
-    environment: microsoft-store
+#     environment: microsoft-store
     # Partner Center allows one pending submission per product; two tags
     # pushed close together must not race for it.
     concurrency:
@@ -123,62 +123,65 @@ jobs:
           Compress-Archive dist/gossms.msixbundle dist/gossms.zip
           Move-Item dist/gossms.zip dist/gossms.msixupload
 
-      # Kept on every run, whether or not it is submitted: the exact upload,
-      # for a manual Partner Center submission if the CLI step fails.
-      - name: Keep the upload as a workflow artifact
+      # Kept on every run, whether or not it is submitted: the .msixbundle
+      # itself, which Partner Center accepts directly for a manual submission
+      # (Packages -> upload). The .msixupload wrapper exists only for the CLI.
+      - name: Keep the MSIX bundle as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: msix-store-${{ inputs.tag }}
-          path: dist/gossms.msixupload
+          path: dist/gossms.msixbundle
           if-no-files-found: error
           retention-days: 14
 
-      # MSSTORE_AUTO_PUBLISH (an environment variable, so read here and not
-      # in the job's `if`, which is evaluated before the environment loads):
-      #   true  — submit for certification;
-      #   draft — upload as a draft submission to review and Submit by hand;
-      #   anything else — package only.
-      - name: Install the Microsoft Store CLI
-        if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
-        # Formerly microsoft/setup-msstore-cli (GitHub redirects); v1.4.
-        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
-        with:
-          version: v0.4.4
+      # DISABLED until Entra credentials exist (docs/release/windows_store.md § 8.1):
+      # uncomment the environment line (job level) and the two steps below.
+#       # MSSTORE_AUTO_PUBLISH (an environment variable, so read here and not
+#       # in the job's `if`, which is evaluated before the environment loads):
+#       #   true  — submit for certification;
+#       #   draft — upload as a draft submission to review and Submit by hand;
+#       #   anything else — package only.
+#       - name: Install the Microsoft Store CLI
+#         if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
+#         # Formerly microsoft/setup-msstore-cli (GitHub redirects); v1.4.
+#         uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+#         with:
+#           version: v0.4.4
 
-      - name: Submit the update
-        if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
-        env:
-          MODE: ${{ vars.MSSTORE_AUTO_PUBLISH }}
-          TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
-          CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-          SELLER_ID: ${{ secrets.SELLER_ID }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($n in 'TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET', 'SELLER_ID') {
-            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($n))) {
-              throw "the microsoft-store environment is missing secret for $n"
-            }
-          }
-          $extra = @()
-          if ($env:MODE -eq 'draft') { $extra += '--noCommit' }
-          # Output suppressed on the credential call: the CLI can echo what it
-          # was given. Credentials are reset afterwards whatever happens.
-          try {
-            msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
-              --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET *> $null
-            if ($LASTEXITCODE) { throw 'msstore reconfigure failed (output suppressed)' }
-            # pathOrUrl is the folder holding the upload; --inputFile names it
-            # exactly, so the CLI never goes looking for a project to build.
-            $dist = (Resolve-Path dist).Path
-            msstore publish $dist --inputFile (Join-Path $dist gossms.msixupload) `
-              --appId $env:MSSTORE_PRODUCT_ID @extra
-            if ($LASTEXITCODE) {
-              throw 'msstore publish failed; check Partner Center for a pending submission'
-            }
-          } finally {
-            msstore reconfigure --reset *> $null
-          }
-          # Green means submitted, not published: certification is reported
-          # only in Partner Center (and by email).
-          "Store submission created ($env:MODE) for $env:TAG; check certification in Partner Center." >> $env:GITHUB_STEP_SUMMARY
+#       - name: Submit the update
+#         if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
+#         env:
+#           MODE: ${{ vars.MSSTORE_AUTO_PUBLISH }}
+#           TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+#           CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+#           CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+#           SELLER_ID: ${{ secrets.SELLER_ID }}
+#         run: |
+#           $ErrorActionPreference = 'Stop'
+#           foreach ($n in 'TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET', 'SELLER_ID') {
+#             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($n))) {
+#               throw "the microsoft-store environment is missing secret for $n"
+#             }
+#           }
+#           $extra = @()
+#           if ($env:MODE -eq 'draft') { $extra += '--noCommit' }
+#           # Output suppressed on the credential call: the CLI can echo what it
+#           # was given. Credentials are reset afterwards whatever happens.
+#           try {
+#             msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
+#               --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET *> $null
+#             if ($LASTEXITCODE) { throw 'msstore reconfigure failed (output suppressed)' }
+#             # pathOrUrl is the folder holding the upload; --inputFile names it
+#             # exactly, so the CLI never goes looking for a project to build.
+#             $dist = (Resolve-Path dist).Path
+#             msstore publish $dist --inputFile (Join-Path $dist gossms.msixupload) `
+#               --appId $env:MSSTORE_PRODUCT_ID @extra
+#             if ($LASTEXITCODE) {
+#               throw 'msstore publish failed; check Partner Center for a pending submission'
+#             }
+#           } finally {
+#             msstore reconfigure --reset *> $null
+#           }
+#           # Green means submitted, not published: certification is reported
+#           # only in Partner Center (and by email).
+#           "Store submission created ($env:MODE) for $env:TAG; check certification in Partner Center." >> $env:GITHUB_STEP_SUMMARY
