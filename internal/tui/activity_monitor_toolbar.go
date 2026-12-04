@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"net/netip"
 	"strings"
 	"time"
 
@@ -219,15 +220,30 @@ func (am *ActivityMonitor) header() dashboard.Header {
 	if pt := am.procTab(); pt != nil {
 		h.SampleTime, h.SampleAt, h.Status, h.Paused = "", pt.sampleAt, "", false
 	}
+	shortenHost := am.conn.IsFabricDW()
 	if am.conn.Server != nil && am.conn.Server.Info() != nil {
 		info := am.conn.Server.Info()
-		h.Version = "SQL Server " + info.ProductVersion
+		// SQL Edge shares Azure version gates, but its host can be on-premises.
+		shortenHost = shortenHost || info.IsAzure() && info.EngineEdition != gosmo.EngineAzureSQLEdge
+		switch {
+		case info.IsManagedInstance():
+			h.Version = "Azure SQL Managed Instance"
+		case info.EngineEdition == gosmo.EngineAzureSQLDatabase:
+			h.Version = "Azure SQL Database"
+		case info.IsAzure():
+			h.Version = info.EngineEdition.String()
+		default:
+			h.Version = "SQL Server " + info.ProductVersion
+		}
 	}
-	if am.tab.fabricTab() {
+	if am.conn.IsFabricDW() {
 		h.Version = "Fabric DW"
-		h.Instance = am.app.profileOf(am.conn.Opts)
-		if h.Instance == "" {
-			host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
+	}
+	if profile := am.app.profileOf(am.conn.Opts); profile != "" {
+		h.Instance = profile
+	} else if shortenHost {
+		host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
+		if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
 			h.Instance, _, _ = strings.Cut(host, ".")
 		}
 	}

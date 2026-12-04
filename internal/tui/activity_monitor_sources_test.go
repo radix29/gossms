@@ -2229,30 +2229,86 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 	}
 }
 
-func TestFabricHeaderUsesProfileOrShortHost(t *testing.T) {
-	am := newFabricActivityMonitor(t)
-	am.conn.Opts.Server = "tcp:workspace.datawarehouse.fabric.microsoft.com,1433"
-	am.conn.Opts.Name = am.conn.Opts.Server
-	if got := am.buildFabricView().Header.Instance; got != "workspace" {
-		t.Fatalf("header instance = %q, want short host", got)
-	}
-	am.conn.Opts.Profile = "finance-prod"
-	am.app.cfg.AddOrUpdate(am.conn.Opts)
-	if got := am.buildFabricView().Header.Instance; got != "finance-prod" {
-		t.Fatalf("header instance = %q, want connection profile", got)
-	}
-	amRender(am, 110, 30)
-	if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "renamed-prod", config.AllowRead); err != nil {
-		t.Fatal(err)
-	}
-	if !amRowsContain(amRender(am, 110, 30), "renamed-prod (Fabric DW)") {
-		t.Fatal("cached header did not pick up the current saved profile")
-	}
-	if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "", config.AllowRead); err != nil {
-		t.Fatal(err)
-	}
-	if !amRowsContain(amRender(am, 110, 30), "workspace (Fabric DW)") {
-		t.Fatal("cleared profile did not revert to the short host")
+func TestMonitorHeaderUsesSharedProfileHostAndEngineIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, server, instance, version string
+		edition                         int
+	}{
+		{"SQL Server", `tcp:sql.corp.example\INSTANCE,1444`, `tcp:sql.corp.example\INSTANCE,1444`, "SQL Server 16.0.4085.2", 3},
+		{"SQL Edge on-premises", "edge01.plant.corp.local,1433", "edge01.plant.corp.local,1433", "SQL Edge", 9},
+		{"Azure SQL Database", "tcp:finance.database.windows.net,1433", "finance", "Azure SQL Database", 5},
+		{"Managed Instance", "tcp:finance.abcd.database.windows.net,1433", "finance", "Azure SQL Managed Instance", 8},
+		{"Fabric DW", "tcp:workspace.datawarehouse.fabric.microsoft.com,1433", "workspace", "Fabric DW", 11},
+		{"Fabric SQL database", "database.database.fabric.microsoft.com", "database", "SQL database in Fabric", 12},
+		{"Azure IPv4", "tcp:10.0.0.5,1433", "tcp:10.0.0.5,1433", "Azure SQL Database", 5},
+		{"Managed Instance IPv6", "tcp:[2001:db8::1],1433", "tcp:[2001:db8::1],1433", "Azure SQL Managed Instance", 8},
+		{"Azure mapped IPv6", "tcp:[::ffff:10.0.0.5],1433", "tcp:[::ffff:10.0.0.5],1433", "Azure SQL Database", 5},
+		{"Fabric DW IPv4", "10.1.2.3", "10.1.2.3", "Fabric DW", 11},
+		{"Metadata pending", "tcp:finance.database.windows.net,1433", "tcp:finance.database.windows.net,1433", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sc *db.ServerConn
+			switch tc.edition {
+			case 0:
+				sc = &db.ServerConn{}
+			case 3:
+				sc, _ = newGConn(t)
+			default:
+				sc, _ = newGConnOnAzure(t, tc.edition)
+			}
+			sc.Opts = config.Connection{Server: tc.server, Name: tc.server, Database: "monitor-db"}
+			am := NewActivityMonitor(newTestApp(), sc)
+			defer am.Close()
+			am.SetBounds(0, 0, 160, 30)
+			checkHeader := func(instance string) {
+				t.Helper()
+				want := instance
+				if tc.version != "" {
+					want += " (" + tc.version + ")"
+				}
+				for _, tab := range append([]amTab{am.tab}, am.visibleTabs()...) {
+					am.tab = tab
+					if h := am.header(); h.Instance != instance || h.Version != tc.version {
+						t.Fatalf("%s header = %q (%s), want %q (%s)", amTabLabels[tab], h.Instance, h.Version, instance, tc.version)
+					}
+					if row := amRender(am, 160, 30)[0]; !strings.Contains(row, want) {
+						t.Fatalf("%s rendered header = %q, want %q (%s)", amTabLabels[tab], row, instance, tc.version)
+					}
+				}
+			}
+			checkHeader(tc.instance)
+			for _, field := range []string{"database", "port", "user", "auth"} {
+				other := am.conn.Opts
+				other.Profile = "other-" + field
+				switch field {
+				case "database":
+					other.Database = "other-db"
+				case "port":
+					other.Port = 1500
+				case "user":
+					other.User = "other-user"
+				case "auth":
+					other.AuthMethod = config.AuthWindows
+				}
+				am.app.cfg.AddOrUpdate(other)
+			}
+			am.conn.Opts.Profile = "stale-profile"
+			checkHeader(tc.instance)
+			am.conn.Opts.Profile = "finance.prod"
+			am.app.cfg.AddOrUpdate(am.conn.Opts)
+			checkHeader("finance.prod")
+			if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "renamed-prod", config.AllowRead); err != nil {
+				t.Fatal(err)
+			}
+			checkHeader("renamed-prod")
+			if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "", config.AllowRead); err != nil {
+				t.Fatal(err)
+			}
+			checkHeader(tc.instance)
+			if am.conn.Opts.Server != tc.server {
+				t.Fatal("display formatting changed the connection address")
+			}
+		})
 	}
 }
 
