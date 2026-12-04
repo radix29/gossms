@@ -142,6 +142,16 @@ gosmo:
 6. Rewrite the doc comment on `buildStatisticScript` (and
    `ScriptOptions.Statistics` in `scripter.go:68`), which now lists five
    options.
+   **Found while implementing (2026-12-04):** SQL Server keeps
+   `PERSIST_SAMPLE_PERCENT` only for a statistic built over rows. On an empty
+   table, `CREATE STATISTICS … PERSIST_SAMPLE_PERCENT = ON` leaves
+   `has_persisted_sample = 0`, and so does an `UPDATE STATISTICS` with it
+   (13.0.6500 and 17.0.1155). A table or view script always creates its
+   statistics on the empty table it just created, so the clause cannot take
+   effect there. `scriptTableStatistic` keeps the clause and adds a comment
+   giving the `UPDATE STATISTICS … WITH SAMPLE n PERCENT,
+   PERSIST_SAMPLE_PERCENT = ON` to run once the data is loaded. A standalone
+   Script Statistic replays against the populated table, and there it works.
 
 gossms:
 

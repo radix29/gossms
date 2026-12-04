@@ -71,6 +71,15 @@ func pageStatisticGeneral(sc *db.ServerConn, dbName, schema, table, name string)
 			if !sc.IsFabricDW() && st.TotalRows > 0 {
 				samplingRate = fmt.Sprintf("%.1f %%", float64(st.RowsSampled)/float64(st.TotalRows)*100)
 			}
+			// n/a where the server cannot report it, so None never stands
+			// for "unknown".
+			persisted := "None"
+			switch {
+			case sc.IsFabricDW() || sc.Server != nil && !sc.Server.Info().SupportsPersistSamplePercent():
+				persisted = "n/a"
+			case st.PersistedSamplePercent > 0:
+				persisted = strconv.FormatFloat(st.PersistedSamplePercent, 'f', -1, 64) + " %"
+			}
 			metadataCount := func(n int64) string {
 				if sc.IsFabricDW() {
 					return "n/a"
@@ -86,6 +95,8 @@ func pageStatisticGeneral(sc *db.ServerConn, dbName, schema, table, name string)
 				propsheet.Static("User-created", boolStr(st.IsUserCreated)),
 				propsheet.Static("No recompute", boolStr(st.NoRecompute)),
 				propsheet.Static("Incremental", boolStr(st.IsIncremental)),
+				propsheet.Static("Auto drop", boolStr(st.AutoDrop)),
+				propsheet.Static("Persisted sample", persisted),
 				propsheet.Section("Parent object"),
 				propsheet.Static("Schema", ownerSchema),
 				propsheet.Static("Object", ownerName),

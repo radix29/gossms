@@ -560,7 +560,7 @@ func (s *objectServer) storageRules() {
 			clitest.StatisticRow("_WA_Sys_00000002", 2, true, false, false, "", nil, nil, nil, nil, nil, false),
 			clitest.StatisticRow("st_multi", 3, false, true, true, filter, usageAt, 0, 0, 0, 0, true),
 		}
-	}, "OUTER  APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) sp")
+	}, "FROM   sys.stats s\nOUTER  APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) sp")
 	s.on(func(q gosmotest.Query) [][]any {
 		var rows [][]any
 		for _, c := range s.statsColumns[str(q.Arg(0))] {

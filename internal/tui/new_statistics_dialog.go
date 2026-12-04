@@ -56,6 +56,8 @@ type NewStatisticsDialog struct {
 	filter   *propsheet.TextRow
 	noRecomp *propsheet.CheckRow
 	incr     *propsheet.CheckRow
+	autoDrop *propsheet.CheckRow
+	persist  *propsheet.CheckRow
 
 	// columns is the ordered column list the grid edits.
 	columns []string
@@ -123,6 +125,27 @@ func (d *NewStatisticsDialog) buildPages(pf *nstatPrefetch) {
 	d.filter = propsheet.Text("Filter predicate", "", 60)
 	d.noRecomp = propsheet.Check("Do not recompute automatically", false)
 	d.incr = propsheet.Check("Incremental (per partition)", false)
+	d.autoDrop = propsheet.Check("Drop automatically on schema change", false)
+	d.persist = propsheet.Check("Persist sample percent", false)
+
+	// Each option is greyed where the server lacks it (gosmo refuses it there
+	// too), and Persist also while Sampling has nothing to persist: it needs
+	// a full scan or a sample percent (gosmo refuses that as well).
+	var info *gosmo.ServerInfo
+	if d.sc != nil && d.sc.Server != nil {
+		info = d.sc.Server.Info()
+	}
+	autoDropOK, persistOK := info.SupportsStatisticsAutoDrop(), info.SupportsPersistSamplePercent()
+	d.autoDrop.SetEnabled(autoDropOK)
+	syncPersist := func() {
+		on := persistOK && d.sampling.Selected() != 0
+		d.persist.SetEnabled(on)
+		if !on {
+			d.persist.SetChecked(false)
+		}
+	}
+	syncPersist()
+	d.sampling.SetOnChange(func(string) { syncPersist() })
 
 	rows := []propsheet.Row{
 		propsheet.Section("Statistics"),
@@ -137,10 +160,14 @@ func (d *NewStatisticsDialog) buildPages(pf *nstatPrefetch) {
 		propsheet.Section("Filter"),
 		d.filter,
 		propsheet.Section("Options"),
-		d.noRecomp, d.incr,
+		d.noRecomp, d.incr, d.autoDrop, d.persist,
 		propsheet.Note("The first column is the one the histogram is built on; the rest only contribute to the density vector, so the order matters. Sample percent applies only when Sampling is set to it."),
 		propsheet.Note("Incremental builds the statistic per partition and requires a partitioned table. Do not recompute leaves the statistic unchanged until UPDATE STATISTICS is run against it."),
+		propsheet.Note("Drop automatically (AUTO_DROP) lets a change to a column the statistic covers drop it instead of being blocked by it. Persist sample percent keeps a Full scan's or Sample percent's sample for later automatic updates."),
 	)
+	if !autoDropOK || !persistOK {
+		rows = append(rows, propsheet.Note(nstatUnsupportedNote(autoDropOK, persistOK)))
+	}
 
 	d.forms[0] = propsheet.NewForm(rows...)
 	// The request is built by preflight on the UI goroutine and captured by the
@@ -184,6 +211,9 @@ func (d *NewStatisticsDialog) request() gosmo.CreateStatisticRequest {
 		FilterDefinition: strings.TrimSpace(d.filter.Value()),
 		NoRecompute:      d.noRecomp.Checked(),
 		Incremental:      d.incr.Checked(),
+		AutoDrop:         d.autoDrop.Enabled() && d.autoDrop.Checked(),
+		// Enabled only while Sampling is a full scan or a percent.
+		PersistSamplePercent: d.persist.Enabled() && d.persist.Checked(),
 	}
 	switch d.sampling.Selected() {
 	case 1:
@@ -194,6 +224,18 @@ func (d *NewStatisticsDialog) request() gosmo.CreateStatisticRequest {
 		}
 	}
 	return req
+}
+
+// nstatUnsupportedNote says which options this server lacks, and so why
+// they are greyed.
+func nstatUnsupportedNote(autoDropOK, persistOK bool) string {
+	switch {
+	case !autoDropOK && !persistOK:
+		return "This server supports neither option: Drop automatically needs SQL Server 2022 or later, and Persist sample percent SQL Server 2019, 2017 CU1 or 2016 SP1 CU4 or later."
+	case !autoDropOK:
+		return "Drop automatically needs SQL Server 2022 or later."
+	}
+	return "Persist sample percent needs SQL Server 2019, 2017 CU1 or 2016 SP1 CU4 or later."
 }
 
 // orderedColumnRows is an ordered column picker: a grid of what has been chosen,

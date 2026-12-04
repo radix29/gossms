@@ -19,13 +19,15 @@ func fabricStatisticResponse(fabric, byName bool) fakeResponse {
 		time.Date(2026, 10, 22, 8, 0, 0, 0, time.UTC),
 		int64(50), int64(100), int64(10), int64(150),
 		false, false, int64(9),
+		true, 24.68,
 	}
 	if fabric {
-		for _, i := range []int{7, 8, 9, 10, 13} {
+		for _, i := range []int{7, 8, 9, 10, 13, 15} {
 			row[i] = nil
 		}
+		row[14] = false
 	}
-	r := fakeResponse{match: "FROM   sys.stats s", db: idxDatabase, cols: 14}
+	r := fakeResponse{match: "FROM   sys.stats s", db: idxDatabase, cols: 16}
 	if byName {
 		r.arg = "ST_Selected"
 		r.rows = [][]driver.Value{row}
@@ -69,6 +71,17 @@ func TestFabricDWStatisticsFolderAndGeneral(t *testing.T) {
 				if got := staticValue(t, form, label); got != value {
 					t.Errorf("%s = %q, want %q", label, got, value)
 				}
+			}
+			// AUTO_DROP and the persisted sample (B1, 2026-12-04).
+			autoDrop, persisted := "True", "24.68 %"
+			if fabric {
+				autoDrop, persisted = "False", "n/a"
+			}
+			if got := staticValue(t, form, "Auto drop"); got != autoDrop {
+				t.Errorf("Auto drop = %q, want %q", got, autoDrop)
+			}
+			if got := staticValue(t, form, "Persisted sample"); got != persisted {
+				t.Errorf("Persisted sample = %q, want %q", got, persisted)
 			}
 			if got := staticValue(t, form, "Last updated"); !strings.Contains(got, "2026-10-22") {
 				t.Errorf("Last updated = %q, want the available STATS_DATE value", got)

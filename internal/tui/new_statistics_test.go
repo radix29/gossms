@@ -162,3 +162,71 @@ func TestNewStatisticsOnAnUnindexedViewIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// AUTO_DROP and PERSIST_SAMPLE_PERCENT (B1, 2026-12-04) reach the request;
+// Persist is offered only while Sampling has a sample to persist, since gosmo
+// refuses it without one.
+func TestNewStatisticsAutoDropAndPersistSample(t *testing.T) {
+	d := nstatDialog(t, nstatTestPrefetch())
+	f := d.forms[0]
+	chooseSelect(t, f, "Column to add", "Customer")
+	clickButton(t, f, "Add")
+
+	if checkRow(t, f, "Persist sample percent").Enabled() {
+		t.Error("Persist is offered under Server default, which has no sample to persist")
+	}
+	editSelect(t, f, "Sampling", "Sample percent")
+	editCheck(t, f, "Persist sample percent", true)
+	editCheck(t, f, "Drop automatically on schema change", true)
+	if req := d.request(); !req.PersistSamplePercent || !req.AutoDrop || req.SamplePercent != 50 {
+		t.Errorf("request = %+v, want a persisted 50%% sample and AUTO_DROP", req)
+	}
+	chooseSelect(t, f, "Sampling", "Server default")
+	if req := d.request(); req.PersistSamplePercent {
+		t.Errorf("request = %+v, want Persist dropped with the sample", req)
+	}
+}
+
+// On a server without them each option is greyed and the page says why:
+// 2017 RTM + GDR (14.0.2150) has neither, 2016 SP3 has Persist only.
+func TestNewStatisticsGreysOptionsTheServerLacks(t *testing.T) {
+	for _, c := range []struct {
+		major, build      int
+		autoDrop, persist bool
+	}{
+		{14, 2150, false, false},
+		{13, 6500, false, true},
+		{16, 4085, true, true},
+	} {
+		sc, _ := newGConn(t)
+		info := sc.Server.Info()
+		info.VersionMajor, info.VersionBuild = c.major, c.build
+		d := &NewStatisticsDialog{dbName: "AppDB", schema: "dbo", table: "Orders"}
+		d.sc = sc
+		d.pages = []string{"General"}
+		d.forms = make([]*propsheet.Form, 1)
+		d.applyFns = make([]propApply, 1)
+		d.buildPages(nstatTestPrefetch())
+		f := d.forms[0]
+		editSelect(t, f, "Sampling", "Full scan")
+		if got := checkRow(t, f, "Drop automatically on schema change").Enabled(); got != c.autoDrop {
+			t.Errorf("%d.%d: Drop automatically enabled = %v, want %v", c.major, c.build, got, c.autoDrop)
+		}
+		if got := checkRow(t, f, "Persist sample percent").Enabled(); got != c.persist {
+			t.Errorf("%d.%d: Persist enabled = %v, want %v", c.major, c.build, got, c.persist)
+		}
+		if note := nstatNotes(f); (c.autoDrop && c.persist) == strings.Contains(note, "needs SQL Server") {
+			t.Errorf("%d.%d: notes %q, want the reason exactly when an option is greyed", c.major, c.build, note)
+		}
+	}
+}
+
+func nstatNotes(f *propsheet.Form) string {
+	var out []string
+	for _, r := range f.Rows() {
+		if n, ok := r.(*propsheet.NoteRow); ok {
+			out = append(out, n.Text())
+		}
+	}
+	return strings.Join(out, "\n")
+}
