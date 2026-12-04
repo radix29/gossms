@@ -19,7 +19,7 @@ and correct this file where it has drifted.
 | Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli and win11cli | |
 | Local sideload test and WACK run on win11cli, 2026-12-02 (§ 3.5 results) | |
 | First submission by hand; live in the Store (§ 5) | |
-| `microsoft-store` job in `release.yml`, untested (§ 8.2) | |
+| Submission workflow `msstore.yml`, called from `release.yml`, untested (§ 8.2) | |
 
 ## 0. Decide the packaging route
 
@@ -479,7 +479,7 @@ Partner Center refuses the personal account, add the tenant's admin user under
 | Tenant ID, Client ID | User management → the app's name |
 | Client secret | The **Add new key** screen (step 3) only |
 | Seller ID | Account settings → Legal info → **Developer** tab (not in the docs read; may sit under Organization profile) |
-| Store ID | § 2; already in `release.yml` as `MSSTORE_PRODUCT_ID` |
+| Store ID | § 2; already in `msstore.yml` as `MSSTORE_PRODUCT_ID` |
 
 **5. Create the GitHub environment** `microsoft-store` (repository Settings →
 Environments), with yourself as required reviewer so every release waits for
@@ -493,7 +493,7 @@ secrets:
   Partner Center, anything else (or unset) packages only. Start with `draft`.
 
 `MSSTORE_PRODUCT_ID` is not a variable: the Store ID is public, set as a
-workflow-level `env` in `release.yml`. The package identity is hard-coded in
+workflow-level `env` in `msstore.yml`. The package identity is hard-coded in
 the manifest template (§ 2), not read from variables as in PR 79.
 
 The CLI docs' "don't use your MSA" warning is about interactive `msstore`
@@ -501,9 +501,22 @@ sign-in; the workflow authenticates with the client secret.
 
 ### 8.2 Workflow job
 
-The `microsoft-store` job in `release.yml` runs after `release` on
-`windows-latest`, only for a stable tag (no `-`/`+`) on `radix29/gossms`, in
-the `microsoft-store` environment, serialised by `concurrency`. It:
+The submission is its own workflow, `.github/workflows/msstore.yml`, taking
+the tag as input. Two ways in:
+
+- **Automatic:** `release.yml`'s `microsoft-store` job calls it after
+  `release` on a tag push (not after `homebrew`/`apt`, so their failures
+  don't hold it back). That job grants it `contents: read` only.
+- **By hand:** Actions → *Microsoft Store* → *Run workflow* from `main`, with
+  an existing tag, to re-submit without re-running the release (a failed
+  certification, an expired upload artifact, a `draft` run to redo). A run
+  from any other branch is skipped.
+
+Its one job runs on `windows-latest`, only for a stable tag
+(`vMAJOR.MINOR.PATCH`) on `radix29/gossms`, in the `microsoft-store`
+environment (whose secrets a called workflow reads directly; nothing is
+passed by the caller), serialised by `concurrency`. It checks out the tag,
+then:
 
 1. downloads `checksums.txt` and both Windows zips from the tag's release,
    verifies them, and checks `gossms.exe --version` reports the tag;
@@ -544,6 +557,8 @@ Design points that matter:
 3. Partner Center → submission status: *In certification* → *Published*.
 4. Install/update from the Store on a test machine; run `gossms --version`.
 5. If rejected: read the report, fix, push a new patch tag (never reuse a tag).
+   If the fix is in Partner Center or the workflow rather than the binary,
+   re-submit the same tag by hand instead (§ 8.2).
 
 ## 9. What to add to the repo
 
@@ -556,7 +571,7 @@ Design points that matter:
 | `scripts/package-msix.ps1` | **Done** | Assemble, pack and bundle (§ 3.4) from prebuilt exes; unsigned output |
 | Package test script, PR check | To do | PR 79's `scripts/test-msix.ps1` and `msix-checks.yml` |
 | A privacy policy page | **Done** | Required URL for the listing (§ 4) |
-| Workflow job | **Done**, not yet run | `microsoft-store` job in `release.yml` (§ 8.2) |
+| Workflow | **Done**, not yet run | `.github/workflows/msstore.yml`, called from `release.yml` (§ 8.2) |
 | `README.md` § Install, Windows section | To do | Store link once published; the zip-on-`PATH` vs. alias note (§ 7) |
 
 Per the repo rules, a new document owner row belongs in `ARCHITECTURE.md`
