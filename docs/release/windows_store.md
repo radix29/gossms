@@ -7,17 +7,19 @@ often, so **verify each console screen and CLI flag against the live docs**
 (<https://learn.microsoft.com/windows/apps/publish/>) the first time through,
 and correct this file where it has drifted.
 
-### Status (2026-12-02)
+### Status (2026-12-03)
 
 | Done | Not yet |
 |---|---|
 | Partner Center account; name `goSSMS` reserved; identity and Store ID `9N8KB271SVXK` known (§ 2) | |
 | Manifest template with the real identity (`packaging/windows/AppxManifest.xml.in`) | |
-| Logo assets (`packaging/windows/Assets/`, § 3.2) | Privacy policy page, listing, first submission (§ 4, § 5) |
-| Store-aware *Check for Updates* and on-disk path mapping (§ 7) | Entra app + secrets, workflow job (§ 8); PR 79 to mine (§ 11) |
+| Logo assets (`packaging/windows/Assets/`, § 3.2) | Entra app + secrets, `microsoft-store` environment (§ 8.1) |
+| Store-aware *Check for Updates* and on-disk path mapping (§ 7) | First automated submission, run as `draft` (§ 8.2); PR 79's package tests (§ 11) |
 | README § Configuration documents the Store data folder | |
 | Pack script `scripts/package-msix.ps1` (§ 3.4), verified on win10cli and win11cli | |
 | Local sideload test and WACK run on win11cli, 2026-12-02 (§ 3.5 results) | |
+| First submission by hand; live in the Store (§ 5) | |
+| `microsoft-store` job in `release.yml`, untested (§ 8.2) | |
 
 ## 0. Decide the packaging route
 
@@ -430,96 +432,96 @@ Store API cannot create a product, only submit updates to an existing one.
 
 ### 8.1 One-time: API credentials
 
-1. Partner Center → **Account settings → Tenant administration → Microsoft
-   Entra ID** (associate the account with an Entra tenant; the free tenant
-   created with a Microsoft account works).
-2. **Account settings → User management → Microsoft Entra applications → Add
-   Microsoft Entra application → New**. Create the app registration, give it the
-   **Manager** role, and create a client secret (24 months max).
-3. Record: **Tenant ID**, **Client ID**, **Client secret**, **Seller ID**
-   (Account settings → Organisation profile → Legal info) and the product
-   **Store ID** (§ 2).
-4. Create a GitHub **environment** `microsoft-store` (with required reviewers,
-   so a release waits for approval before it submits) and put the values there,
-   not in repository-wide secrets. Names follow PR 79's workflow, so it can be
-   taken without renaming:
-   - secrets `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
-     `AZURE_AD_APPLICATION_SECRET`, `SELLER_ID`;
-   - variable `MSSTORE_AUTO_PUBLISH` (`false` until the first hand-made
-     submission is live; exactly `true` enables submission from a tag).
-     `MSSTORE_PRODUCT_ID` (the Store ID) is not a variable here: it is a
-     public value, set as a workflow-level `env` in `release.yml`.
-   - PR 79 also reads `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`,
-     `MSIX_PUBLISHER_DISPLAY_NAME` as variables. The template here hard-codes
-     them (§ 2); keep one or the other, not both.
-5. Put the **secret's expiry date** in your calendar. An expired secret makes
-   the job fail on the next release; rotate it and update the GitHub secret.
+Checked 2026-12-03 against Microsoft's Partner Center docs (*Create a new
+Microsoft Entra tenant*, *Manage Microsoft Entra applications in your Partner
+Center account*, the Store submission API page). Menu labels are quoted from
+them; correct this section where the console has drifted.
 
-### 8.2 Workflow job (sketch)
+**1. Give the Partner Center account an Entra tenant.** The account signs in
+with a personal Microsoft account, so it has none; creating one is free.
 
-Add a job after `release`, Windows runner, gated on a real tag like the
-`homebrew` and `apt` jobs. This is a sketch, not a tested file. The `msstore`
-invocation below matches PR 79's (`microsoft/setup-msstore-cli` v1.4 pinned by
-SHA, CLI `version: v0.4.4`); still confirm it with `msstore publish --help`,
-since the CLI is versioned as preview.
+1. Partner Center → gear icon (upper right) → **Account settings**.
+2. **Settings** menu → **Tenants** → **Create Microsoft Entra ID**.
+3. Follow the wizard. It creates `<name>.onmicrosoft.com` with a new admin
+   user who is that tenant's global administrator; record its sign-in name and
+   password. (An existing tenant is linked instead with **Associate Microsoft
+   Entra ID with your Partner Center account**.)
 
-```yaml
-  microsoft-store:
-    name: Submit to the Microsoft Store
-    runs-on: windows-latest
-    needs: release
-    if: github.ref_type == 'tag'
+**2. Create the application.**
 
-    steps:
-      - uses: actions/checkout@v4
+1. **Account settings → User management** → **Microsoft Entra applications**
+   tab → **Add Microsoft Entra application** → **Create Microsoft Entra
+   application**.
+2. Display name, e.g. `gossms release workflow`. **Reply URL** is required but
+   unused by the CLI: any unique URL, e.g. `https://github.com/radix29/gossms`.
+   **Next**.
+3. Under **Roles applicable to developer programs** tick **Manager** (the
+   submission API requires it). **Create**.
 
-      - name: Download the release archives
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          foreach ($a in 'amd64','arm64') {
-            gh release download $env:TAG --pattern "gossms_${env:TAG}_windows_$a.zip" --dir dl
-            Expand-Archive "dl/gossms_${env:TAG}_windows_$a.zip" -DestinationPath "dl/$a"
-          }
-          # (verify against checksums.txt here, as the apt job does)
+This step needs a Manager who is also global administrator of the tenant. If
+Partner Center refuses the personal account, add the tenant's admin user under
+**User management → Users** with the Manager role, and sign in as it.
 
-      - name: Compute the MSIX version
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          $v = $env:TAG.TrimStart('v')              # 1.0.0
-          "MSIX_VERSION=$v.0" | Out-File -Append $env:GITHUB_ENV
+**3. Create the client secret.**
 
-      - name: Assemble and pack
-        shell: pwsh
-        run: |
-          # for each arch: copy exe + LICENSE + Assets + manifest (version and
-          # ProcessorArchitecture substituted) into msix_<arch>, then
-          # makeappx pack, then makeappx bundle /bv $env:MSIX_VERSION
+1. **User management → Microsoft Entra applications** → the app's name → **Add
+   new key**.
+2. The screen shows the **Client ID** and the **Key**. Copy the key now:
+   Partner Center never shows it again.
+3. The app's page lists each key with its expiry date. Put that date in your
+   calendar: an expired key fails the job on the next release. Rotate with
+   **Add another key**, update the GitHub secret, then remove the old key.
 
-      - uses: microsoft/setup-msstore-cli@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
-        with:
-          version: v0.4.4
+**4. Record the values.**
 
-      - name: Configure and publish
-        shell: pwsh
-        env:
-          T: ${{ secrets.AZURE_AD_TENANT_ID }}
-          C: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
-          S: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-          SELLER: ${{ secrets.SELLER_ID }}
-          PRODUCT: ${{ vars.MSSTORE_PRODUCT_ID }}
-        run: |
-          try {
-            msstore reconfigure --tenantId $env:T --sellerId $env:SELLER --clientId $env:C --clientSecret $env:S *> $null
-            msstore publish dist/gossms.msixbundle -id $env:PRODUCT *> $null
-          } finally {
-            msstore reconfigure --reset *> $null   # don't leave credentials on the runner
-          }
-```
+| Value | Where |
+|---|---|
+| Tenant ID, Client ID | User management → the app's name |
+| Client secret | The **Add new key** screen (step 3) only |
+| Seller ID | Account settings → Legal info → **Developer** tab (not in the docs read; may sit under Organization profile) |
+| Store ID | § 2; already in `release.yml` as `MSSTORE_PRODUCT_ID` |
+
+**5. Create the GitHub environment** `microsoft-store` (repository Settings →
+Environments), with yourself as required reviewer so every release waits for
+approval before it submits. Put the values there, not in repository-wide
+secrets:
+
+- secrets `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
+  `AZURE_AD_APPLICATION_SECRET`, `SELLER_ID`;
+- variable `MSSTORE_AUTO_PUBLISH`: `true` submits for certification, `draft`
+  uploads a draft submission (`--noCommit`) to review and Submit by hand in
+  Partner Center, anything else (or unset) packages only. Start with `draft`.
+
+`MSSTORE_PRODUCT_ID` is not a variable: the Store ID is public, set as a
+workflow-level `env` in `release.yml`. The package identity is hard-coded in
+the manifest template (§ 2), not read from variables as in PR 79.
+
+The CLI docs' "don't use your MSA" warning is about interactive `msstore`
+sign-in; the workflow authenticates with the client secret.
+
+### 8.2 Workflow job
+
+The `microsoft-store` job in `release.yml` runs after `release` on
+`windows-latest`, only for a stable tag (no `-`/`+`) on `radix29/gossms`, in
+the `microsoft-store` environment, serialised by `concurrency`. It:
+
+1. downloads `checksums.txt` and both Windows zips from the tag's release,
+   verifies them, and checks `gossms.exe --version` reports the tag;
+2. runs `scripts/package-msix.ps1` and wraps the bundle as
+   `gossms.msixupload` (the CLI documents `.msix`/`.msixupload` input only);
+3. keeps the upload as a 14-day workflow artifact on every run;
+4. if `MSSTORE_AUTO_PUBLISH` is `true` or `draft`, installs the CLI
+   (`microsoft/microsoft-store-apppublisher`, the renamed
+   `setup-msstore-cli`, v1.4 pinned by SHA; CLI v0.4.4), then runs
+   `msstore reconfigure` (output suppressed) and `msstore publish <dist>
+   --inputFile … --appId $MSSTORE_PRODUCT_ID` (`--noCommit` for `draft`),
+   resetting credentials afterwards.
+
+Not yet run. Per Microsoft's docs, `msstore publish` on an app with a
+published submission **deletes any pending draft** and starts a new one from
+the last published submission; don't leave hand edits in a draft across a tag.
+Whether the new submission keeps the previous package alongside the new one is
+not documented: check the first draft's Packages page.
 
 Design points that matter:
 
@@ -553,8 +555,8 @@ Design points that matter:
 | `README.md` § Configuration | **Done** | The Store install's data folder |
 | `scripts/package-msix.ps1` | **Done** | Assemble, pack and bundle (§ 3.4) from prebuilt exes; unsigned output |
 | Package test script, PR check | To do | PR 79's `scripts/test-msix.ps1` and `msix-checks.yml` |
-| A privacy policy page | To do | Required URL for the listing (§ 4) |
-| Workflow job | To do | § 8.2, or PR 79's `msix-store.yml` (§ 11) |
+| A privacy policy page | **Done** | Required URL for the listing (§ 4) |
+| Workflow job | **Done**, not yet run | `microsoft-store` job in `release.yml` (§ 8.2) |
 | `README.md` § Install, Windows section | To do | Store link once published; the zip-on-`PATH` vs. alias note (§ 7) |
 
 Per the repo rules, a new document owner row belongs in `ARCHITECTURE.md`

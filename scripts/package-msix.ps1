@@ -21,6 +21,11 @@ $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^v?(\d+)\.(\d+)\.(\d+)$') { throw "version '$Version' is not vMAJOR.MINOR.PATCH (pre-release tags are not submitted)" }
 $msixVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
 
+# Absolute paths: Get-PeMachine reads through .NET, which resolves a relative
+# path against the process directory, not PowerShell's current location.
+if ($X64Exe) { $X64Exe = (Resolve-Path $X64Exe).Path }
+if ($Arm64Exe) { $Arm64Exe = (Resolve-Path $Arm64Exe).Path }
+
 $root = Split-Path $PSScriptRoot -Parent
 $tmpl = Join-Path $root 'packaging\windows\AppxManifest.xml.in'
 $assets = Join-Path $root 'packaging\windows\Assets'

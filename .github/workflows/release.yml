@@ -621,3 +621,146 @@ jobs:
 
           [ "${fail}" -eq 0 ] || exit 1
           echo "apt repository verified: origin/${branch} carries gossms ${VERSION} for amd64 and arm64."
+
+  microsoft-store:
+    name: Submit to the Microsoft Store
+    runs-on: windows-latest
+    needs: release
+    # A real stable tag only: a pre-release (v1.2.0-rc1) has no four-part MSIX
+    # version and must never reach the Store, and a fork has no credentials.
+    if: >-
+      github.ref_type == 'tag' &&
+      github.repository == 'radix29/gossms' &&
+      !contains(github.ref_name, '-') && !contains(github.ref_name, '+')
+    # The environment holds the Entra secrets and MSSTORE_AUTO_PUBLISH, and its
+    # required reviewers make every release wait for approval before this job
+    # starts (docs/release/windows_store.md § 8.1).
+    environment: microsoft-store
+    # Partner Center allows one pending submission per product; two tags
+    # pushed close together must not race for it.
+    concurrency:
+      group: microsoft-store-submission
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      # The tag's own tree, for scripts/package-msix.ps1 and the manifest
+      # template — the binaries come from the release, not from a build here.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download and verify the Windows release archives
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Package the published, checksummed zips — as the homebrew and apt
+          # jobs do — so the Store ships byte-identical binaries to GitHub's.
+          New-Item -ItemType Directory dl | Out-Null
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir dl `
+            --pattern checksums.txt --pattern "gossms_$($env:TAG)_windows_*.zip"
+          if ($LASTEXITCODE) { throw 'release download failed' }
+
+          $sums = @{}
+          foreach ($line in Get-Content dl/checksums.txt) {
+            $hash, $name = $line -split '\s+\*?', 2
+            $sums[$name] = $hash
+          }
+          foreach ($arch in 'amd64', 'arm64') {
+            $zip = "gossms_$($env:TAG)_windows_$arch.zip"
+            $want = $sums[$zip]
+            if (-not $want) { throw "no checksum for $zip in checksums.txt" }
+            $got = (Get-FileHash "dl/$zip" -Algorithm SHA256).Hash
+            if ($got -ne $want) { throw "$zip checksum mismatch: $got, expected $want" }
+            Expand-Archive "dl/$zip" -DestinationPath "dl/$arch"
+          }
+
+          # The zip build carries the tag in -ldflags; a mismatch means the
+          # wrong archive, and the Store would show one version and run another.
+          $exe = "dl/amd64/gossms_$($env:TAG)_windows_amd64/gossms.exe"
+          $out = (& $exe --version) -join "`n"
+          if ($LASTEXITCODE -or $out -notmatch [regex]::Escape($env:TAG)) {
+            throw "gossms.exe --version does not report $($env:TAG):`n$out"
+          }
+          $out
+
+      - name: Pack the MSIX bundle
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\package-msix.ps1 -Version $env:TAG -OutDir dist `
+            -X64Exe "dl/amd64/gossms_$($env:TAG)_windows_amd64/gossms.exe" `
+            -Arm64Exe "dl/arm64/gossms_$($env:TAG)_windows_arm64/gossms.exe"
+
+          # msstore publish documents .msix and .msixupload input only. An
+          # .msixupload is a zip holding the bundle (what Visual Studio
+          # produces), so wrap it rather than rely on undocumented
+          # .msixbundle handling.
+          Compress-Archive dist/gossms.msixbundle dist/gossms.zip
+          Move-Item dist/gossms.zip dist/gossms.msixupload
+
+      # Kept on every run, whether or not it is submitted: the exact upload,
+      # for a manual Partner Center submission if the CLI step fails.
+      - name: Keep the upload as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: msix-store-${{ github.ref_name }}
+          path: dist/gossms.msixupload
+          if-no-files-found: error
+          retention-days: 14
+
+      # MSSTORE_AUTO_PUBLISH (an environment variable, so read here and not
+      # in the job's `if`, which is evaluated before the environment loads):
+      #   true  — submit for certification;
+      #   draft — upload as a draft submission to review and Submit by hand;
+      #   anything else — package only.
+      - name: Install the Microsoft Store CLI
+        if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
+        # Formerly microsoft/setup-msstore-cli (GitHub redirects); v1.4.
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.4
+
+      - name: Submit the update
+        if: vars.MSSTORE_AUTO_PUBLISH == 'true' || vars.MSSTORE_AUTO_PUBLISH == 'draft'
+        env:
+          MODE: ${{ vars.MSSTORE_AUTO_PUBLISH }}
+          TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($n in 'TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET', 'SELLER_ID') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($n))) {
+              throw "the microsoft-store environment is missing secret for $n"
+            }
+          }
+          $extra = @()
+          if ($env:MODE -eq 'draft') { $extra += '--noCommit' }
+          # Output suppressed on the credential call: the CLI can echo what it
+          # was given. Credentials are reset afterwards whatever happens.
+          try {
+            msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
+              --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET *> $null
+            if ($LASTEXITCODE) { throw 'msstore reconfigure failed (output suppressed)' }
+            # pathOrUrl is the folder holding the upload; --inputFile names it
+            # exactly, so the CLI never goes looking for a project to build.
+            $dist = (Resolve-Path dist).Path
+            msstore publish $dist --inputFile (Join-Path $dist gossms.msixupload) `
+              --appId $env:MSSTORE_PRODUCT_ID @extra
+            if ($LASTEXITCODE) {
+              throw 'msstore publish failed; check Partner Center for a pending submission'
+            }
+          } finally {
+            msstore reconfigure --reset *> $null
+          }
+          # Green means submitted, not published: certification is reported
+          # only in Partner Center (and by email).
+          "Store submission created ($env:MODE) for $env:GITHUB_REF_NAME; check certification in Partner Center." >> $env:GITHUB_STEP_SUMMARY
