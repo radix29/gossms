@@ -32,6 +32,9 @@ func (v *XEventViewer) Draw(s tcell.Screen) {
 	// next cell overpainting this one's tail.
 	v.refreshToolLabels()
 	v.layoutTools()
+	if v.profiler {
+		drawPanelTitle(s, v.rect, connectionHeader(v.app, v.host), v.active, false, false)
+	}
 	v.drawToolbar(s)
 	v.grid.Draw(s)
 	v.splitter.Draw(s)

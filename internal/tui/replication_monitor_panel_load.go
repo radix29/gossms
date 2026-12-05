@@ -376,6 +376,9 @@ func (p *ReplicationMonitorPanel) Refresh() {
 				return
 			}
 			p.busy = false
+			if err == nil {
+				p.updated = time.Now()
+			}
 			p.applySnapshot(snap, err)
 		})
 	})
@@ -416,7 +419,6 @@ func (p *ReplicationMonitorPanel) applySnapshot(snap rmSnapshot, err error) {
 		return
 	}
 	p.snap = snap
-	p.updated = time.Now()
 	if snap.note != "" {
 		p.pubsGrid.SetData([]string{"Replication Monitor"}, [][]string{{snap.note}})
 		// The note is a sentence, not a value: the default cell cap clips it to its first
