@@ -103,7 +103,7 @@ func FabricColumnInterval(interval time.Duration, buckets, columns int) time.Dur
 	return interval * time.Duration(buckets) / time.Duration(columns)
 }
 
-func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
+func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView, headerStyle ...tcell.Style) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -115,12 +115,17 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
 	style := theme.StyleChartSectionText()
 	valueStyle := theme.StyleChartSection().Bold(true)
 	core.FillRect(s, r, ' ', style)
-	dashboard.DrawMonitorHeader(s, r, header)
+	dashboard.DrawMonitorHeader(s, r, header, headerStyle...)
 	textWidth := max(r.W-2-v.HeaderRight, 0)
 	if status != "" {
 		row := core.Rect{X: r.X, Y: r.Y + min(r.H-1, FabricHeaderHeight-1), W: r.W, H: 1}
+		statusStyle := style.Bold(true)
+		if row.Y == r.Y && len(headerStyle) > 0 {
+			style = headerStyle[0]
+			statusStyle = style
+		}
 		core.FillRect(s, row, ' ', style)
-		core.DrawTextClipped(s, row.X+1, row.Y, textWidth, style.Bold(true), status)
+		core.DrawTextClipped(s, row.X+1, row.Y, textWidth, statusStyle, status)
 	} else {
 		period := "N/A"
 		if len(v.Times) > 0 {

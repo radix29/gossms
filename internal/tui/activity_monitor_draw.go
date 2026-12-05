@@ -17,6 +17,10 @@ import (
 // Draw renders the shared heading when present, controls and active tab.
 func (am *ActivityMonitor) Draw(s tcell.Screen) {
 	core.FillRect(s, am.rect, ' ', theme.StylePanel())
+	titleStyle := theme.StyleTitleInactive()
+	if am.active {
+		titleStyle = theme.StyleTitleActive()
+	}
 	if am.tab.fabricTab() {
 		chrome := am.rect
 		chrome.H = min(chrome.H, am.tabRect.Bottom()-chrome.Y)
@@ -33,7 +37,7 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		if am.fabric.Loading != nil && am.fabric.HeaderRect.H == fabricui.FabricHeaderHeight {
 			v.Header.Status = "Loading" + widgets.SpinnerDots3.Frame(time.Since(am.fabric.LoadingAt))
 		}
-		fabricui.DrawFabricHeader(s, am.fabric.HeaderRect, v)
+		fabricui.DrawFabricHeader(s, am.fabric.HeaderRect, v, titleStyle)
 		am.fabric.DrawControls(s)
 	} else {
 		r := am.rect
@@ -43,7 +47,7 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		if am.initialLoading() {
 			h.SampleTime = "Refreshing" + widgets.SpinnerDots3.Frame(time.Since(am.loadingAt))
 		}
-		dashboard.DrawMonitorHeader(s, r, h)
+		dashboard.DrawMonitorHeader(s, r, h, titleStyle)
 	}
 	am.refreshTools.DrawWithStyle(s, am.refreshRect, theme.StyleChartSectionText(), nil, false)
 	am.drawTabBar(s)

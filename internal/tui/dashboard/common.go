@@ -39,7 +39,7 @@ const (
 )
 
 // DrawMonitorHeader draws the shared, fixed server/refresh-time row.
-func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header) {
+func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
 	r.H = min(r.H, 1)
 	if h.Version != "" {
 		h.Instance += " (" + h.Version + ")"
@@ -51,7 +51,10 @@ func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header) {
 	if !h.SampleAt.IsZero() {
 		h.SampleTime = h.SampleAt.Local().Format("15:04:05 -07:00")
 	}
-	DrawHeader(s, r, h, theme.StyleChartSectionText(), theme.StyleChartSection().Bold(true))
+	if len(override) == 0 {
+		override = []tcell.Style{theme.StyleChartSectionText(), theme.StyleChartSection().Bold(true)}
+	}
+	DrawHeader(s, r, h, override...)
 }
 
 // DrawHeader draws the identification strip at the top of a dashboard:

@@ -15,6 +15,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -48,6 +49,50 @@ func amKey(am *ActivityMonitor, k tcell.Key) bool {
 
 func amRune(am *ActivityMonitor, r rune) bool {
 	return am.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+}
+
+func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	native := newTestActivityMonitor(130, 30)
+	fabric := newFabricActivityMonitor(t)
+	defer native.Close()
+	defer fabric.Close()
+	at := time.Date(2026, 12, 5, 12, 34, 56, 0, time.UTC)
+	native.act.sampleAt = at
+	fabric.fabric.sampleAt = at
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, am := range []*ActivityMonitor{native, fabric} {
+			for _, tab := range am.visibleTabs() {
+				am.setTab(tab)
+				for _, width := range []int{12, 130} {
+					am.SetBounds(3, 2, width, 30)
+					var heading, secondRow string
+					for _, active := range []bool{false, true, false} {
+						am.SetActive(active)
+						c := core.NewBuffer(width+6, 34)
+						am.Draw(c)
+						want := core.NewBuffer(width+6, 34)
+						layout.DrawTitleBar(want, am.rect, "", active, "")
+						for x := am.rect.X; x < am.rect.Right(); x++ {
+							_, gotStyle, _ := c.Get(x, am.rect.Y)
+							_, wantStyle, _ := want.Get(x, am.rect.Y)
+							if gotStyle != wantStyle {
+								t.Fatalf("%s width %d active %v: title style at %d = %v, want %v",
+									amTabLabels[tab], width, active, x, gotStyle, wantStyle)
+							}
+						}
+						if heading == "" {
+							heading, secondRow = c.Row(am.rect.Y), c.Row(am.rect.Y+1)
+						} else if c.Row(am.rect.Y) != heading || c.Row(am.rect.Y+1) != secondRow {
+							t.Fatal("focus changed the heading text or the next row")
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 func TestActivityMonitorNativeHeadingPrecedesTabsWithoutFabricControls(t *testing.T) {
