@@ -89,6 +89,37 @@ func TestFabricHeaderLabelsAndValuesUseSharedChromeStyles(t *testing.T) {
 	}
 }
 
+func TestFabricHeaderTitleStyleChangesOnlyFirstRow(t *testing.T) {
+	v := testFabricView(3)
+	v.Header.SampleTime, v.Header.Paused = "12:34:56", true
+	for _, status := range []string{"", "Pool: permission denied"} {
+		v.Header.Status = status
+		for _, height := range []int{0, 1, FabricHeaderHeight} {
+			for _, titleStyle := range []tcell.Style{theme.StyleTitleInactive(), theme.StyleTitleActive()} {
+				before, after := core.NewBuffer(160, height), core.NewBuffer(160, height)
+				DrawFabricHeader(before, before.Rect(), v)
+				DrawFabricHeader(after, after.Rect(), v, titleStyle)
+				if !slices.Equal(before.Rows(), after.Rows()) {
+					t.Fatal("the title style changed the header text")
+				}
+				for y := range height {
+					for x := range 160 {
+						_, got, _ := after.Get(x, y)
+						_, want, _ := before.Get(x, y)
+						if y == 0 {
+							want = titleStyle
+						}
+						if got != want {
+							t.Fatalf("status %q height %d: style at %d,%d = %v, want %v",
+								status, height, x, y, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestFabricHeaderRefreshTimeLabelRequiresSampleTime(t *testing.T) {
 	for _, paused := range []bool{false, true} {
 		for _, sample := range []string{"", "12:34:56"} {

@@ -447,7 +447,11 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				c := core.NewBuffer(width+6, 34)
 				c.Fill('!', theme.StylePanel())
 				am.Draw(c)
-				if _, style, _ := c.Get(am.fabric.HeaderRect.X+1, am.fabric.HeaderRect.Y); style != theme.StyleChartSection().Bold(true) {
+				titleStyle := theme.StyleTitleInactive()
+				if am.active {
+					titleStyle = theme.StyleTitleActive()
+				}
+				if _, style, _ := c.Get(am.fabric.HeaderRect.X+1, am.fabric.HeaderRect.Y); style != titleStyle {
 					t.Fatal("Fabric server name does not use emphasis matched to its shared background")
 				}
 				bar := am.tabBar()
@@ -466,8 +470,12 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 						if am.refreshTools.CellAt(x, y) >= 0 {
 							continue
 						}
-						if _, style, _ := c.Get(x, y); style.GetBackground() != barStyle.GetBackground() {
-							t.Fatal("metadata, shared controls and blank separator must share one background")
+						want := barStyle
+						if y == am.fabric.HeaderRect.Y {
+							want = titleStyle
+						}
+						if _, style, _ := c.Get(x, y); style.GetBackground() != want.GetBackground() {
+							t.Fatal("the title row must use its panel style; lower chrome must keep the shared background")
 						}
 					}
 					if am.fabric.PoolRect.H == 1 {
