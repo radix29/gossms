@@ -127,7 +127,7 @@ func loadExtendedEventsChildren(l loaderCtx, node *explorerNode) ([]*explorerNod
 // loadEventSessionsChildren lists every event session of the folder's scope,
 // the ones SQL Server creates for itself (system_health and its siblings)
 // included, as SSMS lists them. Running or stopped is IsEnabled, which
-// nodeIcon draws.
+// the projected row or nodeIcon draws.
 func loadEventSessionsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	scope := xeScopeOf(node.data)
 	return listChildren(func() ([]*gosmo.EventSession, error) { return scope.list(l.ctx, l.sc) },

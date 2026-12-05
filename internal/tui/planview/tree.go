@@ -35,6 +35,8 @@ type treeRow struct {
 	continuation []bool
 }
 
+var treePrefixLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
+
 // treeState holds the Tree tab's view state: flattened rows, scroll, collapsed
 // operators.
 type treeState struct {
@@ -203,21 +205,27 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 	if r.H <= 0 {
 		return
 	}
+	rows := v.treeSt.rows[min(v.treeSt.scroll, len(v.treeSt.rows)):]
+	rows = rows[:min(len(rows), r.H)]
 	// The live column sits left of the scrollbar column, when there is one.
 	textW, liveX := r.W, 0
 	if v.liveOn && r.W >= liveTreeMinW {
-		liveX = r.Right() - liveTreeColW
+		usableW := r.W
 		if len(v.treeSt.rows) > r.H {
-			liveX--
+			usableW--
 		}
+		liveX = r.X + usableW - liveTreeColW
 		textW = liveX - r.X - 1
-	}
-	for row := range r.H {
-		idx := v.treeSt.scroll + row
-		if idx >= len(v.treeSt.rows) {
-			break
+		for _, tr := range rows {
+			start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
+			op := tr.node.DisplayOp()
+			if core.ClippedTextWidth(op, usableW-start-width) > max(0, textW-start-width) {
+				textW, liveX = usableW, 0
+				break
+			}
 		}
-		tr := v.treeSt.rows[idx]
+	}
+	for row, tr := range rows {
 		y := r.Y + row
 		style := bg
 		switch {
@@ -247,30 +255,13 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 }
 
 // treeRowText builds one row: ancestor continuation bars, the node's connector,
-// a chevron (operators with children), name, cost%, and status/parallelism icons.
+// name, cost%, and status/parallelism icons.
 func (v *PlanView) treeRowText(tr treeRow) string {
 	var sb strings.Builder
-	for _, cont := range tr.continuation {
-		if cont {
-			sb.WriteString("│ ")
-		} else {
-			sb.WriteString("  ")
-		}
-	}
-	if tr.depth > 0 {
-		if tr.lastSib {
-			sb.WriteString("└─ ")
-		} else {
-			sb.WriteString("├─ ")
-		}
-	}
-	if len(tr.node.Children) > 0 {
-		if v.treeSt.collapsed[tr.node.ID] {
-			sb.WriteString("▶ ")
-		} else {
-			sb.WriteString("▼ ")
-		}
-	}
+	core.AppendTreePrefix(&sb, core.TreePrefixRow{
+		Depth: tr.depth, LastSibling: tr.lastSib,
+		Continuation: tr.continuation,
+	}, treePrefixLayout)
 	sb.WriteString(tr.node.DisplayOp())
 	if tr.node.LogicalOp != "" && tr.node.LogicalOp != tr.node.PhysicalOp {
 		sb.WriteString(" (")

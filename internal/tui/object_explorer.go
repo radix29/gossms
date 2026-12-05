@@ -82,10 +82,11 @@ type ObjectExplorer struct {
 // NewObjectExplorer creates the object explorer panel.
 func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe := &ObjectExplorer{app: app, view: controls.NewTreeView()}
+	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
 	oe.tree.Row = oe.row
 	oe.tree.Placeholder = func(*explorerNode) controls.TreeNode {
-		return controls.TreeNode{Label: "Loading...", Icon: nodeIcon(nodeData{Type: NodeLoading}, oe.app.cfg.IconStyle, false)}
+		return controls.TreeNode{Label: "Loading...", Icon: oe.icon(nodeData{Type: NodeLoading}, false)}
 	}
 	oe.tree.Load = app.loadChildren
 	oe.tree.Same = sameObject
@@ -153,7 +154,27 @@ func (oe *ObjectExplorer) AddRoot(label string, sc *db.ServerConn) *explorerNode
 
 // rebuild projects the tree into the TreeView and puts the selection back
 // (controls.TreeModel.Rebuild): after anything that changes what a row shows.
-func (oe *ObjectExplorer) rebuild() { oe.tree.Rebuild() }
+func (oe *ObjectExplorer) rebuild() {
+	oe.tree.RebuildWithConnectedBranches(oe.connectedBranches())
+}
+
+func (oe *ObjectExplorer) connectedBranches() bool {
+	return oe.app.cfg.Theme == config.ThemeMC || oe.app.cfg.Theme == config.ThemeMCRetro
+}
+
+func isFixedExplorerFolder(t NodeType) bool {
+	// Schema groups carry a named schema's glyph, not a fixed folder label.
+	return isContainerNode(t) && t != NodeSchemaGroup
+}
+
+func (oe *ObjectExplorer) icon(data nodeData, expanded bool) rune {
+	style := oe.app.cfg.IconStyle
+	if oe.connectedBranches() && style != config.IconStyleEmoji &&
+		(style != config.IconStyleSymbols || isFixedExplorerFolder(data.Type)) {
+		return 0
+	}
+	return nodeIcon(data, style, expanded)
+}
 
 // ExpandNode expands n and fetches its children if not loaded: the path a click
 // on the expander glyph takes. connect uses it to open a new server node as SSMS
@@ -508,14 +529,28 @@ func (oe *ObjectExplorer) row(n *explorerNode, depth int) controls.TreeNode {
 		label += " (filtered)"
 	}
 	style := oe.app.cfg.IconStyle
-	icon := nodeIcon(n.data, style, n.Expanded)
+	hasKids := hasChildren(n.data.Type)
+	mc := oe.connectedBranches()
+	icon := oe.icon(n.data, n.Expanded)
+	if mc && depth == 0 && n.data.Type == NodeServer {
+		label = "/ " + label
+		icon = 0
+	} else if mc && (style == config.IconStyleSymbols || style == config.IconStylePortable) {
+		if (style == config.IconStyleSymbols && isFixedExplorerFolder(n.data.Type)) ||
+			(style == config.IconStylePortable && hasKids) {
+			label = "/" + label
+		}
+		if style == config.IconStylePortable && n.data.Type == NodeEventSession && !n.data.IsEnabled {
+			label += " (Stopped)"
+		}
+	}
 	return controls.TreeNode{
 		Label:    label,
 		Icon:     icon,
 		IconText: nodeIconText(icon, style),
 		Dim:      n.data.dimmed(),
 		Emphasis: current,
-		HasKids:  hasChildren(n.data.Type),
+		HasKids:  hasKids,
 	}
 }
 
