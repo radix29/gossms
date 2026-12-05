@@ -10,8 +10,7 @@ import (
 
 // The toolbar cells, in order.
 const (
-	rmToolRefresh = iota
-	rmToolAuto
+	rmToolAuto = iota
 	rmToolHistory
 	rmToolErrors
 )
@@ -19,20 +18,18 @@ const (
 // buildTools makes the toolbar cells. Labels carry the selection, so they are
 // refreshed every draw (refreshToolLabels).
 func (p *ReplicationMonitorPanel) buildTools() {
+	// A Refresh already running is simply grey; the selectors stay live.
+	p.refreshTools.Cells = []controls.ToolCell{{Label: "Refresh", Action: p.Refresh}}
+	p.refreshTools.Disabled = func(int) bool { return p.busy }
 	p.tools.Cells = []controls.ToolCell{
-		rmToolRefresh: {Action: p.Refresh},
 		rmToolAuto:    {Action: p.showRateMenu},
 		rmToolHistory: {Action: p.showWindowMenu},
 		rmToolErrors:  {Action: p.toggleErrorsOnly},
 	}
-	// No Reason or Status: the one withheld cell is a Refresh already running,
-	// whose grey speaks for itself.
-	p.tools.Disabled = p.toolDisabled
 	p.refreshToolLabels()
 }
 
 func (p *ReplicationMonitorPanel) refreshToolLabels() {
-	p.tools.Cells[rmToolRefresh].Label = "Refresh (F5)"
 	p.tools.Cells[rmToolAuto].Label = "Auto refresh: " + rmRates[p.rateIdx].label + " ▾"
 	p.tools.Cells[rmToolHistory].Label = "History: " + rmWindows[p.windowIdx].label + " ▾"
 	if p.errorsOnly {
@@ -43,12 +40,10 @@ func (p *ReplicationMonitorPanel) refreshToolLabels() {
 	p.tools.Cells[rmToolErrors].Selected = p.errorsOnly
 }
 
-// toolDisabled is the one gate the row has: Refresh while a read is out. The
-// selectors stay live; a choice made mid-read takes effect on the next.
-func (p *ReplicationMonitorPanel) toolDisabled(i int) bool { return i == rmToolRefresh && p.busy }
-
 func (p *ReplicationMonitorPanel) layoutTools() {
 	p.toolEnd = p.tools.Layout(p.toolRect, "")
+	p.refreshRect = panelRefreshRect(p.rect, true)
+	p.refreshTools.Cells[0].Rect = p.refreshRect
 }
 
 // popMenuAt shows items under tool cell i (i < 0: More), or at the panel's
@@ -96,6 +91,9 @@ func (p *ReplicationMonitorPanel) toggleErrorsOnly() {
 func (p *ReplicationMonitorPanel) Draw(s tcell.Screen) {
 	p.refreshToolLabels()
 	p.layoutTools()
+	h := connectionHeader(p.app, p.conn)
+	h.SampleAt = p.updated
+	drawPanelTitle(s, p.rect, h, p.active, !p.refreshRect.IsZero(), p.busy)
 	p.drawToolRow(s)
 	for _, sp := range p.splits {
 		sp.Draw(s)
@@ -111,8 +109,7 @@ func (p *ReplicationMonitorPanel) Draw(s tcell.Screen) {
 	}
 }
 
-// drawToolRow paints the toolbar, dimming Refresh while a read is out: the
-// row's gate, which RunCell refuses on. More is never dimmed.
+// drawToolRow paints the selectors below the connection header.
 func (p *ReplicationMonitorPanel) drawToolRow(s tcell.Screen) {
 	p.tools.Draw(s, p.toolRect, nil, false)
 }

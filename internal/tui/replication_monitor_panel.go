@@ -111,7 +111,7 @@ type ReplicationMonitorPanel struct {
 	sessions  []rmSessionRow
 	actions   []rmActionRow
 
-	// updated is when snap was read, shown on the toolbar row.
+	// updated is when snap was read, shown in the connection header.
 	updated time.Time
 
 	// want* are the selection the panel was asked to open on (a publication node's
@@ -126,9 +126,11 @@ type ReplicationMonitorPanel struct {
 	// sessions | actions.
 	splits [3]*layout.Splitter
 
-	tools    controls.ToolRow
-	toolRect core.Rect
-	toolEnd  int
+	tools        controls.ToolRow
+	toolRect     core.Rect
+	toolEnd      int
+	refreshTools controls.ToolRow
+	refreshRect  core.Rect
 
 	focus rmFocus
 
@@ -214,9 +216,6 @@ func NewReplicationMonitorPanel(app *App, sc *db.ServerConn) *ReplicationMonitor
 
 // Title returns the panel's tab title (Panel interface).
 func (p *ReplicationMonitorPanel) Title() string {
-	if p.conn != nil && p.conn.Opts.Server != "" {
-		return "Replication Monitor — " + p.conn.Opts.Server
-	}
 	return "Replication Monitor"
 }
 
@@ -251,21 +250,21 @@ func (p *ReplicationMonitorPanel) focusedGrid() *controls.DataGrid { return p.gr
 // Close stops the timer and every read (layout.Disposable).
 func (p *ReplicationMonitorPanel) Close() {
 	p.ticker.Abandon()
-	p.snapRead.Cancel()
-	p.sessionRead.Cancel()
-	p.actionRead.Cancel()
+	p.snapRead.Abandon()
+	p.sessionRead.Abandon()
+	p.actionRead.Abandon()
 }
 
-// SetBounds positions the panel: the toolbar row, then the four grids either side
+// SetBounds positions the panel: the connection header, toolbar, then the four grids either side
 // of the three splitters.
 func (p *ReplicationMonitorPanel) SetBounds(x, y, w, h int) {
 	p.rect = core.Rect{X: x, Y: y, W: w, H: h}
 	p.toolRect = core.Rect{}
-	if h >= 1 {
-		p.toolRect = core.Rect{X: x, Y: y, W: w, H: 1}
+	if h >= 2 {
+		p.toolRect = core.Rect{X: x, Y: y + 1, W: w, H: 1}
 	}
 	p.layoutTools()
-	p.splits[0].SetBounds(x, y+1, w, h-1)
+	p.splits[0].SetBounds(x, y+2, w, max(0, h-2))
 	p.layoutChildren()
 }
 

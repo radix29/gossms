@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -298,6 +299,136 @@ func TestReplicationMonitorNoteWidthDoesNotOutliveTheNote(t *testing.T) {
 }
 
 func fmtNoAccess(db string) string { return strings.Replace(rmNoAccessNote, "%s", db, 1) }
+
+func TestReplicationMonitorRefreshRereadsProceduresAndAdvancesTime(t *testing.T) {
+	a := newTestApp()
+	sc, inst := newGConn(t)
+	p := NewReplicationMonitorPanel(a, sc)
+	defer p.Close()
+	p.SetBounds(3, 2, 160, 48)
+	p.wantPubDB, p.wantPub = "salesdb", "zeta_pub"
+	p.updated = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	procedures := []string{
+		"sp_replmonitorhelppublication", "sp_replmonitorhelpsubscription",
+		"sp_MSenum_snapshot", "sp_MSenum_logreader", "sp_MSenum_distribution", "sp_MSenum_merge",
+		"sp_MSenum_distribution_s ", "sp_MSenum_distribution_sd ", "sp_MSget_repl_error",
+	}
+	for _, trigger := range []string{"mouse", "F5", "timer"} {
+		message := "fresh actions from " + trigger
+		sessionCols := []string{"runstatus", "start_time", "time", "comments", "action_count"}
+		actionCols := []string{"runstatus", "time", "comments", "error_id"}
+		inst.Rescript(slices.Concat(rmInfo(), []fakeResponse{rmCanMonitor(),
+			{match: "sp_MSenum_distribution_s ", cols: len(sessionCols), colNames: sessionCols,
+				rows: [][]driver.Value{{int64(6), "20261007 20:45:56.920", "20261007 20:47:12.140", message, int64(1)}}},
+			{match: "sp_MSenum_distribution_sd ", cols: len(actionCols), colNames: actionCols,
+				rows: [][]driver.Value{{int64(6), "20261007 20:47:12.140", message, int64(9)}}},
+			{match: "sp_MSget_repl_error", arg: "9", cols: 9, rows: [][]driver.Value{
+				{int64(1), "MSSQL_ENG", "208", message, "20261007 20:47:12.193", int64(1), false, nil, int64(0)},
+			}},
+		}, rmMonitorResponses()))
+		before := make([]int, len(procedures))
+		for i, proc := range procedures {
+			before[i] = len(inst.Reads(proc))
+		}
+		previous, started := p.updated, time.Now()
+		switch trigger {
+		case "mouse":
+			r := p.refreshRect
+			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
+			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
+			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
+		case "F5":
+			p.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+		case "timer":
+			_, tok := p.ticker.Begin(context.Background())
+			p.onTick(tok)
+		}
+		if !p.busy || !p.updated.Equal(previous) {
+			t.Fatalf("%s: Refresh must start a read without advancing time before its result", trigger)
+		}
+		r := p.refreshRect
+		p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
+		p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
+		p.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0)) // refused while busy
+		drainUntil(t, a, func() bool {
+			return !p.busy && len(p.actions) == 1 && p.actions[0].a.Message == message
+		}, "refreshed replication actions")
+		if p.updated.Before(started) || !p.updated.After(previous) {
+			t.Fatalf("%s: successful snapshot did not advance Refresh time", trigger)
+		}
+		if len(p.sessions) != 1 || p.sessions[0].s.LastAction != message ||
+			!strings.Contains(p.actions[0].errText, message) {
+			t.Fatalf("%s: sessions or error details retained old data", trigger)
+		}
+		for i, proc := range procedures {
+			if len(inst.Reads(proc)) <= before[i] {
+				t.Errorf("%s did not reread %s", trigger, proc)
+			}
+		}
+		if n := len(inst.Reads(procedures[0])) - before[0]; n != 1 {
+			t.Fatalf("%s: snapshot ran %d times, want exactly once", trigger, n)
+		}
+	}
+}
+
+func TestReplicationMonitorRefreshTimeRequiresSuccessfulRead(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t, fakeResponse{match: replDistributorRead, err: errors.New("read failed")})
+	p := NewReplicationMonitorPanel(a, sc)
+	defer p.Close()
+	p.SetBounds(0, 0, 160, 48)
+	previous := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	p.updated = previous
+	p.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+	drainUntil(t, a, func() bool { return !p.busy }, "failed replication read")
+	if !p.updated.Equal(previous) {
+		t.Fatal("a failed SQL read advanced Refresh time")
+	}
+	p.conn = nil
+	p.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+	if !p.updated.Equal(previous) || p.snap.note != "Not connected" {
+		t.Fatal("a disconnected Refresh advanced time without reading any procedures")
+	}
+}
+
+func TestReplicationMonitorCloseDropsQueuedRefresh(t *testing.T) {
+	for phase, name := range []string{"snapshot", "sessions", "actions"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newTestApp()
+				sc, inst := newGConn(t, slices.Concat(rmInfo(), []fakeResponse{rmCanMonitor(),
+					{match: "sp_MSenum_distribution_s ", cols: 3, colNames: []string{"runstatus", "start_time", "time"},
+						rows: [][]driver.Value{{int64(6), "20261007 20:45:56.920", "20261007 20:47:12.140"}}},
+					{match: "sp_MSenum_distribution_sd ", cols: 3, colNames: []string{"runstatus", "time", "comments"},
+						rows: [][]driver.Value{{int64(6), "20261007 20:47:12.140", "fresh action"}}},
+				}, rmMonitorResponses())...)
+				p := NewReplicationMonitorPanel(a, sc)
+				p.SetBounds(0, 0, 160, 48)
+				p.wantPubDB, p.wantPub = "salesdb", "zeta_pub"
+				p.updated = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+				p.Refresh()
+				synctest.Wait()
+				for range phase {
+					a.drainPending()
+					synctest.Wait()
+				}
+				if a.wake.Pending() == 0 {
+					t.Fatal("setup: no completed read queued")
+				}
+				previous, reads := p.updated, inst.QueryCount()
+				sessions, actions := len(p.sessions), len(p.actions)
+				p.Close()
+				a.drainPending()
+				synctest.Wait()
+				a.drainPending()
+				if !p.updated.Equal(previous) || inst.QueryCount() != reads ||
+					len(p.sessions) != sessions || len(p.actions) != actions {
+					t.Fatal("a queued result updated a closed panel or launched another SQL read")
+				}
+			})
+		})
+	}
+}
 
 // TestReplicationPaneReadPanicClearsReading: a session or action read that
 // panicked left "Reading…" on its pane for good (safego, no repair). The

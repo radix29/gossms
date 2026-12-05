@@ -115,6 +115,10 @@ func (v *XEventViewer) HandleMouse(ev *tcell.EventMouse) bool {
 	if !v.rect.Contains(mx, my) {
 		return false
 	}
+	if v.profiler && ev.Buttons() == tcell.Button1 && my == v.rect.Y {
+		v.dragZone.Arm(ev, xZoneToolbar)
+		return true
+	}
 	if d, ok := core.LineWheel(ev, v.detailRect); ok {
 		v.scrollDetails(d)
 		return true
