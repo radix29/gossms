@@ -38,13 +38,18 @@ const (
 	sampleHeaderH       = 2
 )
 
+// ConnectionTitle formats the profile/server and edition for panel headers.
+func ConnectionTitle(h Header) string {
+	if h.Version != "" {
+		return h.Instance + " (" + h.Version + ")"
+	}
+	return h.Instance
+}
+
 // DrawMonitorHeader draws the shared, fixed server/refresh-time row.
 func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
 	r.H = min(r.H, 1)
-	if h.Version != "" {
-		h.Instance += " (" + h.Version + ")"
-		h.Version = ""
-	}
+	h.Instance, h.Version = ConnectionTitle(h), ""
 	h.SampleTimeLabel = "Refresh time"
 	h.Status = ""
 	h.Resolution = ""

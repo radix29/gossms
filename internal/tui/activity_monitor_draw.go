@@ -2,7 +2,6 @@ package tui
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -17,39 +16,22 @@ import (
 // Draw renders the shared heading when present, controls and active tab.
 func (am *ActivityMonitor) Draw(s tcell.Screen) {
 	core.FillRect(s, am.rect, ' ', theme.StylePanel())
-	titleStyle := theme.StyleTitleInactive()
-	if am.active {
-		titleStyle = theme.StyleTitleActive()
-	}
 	if am.tab.fabricTab() {
+		am.layoutTools()
 		chrome := am.rect
 		chrome.H = min(chrome.H, am.tabRect.Bottom()-chrome.Y)
 		core.FillRect(s, chrome, ' ', theme.StyleChartSectionText())
-		v := am.fabricHeader()
-		v.HeaderRight = am.refreshRect.W
-		if strings.Contains(am.collectionText(), v.Header.Status) {
-			v.Header.Status = ""
-		}
-		if snap := am.fabric.Snapshot; snap != nil && len(snap.Times) > 0 {
-			v.Times = []time.Time{snap.Times[0].Local(), snap.Times[len(snap.Times)-1].Local()}
-			v.Interval = snap.Window.Interval
-		}
-		if am.fabric.Loading != nil && am.fabric.HeaderRect.H == fabricui.FabricHeaderHeight {
-			v.Header.Status = "Loading" + widgets.SpinnerDots3.Frame(time.Since(am.fabric.LoadingAt))
-		}
-		fabricui.DrawFabricHeader(s, am.fabric.HeaderRect, v, titleStyle)
 		am.fabric.DrawControls(s)
 	} else {
 		r := am.rect
 		r.H = min(r.H, 2)
 		core.FillRect(s, r, ' ', theme.StyleChartSectionText())
-		h := am.header()
-		if am.initialLoading() {
-			h.SampleTime = "Refreshing" + widgets.SpinnerDots3.Frame(time.Since(am.loadingAt))
-		}
-		dashboard.DrawMonitorHeader(s, r, h, titleStyle)
 	}
-	am.refreshTools.DrawWithStyle(s, am.refreshRect, theme.StyleChartSectionText(), nil, false)
+	h := am.header()
+	if am.initialLoading() {
+		h.SampleTime = "Refreshing" + widgets.SpinnerDots3.Frame(time.Since(am.loadingAt))
+	}
+	drawPanelTitle(s, am.rect, h, am.active, !am.refreshRect.IsZero(), am.refreshTools.Cells[0].Disabled)
 	am.drawTabBar(s)
 	am.drawToolbar(s)
 	if am.tab.canvasTab() {

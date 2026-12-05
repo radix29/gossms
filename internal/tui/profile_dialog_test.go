@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
+	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -34,6 +35,14 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 		config.Connection{Server: "older", User: "sa"},
 		config.Connection{Server: "newer", User: "sa"},
 	)
+	d.app.setScreen(&eventQScreen{Screen: tuikittest.NewScreen(120, 40), q: make(chan tcell.Event, 32)})
+	root := &explorerNode{label: "older", data: nodeData{
+		Type: NodeServer, conn: &dbconn.ServerConn{Opts: config.Connection{Server: "older", User: "sa"}},
+	}}
+	node := &explorerNode{label: "Tables", explorerItem: explorerItem{Parent: root}, data: nodeData{Type: NodeTables}}
+	d.app.detailBrowser = NewDetailBrowser("Object Explorer Details")
+	d.app.detailBrowser.cache[node] = &detailResult{cols: []string{"Name"}}
+	d.app.detailBrowser.ShowNodeDetails(d.app, node)
 	// Row 1 is "older" (History is most recent first): not the first row, so a
 	// dialog ignoring the selection fails.
 	pd := openProfile(t, d, 1)
@@ -72,6 +81,10 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 	if got.MaxAllow != config.AllowRead {
 		t.Errorf("ceiling %q, want read", got.MaxAllow)
 	}
+	if d.app.detailBrowser.title != "dev — Tables" ||
+		d.app.detailBrowser.Title() != "Object Explorer Details" {
+		t.Fatal("renaming a profile must update the shown object's connection heading, not its tab")
+	}
 	// History shows the name first and keeps the highlight on the entry.
 	if i := d.history.Selected(); d.historyConns[i].Server != "older" {
 		t.Errorf("highlight moved to %q", d.historyConns[i].Server)
@@ -84,6 +97,38 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 	if p, err := config.Load().ProfileByName("dev"); err != nil || p.Server != "older" {
 		t.Errorf("not saved: %+v, %v", p, err)
 	}
+}
+
+func TestConnectDeleteProfileRetitlesShownDetailsWithoutReload(t *testing.T) {
+	scratchConfigHome(t)
+	conn := config.Connection{Server: "sql.example.com", User: "sa"}
+	d := twoPaneConnectDialog(t, conn)
+	d.app.setScreen(&eventQScreen{Screen: tuikittest.NewScreen(120, 40), q: make(chan tcell.Event, 32)})
+	if err := d.app.cfg.SetProfile(conn.GeneratedName(), "Daily", config.AllowRead); err != nil {
+		t.Fatal(err)
+	}
+	d.reloadHistory()
+	root := &explorerNode{label: conn.Server, data: nodeData{Type: NodeServer, conn: &dbconn.ServerConn{Opts: conn}}}
+	node := &explorerNode{label: "Tables", explorerItem: explorerItem{Parent: root}, data: nodeData{Type: NodeTables}}
+	db := NewDetailBrowser("Object Explorer Details")
+	d.app.detailBrowser = db
+	result := &detailResult{cols: []string{"Name"}}
+	db.cache[node] = result
+	db.ShowNodeDetails(d.app, node)
+	grid := db.grid
+	if db.title != "Daily — Tables" {
+		t.Fatal("fixture did not use its saved profile")
+	}
+	d.history.SetSelected(0)
+	d.deleteSelectedHistory()
+	answerConfirm(t, d.app, false)
+	if db.title != "sql.example.com — Tables" || db.Title() != "Object Explorer Details" {
+		t.Fatalf("deleted profile left a stale caption: %q", db.title)
+	}
+	if db.grid != grid || db.cache[node] != result || db.currentNode != node {
+		t.Fatal("profile deletion must only retitle, not reload the current details")
+	}
+	savesInFlight.Wait()
 }
 
 func TestConnectProfileRefusesBadAndDuplicateNames(t *testing.T) {

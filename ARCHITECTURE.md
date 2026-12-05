@@ -451,6 +451,7 @@ gossms/
 │       ├── plan_compare_open.go      # Compare Showplan's entry points: the open plans, Compare Showplan... (a .sqlplan), Compare with ▸, the plan right-click menu
 │       │
 │       │  ── Detail Browser ──
+│       ├── panel_title.go               # shared title labels and padded, theme-highlighted Refresh button for Detail Browser and Activity Monitor
 │       ├── detail_browser.go            # Detail Browser, implements layout.Panel
 │       ├── detail_browser_runs.go       # the fetch lifecycle (detailRuns over latest, per-node pending tokens), the per-node-type dispatch and fetchNodeDetails
 │       ├── detail_browser_backfill.go   # bounded per-row backfill fan-out shared by the folder loaders below

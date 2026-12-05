@@ -657,12 +657,8 @@ func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
 	am.toolRect = core.Rect{X: x, Y: y + 3, W: w, H: min(max(h-3, 0), 1)}
 	am.contentRect = core.Rect{X: x, Y: y + 4, W: w, H: max(h-4, 0)}
 	if am.tab.fabricTab() {
-		am.fabric.HeaderRect = core.Rect{X: x, Y: y, W: w, H: min(h, fabricui.FabricHeaderHeight)}
-		tabY := y + fabricui.FabricHeaderHeight + 1
-		am.tabRect = core.Rect{X: x, Y: tabY, W: w, H: min(max(y+h-tabY, 0), 1)}
-		am.toolRect = core.Rect{X: x, Y: tabY + 1, W: w, H: min(max(y+h-tabY-1, 0), 1)}
-		top := fabricui.FabricHeaderHeight + 4
-		am.contentRect = core.Rect{X: x, Y: y + top, W: w, H: max(h-top, 0)}
+		am.fabric.HeaderRect = core.Rect{X: x, Y: y, W: w, H: min(h, 1)}
+		am.contentRect = core.Rect{X: x, Y: y + 5, W: w, H: max(h-5, 0)}
 	}
 
 	// Scrollbars are always present: bars appearing on overflow change the

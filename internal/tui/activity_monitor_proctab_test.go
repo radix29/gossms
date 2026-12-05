@@ -148,7 +148,7 @@ func TestActivityMonitorBusyProcedureGatesBothRefreshPaths(t *testing.T) {
 	calls := 0
 	am.refreshTools.Cells[0].Action = func() { calls++ }
 	click := func() {
-		x, y := am.rect.Right()-3, am.rect.Y+1
+		x, y := am.rect.Right()-3, am.rect.Y
 		am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 		am.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 	}
@@ -222,7 +222,7 @@ func TestActivityMonitorProcTabInstallButtonGating(t *testing.T) {
 			if !strings.Contains(toolbar(), "Install in master") {
 				t.Error("the toolbar offered no Install in master button")
 			}
-			if strings.Contains(amRender(am, 100, 30)[am.rect.Y+1], "Refresh") {
+			if strings.Contains(amRender(am, 100, 30)[am.rect.Y], refreshButtonLabel) {
 				t.Error("an unread procedure already offers the Refresh button")
 			}
 			am.procTab().applyResult(&query.Result{})
