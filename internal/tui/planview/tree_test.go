@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -191,6 +192,88 @@ func TestTree_DefaultSelectionIsRoot(t *testing.T) {
 	}
 	if len(v.treeSt.rows) != 12 {
 		t.Fatalf("len(treeSt.rows) = %d, want 12 (fully expanded)", len(v.treeSt.rows))
+	}
+}
+
+func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		depth        int
+		last         bool
+		continuation []bool
+		branch       bool
+		collapsed    bool
+		prefix       string
+	}{
+		{"root leaf", 0, true, nil, false, false, ""},
+		{"root collapsed", 0, true, nil, true, true, ""},
+		{"root expanded", 0, true, nil, true, false, ""},
+		{"child leaf", 1, false, nil, false, false, "├─ "},
+		{"last child", 1, true, nil, false, false, "└─ "},
+		{"child collapsed", 1, false, nil, true, true, "├─ "},
+		{"child expanded", 1, true, nil, true, false, "└─ "},
+		{"grandchild leaf", 2, true, []bool{true}, false, false, "│  └─ "},
+		{"grandchild expanded", 2, false, []bool{false}, true, false, "   ├─ "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := New()
+			n := &showplan.Node{ID: 9000, PhysicalOp: "Op"}
+			if c.branch {
+				n.Children = []*showplan.Node{{ID: 9001}}
+			}
+			v.treeSt.collapsed[n.ID] = c.collapsed
+			row := treeRow{node: n, depth: c.depth, lastSib: c.last, continuation: c.continuation}
+			if got, want := v.treeRowText(row), c.prefix+"Op (0%)"; got != want {
+				t.Fatalf("row = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestLiveTreeKeepsDeepOperatorVisible(t *testing.T) {
+	v := newTreeTabView(t)
+	v.liveOn = true
+	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 2}
+	v.treeSt.rows = []treeRow{
+		{node: &showplan.Node{ID: 9002, PhysicalOp: "Shallow"}},
+		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 7},
+		{node: &showplan.Node{ID: 9001, PhysicalOp: "Other"}},
+	}
+	s := tuikittest.NewScreen(60, 10)
+	v.drawTreePane(s)
+	if _, _, found := s.Find("DeepScan"); !found {
+		t.Fatalf("live column hid operator name\n%s", s.Snapshot())
+	}
+	v.treeSt.rows[1].depth = 17
+	v.drawTreePane(s)
+	liveX := v.treePaneRect.Right() - liveTreeColW - 1
+	if s.RuneAt(liveX, v.treePaneRect.Y) != '—' {
+		t.Fatalf("unreachable operator name unnecessarily hid live metrics\n%s", s.Snapshot())
+	}
+	v.treeSt.rows[1].depth = 16
+	v.drawTreePane(s)
+	if s.RuneAt(v.treePaneRect.Right()-2, v.treePaneRect.Y+1) != 'D' {
+		t.Fatalf("last usable column did not reveal operator text\n%s", s.Snapshot())
+	}
+	v.treeSt.rows[1].node.PhysicalOp = "\u754cScan"
+	v.drawTreePane(s)
+	if s.RuneAt(liveX, v.treePaneRect.Y) != '—' {
+		t.Fatalf("clipped wide operator unnecessarily hid live metrics\n%s", s.Snapshot())
+	}
+	v.treePaneRect.W++
+	v.drawTreePane(s)
+	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y+1) != '\u754c' {
+		t.Fatalf("complete wide operator grapheme was not revealed\n%s", s.Snapshot())
+	}
+	v.treeSt.scroll = 1
+	v.drawTreePane(s)
+	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y) != '\u754c' {
+		t.Fatalf("scrolled viewport did not keep the same prefix geometry\n%s", s.Snapshot())
+	}
+	v.treeSt.scroll = len(v.treeSt.rows) + 1
+	v.drawTreePane(s)
+	if s.RuneAt(v.treePaneRect.X, v.treePaneRect.Y) != ' ' {
+		t.Fatalf("out-of-range scroll left stale row text\n%s", s.Snapshot())
 	}
 }
 

@@ -8,6 +8,16 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Share tree-prefix rendering, not input policies.** Object Explorer's MC
+  themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
+  align under parent content with three-column levels and no root prefix.
+  OE hit areas follow `PrefixColumns`; Plan shares only rendering and keeps
+  row-based hit-testing. Distinct click/Enter policies remain.
+  OE's `/Name` decoration is projected in Row, never stored in explorerNode.label.
+  MC profile roots use `/ Profile (server)` without an icon in every icon style;
+  child connectors remain beneath the root's `/`, not the following space.
+  MC Symbols keeps `/` on fixed folders and glyphs on objects, including schema
+  groups; Portable keeps `/` on expandable rows without icons.
 - **Read colours from `theme.Active()` (or a `theme.Style*()` call) at draw
   time, never once at construction** — Options switches the palette live
   (Dark/Light/mc/mc - retro), and a style captured earlier keeps the old theme. The editor

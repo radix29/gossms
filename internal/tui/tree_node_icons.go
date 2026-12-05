@@ -96,9 +96,9 @@ func publicationIcon(t gosmo.PublicationType, style config.IconStyle) rune {
 }
 
 // stoppedEventSessionIcon returns the glyph substituted for a NodeEventSession
-// that is not running — the hollow twin of the running one. The label says nothing about the state, as SSMS's
-// doesn't: a session list is mostly stopped sessions, and a suffix on each
-// would crowd out the names.
+// that is not running — the hollow twin of the running one. With visible icons,
+// labels omit the state, as SSMS's do: mostly stopped sessions would crowd the
+// names with suffixes. The projected row supplies the cue in MC Portable.
 func stoppedEventSessionIcon(style config.IconStyle) rune {
 	if style == config.IconStyleEmoji {
 		return '⏹'
@@ -172,7 +172,7 @@ func objectIconPortable(t NodeType) rune {
 // dimmed reports whether the node is an enable-able object that is currently
 // off, which the tree draws in the muted foreground (TreeNode.Dim). It is an
 // allowlist because IsEnabled is false for every type that never sets it. A
-// stopped event session is not here: its hollow glyph already says so. A
+// stopped event session is not here: its hollow glyph or MC suffix says so. A
 // database (or snapshot) not ONLINE keeps its own glyph and is dimmed instead,
 // as a disabled job is — OFFLINE, RESTORING, RECOVERING alike, since none can
 // be browsed.

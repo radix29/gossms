@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -8,9 +10,237 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestExplorerConnectedBranchesAppearance(t *testing.T) {
+	for _, color := range config.AllColorThemes() {
+		for _, style := range config.AllIconStyles() {
+			t.Run(fmt.Sprintf("%v/%v", color, style), func(t *testing.T) {
+				st := newSelectionTree(t)
+				a := st.a
+				a.cfg.Theme, a.cfg.IconStyle = color, style
+				mc := color == config.ThemeMC || color == config.ThemeMCRetro
+				wantRoot := "testsrv"
+				if mc {
+					wantRoot = "/ testsrv"
+				}
+				if row := a.explorer.row(st.root, 0); row.Label != wantRoot {
+					t.Fatalf("unsaved root label = %q, want %q", row.Label, wantRoot)
+				}
+				a.cfg.AddOrUpdate(st.sc.Opts)
+				if err := a.cfg.SetProfile(st.sc.Opts.GeneratedName(), "Daily", config.AllowRead); err != nil {
+					t.Fatal(err)
+				}
+				st.logins.data.Filter = nameFilter("a")
+				a.explorer.tree.Load = func(*explorerNode) { t.Fatal("appearance started a load") }
+				id := st.root.ID()
+				a.explorer.rebuild()
+				s := tuikittest.NewScreen(40, 30)
+				a.explorer.Draw(s)
+				for _, c := range []struct {
+					node  *explorerNode
+					depth int
+				}{{st.root, 0}, {st.security, 1}, {st.logins, 2}, {st.alice, 3}} {
+					n := c.node
+					label := n.label
+					if n == st.root {
+						label = "Daily (" + label + ")"
+					}
+					if n == st.logins {
+						label += " (filtered)"
+					}
+					hasKids := hasChildren(n.data.Type)
+					if mc && n == st.root {
+						label = "/ " + label
+					} else if mc && ((style == config.IconStyleSymbols && isContainerNode(n.data.Type)) ||
+						(style == config.IconStylePortable && hasKids)) {
+						label = "/" + label
+					}
+					row := a.explorer.row(n, c.depth)
+					if row.Label != label {
+						t.Fatalf("projected label = %q, want %q", row.Label, label)
+					}
+					icon := nodeIcon(n.data, style, n.Expanded)
+					if mc && (n == st.root || style == config.IconStyleNone || style == config.IconStylePortable ||
+						(style == config.IconStyleSymbols && isContainerNode(n.data.Type))) {
+						icon = 0
+					}
+					if row.Icon != icon || row.IconText != nodeIconText(icon, style) {
+						t.Fatalf("wrong icon projection: %+v", row)
+					}
+					x := 1 + c.depth*2 + 4
+					if mc {
+						x = 1 + c.depth*3
+					}
+					if row.IconText != "" {
+						x += core.DisplayWidth(row.IconText) + 1
+					} else if icon != 0 {
+						x += core.RuneWidth(icon) + 1
+					}
+					gx, gy, found := s.Find(label)
+					if !found || gx != x {
+						t.Fatalf("label %q at %d, want %d\n%s", label, gx, x, s.Snapshot())
+					}
+					if c.depth == 0 && !mc {
+						marker := '-'
+						markerX := 2
+						if got := s.RuneAt(markerX, gy); got != marker {
+							t.Fatalf("root marker = %q, want %q\n%s", got, marker, s.Snapshot())
+						}
+					}
+					if mc && c.depth > 0 {
+						stem := 1 + (c.depth-1)*3
+						if r := s.RuneAt(stem, gy); r != '├' && r != '└' {
+							t.Fatalf("connector is not beneath parent content\n%s", s.Snapshot())
+						}
+					}
+				}
+				placeholder := a.explorer.tree.Placeholder(st.logins)
+				wantIcon := nodeIcon(nodeData{Type: NodeLoading}, style, false)
+				if mc && (style == config.IconStyleNone || style == config.IconStylePortable) {
+					wantIcon = 0
+				}
+				if placeholder.Icon != wantIcon || placeholder.IconText != "" {
+					t.Fatalf("placeholder icon policy differs: %+v", placeholder)
+				}
+				if st.root.ID() != id || a.explorer.Selected() != st.root ||
+					!st.root.Expanded || !st.security.Expanded || !st.logins.Expanded ||
+					st.root.label != "testsrv" || st.logins.label != "Logins" ||
+					st.alice.label != "alice" || len(st.selects) != 0 {
+					t.Fatal("appearance changed source labels, IDs, expansion or selection")
+				}
+				if mc {
+					st.root.Expanded = false
+					a.explorer.rebuild()
+					a.explorer.Draw(s)
+					x, y, found := s.Find("/ Daily (testsrv)")
+					if !found || x != 1 || y != 1 || st.root.label != "testsrv" ||
+						st.root.ID() != id || len(st.selects) != 0 {
+						t.Fatalf("collapsed root lost its slash-space profile label\n%s", s.Snapshot())
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestExplorerStoppedEventSessionProjection(t *testing.T) {
+	for _, color := range config.AllColorThemes() {
+		for _, style := range config.AllIconStyles() {
+			t.Run(fmt.Sprintf("%v/%v", color, style), func(t *testing.T) {
+				a := newTestApp()
+				a.cfg.Theme, a.cfg.IconStyle = color, style
+				n := &explorerNode{label: "capture", data: nodeData{
+					Type: NodeEventSession, Name: "capture", IsEnabled: true,
+				}}
+				running := a.explorer.row(n, 1)
+				n.data.IsEnabled = false
+				stopped := a.explorer.row(n, 1)
+				wantRunning, wantStopped := "capture", "capture"
+				if (color == config.ThemeMC || color == config.ThemeMCRetro) && style == config.IconStylePortable {
+					wantRunning, wantStopped = "/capture", "/capture (Stopped)"
+				}
+				if running.Label != wantRunning || stopped.Label != wantStopped {
+					t.Fatalf("running=%q stopped=%q, want %q and %q",
+						running.Label, stopped.Label, wantRunning, wantStopped)
+				}
+				if stopped.Dim || running.HasKids != stopped.HasKids ||
+					n.label != "capture" || n.data.Name != "capture" {
+					t.Fatal("status projection changed dimming, structure or source names")
+				}
+				if (color == config.ThemeMC || color == config.ThemeMCRetro) && style == config.IconStyleSymbols &&
+					(running.Icon != '✦' || stopped.Icon != '✧') {
+					t.Fatal("Symbols lost the running/stopped session glyphs")
+				}
+			})
+		}
+	}
+}
+
+func TestExplorerMCSymbolsKeepOnlyFixedFoldersSlashed(t *testing.T) {
+	for _, color := range []config.ColorTheme{config.ThemeMC, config.ThemeMCRetro} {
+		for _, style := range []config.IconStyle{config.IconStyleSymbols, config.IconStylePortable} {
+			t.Run(fmt.Sprintf("%v/%v", color, style), func(t *testing.T) {
+				st := newSelectionTree(t)
+				st.a.cfg.Theme, st.a.cfg.IconStyle = color, style
+				for _, c := range []struct {
+					label      string
+					data       nodeData
+					folder     bool
+					expandable bool
+					symbol     rune
+				}{
+					{"Databases", nodeData{Type: NodeDatabases}, true, true, 0},
+					{"System Databases", nodeData{Type: NodeSystemDatabases}, true, true, 0},
+					{"Tables", nodeData{Type: NodeTables}, true, true, 0},
+					{"SQL Server Agent", nodeData{Type: NodeAgentJobs}, true, true, 0},
+					{"appdb", nodeData{Type: NodeDatabase, DBName: "appdb", conn: st.sc}, false, true, '⛁'},
+					{"Orders", nodeData{Type: NodeTable}, false, true, '▦'},
+					{"alice", nodeData{Type: NodeLogin}, false, false, '⚿'},
+					{"dbo", nodeData{Type: NodeSchemaGroup}, false, true, '▧'},
+					{"id", nodeData{Type: NodeColumn, IsPrimaryKey: true}, false, false, '⚿'},
+				} {
+					n := &explorerNode{label: c.label, data: c.data}
+					for _, expanded := range []bool{false, true} {
+						n.Expanded = expanded
+						row := st.a.explorer.row(n, 1)
+						label, icon := c.label, c.symbol
+						if style == config.IconStylePortable {
+							icon = 0
+							if c.expandable {
+								label = "/" + label
+							}
+						} else if c.folder {
+							label = "/" + label
+						}
+						if row.Label != label || row.Icon != icon || row.IconText != "" ||
+							row.HasKids != c.expandable || n.label != c.label {
+							t.Fatalf("%s expanded=%t: row=%+v, want label=%q icon=%q",
+								c.label, expanded, row, label, icon)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestExplorerThemeRebuildPreservesHorizontalTail(t *testing.T) {
+	st := newSelectionTree(t)
+	a := st.a
+	a.cfg.Theme, a.cfg.IconStyle = config.ThemeMC, config.IconStylePortable
+	a.explorer.SetBounds(0, 0, 22, 12)
+	parent := st.root
+	for depth := 1; depth <= 6; depth++ {
+		n := &explorerNode{label: "short", data: nodeData{Type: NodeSecurity, conn: st.sc}}
+		if depth == 6 {
+			n.label = strings.Repeat("x", 39) + "Z"
+			n.data.Type = NodeColumn
+		}
+		parent.Expanded = true
+		a.explorer.SetChildren(parent, []*explorerNode{n})
+		parent = n
+	}
+	s := tuikittest.NewScreen(22, 12)
+	for _, color := range []config.ColorTheme{config.ThemeDark, config.ThemeMC} {
+		for range 20 {
+			a.explorer.HandleMouse(tcell.NewEventMouse(10, 7, tcell.WheelRight, tcell.ModNone))
+		}
+		a.explorer.Draw(s)
+		if s.RuneAt(20, 7) != 'Z' {
+			t.Fatalf("fixture did not reach horizontal tail\n%s", s.Snapshot())
+		}
+		a.cfg.Theme = color
+		a.explorer.rebuild()
+		a.explorer.Draw(s)
+		if s.RuneAt(20, 7) != 'Z' || a.explorer.Selected() != st.root || len(st.selects) != 0 {
+			t.Fatalf("theme rebuild discarded tail or changed selection\n%s", s.Snapshot())
+		}
+	}
+}
 
 func TestExplorerSelectionColorsAllModes(t *testing.T) {
 	saved := *theme.Active()
