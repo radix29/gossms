@@ -279,6 +279,8 @@ func TestExplorerSelectionColorsAllModes(t *testing.T) {
 					fg, bg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
 					if current {
 						fg, bg = tcell.NewRGBColor(255, 255, 0), tcell.NewRGBColor(0, 114, 191)
+					} else if color == config.ThemeMCRetro {
+						fg, bg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
 					}
 					for _, col := range []int{x, 52} {
 						st := s.StyleAt(col, y)

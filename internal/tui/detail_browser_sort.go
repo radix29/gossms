@@ -5,6 +5,7 @@ import (
 
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/theme"
 )
 
 // detail_browser_sort.go is the Object Explorer Details pane's column sort: a
@@ -34,6 +35,35 @@ type detailRows struct {
 	objs []nodeData
 }
 
+// detailRowSource keeps decoration out of loader data and object identity.
+type detailRowSource struct {
+	controls.SliceRowSource
+	cols []string
+	objs []nodeData
+}
+
+func (s detailRowSource) CellPrefix(row, col int) string {
+	prefix := theme.Active().GridFolderPrefix
+	if col != 0 {
+		return ""
+	}
+	if len(s.objs) == s.Len() {
+		if isFixedExplorerFolder(s.objs[row].Type) {
+			return prefix
+		}
+		return ""
+	}
+	cells := s.Row(row)
+	if isPropertyValueColumns(s.cols) && len(cells) > 1 && cells[1] == detailFolderValue {
+		for t, kind := range nodeKinds {
+			if isFixedExplorerFolder(NodeType(t)) && kind.name == cells[0] {
+				return prefix
+			}
+		}
+	}
+	return ""
+}
+
 // showRows installs a loader's rows, sorted by the order in force. Every path
 // that puts a result on screen goes through it, so a Refresh or a progressive
 // loader's first stage keeps the sort the user picked.
@@ -47,14 +77,15 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	db.reload = detailReload{}
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
 	sorted, sortedObjs, perm := db.sortedRows()
+	source := detailRowSource{SliceRowSource: sorted, cols: cols, objs: sortedObjs}
 	if reload.node == nil || reload.node != db.currentNode || !slices.Equal(reload.cols, cols) {
-		db.grid.SetData(cols, sorted)
+		db.grid.SetSource(cols, source)
 	} else {
-		db.grid.SetDataPreservingView(cols, sorted)
+		db.grid.SetSourcePreservingView(cols, source)
 		// On a miss (the row is gone) the cursor stays on its index.
 		for i := range sorted {
 			if detailRowIDOf(sorted, sortedObjs, i) == reload.id {
-				db.grid.SetSelectedCell(i, reload.col)
+				db.grid.SetCursorCell(i, reload.col)
 				break
 			}
 		}
@@ -101,7 +132,7 @@ func detailRowIDOf(rows [][]string, objs []nodeData, i int) detailRowID {
 // the refetch of the same node to restore; the zero value when nothing is
 // shown or the cursor is on no row.
 func (db *DetailBrowser) cursorForReload() detailReload {
-	row, col := db.grid.SelectedCell()
+	row, col := db.grid.CursorCell()
 	if db.base.cols == nil || row < 0 || row >= len(db.perm) {
 		return detailReload{}
 	}
@@ -186,7 +217,8 @@ func (db *DetailBrowser) resort() {
 		return
 	}
 	sorted, sortedObjs, perm := db.sortedRows()
-	db.grid.SetSourceReordered(db.base.cols, controls.SliceRowSource(sorted), db.perm, perm)
+	source := detailRowSource{SliceRowSource: sorted, cols: db.base.cols, objs: sortedObjs}
+	db.grid.SetSourceReordered(db.base.cols, source, db.perm, perm)
 	db.perm = perm
 	db.setRowObjects(sorted, sortedObjs)
 	db.grid.SetSortIndicator(db.sortColumn())

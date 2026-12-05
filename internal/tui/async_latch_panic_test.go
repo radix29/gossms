@@ -88,6 +88,8 @@ func TestDetailBrowserPanicRepairClearsTheLoadingLatch(t *testing.T) {
 	dbr := NewDetailBrowser("details")
 	node := &explorerNode{label: "n"}
 
+	dbr.currentNode = node
+	dbr.showRows([]string{"Name"}, [][]string{{"hidden"}}, []nodeData{{Type: NodeTable, Name: "hidden"}})
 	latestAt(&dbr.run.latest, 7)
 	dbr.run.pending[node] = 7
 	dbr.grid.SetStatus("Loading...")
@@ -107,6 +109,9 @@ func TestDetailBrowserPanicRepairClearsTheLoadingLatch(t *testing.T) {
 	}
 	if got := dbr.grid.Row(0)[0]; got != errDetailFetchPanicked.Error() {
 		t.Errorf("grid shows %q, want %q", got, errDetailFetchPanicked.Error())
+	}
+	if len(dbr.base.rows) != 0 || len(dbr.rowObjs) != 0 || len(dbr.selectedRowObjects()) != 0 {
+		t.Error("partial objects survived behind the panic error row")
 	}
 }
 

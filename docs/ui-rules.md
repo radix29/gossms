@@ -8,6 +8,46 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Databases Details keeps the tree's fixed folders.** Share
+  `databasesSubfolders`: System Databases requires a visible system/distributor
+  database; Database Snapshots is omitted on Azure engines. Determine folder
+  presence before filtering user databases. Folder rows have blank non-name
+  cells; size backfill queries only user databases and offsets every success,
+  failure and panic write past the folder rows.
+- **Details folder prefixes are display-only and palette-owned.**
+  `GridFolderPrefix` is `/` in MC Retro and empty in other built-ins; never
+  gate on the theme name. `detailRowSource` implements `CellPrefixSource` for
+  fixed folder types or marked Property/Value folder rows matching `nodeKinds`.
+  Object names, schema groups, cached rows, sorting, copy and drill identity stay
+  raw. Read the live prefix and refresh column widths when it changes.
+- **Details parent navigation is chrome, not data.** A palette's
+  `GridShowParentRow` replaces the separator only in grids with `OnParentClick`;
+  only MC Retro enables it by default. Details wires that callback and
+  `CanNavigateParent` once, reading the current live node at activation.
+  Select its actual `Parent` through TreeModel, letting normal selection update
+  Details; never prepend navigation into rows or fetch Details a second time.
+  Server-root, retired and disconnected clicks are inert. The grid owns the
+  parent press through synchronous and asynchronous source resets to release,
+  including release taken by an overlay.
+  Outer input owners call `ResetParentClickPair` for keys and fresh presses
+  consumed outside the grid. `ParentRowAt` shares the rendered hit area with
+  App, so inert root chrome does not steal Explorer focus.
+  Keyboard focus uses the same rendered-parent setting, not a theme-name gate:
+  plain Up from data row zero focuses the parent, Enter activates it, and Down
+  returns to the first data row. Parent focus reports no data selection, so
+  clipboard/value/object actions cannot use the remembered data cursor.
+  Same-view reload/reorder keeps chrome focus: restore its data position with
+  `SetCursorCell`, not `SetSelectedCell`. A new object/plain source replacement
+  still resets it.
+  An empty source automatically selects visible parent chrome, so Enter needs
+  no preceding Up; a newly shown populated view starts on its first data row.
+- **Details Enter shares child drill-down, not cell editing.** Let the grid
+  handle overlays and parent Enter first, then invoke `OnRowEnter` for a valid
+  data cursor. Require an installed row and a live same-tree node capable of
+  children before the existing `drillIntoRow`, independently of the parent-row
+  setting. Never use `OnActivateCell`: it makes the grid editable
+  and changes single-click/block-selection behavior. Enter on a property row
+  does not open Show Value; only double-click keeps that fallback.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
   align under parent content with three-column levels and no root prefix.
@@ -25,6 +65,11 @@ which owns them; the entries here say how goSSMS applies them.
   palette switch must also go through `applyColorTheme`
   (`options_dialog.go`), which resets the screen's default style and `Sync`s:
   cells drawn with no background (chart gutters) otherwise keep the old ground.
+  Grid/property-viewer column bars use `core.GridVerticalSeparatorRune()`, which
+  reads the live palette and falls back to ASCII for unset or invalid glyphs.
+  Current-line shading uses `StyleEditorCurrentLine`; inactive grid selections
+  use `StyleGridInactiveSelected`. Their separate background roles inherit
+  `GridRowAlt` only when unset; never read that row colour directly for highlights.
 - **Pick the foreground that belongs to the ground** — on `DialogBg` use the
   `Dialog*` foregrounds (`DialogText`, `DialogTextDim`, `DialogLine`,
   `DialogAccent`, `DialogError`, …), on `MenuBar` the `Menu*` ones, on
@@ -33,11 +78,14 @@ which owns them; the entries here say how goSSMS applies them.
   tree selection has its own pair, `StyleTreeSelected` or
   `StyleTreeCurrentSelected`), and a ground with its own text role uses it
   (`StatusBarText`, `ButtonActiveText`, `MenuSelectedText`, `EditorMatchText`,
-  `GridStatusText`, `AlertText`) — white on the mc
-  themes' cyan status bar, grid selection and focused button read 2.9:1. A new
-  `theme.Style*` function goes in `styleFuncs` (`contrast_test.go`) so
-  `TestEveryStyleMeetsTheContrastFloor` checks it in every palette; a list highlight on a
-  `MenuBar` ground is `StyleMenuSelected()`, not `StyleSelected()`. Dark and
+  `GridStatusText`, `AlertText`). Open-menu labels use `StyleMenuBarOpen`;
+  plain popup labels/shortcuts use `StylePopupMenu`/`StylePopupMenuShortcut`,
+  which inherit legacy menu roles when unset. Selected/disabled menu rows retain
+  their existing helpers. White on the mc themes' cyan status bar, grid selection
+  and focused button read 2.9:1. A new `theme.Style*` function goes in `styleFuncs`
+  (`contrast_test.go`) so `TestEveryStyleMeetsTheContrastFloor` checks it in every
+  palette; a list highlight on a `MenuBar` ground is `StyleMenuSelected()`, not
+  `StyleSelected()`. Dark and
   Light set each pair equal, so a mismatch only shows in the mc themes,
   where panels are blue, dialogs light grey and menus/selection cyan:
   `p.Text` on `DialogBg` is grey on grey, `StyleSelected` in a menu vanishes.

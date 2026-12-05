@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 // DetailBrowser shows details of the selected Object Explorer node — a Panel
@@ -26,6 +27,9 @@ type DetailBrowser struct {
 	// OnRefresh runs on a click of the title bar's refresh button — the same
 	// action as F5 / Edit > Refresh. Nil makes the button a no-op.
 	OnRefresh func()
+
+	// OnRowEnter opens the selected child after the grid declines plain Enter.
+	OnRowEnter func(row int) bool
 
 	// refreshRect is the title bar's refresh button, positioned by SetBounds;
 	// zero-width when the panel is too narrow to fit it.
@@ -82,8 +86,9 @@ type DetailBrowser struct {
 	// base is the list view on screen in its loader's order, and perm[i] the
 	// base index of grid row i: what a re-sort reorders and where the cursor's
 	// row went. Reset with rowObjs.
-	base detailRows
-	perm []int
+	base         detailRows
+	perm         []int
+	folderPrefix string
 
 	// reload is where the cursor was when the node on screen was refetched (a
 	// Refresh), restored by the first rows the refetch shows (showRows).
@@ -243,9 +248,7 @@ func (db *DetailBrowser) resetForNewNode() {
 // applyResult renders a completed (cached or freshly finished) result.
 func (db *DetailBrowser) applyResult(r *detailResult) {
 	if r.err != nil {
-		db.setRowObjects(nil, nil)
-		db.clearRows()
-		db.setCharts(nil)
+		db.resetForNewNode()
 		db.grid.SetError(displayError(r.err))
 		return
 	}
@@ -418,6 +421,10 @@ func (db *DetailBrowser) PurgeConn(sc *dbconn.ServerConn) {
 func (db *DetailBrowser) Draw(s tcell.Screen) {
 	drawPanelTitle(s, db.rect, dashboard.Header{Instance: db.title}, db.active, true, db.OnRefresh == nil)
 
+	if prefix := theme.Active().GridFolderPrefix; prefix != db.folderPrefix {
+		db.folderPrefix = prefix
+		db.grid.RefreshColumnWidths()
+	}
 	db.grid.Draw(s)
 	db.drawCharts(s)
 	db.drawChartTooltip(s)
@@ -426,15 +433,23 @@ func (db *DetailBrowser) Draw(s tcell.Screen) {
 	db.grid.DrawOverlay(s)
 }
 
-// HandleKey closes a pinned chart readout on Escape and otherwise delegates
-// to the data grid. Escape is claimed only while a box is showing: with none
-// it belongs to whatever the panel is inside.
+// HandleKey closes a pinned chart readout on Escape and gives the grid first
+// refusal before opening a selected child. Escape is claimed only while a box
+// is showing: with none it belongs to whatever the panel is inside.
 func (db *DetailBrowser) HandleKey(ev *tcell.EventKey) bool {
 	if ev.Key() == tcell.KeyEscape && db.tooltip != nil {
 		db.tooltip = nil
 		return true
 	}
-	return db.grid.HandleKey(ev)
+	if db.grid.HandleKey(ev) {
+		return true
+	}
+	if ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone && db.OnRowEnter != nil {
+		if row := db.grid.SelectedRow(); row >= 0 {
+			return db.OnRowEnter(row)
+		}
+	}
+	return false
 }
 
 // dbDragZone names what owns the current mouse gesture.
@@ -448,6 +463,10 @@ const (
 // OverlayActive implements layout.OverlayPanel: the grid's cell menu or Show
 // Value popup is open, so a press anywhere on screen reaches it first.
 func (db *DetailBrowser) OverlayActive() bool { return db.grid.OverlayActive() }
+
+func (db *DetailBrowser) inertParentAt(x, y int) bool {
+	return db.grid.ParentRowAt(x, y) && db.grid.CanNavigateParent != nil && !db.grid.CanNavigateParent()
+}
 
 // HandleMouse fires OnRefresh for a press on the title bar's refresh button,
 // pins or dismisses a chart readout for one on the strip, and delegates the
@@ -471,6 +490,9 @@ func (db *DetailBrowser) HandleMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	strip := db.chartsRect()
 	if ev.Buttons() == tcell.Button1 {
+		if db.tooltip != nil || strip.Contains(mx, my) || db.refreshRect.Contains(mx, my) {
+			db.grid.ResetParentClickPair()
+		}
 		switch {
 		case db.tooltip != nil:
 			// A showing box is dismissed by the next click wherever it lands, so one
@@ -519,6 +541,13 @@ func (db *DetailBrowser) FocusedClipboardTarget() core.ClipboardTarget {
 func (a *App) newDetailBrowser() *DetailBrowser {
 	db := NewDetailBrowser("Object Explorer Details")
 	db.OnRefresh = func() { db.RefreshCurrent(a) }
+	db.OnRowEnter = func(row int) bool { return a.enterDetailRow(db, row) }
+	db.grid.CanNavigateParent = func() bool { return a.detailParent(db) != nil }
+	db.grid.OnParentClick = func() {
+		if parent := a.detailParent(db); parent != nil {
+			a.explorer.tree.Select(parent)
+		}
+	}
 	// A double-click navigates into the row's child node, as in SSMS; a row
 	// standing for none shows the clicked cell's value (detail_browser_drill.go).
 	db.grid.OnRowDoubleClick = func(row int) {

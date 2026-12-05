@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/theme"
 )
 
 // sortTestPane shows a Tables-folder-shaped list on a fresh pane: rows in the
@@ -262,5 +263,52 @@ func TestDetailBrowserRefreshKeepsTheCursorOnItsRow(t *testing.T) {
 	db.ShowNodeDetails(a, other)
 	if row, _ := db.grid.SelectedCell(); row != 0 {
 		t.Errorf("cursor row = %d on another node, want 0", row)
+	}
+}
+
+func TestDetailBrowserRefreshKeepsViewWhileParentFocused(t *testing.T) {
+	a := newTestApp()
+	saved := *theme.Active()
+	theme.SetPalette(theme.MCRetro)
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	node, _ := newConnectedNode("Tables")
+	cols := []string{"Name", "Row Count"}
+	result := func(value string) *detailResult {
+		r := &detailResult{cols: cols}
+		for i := range 30 {
+			r.rows = append(r.rows, []string{strconv.Itoa(i), value})
+		}
+		return r
+	}
+	db := NewDetailBrowser("test")
+	db.grid.OnParentClick = func() {}
+	db.SetBounds(0, 0, 100, 10)
+	db.cache[node] = result("before")
+	db.ShowNodeDetails(a, node)
+	db.grid.SetColumnWidth(0, 27)
+	db.grid.SetColumnWidth(1, 19)
+	db.grid.SetSelectedCell(15, 1)
+	scroll := db.grid.ScrollRow()
+	if scroll == 0 {
+		t.Fatal("fixture did not scroll")
+	}
+	db.HandleMouse(tcell.NewEventMouse(1, 2, tcell.Button1, tcell.ModNone))
+	db.HandleMouse(tcell.NewEventMouse(1, 2, tcell.ButtonNone, tcell.ModNone))
+	if db.grid.SelectedRow() != -1 {
+		t.Fatal("fixture did not focus parent chrome")
+	}
+	db.RefreshCurrent(a)
+	db.applyResult(result("after"))
+	if db.grid.SelectedRow() != -1 {
+		t.Error("reload dropped parent chrome focus")
+	}
+	if r, c := db.grid.CursorCell(); r != 15 || c != 1 {
+		t.Errorf("reload lost remembered cursor: %d/%d, want 15/1", r, c)
+	}
+	if got := db.grid.ScrollRow(); got != scroll {
+		t.Errorf("reload scroll=%d, want %d", got, scroll)
+	}
+	if a, b := db.grid.ColumnWidth(0), db.grid.ColumnWidth(1); a != 27 || b != 19 {
+		t.Errorf("reload widths=%d/%d, want 27/19", a, b)
 	}
 }

@@ -151,6 +151,7 @@ func (db *DetailBrowser) panicRepair(node *explorerNode, seq int) func() {
 		if !db.run.Current(seq) {
 			return
 		}
+		db.resetForNewNode()
 		db.grid.SetError(errDetailFetchPanicked)
 	}
 }

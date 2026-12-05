@@ -22,7 +22,7 @@ func newTreeTabView(t *testing.T) *PlanView {
 	return v
 }
 
-func TestTreeSelectedNodeIsWhiteOnBlue(t *testing.T) {
+func TestTreeSelectedNodeColors(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
 	v := newTreeTabView(t)
@@ -45,6 +45,10 @@ func TestTreeSelectedNodeIsWhiteOnBlue(t *testing.T) {
 		} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				theme.SetPalette(p)
+				wantText, wantBg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
+				if name == "MCRetro" {
+					wantText, wantBg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
+				}
 				for _, focused := range []bool{false, true} {
 					v.SetActive(focused)
 					v.Draw(s)
@@ -57,9 +61,9 @@ func TestTreeSelectedNodeIsWhiteOnBlue(t *testing.T) {
 						}
 					}
 					st := s.StyleAt(x, y)
-					if st.GetForeground() != tcell.NewRGBColor(255, 255, 255) ||
-						st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
-						t.Fatalf("focused=%t: selected operator is not white on blue: %v", focused, st)
+					if st.GetForeground() != wantText ||
+						st.GetBackground() != wantBg {
+						t.Fatalf("focused=%t: selected operator colors = %v, want %v on %v", focused, st, wantText, wantBg)
 					}
 				}
 			})
