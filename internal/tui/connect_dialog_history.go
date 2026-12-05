@@ -45,6 +45,7 @@ func (d *ConnectDialog) deleteSelectedHistory() {
 			if !confirmed || !d.app.cfg.RemoveConnection(name) {
 				return
 			}
+			d.refreshConnectionTitles()
 			d.app.saveConfig(func(err error) {
 				if err != nil {
 					d.app.alertDialog().ShowAlert("Delete Connection",
@@ -86,9 +87,7 @@ func (d *ConnectDialog) profileSelectedHistory() {
 			}
 		})
 		d.reloadHistory()
-		// A connected server's Object Explorer root shows its profile name
-		// (ObjectExplorer.row); redraw it now, not on some later rebuild.
-		d.app.explorer.rebuild()
+		d.refreshConnectionTitles()
 		for j, c := range d.historyConns {
 			if c.GeneratedName() == key {
 				d.history.SetSelected(j)
@@ -97,6 +96,13 @@ func (d *ConnectDialog) profileSelectedHistory() {
 		}
 		return nil
 	})
+}
+
+func (d *ConnectDialog) refreshConnectionTitles() {
+	d.app.explorer.rebuild()
+	if db := d.app.detailBrowser; db != nil {
+		db.Retitle(d.app, db.currentNode)
+	}
 }
 
 // reloadHistory refills the History pane from the saved connections, most

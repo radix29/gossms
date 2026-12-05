@@ -8,19 +8,20 @@ import (
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
+	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/layout"
 )
 
 // DetailBrowser shows details of the selected Object Explorer node — a Panel
 // wrapping controls.DataGrid with a title bar and the SQL Server loading
 // logic.
 type DetailBrowser struct {
-	rect   core.Rect
-	title  string
-	grid   *controls.DataGrid
-	active bool
+	rect     core.Rect
+	title    string
+	tabTitle string
+	grid     *controls.DataGrid
+	active   bool
 
 	// OnRefresh runs on a click of the title bar's refresh button — the same
 	// action as F5 / Edit > Refresh. Nil makes the button a no-op.
@@ -116,23 +117,20 @@ func NewDetailBrowser(title string) *DetailBrowser {
 	// that runs RefreshColumnWidths.
 	grid.SetAutoAlign(listAutoAlign)
 	db := new(DetailBrowser{
-		title: title,
-		grid:  grid,
-		cache: make(map[*explorerNode]*detailResult),
-		sorts: make(map[nodeSortKey]detailSort),
-		run:   detailRuns{pending: make(map[*explorerNode]int)},
+		title:    title,
+		tabTitle: title,
+		grid:     grid,
+		cache:    make(map[*explorerNode]*detailResult),
+		sorts:    make(map[nodeSortKey]detailSort),
+		run:      detailRuns{pending: make(map[*explorerNode]int)},
 	})
 	// Here, not in App.newDetailBrowser: sorting is the pane's own, needing no app.
 	grid.OnHeaderClick = db.sortByColumn
 	return db
 }
 
-// Title returns the panel title (Panel interface).
-func (db *DetailBrowser) Title() string { return db.title }
-
-// refreshButtonLabel is drawn at the right end of the title bar and
-// clicking it runs OnRefresh.
-const refreshButtonLabel = "[⟳]"
+// Title returns the fixed tab label (Panel interface).
+func (db *DetailBrowser) Title() string { return db.tabTitle }
 
 // SetBounds positions the panel, reserving the first row for the title bar
 // and its right-aligned refresh button.
@@ -140,7 +138,7 @@ func (db *DetailBrowser) SetBounds(x, y, w, h int) {
 	db.rect = core.Rect{X: x, Y: y, W: w, H: h}
 	db.layout()
 
-	db.refreshRect = layout.TitleBarRightRect(db.rect, refreshButtonLabel)
+	db.refreshRect = panelRefreshRect(db.rect, true)
 }
 
 // SetActive marks this panel focused: the title bar's colour, and the grid's
@@ -294,17 +292,16 @@ func (db *DetailBrowser) Retitle(app *App, node *explorerNode) {
 	db.title = detailTitle(app, node)
 }
 
-// detailTitle names node in the pane's title; a server root saved under a
-// profile leads with the profile name, the login and version kept after it in
-// parentheses, as the tree root shows it.
+// detailTitle names the selected object after the shared connection caption.
 func detailTitle(app *App, node *explorerNode) string {
-	label := node.label
-	if node.Parent == nil && node.data.Type == NodeServer && node.data.conn != nil {
-		if profile := app.profileOf(node.data.conn.Opts); profile != "" {
-			label = profile + " (" + label + ")"
+	prefix := "Object Explorer Details"
+	if sc := resolveConn(node); sc != nil {
+		prefix = dashboard.ConnectionTitle(connectionHeader(app, sc))
+		if node.Parent == nil && node.data.Type == NodeServer {
+			return prefix
 		}
 	}
-	return fmt.Sprintf("Object Explorer Details — %s", label)
+	return fmt.Sprintf("%s — %s", prefix, node.label)
 }
 
 // Invalidate drops any cached detail data for node, so every Refresh action
@@ -419,7 +416,7 @@ func (db *DetailBrowser) PurgeConn(sc *dbconn.ServerConn) {
 
 // Draw renders the title bar and the data grid.
 func (db *DetailBrowser) Draw(s tcell.Screen) {
-	layout.DrawTitleBar(s, db.rect, db.title, db.active, refreshButtonLabel)
+	drawPanelTitle(s, db.rect, dashboard.Header{Instance: db.title}, db.active, true, db.OnRefresh == nil)
 
 	db.grid.Draw(s)
 	db.drawCharts(s)

@@ -183,7 +183,12 @@ func (am *ActivityMonitor) press(ev *tcell.EventMouse) bool {
 		return true
 	}
 	// Claimed either way, so a disabled control or gap swallows the press.
-	if am.refreshTools.Press(am.refreshRect, mx, my, am.app.contextMenu, am.rect) {
+	if am.refreshRect.Contains(mx, my) {
+		am.dragZone.Arm(ev, amZoneTools)
+		am.refreshTools.RunCell(0)
+		return true
+	}
+	if am.rect.Contains(mx, my) && my < am.rect.Y+2 {
 		am.dragZone.Arm(ev, amZoneTools)
 		return true
 	}

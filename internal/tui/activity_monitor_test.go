@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -76,6 +77,9 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 						want := core.NewBuffer(width+6, 34)
 						layout.DrawTitleBar(want, am.rect, "", active, "")
 						for x := am.rect.X; x < am.rect.Right(); x++ {
+							if am.refreshRect.Contains(x, am.rect.Y) {
+								continue
+							}
 							_, gotStyle, _ := c.Get(x, am.rect.Y)
 							_, wantStyle, _ := want.Get(x, am.rect.Y)
 							if gotStyle != wantStyle {
@@ -90,6 +94,47 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+func TestActivityMonitorRefreshIconAndSpacerAreSharedAcrossEngines(t *testing.T) {
+	native, fabric := newTestActivityMonitor(130, 30), newFabricActivityMonitor(t)
+	defer native.Close()
+	at := time.Date(2026, 12, 5, 12, 34, 56, 0, time.UTC)
+	for _, am := range []*ActivityMonitor{native, fabric} {
+		for _, f := range []*amFeed{&am.act, &am.td, &am.inst.amFeed, &am.fabric.amFeed} {
+			f.setSampleTime(at)
+			f.collecting = true
+		}
+		am.blk.sampleAt, am.sess.sampleAt = at, at
+		for _, tab := range am.visibleTabs() {
+			am.tab = tab
+			am.SetBounds(3, 2, 130, 30)
+			c := core.NewBuffer(136, 34)
+			am.Draw(c)
+			want := "Refresh time: " + at.Local().Format("15:04:05 -07:00") + " " + refreshButtonLabel + " "
+			if !strings.HasSuffix(c.Row(am.rect.Y), want+"   ") {
+				t.Fatalf("%s: want timestamp then title refresh icon, got %q", amTabLabels[tab], c.Row(am.rect.Y))
+			}
+			if am.refreshRect != layout.TitleBarRightRect(am.rect, refreshButtonLabel) ||
+				am.tabRect.Y != am.rect.Y+2 || am.toolRect.Y != am.tabRect.Y+1 {
+				t.Fatal("native and Fabric must share title, one spacer, tabs and toolbar geometry")
+			}
+			if strings.TrimSpace(c.Row(am.rect.Y+1)) != "" ||
+				amRowsContain(c.Rows(), "Period:") {
+				t.Fatal("the shared spacer must be empty, with no Period row")
+			}
+			calls := 0
+			am.refreshTools.Cells[0].Action = func() { calls++ }
+			for range 3 {
+				am.HandleMouse(tcell.NewEventMouse(am.refreshRect.X+1, am.refreshRect.Y, tcell.Button1, 0))
+			}
+			am.HandleMouse(tcell.NewEventMouse(am.refreshRect.X+1, am.refreshRect.Y, tcell.ButtonNone, 0))
+			amRune(am, 'r')
+			if calls != 2 {
+				t.Fatal("the icon must refresh once per click and retain the R shortcut")
 			}
 		}
 	}
@@ -117,15 +162,12 @@ func TestActivityMonitorNativeHeadingPrecedesTabsWithoutFabricControls(t *testin
 				}
 			}
 			if am.tabRect.Y != am.rect.Y+2 || am.toolRect.Y != am.tabRect.Y+1 {
-				t.Fatal("want heading, shared Refresh row, tabs, then per-tab controls")
+				t.Fatal("want heading, one empty spacer, tabs, then per-tab controls")
 			}
 			for x := am.rect.X; x < am.rect.Right(); x++ {
-				if am.refreshRect.Contains(x, am.rect.Y+1) {
-					continue
-				}
 				text, style, _ := c.Get(x, am.rect.Y+1)
 				if text != " " || style.GetBackground() != theme.Active().ChartSectionBg {
-					t.Fatal("the Refresh row must keep the heading background outside the button")
+					t.Fatal("the spacer must stay empty with the section background")
 				}
 			}
 			top := strings.Join(rows[am.rect.Y:am.tabRect.Y], "\n")
@@ -211,7 +253,7 @@ func TestActivityMonitorToolbarFollowsTheActiveTab(t *testing.T) {
 	am.sess.sampleAt = time.Now()
 	am.buildTools()
 	rows = amRender(am, 100, 30)
-	if strings.Contains(rows[am.toolRect.Y], "Refresh") || !strings.Contains(rows[am.rect.Y+1], "Refresh") {
+	if strings.Contains(rows[am.toolRect.Y], "Refresh") || !strings.Contains(rows[am.rect.Y], refreshButtonLabel) {
 		t.Fatal("Sessions must use the shared heading Refresh, not a local button")
 	}
 	if strings.Contains(rows[am.toolRect.Y], "Pause") || strings.Contains(rows[am.toolRect.Y], "Refresh rate:") {
@@ -266,15 +308,15 @@ func TestActivityMonitorSharedRefreshTargetsOnlyTheActiveFeed(t *testing.T) {
 			t.Fatalf("%s: Refresh key was not handled", amTabLabels[tab])
 		}
 		rows := amRender(am, 106, 34)
-		row := rows[am.rect.Y+1]
-		x := strings.Index(row, " Refresh ")
-		if x < 0 || !strings.HasSuffix(row[:am.rect.Right()], " Refresh ") {
-			t.Fatalf("%s: Refresh is not right-aligned on row two: %q", amTabLabels[tab], row)
+		row := rows[am.rect.Y]
+		x := am.refreshRect.X
+		if !strings.HasSuffix(string([]rune(row)[:am.rect.Right()]), refreshButtonLabel+" ") {
+			t.Fatalf("%s: Refresh icon is not right-aligned on the title row: %q", amTabLabels[tab], row)
 		}
 		for range 3 {
-			am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y+1, tcell.Button1, 0))
+			am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y, tcell.Button1, 0))
 		}
-		am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y+1, tcell.ButtonNone, 0))
+		am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y, tcell.ButtonNone, 0))
 		for i, f := range []*amFeed{&am.act, &am.td, &am.inst.amFeed} {
 			want := before[i]
 			if f == am.feed() {
@@ -293,7 +335,7 @@ func TestActivityMonitorSharedRefreshTargetsOnlyTheActiveFeed(t *testing.T) {
 				t.Fatal("Refresh remained in the lower toolbar")
 			}
 		}
-		for _, size := range [][2]int{{9, 30}, {100, 1}} {
+		for _, size := range [][2]int{{6, 30}, {100, 0}} {
 			am.SetBounds(0, 0, size[0], size[1])
 			if !am.refreshTools.Cells[0].Rect.IsZero() ||
 				am.HandleMouse(tcell.NewEventMouse(95, 1, tcell.Button1, 0)) {
@@ -533,6 +575,48 @@ func TestActivityMonitorHeldClickFiresOnce(t *testing.T) {
 	am.HandleMouse(tcell.NewEventMouse(4, am.tabRect.Y, tcell.ButtonNone, tcell.ModNone))
 	if _, held := am.dragZone.Owner(); held {
 		t.Error("the release didn't end the gesture")
+	}
+}
+
+func TestActivityMonitorChromeDragDoesNotActivateControls(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, spacer := range []bool{false, true} {
+			for _, target := range []string{"refresh", "tab"} {
+				t.Run(fmt.Sprintf("fabric=%v/spacer=%v/%s", fabric, spacer, target), func(t *testing.T) {
+					am := newTestActivityMonitor(140, 30)
+					if fabric {
+						am.Close()
+						am = newFabricActivityMonitor(t)
+						am.SetBounds(0, 0, 140, 30)
+					}
+					t.Cleanup(am.Close)
+					am.feed().sampleAt = time.Now()
+					am.layoutTools()
+					refreshes := 0
+					am.refreshTools.Cells[0].Disabled = false
+					am.refreshTools.Cells[0].Action = func() { refreshes++ }
+					x, y := am.rect.X+2, am.rect.Y
+					if spacer {
+						y++
+					}
+					am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+					before := am.tab
+					toX, toY := am.refreshRect.X+1, am.refreshRect.Y
+					if target == "tab" {
+						toX, toY = am.tabBar().Segments()[1][0].X+1, am.tabRect.Y
+					}
+					am.HandleMouse(tcell.NewEventMouse(toX, toY, tcell.Button1, tcell.ModNone))
+					if refreshes != 0 || am.tab != before {
+						t.Fatal("a drag starting on title/spacer activated a control")
+					}
+					am.HandleMouse(tcell.NewEventMouse(toX, toY, tcell.ButtonNone, tcell.ModNone))
+					amClick(am, toX, toY)
+					if target == "refresh" && refreshes != 1 || target == "tab" && am.tab == before {
+						t.Fatal("releasing a chrome drag must allow the next fresh control click")
+					}
+				})
+			}
+		}
 	}
 }
 

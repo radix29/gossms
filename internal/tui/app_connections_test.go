@@ -108,12 +108,12 @@ func TestExplorerRootShowsSavedProfile(t *testing.T) {
 			details := NewDetailBrowser("Details")
 			details.cache[root] = &detailResult{cols: []string{"Property", "Value"}}
 			details.ShowNodeDetails(a, root)
-			wantTitle := "Object Explorer Details \u2014 finance-prod (" + fullLabel + ")"
-			if got := details.Title(); got != wantTitle {
+			wantTitle := "finance-prod"
+			if got := details.title; got != wantTitle {
 				t.Errorf("Details title = %q, want the profile name %q", got, wantTitle)
 			}
 			details.Retitle(a, root)
-			if got := details.Title(); got != wantTitle {
+			if got := details.title; got != wantTitle {
 				t.Errorf("retitled Details = %q, want the profile name %q", got, wantTitle)
 			}
 			// A query window opened on another database of the profiled server

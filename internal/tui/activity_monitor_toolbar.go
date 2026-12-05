@@ -1,11 +1,8 @@
 package tui
 
 import (
-	"net/netip"
-	"strings"
 	"time"
 
-	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
@@ -134,23 +131,37 @@ func (am *ActivityMonitor) buildTools() {
 		}
 	}
 	am.layoutTools()
-	if history >= 0 {
-		am.buildFabricControls(history)
-	}
 	am.syncLoading()
 }
 
 // layoutTools assigns control rects, collapsing what doesn't fit into "More ▾".
 func (am *ActivityMonitor) layoutTools() {
-	am.toolsEnd = am.tools.Layout(am.toolRect, am.toolPrefix)
-	am.refreshRect = core.Rect{}
-	width := core.DisplayWidth(am.refreshTools.Cells[0].Label) + 3
-	h := am.header()
-	if (h.SampleTime != "" || !h.SampleAt.IsZero()) &&
-		am.rect.H >= 2 && am.rect.W >= width {
-		am.refreshRect = core.Rect{X: am.rect.Right() - width, Y: am.rect.Y + 1, W: width, H: 1}
+	r := am.toolRect
+	if am.tab.fabricTab() {
+		status := am.collectionStatus()
+		if am.fabric.Loading != nil {
+			status = "Loading..."
+		}
+		if status != "" && status != noSamplesStatus {
+			keep := core.DisplayWidth(controls.Strings.More) + 3
+			// The first kept cell is Retry/Pause/Continue; shorten the status before hiding it.
+			for _, cell := range am.tools.Cells {
+				if cell.KeepVisible {
+					keep += max(core.DisplayWidth(cell.Label)+2, cell.MinWidth) + controls.ToolRowGap
+					break
+				}
+			}
+			reserve := min(core.DisplayWidth(status)+2, max(r.W-keep, 0))
+			r.W -= reserve
+		}
 	}
-	am.refreshTools.Layout(am.refreshRect, "")
+	am.toolsEnd = am.tools.Layout(r, am.toolPrefix)
+	h := am.header()
+	am.refreshRect = panelRefreshRect(am.rect, h.SampleTime != "" || !h.SampleAt.IsZero())
+	am.refreshTools.Cells[0].Rect = am.refreshRect
+	if am.tab.fabricTab() && len(am.tools.Cells) > 0 {
+		am.buildFabricControls(len(am.tools.Cells) - 1)
+	}
 }
 
 func (am *ActivityMonitor) refresh() {
@@ -198,54 +209,37 @@ func (am *ActivityMonitor) collectionText() string {
 	if am.toolRect.H != 1 {
 		return ""
 	}
-	status := am.feed().status
+	status := am.collectionStatus()
 	avail := am.toolRect.Right() - am.toolsEnd - 1
 	if core.DisplayWidth(status) <= avail {
 		return status
 	}
+	if am.tab.fabricTab() {
+		return core.Truncate(status, max(avail, 0))
+	}
 	return ""
+}
+
+func (am *ActivityMonitor) collectionStatus() string {
+	status := am.feed().status
+	if am.tab.fabricTab() {
+		if am.fabric.Loading != nil {
+			status = "Loading" + widgets.SpinnerDots3.Frame(time.Since(am.fabric.LoadingAt))
+		} else if am.warehouse == "" && (status == "" || status == noSamplesStatus) {
+			status = am.fabricHeader().Header.Status
+		}
+	}
+	return status
 }
 
 // header is both dashboards' identification strip, from the connection and
 // collector state.
 func (am *ActivityMonitor) header() dashboard.Header {
 	f := am.feed()
-	h := dashboard.Header{
-		Instance:   am.conn.Opts.Server,
-		SampleTime: f.sampleTime,
-		SampleAt:   f.sampleAt,
-		Status:     f.status,
-		Paused:     f.paused,
-	}
+	h := connectionHeader(am.app, am.conn)
+	h.SampleTime, h.SampleAt, h.Status, h.Paused = f.sampleTime, f.sampleAt, f.status, f.paused
 	if pt := am.procTab(); pt != nil {
 		h.SampleTime, h.SampleAt, h.Status, h.Paused = "", pt.sampleAt, "", false
-	}
-	shortenHost := am.conn.IsFabricDW()
-	if am.conn.Server != nil && am.conn.Server.Info() != nil {
-		info := am.conn.Server.Info()
-		// SQL Edge shares Azure version gates, but its host can be on-premises.
-		shortenHost = shortenHost || info.IsAzure() && info.EngineEdition != gosmo.EngineAzureSQLEdge
-		switch {
-		case info.IsManagedInstance():
-			h.Version = "Azure SQL Managed Instance"
-		case info.EngineEdition == gosmo.EngineAzureSQLDatabase:
-			h.Version = "Azure SQL Database"
-		case info.IsAzure():
-			h.Version = info.EngineEdition.String()
-		default:
-			h.Version = "SQL Server " + info.ProductVersion
-		}
-	}
-	if am.conn.IsFabricDW() {
-		h.Version = "Fabric DW"
-	}
-	if profile := am.app.profileOf(am.conn.Opts); profile != "" {
-		h.Instance = profile
-	} else if shortenHost {
-		host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
-		if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
-			h.Instance, _, _ = strings.Cut(host, ".")
-		}
 	}
 	return h
 }

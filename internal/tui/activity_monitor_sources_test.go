@@ -466,7 +466,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 					}
 				}
 				for x := am.rect.X; x < am.rect.Right(); x++ {
-					for _, y := range []int{am.fabric.HeaderRect.Y, am.fabric.HeaderRect.Y + 1, am.fabric.HeaderRect.Y + 2, am.tabRect.Y - 1} {
+					for _, y := range []int{am.fabric.HeaderRect.Y, am.tabRect.Y - 1} {
 						if am.refreshTools.CellAt(x, y) >= 0 {
 							continue
 						}
@@ -515,10 +515,15 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				if _, style, _ := c.Get(am.viewRect.X, am.viewRect.Y); style != wantContent {
 					t.Fatal("tab content lost its separate panel surface")
 				}
+				heading := c.Row(am.rect.Y)
 				am.fabric.Loading = make(chan struct{})
 				am.Draw(c)
-				if _, style, _ := c.Get(am.fabric.HeaderRect.X+1, am.fabric.HeaderRect.Bottom()-1); style != barStyle.Bold(true) {
-					t.Fatal("loading text does not use the current native header surface")
+				if c.Row(am.rect.Y) != heading ||
+					strings.TrimSpace(c.Row(am.rect.Y + 1)[am.rect.X:am.rect.Right()]) != "" {
+					t.Fatal("loading must preserve the title and empty spacer")
+				}
+				if width >= 110 && !strings.Contains(c.Row(am.toolRect.Y), "Loading") {
+					t.Fatal("loading text must appear in the toolbar")
 				}
 				am.fabric.Loading = nil
 			}
@@ -588,7 +593,7 @@ func TestFabricRefreshButtonsDoNotRepeatRateInHeading(t *testing.T) {
 			clickFabricTool(t, am, label)
 			rows := amRender(am, 160, 40)
 			want := "Refresh time: 12:34:56 +01:00"
-			if !strings.HasSuffix(strings.TrimSpace(rows[am.fabric.HeaderRect.Y]), want) {
+			if !strings.HasSuffix(strings.TrimSpace(rows[am.fabric.HeaderRect.Y]), want+" "+refreshButtonLabel) {
 				t.Fatalf("refresh heading repeats the rate %q: %q", label, rows[am.fabric.HeaderRect.Y])
 			}
 			for i, cell := range am.tools.Cells[:len(amFabricRates)] {
@@ -839,6 +844,12 @@ func TestFabricWarehouseResolverAndPanelIdentity(t *testing.T) {
 	}
 	if empty.feedConn != nil || empty.fabric.started || empty.warehouse != "" {
 		t.Fatal("empty monitor automatically chose or queried a warehouse")
+	}
+	empty.fabric.status = "Connection failed: test dial failed"
+	empty.buildTools()
+	rows := strings.Join(amRender(empty, 110, 30), "\n")
+	if strings.Count(rows, empty.fabric.status) != 1 || strings.Contains(rows, "Select a warehouse") {
+		t.Fatal("missing scope guidance must not hide an actual connection failure")
 	}
 }
 
@@ -1381,6 +1392,113 @@ func TestFabricRetryButtonReflectsUnavailableFeed(t *testing.T) {
 	}
 }
 
+func TestFabricConnectionStatusFitsWithoutResize(t *testing.T) {
+	for _, width := range []int{80, 100} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.SetBounds(0, 0, width, 30)
+			release := make(chan struct{})
+			t.Cleanup(func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			})
+			am.app.dialActivityMonitor(am, am.conn,
+				func(ctx context.Context, _ config.Connection, _ db.Role) (*db.ServerConn, error) {
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+					return nil, errors.New("test redial failed")
+				})
+			drainUntil(t, am.app, func() bool { return am.fabric.Loading != nil }, "loading toolbar")
+			if !strings.Contains(amRender(am, width, 30)[am.toolRect.Y], "Loading") {
+				t.Fatal("loading disappeared without a resize")
+			}
+			close(release)
+			drainUntil(t, am.app, func() bool {
+				return !am.connecting && am.fabric.Loading == nil
+			}, "failed redial and completed loading")
+			if !strings.Contains(amRender(am, width, 30)[am.toolRect.Y],
+				"Connection failed: test redial failed") {
+				t.Fatal("connection failure disappeared after loading stopped without a resize")
+			}
+		})
+	}
+}
+
+func TestFabricToolbarKeepsStatusAtNarrowWidths(t *testing.T) {
+	for _, width := range []int{64, 72, 99, 107, 113, 121, 130} {
+		for i, status := range []string{"", "Connection failed: test dial failed",
+			"Connection failed: " + strings.Repeat("warehouse unavailable ", 12)} {
+			t.Run(fmt.Sprintf("%d/%s", width, []string{"guidance", "error", "long-error"}[i]), func(t *testing.T) {
+				am := newFabricActivityMonitor(t)
+				am.warehouse, am.fabric.status = "", status
+				am.SetBounds(0, 0, width, 30)
+				row := amRender(am, width, 30)[am.toolRect.Y]
+				want := "Select a warehouse"
+				if status != "" {
+					want = "Connection failed:"
+				}
+				if !strings.Contains(row, want) {
+					t.Fatalf("toolbar hid the status: %q", row)
+				}
+				full := am.collectionStatus()
+				if core.DisplayWidth(full)+core.DisplayWidth(controls.Strings.More)+core.DisplayWidth("Retry")+8 <= width {
+					if !strings.Contains(row, full) {
+						t.Fatalf("toolbar clipped a status that fits: %q", row)
+					}
+				} else if !strings.Contains(row, "…") {
+					t.Fatalf("long status must be visibly truncated: %q", row)
+				}
+			})
+		}
+	}
+}
+
+func TestFabricLongDialFailureKeepsRetryVisible(t *testing.T) {
+	for _, width := range []int{64, 80, 100} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.SetBounds(0, 0, width, 30)
+			am.app.dialActivityMonitor(am, am.conn,
+				func(context.Context, config.Connection, db.Role) (*db.ServerConn, error) {
+					return nil, errors.New(strings.Repeat("network timeout ", 6))
+				})
+			drainUntil(t, am.app, func() bool {
+				return !am.connecting && am.fabric.Loading == nil
+			}, "long failed dial")
+			row := amRender(am, width, 30)[am.toolRect.Y]
+			retry := slices.IndexFunc(am.tools.Cells, func(c controls.ToolCell) bool { return c.Label == "Retry" })
+			if retry < 0 || am.tools.Cells[retry].Disabled || am.tools.Cells[retry].Rect.IsZero() {
+				t.Fatal("a long failure must not hide the enabled recovery button in More")
+			}
+			if !strings.Contains(row, "Connection failed:") || !strings.Contains(row, "…") {
+				t.Fatalf("the failure must remain visible and truncated alongside Retry: %q", row)
+			}
+		})
+	}
+}
+
+func TestFabricLongStatusKeepsCollectionControlsVisible(t *testing.T) {
+	for _, label := range []string{"Pause", "Continue"} {
+		t.Run(label, func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.fabric.collecting, am.fabric.paused = true, label == "Continue"
+			am.fabric.status = strings.Repeat("query insights unavailable ", 6)
+			am.SetBounds(0, 0, 64, 30)
+			row := amRender(am, 64, 30)[am.toolRect.Y]
+			cell := slices.IndexFunc(am.tools.Cells, func(c controls.ToolCell) bool { return c.Label == label })
+			if cell < 0 || am.tools.Cells[cell].Rect.IsZero() || !strings.Contains(row, label) ||
+				!strings.Contains(row, "query insights") || !strings.Contains(row, "…") {
+				t.Fatalf("collection control and truncated status must both stay visible: %q", row)
+			}
+		})
+	}
+}
+
 func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 	am := newFabricActivityMonitor(t)
 	am.SetBounds(0, 0, 240, 30)
@@ -1440,26 +1558,37 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 }
 
 func TestFabricLoadingDoesNotOverwriteScrolledPlots(t *testing.T) {
-	am := newFabricActivityMonitor(t)
-	am.SetBounds(0, 0, 110, 24)
-	am.setTab(amTabFabricWarehouse)
-	amRender(am, 110, 24)
-	if !amKey(am, tcell.KeyPgDn) || am.viewport().Y == 0 {
-		t.Fatal("test did not scroll into the warehouse charts")
-	}
-	before := amRender(am, 110, 24)
-	canvas := am.canvas
-	done := make(chan struct{})
-	defer close(done)
-	am.fabric.Loading, am.fabric.LoadingAt = done, time.Now()
-	after := amRender(am, 110, 24)
-	for y := am.viewRect.Y; y < am.viewRect.Bottom(); y++ {
-		if after[y] != before[y] {
-			t.Fatal("loading banner overwrote a scrolled chart row")
-		}
-	}
-	if !strings.Contains(after[am.fabric.HeaderRect.Bottom()-1], "Loading") || am.canvas != canvas {
-		t.Fatal("loading must animate in the fixed heading without rebuilding charts")
+	for _, width := range []int{80, 110} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.SetBounds(0, 0, width, 24)
+			am.setTab(amTabFabricWarehouse)
+			amRender(am, width, 24)
+			if !amKey(am, tcell.KeyPgDn) || am.viewport().Y == 0 {
+				t.Fatal("test did not scroll into the warehouse charts")
+			}
+			before := amRender(am, width, 24)
+			canvas, note := am.canvas, am.fabric.NoteRect
+			stop := am.fabric.BeginLoad(context.Background())
+			defer stop()
+			drainUntil(t, am.app, func() bool { return am.fabric.Loading != nil }, "manual loading")
+			after := amRender(am, width, 24)
+			for y := am.viewRect.Y; y < am.viewRect.Bottom(); y++ {
+				if after[y] != before[y] {
+					t.Fatal("loading banner overwrote a scrolled chart row")
+				}
+			}
+			if !strings.Contains(after[am.toolRect.Y], "Loading") || am.canvas != canvas ||
+				after[am.rect.Y] != before[am.rect.Y] || strings.TrimSpace(after[am.rect.Y+1]) != "" {
+				t.Fatal("loading must animate in the toolbar without changing the title, spacer or charts")
+			}
+			stop()
+			drainUntil(t, am.app, func() bool { return am.fabric.Loading == nil }, "completed manual loading")
+			after = amRender(am, width, 24)
+			if after[am.toolRect.Y] != before[am.toolRect.Y] || am.fabric.NoteRect != note || am.canvas != canvas {
+				t.Fatal("loading completion must restore toolbar geometry without rebuilding the charts")
+			}
+		})
 	}
 }
 
