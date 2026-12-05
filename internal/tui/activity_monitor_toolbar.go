@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
@@ -10,19 +12,30 @@ import (
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/widgets"
 )
 
-// buildTools rebuilds the toolbar for the active tab: rate and Pause/Continue
-// on dashboards, Refresh and the procedure's option switches on procedure tabs. Positions come from toolRect, so
-// SetBounds calls this too.
+// buildTools rebuilds the shared Refresh and the active tab's controls.
 func (am *ActivityMonitor) buildTools() {
 	am.tools.Cells = am.tools.Cells[:0]
+	refresh := &am.refreshTools.Cells[0]
+	refresh.Disabled, refresh.Reason = false, ""
 	history := -1
 	switch {
 	case am.tab.canvasTab():
 		// One arm for all dashboards, via feed().
 		f := am.feed()
-		am.toolPrefix = f.prefix
+		am.toolPrefix = "Refresh rate:"
+		refresh.Disabled = am.connecting
+		if am.tab.fabricTab() {
+			if am.fabric.Columns <= 0 {
+				refresh.Disabled = true
+				refresh.Reason = "Select a warehouse or widen the panel"
+			}
+		} else if !am.connecting && !f.collecting && am.feedConn == nil {
+			refresh.Disabled = true
+			refresh.Reason = "Not connected"
+		}
 		off := f.stopped()
 		if am.tab.fabricTab() && f.paused {
 			off = false
@@ -48,19 +61,22 @@ func (am *ActivityMonitor) buildTools() {
 				cell.Disabled = am.warehouse == "" || am.fabric.Columns <= 0
 				cell.Reason = "Select a warehouse or widen the panel"
 			}
+			cell.KeepVisible = am.tab.fabricTab()
 			am.tools.Cells = append(am.tools.Cells, cell)
 		} else {
 			label := "Pause"
 			if f.paused {
 				label = "Continue"
 			}
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: label, Action: func() { am.setPaused(!f.paused) }})
+			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
+				Label: label, KeepVisible: am.tab.fabricTab(), Action: func() { am.setPaused(!f.paused) },
+			})
 		}
 		if am.tab.fabricTab() {
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{Label: "Refresh", Action: am.refreshFabric})
 			history = len(am.tools.Cells)
+			pauseWidth := core.DisplayWidth(am.tools.Cells[history-1].Label) + 2 + controls.ToolRowGap
 			historyWidth := min(core.DisplayWidth(fabricui.HistoryNote)+2,
-				am.toolRect.W-core.DisplayWidth(controls.Strings.More)-2-controls.ToolRowGap-1)
+				am.toolRect.W-core.DisplayWidth(controls.Strings.More)-2-controls.ToolRowGap-1-pauseWidth)
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
 				Label:       "History: " + amFabricHistoryLabels[am.fabric.HistoryIndex] + " [v]",
 				KeepVisible: true,
@@ -74,13 +90,8 @@ func (am *ActivityMonitor) buildTools() {
 	default:
 		pt := am.procTab()
 		am.toolPrefix = ""
-		am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
-			Label:    "Refresh",
-			Disabled: pt.busy,
-			Action:   pt.refresh,
-		})
-		// The procedure's switches, after Refresh: each re-runs it, so they
-		// wait for a run in flight as Refresh does.
+		refresh.Disabled = pt.busy
+		// Each switch re-runs the procedure, so it waits for an in-flight run.
 		for i := range pt.proc.Options {
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
 				// The check box alone shows the state, as the XEvent
@@ -126,11 +137,55 @@ func (am *ActivityMonitor) buildTools() {
 	if history >= 0 {
 		am.buildFabricControls(history)
 	}
+	am.syncLoading()
 }
 
 // layoutTools assigns control rects, collapsing what doesn't fit into "More ▾".
 func (am *ActivityMonitor) layoutTools() {
 	am.toolsEnd = am.tools.Layout(am.toolRect, am.toolPrefix)
+	am.refreshRect = core.Rect{}
+	width := core.DisplayWidth(am.refreshTools.Cells[0].Label) + 3
+	h := am.header()
+	if (h.SampleTime != "" || !h.SampleAt.IsZero()) &&
+		am.rect.H >= 2 && am.rect.W >= width {
+		am.refreshRect = core.Rect{X: am.rect.Right() - width, Y: am.rect.Y + 1, W: width, H: 1}
+	}
+	am.refreshTools.Layout(am.refreshRect, "")
+}
+
+func (am *ActivityMonitor) refresh() {
+	if pt := am.procTab(); pt != nil {
+		pt.refresh()
+	} else if am.tab.fabricTab() {
+		am.refreshFabric()
+	} else if f := am.feed(); f.collecting && f.runner != nil {
+		f.runner.Trigger()
+	} else {
+		am.restartCollector()
+	}
+}
+
+func (am *ActivityMonitor) initialLoading() bool {
+	if pt := am.procTab(); pt != nil {
+		return pt.busy && pt.sampleAt.IsZero()
+	}
+	f := am.feed()
+	return !am.tab.fabricTab() && f.collecting && f.sampleAt.IsZero() && f.status == ""
+}
+
+// Only the visible first load needs a redraw clock; data and failures already wake the UI.
+func (am *ActivityMonitor) syncLoading() {
+	loading := am.active && am.initialLoading()
+	if loading == (am.loadingDone != nil) {
+		return
+	}
+	if am.loadingDone != nil {
+		close(am.loadingDone)
+		am.loadingDone = nil
+		return
+	}
+	am.loadingDone, am.loadingAt = make(chan struct{}), time.Now()
+	am.app.animateUntil("loading activity monitor", widgets.SpinnerDots3.Interval(), am.loadingDone)
 }
 
 // prefixVisible reports whether the rate selector's label is drawn; "More ▾"
@@ -162,15 +217,33 @@ func (am *ActivityMonitor) header() dashboard.Header {
 		Status:     f.status,
 		Paused:     f.paused,
 	}
+	if pt := am.procTab(); pt != nil {
+		h.SampleTime, h.SampleAt, h.Status, h.Paused = "", pt.sampleAt, "", false
+	}
+	shortenHost := am.conn.IsFabricDW()
 	if am.conn.Server != nil && am.conn.Server.Info() != nil {
 		info := am.conn.Server.Info()
-		h.Version = "SQL Server " + info.ProductVersion
+		// SQL Edge shares Azure version gates, but its host can be on-premises.
+		shortenHost = shortenHost || info.IsAzure() && info.EngineEdition != gosmo.EngineAzureSQLEdge
+		switch {
+		case info.IsManagedInstance():
+			h.Version = "Azure SQL Managed Instance"
+		case info.EngineEdition == gosmo.EngineAzureSQLDatabase:
+			h.Version = "Azure SQL Database"
+		case info.IsAzure():
+			h.Version = info.EngineEdition.String()
+		default:
+			h.Version = "SQL Server " + info.ProductVersion
+		}
 	}
-	if am.tab.fabricTab() {
+	if am.conn.IsFabricDW() {
 		h.Version = "Fabric DW"
-		h.Instance = am.app.profileOf(am.conn.Opts)
-		if h.Instance == "" {
-			host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
+	}
+	if profile := am.app.profileOf(am.conn.Opts); profile != "" {
+		h.Instance = profile
+	} else if shortenHost {
+		host, _, _ := gosmo.ParseServerAddress(am.conn.Opts.Server)
+		if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
 			h.Instance, _, _ = strings.Cut(host, ".")
 		}
 	}

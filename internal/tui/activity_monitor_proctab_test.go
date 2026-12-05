@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/gdamore/tcell/v3"
@@ -100,6 +101,92 @@ func TestActivityMonitorProcTabKeepsRowsOnError(t *testing.T) {
 	}
 }
 
+func TestActivityMonitorProcedureRefreshTimesAreIndependent(t *testing.T) {
+	am := hostedProcMonitor(t, amTabSessions)
+	defer am.Close()
+	collectorAt := time.Now().Add(-time.Hour)
+	am.act.setSampleTime(collectorAt)
+	am.act.paused = true
+	before := time.Now()
+	am.sess.applyResult(&query.Result{})
+	sessionsAt := am.header().SampleAt
+	if sessionsAt.Before(before) || am.header().Paused {
+		t.Fatal("Sessions inherited the activity collector's time or pause state")
+	}
+	am.sess.applyResult(&query.Result{Messages: []query.Message{{Text: "failed", IsError: true}}})
+	if !am.header().SampleAt.Equal(sessionsAt) {
+		t.Fatal("a failed refresh replaced the successful Sessions time")
+	}
+	if am.refreshRect.IsZero() {
+		t.Fatal("loaded Sessions did not retain Refresh after a failed reload")
+	}
+	am.setTab(amTabBlock)
+	if !am.header().SampleAt.IsZero() || am.header().Paused || !am.refreshRect.IsZero() {
+		t.Fatal("unread Block inherited another tab's header")
+	}
+	am.setTab(amTabHistory)
+	am.blk.applyResult(procResult())
+	if !am.header().SampleAt.Equal(collectorAt) {
+		t.Fatal("a late Block result overwrote History's collector time")
+	}
+	am.setTab(amTabBlock)
+	blockAt := am.header().SampleAt
+	if blockAt.Before(sessionsAt) {
+		t.Fatal("the late Block result did not record its own time")
+	}
+	am.setTab(amTabSessions)
+	if !am.header().SampleAt.Equal(sessionsAt) {
+		t.Fatal("returning to Sessions changed its stored time")
+	}
+}
+
+func TestActivityMonitorBusyProcedureGatesBothRefreshPaths(t *testing.T) {
+	am := hostedProcMonitor(t, amTabBlock)
+	defer am.Close()
+	am.blk.busy = true
+	am.buildTools()
+	calls := 0
+	am.refreshTools.Cells[0].Action = func() { calls++ }
+	click := func() {
+		x, y := am.rect.Right()-3, am.rect.Y+1
+		am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+		am.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	}
+	amRune(am, 'r')
+	click()
+	if calls != 0 || !strings.Contains(amRender(am, 100, 30)[0], "Refreshing") {
+		t.Fatal("a busy first procedure load must show progress and refuse both Refresh paths")
+	}
+	clock := am.loadingDone
+	am.blk.panicRepair()
+	if clock != nil {
+		select {
+		case <-clock:
+		default:
+			t.Fatal("a procedure panic left the animation clock running")
+		}
+	}
+	amRune(am, 'r')
+	click()
+	if calls != 1 {
+		t.Fatal("a failed first load must restore R without exposing an unread Refresh button")
+	}
+	am.blk.applyResult(&query.Result{})
+	am.blk.busy = true
+	am.buildTools()
+	amRune(am, 'r')
+	click()
+	if calls != 1 {
+		t.Fatal("a loaded procedure accepted another Refresh during its reload")
+	}
+	am.blk.panicRepair()
+	amRune(am, 'r')
+	click()
+	if calls != 3 {
+		t.Fatal("the loaded procedure did not re-enable both Refresh paths")
+	}
+}
+
 // Refresh keeps a dragged column width (SetData would recompute and snap it
 // back) but not the cursor, since the sessions differ.
 func TestActivityMonitorProcTabRefreshKeepsADraggedColumnWidth(t *testing.T) {
@@ -135,8 +222,12 @@ func TestActivityMonitorProcTabInstallButtonGating(t *testing.T) {
 			if !strings.Contains(toolbar(), "Install in master") {
 				t.Error("the toolbar offered no Install in master button")
 			}
-			if !strings.Contains(toolbar(), "Refresh") {
-				t.Error("the toolbar has no Refresh button")
+			if strings.Contains(amRender(am, 100, 30)[am.rect.Y+1], "Refresh") {
+				t.Error("an unread procedure already offers the Refresh button")
+			}
+			am.procTab().applyResult(&query.Result{})
+			if am.refreshRect.IsZero() {
+				t.Error("a successful empty result did not expose Refresh")
 			}
 			if strings.Contains(toolbar(), "Pause") || strings.Contains(toolbar(), "rate:") {
 				t.Errorf("toolbar = %q, want no auto-refresh controls", toolbar())

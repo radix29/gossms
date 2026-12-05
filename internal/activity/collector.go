@@ -224,6 +224,16 @@ func (c *collector[S, Snap]) SetPaused(v bool) {
 	c.signal()
 }
 
+// Trigger requests one immediate read, including while paused, without resuming.
+// Requests made during a read coalesce into one subsequent read; reads never
+// overlap. Safe before Run and after Stop, and from any goroutine.
+func (c *collector[S, Snap]) Trigger() {
+	c.mu.Lock()
+	c.pending.trigger = true
+	c.mu.Unlock()
+	c.signal()
+}
+
 // Stop ends the collector. Idempotent, and safe to call from any goroutine.
 func (c *collector[S, Snap]) Stop() {
 	c.stopped.Do(func() { close(c.stop) })

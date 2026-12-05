@@ -27,13 +27,3 @@ func NewPoller[S any](src Source, probe func(context.Context) (*S, error),
 		func(_, cur *S) S { return *cur },
 		onSample, onError)})
 }
-
-// Trigger requests one immediate read, including while paused, without resuming.
-// Requests made during a read coalesce into one subsequent read; reads never
-// overlap. Safe before Run and after Stop, and from any goroutine.
-func (p *Poller[S]) Trigger() {
-	p.mu.Lock()
-	p.pending.trigger = true
-	p.mu.Unlock()
-	p.signal()
-}

@@ -41,8 +41,7 @@ func (am *ActivityMonitor) initFabric() {
 		SetHistory: am.setFabricHistory,
 	})
 	am.fabric.amFeed = amFeed{
-		prefix: am.act.prefix,
-		rates:  amFabricRates, rateLabels: amFabricRateLabels, rateIdx: 1,
+		rates: amFabricRates, rateLabels: amFabricRateLabels, rateIdx: 1,
 		status: noSamplesStatus, restart: am.startFabricPoller,
 	}
 	am.tab = amTabFabricPools
@@ -129,8 +128,8 @@ func (am *ActivityMonitor) refreshFabric() {
 		}
 		return
 	}
-	if r, ok := am.fabric.runner.(interface{ Trigger() }); ok && am.fabric.collecting {
-		r.Trigger()
+	if am.fabric.runner != nil && am.fabric.collecting {
+		am.fabric.runner.Trigger()
 		return
 	}
 	if am.feedConn == nil {

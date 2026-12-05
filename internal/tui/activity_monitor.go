@@ -168,7 +168,11 @@ type ActivityMonitor struct {
 	toolPrefix string
 	// toolsEnd is the column past the last control (More included); the
 	// collector state fits into what's left.
-	toolsEnd int
+	toolsEnd     int
+	refreshTools controls.ToolRow
+	refreshRect  core.Rect
+	loadingDone  chan struct{}
+	loadingAt    time.Time
 
 	// hits records where each History chart's plot landed, in canvas
 	// coordinates, on the last draw.
@@ -195,7 +199,6 @@ type ActivityMonitor struct {
 // amFeed is one dashboard's collector state: rates, Pause, running, last
 // report. The feeds differ only in rates and in what runner reads.
 type amFeed struct {
-	prefix     string // the toolbar's label for this feed's rate selector
 	rates      []time.Duration
 	rateLabels []string
 
@@ -271,6 +274,7 @@ type amRunner interface {
 	Run(ctx context.Context, rate time.Duration)
 	SetRate(time.Duration)
 	SetPaused(bool)
+	Trigger()
 	Stop()
 }
 
@@ -301,21 +305,18 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 		app:  app,
 		conn: sc,
 		act: amFeed{
-			prefix:     "Refresh rate:",
 			rates:      amRates,
 			rateLabels: amRateLabels,
 			rateIdx:    defaultRateIdx,
 			status:     noSamplesStatus,
 		},
 		td: amFeed{
-			prefix:     "TempDB rate:",
 			rates:      amTempDBRates,
 			rateLabels: amTempDBRateLabels,
 			rateIdx:    defaultTempDBRateIdx,
 			status:     noSamplesStatus,
 		},
 		inst: amInstanceFeed{amFeed: amFeed{
-			prefix:     "Instance rate:",
 			rates:      amInstanceRates,
 			rateLabels: amInstanceRateLabels,
 			rateIdx:    defaultInstanceRateIdx,
@@ -332,6 +333,11 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	am.sess = am.newProcTab(activity.WhoIsActiveProc, whoIsActiveCredit())
 	// The gate is the cells' own Disabled and Reason, which buildTools latches.
 	am.tools.Status = app.setStatus
+	am.refreshTools = controls.ToolRow{
+		NoOverflow: true,
+		Status:     app.setStatus,
+		Cells:      []controls.ToolCell{{Label: "Refresh", Action: am.refresh}},
+	}
 	am.buildTools()
 	return am
 }
@@ -342,6 +348,7 @@ func (am *ActivityMonitor) Title() string { return "Activity Monitor" }
 // SetActive implements Activatable.
 func (am *ActivityMonitor) SetActive(v bool) {
 	am.active = v
+	am.syncLoading()
 	if am.conn.IsFabricDW() {
 		am.fabric.State.SetActive(v)
 	}
@@ -349,6 +356,7 @@ func (am *ActivityMonitor) SetActive(v bool) {
 
 // Close releases the collector goroutines, per-tab connections and samples.
 func (am *ActivityMonitor) Close() {
+	am.SetActive(false)
 	if am.fabric.stopDial != nil {
 		am.fabric.stopDial()
 		am.fabric.stopDial = nil
@@ -374,6 +382,7 @@ func (am *ActivityMonitor) Close() {
 		pt.conn = nil
 		pt.grid = nil
 		pt.result = nil
+		pt.sampleAt = time.Time{}
 	}
 	am.store.Reset()
 	am.tdStore.Reset()
@@ -483,6 +492,8 @@ func startFeed[S any](am *ActivityMonitor, f *amFeed, ctx context.Context, what 
 			am.app.postAndWake(func() {
 				if f.runner == r && am.app.panelHosted(am) {
 					apply(s)
+					am.layoutTools()
+					am.syncLoading()
 				}
 			})
 		},
@@ -562,6 +573,7 @@ func (am *ActivityMonitor) feedError(f *amFeed, err error) {
 		f.collecting = false
 		am.buildTools()
 	}
+	am.syncLoading()
 }
 
 // applyInstanceSample stores an instance reading and rebuilds the tab. UI
@@ -773,8 +785,8 @@ func (am *ActivityMonitor) stepTab(d int) {
 	am.setTab(tabs[((i+d)%len(tabs)+len(tabs))%len(tabs)])
 }
 
-// feed is the active tab's collector state: TempDB's own, or the activity feed.
-// Procedure tabs get the activity feed, which their header shows.
+// feed selects the active dashboard's collector. Procedure headers use their
+// own result time instead.
 func (am *ActivityMonitor) feed() *amFeed {
 	switch am.tab {
 	case amTabFabricPools, amTabFabricWarehouse:

@@ -19,6 +19,7 @@ const FabricHeaderHeight = 2
 // FabricView supplies unchanged charts with Query Insights buckets in display time.
 type FabricView struct {
 	Header                    dashboard.Header
+	HeaderRight               int // second-row space reserved by the host's controls
 	Database, Capacity        string
 	PoolStatus, RequestStatus string
 	Interval                  time.Duration
@@ -115,10 +116,11 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
 	valueStyle := theme.StyleChartSection().Bold(true)
 	core.FillRect(s, r, ' ', style)
 	dashboard.DrawMonitorHeader(s, r, header)
+	textWidth := max(r.W-2-v.HeaderRight, 0)
 	if status != "" {
 		row := core.Rect{X: r.X, Y: r.Y + min(r.H-1, FabricHeaderHeight-1), W: r.W, H: 1}
 		core.FillRect(s, row, ' ', style)
-		core.DrawTextClipped(s, row.X+1, row.Y, max(row.W-2, 0), style.Bold(true), status)
+		core.DrawTextClipped(s, row.X+1, row.Y, textWidth, style.Bold(true), status)
 	} else {
 		period := "N/A"
 		if len(v.Times) > 0 {
@@ -127,9 +129,9 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView) {
 			period = fmt.Sprintf("%s - %s", from.Format("02 Jan 15:04 -07:00"), to.Format("02 Jan 15:04 -07:00"))
 		}
 		const periodLabel = "Period: "
-		core.DrawTextClipped(s, r.X+1, r.Y+1, max(r.W-2, 0), style, periodLabel)
+		core.DrawTextClipped(s, r.X+1, r.Y+1, textWidth, style, periodLabel)
 		core.DrawTextClipped(s, r.X+1+core.DisplayWidth(periodLabel), r.Y+1,
-			max(r.W-2-core.DisplayWidth(periodLabel), 0), valueStyle, period)
+			max(textWidth-core.DisplayWidth(periodLabel), 0), valueStyle, period)
 	}
 }
 

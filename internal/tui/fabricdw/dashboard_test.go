@@ -209,6 +209,20 @@ func TestFabricLabelsRemainReadableInAllPalettes(t *testing.T) {
 	}
 }
 
+func TestFabricHeaderReservesSpaceForHostControls(t *testing.T) {
+	for _, status := range []string{"", strings.Repeat("read failed ", 12)} {
+		v := testFabricView(3)
+		v.Header.Status, v.HeaderRight = status, 10
+		c := core.NewBuffer(40, 2)
+		DrawFabricHeader(c, c.Rect(), v)
+		for x := 30; x < 40; x++ {
+			if text, _, _ := c.Get(x, 1); text != " " {
+				t.Fatal("Period or status text overlaps the reserved Refresh area")
+			}
+		}
+	}
+}
+
 func TestFabricHeaderValuesFollowPaletteAndStayClipped(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)

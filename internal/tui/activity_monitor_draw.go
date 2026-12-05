@@ -22,6 +22,7 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		chrome.H = min(chrome.H, am.tabRect.Bottom()-chrome.Y)
 		core.FillRect(s, chrome, ' ', theme.StyleChartSectionText())
 		v := am.fabricHeader()
+		v.HeaderRight = am.refreshRect.W
 		if strings.Contains(am.collectionText(), v.Header.Status) {
 			v.Header.Status = ""
 		}
@@ -39,8 +40,12 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		r.H = min(r.H, 2)
 		core.FillRect(s, r, ' ', theme.StyleChartSectionText())
 		h := am.header()
+		if am.initialLoading() {
+			h.SampleTime = "Refreshing" + widgets.SpinnerDots3.Frame(time.Since(am.loadingAt))
+		}
 		dashboard.DrawMonitorHeader(s, r, h)
 	}
+	am.refreshTools.DrawWithStyle(s, am.refreshRect, theme.StyleChartSectionText(), nil, false)
 	am.drawTabBar(s)
 	am.drawToolbar(s)
 	if am.tab.canvasTab() {

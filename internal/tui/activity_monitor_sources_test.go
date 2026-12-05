@@ -33,7 +33,7 @@ import (
 )
 
 func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance, amTabSessions, amTabBlock} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
 		t.Run(amTabLabels[tab], func(t *testing.T) {
 			am := newTestActivityMonitor(150, 40)
 			am.app.panels.AddPanel(am)
@@ -71,6 +71,68 @@ func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
 	}
 }
 
+func TestMonitorInitialLoadingClockStopsWithItsVisibleLoad(t *testing.T) {
+	for _, outcome := range []string{"sample", "error", "stop", "inactive", "close"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				am := newTestActivityMonitor(130, 30)
+				am.app.panels.AddPanel(am)
+				am.SetBounds(0, 0, 130, 30)
+				defer am.Close()
+				scr := &eventQScreen{Screen: tuikittest.NewScreen(130, 30), q: make(chan tcell.Event, 8)}
+				am.app.wake.SetScreen(scr)
+				r := &fabricRunnerTest{started: make(chan struct{})}
+				var report func(error)
+				startFeed(am, &am.act, t.Context(), "test first load",
+					func(emit func(int), onError func(error)) amRunner {
+						r.emit, report = emit, onError
+						return r
+					}, func(int) { am.applySample(activity.Sample{At: time.Now()}) })
+				synctest.Wait()
+				clock := am.loadingDone
+				if clock == nil {
+					t.Fatal("the active initial load has no animation clock")
+				}
+				if !am.refreshRect.IsZero() {
+					t.Fatal("Refresh appeared before the first successful load time")
+				}
+				time.Sleep(widgets.SpinnerDots3.Interval())
+				synctest.Wait()
+				select {
+				case <-scr.q:
+				default:
+					t.Fatal("the spinner did not wake the idle UI")
+				}
+				switch outcome {
+				case "sample":
+					r.emit(1)
+					am.app.drainPending()
+					if am.refreshRect.IsZero() ||
+						!strings.Contains(amRender(am, 130, 30)[0], "Refresh time: ") {
+						t.Fatal("first success did not show Refresh with its stored time")
+					}
+				case "error":
+					report(errors.New("read failed"))
+					am.app.drainPending()
+				case "stop":
+					am.act.cancel()
+					synctest.Wait()
+					am.app.drainPending()
+				case "inactive":
+					am.SetActive(false)
+				case "close":
+					am.Close()
+				}
+				select {
+				case <-clock:
+				default:
+					t.Fatalf("%s left the animation clock running", outcome)
+				}
+			})
+		})
+	}
+}
+
 func newFabricActivityMonitor(t *testing.T) *ActivityMonitor {
 	t.Helper()
 	sc := fabricConn(t)
@@ -82,9 +144,29 @@ func newFabricActivityMonitor(t *testing.T) *ActivityMonitor {
 	return am
 }
 
+func TestFabricRefreshButtonWaitsForSuccessfulSnapshot(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	am.feedError(&am.fabric.amFeed, errors.New("first read failed"))
+	if !am.refreshRect.IsZero() {
+		t.Fatal("an unread Fabric source already offers the Refresh button")
+	}
+	am.applyFabricSnapshot(fabricdata.FabricSnapshot{At: time.Now()})
+	for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
+		am.setTab(tab)
+		if am.refreshRect.IsZero() ||
+			!strings.Contains(amRender(am, 110, 30)[0], "Refresh time: ") {
+			t.Fatal("loaded Fabric tabs must share the Refresh button and successful time")
+		}
+	}
+}
+
 func clickFabricTool(t *testing.T, am *ActivityMonitor, label string) {
 	t.Helper()
-	for _, cell := range am.tools.Cells {
+	cells := am.tools.Cells
+	if label == "Refresh" {
+		cells = am.refreshTools.Cells
+	}
+	for _, cell := range cells {
 		if cell.Label != label {
 			continue
 		}
@@ -116,6 +198,7 @@ func TestMonitorRefreshTimeMatchesAcrossEngines(t *testing.T) {
 	native.applySample(activity.Sample{At: at})
 	native.applyTempDBSample(activity.TempDBSample{At: at})
 	native.applyInstanceSample(amInstanceSample{At: at})
+	native.blk.sampleAt, native.sess.sampleAt = at, at
 	fabric.applyFabricSnapshot(fabricdata.FabricSnapshot{At: at.UTC()})
 	want := "Refresh time: " + at.Local().Format("15:04:05 -07:00")
 	for _, am := range []*ActivityMonitor{native, fabric} {
@@ -126,7 +209,7 @@ func TestMonitorRefreshTimeMatchesAcrossEngines(t *testing.T) {
 			if !strings.Contains(rows[am.rect.Y], want) {
 				t.Fatalf("%s: refresh time differs from the shared local clock: %q", amTabLabels[tab], rows[am.rect.Y])
 			}
-			if am == native && (am.header().SampleTime != at.Format("15:04:05") ||
+			if am == native && ((am.procTab() == nil && am.header().SampleTime != at.Format("15:04:05")) ||
 				(tab == amTabSample && am.bucketTime(0) != native.history.Times[len(native.history.Times)-1])) {
 				t.Fatal("refresh heading formatting changed native chart/pin clock labels")
 			}
@@ -380,6 +463,9 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				}
 				for x := am.rect.X; x < am.rect.Right(); x++ {
 					for _, y := range []int{am.fabric.HeaderRect.Y, am.fabric.HeaderRect.Y + 1, am.fabric.HeaderRect.Y + 2, am.tabRect.Y - 1} {
+						if am.refreshTools.CellAt(x, y) >= 0 {
+							continue
+						}
 						if _, style, _ := c.Get(x, y); style.GetBackground() != barStyle.GetBackground() {
 							t.Fatal("metadata, shared controls and blank separator must share one background")
 						}
@@ -463,7 +549,7 @@ func TestFabricMonitorHasOnlyApplicableTabsAndControls(t *testing.T) {
 		amRowsContain(rows, "Pool Usage (%)") {
 		t.Fatal("warehouse tab did not isolate its charts")
 	}
-	for _, want := range []string{"5 min", "15 min", "30 min", "History: 24 h [v]", "Refresh"} {
+	for _, want := range []string{"5 min", "15 min", "30 min", "History: 24 h [v]"} {
 		found := false
 		for _, cell := range am.tools.Cells {
 			found = found || cell.Label == want
@@ -588,9 +674,9 @@ func TestFabricRefreshButtonsReuseNativeControlsAcrossTabsAndWidths(t *testing.T
 			if am.toolPrefix != "Refresh rate:" || am.toolRect.Y != am.tabRect.Y+1 {
 				t.Fatal("Fabric refresh controls do not match the native toolbar")
 			}
-			for i, want := range []string{"Pause", "Refresh", "History: 24 h [v]"} {
+			for i, want := range []string{"Pause", "History: 24 h [v]"} {
 				if got := am.tools.Cells[len(amFabricRates)+i].Label; got != want {
-					t.Fatalf("want Pause, Refresh, History in that order; got %q at offset %d", got, i)
+					t.Fatalf("want Pause, History in that order; got %q at offset %d", got, i)
 				}
 			}
 			clickFabricTool(t, am, "5 min")
@@ -613,7 +699,7 @@ func TestFabricRefreshButtonsReuseNativeControlsAcrossTabsAndWidths(t *testing.T
 	}
 }
 
-func TestFabricHistoryStaysVisibleAndOpensBelowItselfWhilePaused(t *testing.T) {
+func TestFabricHistoryRemainsReachableAndOpensBelowItsControlWhilePaused(t *testing.T) {
 	for _, width := range []int{32, 60, 78, 79, 80, 81, 82, 83, 84, 110} {
 		for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
 			am := newFabricActivityMonitor(t)
@@ -624,23 +710,26 @@ func TestFabricHistoryStaysVisibleAndOpensBelowItselfWhilePaused(t *testing.T) {
 				am.fabric.paused = paused
 				am.buildTools()
 				history := am.tools.Cells[len(am.tools.Cells)-1]
-				if history.Rect.IsZero() || !strings.HasPrefix(history.Label, "History:") {
-					t.Fatalf("width %d, tab %v, paused %v: History was replaced by More", width, tab, paused)
+				if !strings.HasPrefix(history.Label, "History:") ||
+					am.tools.Cells[len(amFabricRates)].Rect.IsZero() {
+					t.Fatalf("width %d, tab %v, paused %v: Pause/Continue lost priority", width, tab, paused)
 				}
-				x, y := history.Rect.X+1, history.Rect.Y
-				am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
-				am.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				anchor := history.Rect
+				if anchor.IsZero() {
+					anchor = am.tools.More.Rect
+				}
+				clickFabricTool(t, am, history.Label)
 				items := am.app.contextMenu.Items()
 				if !am.app.contextMenu.OverlayActive() || len(items) != 5 ||
 					strings.TrimPrefix(items[0].Label, controls.ChoiceMark) != "1 h" {
-					t.Fatal("the first History click must open the range choices, not an overflow entry")
+					t.Fatal("History did not open the range choices")
 				}
 				c := core.NewBuffer(width+30, 40)
 				c.Fill(' ', theme.StylePanel())
 				am.app.contextMenu.DrawOverlay(c)
-				for col := 0; col <= history.Rect.X; col++ {
-					text, _, _ := c.Get(col, history.Rect.Bottom())
-					if (text != " ") != (col == history.Rect.X) {
+				for col := 0; col <= anchor.X; col++ {
+					text, _, _ := c.Get(col, anchor.Bottom())
+					if (text != " ") != (col == anchor.X) {
 						t.Fatalf("width %d, paused %v: History menu did not stay under the dropdown", width, paused)
 					}
 				}
@@ -858,6 +947,7 @@ func TestFabricManualRefreshDoesNotResumePausedFeed(t *testing.T) {
 			am.SetBounds(0, 0, width, 30)
 			r := &fabricRunnerTest{}
 			am.fabric.runner, am.fabric.collecting = r, true
+			am.fabric.setSampleTime(time.Now())
 			am.setPaused(true)
 			if !amRune(am, 'r') || r.triggers != 1 || !am.fabric.paused {
 				t.Fatal("manual Refresh must request one read without resuming")
@@ -1297,6 +1387,7 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 	if !has("Retry") {
 		t.Fatal("a disconnected Fabric monitor must offer Retry")
 	}
+	am.fabric.setSampleTime(time.Now())
 	release := make(chan struct{})
 	t.Cleanup(func() {
 		select {
@@ -1315,6 +1406,12 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 		})
 	if !am.connecting || has("Retry") || !has("Pause") {
 		t.Fatal("connecting monitor did not replace Retry with Pause")
+	}
+	am.app.statusText = "Connecting"
+	amRune(am, 'r')
+	clickFabricTool(t, am, "Refresh")
+	if am.app.statusText != "Connecting" {
+		t.Fatal("Refresh blamed the warehouse or panel width during a connection attempt")
 	}
 	close(release)
 	drainUntil(t, am.app, func() bool { return !am.connecting }, "failed redial toolbar")
@@ -2132,30 +2229,86 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 	}
 }
 
-func TestFabricHeaderUsesProfileOrShortHost(t *testing.T) {
-	am := newFabricActivityMonitor(t)
-	am.conn.Opts.Server = "tcp:workspace.datawarehouse.fabric.microsoft.com,1433"
-	am.conn.Opts.Name = am.conn.Opts.Server
-	if got := am.buildFabricView().Header.Instance; got != "workspace" {
-		t.Fatalf("header instance = %q, want short host", got)
-	}
-	am.conn.Opts.Profile = "finance-prod"
-	am.app.cfg.AddOrUpdate(am.conn.Opts)
-	if got := am.buildFabricView().Header.Instance; got != "finance-prod" {
-		t.Fatalf("header instance = %q, want connection profile", got)
-	}
-	amRender(am, 110, 30)
-	if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "renamed-prod", config.AllowRead); err != nil {
-		t.Fatal(err)
-	}
-	if !amRowsContain(amRender(am, 110, 30), "renamed-prod (Fabric DW)") {
-		t.Fatal("cached header did not pick up the current saved profile")
-	}
-	if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "", config.AllowRead); err != nil {
-		t.Fatal(err)
-	}
-	if !amRowsContain(amRender(am, 110, 30), "workspace (Fabric DW)") {
-		t.Fatal("cleared profile did not revert to the short host")
+func TestMonitorHeaderUsesSharedProfileHostAndEngineIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, server, instance, version string
+		edition                         int
+	}{
+		{"SQL Server", `tcp:sql.corp.example\INSTANCE,1444`, `tcp:sql.corp.example\INSTANCE,1444`, "SQL Server 16.0.4085.2", 3},
+		{"SQL Edge on-premises", "edge01.plant.corp.local,1433", "edge01.plant.corp.local,1433", "SQL Edge", 9},
+		{"Azure SQL Database", "tcp:finance.database.windows.net,1433", "finance", "Azure SQL Database", 5},
+		{"Managed Instance", "tcp:finance.abcd.database.windows.net,1433", "finance", "Azure SQL Managed Instance", 8},
+		{"Fabric DW", "tcp:workspace.datawarehouse.fabric.microsoft.com,1433", "workspace", "Fabric DW", 11},
+		{"Fabric SQL database", "database.database.fabric.microsoft.com", "database", "SQL database in Fabric", 12},
+		{"Azure IPv4", "tcp:10.0.0.5,1433", "tcp:10.0.0.5,1433", "Azure SQL Database", 5},
+		{"Managed Instance IPv6", "tcp:[2001:db8::1],1433", "tcp:[2001:db8::1],1433", "Azure SQL Managed Instance", 8},
+		{"Azure mapped IPv6", "tcp:[::ffff:10.0.0.5],1433", "tcp:[::ffff:10.0.0.5],1433", "Azure SQL Database", 5},
+		{"Fabric DW IPv4", "10.1.2.3", "10.1.2.3", "Fabric DW", 11},
+		{"Metadata pending", "tcp:finance.database.windows.net,1433", "tcp:finance.database.windows.net,1433", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sc *db.ServerConn
+			switch tc.edition {
+			case 0:
+				sc = &db.ServerConn{}
+			case 3:
+				sc, _ = newGConn(t)
+			default:
+				sc, _ = newGConnOnAzure(t, tc.edition)
+			}
+			sc.Opts = config.Connection{Server: tc.server, Name: tc.server, Database: "monitor-db"}
+			am := NewActivityMonitor(newTestApp(), sc)
+			defer am.Close()
+			am.SetBounds(0, 0, 160, 30)
+			checkHeader := func(instance string) {
+				t.Helper()
+				want := instance
+				if tc.version != "" {
+					want += " (" + tc.version + ")"
+				}
+				for _, tab := range append([]amTab{am.tab}, am.visibleTabs()...) {
+					am.tab = tab
+					if h := am.header(); h.Instance != instance || h.Version != tc.version {
+						t.Fatalf("%s header = %q (%s), want %q (%s)", amTabLabels[tab], h.Instance, h.Version, instance, tc.version)
+					}
+					if row := amRender(am, 160, 30)[0]; !strings.Contains(row, want) {
+						t.Fatalf("%s rendered header = %q, want %q (%s)", amTabLabels[tab], row, instance, tc.version)
+					}
+				}
+			}
+			checkHeader(tc.instance)
+			for _, field := range []string{"database", "port", "user", "auth"} {
+				other := am.conn.Opts
+				other.Profile = "other-" + field
+				switch field {
+				case "database":
+					other.Database = "other-db"
+				case "port":
+					other.Port = 1500
+				case "user":
+					other.User = "other-user"
+				case "auth":
+					other.AuthMethod = config.AuthWindows
+				}
+				am.app.cfg.AddOrUpdate(other)
+			}
+			am.conn.Opts.Profile = "stale-profile"
+			checkHeader(tc.instance)
+			am.conn.Opts.Profile = "finance.prod"
+			am.app.cfg.AddOrUpdate(am.conn.Opts)
+			checkHeader("finance.prod")
+			if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "renamed-prod", config.AllowRead); err != nil {
+				t.Fatal(err)
+			}
+			checkHeader("renamed-prod")
+			if err := am.app.cfg.SetProfile(am.conn.Opts.GeneratedName(), "", config.AllowRead); err != nil {
+				t.Fatal(err)
+			}
+			checkHeader(tc.instance)
+			if am.conn.Opts.Server != tc.server {
+				t.Fatal("display formatting changed the connection address")
+			}
+		})
 	}
 }
 

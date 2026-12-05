@@ -56,23 +56,31 @@ func TestActivityMonitorNativeHeadingPrecedesTabsWithoutFabricControls(t *testin
 			am := newTestActivityMonitor(130, 40)
 			am.tab = tab
 			am.act.sampleTime, am.td.sampleTime, am.inst.sampleTime = "15:32:45", "15:33:01", "15:34:12"
+			wantTime := am.feed().sampleTime
+			if pt := am.procTab(); pt != nil {
+				pt.sampleAt = time.Date(2026, 12, 4, 15, 35, 0, 0, time.UTC)
+				wantTime = pt.sampleAt.Local().Format("15:04:05 -07:00")
+			}
 			am.SetBounds(3, 2, 130, 40)
 			c := core.NewBuffer(136, 44)
 			am.Draw(c)
 			rows := c.Rows()
 			heading := rows[am.rect.Y]
-			for _, want := range []string{"SQLDEMO01", "Refresh time: " + am.feed().sampleTime} {
+			for _, want := range []string{"SQLDEMO01", "Refresh time: " + wantTime} {
 				if !strings.Contains(heading, want) {
 					t.Fatalf("shared heading missing %q: %q", want, heading)
 				}
 			}
 			if am.tabRect.Y != am.rect.Y+2 || am.toolRect.Y != am.tabRect.Y+1 {
-				t.Fatal("want heading, one blank row, tabs, then existing per-tab controls")
+				t.Fatal("want heading, shared Refresh row, tabs, then per-tab controls")
 			}
 			for x := am.rect.X; x < am.rect.Right(); x++ {
+				if am.refreshRect.Contains(x, am.rect.Y+1) {
+					continue
+				}
 				text, style, _ := c.Get(x, am.rect.Y+1)
 				if text != " " || style.GetBackground() != theme.Active().ChartSectionBg {
-					t.Fatal("the spacer must be blank and use Fabric's heading background")
+					t.Fatal("the Refresh row must keep the heading background outside the button")
 				}
 			}
 			top := strings.Join(rows[am.rect.Y:am.tabRect.Y], "\n")
@@ -155,9 +163,11 @@ func TestActivityMonitorToolbarFollowsTheActiveTab(t *testing.T) {
 	}
 
 	am.setTab(amTabSessions)
+	am.sess.sampleAt = time.Now()
+	am.buildTools()
 	rows = amRender(am, 100, 30)
-	if !strings.Contains(rows[am.toolRect.Y], "Refresh") {
-		t.Errorf("Sessions toolbar = %q, want a manual Refresh button", rows[am.toolRect.Y])
+	if strings.Contains(rows[am.toolRect.Y], "Refresh") || !strings.Contains(rows[am.rect.Y+1], "Refresh") {
+		t.Fatal("Sessions must use the shared heading Refresh, not a local button")
 	}
 	if strings.Contains(rows[am.toolRect.Y], "Pause") || strings.Contains(rows[am.toolRect.Y], "Refresh rate:") {
 		t.Errorf("Sessions toolbar = %q, want no auto-refresh controls", rows[am.toolRect.Y])
@@ -192,6 +202,105 @@ func TestActivityMonitorPauseAndRate(t *testing.T) {
 	}
 	if !strings.Contains(amRender(am, 100, 30)[am.toolRect.Y], "3 s") || !am.tools.Cells[1].Selected {
 		t.Error("the refresh control doesn't report the selected rate")
+	}
+}
+
+func TestActivityMonitorSharedRefreshTargetsOnlyTheActiveFeed(t *testing.T) {
+	am := newTestActivityMonitor(100, 30)
+	defer am.Close()
+	runners := []*fabricRunnerTest{{}, {}, {}}
+	for i, f := range []*amFeed{&am.act, &am.td, &am.inst.amFeed} {
+		f.runner, f.started, f.collecting, f.paused = runners[i], true, true, true
+		f.setSampleTime(time.Now())
+	}
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
+		am.tab = tab
+		am.SetBounds(3, 2, 100, 30)
+		before := []int{runners[0].triggers, runners[1].triggers, runners[2].triggers}
+		if !amRune(am, 'r') {
+			t.Fatalf("%s: Refresh key was not handled", amTabLabels[tab])
+		}
+		rows := amRender(am, 106, 34)
+		row := rows[am.rect.Y+1]
+		x := strings.Index(row, " Refresh ")
+		if x < 0 || !strings.HasSuffix(row[:am.rect.Right()], " Refresh ") {
+			t.Fatalf("%s: Refresh is not right-aligned on row two: %q", amTabLabels[tab], row)
+		}
+		for range 3 {
+			am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y+1, tcell.Button1, 0))
+		}
+		am.HandleMouse(tcell.NewEventMouse(x+1, am.rect.Y+1, tcell.ButtonNone, 0))
+		for i, f := range []*amFeed{&am.act, &am.td, &am.inst.amFeed} {
+			want := before[i]
+			if f == am.feed() {
+				want += 2
+			}
+			if runners[i].triggers != want || !f.paused {
+				t.Fatalf("%s: runner %d got %d triggers, want %d, paused=%v",
+					amTabLabels[tab], i, runners[i].triggers, want, f.paused)
+			}
+		}
+		if am.tooltip != nil {
+			t.Fatal("Refresh pinned a chart")
+		}
+		for _, cell := range am.tools.Cells {
+			if cell.Label == "Refresh" {
+				t.Fatal("Refresh remained in the lower toolbar")
+			}
+		}
+		for _, size := range [][2]int{{9, 30}, {100, 1}} {
+			am.SetBounds(0, 0, size[0], size[1])
+			if !am.refreshTools.Cells[0].Rect.IsZero() ||
+				am.HandleMouse(tcell.NewEventMouse(95, 1, tcell.Button1, 0)) {
+				t.Fatal("a clipped Refresh button retained an invisible hit target")
+			}
+			am.HandleMouse(tcell.NewEventMouse(95, 1, tcell.ButtonNone, 0))
+		}
+	}
+}
+
+func TestActivityMonitorInitialRefreshIndicator(t *testing.T) {
+	am := newTestActivityMonitor(130, 30)
+	defer am.Close()
+	for _, tc := range []struct {
+		collecting bool
+		status     string
+		at         time.Time
+		want       bool
+	}{
+		{true, "", time.Time{}, true},
+		{true, "read failed", time.Time{}, false},
+		{false, "", time.Time{}, false},
+		{true, "", time.Now(), false},
+	} {
+		am.act.collecting, am.act.status = tc.collecting, tc.status
+		am.act.setSampleTime(tc.at)
+		am.buildTools()
+		if row := amRender(am, 130, 30)[0]; strings.Contains(row, "Refreshing") != tc.want {
+			t.Fatalf("collecting=%v status=%q at=%v: header %q", tc.collecting, tc.status, tc.at, row)
+		}
+		if amRowsContain(am.canvas.Rows(), "Refreshing") {
+			t.Fatal("the header's loading animation leaked into chart time axes")
+		}
+	}
+}
+
+func TestActivityMonitorRefreshDuringInitialDial(t *testing.T) {
+	am := newTestActivityMonitor(130, 30)
+	defer am.Close()
+	am.act.collecting = false
+	am.connecting = true
+	am.app.statusText = "Connecting"
+	am.buildTools()
+	amRune(am, 'r')
+	if am.app.statusText != "Connecting" {
+		t.Fatal("Refresh reported a disconnected source while its initial dial was in progress")
+	}
+	am.connecting = false
+	am.buildTools()
+	amRune(am, 'r')
+	if !strings.Contains(am.app.statusText, "Not connected") {
+		t.Fatal("a disconnected source lost its Refresh refusal reason")
 	}
 }
 
@@ -263,8 +372,8 @@ func TestActivityMonitorControlsAreTabGated(t *testing.T) {
 	}
 
 	am.setTab(amTabHistory)
-	if amRune(am, 'r') {
-		t.Error("the placeholder Refresh was accepted on the History tab")
+	if !amRune(am, 'r') {
+		t.Error("the common Refresh key was not accepted on the History tab")
 	}
 }
 
