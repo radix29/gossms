@@ -2,13 +2,145 @@ package tui
 
 import (
 	"database/sql/driver"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 )
+
+func TestTablesDetailsKeepsFoldersAndOffsetsAggregateBackfill(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		edition    int
+		version    string
+		folder     NodeType
+		external   bool
+		countsFail bool
+		spaceFail  bool
+		want       []string
+	}{
+		{"sql", 0, "", NodeTables, false, false, false, []string{"System Tables", "FileTables", "Graph Tables"}},
+		{"external", 0, "", NodeTables, true, false, false, []string{"System Tables", "FileTables", "External Tables", "Graph Tables"}},
+		{"azure", int(gosmo.EngineAzureSQLDatabase), "", NodeTables, false, false, false, []string{"System Tables", "Graph Tables"}},
+		{"fabric", 11, "", NodeTables, false, false, false, nil},
+		{"legacy", 0, "13.0.6300.2", NodeTables, false, false, false, []string{"System Tables", "FileTables"}},
+		{"counts fail", 0, "", NodeTables, false, true, false, []string{"System Tables", "FileTables", "Graph Tables"}},
+		{"space fail", 0, "", NodeTables, false, false, true, []string{"System Tables", "FileTables", "Graph Tables"}},
+		{"system contents", 0, "", NodeSystemTables, false, false, false, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			counts := fakeResponse{match: "SUM(p.rows)", cols: 2, rows: [][]driver.Value{{int64(1), int64(123)}}}
+			space := fakeResponse{match: "AS reserved_kb", cols: 7, rows: [][]driver.Value{
+				{int64(1), int64(6144), int64(1024), int64(2048), int64(0), int64(3072), "PRIMARY"},
+			}}
+			if c.countsFail {
+				counts.err = errors.New("row counts unavailable")
+			}
+			if c.spaceFail {
+				space.err = errors.New("space unavailable")
+			}
+			responses := []fakeResponse{treeFamilyDatabaseRow(),
+				tablesPresenceResp(false, false, c.external, false),
+				tablesListResp(tableRow(1, "dbo", "Orders")), counts, space}
+			var sc *db.ServerConn
+			var inst *gFake
+			switch {
+			case c.edition == 11:
+				sc, inst = newGConnFabric(t, true, responses...)
+			case c.edition != 0:
+				sc, inst = newGConnOnAzure(t, c.edition, responses...)
+			case c.version != "":
+				sc, inst = newGConnAtVersion(t, c.version, responses...)
+			default:
+				sc, inst = newGConn(t, responses...)
+			}
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			pane := NewDetailBrowser("Details")
+			a.detailBrowser = pane
+			node := &explorerNode{data: nodeData{Type: c.folder, DBName: "appdb", conn: sc, Filter: nameFilter("Orders")}}
+			pane.ShowNodeDetails(a, node)
+			drainUntil(t, a, func() bool { return pane.cache[node] != nil }, "table Details to finish")
+			result := pane.cache[node]
+			if result.err != nil {
+				t.Fatal(result.err)
+			}
+			want := append(append([]string(nil), c.want...), "dbo.Orders")
+			var got []string
+			for i, row := range result.rows {
+				got = append(got, row[0])
+				if i < len(c.want) {
+					for _, value := range row[1:] {
+						if value != "" {
+							t.Fatalf("folder received aggregate data: %v", row)
+						}
+					}
+					if !isFixedExplorerFolder(result.objs[i].Type) || result.objs[i].DBName != "appdb" {
+						t.Fatal("folder lost its navigation identity")
+					}
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("Details rows = %v, want %v", got, want)
+			}
+			last := len(result.rows) - 1
+			wantCounts := "123"
+			wantSpace := []string{"1 MB", "2 MB", "3 MB"}
+			if c.countsFail {
+				wantCounts = "N/A"
+			}
+			if c.spaceFail {
+				wantSpace = []string{"N/A", "N/A", "N/A"}
+			}
+			if result.rows[last][1] != wantCounts || !slices.Equal(result.rows[last][2:], wantSpace) {
+				t.Fatalf("aggregate backfill landed on the wrong row: %v", result.rows)
+			}
+			if result.objs[last].IsSystem != (c.folder == NodeSystemTables) {
+				t.Fatal("table Details lost the system-object protection")
+			}
+			probes := len(inst.Reads("MAX(CASE WHEN t.is_ms_shipped = 1"))
+			wantProbes := 1
+			if c.edition == 11 || c.folder != NodeTables {
+				wantProbes = 0
+			}
+			if probes != wantProbes {
+				t.Fatalf("presence probes = %d, want %d", probes, wantProbes)
+			}
+		})
+	}
+}
+
+func TestTablesDetailsPresenceFailureClearsObjectTargets(t *testing.T) {
+	for _, grouped := range []bool{false, true} {
+		t.Run(fmt.Sprint(grouped), func(t *testing.T) {
+			sc, inst := newGConn(t, treeFamilyDatabaseRow(),
+				tablesListResp(tableRow(1, "dbo", "Orders")),
+				fakeResponse{match: "MAX(CASE WHEN t.is_ms_shipped = 1", err: errors.New("presence unavailable")})
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			a.groupBySchema = grouped
+			pane := a.newDetailBrowser()
+			node := &explorerNode{data: nodeData{Type: NodeTables, DBName: "appdb", conn: sc}}
+			pane.currentNode = node
+			pane.showRows(tablesFolderColumns, [][]string{{"dbo.Old", "1", "", "", ""}},
+				[]nodeData{{Type: NodeTable, DBName: "appdb", Schema: "dbo", Name: "Old"}})
+			pane.RefreshCurrent(a)
+			drainUntil(t, a, func() bool { return pane.cache[node] != nil }, "presence failure to finish")
+			if pane.cache[node].err == nil || len(pane.base.rows) != 0 ||
+				len(pane.rowObjs) != 0 || len(pane.selectedRowObjects()) != 0 {
+				t.Fatal("a failed folder-presence read retained stale rows or object targets")
+			}
+			if len(inst.Reads("SUM(p.rows)")) != 0 || len(inst.Reads("AS reserved_kb")) != 0 {
+				t.Fatal("aggregate backfill ran after folder presence failed")
+			}
+		})
+	}
+}
 
 // The Tables folder's four sub-folders — System Tables, FileTables, External
 // Tables and Graph Tables — and the exclusions that keep a table in exactly

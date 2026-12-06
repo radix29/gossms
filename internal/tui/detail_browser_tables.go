@@ -342,11 +342,27 @@ func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *
 			tables = slices.DeleteFunc(tables, func(t *gosmo.Table) bool { return t.Schema != schema })
 		}
 
-		rows := make([][]string, len(tables))
-		objs := make([]nodeData, len(tables))
+		var folders []*explorerNode
+		if data.Type == NodeTables && schema == "" {
+			folders, err = tableSubFolders(loaderCtx{ctx: ctx, sc: sc}, &explorerNode{data: data}, dbObj)
+			if err != nil {
+				db.postFinal(app, node, seq, nil, nil, err)
+				return
+			}
+		}
+		rowOffset := len(folders)
+		rows := make([][]string, rowOffset+len(tables))
+		objs := make([]nodeData, len(rows))
+		for i, folder := range folders {
+			rows[i] = make([]string, len(tablesFolderColumns))
+			rows[i][0], objs[i] = folder.label, folder.data
+		}
 		for i, t := range tables {
-			rows[i] = []string{tableLabel(t), "…", "…", "…", "…"}
-			objs[i] = nodeData{Type: NodeTable, DBName: data.DBName, Schema: t.Schema, Name: t.Name}
+			rows[rowOffset+i] = []string{tableLabel(t), "…", "…", "…", "…"}
+			objs[rowOffset+i] = nodeData{
+				Type: NodeTable, DBName: data.DBName, Schema: t.Schema, Name: t.Name,
+				IsSystem: data.Type == NodeSystemTables,
+			}
 		}
 		db.postPartialObjects(app, seq, tablesFolderColumns, rows, objs)
 
@@ -363,22 +379,23 @@ func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *
 		// cache never sees a row still showing "…".
 		app.postAndWake(func() {
 			for i, t := range tables {
+				row := rows[rowOffset+i]
 				if countsErr != nil {
-					rows[i][1] = "N/A"
+					row[1] = "N/A"
 				} else {
-					rows[i][1] = core.FormatThousands(counts[t.ObjectID])
+					row[1] = core.FormatThousands(counts[t.ObjectID])
 				}
 				if spaceErr != nil {
-					rows[i][2], rows[i][3], rows[i][4] = "N/A", "N/A", "N/A"
+					row[2], row[3], row[4] = "N/A", "N/A", "N/A"
 					continue
 				}
 				s := space[t.ObjectID]
 				if s == nil {
 					s = &gosmo.TableSpaceInfo{}
 				}
-				rows[i][2] = formatMB(float64(s.DataKB) / 1024)
-				rows[i][3] = formatMB(float64(s.IndexKB) / 1024)
-				rows[i][4] = formatMB(float64(s.UnusedKB) / 1024)
+				row[2] = formatMB(float64(s.DataKB) / 1024)
+				row[3] = formatMB(float64(s.IndexKB) / 1024)
+				row[4] = formatMB(float64(s.UnusedKB) / 1024)
 			}
 			if db.run.Current(seq) {
 				db.grid.RefreshColumnWidths()

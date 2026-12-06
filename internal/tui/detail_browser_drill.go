@@ -7,20 +7,48 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 )
 
-// detail_browser_drill.go is SSMS's double-click in Object Explorer Details:
+// detail_browser_drill.go is child navigation in Object Explorer Details:
 // a row standing for one of the shown node's children selects that child in
 // the tree, so the pane navigates into it. A row that stands for no child (a
 // Property/Value record, a history or report line) shows its cell's value
-// instead, as right-click > Show Value.
+// instead on double-click, as right-click > Show Value. Plain Enter shares
+// child navigation without the value-popup fallback.
 //
 // The child may not be loaded yet: the pane lists a folder by its own query,
 // and the tree loads the folder's children only on its first expand. The
 // navigation then expands the folder and waits for that load (drillHint).
 
-// drillHint is a Details double-click waiting for parent's children to load.
+// drillHint is a Details child activation waiting for parent's children to load.
 type drillHint struct {
 	parent *explorerNode
 	match  func(*explorerNode) bool
+}
+
+func (a *App) detailParent(db *DetailBrowser) *explorerNode {
+	node := db.currentNode
+	if node == nil || node.Retired() || node.Parent == nil || node.Parent.Retired() ||
+		!a.isConnected(resolveConn(node)) {
+		return nil
+	}
+	current, ok := a.explorer.tree.ByID(node.ID())
+	if !ok || current != node {
+		return nil
+	}
+	parent, ok := a.explorer.tree.ByID(node.Parent.ID())
+	if !ok || parent != node.Parent {
+		return nil
+	}
+	return parent
+}
+
+func (a *App) enterDetailRow(db *DetailBrowser, row int) bool {
+	node := db.currentNode
+	if row < 0 || row >= len(db.base.rows) || node == nil || node.Retired() ||
+		!hasChildren(node.data.Type) || !a.isConnected(resolveConn(node)) {
+		return false
+	}
+	current, ok := a.explorer.tree.ByID(node.ID())
+	return ok && current == node && a.drillIntoRow(db, row)
 }
 
 // drillIntoRow navigates the tree into the child Details row row stands for,
@@ -37,9 +65,8 @@ func (a *App) drillIntoRow(db *DetailBrowser, row int) bool {
 // drillMatch recognises the tree child Details row row describes: by its
 // object's nodeKey where the view has row objects, else by the row's first
 // cell against the child's label (a generic folder lists its children by
-// label, and Group by Schema's schema rows name their groups). In a
-// Property/Value record only a childFolderRows row qualifies; any other names
-// a field, never a child. nil when the row describes no child.
+// label). In a Property/Value record only a childFolderRows row qualifies;
+// any other names a field, never a child. nil when the row describes no child.
 func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 	parent := db.currentNode
 	if parent == nil || parent.Retired() {
@@ -65,8 +92,8 @@ func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 		key = new(db.rowObjs[row].key())
 	}
 	return func(c *explorerNode) bool {
-		if key != nil && c.data.key() == *key {
-			return true
+		if key != nil {
+			return c.data.key() == *key
 		}
 		return c.label == label
 	}

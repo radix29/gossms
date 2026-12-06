@@ -316,17 +316,17 @@ func queryStoreReportIndex(title string) int {
 // Query Store is in, and what the seven leaves below it show.
 func queryStoreFolderDetail(ctx context.Context, sc *db.ServerConn, dbName string) ([]string, [][]string, error) {
 	d, err := sc.Server.DatabaseByName(ctx, dbName)
-	if err != nil {
-		return nil, nil, err
-	}
 	rows := make([][]string, 0, len(queryStoreReports)+3)
-	if info, err := d.QueryStore().Options(ctx); err == nil {
-		rows = append(rows,
-			[]string{"State", queryStoreStateText(info)},
-			[]string{"Storage used", fmt.Sprintf("%s MB of %s MB",
-				core.FormatThousands(info.CurrentStorageMB), core.FormatThousands(info.MaxStorageMB))},
-			[]string{"Capture mode", string(info.CaptureMode)},
-		)
+	// The fixed report leaves remain available even if optional metadata is unreadable.
+	if err == nil {
+		if info, err := d.QueryStore().Options(ctx); err == nil {
+			rows = append(rows,
+				[]string{"State", queryStoreStateText(info)},
+				[]string{"Storage used", fmt.Sprintf("%s MB of %s MB",
+					core.FormatThousands(info.CurrentStorageMB), core.FormatThousands(info.MaxStorageMB))},
+				[]string{"Capture mode", string(info.CaptureMode)},
+			)
+		}
 	}
 	for _, r := range queryStoreReports {
 		rows = append(rows, []string{r.Title, r.Description})

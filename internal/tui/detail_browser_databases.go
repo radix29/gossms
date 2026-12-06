@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -49,6 +50,7 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 			return
 		}
 
+		hasSystem := slices.ContainsFunc(all, inSystemDatabases)
 		all = filterObjects(data.Filter, all, func(d *gosmo.Database) nodeData {
 			return nodeData{Name: d.Name, CreateDate: d.CreateDate}
 		})
@@ -56,6 +58,13 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 		dbs := make([]*gosmo.Database, 0, len(all))
 		rows := make([][]string, 0, len(all))
 		objs := make([]nodeData, 0, len(all))
+		for _, folder := range databasesSubfolders(loaderCtx{ctx: ctx, sc: sc}, hasSystem) {
+			row := make([]string, len(databasesFolderColumns))
+			row[0] = folder.label
+			rows = append(rows, row)
+			objs = append(objs, folder.data)
+		}
+		rowOffset := len(rows)
 		for _, d := range all {
 			// Both exclusions are the tree's — see loadDatabasesChildren. A
 			// snapshot has a folder of its own, and listing it here as well
@@ -75,7 +84,7 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 		// server-wide query to replace the fan-out with.
 		markFailed := func(i int) {
 			for c := 3; c <= 7; c++ {
-				rows[i][c] = "N/A"
+				rows[rowOffset+i][c] = "N/A"
 			}
 		}
 		db.backfillRows(app, fetchCtx, seq, len(dbs), "loading database size",
@@ -86,11 +95,11 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 						markFailed(i)
 						return
 					}
-					rows[i][3] = formatMB(space.TotalMB)
-					rows[i][4] = formatMB(space.DataMB)
-					rows[i][5] = formatMB(space.LogMB)
-					rows[i][6] = formatMB(space.UnallocatedMB)
-					rows[i][7] = formatMB(space.AvailLogMB)
+					rows[rowOffset+i][3] = formatMB(space.TotalMB)
+					rows[rowOffset+i][4] = formatMB(space.DataMB)
+					rows[rowOffset+i][5] = formatMB(space.LogMB)
+					rows[rowOffset+i][6] = formatMB(space.UnallocatedMB)
+					rows[rowOffset+i][7] = formatMB(space.AvailLogMB)
 				}
 			}, markFailed)
 

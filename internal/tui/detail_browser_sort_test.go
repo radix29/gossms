@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/theme"
 )
 
 // sortTestPane shows a Tables-folder-shaped list on a fresh pane: rows in the
@@ -91,6 +92,24 @@ func TestDetailBrowserSortKeepsTheCursorOnItsRow(t *testing.T) {
 	r, _ := db.grid.SelectedCell()
 	if got := db.grid.Row(r)[0]; got != "dbo.delta" {
 		t.Errorf("cursor on %q after sorting, want dbo.delta", got)
+	}
+}
+
+func TestDetailBrowserReloadSeparatesSameNamedFolderAndSchema(t *testing.T) {
+	db := NewDetailBrowser("Details")
+	db.SetBounds(0, 0, 80, 20)
+	db.currentNode = &explorerNode{data: nodeData{Type: NodeViews, DBName: "appdb"}}
+	folder := nodeData{Type: NodeSystemViews, DBName: "appdb"}
+	group := nodeData{Type: NodeSchemaGroup, DBName: "appdb", Schema: "System Views", GroupOf: NodeViews}
+	db.showRows(groupedFolderColumns, [][]string{{"System Views", "1"}, {"System Views", ""}},
+		[]nodeData{group, folder})
+	db.grid.SetSelectedCell(0, 1)
+	db.reload = db.cursorForReload()
+	db.showRows(groupedFolderColumns, [][]string{{"System Views", ""}, {"System Views", "2"}},
+		[]nodeData{folder, group})
+	row, col := db.grid.SelectedCell()
+	if row != 1 || col != 1 || db.rowObjs[row].key() != group.key() {
+		t.Fatalf("reload selected (%d,%d), want the schema group at (1,1)", row, col)
 	}
 }
 
@@ -262,5 +281,52 @@ func TestDetailBrowserRefreshKeepsTheCursorOnItsRow(t *testing.T) {
 	db.ShowNodeDetails(a, other)
 	if row, _ := db.grid.SelectedCell(); row != 0 {
 		t.Errorf("cursor row = %d on another node, want 0", row)
+	}
+}
+
+func TestDetailBrowserRefreshKeepsViewWhileParentFocused(t *testing.T) {
+	a := newTestApp()
+	saved := *theme.Active()
+	theme.SetPalette(theme.MCRetro)
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	node, _ := newConnectedNode("Tables")
+	cols := []string{"Name", "Row Count"}
+	result := func(value string) *detailResult {
+		r := &detailResult{cols: cols}
+		for i := range 30 {
+			r.rows = append(r.rows, []string{strconv.Itoa(i), value})
+		}
+		return r
+	}
+	db := NewDetailBrowser("test")
+	db.grid.OnParentClick = func() {}
+	db.SetBounds(0, 0, 100, 10)
+	db.cache[node] = result("before")
+	db.ShowNodeDetails(a, node)
+	db.grid.SetColumnWidth(0, 27)
+	db.grid.SetColumnWidth(1, 19)
+	db.grid.SetSelectedCell(15, 1)
+	scroll := db.grid.ScrollRow()
+	if scroll == 0 {
+		t.Fatal("fixture did not scroll")
+	}
+	db.HandleMouse(tcell.NewEventMouse(1, 2, tcell.Button1, tcell.ModNone))
+	db.HandleMouse(tcell.NewEventMouse(1, 2, tcell.ButtonNone, tcell.ModNone))
+	if db.grid.SelectedRow() != -1 {
+		t.Fatal("fixture did not focus parent chrome")
+	}
+	db.RefreshCurrent(a)
+	db.applyResult(result("after"))
+	if db.grid.SelectedRow() != -1 {
+		t.Error("reload dropped parent chrome focus")
+	}
+	if r, c := db.grid.CursorCell(); r != 15 || c != 1 {
+		t.Errorf("reload lost remembered cursor: %d/%d, want 15/1", r, c)
+	}
+	if got := db.grid.ScrollRow(); got != scroll {
+		t.Errorf("reload scroll=%d, want %d", got, scroll)
+	}
+	if a, b := db.grid.ColumnWidth(0), db.grid.ColumnWidth(1); a != 27 || b != 19 {
+		t.Errorf("reload widths=%d/%d, want 27/19", a, b)
 	}
 }

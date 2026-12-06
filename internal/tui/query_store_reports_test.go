@@ -3,12 +3,34 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
 )
+
+func TestQueryStoreFolderKeepsReportsWhenMetadataCannotBeRead(t *testing.T) {
+	for _, fail := range []string{"database", "options"} {
+		responses := []fakeResponse{qsDatabaseResponse(), qsOptionsResponse("OFF", "OFF")}
+		index := 0
+		if fail == "options" {
+			index = 1
+		}
+		responses[index].err = errors.New("metadata unavailable")
+		sc, _ := newGConn(t, responses...)
+		cols, rows, err := queryStoreFolderDetail(t.Context(), sc, "appdb")
+		if err != nil || len(cols) != 2 || len(rows) != len(queryStoreReportTitles) {
+			t.Fatalf("%s failure removed fixed reports: %v, %v", fail, rows, err)
+		}
+		for i, title := range queryStoreReportTitles {
+			if rows[i][0] != title || rows[i][1] == "" {
+				t.Fatalf("report %d lost its title or description: %v", i, rows[i])
+			}
+		}
+	}
+}
 
 // qsDatabaseResponse answers the by-name read every Query Store report opens
 // with. Scoped with arg: DatabaseByName's query also contains

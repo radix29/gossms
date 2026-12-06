@@ -3,6 +3,18 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Object Explorer Details: staged Server row ownership
+
+The Server Details worker posts partial rows, then writes the Available Memory
+and NUMA cells through the same inner slices retained by the UI/sorted view
+(`internal\tui\detail_browser_server.go`, `detail_browser_runs.go`,
+`detail_browser_sort.go`). Source review establishes shared mutable ownership;
+this has not yet been exercised under the race detector. The Retro folder-flag
+plan includes the directly coupled correction: independent worker/UI row
+storage, guarded UI backfill, and separate final disk rows/immutable flags.
+Preserve Loading -> memory/NUMA -> disk staging and the user's view. Verify with
+the real staged loader under `-race`, not only prebuilt callback payloads.
+
 ## Built-in completion: service prerequisites
 
 - **AI completion does not probe Managed Instance update policy.** The catalog

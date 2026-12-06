@@ -86,6 +86,10 @@ func loadDatabasesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, er
 		n.data.CreateDate = d.CreateDate
 		userDBs = append(userDBs, n)
 	}
+	return append(databasesSubfolders(l, hasSystem), userDBs...), nil
+}
+
+func databasesSubfolders(l loaderCtx, hasSystem bool) []*explorerNode {
 	folders := []*explorerNode{}
 	if hasSystem {
 		folders = append(folders, l.node("System Databases", NodeSystemDatabases, "", "", ""))
@@ -96,7 +100,7 @@ func loadDatabasesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, er
 	if !serverIsAzure(l.sc) {
 		folders = append(folders, l.node("Database Snapshots", NodeDatabaseSnapshots, "", "", ""))
 	}
-	return append(folders, userDBs...), nil
+	return folders
 }
 
 // loadDatabaseSnapshotsChildren lists the server's database snapshots. The

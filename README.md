@@ -67,6 +67,26 @@ click an expandable child's own connector to toggle it; roots have no
 single-click expander and still toggle by double-click or keyboard.
 Stopped event sessions keep a `(Stopped)` suffix in MC Portable.
 
+In Object Explorer Details, Enter opens the selected child or folder, using the
+same navigation as double-click. Property rows do not navigate on Enter.
+MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
+database objects and schema groups keep their names. Other themes omit the prefix.
+MC Retro also emphasizes the names and values of key `Name` and size properties
+in orange. Other themes retain ordinary text; this is independent of selection.
+Tables, Views and Stored Procedures include their supported fixed subfolders
+in Details, also when grouped by schema. Query Store report names use the same
+emphasis color without a folder prefix; its seven reports remain listed even
+when optional state metadata cannot be read.
+
+MC Retro's Object Explorer Details has a fixed `/..` parent row below the
+headings. Double-click its first cell, or press Up from the first data row and
+then Enter, to select the parent in Object Explorer and update Details. Down
+returns to the first data row; at the server root, navigation is inert.
+The parent row is never copied or counted as data. Other built-in themes keep
+the header separator without parent-row keyboard navigation.
+When the parent row is enabled, an empty Details table selects `/..` automatically
+so Enter returns immediately; a newly opened nonempty table selects its first row.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and
