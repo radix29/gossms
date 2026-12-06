@@ -422,7 +422,7 @@ var detailLoaders = map[NodeType]detailLoader{
 	NodeEndpoints:                   endpointsFolderDetail,
 	NodeEndpoint:                    nodeDetail(endpointDetail),
 	NodeEventSessions:               eventSessionsFolderDetail,
-	NodeEventSession:                nodeDetail(eventSessionDetail),
+	NodeEventSession:                eventSessionDetail,
 	NodeEventTarget:                 nodeDetail(eventTargetDetail),
 	NodeResourceGovernor:            serverDetail(resourceGovernorDetail),
 	NodeResourcePools:               resourcePoolsFolderDetail,

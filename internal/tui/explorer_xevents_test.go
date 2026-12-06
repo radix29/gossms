@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
@@ -350,8 +351,9 @@ func TestEventSessionsFolderDetail(t *testing.T) {
 
 func TestEventSessionDetailListsEventsThenTargets(t *testing.T) {
 	sc, _ := newGConn(t, append(xeSessionByName("zz_trace"), xeSessionResponses()...)...)
+	var objects []nodeData
 	cols, rows, err := eventSessionDetail(context.Background(), sc,
-		&explorerNode{data: nodeData{Type: NodeEventSession, Name: "zz_trace"}})
+		&explorerNode{data: nodeData{Type: NodeEventSession, Name: "zz_trace"}}, &objects)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +369,77 @@ func TestEventSessionDetailListsEventsThenTargets(t *testing.T) {
 	if rows[0][slices.Index(cols, "Actions")] != "sqlserver.sql_text" ||
 		rows[2][slices.Index(cols, "Settings")] != "filename=zz_trace" {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+func TestDetailsEventTargetsHaveTypedNavigationWithoutNavigatingEvents(t *testing.T) {
+	sc, _ := newGConn(t, append(xeSessionByName("zz_trace"), xeSessionResponses()...)...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	root := a.explorer.Selected()
+	root.Expanded = true
+	session := &explorerNode{label: "zz_trace", data: nodeData{Type: NodeEventSession, Name: "zz_trace", conn: sc}}
+	a.explorer.SetChildren(root, []*explorerNode{session})
+	children, err := loadEventSessionChildren(loaderCtx{ctx: t.Context(), sc: sc}, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.explorer.SetChildren(session, children)
+	var objects []nodeData
+	cols, rows, err := detailLoaders[NodeEventSession](t.Context(), sc, session, &objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objects) != len(rows) {
+		t.Fatal("mixed event/target rows lost their typed identities")
+	}
+	pane := a.newDetailBrowser()
+	pane.currentNode = session
+	pane.showRows(cols, rows, objects)
+	pane.setSort(detailSort{col: "Name"})
+	a.panels.SetBounds(0, 0, 120, 40)
+	a.panels.AddPanel(pane)
+	for row := range pane.rowObjs {
+		a.panels.SetActiveIndex(0)
+		pane.grid.SetSelectedCell(row, 0)
+		obj := pane.rowObjs[row]
+		if obj.Type != NodeEventTarget {
+			before := a.explorer.Selected()
+			if pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) ||
+				a.explorer.Selected() != before || a.panels.ActivePanel() != pane {
+				t.Fatal("an event row activated a target or another tree child")
+			}
+			continue
+		}
+		child := drillChild(session, func(n *explorerNode) bool { return n.data.key() == obj.key() })
+		if child == nil || obj.XESession != "zz_trace" {
+			t.Fatal("target identity did not match its exact tree child and session")
+		}
+		v := NewXEventViewer(a, sc, obj.XESession, obj.Name, false)
+		a.panels.AddPanel(v)
+		a.panels.SetActiveIndex(0)
+		if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) ||
+			a.explorer.Selected() != child || a.panels.ActivePanel() != v {
+			t.Fatal("target Enter did not select and open its matching View Target Data panel")
+		}
+	}
+}
+
+func TestDetailsUnsupportedEventTargetsKeepTheirDefaultRefusal(t *testing.T) {
+	objects := []nodeData{{Type: NodeEventTarget, Name: "histogram", XESession: "zz_trace"}}
+	a, pane, session := drillTree(t, objects, true)
+	sc, inst := newGConn(t)
+	session.data.Type, session.data.conn = NodeEventSession, sc
+	pane.showRows([]string{"Type", "Name"}, [][]string{{"Target", "package0.histogram"}}, objects)
+	a.panels.AddPanel(pane)
+	before := len(inst.Queries())
+	if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) ||
+		a.explorer.Selected() != session.Children[0] || a.panels.ActivePanel() != pane {
+		t.Fatal("an unsupported target did not retain its selected properties view")
+	}
+	if !strings.Contains(a.statusText, "only event_file and ring_buffer") ||
+		len(inst.Queries()) != before {
+		t.Fatal("an unsupported target started a viewer read instead of its normal refusal")
 	}
 }
 

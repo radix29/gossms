@@ -68,6 +68,12 @@ which owns them; the entries here say how goSSMS applies them.
   must share the installed-row, live-node, connection and child-capability
   checks; bypassing them lets stale rows drill during refresh and swallows
   Show Value on leaf report rows.
+  After selecting the child, use the tree's default activation, including when
+  the child list loads asynchronously. This opens the full Query Store/log/target
+  viewer and preserves Profiler launch gates without duplicating its dispatch.
+  Plain tree selection still shows the Details preview; report data rows keep
+  Show Value. Mixed Extended Events rows carry typed target identities; event
+  rows never drill, even when a label matches a target.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
   align under parent content with three-column levels and no root prefix.

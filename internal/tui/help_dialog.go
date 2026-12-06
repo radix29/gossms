@@ -66,6 +66,7 @@ var helpLines = []string{
 	"  Ctrl+Left   Shrink explorer",
 	"  Ctrl+Right  Grow explorer",
 	"  Details     Enter opens the selected child/folder, as double-click does",
+	"              Openable children use their default tree action",
 	"  Details /.. When shown: Up from the first row focuses the parent;",
 	"              Enter navigates up, Down returns to the first row",
 	"              Double-click /.. also navigates up; server root is inert",

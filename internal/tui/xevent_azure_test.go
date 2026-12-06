@@ -113,6 +113,43 @@ func TestDatabaseScopedSessionsAreReadAndWrittenInTheirDatabase(t *testing.T) {
 	}
 }
 
+func TestDatabaseScopedDetailsTargetsMatchTheirScopedTreeChildren(t *testing.T) {
+	responses := xeSessionByName("zz_trace")
+	for i := range responses {
+		responses[i].match = strings.Replace(responses[i].match, "sys.server_event_session", "sys.database_event_session", 1)
+		responses[i].db = "appdb"
+	}
+	sc, _ := newGConnOnAzureSQLDB(t, responses...)
+	node := &explorerNode{data: nodeData{Type: NodeEventSession, Name: "zz_trace", DBName: "appdb"}}
+	children, err := loadEventSessionChildren(loaderCtx{ctx: t.Context(), sc: sc}, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var objects []nodeData
+	_, rows, err := eventSessionDetail(t.Context(), sc, node, &objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(objects) {
+		t.Fatal("database-scoped Details lost row identities")
+	}
+	targets := 0
+	for _, obj := range objects {
+		if obj.Type == NodeEventTarget {
+			if obj.DBName != "appdb" {
+				t.Fatal("target scope is incorrect")
+			}
+			if !slices.ContainsFunc(children, func(c *explorerNode) bool { return c.data.key() == obj.key() }) {
+				t.Fatal("database-scoped target did not match its exact tree child")
+			}
+			targets++
+		}
+	}
+	if targets != 2 {
+		t.Fatalf("got %d scoped target identities, want both targets", targets)
+	}
+}
+
 // A database-scoped session's verbs ask the database's one right, whatever
 // the server-scope ones say.
 func TestDatabaseScopedSessionVerbsGateOnTheDatabaseRight(t *testing.T) {
