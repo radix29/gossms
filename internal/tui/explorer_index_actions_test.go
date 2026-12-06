@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -196,6 +197,65 @@ func TestIndexMaintenanceIssuesItsStatement(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestIndexMaintenanceFailureAndCancellationPreserveTruthfulState(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "server failure", true: "cancel in flight"}[canceled], func(t *testing.T) {
+			a := newTestApp()
+			hold := make(chan struct{})
+			defer close(hold)
+			write := fakeResponse{match: "ALTER INDEX", err: errors.New("maintenance denied")}
+			if canceled {
+				write.err, write.blockExec = nil, hold
+			}
+			sc, inst := newGConn(t, write, dbByNameResp(idxDatabase, 5), idxTableResp(),
+				idxListResp("IX_Orders_CustomerID", 3, plainIndex()),
+				idxColumnsResp([]driver.Value{int64(3), "CustomerID", false, false}))
+			addTestConnOf(a, sc)
+			root := a.explorer.Selected()
+			root.Expanded = true
+			folder := &explorerNode{label: "Indexes", data: nodeData{
+				Type: NodeIndexes, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc}}
+			a.explorer.SetChildren(root, []*explorerNode{folder})
+			node := opTestNode(sc, NodeIndex, idxSchema, "IX_Orders_CustomerID", idxTable)
+			node.data.IsEnabled, node.data.IndexType = true, "NONCLUSTERED"
+			a.explorer.SetChildren(folder, []*explorerNode{node})
+			a.detailBrowser = a.newDetailBrowser()
+			defer a.detailBrowser.Close()
+			summary := tablePaneNode(nodeData{conn: sc})
+			unrelated := tablePaneNode(nodeData{conn: sc})
+			unrelated.data.Name = "Other"
+			for _, n := range []*explorerNode{node, summary, unrelated} {
+				a.detailBrowser.cache[n] = &detailResult{}
+			}
+
+			a.maintainIndex(sc, node, indexRebuild)
+			answerConfirm(t, a, false)
+			if canceled {
+				waitForStatement(t, inst, "ALTER INDEX")
+				a.progressDialog().HandleKey(escapeKey())
+			}
+			waitAndDrain(t, a)
+			if a.progressDialog().Visible() || a.progressDialog().Running() {
+				t.Fatal("completed maintenance left the progress dialog running")
+			}
+			want := "maintenance denied"
+			if canceled {
+				want = "cancelled"
+			}
+			if !strings.Contains(a.statusText, want) || strings.Contains(a.statusText, "rebuilt") {
+				t.Fatalf("failed maintenance reported success: %q", a.statusText)
+			}
+			if folder.Loaded == canceled || node.Retired() != canceled ||
+				(a.detailBrowser.cache[summary] == nil) != canceled || a.detailBrowser.cache[unrelated] == nil {
+				t.Fatal("cancellation did not reload uncertain state, or failure invalidated unchanged/unrelated state")
+			}
+			if !canceled && a.detailBrowser.cache[node] == nil {
+				t.Fatal("a rejected maintenance operation evicted the unchanged index")
+			}
+		})
 	}
 }
 

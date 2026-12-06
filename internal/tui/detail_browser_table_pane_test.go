@@ -506,6 +506,7 @@ type healthCompletionConnector struct {
 	attempts int
 	failures int
 	err      error
+	useErr   error
 }
 
 func (c *healthCompletionConnector) Driver() driver.Driver { return c.drv }
@@ -534,6 +535,9 @@ func (c *healthCompletionConn) QueryContext(ctx context.Context, query string, a
 }
 
 func (c *healthCompletionConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if c.connector.useErr != nil && strings.HasPrefix(query, "USE ") {
+		return nil, c.connector.useErr
+	}
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
@@ -556,14 +560,20 @@ func TestFabricHealthCompletionFailuresAreReportedAndRetried(t *testing.T) {
 		failures int
 		attempts int
 		want     string
+		empty    bool
 	}{
-		{"transient recovers", driver.ErrBadConn, 1, 2, "365"},
-		{"transient persists", driver.ErrBadConn, 2, 2, ""},
-		{"non-transient completion failure", errors.New("health response completion failed"), 1, 1, ""},
+		{"transient recovers", driver.ErrBadConn, 1, 2, "365", false},
+		{"transient persists", driver.ErrBadConn, 2, 2, "", false},
+		{"non-transient completion failure", errors.New("health response completion failed"), 1, 1, "", false},
+		{"empty response completion failure", errors.New("health response completion failed"), 1, 1, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			values := [][]driver.Value{{int64(365)}}
+			if tc.empty {
+				values = nil
+			}
 			base, _ := newGConnFabric(t, true, fakeResponse{match: "EXEC sys.sp_get_table_health_metrics",
-				cols: 1, colNames: []string{"PhysicalRowCount"}, rows: [][]driver.Value{{int64(365)}}})
+				cols: 1, colNames: []string{"PhysicalRowCount"}, rows: values})
 			lease, err := base.Server.DB().Conn(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -591,6 +601,9 @@ func TestFabricHealthCompletionFailuresAreReportedAndRetried(t *testing.T) {
 			if tc.want == "" && (tablePaneValue(rows, "Rows") != unavailableValue ||
 				tablePaneValue(rows, "Health status") == "") {
 				t.Fatal("partial metrics were presented as successful health data")
+			}
+			if tc.empty && !strings.Contains(tablePaneValue(rows, "Health status"), tc.err.Error()) {
+				t.Fatal("empty-stream completion failure was replaced by a no-row warning")
 			}
 		})
 	}
@@ -2020,6 +2033,426 @@ func TestViewDetailsUnavailableDefinitionKeepsReturnedColumns(t *testing.T) {
 			if !strings.HasPrefix(pane.definition.Text(), "-- Definition unavailable") ||
 				len(pane.child.base.rows) != 2 || pane.child.grid.Status() == "Loading..." {
 				t.Fatal("unavailable definition hid the returned columns or left loading latched")
+			}
+		})
+	}
+}
+
+func TestObjectDetailsFolderFailureClearsComposite(t *testing.T) {
+	for _, typ := range []NodeType{NodeTable, NodeView} {
+		for _, refresh := range []bool{false, true} {
+			t.Run(nodeDisplayType(nodeData{Type: typ})+map[bool]string{false: "/initial", true: "/refresh"}[refresh], func(t *testing.T) {
+				previous := objectDetailConfigs[typ]
+				defer func() { objectDetailConfigs[typ] = previous }()
+				fail := !refresh
+				summaryReads := 0
+				config := previous
+				config.folders = func(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+					if fail {
+						return nil, nil, errors.New("folder metadata denied")
+					}
+					return fetchChildObjectsDetail(ctx, sc, node, objs)
+				}
+				config.summary = func(context.Context, *dbconn.ServerConn, *explorerNode) [][]string {
+					summaryReads++
+					return [][]string{{"Definition", "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"}}
+				}
+				objectDetailConfigs[typ] = config
+				columns := typedColumnResp()
+				columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+				sc, _ := newGConn(t, append(tablePaneResponses(), columns)...)
+				a := newTestApp()
+				browser := a.newDetailBrowser()
+				defer browser.Close()
+				node := tablePaneNode(nodeData{conn: sc})
+				node.data.Type = typ
+				if typ == NodeView {
+					node.data.Name = "vOrders"
+				}
+				browser.ShowNodeDetails(a, node)
+				pane := browser.objectPane
+				drainUntil(t, a, func() bool { return browser.run.Idle() && pane.child.run.Idle() }, "folder load")
+				if refresh {
+					if len(pane.child.base.rows) == 0 {
+						t.Fatal("fixture did not load child metadata before failure")
+					}
+					if pane.definition != nil {
+						pane.definition.SelectAll()
+					}
+					fail = true
+					browser.RefreshCurrent(a)
+					drainUntil(t, a, func() bool { return browser.run.Idle() && pane.child.run.Idle() }, "failed folder refresh")
+				}
+				wantReads := 0
+				if refresh {
+					wantReads = 1
+				}
+				if summaryReads != wantReads || tablePaneValue(pane.properties, "Status") != "folder metadata denied" ||
+					len(browser.rowObjs) != 0 || pane.child.currentNode != nil || len(pane.child.base.rows) != 0 {
+					t.Fatal("folder failure retained actionable metadata or loaded a summary")
+				}
+				if pane.definition != nil && (pane.definition.Text() != "folder metadata denied" || pane.definition.CanCopy()) {
+					t.Fatal("folder failure retained selected SQL")
+				}
+			})
+		}
+	}
+}
+
+func TestSingleFolderViewRefreshResetsParentCursor(t *testing.T) {
+	previous := *theme.Active()
+	defer theme.SetPalette(previous)
+	theme.SetPalette(theme.MCRetro)
+	columns := typedColumnResp()
+	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+	sc, inst := newGConnFabric(t, true, dbByNameResp(idxDatabase, 5),
+		moduleDefinitionResponse("["+idxSchema+"].[vOrders]", "CREATE VIEW sales.vOrders AS SELECT 1;"), columns)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	node := tablePaneNode(nodeData{conn: sc})
+	node.data.Type, node.data.Name = NodeView, "vOrders"
+	browser.ShowNodeDetails(a, node)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "single-folder View")
+	child := browser.objectPane.child
+	col := browser.rowObjs[0]
+	trigger := col
+	trigger.Type = NodeTriggers
+	browser.showRows([]string{"Name"}, [][]string{{"Columns"}, {"Triggers"}}, []nodeData{col, trigger})
+	before := len(inst.Queries())
+	browser.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	if browser.grid.SelectedRow() != -1 {
+		t.Fatal("fixture did not select parent chrome")
+	}
+	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, []nodeData{col})
+	if browser.grid.SelectedRow() != 0 || child.currentNode.data.Type != NodeViewColumns ||
+		browser.grid.Bounds().W != 0 || len(inst.Queries()) != before {
+		t.Fatal("hidden selector retained parent cursor or reloaded the existing child")
+	}
+}
+
+func TestObjectDetailsOverlayConsumesInputBeforeOtherGrid(t *testing.T) {
+	for _, owner := range []bool{true, false} {
+		t.Run(map[bool]string{true: "selector", false: "child"}[owner], func(t *testing.T) {
+			sc, _ := newGConn(t, tablePaneResponses()...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.SetBounds(0, 0, 100, 35)
+			browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+			drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
+			pane := browser.objectPane
+			browser.SetActive(true)
+			pane.childFocused = owner
+			pane.focus()
+			grid := pane.child.grid
+			if owner {
+				grid = browser.grid
+			}
+			grid.ShowValue()
+			if !grid.OverlayActive() {
+				t.Fatal("fixture did not open Show Value")
+			}
+			browser.Draw(core.NewBuffer(100, 35))
+			selected := browser.grid.SelectedRow()
+			browser.HandleMouse(tcell.NewEventMouse(2, pane.split.SecondRect().Y+2, tcell.WheelDown, 0))
+			if pane.childFocused != owner || browser.grid.SelectedRow() != selected {
+				t.Fatal("overlay mouse input reached the other grid")
+			}
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if grid.OverlayActive() || pane.childFocused != owner {
+				t.Fatal("Escape did not dismiss the overlay exclusively")
+			}
+		})
+	}
+}
+
+func TestViewDefinitionContextMenuAndHeldDragKeepEditorFocus(t *testing.T) {
+	const body = "CREATE VIEW sales.vOrders AS\nSELECT 1 AS ID;"
+	columns := typedColumnResp()
+	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+	sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5),
+		moduleDefinitionResponse("["+idxSchema+"].[vOrders]", body), columns)
+	st := parentRouterTree(t)
+	a, screen := st.a, st.a.screen
+	a.setScreen(nil)
+	a.connections = append(a.connections, sc)
+	st.root.Expanded = true
+	node := tablePaneNode(nodeData{conn: sc})
+	node.data.Type, node.data.Name = NodeView, "vOrders"
+	a.explorer.SetChildren(st.root, []*explorerNode{node})
+	a.explorer.tree.Select(node)
+	browser := a.detailBrowser
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "View details")
+	a.setScreen(screen)
+	a.focusPanels()
+	pane := browser.objectPane
+	pane.definition.SelectAll()
+	b := pane.definition.Bounds()
+	rightPress(a, b.X+5, b.Y)
+	_, enabled := menuState(a)
+	if !a.contextMenu.OverlayActive() || !enabled["Copy"] || enabled["Cut"] || enabled["Paste"] ||
+		pane.definition.SelectedText() != body || a.activeClipboardTarget() != pane.definition {
+		t.Fatal("View right-click lost selection/focus or offered writable clipboard actions")
+	}
+	a.contextMenu.Hide()
+	a.handleMouse(tcell.NewEventMouse(b.X+5, b.Y, tcell.ButtonNone, 0))
+	a.handleMouse(tcell.NewEventMouse(b.X+5, b.Y, tcell.Button1, 0))
+	bottom := pane.split.SecondRect()
+	a.handleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.Button1, 0))
+	if !pane.definition.Focused() || pane.childFocused || pane.definition.Text() != body {
+		t.Fatal("definition drag crossing into child changed focus or SQL")
+	}
+	a.handleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.ButtonNone, 0))
+	if _, held := pane.gesture.Owner(); held {
+		t.Fatal("editor drag release retained gesture ownership")
+	}
+}
+
+func TestTableSummaryWheelScrollIsBoundedAndPressStaysInSummary(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 12)
+	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table summary")
+	pane := browser.objectPane
+	b := pane.propsRect
+	limit := len(pane.properties) - b.H
+	if limit <= 0 {
+		t.Fatal("fixture must require summary scrolling")
+	}
+	for range len(pane.properties) + 2 {
+		browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.WheelDown, 0))
+	}
+	if pane.propsScroll != limit {
+		t.Fatal("summary scrolled beyond its last visible row")
+	}
+	for range len(pane.properties) + 2 {
+		browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.WheelUp, 0))
+	}
+	if pane.propsScroll != 0 {
+		t.Fatal("summary scrolled above its first row")
+	}
+	selected := browser.grid.SelectedRow()
+	browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.Button1, 0))
+	r := browser.grid.Bounds()
+	browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, 0))
+	if browser.grid.SelectedRow() != selected {
+		t.Fatal("summary press transferred to folder selector")
+	}
+}
+
+func TestFabricHealthUnavailableResultsAreNotHealthy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		column string
+		rows   [][]driver.Value
+		status string
+	}{
+		{"no rows", "PhysicalRowCount", nil, "returned no row"},
+		{"unknown fields", "UnrecognizedMetric", [][]driver.Value{{int64(1)}}, "no summary fields"},
+		{"negative size", "FileSizeInBytes", [][]driver.Value{{int64(-1)}}, ""},
+		{"invalid size", "FileSizeInBytes", [][]driver.Value{{"not a size"}}, ""},
+		{"null size", "FileSizeInBytes", [][]driver.Value{{nil}}, ""},
+		{"null health", "PotentialAnomalyDescription", [][]driver.Value{{nil}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConnFabric(t, true, fakeResponse{match: "EXEC sys.sp_get_table_health_metrics",
+				cols: 1, colNames: []string{tc.column}, rows: tc.rows})
+			rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+			if tc.status != "" {
+				if !strings.Contains(tablePaneValue(rows, "Health status"), tc.status) ||
+					tablePaneValue(rows, "Rows") != unavailableValue {
+					t.Fatal("missing metrics were reported without unavailable/error state")
+				}
+			} else {
+				label := "Size (MB)"
+				if tc.column == "PotentialAnomalyDescription" {
+					label = "Health"
+				}
+				if tablePaneValue(rows, label) != unavailableValue {
+					t.Fatal("invalid or NULL metric was treated as valid")
+				}
+			}
+			if len(inst.Reads("SELECT SUM(p.rows)")) != 0 || len(inst.Reads("AS reserved_kb")) != 0 {
+				t.Fatal("unavailable Warehouse health fell back to native storage")
+			}
+		})
+	}
+}
+
+func TestObjectDetailsNestedInvalidationsRefreshOnce(t *testing.T) {
+	sc, inst := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	owner := tablePaneNode(nodeData{conn: sc})
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
+	child := browser.objectPane.child
+	source := child.currentNode
+	summaryReads := len(inst.Reads("SELECT SUM(p.rows)"))
+	columnReads := len(inst.Reads("FROM   sys.all_columns c"))
+
+	browser.batchInvalidations(a, func() {
+		browser.Invalidate(a, owner)
+		browser.batchInvalidations(a, func() {
+			browser.Invalidate(a, source)
+			browser.InvalidateWhere(a, func(n *explorerNode) bool { return n == owner || n == source })
+		})
+		if !browser.run.Idle() || !child.run.Idle() ||
+			len(inst.Reads("SELECT SUM(p.rows)")) != summaryReads ||
+			len(inst.Reads("FROM   sys.all_columns c")) != columnReads {
+			t.Fatal("inner invalidation batch started a premature refresh")
+		}
+		browser.Invalidate(a, owner)
+	})
+	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "batched refresh")
+	if len(inst.Reads("SELECT SUM(p.rows)")) != summaryReads+1 ||
+		len(inst.Reads("FROM   sys.all_columns c")) != columnReads+1 ||
+		child.currentNode != source || len(child.rowObjs) != 2 {
+		t.Fatal("nested invalidation did not refresh each region exactly once and preserve the child")
+	}
+}
+
+func TestRetiringObjectDetailsOwnerClearsChildSnapshot(t *testing.T) {
+	sc, inst := newGConn(t, tablePaneResponses()...)
+	st := newSelectionTree(t)
+	a := st.a
+	a.connections = append(a.connections, sc)
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	owner := tablePaneNode(nodeData{conn: sc})
+	st.dbs.Expanded = true
+	a.explorer.SetChildren(st.dbs, []*explorerNode{owner})
+	a.explorer.tree.Select(owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
+	child := browser.objectPane.child
+	if len(child.rowObjs) != 2 || browser.cache[owner] == nil {
+		t.Fatal("fixture did not load the owner and actionable child rows")
+	}
+	unrelated := &explorerNode{data: nodeData{Type: NodeColumns, DBName: idxDatabase, Schema: idxSchema, Name: "Other", conn: sc}}
+	browser.cache[unrelated] = &detailResult{}
+	browser.cache[st.dbs] = &detailResult{cols: []string{"Property", "Value"}, rows: [][]string{{"Status", "No tables"}}}
+	before := len(inst.Queries())
+
+	a.explorer.SetChildren(st.dbs, nil)
+	if !owner.Retired() || child.currentNode != nil || len(child.rowObjs) != 0 ||
+		len(child.base.rows) != 0 || browser.cache[owner] != nil || browser.cache[unrelated] == nil {
+		t.Fatal("retiring the selected owner retained its embedded objects or evicted unrelated details")
+	}
+	if a.enterDetailRow(child, 0) || len(inst.Queries()) != before {
+		t.Fatal("a retired child snapshot navigated or queried its old owner")
+	}
+}
+
+func TestViewChildOverlayOwnsClipboardOverDefinition(t *testing.T) {
+	const body = "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"
+	columns := typedColumnResp()
+	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+	sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5),
+		moduleDefinitionResponse("["+idxSchema+"].[vOrders]", body), columns)
+	st := parentRouterTree(t)
+	a, screen := st.a, st.a.screen
+	a.setScreen(nil)
+	a.connections = append(a.connections, sc)
+	st.root.Expanded = true
+	node := tablePaneNode(nodeData{conn: sc})
+	node.data.Type, node.data.Name = NodeView, "vOrders"
+	a.explorer.SetChildren(st.root, []*explorerNode{node})
+	a.explorer.tree.Select(node)
+	browser := a.detailBrowser
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "View details")
+	a.setScreen(screen)
+	a.focusPanels()
+	pane := browser.objectPane
+	b := pane.definition.Bounds()
+	a.handleMouse(tcell.NewEventMouse(b.X+4, b.Y, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(b.X+4, b.Y, tcell.ButtonNone, 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlA, "", 0))
+	if a.activeClipboardTarget() != pane.definition || pane.definition.SelectedText() != body {
+		t.Fatal("fixture did not focus and select the definition")
+	}
+	grid := pane.child.grid
+	want := grid.Row(grid.SelectedRow())[0]
+	grid.ShowValue()
+	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlA, "", 0))
+	if !grid.OverlayActive() || a.activeClipboardTarget() != grid {
+		t.Fatal("the child overlay did not take clipboard priority over the definition")
+	}
+	copied := ""
+	dispatcher := a.clip()
+	dispatcher.Go = func(_ string, fn func()) { fn() }
+	dispatcher.Post = func(fn func()) { fn() }
+	dispatcher.NativeWrite = func(text string) bool { copied = text; return true }
+	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlC, "", 0))
+	if copied != want || copied == body {
+		t.Fatalf("Copy used the background definition instead of the child value: %q, want %q", copied, want)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if grid.OverlayActive() || a.activeClipboardTarget() != pane.definition || pane.definition.SelectedText() != body {
+		t.Fatal("closing the child overlay did not restore the definition selection")
+	}
+}
+
+func TestFabricHealthEarlyReadFailuresDoNotReturnMetrics(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		match    string
+		err      error
+		canceled bool
+		attempts int
+	}{
+		{"canceled before acquiring connection", "", context.Canceled, true, 0},
+		{"database switch denied", "USE ", errors.New("warehouse USE denied"), false, 0},
+		{"health procedure denied", "EXEC sys.sp_get_table_health_metrics", errors.New("health procedure denied"), false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := []fakeResponse{}
+			if !tc.canceled && tc.match != "USE " {
+				responses = append(responses, fakeResponse{match: tc.match, err: tc.err})
+			}
+			responses = append(responses, fakeResponse{match: "EXEC sys.sp_get_table_health_metrics",
+				cols: 1, colNames: []string{"PhysicalRowCount"}, rows: [][]driver.Value{{int64(365)}}})
+			sc, inst := newGConnFabric(t, true, responses...)
+			if tc.match == "USE " {
+				// gosmotest handles USE internally, before its scripted responses.
+				lease, err := sc.Server.DB().Conn(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer lease.Close()
+				connector := &healthCompletionConnector{drv: sc.Server.DB().Driver(), useErr: tc.err}
+				if err := lease.Raw(func(conn any) error { connector.conn = conn.(driver.Conn); return nil }); err != nil {
+					t.Fatal(err)
+				}
+				pool := sql.OpenDB(connector)
+				pool.SetMaxOpenConns(1)
+				server, err := gosmo.NewServer(t.Context(), pool)
+				if err != nil {
+					pool.Close()
+					t.Fatal(err)
+				}
+				defer server.Close()
+				sc = &dbconn.ServerConn{Server: server}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			rows, err := tableHealthRows(ctx, sc, nodeData{DBName: idxDatabase, Schema: idxSchema, Name: idxTable})
+			if !errors.Is(err, tc.err) || rows != nil ||
+				len(inst.Reads("EXEC sys.sp_get_table_health_metrics")) != tc.attempts {
+				t.Fatalf("early failure returned metrics or retried: rows=%v, err=%v, attempts=%d",
+					rows, err, len(inst.Reads("EXEC sys.sp_get_table_health_metrics")))
 			}
 		})
 	}
