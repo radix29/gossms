@@ -40,7 +40,7 @@ func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 				t.Fatalf("report name lost emphasis or gained a folder prefix: %q, %v", text, style)
 			}
 			_, description, _ := screen.Get(b.X+pane.grid.ColumnWidth(0)+1, y)
-			if description.GetForeground() != p.Text {
+			if description.GetForeground() != theme.StyleGridRow().GetForeground() {
 				t.Fatal("report-name emphasis changed its description")
 			}
 		}
@@ -103,7 +103,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	}{
 		{theme.Default, theme.Default.Text}, {theme.Light, theme.Light.Text},
 		{theme.MC, theme.MC.Text}, {theme.MCRetro, tcell.NewRGBColor(255, 180, 64)},
-		{custom, custom.GridEmphasisText}, {unset, unset.Text},
+		{custom, custom.GridEmphasisText}, {unset, unset.GridText},
 	} {
 		p, want := tc.p, tc.want
 		theme.SetPalette(p)
@@ -120,7 +120,8 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 		}
 		_, ordinary, _ := s.Get(xs[1], b.Y+3)
 		_, description, _ := s.Get(xs[1], b.Y+7)
-		if ordinary.GetForeground() != p.Text || description.GetForeground() != p.Text {
+		gridText := theme.StyleGridRow().GetForeground()
+		if ordinary.GetForeground() != gridText || description.GetForeground() != gridText {
 			t.Fatal("ordinary properties or a value named Name received emphasis")
 		}
 		pane.reload = pane.cursorForReload()
@@ -132,7 +133,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	pane.Draw(s)
 	b := pane.grid.Bounds()
 	_, style, _ := s.Get(b.X+1, b.Y+2)
-	if style.GetForeground() != theme.MCRetro.Text {
+	if style.GetForeground() != theme.MCRetro.GridText {
 		t.Fatal("an ordinary object list received property emphasis")
 	}
 }
