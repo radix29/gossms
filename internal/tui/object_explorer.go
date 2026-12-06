@@ -209,16 +209,16 @@ func (oe *ObjectExplorer) RemoveRootByConn(sc *db.ServerConn) {
 //     and a rename leaves the node's name stale, so every later menu action on
 //     it would name the old object.
 //
-// A folder never loaded is not in the tree and needs no action: its next expand
-// fetches the current list.
-func (oe *ObjectExplorer) ReloadFolders(sc *db.ServerConn, match func(nodeData) bool) {
+// Returns whether a real tree folder was reloaded. An embedded Details view
+// can exist before that folder does and needs its own invalidation on a miss.
+func (oe *ObjectExplorer) ReloadFolders(sc *db.ServerConn, match func(nodeData) bool) bool {
 	for _, r := range oe.tree.Roots() {
 		if r.data.conn != sc {
 			continue
 		}
 		if match(r.data) {
 			oe.Reload(r)
-			return
+			return true
 		}
 		var hits []*explorerNode
 		var walk func(*explorerNode)
@@ -235,8 +235,9 @@ func (oe *ObjectExplorer) ReloadFolders(sc *db.ServerConn, match func(nodeData) 
 		for _, n := range hits {
 			oe.Reload(n)
 		}
-		return
+		return len(hits) > 0
 	}
+	return false
 }
 
 // folderOf matches, for ReloadFolders, the folders of the given types that belong

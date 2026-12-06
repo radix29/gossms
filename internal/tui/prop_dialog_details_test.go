@@ -72,6 +72,9 @@ func TestTableChildSavesStaleRelatedDetailsWithoutReloadingTheTree(t *testing.T)
 			folders := []*explorerNode{folder}
 			want := map[*explorerNode]bool{}
 			for _, data := range []nodeData{
+				{Type: NodeTable, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
+				{Type: NodeTable, DBName: idxDatabase, Schema: "other", Name: idxTable},
+				{Type: NodeTable, DBName: "otherdb", Schema: idxSchema, Name: idxTable},
 				{Type: NodeKeys, DBName: "appdb", Schema: "sales", Name: "Orders"},
 				{Type: NodeStatistics, DBName: "appdb", Schema: "sales", Name: "Orders"},
 				{Type: NodeColumns, DBName: "appdb", Schema: "sales", Name: "Orders"},
@@ -145,6 +148,10 @@ func TestImmediatePropertiesMaintenanceStalesDetailsWithoutApply(t *testing.T) {
 				form, _ := loadPageG(t, p, inst)
 				want := map[*explorerNode]bool{}
 				for _, data := range []nodeData{
+					{Type: NodeTable, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
+					{Type: NodeTable, DBName: "otherdb", Schema: idxSchema, Name: idxTable},
+					{Type: NodeTable, DBName: idxDatabase, Schema: "other", Name: idxTable},
+					{Type: NodeTable, DBName: idxDatabase, Schema: idxSchema, Name: "Other"},
 					{Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
 					{Type: NodeStatistic, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: objectName},
 					{Type: NodeStatistic, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: "ST_Other"},
@@ -159,7 +166,8 @@ func TestImmediatePropertiesMaintenanceStalesDetailsWithoutApply(t *testing.T) {
 						data.conn = conn
 						n := &explorerNode{data: data}
 						a.detailBrowser.cache[n] = &detailResult{}
-						changed := tc.button != "Reorganize" && (data.Type == NodeStatistics || data.Type == NodeStatistic) ||
+						changed := data.Type == NodeTable ||
+							tc.button != "Reorganize" && (data.Type == NodeStatistics || data.Type == NodeStatistic) ||
 							tc.button == "Rebuild" && (data.Type == NodeIndexes || data.Type == NodeKeys)
 						want[n] = changed && conn == sc && data.DBName == idxDatabase &&
 							data.Schema == idxSchema && (data.Name == idxTable || data.TableName == idxTable && data.Name == objectName)

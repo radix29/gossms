@@ -71,7 +71,7 @@ func (db *DetailBrowser) chartsRect() core.Rect {
 	if len(db.charts) == 0 {
 		return core.Rect{}
 	}
-	body := core.Rect{X: db.rect.X, Y: db.rect.Y + 1, W: db.rect.W, H: db.rect.H - 1}
+	body := db.bodyRect()
 	if body.H < detailChartsH+detailChartMinGridH || body.W < detailChartMinPanelW {
 		return core.Rect{}
 	}
@@ -86,11 +86,25 @@ func (db *DetailBrowser) layout() {
 	// charts out from under it: a resize, and setCharts replacing the
 	// numbers it reports.
 	db.tooltip = nil
-	body := core.Rect{X: db.rect.X, Y: db.rect.Y + 1, W: db.rect.W, H: db.rect.H - 1}
+	body := db.bodyRect()
+	if db.objectPane != nil {
+		db.objectPane.layout(body)
+		return
+	}
 	if strip := db.chartsRect(); !strip.IsZero() {
 		body.H -= strip.H
 	}
 	db.grid.SetBounds(body.X, body.Y, body.W, body.H)
+}
+
+func (db *DetailBrowser) bodyRect() core.Rect {
+	r := db.rect
+	if !db.embedded {
+		r.Y++
+		r.H--
+	}
+	r.W, r.H = max(r.W, 0), max(r.H, 0)
+	return r
 }
 
 // pinChartTooltip is the readout for a click at (mx, my), or nil when the

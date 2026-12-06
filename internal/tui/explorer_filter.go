@@ -363,11 +363,15 @@ type filterKey struct {
 }
 
 func newFilterKey(sc *dbconn.ServerConn, d nodeData) filterKey {
+	table := d.TableName
+	if table == "" && d.Type == NodeTriggers {
+		table = d.Name
+	}
 	return filterKey{
 		conn:   sysCompletionInventoryKey(sc.Opts),
 		dbName: d.DBName,
 		schema: d.Schema,
-		table:  d.TableName,
+		table:  table,
 		pool:   d.RGPool,
 		typ:    d.Type,
 	}

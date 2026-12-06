@@ -93,10 +93,11 @@ var readTimeoutSites = map[string]int{
 	// 2: a schema group's narrowed folder listing, a grouped folder's schema counts.
 	"detail_browser_group_schema.go": 2,
 	// The node-detail fetch — see DetailBrowser.fetch.
-	"detail_browser_runs.go":     1,
-	"detail_browser_server.go":   1,
-	"detail_browser_tables.go":   1,
-	"explorer_object_actions.go": 1,
+	"detail_browser_runs.go":          1,
+	"detail_browser_server.go":        1,
+	"detail_browser_tables.go":        1,
+	"detail_browser_object_pane.go": 1,
+	"explorer_object_actions.go":      1,
 	// 3: the index read before each cascade action, the check for a
 	// population after one that may start it, and each read of a followed
 	// population.

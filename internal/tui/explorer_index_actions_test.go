@@ -143,6 +143,9 @@ func TestIndexMaintenanceIssuesItsStatement(t *testing.T) {
 				a.detailBrowser = NewDetailBrowser("Details")
 				related := map[*explorerNode]bool{}
 				for _, data := range []nodeData{
+					{Type: NodeTable, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
+					{Type: NodeTable, DBName: idxDatabase, Schema: "other", Name: idxTable},
+					{Type: NodeTable, DBName: "otherdb", Schema: idxSchema, Name: idxTable},
 					{Type: NodeKeys, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
 					{Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: idxTable},
 					{Type: NodeKeys, DBName: idxDatabase, Schema: idxSchema, Name: "Child"},
@@ -153,8 +156,10 @@ func TestIndexMaintenanceIssuesItsStatement(t *testing.T) {
 						data.conn = conn
 						n := &explorerNode{data: data}
 						a.detailBrowser.cache[n] = &detailResult{}
-						related[n] = confirm && c.verb != indexReorganize && conn == sc && data.DBName == idxDatabase &&
-							(data.Name == idxTable || c.verb == indexDisable && (data.Type == NodeKeys || c.clustered && data.OnView))
+						related[n] = confirm && conn == sc && data.DBName == idxDatabase &&
+							(data.Type == NodeTable && data.Schema == idxSchema && data.Name == idxTable ||
+								data.Type != NodeTable && c.verb != indexReorganize &&
+									(data.Name == idxTable || c.verb == indexDisable && (data.Type == NodeKeys || c.clustered && data.OnView)))
 					}
 				}
 

@@ -545,7 +545,7 @@ func pageIndexFragmentation(d *PropDialog, sc *db.ServerConn, dbName, schema, ta
 					return "", err
 				}
 				return "Reorganize complete", nil
-			})
+			}, func() { d.app.staleObjectSummary(sc, source) })
 			updateStatsBtn := d.asyncStatusButton("Update Statistics", statusRow, "Updating statistics...", func(ctx context.Context) (string, error) {
 				if err := idx.UpdateStatistics(ctx, gosmo.StatisticsUpdateOptions{FullScan: true}); err != nil {
 					return "", err

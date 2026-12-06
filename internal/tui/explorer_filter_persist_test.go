@@ -159,3 +159,55 @@ func TestSavedFilterKeyDistinguishesTableScopedFolders(t *testing.T) {
 		t.Error("another table's Triggers folder inherited the filter")
 	}
 }
+
+func TestSavedFiltersUseProductionTableAndViewFolderOwners(t *testing.T) {
+	for _, view := range []bool{false, true} {
+		t.Run(map[bool]string{false: "table", true: "view"}[view], func(t *testing.T) {
+			a := newTestApp()
+			sc, _ := newGConn(t)
+			build := func(name string, asView bool) *explorerNode {
+				owner := &explorerNode{data: nodeData{
+					Type: NodeTable, DBName: "appdb", Schema: "sales", Name: name, conn: sc,
+				}}
+				loader := loadTableChildren
+				if asView {
+					owner.data.Type = NodeView
+					loader = loadViewChildren
+				}
+				children, err := loader(loaderCtx{ctx: t.Context(), sc: sc}, owner)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, child := range children {
+					if child.data.Type == NodeTriggers {
+						child.Parent = owner
+						return child
+					}
+				}
+				t.Fatal("production loader omitted Triggers")
+				return nil
+			}
+			first := build("First", false)
+			second := build("Second", view)
+			f1, f2 := nameFilter("audit"), nameFilter("update")
+			a.rememberFilter(sc, first.data, f1)
+			a.restoreFilters(sc, []*explorerNode{second})
+			if second.data.Filter.active() {
+				t.Fatal("another owner's production folder inherited the filter")
+			}
+			a.rememberFilter(sc, second.data, f2)
+			reconnected := &db.ServerConn{Opts: sc.Opts}
+			first, second = build("First", false), build("Second", view)
+			a.restoreFilters(reconnected, []*explorerNode{first, second})
+			if first.data.Filter != f1 || second.data.Filter != f2 {
+				t.Fatal("independent owner filters did not survive reconnect")
+			}
+			a.rememberFilter(sc, first.data, nil)
+			first, second = build("First", false), build("Second", view)
+			a.restoreFilters(sc, []*explorerNode{first, second})
+			if first.data.Filter.active() || second.data.Filter != f2 {
+				t.Fatal("clearing one owner's filter changed another owner's filter")
+			}
+		})
+	}
+}

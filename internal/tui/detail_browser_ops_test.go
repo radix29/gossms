@@ -374,12 +374,19 @@ func TestRowObjectsThatDoNotLineUpAreDropped(t *testing.T) {
 
 func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
 	a := newTestApp()
-	sc, inst := opTestConn(t)
+	responses := tablePaneResponses()
+	for i := range responses {
+		if responses[i].match == "FROM   sys.indexes i" || responses[i].match == "FROM   sys.foreign_keys fk" {
+			responses[i].rows = nil
+		}
+	}
+	sc, inst := newGConn(t, responses...)
 	objs := []nodeData{
 		{Type: NodeKey, DBName: "appdb", Schema: "sales", TableName: "Orders", Name: "PK_Orders"},
 		{Type: NodeForeignKey, DBName: "appdb", Schema: "sales", TableName: "Orders", Name: "FK_Self"},
 	}
 	pane := newOpsPane(a, sc, objs)
+	defer pane.Close()
 	a.detailBrowser = pane
 	pane.currentNode.data.Type, pane.currentNode.data.Schema, pane.currentNode.data.Name = NodeKeys, "sales", "Orders"
 	pane.applyResult(&detailResult{cols: []string{"Name"}, rows: [][]string{{"PK_Orders"}, {"FK_Self"}}, objs: objs})
@@ -401,6 +408,9 @@ func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
 	run()
 	answerConfirm(t, a, false)
 	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the mixed key delete")
+	drainUntil(t, a, func() bool {
+		return pane.run.Idle() && len(pane.base.rows) == 0
+	}, "the refreshed Keys source")
 	stmts := inst.StatementsIn("appdb")
 	if len(stmts) != 2 || !strings.Contains(stmts[0], "DROP CONSTRAINT [FK_Self]") || !strings.Contains(stmts[1], "DROP CONSTRAINT [PK_Orders]") {
 		t.Fatalf("the sorted delete did not execute both constraints in order: %q", stmts)

@@ -52,6 +52,7 @@ func TestIndexCountTextCallsOutHypothetical(t *testing.T) {
 func tablePropertiesResponses() []fakeResponse {
 	return []fakeResponse{
 		dbByNameResp(idxDatabase, 5),
+		{match: "SELECT COUNT(*) FROM [appdb].sys.columns", cols: 1, rows: [][]driver.Value{{int64(2)}}},
 		{match: "t.lock_escalation_desc", db: idxDatabase, cols: 11, rows: [][]driver.Value{{
 			"dbo", true, "TABLE", true, false, false, "NON_TEMPORAL_TABLE",
 			"SCHEMA_AND_DATA", "NON_LEDGER_TABLE", "PK_Orders", "PRIMARY",

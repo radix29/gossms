@@ -73,6 +73,7 @@ func TestClosePanelAtDisposesAnyDisposablePanel(t *testing.T) {
 var panelsWithClose = []string{
 	"AGDashboard",
 	"ActivityMonitor",
+	"DetailBrowser",
 	"LivePlanPanel",
 	"LogViewer",
 	"QueryPanel",
@@ -175,6 +176,7 @@ func TestEveryPanelCloseIsDisposable(t *testing.T) {
 var (
 	_ layout.Disposable = (*AGDashboard)(nil)
 	_ layout.Disposable = (*ActivityMonitor)(nil)
+	_ layout.Disposable = (*DetailBrowser)(nil)
 	_ layout.Disposable = (*ReplicationMonitorPanel)(nil)
 	_ layout.Disposable = (*LivePlanPanel)(nil)
 	_ layout.Disposable = (*LogViewer)(nil)
