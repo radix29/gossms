@@ -15,6 +15,16 @@ storage, guarded UI backfill, and separate final disk rows/immutable flags.
 Preserve Loading -> memory/NUMA -> disk staging and the user's view. Verify with
 the real staged loader under `-race`, not only prebuilt callback payloads.
 
+## Details delete-refresh test: incomplete async fixture
+
+`TestTheDetailPaneDeleteRefreshesTheFolder` can fail with an unanswered
+`sys.tables` query. `opTestConn` supplies only the database lookup, while
+`waitAndDrain` returns when the delete progress completes, before the newly
+started Details fetch finishes. The fixture and immediate-refetch behavior
+predate the MC diff. A follow-up should supply the refresh response, observe
+invalidation while that response is gated, and drain the final fetch before
+cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
+
 ## Built-in completion: service prerequisites
 
 - **AI completion does not probe Managed Instance update policy.** The catalog

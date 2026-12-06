@@ -69,6 +69,10 @@ Stopped event sessions keep a `(Stopped)` suffix in MC Portable.
 
 In Object Explorer Details, Enter opens the selected child or folder, using the
 same navigation as double-click. Property rows do not navigate on Enter.
+Children with a default tree action also use it: Query Store reports open their
+full chart/report panel, log files open Log Viewer, and Extended Events targets
+open View Target Data when supported. XEvent Profiler templates use the same
+permission-gated Launch Session action as the tree. Event rows are not tree children.
 MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
 database objects and schema groups keep their names. Other themes omit the prefix.
 MC Retro also emphasizes the names and values of key `Name` and size properties

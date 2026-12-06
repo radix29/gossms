@@ -12,7 +12,8 @@ import (
 // the tree, so the pane navigates into it. A row that stands for no child (a
 // Property/Value record, a history or report line) shows its cell's value
 // instead on double-click, as right-click > Show Value. Plain Enter shares
-// child navigation without the value-popup fallback.
+// child navigation without the value-popup fallback. A child with a default
+// tree action also opens its viewer or launches its gated action.
 //
 // The child may not be loaded yet: the pane lists a folder by its own query,
 // and the tree loads the folder's children only on its first expand. The
@@ -91,9 +92,12 @@ func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 	if db.rowObjsNode == parent && row < len(db.rowObjs) {
 		key = new(db.rowObjs[row].key())
 	}
+	if parent.data.Type == NodeEventSession && (key == nil || key.Type != NodeEventTarget) {
+		return nil // event rows have no corresponding tree child
+	}
 	return func(c *explorerNode) bool {
 		if key != nil {
-			return c.data.key() == *key
+			return c.data.key() == *key && (key.Name != "" || c.label == label)
 		}
 		return c.label == label
 	}
@@ -137,6 +141,9 @@ func (oe *ObjectExplorer) selectDrillChild(parent *explorerNode, match func(*exp
 	c.Parent.Expanded = true // the schema group under a grouped folder
 	oe.rebuild()
 	oe.tree.Select(c)
+	if oe.Selected() == c {
+		oe.handleActivate(c.ID())
+	}
 }
 
 // drillChild is the first of parent's children match picks, looking inside

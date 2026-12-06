@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -40,7 +41,7 @@ func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 				t.Fatalf("report name lost emphasis or gained a folder prefix: %q, %v", text, style)
 			}
 			_, description, _ := screen.Get(b.X+pane.grid.ColumnWidth(0)+1, y)
-			if description.GetForeground() != p.Text {
+			if description.GetForeground() != theme.StyleGridRow().GetForeground() {
 				t.Fatal("report-name emphasis changed its description")
 			}
 		}
@@ -65,18 +66,195 @@ func TestDetailsQueryStoreReportsNavigateToTheirExistingTreeLeaves(t *testing.T)
 	for _, title := range queryStoreReportTitles {
 		objects = append(objects, nodeData{Type: NodeQueryStoreReport, DBName: "appdb", Name: title})
 	}
-	a, pane, folder := drillTree(t, objects, true)
-	folder.data.Type = NodeQueryStore
 	var rows [][]string
 	for i, title := range queryStoreReportTitles {
-		folder.Children[i].label = title
 		rows = append(rows, []string{title, queryStoreReports[i].Description})
 	}
-	pane.showRows([]string{"Report", "Description"}, rows, nil)
-	for i, title := range queryStoreReportTitles {
-		if !a.enterDetailRow(pane, i) || a.explorer.Selected().data.Name != title {
-			t.Fatalf("Enter on %q did not select its report leaf", title)
+	for _, loaded := range []bool{true, false} {
+		for _, gesture := range []string{"Enter", "double-click"} {
+			t.Run(fmt.Sprintf("%s/loaded=%v", gesture, loaded), func(t *testing.T) {
+				a, pane, folder := drillTree(t, objects, loaded)
+				sc, _ := newGConn(t, qsOptionsResponse("OFF", "OFF"))
+				folder.data.Type, folder.data.DBName, folder.data.conn = NodeQueryStore, "appdb", sc
+				folder.Expanded = true
+				children := folder.Children
+				if !loaded {
+					children = drillChildren(objects)
+				}
+				for i, child := range children {
+					child.label = queryStoreReportTitles[i]
+				}
+				a.panels.SetBounds(0, 0, 120, 40)
+				a.panels.AddPanel(pane)
+				pane.showRows([]string{"Report", "Description"}, rows, nil)
+				for i, title := range queryStoreReportTitles {
+					a.panels.SetActiveIndex(0)
+					a.focusPanels()
+					pane.grid.SetSelectedCell(i, 0)
+					if gesture == "Enter" {
+						if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) {
+							t.Fatal("report Enter was not handled")
+						}
+					} else {
+						pane.grid.OnRowDoubleClick(i)
+					}
+					if !loaded && i == 0 {
+						if a.panels.Count() != 1 {
+							t.Fatal("the report opened before its child node loaded")
+						}
+						a.explorer.SetChildren(folder, children)
+					}
+					if a.explorer.Selected() != children[i] {
+						t.Fatalf("%s on %q did not select its report leaf", gesture, title)
+					}
+					p, ok := a.panels.ActivePanel().(*QueryStorePanel)
+					if !ok {
+						t.Fatalf("%s on %q left the reduced Details view active", gesture, title)
+					}
+					if a.panels.Count() != 2 || p.report().Title != title ||
+						p.conn != sc || p.dbName != "appdb" || a.focus != focusOnPanels {
+						t.Fatal("report activation lost its view, connection, database, focus or existing panel")
+					}
+					drainUntil(t, a, func() bool { return !p.busy }, "the activated Query Store report")
+				}
+			})
 		}
+	}
+}
+
+func TestDetailsQueryStoreActivationIsCancelledWhenSelectionMovesBeforeLoad(t *testing.T) {
+	objects := []nodeData{{Type: NodeQueryStoreReport, DBName: "appdb", Name: "Regressed Queries"}}
+	a, pane, folder := drillTree(t, objects, false)
+	folder.data.Type = NodeQueryStore
+	folder.Expanded = true
+	pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if a.explorer.drill == nil {
+		t.Fatal("report activation did not wait for the child load")
+	}
+	root := a.explorer.tree.Roots()[0]
+	a.explorer.tree.Select(root)
+	a.explorer.SetChildren(folder, drillChildren(objects))
+	if a.explorer.Selected() != root || a.panels.Count() != 0 {
+		t.Fatal("an abandoned report activation changed selection or opened a panel")
+	}
+}
+
+func TestDetailsDoesNotActivateAChildTheTreeCannotSelect(t *testing.T) {
+	objects := []nodeData{{Type: NodeQueryStoreReport, DBName: "appdb", Name: "Regressed Queries"}}
+	a, pane, folder := drillTree(t, objects, true)
+	sc, _ := newGConn(t, qsOptionsResponse("OFF", "OFF"))
+	folder.data.Type, folder.data.conn = NodeQueryStore, sc
+	root := a.explorer.tree.Roots()[0]
+	root.Expanded = false
+	a.explorer.rebuild()
+	pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if a.panels.Count() != 0 {
+		t.Fatal("a hidden, unselected child opened a report")
+	}
+}
+
+func TestDetailsLogFilesOpenAndReuseLogViewer(t *testing.T) {
+	for _, family := range []struct {
+		folder, leaf NodeType
+		logType      gosmo.ErrorLogType
+	}{
+		{NodeSQLServerLogs, NodeSQLServerLog, gosmo.ErrorLogSQLServer},
+		{NodeAgentErrorLogs, NodeAgentErrorLog, gosmo.ErrorLogAgent},
+	} {
+		for _, gesture := range []string{"Enter", "double-click"} {
+			t.Run(nodeTypeName(family.leaf)+"/"+gesture, func(t *testing.T) {
+				objects := []nodeData{
+					{Type: family.leaf, Name: "Archive #1", LogType: family.logType, LogNumber: 1},
+					{Type: family.leaf, Name: "Archive #2", LogType: family.logType, LogNumber: 2},
+				}
+				a, pane, folder := drillTree(t, objects, true)
+				sc, _ := newGLogConn(t, fakeResponse{match: "xp_readerrorlog", cols: 3})
+				folder.data.Type, folder.data.conn = family.folder, sc
+				a.panels.AddPanel(pane)
+				for i := range objects {
+					a.panels.SetActiveIndex(0)
+					pane.grid.SetSelectedCell(i, 0)
+					if gesture == "Enter" {
+						pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+					} else {
+						pane.grid.OnRowDoubleClick(i)
+					}
+					lv, ok := a.panels.ActivePanel().(*LogViewer)
+					if !ok {
+						t.Fatal("log activation left file properties active instead of Log Viewer")
+					}
+					if a.panels.Count() != 2 || lv.conn != sc || len(lv.sel) != 1 ||
+						lv.sel[0] != (logFileRef{Type: family.logType, Num: i + 1}) {
+						t.Fatal("log activation lost the file, family, connection or existing viewer")
+					}
+					drainUntil(t, a, func() bool { return !lv.busy }, "the activated log file")
+				}
+			})
+		}
+	}
+}
+
+func TestDetailsProfilerActivationUsesTheGatedLaunchAction(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("allowed=%v", allowed), func(t *testing.T) {
+			objects := []nodeData{{Type: NodeXEventProfilerSession, Name: "Standard"}}
+			a, pane, folder := drillTree(t, objects, true)
+			running := xeSessionByName("zz_trace")
+			for i := range running {
+				running[i].arg = "gossms_QuickSessionStandard"
+			}
+			running[0].rows[0][1], running[0].rows[0][3] = "gossms_QuickSessionStandard", true
+			responses := running
+			if !allowed {
+				responses = capabilityResponses(true, nil,
+					[]string{"ALTER ANY EVENT SESSION", "CREATE ANY EVENT SESSION", "ALTER ANY EVENT SESSION ENABLE"}, nil, nil)
+			}
+			sc, inst := newGConn(t, responses...)
+			if !allowed {
+				sc.ProbeCapabilities(sc.Server.Context())
+			}
+			folder.data.Type, folder.data.conn = NodeXEventProfiler, sc
+			a.panels.AddPanel(pane)
+			v := NewXEventViewer(a, sc, "gossms_QuickSessionStandard", "", true)
+			a.panels.AddPanel(v)
+			a.panels.SetActiveIndex(0)
+			if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) {
+				t.Fatal("Profiler template Enter was not handled")
+			}
+			if allowed {
+				drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the Profiler launch")
+				if a.panels.ActivePanel() != v || !v.profiler || a.panels.Count() != 2 {
+					t.Fatal("Profiler activation did not reuse and promote the existing live viewer")
+				}
+			} else if a.panels.ActivePanel() != pane || v.profiler || a.statusText != xeProfilerNeedsRight {
+				t.Fatal("Details bypassed the Profiler launch permission gate")
+			}
+			if len(inst.Statements()) != 0 {
+				t.Fatal("a denied or already-running Profiler launch wrote to the server")
+			}
+		})
+	}
+}
+
+func TestDetailsUnnamedNotesActivateOnlyTheirMatchingPeerPrompt(t *testing.T) {
+	a := newTestApp()
+	sc := addTestConn(a, "ubusql1")
+	root := a.explorer.Selected()
+	root.Expanded = true
+	plain := &explorerNode{label: "A status note", data: nodeData{Type: NodeError}}
+	peer := agView{unreachable: "UBUSQL2", unregistered: true}.followNote(loaderCtx{sc: sc})
+	a.explorer.SetChildren(root, []*explorerNode{plain, peer})
+	pane := a.newDetailBrowser()
+	pane.currentNode = root
+	pane.showRows([]string{"Name"}, [][]string{{plain.label}, {peer.label}}, []nodeData{plain.data, peer.data})
+	pane.grid.SetSelectedCell(1, 0)
+	if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) ||
+		a.explorer.Selected() != peer {
+		t.Fatal("a nameless note activated its same-key sibling instead")
+	}
+	d := a.connectDialog()
+	if !d.Visible() || !d.forPeer || d.fServer.Value() != "UBUSQL2" {
+		t.Fatal("the matching peer note did not open its normal connection prompt")
 	}
 }
 
@@ -103,7 +281,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	}{
 		{theme.Default, theme.Default.Text}, {theme.Light, theme.Light.Text},
 		{theme.MC, theme.MC.Text}, {theme.MCRetro, tcell.NewRGBColor(255, 180, 64)},
-		{custom, custom.GridEmphasisText}, {unset, unset.Text},
+		{custom, custom.GridEmphasisText}, {unset, unset.GridText},
 	} {
 		p, want := tc.p, tc.want
 		theme.SetPalette(p)
@@ -120,7 +298,8 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 		}
 		_, ordinary, _ := s.Get(xs[1], b.Y+3)
 		_, description, _ := s.Get(xs[1], b.Y+7)
-		if ordinary.GetForeground() != p.Text || description.GetForeground() != p.Text {
+		gridText := theme.StyleGridRow().GetForeground()
+		if ordinary.GetForeground() != gridText || description.GetForeground() != gridText {
 			t.Fatal("ordinary properties or a value named Name received emphasis")
 		}
 		pane.reload = pane.cursorForReload()
@@ -132,7 +311,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	pane.Draw(s)
 	b := pane.grid.Bounds()
 	_, style, _ := s.Get(b.X+1, b.Y+2)
-	if style.GetForeground() != theme.MCRetro.Text {
+	if style.GetForeground() != theme.MCRetro.GridText {
 		t.Fatal("an ordinary object list received property emphasis")
 	}
 }
@@ -330,6 +509,9 @@ func TestDetailsDoubleClickSelectsTheRowsChild(t *testing.T) {
 	}
 	if pane.grid.OverlayActive() {
 		t.Error("a row that navigated also opened Show Value")
+	}
+	if a.panels.Count() != 0 {
+		t.Error("an ordinary table acquired a default viewer action")
 	}
 }
 

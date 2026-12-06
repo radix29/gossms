@@ -54,8 +54,9 @@ func eventSessionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 // eventSessionDetail is one session's events and targets, one row each. The
 // session's own options are the Properties dialog's; this grid is what the
 // session collects and where it goes.
-func eventSessionDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([]string, [][]string, error) {
-	es, err := xeScopeOf(node.data).byName(ctx, sc, node.data.Name)
+func eventSessionDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	scope := xeScopeOf(node.data)
+	es, err := scope.byName(ctx, sc, node.data.Name)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -66,9 +67,12 @@ func eventSessionDetail(ctx context.Context, sc *dbconn.ServerConn, node *explor
 			// A predicate is often written across lines; the grid holds one.
 			strings.Join(strings.Fields(e.Predicate), " "), sessionFieldsText(e.Fields),
 		})
+		// Events have no tree child and must not inherit a target's row identity.
+		*objs = append(*objs, nodeData{Type: NodeError, Name: e.QualifiedName()})
 	}
 	for _, t := range es.Targets {
 		rows = append(rows, []string{"Target", t.QualifiedName(), "", "", sessionFieldsText(t.Fields)})
+		*objs = append(*objs, nodeData{Type: NodeEventTarget, Name: t.Name, DBName: scope.db, XESession: es.Name})
 	}
 	return []string{"Type", "Name", "Actions", "Predicate", "Settings"}, rows, nil
 }
