@@ -90,9 +90,29 @@ func (a *App) detailMenuItems(db *DetailBrowser) []controls.MenuItem {
 	node := db.currentNode
 	item := controls.MenuItem{
 		Label:  deleteItemLabel(objs),
-		Action: func() { a.confirmDeleteObjects(sc, objs, func() { a.explorer.ReloadFolders(sc, sameNodeAs(node)) }) },
+		Action: func() { a.confirmDeleteObjects(sc, objs, func() { a.reloadDetailSource(sc, node) }) },
 	}
 	return []controls.MenuItem{gateDeleteSelection(item, sc, objs)}
+}
+
+func (a *App) reloadDetailSource(sc *dbconn.ServerConn, node *explorerNode) {
+	if node == nil {
+		return
+	}
+	source := sameNodeAs(node)
+	owner := node.Parent
+	isOwner := func(n *explorerNode) bool {
+		return owner != nil && objectDetailEnabled(owner.data.Type) &&
+			resolveConn(n) == sc && n.data.key() == owner.data.key()
+	}
+	if !a.explorer.ReloadFolders(sc, source) {
+		a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+			return (resolveConn(n) == sc && source(n.data)) || isOwner(n)
+		})
+	} else if owner != nil && objectDetailEnabled(owner.data.Type) && a.detailBrowser != nil &&
+		(a.detailBrowser.currentNode == nil || !isOwner(a.detailBrowser.currentNode)) {
+		a.detailBrowser.InvalidateWhere(a, isOwner)
+	}
 }
 
 // deleteItemLabel names what the item deletes: the plain verb for one object,

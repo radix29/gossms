@@ -10,6 +10,9 @@ import (
 func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	if a.detailBrowser != nil {
 		a.detailBrowser.grid.ResetParentClickPair()
+		if p := a.detailBrowser.objectPane; p != nil {
+			p.child.grid.ResetParentClickPair()
+		}
 	}
 	// Log every key while the diagnostics dialog is open, before anything
 	// consumes it, including clipboard keys and whatever closes the dialog.
@@ -244,13 +247,19 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	}
 	freshPress := a.buttonPress.Fresh(ev)
 	if db := a.detailBrowser; db != nil {
-		interrupt := ev.Buttons() != tcell.ButtonNone && ev.Buttons() != tcell.Button1
-		if freshPress {
-			overGrid := a.panels.ActivePanel() == db && db.grid.Bounds().Contains(mx, my)
-			interrupt = interrupt || !overGrid || a.overlaySnapshot() != (overlayStack{})
+		reset := func(pane *DetailBrowser) {
+			interrupt := ev.Buttons() != tcell.ButtonNone && ev.Buttons() != tcell.Button1
+			if freshPress {
+				overGrid := a.panels.ActivePanel() == db && pane.grid.Bounds().Contains(mx, my)
+				interrupt = interrupt || !overGrid || a.overlaySnapshot() != (overlayStack{})
+			}
+			if interrupt {
+				pane.grid.ResetParentClickPair()
+			}
 		}
-		if interrupt {
-			db.grid.ResetParentClickPair()
+		reset(db)
+		if p := db.objectPane; p != nil {
+			reset(p.child)
 		}
 	}
 

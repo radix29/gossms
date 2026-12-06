@@ -69,7 +69,7 @@ func tableChildDetailDependents(source nodeData, cascade bool) func(nodeData) bo
 		if cascade && source.Type == NodeIndex && indexClustered(source.IndexType) && n.Type == NodeIndexes && n.OnView {
 			return true
 		}
-		return sameOwner && slices.Contains(related, n.Type)
+		return sameOwner && (objectDetailEnabled(n.Type) || slices.Contains(related, n.Type))
 	}
 }
 
@@ -102,6 +102,9 @@ func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, re
 		if resolveConn(n) != sc || data.DBName != source.DBName || data.Schema != source.Schema {
 			return false
 		}
+		if objectDetailEnabled(data.Type) {
+			return data.Name == source.TableName
+		}
 		switch data.Type {
 		case NodeStatistics:
 			return data.Name == source.TableName
@@ -111,6 +114,15 @@ func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, re
 			return rebuild && data.Name == source.TableName
 		}
 		return false
+	})
+}
+
+func (a *App) staleObjectSummary(sc *dbconn.ServerConn, source nodeData) {
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		data := n.data
+		return resolveConn(n) == sc && objectDetailEnabled(data.Type) &&
+			data.DBName == source.DBName && data.Schema == source.Schema &&
+			data.Name == source.TableName
 	})
 }
 

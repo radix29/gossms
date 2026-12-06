@@ -49,8 +49,9 @@ func objectDataName(n nodeData) string {
 // keeps the two apart; the ops take a nodeData by value for this reason.
 func (a *App) deleteObject(node *explorerNode) {
 	sc := resolveConn(node)
+	folder := node.listingParent()
 	a.confirmDeleteObjects(sc, []nodeData{node.data}, func() {
-		a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+		a.reloadDetailSource(sc, folder)
 	})
 }
 
@@ -318,11 +319,13 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 		// listing them is worse than the failure. A cancelled one does too, whatever the
 		// count: the cancel can reach the server after the interrupted drop committed.
 		if done > 0 || failedErr == nil || cancelled {
-			after()
-			a.staleTableChildDetails(sc, option, objs...)
-			if len(objs) == 1 {
-				a.stalePrincipalDetails(sc, objs[0])
-			}
+			a.detailBrowser.batchInvalidations(a, func() {
+				after()
+				a.staleTableChildDetails(sc, option, objs...)
+				if len(objs) == 1 {
+					a.stalePrincipalDetails(sc, objs[0])
+				}
+			})
 		}
 	})
 }

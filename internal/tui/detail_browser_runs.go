@@ -103,6 +103,10 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		db.loadGroupedFolderDetails(fetchCtx, app, sc, node, seq)
 		return
 	}
+	if config, ok := objectDetailConfigFor(node.data.Type); ok && !db.embedded {
+		db.loadObjectDetails(fetchCtx, app, sc, node, seq, config)
+		return
+	}
 	switch node.data.Type {
 	case NodeSchemaGroup:
 		db.loadSchemaGroupDetails(fetchCtx, app, sc, node, seq)
@@ -151,8 +155,7 @@ func (db *DetailBrowser) panicRepair(node *explorerNode, seq int) func() {
 		if !db.run.Current(seq) {
 			return
 		}
-		db.resetForNewNode()
-		db.grid.SetError(errDetailFetchPanicked)
+		db.applyResult(&detailResult{err: errDetailFetchPanicked})
 	}
 }
 

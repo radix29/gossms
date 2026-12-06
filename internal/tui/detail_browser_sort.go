@@ -101,7 +101,17 @@ func (s detailRowSource) CellPrefix(row, col int) string {
 // with it, when the columns are the same ones; everything else starts at the
 // top.
 func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeData) {
+	db.settingRows = true
+	defer func() {
+		db.settingRows = false
+		if db.objectPane != nil {
+			db.objectPane.selectFolder()
+		}
+	}()
 	reload := db.reload
+	if reload.node == db.currentNode && db.base.cols == nil {
+		reload = db.cursorForReload()
+	}
 	db.reload = detailReload{}
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
 	sorted, sortedObjs, perm := db.sortedRows()
@@ -135,6 +145,7 @@ type detailReload struct {
 	cols []string
 	col  int
 	id   detailRowID
+	ids  []detailRowID
 }
 
 // detailRowID is what a list-view row stands for across a reload: its object,
@@ -162,15 +173,27 @@ func detailRowIDOf(rows [][]string, objs []nodeData, i int) detailRowID {
 // shown or the cursor is on no row.
 func (db *DetailBrowser) cursorForReload() detailReload {
 	row, col := db.grid.CursorCell()
-	if db.base.cols == nil || row < 0 || row >= len(db.perm) {
+	if db.base.cols == nil {
+		reload := db.reload
+		if reload.node != db.currentNode || row < 0 || row >= len(reload.ids) {
+			return detailReload{}
+		}
+		reload.id, reload.col = reload.ids[row], col
+		return reload
+	}
+	if row < 0 || row >= len(db.perm) {
 		return detailReload{}
 	}
-	p := db.perm[row]
+	ids := make([]detailRowID, len(db.perm))
+	for i, p := range db.perm {
+		ids[i] = detailRowIDOf(db.base.rows, db.base.objs, p)
+	}
 	return detailReload{
 		node: db.currentNode,
 		cols: db.base.cols,
 		col:  col,
-		id:   detailRowIDOf(db.base.rows, db.base.objs, p),
+		id:   ids[row],
+		ids:  ids,
 	}
 }
 

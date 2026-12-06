@@ -79,7 +79,7 @@ func toggleStateWord(on bool) string {
 	return "off"
 }
 
-// toggleWordWrap flips Edit > Word Wrap (Alt+Z) for every open query editor —
+// toggleWordWrap flips Edit > Word Wrap (Alt+Z) for every open SQL editor —
 // the setting is app-wide, so panels never disagree about it and a new one
 // inherits it (NewQueryPanel). Display only: the text is not changed, and the
 // gutter keeps numbering logical lines.
@@ -89,6 +89,9 @@ func (a *App) toggleWordWrap() {
 		if qp, ok := a.panels.PanelAt(i).(*QueryPanel); ok {
 			qp.editor.SetWrapMode(a.wordWrap)
 		}
+	}
+	if db := a.detailBrowser; db != nil && db.objectPane != nil && db.objectPane.definition != nil {
+		db.objectPane.definition.SetWrapMode(a.wordWrap)
 	}
 	state := "off"
 	if a.wordWrap {

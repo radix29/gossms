@@ -1213,3 +1213,55 @@ func TestDetailsParentKeyboardFollowsSettingAndStopsAtServer(t *testing.T) {
 		})
 	}
 }
+
+func TestEmbeddedDetailsDoubleClickUsesRealFolders(t *testing.T) {
+	for _, typ := range []NodeType{NodeColumns, NodeKeys, NodeIndexes, NodeStatistics} {
+		for _, loaded := range []bool{false, true} {
+			t.Run(nodeDisplayType(nodeData{Type: typ})+map[bool]string{false: "/lazy", true: "/loaded"}[loaded], func(t *testing.T) {
+				a, _, tables := drillTree(t, drillObjs()[:1], true)
+				a.explorer.tree.Load = func(*explorerNode) {}
+				tables.Expanded = true
+				owner := tables.Children[0]
+				data := owner.data
+				data.Type = typ
+				folder := &explorerNode{label: "Folder", data: data}
+				leafType := map[NodeType]NodeType{
+					NodeColumns: NodeColumn, NodeKeys: NodeKey,
+					NodeIndexes: NodeIndex, NodeStatistics: NodeStatistic,
+				}[typ]
+				object := nodeData{Type: leafType, Schema: data.Schema, TableName: data.Name, Name: "Selected"}
+				leaf := &explorerNode{label: "Selected", data: object}
+				if loaded {
+					a.explorer.SetChildren(owner, []*explorerNode{folder})
+					a.explorer.SetChildren(folder, []*explorerNode{leaf})
+				}
+				child := a.newDetailBrowser()
+				child.embedded = true
+				child.currentNode = &explorerNode{label: "Folder", Parent: owner, data: data}
+				child.showRows([]string{"Name"}, [][]string{{"Selected"}}, []nodeData{object})
+				doubleClickRow(child, 0)
+				if !loaded {
+					if a.explorer.drill == nil || a.explorer.drill.parent != owner {
+						t.Fatal("lazy navigation did not wait on the actual Table")
+					}
+					a.explorer.SetChildren(owner, []*explorerNode{folder})
+					if a.explorer.drill == nil || a.explorer.drill.parent != folder {
+						t.Fatal("second lazy navigation did not wait on the actual folder")
+					}
+					a.explorer.SetChildren(folder, []*explorerNode{leaf})
+				}
+				if a.explorer.Selected() != leaf || leaf.Parent != folder || folder.Parent != owner {
+					t.Fatal("embedded double-click did not select the real tree object")
+				}
+				replacement := &explorerNode{label: "Folder", data: data}
+				replacementLeaf := &explorerNode{label: "Selected", data: object}
+				a.explorer.SetChildren(owner, []*explorerNode{replacement})
+				a.explorer.SetChildren(replacement, []*explorerNode{replacementLeaf})
+				doubleClickRow(child, 0)
+				if a.explorer.Selected() != replacementLeaf {
+					t.Fatal("embedded double-click retained a retired folder after reload")
+				}
+			})
+		}
+	}
+}
