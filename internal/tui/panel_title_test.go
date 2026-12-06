@@ -16,6 +16,50 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
+func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for name, palette := range map[string]theme.Palette{
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro,
+	} {
+		t.Run(name, func(t *testing.T) {
+			theme.SetPalette(palette)
+			for _, kind := range xeProfilerKinds {
+				t.Run(kind.label, func(t *testing.T) {
+					a := newTestApp()
+					sc, inst := newGConn(t)
+					sc.Opts.Server = "sql.example.com"
+					v := NewXEventViewer(a, sc, kind.session, "", true)
+					t.Cleanup(v.Close)
+					idx := a.panels.AddPanel(v)
+					a.panels.SetBounds(3, 2, 140, 30)
+					v.grid.SetData([]string{"Event"}, [][]string{{"first"}, {"selected"}})
+					v.grid.SetSelectedCell(1, 0)
+					before := len(inst.Queries())
+					a.openXEventViewer(sc, v.scope, kind.session, "", true, true)
+					if a.panels.PanelAt(idx) != v || a.panels.ActivePanel() != v ||
+						!v.profiler || v.Title() != "XEvent("+kind.label+")" {
+						t.Fatal("Profiler did not promote and reuse the existing viewer")
+					}
+					if v.toolRect.Y != v.rect.Y+1 || v.gridRect.Y <= v.toolRect.Y {
+						t.Fatal("Profiler promotion left commands or data under the new header")
+					}
+					if v.grid.SelectedRow() != 1 || v.grid.Row(1)[0] != "selected" ||
+						len(inst.Queries()) != before {
+						t.Fatal("Profiler promotion reset the event selection or started another connection")
+					}
+					screen := core.NewBuffer(146, 36)
+					v.Draw(screen)
+					if !strings.Contains(screen.Row(v.rect.Y), "sql.example.com") ||
+						strings.Contains(screen.Row(v.rect.Y), v.tools.Cells[0].Label) {
+						t.Fatal("Profiler header was overpainted by the existing command row")
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
 	for _, profile := range []string{"", "Daily"} {
 		t.Run("profile="+profile, func(t *testing.T) {
