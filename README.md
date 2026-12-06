@@ -71,6 +71,12 @@ In Object Explorer Details, Enter opens the selected child or folder, using the
 same navigation as double-click. Property rows do not navigate on Enter.
 MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
 database objects and schema groups keep their names. Other themes omit the prefix.
+MC Retro also emphasizes the names and values of key `Name` and size properties
+in orange. Other themes retain ordinary text; this is independent of selection.
+Tables, Views and Stored Procedures include their supported fixed subfolders
+in Details, also when grouped by schema. Query Store report names use the same
+emphasis color without a folder prefix; its seven reports remain listed even
+when optional state metadata cannot be read.
 
 MC Retro's Object Explorer Details has a fixed `/..` parent row below the
 headings. Double-click its first cell, or press Up from the first data row and

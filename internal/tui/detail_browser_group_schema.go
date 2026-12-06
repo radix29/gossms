@@ -85,8 +85,8 @@ func rowsInSchema(rows [][]string, objs []nodeData, schema string) ([][]string, 
 }
 
 // loadGroupedFolderDetails shows a grouped folder as its schemas, each with its
-// object count, in the tree's order. The rows are not objects: a schema row
-// offers no Delete (Security > Schemas owns the schema itself).
+// object count, after its fixed subfolders in the tree's order. Schema-group
+// identities offer no Delete (Security > Schemas owns the schema itself).
 func (db *DetailBrowser) loadGroupedFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
 	snap := node.snapshot()
 	app.safegoRepair("loading Object Explorer details", db.panicRepair(node, seq), func() {
@@ -94,10 +94,23 @@ func (db *DetailBrowser) loadGroupedFolderDetails(fetchCtx context.Context, app 
 		defer cancel()
 		objs, err := groupedFolderObjects(ctx, sc, snap)
 		var rows [][]string
+		var rowObjs []nodeData
 		if err == nil {
-			rows = schemaCountRows(objs)
+			for _, o := range objs {
+				if isFixedExplorerFolder(o.Type) {
+					rows = append(rows, []string{nodeTypeName(o.Type), ""})
+					rowObjs = append(rowObjs, o)
+				}
+			}
+			for _, row := range schemaCountRows(objs) {
+				rows = append(rows, row)
+				rowObjs = append(rowObjs, nodeData{
+					Type: NodeSchemaGroup, DBName: snap.data.DBName, Schema: row[0],
+					GroupOf: snap.data.Type, conn: sc,
+				})
+			}
 		}
-		db.postFinalResult(app, node, seq, &detailResult{cols: groupedFolderColumns, rows: rows, err: err})
+		db.postFinalResult(app, node, seq, &detailResult{cols: groupedFolderColumns, rows: rows, objs: rowObjs, err: err})
 	})
 }
 
@@ -106,13 +119,25 @@ func (db *DetailBrowser) loadGroupedFolderDetails(fetchCtx context.Context, app 
 // counts need none of its row-count and space aggregates.
 func groupedFolderObjects(ctx context.Context, sc *dbconn.ServerConn, folder *explorerNode) ([]nodeData, error) {
 	if isTablesFolder(folder.data.Type) {
-		_, tables, err := folderTables(ctx, sc, folder.data)
+		d, tables, err := folderTables(ctx, sc, folder.data)
 		if err != nil {
 			return nil, err
 		}
-		objs := make([]nodeData, len(tables))
-		for i, t := range tables {
-			objs[i] = nodeData{Type: NodeTable, DBName: folder.data.DBName, Schema: t.Schema, Name: t.Name}
+		objs := make([]nodeData, 0, len(tables))
+		if folder.data.Type == NodeTables {
+			folders, err := tableSubFolders(loaderCtx{ctx: ctx, sc: sc}, folder, d)
+			if err != nil {
+				return nil, err
+			}
+			for _, child := range folders {
+				objs = append(objs, child.data)
+			}
+		}
+		for _, t := range tables {
+			objs = append(objs, nodeData{
+				Type: NodeTable, DBName: folder.data.DBName, Schema: t.Schema, Name: t.Name,
+				IsSystem: folder.data.Type == NodeSystemTables,
+			})
 		}
 		return objs, nil
 	}

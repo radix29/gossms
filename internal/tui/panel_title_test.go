@@ -11,9 +11,125 @@ import (
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
+
+func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
+	for _, profile := range []string{"", "Daily"} {
+		t.Run("profile="+profile, func(t *testing.T) {
+			a := newTestApp()
+			sc, _ := newGConnWith(t, func(info *gosmotest.Info) {
+				info.EngineEdition, info.ProductVersion = gosmo.EngineEnterprise, "16.0.1200.3"
+			})
+			sc.Opts.Server = "sql.example.com"
+			want := "sql.example.com (SQL Server 16.0.1200.3)"
+			if profile != "" {
+				a.cfg.AddOrUpdate(sc.Opts)
+				if err := a.cfg.SetProfile(sc.Opts.GeneratedName(), profile, config.AllowRead); err != nil {
+					t.Fatal(err)
+				}
+				want = profile + " (SQL Server 16.0.1200.3)"
+			}
+			rm := NewReplicationMonitorPanel(a, sc)
+			defer rm.Close()
+			standard := NewXEventViewer(a, sc, xeProfilerKinds[0].session, "", true)
+			tsql := NewXEventViewer(a, sc, xeProfilerKinds[1].session, "", true)
+			standard.profiler, tsql.profiler = true, true
+			for _, tc := range []struct {
+				title string
+				panel interface {
+					Title() string
+					SetBounds(int, int, int, int)
+					SetActive(bool)
+					Draw(tcell.Screen)
+					HandleMouse(*tcell.EventMouse) bool
+				}
+				tools *controls.ToolRow
+			}{
+				{"Replication Monitor", rm, &rm.tools},
+				{"XEvent(Standard)", standard, &standard.tools},
+				{"XEvent(TSQL)", tsql, &tsql.tools},
+			} {
+				t.Run(tc.title, func(t *testing.T) {
+					tc.panel.SetBounds(3, 2, 140, 30)
+					tc.panel.SetActive(true)
+					screen := core.NewBuffer(146, 34)
+					tc.panel.Draw(screen)
+					heading := strings.TrimSpace(screen.Row(2))
+					if tc.title == "Replication Monitor" {
+						heading = strings.TrimSpace(strings.TrimSuffix(heading, refreshButtonLabel))
+					}
+					if tc.panel.Title() != tc.title || heading != want {
+						t.Fatalf("tab %q, heading %q; want %q, %q", tc.panel.Title(), screen.Row(2), tc.title, want)
+					}
+					_, style, _ := screen.Get(4, 2)
+					if style != theme.StyleTitleActive() {
+						t.Fatal("connection header must use the shared active title style")
+					}
+					cell := tc.tools.Cells[0].Rect
+					if cell.Y != 3 {
+						t.Fatalf("first command row = %d, want 3", cell.Y)
+					}
+					if tc.title == "Replication Monitor" && strings.Contains(screen.Row(3), "Refresh (F5)") {
+						t.Fatal("Refresh must not be duplicated on the command row")
+					}
+					calls := 0
+					tc.tools.Cells[0].Action = func() { calls++ }
+					tc.tools.Disabled, tc.tools.Reason = nil, nil
+					tc.panel.HandleMouse(tcell.NewEventMouse(4, 2, tcell.Button1, 0))
+					tc.panel.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.Button1, 0))
+					if calls != 0 {
+						t.Fatal("dragging from the header activated a command")
+					}
+					tc.panel.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.ButtonNone, 0))
+					tc.panel.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.Button1, 0))
+					tc.panel.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.Button1, 0))
+					tc.panel.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.ButtonNone, 0))
+					if calls != 1 {
+						t.Fatalf("command click ran %d times, want 1", calls)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestReplicationMonitorRefreshTitleMatchesActivityMonitor(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t)
+	sc.Opts.Server = "sql.example.com"
+	rm := NewReplicationMonitorPanel(a, sc)
+	defer rm.Close()
+	am := NewActivityMonitor(a, sc)
+	defer am.Close()
+	rm.updated = time.Date(2026, 12, 1, 12, 34, 56, 0, time.UTC)
+	am.act.sampleAt, am.act.collecting = rm.updated, true
+	rm.SetBounds(3, 2, 140, 30)
+	am.SetBounds(3, 2, 140, 30)
+	rm.SetActive(true)
+	am.SetActive(true)
+	replication, activity := core.NewBuffer(146, 34), core.NewBuffer(146, 34)
+	rm.Draw(replication)
+	am.Draw(activity)
+	if replication.Row(2) != activity.Row(2) || rm.refreshRect != am.refreshRect {
+		t.Fatalf("headers differ:\nreplication: %s\nactivity:    %s", replication.Row(2), activity.Row(2))
+	}
+	if !strings.Contains(replication.Row(2), "Refresh time:") ||
+		!strings.Contains(replication.Row(2), refreshButtonLabel) {
+		t.Fatal("the shared title must show the sample time and Refresh button")
+	}
+	for _, busy := range []bool{false, true} {
+		rm.busy = busy
+		rm.Draw(replication)
+		r := rm.refreshRect
+		_, style, _ := replication.Get(r.X, r.Y)
+		if style.HasDim() != busy {
+			t.Fatal("Refresh must be dimmed exactly when its action is gated")
+		}
+	}
+}
 
 func TestPanelRefreshRenderingHasVisibleThemeHighlight(t *testing.T) {
 	saved := *theme.Active()

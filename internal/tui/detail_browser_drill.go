@@ -65,9 +65,8 @@ func (a *App) drillIntoRow(db *DetailBrowser, row int) bool {
 // drillMatch recognises the tree child Details row row describes: by its
 // object's nodeKey where the view has row objects, else by the row's first
 // cell against the child's label (a generic folder lists its children by
-// label, and Group by Schema's schema rows name their groups). In a
-// Property/Value record only a childFolderRows row qualifies; any other names
-// a field, never a child. nil when the row describes no child.
+// label). In a Property/Value record only a childFolderRows row qualifies;
+// any other names a field, never a child. nil when the row describes no child.
 func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 	parent := db.currentNode
 	if parent == nil || parent.Retired() {
@@ -93,8 +92,8 @@ func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 		key = new(db.rowObjs[row].key())
 	}
 	return func(c *explorerNode) bool {
-		if key != nil && c.data.key() == *key {
-			return true
+		if key != nil {
+			return c.data.key() == *key
 		}
 		return c.label == label
 	}

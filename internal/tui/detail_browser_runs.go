@@ -486,7 +486,11 @@ func viewsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	views = filterObjects(node.data.Filter, views, func(v *gosmo.View) nodeData {
 		return nodeData{Name: v.Name, Schema: v.Schema, CreateDate: v.CreateDate}
 	})
-	rows := make([][]string, 0, len(views))
+	rows := make([][]string, 0, len(views)+1)
+	if !system {
+		rows = append(rows, []string{"System Views", "", ""})
+		*objs = append(*objs, nodeData{Type: NodeSystemViews, DBName: node.data.DBName, conn: sc})
+	}
 	for _, v := range views {
 		rows = append(rows, []string{v.Schema + "." + v.Name, formatSQLDate(v.CreateDate), formatSQLDate(v.ModifyDate)})
 		*objs = append(*objs, nodeData{Type: NodeView, DBName: node.data.DBName, Schema: v.Schema, Name: v.Name, IsSystem: system})
@@ -511,7 +515,11 @@ func storedProceduresFolderDetail(ctx context.Context, sc *dbconn.ServerConn, no
 	procs = filterObjects(node.data.Filter, procs, func(p *gosmo.StoredProcedure) nodeData {
 		return nodeData{Name: p.Name, Schema: p.Schema, CreateDate: p.CreateDate}
 	})
-	rows := make([][]string, 0, len(procs))
+	rows := make([][]string, 0, len(procs)+1)
+	if !system {
+		rows = append(rows, []string{"System Procedures", "", ""})
+		*objs = append(*objs, nodeData{Type: NodeSystemProcedures, DBName: node.data.DBName, conn: sc})
+	}
 	for _, p := range procs {
 		rows = append(rows, []string{p.Schema + "." + p.Name, formatSQLDate(p.CreateDate), formatSQLDate(p.ModifyDate)})
 		*objs = append(*objs, nodeData{Type: NodeStoredProcedure, DBName: node.data.DBName, Schema: p.Schema, Name: p.Name, IsSystem: system})

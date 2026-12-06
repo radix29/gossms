@@ -1,9 +1,62 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"slices"
 	"testing"
 )
+
+func TestGroupedDetailsKeepsSystemFolderAheadOfSchemas(t *testing.T) {
+	for _, c := range []struct {
+		folder NodeType
+		system []NodeType
+		list   fakeResponse
+	}{
+		{NodeViews, []NodeType{NodeSystemViews}, fakeResponse{match: "o.object_id", cols: 6,
+			rows: [][]driver.Value{{int64(1), "sales", "v", treeFamilyCreated, treeFamilyCreated, false}}}},
+		{NodeStoredProcedures, []NodeType{NodeSystemProcedures}, fakeResponse{match: "o.object_id", cols: 5,
+			rows: [][]driver.Value{{int64(1), "sales", "p", treeFamilyCreated, treeFamilyCreated}}}},
+		{NodeTables, []NodeType{NodeSystemTables, NodeFileTables, NodeGraphTables}, tablesListResp(tableRow(1, "sales", "t"))},
+	} {
+		t.Run(nodeTypeName(c.folder), func(t *testing.T) {
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), tablesPresenceResp(false, false, false, false), c.list)
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			a.groupBySchema = true
+			pane := NewDetailBrowser("Details")
+			a.detailBrowser = pane
+			node := &explorerNode{data: nodeData{Type: c.folder, DBName: idxDatabase, conn: sc}}
+			pane.ShowNodeDetails(a, node)
+			drainUntil(t, a, func() bool { return pane.cache[node] != nil }, "grouped Details to finish")
+			result := pane.cache[node]
+			var want [][]string
+			for _, system := range c.system {
+				want = append(want, []string{nodeTypeName(system), ""})
+			}
+			want = append(want, []string{"sales", "1"})
+			if result.err != nil || !slices.EqualFunc(result.rows, want, slices.Equal) {
+				t.Fatalf("grouped Details = %v, %v, want %v", result.rows, result.err, want)
+			}
+			if len(result.objs) != len(want) {
+				t.Fatalf("grouped rows lost their identities: %+v", result.objs)
+			}
+			for i, typ := range c.system {
+				if result.objs[i].Type != typ {
+					t.Fatalf("folder row %d lost its identity: %+v", i, result.objs[i])
+				}
+			}
+			last := result.objs[len(want)-1]
+			if last.Type != NodeSchemaGroup || last.GroupOf != c.folder {
+				t.Fatalf("schema row lost its group identity: %+v", last)
+			}
+		})
+	}
+	rows, objects := rowsInSchema([][]string{{"System Views", "", ""}, {"sales.v", "", ""}},
+		[]nodeData{{Type: NodeSystemViews}, {Type: NodeView, Schema: "sales", Name: "v"}}, "sales")
+	if len(rows) != 1 || len(objects) != 1 || objects[0].Name != "v" {
+		t.Fatal("a system folder leaked into a schema group's object list")
+	}
+}
 
 // TestSchemaGroupFolder: a group's Details run as its folder's — the folder's
 // type, label and filter, the group's database and connection, and no schema,

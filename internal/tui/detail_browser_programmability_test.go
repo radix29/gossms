@@ -52,15 +52,24 @@ func TestModuleFoldersShareCreatedAndModifiedDetails(t *testing.T) {
 				{"sales.First", "2026-10-20 09:15:00", "2026-10-22 09:15:00"},
 				{"sales.Second", "", ""},
 			}
-			if tc.folder == NodeFunctions {
-				want = append([][]string{{"System Functions", "", ""}}, want...)
+			var subfolder NodeType
+			switch tc.folder {
+			case NodeViews:
+				subfolder = NodeSystemViews
+			case NodeStoredProcedures:
+				subfolder = NodeSystemProcedures
+			case NodeFunctions:
+				subfolder = NodeSystemFunctions
+			}
+			if subfolder != NodeServer {
+				want = append([][]string{{nodeTypeName(subfolder), "", ""}}, want...)
 			}
 			if !slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) {
 				t.Fatalf("details = %v with %d objects, want %v", rows, len(objects), want)
 			}
 			offset := len(rows) - 2
-			if offset == 1 && (objects[0].Type != NodeSystemFunctions || objects[0].DBName != idxDatabase) {
-				t.Fatal("Functions lost navigation into its System Functions subfolder")
+			if offset == 1 && (objects[0].Type != subfolder || objects[0].DBName != idxDatabase) {
+				t.Fatal("module folder lost its system subfolder's identity")
 			}
 			for i, name := range []string{"First", "Second"} {
 				o := objects[offset+i]
@@ -76,8 +85,8 @@ func TestModuleFoldersShareCreatedAndModifiedDetails(t *testing.T) {
 			objects = nil
 			_, rows, err = fetchNodeDetails(t.Context(), sc, node, &objects)
 			want = want[:0]
-			if tc.folder == NodeFunctions {
-				want = append(want, []string{"System Functions", "", ""})
+			if subfolder != NodeServer {
+				want = append(want, []string{nodeTypeName(subfolder), "", ""})
 			}
 			want = append(want, []string{"sales.Second", "", ""})
 			if err != nil || !slices.EqualFunc(rows, want, slices.Equal) || len(objects) != len(want) ||

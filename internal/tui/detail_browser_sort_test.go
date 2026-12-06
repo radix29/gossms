@@ -95,6 +95,24 @@ func TestDetailBrowserSortKeepsTheCursorOnItsRow(t *testing.T) {
 	}
 }
 
+func TestDetailBrowserReloadSeparatesSameNamedFolderAndSchema(t *testing.T) {
+	db := NewDetailBrowser("Details")
+	db.SetBounds(0, 0, 80, 20)
+	db.currentNode = &explorerNode{data: nodeData{Type: NodeViews, DBName: "appdb"}}
+	folder := nodeData{Type: NodeSystemViews, DBName: "appdb"}
+	group := nodeData{Type: NodeSchemaGroup, DBName: "appdb", Schema: "System Views", GroupOf: NodeViews}
+	db.showRows(groupedFolderColumns, [][]string{{"System Views", "1"}, {"System Views", ""}},
+		[]nodeData{group, folder})
+	db.grid.SetSelectedCell(0, 1)
+	db.reload = db.cursorForReload()
+	db.showRows(groupedFolderColumns, [][]string{{"System Views", ""}, {"System Views", "2"}},
+		[]nodeData{folder, group})
+	row, col := db.grid.SelectedCell()
+	if row != 1 || col != 1 || db.rowObjs[row].key() != group.key() {
+		t.Fatalf("reload selected (%d,%d), want the schema group at (1,1)", row, col)
+	}
+}
+
 // Cells a progressive loader fills in place after the sort reach the sorted
 // view, and its last stage re-sorts them out of the placeholders' order.
 func TestDetailBrowserSortReappliesWhenTheBackfillLands(t *testing.T) {

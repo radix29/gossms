@@ -38,11 +38,39 @@ type detailRows struct {
 // detailRowSource keeps decoration out of loader data and object identity.
 type detailRowSource struct {
 	controls.SliceRowSource
-	cols []string
-	objs []nodeData
+	cols       []string
+	objs       []nodeData
+	queryStore bool
+}
+
+func (s detailRowSource) CellEmphasis(row, col int) bool {
+	if col < 0 || col > 1 {
+		return false
+	}
+	cells := s.Row(row)
+	if len(cells) == 0 {
+		return false
+	}
+	if s.queryStore {
+		_, report := queryStoreReportByTitle(cells[0])
+		return col == 0 && report
+	}
+	if !isPropertyValueColumns(s.cols) {
+		return false
+	}
+	switch cells[0] {
+	case "Name", "Size", "Size (MB)", "Size on disk":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s detailRowSource) CellPrefix(row, col int) string {
+	// Query Store reports are emphasized report leaves, never prefixed folders.
+	if s.queryStore {
+		return ""
+	}
 	prefix := theme.Active().GridFolderPrefix
 	if col != 0 {
 		return ""
@@ -77,7 +105,8 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	db.reload = detailReload{}
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
 	sorted, sortedObjs, perm := db.sortedRows()
-	source := detailRowSource{SliceRowSource: sorted, cols: cols, objs: sortedObjs}
+	source := detailRowSource{SliceRowSource: sorted, cols: cols, objs: sortedObjs,
+		queryStore: db.currentNode != nil && db.currentNode.data.Type == NodeQueryStore}
 	if reload.node == nil || reload.node != db.currentNode || !slices.Equal(reload.cols, cols) {
 		db.grid.SetSource(cols, source)
 	} else {
@@ -217,7 +246,8 @@ func (db *DetailBrowser) resort() {
 		return
 	}
 	sorted, sortedObjs, perm := db.sortedRows()
-	source := detailRowSource{SliceRowSource: sorted, cols: db.base.cols, objs: sortedObjs}
+	source := detailRowSource{SliceRowSource: sorted, cols: db.base.cols, objs: sortedObjs,
+		queryStore: db.currentNode != nil && db.currentNode.data.Type == NodeQueryStore}
 	db.grid.SetSourceReordered(db.base.cols, source, db.perm, perm)
 	db.perm = perm
 	db.setRowObjects(sorted, sortedObjs)

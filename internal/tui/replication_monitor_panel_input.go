@@ -19,7 +19,7 @@ func (p *ReplicationMonitorPanel) HandleKey(ev *tcell.EventKey) bool {
 	}
 	switch ev.Key() {
 	case tcell.KeyF5:
-		p.tools.RunCell(rmToolRefresh)
+		p.refreshTools.RunCell(0)
 		return true
 	case tcell.KeyTab:
 		if p.focus < rmFocusCount-1 {
@@ -84,6 +84,15 @@ func (p *ReplicationMonitorPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	if !p.rect.Contains(mx, my) {
 		return false
+	}
+	if ev.Buttons() == tcell.Button1 && p.refreshRect.Contains(mx, my) {
+		p.dragZone.Arm(ev, rmZoneToolbar)
+		p.refreshTools.RunCell(0)
+		return true
+	}
+	if ev.Buttons() == tcell.Button1 && my == p.rect.Y {
+		p.dragZone.Arm(ev, rmZoneToolbar)
+		return true
 	}
 	for i, sp := range p.splits {
 		if sp.HandleMouse(ev) {

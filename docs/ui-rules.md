@@ -8,6 +8,21 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Details property emphasis is semantic, not selection.** `detailRowSource`
+  marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
+  Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns
+  the color; do not check theme names or embed color escapes in raw values.
+  Query Store report names also use this role, keyed by the current node and
+  report registry; descriptions and state metadata stay ordinary. Other object
+  lists and fixed folders stay unmarked; reloads retain classification.
+- **Details keeps fixed subfolders in flat and grouped lists.** Tables reuses
+  `tableSubFolders`, including its edition/version and external-presence checks;
+  Views and Stored Procedures keep their system folders. Folder figures stay
+  blank, and table aggregate writes offset past them. Grouped lists retain
+  typed folder and schema-group identities without making either deletable.
+  Schema-specific lists exclude those fixed folders. Drill matching must use
+  an installed row identity exclusively: a schema and a fixed folder can
+  share the same label.
 - **Databases Details keeps the tree's fixed folders.** Share
   `databasesSubfolders`: System Databases requires a visible system/distributor
   database; Database Snapshots is omitted on Azure engines. Determine folder
@@ -19,7 +34,9 @@ which owns them; the entries here say how goSSMS applies them.
   gate on the theme name. `detailRowSource` implements `CellPrefixSource` for
   fixed folder types or marked Property/Value folder rows matching `nodeKinds`.
   Object names, schema groups, cached rows, sorting, copy and drill identity stay
-  raw. Read the live prefix and refresh column widths when it changes.
+  raw. Query Store report leaves are the explicit exception: emphasize their
+  names but never prefix them as folders. Read the live prefix and refresh
+  column widths when it changes.
 - **Details parent navigation is chrome, not data.** A palette's
   `GridShowParentRow` replaces the separator only in grids with `OnParentClick`;
   only MC Retro enables it by default. Details wires that callback and
@@ -47,7 +64,10 @@ which owns them; the entries here say how goSSMS applies them.
   children before the existing `drillIntoRow`, independently of the parent-row
   setting. Never use `OnActivateCell`: it makes the grid editable
   and changes single-click/block-selection behavior. Enter on a property row
-  does not open Show Value; only double-click keeps that fallback.
+  does not open Show Value; only double-click keeps that fallback. Both routes
+  must share the installed-row, live-node, connection and child-capability
+  checks; bypassing them lets stale rows drill during refresh and swallows
+  Show Value on leaf report rows.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
   align under parent content with three-column levels and no root prefix.

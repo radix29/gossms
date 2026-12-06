@@ -9,9 +9,133 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	pane := NewDetailBrowser("Details")
+	pane.currentNode = &explorerNode{data: nodeData{Type: NodeQueryStore}}
+	pane.SetBounds(0, 0, 140, 20)
+	rows := [][]string{{"State", "OFF"}}
+	for _, report := range queryStoreReports {
+		rows = append(rows, []string{report.Title, report.Description})
+	}
+	pane.showRows([]string{"Report", "Description"}, rows, nil)
+	pane.grid.SetSelectedCell(0, 0)
+	p := theme.MCRetro
+	p.GridFolderPrefix = ">>"
+	theme.SetPalette(p)
+	screen := tuikittest.NewMockScreen(t, 140, 20)
+	for range 2 {
+		pane.Draw(screen)
+		b := pane.grid.Bounds()
+		for i := range queryStoreReports {
+			x, y := b.X+1, b.Y+3+i
+			text, style, _ := screen.Get(x, y)
+			if text != rows[i+1][0][:1] || style.GetForeground() != p.GridEmphasisText {
+				t.Fatalf("report name lost emphasis or gained a folder prefix: %q, %v", text, style)
+			}
+			_, description, _ := screen.Get(b.X+pane.grid.ColumnWidth(0)+1, y)
+			if description.GetForeground() != p.Text {
+				t.Fatal("report-name emphasis changed its description")
+			}
+		}
+		pane.reload = pane.cursorForReload()
+		pane.showRows([]string{"Report", "Description"}, rows, nil)
+	}
+	pane.setSort(detailSort{col: "Report"})
+	pane.Draw(screen)
+	b := pane.grid.Bounds()
+	for i := range rows {
+		if _, report := queryStoreReportByTitle(pane.grid.Row(i)[0]); report {
+			_, style, _ := screen.Get(b.X+1, b.Y+2+i)
+			if style.GetForeground() != p.GridEmphasisText {
+				t.Fatal("sorting discarded report emphasis")
+			}
+		}
+	}
+}
+
+func TestDetailsQueryStoreReportsNavigateToTheirExistingTreeLeaves(t *testing.T) {
+	var objects []nodeData
+	for _, title := range queryStoreReportTitles {
+		objects = append(objects, nodeData{Type: NodeQueryStoreReport, DBName: "appdb", Name: title})
+	}
+	a, pane, folder := drillTree(t, objects, true)
+	folder.data.Type = NodeQueryStore
+	var rows [][]string
+	for i, title := range queryStoreReportTitles {
+		folder.Children[i].label = title
+		rows = append(rows, []string{title, queryStoreReports[i].Description})
+	}
+	pane.showRows([]string{"Report", "Description"}, rows, nil)
+	for i, title := range queryStoreReportTitles {
+		if !a.enterDetailRow(pane, i) || a.explorer.Selected().data.Name != title {
+			t.Fatalf("Enter on %q did not select its report leaf", title)
+		}
+	}
+}
+
+func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	pane := NewDetailBrowser("test")
+	pane.SetBounds(0, 0, 100, 20)
+	pane.currentNode = &explorerNode{data: nodeData{Type: NodeDatabase}}
+	rows := [][]string{
+		{"Name", "demo"}, {"State", "ONLINE"}, {"Size (MB)", "100 MB"},
+		{"Size", "1 KB"}, {"Size on disk", "2 MB"}, {"Description", "Name"},
+	}
+	pane.showRows([]string{"Property", "Value"}, rows, nil)
+	pane.grid.SetSelectedCell(1, 0)
+	custom := theme.Default
+	custom.GridEmphasisText = tcell.NewRGBColor(150, 255, 100)
+	unset := theme.MCRetro
+	unset.GridEmphasisText = tcell.ColorDefault
+	s := tuikittest.NewMockScreen(t, 100, 20)
+	for _, tc := range []struct {
+		p    theme.Palette
+		want tcell.Color
+	}{
+		{theme.Default, theme.Default.Text}, {theme.Light, theme.Light.Text},
+		{theme.MC, theme.MC.Text}, {theme.MCRetro, tcell.NewRGBColor(255, 180, 64)},
+		{custom, custom.GridEmphasisText}, {unset, unset.Text},
+	} {
+		p, want := tc.p, tc.want
+		theme.SetPalette(p)
+		pane.Draw(s)
+		b := pane.grid.Bounds()
+		xs := []int{b.X + 1, b.X + pane.grid.ColumnWidth(0) + 1}
+		for _, row := range []int{0, 2, 3, 4} {
+			for _, x := range xs {
+				_, style, _ := s.Get(x, b.Y+2+row)
+				if style.GetForeground() != want {
+					t.Errorf("property %q at %d has foreground %v, want %v", rows[row][0], x, style.GetForeground(), want)
+				}
+			}
+		}
+		_, ordinary, _ := s.Get(xs[1], b.Y+3)
+		_, description, _ := s.Get(xs[1], b.Y+7)
+		if ordinary.GetForeground() != p.Text || description.GetForeground() != p.Text {
+			t.Fatal("ordinary properties or a value named Name received emphasis")
+		}
+		pane.reload = pane.cursorForReload()
+		pane.showRows([]string{"Property", "Value"}, rows, nil)
+	}
+	pane.showRows([]string{"Name", "Type"}, [][]string{{"Name", "Size"}, {"other", "table"}}, nil)
+	pane.grid.SetSelectedCell(1, 0)
+	theme.SetPalette(theme.MCRetro)
+	pane.Draw(s)
+	b := pane.grid.Bounds()
+	_, style, _ := s.Get(b.X+1, b.Y+2)
+	if style.GetForeground() != theme.MCRetro.Text {
+		t.Fatal("an ordinary object list received property emphasis")
+	}
+}
 
 func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T) {
 	saved := *theme.Active()
@@ -71,6 +195,33 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 		if got := pane.grid.SelectedCellsText(); got != "Tables" {
 			t.Errorf("copy = %q, want raw Tables", got)
 		}
+	}
+}
+
+func TestDetailsLiveWidePrefixResizesWithoutChangingRawCells(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := theme.Default
+	theme.SetPalette(p)
+	pane := NewDetailBrowser("Details")
+	pane.SetBounds(0, 0, 80, 20)
+	pane.showRows(propertyValueColumns, [][]string{{"Tables", detailFolderValue}, {"Name", "demo"}}, nil)
+	screen := tuikittest.NewMockScreen(t, 80, 20)
+	pane.Draw(screen)
+	before := pane.grid.ColumnWidth(0)
+	p.GridFolderPrefix = "界界界"
+	theme.SetPalette(p)
+	pane.Draw(screen)
+	if width := pane.grid.ColumnWidth(0); width <= before || width < core.DisplayWidth(p.GridFolderPrefix+"Tables")+2 {
+		t.Fatalf("live wide prefix was not included in column width: %d", width)
+	}
+	b := pane.grid.Bounds()
+	if text, _, _ := screen.Get(b.X+1+core.DisplayWidth(p.GridFolderPrefix), b.Y+2); text != "T" {
+		t.Fatal("wide prefix displaced or clipped the folder name")
+	}
+	pane.grid.SetSelectedCell(0, 0)
+	if pane.grid.Row(0)[0] != "Tables" || pane.grid.SelectedCellsText() != "Tables" {
+		t.Fatal("the display-only prefix leaked into raw row or copy text")
 	}
 }
 
@@ -179,6 +330,58 @@ func TestDetailsDoubleClickSelectsTheRowsChild(t *testing.T) {
 	}
 	if pane.grid.OverlayActive() {
 		t.Error("a row that navigated also opened Show Value")
+	}
+}
+
+func TestDetailsSameNamedFolderAndSchemaNavigateByIdentity(t *testing.T) {
+	for _, c := range []struct {
+		parent NodeType
+		child  NodeType
+	}{
+		{NodeTables, NodeSystemTables},
+		{NodeTables, NodeFileTables},
+		{NodeTables, NodeGraphTables},
+		{NodeViews, NodeSystemViews},
+		{NodeStoredProcedures, NodeSystemProcedures},
+	} {
+		t.Run(nodeTypeName(c.child), func(t *testing.T) {
+			a, pane, folder := drillTree(t, nil, true)
+			folder.data.Type = c.parent
+			folder.data.DBName = "appdb"
+			a.groupBySchema = true
+			label := nodeTypeName(c.child)
+			fixed := &explorerNode{label: label, data: nodeData{Type: c.child, DBName: "appdb"}}
+			objectType := NodeTable
+			switch c.parent {
+			case NodeViews:
+				objectType = NodeView
+			case NodeStoredProcedures:
+				objectType = NodeStoredProcedure
+			}
+			object := &explorerNode{label: label + ".Example", data: nodeData{
+				Type: objectType, DBName: "appdb", Schema: label, Name: "Example",
+			}}
+			a.explorer.SetChildren(folder, []*explorerNode{fixed, object})
+			group := folder.Children[1]
+			pane.showRows(groupedFolderColumns, [][]string{{label, ""}, {label, "1"}},
+				[]nodeData{fixed.data, group.data})
+			for _, desc := range []bool{false, true} {
+				pane.setSort(detailSort{col: "Objects", desc: desc})
+				for row, data := range pane.rowObjs {
+					want := fixed
+					if data.Type == NodeSchemaGroup {
+						want = group
+					}
+					if !a.enterDetailRow(pane, row) || a.explorer.Selected() != want {
+						t.Fatalf("Enter on type %v selected %v, want %v", data.Type, a.explorer.Selected(), want)
+					}
+					doubleClickRow(pane, row)
+					if a.explorer.Selected() != want {
+						t.Fatalf("double-click on type %v selected the same-named sibling", data.Type)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -387,6 +590,82 @@ func TestDetailsEnterRejectsUninstalledOrNonliveRows(t *testing.T) {
 				t.Fatal("ineligible row queued child navigation or opened a popup")
 			}
 		})
+	}
+}
+
+func TestDetailsDoubleClickRejectsUninstalledOrNonliveRows(t *testing.T) {
+	for _, state := range []string{"refresh", "closed", "leaf", "foreign", "retired"} {
+		t.Run(state, func(t *testing.T) {
+			a, pane, folder := drillTree(t, drillObjs(), false)
+			folder.Expanded = true
+			switch state {
+			case "refresh":
+				pane.resetForNewNode()
+			case "closed":
+				resolveConn(folder).Close()
+			case "leaf":
+				folder.data.Type = NodeLogin
+			case "foreign":
+				other := *folder
+				pane.currentNode = &other
+			case "retired":
+				a.explorer.tree.DropChildren(folder.Parent)
+			}
+			before := a.explorer.Selected()
+			doubleClickRow(pane, 0)
+			if a.explorer.drill != nil || a.explorer.Selected() != before {
+				t.Fatal("ineligible double-click queued navigation or changed the tree selection")
+			}
+		})
+	}
+}
+
+func TestDetailsLeafDoubleClickShowsValueInsteadOfDrilling(t *testing.T) {
+	a, pane, node := drillTree(t, nil, true)
+	node.data.Type = NodeQueryStoreReport
+	pane.showRows([]string{"Query ID", "Query"}, [][]string{{"7", "SELECT 1"}}, nil)
+	calls := 0
+	pane.grid.OnShowValue = func(col int, column, value string) bool {
+		calls++
+		if col != 1 || column != "Query" || value != "SELECT 1" {
+			t.Fatalf("Show Value received (%d,%q,%q)", col, column, value)
+		}
+		return true
+	}
+	pane.grid.SetSelectedCell(0, 1)
+	before := a.explorer.Selected()
+	pane.grid.OnRowDoubleClick(0)
+	if calls != 1 || a.explorer.drill != nil || a.explorer.Selected() != before {
+		t.Fatal("a leaf report row swallowed Show Value or tried child navigation")
+	}
+}
+
+func TestDetailsParentFocusWithholdsObjectAndClipboardTargets(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := theme.Default
+	p.GridShowParentRow = true
+	theme.SetPalette(p)
+	st := newSelectionTree(t)
+	a := st.a
+	pane := a.newDetailBrowser()
+	pane.SetBounds(0, 0, 80, 20)
+	pane.SetActive(true)
+	pane.currentNode = st.logins
+	pane.showRows([]string{"Name"}, [][]string{{"Alice"}}, []nodeData{st.alice.data})
+	pane.grid.SetSelectedCell(0, 0)
+	if len(pane.selectedRowObjects()) != 1 || pane.FocusedClipboardTarget() != nil {
+		t.Fatal("the data row lost its object target or exposed a cursor-only clipboard target")
+	}
+	pane.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
+	if len(pane.selectedRowObjects()) != 0 || len(a.detailMenuItems(pane)) != 0 ||
+		pane.FocusedClipboardTarget() != nil || pane.grid.SelectedCellsText() != "" {
+		t.Fatal("parent focus still exposes the remembered row to object or clipboard actions")
+	}
+	pane.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	if got := pane.selectedRowObjects(); len(got) != 1 || got[0].key() != st.alice.data.key() ||
+		pane.FocusedClipboardTarget() != nil || pane.grid.SelectedCellsText() != "Alice" {
+		t.Fatal("Down did not restore the first data row while preserving cursor-only clipboard policy")
 	}
 }
 

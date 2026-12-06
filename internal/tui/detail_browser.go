@@ -551,7 +551,7 @@ func (a *App) newDetailBrowser() *DetailBrowser {
 	// A double-click navigates into the row's child node, as in SSMS; a row
 	// standing for none shows the clicked cell's value (detail_browser_drill.go).
 	db.grid.OnRowDoubleClick = func(row int) {
-		if !a.drillIntoRow(db, row) {
+		if !a.enterDetailRow(db, row) {
 			db.grid.ShowValue()
 		}
 	}

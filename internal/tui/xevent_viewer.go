@@ -128,9 +128,15 @@ func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live
 	return v
 }
 
-// Title returns the panel's tab title (Panel interface), SSMS's own: the
-// session and "Live Data", or the session and the target.
+// Title returns the Profiler template, or the session and its viewer mode.
 func (v *XEventViewer) Title() string {
+	if v.profiler {
+		for _, kind := range xeProfilerKinds {
+			if v.session == kind.session {
+				return "XEvent(" + kind.label + ")"
+			}
+		}
+	}
 	if v.files != "" {
 		return "Merged: " + v.files
 	}
@@ -161,10 +167,14 @@ func (v *XEventViewer) Close() {
 	}
 }
 
-// SetBounds positions the panel: the toolbar row, then the grid and the
-// details pane either side of the splitter.
+// SetBounds places the optional Profiler header above the shared viewer shell.
 func (v *XEventViewer) SetBounds(x, y, w, h int) {
-	v.setShellBounds(x, y, w, h)
+	if v.profiler {
+		v.setShellBounds(x, y+1, w, max(0, h-1))
+		v.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	} else {
+		v.setShellBounds(x, y, w, h)
+	}
 	v.layoutTools()
 }
 
