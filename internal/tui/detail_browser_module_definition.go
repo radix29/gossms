@@ -38,7 +38,9 @@ func moduleDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		}
 	}
 	if err != nil {
-		body = "-- Definition unavailable: " + strings.ReplaceAll(displayError(err).Error(), "\n", "\n-- ")
+		message := strings.ReplaceAll(displayError(err).Error(), "\r\n", "\n")
+		message = strings.ReplaceAll(message, "\r", "\n")
+		body = "-- Definition unavailable: " + strings.ReplaceAll(message, "\n", "\n-- ")
 	} else if strings.TrimSpace(body) == "" {
 		body = "-- Definition unavailable (encrypted, insufficient permissions, or no SQL module definition)."
 	}
