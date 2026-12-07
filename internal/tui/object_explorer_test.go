@@ -776,6 +776,24 @@ func TestExplorerSelectionMatchesNamelessNodeByLabel(t *testing.T) {
 	}
 }
 
+func TestReloadFoldersCanMatchTheConnectionRoot(t *testing.T) {
+	st := newSelectionTree(t)
+	other := addTestConn(st.a, "other-server")
+	otherRoot := st.a.explorer.Selected()
+	child := &explorerNode{label: "Other databases", data: nodeData{Type: NodeDatabases, conn: other}}
+	st.a.explorer.SetChildren(otherRoot, []*explorerNode{child})
+	st.root.Expanded = false
+
+	reloaded := st.a.explorer.ReloadFolders(st.sc, func(data nodeData) bool { return data.Type == NodeServer })
+	if !reloaded || st.root.Loaded || len(st.root.Children) != 0 || st.root.Retired() ||
+		!st.dbs.Retired() || !st.alice.Retired() {
+		t.Fatal("matching a connection root did not retire and reload its subtree")
+	}
+	if len(otherRoot.Children) != 1 || otherRoot.Children[0] != child || child.Retired() {
+		t.Fatal("root reload changed another connection's folders")
+	}
+}
+
 // Disconnecting removes the selected server's whole root, so nothing related
 // to it survives: the selection is reported on whichever root is left, and
 // removing the last one leaves an empty tree with nothing selected.

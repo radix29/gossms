@@ -2,6 +2,7 @@ package tui
 
 import (
 	"database/sql/driver"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,52 @@ func TestDeleteColumnDropsFromItsOwnTable(t *testing.T) {
 	}
 	if _, cached := a.detailBrowser.cache[stats]; cached {
 		t.Error("Statistics still lists the dropped column's auto-created statistics")
+	}
+}
+
+func TestMoveToSchemaListsAlternativesBeforeTransfer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows [][]driver.Value
+		err  error
+		want string
+	}{
+		{"select another schema", [][]driver.Value{{"SALES", int64(1), "dbo"}, {"archive", int64(2), "dbo"}}, nil, ""},
+		{"only current schema", [][]driver.Value{{"SALES", int64(1), "dbo"}}, nil, "nowhere to move"},
+		{"schema list denied", nil, errors.New("schema list denied"), "schema list denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+				fakeResponse{match: "FROM   sys.schemas s", db: "appdb", cols: 3, rows: tc.rows, err: tc.err})
+			node := opTestNode(sc, NodeView, "sales", "vOrders", "")
+			a.moveObjectToSchema(node)
+			waitAndDrain(t, a)
+			if tc.want != "" {
+				if !strings.Contains(a.statusText, tc.want) || a.contextMenu.OverlayActive() || a.confirmDialog().Visible() {
+					t.Fatalf("schema-list failure opened a write action: status=%q", a.statusText)
+				}
+			} else {
+				labels, _ := menuState(a)
+				if len(labels) != 1 || labels[0] != "archive" || !a.contextMenu.OverlayActive() {
+					t.Fatalf("schema choices = %v, want only archive, excluding SALES case-insensitively", labels)
+				}
+				chooseMenuItem(t, a, "archive")
+				if !a.confirmDialog().Visible() || len(inst.StatementsIn("appdb")) != 0 {
+					t.Fatal("choosing a schema bypassed the confirmation")
+				}
+				answerConfirm(t, a, false)
+				waitAndDrain(t, a)
+			}
+			statements := inst.StatementsIn("appdb")
+			if tc.want == "" {
+				if len(statements) != 1 || statements[0] != "ALTER SCHEMA [archive] TRANSFER [sales].[vOrders]" {
+					t.Fatalf("schema selection transferred the wrong object: %q", statements)
+				}
+			} else if len(statements) != 0 {
+				t.Fatalf("unavailable schema choices issued a write: %q", statements)
+			}
+		})
 	}
 }
 

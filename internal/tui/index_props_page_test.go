@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +96,119 @@ func idxColumnsResp(rows ...[]driver.Value) fakeResponse {
 		rows[i] = append(r, int64(0))
 	}
 	return fakeResponse{match: "ic.key_ordinal", db: idxDatabase, cols: 5, rows: rows}
+}
+
+func TestIndexReadOnlyPagesDescribeSelectedTableOrView(t *testing.T) {
+	for _, onView := range []bool{false, true} {
+		t.Run(map[bool]string{false: "table", true: "view"}[onView], func(t *testing.T) {
+			object, kind := idxTable, "Table"
+			opts := plainIndex()
+			opts.unique, opts.hypothetical = true, true
+			opts.filter = "[CustomerID] IS NOT NULL"
+			indexes := idxListResp("IX_Selected", 3, opts)
+			indexes.arg = "IX_Selected"
+			columnRows := [][]driver.Value{
+				{int64(3), "CustomerID", false, false},
+				{int64(3), "OrderDate", true, false},
+			}
+			responses := []fakeResponse{dbByNameResp(idxDatabase, 5), idxTableResp()}
+			included := "Notes"
+			if onView {
+				object, kind, included = idxView, "View", "(none)"
+				opts.filter = ""
+				indexes = idxListResp("IX_Selected", 3, opts)
+				indexes.arg = "IX_Selected"
+				responses = []fakeResponse{dbByNameResp(idxDatabase, 5),
+					{match: "FROM   sys.tables t", db: idxDatabase, arg: idxView, cols: 12}, idxViewResp()}
+			} else {
+				columnRows = append(columnRows, []driver.Value{int64(3), "Notes", false, true})
+			}
+			sc, inst := newGConn(t, append(responses, indexes, idxColumnsResp(columnRows...))...)
+			form, apply, err := pageIndexGeneral(sc, idxDatabase, idxSchema, object, "IX_Selected").load(t.Context())
+			if err != nil || apply != nil {
+				t.Fatalf("General page must load read-only: %v", err)
+			}
+			for label, want := range map[string]string{
+				"Index name": "IX_Selected", "Index type": "Nonclustered", "Unique": "True",
+				"Hypothetical": "True", "Schema": idxSchema, "Object": object, "Object type": kind, "Columns": included,
+			} {
+				if got := staticValue(t, form, label); got != want {
+					t.Fatalf("%s = %q, want %q", label, got, want)
+				}
+			}
+			if !slices.EqualFunc(gridRowsOf(t, form), [][]string{
+				{"1", "CustomerID", "Ascending"}, {"2", "OrderDate", "Descending"},
+			}, slices.Equal) {
+				t.Fatal("General page mixed other index columns, key order or included columns")
+			}
+			dialog, _ := newFakeDialog(t)
+			filter, apply, err := pageIndexFilter(dialog, sc, idxDatabase, idxSchema, object, "IX_Selected").load(t.Context())
+			if err != nil || apply != nil {
+				t.Fatalf("Filter page must load read-only: %v", err)
+			}
+			expression, filtered := opts.filter, "True"
+			if onView {
+				expression, filtered = "(none)", "False"
+			}
+			if staticValue(t, filter, "Expression") != expression || staticValue(t, filter, "Filtered") != filtered ||
+				len(inst.StatementsIn(idxDatabase)) != 0 {
+				t.Fatal("Filter page hid its predicate, invented a View filter or issued writes")
+			}
+		})
+	}
+}
+
+func TestIndexStoragePageShowsReportedAllocation(t *testing.T) {
+	for _, scenario := range []string{"filegroup", "partitioned", "denied"} {
+		t.Run(scenario, func(t *testing.T) {
+			space, typ, function, column := "FG_Archive", "FG", "", ""
+			allocations := [][]driver.Value{{"IN_ROW_DATA", int64(512), int64(4096)}, {"LOB_DATA", int64(128), int64(1024)}}
+			if scenario == "partitioned" {
+				space, typ, function, column = "psPlaced", "PS", "pfPlaced", "PlacedAt"
+				allocations = nil
+			}
+			storage := fakeResponse{match: "GROUP  BY ds.name", db: idxDatabase, arg: "IX_Selected", cols: 7,
+				rows: [][]driver.Value{{space, typ, function, column, int64(365), int64(4096), int64(8192)}}}
+			if scenario == "denied" {
+				storage.err = errors.New("storage metadata denied")
+			}
+			sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(), storage,
+				fakeResponse{match: "avg_record_size_in_bytes", db: idxDatabase, cols: 1, rows: [][]driver.Value{{float64(128.5)}}},
+				fakeResponse{match: "a.type_desc", db: idxDatabase, cols: 3, rows: allocations},
+				idxListResp("IX_Selected", 3, plainIndex()),
+				idxColumnsResp([]driver.Value{int64(3), "CustomerID", false, false}))
+			name := "IX_Selected"
+			form, apply, err := pageIndexStorage(sc, idxDatabase, idxSchema, idxTable, &name).load(t.Context())
+			if scenario == "denied" {
+				if err == nil || !strings.Contains(err.Error(), "storage metadata denied") || form != nil || apply != nil {
+					t.Fatal("Storage page hid a metadata error or returned actionable content")
+				}
+				return
+			}
+			if err != nil || apply != nil {
+				t.Fatalf("Storage page must load read-only: %v; queries=%v", err, inst.Reads("sys.allocation_units"))
+			}
+			group, scheme, partitionColumn := "FG_Archive", "<none>", "<not set>"
+			if scenario == "partitioned" {
+				group, scheme, partitionColumn = "<none>", "psPlaced", "PlacedAt"
+			}
+			for label, want := range map[string]string{
+				"Filegroup": group, "Partition scheme": scheme, "Partition column": partitionColumn,
+				"Used space (MB)": "4", "Reserved space (MB)": "8", "Row count": "365", "Average record size": "128.5 bytes",
+			} {
+				if got := staticValue(t, form, label); got != want {
+					t.Fatalf("%s = %q, want %q", label, got, want)
+				}
+			}
+			want := [][]string{{"IN_ROW_DATA", "512", "4"}, {"LOB_DATA", "128", "1"}}
+			if scenario == "partitioned" {
+				want = nil
+			}
+			if !slices.EqualFunc(gridRowsOf(t, form), want, slices.Equal) {
+				t.Fatal("allocation rows or KB-to-MB conversion do not match server metadata")
+			}
+		})
+	}
 }
 
 // loadIndexOptions loads the Options page for index IX_Orders_CustomerID over
