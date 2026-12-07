@@ -297,6 +297,12 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
+		if ev.Key() == tcell.KeyTab && p.childFocused && !p.app.explorerHidden() {
+			p.childFocused = false
+			p.definitionFocused = p.selectorHidden
+			p.focus()
+			return false
+		}
 		if p.selectorHidden {
 			p.childFocused = !p.childFocused
 			p.definitionFocused = !p.childFocused
