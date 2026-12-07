@@ -18,12 +18,18 @@ type objectDetailConfig struct {
 	selectorWidth    int
 	topRatio         float64
 	sqlText          bool
+	definitionOnly   bool
 	hideSingleFolder bool
 }
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
-	NodeTable: {summary: tableSummaryRows},
-	NodeView:  {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
+	NodeTable:           {summary: tableSummaryRows},
+	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
+	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeTrigger:         {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeDatabaseTrigger: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeServerTrigger:   {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 }
 
 func objectDetailConfigFor(typ NodeType) (objectDetailConfig, bool) {
@@ -53,6 +59,11 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 	app.safegoRepair("loading object details", db.panicRepair(node, seq), func() {
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 		defer cancel()
+		if config.definitionOnly {
+			properties := config.summary(ctx, sc, snap)
+			db.postFinalResult(app, node, seq, &detailResult{properties: properties})
+			return
+		}
 		var objs []nodeData
 		cols, rows, err := config.folders(ctx, sc, snap, &objs)
 		if err != nil {
@@ -152,6 +163,14 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 }
 
 func (p *objectDetailPane) layout(body core.Rect) {
+	if p.config.definitionOnly {
+		p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
+		p.child.SetBounds(body.X, body.Y, 0, 0)
+		p.propsRect = body
+		p.definition.SetBounds(body.X, body.Y, body.W, body.H)
+		p.focus()
+		return
+	}
 	p.split.SetBounds(body.X, body.Y, body.W, body.H)
 	top, bottom := p.split.FirstRect(), p.split.SecondRect()
 	leftW := min(p.config.selectorWidth, max(top.W/3, 0))
@@ -170,6 +189,9 @@ func (p *objectDetailPane) layout(body core.Rect) {
 }
 
 func (p *objectDetailPane) focus() {
+	if p.config.definitionOnly {
+		p.childFocused, p.definitionFocused = false, true
+	}
 	if p.selectorHidden {
 		p.definitionFocused = !p.childFocused
 	}
@@ -191,6 +213,9 @@ func (p *objectDetailPane) setProperties(rows [][]string) {
 }
 
 func (p *objectDetailPane) selectFolder() {
+	if p.config.definitionOnly {
+		return
+	}
 	db := p.owner
 	if db.currentNode == nil || db.currentNode.Retired() ||
 		db.rowObjsNode != db.currentNode {
@@ -248,19 +273,23 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		p.child.grid.DrawOverlay(s)
 		return
 	}
-	p.split.Draw(s)
+	if !p.config.definitionOnly {
+		p.split.Draw(s)
+	}
 	if p.definition != nil {
 		if p.propsRect.W > 0 && p.propsRect.H > 0 {
 			clip := core.NewClipScreen(s)
 			clip.SetClip(p.propsRect)
 			p.definition.Draw(clip)
-			if !p.selectorHidden {
+			if !p.selectorHidden && !p.config.definitionOnly {
 				for y := 0; y < p.propsRect.H; y++ {
 					core.DrawTextClipped(s, p.propsRect.X-1, p.propsRect.Y+y, 1, theme.StyleGridRow(), "│")
 				}
 			}
 		}
-		p.child.Draw(s)
+		if !p.config.definitionOnly {
+			p.child.Draw(s)
+		}
 		return
 	}
 	r := p.propsRect
@@ -299,6 +328,9 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
+		if p.config.definitionOnly {
+			return false
+		}
 		if ev.Key() == tcell.KeyTab && p.childFocused && !p.app.explorerHidden() {
 			p.childFocused = false
 			p.definitionFocused = p.selectorHidden
