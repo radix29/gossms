@@ -688,6 +688,108 @@ func TestTableDetailsCloseRejectsQueuedResults(t *testing.T) {
 	})
 }
 
+func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		view   bool
+		fabric bool
+	}{
+		{name: "Table"},
+		{name: "View", view: true},
+		{name: "single-folder View", view: true, fabric: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := tablePaneResponses()
+			if tc.view {
+				qualified := "[" + idxSchema + "].[vOrders]"
+				columns := typedColumnResp()
+				columns.match, columns.arg = "OBJECT_ID(@p1)", qualified
+				responses = []fakeResponse{
+					dbByNameResp(idxDatabase, 5),
+					moduleDefinitionResponse(qualified, "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"),
+					columns,
+				}
+			}
+			sc, _ := newGConnFabric(t, tc.fabric, responses...)
+			st := parentRouterTree(t)
+			a, screen := st.a, st.a.screen
+			a.setScreen(nil)
+			a.connections = append(a.connections, sc)
+			node := tablePaneNode(nodeData{conn: sc})
+			if tc.view {
+				node.data.Type, node.data.Name = NodeView, "vOrders"
+			}
+			a.explorer.SetChildren(st.root, []*explorerNode{node})
+			a.explorer.tree.Select(node)
+			browser := a.detailBrowser
+			defer browser.Close()
+			drainUntil(t, a, func() bool {
+				return browser.objectPane != nil && browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "Table/View Details")
+			a.setScreen(screen)
+			p := browser.objectPane
+			if p.selectorHidden != tc.fabric {
+				t.Fatal("unexpected selector visibility")
+			}
+			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
+			firstStop := func() {
+				t.Helper()
+				if a.focus != focusOnPanels || p.child.grid.Focused() ||
+					browser.grid.Focused() != !p.selectorHidden ||
+					(p.definition != nil && p.definition.Focused() != p.selectorHidden) {
+					t.Fatal("Tab did not focus the first visible Details control")
+				}
+			}
+			for _, hidden := range []bool{false, true} {
+				if hidden {
+					a.hideExplorer()
+				} else {
+					a.focusExplorer()
+					key(tcell.KeyTab)
+				}
+				firstStop()
+				if tc.view && !p.selectorHidden {
+					key(tcell.KeyTab)
+					if !p.definition.Focused() || browser.grid.Focused() || p.child.grid.Focused() {
+						t.Fatal("Tab skipped the View definition")
+					}
+				}
+				key(tcell.KeyTab)
+				if !p.child.grid.Focused() || browser.grid.Focused() ||
+					(p.definition != nil && p.definition.Focused()) {
+					t.Fatal("Tab did not focus embedded Columns exclusively")
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+				if !p.child.OverlayActive() {
+					t.Fatal("embedded Columns menu did not open")
+				}
+				key(tcell.KeyTab)
+				if a.focus != focusOnPanels || !p.child.OverlayActive() || !p.child.grid.Focused() {
+					t.Fatal("Tab escaped an open embedded menu")
+				}
+				key(tcell.KeyEscape)
+				if p.child.OverlayActive() {
+					t.Fatal("Escape did not close the embedded menu")
+				}
+				key(tcell.KeyTab)
+				if hidden {
+					if !a.explorerHidden() {
+						t.Fatal("Tab revealed the hidden Explorer")
+					}
+				} else {
+					if a.focus != focusOnExplorer || browser.active ||
+						browser.grid.Focused() || p.child.grid.Focused() ||
+						(p.definition != nil && p.definition.Focused()) {
+						t.Fatal("last Details Tab did not return exclusive focus to Explorer")
+					}
+					key(tcell.KeyTab)
+				}
+				firstStop()
+			}
+		})
+	}
+}
+
 func TestTableDetailsKeyboardFocusAndSmallLayouts(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()
@@ -1929,6 +2031,89 @@ func TestViewDefinitionAppClipboardAndUnchangedRefresh(t *testing.T) {
 	}
 	if definition.SelectedText() != body || a.activeClipboardTarget() != definition {
 		t.Fatal("unchanged-SQL F5 lost the copy selection or editor focus")
+	}
+}
+
+func TestViewDefinitionUnchangedRefreshPreservesEditorState(t *testing.T) {
+	for _, tc := range []struct {
+		name, newline, indent string
+	}{
+		{name: "CRLF", newline: "\r\n", indent: "    "},
+		{name: "tabs", newline: "\n", indent: "\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "CREATE VIEW sales.vOrders AS" + tc.newline +
+				strings.Repeat(tc.indent+"SELECT '"+strings.Repeat("x", 100)+"' AS ID;"+tc.newline, 40)
+			columns := typedColumnResp()
+			qualified := "[" + idxSchema + "].[vOrders]"
+			columns.match, columns.arg = "OBJECT_ID(@p1)", qualified
+			responses := []fakeResponse{
+				dbByNameResp(idxDatabase, 5), moduleDefinitionResponse(qualified, body), columns,
+			}
+			sc, inst := newGConn(t, responses...)
+			st := parentRouterTree(t)
+			a, screen := st.a, st.a.screen
+			a.setScreen(nil)
+			a.wordWrap = false
+			a.connections = append(a.connections, sc)
+			node := tablePaneNode(nodeData{conn: sc})
+			node.data.Type, node.data.Name = NodeView, "vOrders"
+			a.explorer.SetChildren(st.root, []*explorerNode{node})
+			a.explorer.tree.Select(node)
+			browser := a.detailBrowser
+			defer browser.Close()
+			idle := func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }
+			drainUntil(t, a, idle, "initial View definition")
+			definition := browser.objectPane.definition
+			text := definition.Text()
+			if text == strings.TrimSpace(body) {
+				t.Fatal("fixture did not exercise editor normalization")
+			}
+			a.focusPanels()
+			browser.objectPane.definitionFocused = true
+			browser.objectPane.focus()
+			gate := make(chan struct{})
+			released := false
+			defer func() {
+				if !released {
+					close(gate)
+				}
+			}()
+			responses[1].block = gate
+			inst.Rescript(responses)
+			reads := len(inst.Reads("OBJECT_DEFINITION"))
+			a.handleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+			drainUntil(t, a, func() bool {
+				return len(inst.Reads("OBJECT_DEFINITION")) == reads+1
+			}, "blocked definition refresh")
+			a.setScreen(screen)
+			definition.SelectRange(30, 40, 31, 50)
+			selected := definition.SelectedText()
+			row, col := definition.CursorPos()
+			scrollRow, scrollCol := definition.ScrollPos()
+			if selected == "" || row != 31 || col != 50 || scrollRow == 0 {
+				t.Fatal("fixture did not establish a selection, moved caret and scrolled viewport")
+			}
+			a.setScreen(nil)
+			close(gate)
+			released = true
+			drainUntil(t, a, idle, "unchanged definition refresh")
+			gotRow, gotCol := definition.CursorPos()
+			gotScrollRow, gotScrollCol := definition.ScrollPos()
+			if definition.Text() != text || definition.SelectedText() != selected ||
+				gotRow != row || gotCol != col || gotScrollRow != scrollRow || gotScrollCol != scrollCol ||
+				!definition.Focused() || browser.objectPane.definition != definition {
+				t.Fatal("unchanged F5 reset the definition selection, caret, viewport or focus")
+			}
+			const changed = "CREATE VIEW sales.vOrders AS SELECT 2 AS ID;"
+			responses[1] = moduleDefinitionResponse(qualified, changed)
+			inst.Rescript(responses)
+			a.handleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+			drainUntil(t, a, idle, "changed definition refresh")
+			if definition.Text() != changed || definition.HasSelection() {
+				t.Fatal("changed F5 did not replace the definition and clear the stale selection")
+			}
+		})
 	}
 }
 
