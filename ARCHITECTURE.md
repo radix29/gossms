@@ -462,6 +462,7 @@ gossms/
 │       ├── detail_browser_object_pane.go # Configurable object selector, summary or read-only SQL editor, and embedded Details
 │       ├── detail_browser_table_summary.go # Table metrics and Fabric health summary
 │       ├── detail_browser_view_summary.go # View definition adapter for the shared SQL editor
+│       ├── detail_browser_module_definition.go # Procedure, function and DML/database/server trigger definitions for full-panel read-only Details
 │       ├── detail_browser_statistics.go # catalog-only statistics folders (Fabric creation flags; SQL Server counts) and a Fabric statistic's DBCC header
 │       ├── detail_browser_group_schema.go # Group by Schema in Details: a grouped folder's schemas with object counts, a schema group's objects (the folder's query narrowed)
 │       ├── detail_browser_storage.go    # Storage folders: partition functions and schemes

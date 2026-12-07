@@ -809,11 +809,12 @@ func TestTableDetailsKeyboardFocusAndSmallLayouts(t *testing.T) {
 			t.Fatal("negative child grid bounds")
 		}
 	}
-	procedure := &explorerNode{label: "Procedure", data: nodeData{Type: NodeStoredProcedure, DBName: idxDatabase, conn: sc}}
-	db.ShowNodeDetails(a, procedure)
+	sequence := &explorerNode{label: "Sequence", data: nodeData{Type: NodeSequence, DBName: idxDatabase, conn: sc}}
+	db.ShowNodeDetails(a, sequence)
 	if db.objectPane != nil {
 		t.Fatal("composite layout leaked into an unconfigured object type")
 	}
+	drainUntil(t, a, func() bool { return db.run.Idle() }, "unconfigured object details")
 }
 
 func TestObjectDetailsCursorMovementDuringRepeatedRefresh(t *testing.T) {
