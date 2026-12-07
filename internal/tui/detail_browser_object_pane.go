@@ -91,6 +91,7 @@ type objectDetailPane struct {
 	definitionFocused bool
 	selectorHidden    bool
 	definition        *editor.Editor
+	definitionSource  string
 	gesture           core.Gesture[objectDetailZone]
 	config            objectDetailConfig
 }
@@ -183,8 +184,9 @@ func (p *objectDetailPane) focus() {
 func (p *objectDetailPane) setProperties(rows [][]string) {
 	p.properties = rows
 	p.propsScroll = 0
-	if p.definition != nil && len(rows) > 0 && len(rows[0]) > 1 && p.definition.Text() != rows[0][1] {
+	if p.definition != nil && len(rows) > 0 && len(rows[0]) > 1 && p.definitionSource != rows[0][1] {
 		p.definition.SetText(rows[0][1])
+		p.definitionSource = rows[0][1]
 	}
 }
 
