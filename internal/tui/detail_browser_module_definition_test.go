@@ -210,6 +210,38 @@ func TestModuleDetailsUnavailableDefinition(t *testing.T) {
 	}
 }
 
+func TestModuleDetailsErrorLinesStayCommented(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ending string
+	}{
+		{name: "LF", ending: "\n"},
+		{name: "CRLF", ending: "\r\n"},
+		{name: "CR", ending: "\r"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := moduleDefinitionResponse("["+idxSchema+"].[Example]", nil)
+			response.err = errors.New("definition read failed" + tc.ending + "second line" + tc.ending + "third line")
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5), response)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+				Type: NodeStoredProcedure, Schema: idxSchema, Name: "Example", DBName: idxDatabase, conn: sc,
+			}})
+			drainUntil(t, a, func() bool { return browser.run.Idle() }, "multiline definition error")
+			text := browser.objectPane.definition.Text()
+			if len(strings.Split(text, "\n")) != 3 ||
+				!strings.HasSuffix(text, "\n-- second line\n-- third line") {
+				t.Fatalf("error lines escaped their comments or gained extra line breaks: %q", text)
+			}
+			if !strings.HasPrefix(text, "-- Definition unavailable: ") {
+				t.Fatalf("missing definition error comment: %q", text)
+			}
+		})
+	}
+}
+
 func TestModuleDetailsKeepsDefinitionsInTheirDatabase(t *testing.T) {
 	const qualified = "[sales].[Example]"
 	bodies := map[string]string{
