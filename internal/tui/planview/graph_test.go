@@ -480,3 +480,38 @@ func TestGraphEdgesStayInsideTheCanvasAndAnOuterClip(t *testing.T) {
 		}
 	}
 }
+
+// rectFullyIn reports whether inner lies entirely within outer.
+func rectFullyIn(outer, inner core.Rect) bool {
+	return inner.X >= outer.X && inner.Y >= outer.Y &&
+		inner.Right() <= outer.Right() && inner.Bottom() <= outer.Bottom()
+}
+
+// A tile straddling the canvas edge draws its visible part, not nothing: a
+// wide plan scrolled sideways otherwise showed bare edges leading into gaps.
+func TestGraphPartiallyVisibleTileDrawsItsVisiblePart(t *testing.T) {
+	v := newGraphTabView(t)
+	r := v.graphCanvasRect
+	var tl tile
+	for _, c := range v.graphSt.layout.tiles {
+		if c.rect.X > 0 {
+			tl = c
+			break
+		}
+	}
+	if tl.node == nil {
+		t.Fatal("no tile off the left margin")
+	}
+	// Scroll so the tile's left half lies left of the canvas.
+	v.graphSt.vp.X = tl.rect.X + tl.rect.W/2
+	v.graphSt.vp.Y = tl.rect.Y
+	scr := tuikittest.NewScreen(160, 40)
+	v.drawGraphCanvas(scr)
+	right := r.X + tl.rect.X + tl.rect.W - 1 - v.graphSt.vp.X
+	if got := scr.RuneAt(right, r.Y); got != '┐' && got != '╗' {
+		t.Errorf("top-right corner at (%d,%d) = %q, want the clipped tile's corner", right, r.Y, got)
+	}
+	if got := scr.RuneAt(r.X, r.Y); got != '─' && got != '═' {
+		t.Errorf("canvas's first column at row %d = %q, want the tile's top border running in", r.Y, got)
+	}
+}
