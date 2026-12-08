@@ -32,6 +32,15 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
+func fabricTestPool(name string, times []time.Time, usage ...float64) fabricdata.FabricPool {
+	available := make([]float64, len(usage))
+	for i := range available {
+		available[i] = 100
+	}
+	return fabricdata.FabricPool{Name: name, Times: times, Usage: usage, Used: usage,
+		Available: available, CacheVnodes: make([]bool, len(usage))}
+}
+
 func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
 	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
 		t.Run(amTabLabels[tab], func(t *testing.T) {
@@ -344,7 +353,7 @@ func TestFabricPoolCapacityUsesReportedMetadataAndSharedHeading(t *testing.T) {
 		am.applyFabricSnapshot(fabricdata.FabricSnapshot{
 			Window: fabricdata.FabricWindow{From: at, To: at.Add(5 * time.Minute), Interval: 5 * time.Minute},
 			At:     at, Times: []time.Time{at}, WorkspaceCapacity: tc.capacity,
-			Pools: []fabricdata.FabricPool{{Name: "SELECT", Usage: []float64{25}}},
+			Pools: []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{at}, 25)},
 			CPU:   []fabricdata.FabricSeries{{Name: "SELECT", Values: []float64{1}}}, PoolRows: 1, RequestRows: 1,
 		})
 		for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
@@ -546,13 +555,13 @@ func TestFabricMonitorHasOnlyApplicableTabsAndControls(t *testing.T) {
 	if am.feed() != &am.fabric.amFeed || len(am.feeds()) != 1 {
 		t.Fatal("Fabric dispatches to a native collector")
 	}
-	for _, text := range []string{"Pool Activity", "SELECT Pool Usage (%)"} {
+	for _, text := range []string{"Pool Activity", "SELECT Pool Usage (%)", "SELECT Pool Vnodes Used"} {
 		if !amRowsContain(amRender(am, 110, 30), text) {
 			t.Errorf("missing %s from Fabric canvas", text)
 		}
 	}
-	if len(am.hits) != 1 {
-		t.Fatal("Pool Activity must show only the selected pool")
+	if len(am.hits) != 2 {
+		t.Fatal("Pool Activity must show both charts for only the selected pool")
 	}
 	if amRowsContain(amRender(am, 110, 30), "CPU Allocation") {
 		t.Fatal("warehouse charts leaked into the pool tab")
@@ -645,7 +654,7 @@ func TestFabricFixedBucketAndSnapshotStaySharedAcrossTabs(t *testing.T) {
 			am.SetBounds(0, 0, width, 30)
 			s := fabricdata.FabricSnapshot{
 				Times:    []time.Time{time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
-				Pools:    []fabricdata.FabricPool{{Name: "SELECT", Usage: []float64{50}}},
+				Pools:    []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)}, 50)},
 				CPU:      []fabricdata.FabricSeries{{Name: "SELECT", Values: []float64{1e12}}},
 				PoolRows: 1, RequestRows: 1,
 			}
@@ -877,8 +886,8 @@ func TestFabricFailedSourceKeepsGapsAndStaleTimes(t *testing.T) {
 		At: now, Window: fabricdata.FabricWindow{From: now.Add(-time.Minute), To: now, Interval: time.Minute},
 		Times: []time.Time{now.Add(-time.Minute)},
 		Pools: []fabricdata.FabricPool{
-			{Name: "SELECT", Usage: []float64{math.NaN()}},
-			{Name: "NONSELECT", Usage: []float64{math.NaN()}},
+			fabricTestPool("SELECT", []time.Time{now.Add(-time.Minute)}, math.NaN()),
+			fabricTestPool("NONSELECT", []time.Time{now.Add(-time.Minute)}, math.NaN()),
 		},
 		CPU:         []fabricdata.FabricSeries{{Name: "SELECT", Values: []float64{1800}}},
 		RequestRows: 1,
@@ -913,7 +922,7 @@ func TestFabricSuccessfulSourcesHideCoverageDiagnostics(t *testing.T) {
 	am.fabric.Snapshot = &fabricdata.FabricSnapshot{
 		Window:   fabricdata.FabricWindow{Interval: 15 * time.Minute},
 		Times:    []time.Time{time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)},
-		Pools:    []fabricdata.FabricPool{{Name: "SELECT", Usage: []float64{50}}},
+		Pools:    []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)}, 50)},
 		PoolRows: 88, RequestRows: 6,
 	}
 	v := am.buildFabricView()
@@ -1120,8 +1129,8 @@ func TestFabricFirstReadUsesFixedHistoryRegardlessOfLayoutOrder(t *testing.T) {
 			sc, inst := newGConnFabric(t, true,
 				fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 					rows: [][]driver.Value{{now, "dw"}}},
-				fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7,
-					rows: [][]driver.Value{{"SELECT", to.Add(-2 * time.Hour), int64(1), int64(1), int64(50), int64(100), false}}},
+				fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6,
+					rows: [][]driver.Value{{"SELECT", to.Add(-2 * time.Hour), to, int64(50), int64(100), false}}},
 				fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 			sc.Opts.Database = "dw"
 			a := newTestApp()
@@ -1598,7 +1607,7 @@ func TestFabricPinsRenderCompactValuesAndKeepFullDetails(t *testing.T) {
 	am.fabric.Snapshot = &fabricdata.FabricSnapshot{
 		Window: fabricdata.FabricWindow{Interval: am.fabricInterval()},
 		Times:  []time.Time{at},
-		Pools:  []fabricdata.FabricPool{{Name: "SELECT", Usage: []float64{25}}},
+		Pools:  []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{at}, 25)},
 		CPU: []fabricdata.FabricSeries{
 			{Name: "No pool", Values: []float64{math.NaN()}},
 			{Name: "SELECT", Values: []float64{123}},
@@ -1732,11 +1741,9 @@ func TestFabricClickedAxisTimeMatchesSourceBucketWithoutMovingPin(t *testing.T) 
 		tab     amTab
 		history int
 	}{
-		{amTabFabricPools, 0}, {amTabFabricWarehouse, 0},
-		{amTabFabricPools, 1}, {amTabFabricWarehouse, 1},
-		{amTabFabricPools, 2}, {amTabFabricWarehouse, 2},
-		{amTabFabricPools, 3}, {amTabFabricWarehouse, 3},
-		{amTabFabricPools, 4}, {amTabFabricWarehouse, 4},
+		{amTabFabricWarehouse, 0}, {amTabFabricWarehouse, 1},
+		{amTabFabricWarehouse, 2}, {amTabFabricWarehouse, 3},
+		{amTabFabricWarehouse, 4},
 	} {
 		t.Run(fmt.Sprint(tc.tab, "-", tc.history), func(t *testing.T) {
 			am := newFabricActivityMonitor(t)
@@ -1757,7 +1764,7 @@ func TestFabricClickedAxisTimeMatchesSourceBucketWithoutMovingPin(t *testing.T) 
 					From: at, To: at.Add(span), Interval: interval,
 				},
 				Times: times,
-				Pools: []fabricdata.FabricPool{{Name: "SELECT", Usage: values}},
+				Pools: []fabricdata.FabricPool{fabricTestPool("SELECT", times, values...)},
 				CPU:   []fabricdata.FabricSeries{{Name: "SELECT", Values: values}},
 			}
 			am.applyFabricSnapshot(snapshot)
@@ -1847,13 +1854,127 @@ func TestFabricClickedAxisTimeMatchesSourceBucketWithoutMovingPin(t *testing.T) 
 	}
 }
 
+func TestFabricPoolDetailsKeepUnknownSeparateFromZero(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		tab                    amTab
+		chart                  int
+		used, available, usage float64
+		want                   string
+	}{
+		{"missing used usage", amTabFabricPools, 0, math.NaN(), 8, math.NaN(), "N/A"},
+		{"missing used count", amTabFabricPools, 1, math.NaN(), 8, math.NaN(), "N/A"},
+		{"missing limit usage", amTabFabricPools, 0, 6, math.NaN(), math.NaN(), "N/A"},
+		{"missing limit count", amTabFabricPools, 1, 6, math.NaN(), math.NaN(), "6"},
+		{"zero usage", amTabFabricPools, 0, 0, 8, 0, "0"},
+		{"zero count", amTabFabricPools, 1, 0, 8, 0, "0"},
+		{"above capacity usage", amTabFabricPools, 0, 12, 8, 150, "150"},
+		{"warehouse unchanged", amTabFabricWarehouse, 0, math.NaN(), 8, math.NaN(), "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			am := newFabricActivityMonitor(t)
+			am.setTab(tc.tab)
+			at := time.Date(2026, 12, 3, 12, 0, 17, 0, time.UTC)
+			am.fabric.Snapshot = &fabricdata.FabricSnapshot{
+				Window: fabricdata.FabricWindow{From: at, To: at.Add(amFabricInterval), Interval: amFabricInterval},
+				Times:  []time.Time{at},
+				Pools: []fabricdata.FabricPool{{Name: "SELECT", Times: []time.Time{at},
+					Usage: []float64{tc.usage}, Used: []float64{tc.used}, Available: []float64{tc.available}, CacheVnodes: []bool{false}}},
+				CPU: []fabricdata.FabricSeries{{Name: "SELECT", Values: []float64{math.NaN()}}}, PoolRows: 1,
+			}
+			amRender(am, 110, 50)
+			hit := am.hits[tc.chart]
+			x, y := am.viewport().ToScreen(hit.Plot.Right()-1, hit.Plot.Y)
+			amClick(am, x, y)
+			if am.tooltip == nil || !am.showFabricPinDetails() {
+				t.Fatal("event-backed measurement did not open Details")
+			}
+			dialog := am.app.propsDialog()
+			dialog.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			dialog.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if got := dialog.SelectedText(); got != tc.want {
+				t.Fatalf("first Details measurement = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFabricPoolClickUsesExactNonDivisibleColumnBoundary(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	from := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	events := []time.Time{from.Add(-time.Hour), from.Add(400 * time.Second)}
+	s := fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{From: from, To: from.Add(time.Hour), Interval: 5 * time.Minute},
+		Pools: []fabricdata.FabricPool{{Name: "SELECT", Times: events,
+			Usage: []float64{50, 75}, Used: []float64{4, 6}, Available: []float64{8, 8}, CacheVnodes: []bool{false, false}}},
+		PoolRows: 2,
+	}
+	for i := range 12 {
+		s.Times = append(s.Times, from.Add(time.Duration(i)*s.Window.Interval))
+	}
+	am.applyFabricSnapshot(s)
+	am.SetBounds(0, 0, 89, 40)
+	amRender(am, 89, 40)
+	hit := am.hits[0]
+	if hit.Plot.W != 81 {
+		t.Fatalf("boundary fixture needs 81 actual columns, got %d", hit.Plot.W)
+	}
+	x, y := am.viewport().ToScreen(hit.Plot.X+8, hit.Plot.Y)
+	amClick(am, x, y)
+	wantTime := from.Add(400*time.Second - time.Nanosecond)
+	if am.tooltip == nil || am.tooltip.Time != events[0].Format(time.RFC3339Nano) || !am.fabric.PinTime.Equal(wantTime) {
+		t.Fatalf("click selected an event at its exclusive column boundary: pin=%+v time=%s", am.tooltip, am.fabric.PinTime)
+	}
+}
+
+func TestFabricPoolPinKeepsEventIdentityUntilClickedInstantLeavesWindow(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	from := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	events := []time.Time{from.Add(-time.Hour), from.Add(17*time.Minute + 23*time.Second)}
+	s := fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{From: from, To: from.Add(time.Hour), Interval: 5 * time.Minute},
+		Pools: []fabricdata.FabricPool{{Name: "SELECT", Times: events,
+			Usage: []float64{50, 75}, Used: []float64{4, 6}, Available: []float64{8, 8}, CacheVnodes: []bool{false, false}}},
+		PoolRows: 2,
+	}
+	for i := range 12 {
+		s.Times = append(s.Times, from.Add(time.Duration(i)*s.Window.Interval))
+	}
+	am.applyFabricSnapshot(s)
+	amRender(am, 110, 40)
+	hit := am.hits[1]
+	x, y := am.viewport().ToScreen(hit.Plot.Right()-1, hit.Plot.Y)
+	amClick(am, x, y)
+	identity := events[1].Format(time.RFC3339Nano)
+	if am.tooltip == nil || am.tooltip.Time != identity || am.tooltip.Rows[0].Value != charts.FormatValue(6) {
+		t.Fatal("vnode pin did not identify the original irregular event")
+	}
+	advance := func(d time.Duration) {
+		s.Window.From, s.Window.To = s.Window.From.Add(d), s.Window.To.Add(d)
+		s.Times = slices.Clone(s.Times)
+		for i := range s.Times {
+			s.Times[i] = s.Times[i].Add(d)
+		}
+		am.applyFabricSnapshot(s)
+		amRender(am, 110, 40)
+	}
+	advance(time.Minute)
+	if am.tooltip == nil || am.tooltip.Time != identity || am.tooltip.Rows[0].Value != charts.FormatValue(6) {
+		t.Fatal("sliding the history bucket origin changed an unchanged pool event")
+	}
+	advance(time.Hour)
+	if am.tooltip != nil {
+		t.Fatal("an old pin survived outside the window because its held event still exists")
+	}
+}
+
 func TestFabricDetailsUTCIncludesSecondsAndUsesSourceDateAcrossYearBoundary(t *testing.T) {
 	am := newFabricActivityMonitor(t)
 	at := time.Date(2026, 1, 1, 0, 20, 37, 0, time.FixedZone("source", 2*60*60))
 	am.fabric.Snapshot = &fabricdata.FabricSnapshot{
 		Window: fabricdata.FabricWindow{From: at, To: at.Add(5 * time.Minute), Interval: 5 * time.Minute},
 		Times:  []time.Time{at},
-		Pools:  []fabricdata.FabricPool{{Name: "SELECT", Usage: []float64{42}}},
+		Pools:  []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{at}, 42)},
 	}
 	amRender(am, 110, 30)
 	hit := am.hits[0]
@@ -1943,11 +2064,11 @@ func TestFabricPinSurvivesResizeButRejectsUndrawnData(t *testing.T) {
 		s := fabricdata.FabricSnapshot{
 			Window: fabricdata.FabricWindow{From: at, To: at.Add(time.Hour), Interval: 5 * time.Minute},
 			Times:  make([]time.Time, 12),
-			Pools:  []fabricdata.FabricPool{{Name: "SELECT", Usage: make([]float64, 12)}},
 		}
 		for i := range s.Times {
 			s.Times[i] = at.Add(time.Duration(i) * s.Window.Interval)
 		}
+		s.Pools = []fabricdata.FabricPool{fabricTestPool("SELECT", s.Times, make([]float64, 12)...)}
 		s.Pools[0].Usage[6] = 50
 		am.applyFabricSnapshot(s)
 		amRender(am, 110, 50)
@@ -1971,6 +2092,7 @@ func TestFabricPinSurvivesResizeButRejectsUndrawnData(t *testing.T) {
 		for i := range s.Times {
 			s.Times[i] = s.Times[i].Add(time.Minute)
 		}
+		s.Pools[0].Times = s.Times
 		s.Window.From, s.Window.To = s.Window.From.Add(time.Minute), s.Window.To.Add(time.Minute)
 		am.app.postAndWake(func() { am.applyFabricSnapshot(s) })
 		am.app.drainPending()
@@ -1998,7 +2120,7 @@ func TestFabricPausedResizeDoesNotReadUntilExplicitRefresh(t *testing.T) {
 	sc, inst := newGConnFabric(t, true,
 		fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 			rows: [][]driver.Value{{time.Now().UTC(), "dw"}}},
-		fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7},
+		fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
 		fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 	sc.Opts.Database = "dw"
 	a := newTestApp()
@@ -2135,7 +2257,7 @@ func TestFabricPausedHistoryChangeSupersedesAnInflightRefresh(t *testing.T) {
 		sc.Opts.Database = "dw"
 		clock := fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 			rows: [][]driver.Value{{time.Now().UTC(), "dw"}}}
-		pool := fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7}
+		pool := fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6}
 		request := fakeResponse{match: "queryinsights.exec_requests_history", cols: 15}
 		f.Rescript([]fakeResponse{clock, pool, request})
 		a := newTestApp()
@@ -2190,7 +2312,7 @@ func TestFabricPausedHistoryChangeSupersedesAnInflightRefresh(t *testing.T) {
 func TestFabricContinueRestartsAPanickedPausedWorker(t *testing.T) {
 	sc, _ := newGConnFabric(t, true,
 		fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2, rows: [][]driver.Value{{time.Now().UTC(), "dw"}}},
-		fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7},
+		fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
 		fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 	sc.Opts.Database = "dw"
 	a := newTestApp()
@@ -2228,12 +2350,11 @@ func TestFabricLeftEdgePinSurvivesShrinkingWhenItsSourceRemains(t *testing.T) {
 	from := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	s := fabricdata.FabricSnapshot{
 		Window: fabricdata.FabricWindow{From: from, To: from.Add(24 * time.Hour), Interval: 5 * time.Minute},
-		Times:  make([]time.Time, 288), Pools: []fabricdata.FabricPool{{Name: "SELECT", Usage: make([]float64, 288)}},
+		Times:  make([]time.Time, 288), Pools: []fabricdata.FabricPool{fabricTestPool("SELECT", []time.Time{from, from.Add(time.Hour)}, 100, 0)},
 	}
 	for i := range s.Times {
 		s.Times[i] = from.Add(time.Duration(i) * s.Window.Interval)
 	}
-	s.Pools[0].Usage[0] = 100
 	am.applyFabricSnapshot(s)
 	am.SetBounds(0, 0, 180, 50)
 	amRender(am, 180, 50)
@@ -2269,16 +2390,21 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 				At: at, Window: fabricdata.FabricWindow{Interval: am.fabricInterval()},
 				Times: []time.Time{at},
 				Pools: []fabricdata.FabricPool{
-					{Name: "SELECT", Usage: []float64{10}},
-					{Name: "NONSELECT", Usage: []float64{20}},
-					{Name: "SYSTEM", Usage: []float64{83}},
+					{Name: "SELECT", Times: []time.Time{at}, Usage: []float64{10}, Used: []float64{4}, Available: []float64{40}, CacheVnodes: []bool{false}},
+					{Name: "NONSELECT", Times: []time.Time{at}, Usage: []float64{20}, Used: []float64{12}, Available: []float64{60}, CacheVnodes: []bool{false}},
+					{Name: "SYSTEM", Times: []time.Time{at}, Usage: []float64{80}, Used: []float64{512}, Available: []float64{640}, CacheVnodes: []bool{false}},
+				},
+				PoolMetadata: map[string]fabricdata.FabricPoolMetadata{
+					"SELECT": {OptimizedForReads: new(true), MaxResourcePercentage: new(float64(25))},
+					"SYSTEM": {OptimizedForReads: new(false), MaxResourcePercentage: new(float64(80))},
 				},
 				PoolRows: 3,
 			}
 			am.applyFabricSnapshot(s)
 			amRender(am, width, 35)
-			if len(am.hits) != 1 || am.hits[0].Title != "SELECT Pool Usage (%)" {
-				t.Fatal("SELECT must be the only initial pool chart")
+			if len(am.hits) != 2 || am.hits[0].Title != "SELECT Pool Usage (%)" ||
+				am.hits[1].Title != "SELECT Pool Vnodes Used" || am.hits[1].Series[0].Values[0] != 4 {
+				t.Fatal("SELECT must supply both initial pool charts")
 			}
 			before := am.fabric.Snapshot
 			interval := am.fabricInterval()
@@ -2318,9 +2444,14 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 			am.tooltip = &charts.Pin{}
 			chooseMenuItem(t, am.app, "SYSTEM")
 			amRender(am, width, 35)
-			if len(am.hits) != 1 || am.hits[0].Title != "SYSTEM Pool Usage (%)" ||
-				am.hits[0].Series[0].Values[0] != 83 || am.tooltip != nil {
-				t.Fatal("choosing SYSTEM did not replace the chart and dismiss the old pin")
+			if len(am.hits) != 2 || am.hits[0].Title != "SYSTEM Pool Usage (%)" ||
+				am.hits[0].Series[0].Values[0] != 80 || am.tooltip != nil ||
+				am.hits[1].Title != "SYSTEM Pool Vnodes Used" || am.hits[1].Series[0].Values[0] != 512 {
+				t.Fatal("choosing SYSTEM did not replace both charts and dismiss the old pin")
+			}
+			kpis := am.buildFabricView().PoolKPIs
+			if len(kpis) != 2 || kpis[0].Value != "80%" || kpis[1].Value != "No" {
+				t.Fatal("pool selection kept another pool's latest metadata")
 			}
 			if am.fabric.Snapshot != before || am.fabricInterval() != interval ||
 				amFabricHistories[am.fabric.HistoryIndex] != 24*time.Hour || am.fabric.rate() != 15*time.Minute {
@@ -2358,8 +2489,8 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 				hit := am.hits[0]
 				x, y := am.viewport().ToScreen(hit.Plot.X, hit.Plot.Y)
 				pin := am.pinTooltip(x, y)
-				if pin == nil || pin.Rows[0].Value != "n/a" {
-					t.Fatalf("unobserved pool manufactured an idle measurement: %+v", pin)
+				if pin != nil {
+					t.Fatalf("unobserved pool manufactured an event or measurement: %+v", pin)
 				}
 			}
 		})
@@ -2457,7 +2588,7 @@ func TestFabricPauseDuringDialHonorsOnlyExplicitRefresh(t *testing.T) {
 				sc, fake := newGConnFabric(t, true,
 					fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 						rows: [][]driver.Value{{time.Now(), "Warehouse A"}}},
-					fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7},
+					fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
 					fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 				release := make(chan struct{})
 				am.app.dialActivityMonitor(am, am.conn,
@@ -2517,7 +2648,7 @@ func TestFabricHiddenLoadStopsOnlyAnimation(t *testing.T) {
 		sc, fake := newGConnFabric(t, true,
 			fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 				rows: [][]driver.Value{{time.Now(), "dw"}}, block: release},
-			fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7},
+			fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
 			fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 		sc.Opts.Database = "dw"
 		a := newTestApp()
@@ -2604,7 +2735,7 @@ func BenchmarkFabricPinnedCachedRedraw(b *testing.B) {
 		values[i] = float64(i % 100)
 		s.Times = append(s.Times, at.Add(time.Duration(i)*s.Window.Interval))
 	}
-	s.Pools = []fabricdata.FabricPool{{Name: "SELECT", Usage: values}}
+	s.Pools = []fabricdata.FabricPool{fabricTestPool("SELECT", s.Times, values...)}
 	am.applyFabricSnapshot(s)
 	screen := core.NewBuffer(110, 30)
 	am.Draw(screen)
@@ -2636,7 +2767,7 @@ func TestFabricLoadingFollowsActualReads(t *testing.T) {
 				sc, inst := newGConnFabric(t, true,
 					fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 						rows: [][]driver.Value{{now, "dw"}}, block: release, err: readErr},
-					fakeResponse{match: "queryinsights.sql_pool_insights", cols: 7},
+					fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
 					fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
 				sc.Opts.Database = "dw"
 				a := newTestApp()
@@ -2686,7 +2817,7 @@ func TestFabricLoadingFollowsActualReads(t *testing.T) {
 					inst.Rescript([]fakeResponse{
 						{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
 							rows: [][]driver.Value{{now, "dw"}}, block: refresh},
-						{match: "queryinsights.sql_pool_insights", cols: 7},
+						{match: "queryinsights.sql_pool_insights", cols: 6},
 						{match: "queryinsights.exec_requests_history", cols: 15},
 					})
 					before := am.fabric.Snapshot
@@ -2770,7 +2901,7 @@ func TestFabricPoolPinDetailsDoNotCollideWithWarehouseGroups(t *testing.T) {
 			am.fabric.Snapshot = &fabricdata.FabricSnapshot{
 				Window: fabricdata.FabricWindow{Interval: am.fabricInterval()},
 				Times:  []time.Time{at},
-				Pools:  []fabricdata.FabricPool{{Name: name, Usage: []float64{25}}},
+				Pools:  []fabricdata.FabricPool{fabricTestPool(name, []time.Time{at}, 25)},
 				CPU:    []fabricdata.FabricSeries{{Name: name, Values: []float64{2}}},
 				Remote: []float64{1}, Disk: []float64{2}, Memory: []float64{3}, Cache: []float64{50},
 				Details: [][]fabricdata.FabricDetail{{
@@ -2782,10 +2913,10 @@ func TestFabricPoolPinDetailsDoNotCollideWithWarehouseGroups(t *testing.T) {
 				am.setTab(tab)
 				amRender(am, 110, 50)
 				hit := am.hits[0]
-				want, other := "Pool diagnostic", "Warehouse diagnostic"
+				want, other := "Vnodes used", "Warehouse diagnostic"
 				if tab == amTabFabricWarehouse {
 					hit = am.hits[i]
-					want, other = other, want
+					want, other = "Warehouse diagnostic", "Pool diagnostic"
 				}
 				x, y := am.viewport().ToScreen(hit.Plot.X, hit.Plot.Y)
 				pin := am.pinTooltip(x, y)

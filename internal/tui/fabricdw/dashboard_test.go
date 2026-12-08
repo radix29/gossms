@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	fabricdata "github.com/radix29/gossms/internal/fabricdw"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
@@ -41,12 +42,157 @@ func testFabricView(n int) FabricView {
 		Header:   dashboard.Header{Instance: "Fabric test", Version: "Fabric DW"},
 		Database: "Warehouse A", Capacity: "F64", Interval: time.Minute, Times: times,
 		Pools: []FabricPoolView{
-			{Name: "SELECT", Series: testSeries("Usage %", values...)},
-			{Name: "NONSELECT", Series: testSeries("Usage %", values...)},
+			{Name: "SELECT", Times: times, Series: testSeries("Usage %", values...), Used: testSeries("Used", values...)},
+			{Name: "NONSELECT", Times: times, Series: testSeries("Usage %", values...), Used: testSeries("Used", values...)},
 		},
 		CPU:   testSeries("SELECT", cpu...),
 		IO:    testSeries("Remote", io...),
 		Cache: testSeries("Memory %", values...),
+	}
+}
+
+func TestFabricPoolShowsUsedHistoryAndLatestLabels(t *testing.T) {
+	state := NewState(Host{})
+	view := state.BuildView(dashboard.Header{}, "dw", false)
+	if len(view.PoolKPIs) != 2 {
+		t.Fatal("only maximum usage and read optimization should be shown")
+	}
+	canvas := core.NewBuffer(90, FabricCanvasHeight(1, false))
+	canvas.Fill(' ', theme.StylePanel())
+	hits, _ := DrawFabric(canvas, canvas.Rect(), view)
+	if len(hits) != 2 || hits[0].Title != "SELECT Pool Usage (%)" ||
+		hits[1].Title != "SELECT Pool Vnodes Used" {
+		t.Fatalf("want utilization followed by absolute vnode history, got %+v", hits)
+	}
+	if hits[1].Plot.Y <= hits[0].TimeRow.Y || hits[1].TimeRow.Y >= canvas.Rect().Bottom() {
+		t.Fatal("vnode history overlaps utilization or falls outside the canvas")
+	}
+	for _, label := range []string{"Read optimized:", "Max usage:"} {
+		found := false
+		for _, row := range canvas.Rows() {
+			if strings.Contains(row, label) && strings.Contains(row, "N/A") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing latest pool metadata must show N/A beside %q", label)
+		}
+	}
+	if rowsContain(canvas.Rows(), "Pressure:") {
+		t.Fatal("delayed pool pressure must not be shown")
+	}
+}
+
+func TestFabricPoolMetadataAndVnodesFollowSelection(t *testing.T) {
+	state := NewState(Host{})
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	state.Snapshot = &fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{Interval: Interval},
+		Times:  []time.Time{at, at.Add(Interval), at.Add(2 * Interval)},
+		Pools: []fabricdata.FabricPool{
+			{Name: "SELECT", Times: []time.Time{at, at.Add(Interval), at.Add(2 * Interval)}, Usage: []float64{25, 0, math.NaN()}, Used: []float64{512, 0, math.NaN()}},
+			{Name: "custom", Times: []time.Time{at, at.Add(Interval), at.Add(2 * Interval)}, Usage: []float64{75, 0, math.NaN()}, Used: []float64{12, 0, math.NaN()}},
+		},
+		PoolMetadata: map[string]fabricdata.FabricPoolMetadata{
+			"SELECT":      {OptimizedForReads: new(true), MaxResourcePercentage: new(float64(0))},
+			"custom":      {OptimizedForReads: new(false), MaxResourcePercentage: new(float64(80))},
+			"latest-only": {OptimizedForReads: new(true)},
+		},
+	}
+	for _, tc := range []struct {
+		pool       string
+		used       float64
+		properties []string
+	}{
+		{"SELECT", 512, []string{"0%", "Yes"}},
+		{"custom", 12, []string{"80%", "No"}},
+		{"missing", math.NaN(), []string{"N/A", "N/A"}},
+	} {
+		state.Pool = tc.pool
+		view := state.BuildView(dashboard.Header{}, "dw", false)
+		values := view.Pools[0].Used[0].Values
+		if view.Pools[0].Name != tc.pool ||
+			(math.IsNaN(tc.used) && len(values) != 0) || (!math.IsNaN(tc.used) && (len(values) != 3 || values[0] != tc.used)) {
+			t.Fatalf("%s: wrong selected-pool vnode history: %v", tc.pool, values)
+		}
+		if !math.IsNaN(tc.used) && (values[1] != 0 || !math.IsNaN(values[2])) {
+			t.Fatal("vnode history lost measured zero or a missing bucket")
+		}
+		if all := view.charts(); all[0].chart.Scale.Max != 100 || all[1].chart.Scale.Max == 100 {
+			t.Fatal("absolute vnode count inherited the percent axis")
+		}
+		for i, want := range tc.properties {
+			if view.PoolKPIs[i].Value != want {
+				t.Fatalf("%s property %d = %q, want %q", tc.pool, i, view.PoolKPIs[i].Value, want)
+			}
+		}
+		for _, width := range []int{32, 90} {
+			canvas := core.NewBuffer(width, FabricCanvasHeight(1, false))
+			canvas.Fill(' ', theme.StylePanel())
+			hits, _ := DrawFabric(canvas, canvas.Rect(), view)
+			if len(hits) != 2 || hits[0].Plot.X != hits[1].Plot.X ||
+				hits[1].TimeRow.Y >= canvas.Rect().Bottom() {
+				t.Fatalf("%s width %d: second chart is clipped or misaligned", tc.pool, width)
+			}
+			for i, kpi := range view.PoolKPIs {
+				if width < 90 {
+					continue
+				}
+				row := canvas.Rows()[1]
+				found := strings.Contains(row, kpi.Label) && strings.Contains(row, tc.properties[i])
+				if !found {
+					t.Fatalf("%s width %d: missing readable property %q", tc.pool, width, kpi.Label)
+				}
+			}
+		}
+	}
+	state.Snapshot.Pools = nil
+	if !slices.Contains(state.PoolNames(), "latest-only") {
+		t.Fatal("a pool with latest metadata but no historical rows is not selectable")
+	}
+}
+
+func TestFabricVnodesPinUsesItsOwnSourceBucketAndPoolDetails(t *testing.T) {
+	state := NewState(Host{})
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	const count = 120
+	times, percent, used := make([]time.Time, count), make([]float64, count), make([]float64, count)
+	for i := range times {
+		times[i] = at.Add(time.Duration(i) * Interval)
+	}
+	percent[0], used[count-1] = 100, 512
+	state.Snapshot = &fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{Interval: Interval},
+		Times:  times,
+		Pools: []fabricdata.FabricPool{{Name: "SELECT", Times: times, Usage: percent, Used: used,
+			Available: make([]float64, count), CacheVnodes: make([]bool, count)}},
+		Details: make([][]fabricdata.FabricDetail, count),
+	}
+	state.Snapshot.Details[count-1] = []fabricdata.FabricDetail{
+		{Group: "pool:SELECT", Label: "Selected pool detail", Value: "kept"},
+		{Group: "pool:NONSELECT", Label: "Other pool detail", Value: "excluded"},
+	}
+	view := state.BuildView(dashboard.Header{}, "dw", false)
+	canvas := core.NewBuffer(32, FabricCanvasHeight(1, false))
+	hits, buckets := DrawFabric(canvas, canvas.Rect(), view)
+	state.Buckets = buckets
+	hit := hits[1]
+	pin := charts.PinAt(hits, &core.Viewport{View: canvas.Rect()}, hit.Plot.Right()-1, hit.Plot.Y,
+		func(i int) string { return state.DisplayTime(hit.Title, i) })
+	if pin == nil || pin.Chart != hit.Title || pin.Time != times[count-1].Format(time.RFC3339Nano) ||
+		hit.Value(hit.Series[0], hit.Bucket(hit.Plot.Right()-1)) != 512 {
+		t.Fatalf("absolute vnode peak used another chart's bucket or value: %+v", pin)
+	}
+	state.PinDetails(pin)
+	selected := false
+	for _, row := range pin.Rows {
+		selected = selected || (row.Label == "Vnodes used" && row.Value == "512")
+		if row.Label == "Other pool detail" {
+			t.Fatal("vnode pin includes another pool's details")
+		}
+	}
+	if !selected {
+		t.Fatal("vnode pin lost the exact source event value")
 	}
 }
 
@@ -371,7 +517,7 @@ func TestFabricChartsAlignPlotsAcrossTheFullWidth(t *testing.T) {
 			c := core.NewBuffer(width, FabricCanvasHeight(len(v.Pools), warehouse))
 			c.Fill(' ', theme.StylePanel())
 			hits, _ := DrawFabric(c, c.Rect(), v)
-			wantPlots := 2
+			wantPlots := 4
 			if warehouse {
 				wantPlots = 3
 			}
@@ -415,6 +561,167 @@ func TestFabricFitSelectsLargestStackNotLargestComponent(t *testing.T) {
 	}
 }
 
+func TestFabricPoolStepsKeepExactNonDivisibleColumnBoundary(t *testing.T) {
+	from := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	times := []time.Time{from.Add(-time.Hour), from.Add(400 * time.Second)}
+	indices := fabricStepColumns(testSeries("Used", 4, 6), times, from, from.Add(time.Hour), 81)
+	if indices[8] != 0 || indices[9] != 1 {
+		t.Fatalf("event on the ninth column's exclusive edge appeared early: %v", indices[7:11])
+	}
+}
+
+func TestFabricPoolStepsKeepFractionalColumnOverlap(t *testing.T) {
+	from := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                  string
+		span, event, duration time.Duration
+		columns, column       int
+	}{
+		{"nanosecond pulse", 10 * time.Nanosecond, 3 * time.Nanosecond, time.Nanosecond, 3, 0},
+		{"microsecond source", 24 * time.Hour, 40_999_000_999_000 * time.Nanosecond, time.Minute, 1001, 474},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := []time.Time{from.Add(-time.Hour), from.Add(tc.event), from.Add(tc.event + tc.duration)}
+			indices := fabricStepColumns(testSeries("Used", 0, 3, 0), events, from, from.Add(tc.span), tc.columns)
+			if indices[tc.column] != 1 || indices[tc.column+1] != 1 {
+				t.Fatalf("fractional boundary lost an overlapping state: %v", indices[tc.column:tc.column+2])
+			}
+			state := NewState(Host{})
+			state.Snapshot = &fabricdata.FabricSnapshot{
+				Window: fabricdata.FabricWindow{Interval: tc.span}, Times: []time.Time{from},
+				Pools: []fabricdata.FabricPool{{Name: "SELECT", Times: events}},
+			}
+			const chart = "SELECT Pool Vnodes Used"
+			state.Buckets = map[string][]int{chart: indices}
+			if at := state.PoolColumnTime(chart, tc.column); !at.Equal(events[1]) {
+				t.Fatalf("fractional-boundary pin is outside its original state: %s", at)
+			}
+		})
+	}
+}
+
+func TestFabricPoolUsageAboveCapacityHasDistinctRenderedHeight(t *testing.T) {
+	view := testFabricView(2)
+	view.Pools[0].Series = testSeries("Usage %", 100, 150)
+	canvas := core.NewBuffer(100, FabricCanvasHeight(2, false))
+	canvas.Fill(' ', theme.StylePanel())
+	hits, _ := DrawFabric(canvas, canvas.Rect(), view)
+	hit := hits[0]
+	heights := [2]int{}
+	for i, x := range []int{hit.Plot.X, hit.Plot.Right() - 1} {
+		for y := hit.Plot.Y; y < hit.Plot.Bottom(); y++ {
+			_, style, _ := canvas.Get(x, y)
+			if style.GetForeground() == hit.Series[0].Color {
+				heights[i]++
+			}
+		}
+	}
+	if heights[0] >= heights[1] || view.charts()[0].chart.Scale.Max < 150 ||
+		hit.Value(hit.Series[0], hit.Bucket(hit.Plot.Right()-1)) != 150 {
+		t.Fatalf("100%% and 150%% were clipped to the same chart height: %v", heights)
+	}
+	view.WarehouseActivity = true
+	if view.charts()[2].chart.Scale.Max != 100 {
+		t.Fatal("pool autoscaling changed the Warehouse cache percent axis")
+	}
+}
+
+func TestFabricPoolStepsHoldExactStatesAtIrregularTimestamps(t *testing.T) {
+	from := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	to := from.Add(10 * time.Minute)
+	times := []time.Time{from.Add(-time.Hour), from.Add(2*time.Minute + 17*time.Second),
+		from.Add(6*time.Minute + 2*time.Second), from.Add(8 * time.Minute), to}
+	want := []int{0, 0, 1, 1, 1, 1, 1, 2, 3, 3}
+	source := testSeries("Used", 4, 6, math.NaN(), 0, 999)
+	indices := fabricStepColumns(source, times, from, to, 10)
+	if !slices.Equal(indices, want) {
+		t.Fatalf("events were bucketized, interpolated, or included at the exclusive end: %v", indices)
+	}
+	display := fabricDisplaySeries(source, len(times), indices)
+	for col, index := range want {
+		got, value := display[0].Values[col], source[0].Values[index]
+		if !(math.IsNaN(got) && math.IsNaN(value)) && got != value {
+			t.Fatalf("column %d fabricated a value: got %v, want %v", col, got, value)
+		}
+	}
+	source = testSeries("Used", 6, math.NaN(), 0, 999)
+	withoutPrior := fabricStepColumns(source, times[1:], from, to, 10)
+	display = fabricDisplaySeries(source, 4, withoutPrior)
+	if withoutPrior[0] != -1 || withoutPrior[1] != -1 ||
+		!math.IsNaN(display[0].Values[0]) || !math.IsNaN(display[0].Values[1]) {
+		t.Fatal("an unknown state before the first event became measured zero")
+	}
+	if got := fabricStepColumns(source, times, from, to, 0); len(got) != 0 {
+		t.Fatal("a zero-width plot has display columns")
+	}
+}
+
+func TestFabricShortPoolActivityRemainsVisibleAcrossRefresh(t *testing.T) {
+	from := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
+	event := time.Date(2026, 12, 8, 8, 26, 13, 0, time.UTC)
+	for _, duration := range []time.Duration{time.Nanosecond, 3 * time.Minute} {
+		times := []time.Time{from.Add(-time.Hour), event, event.Add(duration)}
+		for minute := range 16 {
+			start := from.Add(time.Duration(minute) * time.Minute)
+			for _, peak := range []float64{3, 100 * 3.0 / 96} {
+				source := testSeries("Pool", 0, peak, 0)
+				indices := fabricStepColumns(source, times, start, start.Add(24*time.Hour), 100)
+				values := fabricDisplaySeries(source, len(times), indices)[0].Values
+				if !slices.Contains(values, peak) {
+					t.Fatalf("duration %s, shift %dm: unchanged activity %v disappeared", duration, minute, peak)
+				}
+				for _, value := range values {
+					if value != 0 && value != peak {
+						t.Fatalf("source values were averaged: %v", value)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestFabricShortPoolPeaksPinTheirOwnOriginalEvents(t *testing.T) {
+	from := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC)
+	event := from.Add(8*time.Hour + 13*time.Minute + time.Second)
+	events := []time.Time{from.Add(-time.Hour), event, event.Add(time.Minute), event.Add(2 * time.Minute)}
+	state := NewState(Host{})
+	state.Snapshot = &fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{From: from, To: from.Add(24 * time.Hour), Interval: 12 * time.Hour},
+		Times:  []time.Time{from, from.Add(12 * time.Hour)},
+		Pools: []fabricdata.FabricPool{{
+			Name: "SELECT", Times: events, Used: []float64{0, 3, 6, 0},
+			Available: []float64{96, 4, 100, 96}, Usage: []float64{0, 75, 6, 0},
+			CacheVnodes: make([]bool, len(events)),
+		}},
+	}
+	canvas := core.NewBuffer(40, FabricCanvasHeight(1, false))
+	hits, buckets := DrawFabric(canvas, canvas.Rect(), state.BuildView(dashboard.Header{}, "dw", false))
+	state.Buckets = buckets
+	for chart, source := range []int{1, 2} {
+		hit := hits[chart]
+		column := slices.Index(buckets[hit.Title], source)
+		if column < 0 {
+			t.Fatalf("%s lost its short peak", hit.Title)
+		}
+		at := state.PoolColumnTime(hit.Title, column)
+		if at.Before(events[source]) || !at.Before(events[source+1]) {
+			t.Fatalf("%s pin escaped its selected event period: %s", hit.Title, at)
+		}
+		pin := charts.PinAt(hits, &core.Viewport{View: canvas.Rect()}, hit.Plot.X+column, hit.Plot.Y,
+			func(i int) string { return state.DisplayTime(hit.Title, i) })
+		if pin == nil || pin.Time != events[source].Format(time.RFC3339Nano) {
+			t.Fatalf("%s pin lost the original timestamp: %+v", hit.Title, pin)
+		}
+		state.PinDetails(pin)
+		want := []string{"3", "6"}[chart]
+		if !slices.ContainsFunc(pin.Rows, func(row charts.ReadoutRow) bool {
+			return row.Label == "Vnodes used" && row.Value == want
+		}) {
+			t.Fatalf("%s pin mixed observations: %+v", hit.Title, pin.Rows)
+		}
+	}
+}
+
 func TestFabricFitKeepsPeaksAndWholeSourceBuckets(t *testing.T) {
 	for _, buckets := range []int{12, 72, 288} {
 		for _, width := range []int{32, 110} {
@@ -453,17 +760,17 @@ func TestFabricPinsPreserveUnknownAndZeroSlots(t *testing.T) {
 	v := testFabricView(3)
 	v.Pools[0].Series = testSeries("Usage %", math.NaN(), 0, 50)
 	c := core.NewBuffer(100, FabricCanvasHeight(2, false))
-	hits, _ := DrawFabric(c, c.Rect(), v)
+	hits, buckets := DrawFabric(c, c.Rect(), v)
 	vp := &core.Viewport{View: c.Rect()}
 	for i, want := range []string{"n/a", "0.0", "50"} {
-		col := (i*hits[0].Plot.W + len(v.Times) - 1) / len(v.Times)
+		mapping := buckets[hits[0].Title]
+		col := slices.Index(mapping, i)
 		pin := charts.PinAt(hits, vp, hits[0].Plot.X+col, hits[0].Plot.Y,
-			func(i int) string { return v.Times[i*len(v.Times)/hits[0].Plot.W].Format(time.RFC3339) })
+			func(i int) string { return v.Times[mapping[i]].Format(time.RFC3339) })
 		if pin == nil || len(pin.Rows) != 1 || pin.Rows[0].Value != want {
 			t.Fatalf("bucket %d pin = %+v, want %s", i, pin, want)
 		}
-		last := ((i+1)*hits[0].Plot.W+len(v.Times)-1)/len(v.Times) - 1
-		for x := col; x <= last; x++ {
+		for x := col; x < len(mapping) && mapping[x] == i; x++ {
 			value := hits[0].Value(hits[0].Series[0], hits[0].Bucket(hits[0].Plot.X+x))
 			if (i == 0 && !math.IsNaN(value)) || (i == 1 && value != 0) || (i == 2 && value != 50) {
 				t.Fatalf("expanded bucket %d column %d has a different value: %v", i, x, value)
@@ -658,10 +965,12 @@ func TestFabricAdditiveSeriesStackWithoutFloatingCapsOrLosingGaps(t *testing.T) 
 
 func TestFabricCustomPoolAndSmallClippedView(t *testing.T) {
 	v := testFabricView(15)
-	v.Pools = append(v.Pools, FabricPoolView{Name: "Custom analytics", Series: testSeries("Usage %", 90)})
+	v.Pools = append(v.Pools, FabricPoolView{Name: "Custom analytics", Times: v.Times[:1],
+		Series: testSeries("Usage %", 90), Used: testSeries("Used", 512)})
 	c := core.NewBuffer(100, FabricCanvasHeight(3, false))
 	hits, _ := DrawFabric(c, c.Rect(), v)
-	if len(hits) != 3 || !rowsContain(c.Rows(), "Custom analytics Pool Usage (%)") {
+	if len(hits) != 6 || !rowsContain(c.Rows(), "Custom analytics Pool Usage (%)") ||
+		!rowsContain(c.Rows(), "Custom analytics Pool Vnodes Used") {
 		t.Fatal("custom pool lost its own chart/identity")
 	}
 	c.Fill('x', theme.StylePanel())

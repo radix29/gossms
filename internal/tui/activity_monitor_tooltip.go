@@ -32,8 +32,12 @@ func (am *ActivityMonitor) pinTooltip(mx, my int) *charts.Pin {
 		if p.Time == "" {
 			return nil
 		}
-		end, interval := am.fabric.TimeAxis(p.Plot.W)
-		am.fabric.PinTime = end.Add(-time.Duration(p.Plot.Right()-1-p.Col) * interval)
+		if am.tab == amTabFabricPools {
+			am.fabric.PinTime = am.fabric.PoolColumnTime(p.Chart, index)
+		} else {
+			end, interval := am.fabric.TimeAxis(p.Plot.W)
+			am.fabric.PinTime = end.Add(-time.Duration(p.Plot.Right()-1-p.Col) * interval)
+		}
 	}
 	am.fabricPinDetails(p)
 	return p

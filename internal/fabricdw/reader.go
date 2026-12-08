@@ -30,8 +30,7 @@ func (e *FabricSourceErrors) Unwrap() []error { return []error{e.Pool, e.Request
 
 type fabricPoolRow struct {
 	name            sql.NullString
-	at              time.Time
-	samples, valid  int64
+	at, until       time.Time
 	used, available sql.NullFloat64
 	cache           sql.NullBool
 }
@@ -104,8 +103,9 @@ func Read(ctx context.Context, server *gosmo.Server, warehouse string, interval 
 	}
 	if poolErr == nil {
 		for _, r := range pools {
-			if !validBucket(r.at) {
-				poolErr = errors.New("pool insights returned an out-of-window or unaligned bucket")
+			if !r.at.Before(r.until) || !r.at.Before(window.To) ||
+				!r.until.After(window.From) || r.until.After(window.To) {
+				poolErr = errors.New("pool insights returned an invalid event period")
 				break
 			}
 		}
@@ -124,6 +124,7 @@ func Read(ctx context.Context, server *gosmo.Server, warehouse string, interval 
 	s := fabricSnapshot(window, now.UTC(), database.String, pools, requests, poolErr, requestErr)
 	if poolErr == nil {
 		s.WorkspaceCapacity = readFabricCapacity(ctx, pin.Conn)
+		s.PoolMetadata = readFabricPoolMetadata(ctx, pin.Conn)
 	}
 	return s, nil
 }
@@ -136,6 +137,37 @@ func readFabricCapacity(ctx context.Context, conn *sql.Conn) string {
 		return ""
 	}
 	return strings.TrimSpace(capacity.String)
+}
+
+func readFabricPoolMetadata(ctx context.Context, conn *sql.Conn) map[string]FabricPoolMetadata {
+	ctx, cancel := context.WithTimeout(ctx, fabricReadTimeout)
+	defer cancel()
+	rows, err := conn.QueryContext(ctx, fabricPoolMetadataSQL)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	result := make(map[string]FabricPoolMetadata)
+	for rows.Next() {
+		var name string
+		var optimized sql.NullBool
+		var maximum sql.NullFloat64
+		if err := rows.Scan(&name, &optimized, &maximum); err != nil {
+			return nil
+		}
+		var metadata FabricPoolMetadata
+		if optimized.Valid {
+			metadata.OptimizedForReads = &optimized.Bool
+		}
+		if maximum.Valid && maximum.Float64 >= 0 {
+			metadata.MaxResourcePercentage = &maximum.Float64
+		}
+		result[name] = metadata
+	}
+	if rows.Err() != nil || rows.Close() != nil {
+		return nil
+	}
+	return result
 }
 
 func releaseFabricConn(ctx context.Context, pin *gosmo.PinnedConn) {
@@ -169,7 +201,7 @@ func readFabricPools(ctx context.Context, conn *sql.Conn, args []any) ([]fabricP
 	var result []fabricPoolRow
 	for rows.Next() {
 		var r fabricPoolRow
-		if err := rows.Scan(&r.name, &r.at, &r.samples, &r.valid, &r.used, &r.available, &r.cache); err != nil {
+		if err := rows.Scan(&r.name, &r.at, &r.until, &r.used, &r.available, &r.cache); err != nil {
 			return nil, err
 		}
 		result = append(result, r)

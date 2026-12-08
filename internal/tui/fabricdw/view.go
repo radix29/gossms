@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	fabricdata "github.com/radix29/gossms/internal/fabricdw"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/theme"
@@ -17,6 +18,11 @@ func (f *State) PoolNames() []string {
 		for _, p := range s.Pools {
 			if p.Name != "" && !slices.Contains(names, p.Name) {
 				names = append(names, p.Name)
+			}
+		}
+		for name := range s.PoolMetadata {
+			if name != "" && !slices.Contains(names, name) {
+				names = append(names, name)
 			}
 		}
 	}
@@ -53,7 +59,13 @@ func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseAc
 	v.WarehouseActivity = warehouseActivity
 	v.Interval, v.MinGutter = Interval, f.Gutter
 	v.Pools = []FabricPoolView{
-		{Name: f.Pool, Series: []charts.Series{{Label: "Vnodes %", Short: "Vnodes", Color: poolColor}}},
+		{Name: f.Pool,
+			Series: []charts.Series{{Label: "Vnodes %", Short: "Vnodes", Color: poolColor}},
+			Used:   []charts.Series{{Label: "Vnodes used", Short: "Used", Color: poolColor}}},
+	}
+	v.PoolKPIs = []charts.KPI{
+		{Label: "Max usage:", Value: "N/A"},
+		{Label: "Read optimized:", Value: "N/A"},
 	}
 	v.CPU = []charts.Series{{Label: "No pool", Short: "No pool", Color: green}}
 	v.IO = []charts.Series{
@@ -90,15 +102,20 @@ func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseAc
 	for _, p := range s.Pools {
 		if p.Name == f.Pool {
 			v.Pools[0].Series[0].Values = p.Usage
+			v.Pools[0].Used[0].Values = p.Used
+			v.Pools[0].Times = p.Times
 			break
 		}
 	}
-	if len(v.Pools[0].Series[0].Values) == 0 {
-		missing := make([]float64, len(s.Times))
-		for i := range missing {
-			missing[i] = math.NaN()
+	metadata := s.PoolMetadata[f.Pool]
+	if value := metadata.OptimizedForReads; value != nil {
+		v.PoolKPIs[1].Value = "No"
+		if *value {
+			v.PoolKPIs[1].Value = "Yes"
 		}
-		v.Pools[0].Series[0].Values = missing
+	}
+	if metadata.MaxResourcePercentage != nil {
+		v.PoolKPIs[0].Value = fabricdata.FormatFabricNumber(*metadata.MaxResourcePercentage) + "%"
 	}
 	v.CPU = nil
 	for i, p := range s.CPU {

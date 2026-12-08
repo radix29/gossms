@@ -41,13 +41,24 @@ type FabricSeries struct {
 
 type FabricPool struct {
 	Name                   string
+	Times                  []time.Time
 	Usage, Used, Available []float64
 	CacheVnodes            []bool
-	Ratio, RawRatio        []float64
-	Samples, ValidSamples  []int64
+}
+
+type FabricPoolMetadata struct {
+	OptimizedForReads     *bool
+	MaxResourcePercentage *float64
 }
 
 type FabricDetail struct{ Group, Label, Value string }
+
+func FormatPoolNumber(v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "N/A"
+	}
+	return FormatFabricNumber(v)
+}
 
 // FormatFabricNumber keeps one decimal below one, whole numbers otherwise.
 func FormatFabricNumber(v float64) string {
@@ -73,6 +84,7 @@ type FabricSnapshot struct {
 	WorkspaceCapacity           string // Latest reported SKU, not a bucket value.
 	Times                       []time.Time
 	Pools                       []FabricPool
+	PoolMetadata                map[string]FabricPoolMetadata
 	CPU                         []FabricSeries
 	Remote, Disk, Memory, Cache []float64
 	PoolError, RequestError     error

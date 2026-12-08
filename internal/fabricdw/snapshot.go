@@ -53,7 +53,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 		detail(i, "Pool scope", "Workspace pools; includes other warehouses and SQL endpoints")
 		detail(i, "Request scope", database+" (submission context, not every database touched)")
 		detail(i, "History", "Completed requests; latest 15 min excluded; later arrivals possible")
-		detail(i, "Pool interpretation", "100 * sum used vnodes / sum observed limits; capacity-weighted event maxima, not CPU or a time-weighted average")
+		detail(i, "Pool interpretation", "Reported used vnodes / limit held until the next event; interval maxima, not live CPU")
 		groupDetail(i, "CPU", "CPU interpretation", "Estimated CPU-s/s: allocated CPU spread uniformly over [start,end), clipped to bucket overlap; completed requests only, not actual host utilization")
 		groupDetail(i, "IO", "Data read interpretation", "Estimated MB read during this time interval, not MB/s or an average: reported scan MB spread uniformly over execution overlap; not physical IO; COPY INTO reports zero; intermediate movement may be absent")
 		groupDetail(i, "Cache", "Cache interpretation", "Memory cache hit by estimated overlap scan MB: memory / valid remote+disk+memory cohort; not request-level hit rate, RAM or result-cache hit ratio")
@@ -65,8 +65,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 		if p := poolMap[name]; p != nil {
 			return p
 		}
-		p := &FabricPool{Name: name, Usage: fabricGaps(n), Used: fabricGaps(n), Available: fabricGaps(n),
-			Ratio: fabricGaps(n), RawRatio: fabricGaps(n), CacheVnodes: make([]bool, n), Samples: make([]int64, n), ValidSamples: make([]int64, n)}
+		p := &FabricPool{Name: name}
 		poolMap[name] = p
 		return p
 	}
@@ -78,30 +77,20 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 			if name == "" {
 				name = "No pool"
 			}
-			group := "pool:" + name
-			p, i := addPool(name), index(r.at)
-			p.Samples[i], p.ValidSamples[i], p.CacheVnodes[i] = r.samples, r.valid, r.cache.Valid && r.cache.Bool
-			if r.used.Valid && r.available.Valid && r.available.Float64 > 0 && r.used.Float64 >= 0 {
-				p.Used[i], p.Available[i] = r.used.Float64, r.available.Float64
-				p.RawRatio[i] = p.Used[i] / p.Available[i]
-				p.Ratio[i] = min(1, p.RawRatio[i])
-				p.Usage[i] = 100 * p.Ratio[i]
+			p := addPool(name)
+			used, available, usage := math.NaN(), math.NaN(), math.NaN()
+			if r.used.Valid && r.used.Float64 >= 0 {
+				used = r.used.Float64
 			}
-			groupDetail(i, group, name+" vnode sums", fmt.Sprintf("used %s / available %s; raw ratio %s; valid %d/%d",
-				FormatFabricNumber(p.Used[i]), FormatFabricNumber(p.Available[i]), FormatFabricNumber(p.RawRatio[i]), r.valid, r.samples))
-			meanUsed, meanLimit := math.NaN(), math.NaN()
-			if r.valid > 0 {
-				meanUsed, meanLimit = p.Used[i]/float64(r.valid), p.Available[i]/float64(r.valid)
+			if r.available.Valid && r.available.Float64 >= 0 {
+				available = r.available.Float64
 			}
-			groupDetail(i, group, name+" mean vnodes / limit", FormatFabricNumber(meanUsed)+" / "+FormatFabricNumber(meanLimit))
-			if p.RawRatio[i] > 1 {
-				groupDetail(i, group, name+" anomaly", "Above observed capacity; plotted at 100%")
+			if available > 0 {
+				usage = 100 * used / available
 			}
-			if p.CacheVnodes[i] {
-				groupDetail(i, group, name+" cache-warm vnodes", "Included; not pure active-query work")
-			} else if !r.cache.Valid {
-				groupDetail(i, group, name+" cache-warm vnodes", "Not reported for the valid observation cohort")
-			}
+			p.Times = append(p.Times, r.at.UTC())
+			p.Usage, p.Used, p.Available = append(p.Usage, usage), append(p.Used, used), append(p.Available, available)
+			p.CacheVnodes = append(p.CacheVnodes, r.cache.Valid && r.cache.Bool)
 		}
 	}
 	s.Pools = append(s.Pools, *poolMap["SELECT"], *poolMap["NONSELECT"])

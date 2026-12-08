@@ -14,28 +14,36 @@ FROM queryinsights.sql_pool_insights
 ORDER BY [timestamp] DESC;
 `
 
+const fabricPoolMetadataSQL = `
+;WITH latest_pool_metadata AS (
+ SELECT COALESCE(NULLIF(sql_pool_name, ''), 'No pool') AS sql_pool_name,
+        is_optimized_for_reads, max_resource_percentage,
+        ROW_NUMBER() OVER (
+          PARTITION BY COALESCE(NULLIF(sql_pool_name, ''), 'No pool') ORDER BY [timestamp] DESC
+        ) AS observation_rank
+ FROM queryinsights.sql_pool_insights
+)
+SELECT sql_pool_name, is_optimized_for_reads, max_resource_percentage
+FROM latest_pool_metadata
+WHERE observation_rank = 1;
+`
+
 const fabricPoolSQL = fabricBoundsSQL + `
 ;WITH observations AS (
- SELECT DISTINCT sql_pool_name, [timestamp], max_resource_percentage,
-        is_optimized_for_reads, current_workspace_capacity,
-        is_pool_under_pressure, vnodes_used, max_vnodes_available, includes_cache_vnodes
+ SELECT DISTINCT COALESCE(NULLIF(sql_pool_name, ''), 'No pool') AS sql_pool_name,
+        [timestamp], vnodes_used, max_vnodes_available, includes_cache_vnodes
  FROM queryinsights.sql_pool_insights
- WHERE [timestamp] >= @FromUtc AND [timestamp] < @ToUtc
-), bucketed AS (
- SELECT *, DATE_BUCKET(MINUTE, @IntervalMinutes, [timestamp], @FromUtc) AS bucket_start,
-        CASE WHEN vnodes_used >= 0 AND max_vnodes_available > 0 THEN 1 ELSE 0 END AS valid_sample
+ WHERE [timestamp] < @ToUtc
+), periods AS (
+ SELECT *, LEAD([timestamp], 1, @ToUtc) OVER (
+          PARTITION BY sql_pool_name ORDER BY [timestamp]
+        ) AS until_time
  FROM observations
-), totals AS (
- SELECT NULLIF(sql_pool_name, '') AS sql_pool_name, bucket_start, COUNT_BIG(*) AS sample_count,
-        SUM(CAST(valid_sample AS bigint)) AS valid_sample_count,
-        SUM(CASE WHEN valid_sample = 1 THEN CAST(vnodes_used AS bigint) END) AS used_vnode_sum,
-        SUM(CASE WHEN valid_sample = 1 THEN CAST(max_vnodes_available AS bigint) END) AS available_vnode_sum,
-        MAX(CASE WHEN valid_sample = 1 THEN CAST(includes_cache_vnodes AS int) END) AS includes_cache_vnodes
- FROM bucketed GROUP BY NULLIF(sql_pool_name, ''), bucket_start
 )
-SELECT sql_pool_name, bucket_start, sample_count, valid_sample_count,
-       used_vnode_sum, available_vnode_sum, includes_cache_vnodes
-FROM totals ORDER BY bucket_start, sql_pool_name;
+SELECT sql_pool_name, [timestamp], until_time, vnodes_used, max_vnodes_available, includes_cache_vnodes
+FROM periods
+WHERE until_time > @FromUtc
+ORDER BY sql_pool_name, [timestamp];
 `
 
 const fabricRequestSQL = fabricBoundsSQL + `
