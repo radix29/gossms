@@ -290,6 +290,48 @@ func TestXEventExportCSV(t *testing.T) {
 	}
 }
 
+// CSV is written as the results grid's Export writes it: a field the event
+// lacks is an empty field and an empty value "", and a text value a
+// spreadsheet would run as a formula is neutralized unless Options keeps
+// formulas — a negative number in a numeric column never is.
+func TestXEventExportCSVMatchesGridExport(t *testing.T) {
+	v := newTestXEventViewer(t, 100)
+	v.applyBatch(xeBatch{events: []xevent.Event{
+		xeTestEvent("a", 1, "delta", "-5", "text", "=1+1"),
+		xeTestEvent("b", 2, "delta", "3", "text", ""),
+		xeTestEvent("c", 3, "delta", "4"),
+	}})
+	lines := func() []string {
+		t.Helper()
+		data, err := v.exportCSV()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	}
+	got := lines()
+	want := []string{"name,timestamp,delta,text", "a,*,-5,'=1+1", `b,*,3,""`, "c,*,4,"}
+	if len(got) != len(want) {
+		t.Fatalf("lines %q, want %d", got, len(want))
+	}
+	for i, w := range want {
+		g := got[i]
+		if i > 0 { // the timestamp is local time; don't pin it
+			f := strings.Split(g, ",")
+			f[1] = "*"
+			g = strings.Join(f, ",")
+		}
+		if g != w {
+			t.Errorf("line %d = %q, want %q", i, g, w)
+		}
+	}
+
+	v.app.cfg.ExportKeepFormulas = true
+	if got := lines(); !strings.HasSuffix(got[1], ",-5,=1+1") {
+		t.Errorf("with formulas kept, line 1 = %q, want the formula as is", got[1])
+	}
+}
+
 func TestXEventInsertScript(t *testing.T) {
 	v := newTestXEventViewer(t, 5000)
 	var evs []xevent.Event

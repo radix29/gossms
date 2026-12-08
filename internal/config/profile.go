@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/radix29/gokit/secret"
 )
 
 // Profiles
@@ -218,7 +220,7 @@ func LoadReadOnly() (*Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("config: %s did not parse: %w", path, err)
 	}
-	key, err := readKey(filepath.Join(filepath.Dir(path), keyFileName))
+	key, err := secret.ReadKey(filepath.Join(filepath.Dir(path), keyFileName))
 	if err != nil {
 		cfg.keepSealed()
 		return cfg, nil

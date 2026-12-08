@@ -78,7 +78,7 @@ func (j *SaveJob) Run() error {
 		return fmt.Errorf("config: not saving over %s — it could not be read at startup: %w", j.path, j.unreadable)
 	}
 	dir := filepath.Dir(j.path)
-	// 0700, as in loadOrCreateKey (secret.go): MkdirAll doesn't chmod an existing
+	// 0700, as secret.LoadOrCreateKey creates it: MkdirAll doesn't chmod an existing
 	// directory, so whichever runs first decides.
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

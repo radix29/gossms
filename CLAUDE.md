@@ -18,7 +18,8 @@ GOOS-suffixed: the native clipboard, Win32 path included, is tuikit's
   `github.com/radix29/gotuipic` (the author's image-to-terminal-art library,
   sibling `~/go/gotuipic`, behind the result-grid picture viewer),
   `github.com/radix29/gokit` (the author's standard-library-only helpers —
-  `fileutil`, `textenc`, `textutil`, `export`, and `format`'s JSON/XML half —
+  `fileutil`, `secret`, `textenc`, `textutil`, `export`, and `format`'s
+  JSON/XML half —
   extracted from this repo; sibling `~/go/gokit`) and
   `github.com/gdamore/tcell/v3` (`go.mod` holds the version).
 - `go.mod`'s `replace … => ../gosmo`, `../tuikit` and `../gokit` are
@@ -47,7 +48,7 @@ Read the named section, only when the task touches it.
 | Writing/running tests, or calling anything done | `docs/testing.md` |
 | tuikit (`~/go/tuikit`, any widget/dialog mechanics) | `~/go/tuikit/CLAUDE.md`, then its `README.md` § Design principles and `ARCHITECTURE.md` § Mouse gestures |
 | gosmo, tuikit or gokit changes / the `replace` directives | the `dev-with-local-gosmo` skill (covers tuikit and gokit too); `~/go/gosmo/CLAUDE.md` |
-| gokit (`~/go/gokit`: atomic writes, text decoding, export, JSON/XML format) | `~/go/gokit/CLAUDE.md` |
+| gokit (`~/go/gokit`: atomic writes, log rotation, sealed passwords, text decoding, export, JSON/XML format) | `~/go/gokit/CLAUDE.md` |
 | Known bugs, deferred scope, release blockers | `docs/open-threads.md` — check before reporting something as new |
 | Whether a question is already settled | `docs/decisions.md` — the "do not re-raise" record |
 

@@ -9,7 +9,7 @@ require (
 	github.com/golang-sql/sqlexp v0.1.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
-	github.com/radix29/gokit v0.0.0-00010101000000-000000000000
+	github.com/radix29/gokit v0.0.1
 	github.com/radix29/gosmo v0.6.0
 	github.com/radix29/gotuipic v0.0.4
 	github.com/radix29/tuikit v0.2.1
