@@ -67,11 +67,17 @@ type App struct {
 	// once a dialog, context menu or menu dropdown has opened or closed since.
 	gestureOverlay core.OverlayGuard[overlayStack]
 
-	menuBar       *controls.MenuBar
-	toolbar       *controls.Toolbar
-	contextMenu   *controls.ContextMenu
-	statusText    string
-	queryPanelCnt int
+	// A press crossing the undersize screen must end before it can activate
+	// newly visible controls.
+	discardMouseGesture bool
+
+	menuBar             *controls.MenuBar
+	toolbar             *controls.Toolbar
+	contextMenu         *controls.ContextMenu
+	clipboardMenuTarget clipboardTarget
+	clipboardMenuItems  []controls.MenuItem
+	statusText          string
+	queryPanelCnt       int
 
 	// actualPlanEnabled is the "Include Actual Execution Plan" toolbar toggle,
 	// off by default. QueryPanel.runQuery reads it to choose between
@@ -191,6 +197,7 @@ func (a *App) Run() error {
 	}
 	a.setScreen(s)
 	defer s.Fini()
+	defer func() { a.detailBrowser.Close() }()
 
 	applyColorTheme(s, a.cfg.Theme)
 	a.buildUI()
@@ -389,10 +396,16 @@ func (a *App) layoutAll() {
 	// every key, so the smallest sizes are where re-fitting matters most.
 	a.modals.Relayout()
 
-	w, h := a.screen.Size()
-	if w < 20 || h < 5 {
+	if a.screenTooSmall() {
+		if a.lastButtons&^wheelButtons != tcell.ButtonNone {
+			a.discardMouseGesture = true
+			a.drag.Release()
+			a.gestureOwner.Release()
+			a.routeRelease(core.ReleaseNowhere(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0)))
+		}
 		return
 	}
+	w, h := a.screen.Size()
 	const menuH, statusH = 1, 1
 	contentH := h - menuH - statusH
 
@@ -409,6 +422,14 @@ func (a *App) layoutAll() {
 	a.panels.SetBounds(right.X, right.Y, right.W, right.H)
 }
 
+func (a *App) screenTooSmall() bool {
+	if a.screen == nil {
+		return false
+	}
+	w, h := a.screen.Size()
+	return w < 20 || h < 5
+}
+
 func (a *App) draw() {
 	s := a.screen
 	w, h := s.Size()
@@ -419,6 +440,14 @@ func (a *App) draw() {
 	// editor after Ctrl+Tab, Connect's Custom Properties after Tab) on every
 	// later frame. Whatever is active this frame shows it again below.
 	s.HideCursor()
+
+	if a.screenTooSmall() {
+		if w > 0 && h > 0 {
+			core.DrawTextClipped(s, 0, 0, w, theme.StyleStatusBar(), "Resize terminal (min 20x5)")
+		}
+		s.Show()
+		return
+	}
 
 	a.menuBar.Draw(s)
 	a.toolbar.Draw(s)
@@ -481,6 +510,7 @@ func (a *App) draw() {
 // Run, and quitting (a.wake.Closed) is what everything else keys off, so it
 // must be set either way. Same reasoning as setStatus's nil check.
 func (a *App) quit() {
+	a.detailBrowser.Close()
 	a.wake.Close(func() {
 		if a.screen != nil {
 			a.screen.Fini()

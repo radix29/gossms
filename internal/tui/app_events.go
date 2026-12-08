@@ -8,6 +8,7 @@ import (
 
 // handleKey processes keyboard events; returns true to quit.
 func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
+	defer a.releaseClipboardMenu()
 	if a.detailBrowser != nil {
 		a.detailBrowser.grid.ResetParentClickPair()
 		if p := a.detailBrowser.objectPane; p != nil {
@@ -23,6 +24,11 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	// Folded once here, not just inside tuikit's widgets: the app's own
 	// dispatch below (Ctrl+C/X/V, Ctrl+Shift+O) matches the KeyCtrlA..Z form.
 	ev = core.NormalizeKey(ev)
+
+	small := a.screenTooSmall()
+	if small && ev.Key() != tcell.KeyEscape && ev.Key() != tcell.KeyCtrlQ {
+		return false
+	}
 
 	// Clipboard shortcuts are handled centrally before dialogs or focus:
 	// SetClipboard/GetClipboard are Screen methods, available only here.
@@ -49,6 +55,13 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	}
 	if a.menuBar.OverlayActive() {
 		a.menuBar.HandleKey(ev)
+		return false
+	}
+
+	if small {
+		if ev.Key() == tcell.KeyCtrlQ {
+			return a.requestQuit()
+		}
 		return false
 	}
 
@@ -232,6 +245,7 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 }
 
 func (a *App) handleMouse(ev *tcell.EventMouse) {
+	defer a.releaseClipboardMenu()
 	// As handleKey: log first, since what the terminal delivered is what this
 	// dialog shows.
 	if kd, ok := builtDialog[*dialogs.KeyDiagnosticsDialog](a); ok && kd.Visible() {
@@ -263,6 +277,17 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		}
 	}
 
+	if a.screenTooSmall() || a.discardMouseGesture {
+		if ev.Buttons() == tcell.ButtonNone {
+			a.discardMouseGesture = false
+			a.drag.Release()
+			a.routeRelease(core.ReleaseNowhere(ev))
+		} else if ev.Buttons()&^wheelButtons != tcell.ButtonNone {
+			a.discardMouseGesture = true
+		}
+		return
+	}
+
 	// An overlay that opened or closed mid-press must not get that button:
 	// ModalDialog.ButtonClicked and ContextMenu.HandleMouse treat the first Button1
 	// they see as a fresh press, so a resend could activate a button on a dialog a
@@ -274,6 +299,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// A release never takes the early returns below; see routeRelease.
 	if ev.Buttons() == tcell.ButtonNone {
 		a.routeRelease(ev)
+		return
+	}
+	if ev.Buttons() == tcell.Button2 && a.lastButtons&tcell.Button2 != 0 {
 		return
 	}
 
@@ -289,7 +317,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// (openDialogClipboardMenu) ahead of the dialog's own routing, which mostly
 	// answers Button1 alone. Only the press: a held right button resends Button2
 	// on every motion, and the menu, once open, takes those above.
-	if ev.Buttons() == tcell.Button2 && a.lastButtons != tcell.Button2 && a.openDialogClipboardMenu(mx, my) {
+	if ev.Buttons() == tcell.Button2 && a.lastButtons&tcell.Button2 == 0 && a.openDialogClipboardMenu(mx, my) {
 		return
 	}
 	if a.modals.HandleMouse(ev) {

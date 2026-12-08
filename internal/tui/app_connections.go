@@ -178,6 +178,9 @@ func (a *App) signInPhase(ctx context.Context, opts config.Connection, phase fun
 	}
 	report := func(status, label string) {
 		a.postAndWake(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			a.setStatus(status)
 			if phase != nil {
 				phase(label)
@@ -282,6 +285,13 @@ func (a *App) queryPanelProfile(qp *QueryPanel, sc *db.ServerConn) string {
 // alert as well as the status bar.
 func (a *App) dialQueryPanel(ctx context.Context, qp *QueryPanel, opts config.Connection, profile string,
 	phase func(label string), done func(err error) bool, onConnected func()) {
+	a.dialQueryPanelUsing(ctx, qp, opts, profile, phase, done, onConnected, db.Connect)
+}
+
+func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts config.Connection, profile string,
+	phase func(label string), done func(err error) bool, onConnected func(),
+	dial func(context.Context, config.Connection, db.Role) (*db.ServerConn, error)) {
+	ctx, seq := qp.connectRun.Begin(ctx)
 	// qp.database is left alone until the dial succeeds: a failed or cancelled
 	// attempt keeps the previous connection, and pairing it with the attempt's
 	// database would send Reconnect, IntelliSense and the next Connect prompt
@@ -296,12 +306,12 @@ func (a *App) dialQueryPanel(ctx context.Context, qp *QueryPanel, opts config.Co
 		}
 		var newConn *db.ServerConn
 		if err == nil {
-			newConn, err = db.Connect(ctx, opts, db.RoleQuery)
+			newConn, err = dial(ctx, opts, db.RoleQuery)
 		}
 		var sess *query.Session
 		var state query.SessionState
 		if err == nil {
-			ctx, cancel := context.WithTimeout(newConn.Server.Context(), childFetchTimeout)
+			ctx, cancel := context.WithTimeout(ctx, childFetchTimeout)
 			sess, state, err = query.Open(ctx, newConn.Server.DB(), opts.Database)
 			cancel()
 			if err != nil {
@@ -310,6 +320,15 @@ func (a *App) dialQueryPanel(ctx context.Context, qp *QueryPanel, opts config.Co
 			}
 		}
 		a.postAndWake(func() {
+			if !qp.connectRun.Done(seq) {
+				if sess != nil {
+					sess.Close()
+				}
+				if newConn != nil {
+					newConn.Close()
+				}
+				return
+			}
 			qp.connectingTo, qp.connectingDB = "", ""
 			wanted := true
 			if done != nil {

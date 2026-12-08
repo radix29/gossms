@@ -54,6 +54,9 @@ func (a *App) clip() *clipboard.Dispatcher {
 // any other panel names as a core.ClipboardHost. nil when nothing focused can
 // participate.
 func (a *App) activeClipboardTarget() clipboardTarget {
+	if a.screenTooSmall() {
+		return nil
+	}
 	// An open dialog owns the clipboard outright: its focused field, or nothing.
 	// Never fall past it to a panel underneath, or Ctrl+X with the Find dialog open
 	// would cut the query editor's selection behind it, reported as "Cut to
@@ -233,12 +236,43 @@ func (a *App) showClipboardMenu(target clipboardTarget, x, y int) {
 	if target == nil {
 		return
 	}
-	a.contextMenu.Show(x, y, controls.ClipboardMenuItems(target, controls.ClipboardActions{
-		Cut:       a.cutSelection,
-		Copy:      a.copySelection,
-		Paste:     a.pasteFromClipboard,
-		SelectAll: a.selectAllInTarget,
-	}))
+	guard := func(action func()) func() {
+		return func() {
+			if a.activeClipboardTarget() == target {
+				action()
+			}
+		}
+	}
+	items := controls.ClipboardMenuItems(target, controls.ClipboardActions{
+		Cut:       guard(a.cutSelection),
+		Copy:      guard(a.copySelection),
+		Paste:     guard(a.pasteFromClipboard),
+		SelectAll: guard(a.selectAllInTarget),
+	})
+	a.clipboardMenuTarget, a.clipboardMenuItems = target, items
+	a.contextMenu.Show(x, y, items)
+}
+
+func (a *App) ownsClipboardMenu() bool {
+	items := a.contextMenu.Items()
+	return len(items) > 0 && len(a.clipboardMenuItems) > 0 &&
+		&items[0] == &a.clipboardMenuItems[0]
+}
+
+func (a *App) clearClipboardMenu(target clipboardTarget) {
+	if target == nil || a.clipboardMenuTarget != target {
+		return
+	}
+	if a.ownsClipboardMenu() {
+		*a.contextMenu = controls.ContextMenu{}
+	}
+	a.clipboardMenuTarget, a.clipboardMenuItems = nil, nil
+}
+
+func (a *App) releaseClipboardMenu() {
+	if a.clipboardMenuTarget != nil && (!a.contextMenu.OverlayActive() || !a.ownsClipboardMenu()) {
+		a.clearClipboardMenu(a.clipboardMenuTarget)
+	}
 }
 
 // openDialogClipboardMenu is a right-click on a dialog's text field: the

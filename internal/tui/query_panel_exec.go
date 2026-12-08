@@ -125,6 +125,8 @@ func (p *QueryPanel) connected() bool {
 // Close cancels an in-flight query or plan fetch and ends the panel's session and
 // connection (layout.Disposable). Called from App.closePanelAt.
 func (p *QueryPanel) Close() {
+	p.connectRun.Abandon()
+	p.connectingTo, p.connectingDB = "", ""
 	if p.executing && p.cancel != nil {
 		p.cancel()
 	}

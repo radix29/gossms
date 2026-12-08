@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/xml"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,8 +66,45 @@ func TestSavePlanPanelWritesBackToItsFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan was not written: %v", err)
 	}
-	if string(data) != pp.PlanXML() {
-		t.Error("written file does not match the panel's plan XML")
+	want := strings.Replace(pp.PlanXML(), `encoding="utf-16"`, `encoding="utf-8"`, 1)
+	if string(data) != want {
+		t.Error("written file changed more than the XML output encoding declaration")
+	}
+	var document any
+	if err := xml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("saved plan is not valid UTF-8 XML: %v", err)
+	}
+}
+
+func TestPlanSaveEncodingDeclaration(t *testing.T) {
+	for _, declaration := range []string{
+		`<?xml version="1.0" encoding="utf-16"?>`,
+		`<?xml version='1.0' encoding = 'UTF-32' standalone='yes'?>`,
+		"\uFEFF<?xml version=\"1.0\" encoding=\"UTF-16BE\"?>",
+		`<?xml version="1.0"?>`, "",
+	} {
+		t.Run(declaration, func(t *testing.T) {
+			a := newTestApp()
+			path := filepath.Join(t.TempDir(), "plan.sqlplan")
+			const body = "<ShowPlanXML><!-- encoding=\"utf-16\" --><Extension Value=\"caf\u00e9\"/><![CDATA[encoding='utf-32']]></ShowPlanXML>"
+			if !a.writePlanFile(path, declaration+body) {
+				t.Fatal(a.statusText)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(string(data), body) {
+				t.Fatal("save changed unknown XML content outside the declaration")
+			}
+			if strings.Contains(declaration, "encoding") && !strings.Contains(string(data), "utf-8") {
+				t.Fatal("save did not normalize the declared encoding")
+			}
+			var document any
+			if err := xml.Unmarshal(data, &document); err != nil {
+				t.Fatalf("saved bytes disagree with the declaration: %v", err)
+			}
+		})
 	}
 }
 

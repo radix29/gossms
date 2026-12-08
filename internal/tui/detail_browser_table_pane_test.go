@@ -5,13 +5,16 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -51,6 +54,535 @@ func tablePaneValue(rows [][]string, label string) string {
 	return ""
 }
 
+func TestReviewSummaryStorageBucketsAndMissingColumns(t *testing.T) {
+	responses := tablePaneResponses()
+	for i := range responses {
+		switch responses[i].match {
+		case "SELECT COUNT(*) FROM [appdb].sys.columns":
+			responses[i].rows = [][]driver.Value{{int64(0)}}
+		case "AS reserved_kb":
+			responses[i].rows = [][]driver.Value{{int64(8192), int64(2048), int64(2048), int64(3072), int64(1024), "PRIMARY"}}
+		}
+	}
+	sc, _ := newGConn(t, responses...)
+	rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+	for label, want := range map[string]string{
+		"Columns": unavailableValue, "Rows (approx.)": "19",
+		"Data (MB)": "2 MB", "LOB (MB)": "3 MB", "Index (MB)": "2 MB",
+		"Reserved (MB)": "8 MB", "Unused (MB)": "1 MB",
+	} {
+		if got := tablePaneValue(rows, label); got != want {
+			t.Errorf("%s = %q, want %q", label, got, want)
+		}
+	}
+}
+
+func TestReviewWarmOwnerReusesChildResults(t *testing.T) {
+	sc, inst := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	owner := tablePaneNode(nodeData{conn: sc})
+	show := func(node *explorerNode) {
+		browser.ShowNodeDetails(a, node)
+		drainUntil(t, a, func() bool {
+			return browser.run.Idle() && browser.objectPane.child.run.Idle()
+		}, "owner and child")
+	}
+	show(owner)
+	reads := len(inst.Reads("FROM   sys.all_columns c"))
+	other := &explorerNode{label: "other", data: nodeData{Type: NodeColumn, Name: "other", conn: sc}}
+	browser.ShowNodeDetails(a, other)
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "other object")
+	show(owner)
+	if got := len(inst.Reads("FROM   sys.all_columns c")); got != reads {
+		t.Fatalf("warm revisit reread Columns: %d -> %d", reads, got)
+	}
+	browser.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "refresh")
+	if got := len(inst.Reads("FROM   sys.all_columns c")); got != reads+1 {
+		t.Fatalf("refresh used stale child result: reads=%d", got)
+	}
+	browser.Forget([]*explorerNode{owner})
+	if browser.currentNode != nil || browser.objectPane != nil {
+		t.Fatal("released owner remains a Details target")
+	}
+	before := inst.QueryCount()
+	browser.RefreshCurrent(a)
+	if inst.QueryCount() != before {
+		t.Fatal("Refresh dispatched a released owner")
+	}
+}
+
+func TestReviewCompositeRefreshInvalidatesStandaloneAndOwner(t *testing.T) {
+	sc, inst := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	root := a.explorer.tree.Roots()[0]
+	owner := tablePaneNode(nodeData{conn: sc})
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	data := owner.data
+	data.Type = NodeColumns
+	folder := &explorerNode{label: "Columns", data: data}
+	a.explorer.SetChildren(owner, []*explorerNode{folder})
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	show := func(n *explorerNode) {
+		browser.ShowNodeDetails(a, n)
+		drainUntil(t, a, func() bool {
+			return browser.run.Idle() && (browser.objectPane == nil || browser.objectPane.child.run.Idle())
+		}, "Details")
+	}
+	show(folder)
+	show(owner)
+	responses := tablePaneResponses()
+	for i := range responses {
+		switch responses[i].match {
+		case "FROM   sys.all_columns c":
+			responses[i].rows = responses[i].rows[:1]
+		case "SELECT COUNT(*) FROM [appdb].sys.columns":
+			responses[i].rows = [][]driver.Value{{int64(1)}}
+		}
+	}
+	inst.Rescript(responses)
+	browser.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "composite refresh")
+	show(folder)
+	if len(browser.base.rows) != 1 {
+		t.Fatalf("standalone resurrected %d pre-refresh columns", len(browser.base.rows))
+	}
+	inst.Rescript(tablePaneResponses())
+	browser.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "standalone refresh")
+	show(owner)
+	if got := tablePaneValue(browser.objectPane.properties, "Columns"); got != "2" {
+		t.Fatalf("child refresh retained stale owner count %q", got)
+	}
+}
+
+func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 34, 10)
+	browser.prepareObjectPane(a, tablePaneNode(nodeData{}))
+	p := browser.objectPane
+	p.setProperties([][]string{
+		{"Rows (approx.)", "123,456,789"}, {"Data", "2"}, {"LOB", "3"},
+		{"Index", "4"}, {"Reserved", "9"}, {"Unused", "0"},
+	})
+	b := core.NewBuffer(38, 10)
+	browser.Draw(b)
+	line := b.Row(p.propsRect.Y)
+	if !strings.Contains(line, "123,456,789") && !strings.Contains(line, "…") {
+		t.Fatalf("count clipped without a marker: %q", line)
+	}
+	for range len(p.properties) {
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModAlt))
+	}
+	browser.Draw(b)
+	visible := false
+	for y := p.propsRect.Y; y < p.propsRect.Bottom(); y++ {
+		visible = visible || strings.Contains(b.Row(y), "Unused")
+	}
+	if !visible {
+		t.Fatal("last summary row is unreachable without a mouse")
+	}
+}
+
+func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 80, 24)
+	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+	p := browser.objectPane
+	p.childFocused = true
+	p.focus()
+	browser.SetBounds(0, 0, 80, 3)
+	childEnters := 0
+	p.child.OnRowEnter = func(int) bool { childEnters++; return true }
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyDown, "", 0),
+		tcell.NewEventKey(tcell.KeyEnter, "", 0),
+		tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl),
+	} {
+		browser.HandleKey(ev)
+	}
+	if childEnters != 0 || p.child.OverlayActive() || p.childFocused {
+		t.Fatal("hidden child remains keyboard-actionable")
+	}
+	browser.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	browser.SetBounds(0, 0, 80, 24)
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if !p.childFocused {
+		t.Fatal("visible child did not rejoin the focus cycle")
+	}
+}
+
+func TestReviewChildDataRowHeightBoundary(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 80, 24)
+	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+	p := browser.objectPane
+	enters := 0
+	p.child.OnRowEnter = func(int) bool { enters++; return true }
+	for _, height := range []int{4, 3, 2, 4} {
+		for total := 4; total <= 24; total++ {
+			browser.SetBounds(0, 0, 80, total)
+			if p.child.grid.Bounds().H == height {
+				break
+			}
+		}
+		if got := p.child.grid.Bounds().H; got != height {
+			t.Fatalf("could not lay out child height %d: %d", height, got)
+		}
+		p.childFocused = true
+		p.focus()
+		before := enters
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+		if got := enters - before; height > 3 {
+			if got != 1 || !p.childFocused {
+				t.Fatalf("visible child H=%d did not accept Enter", height)
+			}
+		} else if got != 0 || p.childFocused {
+			t.Fatalf("invisible child H=%d accepted Enter or retained focus", height)
+		}
+	}
+}
+
+func TestReviewQuitStopsQueuedCompositeDispatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t, tablePaneResponses()...)
+		a := newTestApp()
+		browser := a.newDetailBrowser()
+		a.detailBrowser = browser
+		browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+		synctest.Wait()
+		a.quit()
+		before := inst.QueryCount()
+		a.drainPending()
+		browser.RefreshCurrent(a)
+		synctest.Wait()
+		a.drainPending()
+		if inst.QueryCount() != before || !browser.run.Idle() || !browser.objectPane.child.run.Idle() {
+			t.Fatal("Details dispatched reads after shutdown")
+		}
+	})
+}
+
+func TestReviewExpiredChildRetriesOnRevisit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t, tablePaneResponses()...)
+		a := newTestApp()
+		browser := a.newDetailBrowser()
+		defer browser.Close()
+		owner := tablePaneNode(nodeData{conn: sc})
+		browser.ShowNodeDetails(a, owner)
+		synctest.Wait()
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		child := browser.objectPane.child
+		folder := child.currentNode
+		responses := tablePaneResponses()
+		for i := range responses {
+			if responses[i].match == "FROM   sys.all_columns c" {
+				responses[i].err = context.DeadlineExceeded
+			}
+		}
+		inst.Rescript(responses)
+		child.RefreshCurrent(a)
+		synctest.Wait()
+		a.drainPending()
+		if child.cache[folder] != nil {
+			t.Fatal("local deadline became a warm child cache hit")
+		}
+		inst.Rescript(tablePaneResponses())
+		child.ShowNodeDetails(a, folder)
+		synctest.Wait()
+		a.drainPending()
+		if len(child.base.rows) != 2 || child.grid.Status() == "Loading..." {
+			t.Fatal("explicit revisit did not recover Columns")
+		}
+	})
+}
+
+func TestReviewTransientSummaryRetriesOnReselect(t *testing.T) {
+	sc, inst := newGConnFabric(t, true, tablePaneResponses()...)
+	inst.OnFunc(func(q gosmotest.Query) bool {
+		return strings.HasPrefix(q.Text, "EXEC sys.sp_get_table_health_metrics")
+	}, func(q gosmotest.Query) gosmotest.Result {
+		if len(inst.Reads("EXEC sys.sp_get_table_health_metrics")) <= 2 {
+			return gosmotest.Result{Err: driver.ErrBadConn, DropConn: true}
+		}
+		return gResponder(fakeResponse{cols: 1, colNames: []string{"PhysicalRowCount"},
+			rows: [][]driver.Value{{int64(365)}}})(q)
+	})
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	owner := tablePaneNode(nodeData{conn: sc})
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "failed health read")
+	if tablePaneValue(browser.objectPane.properties, "Health status") == "" {
+		t.Fatal("test did not exercise health failure")
+	}
+	browser.ShowNodeDetails(a, nil)
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "recovered health read")
+	if got := tablePaneValue(browser.objectPane.properties, "Physical rows"); got != "365" {
+		t.Fatalf("revisit retained transient summary failure: %v", browser.objectPane.properties)
+	}
+}
+
+func TestReviewJoinedSummaryErrorsRetryEveryTransientRead(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		columnError int32
+		rowError    int32
+		retry       bool
+	}{
+		{"permanent then transient", 229, 1205, true},
+		{"transient then permanent", 1205, 229, true},
+		{"permanent only", 229, 229, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				responses := tablePaneResponses()
+				for i := range responses {
+					switch responses[i].match {
+					case "SELECT COUNT(*) FROM [appdb].sys.columns":
+						responses[i].err = mssql.Error{Number: tc.columnError, Message: "columns unavailable"}
+					case "SELECT SUM(p.rows)":
+						responses[i].err = mssql.Error{Number: tc.rowError, Message: "count unavailable"}
+					}
+				}
+				sc, inst := newGConn(t, responses...)
+				a := newTestApp()
+				browser := a.newDetailBrowser()
+				defer browser.Close()
+				owner := tablePaneNode(nodeData{conn: sc})
+				show := func(node *explorerNode) {
+					browser.ShowNodeDetails(a, node)
+					drainUntil(t, a, func() bool {
+						return browser.run.Idle() && browser.objectPane.child.run.Idle()
+					}, "summary and Columns")
+				}
+				show(owner)
+				if got := tablePaneValue(browser.objectPane.properties, "Rows (approx.)"); got != unavailableValue {
+					t.Fatalf("test did not fail the row count: %q", got)
+				}
+				if (browser.cache[owner] == nil) != tc.retry {
+					t.Errorf("transient=%v, summary cached=%v", tc.retry, browser.cache[owner] != nil)
+				}
+				before := len(inst.Reads("SELECT SUM(p.rows)"))
+				inst.Rescript(tablePaneResponses())
+				browser.ShowNodeDetails(a, nil)
+				show(owner)
+				if after := len(inst.Reads("SELECT SUM(p.rows)")); (after > before) != tc.retry {
+					t.Fatalf("revisit retry=%v, row-count reads %d -> %d", tc.retry, before, after)
+				}
+				if tc.retry && tablePaneValue(browser.objectPane.properties, "Rows (approx.)") != "19" {
+					t.Fatal("revisit retained a transient summary failure")
+				}
+			})
+		})
+	}
+}
+
+func TestReviewRefreshCancelsOnlyPaneOwnedDrill(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	a.explorer.tree.Load = func(*explorerNode) {}
+	owner := tablePaneNode(nodeData{conn: sc})
+	a.explorer.SetChildren(a.explorer.tree.Roots()[0], []*explorerNode{owner})
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+	child := browser.objectPane.child
+	if !a.enterDetailRow(child, 0) || a.explorer.drill == nil {
+		t.Fatal("embedded drill did not start")
+	}
+	browser.RefreshCurrent(a)
+	if a.explorer.drill != nil {
+		t.Fatal("F5 left the old drill pending during the row-mapping gap")
+	}
+	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "refresh")
+	unrelated := &explorerNode{data: nodeData{Type: NodeTables, conn: sc}}
+	a.explorer.DrillInto(unrelated, func(*explorerNode) bool { return false })
+	hint := a.explorer.drill
+	browser.RefreshCurrent(a)
+	if a.explorer.drill != hint {
+		t.Fatal("composite refresh canceled an unrelated Explorer drill")
+	}
+}
+
+func TestReviewEmbeddedFilterUsesLiveConnectionFolder(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	peer, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	owner := tablePaneNode(nodeData{conn: sc})
+	a.explorer.SetChildren(a.explorer.tree.Roots()[0], []*explorerNode{owner})
+	data := owner.data
+	data.Type = NodeTriggers
+	folder := &explorerNode{label: "Triggers", data: data}
+	a.explorer.SetChildren(owner, []*explorerNode{folder})
+	live := nameFilter("Audit")
+	folder.data.Filter = live
+	a.rememberFilter(peer, data, nameFilter("Validate"))
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+	selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeTriggers }))
+	drainUntil(t, a, func() bool { return browser.objectPane.child.run.Idle() }, "Triggers")
+	if browser.objectPane.child.currentNode.data.Filter != live {
+		t.Fatal("embedded filter came from another connection's remembered preference")
+	}
+	folder.data.Filter = nil
+	browser.objectPane.child.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.objectPane.child.run.Idle() }, "unfiltered Triggers")
+	if browser.objectPane.child.currentNode.data.Filter != nil {
+		t.Fatal("live nil filter was replaced by a remembered preference")
+	}
+}
+
+func TestReviewFreshEmbeddedRowDrillsThroughFreshTree(t *testing.T) {
+	sc, inst := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	root := a.explorer.tree.Roots()[0]
+	root.Expanded = true
+	owner := tablePaneNode(nodeData{conn: sc})
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	data := owner.data
+	data.Type = NodeColumns
+	folder := &explorerNode{label: "Columns", data: data}
+	a.explorer.SetChildren(owner, []*explorerNode{folder})
+	a.explorer.SetChildren(folder, []*explorerNode{{label: "Old", data: nodeData{
+		Type: NodeColumn, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: "Old",
+	}}})
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "initial Columns")
+	responses := tablePaneResponses()
+	for i := range responses {
+		if responses[i].match == "FROM   sys.all_columns c" {
+			replacement := ftTableColumnsResp(ftCol{"FreshQty", "int", true})
+			replacement.db = idxDatabase
+			responses[i] = replacement
+		}
+	}
+	inst.Rescript(responses)
+	browser.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "fresh embedded Columns")
+	child := browser.objectPane.child
+	if child.grid.Row(0)[0] != "FreshQty" {
+		t.Fatal("test did not load fresh embedded data")
+	}
+	a.enterDetailRow(child, 0)
+	drainUntil(t, a, func() bool {
+		n := a.explorer.Selected()
+		return n != nil && n.data.Name == "FreshQty"
+	}, "fresh real column navigation")
+	if a.explorer.Selected().Parent != folder {
+		t.Fatal("drill replaced the owner or used a different folder")
+	}
+}
+
+func TestReviewHeldRightButtonDoesNotRetargetChild(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		chord tcell.ButtonMask
+	}{
+		{"motion", 0}, {"down", tcell.WheelDown}, {"up", tcell.WheelUp},
+		{"left", tcell.WheelLeft}, {"right", tcell.WheelRight},
+		{"primary", tcell.Button1}, {"middle", tcell.Button3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := parentRouterTree(t)
+			a := st.a
+			screen := a.screen
+			a.setScreen(nil)
+			sc, _ := newGConn(t, tablePaneResponses()...)
+			a.connections = append(a.connections, sc)
+			st.root.Expanded = true
+			owner := tablePaneNode(nodeData{conn: sc})
+			a.explorer.SetChildren(st.root, []*explorerNode{owner})
+			a.explorer.tree.Select(owner)
+			browser := a.detailBrowser
+			drainUntil(t, a, func() bool {
+				return browser.objectPane != nil && browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "Table details")
+			a.setScreen(screen)
+			a.focusPanels()
+			p := browser.objectPane
+			summary, child := p.propsRect, p.child.grid.Bounds()
+			mouse := func(x, y int, buttons tcell.ButtonMask) {
+				a.handleEvent(tcell.NewEventMouse(x, y, buttons, 0))
+			}
+			mouse(summary.X+1, summary.Y, tcell.Button2)
+			if tc.chord != 0 {
+				mouse(summary.X+1, summary.Y, tcell.Button2|tc.chord)
+			}
+			mouse(child.X+2, child.Y+2, tcell.Button2)
+			if p.childFocused || p.child.OverlayActive() {
+				t.Fatal("held right-button motion retargeted the child")
+			}
+			mouse(child.X+2, child.Y+2, tcell.ButtonNone)
+			mouse(child.X+2, child.Y+2, tcell.Button2)
+			if !p.childFocused || !p.child.OverlayActive() {
+				t.Fatal("fresh right-click stopped opening the child menu")
+			}
+			mouse(child.X+2, child.Y+2, tcell.ButtonNone)
+		})
+	}
+}
+
+func TestReviewRowReplacementDiscardsHeldGridPress(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+	child := browser.objectPane.child
+	r := child.grid.Bounds()
+	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2, tcell.Button1, 0))
+	child.postPartialObjects(a, child.run.token, child.base.cols, child.base.rows, child.base.objs)
+	a.drainPending()
+	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, 0))
+	if child.sort.col != "" {
+		t.Fatal("held motion became a header click after async row replacement")
+	}
+	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.ButtonNone, 0))
+	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.ButtonNone, 0))
+	if child.sort.col != "Name" {
+		t.Fatal("fresh header click stopped sorting after release")
+	}
+}
+
 func selectTablePaneFolder(db *DetailBrowser, row int) {
 	for db.grid.SelectedRow() < row {
 		db.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
@@ -72,13 +604,13 @@ func TestObjectDetailsTimedOutSummaryRetriesOnReselect(t *testing.T) {
 		defer func() { objectDetailConfigs[NodeTable] = config }()
 		calls := 0
 		objectDetailConfigs[NodeTable] = objectDetailConfig{
-			summary: func(ctx context.Context, _ *dbconn.ServerConn, _ *explorerNode) [][]string {
+			summary: func(ctx context.Context, _ *dbconn.ServerConn, _ *explorerNode) ([][]string, error) {
 				calls++
 				if calls == 1 {
 					<-ctx.Done()
-					return [][]string{{"Rows", "n/a"}}
+					return [][]string{{"Rows", "n/a"}}, ctx.Err()
 				}
-				return [][]string{{"Rows", "365"}}
+				return [][]string{{"Rows", "365"}}, nil
 			},
 		}
 		browser.ShowNodeDetails(a, node)
@@ -424,7 +956,7 @@ func TestTableDetailsFabricHealthAndUnavailableFallback(t *testing.T) {
 				health,
 			}, tablePaneResponses()...)
 			sc, inst := newGConnFabric(t, true, responses...)
-			rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+			rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
 			if available {
 				if tablePaneValue(rows, "Physical rows") != "25" || tablePaneValue(rows, "Files") != "3" {
 					t.Fatalf("health summary = %v", rows)
@@ -464,7 +996,7 @@ func TestFabricHealthUsesSelectedWarehouseWithoutChangingPool(t *testing.T) {
 	for i, warehouse := range warehouses {
 		node := tablePaneNode(nodeData{conn: sc})
 		node.data.DBName = warehouse
-		rows := tableSummaryRows(t.Context(), sc, node)
+		rows, _ := tableSummaryRows(t.Context(), sc, node)
 		if got := tablePaneValue(rows, "Physical rows"); got != []string{"365", "912"}[i] {
 			t.Fatalf("health read wrong Warehouse %s: %v", warehouse, rows)
 		}
@@ -508,7 +1040,7 @@ func TestFabricHealthReadRetriesOnlyTransientFailures(t *testing.T) {
 				return gResponder(fakeResponse{cols: 1, colNames: []string{"PhysicalRowCount"},
 					rows: [][]driver.Value{{int64(365)}}})(q)
 			})
-			rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+			rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
 			if attempts != tc.attempts || tablePaneValue(rows, "Physical rows") != tc.want {
 				t.Fatalf("attempts=%d, summary=%v", attempts, rows)
 			}
@@ -520,12 +1052,15 @@ func TestFabricHealthReadRetriesOnlyTransientFailures(t *testing.T) {
 }
 
 type healthCompletionConnector struct {
-	drv      driver.Driver
-	conn     driver.Conn
-	attempts int
-	failures int
-	err      error
-	useErr   error
+	drv        driver.Driver
+	conn       driver.Conn
+	attempts   int
+	failures   int
+	err        error
+	useErr     error
+	scanCancel context.CancelFunc
+	scanDone   <-chan struct{}
+	scanned    bool
 }
 
 func (c *healthCompletionConnector) Driver() driver.Driver { return c.drv }
@@ -546,6 +1081,11 @@ func (c *healthCompletionConn) QueryContext(ctx context.Context, query string, a
 	rows, err := c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
 	if err == nil && strings.HasPrefix(query, "EXEC sys.sp_get_table_health_metrics") {
 		c.connector.attempts++
+		if c.connector.scanCancel != nil {
+			return &healthCancelledScanRows{
+				Rows: rows, connector: c.connector, values: make([]driver.Value, len(rows.Columns())),
+			}, nil
+		}
 		if c.connector.attempts <= c.connector.failures {
 			return &healthCompletionRows{Rows: rows, err: c.connector.err}, nil
 		}
@@ -563,6 +1103,105 @@ func (c *healthCompletionConn) ExecContext(ctx context.Context, query string, ar
 type healthCompletionRows struct {
 	driver.Rows
 	err error
+}
+
+// awaitDone reads Err twice, storing Rows' terminal error between those calls.
+// Wait for that store while Scan still holds the read lock, before Close races it.
+type healthScanContext struct {
+	context.Context
+	reads atomic.Int32
+	done  chan struct{}
+}
+
+func (c *healthScanContext) Value(any) any { return nil }
+
+// Schedule child cancellation after the Rows watcher has recorded its error,
+// so its alternate closectx select branch cannot win this test's interleaving.
+func (c *healthScanContext) AfterFunc(f func()) func() bool {
+	stop := make(chan struct{})
+	var claimed atomic.Bool
+	go func() {
+		select {
+		case <-c.Done():
+			select {
+			case <-c.done:
+				if !claimed.Swap(true) {
+					f()
+				}
+			case <-stop:
+			}
+		case <-stop:
+		}
+	}()
+	return func() bool {
+		if claimed.Swap(true) {
+			return false
+		}
+		close(stop)
+		return true
+	}
+}
+
+func (c *healthScanContext) Err() error {
+	err := c.Context.Err()
+	if err != nil && c.reads.Add(1) == 2 {
+		close(c.done)
+	}
+	return err
+}
+
+type healthCancelledScanRows struct {
+	driver.Rows
+	connector *healthCompletionConnector
+	values    []driver.Value
+}
+
+func (r *healthCancelledScanRows) NextRow() error { return r.Rows.Next(r.values) }
+
+func (r *healthCancelledScanRows) ScanColumn(_ driver.ScanContext, index int, dest any) error {
+	*dest.(*any) = r.values[index]
+	if index == len(r.values)-1 {
+		r.connector.scanned = true
+		r.connector.scanCancel()
+		<-r.connector.scanDone
+	}
+	return nil
+}
+
+func TestReviewHealthCancellationAfterScanIsNotSuccessful(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base, _ := newGConnFabric(t, true, fakeResponse{
+			match: "EXEC sys.sp_get_table_health_metrics", cols: 1,
+			colNames: []string{"PhysicalRowCount"}, rows: [][]driver.Value{{int64(365)}},
+		})
+		lease, err := base.Server.DB().Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lease.Close()
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx := &healthScanContext{Context: parent, done: make(chan struct{})}
+		connector := &healthCompletionConnector{
+			drv: base.Server.DB().Driver(), scanCancel: cancel, scanDone: ctx.done,
+		}
+		if err := lease.Raw(func(conn any) error { connector.conn = conn.(driver.Conn); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		pool := sql.OpenDB(connector)
+		server, err := gosmo.NewServer(t.Context(), pool)
+		if err != nil {
+			pool.Close()
+			t.Fatal(err)
+		}
+		defer server.Close()
+		sc := &dbconn.ServerConn{Server: server}
+		rows, err := readTableHealthRows(ctx, sc, nodeData{Schema: idxSchema, Name: idxTable})
+		if !connector.scanned || !errors.Is(err, context.Canceled) || rows != nil {
+			t.Fatalf("cancelled scanned metrics presented as success: scanned=%v rows=%v err=%v",
+				connector.scanned, rows, err)
+		}
+	})
 }
 
 func (r *healthCompletionRows) Close() error {
@@ -613,7 +1252,7 @@ func TestFabricHealthCompletionFailuresAreReportedAndRetried(t *testing.T) {
 			sc := &dbconn.ServerConn{Server: server}
 			node := tablePaneNode(nodeData{conn: sc})
 			node.data.DBName = server.InitialDatabase()
-			rows := tableSummaryRows(t.Context(), sc, node)
+			rows, _ := tableSummaryRows(t.Context(), sc, node)
 			if connector.attempts != tc.attempts || tablePaneValue(rows, "Physical rows") != tc.want {
 				t.Fatalf("completion failure ignored: attempts=%d, summary=%v", connector.attempts, rows)
 			}
@@ -671,7 +1310,7 @@ func TestFabricHealthSizeIsAlwaysMB(t *testing.T) {
 			match: "EXEC sys.sp_get_table_health_metrics", cols: 1, colNames: []string{"FileSizeInBytes"},
 			rows: [][]driver.Value{{tc.bytes}},
 		})
-		rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+		rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
 		if tablePaneValue(rows, "Size (MB)") != tc.want || tablePaneValue(rows, "File size (bytes)") != "" {
 			t.Fatalf("size %v rendered as %v", tc.bytes, rows)
 		}
@@ -682,7 +1321,7 @@ func TestFabricHealthDoesNotRunAfterContextCancellation(t *testing.T) {
 	sc, inst := newGConnFabric(t, true)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	rows := tableSummaryRows(ctx, sc, tablePaneNode(nodeData{conn: sc}))
+	rows, _ := tableSummaryRows(ctx, sc, tablePaneNode(nodeData{conn: sc}))
 	if tablePaneValue(rows, "Rows") != unavailableValue ||
 		!strings.Contains(tablePaneValue(rows, "Health status"), "context canceled") {
 		t.Fatalf("context error hidden: %v", rows)
@@ -712,10 +1351,13 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 		name   string
 		view   bool
 		fabric bool
+		short  bool
 	}{
 		{name: "Table"},
 		{name: "View", view: true},
 		{name: "single-folder View", view: true, fabric: true},
+		{name: "short View", view: true, short: true},
+		{name: "short single-folder View", view: true, fabric: true, short: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			responses := tablePaneResponses()
@@ -751,44 +1393,58 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 				t.Fatal("unexpected selector visibility")
 			}
 			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
+			selectorVisible := func() bool {
+				r := browser.grid.Bounds()
+				return !p.selectorHidden && r.W > 0 && r.H > 3
+			}
 			firstStop := func() {
 				t.Helper()
 				if a.focus != focusOnPanels || p.child.grid.Focused() ||
-					browser.grid.Focused() != !p.selectorHidden ||
-					(p.definition != nil && p.definition.Focused() != p.selectorHidden) {
+					browser.grid.Focused() != selectorVisible() ||
+					(p.definition != nil && p.definition.Focused() == selectorVisible()) {
 					t.Fatal("Tab did not focus the first visible Details control")
 				}
 			}
 			for _, hidden := range []bool{false, true} {
 				if hidden {
 					a.hideExplorer()
-				} else {
+				}
+				if tc.short {
+					browser.SetBounds(0, 0, 100, 6)
+				}
+				wantChildVisible := !tc.short
+				if got := p.childVisible(); got != wantChildVisible {
+					t.Fatalf("child visibility = %v, want %v (Explorer hidden=%v)", got, wantChildVisible, hidden)
+				}
+				if !hidden {
 					a.focusExplorer()
 					key(tcell.KeyTab)
 				}
 				firstStop()
-				if tc.view && !p.selectorHidden {
+				if tc.view && selectorVisible() {
 					key(tcell.KeyTab)
 					if !p.definition.Focused() || browser.grid.Focused() || p.child.grid.Focused() {
 						t.Fatal("Tab skipped the View definition")
 					}
 				}
-				key(tcell.KeyTab)
-				if !p.child.grid.Focused() || browser.grid.Focused() ||
-					(p.definition != nil && p.definition.Focused()) {
-					t.Fatal("Tab did not focus embedded Columns exclusively")
-				}
-				a.handleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
-				if !p.child.OverlayActive() {
-					t.Fatal("embedded Columns menu did not open")
-				}
-				key(tcell.KeyTab)
-				if a.focus != focusOnPanels || !p.child.OverlayActive() || !p.child.grid.Focused() {
-					t.Fatal("Tab escaped an open embedded menu")
-				}
-				key(tcell.KeyEscape)
-				if p.child.OverlayActive() {
-					t.Fatal("Escape did not close the embedded menu")
+				if wantChildVisible {
+					key(tcell.KeyTab)
+					if !p.child.grid.Focused() || browser.grid.Focused() ||
+						(p.definition != nil && p.definition.Focused()) {
+						t.Fatal("Tab did not focus embedded Columns exclusively")
+					}
+					a.handleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+					if !p.child.OverlayActive() {
+						t.Fatal("embedded Columns menu did not open")
+					}
+					key(tcell.KeyTab)
+					if a.focus != focusOnPanels || !p.child.OverlayActive() || !p.child.grid.Focused() {
+						t.Fatal("Tab escaped an open embedded menu")
+					}
+					key(tcell.KeyEscape)
+					if p.child.OverlayActive() {
+						t.Fatal("Escape did not close the embedded menu")
+					}
 				}
 				key(tcell.KeyTab)
 				if hidden {
@@ -809,11 +1465,82 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 	}
 }
 
+func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
+	for _, h := range []int{2, 3, 4} {
+		t.Run(string(rune('0'+h)), func(t *testing.T) {
+			qualified := "[" + idxSchema + "].[vOrders]"
+			columns := typedColumnResp()
+			columns.match, columns.arg = "OBJECT_ID(@p1)", qualified
+			sc, _ := newGConn(t, dbByNameResp(idxDatabase, 5),
+				moduleDefinitionResponse(qualified, "SELECT 1 AS ID;"), columns)
+			st := parentRouterTree(t)
+			a, screen := st.a, st.a.screen
+			a.setScreen(nil)
+			a.connections = append(a.connections, sc)
+			node := tablePaneNode(nodeData{conn: sc})
+			node.data.Type, node.data.Name = NodeView, "vOrders"
+			a.explorer.SetChildren(st.root, []*explorerNode{node})
+			a.explorer.tree.Select(node)
+			browser := a.detailBrowser
+			defer browser.Close()
+			drainUntil(t, a, func() bool {
+				return browser.objectPane != nil && browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "View Details")
+			a.setScreen(screen)
+			a.hideExplorer()
+			p := browser.objectPane
+			browser.SetBounds(0, 0, 80, 2*h+1)
+			p.split.SetRatio(0.5)
+			p.layout(browser.bodyRect())
+			if browser.grid.Bounds().H != h || p.selectorHidden {
+				t.Fatalf("unexpected layout/focus: selector=%+v definition=%+v", browser.grid.Bounds(), p.propsRect)
+			}
+			data := browser.rowObjs[browser.grid.SelectedRow()]
+			folder := &explorerNode{label: "Columns", data: data}
+			a.explorer.SetChildren(node, []*explorerNode{folder})
+			browser.cache[folder] = &detailResult{cols: []string{"Name"}, rows: [][]string{{"ID"}}}
+			p.definitionFocused, p.childFocused = true, false
+			p.focus()
+			a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if h > 3 {
+				if a.explorer.Selected() != folder {
+					t.Fatal("visible selector did not retain Enter navigation")
+				}
+				return
+			}
+			if a.explorer.Selected() != node || browser.grid.Focused() || !p.definition.Focused() || !a.explorerHidden() {
+				t.Fatal("invisible selector accepted Backtab/Enter or changed Explorer visibility")
+			}
+			for _, bounds := range []core.Rect{{W: 0, H: 10}, {W: 80, H: 1}, {}} {
+				browser.SetBounds(0, 0, bounds.W, bounds.H)
+				for _, k := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab, tcell.KeyEnter, tcell.KeyDown} {
+					a.handleKey(tcell.NewEventKey(k, "", 0))
+				}
+				if browser.grid.Focused() || p.child.grid.Focused() || p.definition.Focused() ||
+					a.explorer.Selected() != node || !a.explorerHidden() {
+					t.Fatal("zero-visible-stop layout retained actionable focus")
+				}
+			}
+			browser.SetBounds(0, 0, 80, 35)
+			p.focus()
+			if !browser.grid.Focused() {
+				t.Fatal("restored selector did not regain focus")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if a.explorer.Selected() != folder {
+				t.Fatal("restored selector did not regain Enter navigation")
+			}
+		})
+	}
+}
+
 func TestTableDetailsKeyboardFocusAndSmallLayouts(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()
 	db := a.newDetailBrowser()
 	defer db.Close()
+	db.SetBounds(0, 0, 100, 35)
 	db.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool { return db.objectPane != nil && db.run.Idle() && db.objectPane.child.run.Idle() }, "initial Table details")
 	db.SetActive(true)
@@ -841,6 +1568,7 @@ func TestObjectDetailsCursorMovementDuringRepeatedRefresh(t *testing.T) {
 	a := newTestApp()
 	browser := a.newDetailBrowser()
 	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
 	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
@@ -868,7 +1596,7 @@ func TestObjectDetailsSummaryPanicClearsPartialState(t *testing.T) {
 		defer func() { objectDetailConfigs[NodeTable] = config }()
 		release := make(chan struct{})
 		objectDetailConfigs[NodeTable] = objectDetailConfig{
-			summary: func(context.Context, *dbconn.ServerConn, *explorerNode) [][]string {
+			summary: func(context.Context, *dbconn.ServerConn, *explorerNode) ([][]string, error) {
 				<-release
 				panic("summary failed")
 			},
@@ -937,6 +1665,7 @@ func TestObjectDetailsRepeatedRefreshKeepsBothCursors(t *testing.T) {
 	a := newTestApp()
 	browser := a.newDetailBrowser()
 	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
 	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
@@ -982,6 +1711,7 @@ func TestObjectDetailsFolderChangeCancelsLazyDrill(t *testing.T) {
 			browser := a.newDetailBrowser()
 			a.detailBrowser = browser
 			defer browser.Close()
+			browser.SetBounds(0, 0, 100, 35)
 			browser.ShowNodeDetails(a, owner)
 			drainUntil(t, a, func() bool {
 				return browser.run.Idle() && browser.objectPane.child.run.Idle()
@@ -1732,7 +2462,7 @@ func TestAzureTableSummaryCountsColumnsInSelectedDatabase(t *testing.T) {
 				}
 			}
 			sc, inst := newGConnOnAzure(t, 5, responses...)
-			rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+			rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
 			want := unavailableValue
 			if available {
 				want = "2"
@@ -1745,6 +2475,445 @@ func TestAzureTableSummaryCountsColumnsInSelectedDatabase(t *testing.T) {
 			}
 			if tablePaneValue(rows, "Rows (approx.)") != "19" || tablePaneValue(rows, "Data (MB)") == unavailableValue {
 				t.Fatal("column count changed the other summary metrics")
+			}
+		})
+	}
+}
+
+func TestReviewAzureCompositeSharesUnfilteredColumns(t *testing.T) {
+	sc, inst := newGConnOnAzure(t, 5, tablePaneResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	owner := tablePaneNode(nodeData{conn: sc})
+	filter := &nodeFilter{criteria: []filterCriterion{{prop: nameProp(), op: opEquals, value: "Title"}}}
+	owner.Loaded = true
+	owner.Children = []*explorerNode{{Parent: owner, data: nodeData{
+		Type: NodeColumns, Name: idxTable, Schema: idxSchema, DBName: idxDatabase, Filter: filter,
+	}}}
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Azure Table")
+	assertColumns := func(wantReads int, wantCount string) {
+		t.Helper()
+		if got := len(inst.Reads("FROM   sys.all_columns c")); got != wantReads {
+			t.Errorf("full column reads = %d, want %d", got, wantReads)
+		}
+		if got := tablePaneValue(browser.objectPane.properties, "Columns"); got != wantCount {
+			t.Errorf("unfiltered summary count = %q, want %s", got, wantCount)
+		}
+		if child := browser.objectPane.child; len(child.base.rows) != 1 || child.base.rows[0][0] != "Title" {
+			t.Errorf("filtered child = %v", child.base.rows)
+		}
+	}
+	assertColumns(1, "2")
+	a.staleObjectSummary(sc, nodeData{DBName: idxDatabase, Schema: idxSchema, TableName: idxTable})
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "Azure summary-only refresh")
+	assertColumns(1, "2")
+	responses := tablePaneResponses()
+	for i := range responses {
+		if responses[i].match == "FROM   sys.all_columns c" {
+			responses[i] = ftTableColumnsResp(
+				ftCol{"ID", "int", false}, ftCol{"Title", "nvarchar", true}, ftCol{"Added", "int", true})
+			responses[i].db = idxDatabase
+		}
+	}
+	inst.Rescript(responses)
+	for _, reads := range []int{2, 3} {
+		browser.RefreshCurrent(a)
+		drainUntil(t, a, func() bool {
+			return browser.run.Idle() && browser.objectPane.child.run.Idle()
+		}, "Azure composite refresh")
+		assertColumns(reads, "3")
+	}
+	child := browser.objectPane.child
+	child.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return child.run.Idle() }, "independent Columns refresh")
+	assertColumns(4, "3")
+}
+
+func TestReviewAzureRefreshSupersedesBlockedSharedColumns(t *testing.T) {
+	for _, refresh := range []string{"composite", "summary-only", "inactive-folder"} {
+		t.Run(refresh, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				defer close(gate)
+				responses := tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.all_columns c" {
+						responses[i].block = gate
+					}
+				}
+				sc, inst := newGConnOnAzure(t, 5, responses...)
+				a := newTestApp()
+				browser := a.newDetailBrowser()
+				a.detailBrowser = browser
+				defer browser.Close()
+				browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+				synctest.Wait()
+				a.drainPending()
+				synctest.Wait()
+				a.drainPending()
+				child := browser.objectPane.child
+				if len(inst.Reads("FROM   sys.all_columns c")) != 1 || browser.run.Idle() || child.run.Idle() {
+					t.Fatal("test did not block the shared owner/child load")
+				}
+				responses = tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.all_columns c" {
+						responses[i] = ftTableColumnsResp(ftCol{"Fresh", "int", false})
+						responses[i].db = idxDatabase
+					}
+				}
+				inst.Rescript(responses)
+				switch refresh {
+				case "composite":
+					browser.RefreshCurrent(a)
+				case "summary-only":
+					a.staleObjectSummary(sc, nodeData{DBName: idxDatabase, Schema: idxSchema, TableName: idxTable})
+				case "inactive-folder":
+					browser.InvalidateWhere(a, func(n *explorerNode) bool { return n.data.Type == NodeKeys })
+				}
+				drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "replacement Columns")
+				synctest.Wait()
+				a.drainPending()
+				if got := len(inst.Reads("FROM   sys.all_columns c")); got != 2 {
+					t.Fatalf("superseding refresh issued %d full Columns reads, want 2 total", got)
+				}
+				if tablePaneValue(browser.objectPane.properties, "Columns") != "1" ||
+					len(child.base.rows) != 1 || child.base.rows[0][0] != "Fresh" ||
+					len(child.run.pending) != 0 || len(browser.run.pending) != 0 {
+					t.Fatal("cancelled Columns outlived its replacement or left pending state")
+				}
+			})
+		})
+	}
+}
+
+func TestReviewAzureFailedSharedColumnsRetriesOnRevisit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		retry bool
+	}{
+		{"deadline", context.DeadlineExceeded, true},
+		{"canceled", context.Canceled, true},
+		{"transient", mssql.Error{Number: 1205}, true},
+		{"permanent", errors.New("column metadata denied"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				responses := tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.all_columns c" {
+						responses[i].err = tc.err
+					}
+				}
+				sc, inst := newGConnOnAzure(t, 5, responses...)
+				a := newTestApp()
+				browser := a.newDetailBrowser()
+				defer browser.Close()
+				browser.SetBounds(0, 0, 100, 35)
+				browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+				drainUntil(t, a, func() bool {
+					return browser.run.Idle() && browser.objectPane.child.run.Idle()
+				}, "failed shared Columns")
+				child := browser.objectPane.child
+				before := len(inst.Reads("FROM   sys.all_columns c"))
+				if before == 0 || len(child.base.rows) != 0 ||
+					(child.cache[child.currentNode] == nil) != tc.retry {
+					t.Fatal("test did not produce the expected initial Columns error/cache policy")
+				}
+				if tc.name != "transient" && before != 1 {
+					t.Fatal("initial failure was read again instead of shared with the child")
+				}
+				for _, typ := range []NodeType{NodeKeys, NodeColumns} {
+					selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ }))
+					drainUntil(t, a, func() bool { return child.run.Idle() }, "still-failing revisit")
+				}
+				if tc.retry && child.cache[child.currentNode] != nil {
+					t.Fatal("a second retryable failure became a permanent Columns cache hit")
+				}
+				if !tc.retry && len(inst.Reads("FROM   sys.all_columns c")) != before {
+					t.Fatal("permanent failure was retried")
+				}
+				before = len(inst.Reads("FROM   sys.all_columns c"))
+				inst.Rescript(tablePaneResponses())
+				for range 2 {
+					for _, typ := range []NodeType{NodeKeys, NodeColumns} {
+						selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ }))
+						drainUntil(t, a, func() bool { return child.run.Idle() }, "folder revisit")
+					}
+					wantReads, wantRows := before, 0
+					if tc.retry {
+						wantReads, wantRows = before+1, 2
+					}
+					if len(inst.Reads("FROM   sys.all_columns c")) != wantReads || len(child.base.rows) != wantRows {
+						t.Fatalf("Columns revisit: reads=%d rows=%v, want reads=%d rows=%d",
+							len(inst.Reads("FROM   sys.all_columns c")), child.base.rows, wantReads, wantRows)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestReviewGenericChildTransientRecovery(t *testing.T) {
+	for _, target := range []struct {
+		typ   NodeType
+		query string
+	}{{NodeColumns, "FROM   sys.all_columns c"}, {NodeKeys, "FROM   sys.indexes i"}, {NodeIndexes, "FROM   sys.indexes i"}} {
+		for _, mode := range []string{"transient", "permanent", "healthy"} {
+			for _, replaceOwner := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%v/%s/replace=%v", target.typ, mode, replaceOwner), func(t *testing.T) {
+					responses := tablePaneResponses()
+					for i := range responses {
+						if responses[i].match == target.query {
+							if mode == "transient" {
+								responses[i].err = mssql.Error{Number: 1205}
+							} else if mode == "permanent" {
+								responses[i].err = mssql.Error{Number: 229}
+							}
+						}
+					}
+					sc, inst := newGConn(t, responses...)
+					a := newTestApp()
+					browser := a.newDetailBrowser()
+					a.detailBrowser = browser
+					defer browser.Close()
+					browser.SetBounds(0, 0, 100, 35)
+					owner := tablePaneNode(nodeData{conn: sc})
+					show := func() {
+						browser.ShowNodeDetails(a, owner)
+						drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "owner")
+					}
+					selectFolder := func(typ NodeType) *DetailBrowser {
+						selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ }))
+						child := browser.objectPane.child
+						drainUntil(t, a, func() bool { return child.run.Idle() }, "child")
+						return child
+					}
+					show()
+					selectFolder(target.typ)
+					before := len(inst.Reads(target.query))
+					inst.Rescript(tablePaneResponses())
+					if replaceOwner {
+						browser.ShowNodeDetails(a, &explorerNode{data: nodeData{Type: NodeColumn, Name: "Other", conn: sc}})
+						drainUntil(t, a, func() bool { return browser.run.Idle() }, "other leaf")
+						show()
+					} else {
+						other := NodeColumns
+						if target.typ == other {
+							other = NodeKeys
+						}
+						selectFolder(other)
+					}
+					child := selectFolder(target.typ)
+					if mode == "transient" && (len(child.base.rows) == 0 || len(inst.Reads(target.query)) <= before) {
+						t.Fatal("generic child retained an exhausted transient failure after healthy revisit")
+					}
+					if mode == "permanent" && (len(child.base.rows) != 0 || len(inst.Reads(target.query)) != before) {
+						t.Fatal("permanent failure was incorrectly retried")
+					}
+					if mode == "healthy" && (len(child.base.rows) == 0 || len(inst.Reads(target.query)) != before) {
+						t.Fatal("healthy child lost its warm cache")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestReviewAzureRecoveredColumnsRemainSummaryMetadata(t *testing.T) {
+	for _, filtered := range []bool{false, true} {
+		t.Run(map[bool]string{false: "all", true: "filtered"}[filtered], func(t *testing.T) {
+			responses := tablePaneResponses()
+			for i := range responses {
+				if responses[i].match == "FROM   sys.all_columns c" {
+					responses[i].err = context.DeadlineExceeded
+				}
+			}
+			sc, inst := newGConnOnAzure(t, 5, responses...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			a.detailBrowser = browser
+			defer browser.Close()
+			browser.SetBounds(0, 0, 100, 35)
+			owner := tablePaneNode(nodeData{conn: sc})
+			if filtered {
+				filter := &nodeFilter{criteria: []filterCriterion{{prop: nameProp(), op: opEquals, value: "Title"}}}
+				owner.Loaded = true
+				owner.Children = []*explorerNode{{Parent: owner, data: nodeData{
+					Type: NodeColumns, Name: idxTable, Schema: idxSchema, DBName: idxDatabase, Filter: filter,
+				}}}
+			}
+			browser.ShowNodeDetails(a, owner)
+			drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "failed Columns")
+			child := browser.objectPane.child
+			inst.Rescript(tablePaneResponses())
+			for _, typ := range []NodeType{NodeKeys, NodeColumns} {
+				selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ }))
+				drainUntil(t, a, func() bool { return child.run.Idle() }, "Columns recovery")
+			}
+			wantRows := 2
+			if filtered {
+				wantRows = 1
+			}
+			if len(child.base.rows) != wantRows {
+				t.Fatal("Columns fallback did not recover the filtered display")
+			}
+			reads := len(inst.Reads("FROM   sys.all_columns c"))
+			for i := range responses {
+				if responses[i].match == "FROM   sys.all_columns c" {
+					responses[i].err = errors.New("new Columns reads denied")
+				}
+			}
+			inst.Rescript(responses)
+			a.staleObjectSummary(sc, nodeData{DBName: idxDatabase, Schema: idxSchema, TableName: idxTable})
+			drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "warm recovered summary")
+			if len(inst.Reads("FROM   sys.all_columns c")) != reads ||
+				tablePaneValue(browser.objectPane.properties, "Columns") != "2" || len(child.base.rows) != wantRows {
+				t.Fatal("summary reread or lost healthy unfiltered metadata after fallback recovery")
+			}
+		})
+	}
+}
+
+func TestReviewAzureProducerRejoinsFailedAndRetryingColumns(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		t.Run(map[bool]string{false: "idle-error", true: "independent-retry"}[pending], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				defer close(gate)
+				responses := tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.all_columns c" {
+						responses[i].err = context.DeadlineExceeded
+					}
+				}
+				sc, inst := newGConnOnAzure(t, 5, responses...)
+				a := newTestApp()
+				browser := a.newDetailBrowser()
+				a.detailBrowser = browser
+				defer browser.Close()
+				browser.SetBounds(0, 0, 100, 35)
+				browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+				drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "failed Columns")
+				child := browser.objectPane.child
+				if pending {
+					responses = tablePaneResponses()
+					for i := range responses {
+						if responses[i].match == "FROM   sys.all_columns c" {
+							responses[i].block = gate
+						}
+					}
+					inst.Rescript(responses)
+					for _, typ := range []NodeType{NodeKeys, NodeColumns} {
+						selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ }))
+						synctest.Wait()
+						a.drainPending()
+					}
+					if child.run.Idle() || child.sharedColumns != nil {
+						t.Fatal("fixture did not start an independent pending retry")
+					}
+				}
+				oldNode, oldToken := child.currentNode, child.run.token
+				responses = tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.all_columns c" {
+						responses[i] = ftTableColumnsResp(ftCol{"Fresh", "int", false})
+						responses[i].db = idxDatabase
+					}
+				}
+				inst.Rescript(responses)
+				a.staleObjectSummary(sc, nodeData{DBName: idxDatabase, Schema: idxSchema, TableName: idxTable})
+				drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "replacement producer")
+				child.postFinalResult(a, oldNode, oldToken, &detailResult{cols: []string{"Name"}, rows: [][]string{{"Obsolete"}}})
+				synctest.Wait()
+				a.drainPending()
+				cached := child.cache[child.currentNode]
+				if tablePaneValue(browser.objectPane.properties, "Columns") != "1" ||
+					len(child.base.rows) != 1 || child.base.rows[0][0] != "Fresh" ||
+					cached == nil || len(cached.rows) != 1 || cached.rows[0][0] != "Fresh" ||
+					len(child.run.pending) != 0 || len(browser.run.pending) != 0 {
+					t.Fatal("replacement producer did not supersede failed/independent consumer and obsolete final result")
+				}
+			})
+		})
+	}
+}
+
+func TestReviewAzureFoldersNavigateWhileColumnsAreBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		responses := tablePaneResponses()
+		for i := range responses {
+			if responses[i].match == "FROM   sys.all_columns c" {
+				responses[i].block = gate
+			}
+		}
+		sc, inst := newGConnOnAzure(t, 5, responses...)
+		a := newTestApp()
+		browser := a.newDetailBrowser()
+		defer browser.Close()
+		browser.SetBounds(0, 0, 100, 35)
+		browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
+		synctest.Wait()
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		p := browser.objectPane
+		keys := slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeKeys })
+		if keys < 0 {
+			t.Error("blocked Columns withheld the fixed folder selector")
+		} else {
+			selectTablePaneFolder(browser, keys)
+			synctest.Wait()
+			a.drainPending()
+			if p.child.currentNode.data.Type != NodeKeys || len(p.child.base.rows) == 0 {
+				t.Error("Keys could not load independently of blocked Columns")
+			}
+		}
+		if browser.run.Idle() {
+			t.Error("test did not keep the summary's Columns read blocked")
+		}
+		close(gate)
+		drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "released Columns")
+		if keys >= 0 && p.child.currentNode.data.Type != NodeKeys {
+			t.Fatal("late Columns completion retargeted the child")
+		}
+		columns := slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeColumns })
+		selectTablePaneFolder(browser, columns)
+		drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Columns revisit")
+		if len(inst.Reads("FROM   sys.all_columns c")) != 1 ||
+			tablePaneValue(p.properties, "Columns") != "2" || len(p.child.base.rows) != 2 {
+			t.Fatal("early folder publication broke shared Columns")
+		}
+	})
+}
+
+func TestReviewChildCacheEvictionWithoutOwnerSummary(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		t.Run(map[bool]string{false: "invalidate", true: "disconnect"}[purge], func(t *testing.T) {
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			sc := &dbconn.ServerConn{}
+			owner := tablePaneNode(nodeData{conn: sc})
+			child := &explorerNode{Parent: owner, data: nodeData{Type: NodeColumns}}
+			browser.embeddedFolders[owner] = map[nodeKey]*explorerNode{child.data.key(): child}
+			browser.childCache[child] = &detailResult{}
+			if purge {
+				browser.PurgeConn(sc)
+			} else {
+				browser.InvalidateWhere(a, func(n *explorerNode) bool { return n == child })
+			}
+			if len(browser.childCache) != 0 {
+				t.Fatal("child result survived without an owner summary cache entry")
+			}
+			if purge && len(browser.embeddedFolders) != 0 {
+				t.Fatal("disconnect retained synthetic folder identities")
 			}
 		})
 	}
@@ -2145,11 +3314,11 @@ func TestViewDetailsPanicClearsDefinition(t *testing.T) {
 			defer func() { objectDetailConfigs[NodeView] = previous }()
 			fail := !loaded
 			config := previous
-			config.summary = func(context.Context, *dbconn.ServerConn, *explorerNode) [][]string {
+			config.summary = func(context.Context, *dbconn.ServerConn, *explorerNode) ([][]string, error) {
 				if fail {
 					panic("definition failed")
 				}
-				return [][]string{{"Definition", body}}
+				return [][]string{{"Definition", body}}, nil
 			}
 			objectDetailConfigs[NodeView] = config
 			columns := typedColumnResp()
@@ -2258,9 +3427,9 @@ func TestObjectDetailsFolderFailureClearsComposite(t *testing.T) {
 					}
 					return fetchChildObjectsDetail(ctx, sc, node, objs)
 				}
-				config.summary = func(context.Context, *dbconn.ServerConn, *explorerNode) [][]string {
+				config.summary = func(context.Context, *dbconn.ServerConn, *explorerNode) ([][]string, error) {
 					summaryReads++
-					return [][]string{{"Definition", "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"}}
+					return [][]string{{"Definition", "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"}}, nil
 				}
 				objectDetailConfigs[typ] = config
 				columns := typedColumnResp()
@@ -2468,7 +3637,7 @@ func TestFabricHealthUnavailableResultsAreNotHealthy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, inst := newGConnFabric(t, true, fakeResponse{match: "EXEC sys.sp_get_table_health_metrics",
 				cols: 1, colNames: []string{tc.column}, rows: tc.rows})
-			rows := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
+			rows, _ := tableSummaryRows(t.Context(), sc, tablePaneNode(nodeData{conn: sc}))
 			if tc.status != "" {
 				if !strings.Contains(tablePaneValue(rows, "Health status"), tc.status) ||
 					tablePaneValue(rows, "Rows") != unavailableValue {
@@ -2675,8 +3844,8 @@ func TestObjectDetailsConfigurationReusesExistingChildBrowser(t *testing.T) {
 				}
 			}()
 			config := objectDetailConfig{
-				summary: func(_ context.Context, _ *dbconn.ServerConn, n *explorerNode) [][]string {
-					return [][]string{{"Object type", nodeDisplayType(n.data)}}
+				summary: func(_ context.Context, _ *dbconn.ServerConn, n *explorerNode) ([][]string, error) {
+					return [][]string{{"Object type", nodeDisplayType(n.data)}}, nil
 				},
 			}
 			width := 14
@@ -2741,7 +3910,7 @@ func TestFabricSummaryUsesWarehouseHealthWithoutNativePrerequisites(t *testing.T
 				colNames: names, rows: [][]driver.Value{values},
 			})
 			node := &explorerNode{data: nodeData{Type: NodeTable, DBName: sc.Server.InitialDatabase(), Schema: "dbo", Name: "Date"}}
-			rows := tableSummaryRows(t.Context(), sc, node)
+			rows, _ := tableSummaryRows(t.Context(), sc, node)
 			for label, want := range map[string]string{
 				"Physical rows": "365", "Deleted rows": "0", "Files": "1", "Size (MB)": "0.0 MB",
 				"Snapshot version": "1", "Checkpoint version": unavailableValue, "Health": "None",

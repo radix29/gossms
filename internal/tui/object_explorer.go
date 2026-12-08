@@ -33,7 +33,8 @@ type explorerNode struct {
 	// load guards this node's in-flight fetch of its children (App.loadChildren): a
 	// result arriving after a newer fetch started drops itself, and the superseded
 	// fetch is cancelled outright. See latest.
-	load latest
+	load         latest
+	detailsStale bool
 }
 
 // snapshot returns a detached copy of n carrying only what a loader reads: its
@@ -76,7 +77,8 @@ type ObjectExplorer struct {
 
 	// drill is an Object Explorer Details double-click waiting for its folder's
 	// children to load (DrillInto), cleared when the user selects a node.
-	drill *drillHint
+	drill                    *drillHint
+	suppressDetailActivation bool
 }
 
 // NewObjectExplorer creates the object explorer panel.
@@ -93,10 +95,12 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe.tree.Redirect = oe.redirect
 	oe.tree.OnSelect = oe.handleSelect
 	oe.tree.OnReselect = oe.handleReselect
-	// A retired node's in-flight load is cancelled at once; its Details cache
-	// goes when the rebuild that takes its row off releases it. The release
-	// cancels again: a load started since from a stale row expanded meanwhile.
-	oe.tree.OnRetire = func(n *explorerNode) { n.load.Abandon() }
+	// Retirement ends both the in-flight load and Details ownership before
+	// the tree rebuild. Release cancels again: a stale row could start a load.
+	oe.tree.OnRetire = func(n *explorerNode) {
+		n.load.Abandon()
+		oe.app.detailBrowser.Forget([]*explorerNode{n})
+	}
 	oe.tree.OnRelease = func(ns []*explorerNode) {
 		for _, n := range ns {
 			n.load.Abandon()
@@ -259,18 +263,20 @@ func (a *App) reloadDatabasesFolder(sc *db.ServerConn) {
 // folder. TableName, AGName, XESession and RGPool each tell apart folders of one
 // type and database with different parents; AgentScheduleID tells apart schedules
 // of one name; ReplPublisher and ReplPublisherDB tell apart a database's
-// subscriptions to two publications of one name. A node type whose name isn't
+// subscriptions to two publications of one name. GroupOf distinguishes schema
+// groups of different object families. A node type whose name isn't
 // its identity adds its key here, so sameNodeAs and sameObject (the selection's
 // survivor) can't disagree; both once missed the schedule id.
 type nodeKey struct {
 	Type                                                       NodeType
+	GroupOf                                                    NodeType
 	DBName, Schema, Name, TableName, AGName, XESession, RGPool string
 	AgentScheduleID                                            int
 	ReplPublisher, ReplPublisherDB                             string
 }
 
 func (d nodeData) key() nodeKey {
-	return nodeKey{d.Type, d.DBName, d.Schema, d.Name, d.TableName, d.AGName, d.XESession, d.RGPool, d.AgentScheduleID,
+	return nodeKey{d.Type, d.GroupOf, d.DBName, d.Schema, d.Name, d.TableName, d.AGName, d.XESession, d.RGPool, d.AgentScheduleID,
 		d.ReplPublisher, d.ReplPublisherDB}
 }
 
@@ -324,6 +330,30 @@ func (oe *ObjectExplorer) RefreshSelected() {
 		return
 	}
 	oe.Reload(n)
+}
+
+// Invalidation does not disturb tree expansion or retire visible children.
+// The next Details drill reloads the matching folder before trusting its nodes.
+func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool) {
+	var walk func(*explorerNode)
+	walk = func(n *explorerNode) {
+		if n.Retired() {
+			return
+		}
+		switch n.data.Type {
+		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers:
+			if match(n) {
+				n.detailsStale = true
+				return
+			}
+		}
+		for _, child := range n.Children {
+			walk(child)
+		}
+	}
+	for _, root := range oe.tree.Roots() {
+		walk(root)
+	}
 }
 
 // Reload re-reads n: its children if expanded, and its details. It is the one

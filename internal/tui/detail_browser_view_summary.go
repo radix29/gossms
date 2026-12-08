@@ -7,7 +7,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 )
 
-func viewDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) [][]string {
+func viewDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([][]string, error) {
 	n := node.data
 	body := ""
 	database, err := sc.Server.DatabaseByName(ctx, n.DBName)
@@ -20,5 +20,5 @@ func viewDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *explor
 	} else if body == "" {
 		body = "-- Definition unavailable (encrypted or VIEW DEFINITION permission is missing)."
 	}
-	return [][]string{{"Definition", body}}
+	return [][]string{{"Definition", body}}, err
 }

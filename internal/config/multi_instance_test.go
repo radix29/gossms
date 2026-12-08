@@ -5,11 +5,61 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
 	"testing"
 )
+
+func TestSettingsMapsMergeOnlyChangedEntries(t *testing.T) {
+	base := &Config{
+		XEventViewSettings: map[string]XEventViewSetting{
+			"edit": {Hidden: []string{"old"}}, "remove": {}, "untouched": {},
+		},
+		XEventHiddenColumns: map[string][]string{"edit": {"old"}, "remove": {"old"}},
+		TreeStyles:          map[ColorTheme]TreeStyle{ThemeDark: TreeStylePlus},
+	}
+	cur, dst := base.settingsSnapshot(), base.settingsSnapshot()
+	cur.XEventViewSettings["edit"].Hidden[0] = "local"
+	delete(cur.XEventViewSettings, "remove")
+	cur.XEventViewSettings["add"] = XEventViewSetting{Hidden: []string{"local"}}
+	dst.XEventViewSettings["edit"] = XEventViewSetting{Hidden: []string{"peer"}}
+	dst.XEventViewSettings["peer"] = XEventViewSetting{Hidden: []string{"peer"}}
+	delete(dst.XEventViewSettings, "untouched")
+	cur.XEventHiddenColumns = nil
+	dst.XEventHiddenColumns["peer"] = []string{"keep"}
+	cur.TreeStyles = map[ColorTheme]TreeStyle{ThemeDark: TreeStyleLines}
+	dst.TreeStyles[ThemeLight] = TreeStylePlus
+	mergeSettings(cur, base, dst)
+	if want := map[string]XEventViewSetting{
+		"edit": {Hidden: []string{"local"}}, "add": {Hidden: []string{"local"}},
+		"peer": {Hidden: []string{"peer"}},
+	}; !reflect.DeepEqual(dst.XEventViewSettings, want) {
+		t.Errorf("named settings merge: %v, want %v", dst.XEventViewSettings, want)
+	}
+	if !reflect.DeepEqual(dst.XEventHiddenColumns, map[string][]string{"peer": {"keep"}}) {
+		t.Errorf("clear removed another instance's new entry: %v", dst.XEventHiddenColumns)
+	}
+	if dst.TreeStyles[ThemeDark] != TreeStyleLines || dst.TreeStyles[ThemeLight] != TreeStylePlus {
+		t.Errorf("theme map lost independent changes: %v", dst.TreeStyles)
+	}
+	empty := new(Config)
+	mergeSettings(&Config{XEventViewSettings: map[string]XEventViewSetting{"new": {}}}, nil, empty)
+	if _, ok := empty.XEventViewSettings["new"]; !ok {
+		t.Fatal("first map entry was not added to a nil destination")
+	}
+	empty.XEventViewSettings = nil
+	mergeSettings(new(Config), base, empty)
+	if len(empty.XEventViewSettings) != 0 {
+		t.Fatal("deleting entries from an already cleared map restored them")
+	}
+	dst.XEventViewSettings["edit"].Hidden[0] = "destination-only"
+	if cur.XEventViewSettings["edit"].Hidden[0] != "local" ||
+		base.XEventViewSettings["edit"].Hidden[0] != "old" {
+		t.Fatal("merge aliased the local settings or their baseline")
+	}
+}
 
 // S13: two gossms instances each load config.json at start and save whenever
 // they connect. These pin that a save replays only its own process's changes

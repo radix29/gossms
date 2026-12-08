@@ -99,6 +99,15 @@ func (r *detailRuns) forget(node *explorerNode) { delete(r.pending, node) }
 // loader derives each read's timeout from it, never from sc.Server.Context(),
 // or cancelling it would stop nothing.
 func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
+	if db.embedded && node.data.Type == NodeColumns && sc.Server.Info().IsDatabaseScoped() && !sc.IsFabricDW() {
+		shared := db.sharedColumns
+		if shared != nil && (shared.node != node.Parent || !shared.reusable()) {
+			shared = nil
+			db.sharedColumns = nil
+		}
+		db.loadTableColumns(fetchCtx, app, sc, node, seq, shared)
+		return
+	}
 	if app.groupBySchema && groupedFolderTypes[node.data.Type] {
 		db.loadGroupedFolderDetails(fetchCtx, app, sc, node, seq)
 		return
@@ -130,7 +139,9 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 			defer cancel()
 			var objs []nodeData
 			cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
-			db.postFinalResult(app, node, seq, &detailResult{cols: cols, rows: rows, objs: objs, err: err})
+			db.postFinalResult(app, node, seq, &detailResult{
+				cols: cols, rows: rows, objs: objs, err: err, uncacheable: ctx.Err() != nil,
+			})
 		})
 	}
 }
@@ -220,8 +231,27 @@ func (db *DetailBrowser) cacheIfCurrent(node *explorerNode, seq int, result *det
 	if db.run.pending[node] != seq {
 		return
 	}
-	db.cache[node] = result
+	if !result.uncacheable && !summaryRetryable(result.err) {
+		db.cache[node] = result
+	}
 	db.run.forget(node)
+}
+
+func summaryRetryable(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || gosmo.IsTransient(err) {
+		return true
+	}
+	switch err := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, cause := range err.Unwrap() {
+			if summaryRetryable(cause) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return summaryRetryable(err.Unwrap())
+	}
+	return false
 }
 
 // maxRowFetchConcurrency bounds how many per-row backfill goroutines one

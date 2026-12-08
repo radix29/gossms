@@ -38,7 +38,7 @@ func TestStreamResultSetIsExhaustedWhenOnlyEndSetFailed(t *testing.T) {
 
 	r := queryFakeRows(t, db)
 	sink := &endFailSink{}
-	n, exhausted, err := streamResultSet(r, sink, nil, 0)
+	n, exhausted, truncated, err := streamResultSet(r, sink, nil, 0)
 	r.Close()
 
 	if err == nil {
@@ -51,27 +51,43 @@ func TestStreamResultSetIsExhaustedWhenOnlyEndSetFailed(t *testing.T) {
 		t.Error("exhausted = false on a set whose row loop ran to the end — " +
 			"the caller will drain it, which is the forbidden extra Next()")
 	}
+	if truncated {
+		t.Error("EndSet failure was incorrectly classified as a fetch cap")
+	}
 }
 
 // A genuine mid-set abandon must still report rows pending.
 func TestStreamResultSetIsNotExhaustedWhenASinkRowFailed(t *testing.T) {
-	db := openFakeRowsDB(streamTestCols, streamTestRows())
-	defer db.Close()
+	for _, tc := range []struct {
+		name    string
+		maxRows int
+	}{
+		{name: "unlimited"},
+		{name: "capped", maxRows: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openFakeRowsDB(streamTestCols, streamTestRows())
+			defer db.Close()
 
-	r := queryFakeRows(t, db)
-	sink := &recordingSink{failOn: 2}
-	n, exhausted, err := streamResultSet(r, sink, nil, 0)
-	r.Close()
+			r := queryFakeRows(t, db)
+			sink := &recordingSink{failOn: 2}
+			n, exhausted, truncated, err := streamResultSet(r, sink, nil, tc.maxRows)
+			r.Close()
 
-	if err == nil {
-		t.Fatal("streamResultSet returned nil error after the sink failed")
-	}
-	if n != 1 {
-		t.Errorf("n = %d, want 1", n)
-	}
-	if exhausted {
-		t.Error("exhausted = true after abandoning the set at row 2 — the rows " +
-			"left pending will never be drained and the message loop stalls on them")
+			if err == nil {
+				t.Fatal("streamResultSet returned nil error after the sink failed")
+			}
+			if n != 1 {
+				t.Errorf("n = %d, want 1", n)
+			}
+			if exhausted {
+				t.Error("exhausted = true after abandoning the set at row 2 — the rows " +
+					"left pending will never be drained and the message loop stalls on them")
+			}
+			if truncated {
+				t.Error("row-write failure was incorrectly classified as a fetch cap")
+			}
+		})
 	}
 }
 

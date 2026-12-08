@@ -58,7 +58,11 @@ func NewDeviceCodeDialog(app *App) *DeviceCodeDialog {
 // polling for the user once it returns — so it posts the dialog and returns.
 func (a *App) promptDeviceCode(ctx context.Context, m gosmo.DeviceCodeMessage) error {
 	cancel, done := db.SignInCanceller(ctx), ctx.Done()
-	a.postAndWake(func() { a.deviceCodeDialog().showCode(m, cancel, done) })
+	a.postAndWake(func() {
+		if ctx.Err() == nil {
+			a.deviceCodeDialog().showCode(m, cancel, done)
+		}
+	})
 	if done != nil {
 		a.safego("waiting for a device-code sign-in to end", func() {
 			<-done

@@ -88,6 +88,49 @@ func TestFormatDocumentXML(t *testing.T) {
 	}
 }
 
+func TestFormatXMLRespectsPreservedSpace(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag string
+		selection bool
+		preserve  bool
+	}{
+		{"inherited-selection", `<root xml:space="preserve">`, true, true},
+		{"whole-preserve", `<root xml:space="preserve">`, false, true},
+		{"preceding-attribute-value", `<root note="xml:space" xml:space="preserve">`, false, true},
+		{"decoded-attribute", `<root xml:space="pre&#115;erve">`, false, true},
+		{"default-selection", `<root>`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.tag + "\n  <b><c/><d/></b>\n</root>"
+			a, qp := newFormatTestPanel(t, format.LangXML, src)
+			qp.markSaved()
+			if tc.selection {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyHome, "", 0))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModShift))
+				if got, ok := qp.editor.SelectedLinesText(); !ok || got != "  <b><c/><d/></b>" {
+					t.Fatalf("wrong selection: %q, %v", got, ok)
+				}
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, "F", tcell.ModAlt|tcell.ModShift))
+			got := qp.editor.Text()
+			if tc.preserve {
+				if got != src || qp.Dirty() {
+					t.Fatalf("format changed preserved content: %q; status=%s", got, a.statusText)
+				}
+			} else {
+				if !strings.Contains(got, "<b>\n") || !strings.HasPrefix(a.statusText, "Formatted as XML") {
+					t.Fatalf("ordinary selection did not format: %q; status=%s", got, a.statusText)
+				}
+				qp.editor.Undo()
+				if qp.editor.Text() != src {
+					t.Fatal("one undo did not restore the selection")
+				}
+			}
+		})
+	}
+}
+
 // Invalid JSON leaves the text and the panel's clean state alone and says
 // where it failed.
 func TestFormatDocumentParseErrorLeavesTextUntouched(t *testing.T) {

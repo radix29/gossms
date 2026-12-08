@@ -57,7 +57,11 @@ type DetailBrowser struct {
 	// already shown doesn't re-hit the network. Only a Refresh or a fresh node
 	// forces a refetch (a folder reload replaces its children with new
 	// *explorerNode values, which miss the cache). Final results only.
-	cache map[*explorerNode]*detailResult
+	cache           map[*explorerNode]*detailResult
+	childCache      map[*explorerNode]*detailResult
+	embeddedFolders map[*explorerNode]map[nodeKey]*explorerNode
+	rowRevision     uint64
+	sharedColumns   *tableColumnsLoad
 
 	// rowObjs is the object each grid row describes, parallel to the rows on
 	// screen (see detailResult.objs); empty for a view whose rows are not objects.
@@ -117,8 +121,10 @@ type detailResult struct {
 	objs []nodeData
 	// charts are the composition bars drawn under the grid, empty for every
 	// view that has none.
-	charts []detailChart
-	err    error
+	charts       []detailChart
+	err          error
+	uncacheable  bool
+	tableColumns *tableColumnsResult
 }
 
 // NewDetailBrowser creates a detail browser.
@@ -131,12 +137,14 @@ func NewDetailBrowser(title string) *DetailBrowser {
 	// that runs RefreshColumnWidths.
 	grid.SetAutoAlign(listAutoAlign)
 	db := new(DetailBrowser{
-		title:    title,
-		tabTitle: title,
-		grid:     grid,
-		cache:    make(map[*explorerNode]*detailResult),
-		sorts:    make(map[nodeSortKey]detailSort),
-		run:      detailRuns{pending: make(map[*explorerNode]int)},
+		title:           title,
+		tabTitle:        title,
+		grid:            grid,
+		cache:           make(map[*explorerNode]*detailResult),
+		childCache:      make(map[*explorerNode]*detailResult),
+		embeddedFolders: make(map[*explorerNode]map[nodeKey]*explorerNode),
+		sorts:           make(map[nodeSortKey]detailSort),
+		run:             detailRuns{pending: make(map[*explorerNode]int)},
 	})
 	// Here, not in App.newDetailBrowser: sorting is the pane's own, needing no app.
 	grid.OnHeaderClick = db.sortByColumn
@@ -174,10 +182,21 @@ func (db *DetailBrowser) SetActive(v bool) {
 }
 
 func (db *DetailBrowser) Close() {
+	if db == nil {
+		return
+	}
 	db.invalidatedNode = nil
 	db.run.supersede()
+	db.sharedColumns = nil
 	if db.objectPane != nil {
 		db.objectPane.child.Close()
+	}
+	if !db.embedded {
+		clear(db.childCache)
+		clear(db.embeddedFolders)
+	} else {
+		db.currentNode = nil
+		db.showEmpty()
 	}
 }
 
@@ -193,7 +212,7 @@ func (db *DetailBrowser) Closable() bool { return false }
 // Whatever was in flight is cancelled first: this call supersedes it, same node
 // or not.
 func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
-	if db == nil {
+	if db == nil || app.wake.Closed() {
 		return
 	}
 	db.run.supersede()
@@ -216,15 +235,10 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	db.title = detailTitle(app, node)
 	sc := resolveConn(node)
 	if db.embedded {
-		previous := node.data.Filter
-		node.data.Filter = nil
-		app.restoreFilters(sc, []*explorerNode{node})
-		if previous != node.data.Filter {
-			delete(db.cache, node)
-		}
+		db.updateEmbeddedFilter(app, sc, node)
 	}
 
-	if !app.isConnected(sc) {
+	if node.Retired() || node.Parent != nil && node.Parent.Retired() || !app.isConnected(sc) {
 		// Not showEmpty: that rewrites the title, and this pane is showing a node.
 		// Everything else it drops still has to go, or the status row sits under the
 		// previous node's charts with its row objects live and the context menu
@@ -266,6 +280,21 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	db.grid.SetStatus("Loading...")
 	ctx, seq := db.run.begin(sc.Server.Context(), node)
 	db.fetch(ctx, app, sc, node, seq)
+}
+
+func (db *DetailBrowser) updateEmbeddedFilter(app *App, sc *dbconn.ServerConn, node *explorerNode) {
+	previous := node.data.Filter
+	node.data.Filter = nil
+	if real := drillChild(node.Parent, func(n *explorerNode) bool {
+		return n.data.key() == node.data.key()
+	}); real != nil {
+		node.data.Filter = real.data.Filter
+	} else {
+		app.restoreFilters(sc, []*explorerNode{node})
+	}
+	if previous != node.data.Filter {
+		delete(db.cache, node)
+	}
 }
 
 // showEmpty resets the panel to its nothing-selected state.
@@ -365,27 +394,37 @@ func detailTitle(app *App, node *explorerNode) string {
 // reaches the Detail Browser and not just the tree. A node on screen is
 // refetched at once rather than on reselect. Nil-safe.
 func (db *DetailBrowser) Invalidate(app *App, node *explorerNode) {
-	if db == nil {
+	if db == nil || node == nil {
 		return
 	}
+	sc := resolveConn(node)
+	owner := node
+	if !objectDetailEnabled(owner.data.Type) {
+		owner = node.Parent
+	}
+	ownerRefresh := objectDetailEnabled(node.data.Type)
+	countRefresh := node.data.Type == NodeColumns || node.data.Type == NodeViewColumns
 	matches := func(n *explorerNode) bool {
-		return node != nil && resolveConn(n) == resolveConn(node) && n.data.key() == node.data.key()
+		if resolveConn(n) != sc {
+			return false
+		}
+		if n.data.key() == node.data.key() {
+			return true
+		}
+		if owner == nil || !objectDetailEnabled(owner.data.Type) {
+			return false
+		}
+		if countRefresh && n.data.key() == owner.data.key() {
+			return true
+		}
+		return ownerRefresh && n.Parent != nil && n.Parent.data.key() == owner.data.key()
 	}
 	if db.objectPane != nil {
-		if node == db.currentNode {
-			db.objectPane.child.InvalidateWhere(app, func(*explorerNode) bool { return true })
-		} else if db.objectPane.matches(matches) {
-			db.objectPane.child.InvalidateWhere(app, matches)
-			delete(db.cache, db.currentNode)
-			db.run.forget(db.currentNode)
-			db.refetchInvalidated(app, db.currentNode)
+		if node == db.currentNode || db.objectPane.matches(matches) {
+			db.objectPane.cancelDrill()
 		}
 	}
-	delete(db.cache, node)
-	db.run.forget(node)
-	if db.currentNode == node {
-		db.refetchInvalidated(app, node)
-	}
+	db.InvalidateWhere(app, matches)
 }
 
 // InvalidateWhere drops every cached and pending entry whose node matches, and
@@ -399,6 +438,13 @@ func (db *DetailBrowser) InvalidateWhere(app *App, match func(*explorerNode) boo
 	if db == nil {
 		return
 	}
+	db.batchInvalidations(app, func() { db.invalidateWhere(app, match) })
+}
+
+func (db *DetailBrowser) invalidateWhere(app *App, match func(*explorerNode) bool) {
+	if !db.embedded {
+		app.explorer.staleDetailFolders(match)
+	}
 	tableChanged := db.objectPane != nil && db.objectPane.matches(match)
 	if db.objectPane != nil {
 		db.objectPane.child.InvalidateWhere(app, match)
@@ -409,12 +455,21 @@ func (db *DetailBrowser) InvalidateWhere(app *App, match func(*explorerNode) boo
 			db.run.forget(node)
 		}
 	}
+	for node := range db.childCache {
+		if match(node) {
+			delete(db.childCache, node)
+		}
+	}
 	for node := range db.run.pending {
 		if match(node) {
 			db.run.forget(node)
 		}
 	}
 	if db.currentNode != nil && (match(db.currentNode) || tableChanged) {
+		if drill := app.explorer.drill; drill != nil && drill.source == db {
+			app.explorer.drill = nil
+		}
+		db.sharedColumns = nil
 		delete(db.cache, db.currentNode)
 		db.run.forget(db.currentNode)
 		db.refetchInvalidated(app, db.currentNode)
@@ -441,10 +496,11 @@ func (db *DetailBrowser) batchInvalidations(app *App, action func()) {
 		child.invalidationDepth++
 	}
 	defer func() {
+		// Restart the owner before its child joins the fresh shared metadata load.
+		db.endInvalidations(app)
 		if child != nil {
 			child.endInvalidations(app)
 		}
-		db.endInvalidations(app)
 	}()
 	action()
 }
@@ -464,20 +520,12 @@ func (db *DetailBrowser) endInvalidations(app *App) {
 // Forget drops every cached and pending entry for nodes that have left the tree
 // (the tree's OnRelease, set in NewObjectExplorer, calls it for the nodes a
 // Reload replaced or a disconnect removed), so neither map holds them alive
-// until the connection closes. Nothing is refetched: a node on screen that is
-// among them is about to be reselected away from. After a disconnect's
+// until the connection closes. A released current owner is detached immediately;
+// a surviving tree placeholder need not send a replacement selection. After a disconnect's
 // PurgeConn it finds nothing left to drop. Nil-safe.
 func (db *DetailBrowser) Forget(nodes []*explorerNode) {
 	if db == nil {
 		return
-	}
-	if db.objectPane != nil {
-		for _, n := range nodes {
-			if n == db.currentNode {
-				db.objectPane.child.ShowNodeDetails(db.objectPane.app, nil)
-				break
-			}
-		}
 	}
 	for _, n := range nodes {
 		if db.run.node == n {
@@ -485,6 +533,15 @@ func (db *DetailBrowser) Forget(nodes []*explorerNode) {
 		}
 		delete(db.cache, n)
 		db.run.forget(n)
+		for _, folder := range db.embeddedFolders[n] {
+			delete(db.childCache, folder)
+		}
+		delete(db.embeddedFolders, n)
+		if db.currentNode == n {
+			db.run.supersede()
+			db.currentNode = nil
+			db.showEmpty()
+		}
 	}
 }
 
@@ -518,6 +575,16 @@ func (db *DetailBrowser) PurgeConn(sc *dbconn.ServerConn) {
 	for node := range db.cache {
 		if resolveConn(node) == sc {
 			delete(db.cache, node)
+		}
+	}
+	for node := range db.childCache {
+		if resolveConn(node) == sc {
+			delete(db.childCache, node)
+		}
+	}
+	for owner := range db.embeddedFolders {
+		if resolveConn(owner) == sc {
+			delete(db.embeddedFolders, owner)
 		}
 	}
 	for k := range db.sorts {

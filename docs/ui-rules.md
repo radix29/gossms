@@ -58,6 +58,15 @@ which owns them; the entries here say how goSSMS applies them.
   still resets it.
   An empty source automatically selects visible parent chrome, so Enter needs
   no preceding Up; a newly shown populated view starts on its first data row.
+  At selector H=3, visible parent chrome remains keyboard-reachable without
+  exposing the remembered hidden data cursor. Never send a focus-establishing
+  key through an open grid overlay: defer it until dismissal, then normalize
+  only if the same pane still owns the view.
+- **Undersize App input is gated centrally.** Below 20x5, draw the resize hint
+  and route only Escape/Ctrl+Q. Clipboard target resolution must also reject the
+  size, not only its shortcut, because terminal/async paste bypasses key routing.
+  Cancel old mouse ownership without completing a drop, and require release
+  before a press spanning the undersize screen can activate grown controls.
 - **Details Enter shares child drill-down, not cell editing.** Let the grid
   handle overlays and parent Enter first, then invoke `OnRowEnter` for a valid
   data cursor. Require an installed row and a live same-tree node capable of
@@ -402,6 +411,10 @@ which owns them; the entries here say how goSSMS applies them.
   `SelectionBounds()`** — bounds are a rectangle, so Ctrl+click rows 1 and 3
   deletes row 2 too. `selectedRowObjects` (`detail_browser_ops.go`) is the
   example; bounds are for cell ranges (block copy).
+- **Details reorders invalidate captured actions too.** Progressive final
+  resort uses `SetSourceReordered`, which collapses Shift selection and resets
+  the grid's gesture. Call `dismissRowMenu` before that reset, just as for row
+  replacement, while retaining the reorder API's cursor/scroll/marked identities.
 - **A timer-driven refresh skips while a grid's overlay is open**
   (`DataGrid.OverlayActive()`): `SetData`/`redrawGrid` close the value popup
   and cell menu, so Replication Monitor's 10 s tick closed the error a user had

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"slices"
 	"strconv"
 	"testing"
@@ -9,6 +10,76 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/theme"
 )
+
+func TestReviewGroupedFamilyRefreshIsolation(t *testing.T) {
+	responses := []fakeResponse{dbByNameResp(idxDatabase, 5),
+		{match: "FROM   sys.views o", cols: 6, rows: [][]driver.Value{
+			{int64(1), "sales", "vOrders", treeFamilyCreated, treeFamilyCreated, false},
+		}},
+		{match: "FROM   sys.procedures o", cols: 5, rows: [][]driver.Value{
+			{int64(2), "sales", "pOrders", treeFamilyCreated, treeFamilyCreated},
+			{int64(3), "other", "pOther", treeFamilyCreated, treeFamilyCreated},
+		}},
+	}
+	sc, inst := newGConn(t, responses...)
+	peer, _ := newGConn(t, responses...)
+	a := newTestApp()
+	a.groupBySchema = true
+	var viewFolder, procFolder, peerFolder *explorerNode
+	for _, conn := range []*dbconn.ServerConn{sc, peer} {
+		root := a.explorer.AddRoot("server", conn)
+		root.Expanded = true
+		views := &explorerNode{label: "Views", data: nodeData{Type: NodeViews, DBName: idxDatabase, conn: conn}}
+		procs := &explorerNode{label: "Stored Procedures", data: nodeData{Type: NodeStoredProcedures, DBName: idxDatabase, conn: conn}}
+		views.Expanded, procs.Expanded = true, true
+		a.explorer.SetChildren(root, []*explorerNode{views, procs})
+		a.explorer.SetChildren(views, []*explorerNode{{label: "sales.vOrders", data: nodeData{
+			Type: NodeView, DBName: idxDatabase, Schema: "sales", Name: "vOrders",
+		}}})
+		a.explorer.SetChildren(procs, []*explorerNode{
+			{label: "sales.pOrders", data: nodeData{Type: NodeStoredProcedure, DBName: idxDatabase, Schema: "sales", Name: "pOrders"}},
+			{label: "other.pOther", data: nodeData{Type: NodeStoredProcedure, DBName: idxDatabase, Schema: "other", Name: "pOther"}},
+		})
+		if conn == sc {
+			viewFolder, procFolder = views, procs
+		} else {
+			peerFolder = procs
+		}
+	}
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 35)
+	selectGroup := func(folder *explorerNode, schema string) *explorerNode {
+		t.Helper()
+		index := slices.IndexFunc(folder.Children, func(n *explorerNode) bool { return n.data.Schema == schema })
+		if index < 0 {
+			t.Fatalf("no %s schema group in %s", schema, folder.label)
+		}
+		group := folder.Children[index]
+		a.explorer.tree.Select(group)
+		drainUntil(t, a, func() bool { return browser.run.Idle() }, "group Details")
+		if browser.currentNode != group || len(browser.base.rows) != 1 {
+			t.Fatal("group transition did not load the expected collection")
+		}
+		return group
+	}
+	peerGroup := selectGroup(peerFolder, "sales")
+	procSales := selectGroup(procFolder, "sales")
+	procOther := selectGroup(procFolder, "other")
+	savedPeer, savedSales, savedOther := browser.cache[peerGroup], browser.cache[procSales], browser.cache[procOther]
+	selectGroup(viewFolder, "sales")
+	before := len(inst.Reads("FROM   sys.procedures o"))
+	browser.OnRefresh()
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "Views group Refresh")
+	if browser.cache[peerGroup] != savedPeer || browser.cache[procSales] != savedSales || browser.cache[procOther] != savedOther {
+		t.Fatal("Views refresh evicted an unrelated grouped family, schema or connection")
+	}
+	selectGroup(procFolder, "sales")
+	if len(inst.Reads("FROM   sys.procedures o")) != before {
+		t.Fatal("returning to unrelated group reread healthy metadata")
+	}
+}
 
 // sortTestPane shows a Tables-folder-shaped list on a fresh pane: rows in the
 // loader's order, each with its row object.
@@ -125,6 +196,28 @@ func TestDetailBrowserSortReappliesWhenTheBackfillLands(t *testing.T) {
 	db.resort()
 	if got, want := gridColumn(db, 0), []string{"dbo.gamma", "dbo.Alpha", "dbo.beta", "dbo.delta"}; !slices.Equal(got, want) {
 		t.Errorf("after the backfill = %v, want %v", got, want)
+	}
+}
+
+func TestReviewProgressiveResortDiscardsHeldGridPress(t *testing.T) {
+	a := newTestApp()
+	db, rows := sortTestPane(t)
+	defer db.Close()
+	clickHeader(db, 1)
+	_, seq := db.run.begin(t.Context(), db.currentNode)
+	r := db.grid.Bounds()
+	db.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2, tcell.Button1, 0))
+	rows[2][1] = "5"
+	db.cacheOnlyObjects(a, db.currentNode, seq, db.base.cols, rows, db.base.objs, nil)
+	a.drainPending()
+	db.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, 0))
+	if db.sort.col != "Row Count" {
+		t.Fatal("held motion became a header click after progressive resort")
+	}
+	db.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.ButtonNone, 0))
+	clickHeader(db, 0)
+	if db.sort.col != "Name" {
+		t.Fatal("fresh header click stopped sorting after release")
 	}
 }
 

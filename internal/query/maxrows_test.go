@@ -5,6 +5,38 @@ import (
 	"testing"
 )
 
+func TestFetchCapSurvivesSinkFinalizerFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		rows    int
+		failEnd bool
+	}{{"capped-healthy", 3, false}, {"capped-end-error", 3, true}, {"exhausted-end-error", 2, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			values := make([][]driver.Value, tc.rows)
+			for i := range values {
+				values[i] = []driver.Value{int64(i)}
+			}
+			s, fc, _ := openFakeSession(t, []fakeMsg{set([]string{"n"}, values...)},
+				[]fakeMsg{{kind: msgAffected, count: 1}})
+			defer s.Close()
+			var sink RowSink = &recordingSink{}
+			if tc.failEnd {
+				sink = &endFailSink{}
+			}
+			res := s.ExecuteToSink(t.Context(), "SELECT n\nGO\nDELETE FROM Important", sink, WithMaxRows(2))
+			batches, truncated := 2, 0
+			if tc.rows > 2 {
+				batches, truncated = 1, 1
+			}
+			if res.RowsWritten != 2 || res.HasErrors() != tc.failEnd ||
+				len(fc.conn.batchTexts) != batches || res.SinkSetsTruncated != truncated {
+				t.Fatalf("rows=%d errors=%v batches=%q truncated=%d; want batches=%d truncated=%d",
+					res.RowsWritten, res.HasErrors(), fc.conn.batchTexts, res.SinkSetsTruncated, batches, truncated)
+			}
+		})
+	}
+}
+
 // A cap stops the scan at max rows and marks the set Truncated only when a
 // further row exists: a set exactly max long is complete.
 func TestScanResultSetMaxRows(t *testing.T) {
@@ -47,7 +79,7 @@ func TestWithMaxRowsClampsNegative(t *testing.T) {
 }
 
 // The streamed path stops at the cap too, reporting the set unexhausted (so
-// scanNext drains it) without an error, and closes it with the rows written.
+// scanNext cancels it) without an error, and closes it with the rows written.
 func TestStreamResultSetMaxRows(t *testing.T) {
 	for _, tt := range []struct {
 		max, wantRows int
@@ -60,7 +92,7 @@ func TestStreamResultSetMaxRows(t *testing.T) {
 		db := openFakeRowsDB([]string{"n"}, [][]driver.Value{{int64(1)}, {int64(2)}, {int64(3)}})
 		r := queryFakeRows(t, db)
 		sink := &recordingSink{}
-		n, exhausted, err := streamResultSet(r, sink, nil, tt.max)
+		n, exhausted, truncated, err := streamResultSet(r, sink, nil, tt.max)
 		r.Close()
 		db.Close()
 		if err != nil {
@@ -69,6 +101,9 @@ func TestStreamResultSetMaxRows(t *testing.T) {
 		if n != tt.wantRows || len(sink.rows) != tt.wantRows || exhausted != tt.wantExhausted {
 			t.Errorf("max %d: n=%d sink=%d exhausted=%v, want %d rows exhausted=%v",
 				tt.max, n, len(sink.rows), exhausted, tt.wantRows, tt.wantExhausted)
+		}
+		if truncated == tt.wantExhausted {
+			t.Errorf("max %d: truncated=%v, exhausted=%v", tt.max, truncated, exhausted)
 		}
 		if len(sink.endRows) != 1 || sink.endRows[0] != tt.wantRows {
 			t.Errorf("max %d: EndSet got %v, want [%d]", tt.max, sink.endRows, tt.wantRows)
