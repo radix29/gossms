@@ -6,9 +6,12 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/clipperhouse/displaywidth"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/*.golden from the current renderers")
@@ -355,4 +358,71 @@ func fmtAny(v any) string {
 		return o
 	}
 	return ""
+}
+
+// TestTablesCloseTrailingPrepend: a cell ending in a Unicode Prepend
+// character (U+06DD END OF AYAH) joins whatever follows it (UAX #29 GB9b),
+// so its padding space, or the separator after an exact-width cell, vanished
+// into its cluster and every later column on that row moved one left. Each
+// separator must sit at the same display column on every line.
+func TestTablesCloseTrailingPrepend(t *testing.T) {
+	head := []string{"a", "b", "c"}
+	rows := [][]string{{"x\u06dd", "1", "z"}, {"yy", "2\u06dd", "z"}, {"\u06dd", "3", "z"}}
+	cols := func(line string, sep rune) []int {
+		var out []int
+		for i, r := range line {
+			if r == sep {
+				out = append(out, displaywidth.String(line[:i]))
+			}
+		}
+		return out
+	}
+	for name, lines := range map[string][]string{
+		"alignedTable":  alignedTable(head, rows, 3),
+		"markdownTable": markdownTable(head, rows, 3),
+	} {
+		want := cols(lines[0], '|')
+		for _, l := range lines[1:] {
+			if strings.HasPrefix(l, "-") { // alignedTable's -+- rule
+				if got := cols(l, '+'); !slices.Equal(got, want) {
+					t.Errorf("%s: rule %q has + at %v, want %v", name, l, got, want)
+				}
+				continue
+			}
+			if got := cols(l, '|'); !slices.Equal(got, want) {
+				t.Errorf("%s: %q has | at %v, want %v", name, l, got, want)
+			}
+		}
+	}
+}
+
+// TestTextRenderKeepsPrependAligned: the same through Render, so a cell
+// sanitiser that changed U+06DD would not hide the case from the test above.
+func TestTextRenderKeepsPrependAligned(t *testing.T) {
+	a, b, c, d := "x\u06dd", "1", "yy", "2"
+	r := &Result{Sets: []Set{{
+		Columns: []Column{{Name: "a"}, {Name: "b"}},
+		Rows:    [][]*string{{&a, &b}, {&c, &d}},
+	}}}
+	for _, f := range []Format{FormatText, FormatMarkdown} {
+		var out bytes.Buffer
+		if err := Render(&out, r, DefaultOptions(f)); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "\u06dd") {
+			t.Fatalf("%s: U+06DD did not reach the output: %q", f, out.String())
+		}
+		var at []int
+		for l := range strings.Lines(out.String()) {
+			if i := strings.Index(l, "| "); i >= 0 && !strings.HasPrefix(l, "|-") {
+				if f == FormatMarkdown {
+					i = strings.Index(l[1:], "|") + 1
+				}
+				at = append(at, displaywidth.String(l[:i]))
+			}
+		}
+		if len(at) != 3 || at[0] != at[1] || at[1] != at[2] {
+			t.Errorf("%s: separator columns %v, want three equal:\n%s", f, at, out.String())
+		}
+	}
 }
