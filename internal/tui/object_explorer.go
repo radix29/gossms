@@ -159,7 +159,7 @@ func (oe *ObjectExplorer) rebuild() {
 }
 
 func (oe *ObjectExplorer) connectedBranches() bool {
-	return oe.app.cfg.Theme == config.ThemeMC || oe.app.cfg.Theme == config.ThemeMCRetro
+	return oe.app.cfg.TreeStyleFor(oe.app.cfg.Theme) == config.TreeStyleLines
 }
 
 func isFixedExplorerFolder(t NodeType) bool {

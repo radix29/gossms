@@ -55,17 +55,19 @@ specifics are in the wiki.
 
 ## Object Explorer
 
-The **mc** and **mc - retro** themes draw classic tree branches, aligned with
-Estimated Plan's Tree tab. Child connectors start beneath the parent's first
+**Tools > Options > Tree style** picks how the tree is drawn, separately for
+each color theme: **[+]** (expander boxes, the default for Dark and Light) or
+**lines** (classic mc tree branches, the default for mc and mc - retro),
+aligned with Estimated Plan's Tree tab. Child connectors start beneath the parent's first
 content character, without extra expansion markers. Every profile root starts
 with `/ Profile (server)` in all icon styles, with its child stem beneath `/`.
 Symbols uses `/Name` for fixed folders and the original glyphs for objects.
 Portable keeps `/Name` for expandable rows without icons; None shows names only,
 and Emoji keeps its existing child icons.
-Selection, expansion and activation policies are unchanged. In mc themes,
+Selection, expansion and activation policies are unchanged. In lines style,
 click an expandable child's own connector to toggle it; roots have no
 single-click expander and still toggle by double-click or keyboard.
-Stopped event sessions keep a `(Stopped)` suffix in MC Portable.
+Stopped event sessions keep a `(Stopped)` suffix in lines style with Portable icons.
 
 In Object Explorer Details, Enter opens the selected child or folder, using the
 same navigation as double-click. Property rows do not navigate on Enter.

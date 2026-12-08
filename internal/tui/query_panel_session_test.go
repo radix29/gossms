@@ -53,8 +53,8 @@ func TestUseDatabasePreservesQuerySessionAndResults(t *testing.T) {
 			if qp.result != oldResult || qp.messages.Text() != oldMessages || qp.editor.Text() != "SELECT * FROM #kept" || qp.resultsNotice != "previous notice" {
 				t.Fatal("changing database changed the query text or previous results")
 			}
-			if item.Enabled() || !item.Checked() {
-				t.Fatal("the current database was not checked and disabled")
+			if item.Enabled() || item.Checked != nil {
+				t.Fatal("the current database was not disabled, or Use Database is a toggle")
 			}
 		})
 	}
@@ -190,16 +190,12 @@ func TestUseDatabaseMenuGuards(t *testing.T) {
 				if item.NoteWhen() {
 					t.Fatal("the connection-required explanation widens the database-scoped menu")
 				}
-				node.data.DBName = active.database
-				if !item.Checked() {
-					t.Fatal("the current database lost its checkmark")
-				}
 				s := tuikittest.NewScreen(100, 4)
 				menu := controls.ContextMenu{}
 				menu.Show(0, 0, []controls.MenuItem{item})
 				menu.DrawOverlay(s)
-				if _, _, found := s.Find(controls.MenuTick); !found {
-					t.Fatalf("disabled current database has no checkmark:\n%s", s.Snapshot())
+				if x, _, found := s.Find("Use Database"); !found || x != 2 {
+					t.Fatalf("Use Database label is missing or indented:\n%s", s.Snapshot())
 				}
 				top := strings.Split(s.Snapshot(), "\n")[0]
 				if len([]rune(strings.TrimRight(top, " "))) > 32 {

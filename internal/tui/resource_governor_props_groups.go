@@ -9,6 +9,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // resource_governor_props_groups.go is Resource Governor Properties > Workload
@@ -383,6 +384,11 @@ func newRGGroupDetail(fractional, tempdb bool, movable, externalNames []string) 
 	tempdbPctRow.SetValidate(rgFloatValidator(0, 100, false, true))
 	tempdbMBRow := propsheet.Text("Tempdb data limit (MB)", "", 14)
 	tempdbMBRow.SetValidate(rgFloatValidator(0, 1e15, false, true))
+	// The decimal rows are Text, not Int: take only what a decimal can hold (the
+	// validator still checks range), right-aligned with the Int rows' digits.
+	for _, r := range []*propsheet.TextRow{grantRow, tempdbPctRow, tempdbMBRow} {
+		r.SetInputKind(widgets.InputDecimal)
+	}
 	textRows := []*propsheet.TextRow{grantRow, cpuRow, timeoutRow, dopRow, requestsRow}
 	if tempdb {
 		textRows = append(textRows, tempdbPctRow, tempdbMBRow)
