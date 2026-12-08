@@ -4,6 +4,76 @@ All notable changes to goSSMS are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); detailed
 entries start with v0.0.2 onward.
 
+## [1.0.1] - 2026-12-08
+
+Object Explorer Details grows up: Tables and Views get composite panels,
+procedures, functions and triggers show their SQL definition, and the Midnight
+Commander look is reworked. Activity Monitor gains a Fabric Data Warehouse
+dashboard and a shared header. The command line and write-safety checks get
+another hardening pass, and `.sql` files open on startup. Built on gosmo
+v0.6.0 and tuikit v0.2.1.
+
+### Added
+
+- **Fabric Data Warehouse Activity Monitor**: warehouse-scoped Query Insights
+  with fixed history buckets, peak-preserving display, cancellable polling and
+  source-aware details, kept apart from the native monitor code
+  (`internal/fabricdw`, `internal/tui/fabricdw`).
+- **Table and View Details**: composite panels with native or Fabric table
+  metrics, or a wide read-only View definition, above embedded grids for
+  columns, indexes, triggers and statistics. They reuse the folder loaders,
+  sorting, navigation and cache; the parent row is hidden in embedded grids and
+  a View's selector is hidden when only one folder is available.
+- **Module definitions**: selecting a procedure, any function (including
+  external ones) or a DML, database or server trigger shows its stored
+  definition full-panel, read-only, with syntax highlighting. Errors and an
+  unavailable definition appear as SQL comments. Rules, Defaults and Views are
+  unchanged.
+- **Open `.sql` files on startup**: `gossms script.sql`; on Linux the desktop
+  launcher and `.sql` file association open files in goSSMS.
+- **Statistics dialog**: `AUTO_DROP` and `PERSIST_SAMPLE_PERCENT`.
+- **Microsoft Store**: submission workflow (`msstore.yml`, called by
+  `release.yml`), store listing text and a privacy policy
+  (`docs/privacy.md`).
+- **Midnight Commander presentation** (MC and MC Retro): connected branches
+  with three-column levels, icon-free `/ Profile (server)` roots, slash-prefixed
+  fixed folders, parent `/..` row in Details, richer Databases listings,
+  and a `(Stopped)` cue for event sessions.
+- IntelliSense for Fabric Query Insights schema and views.
+
+### Fixed
+
+- Text matching ignores trailing spaces, consistent with the server.
+- Case-sensitive servers: database names and aliases differing only in case
+  are told apart by the write-safety checks; `strings.EqualFold` is banned
+  for SQL names by a test.
+- Write safety refuses when a foreign key references a table the login cannot
+  see, and guards edge constraints and cascading actions.
+- CLR user-defined type columns no longer panic and report a clear error.
+- Statement classification names triggers and service master keys correctly.
+- Azure SQL Database connection pools are handled per database.
+- Details: Tab from the last Table/View control returns focus to Object
+  Explorer; an unchanged F5 keeps a View definition's selection, caret and
+  scroll.
+- Activity Monitor: one connection identity (saved profile, short Azure or
+  Fabric host, correct engine label) across native and Fabric monitors;
+  Refresh is a single header button with the first successful timestamp and
+  keeps paused history.
+- Fabric pin time: callout and readout show the same bucket time.
+- Replication Monitor and XEvent Profiler share the header and no longer
+  advance the timestamp or restart reads after a disconnect or close.
+- Plan tree uses the shared marker-free prefix rendering.
+
+### Changed
+
+- Built on `gosmo` v0.6.0 and `tuikit` v0.2.1.
+- Activity Monitor and Details share panel-title captions, active/inactive
+  styling and a compact Refresh button.
+- Activity Monitor header and Sample layout are aligned across native and
+  Fabric monitors.
+- Many new regression tests for Details, Activity Monitor sources and the
+  Fabric reader.
+
 ## [1.0.0] - 2026-12-01
 
 The first stable release. Object Explorer learns which database a query tab

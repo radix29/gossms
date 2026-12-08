@@ -1,4 +1,14 @@
-- add windows store installation? 
+- rework options dialog
+  - add tree style: [+] , lines regardless of the theme
+  - change the icon style to combobox
+  - rearange the options to look good, maybe grouping?
+
+- compact readme in libraries
+
+- gokit library: 
+  - check existing functionality and compare with the built in gossms
+  - update and release first gokit version
+  - reaplce usage in gossms
 
 Results:
 -	Geo/GIS data?
@@ -17,14 +27,6 @@ keyboard shortcuts for mac (platform dependednt)?
 sp_blitz & index with reference built in
 
 
-
---- future plans ---------------------------------------------------
-
-- continue improving TUI
-- add agentic operation (command line parameters for agent, output as text, all reasonable functionality. documentation for agents on how to use)
-- add GUI using gogui library (cross platform, no dependecies, same look and feel (macOS inspired))
-
-all this will be developed and maintained in parallel
 
 --- bugs and optimizations ---------------------------------------------
 
@@ -56,15 +58,15 @@ Watch upstream (unreleased)
 check for go.mod updates
 commit before both projects
 
-prepare gosmo for release v0.5.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare gosmo for release v0.6.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 
-prepare tuikit for release v0.2.0 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare tuikit for release v0.2.1 not gossms. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 
 fix go.mod before, reference the new :
 
-prepare gossms for release v1.0.0. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
+prepare gossms for release v1.0.1. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 make the text in the RELEASE.md shorter and conciser. the long explanation is in CHANGELOG.md
 update the docs/dicord.md file for this release. it should be below 2000 characters.
