@@ -194,12 +194,31 @@ func TestObjectDetailsEmbeddedChildNeverShowsParentRow(t *testing.T) {
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 	custom := theme.Default
 	custom.GridShowParentRow = true
+	custom.GridHeaderJunctionRune = '+'
 	for name, palette := range map[string]theme.Palette{
 		"default": theme.Default, "retro": theme.MCRetro, "custom": custom,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(palette)
 			b := child.grid.Bounds()
+			screen := core.NewBuffer(100, 35)
+			browser.Draw(screen)
+			vertical, junction := "|", "┼"
+			switch name {
+			case "retro":
+				vertical, junction = "│", "┼"
+			case "custom":
+				junction = "+"
+			}
+			for x := b.X; x < b.Right(); x++ {
+				want := "─"
+				if header, _, _ := screen.Get(x, b.Y); header == vertical && junction != "" {
+					want = junction
+				}
+				if got, _, _ := screen.Get(x, b.Y+1); got != want {
+					t.Errorf("embedded Columns header line at (%d,%d) = %q, want %q", x, b.Y+1, got, want)
+				}
+			}
 			if child.grid.ParentRowAt(b.X+1, b.Y+1) {
 				t.Fatal("embedded child exposed a parent row")
 			}

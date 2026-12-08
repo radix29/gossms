@@ -93,6 +93,14 @@ which owns them; the entries here say how goSSMS applies them.
   cells drawn with no background (chart gutters) otherwise keep the old ground.
   Grid/property-viewer column bars use `core.GridVerticalSeparatorRune()`, which
   reads the live palette and falls back to ASCII for unset or invalid glyphs.
+  Query result grids and Details read `ShowGridTrailingSeparator` at draw time;
+  Details also reads `ShowGridLeadingSeparator`. MC Retro sets both false;
+  the other built-ins keep both true. Query results retain their row-number
+  gutter's bar. `GridHeaderJunctionRune` joins column bars to the horizontal
+  line below headings: all built-ins use `┼`; zero or invalid glyphs keep the
+  plain line in custom palettes. Parent navigation rows remain unchanged.
+  Intercell bars and MC Retro's `│`
+  remain palette-owned. Widths, resize handles and copied data are unchanged.
   Current-line shading uses `StyleEditorCurrentLine`; inactive grid selections
   use `StyleGridInactiveSelected`. Their separate background roles inherit
   `GridRowAlt` only when unset; never read that row colour directly for highlights.

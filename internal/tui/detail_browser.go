@@ -125,6 +125,8 @@ type detailResult struct {
 func NewDetailBrowser(title string) *DetailBrowser {
 	grid := controls.NewDataGrid()
 	grid.SetCellCursor(true)
+	grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
+	grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 	// Numeric columns right-align; re-derived as backfilled cells land, since
 	// that runs RefreshColumnWidths.
 	grid.SetAutoAlign(listAutoAlign)
@@ -550,6 +552,8 @@ func (db *DetailBrowser) Draw(s tcell.Screen) {
 		db.grid.RefreshColumnWidths()
 	}
 	if r := db.grid.Bounds(); r.W > 0 && r.H > 0 {
+		db.grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
+		db.grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 		db.grid.Draw(s)
 	}
 	if db.objectPane != nil {

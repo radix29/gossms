@@ -4,11 +4,93 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, embedded := range []bool{false, true} {
+		for _, cols := range [][]string{{"Name"}, {"Name", "Value"}} {
+			db := NewDetailBrowser("Details")
+			db.embedded = embedded
+			db.SetBounds(2, 1, 80, 10)
+			row := []string{"one", "first"}
+			db.grid.SetData(cols, [][]string{row[:len(cols)]})
+			parents := 0
+			db.grid.OnParentClick = func() { parents++ }
+			custom := theme.MCRetro
+			custom.ShowGridLeadingSeparator = true
+			custom.ShowGridTrailingSeparator = true
+			leadingOnly, trailingOnly := theme.Default, theme.Default
+			leadingOnly.ShowGridTrailingSeparator = false
+			trailingOnly.ShowGridLeadingSeparator = false
+			for _, tc := range []struct {
+				p                 theme.Palette
+				leading, trailing bool
+			}{
+				{theme.Default, true, true}, {theme.Light, true, true},
+				{theme.MC, true, true}, {theme.MCRetro, false, false},
+				{custom, true, true}, {leadingOnly, true, false},
+				{trailingOnly, false, true}, {theme.Default, true, true},
+			} {
+				palette := tc.p
+				theme.SetPalette(palette)
+				s := drawPane(db)
+				r := db.grid.Bounds()
+				sep := "|"
+				if palette.GridVerticalSeparatorRune != 0 {
+					sep = string(palette.GridVerticalSeparatorRune)
+				}
+				for _, y := range []int{r.Y, r.Y + 2} {
+					x := r.X
+					leading := " "
+					if tc.leading {
+						leading = sep
+					}
+					if got, _, _ := s.Get(x, y); got != leading {
+						t.Errorf("embedded=%v cols=%v: leading separator at (%d,%d) = %q, want %q", embedded, cols, x, y, got, leading)
+					}
+					for col := range cols {
+						x += db.grid.ColumnWidth(col)
+						want := sep
+						if col == len(cols)-1 && !tc.trailing {
+							want = " "
+						}
+						if got, _, _ := s.Get(x-1, y); got != want {
+							t.Errorf("embedded=%v cols=%v: separator at (%d,%d) = %q, want %q", embedded, cols, x-1, y, got, want)
+						}
+					}
+				}
+				if palette.GridShowParentRow {
+					leading := " "
+					if tc.leading {
+						leading = sep
+					}
+					if got, _, _ := s.Get(r.X, r.Y+1); got != leading {
+						t.Fatal("parent row did not follow the leading separator setting")
+					}
+					before := parents
+					db.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+					db.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+					if parents != before+1 {
+						t.Fatal("separator change broke parent navigation")
+					}
+					db.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+				}
+				db.grid.SetSelectedCell(0, 0)
+				if got := db.grid.SelectedCellsText(); got != "one" {
+					t.Errorf("separator changed the copied cell: %q", got)
+				}
+			}
+		}
+	}
+}
 
 // drawPane draws db and returns the screen.
 func drawPane(db *DetailBrowser) *tuikittest.Screen {
@@ -28,13 +110,13 @@ func TestListAutoAlignExemptsPropertyValue(t *testing.T) {
 	}
 }
 
-// On screen: the Tables list's figures end at their column's separator, the
+// On screen: the Tables list's figures right-align in their columns, the
 // names start at theirs, and a column of "…" placeholders turns right-aligned
 // once a backfill writes its figures in place.
 func TestDetailBrowserRightAlignsNumbersAfterBackfill(t *testing.T) {
 	db, _ := sortTestPane(t)
 	snap := drawPane(db).Snapshot()
-	for _, want := range []string{"    1,200|", "       35|", "1,000,000|", " dbo.beta "} {
+	for _, want := range []string{"    1,200|", "       35|", "1,000,000|", "|dbo.beta "} {
 		if !strings.Contains(snap, want) {
 			t.Errorf("screen lacks %q:\n%s", want, snap)
 		}
@@ -45,13 +127,16 @@ func TestDetailBrowserRightAlignsNumbersAfterBackfill(t *testing.T) {
 	db.currentNode = &explorerNode{label: "Tables", data: nodeData{Type: NodeTables, conn: &dbconn.ServerConn{}}}
 	rows := [][]string{{"dbo.a", "…"}, {"dbo.b", "…"}}
 	db.applyResult(&detailResult{cols: []string{"Name", "Row Count"}, rows: rows})
-	if snap := drawPane(db).Snapshot(); !strings.Contains(snap, "| …    ") {
-		t.Errorf("placeholders before the backfill should stay left:\n%s", snap)
+	s := drawPane(db)
+	if x, _, ok := s.Find("…"); !ok || x != db.grid.Bounds().X+db.grid.ColumnWidth(0)+1 {
+		t.Errorf("placeholders before the backfill should stay left:\n%s", s.Snapshot())
 	}
 	rows[0][1], rows[1][1] = "7", "1,234,567"
 	db.grid.RefreshColumnWidths()
-	if snap := drawPane(db).Snapshot(); !strings.Contains(snap, "        7|") {
-		t.Errorf("backfilled figures should right-align:\n%s", snap)
+	s = drawPane(db)
+	rightX := db.grid.Bounds().X + db.grid.ColumnWidth(0) + db.grid.ColumnWidth(1) - 2
+	if x, _, ok := s.Find("7"); !ok || x != rightX {
+		t.Errorf("backfilled figures should right-align:\n%s", s.Snapshot())
 	}
 }
 

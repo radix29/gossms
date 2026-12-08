@@ -2,12 +2,90 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
+	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestQueryResultSeparatorsFollowLivePalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	p := NewQueryPanel(newTestApp(), "Results")
+	p.resultsShown = true
+	p.SetBounds(0, 0, 60, 20)
+	p.results.SetData([]string{"first", "second", "last"}, [][]string{
+		{"a", "b", "c"}, {"d", "e", ""},
+	})
+	custom := theme.MCRetro
+	custom.ShowGridTrailingSeparator = true
+	custom.GridHeaderJunctionRune = '+'
+	for _, tc := range []struct {
+		name     string
+		p        theme.Palette
+		sep      rune
+		trailing bool
+		junction rune
+	}{
+		{"Dark", theme.Default, '|', true, '┼'}, {"Light", theme.Light, '|', true, '┼'},
+		{"MC", theme.MC, '|', true, '┼'}, {"MC Retro", theme.MCRetro, '│', false, '┼'},
+		{"custom junction", custom, '│', true, '+'}, {"back to Dark", theme.Default, '|', true, '┼'},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme.SetPalette(tc.p)
+			s := tuikittest.NewScreen(60, 20)
+			p.Draw(s)
+			lines := strings.Split(s.Snapshot(), "\n")
+			r := p.results.Bounds()
+			first := strings.IndexRune(lines[r.Y], tc.sep)
+			if first < 0 {
+				t.Fatal("missing separator before the first column")
+			}
+			for x := r.X; x < r.Right(); x++ {
+				want := "─"
+				if header, _, _ := s.Get(x, r.Y); header == string(tc.sep) && tc.junction != 0 {
+					want = string(tc.junction)
+				}
+				if got, _, _ := s.Get(x, r.Y+1); got != want {
+					t.Errorf("header line at (%d,%d) = %q, want %q", x, r.Y+1, got, want)
+				}
+			}
+			count := 3
+			last := " "
+			if tc.trailing {
+				count++
+				last = string(tc.sep)
+			}
+			for _, y := range []int{r.Y, r.Y + 2, r.Y + 3} {
+				if got := strings.Count(lines[y], string(tc.sep)); got != count {
+					t.Errorf("row %d has %d separators, want %d: %q", y, got, count, lines[y])
+				}
+				x := first
+				for col := range 3 {
+					if got, _, _ := s.Get(x, y); got != string(tc.sep) {
+						t.Errorf("missing leading separator for column %d at (%d,%d)", col, x, y)
+					}
+					x += p.results.ColumnWidth(col)
+				}
+				if got, _, _ := s.Get(x, y); got != last {
+					t.Errorf("trailing separator at (%d,%d) = %q, want %q", x, y, got, last)
+				}
+			}
+		})
+	}
+	p.results.SetSelectedCell(0, 0)
+	for _, key := range []tcell.Key{tcell.KeyRight, tcell.KeyRight, tcell.KeyDown} {
+		p.results.HandleKey(tcell.NewEventKey(key, "", tcell.ModShift))
+	}
+	if got := p.results.SelectedCellsText(); got != "a\tb\tc\nd\te\t" {
+		t.Errorf("grid decoration changed copied data: %q", got)
+	}
+}
 
 // TestResultColumnAlignsRightAlignsNumbersOnly: every numeric SQL Server type
 // right-aligns in the results grid; bit (left in SSMS), text, dates and binary
