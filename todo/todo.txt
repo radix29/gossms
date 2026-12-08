@@ -1,6 +1,4 @@
 
-
-- compact readme in libraries
 - execution plan: partial rendering
 
 - gokit library: 

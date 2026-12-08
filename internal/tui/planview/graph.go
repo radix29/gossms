@@ -104,7 +104,7 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	// the view under an older one.
 	vp := v.graphView()
 	pal := theme.Active()
-	// Edges run off the canvas, which scrolls a plane larger than its rect,
+	// Edges and tiles run off the canvas, which scrolls a plane larger than its rect,
 	// and core's DrawHLine/DrawVLine write exactly where told: they draw
 	// through a ClipScreen narrowed to the canvas. Wrapping s rather than
 	// narrowing it keeps a clip s already carries (a clamped dialog's), with
@@ -114,8 +114,10 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	for _, e := range v.graphSt.layout.edges {
 		v.drawEdge(edges, e, pal)
 	}
+	// Tiles share the edges' clip: one straddling the canvas edge draws its
+	// visible part rather than vanishing.
 	for _, t := range v.graphSt.layout.tiles {
-		v.drawTile(s, t, pal)
+		v.drawTile(edges, t, pal)
 	}
 	sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
 	sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
@@ -142,15 +144,16 @@ func (v *PlanView) drawEdge(s tcell.Screen, e edge, pal *theme.Palette) {
 	core.PutRune(s, x1, y1, '◄', style)
 }
 
-// drawTile renders one operator's card, only when fully within the viewport
-// (partial clipping isn't worth it for a fixed-size card).
+// drawTile renders one operator's card. s clips to the canvas
+// (drawGraphCanvas), so a tile straddling its edge draws the visible part; one
+// wholly outside is skipped.
 func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 	r := v.graphCanvasRect
 	screenRect := core.Rect{
 		X: r.X + t.rect.X - v.graphSt.vp.X, Y: r.Y + t.rect.Y - v.graphSt.vp.Y,
 		W: t.rect.W, H: t.rect.H,
 	}
-	if !rectFullyIn(r, screenRect) {
+	if !rectsOverlap(r, screenRect) {
 		return
 	}
 	selected := t.node.ID == v.selectedID
@@ -237,10 +240,9 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 	}
 }
 
-// rectFullyIn reports whether inner lies entirely within outer.
-func rectFullyIn(outer, inner core.Rect) bool {
-	return inner.X >= outer.X && inner.Y >= outer.Y &&
-		inner.Right() <= outer.Right() && inner.Bottom() <= outer.Bottom()
+// rectsOverlap reports whether a and b share at least one cell.
+func rectsOverlap(a, b core.Rect) bool {
+	return a.X < b.Right() && b.X < a.Right() && a.Y < b.Bottom() && b.Y < a.Bottom()
 }
 
 func absInt(a int) int {
