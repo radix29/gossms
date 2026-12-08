@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // internal/config can't import tuikit, so it carries its own copy of the
@@ -192,6 +194,8 @@ func optionsFocusName(d *OptionsDialog) string {
 	switch d.ring.Focused() {
 	case d.ddTheme:
 		return "theme"
+	case d.ddTreeStyle:
+		return "tree"
 	case d.ddIconStyle:
 		return "icons"
 	case d.ddSQLStyle:
@@ -236,7 +240,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	left, right := key{"Left", tcell.KeyLeft}, key{"Right", tcell.KeyRight}
 	enter, esc, f5 := key{"Enter", tcell.KeyEnter}, key{"Esc", tcell.KeyEscape}, key{"F5", tcell.KeyF5}
 	keys := []key{
-		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
+		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
 		backtab, right, left, left, tab, backtab, // the row: Tab off resets OK
 		up, up, down, down, f5, // Up/Down leave the row as Backtab/Tab; it swallows the rest
 		backtab, up, up, down, // fields: Up/Down move focus
@@ -256,7 +260,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	if !d.Visible() {
 		t.Fatalf("Escape on an open list closed the dialog")
 	}
-	const want = "theme Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
+	const want = "theme Tab>tree(true,false) Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
 		"Tab>intellisense(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
 		"Tab>neutralize(true,false) Tab>xecap(true,true) " +
 		"Tab>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
@@ -264,7 +268,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 		"Up>xecap(true,true) Up>neutralize(true,false) Down>xecap(true,true) Down>button0(true,false) " +
 		"F5>button0(true,false) Backtab>xecap(true,true) Up>neutralize(true,false) Up>fetchrows(true,true) " +
 		"Down>neutralize(true,false) Tab>xecap(true,true) Tab>button0(true,false) Tab>theme(true,false) " +
-		"Enter>theme(true,false) Down>theme(true,false) Esc>theme(true,false) Down>icons(true,false) " +
+		"Enter>theme(true,false) Down>theme(true,false) Esc>theme(true,false) Down>tree(true,false) " +
 		"Up>theme(true,false)"
 	if got := b.String(); got != want {
 		t.Errorf("keyboard walk:\n got %s\nwant %s", got, want)
@@ -333,6 +337,63 @@ func TestOptionsApplySwitchesColorTheme(t *testing.T) {
 	d.apply()
 	if a.cfg.Theme != config.ThemeMCRetro || theme.Active().Background != theme.MCRetro.Background {
 		t.Errorf("apply(mc - retro): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
+	}
+}
+
+// The Tree style dropdown follows the selected theme: each theme shows its own
+// style (lines for the mc themes, [+] otherwise, until changed), an edit sticks
+// to the theme it was made on, and OK saves every theme's and redraws the tree.
+func TestOptionsTreeStylePerTheme(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	scratchConfigHome(t)
+
+	a := newTestApp()
+	a.cfg.Theme = config.ThemeDark
+	d := withScreen(NewOptionsDialog(a), a.screen)
+	d.Show()
+	lines := slices.Index(config.AllTreeStyles(), config.TreeStyleLines)
+	plus := slices.Index(config.AllTreeStyles(), config.TreeStylePlus)
+	if got := d.ddTreeStyle.Selected(); got != plus {
+		t.Fatalf("Dark shows tree style %d, want [+]", got)
+	}
+	// A pick as a key or a click makes it: the selection, then OnChange.
+	pick := func(dd *widgets.DropDown, i int) {
+		dd.SetSelected(i)
+		dd.OnChange(i)
+	}
+	// Pick lines for Dark, then visit mc (its default, lines) and set it to [+].
+	pick(d.ddTreeStyle, lines)
+	if got := d.ddTreeStyle.Selected(); got != lines {
+		t.Fatalf("picking lines selected %d", got)
+	}
+	pick(d.ddTheme, 1) // Light
+	if got := d.ddTreeStyle.Selected(); got != plus {
+		t.Fatalf("Light shows %d, want [+]", got)
+	}
+	pick(d.ddTheme, 2) // mc
+	if got := d.ddTreeStyle.Selected(); got != lines {
+		t.Fatalf("mc shows %d, want lines", got)
+	}
+	pick(d.ddTreeStyle, plus)
+	pick(d.ddTheme, 0)
+	if got := d.ddTreeStyle.Selected(); got != lines {
+		t.Fatalf("back on Dark shows %d, want the lines picked for it", got)
+	}
+	d.apply()
+	savesInFlight.Wait()
+	if a.cfg.TreeStyleFor(config.ThemeDark) != config.TreeStyleLines ||
+		a.cfg.TreeStyleFor(config.ThemeMC) != config.TreeStylePlus ||
+		a.cfg.TreeStyleFor(config.ThemeLight) != config.TreeStylePlus ||
+		a.cfg.TreeStyleFor(config.ThemeMCRetro) != config.TreeStyleLines {
+		t.Fatalf("saved tree styles = %v", a.cfg.TreeStyles)
+	}
+	if !a.explorer.connectedBranches() {
+		t.Fatalf("Dark with lines: explorer not drawing connected branches")
+	}
+	a.cfg.Theme = config.ThemeMC
+	if a.explorer.connectedBranches() {
+		t.Fatalf("mc with [+]: explorer still drawing connected branches")
 	}
 }
 

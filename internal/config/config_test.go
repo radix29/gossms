@@ -1384,3 +1384,41 @@ func TestEndSaveOfAFailedJobKeepsTheChangesPending(t *testing.T) {
 		t.Errorf("on disk after the retry: %+v", got)
 	}
 }
+
+// Each theme has its own tree style: the mc themes default to lines, the rest
+// to [+]; a default is stored as no entry, and a saved one survives JSON.
+func TestTreeStylePerTheme(t *testing.T) {
+	c := new(Config)
+	for _, th := range AllColorThemes() {
+		want := TreeStylePlus
+		if th == ThemeMC || th == ThemeMCRetro {
+			want = TreeStyleLines
+		}
+		if got := c.TreeStyleFor(th); got != want {
+			t.Errorf("default for %v = %v, want %v", ColorThemeName(th), got, want)
+		}
+	}
+	c.SetTreeStyle(ThemeDark, TreeStyleLines)
+	c.SetTreeStyle(ThemeMC, TreeStylePlus)
+	c.SetTreeStyle(ThemeLight, TreeStylePlus) // its default: no entry
+	if len(c.TreeStyles) != 2 {
+		t.Fatalf("TreeStyles = %v, want only Dark and mc", c.TreeStyles)
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeConfig(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TreeStyleFor(ThemeDark) != TreeStyleLines || got.TreeStyleFor(ThemeMC) != TreeStylePlus ||
+		got.TreeStyleFor(ThemeLight) != TreeStylePlus || got.TreeStyleFor(ThemeMCRetro) != TreeStyleLines {
+		t.Errorf("after round trip %s: %v", data, got.TreeStyles)
+	}
+	c.SetTreeStyle(ThemeDark, TreeStylePlus)
+	c.SetTreeStyle(ThemeMC, TreeStyleLines)
+	if c.TreeStyles != nil {
+		t.Errorf("all defaults again, TreeStyles = %v, want nil", c.TreeStyles)
+	}
+}

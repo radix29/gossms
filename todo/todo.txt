@@ -1,7 +1,4 @@
-- rework options dialog
-  - add tree style: [+] , lines regardless of the theme
-  - change the icon style to combobox
-  - rearange the options to look good, maybe grouping?
+
 
 - compact readme in libraries
 - execution plan: partial rendering
