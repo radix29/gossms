@@ -1397,9 +1397,9 @@ lossless round trip with `data import`. Hence a switch,
   smallmoney) are exempt by declared type, so `-5` stays a number. NULL and
   the empty string are untouched. JSON and XML never change.
 - **TUI: on by default.** Export Results and Results To File produce a file
-  a person opens in a spreadsheet. Tools > Options > "Export: neutralize
-  spreadsheet formulas" turns it off (`config.ExportKeepFormulas`, inverted
-  so a missing key keeps it on).
+  a person opens in a spreadsheet. Tools > Options > Results > "Neutralize
+  spreadsheet formulas on export" turns it off (`config.ExportKeepFormulas`,
+  inverted so a missing key keeps it on).
 - **CLI: off by default.** `--csv-neutralize-formulas` turns it on. CLI csv
   feeds pipes and `data import`, where the bytes must round-trip exactly.
 - **Not done:** stripping the `'` on `data import` (it cannot tell a

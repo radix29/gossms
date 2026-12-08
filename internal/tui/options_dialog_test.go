@@ -190,10 +190,10 @@ func optionsFocusName(d *OptionsDialog) string {
 		return fmt.Sprintf("button%d", d.ring.BtnFocus)
 	}
 	switch d.ring.Focused() {
-	case d.rbIconStyle:
-		return "icons"
 	case d.ddTheme:
 		return "theme"
+	case d.ddIconStyle:
+		return "icons"
 	case d.ddSQLStyle:
 		return "sqlstyle"
 	case d.fMaxCellLen:
@@ -219,9 +219,9 @@ func optionsFocusName(d *OptionsDialog) string {
 // target. Pins the shared ring (dialogs.FieldRingKey, ButtonRowKey): Tab and
 // Backtab wrap through the button row as one stop, Right/Left walk the row,
 // Up/Down leave it as Backtab/Tab do, and leaving it resets OK; the focused
-// control gets Up/Down first (the radio box moves its selection, an open
-// dropdown its list) and Up/Down move focus when it declines, Escape on an
-// open list closes the list only, and every key is consumed.
+// control gets Up/Down first (an open dropdown moves in its list) and Up/Down
+// move focus when it declines, Escape on an open list closes the list only,
+// and every key is consumed.
 func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	a := newTestApp()
 	a.setScreen(tuikittest.NewScreen(100, 40))
@@ -236,12 +236,11 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	left, right := key{"Left", tcell.KeyLeft}, key{"Right", tcell.KeyRight}
 	enter, esc, f5 := key{"Enter", tcell.KeyEnter}, key{"Esc", tcell.KeyEscape}, key{"F5", tcell.KeyF5}
 	keys := []key{
-		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to icons
+		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
 		backtab, right, left, left, tab, backtab, // the row: Tab off resets OK
 		up, up, down, down, f5, // Up/Down leave the row as Backtab/Tab; it swallows the rest
 		backtab, up, up, down, // fields: Up/Down move focus
-		tab, tab, tab, // round to the radio box
-		down, down, down, down, // the radio box takes Down until its last item, then declines
+		tab, tab, tab, // round to the first dropdown
 		enter, down, esc, // an open list takes Down; Escape closes it only
 		down, up, // a closed dropdown declines Up/Down
 	}
@@ -257,16 +256,15 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	if !d.Visible() {
 		t.Fatalf("Escape on an open list closed the dialog")
 	}
-	const want = "icons Tab>theme(true,false) Tab>sqlstyle(true,false) Tab>cell(true,true) Tab>text(true,true) " +
-		"Tab>indent(true,true) Tab>xecap(true,true) Tab>fetchrows(true,true) Tab>intellisense(true,false) " +
-		"Tab>neutralize(true,false) " +
-		"Tab>button0(true,false) Tab>icons(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
-		"Left>button0(true,false) Left>button0(true,false) Tab>icons(true,false) Backtab>button0(true,false) " +
-		"Up>neutralize(true,false) Up>intellisense(true,false) Down>neutralize(true,false) Down>button0(true,false) " +
-		"F5>button0(true,false) Backtab>neutralize(true,false) Up>intellisense(true,false) Up>fetchrows(true,true) " +
-		"Down>intellisense(true,false) Tab>neutralize(true,false) Tab>button0(true,false) Tab>icons(true,false) " +
-		"Down>icons(true,false) Down>icons(true,false) Down>icons(true,false) Down>theme(true,false) " +
-		"Enter>theme(true,false) Down>theme(true,false) Esc>theme(true,false) Down>sqlstyle(true,false) " +
+	const want = "theme Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
+		"Tab>intellisense(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
+		"Tab>neutralize(true,false) Tab>xecap(true,true) " +
+		"Tab>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
+		"Left>button0(true,false) Left>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) " +
+		"Up>xecap(true,true) Up>neutralize(true,false) Down>xecap(true,true) Down>button0(true,false) " +
+		"F5>button0(true,false) Backtab>xecap(true,true) Up>neutralize(true,false) Up>fetchrows(true,true) " +
+		"Down>neutralize(true,false) Tab>xecap(true,true) Tab>button0(true,false) Tab>theme(true,false) " +
+		"Enter>theme(true,false) Down>theme(true,false) Esc>theme(true,false) Down>icons(true,false) " +
 		"Up>theme(true,false)"
 	if got := b.String(); got != want {
 		t.Errorf("keyboard walk:\n got %s\nwant %s", got, want)
@@ -280,12 +278,7 @@ func TestOptionsDialogPressFocusesTheControlUnderIt(t *testing.T) {
 	a.setScreen(tuikittest.NewScreen(100, 40))
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	// Draw's positions, which only Draw applies.
-	inner := d.InnerRect()
-	d.fMaxCellLen.SetBounds(inner.X+1, inner.Y+6)
-	d.fMaxTextLen.SetBounds(inner.X+1, inner.Y+8)
-	d.fIndentWidth.SetBounds(inner.X+1, inner.Y+10)
-	d.cbIntelliSense.SetBounds(inner.X+1, inner.Y+12)
+	// Show lays the controls out where Draw puts them.
 
 	press := func(x, y int) {
 		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
@@ -297,7 +290,8 @@ func TestOptionsDialogPressFocusesTheControlUnderIt(t *testing.T) {
 	}{
 		{"indent", d.fIndentWidth.InputX() + 1, d.fIndentWidth.Bounds().Y},
 		{"text", d.fMaxTextLen.InputX() + 1, d.fMaxTextLen.Bounds().Y},
-		{"intellisense", inner.X + 2, inner.Y + 12},
+		{"intellisense", d.cbIntelliSense.Bounds().X + 1, d.cbIntelliSense.Bounds().Y},
+		{"icons", d.ddIconStyle.Bounds().Right() - 3, d.ddIconStyle.Bounds().Y}, // the value box, not the label
 		{"cell", d.fMaxCellLen.InputX() + 1, d.fMaxCellLen.Bounds().Y},
 	} {
 		press(tc.x, tc.y)
@@ -386,8 +380,8 @@ func TestOptionsDialogOpenSQLStyleListTakesTheClick(t *testing.T) {
 	a.setScreen(s)
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	d.Draw(s) // positions the controls
-	x, y := d.ddSQLStyle.Bounds().X+1, d.InnerRect().Y+5
+	d.Draw(s)                                                        // positions the controls
+	x, y := d.ddSQLStyle.Bounds().Right()-6, d.ddSQLStyle.Bounds().Y // the value box, not the label
 	click := func(x, y int) {
 		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
 		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
@@ -396,7 +390,7 @@ func TestOptionsDialogOpenSQLStyleListTakesTheClick(t *testing.T) {
 	if !d.ddSQLStyle.OverlayActive() {
 		t.Fatal("a click on the SQL style dropdown did not open it")
 	}
-	click(x+1, y+2) // the second item, over the Max default cell length row
+	click(x+1, y+2) // the second item, over the IntelliSense checkbox row
 	if d.ddSQLStyle.OverlayActive() || d.ddSQLStyle.Selected() != 1 || optionsFocusName(d) != "sqlstyle" {
 		t.Errorf("after clicking item 2: open %v, selected %d, focus %s; want closed, 1, sqlstyle",
 			d.ddSQLStyle.OverlayActive(), d.ddSQLStyle.Selected(), optionsFocusName(d))

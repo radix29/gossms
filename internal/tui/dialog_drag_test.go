@@ -173,16 +173,15 @@ func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 // release outside the dialog (eaten by ConsumeOutsideClick) left it armed
 // and the field swallowed the next press.
 // newOptionsForDrag builds an Options dialog with fMaxCellLen laid out where
-// Draw puts it — inner.Y+6, five rows above the button row — so a drag from
-// the field down onto the buttons is the gesture the user can actually make.
+// Draw puts it (Show runs the layout), rows above the button row, so a drag
+// from the field down onto the buttons is the gesture the user can actually
+// make.
 func newOptionsForDrag(t *testing.T) *OptionsDialog {
 	t.Helper()
 	a := newTestApp()
 	a.setScreen(tuikittest.NewScreen(100, 40))
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	inner := d.InnerRect()
-	d.fMaxCellLen.SetBounds(inner.X+1, inner.Y+6)
 	d.fMaxCellLen.SetValue("2000")
 	return d
 }
@@ -195,10 +194,12 @@ func newOptionsForDrag(t *testing.T) *OptionsDialog {
 func TestOptionsDialogDragOutOfTheFieldKeepsExtending(t *testing.T) {
 	d := newOptionsForDrag(t)
 	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
-	// Past the right edge of the five-wide box and two rows down, over the
-	// IntelliSense checkbox, which would otherwise take the gesture out from
-	// under the drag.
-	if got := dragOutOf(t, d, d.fMaxCellLen, ix+8, y+2); got != "2000" {
+	// Two rows down, inside the fetch-rows box (the fields share one input
+	// column), which would otherwise take the gesture out from under the drag.
+	// The fields are right-aligned, so the press at ix+1 is in the blanks
+	// (anchor 0) and the value ends at the box's last column: the drag goes to
+	// the closing bracket, past it.
+	if got := dragOutOf(t, d, d.fMaxCellLen, ix+d.fMaxCellLen.Width()+1, y+2); got != "2000" {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "2000")
 	}
 	if d.ring.Focused() != d.fMaxCellLen {

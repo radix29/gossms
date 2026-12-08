@@ -4,6 +4,7 @@
   - rearange the options to look good, maybe grouping?
 
 - compact readme in libraries
+- execution plan: partial rendering
 
 - gokit library: 
   - check existing functionality and compare with the built in gossms

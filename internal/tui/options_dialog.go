@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
@@ -19,8 +20,8 @@ type OptionsDialog struct {
 	dialogs.ModalDialog
 	app *App
 
-	rbIconStyle    *widgets.RadioBox
 	ddTheme        *widgets.DropDown
+	ddIconStyle    *widgets.DropDown // config.AllIconStyles, in that order
 	ddSQLStyle     *widgets.DropDown // format.Styles(LangSQL), in registry order
 	fMaxCellLen    *widgets.InputField
 	fMaxTextLen    *widgets.InputField
@@ -30,9 +31,9 @@ type OptionsDialog struct {
 	cbIntelliSense *widgets.CheckBox
 	cbNeutralize   *widgets.CheckBox
 
-	// focusable is the Tab order, top to bottom; Tab/Backtab, hit-testing and the
-	// clipboard target derive from it, so a new control is one entry here plus its
-	// Draw position. ring is the focus ring over it and optionsButtons; its
+	// focusable is the Tab order, top to bottom as optionsLayout draws them;
+	// Tab/Backtab, hit-testing and the clipboard target derive from it, so a new
+	// control is one entry here plus its row in optionsLayout. ring is the focus ring over it and optionsButtons; its
 	// default button is OK (0), so Enter from a field applies.
 	focusable []focusable
 	ring      dialogs.FieldRing
@@ -41,37 +42,46 @@ type OptionsDialog struct {
 // NewOptionsDialog creates the Options dialog.
 func NewOptionsDialog(app *App) *OptionsDialog {
 	d := &OptionsDialog{app: app}
-	d.InitModal("Options", 60, 25)
-
-	styles := config.AllIconStyles()
-	labels := make([]string, len(styles))
-	for i, st := range styles {
-		labels[i] = config.IconStyleName(st)
-	}
-	d.rbIconStyle = widgets.NewRadioBox("Object Explorer Icons:", labels)
+	d.InitModal("Options", optionsWidth, optionsHeight)
 
 	themes := config.AllColorThemes()
 	themeLabels := make([]string, len(themes))
 	for i, t := range themes {
 		themeLabels[i] = config.ColorThemeName(t)
 	}
-	d.ddTheme = widgets.NewDropDown("", themeLabels, 20)
+	d.ddTheme = widgets.NewDropDown(optionsLabel("Color theme:"), themeLabels, optionsDropDownWidth)
+
+	styles := config.AllIconStyles()
+	iconLabels := make([]string, len(styles))
+	for i, st := range styles {
+		iconLabels[i] = config.IconStyleName(st)
+	}
+	d.ddIconStyle = widgets.NewDropDown(optionsLabel("Object Explorer icons:"), iconLabels, optionsDropDownWidth)
 
 	sqlStyles := format.Styles(format.LangSQL)
 	sqlStyleLabels := make([]string, len(sqlStyles))
 	for i, st := range sqlStyles {
 		sqlStyleLabels[i] = st.Name
 	}
-	d.ddSQLStyle = widgets.NewDropDown("", sqlStyleLabels, 20)
+	d.ddSQLStyle = widgets.NewDropDown(optionsLabel("SQL format style:"), sqlStyleLabels, optionsDropDownWidth)
 
-	d.fMaxCellLen = widgets.NewInputField("Max default cell length:", 5, false)
-	d.fMaxTextLen = widgets.NewInputField("Max characters per column (text):", 5, false)
-	d.fIndentWidth = widgets.NewInputField("Indent size (spaces):", 5, false)
-	d.fXECapacity = widgets.NewInputField("Extended Events viewer holds (events):", 9, false)
-	d.fMaxFetchRows = widgets.NewInputField("Max fetch rows (0 = unlimited):", 9, false)
-	d.cbIntelliSense = widgets.NewCheckBox("Enable IntelliSense (autocomplete) in Query editor")
-	d.cbNeutralize = widgets.NewCheckBox("Export: neutralize spreadsheet formulas")
-	d.focusable = []focusable{d.rbIconStyle, d.ddTheme, d.ddSQLStyle, d.fMaxCellLen, d.fMaxTextLen, d.fIndentWidth, d.fXECapacity, d.fMaxFetchRows, d.cbIntelliSense, d.cbNeutralize}
+	d.fIndentWidth = widgets.NewInputField(optionsLabel("Indent size (spaces):"), optionsFieldWidth, false)
+	d.cbIntelliSense = widgets.NewCheckBox("Enable IntelliSense (autocomplete)")
+	d.fMaxCellLen = widgets.NewInputField(optionsLabel("Max default cell length:"), optionsFieldWidth, false)
+	d.fMaxTextLen = widgets.NewInputField(optionsLabel("Max characters per column (text):"), optionsFieldWidth, false)
+	d.fMaxFetchRows = widgets.NewInputField(optionsLabel("Max fetch rows (0 = unlimited):"), optionsFieldWidth, false)
+	d.cbNeutralize = widgets.NewCheckBox("Neutralize spreadsheet formulas on export")
+	d.fXECapacity = widgets.NewInputField(optionsLabel("Viewer holds (events):"), optionsFieldWidth, false)
+	// Every field is a number: digits sit against the right bracket.
+	for _, f := range []*widgets.InputField{d.fIndentWidth, d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.fXECapacity} {
+		f.SetRightAligned(true)
+	}
+	d.focusable = []focusable{
+		d.ddTheme, d.ddIconStyle,
+		d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense,
+		d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize,
+		d.fXECapacity,
+	}
 	d.ring = dialogs.FieldRing{
 		Fields:  func() []focusable { return d.focusable },
 		Buttons: func() []string { return optionsButtons },
@@ -81,12 +91,12 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	return d
 }
 
-// Show opens the dialog with the icon-style radio box focused, pre-filling every
+// Show opens the dialog with the color theme focused, pre-filling every
 // control from the current config.
 func (d *OptionsDialog) Show() {
 	for i, st := range config.AllIconStyles() {
 		if st == d.app.cfg.IconStyle {
-			d.rbIconStyle.SetSelected(i)
+			d.ddIconStyle.SetSelected(i)
 			break
 		}
 	}
@@ -115,6 +125,65 @@ func (d *OptionsDialog) Show() {
 	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
 	d.ring.Reset()
 	d.ModalDialog.Show()
+	d.layout()
+}
+
+// The Options dialog's geometry. Every labelled control pads its label to
+// optionsLabelWidth, so the input boxes and dropdowns line up in one column.
+const (
+	optionsWidth         = 60
+	optionsHeight        = 24
+	optionsLabelWidth    = 33 // "Max characters per column (text):", the longest
+	optionsDropDownWidth = 16
+	optionsFieldWidth    = 9
+)
+
+// optionsLabel pads a control label to the shared label column.
+func optionsLabel(s string) string {
+	return s + strings.Repeat(" ", max(optionsLabelWidth-core.DisplayWidth(s), 0))
+}
+
+// optionsControl is what a section lays out and draws.
+type optionsControl interface {
+	SetBounds(x, y int)
+	Draw(s tcell.Screen)
+}
+
+// optionsSection is one titled group of controls.
+type optionsSection struct {
+	title    string
+	controls []optionsControl
+}
+
+// sections is the dialog's grouping, top to bottom; layout and Draw both walk
+// it, and its control order is the focusable order.
+func (d *OptionsDialog) sections() []optionsSection {
+	return []optionsSection{
+		{"Appearance", []optionsControl{d.ddTheme, d.ddIconStyle}},
+		{"Query Editor", []optionsControl{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense}},
+		{"Results", []optionsControl{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
+		{"Extended Events", []optionsControl{d.fXECapacity}},
+	}
+}
+
+// layout positions every control: a titled rule per section, its controls on
+// the rows below, indented two columns, and a blank row between sections.
+// Show runs it so hit-testing works before the first frame; Draw runs it every
+// frame, after a Relayout may have moved the dialog. It returns the rule rows.
+func (d *OptionsDialog) layout() []int {
+	inner := d.InnerRect()
+	y := inner.Y + 1
+	var rules []int
+	for _, sec := range d.sections() {
+		rules = append(rules, y)
+		y++
+		for _, c := range sec.controls {
+			c.SetBounds(inner.X+3, y)
+			y++
+		}
+		y++
+	}
+	return rules
 }
 
 // Draw renders the dialog.
@@ -124,35 +193,17 @@ func (d *OptionsDialog) Draw(s tcell.Screen) {
 	}
 	d.DrawBase(s)
 	inner := d.InnerRect()
-	d.rbIconStyle.SetBounds(inner.X+1, inner.Y+1)
-	d.rbIconStyle.Draw(s)
-	core.DrawText(s, inner.X+31, inner.Y+1, theme.StyleDialog(), "Color Theme:")
-	d.ddTheme.SetBounds(inner.X+31, inner.Y+2)
-	d.ddTheme.Draw(s)
-	core.DrawText(s, inner.X+31, inner.Y+4, theme.StyleDialog(), "SQL Format Style:")
-	d.ddSQLStyle.SetBounds(inner.X+31, inner.Y+5)
-	d.ddSQLStyle.Draw(s)
-
-	d.fMaxCellLen.SetBounds(inner.X+1, inner.Y+6)
-	d.fMaxCellLen.Draw(s)
-
-	d.fMaxTextLen.SetBounds(inner.X+1, inner.Y+8)
-	d.fMaxTextLen.Draw(s)
-
-	d.fIndentWidth.SetBounds(inner.X+1, inner.Y+10)
-	d.fIndentWidth.Draw(s)
-
-	d.fXECapacity.SetBounds(inner.X+1, inner.Y+12)
-	d.fXECapacity.Draw(s)
-
-	d.fMaxFetchRows.SetBounds(inner.X+1, inner.Y+14)
-	d.fMaxFetchRows.Draw(s)
-
-	d.cbIntelliSense.SetBounds(inner.X+1, inner.Y+16)
-	d.cbIntelliSense.Draw(s)
-
-	d.cbNeutralize.SetBounds(inner.X+1, inner.Y+18)
-	d.cbNeutralize.Draw(s)
+	ruleStyle, titleStyle := theme.StyleDialogLine(), theme.StyleDialogHighlight()
+	sections := d.sections()
+	for i, y := range d.layout() {
+		// The rule spans the inner width less a column each side, as the
+		// Connect dialog's section rules do.
+		core.DrawHLine(s, inner.X+1, y, inner.W-2, ruleStyle)
+		core.DrawText(s, inner.X+2, y, titleStyle, " "+sections[i].title+" ")
+		for _, c := range sections[i].controls {
+			c.Draw(s)
+		}
+	}
 
 	d.DrawSeparator(s)
 	activeIdx := -1
@@ -169,7 +220,7 @@ func (d *OptionsDialog) Draw(s tcell.Screen) {
 // the controls below them, so Draw paints them last, and HandleKey (as the
 // focused control) and dialogs.RingMouse offer them every event first.
 func (d *OptionsDialog) dropDowns() []*widgets.DropDown {
-	return []*widgets.DropDown{d.ddTheme, d.ddSQLStyle}
+	return []*widgets.DropDown{d.ddTheme, d.ddIconStyle, d.ddSQLStyle}
 }
 
 // openDropDown is the dropdown whose list is open, or nil.
@@ -228,7 +279,7 @@ type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 // property sheets (and the default new editors are seeded from) here.
 func (d *OptionsDialog) apply() {
 	styles := config.AllIconStyles()
-	if i := d.rbIconStyle.Selected(); i >= 0 && i < len(styles) {
+	if i := d.ddIconStyle.Selected(); i >= 0 && i < len(styles) {
 		d.app.cfg.IconStyle = styles[i]
 	}
 	if themes := config.AllColorThemes(); d.ddTheme.Selected() >= 0 && d.ddTheme.Selected() < len(themes) {
@@ -297,7 +348,7 @@ func (d *OptionsDialog) FocusClipboardTargetAt(x, y int) bool {
 }
 
 // FocusedClipboardTarget implements core.ClipboardHost: whichever input field
-// has focus. The radio box, checkbox and button row answer nil.
+// has focus. The dropdowns, checkboxes and button row answer nil.
 func (d *OptionsDialog) FocusedClipboardTarget() core.ClipboardTarget {
 	return d.ring.FocusedClipboardTarget()
 }
