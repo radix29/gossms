@@ -72,9 +72,10 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	d.fMaxFetchRows = widgets.NewInputField(optionsLabel("Max fetch rows (0 = unlimited):"), optionsFieldWidth, false)
 	d.cbNeutralize = widgets.NewCheckBox("Neutralize spreadsheet formulas on export")
 	d.fXECapacity = widgets.NewInputField(optionsLabel("Viewer holds (events):"), optionsFieldWidth, false)
-	// Every field is a number: digits sit against the right bracket.
+	// Every field is a non-negative whole number: digits only, which also sets
+	// them against the right bracket.
 	for _, f := range []*widgets.InputField{d.fIndentWidth, d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.fXECapacity} {
-		f.SetRightAligned(true)
+		f.SetInputKind(widgets.InputDigits)
 	}
 	d.focusable = []focusable{
 		d.ddTheme, d.ddIconStyle,

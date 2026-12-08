@@ -13,6 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // sequence_props.go is Sequence Properties: General (every ALTER SEQUENCE
@@ -74,11 +75,15 @@ func sequenceNumber(r *propsheet.TextRow) (*big.Int, bool) {
 	return new(big.Int).SetString(strings.TrimSpace(r.Value()), 10)
 }
 
-// sequenceValue validates one value row: a whole number within the range
+// sequenceValue filters one value row to digits and a leading minus (which
+// right-aligns it), and validates it: a whole number within the range
 // typeRange reports, the sequence's data type's. Values are carried as text end
 // to end, so a decimal(38, 0) sequence's whole range can be written. blank
 // allows an empty row (Restart with).
 func sequenceValue(r *propsheet.TextRow, blank bool, typeRange func() (lo, hi *big.Int, ok bool)) {
+	// Signed: every sequence type but tinyint can go negative. The kind also
+	// right-aligns the row, as Int rows are.
+	r.SetInputKind(widgets.InputInteger)
 	r.SetValidate(func(v string) error {
 		v = strings.TrimSpace(v)
 		if v == "" && blank {
