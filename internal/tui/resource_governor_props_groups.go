@@ -383,6 +383,10 @@ func newRGGroupDetail(fractional, tempdb bool, movable, externalNames []string) 
 	tempdbPctRow.SetValidate(rgFloatValidator(0, 100, false, true))
 	tempdbMBRow := propsheet.Text("Tempdb data limit (MB)", "", 14)
 	tempdbMBRow.SetValidate(rgFloatValidator(0, 1e15, false, true))
+	// The decimal rows are Text, not Int: align them with the Int rows' digits.
+	for _, r := range []*propsheet.TextRow{grantRow, tempdbPctRow, tempdbMBRow} {
+		r.SetRightAligned(true)
+	}
 	textRows := []*propsheet.TextRow{grantRow, cpuRow, timeoutRow, dopRow, requestsRow}
 	if tempdb {
 		textRows = append(textRows, tempdbPctRow, tempdbMBRow)
