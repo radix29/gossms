@@ -15,15 +15,40 @@ import (
 	"github.com/radix29/gosmo/gosmotest"
 )
 
+func TestFabricPoolReadsExactEventStates(t *testing.T) {
+	from := time.Date(2026, 12, 1, 11, 30, 0, 0, time.UTC)
+	change := from.Add(2*time.Minute + 17*time.Second)
+	unknown := from.Add(4*time.Minute + 11*time.Second)
+	idle := from.Add(7*time.Minute + 2*time.Second)
+	to := from.Add(15 * time.Minute)
+	sc, _ := fabricTestConn(t, gosmotest.Rows(
+		[]any{"SELECT", from.Add(-time.Hour), change, int64(4), int64(8), false},
+		[]any{"SELECT", change, unknown, int64(6), int64(8), false},
+		[]any{"SELECT", unknown, idle, nil, int64(8), false},
+		[]any{"SELECT", idle, to, int64(0), int64(8), false},
+	), gosmotest.Rows())
+	s, err := Read(t.Context(), sc, "dw", 5*time.Minute, 3)
+	if err != nil || s.PoolError != nil {
+		t.Fatalf("raw pool events must allow a prior state and non-bucket timestamps: %+v, %v", s, err)
+	}
+	p := s.Pools[0]
+	if len(p.Usage) != 4 || p.Usage[0] != 50 || p.Usage[1] != 75 ||
+		p.Used[0] != 4 || p.Used[1] != 6 || !p.Times[1].Equal(change) ||
+		!p.Times[0].Equal(from.Add(-time.Hour)) ||
+		!math.IsNaN(p.Used[2]) || !math.IsNaN(p.Usage[2]) || p.Used[3] != 0 || p.Usage[3] != 0 {
+		t.Fatalf("event values must not be summed or averaged into buckets: %+v", p)
+	}
+}
+
 func TestFabricSnapshotCohortsAndPoolRollups(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	w, _ := NewFabricWindow(now, 15*time.Minute, 2)
 	number := func(n float64) sql.NullFloat64 { return sql.NullFloat64{Float64: n, Valid: true} }
 	name := func(n string) sql.NullString { return sql.NullString{String: n, Valid: true} }
 	pools := []fabricPoolRow{
-		{name: name("SELECT"), at: w.From, samples: 3, valid: 2, used: number(8), available: number(12), cache: sql.NullBool{Bool: true, Valid: true}},
-		{name: name("NONSELECT"), at: w.From, samples: 1, valid: 1, used: number(12), available: number(8)},
-		{name: name("custom"), at: w.From, samples: 1, valid: 0},
+		{name: name("SELECT"), at: w.From, until: w.To, used: number(8), available: number(12), cache: sql.NullBool{Bool: true, Valid: true}},
+		{name: name("NONSELECT"), at: w.From, until: w.To, used: number(12), available: number(8)},
+		{name: name("custom"), at: w.From, until: w.To},
 	}
 	requests := []fabricRequestRow{
 		{pool: name("SELECT"), at: w.From, count: 2, cpuCount: 2, cpu: number(1800000), remoteCount: 1, remote: number(900), disk: number(1), memory: number(9), cacheMemory: number(9), cacheTotal: number(10)},
@@ -36,10 +61,10 @@ func TestFabricSnapshotCohortsAndPoolRollups(t *testing.T) {
 	if len(s.Pools) != 3 || s.Pools[1].Name != "NONSELECT" {
 		t.Fatalf("default NONSELECT pool duplicated or missing: %+v", s.Pools)
 	}
-	if !(math.Abs(s.Pools[0].Usage[0]-100*8.0/12) <= 1e-8) || s.Pools[1].Usage[0] != 100 || s.Pools[1].RawRatio[0] != 1.5 {
+	if !(math.Abs(s.Pools[0].Usage[0]-100*8.0/12) <= 1e-8) || s.Pools[1].Usage[0] != 150 {
 		t.Fatalf("ratios/cohorts %+v", s.Pools)
 	}
-	if !s.Pools[0].CacheVnodes[0] || !math.IsNaN(s.Pools[2].Usage[0]) || !math.IsNaN(s.Pools[0].Usage[1]) {
+	if !s.Pools[0].CacheVnodes[0] || !math.IsNaN(s.Pools[2].Usage[0]) || len(s.Pools[0].Usage) != 1 {
 		t.Fatal("lost cache flag or manufactured pool zeros")
 	}
 	cpu := map[string]float64{}
@@ -58,7 +83,7 @@ func TestFabricSnapshotCohortsAndPoolRollups(t *testing.T) {
 	if s.Remote[1] != 0 || !math.IsNaN(s.Cache[1]) {
 		t.Fatal("zero MB lost or zero-denominator cache invented")
 	}
-	for _, values := range [][]float64{s.Remote, s.Disk, s.Memory, s.Cache, s.Pools[0].Usage} {
+	for _, values := range [][]float64{s.Remote, s.Disk, s.Memory, s.Cache} {
 		if len(values) != len(s.Times) {
 			t.Fatal("short series")
 		}
@@ -68,41 +93,48 @@ func TestFabricSnapshotCohortsAndPoolRollups(t *testing.T) {
 	}
 }
 
-func TestFabricPoolUsageAccountsForObservedPoolSizeAndValidSamples(t *testing.T) {
+func TestFabricPoolUsageUsesEachObservedPoolLimit(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	w, _ := NewFabricWindow(now, 15*time.Minute, 1)
 	for _, tc := range []struct {
 		name            string
 		used, available float64
 		want            float64
-		mean            string
 	}{
-		{"large pool", 2, 512, .390625, "1 / 256"},
-		{"small pool", 2, 8, 25, "1 / 4"},
-		{"changed pool size", 5, 104, 100 * 5.0 / 104, "3 / 52"},
+		{"large pool", 2, 512, .390625},
+		{"small pool", 2, 8, 25},
+		{"changed pool size", 5, 104, 100 * 5.0 / 104},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := fabricSnapshot(w, now, "dw", []fabricPoolRow{{
-				name: sql.NullString{String: "SELECT", Valid: true}, at: w.From, samples: 100, valid: 2,
+				name: sql.NullString{String: "SELECT", Valid: true}, at: w.From, until: w.To,
 				used:      sql.NullFloat64{Float64: tc.used, Valid: true},
 				available: sql.NullFloat64{Float64: tc.available, Valid: true},
 			}}, nil, nil, nil)
 			if !(math.Abs(s.Pools[0].Usage[0]-tc.want) <= 1e-10) {
 				t.Fatalf("usage = %v, want %v", s.Pools[0].Usage[0], tc.want)
 			}
-			found := false
-			for _, d := range s.Details[0] {
-				if d.Group == "pool:SELECT" && d.Label == "SELECT mean vnodes / limit" {
-					found = true
-					if d.Value != tc.mean {
-						t.Fatalf("pool context = %q, want %q from valid observations only", d.Value, tc.mean)
-					}
-				}
-			}
-			if !found {
-				t.Fatal("pool percentage has no observed used/limit context")
-			}
 		})
+	}
+}
+
+func TestFabricVnodesUsedIsIndependentOfAvailableCapacity(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	w, _ := NewFabricWindow(now, 5*time.Minute, 3)
+	s := fabricSnapshot(w, now, "dw", []fabricPoolRow{
+		{name: sql.NullString{String: "SELECT", Valid: true}, at: w.From, until: w.From.Add(w.Interval),
+			used: sql.NullFloat64{Float64: 150, Valid: true}},
+		{name: sql.NullString{String: "SELECT", Valid: true}, at: w.From.Add(w.Interval), until: w.To,
+			used: sql.NullFloat64{Float64: 0, Valid: true}},
+	}, nil, nil, nil)
+	pool := s.Pools[0]
+	if len(pool.Used) != 2 || pool.Used[0] != 150 || pool.Used[1] != 0 {
+		t.Fatalf("absolute vnode history lost its event count or measured zero: %v", pool.Used)
+	}
+	for _, value := range pool.Usage {
+		if !math.IsNaN(value) {
+			t.Fatal("unknown available capacity invented utilization percentages")
+		}
 	}
 }
 
@@ -170,19 +202,91 @@ func TestFabricSnapshotDetailsUseRoundedDecimalNumbers(t *testing.T) {
 	}
 }
 
-func fabricTestConn(t *testing.T, pool, request gosmotest.Responder, capacity ...gosmotest.Responder) (*gosmo.Server, *gosmotest.Fake) {
+func fabricTestConn(t *testing.T, pool, request gosmotest.Responder, metadata ...gosmotest.Responder) (*gosmo.Server, *gosmotest.Fake) {
 	t.Helper()
 	f := gosmotest.New(t)
 	f.On("SELECT DB_NAME()", gosmotest.Rows([]any{"dw"}))
 	f.On("SELECT SYSUTCDATETIME(), DB_NAME()", gosmotest.Rows([]any{time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "dw"}))
-	metadata := gosmotest.Rows()
-	if len(capacity) > 0 {
-		metadata = capacity[0]
+	capacity, poolMetadata := gosmotest.Rows(), gosmotest.Rows()
+	if len(metadata) > 0 {
+		capacity = metadata[0]
 	}
-	f.On("SELECT TOP (1) current_workspace_capacity", metadata)
+	if len(metadata) > 1 {
+		poolMetadata = metadata[1]
+	}
+	f.On("WITH latest_pool_metadata AS", poolMetadata)
+	f.On("SELECT TOP (1) current_workspace_capacity", capacity)
 	f.On("FROM queryinsights.sql_pool_insights", pool)
 	f.On("FROM queryinsights.exec_requests_history", request)
 	return f.Server(), f
+}
+
+func TestFabricLatestPoolMetadataCannotDiscardHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rows gosmotest.Responder
+		want int
+	}{
+		{"reported", gosmotest.Rows(
+			[]any{"SELECT", false, float64(80)},
+			[]any{"custom", true, float64(25)},
+			[]any{"unknown", nil, nil},
+			[]any{"No pool", false, float64(0)}), 4},
+		{"empty", gosmotest.Rows(), 0},
+		{"denied", gosmotest.Fail(errors.New("metadata denied")), 0},
+		{"malformed", gosmotest.Rows([]any{"SELECT", true}), 0},
+		{"negative maximum", gosmotest.Rows([]any{"SELECT", false, float64(-1)}), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := gosmotest.Rows([]any{"SELECT", time.Date(2026, 12, 1, 11, 40, 0, 0, time.UTC),
+				time.Date(2026, 12, 1, 11, 45, 0, 0, time.UTC), float64(2), float64(4), false})
+			sc, fake := fabricTestConn(t, pool, gosmotest.Rows(), gosmotest.Rows([]any{"F64"}), tc.rows)
+			s, err := Read(t.Context(), sc, "dw", 5*time.Minute, 12)
+			if err != nil || s == nil || s.PoolError != nil || s.RequestError != nil {
+				t.Fatalf("latest metadata discarded readable history: %+v, %v", s, err)
+			}
+			if len(s.PoolMetadata) != tc.want || s.Pools[0].Usage[0] != 50 ||
+				s.Pools[0].Used[0] != 2 || s.WorkspaceCapacity != "F64" {
+				t.Fatalf("incorrect metadata or altered history: %+v", s)
+			}
+			if tc.name == "reported" {
+				first, second := s.PoolMetadata["SELECT"], s.PoolMetadata["custom"]
+				if first.OptimizedForReads == nil ||
+					*first.OptimizedForReads || first.MaxResourcePercentage == nil || *first.MaxResourcePercentage != 80 ||
+					second.OptimizedForReads == nil ||
+					!*second.OptimizedForReads || second.MaxResourcePercentage == nil || *second.MaxResourcePercentage != 25 {
+					t.Fatal("latest metadata crossed pools or lost measured false values")
+				}
+				missing := s.PoolMetadata["unknown"]
+				if missing.OptimizedForReads != nil || missing.MaxResourcePercentage != nil {
+					t.Fatal("NULL metadata became measured false or zero")
+				}
+				unassigned := s.PoolMetadata["No pool"]
+				if unassigned.MaxResourcePercentage == nil || *unassigned.MaxResourcePercentage != 0 {
+					t.Fatal("canonical No pool metadata lost its measured zero maximum")
+				}
+			}
+			if tc.name == "negative maximum" && s.PoolMetadata["SELECT"].MaxResourcePercentage != nil {
+				t.Fatal("negative maximum usage became a valid percentage")
+			}
+			reads := 0
+			for _, q := range fake.Queries() {
+				if q.Text == fabricPoolMetadataSQL {
+					reads++
+					if len(q.Args) != 0 || !strings.Contains(q.Text, "PARTITION BY COALESCE(NULLIF(sql_pool_name, ''), 'No pool')") ||
+						!strings.Contains(q.Text, "ORDER BY [timestamp] DESC") {
+						t.Fatal("latest metadata must be per pool and independent of history bounds")
+					}
+					if _, ok := q.Ctx.Deadline(); !ok {
+						t.Fatal("latest metadata read is unbounded")
+					}
+				}
+			}
+			if reads != 1 || sc.DB().Stats().InUse != 0 {
+				t.Fatal("latest metadata was not read exactly once or leaked the connection")
+			}
+		})
+	}
 }
 
 func TestFabricCapacityIsLatestMetadataAndCannotDiscardHistory(t *testing.T) {
@@ -200,14 +304,14 @@ func TestFabricCapacityIsLatestMetadataAndCannotDiscardHistory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := gosmotest.Rows([]any{"SELECT", time.Date(2026, 12, 1, 11, 40, 0, 0, time.UTC),
-				int64(1), int64(1), float64(2), float64(4), false})
+				time.Date(2026, 12, 1, 11, 45, 0, 0, time.UTC), float64(2), float64(4), false})
 			sc, f := fabricTestConn(t, pool, gosmotest.Rows(), tc.rows)
 			s, err := Read(context.Background(), sc, "dw", 5*time.Minute, 12)
 			if err != nil || s == nil {
 				t.Fatalf("capacity metadata discarded source history: %v", err)
 			}
 			if s.WorkspaceCapacity != tc.want ||
-				s.PoolError != nil || s.RequestError != nil || len(s.Times) != 12 || s.Pools[0].Usage[11] != 50 {
+				s.PoolError != nil || s.RequestError != nil || len(s.Times) != 12 || s.Pools[0].Usage[0] != 50 {
 				t.Fatalf("want capacity %q, got %q; pool=%v request=%v buckets=%d",
 					tc.want, s.WorkspaceCapacity, s.PoolError, s.RequestError, len(s.Times))
 			}
@@ -340,7 +444,7 @@ func TestFabricActivityIndependentSourcesAndBoundParameters(t *testing.T) {
 			if (s.PoolError != nil) != tc.poolErr || (s.RequestError != nil) != tc.requestErr {
 				t.Fatal("lost independent status")
 			}
-			if len(s.Times) != 15 || !math.IsNaN(s.Remote[0]) || !math.IsNaN(s.Pools[0].Usage[0]) || !math.IsNaN(s.CPU[0].Values[0]) {
+			if len(s.Times) != 15 || !math.IsNaN(s.Remote[0]) || len(s.Pools[0].Usage) != 0 || !math.IsNaN(s.CPU[0].Values[0]) {
 				t.Fatal("empty/failed data became zero")
 			}
 			reads := 0
@@ -398,15 +502,15 @@ func TestFabricActivityRejectsMixedOrMissingRequestIdentity(t *testing.T) {
 	}
 }
 
-func TestFabricActivityReadsTypedAggregatesAndRejectsBadBuckets(t *testing.T) {
+func TestFabricActivityReadsTypedEventsAndRejectsBadPeriods(t *testing.T) {
 	bucket := time.Date(2026, 12, 1, 11, 44, 0, 0, time.UTC)
-	for _, badBucket := range []bool{false, true} {
-		at := bucket
-		if badBucket {
-			at = at.Add(time.Second)
+	for _, badPeriod := range []bool{false, true} {
+		at, until := bucket.Add(time.Second), bucket.Add(time.Minute)
+		if badPeriod {
+			until = at
 		}
 		sc, _ := fabricTestConn(t,
-			gosmotest.Rows([]any{"SELECT", at, int64(3), int64(2), int64(8), int64(12), int64(1)}),
+			gosmotest.Rows([]any{"SELECT", at, until, int64(8), int64(12), int64(1)}),
 			gosmotest.Rows([]any{"dw", nil, bucket, int64(1), int64(0), int64(0), int64(0), int64(1), int64(0), float64(600000), nil, nil, nil, nil, nil}))
 		s, err := Read(context.Background(), sc, "dw", time.Minute, 1)
 		if err != nil {
@@ -415,11 +519,12 @@ func TestFabricActivityReadsTypedAggregatesAndRejectsBadBuckets(t *testing.T) {
 		if s.CPU[0].Name != "No pool" || s.CPU[0].Values[0] != 10 || !math.IsNaN(s.Remote[0]) || !math.IsNaN(s.Cache[0]) {
 			t.Fatalf("typed nullable request: %+v", s)
 		}
-		if badBucket {
-			if s.PoolError == nil || !math.IsNaN(s.Pools[0].Usage[0]) {
-				t.Fatal("unaligned bucket accepted")
+		if badPeriod {
+			if s.PoolError == nil || len(s.Pools[0].Usage) != 0 {
+				t.Fatal("invalid event period accepted")
 			}
-		} else if s.PoolError != nil || !(math.Abs(s.Pools[0].Usage[0]-200.0/3) <= 1e-8) || !s.Pools[0].CacheVnodes[0] {
+		} else if s.PoolError != nil || !(math.Abs(s.Pools[0].Usage[0]-200.0/3) <= 1e-8) ||
+			!s.Pools[0].CacheVnodes[0] || s.Pools[0].Used[0] != 8 || !s.Pools[0].Times[0].Equal(at) {
 			t.Fatalf("typed pool row: %+v", s.Pools[0])
 		}
 		if sc.DB().Stats().InUse != 0 {
@@ -457,18 +562,19 @@ func TestFabricActivityUsesSlidingOriginAndRejectsCalendarBuckets(t *testing.T) 
 		poolError, requestError bool
 	}{
 		{"sliding origins", 0, 0, false, false},
-		{"calendar pool", 4 * time.Minute, 0, true, false},
+		{"non-bucket pool event", 4 * time.Minute, 0, false, false},
 		{"calendar request", 0, 4 * time.Minute, false, true},
 		{"end excluded", 30 * time.Minute, 0, true, false},
 		{"before window", 0, -30 * time.Minute, false, true},
-		{"fractional bucket", time.Second, 0, true, false},
+		{"sub-minute pool event", time.Second, 0, false, false},
+		{"state before window", -time.Hour, 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := gosmotest.New(t)
 			f.On("SELECT DB_NAME()", gosmotest.Rows([]any{"dw"}))
 			f.On("SELECT SYSUTCDATETIME(), DB_NAME()", gosmotest.Rows([]any{now, "dw"}))
 			f.On("FROM queryinsights.sql_pool_insights", gosmotest.Rows(
-				[]any{"SELECT", from.Add(tc.poolShift), int64(3), int64(2), int64(8), int64(12), int64(1)}))
+				[]any{"SELECT", from.Add(tc.poolShift), from.Add(30 * time.Minute), int64(8), int64(12), int64(1)}))
 			f.On("FROM queryinsights.exec_requests_history", gosmotest.Rows(
 				[]any{"dw", "SELECT", from.Add(15*time.Minute + tc.requestShift),
 					int64(1), int64(1), int64(0), int64(0), int64(1), int64(0),

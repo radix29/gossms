@@ -40,10 +40,52 @@ func (f *State) Times(chart string) []string {
 func (f *State) DisplayTime(chart string, index int) string {
 	s := f.Snapshot
 	indices := f.Buckets[chart]
-	if s == nil || index < 0 || index >= len(indices) || indices[index] >= len(s.Times) {
+	if s == nil || index < 0 || index >= len(indices) || indices[index] < 0 {
+		return ""
+	}
+	if pool := f.poolChart(chart); pool != nil {
+		if indices[index] < len(pool.Times) {
+			return pool.Times[indices[index]].UTC().Format(time.RFC3339Nano)
+		}
+		return ""
+	}
+	if indices[index] >= len(s.Times) {
 		return ""
 	}
 	return BucketTime(s.Times[indices[index]], s.Window.Interval)
+}
+
+func (f *State) PoolColumnTime(chart string, column int) time.Time {
+	pool, indices := f.poolChart(chart), f.Buckets[chart]
+	if pool == nil || len(f.Snapshot.Times) == 0 || column < 0 ||
+		column >= len(indices) || indices[column] < 0 {
+		return time.Time{}
+	}
+	end, _ := f.TimeAxis(len(indices))
+	at := FabricColumnTime(f.Snapshot.Times[0], end, column, len(indices))
+	// A short peak may end before the pixel does; pin its actual event period.
+	if next := indices[column] + 1; next < len(pool.Times) && !at.Before(pool.Times[next]) {
+		at = pool.Times[next].Add(-time.Nanosecond)
+	}
+	return at
+}
+
+func (f *State) poolChart(chart string) *fabricdata.FabricPool {
+	if f.Snapshot == nil {
+		return nil
+	}
+	name, pool := strings.CutSuffix(chart, " Pool Usage (%)")
+	if !pool {
+		name, pool = strings.CutSuffix(chart, " Pool Vnodes Used")
+	}
+	if pool {
+		for i := range f.Snapshot.Pools {
+			if f.Snapshot.Pools[i].Name == name {
+				return &f.Snapshot.Pools[i]
+			}
+		}
+	}
+	return nil
 }
 
 func (f *State) sourceIndex(at string) int {
@@ -56,6 +98,9 @@ func (f *State) sourceIndex(at string) int {
 }
 
 func (f *State) UTCSourceTime(at string) string {
+	if event, err := time.Parse(time.RFC3339Nano, at); err == nil {
+		return event.UTC().Format("01-06 15:04:05") + " (UTC)"
+	}
 	if i := f.sourceIndex(at); i >= 0 {
 		return f.Snapshot.Times[i].UTC().Format("01-06 15:04:05") + " (UTC)"
 	}
@@ -79,7 +124,8 @@ func (f *State) PinIndex(pin *charts.Pin, hits []charts.PlotHit, at string, time
 			continue
 		}
 		end, interval := f.TimeAxis(hit.Plot.W)
-		if interval <= 0 || end.Before(f.PinTime) {
+		if interval <= 0 || end.Before(f.PinTime) ||
+			(len(f.Snapshot.Times) > 0 && f.PinTime.Before(f.Snapshot.Times[0])) {
 			return -1
 		}
 		age := end.Sub(f.PinTime)
@@ -108,6 +154,36 @@ func (f *State) PinDetails(p *charts.Pin) {
 		return
 	}
 	s := f.Snapshot
+	if pool := f.poolChart(p.Chart); pool != nil {
+		i := slices.IndexFunc(pool.Times, func(at time.Time) bool {
+			return at.UTC().Format(time.RFC3339Nano) == p.Time
+		})
+		if i < 0 {
+			return
+		}
+		until, _ := f.TimeAxis(1)
+		if i+1 < len(pool.Times) {
+			until = pool.Times[i+1]
+		}
+		p.Caption = pool.Times[i].Local().Format("02 Jan 15:04")
+		for _, row := range []charts.ReadoutRow{
+			{Label: "Reported UTC", Value: pool.Times[i].UTC().Format(time.RFC3339Nano)},
+			{Label: "Held until UTC", Value: until.UTC().Format(time.RFC3339Nano)},
+			{Label: "Vnodes used", Value: fabricdata.FormatPoolNumber(pool.Used[i])},
+			{Label: "Vnodes available", Value: fabricdata.FormatPoolNumber(pool.Available[i])},
+			{Label: "Usage (%)", Value: fabricdata.FormatPoolNumber(pool.Usage[i])},
+			{Label: "Pool scope", Value: "Workspace; all warehouses and SQL endpoints"},
+			{Label: "Interpretation", Value: "Reported interval maximum held until the next event; not live CPU"},
+			{Label: "Query Insights lag", Value: "Latest 15 min excluded; later arrivals possible"},
+		} {
+			row.Color = theme.Active().TextDim
+			p.Rows = append(p.Rows, row)
+		}
+		if pool.CacheVnodes[i] {
+			p.Rows = append(p.Rows, charts.ReadoutRow{Label: "Cache-warm vnodes", Value: "Included; not pure active-query work", Color: theme.Active().TextDim})
+		}
+		return
+	}
 	i := f.sourceIndex(p.Time)
 	if i < 0 {
 		return
@@ -116,7 +192,7 @@ func (f *State) PinDetails(p *charts.Pin) {
 	if i >= len(s.Details) {
 		return
 	}
-	group := "pool:" + strings.TrimSuffix(p.Chart, " Pool Usage (%)")
+	group := ""
 	switch p.Chart {
 	case "CPU Allocation (est. CPU-s/s)":
 		group = "CPU"
@@ -135,14 +211,21 @@ func (f *State) PinDetails(p *charts.Pin) {
 
 func (f *State) DrawPin(s tcell.Screen, c *core.Buffer, pin *charts.Pin, viewport *core.Viewport, hits []charts.PlotHit) {
 	p := *pin
-	if i := f.sourceIndex(pin.Time); i >= 0 {
+	if event, err := time.Parse(time.RFC3339Nano, pin.Time); err == nil {
+		p.Time = event.Local().Format("15:04")
+	} else if i := f.sourceIndex(pin.Time); i >= 0 {
 		p.Time = f.Snapshot.Times[i].Local().Format("15:04")
 	}
 	for _, hit := range hits {
 		if hit.Title == p.Chart {
 			p.Rows = slices.Clone(p.Rows[:len(hit.Series)])
 			for i := range p.Rows {
-				p.Rows[i].Value = fabricdata.FormatFabricNumber(hit.Value(hit.Series[i], hit.Bucket(p.Col)))
+				value := hit.Value(hit.Series[i], hit.Bucket(p.Col))
+				if f.poolChart(p.Chart) != nil {
+					p.Rows[i].Value = fabricdata.FormatPoolNumber(value)
+				} else {
+					p.Rows[i].Value = fabricdata.FormatFabricNumber(value)
+				}
 			}
 			break
 		}

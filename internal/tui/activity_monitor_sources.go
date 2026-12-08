@@ -245,7 +245,11 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 		}
 		for i, series := range hit.Series {
 			value := hit.Value(series, hit.Bucket(p.Col))
-			rows[firstSeries+i].Value = fabricdata.FormatFabricNumber(value)
+			if am.tab == amTabFabricPools {
+				rows[firstSeries+i].Value = fabricdata.FormatPoolNumber(value)
+			} else {
+				rows[firstSeries+i].Value = fabricdata.FormatFabricNumber(value)
+			}
 		}
 		break
 	}
