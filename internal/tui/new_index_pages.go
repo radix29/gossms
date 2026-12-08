@@ -478,6 +478,7 @@ func (d *NewIndexDialog) spatialForm() *propsheet.Form {
 	rows = append(rows, propsheet.Section("Bounding box (geometry only)"))
 	for i, label := range nidxBoundingBoxLabels {
 		d.rows.boundingBox[i] = propsheet.Text(label, nidxBoundingBoxDefaults[i], 20)
+		d.rows.boundingBox[i].SetInputKind(widgets.InputDecimal) // right-aligned as Int rows are
 		rows = append(rows, d.rows.boundingBox[i])
 	}
 

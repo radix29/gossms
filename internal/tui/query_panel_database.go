@@ -21,8 +21,7 @@ func (p *QueryPanel) onExplorerConnection(sc *db.ServerConn) bool {
 }
 
 // activeDatabase reports whether the database name on Object Explorer's
-// connection sc is p's current database: the one row draws emphasized and Use
-// Database shows checked.
+// connection sc is p's current database: the one row draws emphasized.
 func activeDatabase(p *QueryPanel, sc *db.ServerConn, name string) bool {
 	return p.onExplorerConnection(sc) && p.database == name
 }
@@ -45,16 +44,14 @@ func (p *QueryPanel) canUseDatabase(sc *db.ServerConn, node *explorerNode) bool 
 }
 
 // useDatabaseMenuItem is a database node's Use Database context-menu item: it
-// switches the active query panel to node's database, checked while that is
-// already the panel's database.
+// switches the active query panel to node's database, disabled while that is
+// already the panel's database. It has no Checked mark: a toggle reserves a
+// mark column for every row of the menu, indenting the whole database menu.
 func (a *App) useDatabaseMenuItem(sc *db.ServerConn, node *explorerNode) controls.MenuItem {
 	return controls.MenuItem{
 		Label: "Use Database",
 		Enabled: func() bool {
 			return a.activeQueryPanel().canUseDatabase(sc, node)
-		},
-		Checked: func() bool {
-			return activeDatabase(a.activeQueryPanel(), sc, node.data.DBName)
 		},
 		Note: "Changing databases requires a new connection on this engine.",
 		NoteWhen: func() bool {

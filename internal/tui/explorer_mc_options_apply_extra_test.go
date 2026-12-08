@@ -27,7 +27,7 @@ func TestOptionsCancelKeepsClassicExplorerAndConfig(t *testing.T) {
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
 	d.ddTheme.SetSelected(2) // MC
-	d.rbIconStyle.SetSelected(1)
+	d.ddIconStyle.SetSelected(1)
 	d.doButton(1)
 
 	if a.cfg.Theme != config.ThemeDark || a.cfg.IconStyle != config.IconStylePortable {
@@ -71,7 +71,7 @@ func TestOptionsApplyMCKeepsSelectionAndAnchorAcrossIconStyles(t *testing.T) {
 		d := withScreen(NewOptionsDialog(a), a.screen)
 		d.Show()
 		d.ddTheme.SetSelected(3) // MC - retro
-		d.rbIconStyle.SetSelected(i)
+		d.ddIconStyle.SetSelected(i)
 		d.apply()
 
 		if a.cfg.Theme != config.ThemeMCRetro || a.cfg.IconStyle != style {

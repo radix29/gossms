@@ -182,6 +182,62 @@ func AllColorThemes() []ColorTheme {
 	return []ColorTheme{ThemeDark, ThemeLight, ThemeMC, ThemeMCRetro}
 }
 
+// TreeStyle is how Object Explorer draws its hierarchy.
+type TreeStyle int
+
+const (
+	// TreeStylePlus draws "[+]"/"[-]" expanders indented by depth.
+	TreeStylePlus TreeStyle = iota + 1
+	// TreeStyleLines draws mc-style connected branches ("├", "└").
+	TreeStyleLines
+)
+
+// TreeStyleName returns the Options dialog label for s.
+func TreeStyleName(s TreeStyle) string {
+	if s == TreeStyleLines {
+		return "lines"
+	}
+	return "[+]"
+}
+
+// AllTreeStyles returns the tree styles in Options-dialog order.
+func AllTreeStyles() []TreeStyle {
+	return []TreeStyle{TreeStylePlus, TreeStyleLines}
+}
+
+// DefaultTreeStyle is t's tree style when none is saved for it: lines for the
+// mc themes, [+] for the rest.
+func DefaultTreeStyle(t ColorTheme) TreeStyle {
+	if t == ThemeMC || t == ThemeMCRetro {
+		return TreeStyleLines
+	}
+	return TreeStylePlus
+}
+
+// TreeStyleFor returns the tree style saved for theme t, or its default.
+func (c *Config) TreeStyleFor(t ColorTheme) TreeStyle {
+	if s, ok := c.TreeStyles[t]; ok && (s == TreeStylePlus || s == TreeStyleLines) {
+		return s
+	}
+	return DefaultTreeStyle(t)
+}
+
+// SetTreeStyle saves s as theme t's tree style. Its default is stored as no
+// entry, so a theme left on its default follows a later change of default.
+func (c *Config) SetTreeStyle(t ColorTheme, s TreeStyle) {
+	if s == DefaultTreeStyle(t) {
+		delete(c.TreeStyles, t)
+		if len(c.TreeStyles) == 0 {
+			c.TreeStyles = nil
+		}
+		return
+	}
+	if c.TreeStyles == nil {
+		c.TreeStyles = make(map[ColorTheme]TreeStyle)
+	}
+	c.TreeStyles[t] = s
+}
+
 // Connection is one saved server connection. Password is plaintext in memory;
 // Load and Save encrypt at the JSON boundary (see secret.go).
 type Connection struct {
@@ -355,10 +411,13 @@ func (c *Connection) DisplayName() string {
 type Config struct {
 	// Connections is read freely but changed only through AddOrUpdate and
 	// RemoveConnection: Save replays the recorded operations, not this slice.
-	Connections   []Connection `json:"connections"`
-	IconStyle     IconStyle    `json:"icon_style"`
-	Theme         ColorTheme   `json:"theme"`
-	MaxCellLength int          `json:"max_cell_length"`
+	Connections []Connection `json:"connections"`
+	IconStyle   IconStyle    `json:"icon_style"`
+	Theme       ColorTheme   `json:"theme"`
+	// TreeStyles is Object Explorer's tree style per color theme; a theme with
+	// no entry uses DefaultTreeStyle. Read it through TreeStyleFor.
+	TreeStyles    map[ColorTheme]TreeStyle `json:"tree_styles,omitempty"`
+	MaxCellLength int                      `json:"max_cell_length"`
 	// MaxTextColumnLength is how many characters Results to Text shows per
 	// column. Zero or negative means DefaultMaxTextColumnLength.
 	MaxTextColumnLength int `json:"max_text_column_length"`

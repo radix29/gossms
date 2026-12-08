@@ -98,6 +98,7 @@ func pageSearchProperties(sc *db.ServerConn, dbName string, find func(context.Co
 			nameField := propsheet.Text("Property name", "", 30)
 			guidField := propsheet.Text("Property set GUID", "", 38)
 			intField := propsheet.Text("Property int ID", "", 10)
+			intField.SetInputKind(widgets.InputDigits)
 			descField := propsheet.Text("Description", "", 40)
 			for _, r := range []*propsheet.TextRow{nameField, guidField, intField, descField} {
 				r.SetDirtyTracked(false)
