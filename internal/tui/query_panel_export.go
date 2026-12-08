@@ -5,9 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/radix29/gossms/internal/export"
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/export"
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -44,7 +45,7 @@ func (s *csvSink) BeginTypedSet(columns, types []string, _ []bool) error {
 	if err := s.w.BeginSet(columns); err != nil {
 		return err
 	}
-	s.w.SetColumnTypes(types)
+	s.w.SetColumnKinds(sqltext.ExportKinds(types))
 	return nil
 }
 
@@ -220,7 +221,7 @@ func writeResultSet(path string, f export.Format, set query.ResultSet, rows expo
 	if err != nil {
 		return err
 	}
-	if err := export.WriteTable(st, f, set.Columns, set.ColumnTypes, rows, neutralizeFormulas); err != nil {
+	if err := export.WriteTable(st, f, set.Columns, sqltext.ExportKinds(set.ColumnTypes), rows, neutralizeFormulas); err != nil {
 		st.Abort()
 		return err
 	}

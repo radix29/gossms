@@ -4,17 +4,19 @@ import (
 	"encoding/json"
 	"unicode/utf8"
 
-	"github.com/radix29/gossms/internal/export"
+	"github.com/radix29/gokit/export"
+	"github.com/radix29/gossms/internal/sqltext"
 )
 
 // cellKind is how JSON writes a column's cells (export.Kind).
 type cellKind = export.Kind
 
 const (
-	kindString = export.KindString
-	kindNumber = export.KindNumber
-	kindBool   = export.KindBool
-	kindJSON   = export.KindJSON
+	kindString  = export.KindString
+	kindNumber  = export.KindNumber
+	kindDecimal = export.KindDecimal
+	kindBool    = export.KindBool
+	kindJSON    = export.KindJSON
 )
 
 // TypeJSON is the Type of a column whose cells are JSON documents (an
@@ -23,8 +25,8 @@ const (
 // invalid JSON. Text, markdown, csv and tsv show the document's text.
 const TypeJSON = "json"
 
-// kindOf is export.KindOf, which reads TypeJSON as kindJSON.
-func kindOf(t string) cellKind { return export.KindOf(t) }
+// kindOf is sqltext.ExportKind, which reads TypeJSON as kindJSON.
+func kindOf(t string) cellKind { return sqltext.ExportKind(t) }
 
 func kinds(cols []Column) []cellKind {
 	out := make([]cellKind, len(cols))

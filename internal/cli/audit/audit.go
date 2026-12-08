@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/config"
-	"github.com/radix29/gossms/internal/fileutil"
 )
 
 // FileName is the log's name in the configuration directory, beside

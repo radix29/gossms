@@ -168,10 +168,11 @@ of start latency. Delete the task and files after.
 `scripts/wintest.sh` runs `go test` there over ssh. An uncontended
 `fileutil.WithLock`+`WriteAtomic` costs ~22 ms, contended ~52 ms
 (`BenchmarkWithLock*`, i5-2500K), versus well under 1 ms on Linux — fsync, not
-a bug. `internal/fileutil`, `internal/config` and `internal/cli/audit` take
-10–45 s there and are the first to fail under full-suite load; rerun them
-alone (`scripts/wintest.sh test -count=3 ./internal/fileutil/
-./internal/config/ ./internal/cli/audit/`) before calling a failure real.
+a bug. `internal/config` and `internal/cli/audit` (and gokit's `fileutil`,
+whose own tests run in `~/go/gokit`) take 10–45 s there and are the first to
+fail under full-suite load; rerun them alone (`scripts/wintest.sh test
+-count=3 ./internal/config/ ./internal/cli/audit/`) before calling a failure
+real.
 `-race` cannot run there (no C compiler; `CGO_ENABLED=0`). Instrument
 `WithLock` with stats only: reading the lock file opens a handle without
 `FILE_SHARE_DELETE`, the holder's remove fails, and the probe manufactures

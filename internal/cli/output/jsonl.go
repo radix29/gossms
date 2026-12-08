@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/radix29/gossms/internal/export"
-	"github.com/radix29/gossms/internal/textutil"
+	"github.com/radix29/gokit/export"
+	"github.com/radix29/gokit/textutil"
 )
 
 // The keys of jsonl's two non-row lines. A column whose key would equal one is

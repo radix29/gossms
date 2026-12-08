@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/fileutil"
 )
 
 // Save writes the config. Passwords are AES-256-GCM encrypted and base64-encoded

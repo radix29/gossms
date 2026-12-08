@@ -16,12 +16,16 @@ GOOS-suffixed: the native clipboard, Win32 path included, is tuikit's
   `github.com/radix29/tuikit` (the author's TUI widget library, extracted from
   this repo; sibling `~/go/tuikit`),
   `github.com/radix29/gotuipic` (the author's image-to-terminal-art library,
-  sibling `~/go/gotuipic`, behind the result-grid picture viewer) and
+  sibling `~/go/gotuipic`, behind the result-grid picture viewer),
+  `github.com/radix29/gokit` (the author's standard-library-only helpers —
+  `fileutil`, `textenc`, `textutil`, `export`, and `format`'s JSON/XML half —
+  extracted from this repo; sibling `~/go/gokit`) and
   `github.com/gdamore/tcell/v3` (`go.mod` holds the version).
-- `go.mod`'s `replace … => ../gosmo` and `replace … => ../tuikit` are
+- `go.mod`'s `replace … => ../gosmo`, `../tuikit` and `../gokit` are
   deliberately **active** during development, so `HEAD` may depend on
-  untagged code in either. They are commented out only to tag a release,
-  against already-pushed tags of both (tuikit is released like gosmo).
+  untagged code in any of them. They are commented out only to tag a
+  release, against already-pushed tags of each (tuikit and gokit are
+  released like gosmo).
 - The version resolves from the git tag (`internal/version/version.go`) — never
   hand-edited.
 
@@ -42,7 +46,8 @@ Read the named section, only when the task touches it.
 | The command line (`internal/cli`, `gossms <command>`) | `docs/cli.md` |
 | Writing/running tests, or calling anything done | `docs/testing.md` |
 | tuikit (`~/go/tuikit`, any widget/dialog mechanics) | `~/go/tuikit/CLAUDE.md`, then its `README.md` § Design principles and `ARCHITECTURE.md` § Mouse gestures |
-| gosmo or tuikit changes / the `replace` directives | the `dev-with-local-gosmo` skill (covers tuikit too); `~/go/gosmo/CLAUDE.md` |
+| gosmo, tuikit or gokit changes / the `replace` directives | the `dev-with-local-gosmo` skill (covers tuikit and gokit too); `~/go/gosmo/CLAUDE.md` |
+| gokit (`~/go/gokit`: atomic writes, text decoding, export, JSON/XML format) | `~/go/gokit/CLAUDE.md` |
 | Known bugs, deferred scope, release blockers | `docs/open-threads.md` — check before reporting something as new |
 | Whether a question is already settled | `docs/decisions.md` — the "do not re-raise" record |
 
@@ -87,14 +92,14 @@ a pseudo-version from a checkout build) → `"(devel)"` (`go run`,
 driving the built binary. Read `docs/testing.md` before writing a test or
 calling a change done.
 
-## Changing gosmo or tuikit
+## Changing gosmo, tuikit or gokit
 
-Both are the author's libraries, not third-party dependencies: add what gossms
+All three are the author's libraries, not third-party dependencies: add what gossms
 needs there rather than working around it. Build and test inside the library
-first (`go test ./...` here no longer covers tuikit).
+first (`go test ./...` here no longer covers tuikit or gokit).
 
-**Never remove or narrow a gosmo or tuikit capability because gossms doesn't
-call it** — they have other users. Report unused library surface as "unused,
+**Never remove or narrow a gosmo, tuikit or gokit capability because gossms
+doesn't call it** — they have other users. Report unused library surface as "unused,
 kept deliberately", never as a deletion candidate (`~/go/gosmo/CLAUDE.md` §
 This is a library, not gossms's back end). Dead code inside gossms is ordinary
 cleanup.

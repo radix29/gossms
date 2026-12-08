@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/fileutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/fileutil"
 )
 
 // The monitor deadlocks options (D6). --since and --until are server log's

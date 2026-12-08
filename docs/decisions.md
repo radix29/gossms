@@ -1375,7 +1375,7 @@ it from the string 'NULL'.
 - **Export Results (grid menus, File menu):** CSV/TSV as Results To File
   (both neutralize formulas by default, § CSV/TSV formula neutralization);
   JSON `null` (int/float numbers (an integer beyond ±2^53−1 a string), bit true/false, decimal and money strings —
-  the command line's json rules, `export.KindOf`); XML an empty element with
+  the command line's json rules, `sqltext.ExportKind`); XML an empty element with
   `xsi:nil="true"`, FOR XML ELEMENTS XSINIL's shape, column names encoded as
   FOR XML encodes them (`Unit_x0020_Price`) and made unique like JSON keys.
   An xml column is escaped text, not nested markup, so the document is always
@@ -1393,8 +1393,8 @@ lossless round trip with `data import`. Hence a switch,
 
 - **What it does:** OWASP's rule. A text cell, header included, starting
   with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`.
-  Numeric columns (`export.KindOf`'s numbers plus decimal, numeric, money,
-  smallmoney) are exempt by declared type, so `-5` stays a number. NULL and
+  Numeric columns (`sqltext.ExportKind`'s KindNumber and KindDecimal: int,
+  float, decimal, numeric, money, smallmoney) are exempt by declared type, so `-5` stays a number. NULL and
   the empty string are untouched. JSON and XML never change.
 - **TUI: on by default.** Export Results and Results To File produce a file
   a person opens in a spreadsheet. Tools > Options > Results > "Neutralize

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/radix29/gossms/internal/export"
+	"github.com/radix29/gokit/export"
 )
 
 // feed streams sets into s as the executor would: BeginTypedSet, Row with a
@@ -330,7 +330,7 @@ func TestCells(t *testing.T) {
 		t.Errorf("clipMarker: %q %q %q", clipMarker(1), clipMarker(2), clipMarker(1234))
 	}
 	for typ, want := range map[string]cellKind{"int": kindNumber, "BIGINT": kindNumber, "float": kindNumber, "real": kindNumber,
-		"tinyint": kindNumber, "bit": kindBool, "decimal(18,2)": kindString, "money": kindString, "nvarchar(max)": kindString, "": kindString} {
+		"tinyint": kindNumber, "bit": kindBool, "decimal(18,2)": kindDecimal, "money": kindDecimal, "SMALLMONEY": kindDecimal, "nvarchar(max)": kindString, "": kindString} {
 		if got := kindOf(typ); got != want {
 			t.Errorf("kindOf(%q) = %v", typ, got)
 		}

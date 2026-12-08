@@ -220,15 +220,10 @@ gossms/
 │   ├── query/               # SSMS-style script executor: GO batches (split by internal/sqltext, the editor's own rule), result sets, message stream, plan capture
 │   │                        #   arena.go: chunk-packed cell storage for a retained result set; coltype.go: SSMS-style declared type names; cells.go: each type's cell text as SSMS's grid shows it; cellparse.go: the inverse for a bulk load — NewCellParser reads a cell's date/time and binary text (refusing fractional digits the column would round) and hands every value to gosmo's BulkColumn.Converter, which owns the range, scale, length and code-page checks
 │   │                        #   for the command line, structured halves of the messages (Message.SQL, Message.RowsAffected), TypedRowSink, WithStopOnError, WithoutSinkNotices
-│   ├── export/              # delimited result text (RecordWriter: CSV, TSV) with the settled NULL convention — the one writer behind Results To File and the command line's csv/tsv; RecordReader, its exact inverse, for import; JSONWriter/XMLWriter/WriteTable for the results grid's Export Results, and the JSON value/key rules (KindOf, ColumnKeys) the command line's json/jsonl share. Stdlib only
 │   ├── showplan/            # parses ShowPlanXML (estimated/actual) into a navigable operator tree; compare.go pairs two plans of one query (Compare Showplan); live.go merges per-thread query-profile rows into Live Query Statistics counters and progress. No TUI/DB deps
 │   ├── scripting/           # Script As without a screen: per object family (Family), the verbs it offers in SSMS order and each one's generator over gosmo's Scripter/ServerScripter (USE prefix except on a database, DefaultScriptOptions), the system-object and Azure refusals (Offered, AzureRefuses), Collect (a gosmo write under WithScript). Shared by Object Explorer's Script as and the command line's script commands, so both script an object alike. gosmo + stdlib only (TestNoTUIImports)
 │   ├── xevent/              # Extended Events viewer's event store: bounded ring, column registry, ring_buffer dedupe, the client-side filter expression, grouping and aggregation. No TUI/DB deps
-│   ├── format/              # Edit > Format Document's engine: Language (what a query panel's text is written in; picks its highlighter, and by extension only, never content), the per-language Style registry, the SQL Standard style (sql*.go: a layout pass over sqltext's tokens with a block/paren frame stack, not a parser; statements it has no rules for keep their line breaks), the JSON formatter (json.Indent, never Marshal), the XML raw-text re-indenter (tags, CDATA, comments emitted verbatim; never encoding/xml's Encoder) and the token-equivalence guard every result passes. Pure text, stdlib + internal/sqltext only
-│   ├── textenc/             # the one text-file decoder: Decode (encoding from a byte-order mark only — UTF-8, UTF-8 BOM, UTF-16LE/BE — and lossy: bytes it could not decode exactly), Encode (its inverse), SkipUTF8BOM for a stream. Behind File > Open/Save, the command line's --file (refuses lossy), data import and showplan's .sqlplan reader. Stdlib only
-│   ├── textutil/            # small string helpers several packages share: OneLine (each line break/tab → one space; the CLI text renderer) vs Collapse (whitespace runs → one space, trimmed; plan statement text, log grid cells), Breaks, AllDigits, Nullable (JSON null for ""). Stdlib only
-│   ├── fileutil/            # WriteAtomic: temp file + Sync + rename + syncDir, behind config.json, gossms.key, saved .sql scripts and the log export; WithLock: the lock file around config.json's and tracked_queries.json's read-merge-write
-│   │                        #   keeps an existing file's narrower mode (perm is a ceiling) and writes through a symlink, dangling or not
+│   ├── format/              # Edit > Format Document's engine: Language (what a query panel's text is written in; picks its highlighter, and by extension only, never content), the per-language Style registry, the SQL Standard style (sql*.go: a layout pass over sqltext's tokens with a block/paren frame stack, not a parser; statements it has no rules for keep their line breaks), JSON and XML delegated to gokit/format (whose Options, SyntaxError and ErrGuard it re-exports), and the SQL token-equivalence guard every SQL result passes. Pure text, stdlib + gokit + internal/sqltext only
 │   ├── version/             # gossms's own version metadata (mirrors gosmo/version); overridable via -ldflags -X; Fields is the one ordered list `gossms --version`, `gossms version` and Help > About print
 │   ├── cli/                 # the command line (`gossms <command> …`; contract: docs/cli.md): Main parses, dispatches, renders and maps the outcome to an exit code; tree.go is the command tree, help.go the generated help and the `agent guide` (its `-p` environment section runs `agent context`'s handler)/`agent schema`/`help -o json` dispatch. Never imports tui, tcell or a tuikit package — see § Why split this way
 │   │   ├── spec/                # the command tree as data: Command, Arg, Option, Class, Handler, Invocation. Parser, help, agent guide and agent schema read it — one source
@@ -270,7 +265,7 @@ gossms/
 │   │   │   ├── agent.go             # agent context: server, login, ceiling, databases (HAS_DBACCESS), the permissions the login lacks mapped to the commands they break (permissionNeeds), profiles; agent guide -p runs the same handler
 │   │   │   ├── write.go             # the shared write layer: --allow/--dry-run (writeOptions, the writing commands' own), gate (the command's Class vs --allow and the ceiling, BLOCKED before any dial), connectGated (gate + dial; the command then writes through gosmo directly), applyWrite (--dry-run under gosmo.WithScript → dryRun + verbatim tsql fields), writeError
 │   │   │   ├── query.go             # query classify/run/parse: readScriptInput (script, --param wrap, classification), the offline check, the mode-option refusal (refuseModeWords), the run (runScript, shared with plan actual), transactions, SQL errors → envelope
-│   │   │   ├── query_input.go       # the SQL input options every query command takes (--sql, --file, --sql-base64) and readSQL: exactly one source, a file or stdin bounded, UTF-8 or UTF-16 by its byte-order mark (internal/textenc; a lossy decode refused), the audit hash
+│   │   │   ├── query_input.go       # the SQL input options every query command takes (--sql, --file, --sql-base64) and readSQL: exactly one source, a file or stdin bounded, UTF-8 or UTF-16 by its byte-order mark (gokit/textenc; a lossy decode refused), the audit hash
 │   │   │   ├── plan.go              # plan estimated: query parse's shape under SHOWPLAN_XML (no --allow, mode options refused, no --param); plan actual: query run's runScript under STATISTICS XML with a counting sink (result_sets), STATISTICS XML in the script refused; the plan parsed by internal/showplan into summary sets (statements, operators ranked by Plan.Rank, missing_indexes, warnings), a preorder tree set or the verbatim XML; --plan-file as the TUI's Save Execution Plan As writes it
 │   │   │   ├── script.go            # script object / script db: a sys.objects type → internal/scripting family, --as checked against the family's verbs, the text as a verbatim field (internal/scripting over the resolved database's gosmo Server, its tests over gosmotest), --script-file as the TUI's Script As ▸ File... writes it; gosmo's ErrDefinitionHidden → exit 9, an encrypted module → 11
 │   │   │   ├── data.go              # data top / sample / count: the table or view resolved as object describe does, one SELECT composed (* or --columns matched to the catalog's columns, --where/--order-by spliced each ending at a line break) and checked as one read SELECT (safety.Classify, no ';', one batch; BLOCKED before connecting), run on a query session to the sink (top; sample = top ORDER BY NEWID()) or into a record (count); --approximate = the table's gosmo RowCount
@@ -281,7 +276,7 @@ gossms/
 │   │   │   └── param.go             # query run --param: name/type checked against closed forms, the script wrapped in sp_executesql
 │   │   └── output/              # the result envelope (Result), the error model and exit-code table (ExitCodes), the Sink (rows kept, streamed or sent to --out-file) and one renderer per --output format (text, json, jsonl, csv, tsv, markdown); the --max-output-bytes cap
 │   │
-│   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; standard library only
+│   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; kind.go's ExportKind, a SQL Server type's gokit export.Kind (Export Results, the command line's json/jsonl/csv/tsv); standard library + gokit only
 │   │
 │   └── tui/                  # goSSMS application layer (built on tuikit)
 │       ├── dashboard/            # Activity Monitor dashboard layout: draws a HistoryView/SampleView/TempDBView/InstanceView with tuikit/charts; no App, no connection
@@ -354,7 +349,7 @@ gossms/
 │       ├── permission_display.go # capabilitySet + knownDenied: what a page renders when a value could not be read (N/A, never 0)
 │       ├── permission_error.go   # names the right a refusal (classified by gosmo.ClassifyRefusal) wants, instead of the wrapped driver error
 │       ├── dialog_common.go      # the goSSMS-specific part of the hand-rolled dialogs: the Backup/Restore progress button and keyboard, the discard-changes confirmation (the generic focus-ring helpers are tuikit's dialogs/focus_ring.go)
-│       ├── text_encoding.go      # decodeTextFile/encodeTextFile — internal/textenc's BOM-detected encoding plus the file's own line endings, so File > Save writes back what File > Open read
+│       ├── text_encoding.go      # decodeTextFile/encodeTextFile — gokit/textenc's BOM-detected encoding plus the file's own line endings, so File > Save writes back what File > Open read
 │       ├── database_list.go      # the one rule for which databases a dropdown offers: all of them when the name is resolved later, only backup-able ones when acted on now
 │       ├── clipboard.go          # copy/cut/paste plumbing shared by editor and dialog text fields: target resolution (activeClipboardTarget) and the right-click menu; the traffic (newest-copy-wins, OSC 52 fallback, paste aimed once, bracketed paste) is tuikit's clipboard.Dispatcher, built by App.clip
 │       │
@@ -930,15 +925,16 @@ loading, since the host was never told the first load was superseded.
 `pending` map; its `stop`/`supersede` shadow `Cancel`/`Abandon` so a caller
 can't stop a run and leave its pending entry behind.
 
-## Developing against local gosmo and tuikit checkouts
+## Developing against local gosmo, tuikit and gokit checkouts
 
 The `dev-with-local-gosmo` skill and `CLAUDE.md` own this. In short: `go.mod`'s
-`replace github.com/radix29/gosmo => ../gosmo` and
-`replace github.com/radix29/tuikit => ../tuikit` are **active** in development
-and `require` is only a floor (tuikit's is a `v0.0.0-…` placeholder until its
+`replace github.com/radix29/gosmo => ../gosmo`,
+`replace github.com/radix29/tuikit => ../tuikit` and
+`replace github.com/radix29/gokit => ../gokit` are **active** in development
+and `require` is only a floor (gokit's is a `v0.0.0-…` placeholder until its
 first tag), so a clone without the siblings does not build, and odd behaviour
 may come from uncommitted or untagged library code (`git -C ../gosmo
-status`/`log`, likewise `../tuikit`). At release: tag and push each library,
+status`/`log`, likewise `../tuikit` and `../gokit`). At release: tag and push each library,
 bump its `require`, comment out its `replace`, build and test clean, then tag
 gossms.
 
@@ -951,6 +947,7 @@ Direct requires in `go.mod`:
 | [github.com/gdamore/tcell/v3](https://github.com/gdamore/tcell) | Terminal rendering, keyboard & mouse events |
 | [github.com/radix29/gosmo](https://github.com/radix29/gosmo) | SQL Server management objects |
 | [github.com/radix29/tuikit](https://github.com/radix29/tuikit) | Widgets, dialogs, layout, charts — the TUI library under `internal/tui`; sibling checkout via `replace`, as gosmo |
+| [github.com/radix29/gokit](https://github.com/radix29/gokit) | Standard-library-only helpers, sibling checkout via `replace`: `fileutil` (WriteAtomic, WithLock — config.json, gossms.key, tracked queries, saved scripts, the audit log), `textenc` (the one BOM-driven text decoder: File > Open/Save, `--file`, data import, .sqlplan), `textutil` (OneLine/Collapse/Visible, Nullable, AllDigits), `export` (CSV/TSV RecordWriter and its inverse RecordReader, JSON/XML result writers; gossms maps SQL Server types to its Kinds with `sqltext.ExportKind`), `format` (the JSON and XML formatters behind `internal/format`) |
 | [github.com/microsoft/go-mssqldb](https://github.com/microsoft/go-mssqldb) | The SQL Server driver, which gosmo connects through; `internal/query` imports it only for `NullUniqueIdentifier` (a GUID's grid text). `GO` splitting is `sqltext.SplitBatches` |
 | [github.com/golang-sql/sqlexp](https://github.com/golang-sql/sqlexp) | Interleaved result-set/message stream, so PRINT and errors arrive in order — `internal/query` |
 | [github.com/clipperhouse/displaywidth](https://github.com/clipperhouse/displaywidth) | Terminal column width: `core.DisplayWidth` wraps it, and `internal/cli` calls it directly (no tcell there) |

@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"github.com/radix29/gossms/internal/textenc"
+	"github.com/radix29/gokit/textenc"
 )
 
 // decodeTextFile turns a file's bytes into editor text, reporting how it was

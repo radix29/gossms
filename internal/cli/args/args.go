@@ -26,8 +26,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/textenc"
 )
 
 // HelpOption is the global bool that asks for a command's help. A command line

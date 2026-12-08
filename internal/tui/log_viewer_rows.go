@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
-	"github.com/radix29/gossms/internal/textutil"
 )
 
 // log_viewer_rows.go is what the read's rows become on screen: grid columns,

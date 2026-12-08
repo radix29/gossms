@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textenc"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/connect"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/query"
-	"github.com/radix29/gossms/internal/textenc"
 )
 
 // data import's options.

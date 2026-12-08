@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/radix29/gossms/internal/export"
+	"github.com/radix29/gokit/export"
 )
 
 // The files data import reads: what data export (or --out-file) writes as

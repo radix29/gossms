@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	gkformat "github.com/radix29/gokit/format"
 )
 
 // Language is what a document's text is written in: it picks the formatter,
@@ -63,31 +65,14 @@ func LanguageForExt(ext string) (Language, bool) {
 	return LangSQL, false
 }
 
-// Options are the settings every formatter honours.
-type Options struct {
-	// IndentWidth is spaces per nesting level — the editor's own indent
-	// width (Tools > Options), so formatted text indents like typed text.
-	// Zero or less means DefaultIndentWidth. Output never contains tabs.
-	IndentWidth int
-
-	// LineIndent prefixes every line the formatter lays out, so a formatted
-	// selection keeps the place it sat at in the surrounding text. It goes
-	// in before the guard runs: a line inside a value (a multi-line SQL
-	// literal, XML text) that a prefix would change is the guard's to catch.
-	LineIndent string
-}
+// Options are the settings every formatter honours (gokit's): IndentWidth is
+// the editor's own indent width (Tools > Options), so formatted text indents
+// like typed text.
+type Options = gkformat.Options
 
 // DefaultIndentWidth is the indent a zero Options gets; it matches the query
 // editor's default.
-const DefaultIndentWidth = 4
-
-func (o Options) indent() string {
-	n := o.IndentWidth
-	if n <= 0 {
-		n = DefaultIndentWidth
-	}
-	return strings.Repeat(" ", n)
-}
+const DefaultIndentWidth = gkformat.DefaultIndentWidth
 
 // Style is one way of laying out a language. Every language with a formatter
 // has at least one; SQL is the language meant to grow more.
@@ -105,6 +90,11 @@ type Style struct {
 	// ownIndent: fn applies Options.LineIndent itself, skipping the lines
 	// inside a multi-line token; otherwise run prefixes every non-empty line.
 	ownIndent bool
+
+	// guarded: fn already ran its language's guard (gokit's JSON and XML
+	// formatters do), so run doesn't run it a second time — on a large
+	// showplan the guard is as much work as the layout.
+	guarded bool
 }
 
 // styles is the registry, first entry per language the default. A language
@@ -114,8 +104,8 @@ var styles = map[Language][]Style{
 		{ID: "standard", Name: "Standard", fn: sqlStandard.format, ownIndent: true},
 		{ID: "lowercase", Name: "Lowercase", fn: sqlLowercase.format, ownIndent: true},
 	},
-	LangXML:  {{ID: "standard", Name: "Standard", fn: plain(formatXML)}},
-	LangJSON: {{ID: "standard", Name: "Standard", fn: plain(formatJSON)}},
+	LangXML:  {{ID: "standard", Name: "Standard", fn: plain(gkformat.XML), ownIndent: true, guarded: true}},
+	LangJSON: {{ID: "standard", Name: "Standard", fn: plain(gkformat.JSON), ownIndent: true, guarded: true}},
 }
 
 // plain adapts a formatter that hands the guard no lexing.
@@ -150,20 +140,12 @@ var ErrNoFormatter = errors.New("no formatter for this language")
 
 // ErrGuard reports that a formatter's output failed the token-equivalence
 // check (verify.go): a formatter bug, caught before it reached the editor.
-var ErrGuard = errors.New("formatter output failed the safety check; text left unchanged")
+var ErrGuard = gkformat.ErrGuard
 
 // SyntaxError is a parse failure in the source, positioned for the status
-// bar: "JSON line 12 col 4: invalid character …". Line and Col are 1-based;
-// Col counts characters (runes), not bytes.
-type SyntaxError struct {
-	Lang      Language
-	Line, Col int
-	Msg       string
-}
-
-func (e *SyntaxError) Error() string {
-	return fmt.Sprintf("%s line %d col %d: %s", e.Lang, e.Line, e.Col, e.Msg)
-}
+// bar: "JSON line 12 col 4: invalid character …". Lang is the Language's
+// String ("SQL", "XML", "JSON").
+type SyntaxError = gkformat.SyntaxError
 
 // Format lays src out in l's style styleID (see StyleByID for the fallback).
 // It returns the formatted text or an error and never partial output: a
@@ -175,7 +157,8 @@ func (e *SyntaxError) Error() string {
 // the guard), every line or every checkEvery tokens, so a superseded format
 // of a multi-MB script stops within milliseconds instead of running to the
 // end. The one phase not checked inside is JSON's: encoding/json takes no
-// context, and it runs at hundreds of MB/s.
+// context, and it runs at hundreds of MB/s. JSON and XML are gokit's
+// formatters.
 func Format(ctx context.Context, l Language, styleID, src string, o Options) (string, error) {
 	st, ok := StyleByID(l, styleID)
 	if !ok {
@@ -198,33 +181,14 @@ func run(ctx context.Context, l Language, st Style, src string, o Options) (stri
 	if err != nil {
 		return "", err
 	}
+	if st.guarded {
+		return out, nil
+	}
 	if o.LineIndent != "" && !st.ownIndent {
-		out = indentLines(out, o.LineIndent)
+		out = gkformat.IndentLines(out, o.LineIndent)
 	}
 	if err := verifyLexed(ctx, l, src, lexed, out); err != nil {
 		return "", err
 	}
 	return out, nil
-}
-
-// position converts byte offset off in src to a 1-based line and rune column.
-// An offset past the end is clamped to it (the position after the last
-// character).
-func position(src string, off int) (line, col int) {
-	off = min(max(off, 0), len(src))
-	before := src[:off]
-	line = strings.Count(before, "\n") + 1
-	col = len([]rune(before[strings.LastIndexByte(before, '\n')+1:])) + 1
-	return line, col
-}
-
-// indentLines prefixes every non-empty line of s with indent.
-func indentLines(s, indent string) string {
-	lines := strings.Split(s, "\n")
-	for i, ln := range lines {
-		if ln != "" {
-			lines[i] = indent + ln
-		}
-	}
-	return strings.Join(lines, "\n")
 }

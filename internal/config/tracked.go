@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/fileutil"
 )
 
 // tracked.go holds the Query Store panel's tracked-query sets: per server and

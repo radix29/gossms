@@ -268,7 +268,7 @@ func (a *App) applyFormatted(j formatJob, out string, err error) {
 		// Positions count from the selection's first line; report document lines.
 		if se, ok := errors.AsType[*format.SyntaxError](err); ok && j.sel {
 			what := fmt.Sprintf("is not a complete %s value", se.Lang)
-			if se.Lang == format.LangSQL {
+			if se.Lang == format.LangSQL.String() {
 				what = "does not lex as SQL" // any run of statements is a whole SQL "value"
 			}
 			a.setStatus(fmt.Sprintf("Format failed: selection %s: line %d col %d: %s",
