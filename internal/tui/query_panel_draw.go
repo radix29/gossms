@@ -39,6 +39,7 @@ func (p *QueryPanel) Draw(s tcell.Screen) {
 		p.resultsText.Draw(s)
 		p.drawResultsStatus(s)
 	default:
+		p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 		p.results.Draw(s)
 		p.results.DrawOverlay(s)
 	}

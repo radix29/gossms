@@ -247,6 +247,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	results := controls.NewDataGrid()
 	results.SetCellCursor(true)
 	results.SetRowNumbers(true)
+	results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 	results.OnCopyRequest = app.copyWithStatus
 	p := new(QueryPanel{
 		app:      app,

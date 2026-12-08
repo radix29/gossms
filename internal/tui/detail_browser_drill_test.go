@@ -359,11 +359,11 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 				prefix = c.prefix
 			}
 			var line strings.Builder
-			for x := b.X; x < b.Right(); x++ {
+			for x := b.X + 1; x < b.Right(); x++ {
 				text, _, _ := s.Get(x, b.Y+2+i)
 				line.WriteString(text)
 			}
-			if got, want := line.String(), " "+prefix+row[0]; !strings.HasPrefix(got, want) {
+			if got, want := line.String(), prefix+row[0]; !strings.HasPrefix(got, want) {
 				t.Errorf("row %d = %q, want prefix %q", i, got, want)
 			}
 			if got := pane.grid.Row(i)[0]; got != row[0] {
@@ -425,11 +425,11 @@ func TestDetailsFolderPrefixKeepsSortedAndReloadedObjectIdentity(t *testing.T) {
 		for i, want := range []string{"aaa", "dbo", "/Tables", "Tables", "/Views"} {
 			b := pane.grid.Bounds()
 			var line strings.Builder
-			for x := b.X; x < b.Right(); x++ {
+			for x := b.X + 1; x < b.Right(); x++ {
 				text, _, _ := s.Get(x, b.Y+2+i)
 				line.WriteString(text)
 			}
-			if got := line.String(); !strings.HasPrefix(got, " "+want) {
+			if got := line.String(); !strings.HasPrefix(got, want) {
 				t.Errorf("pass %d row %d = %q, want %q", pass, i, got, want)
 			}
 		}
