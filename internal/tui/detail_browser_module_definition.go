@@ -7,7 +7,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 )
 
-func moduleDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) [][]string {
+func moduleDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([][]string, error) {
 	n := node.data
 	var body string
 	var err error
@@ -44,5 +44,5 @@ func moduleDefinitionRows(ctx context.Context, sc *dbconn.ServerConn, node *expl
 	} else if strings.TrimSpace(body) == "" {
 		body = "-- Definition unavailable (encrypted, insufficient permissions, or no SQL module definition)."
 	}
-	return [][]string{{"Definition", body}}
+	return [][]string{{"Definition", body}}, err
 }

@@ -17,6 +17,22 @@ var tablesFolderColumns = []string{
 	"Name", "Row Count", "Data (MB)", "Index (MB)", "Unused (MB)",
 }
 
+func tableStorageDetailDependent(source, target nodeData) bool {
+	if source.OnView || source.Type == NodeViewColumn || source.Type == NodeViewColumns ||
+		target.DBName != source.DBName {
+		return false
+	}
+	kind := target.Type
+	if kind == NodeSchemaGroup && target.Schema == source.Schema {
+		kind = target.GroupOf
+	}
+	switch kind {
+	case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables:
+		return true
+	}
+	return false
+}
+
 // Table-child catalogs overlap: a key owns an index/statistic, and column
 // names appear in several folders. Invalidate their caches, not their trees.
 // The source folder is already refreshed by the write's completion callback.
@@ -59,6 +75,9 @@ func tableChildDetailDependents(source nodeData, cascade bool) func(nodeData) bo
 		if n.DBName != source.DBName {
 			return false
 		}
+		if tableStorageDetailDependent(source, n) {
+			return true
+		}
 		sameOwner := n.Schema == source.Schema && n.Name == table
 		if sameOwner && n.Type == folder {
 			return false
@@ -99,7 +118,13 @@ func (a *App) staleTableChildDetails(sc *dbconn.ServerConn, cascade bool, source
 func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, rebuild bool) {
 	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
 		data := n.data
-		if resolveConn(n) != sc || data.DBName != source.DBName || data.Schema != source.Schema {
+		if resolveConn(n) != sc || data.DBName != source.DBName {
+			return false
+		}
+		if rebuild && tableStorageDetailDependent(source, data) {
+			return true
+		}
+		if data.Schema != source.Schema {
 			return false
 		}
 		if objectDetailEnabled(data.Type) {
@@ -120,9 +145,9 @@ func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, re
 func (a *App) staleObjectSummary(sc *dbconn.ServerConn, source nodeData) {
 	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
 		data := n.data
-		return resolveConn(n) == sc && objectDetailEnabled(data.Type) &&
-			data.DBName == source.DBName && data.Schema == source.Schema &&
-			data.Name == source.TableName
+		return resolveConn(n) == sc && (tableStorageDetailDependent(source, data) ||
+			objectDetailEnabled(data.Type) && data.DBName == source.DBName &&
+				data.Schema == source.Schema && data.Name == source.TableName)
 	})
 }
 
@@ -268,9 +293,7 @@ func columnsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 	n := node.data
 	var columns []*gosmo.Column
 	var err error
-	columnType := NodeColumn
 	if n.Type == NodeViewColumns {
-		columnType = NodeViewColumn
 		d, loadErr := sc.Server.DatabaseByName(ctx, n.DBName)
 		if loadErr != nil {
 			return nil, nil, loadErr
@@ -285,6 +308,15 @@ func columnsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	cols, rows := columnDetailRows(n, columns, objs)
+	return cols, rows, nil
+}
+
+func columnDetailRows(n nodeData, columns []*gosmo.Column, objs *[]nodeData) ([]string, [][]string) {
+	columnType := NodeColumn
+	if n.Type == NodeViewColumns {
+		columnType = NodeViewColumn
 	}
 	object := func(c *gosmo.Column) nodeData {
 		return nodeData{
@@ -302,7 +334,7 @@ func columnsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 		rows = append(rows, []string{c.Name, c.TypeString(), nullable, c.Collation})
 		*objs = append(*objs, object(c))
 	}
-	return []string{"Name", "Data Type", "Nullability", "Collation"}, rows, nil
+	return []string{"Name", "Data Type", "Nullability", "Collation"}, rows
 }
 
 // tableKindForNode maps a table folder's node type to the gosmo listing it
@@ -414,7 +446,14 @@ func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *
 			}
 		})
 
-		db.cacheOnlyObjects(app, node, seq, tablesFolderColumns, rows, objs, nil)
+		var cacheErr error
+		for _, err := range []error{ctx.Err(), countsErr, spaceErr} {
+			if summaryRetryable(err) {
+				cacheErr = err
+				break
+			}
+		}
+		db.cacheOnlyObjects(app, node, seq, tablesFolderColumns, rows, objs, cacheErr)
 	})
 }
 

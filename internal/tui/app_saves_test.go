@@ -3,11 +3,34 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/radix29/gossms/internal/config"
 )
+
+func TestNamedSettingsSurviveIndependentAppSaves(t *testing.T) {
+	scratchConfigHome(t)
+	a, b := newTestApp(), newTestApp()
+	a.cfg, b.cfg = config.Load(), config.Load()
+	for _, save := range []struct {
+		app          *App
+		name, hidden string
+	}{{a, "alpha", "name"}, {b, "beta", "timestamp"}} {
+		(&XEventViewer{app: save.app}).storeViewSetting(save.name,
+			&config.XEventViewSetting{Hidden: []string{save.hidden}})
+		waitForSaves(t, save.app)
+		if save.app.statusText != "Saved settings \""+save.name+"\"" {
+			t.Fatalf("actual settings save failed: %s", save.app.statusText)
+		}
+	}
+	got := config.Load().XEventViewSettings
+	if !slices.Equal(got["alpha"].Hidden, []string{"name"}) ||
+		!slices.Equal(got["beta"].Hidden, []string{"timestamp"}) {
+		t.Fatalf("independent named settings were lost: %v", got)
+	}
+}
 
 // waitForSaves plays the event loop until every background config and
 // tracked-query save has finished and reported.

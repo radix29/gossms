@@ -17,6 +17,17 @@ func newDeviceCodeTestApp() *App {
 	return a
 }
 
+func TestReviewCancelledSignInDoesNotDeliverPrompt(t *testing.T) {
+	a := newDeviceCodeTestApp()
+	ctx, cancel := context.WithCancel(t.Context())
+	_ = a.promptDeviceCode(ctx, testDeviceCode)
+	cancel()
+	a.drainPending()
+	if a.deviceCodeDialog().Visible() {
+		t.Fatal("cancelled sign-in delivered a stale device-code prompt")
+	}
+}
+
 var testDeviceCode = gosmo.DeviceCodeMessage{
 	UserCode: "F7KQ2ZP3M", VerificationURL: "https://microsoft.com/devicelogin",
 	Message: "To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code F7KQ2ZP3M to authenticate.",

@@ -136,6 +136,27 @@ func TestXMLGuardRefusesChangedOutput(t *testing.T) {
 	}
 }
 
+func TestXMLGuardInheritsSpaceMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix string
+		guard        bool
+	}{
+		{"preserve", `<root xml:space="preserve"><b>`, true},
+		{"decoded-preserve", `<root xml:space='pre&#115;erve'><b>`, true},
+		{"default-override", `<root xml:space="preserve"><b xml:space="default">`, false},
+		{"ordinary", `<root><b>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.prefix + "<c/><d/></b></root>"
+			after := tc.prefix + "\n  <c/>\n  <d/>\n</b></root>"
+			err := Verify(t.Context(), LangXML, before, after)
+			if tc.guard && !errors.Is(err, ErrGuard) || !tc.guard && err != nil {
+				t.Fatalf("Verify=%v, want guard=%v", err, tc.guard)
+			}
+		})
+	}
+}
+
 // FuzzFormatXML checks Format against encoding/xml's full decoder (which
 // matches end tags itself) as an independent oracle: whatever it accepts
 // formats, the decoded token stream survives with only whitespace between
@@ -149,6 +170,8 @@ func FuzzFormatXML(f *testing.F) {
 	}
 	f.Add(`<a><b x="1">t</b><c/></a>`)
 	f.Add(`<a><b></a>`)
+	f.Add(`<root note="xml:space" xml:space="pre&#115;erve"><b><c/><d/></b></root>`)
+	f.Add(`<root xml:space="preserve"><b xml:space="default"><c/><d/></b></root>`)
 	f.Fuzz(func(t *testing.T, src string) {
 		got, err := Format(t.Context(), LangXML, "", src, Options{IndentWidth: 2})
 		want, oracleErr := decodedXML(src)

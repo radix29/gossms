@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 
+	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/theme"
@@ -101,6 +102,7 @@ func (s detailRowSource) CellPrefix(row, col int) string {
 // with it, when the columns are the same ones; everything else starts at the
 // top.
 func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeData) {
+	db.dismissRowMenu()
 	db.settingRows = true
 	defer func() {
 		db.settingRows = false
@@ -200,7 +202,23 @@ func (db *DetailBrowser) cursorForReload() detailReload {
 // clearRows forgets the list view on screen, for every path that replaces it
 // with something no header click may reorder (an error, the loading state).
 func (db *DetailBrowser) clearRows() {
+	db.dismissRowMenu()
 	db.base, db.perm = detailRows{}, nil
+}
+
+func (db *DetailBrowser) dismissRowMenu() {
+	db.rowRevision++
+	if _, held := db.dragZone.Owner(); held {
+		db.discardMouseGesture = true
+	}
+	if p := db.objectPane; p != nil {
+		if zone, held := p.gesture.Owner(); held && zone == objectSelector {
+			db.discardMouseGesture = true
+		}
+	}
+	if db.grid.OverlayActive() {
+		db.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	}
 }
 
 // sortByColumn is the grid's OnHeaderClick: the clicked column ascending, or the
@@ -268,6 +286,7 @@ func (db *DetailBrowser) resort() {
 	if db.base.cols == nil {
 		return
 	}
+	db.dismissRowMenu()
 	sorted, sortedObjs, perm := db.sortedRows()
 	source := detailRowSource{SliceRowSource: sorted, cols: db.base.cols, objs: sortedObjs,
 		queryStore: db.currentNode != nil && db.currentNode.data.Type == NodeQueryStore}

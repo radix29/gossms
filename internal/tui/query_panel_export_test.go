@@ -1,14 +1,53 @@
 package tui
 
 import (
+	"bytes"
+	"database/sql/driver"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/radix29/gossms/internal/export"
+	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"
 )
+
+type csvFlushFailWriter struct {
+	bytes.Buffer
+	fail bool
+}
+
+func (w *csvFlushFailWriter) Write(data []byte) (int, error) {
+	if w.fail {
+		return 0, errors.New("simulated disk full")
+	}
+	return w.Buffer.Write(data)
+}
+
+func TestCSVFlushFailureCannotBypassFetchCap(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "healthy", true: "flush-error"}[fail], func(t *testing.T) {
+			a := newTestApp()
+			qp, inst := hostedSessionPanel(t, a, 0,
+				fakeResponse{match: "SELECT ManyRows", cols: 1, colNames: []string{"n"},
+					rows: [][]driver.Value{{int64(1)}, {int64(2)}, {int64(3)}}},
+				fakeResponse{match: "DELETE FROM Important"})
+			defer qp.Close()
+			writer := &csvFlushFailWriter{fail: fail}
+			sink := &csvSink{w: export.NewRecordWriter(writer, export.CSV)}
+			res := qp.session.ExecuteToSink(t.Context(), "SELECT ManyRows\nGO\nDELETE FROM Important",
+				sink, query.WithMaxRows(2))
+			if res.RowsWritten != 2 || res.HasErrors() != fail ||
+				res.SinkSetsTruncated != 1 || len(inst.Reads("DELETE FROM Important")) != 0 {
+				t.Fatalf("CSV flush outcome bypassed fetch cap: rows=%d errors=%v truncated=%d later=%d",
+					res.RowsWritten, res.HasErrors(), res.SinkSetsTruncated, len(inst.Reads("DELETE FROM Important")))
+			}
+		})
+	}
+}
 
 // exportSub returns the Export Results cascade's item for label.
 func exportSub(t *testing.T, item controls.MenuItem, label string) controls.MenuItem {

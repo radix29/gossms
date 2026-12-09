@@ -351,7 +351,7 @@ func (f *xmlFmt) line(depth int, s string) {
 
 func (f *xmlFmt) node(n *xmlNode, depth int) {
 	kids := significant(f.src, n.children)
-	if n.kind != xmlStart || len(kids) == 0 || xmlTextual(f.src, n) || preservesSpace(f.src[n.start:n.end]) {
+	if n.kind != xmlStart || len(kids) == 0 || xmlTextual(f.src, n) || xmlSpaceMode(f.src[n.start:n.end]) == "preserve" {
 		f.line(depth, f.src[n.start:n.spanEnd])
 		return
 	}
@@ -386,16 +386,21 @@ func xmlTextual(src string, n *xmlNode) bool {
 
 const xmlSpace = " \t\r\n"
 
-// preservesSpace reports whether a start tag carries xml:space="preserve".
-func preservesSpace(tag string) bool {
-	_, after, ok := strings.Cut(tag, "xml:space")
-	if !ok {
-		return false
+// xmlSpaceMode reads the decoded attribute without matching text inside values.
+func xmlSpaceMode(tag string) string {
+	if !strings.Contains(tag, "xml:space") {
+		return ""
 	}
-	rest := strings.TrimLeft(after, xmlSpace)
-	if !strings.HasPrefix(rest, "=") {
-		return false
+	tok, err := xml.NewDecoder(strings.NewReader(tag)).RawToken()
+	if err != nil {
+		return ""
 	}
-	rest = strings.TrimLeft(rest[1:], xmlSpace)
-	return strings.HasPrefix(rest, `"preserve"`) || strings.HasPrefix(rest, `'preserve'`)
+	if start, ok := tok.(xml.StartElement); ok {
+		for _, attr := range start.Attr {
+			if attr.Name.Space == "xml" && attr.Name.Local == "space" {
+				return attr.Value
+			}
+		}
+	}
+	return ""
 }

@@ -3,10 +3,338 @@ package tui
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
 )
+
+func TestReviewColumnDeleteUsesOwnerAlterGrant(t *testing.T) {
+	for _, granted := range []int64{0, 1} {
+		sc := classOneConn(t, nil, false, map[string]int64{"O:ALTER": granted})
+		a := newTestApp()
+		pane := newOpsPane(a, sc, []nodeData{{
+			Type: NodeColumn, DBName: "appdb", Schema: "sales", TableName: "Thing", Name: "legacy_note",
+		}})
+		_, enabled, note, _ := paneDeleteItem(t, a, pane)
+		if enabled != (granted == 1) {
+			t.Fatalf("owner ALTER=%d: enabled=%v, note=%s", granted, enabled, note)
+		}
+	}
+}
+
+func TestReviewChildDeleteUsesOwnerAlterGrant(t *testing.T) {
+	for _, typ := range []NodeType{NodeColumn, NodeIndex, NodeStatistic, NodeKey, NodeForeignKey, NodeCheck} {
+		for _, grant := range []int64{0, 1} {
+			sc := classOneConn(t, nil, false, map[string]int64{"O:ALTER": grant})
+			a := newTestApp()
+			data := nodeData{Type: typ, DBName: "appdb", Schema: "sales", TableName: "Thing", Name: "Child", conn: sc}
+			pane := newOpsPane(a, sc, []nodeData{data})
+			_, enabled, note, _ := paneDeleteItem(t, a, pane)
+			pane.Close()
+			if enabled != (grant == 1) {
+				t.Errorf("type=%v owner ALTER=%d: Details enabled=%v, note=%s", typ, grant, enabled, note)
+			}
+			found := false
+			for _, item := range a.objectOpsMenuItems(&explorerNode{data: data}) {
+				if item.Label == "Delete..." {
+					found = true
+					if (item.Enabled == nil || item.Enabled()) != (grant == 1) {
+						t.Errorf("type=%v owner ALTER=%d: wrong tree Delete gate", typ, grant)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("type=%v had no tree Delete control", typ)
+			}
+		}
+	}
+}
+
+func TestReviewRetiredOwnerRejectsCapturedDelete(t *testing.T) {
+	for _, confirmationOpen := range []bool{false, true} {
+		t.Run(map[bool]string{false: "menu", true: "confirmation"}[confirmationOpen], func(t *testing.T) {
+			sc, inst := newGConn(t, tablePaneResponses()...)
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			a.explorer.tree.Load = func(*explorerNode) {}
+			root := a.explorer.tree.Roots()[0]
+			owner := tablePaneNode(nodeData{conn: sc})
+			a.explorer.SetChildren(root, []*explorerNode{owner})
+			browser := a.newDetailBrowser()
+			a.detailBrowser = browser
+			defer browser.Close()
+			browser.ShowNodeDetails(a, owner)
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "embedded Columns")
+			_, enabled, _, run := paneDeleteItem(t, a, browser.objectPane.child)
+			if !enabled {
+				t.Fatal("live owner Delete was withheld")
+			}
+			if confirmationOpen {
+				run()
+			}
+			a.explorer.tree.Reload(root)
+			if !owner.Retired() {
+				t.Fatal("test did not retire the owner")
+			}
+			if confirmationOpen {
+				answerConfirm(t, a, false)
+				settleDetails(a)
+			} else {
+				run()
+				if a.confirmDialog().Visible() {
+					t.Fatal("captured menu opened Delete for a retired owner")
+				}
+			}
+			if len(inst.StatementsIn(idxDatabase)) != 0 {
+				t.Fatalf("retired owner dispatched a write: %v", inst.StatementsIn(idxDatabase))
+			}
+		})
+	}
+}
+
+func TestReviewReplacementRejectsCapturedDelete(t *testing.T) {
+	a := newTestApp()
+	sc, _ := opTestConn(t)
+	pane := newOpsPane(a, sc, opsPaneObjects())
+	pane.showRows([]string{"Name"}, [][]string{{"Alpha"}, {"Beta"}, {"Gamma"}}, opsPaneObjects())
+	selectPaneRows(pane, 1, 2)
+	_, _, _, run := paneDeleteItem(t, a, pane)
+	pane.grid.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+	if !pane.grid.OverlayActive() {
+		t.Fatal("context menu did not open")
+	}
+	pane.showRows([]string{"Name"}, [][]string{{"Alpha"}}, opsPaneObjects()[:1])
+	if pane.grid.OverlayActive() {
+		t.Error("replacement left a source-bound menu open")
+	}
+	run()
+	if a.confirmDialog().Visible() {
+		t.Fatal("replacement retained the old Delete selection")
+	}
+}
+
+func TestReviewProgressiveResortRejectsCapturedDelete(t *testing.T) {
+	a := newTestApp()
+	sc, _ := opTestConn(t)
+	pane := newOpsPane(a, sc, opsPaneObjects())
+	defer pane.Close()
+	rows := [][]string{{"Alpha", "1"}, {"Beta", "2"}, {"Gamma", "3"}}
+	pane.showRows([]string{"Name", "Row Count"}, rows, opsPaneObjects())
+	pane.setSort(detailSort{col: "Row Count"})
+	selectPaneRows(pane, 1, 2)
+	label, enabled, _, run := paneDeleteItem(t, a, pane)
+	if !enabled || label != "Delete 2 Tables..." {
+		t.Fatal("test did not capture a two-table Delete")
+	}
+	pane.grid.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+	if !pane.grid.OverlayActive() {
+		t.Fatal("context menu did not open")
+	}
+	_, seq := pane.run.begin(t.Context(), pane.currentNode)
+	rows[0][1] = "4"
+	pane.cacheOnlyObjects(a, pane.currentNode, seq, pane.base.cols, rows, pane.base.objs, nil)
+	a.drainPending()
+	if pane.grid.OverlayActive() {
+		t.Error("progressive resort left the captured menu open")
+	}
+	run()
+	if a.confirmDialog().Visible() {
+		t.Fatal("progressive resort retained the old Delete selection")
+	}
+	if got := pane.grid.Row(pane.grid.SelectedRow())[0]; got != "Gamma" {
+		t.Fatalf("resort lost the cursor's object: %q", got)
+	}
+}
+
+func TestReviewDefinitionMenuReleasesDisposedEditor(t *testing.T) {
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeView}})
+	p := browser.objectPane
+	p.definition.SetText("SELECT 123")
+	p.definition.SelectAll()
+	p.definition.OnRightClick(2, 2)
+	if !a.contextMenu.OverlayActive() {
+		t.Fatal("definition menu did not open")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if len(a.contextMenu.Items()) != 0 {
+		t.Error("dismissed menu retained its definition editor")
+	}
+	p.definition.OnRightClick(2, 2)
+	browser.prepareObjectPane(a, nil)
+	if a.contextMenu.OverlayActive() || len(a.contextMenu.Items()) != 0 {
+		t.Fatal("disposed definition retained its source-bound menu")
+	}
+	// Clearing a definition must not dismiss a later, unrelated popup.
+	browser.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeView}})
+	a.contextMenu.Show(1, 1, []controls.MenuItem{{Label: "unrelated"}})
+	browser.prepareObjectPane(a, nil)
+	if !a.contextMenu.OverlayActive() {
+		t.Fatal("definition disposal dismissed an unrelated menu")
+	}
+}
+
+func TestReviewDefinitionCopyRejectsReplacedTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var writes []string
+		old := clipboardWriter
+		clipboardWriter = func(text string) bool {
+			writes = append(writes, text)
+			return true
+		}
+		defer func() { clipboardWriter = old }()
+
+		a := newClipboardTestApp()
+		browser := a.newDetailBrowser()
+		defer browser.Close()
+		a.panels.AddPanel(browser)
+		browser.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeView}})
+		definition := browser.objectPane.definition
+		definition.SetText("SELECT 123")
+		definition.SelectAll()
+		definition.Focus(true)
+		if a.activeClipboardTarget() != clipboardTarget(definition) {
+			t.Fatal("definition is not the active clipboard target")
+		}
+		copyAction := func() func() {
+			t.Helper()
+			for _, item := range a.contextMenu.Items() {
+				if item.Label == "Copy" && (item.Enabled == nil || item.Enabled()) {
+					return item.Action
+				}
+			}
+			t.Fatal("no enabled Copy action")
+			return nil
+		}
+		definition.OnRightClick(2, 2)
+		staleCopy := copyAction()
+		staleCopy()
+		synctest.Wait()
+		if len(writes) != 1 || writes[0] != "SELECT 123" {
+			t.Fatalf("live definition Copy wrote %q", writes)
+		}
+
+		browser.prepareObjectPane(a, nil)
+		qp := focusedQueryPanel(t, a)
+		a.jumpToPanel(a.panels.Count() - 1)
+		qp.editor.SetText("SELECT 456")
+		qp.editor.SelectAll()
+		if a.activeClipboardTarget() != clipboardTarget(qp.editor) {
+			t.Fatal("replacement editor is not the active clipboard target")
+		}
+		qp.editor.OnRightClick(2, 2)
+		currentCopy := copyAction()
+		status, copies := a.statusText, a.clip().Copies()
+		staleCopy()
+		synctest.Wait()
+		if len(writes) != 1 || a.clip().Copies() != copies || a.statusText != status {
+			t.Fatalf("orphaned Copy acted on the replacement target: writes=%q", writes)
+		}
+		if !a.contextMenu.OverlayActive() || a.clipboardMenuTarget != clipboardTarget(qp.editor) {
+			t.Fatal("orphaned Copy disturbed the replacement menu")
+		}
+		currentCopy()
+		synctest.Wait()
+		if len(writes) != 2 || writes[1] != "SELECT 456" {
+			t.Fatalf("replacement menu Copy stopped working: %q", writes)
+		}
+	})
+}
+
+func TestReviewReplacedRowsRejectScriptConfirmation(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		t.Run(map[bool]string{false: "live", true: "replaced"}[replaced], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newTestApp()
+				sc, inst := opTestConn(t)
+				pane := newOpsPane(a, sc, opsPaneObjects())
+				defer pane.Close()
+				selectPaneRows(pane, 1, 1)
+				_, enabled, _, run := paneDeleteItem(t, a, pane)
+				if !enabled {
+					t.Fatal("live row Delete was withheld")
+				}
+				run()
+				before := a.panels.Count()
+				if replaced {
+					pane.showRows([]string{"Name"}, [][]string{{"Alpha"}}, opsPaneObjects()[:1])
+				}
+				answerScript(t, a, false)
+				synctest.Wait()
+				a.drainPending()
+				if stmts := inst.Statements(); len(stmts) != 0 {
+					t.Fatalf("Script executed statements: %q", stmts)
+				}
+				if a.confirmDialog().Visible() {
+					t.Fatal("Script left the confirmation open")
+				}
+				if replaced {
+					if a.panels.Count() != before {
+						t.Fatal("stale confirmation opened a query for the replaced row")
+					}
+				} else if text := scriptedText(t, a, before); !strings.Contains(text, "DROP TABLE [sales].[Beta]") {
+					t.Fatalf("live Script did not preserve the selected row: %s", text)
+				}
+			})
+		})
+	}
+}
+
+func TestReviewIndexDeleteInvalidatesMatchingTableAggregates(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+		idxListResp("IX_Orders_CustomerID", 3, plainIndex()), idxColumnsResp())
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	stale := map[*explorerNode]bool{}
+	for _, data := range []nodeData{
+		{Type: NodeTables, DBName: idxDatabase},
+		{Type: NodeSchemaGroup, GroupOf: NodeTables, DBName: idxDatabase, Schema: idxSchema},
+		{Type: NodeSchemaGroup, GroupOf: NodeTables, DBName: idxDatabase, Schema: "other"},
+		{Type: NodeGraphTables, DBName: idxDatabase},
+		{Type: NodeSchemaGroup, GroupOf: NodeGraphTables, DBName: idxDatabase, Schema: idxSchema},
+		{Type: NodeSchemaGroup, GroupOf: NodeGraphTables, DBName: idxDatabase, Schema: "other"},
+		{Type: NodeFileTables, DBName: idxDatabase},
+		{Type: NodeSchemaGroup, GroupOf: NodeFileTables, DBName: idxDatabase, Schema: idxSchema},
+		{Type: NodeSchemaGroup, GroupOf: NodeFileTables, DBName: idxDatabase, Schema: "other"},
+		{Type: NodeTables, DBName: "otherdb"},
+		{Type: NodeGraphTables, DBName: "otherdb"},
+		{Type: NodeFileTables, DBName: "otherdb"},
+		{Type: NodeViews, DBName: idxDatabase},
+		{Type: NodeSchemaGroup, GroupOf: NodeViews, DBName: idxDatabase, Schema: idxSchema},
+	} {
+		for _, conn := range []*db.ServerConn{sc, {}} {
+			data.conn = conn
+			n := &explorerNode{data: data}
+			browser.cache[n], browser.run.pending[n] = &detailResult{}, 123
+			stale[n] = conn == sc && data.DBName == idxDatabase &&
+				(data.Type == NodeTables || data.Type == NodeGraphTables || data.Type == NodeFileTables ||
+					data.Type == NodeSchemaGroup && data.GroupOf != NodeViews && data.Schema == idxSchema)
+		}
+	}
+	a.confirmDeleteObjects(sc, []nodeData{{
+		Type: NodeIndex, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: "IX_Orders_CustomerID",
+	}}, func() {})
+	answerConfirm(t, a, false)
+	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "index Delete")
+	if len(inst.StatementsIn(idxDatabase)) != 1 {
+		t.Fatal("index Delete was not executed")
+	}
+	for node, wantStale := range stale {
+		_, cached := browser.cache[node]
+		_, pending := browser.run.pending[node]
+		if cached == wantStale || pending == wantStale {
+			t.Errorf("aggregate %+v: cached=%v pending=%v, stale=%v", node.data, cached, pending, wantStale)
+		}
+	}
+}
 
 // The Details pane's Delete, driven the way a user drives it: rows selected in
 // the grid, the item taken off the cell menu, the confirmation answered, and

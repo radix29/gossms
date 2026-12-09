@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/radix29/gossms/internal/db"
@@ -62,7 +63,7 @@ func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, on
 	qp.editor.SetText(text)
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
-	if sc != nil {
+	if sc != nil && sc.IsOpen() {
 		a.connectForQueryPanel(qp, sc, database, onConnected)
 	}
 	return qp
@@ -192,9 +193,8 @@ func (a *App) openPlanFile(path string, data []byte) {
 // plan's source XML back out. A panel opened from a file saves straight back to
 // it; anything else prompts.
 //
-// The XML is written as UTF-8 rather than the UTF-16 SSMS emits: it is the
-// decoded showplan document, and re-encoding it would need the declaration
-// rewritten to match or the file would announce an encoding it isn't in.
+// The decoded XML is written as UTF-8 rather than the UTF-16 SSMS emits;
+// writePlanFile makes its declaration agree without rewriting the document.
 func (a *App) savePlanPanel(pp *PlanPanel, saveAs bool) {
 	xml := pp.PlanXML()
 	if xml == "" {
@@ -252,8 +252,11 @@ func (a *App) activePlan() *showplan.Plan {
 	return nil
 }
 
-// writePlanFile writes one plan document to path, reporting success.
+var planDeclarationEncoding = regexp.MustCompile(`\A(\x{FEFF}?<\?xml[ \t\r\n]+[^?]*?\bencoding[ \t\r\n]*=[ \t\r\n]*["'])[^"']*(["'])`)
+
+// writePlanFile writes UTF-8 bytes without reserializing unknown plan elements.
 func (a *App) writePlanFile(path, xml string) bool {
+	xml = planDeclarationEncoding.ReplaceAllString(xml, "${1}utf-8${2}")
 	if err := fileutil.WriteAtomic(path, []byte(xml), 0o644); err != nil {
 		a.setStatus(fmt.Sprintf("Save failed: %v", err))
 		return false

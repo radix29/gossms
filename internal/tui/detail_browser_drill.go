@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/layout"
 )
 
 // detail_browser_drill.go is child navigation in Object Explorer Details:
@@ -21,9 +22,12 @@ import (
 
 // drillHint is a Details child activation waiting for parent's children to load.
 type drillHint struct {
-	parent *explorerNode
-	match  func(*explorerNode) bool
-	next   func(*explorerNode)
+	parent             *explorerNode
+	match              func(*explorerNode) bool
+	next               func(*explorerNode)
+	source             *DetailBrowser
+	panel              layout.Panel
+	suppressActivation bool
 }
 
 func (a *App) detailParent(db *DetailBrowser) *explorerNode {
@@ -76,9 +80,17 @@ func (a *App) drillIntoRow(db *DetailBrowser, row int) bool {
 		}
 		a.explorer.drillInto(folder.Parent,
 			func(n *explorerNode) bool { return n.data.key() == folder.data.key() },
-			func(realFolder *explorerNode) { a.explorer.DrillInto(realFolder, match) })
+			func(realFolder *explorerNode) {
+				a.explorer.DrillInto(realFolder, match)
+				if a.explorer.drill != nil {
+					a.explorer.drill.source = db
+				}
+			})
 	} else {
 		a.explorer.DrillInto(db.currentNode, match)
+	}
+	if a.explorer.drill != nil {
+		a.explorer.drill.source = db
 	}
 	return true
 }
@@ -134,11 +146,19 @@ func (oe *ObjectExplorer) DrillInto(parent *explorerNode, match func(*explorerNo
 
 func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode)) {
 	oe.drill = nil
+	if parent.detailsStale {
+		parent.detailsStale = false
+		parent.load.Abandon()
+		oe.tree.Reload(parent)
+	}
 	if parent.Loaded {
 		oe.selectDrillChild(parent, match, next)
 		return
 	}
-	oe.drill = &drillHint{parent: parent, match: match, next: next}
+	oe.drill = &drillHint{
+		parent: parent, match: match, next: next,
+		panel: oe.app.panels.ActivePanel(), suppressActivation: oe.suppressDetailActivation,
+	}
 	if !parent.Expanded {
 		oe.tree.Expand(parent)
 	}
@@ -153,6 +173,9 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 		return
 	}
 	oe.drill = nil
+	previous := oe.suppressDetailActivation
+	oe.suppressDetailActivation = h.suppressActivation || oe.app.panels.ActivePanel() != h.panel
+	defer func() { oe.suppressDetailActivation = previous }()
 	oe.selectDrillChild(n, h.match, h.next)
 }
 
@@ -169,7 +192,7 @@ func (oe *ObjectExplorer) selectDrillChild(parent *explorerNode, match func(*exp
 		return
 	}
 	oe.tree.Select(c)
-	if oe.Selected() == c {
+	if oe.Selected() == c && !oe.suppressDetailActivation {
 		oe.handleActivate(c.ID())
 	}
 }

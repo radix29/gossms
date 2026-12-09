@@ -1,19 +1,182 @@
 package tui
 
 import (
+	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestReviewSelectorRefreshCancelsOwnerDrill(t *testing.T) {
+	procs := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(procs)
+	for _, refresh := range []bool{false, true} {
+		t.Run(fmt.Sprint(refresh), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sc, _ := newGConn(t, tablePaneResponses()...)
+				a := newTestApp()
+				addTestConnOf(a, sc)
+				root := a.explorer.tree.Roots()[0]
+				root.Expanded = true
+				owner := tablePaneNode(nodeData{conn: sc})
+				a.explorer.SetChildren(root, []*explorerNode{owner})
+				browser := a.newDetailBrowser()
+				a.detailBrowser = browser
+				defer browser.Close()
+				a.panels.SetActiveIndex(a.panels.AddPanel(browser))
+				a.panels.SetBounds(0, 0, 100, 35)
+				a.menuBar = controls.NewMenuBar()
+				a.focus = focusOnPanels
+				a.explorer.tree.Select(owner)
+				drainUntil(t, a, func() bool {
+					return browser.run.Idle() && browser.objectPane.child.run.Idle()
+				}, "Table Details")
+				pane := browser.objectPane
+				a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				if a.explorer.drill == nil || a.explorer.drill.source != browser {
+					t.Fatal("selector Enter did not create an owner-sourced lazy drill")
+				}
+				// Deliver buffered F5 before the tree worker's next scheduler turn.
+				if refresh {
+					a.handleEvent(tcell.NewEventKey(tcell.KeyF5, "", 0))
+					if a.explorer.drill != nil {
+						t.Error("F5 retained the selector's obsolete drill")
+					}
+				}
+				synctest.Wait()
+				a.drainPending()
+				synctest.Wait()
+				a.drainPending()
+				if refresh {
+					if a.explorer.Selected() != owner || browser.currentNode != owner || browser.objectPane != pane {
+						t.Fatal("queued pre-F5 drill replaced refreshed Table Details")
+					}
+				} else if a.explorer.Selected() == owner || browser.currentNode.data.Type != NodeColumns {
+					t.Fatal("no-refresh control did not navigate to Columns")
+				}
+			})
+		})
+	}
+}
+
+func TestReviewMaintenanceCancelsOnlyInvalidatedDrill(t *testing.T) {
+	for _, related := range []bool{false, true} {
+		t.Run(fmt.Sprint(related), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				treeGate, writeGate := make(chan struct{}), make(chan struct{})
+				defer func() {
+					for _, gate := range []chan struct{}{treeGate, writeGate} {
+						select {
+						case <-gate:
+						default:
+							close(gate)
+						}
+					}
+				}()
+				responses := tablePaneResponses()
+				for i := range responses {
+					if responses[i].match == "FROM   sys.indexes i" {
+						responses[i].rows[0][6] = true
+					}
+				}
+				responses = append([]fakeResponse{{
+					match: "sys.dm_db_index_physical_stats", db: idxDatabase, cols: 6,
+					rows: [][]driver.Value{{"PK_Orders", int64(1), float64(40), int64(100), int64(10), float64(80)}},
+				}}, responses...)
+				sc, inst := newGConn(t, responses...)
+				inst.OnFunc(func(q gosmotest.Query) bool { return strings.HasPrefix(q.Text, "ALTER INDEX") },
+					func(gosmotest.Query) gosmotest.Result { <-writeGate; return gosmotest.Result{} })
+				a := newTestApp()
+				addTestConnOf(a, sc)
+				root := a.explorer.tree.Roots()[0]
+				root.Expanded = true
+				owner := tablePaneNode(nodeData{conn: sc})
+				owner.Expanded = true
+				a.explorer.SetChildren(root, []*explorerNode{owner})
+				folderData := owner.data
+				folderData.Type = NodeIndexes
+				folder := &explorerNode{label: "Indexes", data: folderData}
+				a.explorer.SetChildren(owner, []*explorerNode{folder})
+				browser := a.newDetailBrowser()
+				a.detailBrowser = browser
+				defer browser.Close()
+				browser.SetBounds(0, 0, 100, 35)
+				browser.ShowNodeDetails(a, owner)
+				drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
+				selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeIndexes }))
+				child := browser.objectPane.child
+				drainUntil(t, a, func() bool { return child.run.Idle() }, "Indexes")
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				dialog := &PropDialog{app: a, ctx: ctx, cancel: cancel}
+				object := idxTable
+				if !related {
+					object = "Other"
+					other := idxTableResp()
+					other.arg, other.rows[0][2] = object, object
+					responses = append([]fakeResponse{other}, responses...)
+					inst.Rescript(responses)
+				}
+				name := "PK_Orders"
+				form, _ := loadPageG(t, pageIndexFragmentation(dialog, sc, idxDatabase, idxSchema, object, &name), inst)
+				blocked := append([]fakeResponse(nil), responses...)
+				for i := range blocked {
+					if blocked[i].match == "FROM   sys.indexes i" {
+						blocked[i].block = treeGate
+					}
+				}
+				inst.Rescript(blocked)
+				a.explorer.tree.Expand(folder)
+				synctest.Wait()
+				clickButton(t, form, "Rebuild")
+				synctest.Wait()
+				if statements := inst.StatementsIn(idxDatabase); len(statements) != 1 || !strings.Contains(statements[0], " REBUILD") {
+					t.Fatalf("real maintenance button did not attempt REBUILD: %v", statements)
+				}
+				dialog.onClose()
+				if !a.enterDetailRow(child, 0) || a.explorer.drill == nil || a.explorer.drill.parent != folder {
+					t.Fatal("real Indexes load did not own the pending drill")
+				}
+				inst.Rescript(tablePaneResponses())
+				close(writeGate)
+				synctest.Wait()
+				a.drainPending()
+				drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "post-write Details")
+				if folder.detailsStale != related {
+					t.Fatal("maintenance did not set the expected stale-tree marker")
+				}
+				if related && (child.currentNode.data.Type != NodeIndexes || len(child.rowObjs) != 1 || !child.rowObjs[0].IsEnabled) {
+					t.Fatal("maintenance did not refresh the displayed index")
+				}
+				close(treeGate)
+				synctest.Wait()
+				a.drainPending()
+				drainUntil(t, a, func() bool { return browser.run.Idle() }, "delayed tree delivery")
+				selected := a.explorer.Selected()
+				if related && selected != nil && selected.data.Type == NodeIndex && !selected.data.IsEnabled {
+					t.Fatal("obsolete tree drill selected disabled index after fresh Details landed")
+				}
+				if !related && (selected == nil || selected.data.Type != NodeIndex || selected.data.IsEnabled) {
+					t.Fatal("unrelated maintenance canceled an otherwise valid drill")
+				}
+			})
+		})
+	}
+}
 
 func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 	saved := *theme.Active()
@@ -58,6 +221,83 @@ func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 				t.Fatal("sorting discarded report emphasis")
 			}
 		}
+	}
+}
+
+func TestReviewDelayedDrillDoesNotStealQueryTab(t *testing.T) {
+	sc, inst := newGConnFabric(t, true)
+	inst.OnFunc(func(gosmotest.Query) bool { return true }, func(gosmotest.Query) gosmotest.Result {
+		return gosmotest.Result{Err: errors.New("metadata unavailable")}
+	})
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	root := a.explorer.tree.Roots()[0]
+	root.Expanded = true
+	folder := &explorerNode{label: "Statistics", data: nodeData{
+		Type: NodeStatistics, DBName: idxDatabase, Schema: idxSchema, Name: idxTable, conn: sc,
+	}}
+	folder.Expanded = true
+	a.explorer.SetChildren(root, []*explorerNode{folder})
+	a.explorer.tree.Load = func(*explorerNode) {}
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	detailsIndex := a.panels.AddPanel(browser)
+	a.panels.SetActiveIndex(detailsIndex)
+	a.explorer.DrillInto(folder, func(n *explorerNode) bool { return n.data.Name == "ST_Test" })
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	leaf := &explorerNode{label: "ST_Test", data: nodeData{
+		Type: NodeStatistic, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: "ST_Test", conn: sc,
+	}}
+	a.explorer.SetChildren(folder, []*explorerNode{leaf})
+	if a.explorer.Selected() != leaf || a.panels.ActivePanel() != qp {
+		t.Fatal("delayed statistic navigation stole a later explicit Query tab selection")
+	}
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "statistic details")
+	a.explorer.tree.Select(folder)
+	a.explorer.tree.Select(leaf)
+	if a.panels.ActivePanel() != browser {
+		t.Fatal("direct Explorer statistic selection no longer activates Details")
+	}
+	drainUntil(t, a, func() bool { return browser.run.Idle() }, "direct statistic details")
+}
+
+func TestReviewDelayedReportDoesNotStealQueryTab(t *testing.T) {
+	for _, switched := range []bool{false, true} {
+		t.Run(fmt.Sprintf("switched=%v", switched), func(t *testing.T) {
+			objects := []nodeData{{Type: NodeQueryStoreReport, DBName: "appdb", Name: "Regressed Queries"}}
+			a, pane, folder := drillTree(t, objects, false)
+			sc, _ := newGConn(t, qsOptionsResponse("OFF", "OFF"))
+			folder.data.Type, folder.data.DBName, folder.data.conn = NodeQueryStore, "appdb", sc
+			folder.Expanded = true
+			a.explorer.tree.Load = func(*explorerNode) {}
+			a.panels.SetBounds(0, 0, 120, 40)
+			a.panels.SetActiveIndex(a.panels.AddPanel(pane))
+			a.focusPanels()
+			if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) || a.explorer.drill == nil {
+				t.Fatal("report Enter did not create a pending drill")
+			}
+			qp := NewQueryPanel(a, "Keep editing")
+			if switched {
+				a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+			}
+			children := drillChildren(objects)
+			a.explorer.SetChildren(folder, children)
+			if a.explorer.Selected() != children[0] {
+				t.Fatal("delayed drill did not select its report")
+			}
+			if qs, ok := a.panels.ActivePanel().(*QueryStorePanel); ok {
+				drainUntil(t, a, func() bool { return !qs.busy }, "opened report")
+			}
+			if switched {
+				if a.panels.ActivePanel() != qp || a.panels.Count() != 2 {
+					t.Fatal("delayed report activation stole the later Query tab")
+				}
+			} else if _, ok := a.panels.ActivePanel().(*QueryStorePanel); !ok {
+				t.Fatal("without a tab switch the requested report must still open")
+			}
+		})
 	}
 }
 

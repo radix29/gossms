@@ -532,7 +532,7 @@ func pageIndexFragmentation(d *PropDialog, sc *db.ServerConn, dbName, schema, ta
 				recommendation, reason = "Reorganize", "Fragmentation > 10%"
 			}
 
-			source := nodeData{Type: NodeIndex, DBName: dbName, Schema: schema, TableName: table, Name: idx.Name}
+			source := nodeData{Type: NodeIndex, DBName: dbName, Schema: schema, TableName: table, Name: idx.Name, OnView: idx.View() != nil}
 			statusRow := propsheet.Static("Last action", "")
 			rebuildBtn := d.asyncStatusButton("Rebuild", statusRow, "Rebuilding...", func(ctx context.Context) (string, error) {
 				if err := idx.Rebuild(ctx, gosmo.IndexRebuildOptions{}); err != nil {

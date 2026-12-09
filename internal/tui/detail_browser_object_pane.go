@@ -13,17 +13,18 @@ import (
 )
 
 type objectDetailConfig struct {
-	summary          func(context.Context, *dbconn.ServerConn, *explorerNode) [][]string
-	folders          detailLoader
-	selectorWidth    int
-	topRatio         float64
-	sqlText          bool
-	definitionOnly   bool
-	hideSingleFolder bool
+	summary           func(context.Context, *dbconn.ServerConn, *explorerNode) ([][]string, error)
+	folders           detailLoader
+	selectorWidth     int
+	topRatio          float64
+	sqlText           bool
+	definitionOnly    bool
+	hideSingleFolder  bool
+	shareTableColumns bool
 }
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
-	NodeTable:           {summary: tableSummaryRows},
+	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -54,14 +55,68 @@ func objectDetailEnabled(typ NodeType) bool {
 	return ok
 }
 
+// The owner publishes once before closing done. Child waiters can cancel without
+// cancelling the owner's read or holding up navigation to another folder.
+type tableColumnsLoad struct {
+	node    *explorerNode
+	done    chan struct{}
+	result  *tableColumnsResult
+	claimed bool // UI-owned: the first child consumes even a completed failure.
+}
+
+func (l *tableColumnsLoad) reusable() bool {
+	if !l.claimed {
+		l.claimed = true
+		return true
+	}
+	select {
+	case <-l.done:
+		return !summaryRetryable(l.result.err)
+	default:
+		return true
+	}
+}
+
 func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int, config objectDetailConfig) {
 	snap := node.snapshot()
+	var known *tableColumnsResult
+	var shared *tableColumnsLoad
+	shareColumns := config.shareTableColumns && sc.Server.Info().IsDatabaseScoped() && !sc.IsFabricDW()
+	if shareColumns {
+		for _, folder := range db.objectPane.folders {
+			if cached := db.childCache[folder]; folder.data.Type == NodeColumns && cached != nil {
+				known = cached.tableColumns
+			}
+		}
+		shared = &tableColumnsLoad{
+			node: node, done: make(chan struct{}),
+			result: &tableColumnsResult{err: context.Canceled},
+		}
+		child := db.objectPane.child
+		rejoin := child.currentNode != nil && child.currentNode.Parent == node &&
+			child.currentNode.data.Type == NodeColumns &&
+			(!child.run.Idle() || child.cache[child.currentNode] == nil)
+		child.sharedColumns = shared
+		if rejoin {
+			// A summary-only restart replaces the producer without invalidating
+			// this child. Supersede its old waiter as well, not just its promise.
+			child.refetchInvalidated(app, child.currentNode)
+		}
+	}
 	app.safegoRepair("loading object details", db.panicRepair(node, seq), func() {
+		published := false
+		defer func() {
+			if shared != nil && !published {
+				close(shared.done)
+			}
+		}()
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 		defer cancel()
 		if config.definitionOnly {
-			properties := config.summary(ctx, sc, snap)
-			db.postFinalResult(app, node, seq, &detailResult{properties: properties})
+			properties, err := config.summary(ctx, sc, snap)
+			db.postFinalResult(app, node, seq, &detailResult{
+				properties: properties, uncacheable: ctx.Err() != nil || summaryRetryable(err),
+			})
 			return
 		}
 		var objs []nodeData
@@ -71,11 +126,33 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 			return
 		}
 		db.postPartialObjects(app, seq, cols, rows, objs)
-		properties := config.summary(ctx, sc, snap)
+		if shareColumns && known == nil {
+			known = &tableColumnsResult{}
+			table, err := findTable(ctx, sc, snap.data.DBName, snap.data.Schema, snap.data.Name)
+			known.err = err
+			if err == nil {
+				known.columns, known.err = table.Columns(ctx)
+			}
+		}
+		if shareColumns {
+			shared.result = known
+			close(shared.done)
+			published = true
+			columnsReady := known.err == nil && ctx.Err() == nil
+			config.summary = func(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([][]string, error) {
+				return tableSummaryWithColumns(ctx, sc, node, known)
+			}
+			app.postAndWake(func() {
+				if db.run.Current(seq) && db.objectPane != nil && columnsReady {
+					db.objectPane.seedTableColumns(sc, objs, known)
+				}
+			})
+		}
+		properties, summaryErr := config.summary(ctx, sc, snap)
 		expired := ctx.Err() != nil
 		result := &detailResult{cols: cols, rows: rows, objs: objs, properties: properties}
 		app.postAndWake(func() {
-			if expired {
+			if expired || summaryRetryable(summaryErr) {
 				db.run.end(seq)
 				db.run.evict(node, seq)
 			} else {
@@ -86,6 +163,57 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 			}
 		})
 	})
+}
+
+func (db *DetailBrowser) loadTableColumns(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int, shared *tableColumnsLoad) {
+	snap := node.snapshot()
+	app.safegoRepair("loading table columns", db.panicRepair(node, seq), func() {
+		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
+		defer cancel()
+		result := &detailResult{}
+		if shared == nil {
+			known := &tableColumnsResult{}
+			table, err := tableFor(loaderCtx{ctx: ctx, sc: sc}, snap)
+			known.err = err
+			if err == nil {
+				known.columns, known.err = table.Columns(ctx)
+			}
+			result.tableColumns = known
+		} else {
+			select {
+			case <-ctx.Done():
+				result.err = ctx.Err()
+			case <-shared.done:
+				result.tableColumns = shared.result
+			}
+		}
+		if known := result.tableColumns; known != nil {
+			result.err = known.err
+			if known.err == nil {
+				result.cols, result.rows = columnDetailRows(snap.data, known.columns, &result.objs)
+			}
+		}
+		result.uncacheable = ctx.Err() != nil || summaryRetryable(result.err)
+		db.postFinalResult(app, node, seq, result)
+	})
+}
+
+func (p *objectDetailPane) seedTableColumns(sc *dbconn.ServerConn, folders []nodeData, known *tableColumnsResult) {
+	for _, data := range folders {
+		if data.Type != NodeColumns {
+			continue
+		}
+		key := data.key()
+		folder := p.folders[key]
+		if folder == nil {
+			folder = &explorerNode{label: "Columns", Parent: p.node, data: data}
+			p.folders[key] = folder
+		}
+		p.child.updateEmbeddedFilter(p.app, sc, folder)
+		result := &detailResult{tableColumns: known}
+		result.cols, result.rows = columnDetailRows(folder.data, known.columns, &result.objs)
+		p.child.cache[folder] = result
+	}
 }
 
 type objectDetailPane struct {
@@ -128,6 +256,10 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	// A disappearing target cannot hand its still-held press to the new layout.
 	db.discardMouseGesture = db.discardMouseGesture || held
 	if db.objectPane != nil {
+		db.objectPane.cancelDrill()
+		if db.objectPane.definition != nil {
+			db.objectPane.app.clearClipboardMenu(db.objectPane.definition)
+		}
 		db.objectPane.child.Close()
 		db.objectPane = nil
 	}
@@ -138,13 +270,19 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	}
 	child := app.newDetailBrowser()
 	child.embedded = true
+	child.cache = db.childCache
 	// A nil callback disables parent chrome for this grid, regardless of palette.
 	child.grid.OnParentClick = nil
 	child.sorts = db.sorts
+	folders := db.embeddedFolders[node]
+	if folders == nil {
+		folders = make(map[nodeKey]*explorerNode)
+		db.embeddedFolders[node] = folders
+	}
 	db.objectPane = &objectDetailPane{
 		app: app, owner: db, child: child, node: node, key: node.data.key(),
 		config:     config,
-		folders:    make(map[nodeKey]*explorerNode),
+		folders:    folders,
 		split:      layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
 		properties: basicDetailRows(node),
 	}
@@ -189,18 +327,57 @@ func (p *objectDetailPane) layout(body core.Rect) {
 }
 
 func (p *objectDetailPane) focus() {
-	if p.config.definitionOnly {
-		p.childFocused, p.definitionFocused = false, true
+	if p.selectorParentOnly() && !p.owner.grid.OverlayActive() && p.owner.grid.SelectedRow() >= 0 {
+		// Focus the only rendered row without moving the remembered data
+		// cursor or selecting a different child.
+		row, col := p.owner.grid.CursorCell()
+		p.owner.grid.SetSelectedRow(0)
+		p.owner.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+		p.owner.grid.SetCursorCell(row, col)
 	}
-	if p.selectorHidden {
-		p.definitionFocused = !p.childFocused
+	switch {
+	case p.childFocused && p.childVisible():
+		p.definitionFocused = false
+	case p.definitionFocused && p.definitionVisible():
+		p.childFocused = false
+	default:
+		p.childFocused, p.definitionFocused = false, false
+		if !p.selectorVisible() {
+			p.definitionFocused = p.definitionVisible()
+			p.childFocused = !p.definitionFocused && p.childVisible()
+		}
 	}
-	p.owner.grid.Focus(p.owner.active && !p.childFocused && !p.definitionFocused)
+	p.owner.grid.Focus(p.owner.active && p.selectorVisible() && !p.childFocused && !p.definitionFocused)
 	p.child.SetActive(p.owner.active && p.childFocused)
 	if p.definition != nil {
 		p.definition.Focus(p.owner.active && p.definitionFocused)
 	}
 	p.split.Focus(p.owner.active)
+}
+
+func (p *objectDetailPane) selectorVisible() bool {
+	r := p.owner.grid.Bounds()
+	return !p.config.definitionOnly && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
+}
+
+func (p *objectDetailPane) selectorParentOnly() bool {
+	r := p.owner.grid.Bounds()
+	return r.H == 3 && p.owner.grid.ParentRowAt(r.X, r.Y+1)
+}
+
+func (p *objectDetailPane) definitionVisible() bool {
+	return p.definition != nil && p.propsRect.W > 0 && p.propsRect.H > 0
+}
+
+func (p *objectDetailPane) childVisible() bool {
+	r := p.child.grid.Bounds()
+	return !p.config.definitionOnly && r.W > 0 && r.H > 3
+}
+
+func (p *objectDetailPane) cancelDrill() {
+	if h := p.app.explorer.drill; h != nil && (h.source == p.child || h.source == p.owner) {
+		p.app.explorer.drill = nil
+	}
 }
 
 func (p *objectDetailPane) setProperties(rows [][]string) {
@@ -309,7 +486,8 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		}
 		row := p.properties[i]
 		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridRow(), row[0]+":")
-		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, max(r.W-labelW-1, 0), theme.StyleGridRow(), row[1])
+		valueW := max(r.W-labelW-1, 0)
+		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridRow(), core.Truncate(row[1], valueW))
 	}
 	p.child.Draw(s)
 }
@@ -321,53 +499,78 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return p.child.HandleKey(ev)
 	}
 	if p.owner.grid.OverlayActive() {
-		return p.owner.grid.HandleKey(ev)
+		handled := p.owner.grid.HandleKey(ev)
+		if p.owner.objectPane == p {
+			p.focus()
+		}
+		return handled
 	}
+	p.focus()
 	if ev.Key() == tcell.KeyF5 && p.owner.OnRefresh != nil {
 		p.owner.OnRefresh()
+		return true
+	}
+	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
+		(ev.Key() == tcell.KeyUp || ev.Key() == tcell.KeyDown) {
+		delta := 1
+		if ev.Key() == tcell.KeyUp {
+			delta = -1
+		}
+		p.propsScroll = min(max(p.propsScroll+delta, 0), max(len(p.properties)-p.propsRect.H, 0))
 		return true
 	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
 		if p.config.definitionOnly {
 			return false
 		}
-		if ev.Key() == tcell.KeyTab && p.childFocused && !p.app.explorerHidden() {
-			p.childFocused = false
-			p.definitionFocused = p.selectorHidden
-			p.focus()
+		stops := make([]objectDetailZone, 0, 3)
+		if p.selectorVisible() {
+			stops = append(stops, objectSelector)
+		}
+		if p.definitionVisible() {
+			stops = append(stops, objectDefinition)
+		}
+		if p.childVisible() {
+			stops = append(stops, objectChild)
+		}
+		if len(stops) == 0 {
 			return false
 		}
-		if p.selectorHidden {
-			p.childFocused = !p.childFocused
-			p.definitionFocused = !p.childFocused
-		} else if p.definition == nil {
-			p.childFocused = !p.childFocused
-		} else {
-			focus := 0
-			if p.definitionFocused {
-				focus = 1
-			} else if p.childFocused {
-				focus = 2
+		focus := 0
+		for i, stop := range stops {
+			if stop == objectChild && p.childFocused ||
+				stop == objectDefinition && p.definitionFocused {
+				focus = i
 			}
-			if ev.Key() == tcell.KeyBacktab {
-				focus = (focus + 2) % 3
-			} else {
-				focus = (focus + 1) % 3
-			}
-			p.definitionFocused, p.childFocused = focus == 1, focus == 2
 		}
+		exit := ev.Key() == tcell.KeyTab && focus == len(stops)-1 && !p.app.explorerHidden()
+		if ev.Key() == tcell.KeyBacktab {
+			focus = (focus + len(stops) - 1) % len(stops)
+		} else {
+			focus = (focus + 1) % len(stops)
+		}
+		p.definitionFocused, p.childFocused = stops[focus] == objectDefinition, stops[focus] == objectChild
 		p.focus()
-		return true
+		return !exit
 	}
 	if !p.definitionFocused && p.split.HandleKey(ev) {
 		p.layout(p.owner.bodyRect())
 		return true
 	}
 	if p.childFocused {
+		if !p.childVisible() {
+			return false
+		}
 		return p.child.HandleKey(ev)
 	}
 	if p.definitionFocused {
 		return p.definition.HandleKey(ev)
+	}
+	if !p.selectorVisible() {
+		return false
+	}
+	if p.selectorParentOnly() && (ev.Key() != tcell.KeyEnter || ev.Modifiers() != 0) {
+		return false
 	}
 	return p.owner.handleGridKey(ev)
 }
@@ -412,7 +615,11 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		return p.child.HandleMouse(ev)
 	}
 	if p.owner.grid.OverlayActive() {
-		return p.owner.grid.HandleMouse(ev)
+		handled := p.owner.grid.HandleMouse(ev)
+		if p.owner.objectPane == p {
+			p.focus()
+		}
+		return handled
 	}
 	if zone, held := p.gesture.Owner(); held {
 		return p.routeMouse(ev, zone)

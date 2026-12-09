@@ -7,11 +7,49 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/db"
 )
+
+func TestReviewReorganizeDeadlineInvalidatesOnlyOwnerSummary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+			idxListResp("IX_Orders_CustomerID", 3, plainIndex()),
+			idxColumnsResp([]driver.Value{int64(3), "CustomerID", false, false}))
+		inst.OnFunc(func(q gosmotest.Query) bool {
+			return strings.HasPrefix(q.Text, "ALTER INDEX")
+		}, func(q gosmotest.Query) gosmotest.Result {
+			<-q.Ctx.Done()
+			return gosmotest.Result{Err: q.Ctx.Err()}
+		})
+		a := newTestApp()
+		a.detailBrowser = a.newDetailBrowser()
+		defer a.detailBrowser.Close()
+		owner := tablePaneNode(nodeData{conn: sc})
+		other := tablePaneNode(nodeData{conn: sc})
+		other.data.Name = "Other"
+		a.detailBrowser.cache[owner], a.detailBrowser.cache[other] = &detailResult{}, &detailResult{}
+		node := opTestNode(sc, NodeIndex, idxSchema, "IX_Orders_CustomerID", idxTable)
+		a.maintainIndex(sc, node, indexReorganize)
+		answerConfirm(t, a, false)
+		time.Sleep(serverWriteTimeout + time.Second)
+		synctest.Wait()
+		a.drainPending()
+		if len(inst.StatementsIn(idxDatabase)) != 1 {
+			t.Fatal("REORGANIZE was not attempted")
+		}
+		if a.detailBrowser.cache[owner] != nil || a.detailBrowser.cache[other] == nil {
+			t.Fatal("deadline did not evict only the affected storage summary")
+		}
+		if !strings.HasPrefix(a.statusText, "Failed:") {
+			t.Fatalf("deadline was not reported as a failure: %s", a.statusText)
+		}
+	})
+}
 
 // The Indexes folder carries what an index's menu decides on: whether it is
 // disabled (its label says so, and only Rebuild is offered), its type (a

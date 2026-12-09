@@ -129,14 +129,15 @@ func xmlSignificant(ctx context.Context, s string) ([]xmlTok, error) {
 		return nil, err
 	}
 	type frame struct {
-		ws      []int // whitespace-only text tokens directly inside
-		textual bool  // other text or CDATA directly inside
-		n       int   // tokens directly inside
+		ws       []int // whitespace-only text tokens directly inside
+		textual  bool  // other text or CDATA directly inside
+		n        int   // tokens directly inside
+		preserve bool  // inherited xml:space, reset by "default"
 	}
 	keep := make([]bool, len(toks))
 	stack := []frame{{}}
 	settle := func(f frame) {
-		if f.textual || f.n == 1 && len(f.ws) == 1 {
+		if f.preserve || f.textual || f.n == 1 && len(f.ws) == 1 {
 			for _, i := range f.ws {
 				keep[i] = true
 			}
@@ -148,7 +149,14 @@ func xmlSignificant(ctx context.Context, s string) ([]xmlTok, error) {
 		switch t.kind {
 		case xmlStart:
 			top.n++
-			stack = append(stack, frame{})
+			preserve := top.preserve
+			switch xmlSpaceMode(s[t.start:t.end]) {
+			case "preserve":
+				preserve = true
+			case "default":
+				preserve = false
+			}
+			stack = append(stack, frame{preserve: preserve})
 			continue
 		case xmlEnd:
 			if len(stack) > 1 {

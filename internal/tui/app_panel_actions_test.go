@@ -11,6 +11,21 @@ import (
 	"github.com/gdamore/tcell/v3/vt"
 )
 
+func TestReviewLateScriptOpensDisconnected(t *testing.T) {
+	a := newTestApp()
+	sc, _ := opTestConn(t)
+	sc.Opts.AuthMethod = -1
+	sc.Opts.Server = "invalid-auth.no-network"
+	sc.Close()
+	qp := a.openQueryWithTextThen(sc, "appdb", "DROP TABLE [dbo].[Example]", nil)
+	if qp.connectingTo != "" || qp.conn != nil {
+		t.Fatal("late Script delivery scheduled a connection after Disconnect")
+	}
+	if qp.editor.Text() != "DROP TABLE [dbo].[Example]" {
+		t.Fatal("late Script text was lost")
+	}
+}
+
 // TestPanelHosted confirms panelHosted distinguishes a panel that's still
 // in a.panels from one that's been removed — the check connectForQueryPanel
 // relies on to avoid leaking a connection that resolves after its panel was

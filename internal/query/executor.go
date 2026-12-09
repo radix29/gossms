@@ -743,14 +743,14 @@ func scanResultSet(rows *sql.Rows, prog *Progress, maxRows int) (ResultSet, erro
 // costs a message (see scanNext).
 //
 // A positive maxRows stops after that many rows, as scanResultSet: a further row
-// leaves the set pending (exhausted false, nil err).
+// leaves the set pending (exhausted false, truncated true). EndSet may still fail.
 //
 // Like scanResultSet, it skips rows.Err(): runBatch's trailing one reports a
 // server-truncated set, and rows already handed to the sink stay written.
-func streamResultSet(rows *sql.Rows, sink RowSink, prog *Progress, maxRows int) (n int, exhausted bool, err error) {
+func streamResultSet(rows *sql.Rows, sink RowSink, prog *Progress, maxRows int) (n int, exhausted, truncated bool, err error) {
 	sc, err := newRowScanner(rows)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	// Paired with BeginSet on every exit, so a mid-set failure still closes the
 	// set. Registered before BeginSet: a sink that acquired state before its
@@ -767,25 +767,25 @@ func streamResultSet(rows *sql.Rows, sink RowSink, prog *Progress, maxRows int) 
 		err = sink.BeginSet(sc.cols)
 	}
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	// One row buffer for the set: sink.Row must consume it before returning.
 	row := make([]string, len(sc.cols))
 	for rows.Next() {
 		if maxRows > 0 && n == maxRows {
-			return n, false, nil
+			return n, false, true, nil
 		}
 		if err = sc.scan(rows, row, nil); err != nil {
-			return n, false, err
+			return n, false, false, err
 		}
 		if err = sink.Row(row, sc.isNull); err != nil {
-			return n, false, err
+			return n, false, false, err
 		}
 		n++
 		prog.AddRow()
 	}
 	// Next() ended the set, so it's exhausted however EndSet goes.
-	return n, true, nil
+	return n, true, false, nil
 }
 
 // isShowplanResultSet reports whether cols is the single-column execution-plan
@@ -819,22 +819,21 @@ func scanNext(rows *sql.Rows, r *run, sink RowSink) (abandoned bool) {
 		return false
 	}
 	if sink != nil {
-		n, exhausted, err := streamResultSet(rows, sink, r.opts.progress, r.opts.maxRows)
+		n, exhausted, truncated, err := streamResultSet(rows, sink, r.opts.progress, r.opts.maxRows)
 		res.RowsWritten += n
 		r.sinkSets++
-		if err != nil {
-			res.addError(err)
-			return !exhausted
-		}
-		if !r.opts.noSinkNotices {
+		if err == nil && !r.opts.noSinkNotices {
 			res.addNotice(fmt.Sprintf("(%d row(s) written)", n))
 		}
-		if !exhausted {
+		if truncated {
 			res.SinkSetsTruncated++
 			if !r.opts.noSinkNotices {
 				res.addNotice(truncatedNotice(r.sinkSets, r.opts.maxRows))
 			}
 			r.cut = true
+		}
+		if err != nil {
+			res.addError(err)
 		}
 		return !exhausted
 	}

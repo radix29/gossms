@@ -173,6 +173,23 @@ func TestImmediatePropertiesMaintenanceStalesDetailsWithoutApply(t *testing.T) {
 							data.Schema == idxSchema && (data.Name == idxTable || data.TableName == idxTable && data.Name == objectName)
 					}
 				}
+				for _, family := range []NodeType{NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables} {
+					for _, database := range []string{idxDatabase, "otherdb"} {
+						for _, schema := range []string{"", idxSchema, "other"} {
+							for _, conn := range []*db.ServerConn{sc, {}} {
+								data := nodeData{Type: family, DBName: database, Schema: schema, conn: conn}
+								if schema != "" {
+									data.Type, data.GroupOf = NodeSchemaGroup, family
+								}
+								n := &explorerNode{data: data}
+								a.detailBrowser.cache[n] = &detailResult{}
+								a.detailBrowser.run.pending[n] = 123
+								want[n] = tc.button != "Update Statistics" && conn == sc &&
+									database == idxDatabase && (schema == "" || schema == idxSchema)
+							}
+						}
+					}
+				}
 				clickButton(t, form, tc.button)
 				busy := staticValue(t, form, "Last action")
 				if superseded {
@@ -195,9 +212,76 @@ func TestImmediatePropertiesMaintenanceStalesDetailsWithoutApply(t *testing.T) {
 						t.Errorf("related type=%v db=%s schema=%s object=%s conn=%p cached=%v, want %v",
 							n.data.Type, n.data.DBName, n.data.Schema, n.data.Name, n.data.conn, cached, !stale)
 					}
+					if n.data.Type == NodeSchemaGroup || n.data.Type == NodeTables ||
+						n.data.Type == NodeSystemTables || n.data.Type == NodeFileTables ||
+						n.data.Type == NodeExternalTables || n.data.Type == NodeGraphTables {
+						if _, pending := a.detailBrowser.run.pending[n]; pending == stale {
+							t.Error("maintenance retained stale aggregate pending ownership or evicted an unrelated one")
+						}
+					}
 				}
 				if superseded && staticValue(t, form, "Last action") != busy {
 					t.Error("the obsolete showing's form was updated by the late completion")
+				}
+			})
+		}
+	}
+}
+
+func TestReviewIndexedViewMaintenancePreservesTableAggregates(t *testing.T) {
+	for _, onView := range []bool{false, true} {
+		for _, action := range []string{"Rebuild", "Reorganize", "Update Statistics"} {
+			kind := "table"
+			if onView {
+				kind = "view"
+			}
+			t.Run(kind+"/"+action, func(t *testing.T) {
+				object, ownerType := idxTable, NodeTable
+				responses := []fakeResponse{dbByNameResp(idxDatabase, 5), idxTableResp()}
+				if onView {
+					object, ownerType = idxView, NodeView
+					responses = []fakeResponse{dbByNameResp(idxDatabase, 5),
+						{match: "FROM   sys.tables t", db: idxDatabase, arg: idxView, cols: 12},
+						idxViewResp()}
+				}
+				responses = append(responses, fakeResponse{
+					match: "sys.dm_db_index_physical_stats", db: idxDatabase, cols: 6,
+					rows: [][]driver.Value{{"IX_Selected", int64(3), float64(40), int64(100), int64(10), float64(80)}},
+				}, idxListResp("IX_Selected", 3, plainIndex()), idxColumnsResp())
+				sc, inst := newGConn(t, responses...)
+				a := newTestApp()
+				a.detailBrowser = NewDetailBrowser("Details")
+				d := &PropDialog{app: a, ctx: t.Context()}
+				name := "IX_Selected"
+				form, _ := loadPageG(t, pageIndexFragmentation(d, sc, idxDatabase, idxSchema, object, &name), inst)
+				owner := &explorerNode{data: nodeData{Type: ownerType,
+					DBName: idxDatabase, Schema: idxSchema, Name: object, conn: sc}}
+				aggregate := &explorerNode{data: nodeData{Type: NodeTables, DBName: idxDatabase, conn: sc}}
+				group := &explorerNode{data: nodeData{Type: NodeSchemaGroup, GroupOf: NodeTables,
+					DBName: idxDatabase, Schema: idxSchema, conn: sc}}
+				for _, node := range []*explorerNode{owner, aggregate, group} {
+					a.detailBrowser.cache[node] = &detailResult{}
+					a.detailBrowser.run.pending[node] = 123
+				}
+				clickButton(t, form, action)
+				waitAndDrain(t, a)
+				statements := inst.StatementsIn(idxDatabase)
+				wantSQL := map[string]string{
+					"Rebuild":           "ALTER INDEX [IX_Selected] ON [sales].[" + object + "] REBUILD",
+					"Reorganize":        "ALTER INDEX [IX_Selected] ON [sales].[" + object + "] REORGANIZE",
+					"Update Statistics": "UPDATE STATISTICS [sales].[" + object + "] ([IX_Selected]) WITH FULLSCAN",
+				}[action]
+				if len(statements) != 1 || statements[0] != wantSQL {
+					t.Fatalf("real %s action emitted %v, want %s", action, statements, wantSQL)
+				}
+				for _, node := range []*explorerNode{owner, aggregate, group} {
+					wantInvalidated := node == owner || !onView && action != "Update Statistics"
+					_, cached := a.detailBrowser.cache[node]
+					_, pending := a.detailBrowser.run.pending[node]
+					if cached == wantInvalidated || pending == wantInvalidated {
+						t.Errorf("%s %s type=%v: cached=%v pending=%v, want invalidated=%v",
+							kind, action, node.data.Type, cached, pending, wantInvalidated)
+					}
 				}
 			})
 		}

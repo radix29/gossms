@@ -47,6 +47,7 @@ func (a *App) loadChildren(node *explorerNode) {
 	if node.Retired() {
 		return
 	}
+	node.detailsStale = false
 	sc := resolveConn(node)
 	if sc == nil {
 		// What fetchChildren answers too; nothing to read, so no goroutine.
@@ -173,7 +174,7 @@ func (a *App) onNodeSelected(node *explorerNode) {
 	if am, ok := a.panels.ActivePanel().(*ActivityMonitor); ok && am.bindFabricWarehouse(node) {
 		a.connectForActivityMonitor(am, am.conn)
 	}
-	if node.data.Type == NodeStatistic {
+	if node.data.Type == NodeStatistic && !a.explorer.suppressDetailActivation {
 		if sc := resolveConn(node); sc != nil && sc.IsFabricDW() {
 			a.activateObjectExplorerDetails()
 		}

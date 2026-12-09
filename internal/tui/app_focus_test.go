@@ -1,14 +1,239 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+type reviewResizeScreen struct{ *tuikittest.Screen }
+
+func (*reviewResizeScreen) Sync()                    {}
+func (*reviewResizeScreen) Show()                    {}
+func (*reviewResizeScreen) Fini()                    {}
+func (*reviewResizeScreen) EventQ() chan tcell.Event { return nil }
+
+func reviewSizedTableApp(t *testing.T) (*App, *explorerNode, *explorerNode, *tuikittest.Screen) {
+	t.Helper()
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	tree := parentRouterTree(t)
+	a := tree.a
+	a.setScreen(nil)
+	a.connections = append(a.connections, sc)
+	node := tablePaneNode(nodeData{conn: sc})
+	a.explorer.SetChildren(tree.root, []*explorerNode{node})
+	a.explorer.tree.Select(node)
+	browser := a.detailBrowser
+	t.Cleanup(browser.Close)
+	drainUntil(t, a, func() bool {
+		return browser.objectPane != nil && browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "Table Details")
+	screen := tuikittest.NewScreen(100, 30)
+	a.setScreen(&reviewResizeScreen{screen})
+	a.layoutAll()
+	a.focusPanels()
+	return a, node, tree.root, screen
+}
+
+func TestReviewParentOnlySelectorAcceptsKeyboardNavigation(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro)
+	for _, h := range []int{14, 12} {
+		t.Run(fmt.Sprint(h), func(t *testing.T) {
+			a, _, parent, screen := reviewSizedTableApp(t)
+			screen.SetSize(100, h)
+			a.handleEvent(tcell.NewEventResize(100, h))
+			a.draw()
+			grid := a.detailBrowser.grid
+			r := grid.Bounds()
+			if !strings.Contains(screen.Row(r.Y+1), "/..") || !grid.ParentRowAt(r.X+1, r.Y+1) {
+				t.Fatal("fixture did not render visible parent chrome")
+			}
+			a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", 0))
+			a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if a.explorer.Selected() != parent {
+				t.Fatal("visible parent chrome was not accessible through the App keyboard route")
+			}
+		})
+	}
+}
+
+func TestReviewParentOnlySelectorDoesNotExposeHiddenData(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro)
+	a, owner, _, screen := reviewSizedTableApp(t)
+	browser := a.detailBrowser
+	selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeKeys }))
+	child := browser.objectPane.child
+	drainUntil(t, a, func() bool { return child.run.Idle() }, "Keys")
+	row, col := browser.grid.CursorCell()
+	current := child.currentNode
+	screen.SetSize(100, 12)
+	a.handleEvent(tcell.NewEventResize(100, 12))
+	if browser.grid.Bounds().H != 3 || !browser.grid.Focused() || browser.grid.SelectedRowCount() != 0 {
+		t.Fatal("parent-only selector either lost focus or exposed invisible data as selected")
+	}
+	for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp, tcell.KeyPgDn} {
+		a.handleEvent(tcell.NewEventKey(key, "", 0))
+		if browser.grid.SelectedRowCount() != 0 || child.currentNode != current || a.explorer.Selected() != owner {
+			t.Fatal("parent-only navigation selected or activated an invisible data row")
+		}
+	}
+	screen.SetSize(100, 30)
+	a.handleEvent(tcell.NewEventResize(100, 30))
+	gotRow, gotCol := browser.grid.CursorCell()
+	if gotRow != row || gotCol != col || child.currentNode != current {
+		t.Fatal("parent-only resize lost the remembered data cursor or current child")
+	}
+}
+
+func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro)
+	for _, resize := range []bool{false, true} {
+		for _, showValue := range []bool{false, true} {
+			t.Run(fmt.Sprintf("resize=%v/value=%v", resize, showValue), func(t *testing.T) {
+				a, owner, _, screen := reviewSizedTableApp(t)
+				browser := a.detailBrowser
+				a.handleEvent(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+				if !browser.OverlayActive() {
+					t.Fatal("selector cell menu did not open")
+				}
+				if resize {
+					screen.SetSize(100, 12)
+					a.handleEvent(tcell.NewEventResize(100, 12))
+				}
+				if showValue {
+					a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+					if browser.sort.col != "" || !browser.OverlayActive() {
+						t.Fatal("resize changed Show Value into a different menu action")
+					}
+				}
+				a.handleEvent(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				if browser.OverlayActive() || a.explorer.Selected() != owner {
+					t.Fatal("overlay did not dismiss without navigating away")
+				}
+				if resize && browser.grid.SelectedRowCount() != 0 {
+					t.Fatal("closing the overlay exposed hidden data instead of parent chrome")
+				}
+			})
+		}
+	}
+}
+
+func TestReviewUndersizeAppBlocksHiddenInput(t *testing.T) {
+	for _, size := range [][2]int{{10, 4}, {19, 30}, {100, 4}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			a, owner, _, screen := reviewSizedTableApp(t)
+			browser := a.detailBrowser
+			row := browser.grid.SelectedRow()
+			refreshes := 0
+			browser.OnRefresh = func() { refreshes++ }
+			screen.SetSize(size[0], size[1])
+			a.handleEvent(tcell.NewEventResize(size[0], size[1]))
+			for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyEnter, tcell.KeyF5, tcell.KeyCtrlC, tcell.KeyCtrlV} {
+				a.handleEvent(tcell.NewEventKey(key, "", 0))
+			}
+			if browser.grid.SelectedRow() != row || browser.currentNode != owner ||
+				a.explorer.Selected() != owner || refreshes != 0 || a.activeClipboardTarget() != nil {
+				t.Fatal("undersize App accepted offscreen navigation, refresh or clipboard input")
+			}
+			a.draw()
+			if !strings.HasPrefix(screen.Row(0), "Resize") {
+				t.Fatal("undersize App did not explain how to restore the UI")
+			}
+			screen.SetSize(100, 30)
+			a.handleEvent(tcell.NewEventResize(100, 30))
+			a.handleEvent(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if browser.grid.SelectedRow() == row {
+				t.Fatal("normal navigation was not restored after growing the terminal")
+			}
+		})
+	}
+}
+
+func TestReviewUndersizeAppPreservesEscapeAndQuit(t *testing.T) {
+	a, _, _, screen := reviewSizedTableApp(t)
+	help := a.helpDialog()
+	help.Show()
+	a.modals.Sync()
+	screen.SetSize(10, 4)
+	a.handleEvent(tcell.NewEventResize(10, 4))
+	a.handleEvent(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if help.Visible() {
+		t.Fatal("small terminal trapped an already open dialog")
+	}
+	if quit, _ := a.handleEvent(tcell.NewEventKey(tcell.KeyCtrlQ, "", 0)); !quit {
+		t.Fatal("small terminal trapped the application's quit shortcut")
+	}
+}
+
+func TestReviewUndersizeAppRejectsBufferedPaste(t *testing.T) {
+	a, _, _, screen := reviewSizedTableApp(t)
+	panel := NewQueryPanel(a, "Script")
+	a.panels.SetActiveIndex(a.panels.AddPanel(panel))
+	a.focusPanels()
+	target, token := a.activeClipboardTarget(), clipboardTargetToken(a.modals.Top())
+	a.handleEvent(tcell.NewEventPaste(true))
+	a.handleEvent(tcell.NewEventKey(tcell.KeyRune, "hidden", 0))
+	screen.SetSize(10, 4)
+	a.handleEvent(tcell.NewEventResize(10, 4))
+	a.handleEvent(tcell.NewEventPaste(false))
+	a.clip().Deliver(target, token, "late delivery")
+	if panel.editor.Text() != "" {
+		t.Fatal("buffered terminal or asynchronous paste edited an offscreen editor")
+	}
+	screen.SetSize(100, 30)
+	a.handleEvent(tcell.NewEventResize(100, 30))
+	a.handleEvent(tcell.NewEventPaste(true))
+	a.handleEvent(tcell.NewEventKey(tcell.KeyRune, "restored", 0))
+	a.handleEvent(tcell.NewEventPaste(false))
+	if panel.editor.Text() != "restored" {
+		t.Fatal("normal bracketed paste was not restored after growing the terminal")
+	}
+}
+
+func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
+	for _, startedOutside := range []bool{false, true} {
+		t.Run(fmt.Sprint(startedOutside), func(t *testing.T) {
+			a, owner, _, screen := reviewSizedTableApp(t)
+			browser := a.detailBrowser
+			r := browser.grid.Bounds()
+			if startedOutside {
+				a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y+2, tcell.Button1, 0))
+			}
+			screen.SetSize(10, 4)
+			a.handleEvent(tcell.NewEventResize(10, 4))
+			a.handleEvent(tcell.NewEventMouse(1, 2, tcell.Button1, 0))
+			if a.explorer.Selected() != owner || browser.currentNode != owner {
+				t.Fatal("undersize press activated hidden Explorer or Details content")
+			}
+			screen.SetSize(100, 30)
+			a.handleEvent(tcell.NewEventResize(100, 30))
+			r = browser.grid.Bounds()
+			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+			if browser.sort.col != "" {
+				t.Fatal("held undersize press activated the newly visible header")
+			}
+			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+			if browser.sort.col != "Name" {
+				t.Fatal("fresh visible header click was not restored after release")
+			}
+		})
+	}
+}
 
 // With the explorer hidden, Ctrl+Tab and Ctrl+Shift+Tab cycle editor ↔ results only.
 func TestHiddenExplorerIsSkippedByFocusCycles(t *testing.T) {

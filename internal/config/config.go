@@ -862,9 +862,33 @@ func mergeSettings(cur, base, dst *Config) {
 		if f := t.Field(i); !f.IsExported() || f.Name == "Connections" {
 			continue
 		}
-		if !reflect.DeepEqual(cv.Field(i).Interface(), bv.Field(i).Interface()) {
-			dv.Field(i).Set(cv.Field(i))
+		c, b, d := cv.Field(i), bv.Field(i), dv.Field(i)
+		if reflect.DeepEqual(c.Interface(), b.Interface()) {
+			continue
 		}
+		if c.Kind() != reflect.Map {
+			d.Set(deepCopy(c))
+			continue
+		}
+		// Named settings merge per entry: only our edits and deletions win,
+		// not an unrelated entry still present in our stale snapshot.
+		merged := deepCopy(d)
+		for _, key := range b.MapKeys() {
+			if !c.MapIndex(key).IsValid() {
+				merged.SetMapIndex(key, reflect.Value{})
+			}
+		}
+		for _, key := range c.MapKeys() {
+			value, before := c.MapIndex(key), b.MapIndex(key)
+			if before.IsValid() && reflect.DeepEqual(value.Interface(), before.Interface()) {
+				continue
+			}
+			if merged.IsNil() {
+				merged = reflect.MakeMap(c.Type())
+			}
+			merged.SetMapIndex(key, deepCopy(value))
+		}
+		d.Set(merged)
 	}
 }
 

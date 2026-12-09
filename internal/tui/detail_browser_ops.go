@@ -52,7 +52,7 @@ func (db *DetailBrowser) selectedRowObjects() []nodeData {
 // selection in force rather than the one current when the view loaded.
 func (a *App) detailMenuItems(db *DetailBrowser) []controls.MenuItem {
 	objs := db.selectedRowObjects()
-	if len(objs) == 0 || db.currentNode == nil {
+	if len(objs) == 0 || !db.sourceLive() {
 		return nil
 	}
 	sc := resolveConn(db.currentNode)
@@ -88,11 +88,34 @@ func (a *App) detailMenuItems(db *DetailBrowser) []controls.MenuItem {
 	// listing that has to be read again — the same reason the tree refreshes a
 	// deleted node's parent.
 	node := db.currentNode
-	item := controls.MenuItem{
-		Label:  deleteItemLabel(objs),
-		Action: func() { a.confirmDeleteObjects(sc, objs, func() { a.reloadDetailSource(sc, node) }) },
+	revision := db.rowRevision
+	valid := func() bool {
+		return db.currentNode == node && db.rowRevision == revision &&
+			db.rowObjsNode == node && db.sourceLive()
 	}
-	return []controls.MenuItem{gateDeleteSelection(item, sc, objs)}
+	item := controls.MenuItem{
+		Label: deleteItemLabel(objs),
+		Action: func() {
+			a.confirmDeleteObjectsWhen(sc, objs, func() { a.reloadDetailSource(sc, node) }, valid)
+		},
+	}
+	item = gateDeleteSelection(item, sc, objs)
+	permitted := item.Enabled
+	item.Enabled = func() bool { return valid() && permitted() }
+	return []controls.MenuItem{item}
+}
+
+func (db *DetailBrowser) sourceLive() bool {
+	if db.currentNode == nil {
+		return false
+	}
+	for node := db.currentNode; node != nil; node = node.Parent {
+		if node.Retired() {
+			return false
+		}
+	}
+	sc := resolveConn(db.currentNode)
+	return sc != nil && sc.IsOpen()
 }
 
 func (a *App) reloadDetailSource(sc *dbconn.ServerConn, node *explorerNode) {
@@ -199,6 +222,8 @@ func objectDataSchema(n nodeData) string {
 
 func objectDataObject(n nodeData) string {
 	switch n.Type {
+	case NodeColumn, NodeIndex, NodeStatistic, NodeKey, NodeForeignKey, NodeCheck:
+		return n.TableName
 	case NodeSchema:
 		return ""
 	case NodePlanGuide:

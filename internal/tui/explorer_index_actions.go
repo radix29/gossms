@@ -155,6 +155,7 @@ func (a *App) maintainIndex(sc *db.ServerConn, node *explorerNode, verb indexVer
 		if !confirmed {
 			return
 		}
+		reorganizeExpired := false
 		a.runWithProgress(progressJob{
 			title:   title,
 			message: fmt.Sprintf("%s index %s...", doing, display),
@@ -167,7 +168,9 @@ func (a *App) maintainIndex(sc *db.ServerConn, node *explorerNode, verb indexVer
 			}
 			switch verb {
 			case indexReorganize:
-				return idx.Reorganize(ctx)
+				err := idx.Reorganize(ctx)
+				reorganizeExpired = ctx.Err() != nil
+				return err
 			case indexDisable:
 				return idx.Disable(ctx)
 			}
@@ -187,7 +190,7 @@ func (a *App) maintainIndex(sc *db.ServerConn, node *explorerNode, verb indexVer
 					a.detailBrowser.Invalidate(a, node)
 					a.setStatus(fmt.Sprintf("Index %s on %s %s", display, gosmo.QualifiedName(d.Schema, d.TableName), done))
 				}
-				if err == nil || cancelled {
+				if err == nil || cancelled || reorganizeExpired {
 					if verb == indexReorganize {
 						a.staleObjectSummary(sc, d)
 					} else {

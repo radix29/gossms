@@ -3,6 +3,153 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Object Explorer Details: remaining SDK/editor contracts
+
+The app-only Details fixes leave B02 (lossless partial SQL
+Copy), B04 (catalog collation/identity), B06 (full-line rendering), I01 (expected
+owner kind) and I12 (trigger mutation-parent identity) open. Do not substitute
+app check-then-write guards for an atomic SDK identity contract. B24 remains
+deferred by user decision: implement targeted temporal-history invalidation when
+the SDK exposes the relationship, not broad same-database cache eviction.
+The fixes have offline regression coverage and a Windows ConPTY startup/help/quit
+check, not live SQL/Entra verification. Race verification remains pending because
+this environment has no C compiler.
+
+## gosmo storage aggregates: allocation-unit container identity
+
+Strict review G1 confirms that both `Table.SpaceUsed` and
+`Database.TableSpaceUsedAll` join every allocation-unit type on
+`partitions.partition_id`. Rowstore types 1/3 require the HoBT identity; type 2
+requires the partition identity, with the columnstore delta-store contract
+handled separately. Distinct IDs can silently omit allocated storage.
+Correct both SDK queries and add type-specific distinct-ID regressions there;
+do not duplicate catalog SQL or compensate arithmetically in goSSMS.
+Evidence: actual SDK source via `go doc -src`, Microsoft Learn's container_id
+contract, and the local pass05 exact-query relational fixture/equal-ID control.
+Original review artifacts are archived outside the repository, not part of the PR.
+This is not live SQL acceptance; no library change was made.
+
+## tuikit DataGrid: invisible header mouse target at H=2
+
+Strict review T1 reproduces a standalone DataGrid at height 2 rendering no
+header but still dispatching its invisible header click callback; H=3/H=4
+controls pass. The defect predates these goSSMS changes and also reproduces
+without the app wrapper. Fix rendering/hit-test consistency in tuikit, not
+with a goSSMS-specific mouse workaround. Original and repeated evidence is
+preserved in the externally archived resolution pass03 report.
+B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
+
+## Review wrap-up: additional goSSMS-only findings, not fixed
+
+The user stopped further fixes and review rounds on 2026-12-08. These five
+additional findings come from the remaining saved reports of the partial
+20-review batch. They are follow-up work, not claimed fixed by this PR.
+Eight original reports exist; twelve have no final report. Original reports
+and executable probes are archived outside the repository.
+
+- **S5 / P3: dirty quit is trapped below the minimum terminal size.**
+  Edit a query, shrink below 20x5, then press Ctrl+Q. The unsaved-work prompt
+  opens but is not drawn, and Tab/Enter are blocked before modal dispatch
+  (`app_events.go`, `app_panel_close.go`). Escape cancels safely; enlarging the
+  terminal restores the prompt. This is a consequence of the new undersize
+  guard, not demonstrated data loss. Provide visible safe quit feedback without
+  enabling unrelated hidden controls or discarding unsaved work. Pass01 has
+  normal-size, clean-quit, Escape/growth, and causal controls.
+- **S6 / P2: Databases-folder size backfill caches retryable failures.**
+  `detail_browser_databases.go` discards `SpaceUsed` errors and finalizes with
+  nil error. After an exhausted deadlock/deadline, navigating away/back retains
+  N/A indefinitely; explicit Refresh recovers. Preserve retryability for cache
+  admission while keeping useful rows and healthy/permanent-error caching.
+  Pass08 reproduces both failure modes with working Refresh controls.
+- **S7 / P3: Statistics Details confuses persisted policy with actual sampling.**
+  `statistics_props.go` uses `PersistedSamplePercent` for Sampling method.
+  A 100-row header with 50 sampled rows displays 0% or the persisted policy
+  instead of 50%. Derive the actual ratio from sampled/total rows, handle zero
+  explicitly, and retain full-scan classification. Pass13 has two failed rate
+  assertions and a passing full-scan control; the SDK fields are correct.
+- **S8 / P2: unknown post-run transaction state can bypass the close prompt.**
+  After successful BEGIN, a failed/empty/timed-out `Session.readState` is silently
+  discarded (`internal/query/session.go`). The panel retains its previous zero
+  transaction count; closing/reconnecting/quitting can then skip the uncommitted
+  transaction prompt and discard the session. Preserve explicit unknown state
+  and obtain authoritative state or conservatively prompt; do not retry the
+  user's script or close a valid session to fix uncertainty. Pass18 reproduces
+  real Execute/Close routing with deadline/empty-state controls. Offline evidence
+  proves prompt omission, not a live SQL rollback experiment.
+- **S9 / P2: single-database Details caches retryable DiskUsage failure.**
+  The separate `loadDatabaseDetails` producer keeps metadata but drops
+  `usageErr` before cache admission. A deadline leaves N/A and missing charts on
+  reselect until F5. Preserve useful rows, reject retryable cache admission, and
+  keep healthy/permanent-error results warm. Pass18 proves failed revisit and
+  successful explicit-refresh recovery. This is distinct from S6's folder
+  backfill producer; neither is repaired by the Tables aggregate fixes.
+
+## Config/fileutil concurrency: Windows sharing and lock timeouts
+
+`TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and
+one of three subsequent isolated config runs: loading the shared config hit
+"being used by another process", then `ExtraProperties` was missing at rounds
+59/80. The config/fileutil source and effective dependencies were unchanged
+by the Details fixes. Investigate this separate baseline/validation problem;
+do not report the last whole-repository suite as green or attribute it to
+tuikit/gosmo. No config implementation change was made in this Details pass.
+The later broad run repeats the sharing violation at round 12 and also times
+out in `TestConcurrentTrackedSavesDoNotLoseEachOther` and fileutil's
+`TestWaitersOnAStaleLockTakeTurns` under concurrent review/test load. A later
+serial `go test ./internal/config ./internal/fileutil -p 1 -count=1` passes
+both packages; this does not erase the broad-suite failures or establish their
+cause. Keep this separate from the resolved Q1-Q6 Details review findings.
+
+The later all-package `livedb` run repeats the missing connection value at
+round 34. Complete config, fileutil and CLI audit suites subsequently pass
+three isolated runs each. The failed broad run remains evidence; these passes
+do not resolve the intermittency or establish its cause.
+
+## Live parallel-blocker test fixture does not obtain a parallel request
+
+On the supplied SQL Server 2022 test instance, the parallel case of
+`TestLiveBlockProcShowsAParallelBlocker` repeatedly times out before reaching
+the Block procedure assertions. Its reader is genuinely blocked by the test's
+head session (`LCK_M_S`), but reports DOP 1 and one task. The serial control
+passes. The instance reports eight online schedulers and server MAXDOP 0, so
+this is not established to be a single-core or MAXDOP-1 server limitation.
+
+Prebuilding full-scan predicate statistics before taking the lock did not make
+the fixture parallel. Diagnose the plan/fixture before claiming parallel-worker
+coverage. This is a reproduced verification gap, not evidence that the shipped
+Block procedure loses a parallel blocker: that assertion has not been reached.
+Production code and server-wide settings were not changed.
+
+## Test preservation: unlimited sink errors and conditional focus assertions
+
+The test-preservation audit found one lost regression scenario.
+`TestStreamResultSetIsNotExhaustedWhenASinkRowFailed` in
+`internal/query/executor_drain_test.go` changed `maxRows` from 0 to 2 while
+adapting the new return signature. A mutation reporting an unlimited stream
+as exhausted after a sink row error passes the entire default query suite
+(77 top-level tests, 112 passing events). Restoring the original unlimited
+fixture rejects it. Keep both limits, 0 and 2, rather than replacing the old
+scenario. The current production return is correct; this finding concerns
+test protection against a regression, not a reproduced production defect.
+
+`TestObjectDetailsAppTabReturnsToExplorer` in
+`internal/tui/detail_browser_table_pane_test.go` now conditions child
+focus/menu assertions on production `childVisible()`. Hiding View children
+incorrectly passes this test but fails its original body. Two unchanged View
+tests still reject the same mutation in the complete TUI suite, so this is a
+weakened individual oracle, not demonstrated suite-wide loss. Assert expected
+visibility from the fixture before branching. Neither test was changed during
+the initial audit; both follow-ups were left open then.
+
+The targeted follow-up now covers both limits, 0 and 2, and makes expected
+child visibility independent of the production predicate. Only these two
+tests were rerun, ten times each, with no failures or skips. Both previously
+accepted mutations now fail the intended assertions. Their statement coverage
+profiles are identical before and after: the correction restores assertion
+sensitivity, not additional covered statements. Both test-preservation
+follow-ups are resolved; production code was not changed. The separate live
+parallel fixture and Windows concurrent-save issues above remain open.
+
 ## Object Explorer Details: staged Server row ownership
 
 The Server Details worker posts partial rows, then writes the Available Memory
@@ -146,14 +293,6 @@ Consider a separate retry path for preparation; do not loop permission failures.
 
 The earlier intermittent report remains unconfirmed: its cropped screenshot
 showed `02:23` in both the tooltip and its axis callout.
-
-Later screenshots (`18:58` versus `19:03`, then `18:54` versus `19:14`)
-confirmed a display inconsistency: the popup named the selected source bucket,
-but the axis callout named the geometric click time. That case is now fixed:
-the callout, popup and Details identify the same source bucket. The physical
-click time remains only for pin tracking through redraws, refresh and resize.
-The displayed clock is local; the popup's additional UTC row is the same
-source instant. No source-value or bucket-selection change was needed.
 
 ## Version support: the policy, and how it is held
 

@@ -50,9 +50,9 @@ func objectDataName(n nodeData) string {
 func (a *App) deleteObject(node *explorerNode) {
 	sc := resolveConn(node)
 	folder := node.listingParent()
-	a.confirmDeleteObjects(sc, []nodeData{node.data}, func() {
+	a.confirmDeleteObjectsWhen(sc, []nodeData{node.data}, func() {
 		a.reloadDetailSource(sc, folder)
-	})
+	}, func() bool { return !node.Retired() && (folder == nil || !folder.Retired()) })
 }
 
 // confirmDeleteObjects is the whole of Delete for one or more objects: the
@@ -64,9 +64,13 @@ func (a *App) deleteObject(node *explorerNode) {
 // the foreign-key option would quietly stop applying. Deleting from the tree
 // and from the pane must differ only by where the click landed.
 func (a *App) confirmDeleteObjects(sc *db.ServerConn, objs []nodeData, after func()) {
+	a.confirmDeleteObjectsWhen(sc, objs, after, nil)
+}
+
+func (a *App) confirmDeleteObjectsWhen(sc *db.ServerConn, objs []nodeData, after func(), valid func() bool) {
 	// IsSystem and the op are re-checked here rather than trusted from the menu:
 	// this function issues the DROP, so the guarantee belongs here.
-	if len(objs) == 0 || !a.requireConn(sc) {
+	if len(objs) == 0 || valid != nil && !valid() || !a.requireConn(sc) {
 		return
 	}
 	ops := make([]*objectOp, len(objs))
@@ -82,6 +86,10 @@ func (a *App) confirmDeleteObjects(sc *db.ServerConn, objs []nodeData, after fun
 	// nor a No: nothing is dropped, and the statements the Yes would have run open
 	// in a query window for the user to read, edit or run.
 	answered := func(ans dialogs.ConfirmAnswer, option bool) {
+		if !sc.IsOpen() || valid != nil && !valid() {
+			a.setStatus("The source changed; refresh and select the objects again.")
+			return
+		}
 		switch ans {
 		case dialogs.ConfirmYes:
 			run(option)
