@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
-	"github.com/radix29/gossms/internal/textenc"
 	"github.com/radix29/gossms/internal/tui/planview"
 )
 

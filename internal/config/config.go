@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/gossms/internal/version"
 )
 
@@ -440,9 +440,9 @@ type Config struct {
 	// included (query.WithMaxRows). Zero means unlimited; Load turns negatives
 	// into zero.
 	MaxFetchRows int `json:"max_fetch_rows"`
-	// ExportKeepFormulas turns off Results To File's and Export Results'
-	// formula neutralization (export.RecordWriter.NeutralizeFormulas) for CSV
-	// and TSV. Inverted so the zero value keeps the protection on.
+	// ExportKeepFormulas turns off Results To File's, Export Results' and the
+	// XEvent viewer's CSV export's formula neutralization
+	// (export.RecordWriter.NeutralizeFormulas) for CSV and TSV. Inverted so the zero value keeps the protection on.
 	ExportKeepFormulas bool `json:"export_keep_formulas,omitempty"`
 	// PictureASCII renders pictures in result cells as ASCII art instead of
 	// block sextants (U+1FB00), for a terminal font that lacks those glyphs.
@@ -591,63 +591,15 @@ func RecoveredDir() (string, error) {
 // MaxLogSize is the size past which OpenLogFile starts a fresh log.
 const MaxLogSize = 5 << 20
 
-// OpenLogFile opens the log for appending, first moving a file past MaxLogSize
-// to gossms.log.1 (one generation). Rotation happens only at startup, so a
-// session never loses its own lines.
-//
-// The file is 0600 (it records server names, logins and errors). OpenFile's
-// mode applies only at create, so a log (or its .1) left 0644 by an older
-// build is narrowed here. On Windows Chmod only toggles read-only, which the
-// owner bits preserve.
-//
-// Rotating and narrowing are best effort, but not silent: each failure is
-// written to the opened log itself, so a log still 0644, or one growing past
-// MaxLogSize because .1 can't be replaced, leaves a trace for whoever reads it.
+// OpenLogFile opens the log for appending (fileutil.OpenLog): owner-only,
+// with a file past MaxLogSize first moved to gossms.log.1. Rotation happens only
+// at startup, so a session never loses its own lines.
 func OpenLogFile() (*os.File, error) {
 	path, err := LogFilePath()
 	if err != nil {
 		return nil, err
 	}
-	var warnings []error
-	if err := rotateLog(path, MaxLogSize); err != nil {
-		warnings = append(warnings, err)
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if fi, err := f.Stat(); err == nil && fi.Mode().Perm()&^0o600 != 0 {
-		if err := f.Chmod(fi.Mode().Perm() & 0o600); err != nil {
-			warnings = append(warnings, fmt.Errorf("narrowing %s to owner-only: %w", path, err))
-		}
-	}
-	// Regular files only: a directory narrowed to 0600 loses its search bit.
-	if fi, err := os.Stat(path + ".1"); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&^0o600 != 0 {
-		if err := os.Chmod(path+".1", fi.Mode().Perm()&0o600); err != nil {
-			warnings = append(warnings, fmt.Errorf("narrowing %s.1 to owner-only: %w", path, err))
-		}
-	}
-	// Same flags as the standard logger main points at f next, so the lines
-	// read like every other one in the file.
-	w := log.New(f, "", log.LstdFlags)
-	for _, err := range warnings {
-		w.Printf("log: %v", err)
-	}
-	return f, nil
-}
-
-// rotateLog renames path to path+".1" when larger than limit. A failed rename
-// (e.g. the file held open on Windows) is returned for OpenLogFile to record;
-// the log just keeps appending.
-func rotateLog(path string, limit int64) error {
-	fi, err := os.Stat(path)
-	if err != nil || fi.Size() <= limit {
-		return nil
-	}
-	if err := fileutil.Rename(path, path+".1"); err != nil {
-		return fmt.Errorf("rotating a %d-byte log: %w", fi.Size(), err)
-	}
-	return nil
+	return fileutil.OpenLog(path, MaxLogSize)
 }
 
 // Load reads the config, returning an empty one if there is no file. Passwords

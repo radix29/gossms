@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gosmo/tsql"
-	"github.com/radix29/gossms/internal/textenc"
 )
 
 // Parse decodes a ShowPlanXML document, UTF-8 or UTF-16 with BOM.

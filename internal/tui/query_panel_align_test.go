@@ -9,6 +9,7 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -126,5 +127,35 @@ func TestResultsAsTextRightAlignsNumericColumns(t *testing.T) {
 	want := "amount  name\n------- ----\n   1.50 a   \n1234.00 bcd "
 	if got := e.Text(); got != want {
 		t.Errorf("text =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestResultsAsTextKeepsPrependAligned: a cell ending in a Unicode Prepend
+// character (U+06DD END OF AYAH) joins whatever follows (UAX #29 GB9b), so
+// core.PadRight's first pad space vanished into its cluster and the next
+// column started one to the left on that row.
+func TestResultsAsTextKeepsPrependAligned(t *testing.T) {
+	set := query.ResultSet{
+		Columns:     []string{"a", "b"},
+		ColumnTypes: []string{"nvarchar(5)", "int"},
+		Rows:        [][]string{{"x\u06dd", "1"}, {"yy", "2"}, {"\u06dd", "3"}},
+	}
+	lines, err := formatResultsAsText(context.Background(), set, 256, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := editor.NewEditor(nil)
+	e.SetLineBuffer(lines)
+	for l := range strings.Lines(e.Text()) {
+		l = strings.TrimSuffix(l, "\n")
+		if w := core.DisplayWidth(l); w != 4 {
+			t.Errorf("%q is %d columns, want 4 (b's column moved)", l, w)
+		}
+		if strings.HasPrefix(l, "--") {
+			continue
+		}
+		if b := l[len(l)-1:]; core.DisplayWidth(strings.TrimSuffix(l, b)) != 3 {
+			t.Errorf("%q: column b does not start at column 3", l)
+		}
 	}
 }

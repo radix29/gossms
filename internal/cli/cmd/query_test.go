@@ -31,7 +31,7 @@ func TestReadSQLStdinConflict(t *testing.T) {
 // readSQL decodes --file through textenc.Decode and refuses what it reports
 // lossy: running a script with U+FFFD where the file had bytes it could not
 // decode is a silent change to the script. (The decoder's own cases are in
-// internal/textenc.)
+// gokit's textenc.)
 func TestReadSQLDecodesAndRefusesLossy(t *testing.T) {
 	for _, tt := range []struct {
 		in   []byte

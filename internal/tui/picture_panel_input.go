@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )

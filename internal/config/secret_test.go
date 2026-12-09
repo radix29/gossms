@@ -1,15 +1,14 @@
 package config
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/radix29/gokit/secret"
 )
 
 // testConn is a saved connection with pwd as its password; its identity is the
@@ -414,30 +413,14 @@ func sealV2ForTest(key []byte, c Connection, plaintext string) (string, error) {
 
 // sealWithForTest produces prefix + base64(nonce||ciphertext) sealed under aad.
 func sealWithForTest(key []byte, prefix string, aad []byte, plaintext string) (string, error) {
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), aad)
-	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
+	sealed, err := secret.Seal(key, plaintext, aad)
+	return prefix + sealed, err
 }
 
 // sealLegacyForTest produces the pre-binding format: base64(nonce||ciphertext),
 // no AAD or prefix.
 func sealLegacyForTest(key []byte, plaintext string) (string, error) {
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plaintext), nil)), nil
+	return secret.Seal(key, plaintext, nil)
 }
 
 func TestLoadOrCreateKeyGeneratesAndPersists(t *testing.T) {

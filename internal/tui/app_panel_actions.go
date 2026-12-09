@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/fileutil"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"

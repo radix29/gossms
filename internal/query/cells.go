@@ -11,7 +11,7 @@ import (
 	"time"
 
 	mssql "github.com/microsoft/go-mssqldb"
-	"github.com/radix29/gossms/internal/textutil"
+	"github.com/radix29/gokit/textutil"
 )
 
 // appendGUID appends a uniqueidentifier as SSMS renders it: NULL or uppercase

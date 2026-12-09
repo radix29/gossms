@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run `go test` (or any go subcommand) on the Windows dev box (ssh host alias
-# "win11cli"). Syncs gossms + the sibling gosmo/tuikit checkouts (go.mod
+# "win11cli"). Syncs gossms + the sibling gosmo/tuikit/gokit checkouts (go.mod
 # replace directives) as tar over ssh, then runs the command remotely.
 #   scripts/wintest.sh                      -> go test ./...
 #   scripts/wintest.sh test ./internal/tui/...
@@ -20,7 +20,7 @@ sync() { # sync <local dir> <name>
 }
 
 sync "$here" gossms
-for lib in gosmo tuikit; do sync "$parent/$lib" "$lib"; done
+for lib in gosmo tuikit gokit; do sync "$parent/$lib" "$lib"; done
 
 if [ $# -eq 0 ]; then set -- test ./...; fi
 # Double-quote every argument: the remote shell is cmd, where an unquoted | or &

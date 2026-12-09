@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/radix29/gossms/internal/textutil"
+	"github.com/radix29/gokit/textutil"
 )
 
 // jsonEnvelope is the JSON format. Struct field order is output order, and

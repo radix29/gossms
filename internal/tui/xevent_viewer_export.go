@@ -2,16 +2,17 @@ package tui
 
 import (
 	"bytes"
-	"encoding/csv"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"github.com/radix29/gokit/export"
+	"github.com/radix29/gokit/fileutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/tsql"
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
@@ -138,28 +139,41 @@ func (v *XEventViewer) exportText() string {
 	return b.String()
 }
 
-// exportCSV renders the shown events as RFC 4180 CSV: values whole, line
-// breaks kept inside their quotes.
+// exportCSV renders the shown events as CSV the way the results grid's
+// Export does (export.RecordWriter): values whole, line breaks kept inside
+// their quotes, a field the event lacks empty and an empty value "", and
+// spreadsheet formulas neutralized unless Options turns that off — the
+// columns the INSERT script types as numbers exempt, so -5 stays a number.
 func (v *XEventViewer) exportCSV() ([]byte, error) {
 	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-	if err := w.Write(v.headers()); err != nil {
+	w := export.NewRecordWriter(&buf, export.CSV)
+	w.NeutralizeFormulas = !v.app.cfg.ExportKeepFormulas
+	if err := w.BeginSet(v.headers()); err != nil {
 		return nil, err
 	}
+	types := make([]string, len(v.columns))
+	for i, c := range v.columns {
+		types[i] = v.xeSQLType(c)
+	}
+	w.SetColumnKinds(sqltext.ExportKinds(types))
 	row := make([]string, len(v.columns))
+	isNull := make([]bool, len(v.columns))
 	for _, e := range v.shown {
 		for i, c := range v.columns {
-			row[i] = ""
-			if val, ok := e.Value(c); ok {
+			val, ok := e.Value(c)
+			row[i], isNull[i] = "", !ok
+			if ok {
 				row[i] = val.Display()
 			}
 		}
-		if err := w.Write(row); err != nil {
+		if err := w.WriteRecord(row, isNull); err != nil {
 			return nil, err
 		}
 	}
-	w.Flush()
-	return buf.Bytes(), w.Error()
+	if err := w.Flush(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // xeSQLType is the column type the INSERT script declares for column c of

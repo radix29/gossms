@@ -4,9 +4,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/clipperhouse/displaywidth"
-
-	"github.com/radix29/gossms/internal/textutil"
+	"github.com/radix29/gokit/textutil"
 )
 
 // renderMarkdown writes the text envelope with each Verbatim field as a fenced
@@ -65,7 +63,7 @@ func markdownTable(head []string, rows [][]string, ncols int) []string {
 			if i < len(cells) {
 				c = cells[i]
 			}
-			b.WriteString(" " + c + strings.Repeat(" ", wd-displaywidth.String(c)) + " |")
+			b.WriteString(" " + padCell(c, wd) + " |")
 		}
 		return b.String()
 	}

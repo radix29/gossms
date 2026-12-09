@@ -1,9 +1,7 @@
 package format
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -17,9 +15,10 @@ var update = flag.Bool("update", false, "rewrite testdata/*/*.out from the curre
 // TestGolden formats every testdata/<lang>/*.in in each of the language's
 // styles at the default indent and compares with the matching .out — <name>.out
 // for the default style, <name>.<style ID>.out for any other. Run with
-// -update to regenerate the .out files, then read the diff.
+// -update to regenerate the .out files, then read the diff. JSON and XML are
+// gokit's formatters, with their goldens there.
 func TestGolden(t *testing.T) {
-	for _, l := range []Language{LangSQL, LangXML, LangJSON} {
+	for _, l := range []Language{LangSQL} {
 		dir := filepath.Join("testdata", strings.ToLower(l.String()))
 		ins, _ := filepath.Glob(filepath.Join(dir, "*.in"))
 		if len(ins) == 0 {
@@ -65,90 +64,9 @@ func golden(t *testing.T, l Language, styleID, in, outPath string) {
 	}
 }
 
-func TestFormatJSONIndentWidth(t *testing.T) {
-	got, err := Format(t.Context(), LangJSON, "", `{"a":[1]}`, Options{IndentWidth: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "{\n  \"a\": [\n    1\n  ]\n}"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 // esc spells a JSON \u escape as %u, so the tests' raw strings stay
 // readable without Go interpreting the backslash.
 func esc(s string) string { return strings.ReplaceAll(s, "%u", "\x5cu") }
-
-// Tokens json.Indent copies verbatim: anything decoding them would change.
-func TestFormatJSONKeepsTokenSpelling(t *testing.T) {
-	keep := []string{
-		`1.0`, `1e5`, `-0.5E-3`, `12345678901234567890123`, `-0`,
-		esc(`"%u00e9"`), esc(`"%uD83D%uDE00"`), `"\/"`,
-		`"<&>"`, `"` + string(rune(0x2028)) + `"`,
-		`"zeta"`, `"alpha"`, // key order: zeta stays before alpha
-	}
-	src := esc(`{"zeta":[1.0,1e5,-0.5E-3,12345678901234567890123,-0],"alpha":["%u00e9","%uD83D%uDE00","\/","<&>","` + string(rune(0x2028)) + `"]}`)
-	got, err := Format(t.Context(), LangJSON, "", src, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range keep {
-		if !strings.Contains(got, k) {
-			t.Errorf("output lost %s:\n%s", k, got)
-		}
-	}
-	if strings.Index(got, `"zeta"`) > strings.Index(got, `"alpha"`) {
-		t.Errorf("keys reordered:\n%s", got)
-	}
-}
-
-func TestFormatJSONTrailingNewline(t *testing.T) {
-	for src, want := range map[string]string{
-		`[]`:              `[]`,
-		"[]\n":            "[]\n",
-		"[]\n\n \t\n":     "[]\n",
-		"[]  ":            "[]",
-		"\n\n  {\"a\":1}": "{\n    \"a\": 1\n}",
-	} {
-		got, err := Format(t.Context(), LangJSON, "", src, Options{})
-		if err != nil || got != want {
-			t.Errorf("Format(%q) = %q, %v; want %q", src, got, err, want)
-		}
-	}
-}
-
-func TestFormatJSONSyntaxErrorPosition(t *testing.T) {
-	for _, tc := range []struct {
-		src       string
-		line, col int
-	}{
-		{"{\n  \"a\": 1,\n  \"b\" 2\n}", 3, 7}, // the 2 where ':' belongs
-		{`[1,2,]`, 1, 6},                       // the ]
-		{"{\"é😀\": x}", 1, 8},                  // columns count runes, not bytes
-		{"[1,\n2", 2, 2},                       // end of input: just past the 2
-		{"{\"a\":1}\n{\"b\":2}\n", 2, 1},       // a second top-level value
-		{"\n\n   ", 1, 1},                      // nothing but whitespace
-		{"[\"unterminated\n", 1, 15},           // raw newline inside a string
-		{strings.Repeat("[", 10001), 1, 10001}, // json's nesting limit
-	} {
-		_, err := Format(t.Context(), LangJSON, "", tc.src, Options{})
-		se, ok := errors.AsType[*SyntaxError](err)
-		if !ok {
-			t.Errorf("Format(%.20q): err %v, want *SyntaxError", tc.src, err)
-			continue
-		}
-		if se.Lang != LangJSON || se.Line != tc.line || se.Col != tc.col {
-			t.Errorf("Format(%.20q): %v; want line %d col %d", tc.src, se, tc.line, tc.col)
-		}
-	}
-}
-
-func TestSyntaxErrorMessage(t *testing.T) {
-	err := &SyntaxError{Lang: LangJSON, Line: 12, Col: 4, Msg: "invalid character 'x'"}
-	if got, want := err.Error(), "JSON line 12 col 4: invalid character 'x'"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
 
 func TestStyleRegistry(t *testing.T) {
 	if s := Styles(LangJSON); len(s) != 1 || s[0].ID != "standard" || s[0].Name != "Standard" {
@@ -223,46 +141,27 @@ func TestGuardFailsClosedWithoutACheck(t *testing.T) {
 	}
 }
 
-func TestPosition(t *testing.T) {
-	src := "ab\ncé😀d"
-	for _, tc := range []struct{ off, line, col int }{
-		{0, 1, 1}, {2, 1, 3}, {3, 2, 1}, {4, 2, 2}, {6, 2, 3}, {10, 2, 4}, {len(src), 2, 5}, {99, 2, 5}, {-1, 1, 1},
+// JSON and XML go to gokit's formatters, which run their own guard and apply
+// LineIndent themselves: run must neither indent their output a second time
+// nor lose their errors, and Verify must reach their guards.
+func TestJSONAndXMLAreGokits(t *testing.T) {
+	for l, tc := range map[Language]struct{ src, want, bad string }{
+		LangJSON: {`{"a":1}`, "  {\n      \"a\": 1\n  }", `[1,2,]`},
+		LangXML:  {`<a><b/></a>`, "  <a>\n      <b/>\n  </a>", `<a>`},
 	} {
-		if l, c := position(src, tc.off); l != tc.line || c != tc.col {
-			t.Errorf("position(%d) = %d,%d; want %d,%d", tc.off, l, c, tc.line, tc.col)
+		got, err := Format(t.Context(), l, "", tc.src, Options{LineIndent: "  "})
+		if err != nil || got != tc.want {
+			t.Errorf("Format(%s, %q) = %q, %v; want %q", l, tc.src, got, err, tc.want)
+		}
+		_, err = Format(t.Context(), l, "", tc.bad, Options{})
+		if se, ok := errors.AsType[*SyntaxError](err); !ok || se.Lang != l.String() {
+			t.Errorf("Format(%s, %q) err %v, want a *SyntaxError for %q", l, tc.bad, err, l.String())
+		}
+		if err := Verify(t.Context(), l, tc.src, tc.src+"x"); !errors.Is(err, ErrGuard) {
+			t.Errorf("Verify(%s) of a changed document = %v, want ErrGuard", l, err)
+		}
+		if err := Verify(t.Context(), l, tc.src, "\n"+tc.src+"\n"); err != nil {
+			t.Errorf("Verify(%s) refused a whitespace-only change: %v", l, err)
 		}
 	}
-}
-
-// FuzzFormatJSON checks Format against encoding/json as an independent
-// oracle: output exists exactly when the input is valid, compacts to the same
-// bytes as the input, and formats to itself.
-func FuzzFormatJSON(f *testing.F) {
-	ins, _ := filepath.Glob(filepath.Join("testdata", "json", "*.in"))
-	for _, in := range ins {
-		if b, err := os.ReadFile(in); err == nil {
-			f.Add(string(b))
-		}
-	}
-	f.Add(`{"a":[1,{"b":"c\"d"}],"e":null}`)
-	f.Add(`[1,2,]`)
-	f.Fuzz(func(t *testing.T, src string) {
-		got, err := Format(t.Context(), LangJSON, "", src, Options{IndentWidth: 2})
-		if valid := json.Valid([]byte(src)); valid != (err == nil) {
-			t.Fatalf("json.Valid %v but Format err %v", valid, err)
-		}
-		if err != nil {
-			if errors.Is(err, ErrGuard) {
-				t.Fatalf("guard tripped on valid formatter output: %v", err)
-			}
-			return
-		}
-		var a, b bytes.Buffer
-		if json.Compact(&a, []byte(src)) != nil || json.Compact(&b, []byte(got)) != nil || a.String() != b.String() {
-			t.Fatalf("tokens changed:\n%q\n%q", src, got)
-		}
-		if again, err := Format(t.Context(), LangJSON, "", got, Options{IndentWidth: 2}); err != nil || again != got {
-			t.Fatalf("not idempotent: %q -> %q (%v)", got, again, err)
-		}
-	})
 }

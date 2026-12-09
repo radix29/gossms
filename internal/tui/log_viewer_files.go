@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/radix29/gokit/fileutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/fileutil"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/layout"
 )

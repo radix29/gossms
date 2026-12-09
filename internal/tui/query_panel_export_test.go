@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/radix29/gossms/internal/export"
+	"github.com/radix29/gokit/export"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"

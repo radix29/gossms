@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/textutil"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/textutil"
 )
 
 // Schema is the catalog `agent schema` and `help -o json` print. Struct field

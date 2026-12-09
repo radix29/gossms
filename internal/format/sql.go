@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	gkformat "github.com/radix29/gokit/format"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -32,8 +33,8 @@ func (s sqlStyle) format(ctx context.Context, src string, o Options) (string, *s
 			}
 			bad += n
 		}
-		line, col := position(src, bad)
-		return "", nil, &SyntaxError{Lang: LangSQL, Line: line, Col: col, Msg: "invalid UTF-8"}
+		line, col := gkformat.Position(src, bad)
+		return "", nil, &SyntaxError{Lang: LangSQL.String(), Line: line, Col: col, Msg: "invalid UTF-8"}
 	}
 	lx, err := lexSQL(ctx, src)
 	if err != nil {
@@ -158,8 +159,8 @@ func lexSQL(ctx context.Context, src string) (*sqlLexed, error) {
 			continue
 		}
 		if nst.Mode != sqltext.ModeNormal && nst.Mode != sqltext.ModeLineComment {
-			line, col := position(src, byteAt(t.Start))
-			return nil, &SyntaxError{Lang: LangSQL, Line: line, Col: col, Msg: unterminated(buf[t.Start])}
+			line, col := gkformat.Position(src, byteAt(t.Start))
+			return nil, &SyntaxError{Lang: LangSQL.String(), Line: line, Col: col, Msg: unterminated(buf[t.Start])}
 		}
 		st = sqltext.State{}
 		at := byteAt(t.Start)
@@ -209,8 +210,8 @@ func unterminated(open rune) string {
 func checkParens(src string, toks []sqlTok) error {
 	var open []int
 	unclosed := func() error {
-		line, col := position(src, open[len(open)-1])
-		return &SyntaxError{Lang: LangSQL, Line: line, Col: col, Msg: `"(" is never closed`}
+		line, col := gkformat.Position(src, open[len(open)-1])
+		return &SyntaxError{Lang: LangSQL.String(), Line: line, Col: col, Msg: `"(" is never closed`}
 	}
 	for _, t := range toks {
 		switch {
@@ -220,8 +221,8 @@ func checkParens(src string, toks []sqlTok) error {
 			open = append(open, t.pos)
 		case t.isPunct(")"):
 			if len(open) == 0 {
-				line, col := position(src, t.pos)
-				return &SyntaxError{Lang: LangSQL, Line: line, Col: col, Msg: `")" has no matching "("`}
+				line, col := gkformat.Position(src, t.pos)
+				return &SyntaxError{Lang: LangSQL.String(), Line: line, Col: col, Msg: `")" has no matching "("`}
 			}
 			open = open[:len(open)-1]
 		}

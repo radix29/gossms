@@ -1,7 +1,0 @@
-{
-    "esc": "a\"b\\c\/d\n\t",
-    "uni": "\u00e9\uD83D\uDE00",
-    "raw": "é😀",
-    "html": "<a>&amp;</a>",
-    "ls": "  "
-}

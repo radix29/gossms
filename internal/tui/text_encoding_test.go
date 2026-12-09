@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/radix29/gossms/internal/textenc"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/tuikit/controls/editor"
 )
 
 // The decoding itself (lossy input, surrogates, odd lengths) is tested in
-// internal/textenc; these pin what the TUI adds: line endings, and the round
+// gokit's textenc; these pin what the TUI adds: line endings, and the round
 // trip File > Open → File > Save.
 
 // TestDecodeEncodeRoundTripsEveryEncodingWeDetect pins the property the whole

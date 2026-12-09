@@ -9,7 +9,7 @@ import (
 	"unicode"
 
 	"github.com/clipperhouse/displaywidth"
-	"github.com/radix29/gossms/internal/textutil"
+	"github.com/radix29/gokit/textutil"
 )
 
 // renderText writes the text format: KEY: value header lines, a blank line
@@ -271,10 +271,10 @@ func alignedTable(head []string, rows [][]string, ncols int) []string {
 					b.WriteByte(' ')
 				}
 			}
-			b.WriteString(c)
 			if i < len(line)-1 {
-				b.WriteString(strings.Repeat(" ", widths[i]-displaywidth.String(c)))
+				c = padCell(c, widths[i])
 			}
+			b.WriteString(c)
 		}
 		return b.String()
 	}
@@ -302,6 +302,27 @@ func columnWidths(head []string, rows [][]string, ncols int) []int {
 		}
 	}
 	return widths
+}
+
+// padCell is c padded with spaces to w display columns (c is never wider).
+// A cell ending in a Unicode Prepend character (U+0600–U+0605, U+06DD END OF
+// AYAH, …) joins whatever follows (UAX #29 GB9b): the first pad space, or
+// the separator after an exact-width cell, vanished into its cluster and
+// shifted every later column on the row. One more space closes the cluster
+// at no width, so the cell is still w columns and ends in a space. tuikit's
+// core.PadRight does the same; core is not imported here (it pulls tcell).
+func padCell(c string, w int) string {
+	if c != "" {
+		g := displaywidth.StringGraphemes(c + " ")
+		last := ""
+		for g.Next() {
+			last = g.Value()
+		}
+		if last != " " {
+			c += " "
+		}
+	}
+	return c + strings.Repeat(" ", max(w-displaywidth.String(c), 0))
 }
 
 // keyValue is one "KEY: value" line; "KEY:" alone for an empty value, so no

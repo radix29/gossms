@@ -6,10 +6,10 @@ import (
 	"io"
 	"strings"
 
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/audit"
 	"github.com/radix29/gossms/internal/cli/connect"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/textenc"
 )
 
 // maxScriptBytes bounds a script read from a file or stdin, so a wrong path

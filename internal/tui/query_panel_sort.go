@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textutil"
 	"github.com/radix29/gossms/internal/query"
-	"github.com/radix29/gossms/internal/textutil"
 	"github.com/radix29/tuikit/controls"
 )
 

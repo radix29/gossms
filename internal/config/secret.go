@@ -1,25 +1,17 @@
 package config
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/radix29/gossms/internal/fileutil"
+	"github.com/radix29/gokit/secret"
 )
 
 // Password protection
 //
 // Saved passwords are AES-256-GCM encrypted and base64-encoded on disk
-// (encryptPassword/decryptPassword). Load/Save in config.go call these
+// (encryptPassword/decryptPassword, over gokit's secret package). Load/Save in config.go call these
 // transparently, so the rest of the app only sees plaintext
 // Connection.Password in memory.
 //
@@ -44,60 +36,11 @@ import (
 // the random AES-256 key used to encrypt saved passwords.
 const keyFileName = "gossms.key"
 
-// loadOrCreateKey reads the encryption key from dir, generating and
-// persisting a new random 256-bit key on first run.
-//
-// A key file that exists but isn't 32 bytes is an error, not a reason to
-// generate a fresh one: overwriting it would destroy the only thing that can
-// decrypt the passwords in config.json. Failing leaves the file in place to be
-// restored or removed by hand; Load treats that as "no saved passwords" and
-// loads everything else.
+// loadOrCreateKey is the encryption key in dir, generated on first run; see
+// secret.LoadOrCreateKey for why a wrong-sized key file is an error. Load
+// treats that as "no saved passwords" and loads everything else.
 func loadOrCreateKey(dir string) ([]byte, error) {
-	path := filepath.Join(dir, keyFileName)
-	if key, err := readKey(path); !errors.Is(err, fs.ErrNotExist) {
-		return key, err
-	}
-
-	key := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	// Atomic and flushed, as for config.json (see fileutil.WriteAtomic), with
-	// more at stake: Save creates the key before the ciphertext that depends on
-	// it, so a crash leaving config.json durable and gossms.key absent or short
-	// hits readKey's "expected 32" refusal next run, and every saved password
-	// is lost for good.
-	//
-	// Create-if-absent, not replace: two instances starting on a fresh profile
-	// both get here. A replacing write would leave the later key on disk while
-	// the earlier instance keeps sealing with its own, making everything it
-	// saves undecryptable. The loser adopts the winner's key.
-	created, err := fileutil.CreateAtomic(path, key, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if !created {
-		return readKey(path)
-	}
-	return key, nil
-}
-
-// readKey reads an existing key file; see loadOrCreateKey for why a
-// wrong-sized one is an error.
-func readKey(path string) ([]byte, error) {
-	key, err := os.ReadFile(path)
-	switch {
-	case err != nil:
-		return nil, err
-	case len(key) != 32:
-		return nil, fmt.Errorf("config: key file %s is %d bytes, expected 32 — "+
-			"restore it from a backup or delete it to start over (saved passwords will be lost)",
-			path, len(key))
-	}
-	return key, nil
+	return secret.LoadOrCreateKey(filepath.Join(dir, keyFileName))
 }
 
 // aadPrefix marks a password sealed with the current binding, connectionAAD.
@@ -160,23 +103,14 @@ func connectionAADv2(c Connection) []byte {
 		c.Server, c.User, int(c.AuthMethod))
 }
 
-// encryptPassword AES-256-GCM-encrypts c's password under key, bound to c via
-// connectionAAD, with the random nonce prepended, base64-encoded behind
-// aadPrefix. An empty password encrypts to "".
+// encryptPassword seals c's password under key (secret.Seal), bound to c via
+// connectionAAD, behind aadPrefix. An empty password encrypts to "".
 func encryptPassword(key []byte, c Connection) (string, error) {
-	if c.Password == "" {
-		return "", nil
+	sealed, err := secret.Seal(key, c.Password, connectionAAD(c))
+	if err != nil || sealed == "" {
+		return sealed, err
 	}
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nonce, nonce, []byte(c.Password), connectionAAD(c))
-	return aadPrefix + base64.StdEncoding.EncodeToString(sealed), nil
+	return aadPrefix + sealed, nil
 }
 
 // decryptPassword reverses encryptPassword for c's stored password. Anything
@@ -201,9 +135,6 @@ func encryptPassword(key []byte, c Connection) (string, error) {
 // release runs again.
 func decryptPassword(key []byte, c Connection) (string, bool) {
 	encoded := c.Password
-	if encoded == "" {
-		return "", true
-	}
 	var aad []byte
 	if rest, ok := strings.CutPrefix(encoded, aadPrefix); ok {
 		encoded, aad = rest, connectionAAD(c)
@@ -212,29 +143,5 @@ func decryptPassword(key []byte, c Connection) (string, bool) {
 	} else if rest, ok := strings.CutPrefix(encoded, aadPrefixV2); ok {
 		encoded, aad = rest, connectionAADv2(c)
 	}
-	sealed, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return "", false
-	}
-	gcm, err := newGCM(key)
-	if err != nil {
-		return "", false
-	}
-	if len(sealed) < gcm.NonceSize() {
-		return "", false
-	}
-	nonce, ciphertext := sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():]
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
-	if err != nil {
-		return "", false
-	}
-	return string(plaintext), true
-}
-
-func newGCM(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
+	return secret.Open(key, encoded, aad)
 }

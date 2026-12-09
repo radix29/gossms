@@ -258,7 +258,7 @@ func TestFormatSQLSyntaxErrors(t *testing.T) {
 			t.Errorf("Format(%q): err %v, want *SyntaxError", tc.src, err)
 			continue
 		}
-		if se.Lang != LangSQL || se.Line != tc.line || se.Col != tc.col || se.Msg != tc.msg {
+		if se.Lang != LangSQL.String() || se.Line != tc.line || se.Col != tc.col || se.Msg != tc.msg {
 			t.Errorf("Format(%q): %v; want line %d col %d %q", tc.src, se, tc.line, tc.col, tc.msg)
 		}
 	}
