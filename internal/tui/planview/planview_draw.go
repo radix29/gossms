@@ -13,6 +13,9 @@ import (
 // Draw renders the tab bar, statement selector (when shown), and the
 // active tab's content.
 func (v *PlanView) Draw(s tcell.Screen) {
+	clip := core.NewClipScreen(s)
+	clip.SetClip(v.rect)
+	s = clip
 	v.tabBar().Draw(s)
 	v.drawStatementBar(s)
 	v.drawMissingIndexBanner(s)

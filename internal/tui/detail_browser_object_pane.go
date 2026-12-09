@@ -330,6 +330,43 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.focus()
 }
 
+// focusTabEntry lands focus on the pane's first visible stop (Tab from
+// Object Explorer) or its last (Shift+Tab).
+func (db *DetailBrowser) focusTabEntry(reverse bool) {
+	p := db.objectPane
+	if p == nil {
+		return
+	}
+	stops := p.tabStops()
+	if p.config.definitionOnly || len(stops) == 0 {
+		p.childFocused, p.definitionFocused = false, p.config.definitionOnly
+		p.focus()
+		return
+	}
+	stop := stops[0]
+	if reverse {
+		stop = stops[len(stops)-1]
+	}
+	p.definitionFocused, p.childFocused = stop == objectDefinition, stop == objectChild
+	p.focus()
+}
+
+// tabStops lists the zones Tab visits, in order, skipping any the current
+// size leaves undrawn.
+func (p *objectDetailPane) tabStops() []objectDetailZone {
+	stops := make([]objectDetailZone, 0, 3)
+	if p.selectorVisible() {
+		stops = append(stops, objectSelector)
+	}
+	if p.definitionVisible() {
+		stops = append(stops, objectDefinition)
+	}
+	if p.childVisible() {
+		stops = append(stops, objectChild)
+	}
+	return stops
+}
+
 func (p *objectDetailPane) focus() {
 	if p.selectorParentOnly() && !p.owner.grid.OverlayActive() && p.owner.grid.SelectedRow() >= 0 {
 		// Focus the only rendered row without moving the remembered data
@@ -529,16 +566,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		if p.config.definitionOnly {
 			return false
 		}
-		stops := make([]objectDetailZone, 0, 3)
-		if p.selectorVisible() {
-			stops = append(stops, objectSelector)
-		}
-		if p.definitionVisible() {
-			stops = append(stops, objectDefinition)
-		}
-		if p.childVisible() {
-			stops = append(stops, objectChild)
-		}
+		stops := p.tabStops()
 		if len(stops) == 0 {
 			return false
 		}
@@ -549,8 +577,13 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 				focus = i
 			}
 		}
-		exit := ev.Key() == tcell.KeyTab && focus == len(stops)-1 && !p.app.explorerHidden()
-		if ev.Key() == tcell.KeyBacktab {
+		// Tab past the last stop, or Shift+Tab before the first, hands focus
+		// back to Object Explorer (when it is shown); App re-enters through
+		// focusTabEntry.
+		reverse := ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0
+		exit := !p.app.explorerHidden() &&
+			(reverse && focus == 0 || !reverse && focus == len(stops)-1)
+		if reverse {
 			focus = (focus + len(stops) - 1) % len(stops)
 		} else {
 			focus = (focus + 1) % len(stops)

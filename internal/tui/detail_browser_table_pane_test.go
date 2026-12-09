@@ -1461,6 +1461,27 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 				}
 				firstStop()
 			}
+			a.focusExplorer()
+			for range 2 {
+				key(tcell.KeyBacktab)
+				if a.focus != focusOnPanels || !p.child.grid.Focused() {
+					t.Fatal("Shift+Tab from Explorer did not enter the last Details control")
+				}
+				if tc.view && !p.selectorHidden {
+					key(tcell.KeyBacktab)
+					if !p.definition.Focused() || p.child.grid.Focused() {
+						t.Fatal("Shift+Tab skipped the View definition")
+					}
+				}
+				key(tcell.KeyBacktab)
+				firstStop()
+				key(tcell.KeyBacktab)
+				if a.focus != focusOnExplorer || browser.active ||
+					browser.grid.Focused() || p.child.grid.Focused() ||
+					(p.definition != nil && p.definition.Focused()) {
+					t.Fatal("Shift+Tab did not return from the first Details control to Explorer")
+				}
+			}
 		})
 	}
 }
@@ -2985,12 +3006,19 @@ func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
 	if !pane.definition.Focused() || browser.FocusedClipboardTarget() != pane.definition {
 		t.Fatal("hidden selector retained keyboard focus")
 	}
-	for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyTab} {
+	for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab} {
 		wasChild := pane.childFocused
 		browser.HandleKey(tcell.NewEventKey(key, "", 0))
 		if pane.childFocused == wasChild || pane.definitionFocused == pane.childFocused {
 			t.Fatal("Tab cycle included hidden selector")
 		}
+	}
+	if browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0)) {
+		t.Fatal("Shift+Tab from the first visible control did not hand off to Explorer")
+	}
+	browser.focusTabEntry(true)
+	if !pane.child.grid.Focused() || browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) {
+		t.Fatal("Tab from the last visible control did not hand off to Explorer")
 	}
 	b := pane.definition.Bounds()
 	browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.Button1, 0))

@@ -46,7 +46,7 @@ func TestReviewParentOnlySelectorAcceptsKeyboardNavigation(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	theme.SetPalette(theme.MCRetro)
-	for _, h := range []int{14, 12} {
+	for _, h := range []int{16, 14} {
 		t.Run(fmt.Sprint(h), func(t *testing.T) {
 			a, _, parent, screen := reviewSizedTableApp(t)
 			screen.SetSize(100, h)
@@ -77,8 +77,8 @@ func TestReviewParentOnlySelectorDoesNotExposeHiddenData(t *testing.T) {
 	drainUntil(t, a, func() bool { return child.run.Idle() }, "Keys")
 	row, col := browser.grid.CursorCell()
 	current := child.currentNode
-	screen.SetSize(100, 12)
-	a.handleEvent(tcell.NewEventResize(100, 12))
+	screen.SetSize(100, 14)
+	a.handleEvent(tcell.NewEventResize(100, 14))
 	if browser.grid.Bounds().H != 3 || !browser.grid.Focused() || browser.grid.SelectedRowCount() != 0 {
 		t.Fatal("parent-only selector either lost focus or exposed invisible data as selected")
 	}
@@ -110,8 +110,8 @@ func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
 					t.Fatal("selector cell menu did not open")
 				}
 				if resize {
-					screen.SetSize(100, 12)
-					a.handleEvent(tcell.NewEventResize(100, 12))
+					screen.SetSize(100, 14)
+					a.handleEvent(tcell.NewEventResize(100, 14))
 				}
 				if showValue {
 					a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
@@ -230,6 +230,151 @@ func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 			if browser.sort.col != "Name" {
 				t.Fatal("fresh visible header click was not restored after release")
+			}
+		})
+	}
+}
+
+func TestTabRemovesInactiveExplorerSelectionHighlight(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for name, palette := range map[string]theme.Palette{
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 180, 30)
+			onSelect := a.explorer.tree.OnSelect
+			a.explorer.tree.OnSelect = nil
+			root := a.addServerRoot(&db.ServerConn{Opts: config.Connection{Server: "server"}})
+			folder := &explorerNode{label: "Databases", data: nodeData{Type: NodeDatabases}}
+			root.Expanded = true
+			a.explorer.SetChildren(root, []*explorerNode{folder})
+			a.explorer.tree.Select(folder)
+			a.explorer.tree.OnSelect = onSelect
+			a.detailBrowser.currentNode = folder
+			a.detailBrowser.showRows([]string{"Name"}, [][]string{{"System Databases"}},
+				[]nodeData{{Type: NodeSystemDatabases}})
+			a.focusExplorer()
+			theme.SetPalette(palette)
+			for step := range 5 {
+				if step > 0 {
+					a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+				}
+				a.draw()
+				x, y, found := s.Find("Databases")
+				if !found || x >= a.panels.Bounds().X {
+					t.Fatal("Databases is not visible in Explorer")
+				}
+				explorerFocused := step%2 == 0
+				want := theme.StylePanel()
+				if explorerFocused {
+					want = theme.StyleTreeSelected()
+				}
+				if got := s.StyleAt(x, y); got != want {
+					t.Fatalf("step %d: Explorer selection style = %v, want %v", step, got, want)
+				}
+				if a.explorer.view.Focused() != explorerFocused ||
+					a.detailBrowser.grid.Focused() == explorerFocused {
+					t.Fatalf("step %d: selection highlight disagrees with widget focus", step)
+				}
+				if a.explorer.Selected() != folder || a.detailBrowser.currentNode != folder ||
+					!strings.Contains(s.Snapshot(), "System Databases") {
+					t.Fatalf("step %d: focus change lost the selected node or its Details", step)
+				}
+			}
+		})
+	}
+}
+
+func TestDetailsTabCycleReturnsToExplorerAfterEveryDraw(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tcell.Key
+		mod  tcell.ModMask
+	}{
+		{"Tab", tcell.KeyTab, tcell.ModNone},
+		{"Backtab", tcell.KeyBacktab, tcell.ModNone},
+		{"ShiftTab", tcell.KeyTab, tcell.ModShift},
+		{"CtrlTab", tcell.KeyTab, tcell.ModCtrl},
+		{"CtrlShiftTab", tcell.KeyTab, tcell.ModCtrl | tcell.ModShift},
+		{"CtrlBacktab", tcell.KeyBacktab, tcell.ModCtrl},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 180, 30)
+			a.focusExplorer()
+			for range 3 {
+				a.handleKey(tcell.NewEventKey(tc.key, "", tc.mod))
+				a.draw()
+				if a.focus != focusOnPanels || a.explorer.view.Focused() ||
+					!a.detailBrowser.grid.Focused() || !strings.Contains(s.Row(29), "2Enter") {
+					t.Fatal("Tab did not enter Details with exclusive focus")
+				}
+				a.handleKey(tcell.NewEventKey(tc.key, "", tc.mod))
+				a.draw()
+				if a.focus != focusOnExplorer || !a.explorer.view.Focused() ||
+					a.detailBrowser.grid.Focused() || !strings.Contains(s.Row(29), "Connect") {
+					t.Fatal("Tab did not return to Explorer; focus or footer remained in Details")
+				}
+			}
+		})
+	}
+}
+
+func TestTabRoutingPreservesQueryIndentAndDedent(t *testing.T) {
+	a, _ := newStatusTestApp(t, 180, 30)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	const sql = "SELECT 1\nSELECT 2"
+	qp.editor.SetText(sql)
+	qp.editor.SelectAll()
+	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	if a.focus != focusOnPanels || qp.editor.Text() == sql {
+		t.Fatal("Tab left the editor instead of indenting SQL")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	if a.focus != focusOnPanels || qp.editor.Text() != sql {
+		t.Fatal("Shift+Tab left the editor instead of restoring SQL indentation")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	if a.focus != focusOnPanels || qp.editor.Text() != sql {
+		t.Fatal("Shift+Tab on unindented SQL moved focus out of the editor")
+	}
+}
+
+func TestTabFocusShortcutsDoNotEscapePanelOverlays(t *testing.T) {
+	for _, menu := range []string{"results", "tabs"} {
+		t.Run(menu, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 180, 30)
+			qp := NewQueryPanel(a, "Query")
+			a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+			qp.setResult(newTestResult(1, false), false)
+			a.focusPanels()
+			a.draw()
+			if menu == "results" {
+				r := qp.results.Bounds()
+				a.handleMouse(tcell.NewEventMouse(r.X+4, r.Y+2, tcell.Button2, tcell.ModNone))
+				a.handleMouse(tcell.NewEventMouse(r.X+4, r.Y+2, tcell.ButtonNone, tcell.ModNone))
+			} else {
+				r := a.panels.Bounds()
+				a.testClickAt(r.Right()-2, r.Y)
+			}
+			if !a.panels.OverlayActive() {
+				t.Fatal("fixture did not open the panel menu")
+			}
+			resultsFocused := qp.resultsFocused
+			for _, ev := range []*tcell.EventKey{
+				tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone),
+				tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone),
+				tcell.NewEventKey(tcell.KeyTab, "", tcell.ModCtrl),
+				tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModCtrl),
+			} {
+				a.handleKey(ev)
+				a.draw()
+				if a.focus != focusOnPanels || qp.resultsFocused != resultsFocused ||
+					a.panels.ActivePanel() != qp || !a.panels.OverlayActive() {
+					t.Fatal("Tab escaped an open panel menu into the main focus ring")
+				}
 			}
 		})
 	}

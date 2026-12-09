@@ -71,7 +71,8 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 		}
 	}
 	if !p.resultsFocused {
-		return p.editor.HandleKey(ev)
+		// A no-op dedent still belongs to the SQL editor, not the focus ring.
+		return p.editor.HandleKey(ev) || ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab
 	}
 	if p.splitter.HandleKey(ev) {
 		p.layoutChildren()

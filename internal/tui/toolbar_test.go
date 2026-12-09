@@ -1,10 +1,308 @@
 package tui
 
 import (
+	"database/sql/driver"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestStatusAndToolbarToggleRenderingStaysInSyncAfterActions(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, path := range []string{"bar-click", "bar-alt", "more-click", "more-alt", "toolbar", "menu"} {
+		for _, palette := range []struct {
+			name  string
+			value theme.Palette
+		}{{"Dark", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"Retro", theme.MCRetro}} {
+			t.Run(path+"/"+palette.name, func(t *testing.T) {
+				theme.SetPalette(palette.value)
+				a, s := newStatusTestApp(t, 240, 35)
+				a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Query")))
+				a.focusPanels()
+				menus := a.buildMenus()
+				assertState := func(actual, live, meta bool) {
+					t.Helper()
+					a.layoutAll()
+					a.draw()
+					if a.actualPlanEnabled != actual || a.liveStatsEnabled != live || a.metaEnabled != meta {
+						t.Fatalf("toggle state = %v/%v/%v, want %v/%v/%v",
+							a.actualPlanEnabled, a.liveStatsEnabled, a.metaEnabled, actual, live, meta)
+					}
+					for _, toggle := range []struct {
+						icon, menu string
+						on         bool
+					}{
+						{"Act.Plan", "Actual Execution Plan", actual},
+						{"Live", "Live Query Statistics", live},
+						{"Meta", "Output Column Metadata", meta},
+					} {
+						if findMenuBarItem(t, menus, "Query", toggle.menu).Checked() != toggle.on {
+							t.Fatalf("%s menu check did not follow its action", toggle.menu)
+						}
+						x := strings.Index(s.Row(0), toggle.icon)
+						if x < 0 {
+							t.Fatalf("toolbar button %q was not rendered", toggle.icon)
+						}
+						_, style, _ := s.Get(core.DisplayWidth(s.Row(0)[:x]), 0)
+						if style.HasBold() != toggle.on {
+							t.Fatalf("%s toolbar rendering did not follow on=%v", toggle.icon, toggle.on)
+						}
+					}
+					row := s.Row(a.statusMenuRect.Y)
+					x := strings.Index(row, "Act. Plan")
+					if x < 0 {
+						t.Fatal("Actual Plan footer action was not rendered")
+					}
+					_, style, _ := s.Get(core.DisplayWidth(row[:x]), a.statusMenuRect.Y)
+					if style.HasBold() != actual {
+						t.Fatalf("footer rendering did not follow Actual Plan on=%v", actual)
+					}
+				}
+				toggleActual := func() {
+					t.Helper()
+					a.layoutAll()
+					a.draw()
+					switch path {
+					case "bar-click":
+						row := s.Row(a.statusMenuRect.Y)
+						x := strings.Index(row, "Act. Plan")
+						if x < 0 {
+							t.Fatal("Actual Plan footer action was not rendered")
+						}
+						a.testClickAt(core.DisplayWidth(row[:x]), a.statusMenuRect.Y)
+					case "bar-alt":
+						a.handleKey(tcell.NewEventKey(tcell.KeyRune, "5", tcell.ModAlt))
+					case "more-click", "more-alt":
+						runStatusTestMoreAction(t, a, "actual", path)
+					case "toolbar":
+						clickActionLink(t, a, s, path, "Query", "Include Actual Execution Plan")
+					case "menu":
+						clickActionLink(t, a, s, path, "Query", "Actual Execution Plan")
+					}
+				}
+				assertState(false, false, false)
+				toggleActual()
+				assertState(true, false, false)
+				toggleActual()
+				assertState(false, false, false)
+				clickActionLink(t, a, s, "toolbar", "Query", "Include Live Query Statistics")
+				assertState(true, true, false)
+				toggleActual()
+				assertState(false, false, false)
+				clickActionLink(t, a, s, "toolbar", "Query", "Show Output Column Metadata")
+				assertState(false, false, true)
+				toggleActual()
+				assertState(true, false, true)
+				clickActionLink(t, a, s, "menu", "Query", "Actual Execution Plan")
+				assertState(false, false, true)
+				clickActionLink(t, a, s, "toolbar", "Query", "Include Actual Execution Plan")
+				assertState(true, false, true)
+				toggleActual()
+				assertState(false, false, true)
+				clickActionLink(t, a, s, "menu", "Query", "Live Query Statistics")
+				assertState(true, true, true)
+				clickActionLink(t, a, s, "menu", "Query", "Live Query Statistics")
+				assertState(true, false, true)
+				toggleActual()
+				assertState(false, false, true)
+				clickActionLink(t, a, s, "menu", "Query", "Output Column Metadata")
+				assertState(false, false, false)
+			})
+		}
+	}
+}
+
+func TestMenuAndToolbarLinksActivateTheirOriginalTargets(t *testing.T) {
+	for _, path := range []string{"menu", "toolbar"} {
+		t.Run(path, func(t *testing.T) {
+			t.Run("estimated", func(t *testing.T) {
+				a, s := newStatusTestApp(t, 240, 35)
+				a.wake.SetScreen(nil)
+				qp, inst := hostedSessionPanel(t, a, 0,
+					fakeResponse{match: "SET SHOWPLAN_XML"},
+					fakeResponse{match: "SELECT 1", cols: 1,
+						colNames: []string{"Microsoft SQL Server 2005 XML Showplan"},
+						rows:     [][]driver.Value{{testPlanXML}}})
+				defer qp.Close()
+				a.panels.SetActiveIndex(a.panels.Count() - 1)
+				a.focusPanels()
+				qp.editor.SetText("SELECT 1")
+				clickActionLink(t, a, s, "toolbar", "Query", "Include Live Query Statistics")
+				clickActionLink(t, a, s, "toolbar", "Query", "Show Output Column Metadata")
+				label := "Estimated Execution Plan"
+				if path == "toolbar" {
+					label = "Show Estimated Execution Plan"
+				}
+				clickActionLink(t, a, s, path, "Query", label)
+				drainUntil(t, a, func() bool { return !qp.executing }, "estimated-plan link")
+				if len(inst.Reads("SELECT 1")) != 1 || !sentStatement(inst, "SET SHOWPLAN_XML ON") ||
+					!qp.planTabActive() || qp.planView.Plan() == nil || qp.result != nil {
+					t.Fatal("Est. Plan did not fetch and display the estimated plan on the query session")
+				}
+				if !a.actualPlanEnabled || !a.liveStatsEnabled || !a.metaEnabled {
+					t.Fatal("estimated-plan command changed persistent query toggles")
+				}
+			})
+			t.Run("actual", func(t *testing.T) {
+				a, s := newStatusTestApp(t, 240, 35)
+				a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Query")))
+				a.focusPanels()
+				label := "Actual Execution Plan"
+				if path == "toolbar" {
+					label = "Include Actual Execution Plan"
+				}
+				clickActionLink(t, a, s, path, "Query", label)
+				item := findMenuBarItem(t, a.buildMenus(), "Query", "Actual Execution Plan")
+				if !a.actualPlanEnabled || !item.Checked() || a.metaEnabled || a.liveStatsEnabled {
+					t.Fatal("Act. Plan did not turn on actual-plan capture independently of the other toggles")
+				}
+				a.liveStatsEnabled = true
+				clickActionLink(t, a, s, path, "Query", label)
+				if a.actualPlanEnabled || a.liveStatsEnabled || item.Checked() {
+					t.Fatal("turning Act. Plan off did not clear capture and its dependent live-statistics toggle")
+				}
+			})
+			t.Run("monitor", func(t *testing.T) {
+				a, s := newStatusTestApp(t, 240, 35)
+				details := a.detailBrowser
+				a.detailBrowser = nil
+				first, _ := newGConn(t)
+				second, _ := newGConn(t)
+				first.Opts.Server, second.Opts.Server = "first", "selected"
+				addTestConnOf(a, first)
+				addTestConnOf(a, second)
+				a.detailBrowser = details
+				other := NewActivityMonitor(a, first)
+				target := NewActivityMonitor(a, second)
+				defer other.Close()
+				defer target.Close()
+				a.panels.AddPanel(other)
+				a.panels.AddPanel(target)
+				a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Query")))
+				a.focusExplorer()
+				before := a.panels.Count()
+				clickActionLink(t, a, s, path, "Tools", "Activity Monitor")
+				if a.panels.ActivePanel() != target || a.panels.Count() != before || a.focus != focusOnPanels {
+					t.Fatal("Monitor did not raise the selected server's existing monitor without duplicating it")
+				}
+			})
+			if path == "menu" {
+				t.Run("details", func(t *testing.T) {
+					a, s := newStatusTestApp(t, 240, 35)
+					target := a.detailBrowser
+					a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Query")))
+					a.focusExplorer()
+					before := a.panels.Count()
+					clickActionLink(t, a, s, path, "View", "Object Explorer Details")
+					if a.panels.ActivePanel() != target || a.panels.Count() != before || a.focus != focusOnPanels {
+						t.Fatal("OE Details did not raise the existing Details panel")
+					}
+				})
+			}
+		})
+	}
+}
+
+func clickActionLink(t *testing.T, a *App, s *tuikittest.Screen, path, menu, label string) {
+	t.Helper()
+	a.layoutAll()
+	if path == "toolbar" {
+		for _, button := range a.buildToolbar() {
+			if button.Tooltip != label {
+				continue
+			}
+			if button.Enabled != nil && !button.Enabled() {
+				t.Fatalf("toolbar link %q is unexpectedly disabled", label)
+			}
+			a.draw()
+			col := strings.Index(s.Row(0), button.Icon)
+			if col < 0 {
+				t.Fatalf("toolbar link %q is not rendered on the toolbar row", label)
+			}
+			a.testClickAt(core.DisplayWidth(s.Row(0)[:col]), 0)
+			return
+		}
+		t.Fatalf("missing toolbar link %q", label)
+	}
+	menus := a.buildMenus()
+	index := slices.IndexFunc(menus, func(m controls.Menu) bool { return m.Label == menu })
+	if index < 0 {
+		t.Fatalf("missing menu %q", menu)
+	}
+	item := findMenuBarItem(t, menus, menu, label)
+	if item.Enabled != nil && !item.Enabled() {
+		t.Fatalf("menu link %q is unexpectedly disabled", label)
+	}
+	a.menuBar.Open()
+	for range index {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+	}
+	a.draw()
+	for row := a.menuBar.Bounds().Y + 2; row < a.statusRect.Y; row++ {
+		if col := strings.Index(s.Row(row), label); col >= 0 {
+			a.testClickAt(core.DisplayWidth(s.Row(row)[:col]), row)
+			return
+		}
+	}
+	t.Fatalf("menu link %q is not rendered in the open dropdown", label)
+}
+
+func TestOnlyStatusMenuUsesAbbreviatedActionLabels(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t)
+	addTestConnOf(a, sc)
+	a.panels.AddPanel(NewQueryPanel(a, "Query"))
+	menus, buttons := a.buildMenus(), a.buildToolbar()
+	for _, entry := range []struct {
+		status, menu, label, icon, tooltip string
+	}{
+		{"OE Details", "View", "Object Explorer Details", "", ""},
+		{"Monitor", "Tools", "Activity Monitor", "📈", "Activity Monitor"},
+		{"Est. Plan", "Query", "Estimated Execution Plan", "Est.Plan", "Show Estimated Execution Plan"},
+		{"Act. Plan", "Query", "Actual Execution Plan", "Act.Plan", "Include Actual Execution Plan"},
+	} {
+		items := findMenu(t, menus, entry.menu).Items
+		if findMenuItem(items, entry.label) == nil {
+			t.Fatalf("%s menu did not use %q", entry.menu, entry.label)
+		}
+		if findMenuItem(items, entry.status) != nil {
+			t.Fatalf("status abbreviation %q leaked into the %s menu", entry.status, entry.menu)
+		}
+		if entry.status == "Monitor" {
+			a.focusExplorer()
+			contextItems := a.contextMenuItemsForNode(a.explorer.Selected())
+			if findMenuItem(contextItems, entry.label) == nil || findMenuItem(contextItems, entry.status) != nil {
+				t.Fatal("Explorer context menu must keep the full Activity Monitor label")
+			}
+		} else {
+			a.focusPanels()
+		}
+		if !slices.Contains(statusLabels(a), entry.status) || slices.Contains(statusLabels(a), entry.label) {
+			t.Fatalf("status menu must use %q, not %q", entry.status, entry.label)
+		}
+		if entry.icon != "" {
+			found := false
+			for _, b := range buttons {
+				if b.Icon == entry.icon {
+					found = true
+					if b.Tooltip != entry.tooltip {
+						t.Fatalf("toolbar %q tooltip = %q, want %q", entry.icon, b.Tooltip, entry.tooltip)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("toolbar did not keep its original %q icon", entry.icon)
+			}
+		}
+	}
+}
 
 // TestBuildToolbarHasMetaAfterActualPlan pins the toolbar's order and each
 // button's label: Est.Plan, Act.Plan, Live, Meta in a row (SSMS's order for

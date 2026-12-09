@@ -88,6 +88,7 @@ type ObjectExplorer struct {
 // NewObjectExplorer creates the object explorer panel.
 func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe := &ObjectExplorer{app: app, view: controls.NewTreeView()}
+	oe.view.SetHideInactiveSelection(true)
 	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
 	oe.tree.Row = oe.row

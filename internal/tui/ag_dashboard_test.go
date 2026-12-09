@@ -13,6 +13,48 @@ import (
 	"github.com/radix29/tuikit/controls"
 )
 
+func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
+	a := newTestApp()
+	a.menuBar = controls.NewMenuBar()
+	d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+	a.panels.AddPanel(d)
+	a.focusExplorer()
+	for range 3 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+		if a.focus != focusOnPanels || d.focusBottom {
+			t.Fatal("Tab did not enter the top Always On grid")
+		}
+		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+		if a.focus != focusOnPanels || !d.focusBottom {
+			t.Fatal("Tab did not reach the bottom Always On grid")
+		}
+		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+		if a.focus != focusOnExplorer || d.focusBottom {
+			t.Fatal("Always On trapped Tab instead of returning to Explorer")
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		key  *tcell.EventKey
+	}{
+		{"legacy", tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone)},
+		{"advanced", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d.focusBottom = true
+			a.focusPanels()
+			a.handleKey(tc.key)
+			if a.focus != focusOnPanels || d.focusBottom {
+				t.Fatal("Shift+Tab did not return to the top Always On grid")
+			}
+			a.handleKey(tc.key)
+			if a.focus != focusOnExplorer {
+				t.Fatal("Shift+Tab did not return from Always On to Explorer")
+			}
+		})
+	}
+}
+
 // Estimated data loss and recovery time are derived here, not reported by SQL
 // Server, and a wrong value is one a DBA would act on.
 

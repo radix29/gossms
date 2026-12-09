@@ -71,7 +71,7 @@ type AGDashboard struct {
 	topRows    [][]string
 	bottomRows [][]string
 
-	// focusBottom picks the keyboard's grid; Tab flips it.
+	// focusBottom picks the keyboard's grid; Tab leaves after the last grid.
 	focusBottom bool
 
 	// dragZone is the grid that claimed the current gesture's press: motion and
@@ -552,9 +552,16 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 				return true
 			}
 		}
-	case tcell.KeyTab:
+	case tcell.KeyTab, tcell.KeyBacktab:
+		if ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0 {
+			if d.focusBottom {
+				d.focusBottom = false
+				return true
+			}
+			return false
+		}
 		d.focusBottom = !d.focusBottom
-		return true
+		return d.focusBottom
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
 			return false
