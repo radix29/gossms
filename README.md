@@ -82,10 +82,6 @@ Explorer keeps Refresh at 5 and Monitor at 6 when connected. Other panes put
 Refresh/Reconnect after their other actions, before optional Properties,
 ObjectExplorerDetails and final Quit.
 Click the message line for history. MC Retro uses a black footer with cyan action fields.
-Every theme shows the focused connection's authenticated SQL or Entra ID user as
-**username $**, aligned at the left edge, or **$** without an authenticated connection.
-Selecting another server in Object Explorer updates the prompt; query/report focus
-uses that window's connection. The prompt is not a command input.
 Dark and Light use neutral footer bases with contrasting action fields; MC uses
 a dark base and cyan fields, keeping each number visually separate from its label.
 

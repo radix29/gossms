@@ -150,11 +150,11 @@ func (s statusAction) labelWithin(limit int) string {
 }
 
 // layoutStatusRow shortens labels before anything goes behind More: it
-// lowers a column limit through every label width, each cell showing its
-// longest label within the limit, and keeps the first limit at which the ten
-// uniform slots fit. Failing that it does the same on the packed row, until
-// nothing is hidden; cells still hidden then get their full Label back, which
-// is what More lists.
+// lowers a column limit through every label width, each cell's Short being
+// its longest label within the limit, and keeps the first limit at which the
+// ten uniform slots fit. Failing that it does the same on the packed row
+// (which falls back to the Shorts itself) until nothing is hidden. Label stays
+// the full name throughout, which is what a refusal and More name.
 func layoutStatusRow(row *controls.ToolRow, r core.Rect, actions []statusAction, slots []int) {
 	var limits []int
 	for _, action := range actions {
@@ -165,32 +165,24 @@ func layoutStatusRow(row *controls.ToolRow, r core.Rect, actions []statusAction,
 	slices.Sort(limits)
 	limits = slices.Compact(limits)
 	slices.Reverse(limits)
-	setLabels := func(limit int, uniform bool) {
+	setShorts := func(limit int) {
 		for i, slot := range slots {
-			if slot < 0 {
-				continue
-			}
-			if uniform {
-				row.Cells[i].Label, row.Cells[i].Short = actions[slot].Label, actions[slot].labelWithin(limit)
-			} else {
-				row.Cells[i].Label, row.Cells[i].Short = actions[slot].labelWithin(limit), ""
+			if slot >= 0 {
+				row.Cells[i].Short = actions[slot].labelWithin(limit)
 			}
 		}
 	}
 	for _, limit := range limits {
-		setLabels(limit, true)
+		setShorts(limit)
 		if row.Layout(r, ""); row.Uniformed() {
 			return
 		}
 	}
 	for _, limit := range limits {
-		setLabels(limit, false)
+		setShorts(limit)
 		if row.Layout(r, ""); len(row.Hidden) == 0 {
 			return
 		}
-	}
-	for _, i := range row.Hidden {
-		row.Cells[i].Label = actions[slots[i]].Label
 	}
 }
 

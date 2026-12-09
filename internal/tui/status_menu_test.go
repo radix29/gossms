@@ -99,7 +99,9 @@ func TestStatusDetailsLabelShrinksBeforeOverflow(t *testing.T) {
 		{"first short", "9OEDetails", 120, true, false},
 		{"second short", "9Details", 100, true, false},
 		{"four columns", "9Dtls", 80, true, false},
-		{"packed keeps four columns", "7Close", 79, false, true},
+		// From 74 columns the leftover columns widen Close's slot to 8.
+		{"widened slot holds Close", "7Close", 74, true, false},
+		{"packed keeps four columns", "7Close", 73, false, true},
 		{"overflow last", "", 30, false, true},
 		{"grow again", "9ObjectExplorerDetails", 240, true, false},
 	} {
@@ -117,8 +119,16 @@ func TestStatusDetailsLabelShrinksBeforeOverflow(t *testing.T) {
 			}
 			if !tc.uniform {
 				for _, c := range row.Cells {
-					if c.Label != "" && c.Label != "Close" && !c.Rect.IsZero() && core.DisplayWidth(c.Label) > 4 {
-						t.Fatalf("width %d: packed row kept long label %q: %q", tc.width, c.Label, footer)
+					if c.Label == "" || c.Rect.IsZero() {
+						continue
+					}
+					// Label stays whole for the refusal and More to name.
+					if !slices.ContainsFunc(a.statusActions(), func(s statusAction) bool { return s.Label == c.Label }) {
+						t.Fatalf("width %d: packed cell's Label %q is not an action's full label", tc.width, c.Label)
+					}
+					drawn := strings.TrimLeft(footer[c.Rect.X:c.Rect.Right()], " 0123456789")
+					if w := core.DisplayWidth(strings.TrimSpace(drawn)); w > 4 && c.Label != "Close" {
+						t.Fatalf("width %d: packed row kept long label %q: %q", tc.width, drawn, footer)
 					}
 				}
 			}
@@ -743,6 +753,30 @@ func TestStatusFooterHasTenSlotsWithQuitTenthOnAltZero(t *testing.T) {
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "0", tcell.ModAlt))
 	if !a.confirmDialog().Visible() {
 		t.Fatal("Alt+0 did not press Quit (unsaved-changes confirmation)")
+	}
+}
+
+// TestStatusPackedFooterKeepsQuitTenth: a footer too narrow for slots packs
+// its actions, blank slots dropped, yet Quit stays 10 and Alt+0 presses it;
+// it used to be renumbered 7, leaving Alt+0 dead.
+func TestStatusPackedFooterKeepsQuitTenth(t *testing.T) {
+	a, s := newStatusTestApp(t, 60, 30)
+	qp := NewQueryPanel(a, "Unsaved")
+	qp.editor.SetText("SELECT 1")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusExplorer()
+	a.draw()
+	row := s.Row(a.statusMenuRect.Y)
+	if a.statusMenu.Uniformed() || len(a.statusMenu.Hidden) != 0 || !strings.Contains(row, "10Quit") {
+		t.Fatalf("60-column Explorer footer should pack everything, Quit still 10: %q", row)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModAlt))
+	if a.confirmDialog().Visible() {
+		t.Fatal("Alt+7 pressed Quit on a packed footer")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "0", tcell.ModAlt))
+	if !a.confirmDialog().Visible() {
+		t.Fatal("Alt+0 did not press the packed footer's Quit")
 	}
 }
 

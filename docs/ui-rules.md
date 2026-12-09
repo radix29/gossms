@@ -410,7 +410,8 @@ which owns them; the entries here say how goSSMS applies them.
   tenth) press them.
 - **Footer overflow is width-only.** Only when a slot cannot hold even a
   four-column label does the row fall back to the packed layout; blank slots
-  then vanish, labels shrink the same way, and only then does the remaining
+  then vanish but keep their numbers (a packed row still ends `10Quit`, and
+  More takes its first action's number), labels shrink the same way, and only then does the remaining
   suffix go behind More, listed by full label with its slot number (Quit is 10,
   Alt+0). Never force More by item count while all actions fit. Keep numbers
   beside their labels when numbering reaches two digits.
@@ -421,10 +422,6 @@ which owns them; the entries here say how goSSMS applies them.
   Other panes put Refresh/Reconnect after the other pane actions,
   followed only by conditional Properties, ObjectExplorerDetails/ObjectExplorer and final Quit.
   Details keeps Enter at 2 and NewQuery at 3, then optional Up, Refresh and Properties.
-- **Footer identity follows the focused authenticated reader, not its Explorer
-  host.** Query, Activity Monitor and Extended Events readers may survive an
-  Explorer disconnect. Read the active reader's cached login without database
-  I/O; theme changes affect colors, never identity or left-edge alignment.
 - **Panel-owned overlays paint above the footer; empty child bounds paint
   nothing.** Nested splitters once overwrote Query Store's footer at height six.
   Empty controls cannot claim fresh input, but a drag begun before a resize must

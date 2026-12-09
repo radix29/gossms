@@ -405,8 +405,9 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 						checkUniformStatusRow(t, s, a.statusMenuRect, row)
 						continue
 					}
-					// Blank slots are neither placed nor hidden; the actions
-					// keep their slot numbers in More.
+					// Blank slots are neither placed nor hidden, but every
+					// action, shown or in More, keeps its slot number, and More
+					// takes the number of the first action it holds.
 					var cells []int
 					for i, cell := range row.Cells {
 						if cell.Label != "" {
@@ -423,7 +424,8 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 							t.Fatalf("width %d: visible actions are not an ordered prefix: %v", width, statusLabels(a))
 						}
 						text := strings.TrimLeft(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()], " ")
-						if !strings.HasPrefix(text, strconv.Itoa(n+1)+cell.Label) {
+						if !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Label) &&
+							(cell.Short == "" || !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Short)) {
 							t.Fatalf("width %d: action %d has incorrect number or label: %q", width, n, text)
 						}
 						shown++
@@ -440,8 +442,8 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 						t.Fatalf("width %d: More is not after all visible actions", width)
 					}
 					text := strings.TrimLeft(s.Row(row.More.Rect.Y)[row.More.Rect.X:], " ")
-					if !strings.HasPrefix(text, strconv.Itoa(shown+1)+row.More.Label) {
-						t.Fatalf("width %d: More = %q, want position %d before %q", width, text, shown+1, row.More.Label)
+					if !strings.HasPrefix(text, strconv.Itoa(cells[shown]+1)+row.More.Label) {
+						t.Fatalf("width %d: More = %q, want position %d before %q", width, text, cells[shown]+1, row.More.Label)
 					}
 					items := row.OverflowItems(nil, nil, row.RunCell)
 					if len(items) != len(cells)-shown {
@@ -458,7 +460,11 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 							t.Fatalf("width %d: overflow reordered or skipped remaining actions", width)
 						}
 					}
-					nextEnd := end + controls.ToolRowGap + core.DisplayWidth(row.Cells[cells[shown]].Label) +
+					next := row.Cells[cells[shown]]
+					if next.Short != "" {
+						next.Label = next.Short
+					}
+					nextEnd := end + controls.ToolRowGap + core.DisplayWidth(next.Label) +
 						1 + len(strconv.Itoa(len(row.Cells)))
 					if len(items) > 1 {
 						nextEnd += controls.ToolRowGap + row.More.Rect.W
