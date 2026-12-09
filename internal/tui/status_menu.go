@@ -6,7 +6,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 )
 
@@ -23,51 +22,6 @@ type statusContext struct {
 	propertyConn *db.ServerConn
 	detailSource *DetailBrowser
 	detailRow    int
-}
-
-func (a *App) statusPrompt(width int) string {
-	var sc *db.ServerConn
-	if a.focus == focusOnExplorer {
-		sc = a.selectedServerConn()
-	} else {
-		switch p := a.panels.ActivePanel().(type) {
-		case *QueryPanel:
-			sc = p.conn
-		case *DetailBrowser:
-			sc = resolveConn(p.currentNode)
-		case *QueryStorePanel:
-			sc = p.conn
-		case *LogViewer:
-			sc = p.conn
-		case *ActivityMonitor:
-			sc = p.feedConn
-			if tab := p.procTab(); tab != nil {
-				sc = tab.conn
-			}
-			if sc == nil {
-				sc = p.conn
-			}
-		case *ReplicationMonitorPanel:
-			sc = p.conn
-		case *AGDashboard:
-			sc = p.conn
-		case *XEventViewer:
-			sc = p.conn
-			if sc == nil {
-				sc = p.host
-			}
-		case *LivePlanPanel:
-			sc = p.sc
-		}
-	}
-	if !sc.IsOpen() || sc.Server == nil {
-		return "$"
-	}
-	// Info caches the authenticated SQL/Entra identity, unlike the requested Opts.User.
-	if info := sc.Server.Info(); info != nil && info.Login != "" {
-		return core.TruncateLine(info.Login, width-2) + " $"
-	}
-	return "$"
 }
 
 func (a *App) currentStatusContext() statusContext {

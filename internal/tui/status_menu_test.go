@@ -6,9 +6,6 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gosmo"
-	"github.com/radix29/gossms/internal/config"
-	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
@@ -125,27 +122,20 @@ func TestStatusFooterGeometryAndLivePalette(t *testing.T) {
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	a.layoutAll()
-	custom := theme.Default
-	custom.StatusBarSpacerPrefix = ">"
-	for _, p := range []theme.Palette{theme.MCRetro, theme.Default, theme.Light, theme.MC, custom, theme.MCRetro} {
+	for _, p := range []theme.Palette{theme.MCRetro, theme.Default, theme.Light, theme.MC, theme.MCRetro} {
 		theme.SetPalette(p)
 		a.draw()
-		if a.statusRect.Y != 22 || a.statusSpacerRect.Y != 23 || a.statusMenuRect.Y != 24 ||
-			a.explorerSplit.FirstRect().Bottom() > 22 || a.panels.Bounds().Bottom() > 22 {
-			t.Fatal("footer must reserve status, spacer, and menu below the content")
+		if a.statusRect.Y != 23 || a.statusMenuRect.Y != 24 ||
+			a.explorerSplit.FirstRect().Bottom() > 23 || a.panels.Bounds().Bottom() > 23 {
+			t.Fatal("footer must reserve status and menu below the content")
 		}
 		for x := range 120 {
-			for _, y := range []int{22, 23} {
-				_, style, _ := s.Get(x, y)
-				if style.GetBackground() != p.StatusBar {
-					t.Fatalf("(%d,%d) does not use the live status background", x, y)
-				}
+			_, style, _ := s.Get(x, 23)
+			if style.GetBackground() != p.StatusBar {
+				t.Fatalf("(%d,23) does not use the live status background", x)
 			}
 		}
-		if got, want := s.Row(23), "$"+strings.Repeat(" ", 119); got != want {
-			t.Fatalf("spacer = %q, want %q", got, want)
-		}
-		if !strings.Contains(s.Row(24), "Execute") || strings.Contains(s.Row(22), "Execute") {
+		if !strings.Contains(s.Row(24), "Execute") || strings.Contains(s.Row(23), "Execute") {
 			t.Fatal("actions must be on the last row, not the message row")
 		}
 	}
@@ -172,7 +162,6 @@ func TestStatusFooterRemainsVisibleAndActionableBelowShortPanels(t *testing.T) {
 			var panel layout.Panel
 			var prepareRefresh func()
 			var refreshed func() bool
-			prompt := "$"
 			if kind == "query store" {
 				report := NewQueryStorePanel(a, nil, "db", "")
 				panel = report
@@ -195,7 +184,6 @@ func TestStatusFooterRemainsVisibleAndActionableBelowShortPanels(t *testing.T) {
 				panel = report
 			} else {
 				sc, _ := newGConn(t)
-				sc.Server.Info().Login = "dashboard_user"
 				report := &AGDashboard{
 					app: a, conn: sc, kick: make(chan struct{}, 1),
 					topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid(),
@@ -203,7 +191,7 @@ func TestStatusFooterRemainsVisibleAndActionableBelowShortPanels(t *testing.T) {
 				if kind == "availability group" {
 					report.agName = "group"
 				}
-				panel, prompt = report, "dashboard_user $"
+				panel = report
 				prepareRefresh = func() {
 					select {
 					case <-report.kick:
@@ -227,11 +215,8 @@ func TestStatusFooterRemainsVisibleAndActionableBelowShortPanels(t *testing.T) {
 				a.layoutAll()
 				a.draw()
 				status := " Footer marker"
-				if got := s.Row(height - 3); got != status+strings.Repeat(" ", 180-core.DisplayWidth(status)) {
+				if got := s.Row(height - 2); got != status+strings.Repeat(" ", 180-core.DisplayWidth(status)) {
 					t.Fatalf("height %d: report painted over status message: %q", height, got)
-				}
-				if got := s.Row(height - 2); got != prompt+strings.Repeat(" ", 180-core.DisplayWidth(prompt)) {
-					t.Fatalf("height %d: report painted over login prompt: %q", height, got)
 				}
 				row := s.Row(height - 1)
 				if row != menu {
@@ -253,194 +238,6 @@ func TestStatusFooterRemainsVisibleAndActionableBelowShortPanels(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestStatusPromptTracksSelectedServerAndFocusedPanelInEveryTheme(t *testing.T) {
-	saved := *theme.Active()
-	t.Cleanup(func() { theme.SetPalette(saved) })
-	a, s := newStatusTestApp(t, 160, 30)
-	details := a.detailBrowser
-	a.detailBrowser = nil
-	sql, sqlFake := newGConn(t)
-	entra, entraFake := newGConn(t)
-	queryConn, queryFake := newGConn(t)
-	sql.Server.Info().Login, sql.Opts.User = "rust", "not-the-authenticated-login"
-	sql.Opts.Server, entra.Opts.Server = "sql-one", "entra-two"
-	entra.Server.Info().Login, entra.Opts.AuthMethod = "user@example.test", config.AuthEntraDefault
-	entra.Opts.User = ""
-	queryConn.Server.Info().Login = "query_user"
-	addTestConnOf(a, sql)
-	sqlNode := a.explorer.Selected()
-	addTestConnOf(a, entra)
-	entraNode := a.explorer.Selected()
-	qp := NewQueryPanel(a, "Query")
-	qp.conn = queryConn
-	queryIndex := a.panels.AddPanel(qp)
-	reads := sqlFake.QueryCount() + entraFake.QueryCount() + queryFake.QueryCount()
-	clickServer := func(name string, node *explorerNode) {
-		t.Helper()
-		a.draw()
-		bounds := a.explorerSplit.FirstRect()
-		for y := bounds.Y; y < bounds.Bottom(); y++ {
-			if x := strings.Index(s.Row(y), name); x >= 0 {
-				a.testClickAt(core.DisplayWidth(s.Row(y)[:x])+1, y)
-				if a.explorer.Selected() != node || a.focus != focusOnExplorer {
-					t.Fatal("click did not select and focus the intended server")
-				}
-				return
-			}
-		}
-		t.Fatalf("server %q was not rendered in Object Explorer", name)
-	}
-	for _, step := range []struct {
-		name, prompt string
-		selectView   func()
-	}{
-		{"SQL selection", "rust $", func() { clickServer("sql-one", sqlNode) }},
-		{"Entra selection", "user@example.test $", func() { clickServer("entra-two", entraNode) }},
-		{"query connection", "query_user $", func() { a.panels.SetActiveIndex(queryIndex); a.focusPanels() }},
-		{"disconnected query", "$", func() { qp.conn = nil }},
-		{"Details connection", "rust $", func() { details.currentNode = sqlNode; a.panels.SetActiveIndex(0) }},
-		{"back to Entra", "user@example.test $", func() {
-			clickServer("sql-one", sqlNode)
-			clickServer("entra-two", entraNode)
-		}},
-	} {
-		step.selectView()
-		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
-			theme.SetPalette(palette)
-			a.draw()
-			want := step.prompt + strings.Repeat(" ", 160-core.DisplayWidth(step.prompt))
-			if got := s.Row(a.statusSpacerRect.Y); got != want {
-				t.Fatalf("%s: prompt = %q, want %q", step.name, got, want)
-			}
-		}
-	}
-	if got := sqlFake.QueryCount() + entraFake.QueryCount() + queryFake.QueryCount(); got != reads {
-		t.Fatal("drawing the login prompt issued database reads instead of using authenticated connection metadata")
-	}
-}
-
-func TestStatusPromptUsesReportConnectionsAndClearsUnavailableIdentities(t *testing.T) {
-	a := newTestApp()
-	sc, _ := newGConn(t)
-	sc.Server.Info().Login = "report_user"
-	details := NewDetailBrowser("Details")
-	details.currentNode = &explorerNode{data: nodeData{conn: sc}}
-	query := NewQueryPanel(a, "Query")
-	query.conn = sc
-	xe := NewXEventViewer(a, sc, "session", "", false)
-	xe.conn = sc
-	for _, panel := range []layout.Panel{
-		query, details,
-		NewQueryStorePanel(a, sc, "db", ""),
-		NewLogViewer(a, sc, gosmo.ErrorLogSQLServer, 0),
-		NewActivityMonitor(a, sc),
-		NewReplicationMonitorPanel(a, sc),
-		&AGDashboard{app: a, conn: sc, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()},
-		xe, newLivePlanPanel(a, sc, 1),
-	} {
-		a.panels.SetActiveIndex(a.panels.AddPanel(panel))
-		a.focusPanels()
-		if got := a.statusPrompt(40); got != "report_user $" {
-			t.Fatalf("%T prompt = %q, want report_user $", panel, got)
-		}
-	}
-	reader, _ := newGConn(t)
-	reader.Server.Info().Login = "reader_user"
-	xe.conn = reader
-	a.panels.SetActiveIndex(a.panels.FindIndex(func(p layout.Panel) bool { return p == xe }))
-	if got := a.statusPrompt(40); got != "reader_user $" {
-		t.Fatalf("XEvent viewer ignored its own authenticated reader: %q", got)
-	}
-	xe.conn = nil
-	if got := a.statusPrompt(40); got != "report_user $" {
-		t.Fatalf("connecting XEvent viewer lost its host's identity: %q", got)
-	}
-	a.panels.SetActiveIndex(a.panels.AddPanel(NewPlanPanel(a, "File", new(showplan.Plan))))
-	if got := a.statusPrompt(40); got != "$" {
-		t.Fatalf("a file-only panel invented a connection identity: %q", got)
-	}
-	a.panels.SetActiveIndex(0)
-	for _, unavailable := range []*db.ServerConn{nil, {}, {Server: new(gosmo.Server)}} {
-		query.conn = unavailable
-		if got := a.statusPrompt(40); got != "$" {
-			t.Fatalf("unavailable connection retained an identity: %q", got)
-		}
-	}
-	query.conn = sc
-	sc.Opts.User = "requested_user"
-	sc.Server.Info().Login = ""
-	if got := a.statusPrompt(40); got != "$" {
-		t.Fatalf("missing authenticated identity rendered %q", got)
-	}
-	sc.Server.Info().Login = "closed_user"
-	sc.Close()
-	if got := a.statusPrompt(40); got != "$" {
-		t.Fatalf("closed connection retained its identity: %q", got)
-	}
-}
-
-func TestStatusPromptKeepsItsDollarWhenAWideLoginIsClipped(t *testing.T) {
-	a, s := newStatusTestApp(t, 20, 12)
-	sc, _ := newGConn(t)
-	sc.Server.Info().Login = strings.Repeat("界", 16)
-	qp := NewQueryPanel(a, "Query")
-	qp.conn = sc
-	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
-	a.focusPanels()
-	a.draw()
-	if got := strings.TrimRight(s.Row(a.statusSpacerRect.Y), " "); got != strings.Repeat("界", 8)+"… $" {
-		t.Fatalf("clipped prompt = %q; keep display-width alignment and the trailing dollar", got)
-	}
-	sc.Server.Info().Login = "u"
-	a.draw()
-	if got := s.Row(a.statusSpacerRect.Y); got != "u $"+strings.Repeat(" ", 17) {
-		t.Fatalf("shorter login left the previous identity on screen: %q", got)
-	}
-}
-
-func TestStatusActivityMonitorPromptUsesItsActiveReaderAfterExplorerDisconnect(t *testing.T) {
-	a, s := newStatusTestApp(t, 160, 30)
-	details := a.detailBrowser
-	a.detailBrowser = nil
-	host, _ := newGConn(t)
-	feed, _ := newGConn(t)
-	sessions, _ := newGConn(t)
-	block, _ := newGConn(t)
-	host.Server.Info().Login = "explorer_user"
-	feed.Server.Info().Login = "collector_user"
-	sessions.Server.Info().Login = "sessions_user"
-	block.Server.Info().Login = "block_user"
-	addTestConnOf(a, host)
-	a.detailBrowser = details
-	monitor := NewActivityMonitor(a, host)
-	monitor.feedConn, monitor.sess.conn, monitor.blk.conn = feed, sessions, block
-	monitor.owned = []*db.ServerConn{feed, sessions, block}
-	t.Cleanup(monitor.Close)
-	a.panels.SetActiveIndex(a.panels.AddPanel(monitor))
-	a.focusPanels()
-	checkPrompt := func(tab amTab, want string) {
-		t.Helper()
-		monitor.tab = tab
-		a.draw()
-		if got := strings.TrimRight(s.Row(a.statusSpacerRect.Y), " "); got != want {
-			t.Fatalf("tab %d prompt = %q, want %q", tab, got, want)
-		}
-	}
-	checkPrompt(amTabHistory, "collector_user $")
-	checkPrompt(amTabSessions, "sessions_user $")
-	checkPrompt(amTabBlock, "block_user $")
-	monitor.sess.conn = nil
-	checkPrompt(amTabSessions, "explorer_user $")
-	monitor.sess.conn = sessions
-	a.disconnect(host)
-	if host.IsOpen() || !feed.IsOpen() || !sessions.IsOpen() || !block.IsOpen() {
-		t.Fatal("Explorer disconnect did not preserve the monitor's independently owned readers")
-	}
-	checkPrompt(amTabHistory, "collector_user $")
-	checkPrompt(amTabSessions, "sessions_user $")
-	checkPrompt(amTabBlock, "block_user $")
 }
 
 func TestStatusQueryActionsFollowFocusAndExecutionState(t *testing.T) {
@@ -481,7 +278,7 @@ func TestStatusQueryActionsFollowFocusAndExecutionState(t *testing.T) {
 }
 
 func TestStatusFooterShortcutSurvivesInvisibleTabDropdown(t *testing.T) {
-	a, s := newStatusTestApp(t, 180, 30)
+	a, _ := newStatusTestApp(t, 180, 30)
 	a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Query")))
 	a.focusPanels()
 	a.draw()
@@ -490,8 +287,10 @@ func TestStatusFooterShortcutSurvivesInvisibleTabDropdown(t *testing.T) {
 	if !a.panels.OverlayActive() {
 		t.Fatal("the normal-sized tab dropdown did not open")
 	}
-	s.SetSize(180, 5)
-	a.layoutAll()
+	// A one-row panel area leaves the dropdown no list row. The app's own
+	// layout no longer gets there (the smallest terminal leaves two rows), so
+	// shrink the panels directly.
+	a.panels.SetBounds(bounds.X, bounds.Y, bounds.W, 1)
 	a.draw()
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModAlt))
 	if !a.helpDialog().Visible() {
@@ -558,13 +357,9 @@ func TestStatusTinyTerminalClicksDoNotReachHiddenPanels(t *testing.T) {
 	}
 }
 
-func TestStatusFooterMouseHistorySpacerAndPressOwnership(t *testing.T) {
+func TestStatusFooterMouseHistoryAndPressOwnership(t *testing.T) {
 	a, _ := newStatusTestApp(t, 120, 25)
 	a.draw()
-	a.testClickAt(2, a.statusSpacerRect.Y)
-	if a.statusHistoryDialog.Visible() {
-		t.Fatal("spacer opened history")
-	}
 	a.testClickAt(2, a.statusRect.Y)
 	if !a.statusHistoryDialog.Visible() {
 		t.Fatal("status line did not open history")
@@ -581,7 +376,7 @@ func TestStatusFooterMouseHistorySpacerAndPressOwnership(t *testing.T) {
 	if connect.IsZero() {
 		t.Fatal("Connect not visible")
 	}
-	a.handleMouse(tcell.NewEventMouse(2, a.statusSpacerRect.Y, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(2, a.statusRect.Y-1, tcell.Button1, 0))
 	a.handleMouse(tcell.NewEventMouse(connect.X+2, connect.Y, tcell.Button1, 0))
 	a.handleMouse(tcell.NewEventMouse(connect.X+2, connect.Y, tcell.ButtonNone, 0))
 	if a.connectDialog().Visible() {

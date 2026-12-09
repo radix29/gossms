@@ -385,9 +385,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		}
 		return
 	}
-	if a.statusSpacerRect.Contains(mx, my) || a.statusMenuRect.Contains(mx, my) {
+	if a.statusMenuRect.Contains(mx, my) {
 		a.gestureOwner.Arm(ev, ownerStatusRow)
-		if freshPress && a.statusMenu != nil && a.statusMenuRect.Contains(mx, my) {
+		if freshPress && a.statusMenu != nil {
 			a.statusMenu.Press(a.statusMenuRect, mx, my, a.contextMenu, a.statusMenuRect)
 		}
 		return
