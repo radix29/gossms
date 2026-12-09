@@ -138,10 +138,15 @@ func TestNoDanglingDocReference(t *testing.T) {
 		if strings.Contains(ref, "gosmo/") || strings.HasPrefix(ref, "todo/") {
 			return
 		}
-		// tuikit's documents ("~/go/tuikit/ARCHITECTURE.md") resolve against
-		// the sibling checkout go.mod's replace points at, when it is there.
-		if rest, ok := strings.CutPrefix(ref, "go/tuikit/"); ok {
-			sibling := filepath.Join(root, "..", "tuikit")
+		// tuikit's and gokit's documents ("~/go/tuikit/ARCHITECTURE.md")
+		// resolve against the sibling checkout go.mod's replace points at,
+		// when it is there.
+		for _, repo := range []string{"tuikit", "gokit"} {
+			rest, ok := strings.CutPrefix(ref, "go/"+repo+"/")
+			if !ok {
+				continue
+			}
+			sibling := filepath.Join(root, "..", repo)
 			if _, err := os.Stat(sibling); err != nil {
 				return
 			}
