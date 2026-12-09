@@ -67,11 +67,15 @@ type App struct {
 	// once a dialog, context menu or menu dropdown has opened or closed since.
 	gestureOverlay core.OverlayGuard[overlayStack]
 
-	menuBar       *controls.MenuBar
-	toolbar       *controls.Toolbar
-	contextMenu   *controls.ContextMenu
-	statusText    string
-	queryPanelCnt int
+	menuBar          *controls.MenuBar
+	toolbar          *controls.Toolbar
+	contextMenu      *controls.ContextMenu
+	statusText       string
+	queryPanelCnt    int
+	statusRect       core.Rect
+	statusSpacerRect core.Rect
+	statusMenuRect   core.Rect
+	statusMenu       *controls.ToolRow
 
 	// actualPlanEnabled is the "Include Actual Execution Plan" toolbar toggle,
 	// off by default. QueryPanel.runQuery reads it to choose between
@@ -390,11 +394,24 @@ func (a *App) layoutAll() {
 	a.modals.Relayout()
 
 	w, h := a.screen.Size()
+	a.statusRect, a.statusSpacerRect, a.statusMenuRect = core.Rect{}, core.Rect{}, core.Rect{}
+	if a.statusMenu != nil {
+		a.statusMenu.Layout(core.Rect{}, "")
+	}
 	if w < 20 || h < 5 {
+		a.menuBar.Close()
+		a.menuBar.SetBounds(0, 0, 0)
+		a.toolbar.SetBounds(0, 0, 0)
+		a.explorerSplit.SetBounds(0, 0, 0, 0)
+		a.explorer.SetBounds(0, 0, 0, 0)
+		a.panels.SetBounds(0, 0, 0, 0)
 		return
 	}
-	const menuH, statusH = 1, 1
-	contentH := h - menuH - statusH
+	const menuH, footerH = 1, 3
+	contentH := h - menuH - footerH
+	a.statusRect = core.Rect{Y: h - 3, W: w, H: 1}
+	a.statusSpacerRect = core.Rect{Y: h - 2, W: w, H: 1}
+	a.statusMenuRect = core.Rect{Y: h - 1, W: w, H: 1}
 
 	a.menuBar.SetBounds(0, 0, w)
 	labelsEnd := a.menuBar.LabelsEnd() + 1 // one blank column after Help
@@ -419,6 +436,13 @@ func (a *App) draw() {
 	// editor after Ctrl+Tab, Connect's Custom Properties after Tab) on every
 	// later frame. Whatever is active this frame shows it again below.
 	s.HideCursor()
+	if w < 20 || h < 5 {
+		core.DrawTextLine(s, 0, 0, w, theme.StyleStatusBar(), "Terminal too small")
+		a.modals.Draw(s)
+		a.contextMenu.DrawOverlay(s)
+		s.Show()
+		return
+	}
 
 	a.menuBar.Draw(s)
 	a.toolbar.Draw(s)
@@ -426,12 +450,12 @@ func (a *App) draw() {
 	if !a.explorerHidden() {
 		a.explorer.Draw(s)
 	}
-	a.panels.Draw(s)
-
 	// Status bar
-	const statusH = 1
 	statusStyle := theme.StyleStatusBar()
-	core.FillRect(s, core.Rect{X: 0, Y: h - statusH, W: w, H: statusH}, ' ', statusStyle)
+	core.FillRect(s, a.statusRect, ' ', statusStyle)
+	core.FillRect(s, a.statusSpacerRect, ' ', statusStyle)
+	core.DrawTextLine(s, a.statusSpacerRect.X, a.statusSpacerRect.Y, a.statusSpacerRect.W,
+		statusStyle, a.statusPrompt(a.statusSpacerRect.W))
 	connInfo := ""
 	if n := len(a.connections); n > 0 {
 		connInfo = fmt.Sprintf("  |  %d server%s connected", n, pluralSuffix(n))
@@ -443,7 +467,10 @@ func (a *App) draw() {
 	// from several (a write's, then the failed repair after it — see
 	// taskRepairNote), and DrawTextClipped drops the line break, running the
 	// second message into the first without a space.
-	core.DrawTextLine(s, 1, h-statusH, w-2, statusStyle, a.statusText+connInfo)
+	core.DrawTextLine(s, 1, a.statusRect.Y, w-2, statusStyle, a.statusText+connInfo)
+	a.drawStatusMenu(s)
+	// Panels draw their own floating menus, which must stay above the footer.
+	a.panels.Draw(s)
 
 	// Overlays last, so the panels and status bar don't paint over the rows the
 	// menu dropdown and context menu extend into.

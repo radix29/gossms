@@ -92,6 +92,11 @@ func (d *AGDashboard) drawHeader(s tcell.Screen) {
 	if w <= 0 {
 		return
 	}
+	if d.rect.H < agDashHeaderRows {
+		clip := core.NewClipScreen(s)
+		clip.SetClip(d.rect)
+		s = clip
+	}
 	left, top := d.rect.X+1, d.rect.Y
 
 	if d.allGroups() {

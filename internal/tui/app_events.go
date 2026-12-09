@@ -24,6 +24,13 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	// dispatch below (Ctrl+C/X/V, Ctrl+Shift+O) matches the KeyCtrlA..Z form.
 	ev = core.NormalizeKey(ev)
 
+	// A retained panel popup isn't painted in the too-small frame. Keep its
+	// input dormant; visible dialogs/context menus and quitting still work.
+	if a.screen != nil && a.panels.Bounds().W <= 0 && a.panels.OverlayActive() &&
+		a.modals.Top() == nil && !a.contextMenu.OverlayActive() {
+		return ev.Key() == tcell.KeyCtrlQ && a.requestQuit()
+	}
+
 	// Clipboard shortcuts are handled centrally before dialogs or focus:
 	// SetClipboard/GetClipboard are Screen methods, available only here.
 	switch ev.Key() {
@@ -74,7 +81,7 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 // handleGlobalKey runs the app-wide shortcuts that apply whatever has focus,
 // once no overlay or dialog has taken the key. handled is false for a key that
 // is not one, or a modifier variant that falls through to the focused half
-// (Shift+F10, plain Ctrl+Left, plain Backtab).
+// (Shift+F10, plain Ctrl+Left).
 func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 	switch ev.Key() {
 	case tcell.KeyF1:
@@ -84,7 +91,9 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		// Plain F10 opens the menu bar (the OverlayActive check above handles
 		// closing). Shift+F10 is the context menu and falls through.
 		if ev.Modifiers()&tcell.ModShift == 0 {
-			a.menuBar.Open()
+			if a.menuBar.Bounds().W > 0 {
+				a.menuBar.Open()
+			}
 			return true, false
 		}
 	case tcell.KeyCtrlQ:
@@ -140,7 +149,12 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			a.executeActiveQuery()
 		}
 		return true, false
-	case tcell.KeyTab:
+	case tcell.KeyTab, tcell.KeyBacktab:
+		if a.panels.OverlayActive() {
+			a.panels.HandleKey(ev)
+			return true, false
+		}
+		reverse := ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0
 		// tcell has no KeyCtrlTab: Ctrl(+Shift)+Tab arrive as KeyTab with ModCtrl (and
 		// ModShift) on modern-protocol terminals. Elsewhere, including emulators that
 		// reserve Ctrl+Tab, they look like plain Tab; Ctrl+Shift+Right/Left and
@@ -149,7 +163,7 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		// Ctrl+Tab cycles focus forward through Object Explorer, the query editor and
 		// its results; Ctrl+Shift+Tab reverses.
 		switch {
-		case ev.Modifiers()&tcell.ModCtrl != 0 && ev.Modifiers()&tcell.ModShift != 0:
+		case ev.Modifiers()&tcell.ModCtrl != 0 && reverse:
 			a.cycleFocusReverse()
 			return true, false
 		case ev.Modifiers()&tcell.ModCtrl != 0:
@@ -157,10 +171,13 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			return true, false
 		case a.focus == focusOnExplorer:
 			a.focusPanels()
+			if details, ok := a.panels.ActivePanel().(*DetailBrowser); ok {
+				details.focusTabEntry(reverse)
+			}
 			return true, false
 		}
-		// Plain Tab goes to the focused panel first, so the editor's indent
-		// wins; only a refusing panel falls back to focusing Explorer.
+		// Tab/Backtab go to the focused panel first, preserving editor
+		// indent/dedent. A refusing panel hands focus back to Explorer.
 		if a.panels.HandleKey(ev) {
 			return true, false
 		}
@@ -168,14 +185,6 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			a.focusExplorer()
 		}
 		return true, false
-	case tcell.KeyBacktab:
-		// Some terminals send Shift+Tab as Backtab instead of KeyTab+ModShift.
-		// With Ctrl it reverses the focus cycle; plain Backtab falls through
-		// (e.g. the editor's Dedent).
-		if ev.Modifiers()&tcell.ModCtrl != 0 {
-			a.cycleFocusReverse()
-			return true, false
-		}
 	case tcell.KeyLeft:
 		// Ctrl+Shift+Left: previous panel. Plain Ctrl+Left falls through
 		// (explorer resize, word jump).
@@ -190,6 +199,16 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			return true, false
 		}
 	case tcell.KeyRune:
+		if ev.Modifiers() == tcell.ModAlt {
+			if r := core.EvRune(ev); r >= '1' && r <= '9' {
+				if a.panels.OverlayActive() {
+					a.panels.HandleKey(ev)
+				} else if a.statusMenu != nil {
+					a.statusMenu.RunPosition(int(r-'0'), a.contextMenu, a.statusMenuRect)
+				}
+				return true, false
+			}
+		}
 		// Alt+Z toggles Word Wrap, as in VS Code. App-wide, so it works
 		// whatever has focus; Alt+Shift+Z arrives as 'Z' and counts too.
 		if ev.Modifiers()&^tcell.ModShift == tcell.ModAlt {
@@ -238,7 +257,6 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		kd.RecordMouse(ev)
 	}
 	mx, my := ev.Position()
-	_, h := a.screen.Size()
 
 	// freshPress is true only for the Button1 event starting a gesture, not
 	// tcell's resends while held.
@@ -302,7 +320,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// the editor's completion list, the tab drop-down), by the same rule: routed
 	// by position, a right-click on Object Explorer opened the tree's menu
 	// beside the grid's still-open one (layout.OverlayPanel).
-	if core.RouteOverlay(a.panels, ev) {
+	if a.panels.Bounds().W > 0 && core.RouteOverlay(a.panels, ev) {
 		return
 	}
 
@@ -322,6 +340,10 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	if a.gestureOwner.Route(ev, a.routeGesture) {
 		return
 	}
+	w, h := a.screen.Size()
+	if w < 20 || h < 5 {
+		return
+	}
 
 	if my == 0 {
 		// The toolbar sits at the right end of MenuBar's row. MenuBar still
@@ -333,7 +355,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		return
 	}
 
-	if my == h-1 {
+	if a.statusRect.Contains(mx, my) {
 		// freshPress, so a drag drifting across the status row doesn't pop the
 		// dialog.
 		a.gestureOwner.Arm(ev, ownerStatusRow)
@@ -342,7 +364,13 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		}
 		return
 	}
-
+	if a.statusSpacerRect.Contains(mx, my) || a.statusMenuRect.Contains(mx, my) {
+		a.gestureOwner.Arm(ev, ownerStatusRow)
+		if freshPress && a.statusMenu != nil && a.statusMenuRect.Contains(mx, my) {
+			a.statusMenu.Press(a.statusMenuRect, mx, my, a.contextMenu, a.statusMenuRect)
+		}
+		return
+	}
 	// Explorer/panel splitter drag. A collapsed splitter (explorer hidden)
 	// takes nothing, and its empty FirstRect fails the hit test below.
 	if a.explorerSplit.HandleMouse(ev) {
@@ -442,6 +470,9 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	a.toolbar.HandleMouse(base)
 	a.explorerSplit.HandleMouse(base)
 	a.explorer.HandleMouse(base)
+	if a.panels.Bounds().W <= 0 {
+		base = core.ReleaseNowhere(base)
+	}
 	a.panels.HandleMouse(base)
 }
 

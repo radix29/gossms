@@ -282,6 +282,15 @@ func TestExplorerSelectionColorsAllModes(t *testing.T) {
 					} else if color == config.ThemeMCRetro {
 						fg, bg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
 					}
+					if !a.explorer.view.Focused() {
+						p := theme.Active()
+						fg, bg = p.Text, p.PanelBg
+						if current {
+							fg = p.TreeCurrentText
+						} else if n.data.LoginDisabled {
+							fg = theme.StyleDisabled().GetForeground()
+						}
+					}
 					for _, col := range []int{x, 52} {
 						st := s.StyleAt(col, y)
 						if st.GetForeground() != fg || st.GetBackground() != bg || st.HasBold() != current {
@@ -319,6 +328,7 @@ func TestExplorerActiveDatabaseMarker(t *testing.T) {
 	sales := &explorerNode{label: "Sales", data: nodeData{Type: NodeDatabase, DBName: "Sales", conn: sc}}
 	a.explorer.SetChildren(root, []*explorerNode{master, sales})
 	a.explorer.SetBounds(0, 0, 55, 12)
+	a.explorer.Focus(true)
 	s := tuikittest.NewScreen(55, 12)
 	// marked reports whether name's row is drawn in theme.StyleTreeCurrent (bold).
 	// The label itself carries no marker.

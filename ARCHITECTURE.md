@@ -295,6 +295,7 @@ gossms/
 │       ├── app.go                # root App orchestrator, event loop, SQL Server object tree fetch
 │       ├── app_dialogs.go        # every dialog App owns, built and registered in App.modals on first use: dialogOf (one slot per type), builtDialog, one accessor per dialog
 │       ├── app_events.go         # key/mouse dispatch, resize/redraw, top-level event loop plumbing
+│       ├── status_menu.go        # contextual numbered footer actions, live gates and typed Details targets
 │       ├── app_focus.go          # which half has the keyboard (appFocus): Explorer/panels focus, Ctrl+Tab cycle, next/prev/jump panel with focus-visual resync
 │       ├── app_connections.go    # connect/disconnect lifecycle, saved-connection bookkeeping, activeServerConn/selectedServerConn helpers
 │       ├── app_peer_creds.go     # App's db.PeerCredentials answer: which saved connection to reach a given instance with

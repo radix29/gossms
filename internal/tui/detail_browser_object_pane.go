@@ -188,6 +188,14 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.focus()
 }
 
+func (db *DetailBrowser) focusTabEntry(reverse bool) {
+	if p := db.objectPane; p != nil {
+		p.childFocused = reverse && !p.config.definitionOnly
+		p.definitionFocused = p.config.definitionOnly || (!reverse && p.selectorHidden)
+		p.focus()
+	}
+}
+
 func (p *objectDetailPane) focus() {
 	if p.config.definitionOnly {
 		p.childFocused, p.definitionFocused = false, true
@@ -331,7 +339,12 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		if p.config.definitionOnly {
 			return false
 		}
-		if ev.Key() == tcell.KeyTab && p.childFocused && !p.app.explorerHidden() {
+		reverse := ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0
+		if reverse && !p.childFocused && (!p.definitionFocused || p.selectorHidden) &&
+			!p.app.explorerHidden() {
+			return false
+		}
+		if !reverse && p.childFocused && !p.app.explorerHidden() {
 			p.childFocused = false
 			p.definitionFocused = p.selectorHidden
 			p.focus()
@@ -349,7 +362,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 			} else if p.childFocused {
 				focus = 2
 			}
-			if ev.Key() == tcell.KeyBacktab {
+			if reverse {
 				focus = (focus + 2) % 3
 			} else {
 				focus = (focus + 1) % 3

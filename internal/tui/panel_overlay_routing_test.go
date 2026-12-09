@@ -1,11 +1,145 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 )
+
+func TestBottomResultsMenuStaysVisibleAndClickableOverTheFooter(t *testing.T) {
+	a, s := newStatusTestApp(t, 180, 30)
+	a.cfg.MaxCellLength = 80
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	rows := make([][]string, 30)
+	for i := range rows {
+		rows[i] = []string{"value"}
+	}
+	qp.setResult(&query.Result{Sets: []query.ResultSet{{Columns: []string{"Value"}, Rows: rows}}}, false)
+	a.draw()
+	g := qp.results.Bounds()
+	x, y := -1, -1
+	for row := g.Bottom() - 1; row >= g.Y; row-- {
+		if col := strings.Index(s.Row(row), "value"); col >= 0 {
+			x, y = core.DisplayWidth(s.Row(row)[:col]), row
+			break
+		}
+	}
+	if y < 0 {
+		t.Fatal("fixture did not render a results data row")
+	}
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	if !qp.results.OverlayActive() {
+		t.Fatal("fixture did not open the bottom data row's menu")
+	}
+	clickVisible := func(label string) {
+		t.Helper()
+		a.draw()
+		for y := range 30 {
+			if x := strings.Index(s.Row(y), label); x >= 0 {
+				a.testClickAt(core.DisplayWidth(s.Row(y)[:x]), y)
+				return
+			}
+		}
+		t.Fatalf("open panel menu's %q was painted over by the footer", label)
+	}
+	clickVisible("Export Results")
+	clickVisible("To CSV File...")
+	if !a.fileDialog().Visible() {
+		t.Fatal("clicking the visible export cascade did not open its save dialog")
+	}
+	a.fileDialog().Hide()
+}
+
+func TestTinyTerminalRetainsPanelMenuWithoutDispatchingHiddenInput(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"narrow", 19, 30}, {"short", 180, 4}} {
+		inputs := []string{"keyboard", "mouse", "quit"}
+		if size.w < 20 {
+			inputs = append(inputs, "hover")
+		}
+		for _, input := range inputs {
+			t.Run(size.name+"/"+input, func(t *testing.T) {
+				a, s := newStatusTestApp(t, 180, 30)
+				a.cfg.MaxCellLength = 80
+				qp := NewQueryPanel(a, "Query")
+				a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+				a.focusPanels()
+				a.hideExplorer()
+				qp.setResult(&query.Result{Sets: []query.ResultSet{{
+					Columns: []string{"Value"}, Rows: [][]string{{"value"}},
+				}}}, false)
+				copied := ""
+				qp.results.OnCopyRequest = func(text string) { copied = text }
+				a.draw()
+				for y := range 30 {
+					if x := strings.Index(s.Row(y), "value"); x >= 0 {
+						a.handleMouse(tcell.NewEventMouse(core.DisplayWidth(s.Row(y)[:x]), y, tcell.Button2, 0))
+						a.handleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+						break
+					}
+				}
+				if !qp.results.OverlayActive() {
+					t.Fatal("fixture did not open the results cell menu")
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+				a.draw()
+				hoverX, hoverY := -1, -1
+				for y := range 30 {
+					if x := strings.Index(s.Row(y), "Show Value"); x >= 0 {
+						hoverX, hoverY = core.DisplayWidth(s.Row(y)[:x]), y
+						break
+					}
+				}
+				if input == "hover" && (hoverX < 0 || hoverX >= size.w || hoverY >= size.h) {
+					t.Fatal("fixture's alternate menu item is not inside the resized terminal")
+				}
+				s.SetSize(size.w, size.h)
+				a.layoutAll()
+				a.draw()
+				if input == "quit" {
+					qp.editor.SetText("SELECT 1")
+					if a.handleKey(tcell.NewEventKey(tcell.KeyCtrlQ, "", 0)) || !a.confirmDialog().Visible() {
+						t.Fatal("hidden panel menu prevented the unsaved-changes quit prompt")
+					}
+					return
+				} else if input == "keyboard" {
+					a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+					a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				} else if input == "hover" {
+					a.handleMouse(tcell.NewEventMouse(hoverX, hoverY, tcell.ButtonNone, 0))
+				} else {
+					a.testClickAt(2, 0)
+				}
+				if copied != "" || !qp.results.OverlayActive() {
+					t.Fatal("hidden panel menu processed input in a too-small terminal")
+				}
+				a.alertDialog().ShowAlert("Alert", "Visible modal")
+				a.modals.Sync()
+				a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				a.modals.Sync()
+				if a.alertDialog().Visible() || !qp.results.OverlayActive() {
+					t.Fatal("hidden panel menu interfered with the visible modal")
+				}
+				s.SetSize(180, 30)
+				a.layoutAll()
+				a.draw()
+				a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+				if copied != "value" || qp.results.OverlayActive() {
+					t.Fatal("restored menu did not retain and activate its original selection")
+				}
+			})
+		}
+	}
+}
 
 // Every panel whose HandleMouse gives a child overlay first refusal reports it
 // through layout.OverlayPanel, or App.handleMouse routes a press outside the

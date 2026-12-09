@@ -386,6 +386,34 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Panels, toolbars and grid hosts
 
+- **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
+  Shift+Tab enter Details at the first/last visible control and return to Explorer
+  at the opposite boundary. A hidden Explorer stays skipped. The SQL editor keeps
+  indent/dedent, dialogs keep their own rings, and open panel menus receive even
+  Ctrl+Tab before global cycling. Footer actions are not Tab stops.
+- **Footer overflow is width-only.** Never force More by item count while all
+  actions fit. Keep numbers beside their labels when numbering reaches two digits;
+  only single-digit positions have Alt shortcuts.
+  Try Object Explorer Details in full, then OE Details if necessary, and only then
+  overflow the remaining suffix into More. Expanding the label must not force More.
+- **Explorer footer actions keep a stable shared prefix.** Put conditional Properties
+  and OE Details after the common actions, with Quit last, so switching the right
+  pane does not renumber or move the shared commands. Query Reconnect precedes the
+  optional navigation tail. Explorer keeps Refresh at 5 and Monitor at 6 when live.
+  Other panes put Refresh/Reconnect after the other pane actions,
+  followed only by conditional Properties, OE Details/Object Explorer and final Quit.
+  Details keeps Enter at 2 and New Query at 3, then optional Up, Refresh and Properties.
+- **Footer identity follows the focused authenticated reader, not its Explorer
+  host.** Query, Activity Monitor and Extended Events readers may survive an
+  Explorer disconnect. Read the active reader's cached login without database
+  I/O; theme changes affect colors, never identity or left-edge alignment.
+- **Panel-owned overlays paint above the footer; empty child bounds paint
+  nothing.** Nested splitters once overwrote Query Store's footer at height six.
+  Empty controls cannot claim fresh input, but a drag begun before a resize must
+  still receive its release and stop before the bounds become usable again.
+  Fixed-height headers also respect the panel height: clip ordinary paint, never
+  the floating overlays.
+  Retained panel popups cannot process hidden input in the too-small frame.
 - **A panel's text toolbar is a `controls.ToolRow`** — it collapses the cells
   that don't fit into "More ▾" and paints itself (`ToolRow.Draw`, given the
   same `disabled` predicate as `Run`, so a dimmed cell is a refused one); the

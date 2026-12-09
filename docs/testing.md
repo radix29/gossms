@@ -10,7 +10,8 @@ caught by driving the built binary. For TUI or database changes, run it:
   `tmux send-keys -t t ...`, `tmux capture-pane -t t -p` (`-p -e` for SGR
   codes, to tell focused from selected). Send `Escape` in its **own**
   `send-keys` — batched, tcell reads `\x1b<key>` as Alt+key. Check focus by
-  capture after each key rather than counting `Tab`s; capture full pane height
+  capture after each key rather than counting `Tab`s. Verify actual arrow-key
+  routing and selection styling, not just changing footer labels. Capture full pane height
   before concluding a dialog closed. Judge alignment by visual width
   (combining marks 0, wide 2), not by how the captured text looks — a viewer
   counting a combining mark as a column fakes a shifted border. tmux 3.6 also
@@ -26,6 +27,11 @@ caught by driving the built binary. For TUI or database changes, run it:
 
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
+
+**Manually dispatched events still need frame synchronization.** Call
+`a.modals.Sync()` between events after showing or hiding a dialog; `Top()` reads
+the cached stack. Drawing-only screen fixtures may not implement `Fini`: use a
+teardown-capable screen, or test quitting through the unsaved-changes confirmation.
 
 **A dialect-adapted SQL test does not validate T-SQL syntax.** Parse the original
 batch with Microsoft's ScriptDom or run it on the target engine too. DuckDB

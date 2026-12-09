@@ -53,6 +53,37 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
+The bottom footer has a status-message line, a login-prompt line, and numbered clickable
+actions for the focused pane: Object Explorer, query editor/results, Details, or a
+report. **1Help** always opens the existing help dialog. On narrow terminals,
+actions keep their order and the last visible **More** holds the remaining actions.
+**Alt+1..9** activates the corresponding visible
+number, including **More**. Inside More, actions retain their original numbers
+(for example, **6 Save**). **Alt+1..9** activates a matching item; higher numbers use
+mouse or Enter.
+Only numbers present in the open menu work there; absent numbers do nothing.
+Query panels use **New**;
+other contexts use **New Query**. **OE Details**
+appears only when Explorer is visible and Details is not the displayed panel.
+Use **Object Explorer Details** when the whole row fits. Otherwise shorten it to
+**OE Details** before moving any actions into More.
+When Explorer is hidden, **Object Explorer** reveals it before the final **Quit** action.
+**Quit** uses the normal unsaved-change and transaction checks. If it does not fit,
+it remains the last action inside More. Overflow depends only on available width,
+not a fixed item count.
+Explorer keeps its common actions first, then conditional Properties and OE Details,
+with Quit last. Query Reconnect precedes this optional navigation tail.
+Explorer keeps Refresh at 5 and Monitor at 6 when connected. Other panes put
+Refresh/Reconnect after their other actions, before optional Properties,
+OE Details and final Quit.
+Click the message line for history. MC Retro uses a black footer with cyan action fields.
+Every theme shows the focused connection's authenticated SQL or Entra ID user as
+**username $**, aligned at the left edge, or **$** without an authenticated connection.
+Selecting another server in Object Explorer updates the prompt; query/report focus
+uses that window's connection. The prompt is not a command input.
+Dark and Light use neutral footer bases with contrasting action fields; MC uses
+a dark base and cyan fields, keeping each number visually separate from its label.
+
 ## Object Explorer
 
 **Tools > Options > Tree style** picks how the tree is drawn, separately for
@@ -71,6 +102,8 @@ Stopped event sessions keep a `(Stopped)` suffix in lines style with Portable ic
 
 In Object Explorer Details, Enter opens the selected child or folder, using the
 same navigation as double-click. Property rows do not navigate on Enter.
+The footer's **2Enter** does the same. **Up** is omitted at the server root;
+Details does not offer Connect or Disconnect.
 Children with a default tree action also use it: Query Store reports open their
 full chart/report panel, log files open Log Viewer, and Extended Events targets
 open View Target Data when supported. XEvent Profiler templates use the same
