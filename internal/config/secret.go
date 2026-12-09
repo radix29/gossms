@@ -143,5 +143,8 @@ func decryptPassword(key []byte, c Connection) (string, bool) {
 	} else if rest, ok := strings.CutPrefix(encoded, aadPrefixV2); ok {
 		encoded, aad = rest, connectionAADv2(c)
 	}
+	if encoded == "" && c.Password != "" {
+		return "", false
+	}
 	return secret.Open(key, encoded, aad)
 }

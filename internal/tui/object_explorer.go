@@ -89,6 +89,8 @@ type ObjectExplorer struct {
 func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe := &ObjectExplorer{app: app, view: controls.NewTreeView()}
 	oe.view.SetHideInactiveSelection(true)
+	oe.view.SetContentLeftPadding(1)
+	oe.view.SetRootContentLeftPadding(0)
 	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
 	oe.tree.Row = oe.row

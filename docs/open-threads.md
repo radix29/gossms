@@ -418,6 +418,19 @@ support); this section covers only the environment.
   recurs, record each failing waiter's marker tries and wins before revisiting
   the ticket queue `docs/decisions.md` declined — that is the user's call.
 
+- **Windows concurrent config reads can hit a sharing violation.**
+  During footer verification, `TestConcurrentSavesDoNotLoseEachOther` failed
+  because loading `config.json` returned "used by another process", then its
+  on-disk `ExtraProperties` assertion saw `<missing>`. Reproduced with serial
+  package execution (`-p 1`) and `-count=3`, as well as the full suite.
+  No config or file-lock implementation changed in the footer work; root cause
+  remains unconfirmed. `TestAppendRotationLosesNothing` also timed out on a lock
+  under full-suite load; isolated audit and fileutil package runs passed three
+  repetitions. Do not describe the current full Windows suite as fully green.
+  A later full run also hit "Access is denied" opening `config.json.lock` in
+  `TestWaitersOnAStaleLockTakeTurns`. Three isolated repetitions passed; fileutil
+  still matched HEAD. Preserve failing-run logs even when a full retry passes.
+
 ## Format Document: what is left
 
 Settled design: `docs/decisions.md` § Format Document.

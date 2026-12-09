@@ -11,13 +11,15 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/layout"
 )
 
 func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 	a := newTestApp()
 	a.menuBar = controls.NewMenuBar()
-	d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+	d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
 	a.panels.AddPanel(d)
+	a.panels.SetBounds(0, 0, 100, 24)
 	a.focusExplorer()
 	for range 3 {
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
@@ -41,15 +43,64 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 		{"advanced", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			a.panels.SetBounds(0, 0, 100, 24)
+			a.focusExplorer()
+			for range 3 {
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || !d.focusBottom {
+					t.Fatal("Shift+Tab did not enter the bottom Always On grid from Explorer")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || d.focusBottom {
+					t.Fatal("Shift+Tab did not return to the top Always On grid")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnExplorer {
+					t.Fatal("Shift+Tab did not return from Always On to Explorer")
+				}
+			}
+			a.panels.SetBounds(0, 0, 100, 6)
 			d.focusBottom = true
-			a.focusPanels()
+			a.focusExplorer()
 			a.handleKey(tc.key)
 			if a.focus != focusOnPanels || d.focusBottom {
-				t.Fatal("Shift+Tab did not return to the top Always On grid")
+				t.Fatal("Shift+Tab did not skip the hidden bottom Always On grid")
 			}
 			a.handleKey(tc.key)
 			if a.focus != focusOnExplorer {
 				t.Fatal("Shift+Tab did not return from Always On to Explorer")
+			}
+		})
+	}
+}
+
+func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  *tcell.EventKey
+	}{
+		{"forward", tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone)},
+		{"legacy-reverse", tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone)},
+		{"advanced-reverse", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			a.menuBar = controls.NewMenuBar()
+			a.explorerSplit = newVerticalSplitter()
+			a.explorerSplit.SetCollapsed(layout.CollapseFirst)
+			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 100, 24)
+			a.focusPanels()
+			for range 3 {
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || !d.focusBottom {
+					t.Fatal("Tab did not wrap from the top to the bottom Always On grid")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || d.focusBottom {
+					t.Fatal("Tab did not wrap from the bottom to the top Always On grid")
+				}
 			}
 		})
 	}

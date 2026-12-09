@@ -506,6 +506,10 @@ func agDuration(d time.Duration, known bool) string {
 
 // -- input ---------------------------------------------------------------------
 
+func (d *AGDashboard) focusTabEntry(reverse bool) {
+	d.focusBottom = reverse && d.bottomRect.W > 0 && d.bottomRect.H > 0
+}
+
 func (d *AGDashboard) grid() *controls.DataGrid {
 	if d.focusBottom {
 		return d.bottomGrid
@@ -554,8 +558,8 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 		}
 	case tcell.KeyTab, tcell.KeyBacktab:
 		if ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0 {
-			if d.focusBottom {
-				d.focusBottom = false
+			if d.focusBottom || d.app.explorerHidden() {
+				d.focusBottom = !d.focusBottom
 				return true
 			}
 			return false

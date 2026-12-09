@@ -71,9 +71,12 @@ func TestExplorerConnectedBranchesAppearance(t *testing.T) {
 					if row.Icon != icon || row.IconText != nodeIconText(icon, style) {
 						t.Fatalf("wrong icon projection: %+v", row)
 					}
-					x := 1 + c.depth*2 + 4
+					x := 2 + c.depth*2 + 4
 					if mc {
-						x = 1 + c.depth*3
+						x = 2 + c.depth*3
+					}
+					if c.depth == 0 {
+						x--
 					}
 					if row.IconText != "" {
 						x += core.DisplayWidth(row.IconText) + 1
@@ -84,6 +87,9 @@ func TestExplorerConnectedBranchesAppearance(t *testing.T) {
 					if !found || gx != x {
 						t.Fatalf("label %q at %d, want %d\n%s", label, gx, x, s.Snapshot())
 					}
+					if c.depth > 0 && (s.RuneAt(1, gy) != ' ' || s.StyleAt(1, gy) != s.StyleAt(x, gy)) {
+						t.Fatalf("fixed padding lost its row background\n%s", s.Snapshot())
+					}
 					if c.depth == 0 && !mc {
 						marker := '-'
 						markerX := 2
@@ -92,7 +98,7 @@ func TestExplorerConnectedBranchesAppearance(t *testing.T) {
 						}
 					}
 					if mc && c.depth > 0 {
-						stem := 1 + (c.depth-1)*3
+						stem := 2 + (c.depth-1)*3
 						if r := s.RuneAt(stem, gy); r != '├' && r != '└' {
 							t.Fatalf("connector is not beneath parent content\n%s", s.Snapshot())
 						}

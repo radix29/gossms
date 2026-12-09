@@ -86,6 +86,9 @@ a dark base and cyan fields, keeping each number visually separate from its labe
 
 ## Object Explorer
 
+Tree branches have one fixed blank column inside the left border in every theme;
+profile roots stay at the first inner column.
+
 **Tools > Options > Tree style** picks how the tree is drawn, separately for
 each color theme: **[+]** (expander boxes, the default for Dark and Light) or
 **lines** (classic mc tree branches, the default for mc and mc - retro),
