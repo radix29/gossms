@@ -237,6 +237,9 @@ func (db *DetailBrowser) cacheIfCurrent(node *explorerNode, seq int, result *det
 	db.run.forget(node)
 }
 
+// summaryRetryable reports an error worth reading again on the next visit (a
+// timeout, a cancel, a transient failure, anywhere in a joined or wrapped
+// chain), whose result must therefore not be cached.
 func summaryRetryable(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || gosmo.IsTransient(err) {
 		return true

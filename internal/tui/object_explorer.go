@@ -33,7 +33,9 @@ type explorerNode struct {
 	// load guards this node's in-flight fetch of its children (App.loadChildren): a
 	// result arriving after a newer fetch started drops itself, and the superseded
 	// fetch is cancelled outright. See latest.
-	load         latest
+	load latest
+	// detailsStale marks a table-child folder a write invalidated without
+	// reloading the tree; the next Details drill reloads it first.
 	detailsStale bool
 }
 
@@ -77,7 +79,9 @@ type ObjectExplorer struct {
 
 	// drill is an Object Explorer Details double-click waiting for its folder's
 	// children to load (DrillInto), cleared when the user selects a node.
-	drill                    *drillHint
+	drill *drillHint
+	// suppressDetailActivation keeps a drill landing late from activating its
+	// target or switching tabs away from one the user picked meanwhile.
 	suppressDetailActivation bool
 }
 

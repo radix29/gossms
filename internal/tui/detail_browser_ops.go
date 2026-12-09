@@ -105,6 +105,8 @@ func (a *App) detailMenuItems(db *DetailBrowser) []controls.MenuItem {
 	return []controls.MenuItem{item}
 }
 
+// sourceLive reports whether the node on screen, and every ancestor, is still in
+// the tree and its connection open: row actions are offered only then.
 func (db *DetailBrowser) sourceLive() bool {
 	if db.currentNode == nil {
 		return false

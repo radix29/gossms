@@ -17,6 +17,8 @@ var tablesFolderColumns = []string{
 	"Name", "Row Count", "Data (MB)", "Index (MB)", "Unused (MB)",
 }
 
+// tableStorageDetailDependent reports whether target is a table-listing folder
+// whose per-table storage figures a write to source's table can change.
 func tableStorageDetailDependent(source, target nodeData) bool {
 	if source.OnView || source.Type == NodeViewColumn || source.Type == NodeViewColumns ||
 		target.DBName != source.DBName {

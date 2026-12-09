@@ -206,6 +206,9 @@ func (db *DetailBrowser) clearRows() {
 	db.base, db.perm = detailRows{}, nil
 }
 
+// dismissRowMenu invalidates actions captured against the rows on screen before
+// they are replaced or reordered: it bumps rowRevision, discards a held press,
+// and closes the grid's overlay.
 func (db *DetailBrowser) dismissRowMenu() {
 	db.rowRevision++
 	if _, held := db.dragZone.Owner(); held {

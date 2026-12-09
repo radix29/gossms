@@ -70,7 +70,9 @@ type QueryPanel struct {
 	// cleared with connectingTo. qp.database stays the previous connection's until
 	// the dial succeeds.
 	connectingDB string
-	connectRun   latest
+	// connectRun is the in-flight dial: a newer one or Close supersedes it, and
+	// its late result closes the connection instead of installing it.
+	connectRun latest
 	// profile is the saved profile conn was opened from, "" for none: the
 	// connection bar's name for the server. Kept here because conn's own options
 	// carry the database the panel opened in, which matches no saved entry when

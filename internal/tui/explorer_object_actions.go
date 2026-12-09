@@ -67,6 +67,9 @@ func (a *App) confirmDeleteObjects(sc *db.ServerConn, objs []nodeData, after fun
 	a.confirmDeleteObjectsWhen(sc, objs, after, nil)
 }
 
+// confirmDeleteObjectsWhen is confirmDeleteObjects with valid re-checked before
+// the dialog and again on its answer, so a confirmation outliving its source
+// (a refreshed folder, a re-sorted row) drops nothing. A nil valid always holds.
 func (a *App) confirmDeleteObjectsWhen(sc *db.ServerConn, objs []nodeData, after func(), valid func() bool) {
 	// IsSystem and the op are re-checked here rather than trusted from the menu:
 	// this function issues the DROP, so the guarantee belongs here.

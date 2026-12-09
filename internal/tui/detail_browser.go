@@ -57,11 +57,18 @@ type DetailBrowser struct {
 	// already shown doesn't re-hit the network. Only a Refresh or a fresh node
 	// forces a refetch (a folder reload replaces its children with new
 	// *explorerNode values, which miss the cache). Final results only.
-	cache           map[*explorerNode]*detailResult
+	cache map[*explorerNode]*detailResult
+	// childCache is the embedded child pane's cache, owned here so it outlives
+	// one object's pane; embeddedFolders is the folder nodes each object's pane
+	// built, so revisiting it hits childCache. Both are dropped with the owner.
 	childCache      map[*explorerNode]*detailResult
 	embeddedFolders map[*explorerNode]map[nodeKey]*explorerNode
-	rowRevision     uint64
-	sharedColumns   *tableColumnsLoad
+	// rowRevision counts row replacements and reorders (dismissRowMenu); a row
+	// action captured under an older revision is stale.
+	rowRevision uint64
+	// sharedColumns is the owner's in-flight Azure SQL column read, joined by
+	// the Columns child instead of a second query (tableColumnsLoad).
+	sharedColumns *tableColumnsLoad
 
 	// rowObjs is the object each grid row describes, parallel to the rows on
 	// screen (see detailResult.objs); empty for a view whose rows are not objects.
@@ -282,6 +289,9 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	db.fetch(ctx, app, sc, node, seq)
 }
 
+// updateEmbeddedFilter gives an embedded folder the filter its live tree twin
+// carries (the saved one when it has none), dropping its cached result when
+// the filter changed.
 func (db *DetailBrowser) updateEmbeddedFilter(app *App, sc *dbconn.ServerConn, node *explorerNode) {
 	previous := node.data.Filter
 	node.data.Filter = nil

@@ -253,12 +253,17 @@ func (a *App) showClipboardMenu(target clipboardTarget, x, y int) {
 	a.contextMenu.Show(x, y, items)
 }
 
+// ownsClipboardMenu reports whether the shared context menu still holds the
+// items showClipboardMenu built, not a later menu shown over them.
 func (a *App) ownsClipboardMenu() bool {
 	items := a.contextMenu.Items()
 	return len(items) > 0 && len(a.clipboardMenuItems) > 0 &&
 		&items[0] == &a.clipboardMenuItems[0]
 }
 
+// clearClipboardMenu closes a clipboard menu bound to target, for an owner
+// about to be disposed. The menu is reset rather than hidden: Hide keeps the
+// items, whose guarded actions would hold the disposed target alive.
 func (a *App) clearClipboardMenu(target clipboardTarget) {
 	if target == nil || a.clipboardMenuTarget != target {
 		return
@@ -269,6 +274,8 @@ func (a *App) clearClipboardMenu(target clipboardTarget) {
 	a.clipboardMenuTarget, a.clipboardMenuItems = nil, nil
 }
 
+// releaseClipboardMenu forgets the clipboard menu's target once the menu has
+// closed or been replaced; handleKey and handleMouse defer it.
 func (a *App) releaseClipboardMenu() {
 	if a.clipboardMenuTarget != nil && (!a.contextMenu.OverlayActive() || !a.ownsClipboardMenu()) {
 		a.clearClipboardMenu(a.clipboardMenuTarget)

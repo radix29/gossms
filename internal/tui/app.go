@@ -422,6 +422,8 @@ func (a *App) layoutAll() {
 	a.panels.SetBounds(right.X, right.Y, right.W, right.H)
 }
 
+// screenTooSmall reports a terminal below the 20x5 minimum, where draw shows
+// only the resize hint and input is limited to Escape and Ctrl+Q.
 func (a *App) screenTooSmall() bool {
 	if a.screen == nil {
 		return false

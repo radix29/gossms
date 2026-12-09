@@ -165,6 +165,8 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 	})
 }
 
+// loadTableColumns is an embedded Columns folder on Azure SQL Database: it
+// waits for the owner's shared read when there is one, else reads alone.
 func (db *DetailBrowser) loadTableColumns(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int, shared *tableColumnsLoad) {
 	snap := node.snapshot()
 	app.safegoRepair("loading table columns", db.panicRepair(node, seq), func() {
@@ -198,6 +200,8 @@ func (db *DetailBrowser) loadTableColumns(fetchCtx context.Context, app *App, sc
 	})
 }
 
+// seedTableColumns caches the Columns folder from the owner's read, so the
+// summary's count and the folder's rows come from the same result.
 func (p *objectDetailPane) seedTableColumns(sc *dbconn.ServerConn, folders []nodeData, known *tableColumnsResult) {
 	for _, data := range folders {
 		if data.Type != NodeColumns {
@@ -374,6 +378,8 @@ func (p *objectDetailPane) childVisible() bool {
 	return !p.config.definitionOnly && r.W > 0 && r.H > 3
 }
 
+// cancelDrill drops a pending drill started from this pane, whose destination
+// the pane's replacement or invalidation has made stale.
 func (p *objectDetailPane) cancelDrill() {
 	if h := p.app.explorer.drill; h != nil && (h.source == p.child || h.source == p.owner) {
 		p.app.explorer.drill = nil
