@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -13,6 +14,9 @@ import (
 type statusAction struct {
 	controls.MenuItem
 	key string
+	// shorts are progressively shorter labels, the last at most four
+	// columns, a footer too narrow for Label falls back to before More.
+	shorts []string
 }
 
 type statusContext struct {
@@ -23,51 +27,6 @@ type statusContext struct {
 	propertyConn *db.ServerConn
 	detailSource *DetailBrowser
 	detailRow    int
-}
-
-func (a *App) statusPrompt(width int) string {
-	var sc *db.ServerConn
-	if a.focus == focusOnExplorer {
-		sc = a.selectedServerConn()
-	} else {
-		switch p := a.panels.ActivePanel().(type) {
-		case *QueryPanel:
-			sc = p.conn
-		case *DetailBrowser:
-			sc = resolveConn(p.currentNode)
-		case *QueryStorePanel:
-			sc = p.conn
-		case *LogViewer:
-			sc = p.conn
-		case *ActivityMonitor:
-			sc = p.feedConn
-			if tab := p.procTab(); tab != nil {
-				sc = tab.conn
-			}
-			if sc == nil {
-				sc = p.conn
-			}
-		case *ReplicationMonitorPanel:
-			sc = p.conn
-		case *AGDashboard:
-			sc = p.conn
-		case *XEventViewer:
-			sc = p.conn
-			if sc == nil {
-				sc = p.host
-			}
-		case *LivePlanPanel:
-			sc = p.sc
-		}
-	}
-	if !sc.IsOpen() || sc.Server == nil {
-		return "$"
-	}
-	// Info caches the authenticated SQL/Entra identity, unlike the requested Opts.User.
-	if info := sc.Server.Info(); info != nil && info.Login != "" {
-		return core.TruncateLine(info.Login, width-2) + " $"
-	}
-	return "$"
 }
 
 func (a *App) currentStatusContext() statusContext {
@@ -87,39 +46,56 @@ func (a *App) currentStatusContext() statusContext {
 	return c
 }
 
+// statusSlotCount is the footer's fixed button count, Midnight Commander's
+// function-key bar: Help is always 1, Quit always 10, and the focused pane's
+// actions fill the slots between, the rest drawn as blank buttons.
+const statusSlotCount = 10
+
+// statusSlots maps each footer slot to its index in actions, -1 for a blank
+// slot: blanks pad the row ahead of the last action (Quit).
+func statusSlots(actions []statusAction) []int {
+	slots := make([]int, 0, max(statusSlotCount, len(actions)))
+	for i := range len(actions) - 1 {
+		slots = append(slots, i)
+	}
+	for len(slots) < statusSlotCount-1 {
+		slots = append(slots, -1)
+	}
+	return append(slots, len(actions)-1)
+}
+
 func (a *App) drawStatusMenu(s tcell.Screen) {
 	context := a.currentStatusContext()
 	actions := a.statusActions()
+	slots := statusSlots(actions)
 	// Open overflow menus retain this row, not the next frame's reordered cells.
-	row := &controls.ToolRow{Numbered: true, KeepFirst: true, OverflowAbove: true, Status: a.setStatus}
-	details := -1
-	for _, action := range actions {
-		key := action.key
-		label := action.Label
-		if key == "details" {
-			details = len(row.Cells)
-			label = "Object Explorer Details"
+	row := &controls.ToolRow{Numbered: true, KeepFirst: true, OverflowAbove: true, Uniform: true, Status: a.setStatus}
+	for _, slot := range slots {
+		if slot < 0 {
+			row.Cells = append(row.Cells, controls.ToolCell{})
+			continue
 		}
+		action := actions[slot]
+		key := action.key
 		reason := action.Note
 		if action.NoteWhen != nil && !action.NoteWhen() {
 			reason = ""
 		}
 		row.Cells = append(row.Cells, controls.ToolCell{
-			Label: label, KeepVisible: key == "help",
+			Label: action.Label, KeepVisible: key == "help",
 			Disabled: action.Enabled != nil && !action.Enabled(),
 			Selected: action.Checked != nil && action.Checked(),
 			Reason:   reason,
 			Action:   func() { a.runStatusAction(context, key) },
 		})
 	}
-	row.Layout(a.statusMenuRect, "")
-	if details >= 0 && len(row.Hidden) > 0 {
-		row.Cells[details].Label = "OE Details"
-		row.Layout(a.statusMenuRect, "")
-	}
+	layoutStatusRow(row, a.statusMenuRect, actions, slots)
 	row.DrawStatus(s, a.statusMenuRect, nil)
 	row.Disabled = func(i int) bool {
-		action, ok := a.currentStatusAction(context, actions[i].key)
+		if slots[i] < 0 {
+			return false
+		}
+		action, ok := a.currentStatusAction(context, actions[slots[i]].key)
 		return !ok || (action.Enabled != nil && !action.Enabled())
 	}
 	a.statusMenu = row
@@ -153,6 +129,64 @@ func (a *App) runStatusAction(context statusContext, key string) {
 	}
 }
 
+// abbreviated sets the shorter labels a narrow footer falls back to, longest
+// first; the last must be at most four columns.
+func (s statusAction) abbreviated(shorts ...string) statusAction {
+	s.shorts = shorts
+	return s
+}
+
+// labelWithin is the longest of the action's labels at most limit columns
+// wide, else its shortest.
+func (s statusAction) labelWithin(limit int) string {
+	label := s.Label
+	for _, short := range s.shorts {
+		if core.DisplayWidth(label) <= limit {
+			break
+		}
+		label = short
+	}
+	return label
+}
+
+// layoutStatusRow shortens labels before anything goes behind More. The ten
+// uniform slots get every cell's shorter forms, each slot drawing the longest
+// that fits it: one column limit for the whole row drew Dtls in a slot that
+// holds Details because another slot was narrower. Failing the slots, it
+// lowers a column limit through every label width, each cell's Short being
+// its longest label within the limit, and keeps the first limit at which the
+// packed row hides nothing, so its labels shrink together. Label stays the
+// full name throughout, which is what a refusal and More name.
+func layoutStatusRow(row *controls.ToolRow, r core.Rect, actions []statusAction, slots []int) {
+	for i, slot := range slots {
+		if slot >= 0 {
+			row.Cells[i].Shorts = actions[slot].shorts
+		}
+	}
+	if row.Layout(r, ""); row.Uniformed() {
+		return
+	}
+	var limits []int
+	for _, action := range actions {
+		for _, label := range append([]string{action.Label}, action.shorts...) {
+			limits = append(limits, core.DisplayWidth(label))
+		}
+	}
+	slices.Sort(limits)
+	limits = slices.Compact(limits)
+	slices.Reverse(limits)
+	for _, limit := range limits {
+		for i, slot := range slots {
+			if slot >= 0 {
+				row.Cells[i].Shorts = []string{actions[slot].labelWithin(limit)}
+			}
+		}
+		if row.Layout(r, ""); len(row.Hidden) == 0 {
+			return
+		}
+	}
+}
+
 func statusCommand(key, label string, action func(), enabled func() bool) statusAction {
 	return statusAction{
 		key:      key,
@@ -176,12 +210,12 @@ func (a *App) statusActions() []statusAction {
 		}
 	}
 	if a.explorerHidden() {
-		actions = append(actions, statusCommand("explorer", "Object Explorer", a.focusExplorer, nil))
+		actions = append(actions, statusCommand("explorer", "ObjectExplorer", a.focusExplorer, nil).abbreviated("Explorer", "Expl"))
 	} else if _, showingDetails := a.panels.ActivePanel().(*DetailBrowser); !showingDetails {
 		n := a.explorer.Selected()
-		details := statusCommand("details", "OE Details", a.showObjectExplorerDetails,
+		details := statusCommand("details", "ObjectExplorerDetails", a.showObjectExplorerDetails,
 			func() bool { return a.statusNodeLive(n) })
-		actions = append(actions, details)
+		actions = append(actions, details.abbreviated("OEDetails", "Details", "Dtls"))
 	}
 	actions = append(actions, statusCommand("quit", "Quit", func() { a.requestQuit() }, nil))
 	return append([]statusAction{statusCommand("help", "Help", func() { a.helpDialog().Show() }, nil)}, actions...)
@@ -202,14 +236,14 @@ func (a *App) statusProperties(n *explorerNode) (statusAction, bool) {
 	for _, item := range a.nodeMenuItems(n) {
 		if strings.TrimSuffix(item.Label, "...") == "Properties" {
 			item.Label = "Properties"
-			return statusAction{key: "properties", MenuItem: item}, true
+			return statusAction{key: "properties", MenuItem: item, shorts: []string{"Props", "Prop"}}, true
 		}
 	}
 	return statusAction{}, false
 }
 
 func (a *App) statusConnect() statusAction {
-	return statusCommand("connect", "Connect", func() { a.connectDialog().Show() }, nil)
+	return statusCommand("connect", "Connect", func() { a.connectDialog().Show() }, nil).abbreviated("Conn")
 }
 
 func (a *App) statusDisconnect(sc *db.ServerConn) statusAction {
@@ -220,7 +254,7 @@ func (a *App) statusDisconnect(sc *db.ServerConn) statusAction {
 			}
 		}
 		return false
-	})
+	}).abbreviated("Discon", "Disc")
 }
 
 func (a *App) explorerStatusActions() []statusAction {
@@ -228,14 +262,14 @@ func (a *App) explorerStatusActions() []statusAction {
 	live := func() bool { return a.statusNodeLive(n) }
 	actions := []statusAction{
 		a.statusConnect(),
-		statusCommand("new", "New Query", a.newQueryPanel, nil),
+		statusCommand("new", "NewQuery", a.newQueryPanel, nil).abbreviated("New"),
 		a.statusDisconnect(resolveConn(n)),
-		statusCommand("refresh", "Refresh", func() { a.explorer.Reload(n) }, live),
+		statusCommand("refresh", "Refresh", func() { a.explorer.Reload(n) }, live).abbreviated("Refr"),
 	}
 	if sc := resolveConn(n); sc != nil && live() {
 		item := a.activityMonitorMenuItem(sc)
 		item.Label = "Monitor"
-		actions = append(actions, statusAction{key: "activity", MenuItem: item})
+		actions = append(actions, statusAction{key: "activity", MenuItem: item, shorts: []string{"Mon"}})
 	}
 	if live() {
 		if props, ok := a.statusProperties(n); ok {
@@ -246,27 +280,27 @@ func (a *App) explorerStatusActions() []statusAction {
 }
 
 func (a *App) queryStatusActions(qp *QueryPanel) []statusAction {
-	run := statusCommand("execute", "Execute", qp.Execute, nil)
+	run := statusCommand("execute", "Execute", qp.Execute, nil).abbreviated("Exec")
 	switch {
 	case qp.executing:
 		run.key = "stop"
-		run.Label, run.Action, run.Enabled = "Stop", qp.CancelExecution, qp.cancellable
+		run.Label, run.Action, run.Enabled, run.shorts = "Stop", qp.CancelExecution, qp.cancellable, nil
 	case qp.editor.HasSelection():
 		run.key = "execute-selection"
-		run.Label, run.Action = "Execute Selection", qp.ExecuteSelection
+		run.Label, run.Action, run.shorts = "ExecuteSelection", qp.ExecuteSelection, []string{"ExecSel", "ExSl"}
 	}
-	plan := statusCommand("actual", "Act. Plan", a.toggleActualExecutionPlan, a.actualPlanAvailable)
+	plan := statusCommand("actual", "ActPlan", a.toggleActualExecutionPlan, a.actualPlanAvailable).abbreviated("ActP")
 	plan.Checked = func() bool { return a.actualPlanEnabled }
 	return []statusAction{
 		statusCommand("new", "New", a.newQueryPanel, nil),
 		run,
-		statusCommand("estimated", "Est. Plan", qp.ShowEstimatedPlan, func() bool { return !qp.executing }),
+		statusCommand("estimated", "EstPlan", qp.ShowEstimatedPlan, func() bool { return !qp.executing }).abbreviated("EstP"),
 		plan,
 		statusCommand("save", "Save", func() { a.saveQuery(false) }, nil),
 		statusCommand("close", "Close", a.closeActivePanel, nil),
 		statusCommand("reconnect", "Reconnect", qp.Reconnect, func() bool {
 			return qp.conn != nil && !qp.executing && qp.connectingTo == ""
-		}),
+		}).abbreviated("Reconn", "Rcon"),
 	}
 }
 
@@ -278,14 +312,14 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 			d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 		}, func() bool {
 			return live() && (d.objectPane == nil || !d.objectPane.definitionFocused)
-		}),
-		statusCommand("new", "New Query", func() {
+		}).abbreviated("Entr"),
+		statusCommand("new", "NewQuery", func() {
 			if live() {
 				a.newQueryPanelForConn(resolveConn(n), n.data.DBName)
 			} else {
 				a.newQueryPanelForConn(nil, "")
 			}
-		}, nil),
+		}, nil).abbreviated("New"),
 	}
 	if a.detailParent(d) != nil {
 		actions = append(actions,
@@ -296,7 +330,7 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 			}, func() bool { return a.detailParent(d) != nil }),
 		)
 	}
-	actions = append(actions, statusCommand("refresh", "Refresh", func() { d.RefreshCurrent(a) }, live))
+	actions = append(actions, statusCommand("refresh", "Refresh", func() { d.RefreshCurrent(a) }, live).abbreviated("Refr"))
 	if live() {
 		if target := a.statusDetailsPropertyTarget(d); target != nil {
 			if props, ok := a.statusProperties(target); ok {
@@ -357,7 +391,7 @@ func (a *App) reportStatusActions(panel layout.Panel) []statusAction {
 		actions = append(actions, statusCommand("close", "Close", a.closeActivePanel, nil))
 	}
 	addRefresh := func(run func(), enabled func() bool) {
-		actions = append(actions, statusCommand("refresh", "Refresh", run, enabled))
+		actions = append(actions, statusCommand("refresh", "Refresh", run, enabled).abbreviated("Refr"))
 	}
 	switch p := panel.(type) {
 	case *QueryStorePanel:

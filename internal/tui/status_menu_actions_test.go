@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,10 +24,20 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
-func runStatusTestAction(t *testing.T, a *App, key string) {
-	t.Helper()
+// statusCellIndex is the footer cell (slot) of the action key, -1 when the
+// context has none: blank slots sit ahead of Quit, so cells and actions differ.
+func statusCellIndex(a *App, key string) int {
 	actions := a.statusActions()
 	i := slices.IndexFunc(actions, func(action statusAction) bool { return action.key == key })
+	if i < 0 {
+		return -1
+	}
+	return slices.Index(statusSlots(actions), i)
+}
+
+func runStatusTestAction(t *testing.T, a *App, key string) {
+	t.Helper()
+	i := statusCellIndex(a, key)
 	if i < 0 {
 		t.Fatalf("missing status action %q in %v", key, statusLabels(a))
 	}
@@ -50,8 +61,7 @@ func testStatusActionPaths(t *testing.T, test func(*testing.T, func(*testing.T, 
 
 func runStatusTestMoreAction(t *testing.T, a *App, key, path string) {
 	t.Helper()
-	actions := a.statusActions()
-	i := slices.IndexFunc(actions, func(action statusAction) bool { return action.key == key })
+	i := statusCellIndex(a, key)
 	if i < 0 {
 		t.Fatalf("missing status action %q", key)
 	}
@@ -68,16 +78,13 @@ func runStatusTestMoreAction(t *testing.T, a *App, key, path string) {
 		t.Fatalf("action %q did not overflow", key)
 	}
 	item := a.contextMenu.Items()[menuIndex]
-	shortcut := ""
-	if i < 9 {
-		shortcut = "Alt+" + strconv.Itoa(i+1)
-	}
-	if !strings.HasPrefix(item.Label, strconv.Itoa(i+1)+" ") || item.Shortcut != shortcut {
+	altDigit := strconv.Itoa((i + 1) % 10)
+	if !strings.HasPrefix(strings.TrimLeft(item.Label, " "), strconv.Itoa(i+1)+" ") || item.Shortcut != "Alt+"+altDigit {
 		t.Fatalf("action %q lost its original number/Alt shortcut: %+v", key, item)
 	}
 	switch path {
 	case "more-alt":
-		a.handleKey(tcell.NewEventKey(tcell.KeyRune, strconv.Itoa(i+1), tcell.ModAlt))
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, altDigit, tcell.ModAlt))
 	case "more-enter":
 		a.contextMenu.SetHover(menuIndex)
 		a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
@@ -160,19 +167,19 @@ func TestStatusAltNineUsesTheDisplayedNavigationAfterReconnect(t *testing.T) {
 	a.panels.SetActiveIndex(idx)
 	a.focusPanels()
 	a.draw()
-	if !a.statusMenu.More.Rect.IsZero() || !strings.Contains(s.Row(a.statusMenuRect.Y), "9Object Explorer Details") ||
+	if !a.statusMenu.More.Rect.IsZero() || !strings.Contains(s.Row(a.statusMenuRect.Y), "9OEDetails") ||
 		!strings.Contains(s.Row(a.statusMenuRect.Y), "8Reconnect") ||
 		!strings.Contains(s.Row(a.statusMenuRect.Y), "10Quit") {
 		t.Fatal("wide footer hid fitting Details and Quit actions")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "9", tcell.ModAlt))
 	if a.panels.ActivePanel() != details || a.focus != focusOnPanels {
-		t.Fatal("Alt+9 did not open the displayed OE Details action")
+		t.Fatal("Alt+9 did not open the displayed ObjectExplorerDetails action")
 	}
 	a.panels.SetActiveIndex(idx)
 	a.hideExplorer()
 	a.draw()
-	if !a.statusMenu.More.Rect.IsZero() || !strings.Contains(s.Row(a.statusMenuRect.Y), "9Object Explorer") ||
+	if !a.statusMenu.More.Rect.IsZero() || !strings.Contains(s.Row(a.statusMenuRect.Y), "9ObjectExplorer") ||
 		!strings.Contains(s.Row(a.statusMenuRect.Y), "8Reconnect") {
 		t.Fatal("wide footer hid a fitting Explorer action")
 	}
@@ -344,7 +351,7 @@ func TestStatusAltNumberTargetsRenderedOverflowNotOriginalIndexes(t *testing.T) 
 	qp.cancel = func() { cancelled = true }
 	executeNumber := ""
 	for _, c := range a.statusMenu.Cells {
-		if c.Label == "Execute" && !c.Rect.IsZero() {
+		if (c.Label == "Execute" || c.Label == "Exec") && !c.Rect.IsZero() {
 			text := strings.TrimLeft(s.Row(c.Rect.Y)[c.Rect.X:c.Rect.Right()], " ")[:1]
 			executeNumber = text
 			a.handleKey(tcell.NewEventKey(tcell.KeyRune, text, tcell.ModAlt))
@@ -395,22 +402,37 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 					a.layoutAll()
 					a.drawStatusMenu(s)
 					row := a.statusMenu
-					shown, end := 0, a.statusMenuRect.X
+					if row.Uniformed() {
+						checkUniformStatusRow(t, s, a.statusMenuRect, row)
+						continue
+					}
+					// Blank slots are neither placed nor hidden, but every
+					// action, shown or in More, keeps its slot number, and More
+					// takes the number of the first action it holds.
+					var cells []int
 					for i, cell := range row.Cells {
+						if cell.Label != "" {
+							cells = append(cells, i)
+						}
+					}
+					shown, end := 0, a.statusMenuRect.X
+					for n, i := range cells {
+						cell := row.Cells[i]
 						if cell.Rect.IsZero() {
 							continue
 						}
-						if i != shown || cell.Rect.X <= end || cell.Rect.Right() > a.statusMenuRect.Right() {
+						if n != shown || cell.Rect.X <= end || cell.Rect.Right() > a.statusMenuRect.Right() {
 							t.Fatalf("width %d: visible actions are not an ordered prefix: %v", width, statusLabels(a))
 						}
 						text := strings.TrimLeft(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()], " ")
-						if !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Label) {
-							t.Fatalf("width %d: action %d has incorrect number or label: %q", width, i, text)
+						if !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Label) &&
+							(len(cell.Shorts) == 0 || !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Shorts[len(cell.Shorts)-1])) {
+							t.Fatalf("width %d: action %d has incorrect number or label: %q", width, n, text)
 						}
 						shown++
 						end = cell.Rect.Right()
 					}
-					if shown == len(row.Cells) {
+					if shown == len(cells) {
 						if !row.More.Rect.IsZero() || len(row.Hidden) != 0 {
 							t.Fatalf("width %d: fitting actions still have overflow", width)
 						}
@@ -421,28 +443,31 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 						t.Fatalf("width %d: More is not after all visible actions", width)
 					}
 					text := strings.TrimLeft(s.Row(row.More.Rect.Y)[row.More.Rect.X:], " ")
-					if !strings.HasPrefix(text, strconv.Itoa(shown+1)+row.More.Label) {
-						t.Fatalf("width %d: More = %q, want position %d before %q", width, text, shown+1, row.More.Label)
+					if !strings.HasPrefix(text, strconv.Itoa(cells[shown]+1)+row.More.Label) {
+						t.Fatalf("width %d: More = %q, want position %d before %q", width, text, cells[shown]+1, row.More.Label)
 					}
 					items := row.OverflowItems(nil, nil, row.RunCell)
-					if len(items) != len(row.Cells)-shown {
+					if len(items) != len(cells)-shown {
 						t.Fatalf("width %d: overflow lost remaining actions", width)
 					}
-					for i, item := range items {
-						label := row.Cells[shown+i].Label
-						if row.Cells[shown+i].Selected {
+					// Numbers are right-aligned to the widest (the last).
+					numberW := len(strconv.Itoa(row.Hidden[len(row.Hidden)-1] + 1))
+					for n, item := range items {
+						i := cells[shown+n]
+						label := row.Cells[i].Label
+						if row.Cells[i].Selected {
 							label = controls.ChoiceMark + label
 						}
-						shortcut := ""
-						if shown+i < 9 {
-							shortcut = "Alt+" + strconv.Itoa(shown+i+1)
-						}
-						if row.Hidden[i] != shown+i || item.Label != strconv.Itoa(shown+i+1)+" "+label ||
-							item.Shortcut != shortcut {
+						if row.Hidden[n] != i || item.Label != fmt.Sprintf("%*d %s", numberW, i+1, label) ||
+							item.Shortcut != "Alt+"+strconv.Itoa((i+1)%10) {
 							t.Fatalf("width %d: overflow reordered or skipped remaining actions", width)
 						}
 					}
-					nextEnd := end + controls.ToolRowGap + core.DisplayWidth(row.Cells[shown].Label) +
+					next := row.Cells[cells[shown]]
+					if len(next.Shorts) > 0 {
+						next.Label = next.Shorts[len(next.Shorts)-1]
+					}
+					nextEnd := end + controls.ToolRowGap + core.DisplayWidth(next.Label) +
 						1 + len(strconv.Itoa(len(row.Cells)))
 					if len(items) > 1 {
 						nextEnd += controls.ToolRowGap + row.More.Rect.W
@@ -453,6 +478,44 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 				}
 			})
 		}
+	}
+}
+
+// checkUniformStatusRow: ten equal slots fill the footer, each showing its
+// slot number and the longest of its Label and Shorts that fits that slot
+// (number, label, one space), nothing behind More. One shortening level for
+// the whole row once drew Dtls in a slot that holds Details.
+func checkUniformStatusRow(t *testing.T, s *tuikittest.Screen, r core.Rect, row *controls.ToolRow) {
+	t.Helper()
+	if len(row.Cells) != statusSlotCount || !row.More.Rect.IsZero() || len(row.Hidden) != 0 {
+		t.Fatalf("width %d: uniform footer has %d slots, hidden %v", r.W, len(row.Cells), row.Hidden)
+	}
+	x := r.X
+	for i, cell := range row.Cells {
+		if cell.Rect.X != x || cell.Rect.W < r.W/statusSlotCount || cell.Rect.W > r.W/statusSlotCount+1 {
+			t.Fatalf("width %d: slot %d = %+v", r.W, i, cell.Rect)
+		}
+		text := strings.TrimSpace(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()])
+		number := strconv.Itoa(i + 1)
+		want := number
+		if cell.Label != "" {
+			labels := append([]string{cell.Label}, cell.Shorts...)
+			k := slices.IndexFunc(labels, func(label string) bool {
+				// Every number is right-aligned in the width of "10".
+				return len(strconv.Itoa(len(row.Cells)))+core.DisplayWidth(label)+1 <= cell.Rect.W
+			})
+			if k < 0 {
+				t.Fatalf("width %d: slot %d holds none of %q", r.W, i, labels)
+			}
+			want = number + labels[k]
+		}
+		if text != want {
+			t.Fatalf("width %d: slot %d shows %q, want %q", r.W, i, text, want)
+		}
+		x = cell.Rect.Right()
+	}
+	if x != r.Right() {
+		t.Fatalf("width %d: slots end at %d", r.W, x)
 	}
 }
 
@@ -483,21 +546,35 @@ func TestStatusMissingAltNumbersDoNothingInEveryContext(t *testing.T) {
 				a.panels.RemovePanel(0)
 			}
 			a.draw()
-			shown := 0
-			for _, c := range a.statusMenu.Cells {
-				if !c.Rect.IsZero() {
+			// Absent: a blank slot of the uniform row, or past the last
+			// position (More included) of the narrow one.
+			var absent []int
+			if a.statusMenu.Uniformed() {
+				for i, c := range a.statusMenu.Cells {
+					if c.Label == "" {
+						absent = append(absent, i+1)
+					}
+				}
+			} else {
+				shown := 0
+				for _, c := range a.statusMenu.Cells {
+					if !c.Rect.IsZero() {
+						shown++
+					}
+				}
+				if !a.statusMenu.More.Rect.IsZero() {
 					shown++
 				}
+				for n := shown + 1; n <= statusSlotCount; n++ {
+					absent = append(absent, n)
+				}
 			}
-			if !a.statusMenu.More.Rect.IsZero() {
-				shown++
-			}
-			if shown >= 9 {
+			if len(absent) == 0 {
 				t.Fatalf("fixture has no absent shortcut to test: %v", statusLabels(a))
 			}
 			count, active, focus, hidden := a.panels.Count(), a.panels.ActivePanel(), a.focus, a.explorerHidden()
-			for n := shown + 1; n <= 9; n++ {
-				a.handleKey(tcell.NewEventKey(tcell.KeyRune, string(rune('0'+n)), tcell.ModAlt))
+			for _, n := range absent {
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, strconv.Itoa(n%10), tcell.ModAlt))
 				if a.panels.Count() != count || a.panels.ActivePanel() != active || a.focus != focus ||
 					a.explorerHidden() != hidden || a.contextMenu.OverlayActive() || a.actualPlanEnabled ||
 					a.connectDialog().Visible() || a.confirmDialog().Visible() || a.fileDialog().Visible() {
@@ -521,7 +598,7 @@ func TestStatusMoreAltNumbersAreLocalAndPreserveEditorInput(t *testing.T) {
 	more := a.statusMenu.More.Rect
 	text := strings.TrimLeft(s.Row(more.Y)[more.X:], " ")[:1]
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, text, tcell.ModAlt))
-	if !a.contextMenu.OverlayActive() || a.contextMenu.Items()[0].Label != "4 Est. Plan" {
+	if !a.contextMenu.OverlayActive() || a.contextMenu.Items()[0].Label != " 4 EstPlan" {
 		t.Fatal("More did not retain the first hidden action's original number")
 	}
 	count := a.panels.Count()
@@ -529,7 +606,6 @@ func TestStatusMoreAltNumbersAreLocalAndPreserveEditorInput(t *testing.T) {
 		tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModAlt),
 		tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModAlt),
 		tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModAlt),
-		tcell.NewEventKey(tcell.KeyRune, "0", tcell.ModAlt),
 		tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModNone),
 		tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModAlt|tcell.ModShift),
 		tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModAlt|tcell.ModCtrl),
@@ -543,7 +619,7 @@ func TestStatusMoreAltNumbersAreLocalAndPreserveEditorInput(t *testing.T) {
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "5", tcell.ModAlt))
 	if !a.actualPlanEnabled || a.contextMenu.OverlayActive() {
-		t.Fatal("hidden 5 Act. Plan did not execute and close More")
+		t.Fatal("hidden 5 ActPlan did not execute and close More")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModNone))
 	if !strings.Contains(qp.editor.Text(), "7") {
@@ -699,7 +775,7 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 					if explorerFocus {
 						a.focusExplorer()
 					}
-					if got := slices.Contains(statusLabels(a), "OE Details"); got != (panel != "details") {
+					if got := slices.Contains(statusLabels(a), "ObjectExplorerDetails"); got != (panel != "details") {
 						t.Fatalf("More details visible=%v while panel=%s", got, panel)
 					}
 					if panel != "details" {
@@ -712,8 +788,8 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 					}
 					a.hideExplorer()
 					labels := statusLabels(a)
-					if labels[len(labels)-2] != "Object Explorer" || labels[len(labels)-1] != "Quit" ||
-						slices.Contains(labels, "OE Details") {
+					if labels[len(labels)-2] != "ObjectExplorer" || labels[len(labels)-1] != "Quit" ||
+						slices.Contains(labels, "ObjectExplorerDetails") {
 						t.Fatalf("hidden Explorer actions = %v", labels)
 					}
 					runStatusTestAction(t, a, "explorer")
@@ -751,7 +827,7 @@ func TestStatusDetailsSecondActionEntersTheSelectedRow(t *testing.T) {
 				a.panels.SetActiveIndex(a.panels.AddPanel(pane))
 				a.focusPanels()
 				pane.grid.SetSelectedCell(1, 0)
-				if got := statusLabels(a); !slices.Equal(got[:5], []string{"Help", "Enter", "New Query", "Up", "Refresh"}) ||
+				if got := statusLabels(a); !slices.Equal(got[:5], []string{"Help", "Enter", "NewQuery", "Up", "Refresh"}) ||
 					slices.Contains(got, "Connect") || slices.Contains(got, "Disconnect") {
 					t.Fatalf("Details actions = %v", got)
 				}
@@ -874,7 +950,7 @@ func TestStatusNewQueryInEveryApplicableContext(t *testing.T) {
 					}
 				}
 				before := a.panels.Count()
-				label := "New Query"
+				label := "NewQuery"
 				if contextName == "query" {
 					label = "New"
 				}
@@ -945,7 +1021,7 @@ func TestStatusQueryExecuteSelectionPlanAndStop(t *testing.T) {
 				}
 				if key == "estimated" {
 					if !qp.planTabActive() || qp.planView.Plan() == nil || !sentStatement(inst, "SET SHOWPLAN_XML ON") {
-						t.Fatal("Est. Plan did not install the requested execution plan")
+						t.Fatal("EstPlan did not install the requested execution plan")
 					}
 					if a.actualPlanEnabled || a.liveStatsEnabled || a.metaEnabled {
 						t.Fatal("estimated-plan footer action changed persistent query toggles")

@@ -79,7 +79,6 @@ type App struct {
 	statusText          string
 	queryPanelCnt       int
 	statusRect          core.Rect
-	statusSpacerRect    core.Rect
 	statusMenuRect      core.Rect
 	statusMenu          *controls.ToolRow
 
@@ -178,7 +177,7 @@ type App struct {
 func NewApp() *App {
 	a := new(App{
 		focus:      focusOnExplorer,
-		statusText: "Ready  |  F1 Help  |  Ctrl+N New Query  |  F9 Connect  |  Ctrl+Q Quit",
+		statusText: "Ready",
 		cfg:        config.Load(),
 	})
 	a.wireTasks()
@@ -400,7 +399,7 @@ func (a *App) layoutAll() {
 	// every key, so the smallest sizes are where re-fitting matters most.
 	a.modals.Relayout()
 
-	a.statusRect, a.statusSpacerRect, a.statusMenuRect = core.Rect{}, core.Rect{}, core.Rect{}
+	a.statusRect, a.statusMenuRect = core.Rect{}, core.Rect{}
 	if a.statusMenu != nil {
 		a.statusMenu.Layout(core.Rect{}, "")
 	}
@@ -415,10 +414,9 @@ func (a *App) layoutAll() {
 		return
 	}
 	w, h := a.screen.Size()
-	const menuH, footerH = 1, 3
+	const menuH, footerH = 1, 2
 	contentH := h - menuH - footerH
-	a.statusRect = core.Rect{Y: h - 3, W: w, H: 1}
-	a.statusSpacerRect = core.Rect{Y: h - 2, W: w, H: 1}
+	a.statusRect = core.Rect{Y: h - 2, W: w, H: 1}
 	a.statusMenuRect = core.Rect{Y: h - 1, W: w, H: 1}
 
 	a.menuBar.SetBounds(0, 0, w)
@@ -471,9 +469,6 @@ func (a *App) draw() {
 	// Status bar
 	statusStyle := theme.StyleStatusBar()
 	core.FillRect(s, a.statusRect, ' ', statusStyle)
-	core.FillRect(s, a.statusSpacerRect, ' ', statusStyle)
-	core.DrawTextLine(s, a.statusSpacerRect.X, a.statusSpacerRect.Y, a.statusSpacerRect.W,
-		statusStyle, a.statusPrompt(a.statusSpacerRect.W))
 	connInfo := ""
 	if n := len(a.connections); n > 0 {
 		connInfo = fmt.Sprintf("  |  %d server%s connected", n, pluralSuffix(n))

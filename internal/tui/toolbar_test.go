@@ -56,7 +56,7 @@ func TestStatusAndToolbarToggleRenderingStaysInSyncAfterActions(t *testing.T) {
 						}
 					}
 					row := s.Row(a.statusMenuRect.Y)
-					x := strings.Index(row, "Act. Plan")
+					x := strings.Index(row, "ActP")
 					if x < 0 {
 						t.Fatal("Actual Plan footer action was not rendered")
 					}
@@ -72,7 +72,7 @@ func TestStatusAndToolbarToggleRenderingStaysInSyncAfterActions(t *testing.T) {
 					switch path {
 					case "bar-click":
 						row := s.Row(a.statusMenuRect.Y)
-						x := strings.Index(row, "Act. Plan")
+						x := strings.Index(row, "ActP")
 						if x < 0 {
 							t.Fatal("Actual Plan footer action was not rendered")
 						}
@@ -161,12 +161,12 @@ func TestMenuAndToolbarLinksActivateTheirOriginalTargets(t *testing.T) {
 				clickActionLink(t, a, s, path, "Query", label)
 				item := findMenuBarItem(t, a.buildMenus(), "Query", "Actual Execution Plan")
 				if !a.actualPlanEnabled || !item.Checked() || a.metaEnabled || a.liveStatsEnabled {
-					t.Fatal("Act. Plan did not turn on actual-plan capture independently of the other toggles")
+					t.Fatal("ActPlan did not turn on actual-plan capture independently of the other toggles")
 				}
 				a.liveStatsEnabled = true
 				clickActionLink(t, a, s, path, "Query", label)
 				if a.actualPlanEnabled || a.liveStatsEnabled || item.Checked() {
-					t.Fatal("turning Act. Plan off did not clear capture and its dependent live-statistics toggle")
+					t.Fatal("turning ActPlan off did not clear capture and its dependent live-statistics toggle")
 				}
 			})
 			t.Run("monitor", func(t *testing.T) {
@@ -263,10 +263,10 @@ func TestOnlyStatusMenuUsesAbbreviatedActionLabels(t *testing.T) {
 	for _, entry := range []struct {
 		status, menu, label, icon, tooltip string
 	}{
-		{"OE Details", "View", "Object Explorer Details", "", ""},
+		{"ObjectExplorerDetails", "View", "Object Explorer Details", "", ""},
 		{"Monitor", "Tools", "Activity Monitor", "📈", "Activity Monitor"},
-		{"Est. Plan", "Query", "Estimated Execution Plan", "Est.Plan", "Show Estimated Execution Plan"},
-		{"Act. Plan", "Query", "Actual Execution Plan", "Act.Plan", "Include Actual Execution Plan"},
+		{"EstPlan", "Query", "Estimated Execution Plan", "Est.Plan", "Show Estimated Execution Plan"},
+		{"ActPlan", "Query", "Actual Execution Plan", "Act.Plan", "Include Actual Execution Plan"},
 	} {
 		items := findMenu(t, menus, entry.menu).Items
 		if findMenuItem(items, entry.label) == nil {
