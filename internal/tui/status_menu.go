@@ -149,13 +149,23 @@ func (s statusAction) labelWithin(limit int) string {
 	return label
 }
 
-// layoutStatusRow shortens labels before anything goes behind More: it
+// layoutStatusRow shortens labels before anything goes behind More. The ten
+// uniform slots get every cell's shorter forms, each slot drawing the longest
+// that fits it: one column limit for the whole row drew Dtls in a slot that
+// holds Details because another slot was narrower. Failing the slots, it
 // lowers a column limit through every label width, each cell's Short being
 // its longest label within the limit, and keeps the first limit at which the
-// ten uniform slots fit. Failing that it does the same on the packed row
-// (which falls back to the Shorts itself) until nothing is hidden. Label stays
-// the full name throughout, which is what a refusal and More name.
+// packed row hides nothing, so its labels shrink together. Label stays the
+// full name throughout, which is what a refusal and More name.
 func layoutStatusRow(row *controls.ToolRow, r core.Rect, actions []statusAction, slots []int) {
+	for i, slot := range slots {
+		if slot >= 0 {
+			row.Cells[i].Shorts = actions[slot].shorts
+		}
+	}
+	if row.Layout(r, ""); row.Uniformed() {
+		return
+	}
 	var limits []int
 	for _, action := range actions {
 		for _, label := range append([]string{action.Label}, action.shorts...) {
@@ -165,21 +175,12 @@ func layoutStatusRow(row *controls.ToolRow, r core.Rect, actions []statusAction,
 	slices.Sort(limits)
 	limits = slices.Compact(limits)
 	slices.Reverse(limits)
-	setShorts := func(limit int) {
+	for _, limit := range limits {
 		for i, slot := range slots {
 			if slot >= 0 {
-				row.Cells[i].Short = actions[slot].labelWithin(limit)
+				row.Cells[i].Shorts = []string{actions[slot].labelWithin(limit)}
 			}
 		}
-	}
-	for _, limit := range limits {
-		setShorts(limit)
-		if row.Layout(r, ""); row.Uniformed() {
-			return
-		}
-	}
-	for _, limit := range limits {
-		setShorts(limit)
 		if row.Layout(r, ""); len(row.Hidden) == 0 {
 			return
 		}

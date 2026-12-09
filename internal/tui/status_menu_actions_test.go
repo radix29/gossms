@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,7 +79,7 @@ func runStatusTestMoreAction(t *testing.T, a *App, key, path string) {
 	}
 	item := a.contextMenu.Items()[menuIndex]
 	altDigit := strconv.Itoa((i + 1) % 10)
-	if !strings.HasPrefix(item.Label, strconv.Itoa(i+1)+" ") || item.Shortcut != "Alt+"+altDigit {
+	if !strings.HasPrefix(strings.TrimLeft(item.Label, " "), strconv.Itoa(i+1)+" ") || item.Shortcut != "Alt+"+altDigit {
 		t.Fatalf("action %q lost its original number/Alt shortcut: %+v", key, item)
 	}
 	switch path {
@@ -425,7 +426,7 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 						}
 						text := strings.TrimLeft(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()], " ")
 						if !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Label) &&
-							(cell.Short == "" || !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Short)) {
+							(len(cell.Shorts) == 0 || !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Shorts[len(cell.Shorts)-1])) {
 							t.Fatalf("width %d: action %d has incorrect number or label: %q", width, n, text)
 						}
 						shown++
@@ -449,20 +450,22 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 					if len(items) != len(cells)-shown {
 						t.Fatalf("width %d: overflow lost remaining actions", width)
 					}
+					// Numbers are right-aligned to the widest (the last).
+					numberW := len(strconv.Itoa(row.Hidden[len(row.Hidden)-1] + 1))
 					for n, item := range items {
 						i := cells[shown+n]
 						label := row.Cells[i].Label
 						if row.Cells[i].Selected {
 							label = controls.ChoiceMark + label
 						}
-						if row.Hidden[n] != i || item.Label != strconv.Itoa(i+1)+" "+label ||
+						if row.Hidden[n] != i || item.Label != fmt.Sprintf("%*d %s", numberW, i+1, label) ||
 							item.Shortcut != "Alt+"+strconv.Itoa((i+1)%10) {
 							t.Fatalf("width %d: overflow reordered or skipped remaining actions", width)
 						}
 					}
 					next := row.Cells[cells[shown]]
-					if next.Short != "" {
-						next.Label = next.Short
+					if len(next.Shorts) > 0 {
+						next.Label = next.Shorts[len(next.Shorts)-1]
 					}
 					nextEnd := end + controls.ToolRowGap + core.DisplayWidth(next.Label) +
 						1 + len(strconv.Itoa(len(row.Cells)))
@@ -479,7 +482,9 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 }
 
 // checkUniformStatusRow: ten equal slots fill the footer, each showing its
-// slot number and its Label or Short, nothing behind More.
+// slot number and the longest of its Label and Shorts that fits that slot
+// (number, label, one space), nothing behind More. One shortening level for
+// the whole row once drew Dtls in a slot that holds Details.
 func checkUniformStatusRow(t *testing.T, s *tuikittest.Screen, r core.Rect, row *controls.ToolRow) {
 	t.Helper()
 	if len(row.Cells) != statusSlotCount || !row.More.Rect.IsZero() || len(row.Hidden) != 0 {
@@ -492,12 +497,20 @@ func checkUniformStatusRow(t *testing.T, s *tuikittest.Screen, r core.Rect, row 
 		}
 		text := strings.TrimSpace(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()])
 		number := strconv.Itoa(i + 1)
-		want := []string{number}
+		want := number
 		if cell.Label != "" {
-			want = []string{number + cell.Label, number + cell.Short}
+			labels := append([]string{cell.Label}, cell.Shorts...)
+			k := slices.IndexFunc(labels, func(label string) bool {
+				// Every number is right-aligned in the width of "10".
+				return len(strconv.Itoa(len(row.Cells)))+core.DisplayWidth(label)+1 <= cell.Rect.W
+			})
+			if k < 0 {
+				t.Fatalf("width %d: slot %d holds none of %q", r.W, i, labels)
+			}
+			want = number + labels[k]
 		}
-		if !slices.Contains(want, text) {
-			t.Fatalf("width %d: slot %d shows %q", r.W, i, text)
+		if text != want {
+			t.Fatalf("width %d: slot %d shows %q, want %q", r.W, i, text, want)
 		}
 		x = cell.Rect.Right()
 	}
@@ -585,7 +598,7 @@ func TestStatusMoreAltNumbersAreLocalAndPreserveEditorInput(t *testing.T) {
 	more := a.statusMenu.More.Rect
 	text := strings.TrimLeft(s.Row(more.Y)[more.X:], " ")[:1]
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, text, tcell.ModAlt))
-	if !a.contextMenu.OverlayActive() || a.contextMenu.Items()[0].Label != "4 EstPlan" {
+	if !a.contextMenu.OverlayActive() || a.contextMenu.Items()[0].Label != " 4 EstPlan" {
 		t.Fatal("More did not retain the first hidden action's original number")
 	}
 	count := a.panels.Count()
