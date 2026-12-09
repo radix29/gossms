@@ -67,6 +67,18 @@ func TestFabricPoolShowsUsedHistoryAndLatestLabels(t *testing.T) {
 	if hits[1].Plot.Y <= hits[0].TimeRow.Y || hits[1].TimeRow.Y >= canvas.Rect().Bottom() {
 		t.Fatal("vnode history overlaps utilization or falls outside the canvas")
 	}
+	for i, labels := range [][]string{
+		{"100", "80", "60", "40", "20", "0.0"},
+		{"1.0", "0.80", "0.60", "0.40", "0.20", "0.0"},
+	} {
+		for y, want := range labels {
+			hit := hits[i]
+			row := []rune(canvas.Row(hit.Plot.Y + y))
+			if got := strings.TrimSpace(string(row[:hit.Plot.X])); got != want {
+				t.Errorf("%s row %d: empty-history axis = %q, want %q", hit.Title, y, got, want)
+			}
+		}
+	}
 	for _, label := range []string{"Read optimized:", "Max usage:"} {
 		found := false
 		for _, row := range canvas.Rows() {
@@ -80,6 +92,87 @@ func TestFabricPoolShowsUsedHistoryAndLatestLabels(t *testing.T) {
 	}
 	if rowsContain(canvas.Rows(), "Pressure:") {
 		t.Fatal("delayed pool pressure must not be shown")
+	}
+}
+
+func TestFabricPoolYAxisLabelsMatchVnodeAndPercentBars(t *testing.T) {
+	v := testFabricView(5)
+	v.Pools = v.Pools[:1]
+	v.Pools[0].Series = testSeries("Usage %", 0, 25, 50, 75, 100)
+	for _, width := range []int{32, 90} {
+		c := core.NewBuffer(width, FabricCanvasHeight(1, false))
+		c.Fill(' ', theme.StylePanel())
+		hits, _ := DrawFabric(c, c.Rect(), v)
+		if len(hits) != 2 {
+			t.Fatalf("width %d: got %d charts, want percent and count", width, len(hits))
+		}
+		for i, hit := range hits {
+			if hit.Plot.H != 6 {
+				t.Fatalf("%s: plot height = %d, want screenshot's six rows", hit.Title, hit.Plot.H)
+			}
+			labels := []string{"4.0", "3.2", "2.4", "1.6", "0.80", "0.0"}
+			value, x := 1.0, -1
+			if i == 0 {
+				labels = []string{"100", "80", "60", "40", "20", "0.0"}
+				value = 25
+			}
+			for y, want := range labels {
+				row := []rune(c.Row(hit.Plot.Y + y))
+				if got := strings.TrimSpace(string(row[:hit.Plot.X])); got != want {
+					t.Errorf("width %d %s row %d: axis = %q, want %q", width, hit.Title, y, got, want)
+				}
+			}
+			for col, got := range hit.Series[0].Values {
+				if got == value {
+					x = hit.Plot.X + col
+					break
+				}
+			}
+			if x < 0 {
+				t.Fatalf("%s: source value %g missing", hit.Title, value)
+			}
+			top, style, _ := c.Get(x, hit.Plot.Y+4)
+			bottom, _, _ := c.Get(x, hit.Plot.Y+5)
+			if top != "▄" || bottom != "█" || style.GetForeground() != hit.Series[0].Color {
+				t.Errorf("%s: quarter-scale bar changed: top=%q bottom=%q", hit.Title, top, bottom)
+			}
+		}
+	}
+}
+
+func TestFabricWarehouseYAxisPrecision(t *testing.T) {
+	for _, tc := range []struct {
+		peak   float64
+		labels []string
+	}{
+		{0.004, []string{"0.0040", "0.0032", "0.0024", "0.0016", "0.0008", "0.0000"}},
+		{0.025, []string{"0.025", "0.020", "0.015", "0.010", "0.005", "0.000"}},
+		{0.04, []string{"0.040", "0.032", "0.024", "0.016", "0.008", "0.000"}},
+	} {
+		for _, width := range []int{16, 32, 90} {
+			v := testFabricView(3)
+			v.WarehouseActivity = true
+			v.CPU = testSeries("CPU", tc.peak, tc.peak, tc.peak)
+			v.IO = testSeries("Read MB", tc.peak, tc.peak, tc.peak)
+			c := core.NewBuffer(width, FabricCanvasHeight(0, true))
+			c.Fill(' ', theme.StylePanel())
+			hits, _ := DrawFabric(c, c.Rect(), v)
+			if len(hits) != 3 {
+				t.Fatalf("width %d: got %d charts, want 3", width, len(hits))
+			}
+			for _, hit := range hits[:2] {
+				if hit.Plot.H != len(tc.labels) {
+					t.Fatalf("%s: plot height = %d, want %d", hit.Title, hit.Plot.H, len(tc.labels))
+				}
+				for y, want := range tc.labels {
+					row := []rune(c.Row(hit.Plot.Y + y))
+					if got := strings.TrimSpace(string(row[:hit.Plot.X])); got != want {
+						t.Errorf("peak %g width %d %s row %d: axis = %q, want %q",
+							tc.peak, width, hit.Title, y, got, want)
+					}
+				}
+			}
+		}
 	}
 }
 
