@@ -400,18 +400,27 @@ which owns them; the entries here say how goSSMS applies them.
   at the opposite boundary. A hidden Explorer stays skipped. The SQL editor keeps
   indent/dedent, dialogs keep their own rings, and open panel menus receive even
   Ctrl+Tab before global cycling. Footer actions are not Tab stops.
-- **Footer overflow is width-only.** Never force More by item count while all
-  actions fit. Keep numbers beside their labels when numbering reaches two digits;
-  only single-digit positions have Alt shortcuts.
-  Try Object Explorer Details in full, then OE Details if necessary, and only then
-  overflow the remaining suffix into More. Expanding the label must not force More.
+- **The footer is ten fixed buttons, Midnight Commander's function-key bar.**
+  Help is always 1 and Quit always 10; the focused pane's actions fill the slots
+  between, the rest drawn as blank buttons that do nothing. The slots share the
+  width equally (`ToolRow.Uniform`). Labels are CamelCase with no spaces or
+  dots; each action lists shorter forms (`statusAction.abbreviated`), the last
+  at most four columns (Close stays whole: "Clos" reads as a typo), and `layoutStatusRow` steps every label down to its
+  longest form that fits before giving up on the slots. Alt+1..9 and Alt+0 (the
+  tenth) press them.
+- **Footer overflow is width-only.** Only when a slot cannot hold even a
+  four-column label does the row fall back to the packed layout; blank slots
+  then vanish, labels shrink the same way, and only then does the remaining
+  suffix go behind More, listed by full label with its slot number (Quit is 10,
+  Alt+0). Never force More by item count while all actions fit. Keep numbers
+  beside their labels when numbering reaches two digits.
 - **Explorer footer actions keep a stable shared prefix.** Put conditional Properties
-  and OE Details after the common actions, with Quit last, so switching the right
+  and ObjectExplorerDetails after the common actions, with Quit last, so switching the right
   pane does not renumber or move the shared commands. Query Reconnect precedes the
   optional navigation tail. Explorer keeps Refresh at 5 and Monitor at 6 when live.
   Other panes put Refresh/Reconnect after the other pane actions,
-  followed only by conditional Properties, OE Details/Object Explorer and final Quit.
-  Details keeps Enter at 2 and New Query at 3, then optional Up, Refresh and Properties.
+  followed only by conditional Properties, ObjectExplorerDetails/ObjectExplorer and final Quit.
+  Details keeps Enter at 2 and NewQuery at 3, then optional Up, Refresh and Properties.
 - **Footer identity follows the focused authenticated reader, not its Explorer
   host.** Query, Activity Monitor and Extended Events readers may survive an
   Explorer disconnect. Read the active reader's cached login without database

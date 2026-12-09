@@ -206,11 +206,17 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		}
 	case tcell.KeyRune:
 		if ev.Modifiers() == tcell.ModAlt {
-			if r := core.EvRune(ev); r >= '1' && r <= '9' {
+			// Alt+1..9 and Alt+0 (the tenth, as F10 follows F9) press the
+			// numbered footer buttons.
+			if r := core.EvRune(ev); r >= '0' && r <= '9' {
 				if a.panels.OverlayActive() {
 					a.panels.HandleKey(ev)
 				} else if a.statusMenu != nil {
-					a.statusMenu.RunPosition(int(r-'0'), a.contextMenu, a.statusMenuRect)
+					position := int(r - '0')
+					if position == 0 {
+						position = 10
+					}
+					a.statusMenu.RunPosition(position, a.contextMenu, a.statusMenuRect)
 				}
 				return true, false
 			}
