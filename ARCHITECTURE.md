@@ -929,12 +929,14 @@ can't stop a run and leave its pending entry behind.
 
 The `dev-with-local-gosmo` skill and `CLAUDE.md` own this. In short: `go.mod`'s
 `replace github.com/radix29/gosmo => ../gosmo`,
-`replace github.com/radix29/tuikit => ../tuikit` and
+`replace github.com/radix29/tuikit => ../tuikit-2` and
 `replace github.com/radix29/gokit => ../gokit` are **active** in development
-and `require` is only a floor (gokit's is a `v0.0.0-…` placeholder until its
-first tag), so a clone without the siblings does not build, and odd behaviour
+and `require` is only a floor, so a clone without the siblings does not build,
+and odd behaviour
 may come from uncommitted or untagged library code (`git -C ../gosmo
-status`/`log`, likewise `../tuikit` and `../gokit`). At release: tag and push each library,
+status`/`log`, likewise `../tuikit-2` and `../gokit`). This checkout uses the isolated
+`tuikit-2` sibling so its library edits do not affect projects using `../tuikit`.
+At release: tag and push each library,
 bump its `require`, comment out its `replace`, build and test clean, then tag
 gossms.
 

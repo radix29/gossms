@@ -188,7 +188,7 @@ func gestureSourceDirs(t *testing.T) []string {
 }
 
 // packageDir is the source directory of the package at import path, as the
-// go command resolves it: the ../tuikit checkout while go.mod's replace is
+// go command resolves it: the local tuikit checkout while go.mod's replace is
 // active, the module cache otherwise.
 func packageDir(t *testing.T, path string) string {
 	t.Helper()

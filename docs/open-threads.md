@@ -294,6 +294,31 @@ Consider a separate retry path for preparation; do not loop permission failures.
 The earlier intermittent report remains unconfirmed: its cropped screenshot
 showed `02:23` in both the tooltip and its axis callout.
 
+## Chart Y-axis: library release integration
+
+Small-range label precision is also fixed locally. When distinct ticks would
+print identically, the entire axis uses shared precision, including zero:
+`0..0.004` now reads `0.0040, 0.0032, 0.0024, 0.0016, 0.0008, 0.0000`.
+Gutter measurement and drawing use the same label formatter. Existing
+unambiguous readouts remain unchanged; tiny or very narrow ranges can use
+scientific notation with sufficient precision. Regression coverage includes
+small Warehouse CPU/IO scales, signed ranges, compact units and numerical
+fallbacks. This does not establish live Fabric source behavior.
+
+The isolated `../tuikit-2` checkout fixes the reproduced label-positioning
+bug: ticks now use the same full-height value coordinates as the bars.
+Non-finite or indistinguishable ticks retain the complete legacy row layout
+to avoid collisions. History and VBar gutters also measure the actual plot's
+tick count after reserving chrome, fixing clipped labels such as `-0.80`.
+Fabric's six-row plots use six tick labels to keep their spacing uniform.
+Data, scales and bar heights are unchanged; permanent chart and Fabric render
+regressions cover these cases. This is separate from the pin-time report above.
+
+Development now builds against `../tuikit-2`, not the shared `../tuikit`.
+Before releasing without the local replace, publish the library fix and
+update the required tuikit version. The current required tag lacks the fix.
+Live Fabric source verification remains the separate thread above.
+
 ## Version support: the policy, and how it is held
 
 Target: **SQL Server 2016 SP1 and later** (SP1 because `procedure.go`,
