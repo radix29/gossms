@@ -47,6 +47,16 @@ The **Sessions** tab runs Adam Machanic's [sp_WhoIsActive](https://github.com/am
 
 Toggles for sleeping sessions and additional info, a **Block** tab for blocking chains, and a right-click menu to open a **live execution plan** or kill a session complete the loop from "something is slow" to "this statement, from this login, is the cause".
 
+## Managed Instance: service-level capacity and limits
+
+![Azure SQL Managed Instance Instance tab](05_mi_activity_monitor.png)
+
+On **Azure SQL Managed Instance**, Activity Monitor adds an **Instance** tab for the resources assigned to the managed service itself. It uses the instance's own 15-second resource-history windows, so the charts immediately provide recent CPU, storage, and I/O context rather than having to wait for goSSMS to collect a new history.
+
+The tab shows the selected SKU, hardware generation, and vCore count alongside CPU percentage; storage used against the instance's reserved quota; and I/O requests, reads, and writes per second. The I/O header also shows the local IOPS and log-rate limits, making it easier to distinguish an ordinary workload spike from pressure near a service limit.
+
+The **Instance limits** grid completes the picture with the SQL Server and host-level ceilings reported by the platform: CPU, worker threads, log rate, local and managed-storage IOPS, outstanding I/O, data-directory quota, and job/process memory information. It is a useful complement to the session-level views when the question is not just *which query is busy?* but *is the managed instance reaching its allocated capacity?*
+
 ## Why a terminal tool
 
 - **Remote-friendly.** It works over SSH, in tmux, on a headless box or a locked-down jump host, with no GUI forwarding.

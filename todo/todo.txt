@@ -1,6 +1,4 @@
 
-- execution plan: partial rendering
-
 - gokit library: 
   - check existing functionality and compare with the built in gossms
   - update and release first gokit version
