@@ -2225,16 +2225,28 @@ func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 		db := a.newDetailBrowser()
 		db.SetBounds(0, 0, 100, 35)
 		db.prepareObjectPane(a, tablePaneNode(nodeData{}))
-		db.objectPane.setProperties([][]string{{"Name", "pvt"}, {"Schema", "dbo"}})
+		db.objectPane.setProperties([][]string{{"Name", "pvt"}, {"Schema", "dbo"}, {"Size", "2 MB"}})
 		screen := core.NewBuffer(100, 35)
 		core.FillRect(screen, core.Rect{W: 100, H: 35}, ' ', tcell.StyleDefault.Background(tcell.NewRGBColor(128, 0, 128)))
 		db.Draw(screen)
 		r := db.objectPane.propsRect
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X - 1; x < r.X+r.W; x++ {
-				_, style, _ := screen.Get(x, y)
-				if style != theme.StyleGridRow() {
-					t.Fatalf("property cell (%d,%d) must share the body style", x, y)
+				text, style, _ := screen.Get(x, y)
+				if style.GetBackground() != palette.PanelBg {
+					t.Fatalf("property cell (%d,%d) must share the body background", x, y)
+				}
+				want := theme.StyleGridRow()
+				if i := y - r.Y; i < len(db.objectPane.properties) {
+					row := db.objectPane.properties[i]
+					valueX := r.X + core.DisplayWidth("Schema:") + 1
+					if x >= r.X && x < r.X+core.DisplayWidth(row[0])+1 ||
+						x >= valueX && x < valueX+core.DisplayWidth(row[1]) {
+						want = theme.StyleGridItem()
+					}
+				}
+				if style != want {
+					t.Fatalf("property cell (%d,%d) %q style = %v, want %v", x, y, text, style, want)
 				}
 			}
 		}

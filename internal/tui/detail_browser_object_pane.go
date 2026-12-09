@@ -528,9 +528,9 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			continue
 		}
 		row := p.properties[i]
-		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridRow(), row[0]+":")
+		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridItem(), row[0]+":")
 		valueW := max(r.W-labelW-1, 0)
-		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridRow(), core.Truncate(row[1], valueW))
+		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridItem(), core.Truncate(row[1], valueW))
 	}
 	p.child.Draw(s)
 }
