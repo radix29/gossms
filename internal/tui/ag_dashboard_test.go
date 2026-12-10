@@ -188,6 +188,35 @@ func TestAGDashboardWithoutDataSpaceHasNoDataTarget(t *testing.T) {
 	}
 }
 
+func TestAGDashboardChromePressDoesNotBecomeGridPress(t *testing.T) {
+	for _, area := range []string{"header", "top bar", "bottom bar", "hint"} {
+		t.Run(area, func(t *testing.T) {
+			a := newTestApp()
+			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+			d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 100, 25)
+			y := map[string]int{
+				"header": d.rect.Y, "top bar": d.topRect.Y - 1,
+				"bottom bar": d.bottomRect.Y - 1, "hint": d.rect.Bottom() - 1,
+			}[area]
+			a.panels.HandleMouse(tcell.NewEventMouse(2, y, tcell.Button1, 0))
+			x, y := d.bottomRect.X+2, d.bottomRect.Y+3
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			if d.focusBottom || d.topGrid.SelectedRow() != 0 || d.bottomGrid.SelectedRow() != 0 {
+				t.Fatal("held chrome press became a fresh grid press")
+			}
+			a.panels.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if !d.focusBottom || d.bottomGrid.SelectedRow() != 1 {
+				t.Fatal("release did not restore fresh grid input")
+			}
+		})
+	}
+}
+
 func TestAGDashboardMouseFocusSkipsGridsWithoutDataSpace(t *testing.T) {
 	for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.WheelUp} {
 		for _, hidden := range []bool{false, true} {

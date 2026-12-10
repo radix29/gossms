@@ -135,12 +135,13 @@ type agReading struct {
 	err  error
 }
 
-// agDragZone names the grid owning the current mouse gesture.
+// agDragZone names the region owning the current mouse gesture.
 type agDragZone int
 
 const (
 	agZoneTop agDragZone = iota
 	agZoneBottom
+	agZoneChrome
 )
 
 // ok reports whether the snapshot holds a reading.
@@ -622,10 +623,14 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	// The owning grid takes every button mid-gesture, the wheel included.
 	if zone, held := d.dragZone.Owner(); held {
-		if zone == agZoneTop {
+		switch zone {
+		case agZoneTop:
 			return d.topGrid.HandleMouse(ev)
+		case agZoneBottom:
+			return d.bottomGrid.HandleMouse(ev)
+		default:
+			return true
 		}
-		return d.bottomGrid.HandleMouse(ev)
 	}
 	x, y := ev.Position()
 	switch {
@@ -637,6 +642,9 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 		d.focusTabEntry(true)
 		d.dragZone.Arm(ev, agZoneBottom)
 		return d.bottomGrid.HandleMouse(ev)
+	}
+	if d.rect.Contains(x, y) {
+		d.dragZone.Arm(ev, agZoneChrome)
 	}
 	return false
 }
