@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -211,6 +213,7 @@ func TestNodeDragStartsOnlyPastThreshold(t *testing.T) {
 	if draggedNode(a) == nil {
 		t.Fatal("press on a draggable node row did not arm a drag")
 	}
+
 	if a.drag.Active() {
 		t.Fatal("drag started before the pointer moved the drag threshold")
 	}
@@ -222,5 +225,120 @@ func TestNodeDragStartsOnlyPastThreshold(t *testing.T) {
 	a.handleMouse(tcell.NewEventMouse(dragTestLabelX, y, tcell.ButtonNone, tcell.ModNone))
 	if draggedNode(a) != nil || a.drag.Active() {
 		t.Error("release left the drag armed or active")
+	}
+}
+
+func TestCollapsePressKeepsOriginalDragSource(t *testing.T) {
+	a := newDragTestApp(t, 0)
+	root := a.explorer.Selected()
+	sc := resolveConn(root)
+	a.explorer.SetBounds(0, 1, 30, 10)
+	a.explorer.view.SetConnectedBranches(false)
+	var siblings []*explorerNode
+	for i := range 19 {
+		name := fmt.Sprintf("before%d", i)
+		siblings = append(siblings, &explorerNode{label: name, data: nodeData{Type: NodeTable, Name: name, Schema: "dbo", conn: sc}})
+	}
+	original := &explorerNode{label: "original", data: nodeData{Type: NodeTable, Name: "original", Schema: "dbo", conn: sc}}
+	original.Expanded = true
+	siblings = append(siblings, original, testLogin(sc, "tail"))
+	a.explorer.SetChildren(root, siblings)
+	children := make([]*explorerNode, 30)
+	for i := range children {
+		children[i] = testLogin(sc, fmt.Sprintf("descendant%d", i))
+	}
+	a.explorer.SetChildren(original, children)
+	a.explorer.view.SelectID(original.ID())
+	for range 3 {
+		a.explorer.HandleMouse(tcell.NewEventMouse(10, 6, tcell.WheelDown, 0))
+	}
+	a.explorer.Draw(a.screen)
+	const pressY = 6
+	x := strings.Index(a.screen.(*eventQScreen).Row(pressY), "[-]")
+	if x < 0 || a.explorer.NodeAt(x, pressY) != original {
+		t.Fatal("setup: original expander is not on content line four")
+	}
+	right := a.explorerSplit.SecondRect()
+	a.panels.SetBounds(right.X, right.Y, right.W, right.H)
+	qp := NewQueryPanel(a, "Drop target")
+	a.panels.AddPanel(qp)
+	a.handleMouse(tcell.NewEventMouse(x, pressY, tcell.Button1, 0))
+	if original.Expanded || a.explorer.Selected() != original || a.explorer.NodeAt(x, pressY) == original {
+		t.Fatal("setup: collapse did not move another row under the original press")
+	}
+	if payload := draggedNode(a); payload != nil && payload != original {
+		t.Errorf("collapse armed %q instead of the physical press source", payload.label)
+	}
+	target := qp.editor.Bounds()
+	a.handleMouse(tcell.NewEventMouse(target.X+2, target.Y+1, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(target.X+2, target.Y+1, tcell.ButtonNone, 0))
+	if got := qp.editor.Text(); got != "" && got != "[dbo].[original]" {
+		t.Errorf("collapse drag inserted a different object's identifier: %q", got)
+	}
+}
+
+func TestNodeDragInterruptedByKeyboardOverlayDoesNotDrop(t *testing.T) {
+	for _, overlay := range []string{"main menu", "context menu", "dismissed help", "none"} {
+		t.Run(overlay, func(t *testing.T) {
+			a := newDragTestApp(t, 3)
+			a.menuBar.SetBounds(0, 0, dragTestScreenW)
+			a.menuBar.SetMenus([]controls.Menu{{Label: "File", Items: []controls.MenuItem{{Label: "New"}}}})
+			right := a.explorerSplit.SecondRect()
+			a.panels.SetBounds(right.X, right.Y, right.W, right.H)
+			qp := NewQueryPanel(a, "Drop target")
+			a.panels.AddPanel(qp)
+			y := draggableChildRow(t, a)
+			target := qp.editor.Bounds()
+			x, dropY := target.X+2, target.Y+1
+			start := func(row int) {
+				a.handleMouse(tcell.NewEventMouse(dragTestLabelX, row, tcell.Button1, 0))
+				a.handleMouse(tcell.NewEventMouse(x, dropY, tcell.Button1, 0))
+				if !a.drag.Active() {
+					t.Fatal("setup: pointer did not start a tree drag")
+				}
+			}
+			start(y)
+			row, col := qp.editor.CursorPos()
+			switch overlay {
+			case "main menu":
+				a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", 0))
+				if !a.menuBar.OverlayActive() {
+					t.Fatal("setup: main menu did not open")
+				}
+			case "context menu":
+				a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+				if !a.contextMenu.OverlayActive() {
+					t.Fatal("setup: context menu did not open")
+				}
+			case "dismissed help":
+				a.handleKey(tcell.NewEventKey(tcell.KeyF1, "", 0))
+				a.modals.Sync()
+				a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				a.modals.Sync()
+			}
+			a.handleMouse(tcell.NewEventMouse(x, dropY, tcell.ButtonNone, 0))
+			want := ""
+			if overlay == "none" {
+				want = "[col]"
+			}
+			if got := qp.editor.Text(); got != want {
+				t.Fatalf("drop after %s inserted %q, want %q", overlay, got, want)
+			}
+			if overlay != "none" {
+				if r, c := qp.editor.CursorPos(); r != row || c != col || a.focus != focusOnExplorer {
+					t.Fatal("interrupted drop changed the editor cursor or application focus")
+				}
+			}
+			if a.drag.Armed() {
+				t.Fatal("release left the drag armed")
+			}
+			a.contextMenu.Hide()
+			a.menuBar.Close()
+			start(y + 1)
+			a.handleMouse(tcell.NewEventMouse(x, dropY, tcell.ButtonNone, 0))
+			if got := qp.editor.Text(); got != want+"[col]" {
+				t.Errorf("fresh drag after dismissal inserted %q, want %q", got, want+"[col]")
+			}
+		})
 	}
 }

@@ -852,6 +852,62 @@ func TestASelectionBeforeTheLoadCancelsTheDrill(t *testing.T) {
 	}
 }
 
+func TestCollapseCancelsPendingDetailsDrill(t *testing.T) {
+	for _, action := range []string{"none", "mouse", "keyboard", "collapse then expand"} {
+		t.Run(action, func(t *testing.T) {
+			a, pane, folder := drillTree(t, drillObjs(), false)
+			oe := a.explorer
+			oe.SetBounds(0, 0, 40, 12)
+			oe.rebuild()
+			oe.tree.Select(folder)
+			var deliver func()
+			oe.tree.Load = func(n *explorerNode) {
+				if n != folder {
+					t.Fatal("loaded an unrelated folder")
+				}
+				deliver = func() { oe.SetChildren(n, drillChildren(drillObjs())) }
+			}
+			doubleClickRow(pane, 2)
+			if deliver == nil || oe.drill == nil || !folder.Expanded {
+				t.Fatal("Details activation did not start its lazy navigation")
+			}
+			switch action {
+			case "mouse":
+				x, y, ok := oe.SelectionAnchor()
+				if !ok || oe.NodeAt(x, y) != folder {
+					t.Fatal("folder expander is not the selected pointer target")
+				}
+				oe.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				oe.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			case "keyboard", "collapse then expand":
+				oe.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
+			}
+			if action != "none" && folder.Expanded {
+				t.Fatal("collapse input did not collapse the folder")
+			}
+			if action == "collapse then expand" {
+				oe.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+			}
+			deliver()
+			if action == "none" {
+				if oe.Selected() == nil || oe.Selected().data.Name != "Gamma" {
+					t.Fatal("uninterrupted navigation did not select its target")
+				}
+			} else {
+				if oe.Selected() != folder {
+					t.Error("late load replaced the explicitly collapsed selection")
+				}
+				if folder.Expanded != (action == "collapse then expand") {
+					t.Error("late navigation changed the user's expansion choice")
+				}
+			}
+			if oe.drill != nil || !folder.Loaded || a.panels.Count() != 0 {
+				t.Fatal("drill survived, cached children were lost, or an unwanted viewer opened")
+			}
+		})
+	}
+}
+
 func TestDetailsDoubleClickOpensTheChildsSchemaGroup(t *testing.T) {
 	a, pane, folder := drillTree(t, drillObjs(), false)
 	a.groupBySchema = true

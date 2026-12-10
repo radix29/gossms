@@ -8,6 +8,12 @@ import (
 
 // handleKey processes keyboard events; returns true to quit.
 func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
+	// Keyboard navigation ends the OE drag, even if its overlay closes before
+	// the pointer is released.
+	a.drag.Cancel()
+	if !a.schemaMoveRun.Idle() {
+		a.schemaMoveRun.Abandon()
+	}
 	defer a.releaseClipboardMenu()
 	if a.detailBrowser != nil {
 		a.detailBrowser.grid.ResetParentClickPair()
@@ -277,6 +283,11 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.gestureOwner.Release()
 	}
 	freshPress := a.buttonPress.Fresh(ev)
+	// New input abandons a pending picker; its initiating held press/release
+	// must still finish without canceling the lookup it just started.
+	if !a.schemaMoveRun.Idle() && (freshPress || ev.Buttons()&^tcell.Button1 != tcell.ButtonNone) {
+		a.schemaMoveRun.Abandon()
+	}
 	if db := a.detailBrowser; db != nil {
 		reset := func(pane *DetailBrowser) {
 			interrupt := ev.Buttons() != tcell.ButtonNone && ev.Buttons() != tcell.Button1
@@ -310,6 +321,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// they see as a fresh press, so a resend could activate a button on a dialog a
 	// menu action just opened. Releases still pass so latches reset.
 	if a.gestureOverlay.Drop(ev, freshPress, a.overlaySnapshot) {
+		a.drag.Cancel()
 		return
 	}
 
@@ -412,13 +424,18 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		if a.focus != focusOnExplorer {
 			a.focusExplorer()
 		}
+		// Collapsing can scroll a different row under this coordinate.
+		var pressed *explorerNode
+		if freshPress {
+			pressed = a.explorer.NodeAt(mx, my)
+		}
 		a.explorer.HandleMouse(ev)
 		// Armed from what the press hit (NodeAt), only on a fresh press. Selected() may
 		// be a node never touched (a press on the scrollbar, border or blank space
 		// leaves the selection), and arming from it drags the wrong object and kills
 		// the scrollbar drag.
 		if freshPress {
-			if n := a.explorer.NodeAt(mx, my); n != nil && isDraggableNode(n.data.Type) {
+			if n := pressed; n != nil && !n.Retired() && isDraggableNode(n.data.Type) {
 				a.drag.Arm(n, mx, my)
 			}
 		}
@@ -462,6 +479,7 @@ const (
 // clears dragging; TreeView clears its latch before its bounds check and acts only
 // on Button1/Button2; PanelManager forwards any release to the active panel.
 func (a *App) routeRelease(ev *tcell.EventMouse) {
+	allowDrop := a.overlaySnapshot() == (overlayStack{})
 	// Every open dialog gets the release, bottom to top, not only the front one
 	// (dialogs.Stack.HandleMouse): a dialog that opened a nested one from a button
 	// press never saw its release while the child was up, so the Connect dialog
@@ -478,9 +496,9 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	a.modals.HandleMouse(modalEv)
 
 	// Complete a pending Object Explorer drop only if the drag started (moved past
-	// the threshold) and nothing modal opened mid-drag. Release disarms it either
-	// way; armed, it swallows all later mouse events.
-	if n, started := a.drag.Release(); started && a.modals.Top() == nil {
+	// the threshold) and no input overlay owns the release. Release disarms it
+	// either way; armed, it swallows all later mouse events.
+	if n, started := a.drag.Release(); started && allowDrop {
 		mx, my := ev.Position()
 		a.dropExplorerNode(n, mx, my)
 	}
@@ -493,14 +511,25 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	if a.modals.Top() != nil || a.contextMenu.OverlayActive() {
 		base = core.ReleaseNowhere(ev)
 	}
-	a.menuBar.HandleMouse(base)
+	menuEv := base
+	if a.panels.OverlayActive() && !a.menuBar.OverlayActive() {
+		menuEv = core.ReleaseNowhere(menuEv)
+	}
+	a.menuBar.HandleMouse(menuEv)
+	if a.menuBar.OverlayActive() {
+		base = core.ReleaseNowhere(base)
+	}
+	panelEv := base
+	if a.panels.OverlayActive() {
+		base = core.ReleaseNowhere(base)
+	}
 	a.toolbar.HandleMouse(base)
 	a.explorerSplit.HandleMouse(base)
 	a.explorer.HandleMouse(base)
 	if a.panels.Bounds().W <= 0 {
-		base = core.ReleaseNowhere(base)
+		panelEv = core.ReleaseNowhere(panelEv)
 	}
-	a.panels.HandleMouse(base)
+	a.panels.HandleMouse(panelEv)
 }
 
 // routeGesture delivers a held-Button1 event to the arming region. ownerMenuRow

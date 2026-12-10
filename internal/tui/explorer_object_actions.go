@@ -462,6 +462,12 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 			if !a.schemaMoveRun.Done(seq) || !valid() {
 				return
 			}
+			a.modals.Sync()
+			if a.contextMenu.OverlayActive() || a.modals.Top() != nil ||
+				a.menuBar != nil && a.menuBar.OverlayActive() || a.panels.OverlayActive() {
+				a.schemaMoveRun.Abandon()
+				return
+			}
 			if err != nil {
 				a.setStatus(fmt.Sprintf("Could not list schemas: %v", err))
 				return

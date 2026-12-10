@@ -138,7 +138,7 @@ func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 // DrillInto selects the child of parent that match picks, expanding parent
 // (and the schema group holding the child) on the way. When parent's children
 // aren't loaded it starts the load and selects the child once it lands
-// (SetChildren); a selection the user makes meanwhile cancels that. No child
+// (SetChildren); a selection or relevant collapse meanwhile cancels that. No child
 // matching leaves the selection on parent.
 func (oe *ObjectExplorer) DrillInto(parent *explorerNode, match func(*explorerNode) bool) {
 	oe.drillInto(parent, match, nil)

@@ -81,7 +81,7 @@ type ObjectExplorer struct {
 	follow *followHint
 
 	// drill is an Object Explorer Details double-click waiting for its folder's
-	// children to load (DrillInto), cleared when the user selects a node.
+	// children to load (DrillInto), cleared on selection or a relevant collapse.
 	drill *drillHint
 	// suppressDetailActivation keeps a drill landing late from activating its
 	// target or switching tabs away from one the user picked meanwhile.
@@ -99,6 +99,18 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe.view.SetRootContentLeftPadding(0)
 	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
+	collapse := oe.view.OnCollapse
+	oe.view.OnCollapse = func(id controls.TreeNodeID) {
+		if h := oe.drill; h != nil {
+			for n := h.parent; n != nil; n = n.Parent {
+				if n.ID() == id {
+					oe.drill = nil
+					break
+				}
+			}
+		}
+		collapse(id)
+	}
 	oe.tree.Row = oe.row
 	oe.tree.Placeholder = func(*explorerNode) controls.TreeNode {
 		return controls.TreeNode{Label: "Loading...", Icon: oe.icon(nodeData{Type: NodeLoading}, false)}

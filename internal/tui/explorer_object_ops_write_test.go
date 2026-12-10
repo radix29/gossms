@@ -296,6 +296,63 @@ func TestMoveToSchemaNewerPickerWins(t *testing.T) {
 	}
 }
 
+func TestMoveToSchemaDoesNotReplaceNewerAppInteraction(t *testing.T) {
+	for _, interaction := range []string{"editor menu", "help", "dismissed help", "initiating release"} {
+		t.Run(interaction, func(t *testing.T) {
+			a := newLatchTestApp()
+			a.wake.SetScreen(nil)
+			sc, inst := newGConn(t, dbByNameResp("appdb", 5))
+			started := make(chan context.Context, 1)
+			release := make(chan struct{})
+			released := false
+			defer func() {
+				if !released {
+					close(release)
+				}
+			}()
+			inst.On("FROM   sys.schemas s", func(q gosmotest.Query) gosmotest.Result {
+				started <- q.Ctx
+				<-release
+				return gResponder(fakeResponse{cols: 3, rows: [][]driver.Value{{"archive", int64(2), "dbo"}}})(q)
+			})
+			a.moveObjectToSchema(opTestNode(sc, NodeView, "sales", "vOrders", ""))
+			ctx := <-started
+			switch interaction {
+			case "editor menu":
+				p := focusedQueryPanel(t, a)
+				p.editor.OnRightClick(30, 8)
+			case "help", "dismissed help":
+				a.handleKey(tcell.NewEventKey(tcell.KeyF1, "", 0))
+				a.modals.Sync()
+				if interaction == "dismissed help" {
+					a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+					a.modals.Sync()
+				}
+				if ctx.Err() != context.Canceled {
+					t.Error("new interaction did not cancel the pending read")
+				}
+			case "initiating release":
+				a.handleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			}
+			before, _ := menuState(a)
+			close(release)
+			released = true
+			waitAndDrain(t, a)
+			after, _ := menuState(a)
+			if interaction == "initiating release" {
+				if len(after) != 1 || after[0] != "archive" || !a.contextMenu.OverlayActive() {
+					t.Fatal("initiating mouse release canceled the uninterrupted picker")
+				}
+			} else if strings.Join(before, "\n") != strings.Join(after, "\n") {
+				t.Fatalf("late picker replaced newer interaction: %v", after)
+			}
+			if a.confirmDialog().Visible() || len(inst.StatementsIn("appdb")) != 0 {
+				t.Fatal("late picker reached a confirmation or transfer")
+			}
+		})
+	}
+}
+
 func TestMoveToSchemaRejectsStaleSource(t *testing.T) {
 	for _, stage := range []string{"lookup", "picker", "confirmation"} {
 		for _, change := range []string{"retired", "identity", "connection", "disconnect"} {
