@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ type agGroupRollup struct {
 	group    *gosmo.AvailabilityGroup
 	replicas []*gosmo.AvailabilityReplica
 	dbs      []agDatabaseMetrics
+	readErr  error
 
 	// unreachable names the primary that couldn't be read through, if following
 	// it failed.
@@ -52,15 +54,19 @@ func (d *AGDashboard) readAllGroups(ctx context.Context) (agSnapshot, error) {
 		if err != nil {
 			// Listed a moment ago but unreadable now (dropped, or instance
 			// gone); show the rest anyway.
-			rollups = append(rollups, agGroupRollup{group: g, unreachable: g.PrimaryReplicaServerName})
+			rollups = append(rollups, agGroupRollup{group: g, unreachable: g.PrimaryReplicaServerName, readErr: err})
 			continue
 		}
 		r := agGroupRollup{group: view.ag, unreachable: view.unreachable, unregistered: view.unregistered, followed: view.followed}
 		if replicas, err := view.ag.Replicas(ctx); err == nil {
 			r.replicas = replicas
+		} else {
+			r.readErr = fmt.Errorf("replicas: %w", err)
 		}
 		if dbs, err := view.ag.Databases(ctx); err == nil {
 			r.dbs = agComputeDatabaseMetrics(dbs)
+		} else {
+			r.readErr = errors.Join(r.readErr, fmt.Errorf("databases: %w", err))
 		}
 		rollups = append(rollups, r)
 	}
@@ -118,9 +124,12 @@ func agGroupRows(groups []agGroupRollup) [][]string {
 	return rows
 }
 
-// issues is the group's one-line verdict. An unreachable primary explains
-// everything else, so it comes first. Empty means healthy.
+// issues is the group's one-line verdict. Failed reads and unreachable primaries
+// take precedence over incomplete health data. Empty means healthy.
 func (g agGroupRollup) issues() string {
+	if g.readErr != nil {
+		return "Partial — " + strings.Join(strings.Fields(g.readErr.Error()), " ")
+	}
 	if g.unregistered {
 		return "Partial — primary " + g.unreachable + " not connected (File > Connect)"
 	}

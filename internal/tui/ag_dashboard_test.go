@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
@@ -597,6 +600,82 @@ func TestAllGroupsViewSwapsBothGridsContents(t *testing.T) {
 		if row[0] != "AAG1" {
 			t.Errorf("replica row's first cell = %q, want the group it belongs to", row[0])
 		}
+	}
+}
+
+func TestAllGroupsReadFailuresAreNotHealthyEmptyResults(t *testing.T) {
+	for _, failure := range []string{"replicas", "databases", "both", "group", "empty"} {
+		t.Run(failure, func(t *testing.T) {
+			one, healthy, list := agGroupResponse(), agGroupResponse(), agGroupResponse()
+			one.arg = agFixtureName
+			healthy.arg = "Healthy"
+			healthy.rows[0][0], healthy.rows[0][1] = "ag-0002", "Healthy"
+			list.rows = append(list.rows, healthy.rows[0])
+			if failure == "group" {
+				list.rows[0][15] = "" // A failed lookup must be visible even with no known primary.
+			}
+			base := []fakeResponse{one, healthy, list, agReplicasResponse(), agDatabasesResponse()}
+			sc, inst := newGConn(t, base...)
+			a := newTestApp()
+			d := &AGDashboard{app: a, conn: sc, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 180, 30)
+			read := func() {
+				t.Helper()
+				snap, err := d.readAllGroups(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.apply(snap, nil)
+			}
+			read()
+			if len(d.snap.groups) != 2 || len(d.bottomRows) != 6 || d.snap.groups[0].issues() != "" {
+				t.Fatal("initial complete reading was not healthy")
+			}
+			refused := errors.New("detail read denied")
+			var overrides []fakeResponse
+			if failure == "replicas" || failure == "both" || failure == "empty" {
+				r := agReplicasResponse()
+				r.arg, r.err, r.rows = "ag-0001", refused, nil
+				if failure == "empty" {
+					r.err = nil
+				}
+				overrides = append(overrides, r)
+			}
+			if failure == "databases" || failure == "both" || failure == "empty" {
+				r := agDatabasesResponse()
+				r.arg, r.err, r.rows = "ag-0001", refused, nil
+				if failure == "empty" {
+					r.err = nil
+				}
+				overrides = append(overrides, r)
+			}
+			if failure == "group" {
+				overrides = append(overrides, fakeResponse{match: one.match, arg: agFixtureName, err: refused})
+			}
+			inst.Rescript(append(overrides, base...))
+			read()
+			issue := d.topRows[0][6]
+			screen := tuikittest.NewScreen(180, 32)
+			d.Draw(screen)
+			if failure == "empty" {
+				if issue != "" || !strings.Contains(screen.Snapshot(), "all healthy") {
+					t.Fatal("successful empty data was reported as a failure")
+				}
+			} else if !strings.HasPrefix(issue, "Partial") || !strings.Contains(issue, refused.Error()) ||
+				strings.Contains(screen.Snapshot(), "all healthy") {
+				t.Fatalf("failed read was not surfaced as partial data: %q", issue)
+			}
+			if len(d.snap.groups[1].replicas) != 3 || len(d.snap.groups[1].dbs) != 3 ||
+				d.snap.groups[1].issues() != "" {
+				t.Fatal("one failed group discarded another group's useful data")
+			}
+			inst.Rescript(base)
+			read()
+			if d.topRows[0][6] != "" || len(d.bottomRows) != 6 {
+				t.Fatal("successful refresh did not recover from the partial reading")
+			}
+		})
 	}
 }
 
