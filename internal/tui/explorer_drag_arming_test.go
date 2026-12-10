@@ -79,6 +79,33 @@ func newDragTestApp(t *testing.T, childCount int) *App {
 	return a
 }
 
+func TestExplorerDropRejectsWorkspaceFrameButAcceptsInsetEditor(t *testing.T) {
+	a := newDragTestApp(t, 1)
+	a.panels.SetFramed(true)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.layoutAll()
+	n := a.explorer.NodeAt(dragTestLabelX, draggableChildRow(t, a))
+	r := a.panels.Bounds()
+	for _, point := range [][2]int{
+		{r.X, r.Y + 3}, {r.Right() - 1, r.Y + 3},
+		{r.X + 3, r.Y}, {r.X + 3, r.Bottom() - 1},
+	} {
+		a.dropExplorerNode(n, point[0], point[1])
+		if qp.editor.Text() != "" {
+			t.Fatal("Object Explorer drop inserted text through the workspace frame")
+		}
+	}
+	editor := qp.editor.Bounds()
+	if editor.X <= r.X || editor.Right() >= r.Right() || editor.Bottom() >= r.Bottom() {
+		t.Fatal("query editor does not respect the shared frame inset")
+	}
+	a.dropExplorerNode(n, editor.X+1, editor.Y)
+	if qp.editor.Text() != explorerDragText(n) {
+		t.Fatal("drop inside the inset editor did not insert the quoted identifier")
+	}
+}
+
 // draggableChildRow finds the screen row of the first draggable child, so
 // the tests don't hard-code the tree's internal row arithmetic.
 func draggableChildRow(t *testing.T, a *App) int {

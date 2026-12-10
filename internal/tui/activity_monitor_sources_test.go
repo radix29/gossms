@@ -2117,32 +2117,92 @@ func TestFabricPinSurvivesResizeButRejectsUndrawnData(t *testing.T) {
 }
 
 func TestFabricPausedResizeDoesNotReadUntilExplicitRefresh(t *testing.T) {
-	sc, inst := newGConnFabric(t, true,
-		fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
-			rows: [][]driver.Value{{time.Now().UTC(), "dw"}}},
-		fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
-		fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
-	sc.Opts.Database = "dw"
-	a := newTestApp()
-	am := NewActivityMonitor(a, sc)
-	a.panels.AddPanel(am)
-	am.SetBounds(0, 0, 110, 40)
-	defer am.Close()
-	am.startCollector(sc)
-	drainUntil(t, a, func() bool { return am.fabric.Snapshot != nil }, "initial data")
-	am.setPaused(true)
-	am.SetBounds(0, 0, 5, 40)
-	<-am.fabric.done
-	a.drainPending()
-	before, snapshot := len(inst.Queries()), am.fabric.Snapshot
-	am.SetBounds(0, 0, 110, 40)
-	if am.fabric.runner != nil || len(inst.Queries()) != before {
-		t.Fatal("widening a paused feed restarted SQL reads")
+	for _, framed := range []bool{false, true} {
+		t.Run(fmt.Sprint(framed), func(t *testing.T) {
+			sc, inst := newGConnFabric(t, true,
+				fakeResponse{match: "SELECT SYSUTCDATETIME(), DB_NAME()", cols: 2,
+					rows: [][]driver.Value{{time.Now().UTC(), "dw"}}},
+				fakeResponse{match: "queryinsights.sql_pool_insights", cols: 6},
+				fakeResponse{match: "queryinsights.exec_requests_history", cols: 15})
+			sc.Opts.Database = "dw"
+			a := newTestApp()
+			a.panels.SetFramed(framed)
+			am := NewActivityMonitor(a, sc)
+			a.panels.AddPanel(am)
+			a.panels.SetBounds(0, 0, 110, 40)
+			defer am.Close()
+			am.startCollector(sc)
+			drainUntil(t, a, func() bool { return am.fabric.Snapshot != nil }, "initial data")
+			am.setPaused(true)
+			a.panels.SetBounds(0, 0, 5, 40)
+			<-am.fabric.done
+			a.drainPending()
+			before, snapshot := len(inst.Queries()), am.fabric.Snapshot
+			a.panels.SetBounds(0, 0, 110, 40)
+			if am.fabric.runner != nil || len(inst.Queries()) != before {
+				t.Fatal("widening a paused feed restarted SQL reads")
+			}
+			am.refreshFabric()
+			drainUntil(t, a, func() bool { return am.fabric.Snapshot != snapshot }, "manual paused refresh")
+			if !am.fabric.paused || len(inst.Queries()) <= before {
+				t.Fatal("manual refresh did not retain Pause or failed to read")
+			}
+		})
 	}
-	am.refreshFabric()
-	drainUntil(t, a, func() bool { return am.fabric.Snapshot != snapshot }, "manual paused refresh")
-	if !am.fabric.paused || len(inst.Queries()) <= before {
-		t.Fatal("manual refresh did not retain Pause or failed to read")
+}
+
+func TestFabricFramedWorkspaceKeepsSourcePinThroughWidthChanges(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	am.setFabricHistory(0)
+	am.setPaused(true)
+	pm := am.app.panels
+	pm.SetFramed(true)
+	pm.SetBounds(2, 1, 112, 52)
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	snapshot := fabricdata.FabricSnapshot{
+		Window: fabricdata.FabricWindow{From: at, To: at.Add(time.Hour), Interval: 5 * time.Minute},
+		Times:  make([]time.Time, 12),
+	}
+	for i := range snapshot.Times {
+		snapshot.Times[i] = at.Add(time.Duration(i) * snapshot.Window.Interval)
+	}
+	snapshot.Pools = []fabricdata.FabricPool{fabricTestPool("SELECT", snapshot.Times, make([]float64, 12)...)}
+	snapshot.Pools[0].Usage[6] = 50
+	am.applyFabricSnapshot(snapshot)
+	screen := core.NewBuffer(190, 60)
+	pm.Draw(screen)
+	hit := am.hits[0]
+	column := slices.Index(am.fabric.Buckets[hit.Title], 6)
+	if column < 0 {
+		t.Fatal("source bucket is not represented in the initial framed plot")
+	}
+	x, y := am.viewport().ToScreen(hit.Plot.X+column, hit.Plot.Y)
+	amClick(am, x, y)
+	if am.tooltip == nil {
+		t.Fatal("click did not pin the source through the frame inset")
+	}
+	identity := am.tooltip.Time
+	for _, width := range []int{182, 62, 112} {
+		pm.SetBounds(2, 1, width, 52)
+		pm.Draw(screen)
+		if am.tooltip == nil || am.tooltip.Time != identity {
+			t.Fatal("frame resize moved or discarded a still-represented source pin")
+		}
+		cached := am.canvas
+		pm.Draw(screen)
+		if cached == nil || am.canvas != cached {
+			t.Fatal("unchanged framed draw failed to reuse the current canvas")
+		}
+	}
+	pm.SetBounds(2, 1, 5, 52)
+	pm.Draw(screen)
+	if am.fabric.Columns != 0 || am.tooltip != nil {
+		t.Fatal("zero-column framed viewport kept a stale source pin")
+	}
+	pm.SetBounds(2, 1, 112, 52)
+	pm.Draw(screen)
+	if am.fabric.Columns == 0 || am.tooltip != nil || !am.fabric.paused {
+		t.Fatal("widening the framed viewport failed to recover or resurrected an old pin")
 	}
 }
 

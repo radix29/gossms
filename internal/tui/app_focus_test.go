@@ -9,11 +9,67 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
 type reviewResizeScreen struct{ *tuikittest.Screen }
+
+func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	a, s := newStatusTestApp(t, 100, 30)
+	check := func(focused bool) {
+		t.Helper()
+		a.draw()
+		r := a.panels.Bounds()
+		if r != a.explorerSplit.SecondRect() {
+			t.Fatal("frame changed the splitter's outer workspace rectangle")
+		}
+		style := theme.StyleBorder()
+		if focused {
+			style = theme.StyleActiveBorder()
+		}
+		for _, point := range []struct {
+			x, y int
+			ch   rune
+		}{
+			{r.X, r.Y, '┌'}, {r.Right() - 1, r.Y, '┐'},
+			{r.X, r.Bottom() - 1, '└'}, {r.Right() - 1, r.Bottom() - 1, '┘'},
+			{r.X + r.W/2, r.Bottom() - 1, '─'},
+		} {
+			if s.RuneAt(point.x, point.y) != point.ch || s.StyleAt(point.x, point.y) != style {
+				t.Fatalf("workspace frame/focus missing at (%d,%d), bounds %v", point.x, point.y, r)
+			}
+		}
+	}
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, size := range []core.Rect{{W: 100, H: 30}, {W: 60, H: 18}, {W: 20, H: 5}} {
+			s.SetSize(size.W, size.H)
+			a.layoutAll()
+			a.focusExplorer()
+			check(false)
+			a.focusPanels()
+			check(true)
+			a.hideExplorer()
+			check(true)
+			if a.panels.Bounds().X != 0 {
+				t.Fatal("collapsed explorer left a redundant workspace inset")
+			}
+			a.showExplorer()
+			check(true)
+		}
+	}
+	a.panels.RemovePanel(0)
+	s.SetSize(100, 30)
+	a.layoutAll()
+	a.focusExplorer()
+	check(false)
+	a.focusPanels()
+	check(true)
+}
 
 func (*reviewResizeScreen) Sync()                    {}
 func (*reviewResizeScreen) Show()                    {}
