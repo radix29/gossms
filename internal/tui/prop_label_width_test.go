@@ -32,6 +32,11 @@ var labelArg = map[string]int{
 	// Application-level wrappers that pass a label straight through.
 	"dbOptSelectRow": 2,
 	"dbOptBoolRow":   2,
+	// The config-page closures (newConfigEditor, newScopedConfigIntEditor,
+	// newScopedConfigBoolEditor): the label is their second argument. Server
+	// Properties' cfgBool is absent on purpose — it draws a Check row.
+	"cfgInt":     1,
+	"scopedBool": 1,
 }
 
 // TestNoPropertySheetLabelIsTruncated is a ratchet, not a style check.

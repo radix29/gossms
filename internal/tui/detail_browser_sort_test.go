@@ -9,7 +9,68 @@ import (
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestDetailsItemForegroundUsesTypedIdentityAcrossThemesAndSorting(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	pane := NewDetailBrowser("Details")
+	pane.SetBounds(0, 0, 100, 20)
+	pane.currentNode = &explorerNode{data: nodeData{Type: NodeDatabase}}
+	rows := [][]string{
+		{"Tables", detailFolderValue}, {"Tables", detailFolderValue}, {"dbo", "Schema"},
+		{"Views", detailFolderValue}, {"Server", "Server"}, {"Size", "Object"},
+	}
+	objs := []nodeData{
+		{Type: NodeTables}, {Type: NodeTable, Name: "Tables", IsSystem: true},
+		{Type: NodeSchemaGroup, Schema: "dbo"}, {Type: NodeViews}, {},
+		{Type: NodeTable, Name: "Size"},
+	}
+	pane.showRows([]string{"Name", "Type"}, rows, objs)
+	custom := theme.MCRetro
+	custom.GridItemText = tcell.NewRGBColor(180, 190, 200)
+	custom.GridFolderPrefix = ""
+	s := tuikittest.NewMockScreen(t, 100, 20)
+	for _, tc := range []struct {
+		p            theme.Palette
+		item, folder tcell.Color
+	}{
+		{theme.MCRetro, tcell.NewRGBColor(204, 204, 204), tcell.NewRGBColor(255, 255, 255)},
+		{theme.Light, theme.Light.Text, theme.Light.Text},
+		{theme.MC, theme.MC.Text, theme.MC.Text},
+		{theme.Default, theme.Default.Text, theme.Default.Text},
+		{custom, custom.GridItemText, tcell.NewRGBColor(255, 255, 255)},
+		{theme.MCRetro, tcell.NewRGBColor(204, 204, 204), tcell.NewRGBColor(255, 255, 255)},
+	} {
+		theme.SetPalette(tc.p)
+		for pass := range 3 {
+			pane.grid.SetSelectedCell(0, 0)
+			pane.Draw(s)
+			b := pane.grid.Bounds()
+			for i, obj := range pane.rowObjs {
+				want := tc.item
+				if obj.Type == NodeTables || obj.Type == NodeViews {
+					want = tc.folder
+				}
+				for col, x := range []int{b.X + 1, b.X + pane.grid.ColumnWidth(0) + 1} {
+					if i == 0 && col == 0 {
+						continue
+					}
+					if _, style, _ := s.Get(x, b.Y+2+i); style.GetForeground() != want {
+						t.Errorf("pass %d type %v col %d foreground = %v, want %v", pass, obj.Type, col, style.GetForeground(), want)
+					}
+				}
+			}
+			if pass == 0 {
+				pane.setSort(detailSort{col: "Name"})
+			} else if pass == 1 {
+				pane.reload = pane.cursorForReload()
+				pane.showRows([]string{"Name", "Type"}, rows, objs)
+			}
+		}
+	}
+}
 
 func TestReviewGroupedFamilyRefreshIsolation(t *testing.T) {
 	responses := []fakeResponse{dbByNameResp(idxDatabase, 5),

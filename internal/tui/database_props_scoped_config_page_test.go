@@ -32,12 +32,12 @@ var scopedConfigOptions = []struct {
 	{"Parameter sniffing", "PARAMETER_SNIFFING", true},
 	{"Query optimizer hotfixes", "QUERY_OPTIMIZER_HOTFIXES", true},
 	{"Interleaved execution for TVFs", "INTERLEAVED_EXECUTION_TVF", true},
-	{"Batch mode memory grant feedback", "BATCH_MODE_MEMORY_GRANT_FEEDBACK", true},
+	{"Batch mode mem. grant feedback", "BATCH_MODE_MEMORY_GRANT_FEEDBACK", true},
 	{"Batch mode adaptive joins", "BATCH_MODE_ADAPTIVE_JOINS", true},
 	{"TSQL scalar UDF inlining", "TSQL_SCALAR_UDF_INLINING", true},
 	{"Accelerated plan forcing", "ACCELERATED_PLAN_FORCING", true},
 	{"Optimized plan forcing", "OPTIMIZED_PLAN_FORCING", true},
-	{"Global temporary table auto drop", "GLOBAL_TEMPORARY_TABLE_AUTO_DROP", true},
+	{"Global temp table auto drop", "GLOBAL_TEMPORARY_TABLE_AUTO_DROP", true},
 }
 
 // scopedConfigResponses answers the page's two reads: the database by name and

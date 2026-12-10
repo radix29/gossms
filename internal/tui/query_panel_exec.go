@@ -520,6 +520,7 @@ func (p *QueryPanel) setResult(res *query.Result, cancelled bool) {
 // setEstimatedPlan.
 func (p *QueryPanel) newPlanView() *planview.PlanView {
 	v := planview.New()
+	v.SetFrameBottom(false) // above the results status row, not the frame
 	v.OnStatus = func(msg string) { p.app.setStatus(msg) }
 	v.OnCopyRequest = p.app.copyWithStatus
 	v.OnMissingIndex = func(script string) { p.app.openQueryWithText(p.conn, p.database, script) }

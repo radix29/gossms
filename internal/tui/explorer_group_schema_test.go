@@ -615,7 +615,7 @@ func TestGroupBySchemaTitleButton(t *testing.T) {
 	a.explorer.view.SelectID(t1.ID())
 
 	// The grouping button sits before the close button in the top border.
-	bx, by := dragTestSplitX-1-3-4+1, 1
+	bx, by := dragTestSplitX-3-4+1, 1
 	press := func(step string, wantOn bool) {
 		t.Helper()
 		a.handleMouse(tcell.NewEventMouse(bx, by, tcell.Button1, tcell.ModNone))

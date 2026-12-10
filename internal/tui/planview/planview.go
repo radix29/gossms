@@ -127,6 +127,10 @@ func New() *PlanView {
 	v := new(PlanView{activeTab: TabPlan, selectedID: -1})
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
+	// Flush against the frame of the panel the view sits in, like the summary
+	// grid below: its right side, and by default the bottom border too
+	// (SetFrameBottom).
+	v.xml.SetFrameEdges(true, true)
 	v.xml.OnRightClick = func(x, y int) {
 		if v.OnTextContextMenu != nil {
 			v.OnTextContextMenu(x, y)
@@ -136,6 +140,10 @@ func New() *PlanView {
 	v.treeSplit.SetLimits(0.1, 0.8)
 	v.treeSt.collapsed = make(map[int]bool)
 	v.summarySt.grid = controls.NewDataGrid()
+	// Flush against the frame of the panel the view sits in (each PlanView
+	// user is a framed tui panel): no bars doubling its side borders.
+	v.summarySt.grid.SetFrameEdges(true, true)
+	v.summarySt.grid.SetFrameBottom(true) // the view's last rows: see SetFrameBottom
 	// A cell cursor, as every read-only grid: it enables per-cell selection,
 	// the right-click / Ctrl+Space menu and "Show Value" (the Status column's
 	// full warning text gets clipped). Copy goes through OnCopyRequest.
@@ -144,6 +152,17 @@ func New() *PlanView {
 	v.graphSplit.SetRatio(0.7)  // the graph gets more room than the Properties strip
 	v.graphSt.detailOpen = true // Properties strip visible from the start
 	return v
+}
+
+// SetFrameBottom says whether the row below the view is a border line (the
+// default: the frame's bottom in the Plan and Live Execution Plan panels) or
+// not (a query panel's results status row). The views whose last row meets
+// it, the XML editor and the Tree tab's operator summary, then shade their
+// horizontal scrollbar track (░) or draw it as a line (─), docs/ui-rules.md §
+// Panels. The graph's bottom is the Properties splitter bar either way.
+func (v *PlanView) SetFrameBottom(onBorder bool) {
+	v.xml.SetFrameEdges(true, onBorder)
+	v.summarySt.grid.SetFrameBottom(onBorder)
 }
 
 // SetPlanXML parses xml and installs it as the displayed plan. On a parse

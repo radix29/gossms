@@ -515,3 +515,36 @@ func TestGraphPartiallyVisibleTileDrawsItsVisiblePart(t *testing.T) {
 		t.Errorf("canvas's first column at row %d = %q, want the tile's top border running in", r.Y, got)
 	}
 }
+
+// The graph canvas and the Tree tab's rows sit against border lines (the
+// panel frame's side, the properties' splitter bar, the tree/details bar): a
+// │ or ─ scrollbar track there read as a second line beside it.
+func TestScrollbarTracksBesideBordersAreShaded(t *testing.T) {
+	v := newGraphTabView(t)
+	v.SetBounds(0, 0, 40, 20) // small enough that the canvas overflows both ways
+	vp := v.graphView()
+	if vp.MaxX() == 0 || vp.MaxY() == 0 {
+		t.Fatalf("canvas %dx%d fits the %v view: test geometry drifted", vp.ContentW, vp.ContentH, vp.View)
+	}
+	b := core.NewBuffer(40, 20)
+	v.Draw(b)
+	vb, hb := vp.VBar(), vp.HBar()
+	if got := b.RuneAt(vb.X, vb.Bottom()-1); got != '░' {
+		t.Errorf("graph vertical track = %q, want ░", got)
+	}
+	if got := b.RuneAt(hb.Right()-1, hb.Y); got != '░' {
+		t.Errorf("graph horizontal track = %q, want ░", got)
+	}
+
+	tv := newTreeTabView(t)
+	tv.SetBounds(0, 0, 120, 12)
+	r := tv.treePaneRect
+	if len(tv.treeSt.rows) <= r.H {
+		t.Fatalf("%d tree rows fit %v: test geometry drifted", len(tv.treeSt.rows), r)
+	}
+	tb := core.NewBuffer(120, 12)
+	tv.Draw(tb)
+	if got := tb.RuneAt(r.Right()-1, r.Bottom()-1); got != '░' {
+		t.Errorf("tree vertical track = %q, want ░", got)
+	}
+}

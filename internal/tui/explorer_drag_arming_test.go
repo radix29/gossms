@@ -13,10 +13,11 @@ import (
 )
 
 // Object Explorer geometry for the drag-arming tests: a 100x30 screen whose
-// explorer pane is the splitter's first rect, columns [0, 29]. The tree
-// box's border takes columns 0 and 29 and its top/bottom rows, so nodes are
-// drawn inside rect.Inner(1) and the vertical scrollbar over column 29 —
-// inside the pane, and distinct from the splitter bar at column 30.
+// explorer pane is the splitter's first rect, columns [0, 30]. The tree
+// box's border takes columns 0 and 30 — the splitter bar, which the panels'
+// frame shares (SetJoinedFrames) — and its top/bottom rows, so nodes are
+// drawn inside rect.Inner(1) and the vertical scrollbar, inset, over column
+// 29: inside the pane, and distinct from the bar.
 const (
 	dragTestScreenW = 100
 	dragTestScreenH = 30
@@ -60,8 +61,8 @@ func newDragTestApp(t *testing.T, childCount int) *App {
 	// leaves the scroll offset somewhere far past the end.
 	left := a.explorerSplit.FirstRect()
 	a.explorer.SetBounds(left.X, left.Y, left.W, left.H)
-	if got := left.Right(); got != dragTestSplitX {
-		t.Fatalf("explorer pane right edge = %d, want %d (test geometry drifted)", got, dragTestSplitX)
+	if got := left.Right(); got != dragTestSplitX+1 {
+		t.Fatalf("explorer pane right edge = %d, want %d (test geometry drifted)", got, dragTestSplitX+1)
 	}
 
 	sc := addTestConn(a, "testsrv")
@@ -79,6 +80,33 @@ func newDragTestApp(t *testing.T, childCount int) *App {
 	root.Expanded = true
 	a.explorer.SetChildren(root, kids)
 	return a
+}
+
+func TestExplorerDropRejectsWorkspaceFrameButAcceptsInsetEditor(t *testing.T) {
+	a := newDragTestApp(t, 1)
+	a.panels.SetFramed(true)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.layoutAll()
+	n := a.explorer.NodeAt(dragTestLabelX, draggableChildRow(t, a))
+	r := a.panels.Bounds()
+	for _, point := range [][2]int{
+		{r.X, r.Y + 3}, {r.Right() - 1, r.Y + 3},
+		{r.X + 3, r.Y}, {r.X + 3, r.Bottom() - 1},
+	} {
+		a.dropExplorerNode(n, point[0], point[1])
+		if qp.editor.Text() != "" {
+			t.Fatal("Object Explorer drop inserted text through the workspace frame")
+		}
+	}
+	editor := qp.editor.Bounds()
+	if editor.X <= r.X || editor.Right() >= r.Right() || editor.Bottom() >= r.Bottom() {
+		t.Fatal("query editor does not respect the shared frame inset")
+	}
+	a.dropExplorerNode(n, editor.X+1, editor.Y)
+	if qp.editor.Text() != explorerDragText(n) {
+		t.Fatal("drop inside the inset editor did not insert the quoted identifier")
+	}
 }
 
 // draggableChildRow finds the screen row of the first draggable child, so
@@ -123,7 +151,7 @@ func TestScrollbarPressDoesNotArmNodeDrag(t *testing.T) {
 	a := newDragTestApp(t, 60) // far more rows than the pane's height
 	selectDraggableChild(t, a)
 
-	sbX := dragTestSplitX - 1 // tree rect.Right()-1, where DrawScrollbar paints
+	sbX := dragTestSplitX - 1 // tree rect.Right()-2, where the inset scrollbar paints
 	a.handleMouse(tcell.NewEventMouse(sbX, 10, tcell.Button1, tcell.ModNone))
 	if draggedNode(a) != nil {
 		t.Errorf("press on the explorer scrollbar armed a node drag (%q)", draggedNode(a).label)

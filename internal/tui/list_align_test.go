@@ -30,14 +30,17 @@ func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
 			leadingOnly, trailingOnly := theme.Default, theme.Default
 			leadingOnly.ShowGridTrailingSeparator = false
 			trailingOnly.ShowGridLeadingSeparator = false
+			// The leading bar never draws, whatever the palette: the grid is
+			// flush against the panel frame, whose border is its left edge
+			// (SetFrameEdges). The trailing one follows the palette.
 			for _, tc := range []struct {
-				p                 theme.Palette
-				leading, trailing bool
+				p        theme.Palette
+				trailing bool
 			}{
-				{theme.Default, true, true}, {theme.Light, true, true},
-				{theme.MC, true, true}, {theme.MCRetro, false, false},
-				{custom, true, true}, {leadingOnly, true, false},
-				{trailingOnly, false, true}, {theme.Default, true, true},
+				{theme.Default, true}, {theme.Light, true},
+				{theme.MC, true}, {theme.MCRetro, false},
+				{custom, true}, {leadingOnly, false},
+				{trailingOnly, true}, {theme.Default, true},
 			} {
 				palette := tc.p
 				theme.SetPalette(palette)
@@ -50,9 +53,6 @@ func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
 				for _, y := range []int{r.Y, r.Y + 2} {
 					x := r.X
 					leading := " "
-					if tc.leading {
-						leading = sep
-					}
 					if got, _, _ := s.Get(x, y); got != leading {
 						t.Errorf("embedded=%v cols=%v: leading separator at (%d,%d) = %q, want %q", embedded, cols, x, y, got, leading)
 					}
@@ -68,12 +68,8 @@ func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
 					}
 				}
 				if palette.GridShowParentRow {
-					leading := " "
-					if tc.leading {
-						leading = sep
-					}
-					if got, _, _ := s.Get(r.X, r.Y+1); got != leading {
-						t.Fatal("parent row did not follow the leading separator setting")
+					if got, _, _ := s.Get(r.X, r.Y+1); got != " " {
+						t.Fatal("parent row drew a leading separator against the frame")
 					}
 					before := parents
 					db.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
@@ -116,7 +112,7 @@ func TestListAutoAlignExemptsPropertyValue(t *testing.T) {
 func TestDetailBrowserRightAlignsNumbersAfterBackfill(t *testing.T) {
 	db, _ := sortTestPane(t)
 	snap := drawPane(db).Snapshot()
-	for _, want := range []string{"    1,200|", "       35|", "1,000,000|", "|dbo.beta "} {
+	for _, want := range []string{"    1,200|", "       35|", "1,000,000|", " dbo.beta "} {
 		if !strings.Contains(snap, want) {
 			t.Errorf("screen lacks %q:\n%s", want, snap)
 		}

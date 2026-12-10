@@ -68,7 +68,7 @@ func (v FabricView) charts() []fabricChart {
 	}
 	var out []fabricChart
 	add := func(title string, series []charts.Series, percent bool, times []time.Time) {
-		c := charts.StackedHistoryChart{Series: series, Interval: interval, TimeLabel: label, AgeUnit: unit}
+		c := charts.StackedHistoryChart{Series: series, Interval: interval, TimeLabel: label, AgeUnit: unit, YLevels: 6}
 		if percent {
 			c.Scale = charts.Scale{Min: 0, Max: 100}
 			if !v.WarehouseActivity {

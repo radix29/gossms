@@ -68,29 +68,36 @@ func (s detailRowSource) CellEmphasis(row, col int) bool {
 }
 
 func (s detailRowSource) CellPrefix(row, col int) string {
-	// Query Store reports are emphasized report leaves, never prefixed folders.
-	if s.queryStore {
-		return ""
+	if col == 0 && s.isFixedFolder(row) {
+		return theme.Active().GridFolderPrefix
 	}
-	prefix := theme.Active().GridFolderPrefix
-	if col != 0 {
-		return ""
+	return ""
+}
+
+func (s detailRowSource) CellForeground(row, col int) tcell.Color {
+	if s.isFixedFolder(row) {
+		return tcell.ColorDefault
+	}
+	return theme.StyleGridItem().GetForeground()
+}
+
+func (s detailRowSource) isFixedFolder(row int) bool {
+	// Query Store reports are emphasized report leaves, never fixed folders.
+	if s.queryStore {
+		return false
 	}
 	if len(s.objs) == s.Len() {
-		if isFixedExplorerFolder(s.objs[row].Type) {
-			return prefix
-		}
-		return ""
+		return isFixedExplorerFolder(s.objs[row].Type)
 	}
 	cells := s.Row(row)
 	if isPropertyValueColumns(s.cols) && len(cells) > 1 && cells[1] == detailFolderValue {
 		for t, kind := range nodeKinds {
 			if isFixedExplorerFolder(NodeType(t)) && kind.name == cells[0] {
-				return prefix
+				return true
 			}
 		}
 	}
-	return ""
+	return false
 }
 
 // showRows installs a loader's rows, sorted by the order in force. Every path

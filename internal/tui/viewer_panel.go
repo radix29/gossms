@@ -39,6 +39,8 @@ type viewerPanel struct {
 func newViewerPanel(app *App, title string, ratio float64) viewerPanel {
 	grid := controls.NewDataGrid()
 	grid.SetCellCursor(true)
+	grid.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
+	grid.SetFrameBottom(true)      // above the details splitter bar
 	grid.SetStatusStyle(theme.StyleGridStatus)
 	grid.OnCopyRequest = app.copyWithStatus
 	grid.SetMaxCellWidth(app.cfg.MaxCellLength + 2)

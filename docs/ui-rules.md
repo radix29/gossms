@@ -105,7 +105,9 @@ which owns them; the entries here say how goSSMS applies them.
   Grid/property-viewer column bars use `core.GridVerticalSeparatorRune()`, which
   reads the live palette and falls back to ASCII for unset or invalid glyphs.
   Query result grids and Details read `ShowGridTrailingSeparator` at draw time;
-  Details also reads `ShowGridLeadingSeparator`. MC Retro sets both false;
+  Details also reads `ShowGridLeadingSeparator`, though it draws nothing there
+  while the grid is flush against the panel frame (`SetFrameEdges`, § Panels),
+  nor does a trailing bar its width puts on the frame. MC Retro sets both false;
   the other built-ins keep both true. Query results retain their row-number
   gutter's bar. `GridHeaderJunctionRune` joins column bars to the horizontal
   line below headings: all built-ins use `┼`; zero or invalid glyphs keep the
@@ -397,27 +399,59 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Panels, toolbars and grid hosts
 
+- **One line between frames, never two or three.** Object Explorer and the
+  panels share the splitter bar as one border (`newVerticalSplitter`,
+  tuikit `Splitter.SetJoinedFrames`), drawn after both frames so it joins
+  their lines (┬ ┴ ├ ┤ ┼); the explorer's scrollbar is inset
+  (`TreeView.SetInsetScrollbar`) because a press on the bar is a resize. A
+  grid flush against the panel frame calls `SetFrameEdges` for each side
+  that touches it, so neither a column bar nor a │ scrollbar track doubles
+  the frame's line, and `SetFrameBottom` when a frame or splitter line is the
+  next row down, so its horizontal scrollbar's track is ░, not a ─ above it
+  (not over a text bar: the Always On dashboard's grids, Details over its
+  chart strip, a query panel's plan tabs — `PlanView.SetFrameBottom`); the
+  Details selector beside the object properties treats
+  the pane's │ divider as its right frame and drops its trailing bar, so the
+  divider is the one line between the two. A panel editor (the SQL editor,
+  Messages, results as text, the Details definition, PlanView's XML) calls
+  tuikit `Editor.SetFrameEdges` for the right side and, where a frame or
+  splitter line is the next row down, the bottom: its scrollbar tracks are
+  then ░, not a │ or ─ beside the border. A `core.Viewport` there (the plan
+  graph, Activity Monitor's dashboards, the picture viewer) sets
+  `FrameRight`/`FrameBottom` the same way, and a bare `DrawScrollbar` beside
+  a splitter bar (the plan Tree tab) uses `DrawScrollbarTrack` with ░. A new
+  panel grid, editor or viewport does the same. Property sheets need no call:
+  tuikit `PropertySheet` frames every page's form (`Form.SetFrameRight`),
+  which shades its own track and, while it doesn't scroll, a grid or editor
+  row's, and shades the page list's beside the │ divider.
+
 - **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
   Shift+Tab enter Details at the first/last visible control and return to Explorer
   at the opposite boundary. A hidden Explorer stays skipped. The SQL editor keeps
   indent/dedent, dialogs keep their own rings, and open panel menus receive even
   Ctrl+Tab before global cycling. Footer actions are not Tab stops.
-- **Footer overflow is width-only.** Never force More by item count while all
-  actions fit. Keep numbers beside their labels when numbering reaches two digits;
-  only single-digit positions have Alt shortcuts.
-  Try Object Explorer Details in full, then OE Details if necessary, and only then
-  overflow the remaining suffix into More. Expanding the label must not force More.
+- **The footer is ten fixed buttons, Midnight Commander's function-key bar.**
+  Help is always 1 and Quit always 10; the focused pane's actions fill the slots
+  between, the rest drawn as blank buttons that do nothing. The slots share the
+  width equally (`ToolRow.Uniform`). Labels are CamelCase with no spaces or
+  dots; each action lists shorter forms (`statusAction.abbreviated`), the last
+  at most four columns (Close stays whole: "Clos" reads as a typo), and `layoutStatusRow` steps every label down to its
+  longest form that fits before giving up on the slots. Alt+1..9 and Alt+0 (the
+  tenth) press them.
+- **Footer overflow is width-only.** Only when a slot cannot hold even a
+  four-column label does the row fall back to the packed layout; blank slots
+  then vanish but keep their numbers (a packed row still ends `10Quit`, and
+  More takes its first action's number), labels shrink the same way, and only then does the remaining
+  suffix go behind More, listed by full label with its slot number (Quit is 10,
+  Alt+0). Never force More by item count while all actions fit. Keep numbers
+  beside their labels when numbering reaches two digits.
 - **Explorer footer actions keep a stable shared prefix.** Put conditional Properties
-  and OE Details after the common actions, with Quit last, so switching the right
+  and ObjectExplorerDetails after the common actions, with Quit last, so switching the right
   pane does not renumber or move the shared commands. Query Reconnect precedes the
   optional navigation tail. Explorer keeps Refresh at 5 and Monitor at 6 when live.
   Other panes put Refresh/Reconnect after the other pane actions,
-  followed only by conditional Properties, OE Details/Object Explorer and final Quit.
-  Details keeps Enter at 2 and New Query at 3, then optional Up, Refresh and Properties.
-- **Footer identity follows the focused authenticated reader, not its Explorer
-  host.** Query, Activity Monitor and Extended Events readers may survive an
-  Explorer disconnect. Read the active reader's cached login without database
-  I/O; theme changes affect colors, never identity or left-edge alignment.
+  followed only by conditional Properties, ObjectExplorerDetails/ObjectExplorer and final Quit.
+  Details keeps Enter at 2 and NewQuery at 3, then optional Up, Refresh and Properties.
 - **Panel-owned overlays paint above the footer; empty child bounds paint
   nothing.** Nested splitters once overwrote Query Store's footer at height six.
   Empty controls cannot claim fresh input, but a drag begun before a resize must

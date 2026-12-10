@@ -191,6 +191,52 @@ func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
 	}
 }
 
+// The selector's closing line is the pane's own │ before the properties:
+// its last column's bar, drawn a column or two short of it, read as a second
+// line ("Keys  | │Name:"). The header separator joins it as ┤.
+func TestObjectPaneSelectorDrawsOneLineBeforeProperties(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	owner := tablePaneNode(nodeData{conn: sc})
+	root := a.explorer.tree.Roots()[0]
+	root.Expanded = true
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 20)
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
+	p := browser.objectPane
+	g := p.owner.grid.Bounds()
+	if g.W <= 0 || g.H <= 0 || p.propsRect.X != g.Right()+1 {
+		t.Fatalf("selector %v, properties %v: test geometry drifted", g, p.propsRect)
+	}
+	if len(browser.base.rows) == 0 {
+		t.Fatal("selector has no rows to draw bars on")
+	}
+	b := core.NewBuffer(100, 20)
+	browser.Draw(b)
+	bars := string(core.GridVerticalSeparatorRune()) + "│┼┤"
+	for y := g.Y; y < g.Bottom(); y++ {
+		for x := g.X; x < g.Right(); x++ {
+			if got, _, _ := b.Get(x, y); strings.ContainsAny(got, bars) {
+				t.Errorf("selector row %d draws %q at %d, beside the divider at %d:\n%s", y, got, x, g.Right(), b.Row(y))
+			}
+		}
+		// The header separator (the row under the headings) meets the
+		// divider as a tee.
+		want := "│"
+		if y == g.Y+1 {
+			want = "┤"
+		}
+		if got, _, _ := b.Get(g.Right(), y); got != want {
+			t.Errorf("divider at (%d,%d) = %q, want %s:\n%s", g.Right(), y, got, want, b.Row(y))
+		}
+	}
+}
+
 func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()
@@ -2225,16 +2271,28 @@ func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 		db := a.newDetailBrowser()
 		db.SetBounds(0, 0, 100, 35)
 		db.prepareObjectPane(a, tablePaneNode(nodeData{}))
-		db.objectPane.setProperties([][]string{{"Name", "pvt"}, {"Schema", "dbo"}})
+		db.objectPane.setProperties([][]string{{"Name", "pvt"}, {"Schema", "dbo"}, {"Size", "2 MB"}})
 		screen := core.NewBuffer(100, 35)
 		core.FillRect(screen, core.Rect{W: 100, H: 35}, ' ', tcell.StyleDefault.Background(tcell.NewRGBColor(128, 0, 128)))
 		db.Draw(screen)
 		r := db.objectPane.propsRect
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X - 1; x < r.X+r.W; x++ {
-				_, style, _ := screen.Get(x, y)
-				if style != theme.StyleGridRow() {
-					t.Fatalf("property cell (%d,%d) must share the body style", x, y)
+				text, style, _ := screen.Get(x, y)
+				if style.GetBackground() != palette.PanelBg {
+					t.Fatalf("property cell (%d,%d) must share the body background", x, y)
+				}
+				want := theme.StyleGridRow()
+				if i := y - r.Y; i < len(db.objectPane.properties) {
+					row := db.objectPane.properties[i]
+					valueX := r.X + core.DisplayWidth("Schema:") + 1
+					if x >= r.X && x < r.X+core.DisplayWidth(row[0])+1 ||
+						x >= valueX && x < valueX+core.DisplayWidth(row[1]) {
+						want = theme.StyleGridItem()
+					}
+				}
+				if style != want {
+					t.Fatalf("property cell (%d,%d) %q style = %v, want %v", x, y, text, style, want)
 				}
 			}
 		}

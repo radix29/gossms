@@ -80,7 +80,6 @@ type App struct {
 	statusText          string
 	queryPanelCnt       int
 	statusRect          core.Rect
-	statusSpacerRect    core.Rect
 	statusMenuRect      core.Rect
 	statusMenu          *controls.ToolRow
 
@@ -179,7 +178,7 @@ type App struct {
 func NewApp() *App {
 	a := new(App{
 		focus:      focusOnExplorer,
-		statusText: "Ready  |  F1 Help  |  Ctrl+N New Query  |  F9 Connect  |  Ctrl+Q Quit",
+		statusText: "Ready",
 		cfg:        config.Load(),
 	})
 	a.wireTasks()
@@ -351,6 +350,7 @@ func (a *App) buildUI() {
 	a.explorerSplit = newVerticalSplitter()
 
 	a.panels = layout.NewPanelManager()
+	a.panels.SetFramed(true)
 	a.panels.EmptyText = "(no panels open — Ctrl+N for a new query)"
 	a.detailBrowser = a.newDetailBrowser()
 	a.panels.AddPanel(a.detailBrowser)
@@ -375,9 +375,17 @@ func (a *App) buildUI() {
 // newVerticalSplitter is the app's explorer | panels split: the explorer
 // starts at 30% and can take at most 80%. Every top/bottom split (an editor
 // or grid over results/details) is a layout.NewStackSplitter.
+//
+// The bar is the one border the explorer's frame and the panels' frame share
+// (SetJoinedFrames), not a line between two borders of their own, which cost
+// three columns. Focus marks it as always belonging to the focused frame:
+// keyboard focus is always on one side or the other, and each draws it as
+// part of its box.
 func newVerticalSplitter() *layout.Splitter {
 	sp := layout.NewSplitter(layout.SplitterVertical, 0.3)
 	sp.SetLimits(0.1, 0.8)
+	sp.SetJoinedFrames(true)
+	sp.Focus(true)
 	return sp
 }
 
@@ -401,7 +409,7 @@ func (a *App) layoutAll() {
 	// every key, so the smallest sizes are where re-fitting matters most.
 	a.modals.Relayout()
 
-	a.statusRect, a.statusSpacerRect, a.statusMenuRect = core.Rect{}, core.Rect{}, core.Rect{}
+	a.statusRect, a.statusMenuRect = core.Rect{}, core.Rect{}
 	if a.statusMenu != nil {
 		a.statusMenu.Layout(core.Rect{}, "")
 	}
@@ -416,10 +424,9 @@ func (a *App) layoutAll() {
 		return
 	}
 	w, h := a.screen.Size()
-	const menuH, footerH = 1, 3
+	const menuH, footerH = 1, 2
 	contentH := h - menuH - footerH
-	a.statusRect = core.Rect{Y: h - 3, W: w, H: 1}
-	a.statusSpacerRect = core.Rect{Y: h - 2, W: w, H: 1}
+	a.statusRect = core.Rect{Y: h - 2, W: w, H: 1}
 	a.statusMenuRect = core.Rect{Y: h - 1, W: w, H: 1}
 
 	a.menuBar.SetBounds(0, 0, w)
@@ -428,7 +435,8 @@ func (a *App) layoutAll() {
 	a.explorerSplit.SetBounds(0, menuH, w, contentH)
 
 	// A hidden explorer is a collapsed first pane: an empty FirstRect, and
-	// the panels get the whole width.
+	// the panels get the whole width. Otherwise both rects take the bar's
+	// column, where the two frames share a border.
 	left := a.explorerSplit.FirstRect()
 	right := a.explorerSplit.SecondRect()
 	a.explorer.SetBounds(left.X, left.Y, left.W, left.H)
@@ -465,16 +473,12 @@ func (a *App) draw() {
 
 	a.menuBar.Draw(s)
 	a.toolbar.Draw(s)
-	a.explorerSplit.Draw(s)
 	if !a.explorerHidden() {
 		a.explorer.Draw(s)
 	}
 	// Status bar
 	statusStyle := theme.StyleStatusBar()
 	core.FillRect(s, a.statusRect, ' ', statusStyle)
-	core.FillRect(s, a.statusSpacerRect, ' ', statusStyle)
-	core.DrawTextLine(s, a.statusSpacerRect.X, a.statusSpacerRect.Y, a.statusSpacerRect.W,
-		statusStyle, a.statusPrompt(a.statusSpacerRect.W))
 	connInfo := ""
 	if n := len(a.connections); n > 0 {
 		connInfo = fmt.Sprintf("  |  %d server%s connected", n, pluralSuffix(n))
@@ -490,6 +494,8 @@ func (a *App) draw() {
 	a.drawStatusMenu(s)
 	// Panels draw their own floating menus, which must stay above the footer.
 	a.panels.Draw(s)
+	// After both frames: the bar joins the edges they each drew on it.
+	a.explorerSplit.Draw(s)
 
 	// Overlays last, so the panels and status bar don't paint over the rows the
 	// menu dropdown and context menu extend into.

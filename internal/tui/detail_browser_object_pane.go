@@ -296,6 +296,9 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		p.definition = editor.NewEditor(sqledit.Highlighter(theme.Active()))
 		sqledit.Configure(p.definition)
 		p.definition.SetReadOnly(true)
+		// Against the panel frame's side, above the child pane's splitter bar
+		// (or, definition only, the frame's bottom): docs/ui-rules.md § Panels.
+		p.definition.SetFrameEdges(true, true)
 		p.definition.SetWrapMode(app.wordWrap)
 		p.definition.SetText("-- Loading definition...")
 		p.definition.OnRightClick = func(x, y int) { app.showClipboardMenu(p.definition, x, y) }
@@ -316,6 +319,12 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.split.SetBounds(body.X, body.Y, body.W, body.H)
 	top, bottom := p.split.FirstRect(), p.split.SecondRect()
 	leftW := min(p.config.selectorWidth, max(top.W/3, 0))
+	// The selector's right edge is the │ draw puts before the properties
+	// (propsRect.X-1), which stands in for a frame there: no column bar or │
+	// scrollbar track beside it. Its last column's bar is dropped too
+	// (DetailBrowser.Draw), since a narrow column puts it short of the edge.
+	p.owner.grid.SetFrameEdges(true, true)
+	p.owner.grid.SetFrameBottom(true) // the child pane's splitter bar is below
 	p.owner.grid.SetBounds(top.X, top.Y, leftW, top.H)
 	p.propsRect = core.Rect{X: top.X + leftW + 1, Y: top.Y, W: max(top.W-leftW-1, 0), H: top.H}
 	if p.selectorHidden {
@@ -503,7 +512,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			p.definition.Draw(clip)
 			if !p.selectorHidden && !p.config.definitionOnly {
 				for y := 0; y < p.propsRect.H; y++ {
-					core.DrawTextClipped(s, p.propsRect.X-1, p.propsRect.Y+y, 1, theme.StyleGridRow(), "│")
+					p.drawDivider(s, p.propsRect.X-1, p.propsRect.Y+y)
 				}
 			}
 		}
@@ -522,17 +531,32 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 	}
 	labelW = min(labelW, max(r.W/2, 0))
 	for y := 0; y < r.H && r.W > 0; y++ {
-		core.DrawTextClipped(s, r.X-1, r.Y+y, 1, theme.StyleGridRow(), "│")
+		p.drawDivider(s, r.X-1, r.Y+y)
 		i := p.propsScroll + y
 		if i >= len(p.properties) || len(p.properties[i]) < 2 {
 			continue
 		}
 		row := p.properties[i]
-		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridRow(), row[0]+":")
+		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridItem(), row[0]+":")
 		valueW := max(r.W-labelW-1, 0)
-		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridRow(), core.Truncate(row[1], valueW))
+		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridItem(), core.Truncate(row[1], valueW))
 	}
 	p.child.Draw(s)
+}
+
+// drawDivider draws one cell of the │ between the selector and the
+// properties: ┤ where a line the selector drew runs into it (its header
+// separator), so the line meets the divider as it meets the panel frame. A
+// hidden selector leaves nothing to join; the cell is then the frame's edge.
+func (p *objectDetailPane) drawDivider(s tcell.Screen, x, y int) {
+	divider := "│"
+	if !p.selectorHidden {
+		switch left, _, _ := s.Get(x-1, y); left {
+		case "─", "┼", "├", "┬", "┴", "┌", "└":
+			divider = "┤"
+		}
+	}
+	core.DrawTextClipped(s, x, y, 1, theme.StyleGridRow(), divider)
 }
 
 func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {

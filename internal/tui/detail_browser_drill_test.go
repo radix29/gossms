@@ -204,7 +204,7 @@ func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 				t.Fatalf("report name lost emphasis or gained a folder prefix: %q, %v", text, style)
 			}
 			_, description, _ := screen.Get(b.X+pane.grid.ColumnWidth(0)+1, y)
-			if description.GetForeground() != theme.StyleGridRow().GetForeground() {
+			if description.GetForeground() != tcell.NewRGBColor(204, 204, 204) {
 				t.Fatal("report-name emphasis changed its description")
 			}
 		}
@@ -538,8 +538,8 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 		}
 		_, ordinary, _ := s.Get(xs[1], b.Y+3)
 		_, description, _ := s.Get(xs[1], b.Y+7)
-		gridText := theme.StyleGridRow().GetForeground()
-		if ordinary.GetForeground() != gridText || description.GetForeground() != gridText {
+		itemText := theme.StyleGridItem().GetForeground()
+		if ordinary.GetForeground() != itemText || description.GetForeground() != itemText {
 			t.Fatal("ordinary properties or a value named Name received emphasis")
 		}
 		pane.reload = pane.cursorForReload()
@@ -551,7 +551,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	pane.Draw(s)
 	b := pane.grid.Bounds()
 	_, style, _ := s.Get(b.X+1, b.Y+2)
-	if style.GetForeground() != theme.MCRetro.GridText {
+	if style.GetForeground() != tcell.NewRGBColor(204, 204, 204) {
 		t.Fatal("an ordinary object list received property emphasis")
 	}
 }
@@ -573,6 +573,7 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 	s := tuikittest.NewMockScreen(t, 100, 20)
 	custom := theme.Default
 	custom.GridFolderPrefix = ">>"
+	custom.GridItemText = tcell.NewRGBColor(180, 190, 200)
 	customMC := theme.MC
 	customMC.GridFolderPrefix = "/"
 	retroWithoutPrefix := theme.MCRetro
@@ -608,6 +609,20 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 			}
 			if got := pane.grid.Row(i)[0]; got != row[0] {
 				t.Errorf("raw row = %q, want %q", got, row[0])
+			}
+			want := theme.StyleGridRow().GetForeground()
+			if i == 4 {
+				want = theme.StyleGridItem().GetForeground()
+			} else if i == 5 {
+				want = theme.StyleGridEmphasis().GetForeground()
+			}
+			for col, x := range []int{b.X + 1, b.X + pane.grid.ColumnWidth(0) + 1} {
+				if i == 0 && col == 0 {
+					continue // The cursor keeps its selection style.
+				}
+				if _, style, _ := s.Get(x, b.Y+2+i); style.GetForeground() != want {
+					t.Errorf("row %d col %d foreground = %v, want %v", i, col, style.GetForeground(), want)
+				}
 			}
 		}
 		pane.grid.SetSelectedCell(0, 0)
