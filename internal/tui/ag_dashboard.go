@@ -506,13 +506,23 @@ func agDuration(d time.Duration, known bool) string {
 
 // -- input ---------------------------------------------------------------------
 
+func agGridHasDataSpace(r core.Rect) bool {
+	return r.W > 0 && r.H > agGridChrome
+}
+
 func (d *AGDashboard) focusTabEntry(reverse bool) {
-	d.focusBottom = reverse && d.bottomRect.W > 0 && d.bottomRect.H > agGridChrome
+	d.focusBottom = reverse && agGridHasDataSpace(d.bottomRect)
 }
 
 func (d *AGDashboard) grid() *controls.DataGrid {
 	if d.focusBottom {
+		if !agGridHasDataSpace(d.bottomRect) {
+			return nil
+		}
 		return d.bottomGrid
+	}
+	if !agGridHasDataSpace(d.topRect) {
+		return nil
 	}
 	return d.topGrid
 }
@@ -581,7 +591,10 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 			return d.setRate(int(d.rateIdx.Load()) + 1)
 		}
 	}
-	return d.grid().HandleKey(ev)
+	if g := d.grid(); g != nil {
+		return g.HandleKey(ev)
+	}
+	return false
 }
 
 // forceRefresh requests an immediate reading, non-blocking.

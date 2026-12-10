@@ -70,7 +70,11 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 					t.Fatal("Shift+Tab did not skip the bottom Always On grid without visible data rows")
 				}
 				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
-				if d.topGrid.SelectedRow() != 1 || d.bottomGrid.SelectedRow() != 0 {
+				wantRow := 1
+				if height == 6 {
+					wantRow = 0
+				}
+				if d.topGrid.SelectedRow() != wantRow || d.bottomGrid.SelectedRow() != 0 {
 					t.Fatal("Down did not navigate the top grid after compact reverse entry")
 				}
 				a.handleKey(tc.key)
@@ -137,6 +141,48 @@ func TestAGDashboardResizeKeepsFocusOnVisibleGrid(t *testing.T) {
 			d.SetBounds(0, 0, 100, 24)
 			if d.focusBottom != tc.wantBottom {
 				t.Fatal("growing the dashboard moved focus away from the visible grid")
+			}
+		})
+	}
+}
+
+func TestAGDashboardWithoutDataSpaceHasNoDataTarget(t *testing.T) {
+	for _, height := range []int{0, 6, 7} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			a := newClipboardTestApp()
+			a.menuBar = controls.NewMenuBar()
+			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.topGrid.SetData([]string{"Name"}, [][]string{{"one"}, {"two"}})
+			d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+			d.snap = agSnapshot{allGroup: true, groups: []agGroupRollup{
+				{group: &gosmo.AvailabilityGroup{Name: "one"}},
+				{group: &gosmo.AvailabilityGroup{Name: "two"}},
+			}}
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 100, height+1)
+			a.focusPanels()
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
+			if d.topGrid.SelectedRow() != 0 || d.bottomGrid.SelectedRow() != 0 {
+				t.Fatal("keys changed a hidden grid's remembered selection")
+			}
+			if a.activeClipboardTarget() != nil {
+				t.Fatal("Copy resolved to hidden grid data")
+			}
+			if d.selectedGroup() != "" {
+				t.Fatal("Enter could resolve an invisible group")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if a.panels.ActivePanel() != d {
+				t.Fatal("Enter opened an invisible group")
+			}
+			a.panels.SetBounds(0, 0, 100, 25)
+			if a.activeClipboardTarget() != clipboardTarget(d.topGrid) {
+				t.Fatal("growing did not restore the visible grid target")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if d.topGrid.SelectedRow() != 1 {
+				t.Fatal("growing did not restore data navigation")
 			}
 		})
 	}
