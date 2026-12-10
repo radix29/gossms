@@ -621,7 +621,7 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 		d.dragZone.Arm(ev, agZoneTop)
 		return d.topGrid.HandleMouse(ev)
 	case d.bottomRect.Contains(x, y):
-		d.focusBottom = true
+		d.focusTabEntry(true)
 		d.dragZone.Arm(ev, agZoneBottom)
 		return d.bottomGrid.HandleMouse(ev)
 	}

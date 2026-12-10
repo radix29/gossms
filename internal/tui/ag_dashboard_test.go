@@ -142,6 +142,50 @@ func TestAGDashboardResizeKeepsFocusOnVisibleGrid(t *testing.T) {
 	}
 }
 
+func TestAGDashboardMouseFocusSkipsGridsWithoutDataSpace(t *testing.T) {
+	for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.WheelUp} {
+		for _, hidden := range []bool{false, true} {
+			for _, height := range []int{13, 14} {
+				t.Run(fmt.Sprintf("%d/hidden=%t/height=%d", button, hidden, height), func(t *testing.T) {
+					a := newClipboardTestApp()
+					a.menuBar = controls.NewMenuBar()
+					a.explorerSplit = newVerticalSplitter()
+					if hidden {
+						a.explorerSplit.SetCollapsed(layout.CollapseFirst)
+					}
+					d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+					d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+					d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+					a.panels.AddPanel(d)
+					a.panels.SetBounds(0, 0, 100, height+1)
+					a.focusPanels()
+					x, y := d.bottomRect.X+2, d.bottomRect.Y+1
+					d.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
+					d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+					a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+					target := d.topGrid
+					if height == 14 {
+						target = d.bottomGrid
+					}
+					if target.SelectedRow() != 1 {
+						t.Fatal("Down did not reach the grid with visible data")
+					}
+					other := d.bottomGrid
+					if target == d.bottomGrid {
+						other = d.topGrid
+					}
+					if other.SelectedRow() != 0 {
+						t.Fatal("mouse input redirected navigation to the wrong grid")
+					}
+					if a.activeClipboardTarget() != clipboardTarget(target) {
+						t.Fatal("Copy did not retain the visible keyboard target")
+					}
+				})
+			}
+		}
+	}
+}
+
 // Estimated data loss and recovery time are derived here, not reported by SQL
 // Server, and a wrong value is one a DBA would act on.
 
