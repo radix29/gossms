@@ -54,6 +54,11 @@ func (d *AGDashboard) SetBounds(x, y, w, h int) {
 }
 
 func (d *AGDashboard) Draw(s tcell.Screen) {
+	d.DrawContent(s)
+	d.DrawOverlay(s)
+}
+
+func (d *AGDashboard) DrawContent(s tcell.Screen) {
 	core.FillRect(s, d.rect, ' ', theme.StylePanel())
 	d.drawHeader(s)
 
@@ -72,6 +77,9 @@ func (d *AGDashboard) Draw(s tcell.Screen) {
 		d.bottomGrid.Draw(s)
 	}
 	d.drawHint(s)
+}
+
+func (d *AGDashboard) DrawOverlay(s tcell.Screen) {
 	// Overlays after every grid so a "Show Value" popup isn't painted over by
 	// the next section bar.
 	d.topGrid.DrawOverlay(s)

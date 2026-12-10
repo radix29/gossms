@@ -13,6 +13,11 @@ import (
 
 // Draw renders the panel (Panel interface).
 func (p *QueryStorePanel) Draw(s tcell.Screen) {
+	p.DrawContent(s)
+	p.DrawOverlay(s)
+}
+
+func (p *QueryStorePanel) DrawContent(s tcell.Screen) {
 	// Every selector is labelled with what it points at, so labels change without a
 	// resize, and a rect laid out for the old label would let the next button
 	// overpaint its tail. Relaying out here is a few width measurements.
@@ -25,6 +30,9 @@ func (p *QueryStorePanel) Draw(s tcell.Screen) {
 	p.planSplit.Draw(s)
 	p.grid.Draw(s)
 	p.plansGrid.Draw(s)
+}
+
+func (p *QueryStorePanel) DrawOverlay(s tcell.Screen) {
 	// Last, over both grids: a cell's context menu or value popup is drawn outside the
 	// grid's own rect, and without this a right-click's menu is invisible while still
 	// eating every key until Escape.

@@ -1,14 +1,209 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestPanelValuePopupComposesAfterWorkspaceFrames(t *testing.T) {
+	for _, kind := range []string{"details", "nested-details", "query"} {
+		for _, ratio := range []float64{0.2, 0.3} {
+			t.Run(fmt.Sprintf("%s/%.1f", kind, ratio), func(t *testing.T) {
+				a, s := newStatusTestApp(t, 100, 30)
+				a.explorerSplit.SetRatio(ratio)
+				var grid *controls.DataGrid
+				if kind == "query" {
+					qp := NewQueryPanel(a, "Query")
+					a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+					qp.setResult(&query.Result{Sets: []query.ResultSet{{
+						Columns: []string{"Value"}, Rows: [][]string{{"┌│└─ popup value"}},
+					}}}, false)
+					grid = qp.results
+				} else {
+					db := NewDetailBrowser("Details")
+					a.panels.SetActiveIndex(a.panels.AddPanel(db))
+					t.Cleanup(db.Close)
+					grid = db.grid
+					if kind == "nested-details" {
+						db.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeTable, Name: "Table"}})
+						grid = db.objectPane.child.grid
+					}
+					grid.SetData([]string{"Value"}, [][]string{{"┌│└─ popup value"}})
+				}
+				a.focusPanels()
+				a.layoutAll()
+				a.draw()
+				baseline := tuikittest.NewScreen(100, 30)
+				s.Blit(baseline, core.Rect{W: 100, H: 30}, core.Rect{W: 100, H: 30})
+				expected := tuikittest.NewScreen(100, 30)
+				s.Blit(expected, core.Rect{W: 100, H: 30}, core.Rect{W: 100, H: 30})
+				grid.ShowValue()
+				if !a.panels.OverlayActive() {
+					t.Fatal("fixture did not open the real Show Value popup")
+				}
+				grid.DrawOverlay(expected)
+				if expected.RuneAt(20, 9) != '┌' || expected.RuneAt(20, 20) != '└' ||
+					expected.StyleAt(20, 9) != theme.On(theme.Active().DialogBg, theme.Active().DialogBorder) {
+					t.Fatal("fixture no longer has the reported 60x12 popup at (20,9)")
+				}
+				if ratio == 0.2 && a.explorerSplit.SplitPos() != 20 {
+					t.Fatalf("splitter is at %d, want column 20", a.explorerSplit.SplitPos())
+				}
+				a.draw()
+				for _, point := range [][2]int{{20, 9}, {20, 10}, {20, 20}, {79, 9}, {5, 6}, {20, 6}} {
+					x, y := point[0], point[1]
+					if s.RuneAt(x, y) != expected.RuneAt(x, y) || s.StyleAt(x, y) != expected.StyleAt(x, y) {
+						t.Errorf("popup composition at (%d,%d) = %q %v, want %q %v",
+							x, y, s.RuneAt(x, y), s.StyleAt(x, y), expected.RuneAt(x, y), expected.StyleAt(x, y))
+					}
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				a.draw()
+				for y := range 30 {
+					for x := range 100 {
+						if s.RuneAt(x, y) != baseline.RuneAt(x, y) || s.StyleAt(x, y) != baseline.StyleAt(x, y) {
+							t.Fatalf("dismissal did not restore the background at (%d,%d)", x, y)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestQueryPhasesOnlyPaintTheVisibleResultsOverlay(t *testing.T) {
+	for _, mode := range []string{"grid", "messages", "text", "hidden"} {
+		t.Run(mode, func(t *testing.T) {
+			qp := NewQueryPanel(newTestApp(), "Query")
+			qp.SetBounds(0, 0, 100, 30)
+			qp.setResult(&query.Result{Sets: []query.ResultSet{{
+				Columns: []string{"Value"}, Rows: [][]string{{"retained value"}},
+			}}}, false)
+			switch mode {
+			case "messages":
+				qp.setActiveTab(qp.messagesTabIndex())
+			case "text":
+				qp.resultsMode = ResultsModeText
+				qp.renderActiveTab()
+			case "hidden":
+				qp.resultsShown = false
+				qp.SetBounds(0, 0, 100, 30)
+			}
+			expected := tuikittest.NewScreen(100, 30)
+			qp.DrawContent(expected)
+			qp.results.ShowValue()
+			if !qp.results.OverlayActive() {
+				t.Fatal("fixture did not retain the real grid viewer")
+			}
+			actual := tuikittest.NewScreen(100, 30)
+			compare := func(phase string) {
+				t.Helper()
+				for y := range 30 {
+					for x := range 100 {
+						if actual.RuneAt(x, y) != expected.RuneAt(x, y) ||
+							actual.StyleAt(x, y) != expected.StyleAt(x, y) {
+							t.Fatalf("%s painted an unexpected overlay at (%d,%d)", phase, x, y)
+						}
+					}
+				}
+			}
+			qp.DrawContent(actual)
+			compare("content phase")
+			if mode == "grid" {
+				qp.results.DrawOverlay(expected)
+			}
+			qp.DrawOverlay(actual)
+			compare("overlay phase")
+		})
+	}
+}
+
+func TestPlainDetailsIgnoresKeysWithoutVisibleRows(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.Default)
+	for _, height := range []int{5, 7, 8, 9} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			a, s := newStatusTestApp(t, 100, 30)
+			browser := a.detailBrowser
+			browser.showRows([]string{"Name"}, [][]string{{"first"}, {"second"}, {"third"}}, nil)
+			browser.grid.SetSelectedCell(1, 0)
+			activated := -1
+			browser.OnRowEnter = func(row int) bool { activated = row; return true }
+			a.focusPanels()
+			s.SetSize(100, height)
+			a.layoutAll()
+			a.draw()
+			if browser.grid.Bounds().H > 3 || browser.objectPane != nil {
+				t.Fatal("fixture has a visible data row or nested pane")
+			}
+			for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd, tcell.KeyEnter} {
+				a.handleKey(tcell.NewEventKey(key, "", 0))
+				if row, col := browser.grid.CursorCell(); row != 1 || col != 0 || activated != -1 {
+					t.Errorf("key %v navigated or activated hidden Details: cursor=(%d,%d), activated=%d",
+						key, row, col, activated)
+				}
+			}
+			browser.grid.ShowValue()
+			if !browser.grid.OverlayActive() {
+				t.Fatal("fixture did not retain the real viewer above short bounds")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if browser.grid.OverlayActive() {
+				t.Fatal("hidden-row guard blocked dismissal of the visible viewer")
+			}
+			s.SetSize(100, 30)
+			a.layoutAll()
+			a.draw()
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if row, _ := browser.grid.CursorCell(); row != 2 || activated != 2 {
+				t.Fatal("growing Details did not restore visible row navigation and activation")
+			}
+		})
+	}
+}
+
+func TestPlainDetailsParentOnlyKeysKeepVisibleParentReachable(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro)
+	a, s := newStatusTestApp(t, 100, 30)
+	browser := a.detailBrowser
+	browser.showRows([]string{"Name"}, [][]string{{"first"}, {"second"}}, nil)
+	browser.grid.SetSelectedCell(1, 0)
+	parentCalls, rowCalls := 0, 0
+	browser.grid.OnParentClick = func() { parentCalls++ }
+	browser.grid.CanNavigateParent = func() bool { return true }
+	browser.OnRowEnter = func(int) bool { rowCalls++; return true }
+	a.focusPanels()
+	s.SetSize(100, 9)
+	a.layoutAll()
+	a.draw()
+	r := browser.grid.Bounds()
+	if r.H != 3 || !browser.grid.ParentRowAt(r.X, r.Y+1) {
+		t.Fatal("fixture does not show only parent chrome")
+	}
+	for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd} {
+		a.handleKey(tcell.NewEventKey(key, "", 0))
+		if row, col := browser.grid.CursorCell(); row != 1 || col != 0 {
+			t.Error("parent-only navigation changed the remembered hidden data cursor")
+		}
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if parentCalls != 1 || rowCalls != 0 {
+		t.Fatalf("parent-only Enter: parent=%d data=%d", parentCalls, rowCalls)
+	}
+}
 
 func TestBottomResultsMenuStaysVisibleAndClickableOverTheFooter(t *testing.T) {
 	a, s := newStatusTestApp(t, 180, 30)
@@ -192,6 +387,18 @@ func TestMinimumHeightKeepsResultsPopupVisibleAndActionable(t *testing.T) {
 // through layout.OverlayPanel, or App.handleMouse routes a press outside the
 // panel by position and the overlay never sees it.
 var (
+	_ layout.LayeredPanel = (*ActivityMonitor)(nil)
+	_ layout.LayeredPanel = (*AGDashboard)(nil)
+	_ layout.LayeredPanel = (*DetailBrowser)(nil)
+	_ layout.LayeredPanel = (*LivePlanPanel)(nil)
+	_ layout.LayeredPanel = (*LogViewer)(nil)
+	_ layout.LayeredPanel = (*PlanComparePanel)(nil)
+	_ layout.LayeredPanel = (*PlanPanel)(nil)
+	_ layout.LayeredPanel = (*QueryPanel)(nil)
+	_ layout.LayeredPanel = (*QueryStorePanel)(nil)
+	_ layout.LayeredPanel = (*ReplicationMonitorPanel)(nil)
+	_ layout.LayeredPanel = (*XEventViewer)(nil)
+
 	_ layout.OverlayPanel = (*ActivityMonitor)(nil)
 	_ layout.OverlayPanel = (*AGDashboard)(nil)
 	_ layout.OverlayPanel = (*DetailBrowser)(nil)

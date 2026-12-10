@@ -29,6 +29,14 @@ contract, and the local pass05 exact-query relational fixture/equal-ID control.
 Original review artifacts are archived outside the repository, not part of the PR.
 This is not live SQL acceptance; no library change was made.
 
+## tuikit progress completion: cancellation ordering
+
+`TestProgressRunUninterruptibleIgnoresCancel` failed once during OE validation:
+`ProgressDialog.Run` queues its done callback before the worker's deferred
+cancellation, so the callback can observe an uncancelled context. Implementation
+and test are unchanged from the review base. An isolated 100-run repeat and full
+retry passed; the intermittent ordering issue still needs a separate tuikit fix.
+
 ## tuikit DataGrid: invisible header mouse target at H=2
 
 Strict review T1 reproduces a standalone DataGrid at height 2 rendering no

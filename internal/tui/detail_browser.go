@@ -621,6 +621,11 @@ func (db *DetailBrowser) PurgeConn(sc *dbconn.ServerConn) {
 
 // Draw renders the header, grid and optional Table detail panes.
 func (db *DetailBrowser) Draw(s tcell.Screen) {
+	db.DrawContent(s)
+	db.DrawOverlay(s)
+}
+
+func (db *DetailBrowser) DrawContent(s tcell.Screen) {
 	if !db.embedded {
 		drawPanelTitle(s, db.rect, dashboard.Header{Instance: db.title}, db.active, true, db.OnRefresh == nil)
 	}
@@ -640,6 +645,17 @@ func (db *DetailBrowser) Draw(s tcell.Screen) {
 		db.objectPane.draw(s)
 	}
 	db.drawCharts(s)
+}
+
+func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
+	if db.objectPane != nil {
+		p := db.objectPane
+		if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
+			p.child.grid.DrawOverlay(s)
+		} else if !p.config.definitionOnly {
+			p.child.DrawOverlay(s)
+		}
+	}
 	db.drawChartTooltip(s)
 	// After the strip: the grid's "Show Value" viewer and cell menu open over
 	// the whole panel, chart rows included.
@@ -657,7 +673,30 @@ func (db *DetailBrowser) HandleKey(ev *tcell.EventKey) bool {
 		db.tooltip = nil
 		return true
 	}
+	if !db.grid.OverlayActive() {
+		r := db.grid.Bounds()
+		if r.W <= 0 || r.H <= 3 {
+			if !db.grid.ParentRowAt(r.X, r.Y+1) {
+				return false
+			}
+			db.focusParentKeepingCursor()
+			if ev.Key() != tcell.KeyEnter || ev.Modifiers() != tcell.ModNone {
+				return false
+			}
+		}
+	}
 	return db.handleGridKey(ev)
+}
+
+func (db *DetailBrowser) focusParentKeepingCursor() {
+	if db.grid.SelectedRow() < 0 {
+		return
+	}
+	// Focus parent chrome without moving the remembered data cursor.
+	row, col := db.grid.CursorCell()
+	db.grid.SetSelectedRow(0)
+	db.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	db.grid.SetCursorCell(row, col)
 }
 
 func (db *DetailBrowser) handleGridKey(ev *tcell.EventKey) bool {

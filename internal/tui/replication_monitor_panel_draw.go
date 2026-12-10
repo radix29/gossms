@@ -89,6 +89,11 @@ func (p *ReplicationMonitorPanel) toggleErrorsOnly() {
 
 // Draw renders the panel (Panel interface).
 func (p *ReplicationMonitorPanel) Draw(s tcell.Screen) {
+	p.DrawContent(s)
+	p.DrawOverlay(s)
+}
+
+func (p *ReplicationMonitorPanel) DrawContent(s tcell.Screen) {
 	p.refreshToolLabels()
 	p.layoutTools()
 	h := connectionHeader(p.app, p.conn)
@@ -102,9 +107,12 @@ func (p *ReplicationMonitorPanel) Draw(s tcell.Screen) {
 	for _, g := range grids {
 		g.Draw(s)
 	}
+}
+
+func (p *ReplicationMonitorPanel) DrawOverlay(s tcell.Screen) {
 	// Last, over every grid: a cell's menu or value popup draws outside its grid, and
 	// undrawn it still eats every key until Escape.
-	for _, g := range grids {
+	for _, g := range p.grids() {
 		g.DrawOverlay(s)
 	}
 }

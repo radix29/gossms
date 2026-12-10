@@ -16,11 +16,15 @@ import (
 
 // Draw renders the title bar, editor, splitter, results tab bar, and grid.
 func (p *QueryPanel) Draw(s tcell.Screen) {
+	p.DrawContent(s)
+	p.DrawOverlay(s)
+}
+
+func (p *QueryPanel) DrawContent(s tcell.Screen) {
 	layout.DrawTitleBar(s, p.rect, p.connInfoText(), p.editorHasFocus(), "")
 
 	p.editor.Draw(s)
 	if !p.resultsShown {
-		p.editor.DrawOverlay(s)
 		return
 	}
 	p.splitter.Focus(p.resultsHasFocus())
@@ -34,14 +38,23 @@ func (p *QueryPanel) Draw(s tcell.Screen) {
 	case p.planTabActive():
 		p.planView.Draw(s)
 		p.drawResultsStatus(s)
-		p.planView.DrawOverlay(s)
 	case p.textTabActive():
 		p.resultsText.Draw(s)
 		p.drawResultsStatus(s)
 	default:
 		p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 		p.results.Draw(s)
-		p.results.DrawOverlay(s)
+	}
+}
+
+func (p *QueryPanel) DrawOverlay(s tcell.Screen) {
+	if p.resultsShown {
+		switch {
+		case p.planTabActive():
+			p.planView.DrawOverlay(s)
+		case !p.onMessagesTab() && !p.textTabActive():
+			p.results.DrawOverlay(s)
+		}
 	}
 	// Drawn last, after the results grid's own overlay; see the "overlays drawn last"
 	// rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.

@@ -402,7 +402,7 @@ which owns them; the entries here say how goSSMS applies them.
 - **One line between frames, never two or three.** Object Explorer and the
   panels share the splitter bar as one border (`newVerticalSplitter`,
   tuikit `Splitter.SetJoinedFrames`), drawn after both frames so it joins
-  their lines (┬ ┴ ├ ┤ ┼); the explorer's scrollbar is inset
+  their lines (┬ ┴ ├ ┤ ┼), but before floating panel overlays; the explorer's scrollbar is inset
   (`TreeView.SetInsetScrollbar`) because a press on the bar is a resize. A
   grid flush against the panel frame calls `SetFrameEdges` for each side
   that touches it, so neither a column bar nor a │ scrollbar track doubles
@@ -486,7 +486,13 @@ which owns them; the entries here say how goSSMS applies them.
 - **A panel drawing a `DataGrid` also calls `grid.DrawOverlay(s)` after every
   grid** — the cell menu and value popup draw outside the grid rect. Without it
   the menu opens invisibly and swallows keys until Escape (shipped in Query
-  Store).
+  Store). Such panels implement `layout.LayeredPanel`: `DrawContent` draws
+  only content, `DrawOverlay` draws the floating children, and the standalone
+  `Draw` calls both. Nested Details uses the same phases for its child.
+  `App.draw` draws panel content, joins the workspace splitter, then draws
+  panel overlays (with the panel combo above them), before application menus.
+  Never repaint a popup to repair frame damage: Show Value dims its backdrop,
+  so a second overlay draw darkens it twice.
 - **A flattened cell is a rendering; "Show Value" gets the original.**
   `queryStoreOneLine` joins lines for the grid, and `OnShowValue` opens a
   *runnable* panel — a flattened `-- comment` swallows the rest of the query.

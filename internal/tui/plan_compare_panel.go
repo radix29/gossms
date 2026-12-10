@@ -463,11 +463,19 @@ func (p *PlanComparePanel) layoutChildren() {
 
 // Draw renders the title bar and both grids.
 func (p *PlanComparePanel) Draw(s tcell.Screen) {
+	p.DrawContent(s)
+	p.DrawOverlay(s)
+}
+
+func (p *PlanComparePanel) DrawContent(s tcell.Screen) {
 	layout.DrawTitleBar(s, p.rect, p.title, p.active, "")
 	p.drawPickers(s)
 	p.split.Draw(s)
 	p.props.Draw(s)
 	p.ops.Draw(s)
+}
+
+func (p *PlanComparePanel) DrawOverlay(s tcell.Screen) {
 	// Last, over both grids: a cell's context menu or value popup is drawn outside
 	// the grid's own rect, and without this a right-click's menu is invisible while
 	// still eating every key until Escape.
