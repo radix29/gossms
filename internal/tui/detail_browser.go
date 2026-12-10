@@ -182,6 +182,9 @@ func (db *DetailBrowser) SetBounds(x, y, w, h int) {
 // own, so selected rows draw as a selection rather than in the alternating-row
 // grey an inactive grid falls back to — the selection is what Delete acts on.
 func (db *DetailBrowser) SetActive(v bool) {
+	if p := db.objectPane; p != nil && p.app != nil && p.app.panels != nil && p.app.panels.ActivePanel() == db {
+		v = v && p.app.focus == focusOnPanels
+	}
 	db.active = v
 	db.grid.Focus(v)
 	if db.objectPane != nil {

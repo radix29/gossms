@@ -21,10 +21,10 @@ func (f appFocus) String() string {
 }
 
 func (a *App) focusExplorer() {
-	a.showExplorer()
 	a.focus = focusOnExplorer
 	a.explorer.Focus(true)
 	a.syncActivePanelFocus()
+	a.showExplorer()
 }
 
 // showExplorer un-hides Object Explorer without moving focus: a connect
