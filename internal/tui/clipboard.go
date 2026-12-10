@@ -100,7 +100,7 @@ func (a *App) activeClipboardTarget() clipboardTarget {
 		// The Always On dashboard is two grids and nothing else, so whichever has the
 		// keyboard is the target; copySelection's DataGrid branch then copies the cell
 		// under the cursor even with no viewer open.
-		return p.grid()
+		return gridClipboardTarget(p.grid())
 	case core.ClipboardHost:
 		// A panel names its focused copyable widget, or an explicit nil: the Log
 		// Viewer's filter box, Plan and Live Plan's PlanView, the focused grid of

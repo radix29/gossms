@@ -66,15 +66,15 @@ func TestExplorerMCConnectorToggleVersusText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st := mcMouseTree(t, theme, 40, 30)
 			oe := st.a.explorer
-			// Rows: root y=1, Databases 2, Security 3 (depth 1: connector x 1..3, text from 4).
-			if !press(oe, 4, 3) || oe.Selected() != st.security || !st.security.Expanded {
+			// Rows: root y=1, Databases 2, Security 3 (depth 1: connector x 2..4, text from 5).
+			if !press(oe, 5, 3) || oe.Selected() != st.security || !st.security.Expanded {
 				t.Fatalf("text press must only select Security (expanded=%v)", st.security.Expanded)
 			}
-			release(oe, 4, 3)
+			release(oe, 5, 3)
 			if len(st.selects) != 1 {
 				t.Fatalf("selects = %d, want 1", len(st.selects))
 			}
-			for _, x := range []int{1, 3} { // first and last connector column
+			for _, x := range []int{2, 4} { // first and last connector column
 				if !press(oe, x, 3) || st.security.Expanded {
 					t.Fatalf("connector x=%d must collapse Security", x)
 				}
@@ -141,8 +141,8 @@ func TestExplorerMCScrolledRowsAndContextAnchor(t *testing.T) {
 			var gx, gy int
 			oe.view.OnRightClick = func(id controls.TreeNodeID, x, y int) { gotID, gx, gy = id, x, y }
 			// Bottom of a 4-row window over 7 rows is rows 3..6: logins, alice, bob, carol.
-			press(oe, 7, 1) // logins' own row at the top: depth 2, connector x 4..6, text from 7
-			release(oe, 7, 1)
+			press(oe, 8, 1) // logins' own row at the top: depth 2, connector x 5..7, text from 8
+			release(oe, 8, 1)
 			if oe.Selected() != st.logins {
 				t.Fatalf("scrolled press selected %v, want Logins", oe.Selected().label)
 			}
@@ -153,8 +153,8 @@ func TestExplorerMCScrolledRowsAndContextAnchor(t *testing.T) {
 				t.Fatalf("right click reported %v at %d,%d, selected %v", oe.nodeByID(gotID), gx, gy, oe.Selected().label)
 			}
 			x, y, ok := oe.SelectionAnchor()
-			if !ok || x != 7 || y != 2 {
-				t.Fatalf("anchor = %d,%d,%v, want 7,2 (alice depth 3: connector at column 7)", x, y, ok)
+			if !ok || x != 8 || y != 2 {
+				t.Fatalf("anchor = %d,%d,%v, want 8,2 (alice depth 3: connector at column 8)", x, y, ok)
 			}
 		})
 	}
@@ -168,19 +168,19 @@ func TestExplorerMCHorizontalScrollConnectorHit(t *testing.T) {
 			st := mcMouseTree(t, theme, 8, 30) // narrow enough that content scrolls by a full wheel step
 			oe := st.a.explorer
 			oe.HandleMouse(tcell.NewEventMouse(5, 4, tcell.WheelRight, tcell.ModNone)) // scrollX = 4
-			// Logins (y=4) is depth 2: virtual connector 3..5 -> screen 0..2, text from screen 3.
-			press(oe, 3, 4)
-			release(oe, 3, 4)
+			// Logins (y=4) is depth 2: virtual connector 3..5 -> screen 1..3, text from screen 4.
+			press(oe, 4, 4)
+			release(oe, 4, 4)
 			if oe.Selected() != st.logins || !st.logins.Expanded {
 				t.Fatal("text press under scrollX must only select Logins")
 			}
-			press(oe, 2, 4)
-			release(oe, 2, 4)
+			press(oe, 3, 4)
+			release(oe, 3, 4)
 			if st.logins.Expanded {
 				t.Fatal("connector press under scrollX did not collapse Logins")
 			}
-			if x, y, ok := oe.SelectionAnchor(); !ok || x != 1 || y != 4 {
-				t.Fatalf("anchor under scrollX = %d,%d,%v, want 1,4", x, y, ok)
+			if x, y, ok := oe.SelectionAnchor(); !ok || x != 2 || y != 4 {
+				t.Fatalf("anchor under scrollX = %d,%d,%v, want 2,4", x, y, ok)
 			}
 		})
 	}

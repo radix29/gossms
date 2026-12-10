@@ -115,6 +115,38 @@ func TestReloadCancelsReplacedNodesLoad(t *testing.T) {
 	}
 }
 
+func TestReloadCollapsedFolderRejectsInFlightChildren(t *testing.T) {
+	for _, clear := range []bool{false, true} {
+		t.Run(map[bool]string{false: "apply", true: "clear"}[clear], func(t *testing.T) {
+			st := newReloadTree(t)
+			if clear {
+				st.logins.data.Filter = nameFilter("ali")
+			}
+			ctx, seq := st.logins.load.BeginTimeout(context.Background(), time.Minute)
+			st.logins.Expanded = false
+			filter := nameFilter("ali")
+			if clear {
+				filter = nil
+			}
+
+			st.a.applyNodeFilter(st.logins, filter)
+			// Deliver an old read through loadChildren's completion guard.
+			if st.logins.load.Done(seq) {
+				st.a.explorer.SetChildren(st.logins, st.freshLogins())
+			}
+			if ctx.Err() != context.Canceled {
+				t.Errorf("obsolete read context = %v, want canceled", ctx.Err())
+			}
+			if st.logins.Loaded || len(st.logins.Children) != 0 {
+				t.Fatal("an obsolete read repopulated the collapsed folder")
+			}
+			if st.logins.data.Filter != filter {
+				t.Fatal("reload lost the requested filter")
+			}
+		})
+	}
+}
+
 // Until the reload lands the replaced rows are still drawn, and the user can
 // still select and act on them: they stay in byID until the rebuild that takes
 // them off the screen.

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,13 +13,16 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 	a := newTestApp()
 	a.menuBar = controls.NewMenuBar()
-	d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+	d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
 	a.panels.AddPanel(d)
+	a.panels.SetBounds(0, 0, 100, 24)
 	a.focusExplorer()
 	for range 3 {
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
@@ -41,17 +46,221 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 		{"advanced", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d.focusBottom = true
-			a.focusPanels()
-			a.handleKey(tc.key)
-			if a.focus != focusOnPanels || d.focusBottom {
-				t.Fatal("Shift+Tab did not return to the top Always On grid")
+			a.panels.SetBounds(0, 0, 100, 24)
+			a.focusExplorer()
+			for range 3 {
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || !d.focusBottom {
+					t.Fatal("Shift+Tab did not enter the bottom Always On grid from Explorer")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || d.focusBottom {
+					t.Fatal("Shift+Tab did not return to the top Always On grid")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnExplorer {
+					t.Fatal("Shift+Tab did not return from Always On to Explorer")
+				}
 			}
-			a.handleKey(tc.key)
-			if a.focus != focusOnExplorer {
-				t.Fatal("Shift+Tab did not return from Always On to Explorer")
+			for _, height := range []int{6, 12, 13, 14} {
+				a.panels.SetBounds(0, 0, 100, height)
+				d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+				d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+				d.focusBottom = true
+				a.focusExplorer()
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || d.focusBottom {
+					t.Fatal("Shift+Tab did not skip the bottom Always On grid without visible data rows")
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+				wantRow := 1
+				if height == 6 {
+					wantRow = 0
+				}
+				if d.topGrid.SelectedRow() != wantRow || d.bottomGrid.SelectedRow() != 0 {
+					t.Fatal("Down did not navigate the top grid after compact reverse entry")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnExplorer {
+					t.Fatal("Shift+Tab did not return from Always On to Explorer")
+				}
 			}
 		})
+	}
+}
+
+func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  *tcell.EventKey
+	}{
+		{"forward", tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone)},
+		{"legacy-reverse", tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone)},
+		{"advanced-reverse", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, bounds := range []struct {
+				height     int
+				wantBottom bool
+			}{{8, false}, {12, false}, {13, false}, {14, false}, {15, true}, {24, true}} {
+				t.Run(fmt.Sprint(bounds.height), func(t *testing.T) {
+					a := newTestApp()
+					a.menuBar = controls.NewMenuBar()
+					a.explorerSplit = newVerticalSplitter()
+					a.explorerSplit.SetCollapsed(layout.CollapseFirst)
+					d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+					a.panels.AddPanel(d)
+					a.panels.SetBounds(0, 0, 100, bounds.height)
+					a.focusPanels()
+					for range 3 {
+						a.handleKey(tc.key)
+						if a.focus != focusOnPanels || d.focusBottom != bounds.wantBottom {
+							t.Fatal("Tab did not select the next visible Always On grid")
+						}
+						a.handleKey(tc.key)
+						if a.focus != focusOnPanels || d.focusBottom {
+							t.Fatal("Tab did not wrap from the bottom to the top Always On grid")
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestAGDashboardResizeKeepsFocusOnVisibleGrid(t *testing.T) {
+	for _, tc := range []struct {
+		height     int
+		wantBottom bool
+	}{{7, false}, {8, false}, {11, false}, {12, false}, {13, false}, {14, true}} {
+		t.Run(fmt.Sprint(tc.height), func(t *testing.T) {
+			d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.SetBounds(0, 0, 100, 24)
+			d.focusBottom = true
+			d.SetBounds(0, 0, 100, tc.height)
+			if d.focusBottom != tc.wantBottom {
+				t.Fatal("resizing did not preserve focus on a grid with visible data rows")
+			}
+			d.SetBounds(0, 0, 100, 24)
+			if d.focusBottom != tc.wantBottom {
+				t.Fatal("growing the dashboard moved focus away from the visible grid")
+			}
+		})
+	}
+}
+
+func TestAGDashboardWithoutDataSpaceHasNoDataTarget(t *testing.T) {
+	for _, height := range []int{0, 6, 7} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			a := newClipboardTestApp()
+			a.menuBar = controls.NewMenuBar()
+			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.topGrid.SetData([]string{"Name"}, [][]string{{"one"}, {"two"}})
+			d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+			d.snap = agSnapshot{allGroup: true, groups: []agGroupRollup{
+				{group: &gosmo.AvailabilityGroup{Name: "one"}},
+				{group: &gosmo.AvailabilityGroup{Name: "two"}},
+			}}
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 100, height+1)
+			a.focusPanels()
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
+			if d.topGrid.SelectedRow() != 0 || d.bottomGrid.SelectedRow() != 0 {
+				t.Fatal("keys changed a hidden grid's remembered selection")
+			}
+			if a.activeClipboardTarget() != nil {
+				t.Fatal("Copy resolved to hidden grid data")
+			}
+			if d.selectedGroup() != "" {
+				t.Fatal("Enter could resolve an invisible group")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if a.panels.ActivePanel() != d {
+				t.Fatal("Enter opened an invisible group")
+			}
+			a.panels.SetBounds(0, 0, 100, 25)
+			if a.activeClipboardTarget() != clipboardTarget(d.topGrid) {
+				t.Fatal("growing did not restore the visible grid target")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			if d.topGrid.SelectedRow() != 1 {
+				t.Fatal("growing did not restore data navigation")
+			}
+		})
+	}
+}
+
+func TestAGDashboardChromePressDoesNotBecomeGridPress(t *testing.T) {
+	for _, area := range []string{"header", "top bar", "bottom bar", "hint"} {
+		t.Run(area, func(t *testing.T) {
+			a := newTestApp()
+			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+			d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 100, 25)
+			y := map[string]int{
+				"header": d.rect.Y, "top bar": d.topRect.Y - 1,
+				"bottom bar": d.bottomRect.Y - 1, "hint": d.rect.Bottom() - 1,
+			}[area]
+			a.panels.HandleMouse(tcell.NewEventMouse(2, y, tcell.Button1, 0))
+			x, y := d.bottomRect.X+2, d.bottomRect.Y+3
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			if d.focusBottom || d.topGrid.SelectedRow() != 0 || d.bottomGrid.SelectedRow() != 0 {
+				t.Fatal("held chrome press became a fresh grid press")
+			}
+			a.panels.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			a.panels.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if !d.focusBottom || d.bottomGrid.SelectedRow() != 1 {
+				t.Fatal("release did not restore fresh grid input")
+			}
+		})
+	}
+}
+
+func TestAGDashboardMouseFocusSkipsGridsWithoutDataSpace(t *testing.T) {
+	for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.WheelUp} {
+		for _, hidden := range []bool{false, true} {
+			for _, height := range []int{13, 14} {
+				t.Run(fmt.Sprintf("%d/hidden=%t/height=%d", button, hidden, height), func(t *testing.T) {
+					a := newClipboardTestApp()
+					a.menuBar = controls.NewMenuBar()
+					a.explorerSplit = newVerticalSplitter()
+					if hidden {
+						a.explorerSplit.SetCollapsed(layout.CollapseFirst)
+					}
+					d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+					d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+					d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+					a.panels.AddPanel(d)
+					a.panels.SetBounds(0, 0, 100, height+1)
+					a.focusPanels()
+					x, y := d.bottomRect.X+2, d.bottomRect.Y+1
+					d.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
+					d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+					a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+					target := d.topGrid
+					if height == 14 {
+						target = d.bottomGrid
+					}
+					if target.SelectedRow() != 1 {
+						t.Fatal("Down did not reach the grid with visible data")
+					}
+					other := d.bottomGrid
+					if target == d.bottomGrid {
+						other = d.topGrid
+					}
+					if other.SelectedRow() != 0 {
+						t.Fatal("mouse input redirected navigation to the wrong grid")
+					}
+					if a.activeClipboardTarget() != clipboardTarget(target) {
+						t.Fatal("Copy did not retain the visible keyboard target")
+					}
+				})
+			}
+		}
 	}
 }
 
@@ -394,6 +603,82 @@ func TestAllGroupsViewSwapsBothGridsContents(t *testing.T) {
 	}
 }
 
+func TestAllGroupsReadFailuresAreNotHealthyEmptyResults(t *testing.T) {
+	for _, failure := range []string{"replicas", "databases", "both", "group", "empty"} {
+		t.Run(failure, func(t *testing.T) {
+			one, healthy, list := agGroupResponse(), agGroupResponse(), agGroupResponse()
+			one.arg = agFixtureName
+			healthy.arg = "Healthy"
+			healthy.rows[0][0], healthy.rows[0][1] = "ag-0002", "Healthy"
+			list.rows = append(list.rows, healthy.rows[0])
+			if failure == "group" {
+				list.rows[0][15] = "" // A failed lookup must be visible even with no known primary.
+			}
+			base := []fakeResponse{one, healthy, list, agReplicasResponse(), agDatabasesResponse()}
+			sc, inst := newGConn(t, base...)
+			a := newTestApp()
+			d := &AGDashboard{app: a, conn: sc, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			a.panels.AddPanel(d)
+			a.panels.SetBounds(0, 0, 180, 30)
+			read := func() {
+				t.Helper()
+				snap, err := d.readAllGroups(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.apply(snap, nil)
+			}
+			read()
+			if len(d.snap.groups) != 2 || len(d.bottomRows) != 6 || d.snap.groups[0].issues() != "" {
+				t.Fatal("initial complete reading was not healthy")
+			}
+			refused := errors.New("detail read denied")
+			var overrides []fakeResponse
+			if failure == "replicas" || failure == "both" || failure == "empty" {
+				r := agReplicasResponse()
+				r.arg, r.err, r.rows = "ag-0001", refused, nil
+				if failure == "empty" {
+					r.err = nil
+				}
+				overrides = append(overrides, r)
+			}
+			if failure == "databases" || failure == "both" || failure == "empty" {
+				r := agDatabasesResponse()
+				r.arg, r.err, r.rows = "ag-0001", refused, nil
+				if failure == "empty" {
+					r.err = nil
+				}
+				overrides = append(overrides, r)
+			}
+			if failure == "group" {
+				overrides = append(overrides, fakeResponse{match: one.match, arg: agFixtureName, err: refused})
+			}
+			inst.Rescript(append(overrides, base...))
+			read()
+			issue := d.topRows[0][6]
+			screen := tuikittest.NewScreen(180, 32)
+			d.Draw(screen)
+			if failure == "empty" {
+				if issue != "" || !strings.Contains(screen.Snapshot(), "all healthy") {
+					t.Fatal("successful empty data was reported as a failure")
+				}
+			} else if !strings.HasPrefix(issue, "Partial") || !strings.Contains(issue, refused.Error()) ||
+				strings.Contains(screen.Snapshot(), "all healthy") {
+				t.Fatalf("failed read was not surfaced as partial data: %q", issue)
+			}
+			if len(d.snap.groups[1].replicas) != 3 || len(d.snap.groups[1].dbs) != 3 ||
+				d.snap.groups[1].issues() != "" {
+				t.Fatal("one failed group discarded another group's useful data")
+			}
+			inst.Rescript(base)
+			read()
+			if d.topRows[0][6] != "" || len(d.bottomRows) != 6 {
+				t.Fatal("successful refresh did not recover from the partial reading")
+			}
+		})
+	}
+}
+
 func TestGroupRollupIssuesLeadsWithAnUnreachablePrimary(t *testing.T) {
 	// An unreachable primary replaces the other issues rather than joining
 	// them.
@@ -518,6 +803,44 @@ func TestAGDashboardDragFollowsTheGridThatClaimedThePress(t *testing.T) {
 	}
 	if d.topGrid.SelectedRow() != 2 {
 		t.Errorf("SelectedRow() = %d after clicking the third row, want 2", d.topGrid.SelectedRow())
+	}
+}
+
+func TestAGDashboardRefreshWaitsForMouseRelease(t *testing.T) {
+	d := hostedTestAGDashboard(t)
+	d.apply(agTestSnapshot(), nil)
+	top := d.topGrid.Bounds()
+	width := d.topGrid.ColumnWidth(0)
+	separator := top.X + width - 1
+	d.HandleMouse(tcell.NewEventMouse(separator, top.Y, tcell.Button1, 0))
+	smaller := agTestSnapshot()
+	smaller.replicas = smaller.replicas[:3]
+	d.apply(smaller, nil)
+	if len(d.topRows) != 4 || d.deferred == nil {
+		t.Fatal("refresh replaced data during an owned grid gesture")
+	}
+	d.HandleMouse(tcell.NewEventMouse(separator+4, top.Y+3, tcell.Button1, 0))
+	if d.topGrid.SelectedRow() != 0 || d.topGrid.ColumnWidth(0) == width {
+		t.Fatal("refresh changed a held resize into a new row press")
+	}
+	empty := agTestSnapshot()
+	empty.replicas = nil
+	d.apply(empty, nil)
+	latest := agTestSnapshot()
+	latest.replicas = latest.replicas[:2]
+	d.apply(latest, nil)
+	if len(d.topRows) != 4 {
+		t.Fatal("later readings replaced the grid before release")
+	}
+	d.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if len(d.topRows) != 2 || d.deferred != nil {
+		t.Fatal("release did not install only the latest deferred reading")
+	}
+	top = d.topGrid.Bounds()
+	d.HandleMouse(tcell.NewEventMouse(top.X+2, top.Y+3, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(top.X+2, top.Y+3, tcell.ButtonNone, 0))
+	if d.topGrid.SelectedRow() != 1 {
+		t.Fatal("fresh row selection failed after the deferred refresh")
 	}
 }
 

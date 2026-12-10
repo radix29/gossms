@@ -177,8 +177,8 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			return true, false
 		case a.focus == focusOnExplorer:
 			a.focusPanels()
-			if details, ok := a.panels.ActivePanel().(*DetailBrowser); ok {
-				details.focusTabEntry(reverse)
+			if panel, ok := a.panels.ActivePanel().(interface{ focusTabEntry(bool) }); ok {
+				panel.focusTabEntry(reverse)
 			}
 			return true, false
 		}

@@ -419,6 +419,13 @@ func (a *App) restoreFilters(sc *dbconn.ServerConn, children []*explorerNode) {
 // The reload applies the filter (fetchChildren filters the loader's result),
 // and the rebuild repaints the "(filtered)" label suffix even while collapsed.
 func (a *App) applyNodeFilter(node *explorerNode, f *nodeFilter) {
+	if node == nil || node.Retired() {
+		a.setStatus("Folder changed; reopen Filter Settings")
+		return
+	}
+	if !a.requireConn(resolveConn(node)) {
+		return
+	}
 	node.data.Filter = f
 	a.rememberFilter(resolveConn(node), node.data, f)
 	a.explorer.Reload(node)

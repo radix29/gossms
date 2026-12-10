@@ -56,7 +56,7 @@ func TestExplorerMCLoadingRowSurvivesDisplayChangeBeforeDelivery(t *testing.T) {
 			}
 			if name == "error" {
 				x, y, found := s.Find("boom")
-				if !found || x != 1+2*3 || s.RuneAt(1+3, y) != '└' {
+				if !found || x != 2+2*3 || s.RuneAt(2+3, y) != '└' {
 					t.Fatalf("error child not drawn as connected child (x=%d)\n%s", x, s.Snapshot())
 				}
 			}

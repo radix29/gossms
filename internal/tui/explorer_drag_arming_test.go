@@ -159,6 +159,16 @@ func TestNodeRowPressArmsNodeDrag(t *testing.T) {
 	a.handleMouse(tcell.NewEventMouse(dragTestLabelX, y, tcell.ButtonNone, tcell.ModNone))
 }
 
+func TestNodeRowPaddingPressArmsNodeDrag(t *testing.T) {
+	a := newDragTestApp(t, 5)
+	y := draggableChildRow(t, a)
+	a.handleMouse(tcell.NewEventMouse(1, y, tcell.Button1, tcell.ModNone))
+	if draggedNode(a) == nil || draggedNode(a) != a.explorer.NodeAt(1, y) {
+		t.Fatal("press on row padding did not arm that node's drag")
+	}
+	a.handleMouse(tcell.NewEventMouse(1, y, tcell.ButtonNone, tcell.ModNone))
+}
+
 // Arming is not starting: a press held still, or nudged less than
 // the drag threshold, must not start the drag (no ghost, nothing dropped).
 // It used to start on the press itself, so every held click on a node showed

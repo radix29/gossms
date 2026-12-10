@@ -81,10 +81,9 @@ type AGDashboard struct {
 	// the bottom one.
 	dragZone core.Gesture[agDragZone]
 
-	// deferred holds a reading that arrived while a grid's cell menu or value
-	// popup was open: applying it would rebuild the grid under the overlay and
-	// close it (ui-rules: a timer-driven refresh skips while one is open).
-	// Installed once the overlay closes.
+	// deferred holds a reading that arrived during a grid gesture or overlay:
+	// rebuilding would cancel its owner and turn held motion into a fresh press,
+	// or close the overlay. Installed once both input owners have finished.
 	deferred *agReading
 
 	// snap is the last reading, err the last refresh failure. A failed refresh
@@ -135,12 +134,13 @@ type agReading struct {
 	err  error
 }
 
-// agDragZone names the grid owning the current mouse gesture.
+// agDragZone names the region owning the current mouse gesture.
 type agDragZone int
 
 const (
 	agZoneTop agDragZone = iota
 	agZoneBottom
+	agZoneChrome
 )
 
 // ok reports whether the snapshot holds a reading.
@@ -271,7 +271,7 @@ func (d *AGDashboard) apply(snap agSnapshot, err error) {
 	if !d.app.panelHosted(d) {
 		return // closed while the read was in flight
 	}
-	if d.overlayGrid() != nil {
+	if _, held := d.dragZone.Owner(); held || d.overlayGrid() != nil {
 		d.deferred = &agReading{snap, err}
 		return
 	}
@@ -506,9 +506,23 @@ func agDuration(d time.Duration, known bool) string {
 
 // -- input ---------------------------------------------------------------------
 
+func agGridHasDataSpace(r core.Rect) bool {
+	return r.W > 0 && r.H > agGridChrome
+}
+
+func (d *AGDashboard) focusTabEntry(reverse bool) {
+	d.focusBottom = reverse && agGridHasDataSpace(d.bottomRect)
+}
+
 func (d *AGDashboard) grid() *controls.DataGrid {
 	if d.focusBottom {
+		if !agGridHasDataSpace(d.bottomRect) {
+			return nil
+		}
 		return d.bottomGrid
+	}
+	if !agGridHasDataSpace(d.topRect) {
+		return nil
 	}
 	return d.topGrid
 }
@@ -523,8 +537,8 @@ func (d *AGDashboard) overlayGrid() *controls.DataGrid {
 // OverlayActive implements layout.OverlayPanel.
 func (d *AGDashboard) OverlayActive() bool { return d.overlayGrid() != nil }
 
-// overlayRouted hands ev's outcome back after an overlay took it, installing
-// a reading deferred while it was open once it has closed.
+// overlayRouted hands an event's outcome back, installing a deferred reading
+// once its overlay and grid gesture have finished.
 func (d *AGDashboard) overlayRouted(handled bool) bool {
 	if d.deferred != nil && d.overlayGrid() == nil {
 		r := d.deferred
@@ -554,13 +568,13 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 		}
 	case tcell.KeyTab, tcell.KeyBacktab:
 		if ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0 {
-			if d.focusBottom {
-				d.focusBottom = false
+			if d.focusBottom || d.app.explorerHidden() {
+				d.focusTabEntry(!d.focusBottom)
 				return true
 			}
 			return false
 		}
-		d.focusBottom = !d.focusBottom
+		d.focusTabEntry(!d.focusBottom)
 		return d.focusBottom
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
@@ -577,7 +591,10 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 			return d.setRate(int(d.rateIdx.Load()) + 1)
 		}
 	}
-	return d.grid().HandleKey(ev)
+	if g := d.grid(); g != nil {
+		return g.HandleKey(ev)
+	}
+	return false
 }
 
 // forceRefresh requests an immediate reading, non-blocking.
@@ -598,17 +615,21 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 		d.topGrid.HandleMouse(ev)
 		d.bottomGrid.HandleMouse(ev)
 		d.dragZone.Release()
-		return false
+		return d.overlayRouted(false)
 	}
 	if g := d.overlayGrid(); g != nil {
 		return d.overlayRouted(g.HandleMouse(ev))
 	}
 	// The owning grid takes every button mid-gesture, the wheel included.
 	if zone, held := d.dragZone.Owner(); held {
-		if zone == agZoneTop {
+		switch zone {
+		case agZoneTop:
 			return d.topGrid.HandleMouse(ev)
+		case agZoneBottom:
+			return d.bottomGrid.HandleMouse(ev)
+		default:
+			return true
 		}
-		return d.bottomGrid.HandleMouse(ev)
 	}
 	x, y := ev.Position()
 	switch {
@@ -617,9 +638,12 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 		d.dragZone.Arm(ev, agZoneTop)
 		return d.topGrid.HandleMouse(ev)
 	case d.bottomRect.Contains(x, y):
-		d.focusBottom = true
+		d.focusTabEntry(true)
 		d.dragZone.Arm(ev, agZoneBottom)
 		return d.bottomGrid.HandleMouse(ev)
+	}
+	if d.rect.Contains(x, y) {
+		d.dragZone.Arm(ev, agZoneChrome)
 	}
 	return false
 }

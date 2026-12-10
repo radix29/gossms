@@ -34,6 +34,9 @@ type explorerNode struct {
 	// result arriving after a newer fetch started drops itself, and the superseded
 	// fetch is cancelled outright. See latest.
 	load latest
+	// stateLoad is independent: refreshing an in-place label must not cancel
+	// the same node's children read, or accept an older state afterward.
+	stateLoad latest
 	// detailsStale marks a table-child folder a write invalidated without
 	// reloading the tree; the next Details drill reloads it first.
 	detailsStale bool
@@ -89,6 +92,8 @@ type ObjectExplorer struct {
 func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe := &ObjectExplorer{app: app, view: controls.NewTreeView()}
 	oe.view.SetHideInactiveSelection(true)
+	oe.view.SetContentLeftPadding(1)
+	oe.view.SetRootContentLeftPadding(0)
 	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
 	oe.tree.Row = oe.row
@@ -104,11 +109,13 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 	// the tree rebuild. Release cancels again: a stale row could start a load.
 	oe.tree.OnRetire = func(n *explorerNode) {
 		n.load.Abandon()
+		n.stateLoad.Abandon()
 		oe.app.detailBrowser.Forget([]*explorerNode{n})
 	}
 	oe.tree.OnRelease = func(ns []*explorerNode) {
 		for _, n := range ns {
 			n.load.Abandon()
+			n.stateLoad.Abandon()
 		}
 		oe.app.detailBrowser.Forget(ns)
 	}
@@ -411,6 +418,8 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 		oe.app.refreshDatabaseMailLabel(sc)
 	}
 	n.flat = nil
+	// A collapsed reload starts no replacement fetch to supersede the old one.
+	n.load.Abandon()
 	oe.tree.Reload(n)
 	oe.app.detailBrowser.Invalidate(oe.app, n)
 }
@@ -649,6 +658,7 @@ func (oe *ObjectExplorer) handleActivate(id controls.TreeNodeID) bool {
 }
 
 func (oe *ObjectExplorer) handleSelect(n *explorerNode) {
+	oe.app.schemaMoveRun.Abandon()
 	oe.follow = nil // the user moved on; the selection is no longer the write's
 	oe.drill = nil
 	oe.app.onNodeSelected(n)

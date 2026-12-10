@@ -69,13 +69,54 @@ func TestDecryptEmptyString(t *testing.T) {
 
 func TestDecryptGarbageReturnsEmpty(t *testing.T) {
 	key := make([]byte, 32)
-	cases := []string{"not base64!!", "aGVsbG8=", "AAAA", aadPrefix + "not base64!!", aadPrefix + "AAAA"}
+	cases := []string{
+		"not base64!!", "aGVsbG8=", "AAAA", aadPrefix + "not base64!!", aadPrefix + "AAAA",
+		aadPrefix, aadPrefixV3, aadPrefixV2,
+	}
 	for _, garbage := range cases {
 		got, ok := decryptPassword(key, testConn(garbage))
 		if ok || got != "" {
 			t.Errorf("decryptPassword(key, %q) = (%q, %v), want (\"\", false) — garbage should fail closed and report it",
 				garbage, got, ok)
 		}
+	}
+}
+
+func TestPrefixOnlyPasswordsRemainUnreadableOnSave(t *testing.T) {
+	for _, prefix := range []string{aadPrefix, aadPrefixV3, aadPrefixV2} {
+		t.Run(prefix, func(t *testing.T) {
+			cfgDir := scratchConfigDir(t)
+			if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			c := testConn(prefix)
+			c.RememberPassword = true
+			data, err := json.Marshal(&Config{Connections: []Connection{c}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(cfgDir, "config.json")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := Load()
+			if len(cfg.Connections) != 1 {
+				t.Fatalf("loaded %d connections, want 1", len(cfg.Connections))
+			}
+			if !cfg.Connections[0].PasswordUnreadable() {
+				t.Error("prefix-only password was not marked unreadable")
+			}
+			if cfg.NeedsReseal() {
+				t.Error("prefix-only password requested legacy resealing")
+			}
+			cfg.MaxCellLength = 77
+			if err := cfg.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if got := readStoredPassword(t, path); got != prefix {
+				t.Errorf("saved password = %q, want original %q", got, prefix)
+			}
+		})
 	}
 }
 

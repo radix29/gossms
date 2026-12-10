@@ -90,7 +90,9 @@ which owns them; the entries here say how goSSMS applies them.
   row-based hit-testing. Distinct click/Enter policies remain.
   OE's `/Name` decoration is projected in Row, never stored in explorerNode.label.
   MC profile roots use `/ Profile (server)` without an icon in every icon style;
-  child connectors remain beneath the root's `/`, not the following space.
+  roots stay at the first inner column; their child connectors start one column
+  to the right of `/`, preserving the fixed branch gutter. Below that level,
+  connectors remain beneath their parent's first content character.
   MC Symbols keeps `/` on fixed folders and glyphs on objects, including schema
   groups; Portable keeps `/` on expandable rows without icons.
 - **Read colours from `theme.Active()` (or a `theme.Style*()` call) at draw

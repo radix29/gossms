@@ -148,18 +148,17 @@ func (a *App) stateNodeOf(sc *db.ServerConn, t NodeType) *explorerNode {
 // applies it in place, so an expanded subtree stays open (reloading the
 // parent folder would collapse it). fetch never fails: a read it cannot make
 // comes back as the state the loader shows for one. A node retired while the
-// read was out is left alone.
+// read was out is left alone; a newer state read supersedes its predecessor.
 func refreshStateLabel[S stateApplier](a *App, sc *db.ServerConn, t NodeType, what string, fetch func(context.Context, *db.ServerConn) S) {
 	node := a.stateNodeOf(sc, t)
 	if node == nil {
 		return
 	}
-	a.safego(what, func() {
-		ctx, cancel := context.WithTimeout(sc.Server.Context(), childFetchTimeout)
-		defer cancel()
+	ctx, seq := node.stateLoad.BeginTimeout(sc.Server.Context(), childFetchTimeout)
+	a.safegoRepair(what, func() { node.stateLoad.Done(seq) }, func() {
 		st := fetch(ctx, sc)
 		a.postAndWake(func() {
-			if node.Retired() {
+			if !node.stateLoad.Done(seq) || node.Retired() {
 				return
 			}
 			st.applyTo(node)
@@ -220,6 +219,7 @@ func (a *App) primeDatabaseCapabilities(node *explorerNode) {
 }
 
 func (a *App) showContextMenu(node *explorerNode, x, y int) {
+	a.schemaMoveRun.Abandon()
 	a.contextMenu.Show(x, y, a.contextMenuItemsForNode(node))
 }
 
