@@ -10,11 +10,173 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
 type reviewResizeScreen struct{ *tuikittest.Screen }
+
+func TestEmbeddedPlanResizeRetainsOnlyVisibleFocusedCaret(t *testing.T) {
+	for _, hidden := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hidden=%v", hidden), func(t *testing.T) {
+			a, s := newStatusTestApp(t, 140, 32)
+			qp := NewQueryPanel(a, "Query")
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setResult(newTestResult(1, false), false)
+			plan := loadTestPlan(t)
+			plan.XML = "<!--" + strings.Repeat("x", 73) + "-->\n<ShowPlanXML/>"
+			qp.planView = qp.newPlanView()
+			qp.planView.SetPlan(plan)
+			qp.layoutChildren()
+			qp.setActiveTab(1)
+			qp.setResultsFocused(true)
+			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone))
+			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+			if hidden {
+				qp.setActiveTab(0)
+			}
+			s.SetSize(90, 32)
+			a.layoutAll()
+			if hidden {
+				qp.setResultsFocused(false)
+				qp.setActiveTab(1)
+			}
+			a.draw()
+			if hidden {
+				visible := false
+				for y := range 30 {
+					visible = visible || strings.Contains(s.Row(y), "<ShowPlanXML")
+				}
+				if !visible {
+					t.Fatal("resizing Results scrolled the hidden plan XML sideways")
+				}
+			} else if _, _, shown := s.Cursor(); !shown {
+				t.Fatal("visible focused XML stopped retaining its caret")
+			}
+		})
+	}
+}
+
+func TestSwitchingResizedReadOnlyEditorsFromExplorerPreservesViewport(t *testing.T) {
+	for _, kind := range []string{"plan", "live-plan", "definition"} {
+		for _, action := range []string{"next", "previous", "jump"} {
+			t.Run(kind+"/"+action, func(t *testing.T) {
+				a, s := newStatusTestApp(t, 140, 26)
+				var panel layout.Panel
+				marker := "<ShowPlanXML"
+				plan := loadTestPlan(t)
+				plan.XML = "<!--" + strings.Repeat("x", 73) + "-->\n<ShowPlanXML/>"
+				switch kind {
+				case "plan":
+					panel = NewPlanPanel(a, "Plan", plan)
+				case "live-plan":
+					lp := newLivePlanPanel(a, nil, 1)
+					lp.planView.SetPlan(plan)
+					panel = lp
+				case "definition":
+					d := a.newDetailBrowser()
+					t.Cleanup(d.Close)
+					d.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeStoredProcedure}})
+					d.objectPane.definition.SetText("--" + strings.Repeat("x", 78) + "\nSELECT 1\nGO")
+					panel, marker = d, "GO"
+				}
+				i := a.panels.AddPanel(panel)
+				a.jumpToPanel(i)
+				a.focusPanels()
+				if kind != "definition" {
+					panel.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone))
+				}
+				panel.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+				a.nextPanel()
+				a.focusExplorer()
+				s.SetSize(100, 26)
+				a.layoutAll()
+				switch action {
+				case "next":
+					for a.panels.ActiveIndex() != i {
+						a.nextPanel()
+					}
+				case "previous":
+					a.prevPanel()
+				case "jump":
+					a.jumpToPanel(i)
+				}
+				a.draw()
+				visible := false
+				for y := range 24 {
+					visible = visible || strings.Contains(s.Row(y), marker)
+				}
+				if a.panels.ActivePanel() != panel || a.focus != focusOnExplorer || !visible {
+					t.Fatal("unfocused read-only editor relayout hid the original left edge")
+				}
+			})
+		}
+	}
+}
+
+func TestFocusingHiddenExplorerPreservesQueryViewport(t *testing.T) {
+	a, s := newStatusTestApp(t, 120, 26)
+	qp := NewQueryPanel(a, "Query")
+	qp.editor.SetText("--" + strings.Repeat("x", 98) + "\nSELECT 1\nGO")
+	a.jumpToPanel(a.panels.AddPanel(qp))
+	a.hideExplorer()
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+	if _, col := qp.editor.ScrollPos(); col != 0 {
+		t.Fatal("control editor was not showing its left edge")
+	}
+	a.focusExplorer()
+	if a.focus != focusOnExplorer || qp.editor.Focused() || a.explorerHidden() {
+		t.Fatal("Object Explorer did not take focus and become visible")
+	}
+	if _, col := qp.editor.ScrollPos(); col != 0 {
+		t.Fatalf("focus-changing Explorer reveal scrolled query to %d", col)
+	}
+	a.draw()
+	if !strings.Contains(s.Row(qp.editor.Bounds().Y+2), "GO") {
+		t.Fatal("focusing Explorer hid the short SQL lines")
+	}
+}
+
+func TestSwitchingResizedQueryFromExplorerPreservesHorizontalViewport(t *testing.T) {
+	for _, action := range []string{"next", "previous", "jump"} {
+		t.Run(action, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 140, 26)
+			qp := NewQueryPanel(a, "Query")
+			qp.editor.SetText("--" + strings.Repeat("x", 78) + "\nSELECT 1\nGO")
+			i := a.panels.AddPanel(qp)
+			a.jumpToPanel(i)
+			a.focusPanels()
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+			a.nextPanel()
+			a.focusExplorer()
+			s.SetSize(100, 26)
+			a.layoutAll()
+			switch action {
+			case "next":
+				for a.panels.ActiveIndex() != i {
+					a.nextPanel()
+				}
+			case "previous":
+				a.prevPanel()
+			case "jump":
+				a.jumpToPanel(i)
+			}
+			if a.panels.ActivePanel() != qp || qp.editor.Focused() || a.focus != focusOnExplorer {
+				t.Fatal("tab switch changed real keyboard focus")
+			}
+			if _, col := qp.editor.ScrollPos(); col != 0 {
+				t.Fatalf("unfocused tab relayout scrolled horizontally to %d", col)
+			}
+			a.draw()
+			r := qp.editor.Bounds()
+			if !strings.Contains(s.Row(r.Y+2), "GO") {
+				t.Fatal("returning to the unfocused tab hid its short SQL lines")
+			}
+		})
+	}
+}
 
 func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
 	saved := *theme.Active()

@@ -338,6 +338,47 @@ func TestTinyTerminalRetainsPanelMenuWithoutDispatchingHiddenInput(t *testing.T)
 	}
 }
 
+func TestNarrowQueryGuttersPreserveWorkspaceSides(t *testing.T) {
+	a, s := newStatusTestApp(t, 120, 26)
+	a.cfg.MaxCellLength = 80
+	a.explorerSplit.SetRatio(0.8)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	rows := make([][]string, 40)
+	for i := range rows {
+		rows[i] = []string{"value"}
+	}
+	for _, results := range []bool{false, true} {
+		if results {
+			qp.setResult(&query.Result{Sets: []query.ResultSet{{
+				Columns: []string{"Value"}, Rows: rows,
+			}}}, false)
+		}
+		for _, wrap := range []bool{false, true} {
+			qp.editor.SetWrapMode(wrap)
+			for _, width := range []int{120, 35, 30, 20, 60} {
+				s.SetSize(width, 26)
+				a.layoutAll()
+				a.draw()
+				r := a.panels.Bounds()
+				for y := r.Y + 1; y < r.Bottom()-1; y++ {
+					for _, x := range []int{r.X, r.Right() - 1} {
+						sides := "│┤"
+						if x == r.X {
+							sides = "│├┤┼"
+						}
+						if got := s.RuneAt(x, y); !strings.ContainsRune(sides, got) {
+							t.Fatalf("results=%v wrap=%v terminal=%d: workspace side (%d,%d) = %q",
+								results, wrap, width, x, y, got)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestMinimumHeightKeepsResultsPopupVisibleAndActionable(t *testing.T) {
 	a, s := newStatusTestApp(t, 100, 30)
 	a.cfg.MaxCellLength = 80

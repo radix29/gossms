@@ -14,6 +14,7 @@ import (
 // from the same query panel. Unlike DetailBrowser it's an ordinary closable panel
 // (no Closable() override), so it gets the tab bar's [x] like a Query window.
 type PlanPanel struct {
+	app      *App
 	rect     core.Rect
 	title    string
 	planView *planview.PlanView
@@ -41,7 +42,7 @@ func NewPlanPanel(app *App, title string, plan *showplan.Plan) *PlanPanel {
 		app.openQueryWithText(sc, database, script)
 	}
 	v.SetPlan(plan)
-	pp := new(PlanPanel{title: title, planView: v})
+	pp := new(PlanPanel{app: app, title: title, planView: v})
 	v.OnContextMenu = func(x, y int) { app.showPlanContextMenu(x, y, pp) }
 	v.OnTextContextMenu = func(x, y int) { app.showClipboardMenu(v, x, y) }
 	return pp
@@ -66,8 +67,8 @@ func (pp *PlanPanel) SetBounds(x, y, w, h int) {
 
 // SetActive marks this panel focused (affects title bar colour).
 func (pp *PlanPanel) SetActive(v bool) {
-	pp.active = v
-	pp.planView.SetActive(v)
+	pp.active = v && pp.app.focus == focusOnPanels
+	pp.planView.SetActive(pp.active)
 }
 
 // Draw renders the title bar and the wrapped PlanView.

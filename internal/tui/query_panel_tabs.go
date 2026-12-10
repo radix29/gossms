@@ -149,6 +149,7 @@ func (p *QueryPanel) setActiveTab(i int) {
 		return
 	}
 	p.activeTab = i
+	p.syncFocusVisuals()
 	p.renderActiveTab()
 }
 
