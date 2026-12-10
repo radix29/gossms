@@ -111,6 +111,8 @@ open View Target Data when supported. XEvent Profiler templates use the same
 permission-gated Launch Session action as the tree. Event rows are not tree children.
 MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
 database objects and schema groups keep their names. Other themes omit the prefix.
+In MC Retro, fixed folders remain white; ordinary objects and Property/Value text
+use light gray, matching ordinary Object Explorer text. Query results are unchanged.
 MC Retro also emphasizes the names and values of key `Name` and size properties
 in orange. Other themes retain ordinary text; this is independent of selection.
 Tables, Views and Stored Procedures include their supported fixed subfolders
