@@ -34,6 +34,7 @@ func (d *AGDashboard) SetBounds(x, y, w, h int) {
 		d.bottomRect = core.Rect{X: x, Y: y + h, W: w, H: 0}
 		d.topGrid.SetBounds(d.topRect.X, d.topRect.Y, d.topRect.W, d.topRect.H)
 		d.bottomGrid.SetBounds(d.bottomRect.X, d.bottomRect.Y, d.bottomRect.W, 0)
+		d.focusTabEntry(false)
 		return
 	}
 
@@ -49,6 +50,7 @@ func (d *AGDashboard) SetBounds(x, y, w, h int) {
 
 	d.topGrid.SetBounds(d.topRect.X, d.topRect.Y, d.topRect.W, d.topRect.H)
 	d.bottomGrid.SetBounds(d.bottomRect.X, d.bottomRect.Y, d.bottomRect.W, d.bottomRect.H)
+	d.focusTabEntry(d.focusBottom)
 }
 
 func (d *AGDashboard) Draw(s tcell.Screen) {

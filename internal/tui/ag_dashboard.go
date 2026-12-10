@@ -559,12 +559,12 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		if ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0 {
 			if d.focusBottom || d.app.explorerHidden() {
-				d.focusBottom = !d.focusBottom
+				d.focusTabEntry(!d.focusBottom)
 				return true
 			}
 			return false
 		}
-		d.focusBottom = !d.focusBottom
+		d.focusTabEntry(!d.focusBottom)
 		return d.focusBottom
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {

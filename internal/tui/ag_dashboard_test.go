@@ -84,23 +84,48 @@ func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
 		{"advanced-reverse", tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, tcell.KeyTab, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := newTestApp()
-			a.menuBar = controls.NewMenuBar()
-			a.explorerSplit = newVerticalSplitter()
-			a.explorerSplit.SetCollapsed(layout.CollapseFirst)
-			d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
-			a.panels.AddPanel(d)
-			a.panels.SetBounds(0, 0, 100, 24)
-			a.focusPanels()
-			for range 3 {
-				a.handleKey(tc.key)
-				if a.focus != focusOnPanels || !d.focusBottom {
-					t.Fatal("Tab did not wrap from the top to the bottom Always On grid")
-				}
-				a.handleKey(tc.key)
-				if a.focus != focusOnPanels || d.focusBottom {
-					t.Fatal("Tab did not wrap from the bottom to the top Always On grid")
-				}
+			for _, bounds := range []struct {
+				height     int
+				wantBottom bool
+			}{{8, false}, {24, true}} {
+				t.Run(fmt.Sprint(bounds.height), func(t *testing.T) {
+					a := newTestApp()
+					a.menuBar = controls.NewMenuBar()
+					a.explorerSplit = newVerticalSplitter()
+					a.explorerSplit.SetCollapsed(layout.CollapseFirst)
+					d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+					a.panels.AddPanel(d)
+					a.panels.SetBounds(0, 0, 100, bounds.height)
+					a.focusPanels()
+					for range 3 {
+						a.handleKey(tc.key)
+						if a.focus != focusOnPanels || d.focusBottom != bounds.wantBottom {
+							t.Fatal("Tab did not select the next visible Always On grid")
+						}
+						a.handleKey(tc.key)
+						if a.focus != focusOnPanels || d.focusBottom {
+							t.Fatal("Tab did not wrap from the bottom to the top Always On grid")
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestAGDashboardResizeKeepsFocusOnVisibleGrid(t *testing.T) {
+	for _, height := range []int{7, 8} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+			d.SetBounds(0, 0, 100, 24)
+			d.focusBottom = true
+			d.SetBounds(0, 0, 100, height)
+			if d.focusBottom {
+				t.Fatal("resizing left focus on the hidden bottom grid")
+			}
+			d.SetBounds(0, 0, 100, 24)
+			if d.focusBottom {
+				t.Fatal("growing the dashboard moved focus away from the top grid")
 			}
 		})
 	}
