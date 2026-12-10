@@ -81,10 +81,9 @@ type AGDashboard struct {
 	// the bottom one.
 	dragZone core.Gesture[agDragZone]
 
-	// deferred holds a reading that arrived while a grid's cell menu or value
-	// popup was open: applying it would rebuild the grid under the overlay and
-	// close it (ui-rules: a timer-driven refresh skips while one is open).
-	// Installed once the overlay closes.
+	// deferred holds a reading that arrived during a grid gesture or overlay:
+	// rebuilding would cancel its owner and turn held motion into a fresh press,
+	// or close the overlay. Installed once both input owners have finished.
 	deferred *agReading
 
 	// snap is the last reading, err the last refresh failure. A failed refresh
@@ -272,7 +271,7 @@ func (d *AGDashboard) apply(snap agSnapshot, err error) {
 	if !d.app.panelHosted(d) {
 		return // closed while the read was in flight
 	}
-	if d.overlayGrid() != nil {
+	if _, held := d.dragZone.Owner(); held || d.overlayGrid() != nil {
 		d.deferred = &agReading{snap, err}
 		return
 	}
@@ -538,8 +537,8 @@ func (d *AGDashboard) overlayGrid() *controls.DataGrid {
 // OverlayActive implements layout.OverlayPanel.
 func (d *AGDashboard) OverlayActive() bool { return d.overlayGrid() != nil }
 
-// overlayRouted hands ev's outcome back after an overlay took it, installing
-// a reading deferred while it was open once it has closed.
+// overlayRouted hands an event's outcome back, installing a deferred reading
+// once its overlay and grid gesture have finished.
 func (d *AGDashboard) overlayRouted(handled bool) bool {
 	if d.deferred != nil && d.overlayGrid() == nil {
 		r := d.deferred
@@ -616,7 +615,7 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 		d.topGrid.HandleMouse(ev)
 		d.bottomGrid.HandleMouse(ev)
 		d.dragZone.Release()
-		return false
+		return d.overlayRouted(false)
 	}
 	if g := d.overlayGrid(); g != nil {
 		return d.overlayRouted(g.HandleMouse(ev))

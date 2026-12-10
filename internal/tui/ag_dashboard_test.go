@@ -806,6 +806,44 @@ func TestAGDashboardDragFollowsTheGridThatClaimedThePress(t *testing.T) {
 	}
 }
 
+func TestAGDashboardRefreshWaitsForMouseRelease(t *testing.T) {
+	d := hostedTestAGDashboard(t)
+	d.apply(agTestSnapshot(), nil)
+	top := d.topGrid.Bounds()
+	width := d.topGrid.ColumnWidth(0)
+	separator := top.X + width - 1
+	d.HandleMouse(tcell.NewEventMouse(separator, top.Y, tcell.Button1, 0))
+	smaller := agTestSnapshot()
+	smaller.replicas = smaller.replicas[:3]
+	d.apply(smaller, nil)
+	if len(d.topRows) != 4 || d.deferred == nil {
+		t.Fatal("refresh replaced data during an owned grid gesture")
+	}
+	d.HandleMouse(tcell.NewEventMouse(separator+4, top.Y+3, tcell.Button1, 0))
+	if d.topGrid.SelectedRow() != 0 || d.topGrid.ColumnWidth(0) == width {
+		t.Fatal("refresh changed a held resize into a new row press")
+	}
+	empty := agTestSnapshot()
+	empty.replicas = nil
+	d.apply(empty, nil)
+	latest := agTestSnapshot()
+	latest.replicas = latest.replicas[:2]
+	d.apply(latest, nil)
+	if len(d.topRows) != 4 {
+		t.Fatal("later readings replaced the grid before release")
+	}
+	d.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if len(d.topRows) != 2 || d.deferred != nil {
+		t.Fatal("release did not install only the latest deferred reading")
+	}
+	top = d.topGrid.Bounds()
+	d.HandleMouse(tcell.NewEventMouse(top.X+2, top.Y+3, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(top.X+2, top.Y+3, tcell.ButtonNone, 0))
+	if d.topGrid.SelectedRow() != 1 {
+		t.Fatal("fresh row selection failed after the deferred refresh")
+	}
+}
+
 // TestAGDashboardOpenCellMenuGetsFirstRefusal is T2: with a cell menu open,
 // Enter drilled into the group instead of choosing the menu's item, and a
 // refresh rebuilt the grid under the menu and closed it. Keys go to the open
