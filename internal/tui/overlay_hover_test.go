@@ -24,6 +24,8 @@ func TestOverlayBlocksHoverUnderneath(t *testing.T) {
 		{"context menu", func(a *App) {
 			a.contextMenu.Show(40, 10, []controls.MenuItem{{Label: "Item"}})
 		}, false},
+		{"main menu", openHoverMenuBar, false},
+		{"panel menu", func(a *App) { openHoverPanelMenu(t, a) }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newDragTestApp(t, 0)
@@ -43,6 +45,54 @@ func TestOverlayBlocksHoverUnderneath(t *testing.T) {
 			a.toolbar.DrawOverlay(s)
 			if got := s.Snapshot() != blank; got != tc.want {
 				t.Errorf("tooltip drawn = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func openHoverMenuBar(a *App) {
+	a.menuBar.SetBounds(0, 0, dragTestScreenW)
+	a.menuBar.SetMenus([]controls.Menu{{Label: "File", Items: []controls.MenuItem{{Label: "Item"}}}})
+	a.menuBar.Open()
+}
+
+func openHoverPanelMenu(t *testing.T, a *App) {
+	t.Helper()
+	d := NewDetailBrowser("Details")
+	a.detailBrowser = d
+	a.panels.SetBounds(31, 1, 69, 28)
+	a.panels.AddPanel(d)
+	d.grid.SetCellCursor(true)
+	d.grid.SetData([]string{"Value"}, [][]string{{"cell"}})
+	r := d.grid.Bounds()
+	d.grid.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2, tcell.Button2, 0))
+	if !a.panels.OverlayActive() {
+		t.Fatal("setup: Details cell menu did not open")
+	}
+}
+
+func TestOverlayBlocksExplorerTitleHint(t *testing.T) {
+	for _, owner := range []string{"none", "main menu", "panel menu"} {
+		t.Run(owner, func(t *testing.T) {
+			a := newDragTestApp(t, 0)
+			switch owner {
+			case "main menu":
+				openHoverMenuBar(a)
+			case "panel menu":
+				openHoverPanelMenu(t, a)
+			}
+			ev := tcell.NewEventMouse(23, 1, tcell.ButtonNone, 0)
+			a.explorer.HandleMouse(ev)
+			a.handleMouse(ev)
+			s := tuikittest.NewScreen(dragTestScreenW, dragTestScreenH)
+			blank := s.Snapshot()
+			a.explorer.DrawOverlay(s)
+			if got, want := s.Snapshot() != blank, owner == "none"; got != want {
+				t.Errorf("underlying OE hint drawn = %v, want %v", got, want)
+			}
+			if owner == "main menu" && !a.menuBar.OverlayActive() ||
+				owner == "panel menu" && !a.panels.OverlayActive() {
+				t.Error("release closed the owning overlay")
 			}
 		})
 	}
