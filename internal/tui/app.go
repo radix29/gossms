@@ -349,6 +349,7 @@ func (a *App) buildUI() {
 	a.explorerSplit = newVerticalSplitter()
 
 	a.panels = layout.NewPanelManager()
+	a.panels.SetFramed(true)
 	a.panels.EmptyText = "(no panels open — Ctrl+N for a new query)"
 	a.detailBrowser = a.newDetailBrowser()
 	a.panels.AddPanel(a.detailBrowser)

@@ -143,6 +143,50 @@ func TestTinyTerminalRetainsPanelMenuWithoutDispatchingHiddenInput(t *testing.T)
 	}
 }
 
+func TestMinimumHeightKeepsResultsPopupVisibleAndActionable(t *testing.T) {
+	a, s := newStatusTestApp(t, 100, 30)
+	a.cfg.MaxCellLength = 80
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	qp.setResult(&query.Result{Sets: []query.ResultSet{{
+		Columns: []string{"Value"}, Rows: [][]string{{"value"}},
+	}}}, false)
+	copied := ""
+	qp.results.OnCopyRequest = func(text string) { copied = text }
+	a.draw()
+	for y := range 30 {
+		if x := strings.Index(s.Row(y), "value"); x >= 0 {
+			a.handleMouse(tcell.NewEventMouse(core.DisplayWidth(s.Row(y)[:x]), y, tcell.Button2, 0))
+			a.handleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+			break
+		}
+	}
+	if !qp.results.OverlayActive() {
+		t.Fatal("fixture did not open the native results menu")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	s.SetSize(100, 5)
+	a.layoutAll()
+	a.draw()
+	visible := false
+	for y := range 5 {
+		visible = visible || strings.Contains(s.Row(y), "Copy")
+	}
+	if !visible {
+		t.Fatal("supported minimum height hid the still-active results popup")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if copied != "value" || qp.results.OverlayActive() {
+		t.Fatal("visible Copy action did not copy the selected cell and dismiss the menu")
+	}
+	a.draw()
+	r := a.panels.Bounds()
+	if s.RuneAt(r.X, r.Bottom()-1) != '└' || s.RuneAt(r.Right()-1, r.Bottom()-1) != '┘' {
+		t.Fatal("dismissing the popup did not restore the empty workspace frame")
+	}
+}
+
 // Every panel whose HandleMouse gives a child overlay first refusal reports it
 // through layout.OverlayPanel, or App.handleMouse routes a press outside the
 // panel by position and the overlay never sees it.

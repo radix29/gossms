@@ -53,6 +53,10 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
+The right workspace has one continuous frame in every colour theme, shared by
+its tabs and active panel. Its border follows keyboard focus, including when
+all panels are closed.
+
 The bottom footer has a status-message line and, like Midnight Commander's
 function-key bar, ten numbered buttons of equal width whose labels change with
 the focused pane: Object Explorer, query editor/results, Details, or a report.

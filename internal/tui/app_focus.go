@@ -66,6 +66,7 @@ func (a *App) focusPanels() {
 // focusOnExplorer (nextPanel/prevPanel) must call this, or the new panel shows as
 // focused while Object Explorer holds real keyboard focus.
 func (a *App) syncActivePanelFocus() {
+	a.panels.Focus(a.focus == focusOnPanels)
 	if p, ok := a.panels.ActivePanel().(layout.Activatable); ok {
 		p.SetActive(a.focus == focusOnPanels)
 	}
