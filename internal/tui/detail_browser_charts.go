@@ -87,6 +87,7 @@ func (db *DetailBrowser) layout() {
 	// numbers it reports.
 	db.tooltip = nil
 	body := db.bodyRect()
+	db.grid.SetFrameEdges(true, true)
 	if db.objectPane != nil {
 		db.objectPane.layout(body)
 		return

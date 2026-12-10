@@ -136,6 +136,9 @@ func New() *PlanView {
 	v.treeSplit.SetLimits(0.1, 0.8)
 	v.treeSt.collapsed = make(map[int]bool)
 	v.summarySt.grid = controls.NewDataGrid()
+	// Flush against the frame of the panel the view sits in (each PlanView
+	// user is a framed tui panel): no bars doubling its side borders.
+	v.summarySt.grid.SetFrameEdges(true, true)
 	// A cell cursor, as every read-only grid: it enables per-cell selection,
 	// the right-click / Ctrl+Space menu and "Show Value" (the Status column's
 	// full warning text gets clipped). Copy goes through OnCopyRequest.

@@ -105,7 +105,9 @@ which owns them; the entries here say how goSSMS applies them.
   Grid/property-viewer column bars use `core.GridVerticalSeparatorRune()`, which
   reads the live palette and falls back to ASCII for unset or invalid glyphs.
   Query result grids and Details read `ShowGridTrailingSeparator` at draw time;
-  Details also reads `ShowGridLeadingSeparator`. MC Retro sets both false;
+  Details also reads `ShowGridLeadingSeparator`, though it draws nothing there
+  while the grid is flush against the panel frame (`SetFrameEdges`, § Panels),
+  nor does a trailing bar its width puts on the frame. MC Retro sets both false;
   the other built-ins keep both true. Query results retain their row-number
   gutter's bar. `GridHeaderJunctionRune` joins column bars to the horizontal
   line below headings: all built-ins use `┼`; zero or invalid glyphs keep the
@@ -396,6 +398,17 @@ which owns them; the entries here say how goSSMS applies them.
   Hit-testing uses the same `layoutFields` as drawing, once per frame.
 
 ## Panels, toolbars and grid hosts
+
+- **One line between frames, never two or three.** Object Explorer and the
+  panels share the splitter bar as one border (`newVerticalSplitter`,
+  tuikit `Splitter.SetJoinedFrames`), drawn after both frames so it joins
+  their lines (┬ ┴ ├ ┤ ┼); the explorer's scrollbar is inset
+  (`TreeView.SetInsetScrollbar`) because a press on the bar is a resize. A
+  grid flush against the panel frame calls `SetFrameEdges` for each side
+  that touches it, so neither a column bar nor a │ scrollbar track doubles
+  the frame's line; the Details selector beside the object properties sets
+  only the left, its closing bar being the line between the two. A new
+  panel grid does the same.
 
 - **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
   Shift+Tab enter Details at the first/last visible control and return to Explorer

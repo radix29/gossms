@@ -316,6 +316,9 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.split.SetBounds(body.X, body.Y, body.W, body.H)
 	top, bottom := p.split.FirstRect(), p.split.SecondRect()
 	leftW := min(p.config.selectorWidth, max(top.W/3, 0))
+	// The selector's right edge meets the properties, not the frame: its
+	// closing bar is the line between them.
+	p.owner.grid.SetFrameEdges(true, false)
 	p.owner.grid.SetBounds(top.X, top.Y, leftW, top.H)
 	p.propsRect = core.Rect{X: top.X + leftW + 1, Y: top.Y, W: max(top.W-leftW-1, 0), H: top.H}
 	if p.selectorHidden {

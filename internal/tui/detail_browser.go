@@ -138,6 +138,7 @@ type detailResult struct {
 func NewDetailBrowser(title string) *DetailBrowser {
 	grid := controls.NewDataGrid()
 	grid.SetCellCursor(true)
+	grid.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
 	grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
 	grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 	// Numeric columns right-align; re-derived as backfilled cells land, since

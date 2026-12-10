@@ -31,16 +31,24 @@ func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
 		if focused {
 			style = theme.StyleActiveBorder()
 		}
-		for _, point := range []struct {
-			x, y int
-			ch   rune
-		}{
-			{r.X, r.Y, '┌'}, {r.Right() - 1, r.Y, '┐'},
-			{r.X, r.Bottom() - 1, '└'}, {r.Right() - 1, r.Bottom() - 1, '┘'},
-			{r.X + r.W/2, r.Bottom() - 1, '─'},
-		} {
-			if s.RuneAt(point.x, point.y) != point.ch || s.StyleAt(point.x, point.y) != style {
-				t.Fatalf("workspace frame/focus missing at (%d,%d), bounds %v", point.x, point.y, r)
+		type point struct {
+			x, y  int
+			ch    rune
+			style tcell.Style
+		}
+		// The left edge is the splitter bar the explorer's frame shares, which
+		// belongs to whichever frame is focused; once the explorer is hidden it
+		// is the panels' own.
+		left := []point{{r.X, r.Y, '┬', theme.StyleActiveBorder()}, {r.X, r.Bottom() - 1, '┴', theme.StyleActiveBorder()}}
+		if a.explorerHidden() {
+			left = []point{{r.X, r.Y, '┌', style}, {r.X, r.Bottom() - 1, '└', style}}
+		}
+		for _, p := range append(left,
+			point{r.Right() - 1, r.Y, '┐', style}, point{r.Right() - 1, r.Bottom() - 1, '┘', style},
+			point{r.X + r.W/2, r.Bottom() - 1, '─', style},
+		) {
+			if s.RuneAt(p.x, p.y) != p.ch || s.StyleAt(p.x, p.y) != p.style {
+				t.Fatalf("workspace frame/focus missing at (%d,%d), bounds %v", p.x, p.y, r)
 			}
 		}
 	}

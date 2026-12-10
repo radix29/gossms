@@ -250,6 +250,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	results := controls.NewDataGrid()
 	results.SetCellCursor(true)
 	results.SetRowNumbers(true)
+	results.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
 	results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 	results.OnCopyRequest = app.copyWithStatus
 	p := new(QueryPanel{

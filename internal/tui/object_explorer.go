@@ -93,6 +93,9 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 	oe := &ObjectExplorer{app: app, view: controls.NewTreeView()}
 	oe.view.SetHideInactiveSelection(true)
 	oe.view.SetContentLeftPadding(1)
+	// Its right border is the explorer | panels splitter bar (newVerticalSplitter),
+	// whose drag takes every press on it: the scrollbar can't live there.
+	oe.view.SetInsetScrollbar(true)
 	oe.view.SetRootContentLeftPadding(0)
 	oe.view.SetConnectedBranches(oe.connectedBranches())
 	oe.tree = controls.NewTreeModel[*explorerNode](oe.view)
