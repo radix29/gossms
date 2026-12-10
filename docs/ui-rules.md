@@ -406,9 +406,20 @@ which owns them; the entries here say how goSSMS applies them.
   (`TreeView.SetInsetScrollbar`) because a press on the bar is a resize. A
   grid flush against the panel frame calls `SetFrameEdges` for each side
   that touches it, so neither a column bar nor a │ scrollbar track doubles
-  the frame's line; the Details selector beside the object properties sets
-  only the left, its closing bar being the line between the two. A new
-  panel grid does the same.
+  the frame's line, and `SetFrameBottom` when a frame or splitter line is the
+  next row down, so its horizontal scrollbar's track is ░, not a ─ above it
+  (not over a text bar: the Always On dashboard's grids, Details over its
+  chart strip); the Details selector beside the object properties treats
+  the pane's │ divider as its right frame and drops its trailing bar, so the
+  divider is the one line between the two. A panel editor (the SQL editor,
+  Messages, results as text, the Details definition, PlanView's XML) calls
+  tuikit `Editor.SetFrameEdges` for the right side and, where a frame or
+  splitter line is the next row down, the bottom: its scrollbar tracks are
+  then ░, not a │ or ─ beside the border. A `core.Viewport` there (the plan
+  graph, Activity Monitor's dashboards, the picture viewer) sets
+  `FrameRight`/`FrameBottom` the same way, and a bare `DrawScrollbar` beside
+  a splitter bar (the plan Tree tab) uses `DrawScrollbarTrack` with ░. A new
+  panel grid, editor or viewport does the same.
 
 - **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
   Shift+Tab enter Details at the first/last visible control and return to Explorer

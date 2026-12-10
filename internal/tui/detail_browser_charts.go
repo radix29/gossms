@@ -92,9 +92,13 @@ func (db *DetailBrowser) layout() {
 		db.objectPane.layout(body)
 		return
 	}
-	if strip := db.chartsRect(); !strip.IsZero() {
+	strip := db.chartsRect()
+	if !strip.IsZero() {
 		body.H -= strip.H
 	}
+	// The frame's bottom is the next row down unless the chart strip, which
+	// opens with a text section bar, is.
+	db.grid.SetFrameBottom(strip.IsZero())
 	db.grid.SetBounds(body.X, body.Y, body.W, body.H)
 }
 

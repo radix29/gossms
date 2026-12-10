@@ -705,6 +705,9 @@ func (am *ActivityMonitor) canvasSize() (int, int) {
 func (am *ActivityMonitor) viewport() *core.Viewport {
 	vp := &am.vp[am.tab]
 	vp.View = am.viewRect
+	// The outside bars take contentRect's last column and row, against the
+	// panel frame's side and bottom (docs/ui-rules.md § Panels).
+	vp.FrameRight, vp.FrameBottom = true, true
 	vp.ContentW, vp.ContentH = 0, 0
 	if am.tab.canvasTab() {
 		vp.ContentW, vp.ContentH = am.canvasSize()

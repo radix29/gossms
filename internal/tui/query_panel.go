@@ -251,6 +251,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	results.SetCellCursor(true)
 	results.SetRowNumbers(true)
 	results.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
+	results.SetFrameBottom(true)      // the frame's bottom border is the next row
 	results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 	results.OnCopyRequest = app.copyWithStatus
 	p := new(QueryPanel{
@@ -268,11 +269,17 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	sqledit.Configure(p.editor)
 	p.editor.SetWrapMode(app.wordWrap)
 	p.editor.SetCurrentLineHighlight(true)
+	// Flush in the panel frame (docs/ui-rules.md § Panels), above either the
+	// results splitter bar or the frame's bottom border.
+	p.editor.SetFrameEdges(true, true)
 	p.messages = editor.NewEditor(p.messagesHighlighter)
 	p.messages.SetReadOnly(true)
 	p.messages.OnDoubleClick = p.goToMessageLine
 	p.resultsText = editor.NewEditor(nil)
 	p.resultsText.SetReadOnly(true)
+	// Against the frame's side; below them is the results status row, not a line.
+	p.messages.SetFrameEdges(true, false)
+	p.resultsText.SetFrameEdges(true, false)
 	// The read-only views get the same right-click menu as the SQL editor, which
 	// offers them Copy and Select All (showClipboardMenu).
 	p.messages.OnRightClick = func(x, y int) { app.showClipboardMenu(p.messages, x, y) }

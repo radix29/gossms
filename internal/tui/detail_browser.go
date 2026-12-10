@@ -631,7 +631,9 @@ func (db *DetailBrowser) Draw(s tcell.Screen) {
 	}
 	if r := db.grid.Bounds(); r.W > 0 && r.H > 0 {
 		db.grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
-		db.grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
+		// The object pane's selector ends on the pane's own divider, so a
+		// closing bar would draw a second line beside it.
+		db.grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator && db.objectPane == nil)
 		db.grid.Draw(s)
 	}
 	if db.objectPane != nil {

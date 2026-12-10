@@ -127,6 +127,9 @@ func New() *PlanView {
 	v := new(PlanView{activeTab: TabPlan, selectedID: -1})
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
+	// Flush against the frame of the panel the view sits in, like the summary
+	// grid below: its right side, and in Plan and Live Plan the bottom border.
+	v.xml.SetFrameEdges(true, true)
 	v.xml.OnRightClick = func(x, y int) {
 		if v.OnTextContextMenu != nil {
 			v.OnTextContextMenu(x, y)
@@ -139,6 +142,7 @@ func New() *PlanView {
 	// Flush against the frame of the panel the view sits in (each PlanView
 	// user is a framed tui panel): no bars doubling its side borders.
 	v.summarySt.grid.SetFrameEdges(true, true)
+	v.summarySt.grid.SetFrameBottom(true) // the view's last rows: on the frame's bottom in Plan panels
 	// A cell cursor, as every read-only grid: it enables per-cell selection,
 	// the right-click / Ctrl+Space menu and "Show Value" (the Status column's
 	// full warning text gets clipped). Copy goes through OnCopyRequest.
