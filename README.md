@@ -92,9 +92,10 @@ profile roots stay at the first inner column.
 **Tools > Options > Tree style** picks how the tree is drawn, separately for
 each color theme: **[+]** (expander boxes, the default for Dark and Light) or
 **lines** (classic mc tree branches, the default for mc and mc - retro),
-aligned with Estimated Plan's Tree tab. Child connectors start beneath the parent's first
-content character, without extra expansion markers. Every profile root starts
-with `/ Profile (server)` in all icon styles, with its child stem beneath `/`.
+aligned with Estimated Plan's Tree tab. Below the profile level, child connectors
+start beneath the parent's first content character, without extra expansion markers.
+Every profile root starts with `/ Profile (server)` in all icon styles. Its child
+stem starts one column to the right of `/`, preserving the fixed branch gutter.
 Symbols uses `/Name` for fixed folders and the original glyphs for objects.
 Portable keeps `/Name` for expandable rows without icons; None shows names only,
 and Emoji keeps its existing child icons.

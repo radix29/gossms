@@ -59,16 +59,24 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 					t.Fatal("Shift+Tab did not return from Always On to Explorer")
 				}
 			}
-			a.panels.SetBounds(0, 0, 100, 6)
-			d.focusBottom = true
-			a.focusExplorer()
-			a.handleKey(tc.key)
-			if a.focus != focusOnPanels || d.focusBottom {
-				t.Fatal("Shift+Tab did not skip the hidden bottom Always On grid")
-			}
-			a.handleKey(tc.key)
-			if a.focus != focusOnExplorer {
-				t.Fatal("Shift+Tab did not return from Always On to Explorer")
+			for _, height := range []int{6, 12, 13, 14} {
+				a.panels.SetBounds(0, 0, 100, height)
+				d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
+				d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
+				d.focusBottom = true
+				a.focusExplorer()
+				a.handleKey(tc.key)
+				if a.focus != focusOnPanels || d.focusBottom {
+					t.Fatal("Shift+Tab did not skip the bottom Always On grid without visible data rows")
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+				if d.topGrid.SelectedRow() != 1 || d.bottomGrid.SelectedRow() != 0 {
+					t.Fatal("Down did not navigate the top grid after compact reverse entry")
+				}
+				a.handleKey(tc.key)
+				if a.focus != focusOnExplorer {
+					t.Fatal("Shift+Tab did not return from Always On to Explorer")
+				}
 			}
 		})
 	}
@@ -87,7 +95,7 @@ func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
 			for _, bounds := range []struct {
 				height     int
 				wantBottom bool
-			}{{8, false}, {24, true}} {
+			}{{8, false}, {12, false}, {13, false}, {14, false}, {15, true}, {24, true}} {
 				t.Run(fmt.Sprint(bounds.height), func(t *testing.T) {
 					a := newTestApp()
 					a.menuBar = controls.NewMenuBar()
@@ -114,18 +122,21 @@ func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
 }
 
 func TestAGDashboardResizeKeepsFocusOnVisibleGrid(t *testing.T) {
-	for _, height := range []int{7, 8} {
-		t.Run(fmt.Sprint(height), func(t *testing.T) {
+	for _, tc := range []struct {
+		height     int
+		wantBottom bool
+	}{{7, false}, {8, false}, {11, false}, {12, false}, {13, false}, {14, true}} {
+		t.Run(fmt.Sprint(tc.height), func(t *testing.T) {
 			d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
 			d.SetBounds(0, 0, 100, 24)
 			d.focusBottom = true
-			d.SetBounds(0, 0, 100, height)
-			if d.focusBottom {
-				t.Fatal("resizing left focus on the hidden bottom grid")
+			d.SetBounds(0, 0, 100, tc.height)
+			if d.focusBottom != tc.wantBottom {
+				t.Fatal("resizing did not preserve focus on a grid with visible data rows")
 			}
 			d.SetBounds(0, 0, 100, 24)
-			if d.focusBottom {
-				t.Fatal("growing the dashboard moved focus away from the top grid")
+			if d.focusBottom != tc.wantBottom {
+				t.Fatal("growing the dashboard moved focus away from the visible grid")
 			}
 		})
 	}

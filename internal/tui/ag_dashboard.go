@@ -507,7 +507,7 @@ func agDuration(d time.Duration, known bool) string {
 // -- input ---------------------------------------------------------------------
 
 func (d *AGDashboard) focusTabEntry(reverse bool) {
-	d.focusBottom = reverse && d.bottomRect.W > 0 && d.bottomRect.H > 0
+	d.focusBottom = reverse && d.bottomRect.W > 0 && d.bottomRect.H > agGridChrome
 }
 
 func (d *AGDashboard) grid() *controls.DataGrid {

@@ -99,8 +99,15 @@ func TestExplorerConnectedBranchesAppearance(t *testing.T) {
 					}
 					if mc && c.depth > 0 {
 						stem := 2 + (c.depth-1)*3
+						if c.depth == 1 {
+							rootX, _, rootFound := s.Find(a.explorer.row(st.root, 0).Label)
+							if !rootFound {
+								t.Fatal("profile root is missing")
+							}
+							stem = rootX + 1
+						}
 						if r := s.RuneAt(stem, gy); r != '├' && r != '└' {
-							t.Fatalf("connector is not beneath parent content\n%s", s.Snapshot())
+							t.Fatalf("connector lost its branch gutter or parent alignment\n%s", s.Snapshot())
 						}
 					}
 				}
