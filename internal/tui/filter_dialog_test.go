@@ -1,11 +1,38 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestFilterDialogRefusesReplacedFolder(t *testing.T) {
+	st := newReloadTree(t)
+	a := st.a
+	installDialog(a, withScreen(NewFilterDialog(a), a.screen))
+	d := a.filterDialog()
+	d.show(st.logins, filterProps(NodeLogins), "testsrv")
+	a.modals.Sync()
+	d.rows[0].value.SetValue("alice")
+
+	st.security.Expanded = false
+	a.explorer.Reload(st.security)
+	fresh := &explorerNode{label: "Logins", data: nodeData{Type: NodeLogins, conn: st.sc}}
+	a.explorer.SetChildren(st.security, []*explorerNode{fresh})
+	if !st.logins.Retired() {
+		t.Fatal("setup: old folder was not retired")
+	}
+	d.applyAndClose()
+	a.modals.Sync()
+	if st.logins.data.Filter != nil || fresh.data.Filter != nil || len(a.savedFilters) != 0 {
+		t.Error("stale dialog changed a filter instead of refusing the replaced folder")
+	}
+	if !strings.Contains(a.statusText, "reopen Filter Settings") {
+		t.Errorf("status = %q, want an explicit stale-folder refusal", a.statusText)
+	}
+}
 
 // showTestFilterDialog opens the dialog on a Tables folder (the widest set
 // of properties: Name, Schema, Creation Date, Is Memory Optimized).

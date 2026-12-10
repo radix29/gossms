@@ -424,6 +424,7 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 // mistyped schema reaches the server as "Cannot find the schema", and the set
 // of legal answers is short and known.
 func (a *App) moveObjectToSchema(node *explorerNode) {
+	a.schemaMoveRun.Abandon()
 	op := objectOpFor(node.data.Type)
 	sc := resolveConn(node)
 	// Re-checked here, not trusted from the menu (as in deleteObject): this
@@ -432,10 +433,19 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 		return
 	}
 	data := node.data
+	if !a.schemaMoveSourceLive(sc, node, data) {
+		return
+	}
+	ctx, seq := a.schemaMoveRun.BeginTimeout(sc.Server.Context(), childFetchTimeout)
+	valid := func() bool {
+		return a.schemaMoveRun.Current(seq) && a.schemaMoveSourceLive(sc, node, data)
+	}
+	x, y, ok := a.explorer.SelectionAnchor()
+	if !ok {
+		x, y = 0, 0
+	}
 	a.setStatus(fmt.Sprintf("Reading schemas in %q...", data.DBName))
-	a.safego("listing schemas", func() {
-		ctx, cancel := context.WithTimeout(sc.Server.Context(), childFetchTimeout)
-		defer cancel()
+	a.safegoRepair("listing schemas", func() { a.schemaMoveRun.Done(seq) }, func() {
 		d, err := sc.Server.DatabaseByName(ctx, data.DBName)
 		var names []string
 		if err == nil {
@@ -449,6 +459,9 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 			}
 		}
 		a.postAndWake(func() {
+			if !a.schemaMoveRun.Done(seq) || !valid() {
+				return
+			}
 			if err != nil {
 				a.setStatus(fmt.Sprintf("Could not list schemas: %v", err))
 				return
@@ -460,12 +473,8 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 			items := make([]controls.MenuItem, 0, len(names))
 			for _, name := range names {
 				items = append(items, controls.MenuItem{Label: name, Action: func() {
-					a.confirmMoveToSchema(sc, node, op, name)
+					a.confirmMoveToSchemaWhen(sc, node, op, name, valid)
 				}})
-			}
-			x, y, ok := a.explorer.SelectionAnchor()
-			if !ok {
-				x, y = 0, 0
 			}
 			a.setStatus("")
 			a.contextMenu.Show(x, y+1, items)
@@ -473,19 +482,44 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 	})
 }
 
+// schemaMoveSourceLive is checked only on the UI goroutine: the live node must
+// still name the captured object on the same connection, in a live subtree.
+func (a *App) schemaMoveSourceLive(sc *db.ServerConn, node *explorerNode, data nodeData) bool {
+	if node == nil || node.data.key() != data.key() || node.data.IsSystem ||
+		resolveConn(node) != sc || !a.isConnected(sc) {
+		return false
+	}
+	for n := node; n != nil; n = n.Parent {
+		if n.Retired() {
+			return false
+		}
+	}
+	return true
+}
+
 // confirmMoveToSchema asks before the transfer, because it is not only a move:
 // SQL Server drops every permission granted directly on the object as part of
 // ALTER SCHEMA ... TRANSFER, and nothing afterwards says so.
 func (a *App) confirmMoveToSchema(sc *db.ServerConn, node *explorerNode, op *objectOp, target string) {
-	name := objectDisplayName(node)
+	a.confirmMoveToSchemaWhen(sc, node, op, target, nil)
+}
+
+func (a *App) confirmMoveToSchemaWhen(sc *db.ServerConn, node *explorerNode, op *objectOp, target string, owned func() bool) {
+	data := node.data
+	valid := func() bool {
+		return (owned == nil || owned()) && a.schemaMoveSourceLive(sc, node, data)
+	}
+	if op == nil || op.transfer == nil || !valid() {
+		return
+	}
+	name := objectDataName(data)
 	a.confirmDialog().ShowConfirm("Move to Schema",
 		fmt.Sprintf("Move %s %q into schema %q? Permissions granted directly on it are dropped by the move.",
 			strings.ToLower(op.noun), name, target),
 		func(confirmed bool) {
-			if !confirmed {
+			if !confirmed || !valid() {
 				return
 			}
-			data := node.data
 			a.runWithProgress(progressJob{
 				title:   "Move to Schema",
 				message: fmt.Sprintf("Moving %s %q into schema %q...", strings.ToLower(op.noun), name, target),

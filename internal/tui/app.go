@@ -74,6 +74,7 @@ type App struct {
 	menuBar             *controls.MenuBar
 	toolbar             *controls.Toolbar
 	contextMenu         *controls.ContextMenu
+	schemaMoveRun       latest // owns the pending OE schema picker, through confirmation
 	clipboardMenuTarget clipboardTarget
 	clipboardMenuItems  []controls.MenuItem
 	statusText          string

@@ -100,6 +100,65 @@ func TestDatabaseMailLabelCarriesItsState(t *testing.T) {
 	}
 }
 
+func TestStateLabelRefreshSupersedesAndRetiresReads(t *testing.T) {
+	for _, retire := range []bool{false, true} {
+		t.Run(map[bool]string{false: "newer reading", true: "retired node"}[retire], func(t *testing.T) {
+			a := newTestApp()
+			sc, _ := newGConn(t)
+			root := a.explorer.AddRoot("mail-server", sc)
+			node := &explorerNode{label: databaseMailRootLabel, data: nodeData{Type: NodeDatabaseMail, conn: sc}}
+			a.explorer.SetChildren(root, []*explorerNode{node})
+			a.detailBrowser = NewDetailBrowser("Object Explorer Details")
+			started := make(chan context.Context, 1)
+			release := make(chan struct{})
+			released := false
+			defer func() {
+				if !released {
+					close(release)
+				}
+			}()
+			refreshStateLabel(a, sc, NodeDatabaseMail, "reading old mail state",
+				func(ctx context.Context, _ *db.ServerConn) mailNodeState {
+					started <- ctx
+					<-release
+					return mailNodeState{"Database Mail (Disabled)", gosmo.MailDisabled, true}
+				})
+			oldCtx := <-started
+			if retire {
+				a.explorer.tree.DropChildren(root)
+			} else {
+				refreshStateLabel(a, sc, NodeDatabaseMail, "reading new mail state",
+					func(context.Context, *db.ServerConn) mailNodeState {
+						return mailNodeState{databaseMailRootLabel, gosmo.MailStarted, true}
+					})
+				drainUntil(t, a, func() bool {
+					return node.data.MailStateKnown && node.data.MailState == gosmo.MailStarted
+				}, "new mail state")
+			}
+			if oldCtx.Err() != context.Canceled {
+				t.Error("obsolete state read was not canceled")
+			}
+			close(release)
+			released = true
+			waitAndDrain(t, a)
+			if retire {
+				if node.data.MailStateKnown {
+					t.Error("retired node accepted its pending state")
+				}
+				return
+			}
+			if node.data.MailState != gosmo.MailStarted || node.label != databaseMailRootLabel {
+				t.Error("old reading replaced the newer actionable mail state")
+			}
+			items := databaseMailMenuItems(a, sc, node, controls.MenuItem{}, controls.MenuItem{})
+			if !slices.ContainsFunc(items, func(item controls.MenuItem) bool { return item.Label == "Stop Database Mail" }) ||
+				slices.ContainsFunc(items, func(item controls.MenuItem) bool { return item.Label == "Start Database Mail" }) {
+				t.Error("mail actions no longer match the newer started state")
+			}
+		})
+	}
+}
+
 func TestManagementListsDatabaseMailExceptOnAzureSQLDatabase(t *testing.T) {
 	ctx := context.Background()
 	mailNode := func(sc *db.ServerConn) *explorerNode {

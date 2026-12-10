@@ -22,8 +22,8 @@ type FilterDialog struct {
 	dialogs.ModalDialog
 	app *App
 
-	// node is the folder this showing filters, captured at Show time. The
-	// dialog is modal, so the tree can't change underneath it.
+	// node is captured at Show time; background refreshes may retire it while
+	// the dialog is open, so applyNodeFilter must recheck it.
 	node *explorerNode
 
 	rows []filterDialogRow

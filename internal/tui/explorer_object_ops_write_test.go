@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/db"
 )
 
@@ -185,6 +187,163 @@ func TestMoveToSchemaListsAlternativesBeforeTransfer(t *testing.T) {
 				t.Fatalf("unavailable schema choices issued a write: %q", statements)
 			}
 		})
+	}
+}
+
+func waitSchemaPickerPending(t *testing.T, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for a.wake.Pending() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if a.wake.Pending() == 0 {
+		t.Fatal("schema lookup did not post its result")
+	}
+}
+
+func TestMoveToSchemaLookupAbandonedAfterNavigation(t *testing.T) {
+	for _, stage := range []string{"lookup", "picker", "confirmation"} {
+		for _, newerMenu := range []bool{false, true} {
+			t.Run(stage+"/"+map[bool]string{false: "selection", true: "context menu"}[newerMenu], func(t *testing.T) {
+				a := newTestApp()
+				sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+					fakeResponse{match: "FROM   sys.schemas s", cols: 3, rows: [][]driver.Value{{"archive", int64(2), "dbo"}}})
+				node := opTestNode(sc, NodeView, "sales", "vOrders", "")
+				a.moveObjectToSchema(node)
+				waitSchemaPickerPending(t, a)
+				var chooseOld func()
+				if stage != "lookup" {
+					a.drainPending()
+					chooseOld = a.contextMenu.Items()[0].Action
+				}
+				if stage == "confirmation" {
+					chooseMenuItem(t, a, "archive")
+				}
+				other := opNode(NodeServer, "", "other server", "")
+				if newerMenu {
+					a.showContextMenu(other, 17, 8)
+				} else {
+					a.detailBrowser = NewDetailBrowser("Details")
+					a.explorer.handleSelect(other)
+				}
+				before, _ := menuState(a)
+				status := a.statusText
+				a.drainPending()
+				if stage == "picker" {
+					chooseOld()
+				}
+				if stage == "confirmation" {
+					answerConfirm(t, a, false)
+					if a.progressDialog().Running() {
+						waitAndDrain(t, a)
+					}
+				}
+				after, _ := menuState(a)
+				if strings.Join(after, "\n") != strings.Join(before, "\n") || a.statusText != status {
+					t.Fatalf("abandoned lookup replaced newer navigation: menu=%v, status=%q", after, a.statusText)
+				}
+				if a.confirmDialog().Visible() || len(inst.StatementsIn("appdb")) != 0 {
+					t.Fatal("abandoned lookup reached a write")
+				}
+			})
+		}
+	}
+}
+
+func TestMoveToSchemaNewerPickerWins(t *testing.T) {
+	a := newTestApp()
+	first, inst := newGConn(t, dbByNameResp("appdb", 5))
+	started := make(chan context.Context, 1)
+	release := make(chan struct{}, 1)
+	defer close(release)
+	inst.On("FROM   sys.schemas s", func(q gosmotest.Query) gosmotest.Result {
+		started <- q.Ctx
+		// Deliberately finish late even if the request was cancelled.
+		<-release
+		return gResponder(fakeResponse{cols: 3, rows: [][]driver.Value{{"old_archive", int64(2), "dbo"}}})(q)
+	})
+	a.moveObjectToSchema(opTestNode(first, NodeView, "sales", "oldView", ""))
+	var ctx context.Context
+	select {
+	case ctx = <-started:
+	case <-time.After(time.Second):
+		t.Fatal("first lookup did not start")
+	}
+	second, _ := newGConn(t, dbByNameResp("appdb", 5),
+		fakeResponse{match: "FROM   sys.schemas s", cols: 3, rows: [][]driver.Value{{"new_archive", int64(2), "dbo"}}})
+	a.moveObjectToSchema(opTestNode(second, NodeView, "sales", "newView", ""))
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Error("newer picker did not cancel the old lookup")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		a.drainPending()
+		labels, _ := menuState(a)
+		if len(labels) == 1 && labels[0] == "new_archive" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// Release the older request only after the new menu is installed.
+	release <- struct{}{}
+	waitSchemaPickerPending(t, a)
+	a.drainPending()
+	labels, _ := menuState(a)
+	if len(labels) != 1 || labels[0] != "new_archive" {
+		t.Fatalf("older lookup replaced newer schema picker: %v", labels)
+	}
+}
+
+func TestMoveToSchemaRejectsStaleSource(t *testing.T) {
+	for _, stage := range []string{"lookup", "picker", "confirmation"} {
+		for _, change := range []string{"retired", "identity", "connection", "disconnect"} {
+			t.Run(stage+"/"+change, func(t *testing.T) {
+				a := newTestApp()
+				sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+					fakeResponse{match: "FROM   sys.schemas s", cols: 3, rows: [][]driver.Value{{"archive", int64(2), "dbo"}}})
+				node := opTestNode(sc, NodeView, "sales", "vOrders", "")
+				a.moveObjectToSchema(node)
+				waitSchemaPickerPending(t, a)
+				if stage != "lookup" {
+					a.drainPending()
+				}
+				if stage == "confirmation" {
+					chooseMenuItem(t, a, "archive")
+				}
+				switch change {
+				case "retired":
+					a.explorer.tree.Retire(node.Parent)
+				case "identity":
+					node.data.Name = "aDifferentView"
+				case "connection":
+					node.data.conn = &db.ServerConn{}
+				case "disconnect":
+					sc.Close()
+				}
+				switch stage {
+				case "lookup":
+					a.drainPending()
+					if a.contextMenu.OverlayActive() {
+						t.Error("stale lookup opened the schema picker")
+					}
+				case "picker":
+					chooseMenuItem(t, a, "archive")
+					if a.confirmDialog().Visible() {
+						t.Error("stale picker opened confirmation")
+					}
+				case "confirmation":
+					answerConfirm(t, a, false)
+					if a.progressDialog().Running() {
+						waitAndDrain(t, a)
+					}
+				}
+				if statements := inst.StatementsIn("appdb"); len(statements) != 0 {
+					t.Errorf("stale source executed transfer: %q", statements)
+				}
+			})
+		}
 	}
 }
 
