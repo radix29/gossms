@@ -453,7 +453,9 @@ func (p *QueryPanel) showResultsPane() {
 
 // SetActive marks this panel as focused.
 func (p *QueryPanel) SetActive(v bool) {
-	p.active = v
+	// PanelManager selects the tab before relayout; selection alone must not
+	// briefly focus its editor while Explorer still owns the keyboard.
+	p.active = v && p.app.focus == focusOnPanels
 	p.syncFocusVisuals()
 }
 
@@ -473,7 +475,7 @@ func (p *QueryPanel) syncFocusVisuals() {
 	p.results.Focus(p.resultsHasFocus())
 	p.messages.Focus(p.resultsHasFocus())
 	if p.planView != nil {
-		p.planView.SetActive(p.resultsHasFocus())
+		p.planView.SetActive(p.resultsHasFocus() && p.planTabActive())
 	}
 }
 
