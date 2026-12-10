@@ -409,7 +409,8 @@ which owns them; the entries here say how goSSMS applies them.
   the frame's line, and `SetFrameBottom` when a frame or splitter line is the
   next row down, so its horizontal scrollbar's track is ░, not a ─ above it
   (not over a text bar: the Always On dashboard's grids, Details over its
-  chart strip); the Details selector beside the object properties treats
+  chart strip, a query panel's plan tabs — `PlanView.SetFrameBottom`); the
+  Details selector beside the object properties treats
   the pane's │ divider as its right frame and drops its trailing bar, so the
   divider is the one line between the two. A panel editor (the SQL editor,
   Messages, results as text, the Details definition, PlanView's XML) calls
@@ -419,7 +420,10 @@ which owns them; the entries here say how goSSMS applies them.
   graph, Activity Monitor's dashboards, the picture viewer) sets
   `FrameRight`/`FrameBottom` the same way, and a bare `DrawScrollbar` beside
   a splitter bar (the plan Tree tab) uses `DrawScrollbarTrack` with ░. A new
-  panel grid, editor or viewport does the same.
+  panel grid, editor or viewport does the same. Property sheets need no call:
+  tuikit `PropertySheet` frames every page's form (`Form.SetFrameRight`),
+  which shades its own track and, while it doesn't scroll, a grid or editor
+  row's, and shades the page list's beside the │ divider.
 
 - **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
   Shift+Tab enter Details at the first/last visible control and return to Explorer

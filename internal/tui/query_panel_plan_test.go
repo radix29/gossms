@@ -2,12 +2,16 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/tui/planview"
+	"github.com/radix29/tuikit/core"
 )
 
 // testPlanXML is the small synthetic single-line ShowPlanXML fixture also
@@ -256,5 +260,34 @@ func TestRunEstimatedPlanGuards(t *testing.T) {
 	qp.runEstimatedPlan("SELECT 1", 0)
 	if a.statusText != "A query is already executing in this panel" {
 		t.Errorf("status = %q, want the already-executing notice", a.statusText)
+	}
+}
+
+// A plan view's XML tab ends on its horizontal scrollbar. In the Live
+// Execution Plan panel the frame's bottom is the next row, so the track is ░;
+// in a query panel's Live Query Statistics / Execution Plan tab it is the
+// results status row, so ─ as on Messages (docs/ui-rules.md § Panels).
+func TestPlanViewXMLTrackFollowsWhatIsBelow(t *testing.T) {
+	a := newTestApp()
+	qp := NewQueryPanel(a, "Query 1")
+	for _, tc := range []struct {
+		name       string
+		v          *planview.PlanView
+		track, not string
+	}{
+		{"query panel", qp.newPlanView(), "─", "░"},
+		{"live plan panel", newLivePlanPanel(a, nil, 57).planView, "░", "─"},
+	} {
+		const w, h = 40, 8
+		tc.v.SetBounds(0, 0, w, h)
+		if err := tc.v.SetPlanXML(testPlanXML); err != nil {
+			t.Fatal(err)
+		}
+		tc.v.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone)) // XML tab
+		b := core.NewBuffer(w, h)
+		tc.v.Draw(b)
+		if line := b.Row(h - 1); !strings.Contains(line, tc.track) || strings.Contains(line, tc.not) {
+			t.Errorf("%s: XML tab's last row %q, want a %s track", tc.name, line, tc.track)
+		}
 	}
 }

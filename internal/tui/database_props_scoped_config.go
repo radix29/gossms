@@ -141,7 +141,7 @@ func pageDatabaseScopedConfig(sc *db.ServerConn, dbName string) propPage {
 			var intRows []scopedConfigRow
 			var boolRows []scopedConfigBoolRow
 			cfgInt := newScopedConfigIntEditor(configs, &intRows)
-			cfgBool := newScopedConfigBoolEditor(configs, &boolRows)
+			scopedBool := newScopedConfigBoolEditor(configs, &boolRows)
 
 			rows := make([][]string, len(configs))
 			for i, c := range configs {
@@ -154,17 +154,17 @@ func pageDatabaseScopedConfig(sc *db.ServerConn, dbName string) propPage {
 			f := propsheet.NewForm(
 				propsheet.Section("Query optimizer"),
 				cfgInt("MAXDOP", "Max DOP", ""),
-				cfgBool("LEGACY_CARDINALITY_ESTIMATION", "Legacy cardinality estimation"),
-				cfgBool("PARAMETER_SNIFFING", "Parameter sniffing"),
-				cfgBool("QUERY_OPTIMIZER_HOTFIXES", "Query optimizer hotfixes"),
-				cfgBool("INTERLEAVED_EXECUTION_TVF", "Interleaved execution for TVFs"),
-				cfgBool("BATCH_MODE_MEMORY_GRANT_FEEDBACK", "Batch mode memory grant feedback"),
-				cfgBool("BATCH_MODE_ADAPTIVE_JOINS", "Batch mode adaptive joins"),
-				cfgBool("TSQL_SCALAR_UDF_INLINING", "TSQL scalar UDF inlining"),
-				cfgBool("ACCELERATED_PLAN_FORCING", "Accelerated plan forcing"),
-				cfgBool("OPTIMIZED_PLAN_FORCING", "Optimized plan forcing"),
+				scopedBool("LEGACY_CARDINALITY_ESTIMATION", "Legacy cardinality estimation"),
+				scopedBool("PARAMETER_SNIFFING", "Parameter sniffing"),
+				scopedBool("QUERY_OPTIMIZER_HOTFIXES", "Query optimizer hotfixes"),
+				scopedBool("INTERLEAVED_EXECUTION_TVF", "Interleaved execution for TVFs"),
+				scopedBool("BATCH_MODE_MEMORY_GRANT_FEEDBACK", "Batch mode mem. grant feedback"),
+				scopedBool("BATCH_MODE_ADAPTIVE_JOINS", "Batch mode adaptive joins"),
+				scopedBool("TSQL_SCALAR_UDF_INLINING", "TSQL scalar UDF inlining"),
+				scopedBool("ACCELERATED_PLAN_FORCING", "Accelerated plan forcing"),
+				scopedBool("OPTIMIZED_PLAN_FORCING", "Optimized plan forcing"),
 				propsheet.Section("Miscellaneous"),
-				cfgBool("GLOBAL_TEMPORARY_TABLE_AUTO_DROP", "Global temporary table auto drop"),
+				scopedBool("GLOBAL_TEMPORARY_TABLE_AUTO_DROP", "Global temp table auto drop"),
 				propsheet.Section("All database scoped configurations (sys.database_scoped_configurations)"),
 				propsheet.NewGridRow(grid, 10),
 				propsheet.Note("The grid above is read-only — edit an option from its group above if it has one. \"Value for secondary\" (Always On readable secondaries) isn't editable in this build."),
