@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -94,6 +95,58 @@ func TestOverlayBlocksExplorerTitleHint(t *testing.T) {
 				owner == "panel menu" && !a.panels.OverlayActive() {
 				t.Error("release closed the owning overlay")
 			}
+		})
+	}
+}
+
+func TestPanelOverlayBlocksClosedMenuHeaderHover(t *testing.T) {
+	for _, owner := range []string{"none", "main menu", "panel menu", "Show Value"} {
+		t.Run(owner, func(t *testing.T) {
+			a := newDragTestApp(t, 0)
+			openHoverMenuBar(a)
+			a.menuBar.Close()
+			ev := tcell.NewEventMouse(2, 0, tcell.ButtonNone, 0)
+			a.handleMouse(ev)
+			switch owner {
+			case "main menu":
+				a.menuBar.Open()
+			case "panel menu", "Show Value":
+				openHoverPanelMenu(t, a)
+				if owner == "Show Value" {
+					a.detailBrowser.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+					a.detailBrowser.grid.ShowValue()
+					if !a.panels.OverlayActive() {
+						t.Fatal("Show Value did not open a panel overlay")
+					}
+				}
+			}
+			check := func(want bool) {
+				t.Helper()
+				a.handleMouse(ev)
+				s := tuikittest.NewMockScreen(t, dragTestScreenW, dragTestScreenH)
+				a.menuBar.Draw(s)
+				_, style, _ := s.Get(2, 0)
+				if got := style == theme.StyleMenuSelected(); got != want {
+					t.Errorf("menu header highlighted = %v, want %v", got, want)
+				}
+			}
+			check(owner == "none" || owner == "main menu")
+			switch owner {
+			case "main menu":
+				if !a.menuBar.OverlayActive() {
+					t.Fatal("owning main menu lost its overlay")
+				}
+				a.menuBar.Close()
+			case "panel menu", "Show Value":
+				if !a.panels.OverlayActive() {
+					t.Fatal("owning panel lost its overlay")
+				}
+				a.detailBrowser.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				if a.panels.OverlayActive() {
+					t.Fatal("panel overlay did not dismiss")
+				}
+			}
+			check(true)
 		})
 	}
 }

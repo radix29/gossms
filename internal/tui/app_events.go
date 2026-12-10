@@ -505,7 +505,11 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	if a.modals.Top() != nil || a.contextMenu.OverlayActive() {
 		base = core.ReleaseNowhere(ev)
 	}
-	a.menuBar.HandleMouse(base)
+	menuEv := base
+	if a.panels.OverlayActive() && !a.menuBar.OverlayActive() {
+		menuEv = core.ReleaseNowhere(menuEv)
+	}
+	a.menuBar.HandleMouse(menuEv)
 	if a.menuBar.OverlayActive() {
 		base = core.ReleaseNowhere(base)
 	}
