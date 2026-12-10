@@ -15,6 +15,11 @@ import (
 
 // Draw renders the shared heading when present, controls and active tab.
 func (am *ActivityMonitor) Draw(s tcell.Screen) {
+	am.DrawContent(s)
+	am.DrawOverlay(s)
+}
+
+func (am *ActivityMonitor) DrawContent(s tcell.Screen) {
 	core.FillRect(s, am.rect, ' ', theme.StylePanel())
 	if am.tab.fabricTab() {
 		am.layoutTools()
@@ -39,6 +44,12 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 		return
 	}
 	am.procTab().draw(s)
+}
+
+func (am *ActivityMonitor) DrawOverlay(s tcell.Screen) {
+	if !am.tab.canvasTab() {
+		am.procTab().drawOverlay(s)
+	}
 }
 
 // tabBar returns the offered tabs' bar, built fresh each call; drawing and

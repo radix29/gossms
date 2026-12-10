@@ -485,6 +485,7 @@ func TestDetailsUnnamedNotesActivateOnlyTheirMatchingPeerPrompt(t *testing.T) {
 	peer := agView{unreachable: "UBUSQL2", unregistered: true}.followNote(loaderCtx{sc: sc})
 	a.explorer.SetChildren(root, []*explorerNode{plain, peer})
 	pane := a.newDetailBrowser()
+	pane.SetBounds(0, 0, 80, 20)
 	pane.currentNode = root
 	pane.showRows([]string{"Name"}, [][]string{{plain.label}, {peer.label}}, []nodeData{plain.data, peer.data})
 	pane.grid.SetSelectedCell(1, 0)
@@ -710,6 +711,7 @@ func TestDetailsFolderPrefixKeepsSortedAndReloadedObjectIdentity(t *testing.T) {
 func drillTree(t *testing.T, objs []nodeData, loaded bool) (*App, *DetailBrowser, *explorerNode) {
 	t.Helper()
 	a := newTestApp()
+	a.panels.SetBounds(0, 0, 80, 21)
 	sc := addTestConn(a, "srv")
 	root := a.explorer.tree.Roots()[0]
 	folder := &explorerNode{label: "Tables", data: nodeData{Type: NodeTables, conn: sc}}

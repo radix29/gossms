@@ -606,6 +606,75 @@ func TestTabFocusShortcutsDoNotEscapePanelOverlays(t *testing.T) {
 	}
 }
 
+func TestRestoredPanelViewerOwnsKeysAboveExplorerFocus(t *testing.T) {
+	for _, action := range []struct {
+		name string
+		key  tcell.Key
+		mod  tcell.ModMask
+	}{
+		{"escape", tcell.KeyEscape, 0},
+		{"down", tcell.KeyDown, 0},
+		{"resize", tcell.KeyRight, tcell.ModCtrl},
+		{"refresh", tcell.KeyF5, 0},
+		{"no popup", tcell.KeyDown, 0},
+	} {
+		t.Run(action.name, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 100, 30)
+			onSelect := a.explorer.tree.OnSelect
+			a.explorer.tree.OnSelect = nil
+			root := a.explorer.AddRoot("server", nil)
+			first := &explorerNode{label: "Databases", data: nodeData{Type: NodeDatabases}}
+			second := &explorerNode{label: "Other", data: nodeData{Type: NodeDatabases, Name: "Other"}}
+			root.Expanded = true
+			a.explorer.SetChildren(root, []*explorerNode{first, second})
+			a.explorer.tree.Select(first)
+			a.explorer.tree.OnSelect = onSelect
+			browser := a.detailBrowser
+			browser.currentNode = first
+			browser.showRows([]string{"Value"}, [][]string{{"retained value"}}, nil)
+			first.flat = []*explorerNode{{label: "refresh must not clear this"}}
+			qp := NewQueryPanel(a, "Query")
+			a.panels.AddPanel(qp)
+			a.focusPanels()
+			a.draw()
+			if action.name != "no popup" {
+				browser.grid.ShowValue()
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModCtrl|tcell.ModShift))
+			if a.panels.ActivePanel() != qp || a.panels.OverlayActive() {
+				t.Fatal("background tab switch did not retain and hide the Details popup")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModCtrl))
+			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModCtrl|tcell.ModShift))
+			a.draw()
+			if a.focus != focusOnExplorer || a.panels.ActivePanel() != browser ||
+				a.explorer.Selected() != first || browser.currentNode != first {
+				t.Fatal("fixture did not restore Details above unchanged Explorer focus")
+			}
+			if action.name != "no popup" && !browser.grid.OverlayActive() {
+				t.Fatal("fixture lost the retained real Show Value viewer")
+			}
+			split := a.explorerSplit.SplitPos()
+			a.handleKey(tcell.NewEventKey(action.key, "", action.mod))
+			if action.name == "no popup" {
+				if a.focus != focusOnExplorer || a.explorer.Selected() != second ||
+					browser.currentNode != second {
+					t.Fatal("normal Explorer keyboard navigation stopped following background tab switches")
+				}
+				return
+			}
+			if a.focus != focusOnExplorer || a.explorer.Selected() != first ||
+				browser.currentNode != first || a.explorerSplit.SplitPos() != split ||
+				len(first.flat) != 1 {
+				t.Error("key reached Explorer behind its visible modal panel viewer")
+			}
+			if browser.grid.OverlayActive() != (action.name != "escape") {
+				t.Error("Escape must dismiss the viewer; other modal keys must leave it open")
+			}
+		})
+	}
+}
+
 // With the explorer hidden, Ctrl+Tab and Ctrl+Shift+Tab cycle editor ↔ results only.
 func TestHiddenExplorerIsSkippedByFocusCycles(t *testing.T) {
 	a := newDragTestApp(t, 0)

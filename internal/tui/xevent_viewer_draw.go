@@ -27,6 +27,11 @@ const (
 
 // Draw renders the panel (Panel interface).
 func (v *XEventViewer) Draw(s tcell.Screen) {
+	v.DrawContent(s)
+	v.DrawOverlay(s)
+}
+
+func (v *XEventViewer) DrawContent(s tcell.Screen) {
 	// The labels carry state (Stop/Start, Pause/Resume), so the cells are
 	// relaid out every frame: a rect sized for the old label would leave the
 	// next cell overpainting this one's tail.
@@ -39,6 +44,9 @@ func (v *XEventViewer) Draw(s tcell.Screen) {
 	v.grid.Draw(s)
 	v.splitter.Draw(s)
 	v.drawDetails(s)
+}
+
+func (v *XEventViewer) DrawOverlay(s tcell.Screen) {
 	// Last: the grid's cell menu and value popup draw outside its rect.
 	v.grid.DrawOverlay(s)
 }

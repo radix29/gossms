@@ -492,10 +492,11 @@ func (a *App) draw() {
 	// second message into the first without a space.
 	core.DrawTextLine(s, 1, a.statusRect.Y, w-2, statusStyle, a.statusText+connInfo)
 	a.drawStatusMenu(s)
-	// Panels draw their own floating menus, which must stay above the footer.
-	a.panels.Draw(s)
+	a.panels.DrawContent(s)
 	// After both frames: the bar joins the edges they each drew on it.
 	a.explorerSplit.Draw(s)
+	// Floating panels dim and cover the completed workspace, exactly once.
+	a.panels.DrawOverlay(s)
 
 	// Overlays last, so the panels and status bar don't paint over the rows the
 	// menu dropdown and context menu extend into.

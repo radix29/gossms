@@ -73,8 +73,16 @@ func (pp *PlanPanel) SetActive(v bool) {
 
 // Draw renders the title bar and the wrapped PlanView.
 func (pp *PlanPanel) Draw(s tcell.Screen) {
+	pp.DrawContent(s)
+	pp.DrawOverlay(s)
+}
+
+func (pp *PlanPanel) DrawContent(s tcell.Screen) {
 	layout.DrawTitleBar(s, pp.rect, pp.title, pp.active, "")
 	pp.planView.Draw(s)
+}
+
+func (pp *PlanPanel) DrawOverlay(s tcell.Screen) {
 	// Drawn last — see the "overlays drawn last" rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
 	pp.planView.DrawOverlay(s)
 }

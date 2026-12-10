@@ -620,5 +620,11 @@ func (pt *amProcTab) draw(s tcell.Screen) {
 	}
 	pt.grid.Focus(pt.am.active)
 	pt.grid.Draw(s)
+}
+
+func (pt *amProcTab) drawOverlay(s tcell.Screen) {
+	if pt.grid == nil {
+		return
+	}
 	pt.grid.DrawOverlay(s)
 }

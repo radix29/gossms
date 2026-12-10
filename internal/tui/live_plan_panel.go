@@ -191,6 +191,11 @@ func (lp *LivePlanPanel) SetActive(v bool) {
 
 // Draw renders the title bar (with the view's state) and the wrapped PlanView.
 func (lp *LivePlanPanel) Draw(s tcell.Screen) {
+	lp.DrawContent(s)
+	lp.DrawOverlay(s)
+}
+
+func (lp *LivePlanPanel) DrawContent(s tcell.Screen) {
 	// Drawn means visible: a poller slowed for a background tab reads now.
 	if time.Since(time.Unix(0, lp.drawnAt.Swap(time.Now().UnixNano()))) > liveBackgroundAfter {
 		select {
@@ -200,6 +205,9 @@ func (lp *LivePlanPanel) Draw(s tcell.Screen) {
 	}
 	layout.DrawTitleBar(s, lp.rect, lp.Title()+" · "+lp.state, lp.active, "")
 	lp.planView.Draw(s)
+}
+
+func (lp *LivePlanPanel) DrawOverlay(s tcell.Screen) {
 	// Drawn last — see the "overlays drawn last" rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
 	lp.planView.DrawOverlay(s)
 }

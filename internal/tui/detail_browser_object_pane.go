@@ -377,13 +377,8 @@ func (p *objectDetailPane) tabStops() []objectDetailZone {
 }
 
 func (p *objectDetailPane) focus() {
-	if p.selectorParentOnly() && !p.owner.grid.OverlayActive() && p.owner.grid.SelectedRow() >= 0 {
-		// Focus the only rendered row without moving the remembered data
-		// cursor or selecting a different child.
-		row, col := p.owner.grid.CursorCell()
-		p.owner.grid.SetSelectedRow(0)
-		p.owner.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
-		p.owner.grid.SetCursorCell(row, col)
+	if p.selectorParentOnly() && !p.owner.grid.OverlayActive() {
+		p.owner.focusParentKeepingCursor()
 	}
 	switch {
 	case p.childFocused && p.childVisible():
@@ -499,7 +494,6 @@ func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
 func (p *objectDetailPane) draw(s tcell.Screen) {
 	body := p.owner.bodyRect()
 	if body.W <= 0 || body.H <= 0 {
-		p.child.grid.DrawOverlay(s)
 		return
 	}
 	if !p.config.definitionOnly {
@@ -517,7 +511,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			}
 		}
 		if !p.config.definitionOnly {
-			p.child.Draw(s)
+			p.child.DrawContent(s)
 		}
 		return
 	}
@@ -541,7 +535,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		valueW := max(r.W-labelW-1, 0)
 		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridItem(), core.Truncate(row[1], valueW))
 	}
-	p.child.Draw(s)
+	p.child.DrawContent(s)
 }
 
 // drawDivider draws one cell of the │ between the selector and the

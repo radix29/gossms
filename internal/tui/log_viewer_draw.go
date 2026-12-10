@@ -11,6 +11,11 @@ import (
 
 // Draw renders the panel (Panel interface).
 func (lv *LogViewer) Draw(s tcell.Screen) {
+	lv.DrawContent(s)
+	lv.DrawOverlay(s)
+}
+
+func (lv *LogViewer) DrawContent(s tcell.Screen) {
 	// Both selectors are labelled with what they point at, so labels change
 	// without a resize, and a rect laid out for the old label would let the next
 	// button overpaint its tail. Relaying out here is a few width measurements.
@@ -20,6 +25,9 @@ func (lv *LogViewer) Draw(s tcell.Screen) {
 	lv.grid.Draw(s)
 	lv.splitter.Draw(s)
 	lv.drawDetails(s)
+}
+
+func (lv *LogViewer) DrawOverlay(s tcell.Screen) {
 	// Last, over everything else: the grid's cell context menu and "Show Value"
 	// popup are drawn outside the grid's own rect, and HandleKey/HandleMouse give
 	// OverlayActive() first refusal, so skipping this leaves an invisible menu

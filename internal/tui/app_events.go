@@ -75,6 +75,11 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 		return quit
 	}
 
+	if a.panels.OverlayActive() {
+		a.panels.HandleKey(ev)
+		return false
+	}
+
 	// Explorer splitter resize (Ctrl+Left/Right), only with explorer focus so
 	// the editor keeps word jump.
 	if a.focus == focusOnExplorer && a.explorerSplit.HandleKey(ev) {
@@ -150,11 +155,14 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		}
 		return true, false
 	case tcell.KeyF5:
+		// A panel overlay owns F5 even when Explorer retains underlying focus.
 		// Explorer focused: refresh the selection. Otherwise the active panel
 		// sees F5 first (like Tab below), so panels that refresh rather than
 		// execute (the Always On dashboard) get it; QueryPanel's F5 executes
 		// anyway.
 		switch {
+		case a.panels.OverlayActive():
+			a.panels.HandleKey(ev)
 		case a.focus == focusOnExplorer:
 			a.refreshSelected()
 		case !a.panels.HandleKey(ev):
