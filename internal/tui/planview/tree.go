@@ -250,7 +250,8 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 	if len(v.treeSt.rows) > r.H {
 		sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
 		sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
-		core.DrawScrollbar(s, r.Right()-1, r.Y, r.H, len(v.treeSt.rows), r.H, v.treeSt.scroll, sbStyle, sbThumb)
+		// Beside the tree/details splitter bar, which a │ track would double.
+		core.DrawScrollbarTrack(s, r.Right()-1, r.Y, r.H, len(v.treeSt.rows), r.H, v.treeSt.scroll, '░', sbStyle, sbThumb)
 	}
 }
 

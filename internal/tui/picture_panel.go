@@ -464,6 +464,9 @@ func (pp *PicturePanel) scrollBy(dx, dy int) {
 func (pp *PicturePanel) viewport() *core.Viewport {
 	vp := &pp.vp
 	vp.View = pp.artArea()
+	// Zoomed, the outside bars take the panel's last column and row, against
+	// the frame's side and bottom (docs/ui-rules.md § Panels).
+	vp.FrameRight, vp.FrameBottom = true, true
 	vp.ContentW, vp.ContentH = 0, 0
 	if pp.art != nil && pp.zoomed() {
 		vp.ContentW, vp.ContentH = pp.art.Cols, pp.art.Rows

@@ -191,6 +191,52 @@ func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
 	}
 }
 
+// The selector's closing line is the pane's own │ before the properties:
+// its last column's bar, drawn a column or two short of it, read as a second
+// line ("Keys  | │Name:"). The header separator joins it as ┤.
+func TestObjectPaneSelectorDrawsOneLineBeforeProperties(t *testing.T) {
+	sc, _ := newGConn(t, tablePaneResponses()...)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	owner := tablePaneNode(nodeData{conn: sc})
+	root := a.explorer.tree.Roots()[0]
+	root.Expanded = true
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 20)
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
+	p := browser.objectPane
+	g := p.owner.grid.Bounds()
+	if g.W <= 0 || g.H <= 0 || p.propsRect.X != g.Right()+1 {
+		t.Fatalf("selector %v, properties %v: test geometry drifted", g, p.propsRect)
+	}
+	if len(browser.base.rows) == 0 {
+		t.Fatal("selector has no rows to draw bars on")
+	}
+	b := core.NewBuffer(100, 20)
+	browser.Draw(b)
+	bars := string(core.GridVerticalSeparatorRune()) + "│┼┤"
+	for y := g.Y; y < g.Bottom(); y++ {
+		for x := g.X; x < g.Right(); x++ {
+			if got, _, _ := b.Get(x, y); strings.ContainsAny(got, bars) {
+				t.Errorf("selector row %d draws %q at %d, beside the divider at %d:\n%s", y, got, x, g.Right(), b.Row(y))
+			}
+		}
+		// The header separator (the row under the headings) meets the
+		// divider as a tee.
+		want := "│"
+		if y == g.Y+1 {
+			want = "┤"
+		}
+		if got, _, _ := b.Get(g.Right(), y); got != want {
+			t.Errorf("divider at (%d,%d) = %q, want %s:\n%s", g.Right(), y, got, want, b.Row(y))
+		}
+	}
+}
+
 func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()

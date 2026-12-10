@@ -105,7 +105,9 @@ which owns them; the entries here say how goSSMS applies them.
   Grid/property-viewer column bars use `core.GridVerticalSeparatorRune()`, which
   reads the live palette and falls back to ASCII for unset or invalid glyphs.
   Query result grids and Details read `ShowGridTrailingSeparator` at draw time;
-  Details also reads `ShowGridLeadingSeparator`. MC Retro sets both false;
+  Details also reads `ShowGridLeadingSeparator`, though it draws nothing there
+  while the grid is flush against the panel frame (`SetFrameEdges`, § Panels),
+  nor does a trailing bar its width puts on the frame. MC Retro sets both false;
   the other built-ins keep both true. Query results retain their row-number
   gutter's bar. `GridHeaderJunctionRune` joins column bars to the horizontal
   line below headings: all built-ins use `┼`; zero or invalid glyphs keep the
@@ -396,6 +398,32 @@ which owns them; the entries here say how goSSMS applies them.
   Hit-testing uses the same `layoutFields` as drawing, once per frame.
 
 ## Panels, toolbars and grid hosts
+
+- **One line between frames, never two or three.** Object Explorer and the
+  panels share the splitter bar as one border (`newVerticalSplitter`,
+  tuikit `Splitter.SetJoinedFrames`), drawn after both frames so it joins
+  their lines (┬ ┴ ├ ┤ ┼); the explorer's scrollbar is inset
+  (`TreeView.SetInsetScrollbar`) because a press on the bar is a resize. A
+  grid flush against the panel frame calls `SetFrameEdges` for each side
+  that touches it, so neither a column bar nor a │ scrollbar track doubles
+  the frame's line, and `SetFrameBottom` when a frame or splitter line is the
+  next row down, so its horizontal scrollbar's track is ░, not a ─ above it
+  (not over a text bar: the Always On dashboard's grids, Details over its
+  chart strip, a query panel's plan tabs — `PlanView.SetFrameBottom`); the
+  Details selector beside the object properties treats
+  the pane's │ divider as its right frame and drops its trailing bar, so the
+  divider is the one line between the two. A panel editor (the SQL editor,
+  Messages, results as text, the Details definition, PlanView's XML) calls
+  tuikit `Editor.SetFrameEdges` for the right side and, where a frame or
+  splitter line is the next row down, the bottom: its scrollbar tracks are
+  then ░, not a │ or ─ beside the border. A `core.Viewport` there (the plan
+  graph, Activity Monitor's dashboards, the picture viewer) sets
+  `FrameRight`/`FrameBottom` the same way, and a bare `DrawScrollbar` beside
+  a splitter bar (the plan Tree tab) uses `DrawScrollbarTrack` with ░. A new
+  panel grid, editor or viewport does the same. Property sheets need no call:
+  tuikit `PropertySheet` frames every page's form (`Form.SetFrameRight`),
+  which shades its own track and, while it doesn't scroll, a grid or editor
+  row's, and shades the page list's beside the │ divider.
 
 - **Tab routing keeps panel overlays ahead of the main focus ring.** Tab and
   Shift+Tab enter Details at the first/last visible control and return to Explorer

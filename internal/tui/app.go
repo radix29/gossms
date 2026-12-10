@@ -375,9 +375,17 @@ func (a *App) buildUI() {
 // newVerticalSplitter is the app's explorer | panels split: the explorer
 // starts at 30% and can take at most 80%. Every top/bottom split (an editor
 // or grid over results/details) is a layout.NewStackSplitter.
+//
+// The bar is the one border the explorer's frame and the panels' frame share
+// (SetJoinedFrames), not a line between two borders of their own, which cost
+// three columns. Focus marks it as always belonging to the focused frame:
+// keyboard focus is always on one side or the other, and each draws it as
+// part of its box.
 func newVerticalSplitter() *layout.Splitter {
 	sp := layout.NewSplitter(layout.SplitterVertical, 0.3)
 	sp.SetLimits(0.1, 0.8)
+	sp.SetJoinedFrames(true)
+	sp.Focus(true)
 	return sp
 }
 
@@ -427,7 +435,8 @@ func (a *App) layoutAll() {
 	a.explorerSplit.SetBounds(0, menuH, w, contentH)
 
 	// A hidden explorer is a collapsed first pane: an empty FirstRect, and
-	// the panels get the whole width.
+	// the panels get the whole width. Otherwise both rects take the bar's
+	// column, where the two frames share a border.
 	left := a.explorerSplit.FirstRect()
 	right := a.explorerSplit.SecondRect()
 	a.explorer.SetBounds(left.X, left.Y, left.W, left.H)
@@ -464,7 +473,6 @@ func (a *App) draw() {
 
 	a.menuBar.Draw(s)
 	a.toolbar.Draw(s)
-	a.explorerSplit.Draw(s)
 	if !a.explorerHidden() {
 		a.explorer.Draw(s)
 	}
@@ -486,6 +494,8 @@ func (a *App) draw() {
 	a.drawStatusMenu(s)
 	// Panels draw their own floating menus, which must stay above the footer.
 	a.panels.Draw(s)
+	// After both frames: the bar joins the edges they each drew on it.
+	a.explorerSplit.Draw(s)
 
 	// Overlays last, so the panels and status bar don't paint over the rows the
 	// menu dropdown and context menu extend into.

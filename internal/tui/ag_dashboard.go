@@ -156,6 +156,8 @@ func NewAGDashboard(app *App, conn *db.ServerConn, agName string) *AGDashboard {
 		rateCh:     make(chan struct{}, 1),
 	}
 	d.rateIdx.Store(agDashboardDefaultRate)
+	d.topGrid.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
+	d.bottomGrid.SetFrameEdges(true, true)
 	d.topGrid.SetData(d.topColumns(), nil)
 	d.topGrid.SetStatus("Loading...")
 	d.bottomGrid.SetData(d.bottomColumns(), nil)

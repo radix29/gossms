@@ -24,6 +24,10 @@ type graphState struct {
 func (v *PlanView) graphView() *core.Viewport {
 	vp := &v.graphSt.vp
 	vp.View, vp.BarsInside = v.graphCanvasRect, true
+	// The canvas's right side is the panel frame's and the row below it the
+	// properties' splitter bar (or the frame's bottom): no │ or ─ track beside
+	// them (docs/ui-rules.md § Panels).
+	vp.FrameRight, vp.FrameBottom = true, true
 	vp.ContentW, vp.ContentH = 0, 0
 	if l := v.graphSt.layout; l != nil {
 		vp.ContentW, vp.ContentH = l.canvasW, l.canvasH

@@ -258,6 +258,8 @@ func NewQueryStorePanel(app *App, sc *db.ServerConn, dbName, title string) *Quer
 func newQSGrid(app *App) *controls.DataGrid {
 	g := controls.NewDataGrid()
 	g.SetCellCursor(true)
+	g.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
+	g.SetFrameBottom(true)      // a splitter bar or the frame's bottom below each
 	g.SetStatusStyle(theme.StyleGridStatus)
 	g.OnCopyRequest = app.copyWithStatus
 	g.OnShowValue = app.showSQLCellValue

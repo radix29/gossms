@@ -137,6 +137,8 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 	g := controls.NewDataGrid()
 	g.SetCellCursor(true)
 	g.SetRowNumbers(true)
+	g.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
+	g.SetFrameBottom(true)      // above the frame's bottom border
 	g.SetStatusStyle(theme.StyleGridStatus)
 	g.OnCopyRequest = pt.am.app.copyWithStatus
 	g.SetMaxCellWidth(pt.am.app.cfg.MaxCellLength + 2)

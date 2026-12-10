@@ -17,6 +17,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls/editor"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
 )
@@ -1505,5 +1506,58 @@ func TestCSVSinkMatchesCommandLineOutFile(t *testing.T) {
 	cliData, _ := os.ReadFile(cliPath)
 	if len(tuiData) == 0 || string(tuiData) != string(cliData) {
 		t.Errorf("Results To File %q\n--out-file      %q", tuiData, cliData)
+	}
+}
+
+// The query panel's editors sit against the panel frame's side (and the SQL
+// editor above the results bar or the frame's bottom): a │ or ─ scrollbar
+// track there drew a second line beside the border (docs/ui-rules.md §
+// Panels). The results views keep a ─ track, since the status row is below.
+func TestQueryPanelEditorsShadeTracksAgainstTheFrame(t *testing.T) {
+	a := newTestApp()
+	qp := NewQueryPanel(a, "Query 1")
+	text := strings.Repeat("wide ", 20) + strings.Repeat("\nx", 30)
+	for _, tc := range []struct {
+		name           string
+		ed             *editor.Editor
+		vTrack, hTrack string
+	}{
+		{"editor", qp.editor, "░", "░"},
+		{"messages", qp.messages, "░", "─"},
+		{"resultsText", qp.resultsText, "░", "─"},
+	} {
+		const w, h = 30, 8
+		tc.ed.SetBounds(0, 0, w, h)
+		tc.ed.SetText(text)
+		b := core.NewBuffer(w, h)
+		tc.ed.Draw(b)
+		if got, _, _ := b.Get(w-1, h-2); got != tc.vTrack {
+			t.Errorf("%s: vertical track = %q, want %q", tc.name, got, tc.vTrack)
+		}
+		if got, _, _ := b.Get(w-2, h-1); got != tc.hTrack {
+			t.Errorf("%s: horizontal track = %q, want %q", tc.name, got, tc.hTrack)
+		}
+	}
+}
+
+// The results grid's last row is the frame's bottom border's neighbour: its
+// horizontal scrollbar drew a ─ track directly above that border.
+func TestResultsGridHorizontalTrackIsShadedAboveTheFrame(t *testing.T) {
+	a := newTestApp()
+	qp := NewQueryPanel(a, "Query 1")
+	var cols, row []string
+	for i := range 12 {
+		cols = append(cols, fmt.Sprintf("Column%02d", i))
+		row = append(row, "value")
+	}
+	const w, h = 40, 6
+	qp.results.SetBounds(0, 0, w, h)
+	qp.results.SetData(cols, [][]string{row})
+	b := core.NewBuffer(w, h)
+	qp.results.Draw(b)
+	// The track runs left from the status text; its thumb starts at the left.
+	line := b.Row(h - 1)
+	if !strings.Contains(line, "░") || strings.Contains(line, "─") {
+		t.Errorf("results status row %q: want a ░ track, no ─", line)
 	}
 }
