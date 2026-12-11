@@ -79,6 +79,7 @@ func TestTableChildrenAreStaticFolders(t *testing.T) {
 		{"Triggers", NodeTriggers},
 		{"Indexes", NodeIndexes},
 		{"Statistics", NodeStatistics},
+		{"Used by", NodeUsedBy},
 	}
 	if len(children) != len(wantFolders) {
 		t.Fatalf("got %d children, want %d", len(children), len(wantFolders))
@@ -280,8 +281,8 @@ func TestFabricDWObjectFoldersAreConnectionScoped(t *testing.T) {
 		},
 		{
 			name: "table", typ: NodeTable, dbName: "appdb",
-			fabric:   []string{"Columns", "Keys", "Statistics"},
-			standard: []string{"Columns", "Keys", "Constraints", "Triggers", "Indexes", "Statistics"},
+			fabric:   []string{"Columns", "Keys", "Statistics", "Used by"},
+			standard: []string{"Columns", "Keys", "Constraints", "Triggers", "Indexes", "Statistics", "Used by"},
 		},
 		{
 			name: "view", typ: NodeView, dbName: "appdb",

@@ -43,6 +43,8 @@ const (
 	NodeIndex
 	NodeStatistics
 	NodeStatistic
+	NodeUsedBy
+	NodeUsedByObject
 	NodeViews
 	NodeView
 	NodeSystemViews
@@ -260,6 +262,8 @@ type nodeData struct {
 	Name      string
 	TableName string
 	DBName    string
+	// DependencyType is a Used by leaf's sys.objects type_desc.
+	DependencyType string
 	// OnView marks a view's Indexes and Statistics folders and their leaves,
 	// where TableName (or the folder's Name) is the view's: what an index or
 	// statistic is on decides the extended-property level (VIEW, not TABLE)

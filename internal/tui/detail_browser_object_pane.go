@@ -28,6 +28,7 @@ var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeUsedByObject:    {summary: usedByDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeTrigger:         {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeDatabaseTrigger: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeServerTrigger:   {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},

@@ -26,6 +26,9 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 	if style == config.IconStyleNone {
 		return 0
 	}
+	if d.Type == NodeUsedByObject {
+		d.Type, d.FuncType = dependencyObjectType(d.DependencyType)
+	}
 	if d.Type == NodeAgentJobs {
 		if style == config.IconStyleEmoji {
 			return '⏱'

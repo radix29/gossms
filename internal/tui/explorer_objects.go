@@ -121,7 +121,7 @@ func tablesOfKindLoader(kind gosmo.TableKind, system bool) childLoader {
 }
 
 // loadTableChildren returns one table's object-family folders, matching
-// SSMS: Columns, Keys, Constraints, Triggers, Indexes, Statistics. Each
+// SSMS: Columns, Keys, Constraints, Triggers, Indexes, Statistics, then Used by. Each
 // folder node carries the owning table's Schema/Name so its own loader
 // knows which table to query.
 func loadTableChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
@@ -132,6 +132,7 @@ func loadTableChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error)
 		explorerFolder{"Triggers", NodeTriggers, oeTableTriggers},
 		explorerFolder{"Indexes", NodeIndexes, oeTableIndexes},
 		explorerFolder{"Statistics", NodeStatistics, 0},
+		explorerFolder{"Used by", NodeUsedBy, 0},
 	)
 	for _, folder := range folders {
 		folder.data.Schema, folder.data.Name = node.data.Schema, node.data.Name

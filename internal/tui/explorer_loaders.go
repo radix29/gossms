@@ -93,6 +93,7 @@ var childLoaders = map[NodeType]childLoader{
 	NodeChecks:           loadConstraintsChildren,
 	NodeIndexes:          loadIndexesChildren,
 	NodeStatistics:       loadStatisticsChildren,
+	NodeUsedBy:           loadUsedByChildren,
 	NodeViews:            loadViewsChildren,
 	NodeView:             loadViewChildren,
 	NodeViewColumns:      loadViewColumnsChildren,

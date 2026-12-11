@@ -1833,7 +1833,10 @@ func TestObjectDetailsTitleDragDoesNotActivateRefresh(t *testing.T) {
 }
 
 func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
-	sc, _ := newGConn(t, tablePaneResponses()...)
+	responses := append(tablePaneResponses(),
+		fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5,
+			rows: [][]driver.Value{{"sales", "report", "VIEW", false, false}}})
+	sc, _ := newGConn(t, responses...)
 	a := newTestApp()
 	db := a.newDetailBrowser()
 	defer db.Close()
@@ -1862,7 +1865,7 @@ func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
 	if p.split.Ratio() == ratio {
 		t.Fatal("divider did not resize")
 	}
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Keys details")
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "selected folder details")
 	bottom = p.split.SecondRect()
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+1, tcell.Button1, 0))
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+1, tcell.ButtonNone, 0))
