@@ -37,8 +37,8 @@ type explorerNode struct {
 	// stateLoad is independent: refreshing an in-place label must not cancel
 	// the same node's children read, or accept an older state afterward.
 	stateLoad latest
-	// detailsStale marks a table-child folder a write invalidated without
-	// reloading the tree; the next Details drill reloads it first.
+	// detailsStale marks a folder a Details invalidation left out of date
+	// without reloading the tree; the next Details drill reloads it first.
 	detailsStale bool
 }
 
@@ -368,7 +368,7 @@ func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool) {
 			return
 		}
 		switch n.data.Type {
-		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers:
+		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers, NodeQueryInsights:
 			if match(n) {
 				n.detailsStale = true
 				return
@@ -628,6 +628,8 @@ func (oe *ObjectExplorer) handleActivate(id controls.TreeNodeID) bool {
 		return false
 	}
 	switch n.data.Type {
+	case NodeQueryInsightsView:
+		return oe.app.openQueryInsightsView(n)
 	case NodeSQLServerLog, NodeAgentErrorLog:
 		sc := resolveConn(n)
 		if sc == nil {

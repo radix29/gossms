@@ -275,7 +275,7 @@ func TestFabricDWObjectFoldersAreConnectionScoped(t *testing.T) {
 		},
 		{
 			name: "database", typ: NodeDatabase, dbName: "appdb",
-			fabric:   []string{"Tables", "Views", "External Data Sources", "Programmability", "Security"},
+			fabric:   []string{"Tables", "Views", "External Data Sources", "Programmability", "Query Insights", "Security"},
 			standard: []string{"Tables", "Views", "External Resources", "Programmability", "Query Store", "Service Broker", "Security", "Storage"},
 		},
 		{

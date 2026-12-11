@@ -47,7 +47,7 @@ func isWriteLabel(label string) bool {
 func TestEveryWriteMenuItemIsGated(t *testing.T) {
 	sc, _ := newGConn(t)
 	a := newTestApp()
-	for nt := NodeType(0); nt <= NodeError; nt++ {
+	for nt := NodeType(0); nt < nodeTypeCount; nt++ {
 		node := &explorerNode{label: "x", data: nodeData{
 			Type: nt, conn: sc, DBName: "db1", Schema: "dbo", Name: "x", TableName: "t",
 		}}
