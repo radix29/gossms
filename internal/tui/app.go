@@ -453,6 +453,20 @@ func (a *App) screenTooSmall() bool {
 	return w < 20 || h < 5
 }
 
+// undersizeHint is the text draw shows instead of the UI below the minimum
+// size. An open dialog is not drawn there and gets only Escape (handleKey), so
+// the hint says one is waiting: Ctrl+Q with unsaved work otherwise opened its
+// Save prompt invisibly and looked like it had done nothing. Escape is the one
+// answer offered because it is always the safe one (cancel, keep everything);
+// Tab/Enter stay blocked rather than acting on buttons nobody can see.
+func (a *App) undersizeHint() string {
+	const hint = "Resize terminal (min 20x5)."
+	if a.modals.Top() != nil {
+		return hint + " A dialog is waiting: Esc cancels it."
+	}
+	return hint
+}
+
 func (a *App) draw() {
 	s := a.screen
 	w, h := s.Size()
@@ -464,8 +478,8 @@ func (a *App) draw() {
 	// later frame. Whatever is active this frame shows it again below.
 	s.HideCursor()
 	if a.screenTooSmall() {
-		if w > 0 && h > 0 {
-			core.DrawTextClipped(s, 0, 0, w, theme.StyleStatusBar(), "Resize terminal (min 20x5)")
+		for y, line := range core.WrapTextLimit(a.undersizeHint(), w, h) {
+			core.DrawTextClipped(s, 0, y, w, theme.StyleStatusBar(), line)
 		}
 		s.Show()
 		return

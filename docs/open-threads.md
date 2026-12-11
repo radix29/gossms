@@ -49,20 +49,12 @@ B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
 ## Review wrap-up: additional goSSMS-only findings, not fixed
 
-The user stopped further fixes and review rounds on 2026-12-08. These five
-additional findings come from the remaining saved reports of the partial
-20-review batch. They are follow-up work, not claimed fixed by this PR.
+The user stopped further fixes and review rounds on 2026-12-08. These four
+additional findings (S5 since fixed) come from the remaining saved reports
+of the partial 20-review batch. They are follow-up work, not claimed fixed by this PR.
 Eight original reports exist; twelve have no final report. Original reports
 and executable probes are archived outside the repository.
 
-- **S5 / P3: dirty quit is trapped below the minimum terminal size.**
-  Edit a query, shrink below 20x5, then press Ctrl+Q. The unsaved-work prompt
-  opens but is not drawn, and Tab/Enter are blocked before modal dispatch
-  (`app_events.go`, `app_panel_close.go`). Escape cancels safely; enlarging the
-  terminal restores the prompt. This is a consequence of the new undersize
-  guard, not demonstrated data loss. Provide visible safe quit feedback without
-  enabling unrelated hidden controls or discarding unsaved work. Pass01 has
-  normal-size, clean-quit, Escape/growth, and causal controls.
 - **S6 / P2: Databases-folder size backfill caches retryable failures.**
   `detail_browser_databases.go` discards `SpaceUsed` errors and finalizes with
   nil error. After an exhausted deadlock/deadline, navigating away/back retains
