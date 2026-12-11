@@ -84,6 +84,12 @@ type QueryPanel struct {
 	// else runs on the session between runs, so it goes stale only if the session
 	// dies, which rolls the transaction back.
 	tranCount int
+	// tranUnknown is set when a run's post-run state read failed (timeout, SET
+	// NOEXEC ON, an empty answer): tranCount is then from before that run, which
+	// may have opened a transaction, so the close, reconnect and quit prompts treat
+	// the session as possibly holding one (confirmOpenTransactions re-reads first).
+	// Cleared by the next state that is read, and with the session.
+	tranUnknown bool
 
 	filePath    string      // last path used by Save; "" if never saved
 	savedText   string      // editor text as of the last save/load; compared by Dirty; set only by markSaved
@@ -216,7 +222,8 @@ type QueryPanel struct {
 	executing bool
 	cancel    context.CancelFunc
 	// ending is "Committing" or "Rolling back" while endTransactions holds the
-	// latch (executing, no cancel), "" otherwise; CancelExecution reads it.
+	// latch (executing, no cancel), "Checking" while recheckTransactions does, ""
+	// otherwise; CancelExecution reads it.
 	ending string
 
 	// liveRun is the in-flight run's Live Query Statistics poller, idle when the run

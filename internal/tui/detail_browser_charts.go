@@ -20,6 +20,10 @@ type detailChart struct {
 	// has room for the names only, so the megabytes exist nowhere else on
 	// screen. nil formats with charts.FormatValue.
 	Format func(float64) string
+
+	// TotalFormat renders the bar's total, drawn after it. nil formats with
+	// charts.FormatValue, which carries no unit.
+	TotalFormat func(float64) string
 }
 
 // detailTooltip is the readout a click on a chart pins: every segment of one
@@ -150,17 +154,32 @@ func (c detailChart) tooltipRows() []charts.ReadoutRow {
 			total += v
 		}
 	}
+	// DrawReadout right-aligns each Value whole, so the percentages line up
+	// on their own but the sizes in front of them end wherever the
+	// percentage starts. Both columns are padded to their widest instead.
 	rows := make([]charts.ReadoutRow, 0, len(c.Series))
+	shares := make([]string, 0, len(c.Series))
+	sizeW, shareW := 0, 0
 	for _, ser := range c.Series {
 		v := ser.At(0)
 		if v <= 0 {
 			continue
 		}
-		value := format(v)
+		size, share := format(v), ""
 		if total > 0 {
-			value = fmt.Sprintf("%s  %.1f%%", value, v/total*100)
+			share = fmt.Sprintf("%.1f%%", v/total*100)
 		}
-		rows = append(rows, charts.ReadoutRow{Label: ser.Label, Value: value, Color: ser.Color})
+		sizeW = max(sizeW, core.DisplayWidth(size))
+		shareW = max(shareW, core.DisplayWidth(share))
+		rows = append(rows, charts.ReadoutRow{Label: ser.Label, Value: size, Color: ser.Color})
+		shares = append(shares, share)
+	}
+	for i := range rows {
+		value := core.PadLeft(rows[i].Value, sizeW)
+		if shareW > 0 {
+			value += "  " + core.PadLeft(shares[i], shareW)
+		}
+		rows[i].Value = value
 	}
 	return rows
 }
@@ -201,6 +220,7 @@ func (db *DetailBrowser) drawCharts(s tcell.Screen) {
 			Rows:       detailChartBarH,
 			LegendRows: detailChartLegendH,
 			ShowTotal:  true,
+			Format:     c.TotalFormat,
 		}.Draw(s, charts.DrawPanelTitle(s, panel, c.Title))
 	}
 }

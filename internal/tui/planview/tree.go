@@ -98,6 +98,11 @@ func (v *PlanView) layoutTree() {
 
 	v.treeSplit.SetBounds(r.X, y, r.W, midH)
 	v.treePaneRect = v.treeSplit.FirstRect()
+	// A taller pane can fit rows the old scroll offset still hides above it
+	// (End in a short pane, then grow it): clamp to the last full page, as
+	// rebuildTreeRows does. The selection stays: it was below the old offset,
+	// so it is below the clamped one too.
+	v.treeSt.scroll = core.Clamp(v.treeSt.scroll, 0, max(0, len(v.treeSt.rows)-v.treePaneRect.H))
 	v.detailsPaneRect = v.treeSplit.SecondRect()
 	v.detailsHeaderRect, v.detailsContentRect = core.Rect{}, core.Rect{}
 	if dr := v.detailsPaneRect; dr.H > 1 {
@@ -208,24 +213,26 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 	rows := v.treeSt.rows[min(v.treeSt.scroll, len(v.treeSt.rows)):]
 	rows = rows[:min(len(rows), r.H)]
 	// The live column sits left of the scrollbar column, when there is one.
-	textW, liveX := r.W, 0
+	textW, liveX, usableW := r.W, 0, r.W
 	if v.liveOn && r.W >= liveTreeMinW {
-		usableW := r.W
 		if len(v.treeSt.rows) > r.H {
 			usableW--
 		}
 		liveX = r.X + usableW - liveTreeColW
 		textW = liveX - r.X - 1
-		for _, tr := range rows {
-			start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
-			op := tr.node.DisplayOp()
-			if core.ClippedTextWidth(op, usableW-start-width) > max(0, textW-start-width) {
-				textW, liveX = usableW, 0
-				break
-			}
-		}
 	}
 	for row, tr := range rows {
+		// Per row, not pane-wide: an operator name the column would clip, and
+		// the full width would show more of, takes the row and gives up only
+		// its own figures (Details keeps them). Deciding for the whole pane hid
+		// every visible row's figures whenever one deep row scrolled in.
+		rowTextW, rowLiveX := textW, liveX
+		if liveX > 0 {
+			start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
+			if core.ClippedTextWidth(tr.node.DisplayOp(), usableW-start-width) > max(0, textW-start-width) {
+				rowTextW, rowLiveX = usableW, 0
+			}
+		}
 		y := r.Y + row
 		style := bg
 		switch {
@@ -237,14 +244,14 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 			style = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
 		}
 		core.FillRect(s, core.Rect{X: r.X, Y: y, W: r.W, H: 1}, ' ', style)
-		core.DrawTextClipped(s, r.X, y, textW, style, v.treeRowText(tr))
-		if liveX > 0 {
+		core.DrawTextClipped(s, r.X, y, rowTextW, style, v.treeRowText(tr))
+		if rowLiveX > 0 {
 			c, ok := v.liveFor(tr.node)
 			colStyle := style
 			if tr.node.ID != v.selectedID {
 				colStyle = bg.Foreground(liveStateColor(pal, c, ok))
 			}
-			core.DrawTextClipped(s, liveX, y, liveTreeColW, colStyle, liveTreeColumn(c, ok))
+			core.DrawTextClipped(s, rowLiveX, y, liveTreeColW, colStyle, liveTreeColumn(c, ok))
 		}
 	}
 	if len(v.treeSt.rows) > r.H {

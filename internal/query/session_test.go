@@ -210,6 +210,43 @@ func TestSessionEndTransactions(t *testing.T) {
 	}
 }
 
+// A COMMIT that SET NOEXEC ON (or PARSEONLY) compiled without running returns
+// no error; EndTransactions re-reads @@TRANCOUNT and fails it, so the caller
+// keeps the window open instead of reporting "Committed" over work the
+// session's end would roll back.
+func TestSessionEndTransactionsConfirmsTheCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup func(*fakeMsgConn)
+		want  string // "" for success
+	}{
+		"committed":  {func(*fakeMsgConn) {}, ""},
+		"noexec":     {func(c *fakeMsgConn) { c.stateNoRows = true }, "NOEXEC"},
+		"read fails": {func(c *fakeMsgConn) { c.stateErr = context.DeadlineExceeded }, "could not confirm"},
+		"still open": {func(c *fakeMsgConn) { c.keepTranCount = true }, "still 2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _ := openFakeSession(t)
+			defer s.Close()
+			fc.conn.tranCount = 2
+			c.setup(fc.conn)
+			err := s.EndTransactions(context.Background(), true)
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("EndTransactions(commit) = %v, want success", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("EndTransactions(commit) = %v, want an error mentioning %q", err, c.want)
+			}
+			if s.Lost() {
+				t.Error("an unconfirmed commit marked the session lost")
+			}
+			// A rollback is never checked: ending the session rolls back anyway.
+			if err := s.EndTransactions(context.Background(), false); err != nil {
+				t.Errorf("EndTransactions(rollback) = %v, want no check", err)
+			}
+		})
+	}
+}
+
 func errorsContain(res *Result, text string) bool {
 	for _, m := range res.Messages {
 		if m.IsError && strings.Contains(m.Text, text) {
@@ -217,4 +254,50 @@ func errorsContain(res *Result, text string) bool {
 		}
 	}
 	return false
+}
+
+// S8: a post-run state read that fails or comes back empty leaves State nil on
+// a session that is not lost, which owners must take as unknown; ReadState then
+// asks again without re-running the script.
+func TestSessionUnreadableStateIsUnknownAndReadStateRecovers(t *testing.T) {
+	for name, fail := range map[string]func(*fakeMsgConn){
+		"deadline": func(c *fakeMsgConn) { c.stateErr = context.DeadlineExceeded },
+		"empty":    func(c *fakeMsgConn) { c.stateNoRows = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _ := openFakeSession(t, oneRow("x"))
+			defer s.Close()
+			fc.conn.tranCount = 1
+			fail(fc.conn)
+
+			res := s.Execute(context.Background(), "BEGIN TRAN")
+			if res.State != nil || res.SessionLost || s.Lost() {
+				t.Fatalf("State = %+v, SessionLost = %v, Lost = %v; want no state on a live session", res.State, res.SessionLost, s.Lost())
+			}
+			if _, err := s.ReadState(context.Background()); err == nil {
+				t.Fatal("ReadState succeeded while the state read still fails")
+			}
+			if s.Lost() {
+				t.Fatal("a failed state read on a valid connection lost the session")
+			}
+
+			fc.conn.stateErr, fc.conn.stateNoRows = nil, false
+			batches := len(fc.conn.batchTexts)
+			st, err := s.ReadState(context.Background())
+			if err != nil || st.TranCount != 1 || st.Database != "testdb" {
+				t.Fatalf("ReadState = %+v, %v; want testdb with 1 open transaction", st, err)
+			}
+			if len(fc.conn.batchTexts) != batches {
+				t.Errorf("ReadState re-ran a script batch: %q", fc.conn.batchTexts[batches:])
+			}
+		})
+	}
+}
+
+func TestSessionReadStateOnALostSession(t *testing.T) {
+	s, _, _ := openFakeSession(t)
+	s.Close()
+	if _, err := s.ReadState(context.Background()); !errors.Is(err, ErrSessionLost) {
+		t.Errorf("ReadState on a closed session = %v, want ErrSessionLost", err)
+	}
 }

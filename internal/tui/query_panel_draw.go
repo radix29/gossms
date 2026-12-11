@@ -88,7 +88,10 @@ func (p *QueryPanel) connInfoText() string {
 	if !p.connected() {
 		return text + " (disconnected)"
 	}
-	if p.tranCount > 0 {
+	switch {
+	case p.tranUnknown:
+		text += " | transactions unknown"
+	case p.tranCount > 0:
 		text += fmt.Sprintf(" | %d open transaction%s", p.tranCount, pluralSuffix(p.tranCount))
 	}
 	return text

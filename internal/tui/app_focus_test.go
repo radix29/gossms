@@ -404,6 +404,72 @@ func TestReviewUndersizeAppPreservesEscapeAndQuit(t *testing.T) {
 	}
 }
 
+// Ctrl+Q with unsaved work below the minimum size opens the Save prompt where
+// it cannot be drawn: the hint must say a dialog is waiting and how to back
+// out, Tab/Enter must not answer the invisible prompt, Escape cancels it with
+// the work kept, and growing the terminal shows the prompt still asking.
+func TestReviewUndersizeDirtyQuitShowsWaitingDialog(t *testing.T) {
+	for _, size := range [][2]int{{19, 4}, {10, 4}, {100, 4}, {19, 30}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			a, _, _, screen := reviewSizedTableApp(t)
+			// newTestApp installs the prompt without registering it; the
+			// real one is in the Stack, which routes keys and the hint.
+			a.modals.Register(a.confirmDialog())
+			panel := NewQueryPanel(a, "Script")
+			a.panels.SetActiveIndex(a.panels.AddPanel(panel))
+			panel.editor.SetText("SELECT 1")
+			screen.SetSize(size[0], size[1])
+			a.handleEvent(tcell.NewEventResize(size[0], size[1]))
+			a.draw()
+			if strings.Contains(screenText(screen, size[1]), "Esc") {
+				t.Fatal("undersize hint mentioned a dialog with none open")
+			}
+			if quit, _ := a.handleEvent(tcell.NewEventKey(tcell.KeyCtrlQ, "", 0)); quit || !a.confirmDialog().Visible() {
+				t.Fatal("dirty Ctrl+Q did not open the unsaved-work prompt")
+			}
+			for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyEnter, tcell.KeyRight, tcell.KeyEnter} {
+				if quit, _ := a.handleEvent(tcell.NewEventKey(key, "", 0)); quit {
+					t.Fatalf("%v answered the hidden prompt and quit", key)
+				}
+			}
+			if !a.confirmDialog().Visible() || a.wake.Closed() {
+				t.Fatal("hidden keys answered the invisible prompt")
+			}
+			a.draw()
+			text := screenText(screen, size[1])
+			if !strings.HasPrefix(screen.Row(0), "Resize") ||
+				(size[0] >= 19 && !strings.Contains(text, "Esc")) {
+				t.Fatalf("undersize screen gave no sign of the waiting prompt:\n%s", text)
+			}
+			screen.SetSize(100, 30)
+			a.handleEvent(tcell.NewEventResize(100, 30))
+			a.draw()
+			if !a.confirmDialog().Visible() || !strings.Contains(screenText(screen, 30), "unsaved changes") {
+				t.Fatal("growing the terminal did not show the pending prompt")
+			}
+			screen.SetSize(size[0], size[1])
+			a.handleEvent(tcell.NewEventResize(size[0], size[1]))
+			a.handleEvent(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if a.confirmDialog().Visible() || a.wake.Closed() || !panel.Dirty() {
+				t.Fatal("Escape did not cancel the quit with the work kept")
+			}
+			a.draw()
+			if strings.Contains(screenText(screen, size[1]), "Esc") {
+				t.Fatal("hint still reports a dialog after Escape closed it")
+			}
+		})
+	}
+}
+
+// screenText joins the first h rows of s.
+func screenText(s interface{ Row(int) string }, h int) string {
+	rows := make([]string, h)
+	for y := range h {
+		rows[y] = s.Row(y)
+	}
+	return strings.Join(rows, "\n")
+}
+
 func TestReviewUndersizeAppRejectsBufferedPaste(t *testing.T) {
 	a, _, _, screen := reviewSizedTableApp(t)
 	panel := NewQueryPanel(a, "Script")
