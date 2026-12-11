@@ -28,6 +28,13 @@ func (p *QueryPanel) executeGenerated(text string) {
 	if p.editor.Text() != text {
 		return
 	}
+	if p.resultsMode == ResultsModeFile {
+		a := p.app
+		a.modals.Sync()
+		if a.focus != focusOnPanels || a.panels.ActivePanel() != p || a.overlaySnapshot() != (overlayStack{}) {
+			return // A deferred file prompt must not take over a newer UI context.
+		}
+	}
 	p.editor.CloseCompletion()
 	p.runQuery(p.forServer(text), 0)
 }
