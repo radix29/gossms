@@ -220,7 +220,8 @@ func (a *App) showAbout() {
 		{Key: "Repository", Value: "github.com/radix29/gossms"},
 
 		PropertySection("Contributors"),
-		{Key: "Jovan Popovic", Value: "https://www.linkedin.com/in/jovan-popovic/"},
+		{Key: "Jovan Popovic", Value: "Fabric DW author; contributions throughout"},
+		{Key: "", Value: "https://www.linkedin.com/in/jovan-popovic/"},
 
 		PropertySection("License"),
 		{Key: "License", Value: version.License},

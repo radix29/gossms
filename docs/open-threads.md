@@ -300,7 +300,7 @@ support); this section covers only the environment.
 - **No SQL database in Fabric (EngineEdition 12) has ever been connected.**
   gosmo counts it as Azure (version gates treat its 12.x as newest) and as
   single-database (`IsDatabaseScoped`: no msdb, Agent, server scope, USE) from
-  the documentation alone. To check, with the Fabric contributor: connect,
+  the documentation alone. To check, with Jovan Popovic (Fabric DW author): connect,
   run gosmo's `TestLiveVersionSweep` against it, and walk Object Explorer —
   no "needs SQL Server 2016" refusals, and whether the instance folders and
   actions it keeps today work (kept on purpose: `docs/decisions.md` § By
@@ -318,7 +318,7 @@ support); this section covers only the environment.
   Synapse serverless domain (`.sql.azuresynapse.net` and its sovereign
   forms); an unknown edition falls back to the
   `datawarehouse.fabric.microsoft.com` suffix. A Synapse pool behind a DNS
-  alias is therefore taken for Fabric. To check, with the Fabric contributor:
+  alias is therefore taken for Fabric. To check, with Jovan Popovic (Fabric DW author):
   connect to a warehouse (and, if one is reachable, a Synapse serverless pool),
   confirm it reports EngineEdition 11 (known so far only from the
   documentation), and read `DATABASEPROPERTYEX(DB_NAME(), 'Edition')` and

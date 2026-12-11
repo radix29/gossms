@@ -53,97 +53,17 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
-The right workspace has one continuous frame in every colour theme, shared by
-its tabs and active panel. Its border follows keyboard focus, including when
-all panels are closed.
-
-The bottom footer has a status-message line and, like Midnight Commander's
-function-key bar, ten numbered buttons of equal width whose labels change with
-the focused pane: Object Explorer, query editor/results, Details, or a report.
-**1Help** always opens the existing help dialog and **10Quit** always quits; the
-pane's actions fill the buttons between, and unused ones stay blank. Labels are
-CamelCase without spaces (**NewQuery**, **EstPlan**, **ObjectExplorerDetails**).
-A label too wide for its button steps down through shorter forms, ending at four
-characters (**ObjectExplorerDetails**, **OEDetails**, **Details**, **Dtls**);
-**Close** stays whole.
-**Alt+1..9** and **Alt+0** (the tenth) press the buttons.
-Only when even the four-character forms do not fit do the actions pack to the
-left in order, shortened the same way, and the last visible **More** hold the
-remaining ones (listed by full label), which keep their
-button numbers (for example, **6 Save**, **10 Quit**); **Alt+digit** activates a
-matching item. Only numbers present in the open menu work there; absent numbers
-do nothing.
-Query panels use **New**;
-other contexts use **NewQuery**. **ObjectExplorerDetails**
-appears only when Explorer is visible and Details is not the displayed panel.
-When Explorer is hidden, **ObjectExplorer** reveals it before the final **Quit** action.
-**Quit** uses the normal unsaved-change and transaction checks. If it does not fit,
-it remains the last action inside More, still numbered 10. Overflow depends only on available width,
-not a fixed item count.
-Explorer keeps its common actions first, then conditional Properties and ObjectExplorerDetails,
-with Quit last. Query Reconnect precedes this optional navigation tail.
-Explorer keeps Refresh at 5 and Monitor at 6 when connected. Other panes put
-Refresh/Reconnect after their other actions, before optional Properties,
-ObjectExplorerDetails and final Quit.
-Click the message line for history. MC Retro uses a black footer with cyan action fields.
-Dark and Light use neutral footer bases with contrasting action fields; MC uses
-a dark base and cyan fields, keeping each number visually separate from its label.
+The bottom footer shows ten numbered buttons (**Alt+1..9**, **Alt+0**) whose
+labels follow the focused pane; **1Help** and **10Quit** are fixed. Click the
+message line for history.
 
 ## Object Explorer
 
-Tree branches have one fixed blank column inside the left border in every theme;
-profile roots stay at the first inner column.
-
-**Tools > Options > Tree style** picks how the tree is drawn, separately for
-each color theme: **[+]** (expander boxes, the default for Dark and Light) or
-**lines** (classic mc tree branches, the default for mc and mc - retro),
-aligned with Estimated Plan's Tree tab. Below the profile level, child connectors
-start beneath the parent's first content character, without extra expansion markers.
-Every profile root starts with `/ Profile (server)` in all icon styles. Its child
-stem starts one column to the right of `/`, preserving the fixed branch gutter.
-Symbols uses `/Name` for fixed folders and the original glyphs for objects.
-Portable keeps `/Name` for expandable rows without icons; None shows names only,
-and Emoji keeps its existing child icons.
-Selection, expansion and activation policies are unchanged. In lines style,
-click an expandable child's own connector to toggle it; roots have no
-single-click expander and still toggle by double-click or keyboard.
-Stopped event sessions keep a `(Stopped)` suffix in lines style with Portable icons.
-
-In Object Explorer Details, Enter opens the selected child or folder, using the
-same navigation as double-click. Property rows do not navigate on Enter.
-The footer's **2Enter** does the same. **Up** is omitted at the server root;
-Details does not offer Connect or Disconnect.
-Children with a default tree action also use it: Query Store reports open their
-full chart/report panel, log files open Log Viewer, and Extended Events targets
-open View Target Data when supported. XEvent Profiler templates use the same
-permission-gated Launch Session action as the tree. Event rows are not tree children.
-MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
-database objects and schema groups keep their names. Other themes omit the prefix.
-In MC Retro, fixed folders remain white; ordinary objects and Property/Value text
-use light gray, matching ordinary Object Explorer text. Query results are unchanged.
-MC Retro also emphasizes the names and values of key `Name` and size properties
-in orange. Other themes retain ordinary text; this is independent of selection.
-Tables, Views and Stored Procedures include their supported fixed subfolders
-in Details, also when grouped by schema. Query Store report names use the same
-emphasis color without a folder prefix; its seven reports remain listed even
-when optional state metadata cannot be read.
-
-MC Retro's Object Explorer Details has a fixed `/..` parent row below the
-headings. Double-click its first cell, or press Up from the first data row and
-then Enter, to select the parent in Object Explorer and update Details. Down
-returns to the first data row; at the server root, navigation is inert.
-The parent row is never copied or counted as data. Other built-in themes keep
-the header separator without parent-row keyboard navigation.
-When the parent row is enabled, an empty Details table selects `/..` automatically
-so Enter returns immediately; a newly opened nonempty table selects its first row.
-
-Fabric Warehouse and SQL analytics endpoint databases show **Query Insights**
-in place of **Query Store** in Object Explorer. The folder lists the visible
-views in the `queryinsights` schema. Choose **Select Top 100 Rows**, press Enter
-or double-click a view to open and execute its preview in a normal query tab.
-Duration-based previews omit zero-duration noise but retain failed/canceled
-requests and failed/killed sessions. Views without a suitable duration metric
-remain unfiltered; the generated SQL is editable.
+Browse servers, databases and their objects as a tree. **Tools > Options >
+Tree style** switches between **[+]** boxes and classic **lines**, per theme.
+The Details pane lists the selected node's children and properties; Enter
+opens the selected item. Fabric Warehouse databases show **Query Insights** in
+place of **Query Store**.
 
 ## Supported SQL Server versions
 
@@ -193,8 +113,9 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
 
 ## Contributors
 
-- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — Microsoft
-  Fabric Data Warehouse support
+- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — main author
+  of the Microsoft Fabric Data Warehouse support, with numerous contributions
+  across the whole application
 
 ## License
 

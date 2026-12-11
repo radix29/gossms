@@ -1571,7 +1571,7 @@ Query Store metric across views) each state their reason.
   Replication or server XEvents). Folding edition 12 into the Azure branch
   on gosmo's `IsDatabaseScoped` doc alone was declined: no edition-12 server
   has ever been connected (`docs/open-threads.md` § Environment); change it
-  only on a live walk by the Fabric contributor. Pinned by the `fabric-sql-database` rows in
+  only on a live walk by Jovan Popovic (Fabric DW author). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
 
