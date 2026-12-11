@@ -241,8 +241,11 @@ type dbFolderDialog[P any] struct {
 // initInFolder is init with cfg.refresh reloading the folder show was given.
 func (d *dbFolderDialog[P]) initInFolder(app *App, cfg newObjectConfig[P]) {
 	cfg.refresh = func(sc *db.ServerConn) {
-		d.app.explorer.ReloadFolders(sc, sameNodeAs(d.node))
-		d.app.stalePrincipalDetails(sc, d.node.data)
+		d.app.detailBrowser.batchInvalidations(d.app, func() {
+			d.app.explorer.ReloadFolders(sc, sameNodeAs(d.node))
+			d.app.stalePrincipalDetails(sc, d.node.data)
+			d.app.staleUserPermissionDetails(sc, d.node.data)
+		})
 	}
 	d.init(app, cfg)
 }

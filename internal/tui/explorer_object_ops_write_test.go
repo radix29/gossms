@@ -415,11 +415,14 @@ func TestMoveToSchemaTransfersTheObject(t *testing.T) {
 			node := opTestNode(sc, tc.typ, "sales", tc.name, "")
 			a.detailBrowser = NewDetailBrowser("Details")
 			related := map[*explorerNode]bool{}
-			for _, conn := range []*db.ServerConn{sc, {}} {
-				for _, database := range []string{"appdb", "otherdb"} {
-					n := &explorerNode{data: nodeData{Type: NodeKeys, DBName: database, Schema: "dbo", Name: "Child", conn: conn}}
-					a.detailBrowser.cache[n] = &detailResult{}
-					related[n] = tc.typ == NodeTable && conn == sc && database == "appdb"
+			for _, kind := range []NodeType{NodeKeys, NodeUserPermissions} {
+				for _, conn := range []*db.ServerConn{sc, {}} {
+					for _, database := range []string{"appdb", "otherdb"} {
+						n := &explorerNode{data: nodeData{Type: kind, DBName: database, Schema: "dbo", Name: "Child", conn: conn}}
+						a.detailBrowser.cache[n] = &detailResult{}
+						a.detailBrowser.childCache[n] = &detailResult{}
+						related[n] = (kind == NodeUserPermissions || tc.typ == NodeTable) && conn == sc && database == "appdb"
+					}
 				}
 			}
 
@@ -436,7 +439,10 @@ func TestMoveToSchemaTransfersTheObject(t *testing.T) {
 			}
 			for n, stale := range related {
 				if _, cached := a.detailBrowser.cache[n]; cached == stale {
-					t.Errorf("referencing Keys db=%s cached=%v, want %v", n.data.DBName, cached, !stale)
+					t.Errorf("related type=%v db=%s cached=%v, want %v", n.data.Type, n.data.DBName, cached, !stale)
+				}
+				if _, cached := a.detailBrowser.childCache[n]; cached == stale {
+					t.Errorf("related type=%v db=%s childCached=%v, want %v", n.data.Type, n.data.DBName, cached, !stale)
 				}
 			}
 		})
@@ -510,7 +516,7 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 	node := opTestNode(sc, NodeColumn, "sales", "flagged", "Orders")
 	a.detailBrowser = NewDetailBrowser("Details")
 	related := map[*explorerNode]bool{}
-	for _, typ := range []NodeType{NodeKeys, NodeIndexes, NodeChecks} {
+	for _, typ := range []NodeType{NodeKeys, NodeIndexes, NodeChecks, NodeUserPermissions} {
 		for _, conn := range []*db.ServerConn{sc, {}} {
 			n := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Schema: "sales", Name: "Orders", conn: conn}}
 			a.detailBrowser.cache[n] = &detailResult{}

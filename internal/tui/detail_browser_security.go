@@ -23,17 +23,31 @@ var roleFolderColumns = []string{"Name", "Type", "Owner", "Members", "Created", 
 // principalDetailDependents names cross-folder metadata changed by a principal
 // write. Its own listing is refreshed by the caller's existing tree reload.
 func principalDetailDependents(source nodeData) func(nodeData) bool {
+	var folders func(nodeData) bool
 	switch source.Type {
+	case NodeDatabase:
+		// dbo's SID and login follow database ownership.
+		return func(n nodeData) bool {
+			return n.DBName == source.DBName && n.Type == NodeUser && n.Name == "dbo"
+		}
 	case NodeLogin, NodeLogins:
 		return func(n nodeData) bool {
-			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers
+			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers ||
+				n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership
 		}
 	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
-		return folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas)
+		folders = folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas)
 	case NodeDatabaseRole, NodeDatabaseRoles:
-		return folderOf(source.DBName, NodeSchemas)
+		folders = folderOf(source.DBName, NodeSchemas)
+	case NodeSchema, NodeSchemas:
+		folders = folderOf(source.DBName, NodeSchemas)
+	default:
+		return nil
 	}
-	return nil
+	return func(n nodeData) bool {
+		return folders(n) || n.DBName == source.DBName &&
+			(n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership)
+	}
 }
 
 func (a *App) stalePrincipalDetails(sc *dbconn.ServerConn, source nodeData) {
@@ -43,6 +57,20 @@ func (a *App) stalePrincipalDetails(sc *dbconn.ServerConn, source nodeData) {
 	}
 	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
 		return resolveConn(n) == sc && match(n.data)
+	})
+}
+
+func (a *App) staleUserPermissionDetails(sc *dbconn.ServerConn, sources ...nodeData) {
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		if n.data.Type != NodeUserPermissions || resolveConn(n) != sc {
+			return false
+		}
+		for _, source := range sources {
+			if source.DBName != "" && n.data.DBName == source.DBName {
+				return true
+			}
+		}
+		return false
 	})
 }
 

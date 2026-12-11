@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/gdamore/tcell/v3"
@@ -132,7 +133,7 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 		db.grid.SetSourcePreservingView(cols, source)
 		// On a miss (the row is gone) the cursor stays on its index.
 		for i := range sorted {
-			if detailRowIDOf(sorted, sortedObjs, i) == reload.id {
+			if db.detailRowIDOf(sorted, sortedObjs, i) == reload.id {
 				db.grid.SetCursorCell(i, reload.col)
 				break
 			}
@@ -158,8 +159,8 @@ type detailReload struct {
 }
 
 // detailRowID is what a list-view row stands for across a reload: its object,
-// for a view whose rows are objects, otherwise its first cell (a name, or a
-// Property/Value view's property).
+// for a view whose rows are objects, a read-only list's composite key, or its
+// first cell (a name, or a Property/Value view's property).
 type detailRowID struct {
 	obj    nodeKey
 	hasObj bool
@@ -167,9 +168,21 @@ type detailRowID struct {
 }
 
 // detailRowIDOf is row i's detailRowID, objs being parallel to rows or nil.
-func detailRowIDOf(rows [][]string, objs []nodeData, i int) detailRowID {
+func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) detailRowID {
 	if len(objs) == len(rows) {
 		return detailRowID{obj: objs[i].key(), hasObj: true}
+	}
+	if db.currentNode != nil {
+		fields := 0
+		switch db.currentNode.data.Type {
+		case NodeUserPermissions:
+			fields = 4 // Scope, securable, column and permission; state may change.
+		case NodeUserOwnership:
+			fields = 2 // Kind and name, not the current owner.
+		}
+		if fields > 0 && len(rows[i]) >= fields {
+			return detailRowID{text: fmt.Sprintf("%q", rows[i][:fields])}
+		}
 	}
 	if len(rows[i]) == 0 {
 		return detailRowID{}
@@ -195,7 +208,7 @@ func (db *DetailBrowser) cursorForReload() detailReload {
 	}
 	ids := make([]detailRowID, len(db.perm))
 	for i, p := range db.perm {
-		ids[i] = detailRowIDOf(db.base.rows, db.base.objs, p)
+		ids[i] = db.detailRowIDOf(db.base.rows, db.base.objs, p)
 	}
 	return detailReload{
 		node: db.currentNode,

@@ -21,10 +21,12 @@ type objectDetailConfig struct {
 	definitionOnly    bool
 	hideSingleFolder  bool
 	shareTableColumns bool
+	tabs              []string
 }
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
+	NodeUser:            {summary: userDetailsSummary, folders: userDetailsFolders, tabs: userDetailTabs},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -309,6 +311,10 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 }
 
 func (p *objectDetailPane) layout(body core.Rect) {
+	if len(p.config.tabs) > 0 {
+		p.layoutUserDetails(body)
+		return
+	}
 	if p.config.definitionOnly {
 		p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
 		p.child.SetBounds(body.X, body.Y, 0, 0)
@@ -402,6 +408,9 @@ func (p *objectDetailPane) focus() {
 }
 
 func (p *objectDetailPane) selectorVisible() bool {
+	if len(p.config.tabs) > 0 {
+		return p.owner.bodyRect().W > 0 && p.owner.bodyRect().H > 0
+	}
 	r := p.owner.grid.Bounds()
 	return !p.config.definitionOnly && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
 }
@@ -431,6 +440,9 @@ func (p *objectDetailPane) cancelDrill() {
 func (p *objectDetailPane) setProperties(rows [][]string) {
 	p.properties = rows
 	p.propsScroll = 0
+	if len(p.config.tabs) > 0 {
+		p.layout(p.owner.bodyRect())
+	}
 	if p.definition != nil && len(rows) > 0 && len(rows[0]) > 1 && p.definitionSource != rows[0][1] {
 		p.definition.SetText(rows[0][1])
 		p.definitionSource = rows[0][1]
@@ -476,6 +488,9 @@ func (p *objectDetailPane) selectFolder() {
 	}
 	p.split.SetLabel("─── " + node.label + " ─── " + layout.ResizeHint)
 	p.child.ShowNodeDetails(p.app, node)
+	if len(p.config.tabs) > 0 {
+		p.layout(p.owner.bodyRect())
+	}
 }
 
 func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
@@ -495,6 +510,10 @@ func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
 func (p *objectDetailPane) draw(s tcell.Screen) {
 	body := p.owner.bodyRect()
 	if body.W <= 0 || body.H <= 0 {
+		return
+	}
+	if len(p.config.tabs) > 0 {
+		p.drawUserDetails(s)
 		return
 	}
 	if !p.config.definitionOnly {
@@ -572,6 +591,9 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.owner.OnRefresh()
 		return true
 	}
+	if len(p.config.tabs) > 0 && p.handleUserDetailsKey(ev) {
+		return true
+	}
 	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
 		(ev.Key() == tcell.KeyUp || ev.Key() == tcell.KeyDown) {
 		delta := 1
@@ -611,7 +633,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.focus()
 		return !exit
 	}
-	if !p.definitionFocused && p.split.HandleKey(ev) {
+	if len(p.config.tabs) == 0 && !p.definitionFocused && p.split.HandleKey(ev) {
 		p.layout(p.owner.bodyRect())
 		return true
 	}
@@ -625,6 +647,9 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return p.definition.HandleKey(ev)
 	}
 	if !p.selectorVisible() {
+		return false
+	}
+	if len(p.config.tabs) > 0 {
 		return false
 	}
 	if p.selectorParentOnly() && (ev.Key() != tcell.KeyEnter || ev.Modifiers() != 0) {
@@ -697,6 +722,9 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 			p.owner.OnRefresh()
 		}
 		return true
+	}
+	if len(p.config.tabs) > 0 {
+		return p.handleUserDetailsMouse(ev)
 	}
 	if p.propsRect.Contains(x, y) {
 		if p.definition != nil {
