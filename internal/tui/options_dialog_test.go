@@ -240,6 +240,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	left, right := key{"Left", tcell.KeyLeft}, key{"Right", tcell.KeyRight}
 	enter, esc, f5 := key{"Enter", tcell.KeyEnter}, key{"Esc", tcell.KeyEscape}, key{"F5", tcell.KeyF5}
 	keys := []key{
+		tab,                                                        // from the default OK button to the first field
 		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
 		backtab, right, left, left, tab, backtab, // the row: Tab off resets OK
 		up, up, down, down, f5, // Up/Down leave the row as Backtab/Tab; it swallows the rest
@@ -260,7 +261,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	if !d.Visible() {
 		t.Fatalf("Escape on an open list closed the dialog")
 	}
-	const want = "theme Tab>tree(true,false) Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
+	const want = "button0 Tab>theme(true,false) Tab>tree(true,false) Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
 		"Tab>intellisense(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
 		"Tab>neutralize(true,false) Tab>xecap(true,true) " +
 		"Tab>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
@@ -272,6 +273,54 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 		"Up>theme(true,false)"
 	if got := b.String(); got != want {
 		t.Errorf("keyboard walk:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestOptionsDialogShowFocusesOK(t *testing.T) {
+	scratchConfigHome(t)
+	saved := *theme.Active()
+	t.Cleanup(func() {
+		theme.SetPalette(saved)
+		editor.SetDefaultIndentWidth(editor.DefaultIndentWidth)
+	})
+	for _, tc := range []struct {
+		name     string
+		keys     []tcell.Key
+		disabled bool
+	}{
+		{"initial", nil, false},
+		{"initial-disabled", nil, true},
+		{"after-field", []tcell.Key{tcell.KeyTab}, false},
+		{"after-cancel", []tcell.Key{tcell.KeyRight}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			a.cfg.MaxCellLength = 128
+			a.cfg.IntelliSenseDisabled = tc.disabled
+			d := withScreen(NewOptionsDialog(a), a.screen)
+			d.Show()
+			if len(tc.keys) > 0 {
+				for _, key := range tc.keys {
+					d.HandleKey(tcell.NewEventKey(key, "", tcell.ModNone))
+				}
+				d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+				d.Show()
+			}
+			if got := optionsFocusName(d); got != "button0" {
+				t.Fatalf("Show() focused %s, want OK", got)
+			}
+			d.fMaxCellLen.SetValue("512")
+			d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+			if d.Visible() {
+				t.Error("Enter on the default OK button did not close the dialog")
+			}
+			if got := a.cfg.MaxCellLength; got != 512 {
+				t.Errorf("Enter did not apply MaxCellLength: got %d, want 512", got)
+			}
+			if a.cfg.IntelliSenseDisabled != tc.disabled {
+				t.Error("accepting the dialog changed the IntelliSense setting")
+			}
+		})
 	}
 }
 
