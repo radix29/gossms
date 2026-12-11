@@ -1,0 +1,431 @@
+version: 1
+
+# Use this file as the SQL source for repeat runs; do not generate new scenarios.
+# Replace {{prefix}} with a new safe identifier, e.g. gossms_block_20261210_230000.
+# Use the selected profile/database. Never reuse or drop pre-existing tables.
+# Finish setup before opening transactions. Keep one connection per session name,
+# reusing that connection when a holder later appears among the waiters.
+# Execute statements in order; a blocked waiter stays running on its connection
+# while the next waiter starts on another connection. Never wait for its result
+# before starting the next session: that would stop the blocking tree growing.
+# Do not commit or stop automatically. Roll back every session before cleanup.
+
+execution:
+  - "Choose the platform. Always include the common setup, holders, waiters and cleanup."
+  - "For SQL Server/Azure SQL Database, also include platform_specific.sql_server_and_azure_sql. Skip that entire block on Fabric Warehouse."
+  - "Execute common setup, then applicable platform-specific setup, before starting any holder."
+  - "Execute common holders, then applicable platform-specific holders, one statement at a time."
+  - "Start common waiters, then applicable platform-specific waiters, in their listed order."
+  - "For each waiter, execute its sql entries in order on its named connection. Start its final query and confirm it is blocked or completed before starting the next waiter."
+  - "A blocked query remains running. Continue on the next named connection; do not send another query to a busy connection."
+  - "Reuse the same connection when a session name appears in both holders and waiters."
+  - "Queries are already supplied below. Only substitute prefix/session_ids; do not invent SQL, retry completed writes or change isolation."
+
+lifecycle:
+  stop: explicit_user_request
+  transaction_end: ROLLBACK
+  statement_timeout: none
+
+targets: [sql_server, azure_sql_database, fabric_warehouse]
+resource_goals: [OBJECT, KEY]
+
+setup:
+  - "CREATE TABLE dbo.{{prefix}}_ddl (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_insert (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_update (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_delete (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_row (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_child (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_grandchild (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_create (id int NOT NULL, v int NULL);"
+  - "CREATE TABLE dbo.{{prefix}}_wide (id int NOT NULL, v int NULL, pad varchar(4000) NULL);"
+  - "INSERT INTO dbo.{{prefix}}_ddl (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_insert (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_update (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_delete (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_row (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_child (id, v) VALUES (1, 10), (2, 20);"
+  - "INSERT INTO dbo.{{prefix}}_grandchild (id, v) VALUES (1, 10), (2, 20);"
+  # Bounded escalation candidate: 16,384 heap rows, about 64 MiB uncompressed.
+  # Doubling uses only this run's own table, not catalog row counts or indexes.
+  - "INSERT INTO dbo.{{prefix}}_wide (id, v, pad) VALUES (1, 10, REPLICATE('x', 4000));"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 1, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 2, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 4, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 8, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 16, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 32, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 64, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 128, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 256, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 512, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 1024, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 2048, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 4096, v, pad FROM dbo.{{prefix}}_wide;"
+  - "INSERT INTO dbo.{{prefix}}_wide SELECT id + 8192, v, pad FROM dbo.{{prefix}}_wide;"
+
+holders:
+  - session: insert_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "INSERT INTO dbo.{{prefix}}_insert (id, v) VALUES (3, 30);"
+  - session: update_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_update SET v = v + 1 WHERE id = 1;"
+  - session: delete_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DELETE FROM dbo.{{prefix}}_delete WHERE id = 1;"
+  - session: row_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_row SET v = v + 1 WHERE id = 1;"
+  - session: wide_holder
+    note: "A full heap update can escalate to an object X lock on SQL Server. Fabric/optimized locking can behave differently; escalation is not forced."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_wide SET v = v + 1;"
+  - session: insert_after_schema
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_child SET v = v + 1 WHERE id = 1;"
+  - session: schema_after_child
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_grandchild SET v = v + 1 WHERE id = 1;"
+  - session: schema_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_ddl ADD probe int NULL;"
+  - session: create_holder
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DROP TABLE dbo.{{prefix}}_create;"
+
+# These are requested/waiting modes, not claims about the blocker's held mode.
+# Plans, isolation and lock escalation affect the exact observed wait/resource.
+# The catalog SELECTs use existing system indexes, never user-created indexes.
+# Keep them unfiltered: a named-object lookup on Fabric can wait for that
+# object's Sch-S instead of reaching the catalog KEY lock.
+# At least four levels: schema_holder -> insert_after_schema -> schema_after_child
+# -> schema_after_grandchild. Lock queues may insert additional blocked sessions.
+# depends_on names the lock-owning ancestor, not a guaranteed direct blocker.
+waiters:
+  - session: select_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT id, v FROM dbo.{{prefix}}_ddl WHERE id = 1;"
+  - session: long_select_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S]
+    note: "Intentionally long, single-line portable SELECT for SQL-tooltip cutoff. The preview should truncate; Copy/Show Value must keep the entire query. No index or hint is required."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT id, v, v + 1 AS adjusted_value_01, v + 2 AS adjusted_value_02, v + 3 AS adjusted_value_03, v + 4 AS adjusted_value_04, v + 5 AS adjusted_value_05, v + 6 AS adjusted_value_06, v + 7 AS adjusted_value_07, v + 8 AS adjusted_value_08, v + 9 AS adjusted_value_09, v + 10 AS adjusted_value_10, v + 11 AS adjusted_value_11, v + 12 AS adjusted_value_12, v + 13 AS adjusted_value_13, v + 14 AS adjusted_value_14, v + 15 AS adjusted_value_15, v + 16 AS adjusted_value_16, v + 17 AS adjusted_value_17, v + 18 AS adjusted_value_18, v + 19 AS adjusted_value_19, v + 20 AS adjusted_value_20, v + 21 AS adjusted_value_21, v + 22 AS adjusted_value_22, v + 23 AS adjusted_value_23, v + 24 AS adjusted_value_24 FROM dbo.{{prefix}}_ddl WHERE id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120);"
+  - session: insert_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S, LCK_M_IX]
+    sql:
+      - "INSERT INTO dbo.{{prefix}}_ddl (id, v) VALUES (3, 30);"
+  - session: schema_after_child
+    depends_on: insert_after_schema
+    possible_waits: [LCK_M_SCH_M]
+    sql:
+      - "ALTER TABLE dbo.{{prefix}}_child ADD probe int NULL;"
+  - session: schema_after_grandchild
+    depends_on: schema_after_child
+    possible_waits: [LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_grandchild ADD probe int NULL;"
+  - session: update_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S, LCK_M_IX]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_ddl SET v = v + 1 WHERE id = 1;"
+  - session: delete_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S, LCK_M_IX]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DELETE FROM dbo.{{prefix}}_ddl WHERE id = 1;"
+  - session: alter_after_schema
+    depends_on: schema_holder
+    possible_waits: [LCK_M_SCH_S]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_ddl ADD waiter_probe int NULL;"
+  - session: catalog_after_schema
+    depends_on: schema_holder
+    resource_goal: KEY
+    possible_waits: [LCK_M_S, LCK_M_SCH_S]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT * FROM sys.objects;"
+  - session: tables_after_schema
+    depends_on: schema_holder
+    resource_goal: KEY
+    possible_waits: [LCK_M_S, LCK_M_SCH_S]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT * FROM sys.tables;"
+  - session: schema_after_insert
+    depends_on: insert_holder
+    possible_waits: [LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_insert ADD probe int NULL;"
+  - session: schema_after_update
+    depends_on: update_holder
+    possible_waits: [LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_update ADD probe int NULL;"
+  - session: schema_after_delete
+    depends_on: delete_holder
+    possible_waits: [LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "ALTER TABLE dbo.{{prefix}}_delete ADD probe int NULL;"
+  - session: create_after_drop
+    depends_on: create_holder
+    possible_waits: [LCK_M_X, LCK_M_S, LCK_M_SCH_S, LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "CREATE TABLE dbo.{{prefix}}_create (id int NOT NULL, v int NULL);"
+  - session: drop_after_update
+    depends_on: update_holder
+    possible_waits: [LCK_M_X, LCK_M_SCH_S, LCK_M_SCH_M]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DROP TABLE dbo.{{prefix}}_update;"
+  - session: select_after_update
+    depends_on: row_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_S, LCK_M_S_XACT_READ]
+    note: "Snapshot/RCSI reads may finish without waiting; do not report a missing shared-lock wait as failure."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT id, v FROM dbo.{{prefix}}_row WHERE id = 1;"
+  - session: update_after_update
+    depends_on: row_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_U, LCK_M_X, LCK_M_S_XACT, LCK_M_S_XACT_MODIFY]
+    note: "Snapshot writers may finish the statement and conflict at commit; keep the transaction open and roll it back."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_row SET v = v + 1 WHERE id = 1;"
+  - session: delete_after_update
+    depends_on: row_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_U, LCK_M_X, LCK_M_S_XACT, LCK_M_S_XACT_MODIFY]
+    note: "The blocker may be another waiter in this chain. Snapshot writers may finish without waiting."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DELETE FROM dbo.{{prefix}}_row WHERE id = 1;"
+  - session: select_after_wide
+    depends_on: wide_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_IS, LCK_M_S, LCK_M_S_XACT_READ]
+    note: "An escalated object X lock can block the reader's IS request. Snapshot/RCSI can avoid the data-lock wait."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "SELECT COUNT(*) FROM dbo.{{prefix}}_wide;"
+  - session: insert_after_wide
+    depends_on: wide_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_IX, LCK_M_X]
+    note: "An escalated object X lock can block IX even though this inserts a new row. Compatible IX locks alone do not block each other."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "INSERT INTO dbo.{{prefix}}_wide (id, v, pad) VALUES (16385, 30, 'y');"
+  - session: update_after_wide
+    depends_on: wide_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_IX, LCK_M_U, LCK_M_X, LCK_M_S_XACT, LCK_M_S_XACT_MODIFY]
+    note: "The wait can be on the object, page, heap row or owning transaction; Fabric snapshot writers can finish without waiting."
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "UPDATE dbo.{{prefix}}_wide SET v = v + 1;"
+  - session: delete_after_wide
+    depends_on: wide_holder
+    may_complete_without_waiting: true
+    possible_waits: [LCK_M_IX, LCK_M_U, LCK_M_X, LCK_M_S_XACT, LCK_M_S_XACT_MODIFY]
+    sql:
+      - "BEGIN TRANSACTION;"
+      - "DELETE FROM dbo.{{prefix}}_wide;"
+
+# Optional, explicitly nonportable cases. They use table locks and key ranges,
+# not Service Broker queues, WAITFOR, external files or application locks.
+platform_specific:
+  sql_server_and_azure_sql:
+    platforms: [sql_server, azure_sql_database]
+    skip_on: [fabric_warehouse]
+    instruction: "SKIP THIS ENTIRE BLOCK ON FABRIC WAREHOUSE, including setup/holders/waiters/cleanup. It requires SQL Server table hints and ordinary unique indexes. On any other engine without those capabilities, skip it too."
+    setup:
+      - "CREATE TABLE dbo.{{prefix}}_exclusive (id int NOT NULL, v int NULL);"
+      - "CREATE TABLE dbo.{{prefix}}_shared (id int NOT NULL, v int NULL);"
+      - "CREATE TABLE dbo.{{prefix}}_range_read (id int NOT NULL, v int NULL);"
+      - "CREATE TABLE dbo.{{prefix}}_range_update (id int NOT NULL, v int NULL);"
+      - "CREATE TABLE dbo.{{prefix}}_range_write (id int NOT NULL, v int NULL);"
+      - "CREATE UNIQUE INDEX {{prefix}}_range_read_ix ON dbo.{{prefix}}_range_read (id);"
+      - "CREATE UNIQUE INDEX {{prefix}}_range_update_ix ON dbo.{{prefix}}_range_update (id);"
+      - "CREATE UNIQUE INDEX {{prefix}}_range_write_ix ON dbo.{{prefix}}_range_write (id);"
+      - "INSERT INTO dbo.{{prefix}}_exclusive VALUES (1, 10), (2, 20);"
+      - "INSERT INTO dbo.{{prefix}}_shared VALUES (1, 10), (2, 20);"
+      - "INSERT INTO dbo.{{prefix}}_range_read VALUES (10, 100), (30, 300);"
+      - "INSERT INTO dbo.{{prefix}}_range_update VALUES (10, 100), (30, 300);"
+      - "INSERT INTO dbo.{{prefix}}_range_write VALUES (10, 100), (30, 300);"
+    holders:
+      - session: exclusive_holder
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id, v FROM dbo.{{prefix}}_exclusive WITH (TABLOCKX, HOLDLOCK);"
+      - session: shared_holder
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id, v FROM dbo.{{prefix}}_shared WITH (TABLOCK, HOLDLOCK);"
+      - session: shared_converter
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id, v FROM dbo.{{prefix}}_shared WITH (TABLOCK, HOLDLOCK);"
+      - session: range_read_holder
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id FROM dbo.{{prefix}}_range_read WITH (HOLDLOCK, INDEX({{prefix}}_range_read_ix)) WHERE id BETWEEN 10 AND 30;"
+      - session: range_update_holder
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id FROM dbo.{{prefix}}_range_update WITH (UPDLOCK, HOLDLOCK, INDEX({{prefix}}_range_update_ix)) WHERE id = 20;"
+      - session: range_write_holder
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "INSERT INTO dbo.{{prefix}}_range_write VALUES (20, 200);"
+    waiters:
+      - session: select_after_exclusive
+        depends_on: exclusive_holder
+        possible_waits: [LCK_M_IS, LCK_M_S]
+        note: "READCOMMITTEDLOCK keeps this a locking read even when the database enables RCSI."
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id, v FROM dbo.{{prefix}}_exclusive WITH (READCOMMITTEDLOCK);"
+      - session: update_after_exclusive
+        depends_on: exclusive_holder
+        possible_waits: [LCK_M_IX, LCK_M_U, LCK_M_X, LCK_M_S_XACT_MODIFY]
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "UPDATE dbo.{{prefix}}_exclusive SET v = v + 1 WHERE id = 1;"
+      - session: shared_converter
+        depends_on: shared_holder
+        possible_waits: [LCK_M_SIX, LCK_M_IX, LCK_M_U]
+        note: "This same connection already holds S on the table; its write can request an S-to-SIX conversion, blocked by the other holder's S."
+        sql:
+          - "UPDATE dbo.{{prefix}}_shared SET v = v + 1 WHERE id = 1;"
+      - session: update_after_shared
+        depends_on: shared_holder
+        possible_waits: [LCK_M_IX, LCK_M_U]
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "UPDATE dbo.{{prefix}}_shared SET v = v + 1 WHERE id = 2;"
+      - session: reserve_after_update
+        depends_on: row_holder
+        possible_waits: [LCK_M_U, LCK_M_S_XACT_READ, LCK_M_S_XACT_MODIFY]
+        note: "UPDLOCK requests an update lock without changing data; the existing heap-row writer can block it."
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id, v FROM dbo.{{prefix}}_row WITH (UPDLOCK) WHERE id = 1;"
+      - session: insert_into_read_range
+        depends_on: range_read_holder
+        possible_waits: [LCK_M_RIN_NL, LCK_M_X, LCK_M_RIN_X]
+        note: "The serializable reader protects the gap containing 20. The precise insert/conversion wait is engine dependent."
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "INSERT INTO dbo.{{prefix}}_range_read VALUES (20, 200);"
+      - session: reserve_same_gap
+        depends_on: range_update_holder
+        possible_waits: [LCK_M_RS_U, LCK_M_U]
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id FROM dbo.{{prefix}}_range_update WITH (UPDLOCK, HOLDLOCK, INDEX({{prefix}}_range_update_ix)) WHERE id = 20;"
+      - session: range_read_after_insert
+        depends_on: range_write_holder
+        possible_waits: [LCK_M_RS_S, LCK_M_S]
+        note: "The writer's inserted key is uncommitted; this is a serializable range read, not a dirty read."
+        sql:
+          - "BEGIN TRANSACTION;"
+          - "SELECT id FROM dbo.{{prefix}}_range_write WITH (HOLDLOCK, INDEX({{prefix}}_range_write_ix)) WHERE id > 10 AND id < 30;"
+    cleanup:
+      - "DROP TABLE dbo.{{prefix}}_exclusive;"
+      - "DROP TABLE dbo.{{prefix}}_shared;"
+      - "DROP TABLE dbo.{{prefix}}_range_read;"
+      - "DROP TABLE dbo.{{prefix}}_range_update;"
+      - "DROP TABLE dbo.{{prefix}}_range_write;"
+
+verification:
+  query: "SELECT session_id, blocking_session_id, wait_type, wait_resource, command FROM sys.dm_exec_requests WHERE session_id IN ({{session_ids}});"
+  rules:
+    - "Substitute only the positive numeric IDs of this run's sessions."
+    - "Record actual waits and resources; possible_waits is guidance, not a coverage guarantee."
+    - "Table schema conflicts target OBJECT resources; catalog reads target KEY resources."
+    - "The engine chooses the physical resource; do not claim a KEY or OBJECT wait until observed."
+    - "Check each depends_on ancestor by following actual blocking_session_id through the chain."
+    - "Lock queues may add intermediate blockers; they must not be mistaken for a missing hierarchy."
+    - "Keep completed waiter transactions open. Never retry a write that already completed."
+    - "Use only the supplied SQL. Hints/indexes are confined to the explicitly skipped-on-Fabric platform-specific block; never change database isolation."
+    - "Plain portable SQL cannot force every SQL Server lock mode on every engine."
+    - "The common wide-table case is an escalation candidate, not an escalation guarantee."
+    - "Key-range cases require the platform-specific indexes and hints. Skip them on Fabric; do not rewrite them against an unindexed table."
+    - "BU requires a suitable bulk-load source/path and is not included. Rare conversion, low-priority and optimized-locking modes are not guaranteed."
+
+# Every specific UI template has an executable example here. Conditional cases
+# are engine/isolation/queue dependent; require coverage across engines, not an
+# impossible identical set of waits on every engine. Keep general hints as fallback.
+template_coverage:
+  - match: [LCK_M_SCH_S, SELECT, OBJECT]
+    session: select_after_schema
+  - match: [LCK_M_SCH_S, INSERT, OBJECT]
+    session: insert_after_schema
+  - match: [LCK_M_SCH_S, UPDATE, OBJECT]
+    session: update_after_schema
+  - match: [LCK_M_SCH_S, DELETE, OBJECT]
+    session: delete_after_schema
+  - match: [LCK_M_SCH_S, ALTER TABLE, OBJECT]
+    session: alter_after_schema
+  - match: [LCK_M_SCH_M, ALTER TABLE, OBJECT]
+    session: schema_after_child
+  - match: [LCK_M_S, SELECT, KEY]
+    session: catalog_after_schema
+  - match: [LCK_M_X, CREATE TABLE, KEY]
+    session: create_after_drop
+  - match: [LCK_M_X, DROP TABLE, OBJECT]
+    session: drop_after_update
+    conditional: true
+  - match: [LCK_M_SCH_S, DROP TABLE, OBJECT]
+    session: drop_after_update
+    conditional: true
+  - match: [LCK_M_S, SELECT, RID]
+    session: select_after_update
+    conditional: true
+  - match: [LCK_M_U, UPDATE, RID]
+    session: update_after_update
+    conditional: true
+  - match: [LCK_M_U, DELETE, RID]
+    session: delete_after_update
+    conditional: true
+
+cleanup:
+  # First cancel/drain pending waiter commands and ROLLBACK all session connections.
+  # Drop only tables successfully created by this run, after all locks release.
+  - "DROP TABLE dbo.{{prefix}}_ddl;"
+  - "DROP TABLE dbo.{{prefix}}_insert;"
+  - "DROP TABLE dbo.{{prefix}}_update;"
+  - "DROP TABLE dbo.{{prefix}}_delete;"
+  - "DROP TABLE dbo.{{prefix}}_row;"
+  - "DROP TABLE dbo.{{prefix}}_child;"
+  - "DROP TABLE dbo.{{prefix}}_grandchild;"
+  - "DROP TABLE dbo.{{prefix}}_create;"
+  - "DROP TABLE dbo.{{prefix}}_wide;"

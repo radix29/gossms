@@ -98,7 +98,7 @@ const defaultTempDBRateIdx = 1
 // ActivityMonitor is a multi-tab view of one server's live activity, hosted by
 // layout.PanelManager. History, Sample and TempDB render internal/tui/dashboard
 // into a fixed-size off-screen canvas scrolled by a viewport; Sessions and
-// Block are grids over sp_WhoIsActive and sp_block.
+// Block are grids over sp_WhoIsActive and sp_block (read-only DMV SQL on Fabric).
 //
 // One collector feeds History and Sample (Sample draws History's newest
 // sample), so one rate and Pause govern both. TempDB has its own collector,
@@ -143,6 +143,9 @@ type ActivityMonitor struct {
 	// opens its own connection when first shown; neither auto-refreshes.
 	blk  *amProcTab
 	sess *amProcTab
+
+	// Only the latest session lookup may open a termination question.
+	killLookup latest
 
 	// feedConn is the dashboard collectors' connection (also in owned), kept so a
 	// stopped collector can restart without reopening the panel.
@@ -331,6 +334,9 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	}
 	am.blk = am.newProcTab(activity.BlockProc, "")
 	am.sess = am.newProcTab(activity.WhoIsActiveProc, whoIsActiveCredit())
+	if sc.IsFabricDW() {
+		am.blk.credit = fabricui.BlockingCredit
+	}
 	// The gate is the cells' own Disabled and Reason, which buildTools latches.
 	am.tools.Status = app.setStatus
 	am.refreshTools = controls.ToolRow{
@@ -347,6 +353,9 @@ func (am *ActivityMonitor) Title() string { return "Activity Monitor" }
 
 // SetActive implements Activatable.
 func (am *ActivityMonitor) SetActive(v bool) {
+	if !v {
+		am.killLookup.Abandon()
+	}
 	am.active = v
 	am.syncLoading()
 	if am.conn.IsFabricDW() {
@@ -729,7 +738,7 @@ func (am *ActivityMonitor) panned(moved bool) bool {
 // indexed by amTab.
 func (am *ActivityMonitor) visibleTabs() []amTab {
 	if am.conn.IsFabricDW() {
-		return []amTab{amTabFabricPools, amTabFabricWarehouse}
+		return []amTab{amTabFabricPools, amTabFabricWarehouse, amTabBlock}
 	}
 	azure := serverIsAzure(am.conn)
 	out := make([]amTab, 0, len(amAllTabs))
@@ -755,10 +764,17 @@ func (am *ActivityMonitor) setTab(t amTab) {
 	if t == am.tab || !am.tabVisible(t) {
 		return
 	}
+	am.killLookup.Abandon()
+	wasFabric := am.tab.fabricTab()
+	if pt := am.procTab(); pt != nil && pt.grid != nil {
+		pt.grid.ClearCellTooltip()
+	}
 	am.tab = t
 	am.tooltip = nil
 	if t.fabricTab() {
 		am.resizeFabric()
+	}
+	if t.fabricTab() || wasFabric {
 		am.SetBounds(am.rect.X, am.rect.Y, am.rect.W, am.rect.H)
 	} else {
 		am.buildTools()

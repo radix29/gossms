@@ -647,7 +647,7 @@ func TestStatusMoreAltCallbacksRetainTheirContextAndLiveGates(t *testing.T) {
 			case "engine":
 				qp.conn = fabricConn(t)
 			case "executing":
-				key = "3"
+				key = "2"
 				qp.executing = true
 				qp.cancel = func() { cancelled = true }
 			}
@@ -788,6 +788,17 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 					}
 					a.hideExplorer()
 					labels := statusLabels(a)
+					if panel == "report" {
+						if !slices.Equal(labels, []string{"Help", "Close", "NewQuery", "ObjectExplorerDetails", "Refresh", "Quit"}) {
+							t.Fatalf("hiding Explorer changed the report footer: %v", labels)
+						}
+						runStatusTestAction(t, a, "details")
+						if a.panels.ActivePanel() != details || a.focus != focusOnPanels ||
+							details.currentNode != a.explorer.Selected() {
+							t.Fatal("report OEDetails did not focus the same selected node")
+						}
+						return
+					}
 					if labels[len(labels)-2] != "ObjectExplorer" || labels[len(labels)-1] != "Quit" ||
 						slices.Contains(labels, "ObjectExplorerDetails") {
 						t.Fatalf("hidden Explorer actions = %v", labels)
@@ -926,7 +937,7 @@ func TestStatusQuitWithoutPanelsClosesTheApplication(t *testing.T) {
 
 func TestStatusNewQueryInEveryApplicableContext(t *testing.T) {
 	testStatusActionPaths(t, func(t *testing.T, runStatusTestAction func(*testing.T, *App, string)) {
-		for _, contextName := range []string{"explorer", "query", "details", "disconnected details"} {
+		for _, contextName := range []string{"explorer", "query", "details", "disconnected details", "report", "refreshable report"} {
 			t.Run(contextName, func(t *testing.T) {
 				a := newTestApp()
 				sc, _ := newGConn(t)
@@ -948,15 +959,26 @@ func TestStatusNewQueryInEveryApplicableContext(t *testing.T) {
 					if contextName == "disconnected details" {
 						d.currentNode = nil
 					}
+				case "report":
+					a.panels.AddPanel(NewXEventViewer(a, nil, "session", "", true))
+					a.focusPanels()
+				case "refreshable report":
+					a.panels.AddPanel(NewQueryStorePanel(a, nil, "selected_db", ""))
+					a.focusPanels()
 				}
 				before := a.panels.Count()
 				label := "NewQuery"
 				if contextName == "query" {
 					label = "New"
 				}
-				action := a.statusActions()[slices.IndexFunc(a.statusActions(), func(action statusAction) bool {
+				actions := a.statusActions()
+				index := slices.IndexFunc(actions, func(action statusAction) bool {
 					return action.key == "new"
-				})]
+				})
+				if index != 2 {
+					t.Fatalf("New Query button = %d in %s, want 3", index+1, contextName)
+				}
+				action := actions[index]
 				if action.Label != label {
 					t.Fatalf("new-query action = %q in %s, want %q", action.Label, contextName, label)
 				}
@@ -964,6 +986,9 @@ func TestStatusNewQueryInEveryApplicableContext(t *testing.T) {
 				qp, ok := a.panels.ActivePanel().(*QueryPanel)
 				if !ok || a.panels.Count() != before+1 || a.focus != focusOnPanels {
 					t.Fatal("New Query did not create and focus one query panel")
+				}
+				if qp.editor.Text() != "" {
+					t.Fatal("New Query copied content instead of opening a blank editor")
 				}
 				if contextName == "disconnected details" {
 					if qp.conn != nil || qp.connectingTo != "" {
@@ -1247,9 +1272,13 @@ func TestStatusEveryReportRefreshAndClose(t *testing.T) {
 				}
 				a.panels.AddPanel(panel)
 				a.focusPanels()
+				if got := statusLabels(a); !slices.Equal(got, []string{"Help", "Close", "NewQuery", "ObjectExplorerDetails", "Refresh", "Quit"}) {
+					t.Fatalf("%s report footer = %v", kind, got)
+				}
 				if kind == "live" {
-					if slices.Contains(statusLabels(a), "Refresh") {
-						t.Fatal("live feed was offered a fictitious report Refresh")
+					refresh := a.statusActions()[4]
+					if refresh.Enabled == nil || refresh.Enabled() || refresh.Action != nil {
+						t.Fatal("live feed must keep the standard Refresh slot disabled")
 					}
 				} else {
 					runStatusTestAction(t, a, "refresh")

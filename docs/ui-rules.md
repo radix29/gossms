@@ -8,6 +8,10 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Reports share fixed footer actions.** Every report in the right pane uses
+  Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
+  between Help and Quit. Unsupported actions stay visible but disabled,
+  regardless of engine or Explorer visibility; other pane contexts stay separate.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns
@@ -83,6 +87,64 @@ which owns them; the entries here say how goSSMS applies them.
   Plain tree selection still shows the Details preview; report data rows keep
   Show Value. Mixed Extended Events rows carry typed target identities; event
   rows never drill, even when a label matches a target.
+- **Block tree branches are decoration, not session identity.** Keep SPIDs raw
+  through `CellPrefixSource`; Show Value, copy and command generation must not
+  include branch glyphs. Terminate only a validated positive session ID after
+  reading its current identity and asking for confirmation, never copied or
+  decorated cell text. Require one selected row, not merely the cursor: a
+  Ctrl-click can deselect the cursor row while leaving a different row marked.
+  The returned identity must name the requested SPID. Refresh after KILL;
+  do not merely hide the selected row.
+  Keep that refresh pending if another read is in flight: its older snapshot
+  does not verify the termination.
+  A missing fresh identity may mean visibility or scope changed, not that the
+  session ended. Refuse termination and refresh without claiming it ended.
+  Keep the pre-confirmation lookup latest-only across the monitor's tabs;
+  abandon it when leaving the tab or panel, and never replace an open question
+  with its delayed result.
+  Re-read the same scoped identity after Yes, before KILL: refuse if lookup
+  fails or the confirmed login/host/program/database/client identity changed
+  while the dialog was open. Live request/counter changes are not identity
+  changes. This metadata check is not an atomic server-side session handle.
+- **Fabric preserves every distinct session/blocker edge.** Requests sharing
+  that pair may use the longest-waiting representative, but another blocker
+  must not disappear. Expand a session's descendants once; every occurrence
+  still carries its real SPID. Classify cycles using the complete session
+  graph, including non-representative waits.
+- **Unwrap only the Block report's native XML SQL envelope.** The monitoring
+  procedure contains its own `?>`, so SQL Server can serialize the remaining
+  text with an escaped final `--?&gt;`. Decode only that XML text tail, once;
+  SQL literals inside the processing instruction must stay literal. Preserve
+  malformed/unrecognized envelopes, Fabric's plain text and the server result.
+- **Block wait resources stay raw.** No resource tooltip, metadata lookup or
+  object-name cache: metadata reads can themselves block. Copy and Show Value
+  retain the full resource. Wait-type hints name the requested lock, briefly
+  explain its compatibility and identify the direct blocker without inferring
+  which lock that session holds. Resource prefixes and explicit lock attributes
+  can refine the wording without resolving IDs. A lock-manager partition is
+  not a table partition; a queued schema-change request can also delay readers.
+  An ALTER TABLE waiting for Sch-S needs a stable definition; Sch-M serves the
+  schema change itself. Do not infer the operation's full execution phase.
+  Compatibility describes other sessions, not a ban on its own ALTER.
+  Distinguish an object's definition from an entire named SQL schema.
+  State one-object scope only when an OBJECT/OBJECTLOCK resource confirms it;
+  METADATA may have a different or broader scope. Describe the metadata resource
+  without guessing its owner. Do not insert fixed catalog-view examples into key
+  wait hints: a KEY may hold table data or catalog metadata, regardless of the
+  table/view named in the SQL text. Never imply Sch-M leaves data access free.
+  PAGE may mean a data or index page; intent locks do not themselves reserve a
+  row. Describe a requested lock as waiting, not already granted. TID waits end
+  when the transaction commits or rolls back, not when its session disconnects.
+  APP/APPLICATION/applicationlock resources coordinate application work, not
+  table data or object definitions. Explain their mode compatibility without
+  guessing their business purpose or transaction-versus-session ownership.
+  Command-specific hints match requested lock, command and resource family.
+  Prefer the active request's command; only missing/EXEC/EXECUTE commands fall
+  back to a short, unambiguous single SQL statement, never keywords inside
+  comments or strings. Unknown commands and ambiguous batches keep general hints.
+  Add a portable workload example in
+  `todo/sql/blocking.yml` for every specific template; physical waits can differ
+  by engine and isolation.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
   align under parent content with three-column levels and no root prefix.

@@ -84,6 +84,9 @@ func (am *ActivityMonitor) buildTools() {
 				},
 			})
 		}
+	case am.conn.IsFabricDW() && am.tab == amTabBlock:
+		am.toolPrefix = ""
+		refresh.Disabled = am.blk.busy
 	default:
 		pt := am.procTab()
 		am.toolPrefix = ""

@@ -157,6 +157,12 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   joins; unavailable related names stay blank (or `N/A`), never an invented
   owner or reference.
 
+- **Fabric blocking DMVs need explicit warehouse membership.** Workspace
+  Admins see sessions across the workspace, so verifying `DB_NAME()` does not
+  filter the snapshot. Both the snapshot and fresh termination lookup require
+  `s.database_id=DB_ID()`. Preserve a raw blocker ID that refers outside that
+  membership; do not broaden termination scope to retrieve its head.
+
 ## T-SQL and filters
 
 - **Quote names with gosmo's helpers, never `"[" + x + "]"` or

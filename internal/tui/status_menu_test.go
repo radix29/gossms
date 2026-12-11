@@ -127,7 +127,7 @@ func TestStatusDetailsLabelShrinksBeforeOverflow(t *testing.T) {
 						t.Fatalf("width %d: packed cell's Label %q is not an action's full label", tc.width, c.Label)
 					}
 					drawn := strings.TrimLeft(footer[c.Rect.X:c.Rect.Right()], " 0123456789")
-					if w := core.DisplayWidth(strings.TrimSpace(drawn)); w > 4 && c.Label != "Close" {
+					if w := core.DisplayWidth(strings.TrimSpace(drawn)); w > 4 && c.Label != "Close" && strings.TrimSpace(drawn) != c.Label {
 						t.Fatalf("width %d: packed row kept long label %q: %q", tc.width, drawn, footer)
 					}
 				}
@@ -277,17 +277,17 @@ func TestStatusQueryActionsFollowFocusAndExecutionState(t *testing.T) {
 		t.Fatal("active query leaked its menu into Explorer focus")
 	}
 	a.focusPanels()
-	want := []string{"Help", "New", "Execute", "EstPlan", "ActPlan", "Save", "Close", "Reconnect", "ObjectExplorerDetails", "Quit"}
+	want := []string{"Help", "Execute", "New", "EstPlan", "ActPlan", "Save", "Close", "Reconnect", "ObjectExplorerDetails", "Quit"}
 	if !slices.Equal(statusLabels(a), want) {
 		t.Fatalf("query actions = %v, want %v", statusLabels(a), want)
 	}
 	qp.editor.SetText("select 1")
 	qp.editor.SelectAll()
-	if got := statusLabels(a)[2]; got != "ExecuteSelection" {
+	if got := statusLabels(a)[1]; got != "ExecuteSelection" {
 		t.Fatalf("selection action = %q", got)
 	}
 	qp.executing = true
-	if got := statusLabels(a)[2]; got != "Stop" {
+	if got := statusLabels(a)[1]; got != "Stop" {
 		t.Fatalf("running action = %q", got)
 	}
 	qp.ending = "COMMIT"
@@ -421,15 +421,18 @@ func TestStatusReportsExposeOnlyActualRefreshCapabilities(t *testing.T) {
 	v := NewXEventViewer(a, nil, "session", "", true)
 	a.panels.SetActiveIndex(a.panels.AddPanel(v))
 	a.focusPanels()
-	if got := statusLabels(a); !slices.Equal(got, []string{"Help", "Close", "ObjectExplorerDetails", "Quit"}) {
-		t.Fatalf("live viewer must not turn F5/start feed into Refresh: %v", got)
+	if got := statusLabels(a); !slices.Equal(got, []string{"Help", "Close", "NewQuery", "ObjectExplorerDetails", "Refresh", "Quit"}) {
+		t.Fatalf("live viewer lost the standard report footer: %v", got)
+	}
+	if refresh := a.statusActions()[4]; refresh.Enabled == nil || refresh.Enabled() || refresh.Action != nil {
+		t.Fatal("live viewer must disable Refresh rather than start its feed")
 	}
 	p := NewQueryStorePanel(a, nil, "db", "")
 	p.busy = true
 	a.panels.SetActiveIndex(a.panels.AddPanel(p))
 	actions := a.statusActions()
-	if !slices.Equal(statusLabels(a), []string{"Help", "Close", "Refresh", "ObjectExplorerDetails", "Quit"}) ||
-		actions[2].Enabled == nil || actions[2].Enabled() {
+	if !slices.Equal(statusLabels(a), []string{"Help", "Close", "NewQuery", "ObjectExplorerDetails", "Refresh", "Quit"}) ||
+		actions[4].Enabled == nil || actions[4].Enabled() {
 		t.Fatal("busy Query Store must expose but disable its refresh action")
 	}
 }
@@ -473,13 +476,13 @@ func TestStatusQueryRunCannotBecomeStopAndDigitsRemainEditorInput(t *testing.T) 
 	cancelled := false
 	qp.executing = true
 	qp.cancel = func() { cancelled = true }
-	row.RunCell(2)
+	row.RunCell(1)
 	if cancelled {
 		t.Fatal("stale Execute click became cancellation of a newer run")
 	}
 	qp.executing = false
 	a.draw()
-	a.statusMenu.RunCell(2)
+	a.statusMenu.RunCell(1)
 	if !a.connectDialog().Visible() {
 		t.Fatal("disconnected Execute did not open the existing connection flow")
 	}

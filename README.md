@@ -53,6 +53,25 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
+Fabric Warehouse's Activity Monitor includes a procedure-free **Block** tab:
+request-level blocking chains, idle head blockers and SQL text where visible
+to the workspace role. Refresh sends local SQL directly to the selected
+warehouse; it installs no procedure in master or tempdb. Native SQL Server
+keeps its existing procedure-backed Block tab. Fabric's native TempDB metrics
+remain unavailable. A Fabric session waiting on multiple blockers appears under
+each; its descendants expand only once. Repeated waits on the same blocker use
+the longest-waiting request.
+
+Both Block tabs use compact, connected tree branches. Show Value and Copy use
+the session ID without the decoration; SQL text omits the native procedure's XML
+wrapper. Right-click that cell for **Kill Process...**: a fresh session
+lookup and confirmation precede the actual KILL, then the popup closes and the
+grid refreshes from the server. Rollback may keep a session visible for longer.
+Hover a lock wait type for its plain-English name, purpose, compatibility and
+blocking session, with resource-specific explanations where available. Hover
+previews stop at 400 characters or six wrapped lines. Wait resource values remain
+raw, with no tooltip or object metadata lookup; use Copy or Show Value for full text.
+
 The right workspace has one continuous frame in every colour theme, shared by
 its tabs and active panel. Its border follows keyboard focus, including when
 all panels are closed.
@@ -73,8 +92,10 @@ remaining ones (listed by full label), which keep their
 button numbers (for example, **6 Save**, **10 Quit**); **Alt+digit** activates a
 matching item. Only numbers present in the open menu work there; absent numbers
 do nothing.
-Query panels use **New**;
-other contexts use **NewQuery**. **ObjectExplorerDetails**
+**3NewQuery** opens a blank query from reports, Explorer and Details; query panels
+use **3New**, after Execute/Stop. Every report has **2Close**, **3NewQuery**,
+**4ObjectExplorerDetails** and **5Refresh**; unsupported actions stay disabled.
+**ObjectExplorerDetails**
 appears only when Explorer is visible and Details is not the displayed panel.
 When Explorer is hidden, **ObjectExplorer** reveals it before the final **Quit** action.
 **Quit** uses the normal unsaved-change and transaction checks. If it does not fit,
@@ -82,9 +103,9 @@ it remains the last action inside More, still numbered 10. Overflow depends only
 not a fixed item count.
 Explorer keeps its common actions first, then conditional Properties and ObjectExplorerDetails,
 with Quit last. Query Reconnect precedes this optional navigation tail.
-Explorer keeps Refresh at 5 and Monitor at 6 when connected. Other panes put
-Refresh/Reconnect after their other actions, before optional Properties,
-ObjectExplorerDetails and final Quit.
+Explorer keeps Refresh at 5 and Monitor at 6 when connected. Query Reconnect and
+Details Refresh follow their other actions, before optional Properties,
+navigation and final Quit. Reports keep the fixed order above.
 Click the message line for history. MC Retro uses a black footer with cyan action fields.
 Dark and Light use neutral footer bases with contrasting action fields; MC uses
 a dark base and cyan fields, keeping each number visually separate from its label.

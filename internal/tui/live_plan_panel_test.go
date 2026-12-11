@@ -46,7 +46,8 @@ func TestProcTabOffersShowLiveExecutionPlan(t *testing.T) {
 		t.Fatalf("Block row 1: session %d, %v; want 57", spid, ok)
 	}
 	items := pt.menuItems()
-	if len(items) != 2 || items[0].Label != "Show Live Execution Plan" || items[0].Action == nil {
+	if len(items) != 2 || items[0].Label != "Kill Process..." ||
+		items[1].Label != "Show Live Execution Plan" || items[1].Action == nil {
 		t.Fatalf("menu = %+v, want an enabled Show Live Execution Plan", items)
 	}
 

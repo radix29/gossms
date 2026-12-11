@@ -35,14 +35,32 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   `internal/fabricdw` owns its clock/context read and two parameterized aggregate
   queries, using existing gosmo pinned `database/sql` access (including its
   connection-context checks). The reader needs no new gosmo API.
+  Fabric's Block tab adds a second monitoring-read exception: its embedded batches in
+  `internal/fabricdw/sql` read supported session/request DMVs on the selected
+  warehouse, and `internal/tui/fabricdw` builds chains client-side. Connections
+  metadata supplies optional idle SQL text; denied enrichment never hides the
+  chain. Visibility follows the workspace role, and request-level data does not
+  claim native parallel-worker completeness.
   Shared tuikit controls supply age units, pin captions and styled tool rows;
   chart primitives remain library-owned; Fabric presentation lives in
   `internal/tui/fabricdw`. `internal/fabricdw` owns complete UTC windows and
   `internal/activity` supplies polling; actual reads enforce independent
   source permissions, never a fake `VIEW SERVER STATE` result. Native DMV
   ownership and default refresh rates are unchanged. All feeds share
-  completion-based intervals and immediate reads on resume. Fabric shows only
-  its Fabric tabs and never starts native collectors or procedures. Activity Monitor has
+  completion-based intervals and immediate reads on resume. Fabric shows its
+  two Query Insights tabs and a manually refreshed Block grid, never starts
+  native collectors or procedures, and offers no Install/Update or native
+  plan actions on that grid. Kill Process uses a supported warehouse-scoped
+  identity read, explicit confirmation and gosmo's KILL; Fabric enforces its
+  Monitor/workspace permission, not SQL Server's ALTER ANY CONNECTION probe.
+  Successful KILL closes the progress popup and refreshes the server snapshot;
+  rollback may keep a row visible. SQL Server's procedure path is unchanged.
+  Block wait resources stay raw in both engines, without a tooltip, metadata
+  action or name cache: even an explicit object-name lookup can wait behind
+  schema changes. Copy and Show Value retain the full resource. Wait-type
+  tooltips briefly describe the requested lock and its compatibility; they
+  identify the blocking session without guessing which lock it holds.
+  Activity Monitor has
   no engine-availability flag; non-Fabric server-state permission gates remain.
 - **Fabric's clicked axis callout, popup and Details identify the same source
   bucket**, not the geometric time of a compressed display column. The physical
