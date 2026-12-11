@@ -194,14 +194,6 @@ cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## Tree input: inherited clipping behavior
-
-- **Tree double-click targets include clipped wide glyph cells.** TreeView's
-  inherited virtual-column hit-test includes the blank cell left when a wide
-  icon straddles the horizontal viewport edge. This exists in classic and
-  connected layouts. A grapheme-aware hit-test would change existing event
-  behavior, explicitly excluded from the current rendering-only work.
-
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
