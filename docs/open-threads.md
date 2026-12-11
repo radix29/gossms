@@ -50,17 +50,11 @@ B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 ## Review wrap-up: additional goSSMS-only findings, not fixed
 
 The user stopped further fixes and review rounds on 2026-12-08. These four
-additional findings (S5 and S6 since fixed) come from the remaining saved reports
+additional findings (S5, S6 and S7 since fixed) come from the remaining saved reports
 of the partial 20-review batch. They are follow-up work, not claimed fixed by this PR.
 Eight original reports exist; twelve have no final report. Original reports
 and executable probes are archived outside the repository.
 
-- **S7 / P3: Statistics Details confuses persisted policy with actual sampling.**
-  `statistics_props.go` uses `PersistedSamplePercent` for Sampling method.
-  A 100-row header with 50 sampled rows displays 0% or the persisted policy
-  instead of 50%. Derive the actual ratio from sampled/total rows, handle zero
-  explicitly, and retain full-scan classification. Pass13 has two failed rate
-  assertions and a passing full-scan control; the SDK fields are correct.
 - **S8 / P2: unknown post-run transaction state can bypass the close prompt.**
   After successful BEGIN, a failed/empty/timed-out `Session.readState` is silently
   discarded (`internal/query/session.go`). The panel retains its previous zero
