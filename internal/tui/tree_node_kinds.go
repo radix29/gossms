@@ -209,6 +209,7 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeApplicationRole:             {kindLeaf, "Application Role", '🎫', '♞'},
 	NodeSchemas:                     {kindFolder, "Schemas", 0, 0},
 	NodeSchema:                      {kindLeaf, "Schema", '🧩', '▧'},
+	NodeSchemaPermissions:           {kindFolder, "Permissions", 0, 0},
 	NodeTriggers:                    {kindFolder, "Triggers", 0, 0},
 	NodeTrigger:                     {kindLeaf, "Trigger", '⚡', '↯'},
 	NodeProgrammability:             {kindFolder, "Programmability", 0, 0},

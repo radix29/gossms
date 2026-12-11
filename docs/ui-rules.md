@@ -36,6 +36,11 @@ which owns them; the entries here say how goSSMS applies them.
   Schema-specific lists exclude those fixed folders. Drill matching must use
   an installed row identity exclusively: a schema and a fixed folder can
   share the same label.
+- **Schema Details' virtual lists share write invalidation.** Their keys include
+  the schema, unlike database-level folders. Both folder refresh and Properties
+  Apply must invalidate the affected lists; principal writes also invalidate
+  schema owner and permission metadata. Reuse `schemaDetailDependsOn` and
+  `principalDetailDependents`, not a separate refresh event.
 - **Databases Details keeps the tree's fixed folders.** Share
   `databasesSubfolders`: System Databases requires a visible system/distributor
   database; Database Snapshots is omitted on Azure engines. Determine folder

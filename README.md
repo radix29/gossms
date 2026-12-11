@@ -132,6 +132,12 @@ Each table's **Used by** folder, after **Statistics**, lists the objects that
 reference it. Select a reference to see its read-only SQL definition, or `N/A`
 when unavailable; these references have no child folders.
 
+Select a schema under **Security > Schemas** to see **Name**, **Schema ID**,
+**Owner** and **Is System** alongside
+**Tables**, **Views**, **Procedures**, **Functions** and **Permissions** lists.
+Functions of all kinds share one list; Permissions shows explicit schema grants
+and denies, not effective permissions. These lists do not open object details.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and

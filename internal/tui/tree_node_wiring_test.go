@@ -172,11 +172,12 @@ func TestEveryNodeTypeIsWired(t *testing.T) {
 		}
 		switch k.class {
 		case kindFolder:
-			// NodeSchemaGroup's children come from regrouping its folder's, never
-			// from a loader.
-			if hasLoader == (nt == NodeSchemaGroup) {
+			// Schema groups reuse their folder's children; schema permissions
+			// exist only in the Details selector, never in the tree.
+			virtual := nt == NodeSchemaGroup || nt == NodeSchemaPermissions
+			if hasLoader == virtual {
 				t.Errorf("%s: childLoaders entry = %v — a folder needs one or it expands to "+
-					"nothing; a schema group must have none", name(nt), hasLoader)
+					"nothing; a virtual folder must have none", name(nt), hasLoader)
 			}
 			if k.emoji != 0 || k.symbol != 0 {
 				t.Errorf("%s is a folder with object glyphs — nodeIcon never draws them", name(nt))

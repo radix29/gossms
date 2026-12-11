@@ -425,6 +425,9 @@ func (db *DetailBrowser) Invalidate(app *App, node *explorerNode) {
 		if n.data.key() == node.data.key() {
 			return true
 		}
+		if schemaDetailDependsOn(n, node.data) {
+			return true
+		}
 		if owner == nil || !objectDetailEnabled(owner.data.Type) {
 			return false
 		}

@@ -36,11 +36,11 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 				n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership
 		}
 	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
-		folders = folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas)
+		folders = folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas, NodeSchema, NodeSchemaPermissions)
 	case NodeDatabaseRole, NodeDatabaseRoles:
-		folders = folderOf(source.DBName, NodeSchemas)
+		folders = folderOf(source.DBName, NodeSchemas, NodeSchema, NodeSchemaPermissions)
 	case NodeSchema, NodeSchemas:
-		folders = folderOf(source.DBName, NodeSchemas)
+		folders = folderOf(source.DBName, NodeSchemas, NodeSchema, NodeSchemaPermissions)
 	default:
 		return nil
 	}

@@ -94,6 +94,7 @@ var readTimeoutSites = map[string]int{
 	"detail_browser_group_schema.go": 2,
 	// The node-detail fetch — see DetailBrowser.fetch.
 	"detail_browser_runs.go":        1,
+	"detail_browser_schema.go":      1,
 	"detail_browser_server.go":      1,
 	"detail_browser_tables.go":      1,
 	"detail_browser_object_pane.go": 2,

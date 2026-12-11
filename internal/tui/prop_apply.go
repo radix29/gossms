@@ -625,7 +625,8 @@ func (d *PropDialog) staleDetails() {
 		return d.sc != nil && d.database != "" && n.data.Type == NodeUserPermissions &&
 			n.data.DBName == d.database && resolveConn(n) == d.sc ||
 			node != nil && (n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
-				related != nil && resolveConn(n) == resolveConn(node) && related(n.data))
+				resolveConn(n) == resolveConn(node) &&
+					(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data)))
 	})
 }
 
