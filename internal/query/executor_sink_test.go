@@ -75,7 +75,16 @@ type fakeMsgConn struct {
 	dbAfterBatch string
 	invalid      bool
 	failExec     string
-	execs        []string
+	// stateErr fails the post-run state read (not Open's) with it, as a
+	// deadline does; stateNoRows answers it with no row, as SET NOEXEC ON does.
+	stateErr    error
+	stateNoRows bool
+	// A COMMIT or ROLLBACK that succeeds ends the transactions (tranCount 0),
+	// unless stateNoRows says the session is under SET NOEXEC ON, where it is
+	// compiled and not run; keepTranCount keeps the count regardless, as a
+	// COMMIT that ended only some of them would.
+	keepTranCount bool
+	execs         []string
 	// batchTexts is the text of every scripted batch QueryContext served, in order.
 	batchTexts []string
 }
@@ -109,6 +118,9 @@ func (c *fakeMsgConn) ExecContext(_ context.Context, q string, _ []driver.NamedV
 	if c.failExec != "" && strings.Contains(q, c.failExec) {
 		return nil, errors.New("fakeMsgConn: scripted exec failure")
 	}
+	if strings.Contains(q, " TRANSACTION") && !c.stateNoRows && !c.keepTranCount {
+		c.tranCount = 0
+	}
 	return driver.RowsAffected(0), nil
 }
 
@@ -118,6 +130,12 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 		// that forgot to detach fails here.
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if q == stateQuery && c.stateErr != nil {
+			return nil, c.stateErr
+		}
+		if q == stateQuery && c.stateNoRows {
+			return &fakeMsgRows{sets: []fakeMsg{{cols: []string{"", "", ""}}}}, nil
 		}
 		if q == stateQuery || q == openQuery {
 			return &fakeMsgRows{sets: []fakeMsg{{cols: []string{"", "", ""}, rows: [][]driver.Value{{c.spid, c.dbName, c.tranCount}}}}}, nil

@@ -274,7 +274,7 @@ func (v *PlanView) SelectNode(stmt, id int) bool {
 		v.selectFirstNode()
 		v.layout() // the missing-index banner row; see stepStatement
 	}
-	v.revealAndSelect(id)
+	v.selectNode(id)
 	return true
 }
 
@@ -283,9 +283,14 @@ func (v *PlanView) SelectNode(stmt, id int) bool {
 func (v *PlanView) SelectedOperator() (stmt, id int) { return v.stmtIdx, v.selectedID }
 
 // selectNode changes the selected operator and syncs dependent tab state
-// (tree and properties scroll).
+// (tree and properties scroll). Every route goes through it — Tree, Plan-tab
+// graph, Summary's Enter, search — so it first expands any collapsed ancestor
+// (revealSelection): a Summary or graph pick under a collapsed Tree node
+// otherwise updated Details and Properties with no Tree row selected.
 func (v *PlanView) selectNode(id int) {
+	v.revealSelection(id)
 	if v.selectedID == id {
+		v.ensureTreeRowVisible() // a reveal may have moved its row
 		return
 	}
 	v.selectedID = id

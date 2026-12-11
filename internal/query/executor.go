@@ -132,7 +132,10 @@ type Result struct {
 
 	// State is the session's state after a run on a Session, cancelled runs
 	// included (they can leave a transaction open). Nil for package-level Execute,
-	// or when the read failed (SET NOEXEC ON left in force, a dead session).
+	// or when the read failed (SET NOEXEC ON left in force, a timeout, a dead
+	// session). On a Session that is not SessionLost, nil means unknown, never
+	// unchanged: the run may have opened a transaction (Session.ReadState asks
+	// again).
 	State *SessionState
 
 	// SessionLost reports that this run's Session is gone (connection broke, or

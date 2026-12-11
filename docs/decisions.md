@@ -1668,6 +1668,10 @@ Query Store metric across views) each state their reason.
   rather than silently reconnecting on F5, since the new session lacks the temp
   tables and transaction. The commit-on-close loop is bounded by the starting
   `@@TRANCOUNT`, so a doomed transaction reports and leaves the window open.
+  A run whose post-run state read fails (deadline, `SET NOEXEC ON`'s empty
+  answer) leaves the count unknown: close/reconnect/quit re-read only the state
+  and, failing that, ask "may have uncommitted transactions". The script is
+  never retried and a session that answers is never ended for uncertainty.
 - **A query window's session runs with `ARITHABORT ON`, as SSMS's does.**
   go-mssqldb logs in with it OFF (`@@OPTIONS` 5432 against SSMS's 5496); `query.Open` sets it before its state read. Results
   are the same either way (ANSI_WARNINGS ON implies it), but `set_options`

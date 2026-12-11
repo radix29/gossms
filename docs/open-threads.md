@@ -72,51 +72,6 @@ with a goSSMS-specific mouse workaround. Original and repeated evidence is
 preserved in the externally archived resolution pass03 report.
 B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
-## Review wrap-up: additional goSSMS-only findings, not fixed
-
-The user stopped further fixes and review rounds on 2026-12-08. These five
-additional findings come from the remaining saved reports of the partial
-20-review batch. They are follow-up work, not claimed fixed by this PR.
-Eight original reports exist; twelve have no final report. Original reports
-and executable probes are archived outside the repository.
-
-- **S5 / P3: dirty quit is trapped below the minimum terminal size.**
-  Edit a query, shrink below 20x5, then press Ctrl+Q. The unsaved-work prompt
-  opens but is not drawn, and Tab/Enter are blocked before modal dispatch
-  (`app_events.go`, `app_panel_close.go`). Escape cancels safely; enlarging the
-  terminal restores the prompt. This is a consequence of the new undersize
-  guard, not demonstrated data loss. Provide visible safe quit feedback without
-  enabling unrelated hidden controls or discarding unsaved work. Pass01 has
-  normal-size, clean-quit, Escape/growth, and causal controls.
-- **S6 / P2: Databases-folder size backfill caches retryable failures.**
-  `detail_browser_databases.go` discards `SpaceUsed` errors and finalizes with
-  nil error. After an exhausted deadlock/deadline, navigating away/back retains
-  N/A indefinitely; explicit Refresh recovers. Preserve retryability for cache
-  admission while keeping useful rows and healthy/permanent-error caching.
-  Pass08 reproduces both failure modes with working Refresh controls.
-- **S7 / P3: Statistics Details confuses persisted policy with actual sampling.**
-  `statistics_props.go` uses `PersistedSamplePercent` for Sampling method.
-  A 100-row header with 50 sampled rows displays 0% or the persisted policy
-  instead of 50%. Derive the actual ratio from sampled/total rows, handle zero
-  explicitly, and retain full-scan classification. Pass13 has two failed rate
-  assertions and a passing full-scan control; the SDK fields are correct.
-- **S8 / P2: unknown post-run transaction state can bypass the close prompt.**
-  After successful BEGIN, a failed/empty/timed-out `Session.readState` is silently
-  discarded (`internal/query/session.go`). The panel retains its previous zero
-  transaction count; closing/reconnecting/quitting can then skip the uncommitted
-  transaction prompt and discard the session. Preserve explicit unknown state
-  and obtain authoritative state or conservatively prompt; do not retry the
-  user's script or close a valid session to fix uncertainty. Pass18 reproduces
-  real Execute/Close routing with deadline/empty-state controls. Offline evidence
-  proves prompt omission, not a live SQL rollback experiment.
-- **S9 / P2: single-database Details caches retryable DiskUsage failure.**
-  The separate `loadDatabaseDetails` producer keeps metadata but drops
-  `usageErr` before cache admission. A deadline leaves N/A and missing charts on
-  reselect until F5. Preserve useful rows, reject retryable cache admission, and
-  keep healthy/permanent-error results warm. Pass18 proves failed revisit and
-  successful explicit-refresh recovery. This is distinct from S6's folder
-  backfill producer; neither is repaired by the Tables aggregate fixes.
-
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
 `TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and
@@ -218,47 +173,6 @@ cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
   editor-tested, not executed against live Fabric/Azure services.** Fabric's
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
-
-## Tree input: inherited clipping behavior
-
-- **Tree double-click targets include clipped wide glyph cells.** TreeView's
-  inherited virtual-column hit-test includes the blank cell left when a wide
-  icon straddles the horizontal viewport edge. This exists in classic and
-  connected layouts. A grapheme-aware hit-test would change existing event
-  behavior, explicitly excluded from the current rendering-only work.
-
-## Plan viewer: selection beneath collapsed ancestors
-
-- **Summary and Graph selections do not reveal collapsed Tree ancestors.**
-  Collapse the Tree root, select a descendant in Summary, and press Enter:
-  Details and Properties show that operator, but the Tree has no selected row.
-  Graph selection has the same issue. These routes call `selectNode`, unlike
-  search and public `SelectNode`, which call `revealAndSelect`. Reproduced during
-  MC review; these call paths are unchanged on `origin/main`, so this is not an
-  MC regression. Keep the rendering-only change separate; a follow-up should
-  reveal ancestors on these cross-view selections and cover both routes.
-
-## Plan viewer: scroll after growing the viewport
-
-- **A taller Tree viewport can retain an unnecessary scroll offset.** Select
-  the last operator with End in a short pane, then grow the pane until the
-  whole tree fits. The root can remain hidden above the viewport until further
-  navigation. Selection stays correct. Reproduced with real ConPTY resizing in
-  MC review; `origin/main` has the same behavior. A follow-up should clamp the
-  scroll offset to the new viewport height without changing selection.
-
-## Plan viewer: live column hidden by one operator name
-
-- **A partially clipped operator can hide live figures for every visible row.**
-  In a live Tree pane 50 columns wide and three rows high, scroll from `Top`,
-  `Nested Loops`, `Nested Loops` to include a depth-3 `Compute Scalar`.
-  Recovering two clipped name characters hides the whole live column,
-  including figures on the other rows whose names fit. Scrolling back restores
-  it; per-operator Details retains the figures. This is introduced by the MC
-  visible-row name-fit policy, not inherited from `origin/main`. The user chose
-  to retain the current behavior after integrated review; no fix was applied.
-  A follow-up should reconsider pane-wide suppression versus clipping names
-  while keeping live comparisons visible, and cover the one-row scroll case.
 
 ## Fabric DW IntelliSense: live metadata verification
 

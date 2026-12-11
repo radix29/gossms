@@ -289,6 +289,24 @@ func TestDetailChartTooltipSkipsEmptySegments(t *testing.T) {
 	}
 }
 
+// DrawReadout right-aligns each value whole, so "786 MB  92.5%" over
+// "8 MB  0.9%" lined up the percentages and left the sizes ragged. Both
+// columns are padded: every size ends in the same column.
+func TestDetailChartTooltipAlignsSizes(t *testing.T) {
+	c := detailChart{Title: "DATA", Format: formatMB, Series: []charts.Series{
+		{Label: "Data", Values: []float64{12345}},
+		{Label: "Index", Values: []float64{8}},
+		{Label: "Unused", Values: []float64{786}},
+	}}
+	rows := c.tooltipRows()
+	want := []string{"12,345 MB  94.0%", "     8 MB   0.1%", "   786 MB   6.0%"}
+	for i, row := range rows {
+		if row.Value != want[i] {
+			t.Errorf("row %d value = %q, want %q", i, row.Value, want[i])
+		}
+	}
+}
+
 // T3: the strip took events before the grid's overlay, so with the cell menu
 // open over the chart rows a click there pinned a readout instead of reaching
 // the menu. The open overlay gets first refusal.

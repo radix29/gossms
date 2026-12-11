@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
@@ -216,8 +217,9 @@ func TestUseDatabaseMenuGuards(t *testing.T) {
 
 // hostedSessionPanel adds a query panel connected the way connectForQueryPanel
 // connects one — a pool plus a query.Session opened on it — over the scripted
-// driver, with the session reporting tranCount open transactions. extra is
-// appended to the script, for a COMMIT that should fail.
+// driver, with the session reporting tranCount open transactions until a
+// COMMIT or ROLLBACK ends them (gFake.tranCount). extra is the script, answered
+// first, for a COMMIT that should fail.
 func hostedSessionPanel(t *testing.T, a *App, tranCount int64, extra ...fakeResponse) (*QueryPanel, *gFake) {
 	t.Helper()
 	return hostedSessionPanelOn(t, a, false, tranCount, extra...)
@@ -227,8 +229,16 @@ func hostedSessionPanel(t *testing.T, a *App, tranCount int64, extra ...fakeResp
 // is set (newGConnFabric).
 func hostedSessionPanelOn(t *testing.T, a *App, fabric bool, tranCount int64, extra ...fakeResponse) (*QueryPanel, *gFake) {
 	t.Helper()
-	state := fakeResponse{match: "@@TRANCOUNT", cols: 3, rows: [][]driver.Value{{int64(61), "master", tranCount}}}
-	sc, inst := newGConnFabric(t, fabric, append(slices.Clone(extra), state)...) // extras first: a COMMIT statement may mention @@TRANCOUNT
+	sc, inst := newGConnFabric(t, fabric, extra...)
+	inst.tranCount.Store(tranCount)
+	// After the scripted answers, so a scripted COMMIT failure or state answer
+	// wins. The ending statement first: it mentions @@TRANCOUNT too.
+	inst.OnFunc(func(q gosmotest.Query) bool { return q.Exec && strings.Contains(q.Text, " TRANSACTION") },
+		func(gosmotest.Query) gosmotest.Result { inst.tranCount.Store(0); return gosmotest.Result{} })
+	inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "@@TRANCOUNT") },
+		func(q gosmotest.Query) gosmotest.Result {
+			return gResponder(fakeResponse{cols: 3, rows: [][]driver.Value{{int64(61), "master", inst.tranCount.Load()}}})(q)
+		})
 	sc.Opts = config.Connection{Server: "fake", User: "sa"}
 	sess, st, err := query.Open(context.Background(), sc.Server.DB(), "")
 	if err != nil {
@@ -307,6 +317,33 @@ func TestFailedCommitKeepsThePanelOpen(t *testing.T) {
 	}
 	if !a.alertDialog().Visible() {
 		t.Error("a failed commit was not reported")
+	}
+}
+
+// A COMMIT under SET NOEXEC ON is compiled, not run, and returns no error; the
+// state read after it answers no row. That is a failed commit, not "Committed":
+// the close would end the session and roll the work back.
+func TestCommitUnderNoexecKeepsThePanelOpen(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewAlertDialog())
+	qp, inst := hostedSessionPanel(t, a, 1)
+	inst.Rescript([]fakeResponse{stateEmpty}) // after Open, whose read must answer
+
+	a.requestClosePanel(0)
+	answer(a, 0)
+	drainUntil(t, a, func() bool { return !qp.executing }, "the commit to come back")
+	if !sentStatement(inst, "COMMIT TRANSACTION") {
+		t.Fatalf("statements = %q, want the COMMIT sent", inst.Statements())
+	}
+	if !a.panelHosted(qp) || !qp.connected() || qp.tranCount != 1 {
+		t.Fatalf("hosted = %v, connected = %v, tranCount = %d; want the panel kept open with its transaction",
+			a.panelHosted(qp), qp.connected(), qp.tranCount)
+	}
+	if !a.alertDialog().Visible() || !strings.Contains(a.alertDialog().Message(), "NOEXEC") {
+		t.Errorf("alert = %q, want the unrun commit reported", a.alertDialog().Message())
+	}
+	if strings.HasPrefix(a.statusText, "Committed") {
+		t.Errorf("status = %q, want no claim of a commit", a.statusText)
 	}
 }
 
@@ -476,5 +513,153 @@ func TestExecPanickedClearsEnding(t *testing.T) {
 	qp.CancelExecution()
 	if !cancelled || a.statusText != "Cancelling query..." {
 		t.Errorf("cancelled = %v, status = %q; want the run cancelled", cancelled, a.statusText)
+	}
+}
+
+// S8: a run whose post-run state read fails (a deadline, or an empty answer as
+// SET NOEXEC ON gives) leaves the transaction count unknown, not at the zero
+// from before the run, which may have opened a transaction.
+func runWithUnreadableState(t *testing.T, a *App, inst *gFake, qp *QueryPanel, state fakeResponse) {
+	t.Helper()
+	inst.Rescript([]fakeResponse{{match: "BEGIN TRAN"}, state})
+	qp.editor.SetText("BEGIN TRAN")
+	qp.markSaved() // nothing unsaved to ask about: only the transaction prompt is under test
+	qp.Execute()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the run to come back")
+	if !qp.connected() || qp.tranCount != 0 || !qp.tranUnknown {
+		t.Fatalf("connected = %v, tranCount = %d, tranUnknown = %v; want a connected panel whose state is unknown",
+			qp.connected(), qp.tranCount, qp.tranUnknown)
+	}
+}
+
+var (
+	stateDeadline = fakeResponse{match: "SELECT @@SPID", err: context.DeadlineExceeded}
+	stateEmpty    = fakeResponse{match: "SELECT @@SPID", cols: 3}
+)
+
+func stateAnswer(tranCount int64) fakeResponse {
+	return fakeResponse{match: "SELECT @@SPID", cols: 3, rows: [][]driver.Value{{int64(61), "master", tranCount}}}
+}
+
+// The close re-reads the state, sending only the state query, and an answer of
+// one open transaction earns the ordinary prompt, whose Yes commits.
+func TestCloseAfterUnreadableStateRechecksAndPrompts(t *testing.T) {
+	for name, failed := range map[string]fakeResponse{"deadline": stateDeadline, "empty": stateEmpty} {
+		t.Run(name, func(t *testing.T) {
+			a := newTestApp()
+			qp, inst := hostedSessionPanel(t, a, 0)
+			qp.markSaved()
+			runWithUnreadableState(t, a, inst, qp, failed)
+			if got := qp.connInfoText(); !strings.HasSuffix(got, "| transactions unknown") {
+				t.Errorf("connInfoText() = %q, want the unknown state called out", got)
+			}
+			inst.Rescript(nil)
+			inst.tranCount.Store(1) // the run opened one, and the COMMIT ends it
+
+			a.requestClosePanel(0)
+			drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+			if !a.confirmDialog().Visible() {
+				t.Fatal("closed a panel whose session holds a transaction without asking")
+			}
+			if strings.Contains(a.confirmDialog().Message(), "could not be read") {
+				t.Errorf("prompt = %q, want the ordinary wording once the count is known", a.confirmDialog().Message())
+			}
+			if qp.tranUnknown || qp.tranCount != 1 {
+				t.Errorf("tranUnknown = %v, tranCount = %d after the re-read, want false, 1", qp.tranUnknown, qp.tranCount)
+			}
+			answer(a, 0)
+			drainUntil(t, a, func() bool { return !a.panelHosted(qp) }, "the panel to close after the commit")
+			if !sentStatement(inst, "COMMIT TRANSACTION") {
+				t.Errorf("statements = %q, want a COMMIT before the close", inst.Statements())
+			}
+			if n := len(inst.Reads("BEGIN TRAN")); n != 1 {
+				t.Errorf("the user's script ran %d times, want once", n)
+			}
+		})
+	}
+}
+
+// A re-read that also fails asks conservatively; Cancel keeps the session.
+func TestCloseAfterUnreadableStateAsksConservatively(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateDeadline)
+
+	a.requestClosePanel(0)
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() || !strings.Contains(a.confirmDialog().Message(), "may have uncommitted transactions") {
+		t.Fatalf("visible = %v, prompt = %q; want the conservative prompt", a.confirmDialog().Visible(), a.confirmDialog().Message())
+	}
+	answer(a, 2)
+	if !a.panelHosted(qp) || !qp.connected() || !qp.tranUnknown {
+		t.Fatal("Cancel closed the panel, ended its session, or forgot the state is unknown")
+	}
+	if n := len(inst.Reads("BEGIN TRAN")); n != 1 || sentStatement(inst, "TRANSACTION") {
+		t.Errorf("script runs = %d, statements = %q; want the script once and nothing ended", n, inst.Statements())
+	}
+}
+
+// A re-read finding no transaction closes without a prompt.
+func TestCloseAfterUnreadableStateWithNoTransactionDoesNotAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateEmpty)
+	inst.Rescript([]fakeResponse{stateAnswer(0)})
+
+	a.requestClosePanel(0)
+	drainUntil(t, a, func() bool { return !a.panelHosted(qp) }, "the panel to close")
+	if a.confirmDialog().Visible() {
+		t.Error("asked about a session the re-read found without a transaction")
+	}
+}
+
+// Quit and Reconnect take the same route as close.
+func TestQuitAndReconnectAfterUnreadableStateAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateDeadline)
+
+	if a.requestQuit() {
+		t.Fatal("quit without asking about a session whose state is unknown")
+	}
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() {
+		t.Fatal("quit did not ask about a session whose state is unknown")
+	}
+	answer(a, 2)
+	if a.wake.Closed() || !qp.connected() {
+		t.Fatal("Cancel did not abandon the quit")
+	}
+
+	qp.Reconnect()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() {
+		t.Fatal("reconnect did not ask about a session whose state is unknown")
+	}
+	answer(a, 2)
+	if !qp.connected() || len(inst.Reads("BEGIN TRAN")) != 1 {
+		t.Fatal("Cancel did not keep the session, or the script was re-run")
+	}
+}
+
+// Control: a readable post-run state of zero is trusted, as before.
+func TestCloseAfterReadableZeroStateDoesNotAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	inst.Rescript([]fakeResponse{{match: "SELECT 1"}, stateAnswer(0)})
+	qp.editor.SetText("SELECT 1")
+	qp.markSaved()
+	qp.Execute()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the run to come back")
+	if qp.tranUnknown {
+		t.Fatal("a readable state was marked unknown")
+	}
+	a.requestClosePanel(0)
+	if a.confirmDialog().Visible() || a.panelHosted(qp) {
+		t.Fatal("asked about, or failed to close, a panel with nothing to lose")
 	}
 }

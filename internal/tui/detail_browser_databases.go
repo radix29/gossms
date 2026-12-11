@@ -27,6 +27,21 @@ func formatMB(mb float64) string {
 	return core.FormatThousands(int64(mb+0.5)) + " MB"
 }
 
+// formatSizeShort renders a size in MB as a whole number in the largest
+// unit that still leaves it two digits or more: "786 MB", "9,800 MB",
+// "45 GB", "12 TB". It is the chart total's form, where the width is taken
+// from the bar — formatMB's "1,234,567 MB" would be twelve columns of it.
+// Never a fraction: "0.786 GB" reads as a smaller number than it is.
+func formatSizeShort(mb float64) string {
+	switch {
+	case mb >= 10*1024*1024:
+		return core.FormatThousands(int64(mb/(1024*1024)+0.5)) + " TB"
+	case mb >= 10*1024:
+		return core.FormatThousands(int64(mb/1024+0.5)) + " GB"
+	}
+	return formatMB(mb)
+}
+
 // loadDatabasesFolderDetails shows the Databases folder's Name/State/
 // Recovery columns as soon as the single, fast database-list query
 // returns, then backfills each row's size columns — up to
@@ -87,9 +102,16 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 				rows[rowOffset+i][c] = "N/A"
 			}
 		}
+		// A row's error still shows as N/A, but it also decides whether the
+		// folder is cached: a deadline or an exhausted deadlock retry cached
+		// here would keep its N/A on every revisit until an explicit Refresh.
+		// Each slot is written by its own row's worker only, and read after
+		// backfillRows returns, which waits for every worker.
+		rowErrs := make([]error, len(dbs))
 		db.backfillRows(app, fetchCtx, seq, len(dbs), "loading database size",
 			func(ctx context.Context, i int) func() {
 				space, err := dbs[i].SpaceUsed(ctx)
+				rowErrs[i] = err
 				return func() {
 					if err != nil {
 						markFailed(i)
@@ -103,7 +125,18 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 				}
 			}, markFailed)
 
-		db.cacheOnlyObjects(app, node, seq, databasesFolderColumns, rows, objs, nil)
+		// Only a retryable failure is passed on: it keeps the result out of the
+		// cache (cacheIfCurrent) while the rows, already on screen, stay. A
+		// permanent one — an offline or restoring database — is the answer,
+		// and its N/A row is cached like a healthy one.
+		var cacheErr error
+		for _, err := range append([]error{fetchCtx.Err()}, rowErrs...) {
+			if summaryRetryable(err) {
+				cacheErr = err
+				break
+			}
+		}
+		db.cacheOnlyObjects(app, node, seq, databasesFolderColumns, rows, objs, cacheErr)
 	})
 }
 
@@ -143,7 +176,15 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			cs = diskUsageCharts(usage)
 		}
 		rows := childFolderRows(ctx, sc, snap)
-		db.postFinalResult(app, node, seq, &detailResult{cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
+		// The rows are shown whatever DiskUsage answered, but a retryable
+		// failure (a deadline, an exhausted deadlock retry) keeps them out of
+		// the cache, or every reselect shows N/A and no strip until an
+		// explicit Refresh. A permanent one — an offline or restoring
+		// database — is the answer, cached like a healthy one. ctx.Err()
+		// covers a deadline that cut the folder rows short, which
+		// childFolderRows reports as no rows rather than an error.
+		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr)
+		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
 			{"Name", d.Name},
 			{"State", string(d.State)},
 			{"Recovery Model", string(d.RecoveryModel)},
@@ -168,17 +209,18 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 // StackedBar's zero Scale fills the width — which is why the data-file bar carries
 // the file size as its total and the parts, which sum to slightly less (see
 // gosmo.DiskUsage), still fill it. Format puts megabytes on the tooltip a click
-// pins: the legend under the bar has room for the names only.
+// pins: the legend under the bar has room for the names only. TotalFormat puts
+// a unit on the total after the bar.
 func diskUsageCharts(u gosmo.DiskUsage) []detailChart {
 	cyan, green, _, blue, _, purple, _ := chartColors()
 	return []detailChart{
-		{Title: "DATA FILES SPACE USAGE", Format: formatMB, Series: []charts.Series{
+		{Title: "DATA FILES SPACE USAGE", Format: formatMB, TotalFormat: formatSizeShort, Series: []charts.Series{
 			{Label: "Data", Short: "Dat", Color: blue, Values: []float64{u.DataMB}},
 			{Label: "Index", Short: "Idx", Color: purple, Values: []float64{u.IndexMB}},
 			{Label: "Unused", Short: "Unu", Color: cyan, Values: []float64{u.UnusedMB}},
 			{Label: "Unallocated", Short: "Unall", Color: green, Values: []float64{u.UnallocatedMB}},
 		}},
-		{Title: "TRANSACTION LOG SPACE USAGE", Format: formatMB, Series: []charts.Series{
+		{Title: "TRANSACTION LOG SPACE USAGE", Format: formatMB, TotalFormat: formatSizeShort, Series: []charts.Series{
 			{Label: "Used", Short: "Use", Color: blue, Values: []float64{u.LogUsedMB}},
 			{Label: "Unused", Short: "Unu", Color: green, Values: []float64{u.LogUnusedMB}},
 		}},

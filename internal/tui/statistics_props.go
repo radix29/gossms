@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
@@ -201,6 +202,27 @@ func pageStatisticFilter(d *PropDialog, sc *db.ServerConn, dbName, schema, table
 	}
 }
 
+// statisticSamplingMethod describes how the last update actually sampled:
+// rows sampled over rows in the header. Not PersistedSamplePercent, which is
+// only the policy a future automatic update reuses — it once stood in here,
+// so a 50-of-100-row sample read "Sample 0.0 %" (or the persisted policy).
+// An empty header and a zero-row sample are named rather than shown as a
+// rate, and a sample short of full never rounds up to 100 %.
+func statisticSamplingMethod(hdr *gosmo.StatisticHeader) string {
+	switch {
+	case hdr.Updated == "":
+		return "Not yet computed"
+	case hdr.Rows <= 0:
+		return "No rows"
+	case hdr.RowsSampled >= hdr.Rows:
+		return "Full scan"
+	case hdr.RowsSampled <= 0:
+		return "No rows sampled"
+	}
+	pct := math.Floor(float64(hdr.RowsSampled)/float64(hdr.Rows)*1000) / 10
+	return fmt.Sprintf("Sample %.1f %%", pct)
+}
+
 // pageStatisticDetails is Statistics Properties' Details page:
 // DBCC SHOW_STATISTICS ... WITH STAT_HEADER's fields, plus Update
 // Statistics/Script actions that run immediately, independent of
@@ -218,13 +240,7 @@ func pageStatisticDetails(d *PropDialog, sc *db.ServerConn, dbName, schema, tabl
 				return nil, nil, err
 			}
 
-			samplingMethod := "Not yet computed"
-			if hdr.Updated != "" {
-				samplingMethod = fmt.Sprintf("Sample %.1f %%", hdr.PersistedSamplePercent)
-				if hdr.Rows > 0 && hdr.RowsSampled >= hdr.Rows {
-					samplingMethod = "Full scan"
-				}
-			}
+			samplingMethod := statisticSamplingMethod(hdr)
 
 			source := nodeData{Type: NodeStatistic, DBName: dbName, Schema: schema, TableName: table, Name: st.Name}
 			statusRow := propsheet.Static("Last action", "")

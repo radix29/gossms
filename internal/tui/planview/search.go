@@ -114,19 +114,23 @@ func (v *PlanView) jumpToMatch(delta int) {
 		return
 	}
 	v.searchSt.idx = ((v.searchSt.idx+delta)%n + n) % n
-	v.revealAndSelect(v.searchSt.matches[v.searchSt.idx])
+	v.selectNode(v.searchSt.matches[v.searchSt.idx])
 }
 
-// revealAndSelect expands any collapsed ancestor between the statement root
+// revealSelection expands any collapsed ancestor between the statement root
 // and id, so the flattened row list (rebuildTreeRows) contains it before
-// selectNode scrolls. Otherwise ensureTreeRowVisible silently no-ops for a
-// match hidden under a collapsed node: details update but the Tree pane
-// doesn't move.
-func (v *PlanView) revealAndSelect(id int) {
-	if st := v.currentStatement(); st != nil && v.expandAncestorsOf(st.Root, id) {
+// selectNode scrolls. Otherwise ensureTreeRowVisible silently no-ops for an
+// operator hidden under a collapsed node: details update but the Tree pane
+// shows no selected row. It rebuilds only when a flag actually cleared.
+func (v *PlanView) revealSelection(id int) {
+	st := v.currentStatement()
+	if st == nil {
+		return
+	}
+	n := len(v.treeSt.collapsed)
+	if v.expandAncestorsOf(st.Root, id) && len(v.treeSt.collapsed) != n {
 		v.rebuildTreeRows()
 	}
-	v.selectNode(id)
 }
 
 // jumpToWarning selects the next/previous operator with a warning, wrapping.
@@ -149,7 +153,7 @@ func (v *PlanView) jumpToWarning(delta int) {
 	for step := 1; step <= len(nodes); step++ {
 		i := ((start+step*delta)%len(nodes) + len(nodes)) % len(nodes)
 		if len(nodes[i].Warnings) > 0 {
-			v.revealAndSelect(nodes[i].ID)
+			v.selectNode(nodes[i].ID)
 			return
 		}
 	}
