@@ -130,14 +130,23 @@ func TestDatabaseCompletionIconsDistinguishFabricWarehouse(t *testing.T) {
 	}
 }
 
-func TestFunctionIconsDistinguishExternalFunctions(t *testing.T) {
+func TestFunctionIconsDistinguishFunctionTypes(t *testing.T) {
 	for _, style := range []config.IconStyle{config.IconStyleSymbols, config.IconStylePortable, config.IconStyleEmoji, config.IconStyleNone} {
-		for _, kind := range []gosmo.FunctionType{gosmo.FunctionTypeScalar, gosmo.FunctionTypeExternal} {
+		for _, kind := range []gosmo.FunctionType{
+			"", gosmo.FunctionTypeScalar, gosmo.FunctionTypeCLRScalar,
+			gosmo.FunctionTypeInlineTable, gosmo.FunctionTypeTable, gosmo.FunctionTypeCLRTable,
+			gosmo.FunctionTypeExternal,
+		} {
 			want := 'ƒ'
 			if style == config.IconStyleNone {
 				want = 0
-			} else if kind == gosmo.FunctionTypeExternal && style != config.IconStyleEmoji {
-				want = 'λ'
+			} else if style != config.IconStyleEmoji {
+				switch kind {
+				case gosmo.FunctionTypeExternal:
+					want = 'λ'
+				case gosmo.FunctionTypeInlineTable, gosmo.FunctionTypeTable, gosmo.FunctionTypeCLRTable:
+					want = 'F'
+				}
 			}
 			if got := nodeIcon(nodeData{Type: NodeFunction, FuncType: kind}, style, false); got != want {
 				t.Errorf("function %s, style %v: got %q, want %q", kind, style, got, want)
@@ -146,21 +155,78 @@ func TestFunctionIconsDistinguishExternalFunctions(t *testing.T) {
 	}
 }
 
-// TestAgentJobsIconIsStopwatchNotFolder checks NodeAgentJobs ("SQL Server
+// TestAgentJobsIconIsNotFolder checks NodeAgentJobs ("SQL Server
 // Agent") gets its own distinct glyph rather than the generic folder icon
 // every other container node type falls back to.
-func TestAgentJobsIconIsStopwatchNotFolder(t *testing.T) {
+func TestAgentJobsIconIsNotFolder(t *testing.T) {
 	for _, style := range []config.IconStyle{config.IconStyleEmoji, config.IconStyleSymbols, config.IconStylePortable} {
 		d := nodeData{Type: NodeAgentJobs}
-		if got := nodeIcon(d, style, false); got != '⏱' {
-			t.Errorf("nodeIcon(NodeAgentJobs, %v, false) = %q, want stopwatch ⏱", style, got)
+		want := '◷'
+		if style == config.IconStyleEmoji {
+			want = '⏱'
 		}
-		if got := nodeIcon(d, style, true); got != '⏱' {
-			t.Errorf("nodeIcon(NodeAgentJobs, %v, true) = %q, want stopwatch ⏱ regardless of expanded state", style, got)
+		for _, expanded := range []bool{false, true} {
+			if got := nodeIcon(d, style, expanded); got != want {
+				t.Errorf("nodeIcon(NodeAgentJobs, %v, %v) = %q, want %q", style, expanded, got, want)
+			}
 		}
 	}
 	if got := nodeIcon(nodeData{Type: NodeAgentJobs}, config.IconStyleNone, false); got != 0 {
 		t.Errorf("nodeIcon(NodeAgentJobs, IconStyleNone, false) = %q, want 0 (no icon)", got)
+	}
+}
+
+func TestExplorerSymbolRowsPreserveStyleOverrides(t *testing.T) {
+	a := newTestApp()
+	for _, tt := range []struct {
+		data   nodeData
+		symbol rune
+		emoji  rune
+	}{
+		{nodeData{Type: NodeStoredProcedure}, '≣', '⚙'},
+		{nodeData{Type: NodeTrigger}, '↯', '⚡'},
+		{nodeData{Type: NodeDatabaseTrigger}, '↯', '⚡'},
+		{nodeData{Type: NodeServerTrigger}, '↯', '⚡'},
+		{nodeData{Type: NodeDatabaseMail}, '✉', '📮'},
+		{nodeData{Type: NodeExternalFileFormat}, '▧', '📃'},
+		{nodeData{Type: NodeForeignKey}, '⊶', '🔗'},
+		{nodeData{Type: NodeDatabaseSnapshot}, '⧉', '📸'},
+		{nodeData{Type: NodeColumn}, '◆', '🏷'},
+		{nodeData{Type: NodeViewColumn}, '◆', '🏷'},
+		{nodeData{Type: NodeColumn, IsPrimaryKey: true}, '⚿', '🗝'},
+		{nodeData{Type: NodeIndex}, '⋔', '📇'},
+		{nodeData{Type: NodeAgentOperator}, '☏', '📞'},
+		{nodeData{Type: NodeServer}, '▤', '🖥'},
+		{nodeData{Type: NodeDatabase}, '⛁', '🛢'},
+		{nodeData{Type: NodeBrokerQueue}, '⊐', '📥'},
+		{nodeData{Type: NodeResourceGovernor}, '⚖', '🚦'},
+	} {
+		t.Run(nodeTypeName(tt.data.Type), func(t *testing.T) {
+			for _, style := range config.AllIconStyles() {
+				a.cfg.IconStyle = style
+				want := tt.symbol
+				switch style {
+				case config.IconStyleNone:
+					want = 0
+				case config.IconStyleEmoji:
+					want = tt.emoji
+				case config.IconStylePortable:
+					if (tt.data.Type == NodeColumn && !tt.data.IsPrimaryKey) || tt.data.Type == NodeViewColumn {
+						want = '•'
+					}
+				}
+				row := a.explorer.row(&explorerNode{label: "object", data: tt.data}, 1)
+				if row.Icon != want {
+					t.Errorf("style %v: row icon %q, want %q", style, row.Icon, want)
+				}
+				if style == config.IconStyleSymbols || style == config.IconStylePortable {
+					if row.IconText != "" || core.RuneWidth(row.Icon) != 1 {
+						t.Errorf("style %v: non-text or non-single-column icon: %q, %q",
+							style, row.Icon, row.IconText)
+					}
+				}
+			}
+		})
 	}
 }
 

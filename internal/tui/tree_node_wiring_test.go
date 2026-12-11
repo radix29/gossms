@@ -94,8 +94,8 @@ var filterableFolderSet = map[NodeType]bool{
 	NodeSearchPropertyLists:         true,
 }
 
-// portableBullet is the types whose Portable glyph is the shared bullet on
-// purpose: '⁞' is not guaranteed to render everywhere (see objectIconPortable).
+// portableBullet is the types whose Portable glyph deliberately stays the
+// shared bullet instead of the Symbols diamond (see objectIconPortable).
 var portableBullet = map[NodeType]bool{
 	NodeColumn:     true,
 	NodeViewColumn: true,
