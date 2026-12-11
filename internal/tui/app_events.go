@@ -565,7 +565,7 @@ func (a *App) overlaySnapshot() overlayStack {
 	return overlayStack{
 		dialog:      a.modals.Top(),
 		contextMenu: a.contextMenu.OverlayActive(),
-		menuBar:     a.menuBar.OverlayActive(),
+		menuBar:     a.menuBar != nil && a.menuBar.OverlayActive(),
 		panels:      a.panels.OverlayActive(),
 	}
 }

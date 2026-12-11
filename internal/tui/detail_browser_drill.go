@@ -173,6 +173,10 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 		return
 	}
 	oe.drill = nil
+	oe.app.modals.Sync()
+	if oe.app.overlaySnapshot() != (overlayStack{}) {
+		return
+	}
 	previous := oe.suppressDetailActivation
 	oe.suppressDetailActivation = h.suppressActivation || oe.app.panels.ActivePanel() != h.panel
 	defer func() { oe.suppressDetailActivation = previous }()

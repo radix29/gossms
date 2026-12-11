@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -412,7 +413,7 @@ func TestQueryInsightsDetailsRefreshActivatesNewlyVisibleView(t *testing.T) {
 }
 
 func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
-	for _, outcome := range []string{"activate", "switch-tab", "move-selection", "disconnect"} {
+	for _, outcome := range []string{"activate", "switch-tab", "move-selection", "disconnect", "dialog", "dialog-before-sync", "context-menu", "show-value"} {
 		t.Run(outcome, func(t *testing.T) {
 			sc, _ := newGConnFabric(t, true)
 			sc.Opts = config.Connection{Server: "warehouse", AuthMethod: config.AuthMethod(-1)}
@@ -442,10 +443,30 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				a.explorer.tree.Select(a.explorer.tree.Roots()[0])
 			case "disconnect":
 				sc.Close()
+			case "dialog", "dialog-before-sync":
+				a.modals.Register(a.connectDialog())
+				a.connectDialog().Show()
+				if outcome == "dialog" {
+					a.modals.Sync()
+				}
+				if !a.connectDialog().Visible() {
+					t.Fatal("test did not open a modal dialog")
+				}
+			case "context-menu":
+				a.contextMenu.Show(3, 3, []controls.MenuItem{{Label: "Keep menu open"}})
+			case "show-value":
+				pane.grid.ShowValue()
+				if !pane.OverlayActive() {
+					t.Fatal("test did not open Show Value")
+				}
 			}
 			before, active := a.panels.Count(), a.panels.ActivePanel()
 			a.explorer.SetChildren(folder, drillChildren([]nodeData{data}))
 			if outcome != "activate" {
+				if qp, ok := a.panels.ActivePanel().(*QueryPanel); ok && qp != active {
+					drainUntil(t, a, func() bool { return qp.connectingTo == "" }, "unexpected preview dial")
+					qp.Close()
+				}
 				if a.panels.Count() != before || a.panels.ActivePanel() != active {
 					t.Fatal("late child listing executed a superseded preview")
 				}
