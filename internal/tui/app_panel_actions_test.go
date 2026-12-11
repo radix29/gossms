@@ -76,6 +76,55 @@ func TestGeneratedPreviewConnectDoesNotExecuteLaterEditorIntent(t *testing.T) {
 	}
 }
 
+func TestGeneratedPreviewDropsConnectAfterSourceDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Generated preview")
+		const sql = "SELECT TOP (100) *\nFROM [queryinsights].[future_view];"
+		qp.editor.SetText(sql)
+		a.panels.AddPanel(qp)
+		defer func() {
+			qp.Close()
+			synctest.Wait()
+			a.drainPending()
+		}()
+		source, _ := newGConnFabric(t, true)
+		addTestConnOf(a, source)
+		a.detailBrowser = NewDetailBrowser("Details")
+		state := fakeResponse{match: "@@TRANCOUNT", cols: 3,
+			rows: [][]driver.Value{{int64(61), "master", int64(0)}}}
+		sc, inst := newGConnFabric(t, true, state)
+		pool := sc.Server.DB()
+		connectedCalls := 0
+		a.dialQueryPanelUsing(source.Server.Context(), qp, config.Connection{
+			Server: "scripted-query",
+		}, "", nil, nil, func() {
+			connectedCalls++
+			qp.executeGenerated(sql)
+		}, func(context.Context, config.Connection, db.Role) (*db.ServerConn, error) {
+			return sc, nil
+		})
+		synctest.Wait()
+		if pool.Stats().InUse != 1 {
+			t.Fatal("fixture did not finish opening its session before disconnect")
+		}
+		inst.Rescript([]fakeResponse{state, {match: ""}})
+		a.disconnect(source)
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		if connectedCalls != 0 || len(inst.Reads(sql)) != 0 {
+			t.Fatal("source disconnect allowed the queued preview to execute")
+		}
+		if qp.conn != nil || qp.session != nil || qp.connectingTo != "" {
+			t.Fatal("source disconnect attached the queued connection or left its dial pending")
+		}
+		if sc.IsOpen() || pool.Stats().OpenConnections != 0 || pool.Stats().InUse != 0 {
+			t.Fatalf("cancelled connection delivery leaked resources: %+v", pool.Stats())
+		}
+	})
+}
+
 func TestReviewLateScriptOpensDisconnected(t *testing.T) {
 	a := newTestApp()
 	sc, _ := opTestConn(t)

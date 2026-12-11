@@ -320,6 +320,8 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 			}
 		}
 		a.postAndWake(func() {
+			// Done cancels ctx itself; preserve cancellation that preceded delivery.
+			ctxErr := ctx.Err()
 			if !qp.connectRun.Done(seq) {
 				if sess != nil {
 					sess.Close()
@@ -330,6 +332,11 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 				return
 			}
 			qp.connectingTo, qp.connectingDB = "", ""
+			if err == nil && ctxErr != nil {
+				sess.Close()
+				newConn.Close()
+				err = ctxErr
+			}
 			wanted := true
 			if done != nil {
 				wanted = done(err)
