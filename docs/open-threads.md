@@ -47,22 +47,6 @@ with a goSSMS-specific mouse workaround. Original and repeated evidence is
 preserved in the externally archived resolution pass03 report.
 B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
-## Review wrap-up: additional goSSMS-only findings, not fixed
-
-The user stopped further fixes and review rounds on 2026-12-08. These four
-additional findings (S5, S6, S7 and S8 since fixed) come from the remaining saved reports
-of the partial 20-review batch. They are follow-up work, not claimed fixed by this PR.
-Eight original reports exist; twelve have no final report. Original reports
-and executable probes are archived outside the repository.
-
-- **S9 / P2: single-database Details caches retryable DiskUsage failure.**
-  The separate `loadDatabaseDetails` producer keeps metadata but drops
-  `usageErr` before cache admission. A deadline leaves N/A and missing charts on
-  reselect until F5. Preserve useful rows, reject retryable cache admission, and
-  keep healthy/permanent-error results warm. Pass18 proves failed revisit and
-  successful explicit-refresh recovery. The Databases-folder backfill (S6) now
-  passes retryable row failures to cache admission; this producer does not.
-
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
 `TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and

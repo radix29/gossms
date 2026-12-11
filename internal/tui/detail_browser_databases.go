@@ -176,7 +176,15 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			cs = diskUsageCharts(usage)
 		}
 		rows := childFolderRows(ctx, sc, snap)
-		db.postFinalResult(app, node, seq, &detailResult{cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
+		// The rows are shown whatever DiskUsage answered, but a retryable
+		// failure (a deadline, an exhausted deadlock retry) keeps them out of
+		// the cache, or every reselect shows N/A and no strip until an
+		// explicit Refresh. A permanent one — an offline or restoring
+		// database — is the answer, cached like a healthy one. ctx.Err()
+		// covers a deadline that cut the folder rows short, which
+		// childFolderRows reports as no rows rather than an error.
+		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr)
+		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
 			{"Name", d.Name},
 			{"State", string(d.State)},
 			{"Recovery Model", string(d.RecoveryModel)},

@@ -246,3 +246,93 @@ func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
 		})
 	}
 }
+
+// The single-database view is the same contract as the folder's: a retryable
+// DiskUsage failure keeps the properties on screen with N/A sizes and no strip,
+// but must not be cached, or every reselect shows N/A until an explicit
+// Refresh. A permanent failure and a healthy load stay warm.
+func TestDatabaseDetailsRetryableDiskUsageFailureIsNotCached(t *testing.T) {
+	const usageQuery = "a.unused_mb"
+	healthy := func() []fakeResponse {
+		return []fakeResponse{
+			databasesListResp(databaseRow(7, "app_a", 0)),
+			{match: usageQuery, cols: 7, rows: [][]driver.Value{{
+				float64(100), float64(20), float64(30), float64(5), float64(40), float64(20), float64(10),
+			}}},
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		err     error
+		refetch bool
+	}{
+		{"deadlock", mssql.Error{Number: 1205}, true},
+		{"deadline", context.DeadlineExceeded, true},
+		{"permanent", mssql.Error{Number: 229}, false},
+		{"healthy", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			responses := healthy()
+			if c.err != nil {
+				responses = append([]fakeResponse{{match: usageQuery, err: c.err}}, responses...)
+			}
+			sc, inst := newGConn(t, responses...)
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			pane := NewDetailBrowser("Details")
+			a.detailBrowser = pane
+			node := &explorerNode{label: "app_a", data: nodeData{Type: NodeDatabase, DBName: "app_a", Name: "app_a", conn: sc}}
+			other := &explorerNode{label: "Other", data: nodeData{Type: NodeColumn, Name: "Other", conn: sc}}
+			show := func(n *explorerNode) {
+				pane.ShowNodeDetails(a, n)
+				drainUntil(t, a, func() bool { return pane.run.Idle() }, "Details to finish")
+			}
+			property := func(name string) string {
+				for _, row := range pane.base.rows {
+					if row[0] == name {
+						return row[1]
+					}
+				}
+				t.Fatalf("no %s row in %v", name, pane.base.rows)
+				return ""
+			}
+
+			show(node)
+			wantSize, wantCharts := "120 MB", 2
+			if c.err != nil {
+				wantSize, wantCharts = "N/A", 0
+			}
+			if got := property("Size (MB)"); got != wantSize {
+				t.Fatalf("first load Size = %q, want %q", got, wantSize)
+			}
+			if got := property("Recovery Model"); got != "FULL" {
+				t.Fatalf("first load lost the metadata: Recovery Model = %q", got)
+			}
+			if len(pane.charts) != wantCharts {
+				t.Fatalf("first load charts = %d, want %d", len(pane.charts), wantCharts)
+			}
+			if _, cached := pane.cache[node]; cached == c.refetch {
+				t.Fatalf("cached = %v, want %v", cached, !c.refetch)
+			}
+
+			before := len(inst.Reads(usageQuery))
+			inst.Rescript(healthy())
+			show(other)
+			show(node)
+			reads := len(inst.Reads(usageQuery)) - before
+			if c.refetch {
+				if reads == 0 {
+					t.Fatal("revisit served the cached N/A instead of reading disk usage again")
+				}
+				if got := property("Size (MB)"); got != "120 MB" {
+					t.Fatalf("revisit Size = %q, want recovered size", got)
+				}
+				if len(pane.charts) != 2 {
+					t.Fatalf("revisit charts = %d, want the recovered strip", len(pane.charts))
+				}
+			} else if reads != 0 {
+				t.Fatalf("revisit re-read disk usage %d times, want a warm cache", reads)
+			}
+		})
+	}
+}
