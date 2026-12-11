@@ -130,6 +130,8 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeIndex:                       {kindLeaf, "Index", '📇', '⋔'},
 	NodeStatistics:                  {kindFolder, "Statistics", 0, 0},
 	NodeStatistic:                   {kindLeaf, "Statistic", '📊', '▥'},
+	NodeUsedBy:                      {kindFolder, "Used by", 0, 0},
+	NodeUsedByObject:                {kindLeaf, "Dependency", '🔗', '↗'},
 	NodeViews:                       {kindFolder, "Views", 0, 0},
 	NodeView:                        {kindExpandable, "View", '🪟', '◫'},
 	NodeSystemViews:                 {kindFolder, "System Views", 0, 0},

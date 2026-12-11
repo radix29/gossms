@@ -141,7 +141,7 @@ func TestAzureSQLExplorerFoldersAndDetailsKeepDatabaseFeatures(t *testing.T) {
 		{"external resources", NodeExternalResources, []string{"External Data Sources", "External File Formats"}},
 		{"database security", NodeDatabaseSecurity, []string{"Users", "Roles", "Schemas", "Asymmetric Keys",
 			"Certificates", "Symmetric Keys", "Database Scoped Credentials", "Security Policies", "Always Encrypted Keys"}},
-		{"table", NodeTable, []string{"Columns", "Keys", "Constraints", "Triggers", "Indexes", "Statistics"}},
+		{"table", NodeTable, []string{"Columns", "Keys", "Constraints", "Triggers", "Indexes", "Statistics", "Used by"}},
 		{"view", NodeView, []string{"Columns", "Triggers", "Indexes", "Statistics"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -118,6 +118,10 @@ The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**.
 
+Each table's **Used by** folder, after **Statistics**, lists the objects that
+reference it. Select a reference to see its read-only SQL definition, or `N/A`
+when unavailable; these references have no child folders.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and
