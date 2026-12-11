@@ -210,9 +210,13 @@ func loadDatabaseChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, err
 	} else {
 		folders = append(folders, l.node("External Data Sources", NodeExternalDataSources, "", "", dbName))
 	}
+	queryHistory := explorerFolder{"Query Store", NodeQueryStore, oeQueryStore}
+	if l.sc.IsFabricDW() {
+		queryHistory = explorerFolder{"Query Insights", NodeQueryInsights, 0}
+	}
 	return append(folders, l.folders(dbName,
 		explorerFolder{"Programmability", NodeProgrammability, 0},
-		explorerFolder{"Query Store", NodeQueryStore, oeQueryStore},
+		queryHistory,
 		explorerFolder{"Service Broker", NodeServiceBroker, oeServiceBroker},
 		explorerFolder{"Security", NodeDatabaseSecurity, 0},
 		explorerFolder{"Storage", NodeStorage, oeStorage},

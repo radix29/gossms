@@ -137,6 +137,14 @@ the header separator without parent-row keyboard navigation.
 When the parent row is enabled, an empty Details table selects `/..` automatically
 so Enter returns immediately; a newly opened nonempty table selects its first row.
 
+Fabric Warehouse and SQL analytics endpoint databases show **Query Insights**
+in place of **Query Store** in Object Explorer. The folder lists the visible
+views in the `queryinsights` schema. Choose **Select Top 100 Rows**, press Enter
+or double-click a view to open and execute its preview in a normal query tab.
+Duration-based previews omit zero-duration noise but retain failed/canceled
+requests and failed/killed sessions. Views without a suitable duration metric
+remain unfiltered; the generated SQL is editable.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and

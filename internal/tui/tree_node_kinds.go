@@ -278,6 +278,8 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeAlwaysEncryptedKeys:         {kindFolder, "Always Encrypted Keys", 0, 0},
 	NodeQueryStore:                  {kindFolder, "Query Store", 0, 0},
 	NodeQueryStoreReport:            {kindLeaf, "Query Store Report", '📋', '≡'},
+	NodeQueryInsights:               {kindFolder, "Query Insights", 0, 0},
+	NodeQueryInsightsView:           {kindLeaf, "Query Insights View", '🪟', '◫'},
 	NodeColumnMasterKeys:            {kindFolder, "Column Master Keys", 0, 0},
 	NodeColumnMasterKey:             {kindLeaf, "Column Master Key", '🔑', '⚿'},
 	NodeColumnEncryptionKeys:        {kindFolder, "Column Encryption Keys", 0, 0},

@@ -217,7 +217,7 @@ func TestFabricDWExternalDataSourcesAreDirectDatabaseChildren(t *testing.T) {
 		}})
 	sc, _ := newGConnFabric(t, true, responses...)
 	children := loadFamily(t, sc, NodeDatabase)
-	want := []string{"Tables", "Views", "External Data Sources", "Programmability", "Security"}
+	want := []string{"Tables", "Views", "External Data Sources", "Programmability", "Query Insights", "Security"}
 	if got := labelsOfNodes(children); !slices.Equal(got, want) {
 		t.Fatalf("Fabric DW database folders = %v, want %v", got, want)
 	}

@@ -23,6 +23,22 @@ func (p *QueryPanel) Execute() {
 	p.runQuery(p.scriptToRun())
 }
 
+// executeGenerated never runs an edit or selection made while connecting.
+func (p *QueryPanel) executeGenerated(text string) {
+	if p.editor.Text() != text {
+		return
+	}
+	if p.resultsMode == ResultsModeFile {
+		a := p.app
+		a.modals.Sync()
+		if a.focus != focusOnPanels || a.panels.ActivePanel() != p || a.overlaySnapshot() != (overlayStack{}) {
+			return // A deferred file prompt must not take over a newer UI context.
+		}
+	}
+	p.editor.CloseCompletion()
+	p.runQuery(p.forServer(text), 0)
+}
+
 // scriptToRun returns what Execute and the estimated plan run: the selected text
 // if there is a selection, otherwise the whole content, with the 0-based editor
 // line it starts on (query.WithLineOffset), so error lines match the editor's.

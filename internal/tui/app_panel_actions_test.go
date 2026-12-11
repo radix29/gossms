@@ -1,15 +1,151 @@
 package tui
 
 import (
+	"context"
+	"database/sql/driver"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
+	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/gossms/internal/db"
 )
+
+func TestGeneratedPreviewConnectDoesNotExecuteLaterEditorIntent(t *testing.T) {
+	for _, intent := range []string{
+		"unchanged", "select-fragment", "edit",
+		"file-mode", "file-mode-modal", "file-mode-background", "file-mode-explorer",
+	} {
+		t.Run(intent, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newTestApp()
+				qp := NewQueryPanel(a, "Generated preview")
+				const sql = "SELECT TOP (100) *\nFROM [queryinsights].[future_view];"
+				const edited = "SELECT 42 AS later_edit;"
+				qp.editor.SetText(sql)
+				a.panels.AddPanel(qp)
+				a.focusPanels()
+				defer func() {
+					if strings.HasPrefix(intent, "file-mode") {
+						a.fileDialog().Hide()
+					}
+					qp.Close()
+					synctest.Wait()
+					a.drainPending()
+				}()
+				state := fakeResponse{match: "@@TRANCOUNT", cols: 3,
+					rows: [][]driver.Value{{int64(61), "master", int64(0)}}}
+				sc, inst := newGConnFabric(t, true, state)
+				a.dialQueryPanelUsing(t.Context(), qp, config.Connection{
+					Server: "scripted-query",
+				}, "", nil, nil, func() { qp.executeGenerated(sql) },
+					func(context.Context, config.Connection, db.Role) (*db.ServerConn, error) {
+						return sc, nil
+					})
+				synctest.Wait()
+				inst.Rescript([]fakeResponse{state, {match: ""}})
+				switch intent {
+				case "edit":
+					qp.editor.SetText(edited)
+				case "select-fragment":
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyHome, "", tcell.ModCtrl))
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
+					if selected := qp.editor.SelectedText(); selected == "" || selected == sql {
+						t.Fatal("test did not select only a fragment")
+					}
+				case "file-mode", "file-mode-modal", "file-mode-background", "file-mode-explorer":
+					a.setResultsMode(ResultsModeFile)
+					if intent == "file-mode-modal" {
+						a.alertDialog().ShowAlert("Newer action", "Keep this dialog in control")
+					} else if intent == "file-mode-background" {
+						a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Newer query")))
+					} else if intent == "file-mode-explorer" {
+						a.focusExplorer()
+					}
+				}
+				a.drainPending()
+				synctest.Wait()
+				a.drainPending()
+				if !qp.connected() {
+					t.Fatalf("successful-connect fixture did not connect: %s", a.statusText)
+				}
+				if len(inst.Reads(edited)) != 0 {
+					t.Fatal("connection completion executed the later edit automatically")
+				}
+				wantRuns := 1
+				if intent == "edit" {
+					wantRuns = 0
+					if qp.editor.Text() != edited {
+						t.Fatal("connection completion overwrote the later edit")
+					}
+				}
+				if strings.HasPrefix(intent, "file-mode") {
+					wantRuns = 0
+					if got, want := a.fileDialog().Visible(), intent == "file-mode"; got != want {
+						t.Fatalf("generated file prompt visible = %v, want %v", got, want)
+					}
+				}
+				if got := len(inst.Reads(sql)); got != wantRuns {
+					t.Fatalf("generated full-query executions = %d, want %d", got, wantRuns)
+				}
+			})
+		})
+	}
+}
+
+func TestGeneratedPreviewDropsConnectAfterSourceDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Generated preview")
+		const sql = "SELECT TOP (100) *\nFROM [queryinsights].[future_view];"
+		qp.editor.SetText(sql)
+		a.panels.AddPanel(qp)
+		defer func() {
+			qp.Close()
+			synctest.Wait()
+			a.drainPending()
+		}()
+		source, _ := newGConnFabric(t, true)
+		addTestConnOf(a, source)
+		a.detailBrowser = NewDetailBrowser("Details")
+		state := fakeResponse{match: "@@TRANCOUNT", cols: 3,
+			rows: [][]driver.Value{{int64(61), "master", int64(0)}}}
+		sc, inst := newGConnFabric(t, true, state)
+		pool := sc.Server.DB()
+		connectedCalls := 0
+		a.dialQueryPanelUsing(source.Server.Context(), qp, config.Connection{
+			Server: "scripted-query",
+		}, "", nil, nil, func() {
+			connectedCalls++
+			qp.executeGenerated(sql)
+		}, func(context.Context, config.Connection, db.Role) (*db.ServerConn, error) {
+			return sc, nil
+		})
+		synctest.Wait()
+		if pool.Stats().InUse != 1 {
+			t.Fatal("fixture did not finish opening its session before disconnect")
+		}
+		inst.Rescript([]fakeResponse{state, {match: ""}})
+		a.disconnect(source)
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		if connectedCalls != 0 || len(inst.Reads(sql)) != 0 {
+			t.Fatal("source disconnect allowed the queued preview to execute")
+		}
+		if qp.conn != nil || qp.session != nil || qp.connectingTo != "" {
+			t.Fatal("source disconnect attached the queued connection or left its dial pending")
+		}
+		if sc.IsOpen() || pool.Stats().OpenConnections != 0 || pool.Stats().InUse != 0 {
+			t.Fatalf("cancelled connection delivery leaked resources: %+v", pool.Stats())
+		}
+	})
+}
 
 func TestReviewLateScriptOpensDisconnected(t *testing.T) {
 	a := newTestApp()
