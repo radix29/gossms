@@ -106,11 +106,6 @@ them clean (`go install honnef.co/go/tools/cmd/staticcheck@latest`,
   library surface and the unexported helpers only it reaches
   (`schedulerGroupSizes`) — kept deliberately, not a cleanup list.
 
-**Empty output still needs a real check.** PowerShell's `Tee-Object` may not
-create a file when a command writes nothing. Pre-create an output file before
-checking that it is empty, and make inspection failures terminating
-(`Get-Item -ErrorAction Stop`); a missing file is not proof of a clean report.
-
 **tuikit's tests run in `~/go/tuikit`, not here.** It is its own module since
 2026-11-12, so gossms's `go test ./...` compiles the tuikit packages it
 imports but runs none of their tests. A change to tuikit is `go test ./...`

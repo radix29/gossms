@@ -112,59 +112,11 @@ a dark base and cyan fields, keeping each number visually separate from its labe
 
 ## Object Explorer
 
-Tree branches have one fixed blank column inside the left border in every theme;
-profile roots stay at the first inner column.
-
-**Tools > Options > Tree style** picks how the tree is drawn, separately for
-each color theme: **[+]** (expander boxes, the default for Dark and Light) or
-**lines** (classic mc tree branches, the default for mc and mc - retro),
-aligned with Estimated Plan's Tree tab. Below the profile level, child connectors
-start beneath the parent's first content character, without extra expansion markers.
-Every profile root starts with `/ Profile (server)` in all icon styles. Its child
-stem starts one column to the right of `/`, preserving the fixed branch gutter.
-Symbols uses `/Name` for fixed folders and the original glyphs for objects.
-Portable keeps `/Name` for expandable rows without icons; None shows names only,
-and Emoji keeps its existing child icons.
-Selection, expansion and activation policies are unchanged. In lines style,
-click an expandable child's own connector to toggle it; roots have no
-single-click expander and still toggle by double-click or keyboard.
-Stopped event sessions keep a `(Stopped)` suffix in lines style with Portable icons.
-
-In Object Explorer Details, Enter opens the selected child or folder, using the
-same navigation as double-click. Property rows do not navigate on Enter.
-The footer's **2Enter** does the same. **Up** is omitted at the server root;
-Details does not offer Connect or Disconnect.
-Children with a default tree action also use it: Query Store reports open their
-full chart/report panel, log files open Log Viewer, and Extended Events targets
-open View Target Data when supported. XEvent Profiler templates use the same
-permission-gated Launch Session action as the tree. Event rows are not tree children.
-MC Retro prefixes fixed UI folders with `/` (`/Tables`, `/Views`, `/Security`);
-database objects and schema groups keep their names. Other themes omit the prefix.
-In MC Retro, fixed folders remain white; ordinary objects and Property/Value text
-use light gray, matching ordinary Object Explorer text. Query results are unchanged.
-MC Retro also emphasizes the names and values of key `Name` and size properties
-in orange. Other themes retain ordinary text; this is independent of selection.
-Tables, Views and Stored Procedures include their supported fixed subfolders
-in Details, also when grouped by schema. Query Store report names use the same
-emphasis color without a folder prefix; its seven reports remain listed even
-when optional state metadata cannot be read.
-
-MC Retro's Object Explorer Details has a fixed `/..` parent row below the
-headings. Double-click its first cell, or press Up from the first data row and
-then Enter, to select the parent in Object Explorer and update Details. Down
-returns to the first data row; at the server root, navigation is inert.
-The parent row is never copied or counted as data. Other built-in themes keep
-the header separator without parent-row keyboard navigation.
-When the parent row is enabled, an empty Details table selects `/..` automatically
-so Enter returns immediately; a newly opened nonempty table selects its first row.
-
-Fabric Warehouse and SQL analytics endpoint databases show **Query Insights**
-in place of **Query Store** in Object Explorer. The folder lists the visible
-views in the `queryinsights` schema. Choose **Select Top 100 Rows**, press Enter
-or double-click a view to open and execute its preview in a normal query tab.
-Duration-based previews omit zero-duration noise but retain failed/canceled
-requests and failed/killed sessions. Views without a suitable duration metric
-remain unfiltered; the generated SQL is editable.
+Browse servers, databases and their objects as a tree. **Tools > Options >
+Tree style** switches between **[+]** boxes and classic **lines**, per theme.
+The Details pane lists the selected node's children and properties; Enter
+opens the selected item. Fabric Warehouse databases show **Query Insights** in
+place of **Query Store**.
 
 ## Supported SQL Server versions
 
@@ -214,8 +166,9 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
 
 ## Contributors
 
-- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — Microsoft
-  Fabric Data Warehouse support
+- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — main author
+  of the Microsoft Fabric Data Warehouse support, with numerous contributions
+  across the whole application
 
 ## License
 

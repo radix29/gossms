@@ -3,31 +3,6 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## Native Block: five-digit session IDs collide in tree sort paths
-
-`internal/activity/block.go` builds four-character path segments with
-`RIGHT(CAST(1000 + spid AS varchar(100)), 4)`. Children 10000 and 20000 both
-produce `1000`, so `ORDER BY level` cannot keep their subtrees distinct.
-The root's `REPLICATE('0', 4-LEN(spid))` also produces NULL for five-digit
-SPIDs, losing its subtree's path altogether. Correct the path representation
-and verify native procedure output with five-digit sessions before claiming
-large-SPID ordering is safe. This is a source-confirmed limitation, not a
-live-server reproduction. Fabric's client-side depth-first traversal does
-not use these paths and is unaffected.
-
-## Windows config: concurrent reads can fail during atomic replacement
-
-The full post-pull race run reproduced
-`TestConcurrentSavesDoNotLoseEachOther` failing because `Load` could not open
-`config.json` while another save replaced it: Windows reported that another
-process was using the file. `Load` then returned an empty, write-protected
-configuration, and the test observed a missing connection. An isolated
-`go test -race -count=3 ./internal/config ./internal/cli/audit` run reproduced
-the config failure too; audit passed. No Go data-race report was emitted.
-The config implementation and test are unchanged by the blocking-monitor
-work. Investigate Windows read/replace sharing and bounded retry behavior
-separately; this evidence does not establish that the saved file lost data.
-
 ## Object Explorer Details: remaining SDK/editor contracts
 
 The app-only Details fixes leave B02 (lossless partial SQL
@@ -325,7 +300,7 @@ support); this section covers only the environment.
 - **No SQL database in Fabric (EngineEdition 12) has ever been connected.**
   gosmo counts it as Azure (version gates treat its 12.x as newest) and as
   single-database (`IsDatabaseScoped`: no msdb, Agent, server scope, USE) from
-  the documentation alone. To check, with the Fabric contributor: connect,
+  the documentation alone. To check, with Jovan Popovic (Fabric DW author): connect,
   run gosmo's `TestLiveVersionSweep` against it, and walk Object Explorer —
   no "needs SQL Server 2016" refusals, and whether the instance folders and
   actions it keeps today work (kept on purpose: `docs/decisions.md` § By
@@ -343,7 +318,7 @@ support); this section covers only the environment.
   Synapse serverless domain (`.sql.azuresynapse.net` and its sovereign
   forms); an unknown edition falls back to the
   `datawarehouse.fabric.microsoft.com` suffix. A Synapse pool behind a DNS
-  alias is therefore taken for Fabric. To check, with the Fabric contributor:
+  alias is therefore taken for Fabric. To check, with Jovan Popovic (Fabric DW author):
   connect to a warehouse (and, if one is reachable, a Synapse serverless pool),
   confirm it reports EngineEdition 11 (known so far only from the
   documentation), and read `DATABASEPROPERTYEX(DB_NAME(), 'Edition')` and

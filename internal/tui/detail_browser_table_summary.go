@@ -177,10 +177,6 @@ func readTableHealthRows(ctx context.Context, sc *dbconn.ServerConn, n nodeData)
 			rows = append(rows, []string{field[1], value})
 		}
 	}
-	// Closing SQL rows can hide cancellation from Rows.Err; check the caller too.
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("table health metrics returned no summary fields")
 	}

@@ -143,7 +143,7 @@ which owns them; the entries here say how goSSMS applies them.
   back to a short, unambiguous single SQL statement, never keywords inside
   comments or strings. Unknown commands and ambiguous batches keep general hints.
   Add a portable workload example in
-  `todo/sql/blocking.yml` for every specific template; physical waits can differ
+  `todo/sql/workload-with-blocking.yml` for every specific template; physical waits can differ
   by engine and isolation.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
