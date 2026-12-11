@@ -580,3 +580,124 @@ func TestTree_LeftJumpsToParent(t *testing.T) {
 		t.Errorf("Left on collapsed parent: selectedID = %d, want grandparent %d", v.selectedID, grand)
 	}
 }
+
+// treeShowsSelection reports whether the Tree pane's flattened rows hold the
+// selected operator inside the visible window.
+func treeShowsSelection(v *PlanView) bool {
+	idx := v.selectedRowIndex()
+	return idx >= 0 && idx >= v.treeSt.scroll && idx < v.treeSt.scroll+v.treePaneRect.H
+}
+
+// A Summary Enter on an operator under a collapsed Tree root expands its
+// ancestors, so the Tree shows the selected row Details and Properties
+// describe.
+func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
+	v := newTreeTabView(t)
+	root := v.currentStatement().Root
+	v.selectNode(root.ID)
+	if !v.collapseSelected() {
+		t.Fatal("collapsing the root should collapse something")
+	}
+	v.HandleKey(keyRune('o'))
+	v.HandleKey(keyRune('o')) // bottomSummary
+	row := -1
+	for i, n := range v.summarySt.rows {
+		if n.ID != root.ID {
+			row = i
+			break
+		}
+	}
+	if row < 0 {
+		t.Fatal("summary has no non-root operator")
+	}
+	v.summarySt.grid.SetSelectedRow(row)
+	v.HandleKey(namedKey(tcell.KeyTab))
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	if v.selectedID != v.summarySt.rows[row].ID {
+		t.Fatalf("selectedID = %d, want %d", v.selectedID, v.summarySt.rows[row].ID)
+	}
+	if !treeShowsSelection(v) {
+		t.Errorf("Tree shows no selected row for %d after Summary Enter (row index %d)", v.selectedID, v.selectedRowIndex())
+	}
+}
+
+// The Plan tab's → onto a child of a node collapsed in the Tree expands it,
+// so switching back to the Tree shows the selection.
+func TestGraphSelectionRevealsCollapsedAncestors(t *testing.T) {
+	v := newTreeTabView(t)
+	root := v.currentStatement().Root
+	v.selectNode(root.ID)
+	if !v.collapseSelected() {
+		t.Fatal("collapsing the root should collapse something")
+	}
+	v.setActiveTab(TabPlan)
+	v.HandleKey(namedKey(tcell.KeyRight))
+	if v.selectedID != root.Children[0].ID {
+		t.Fatalf("selectedID = %d after →, want first child %d", v.selectedID, root.Children[0].ID)
+	}
+	v.setActiveTab(TabTree)
+	if !treeShowsSelection(v) {
+		t.Errorf("Tree shows no selected row for %d after a graph selection (row index %d)", v.selectedID, v.selectedRowIndex())
+	}
+}
+
+// Growing the pane until every row fits scrolls back to the top: End in a
+// short pane left an offset that hid the root above a pane with room for it.
+func TestTreeGrowingPaneClampsScroll(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 120, 8)
+	v.SetPlan(loadTestPlan(t))
+	v.setActiveTab(TabTree)
+	if len(v.treeSt.rows) <= v.treePaneRect.H {
+		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.treePaneRect.H)
+	}
+	v.HandleKey(namedKey(tcell.KeyEnd))
+	sel := v.selectedID
+	if v.treeSt.scroll == 0 {
+		t.Fatal("End in a short pane should scroll")
+	}
+	v.SetBounds(0, 0, 120, 60)
+	if len(v.treeSt.rows) > v.treePaneRect.H {
+		t.Fatalf("pane %d rows high still can't fit %d rows", v.treePaneRect.H, len(v.treeSt.rows))
+	}
+	if v.treeSt.scroll != 0 {
+		t.Errorf("scroll = %d after growing the pane to fit every row, want 0", v.treeSt.scroll)
+	}
+	if v.selectedID != sel {
+		t.Errorf("selectedID = %d after the resize, want %d unchanged", v.selectedID, sel)
+	}
+}
+
+// One deep operator scrolled into a three-row live pane gives up its own
+// figures to show its name, and only its own: the other visible rows keep
+// theirs, which a pane-wide decision used to hide.
+func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
+	v := newTreeTabView(t)
+	v.liveOn = true
+	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 3}
+	v.treeSt.rows = []treeRow{
+		{node: &showplan.Node{ID: 9100, PhysicalOp: "Top"}},
+		{node: &showplan.Node{ID: 9101, PhysicalOp: "Nested Loops"}, depth: 1},
+		{node: &showplan.Node{ID: 9102, PhysicalOp: "Nested Loops"}, depth: 2},
+		{node: &showplan.Node{ID: 9103, PhysicalOp: "Compute Scalar"}, depth: 3},
+	}
+	liveX := v.treePaneRect.Right() - 1 - liveTreeColW // left of the scrollbar
+	s := tuikittest.NewScreen(60, 10)
+	v.treeSt.scroll = 0
+	v.drawTreePane(s)
+	for row := range 3 {
+		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {
+			t.Fatalf("scroll 0: row %d lost its live column\n%s", row, s.Snapshot())
+		}
+	}
+	v.treeSt.scroll = 1
+	v.drawTreePane(s)
+	for row := range 2 {
+		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {
+			t.Errorf("scroll 1: row %d lost its live column to the deep row below\n%s", row, s.Snapshot())
+		}
+	}
+	if !strings.Contains(screenLine(s, v.treePaneRect.Y+2), "Compute Scalar") {
+		t.Errorf("deep row's name not shown whole\n%s", s.Snapshot())
+	}
+}

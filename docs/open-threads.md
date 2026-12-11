@@ -202,39 +202,6 @@ cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
   connected layouts. A grapheme-aware hit-test would change existing event
   behavior, explicitly excluded from the current rendering-only work.
 
-## Plan viewer: selection beneath collapsed ancestors
-
-- **Summary and Graph selections do not reveal collapsed Tree ancestors.**
-  Collapse the Tree root, select a descendant in Summary, and press Enter:
-  Details and Properties show that operator, but the Tree has no selected row.
-  Graph selection has the same issue. These routes call `selectNode`, unlike
-  search and public `SelectNode`, which call `revealAndSelect`. Reproduced during
-  MC review; these call paths are unchanged on `origin/main`, so this is not an
-  MC regression. Keep the rendering-only change separate; a follow-up should
-  reveal ancestors on these cross-view selections and cover both routes.
-
-## Plan viewer: scroll after growing the viewport
-
-- **A taller Tree viewport can retain an unnecessary scroll offset.** Select
-  the last operator with End in a short pane, then grow the pane until the
-  whole tree fits. The root can remain hidden above the viewport until further
-  navigation. Selection stays correct. Reproduced with real ConPTY resizing in
-  MC review; `origin/main` has the same behavior. A follow-up should clamp the
-  scroll offset to the new viewport height without changing selection.
-
-## Plan viewer: live column hidden by one operator name
-
-- **A partially clipped operator can hide live figures for every visible row.**
-  In a live Tree pane 50 columns wide and three rows high, scroll from `Top`,
-  `Nested Loops`, `Nested Loops` to include a depth-3 `Compute Scalar`.
-  Recovering two clipped name characters hides the whole live column,
-  including figures on the other rows whose names fit. Scrolling back restores
-  it; per-operator Details retains the figures. This is introduced by the MC
-  visible-row name-fit policy, not inherited from `origin/main`. The user chose
-  to retain the current behavior after integrated review; no fix was applied.
-  A follow-up should reconsider pane-wide suppression versus clipping names
-  while keeping live comparisons visible, and cover the one-row scroll case.
-
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
