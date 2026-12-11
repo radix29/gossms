@@ -50,17 +50,11 @@ B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 ## Review wrap-up: additional goSSMS-only findings, not fixed
 
 The user stopped further fixes and review rounds on 2026-12-08. These four
-additional findings (S5 since fixed) come from the remaining saved reports
+additional findings (S5 and S6 since fixed) come from the remaining saved reports
 of the partial 20-review batch. They are follow-up work, not claimed fixed by this PR.
 Eight original reports exist; twelve have no final report. Original reports
 and executable probes are archived outside the repository.
 
-- **S6 / P2: Databases-folder size backfill caches retryable failures.**
-  `detail_browser_databases.go` discards `SpaceUsed` errors and finalizes with
-  nil error. After an exhausted deadlock/deadline, navigating away/back retains
-  N/A indefinitely; explicit Refresh recovers. Preserve retryability for cache
-  admission while keeping useful rows and healthy/permanent-error caching.
-  Pass08 reproduces both failure modes with working Refresh controls.
 - **S7 / P3: Statistics Details confuses persisted policy with actual sampling.**
   `statistics_props.go` uses `PersistedSamplePercent` for Sampling method.
   A 100-row header with 50 sampled rows displays 0% or the persisted policy
@@ -81,8 +75,8 @@ and executable probes are archived outside the repository.
   `usageErr` before cache admission. A deadline leaves N/A and missing charts on
   reselect until F5. Preserve useful rows, reject retryable cache admission, and
   keep healthy/permanent-error results warm. Pass18 proves failed revisit and
-  successful explicit-refresh recovery. This is distinct from S6's folder
-  backfill producer; neither is repaired by the Tables aggregate fixes.
+  successful explicit-refresh recovery. The Databases-folder backfill (S6) now
+  passes retryable row failures to cache admission; this producer does not.
 
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 

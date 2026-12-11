@@ -87,9 +87,16 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 				rows[rowOffset+i][c] = "N/A"
 			}
 		}
+		// A row's error still shows as N/A, but it also decides whether the
+		// folder is cached: a deadline or an exhausted deadlock retry cached
+		// here would keep its N/A on every revisit until an explicit Refresh.
+		// Each slot is written by its own row's worker only, and read after
+		// backfillRows returns, which waits for every worker.
+		rowErrs := make([]error, len(dbs))
 		db.backfillRows(app, fetchCtx, seq, len(dbs), "loading database size",
 			func(ctx context.Context, i int) func() {
 				space, err := dbs[i].SpaceUsed(ctx)
+				rowErrs[i] = err
 				return func() {
 					if err != nil {
 						markFailed(i)
@@ -103,7 +110,18 @@ func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, ap
 				}
 			}, markFailed)
 
-		db.cacheOnlyObjects(app, node, seq, databasesFolderColumns, rows, objs, nil)
+		// Only a retryable failure is passed on: it keeps the result out of the
+		// cache (cacheIfCurrent) while the rows, already on screen, stay. A
+		// permanent one — an offline or restoring database — is the answer,
+		// and its N/A row is cached like a healthy one.
+		var cacheErr error
+		for _, err := range append([]error{fetchCtx.Err()}, rowErrs...) {
+			if summaryRetryable(err) {
+				cacheErr = err
+				break
+			}
+		}
+		db.cacheOnlyObjects(app, node, seq, databasesFolderColumns, rows, objs, cacheErr)
 	})
 }
 

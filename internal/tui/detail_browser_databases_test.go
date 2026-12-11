@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 )
@@ -138,5 +140,86 @@ func TestAuditFileSizeTextUsesFormatMB(t *testing.T) {
 		if got := auditFileSizeText(c.mb); got != c.want {
 			t.Errorf("auditFileSizeText(%d) = %q, want %q", c.mb, got, c.want)
 		}
+	}
+}
+
+// A retryable size failure (an exhausted deadlock retry, a deadline) keeps its
+// rows on screen as N/A but must not be cached, or every revisit shows N/A
+// until an explicit Refresh. A permanent failure and a healthy load stay warm.
+func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
+	healthy := func() []fakeResponse {
+		return []fakeResponse{
+			databasesListResp(databaseRow(7, "app_a", 0), databaseRow(8, "app_b", 0)),
+			{match: "FROM sys.database_files", cols: 5,
+				rows: [][]driver.Value{{float64(100), float64(80), float64(20), float64(5), float64(2)}}},
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		err     error
+		refetch bool
+	}{
+		{"deadlock", mssql.Error{Number: 1205}, true},
+		{"deadline", context.DeadlineExceeded, true},
+		{"permanent", mssql.Error{Number: 229}, false},
+		{"healthy", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			responses := healthy()
+			if c.err != nil {
+				responses = append([]fakeResponse{{match: "FROM sys.database_files", db: "app_b", err: c.err}}, responses...)
+			}
+			sc, inst := newGConn(t, responses...)
+			a := newTestApp()
+			addTestConnOf(a, sc)
+			pane := NewDetailBrowser("Details")
+			a.detailBrowser = pane
+			node := &explorerNode{label: "Databases", data: nodeData{Type: NodeDatabases, conn: sc}}
+			other := &explorerNode{label: "Other", data: nodeData{Type: NodeColumn, Name: "Other", conn: sc}}
+			show := func(n *explorerNode) {
+				pane.ShowNodeDetails(a, n)
+				drainUntil(t, a, func() bool { return pane.run.Idle() }, "Details to finish")
+			}
+			sizeOf := func(name string) []string {
+				for _, row := range pane.base.rows {
+					if row[0] == name {
+						return row[3:]
+					}
+				}
+				t.Fatalf("no %s row in %v", name, pane.base.rows)
+				return nil
+			}
+
+			show(node)
+			wantB := []string{"100 MB", "80 MB", "20 MB", "5 MB", "2 MB"}
+			if c.err != nil {
+				wantB = []string{"N/A", "N/A", "N/A", "N/A", "N/A"}
+			}
+			if got := sizeOf("app_b"); !slices.Equal(got, wantB) {
+				t.Fatalf("first load app_b = %v, want %v", got, wantB)
+			}
+			if got := sizeOf("app_a"); got[0] != "100 MB" {
+				t.Fatalf("first load lost the healthy row: %v", got)
+			}
+			if _, cached := pane.cache[node]; cached == c.refetch {
+				t.Fatalf("cached = %v, want %v", cached, !c.refetch)
+			}
+
+			before := len(inst.Reads("FROM sys.database_files"))
+			inst.Rescript(healthy())
+			show(other)
+			show(node)
+			reads := len(inst.Reads("FROM sys.database_files")) - before
+			if c.refetch {
+				if reads == 0 {
+					t.Fatal("revisit served the cached N/A instead of reading sizes again")
+				}
+				if got := sizeOf("app_b"); got[0] != "100 MB" {
+					t.Fatalf("revisit app_b = %v, want recovered sizes", got)
+				}
+			} else if reads != 0 {
+				t.Fatalf("revisit re-read sizes %d times, want a warm cache", reads)
+			}
+		})
 	}
 }
