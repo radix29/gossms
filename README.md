@@ -53,72 +53,11 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
-Database User Details has read-only **General**, **Roles**, **Permissions** and
-**Ownership** tabs. They show SQL identity, direct database role memberships
-(including implicit `public`), explicit grants/denies and column exceptions,
-and owned schemas/database roles, using existing gosmo catalog APIs.
-Permissions cover database, schema, supported object, type, certificate and
-column scopes; other SQL securable classes are not included.
-Each tab explains its scope: this is not an effective-access calculation,
-an exhaustive object-ownership inventory, or an external security integration.
-Use **Ctrl+PgUp/PgDn** to switch tabs and **F5** to refresh.
-
-Fabric Warehouse's Activity Monitor includes a procedure-free **Block** tab:
-request-level blocking chains, idle head blockers and SQL text where visible
-to the workspace role. Refresh sends local SQL directly to the selected
-warehouse; it installs no procedure in master or tempdb. Native SQL Server
-keeps its existing procedure-backed Block tab. Fabric's native TempDB metrics
-remain unavailable. A Fabric session waiting on multiple blockers appears under
-each; its descendants expand only once. Repeated waits on the same blocker use
-the longest-waiting request.
-
-Both Block tabs use compact, connected tree branches. Show Value and Copy use
-the session ID without the decoration; SQL text omits the native procedure's XML
-wrapper. Right-click that cell for **Kill Process...**: a fresh session
-lookup and confirmation precede the actual KILL, then the popup closes and the
-grid refreshes from the server. Rollback may keep a session visible for longer.
-Hover a lock wait type for its plain-English name, purpose, compatibility and
-blocking session, with resource-specific explanations where available. Hover
-previews stop at 400 characters or six wrapped lines. Wait resource values remain
-raw, with no tooltip or object metadata lookup; use Copy or Show Value for full text.
-
-The right workspace has one continuous frame in every colour theme, shared by
-its tabs and active panel. Its border follows keyboard focus, including when
-all panels are closed.
-
-The bottom footer has a status-message line and, like Midnight Commander's
-function-key bar, ten numbered buttons of equal width whose labels change with
-the focused pane: Object Explorer, query editor/results, Details, or a report.
-**1Help** always opens the existing help dialog and **10Quit** always quits; the
-pane's actions fill the buttons between, and unused ones stay blank. Labels are
-CamelCase without spaces (**NewQuery**, **EstPlan**, **ObjectExplorerDetails**).
-A label too wide for its button steps down through shorter forms, ending at four
-characters (**ObjectExplorerDetails**, **OEDetails**, **Details**, **Dtls**);
-**Close** stays whole.
-**Alt+1..9** and **Alt+0** (the tenth) press the buttons.
-Only when even the four-character forms do not fit do the actions pack to the
-left in order, shortened the same way, and the last visible **More** hold the
-remaining ones (listed by full label), which keep their
-button numbers (for example, **6 Save**, **10 Quit**); **Alt+digit** activates a
-matching item. Only numbers present in the open menu work there; absent numbers
-do nothing.
-**3NewQuery** opens a blank query from reports, Explorer and Details; query panels
-use **3New**, after Execute/Stop. Every report has **2Close**, **3NewQuery**,
-**4ObjectExplorerDetails** and **5Refresh**; unsupported actions stay disabled.
-**ObjectExplorerDetails**
-appears only when Explorer is visible and Details is not the displayed panel.
-When Explorer is hidden, **ObjectExplorer** reveals it before the final **Quit** action.
-**Quit** uses the normal unsaved-change and transaction checks. If it does not fit,
-it remains the last action inside More, still numbered 10. Overflow depends only on available width,
-not a fixed item count.
-Explorer keeps its common actions first, then conditional Properties and ObjectExplorerDetails,
-with Quit last. Query Reconnect precedes this optional navigation tail.
-Explorer keeps Refresh at 5 and Monitor at 6 when connected. Query Reconnect and
-Details Refresh follow their other actions, before optional Properties,
-navigation and final Quit. Reports keep the fixed order above.
-Click the message line for history. MC Retro uses a black footer with cyan action fields.
-Dark and Light use neutral footer bases with contrasting action fields; MC uses
-a dark base and cyan fields, keeping each number visually separate from its label.
+Highlights: query editor with IntelliSense and results grid, Object Explorer,
+Activity Monitor (including blocking trees and Kill Process), reports, read-only
+object and user details, and Microsoft Fabric Data Warehouse support. A footer
+function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. Details are
+in the wiki.
 
 ## Object Explorer
 
@@ -127,16 +66,6 @@ Tree style** switches between **[+]** boxes and classic **lines**, per theme.
 The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**.
-
-Each table's **Used by** folder, after **Statistics**, lists the objects that
-reference it. Select a reference to see its read-only SQL definition, or `N/A`
-when unavailable; these references have no child folders.
-
-Select a schema under **Security > Schemas** to see **Name**, **Schema ID**,
-**Owner** and **Is System** alongside
-**Tables**, **Views**, **Procedures**, **Functions** and **Permissions** lists.
-Functions of all kinds share one list; Permissions shows explicit schema grants
-and denies, not effective permissions. These lists do not open object details.
 
 ## Supported SQL Server versions
 

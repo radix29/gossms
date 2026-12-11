@@ -145,6 +145,11 @@ cleanup.
   `docs/testing.md` § Blocking workload; do not invent replacement scenarios.
   **Never read `todo/todo.txt`** — not for
   context, not when it's cited elsewhere (e.g. a review plan).
+- **Keep README files compact.** Every `README.md` (root and per-package) is a
+  short front door: what it is, how to use it, a link onward. Add a line or a
+  table row for a new feature, not a section; detail belongs in the owning doc
+  (`docs/`, `ARCHITECTURE.md`, F1 help) and the README links to it. When editing
+  one, tighten nearby prose instead of only appending.
 - Don't edit `CHANGELOG.md`/`RELEASE.md` in a feature or fix unless asked.
 - **A doc-link exemption ships with the document it excuses, never before** —
   `exemptSource` in `internal/tui/doc_links_test.go` checks each path exists,
