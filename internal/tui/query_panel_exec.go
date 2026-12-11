@@ -23,6 +23,15 @@ func (p *QueryPanel) Execute() {
 	p.runQuery(p.scriptToRun())
 }
 
+// executeGenerated never runs an edit or selection made while connecting.
+func (p *QueryPanel) executeGenerated(text string) {
+	if p.editor.Text() != text {
+		return
+	}
+	p.editor.CloseCompletion()
+	p.runQuery(p.forServer(text), 0)
+}
+
 // scriptToRun returns what Execute and the estimated plan run: the selected text
 // if there is a selection, otherwise the whole content, with the 0-based editor
 // line it starts on (query.WithLineOffset), so error lines match the editor's.

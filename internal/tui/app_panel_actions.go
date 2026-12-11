@@ -51,7 +51,9 @@ func (a *App) openQueryWithText(sc *db.ServerConn, database, text string) {
 // rather than a query to review. A nil sc opens the panel disconnected.
 func (a *App) openQueryWithTextAndExecute(sc *db.ServerConn, database, text string) {
 	var qp *QueryPanel
-	qp = a.openQueryWithTextThen(sc, database, text, func() { qp.Execute() })
+	qp = a.openQueryWithTextThen(sc, database, text, func() { qp.executeGenerated(text) })
+	// SetText normalizes tabs before the asynchronous completion uses this snapshot.
+	text = qp.editor.Text()
 }
 
 // openQueryWithTextThen is openQueryWithText running onConnected (if not nil)
