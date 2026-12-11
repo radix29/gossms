@@ -38,6 +38,7 @@ var helpLines = []string{
 	"  Click status message  Show message history",
 	"  Bottom action row     Click contextual actions; More holds overflow",
 	"  Alt+1..9, Alt+0  Press bottom button 1..10 (1Help, 10Quit; More opens overflow)",
+	"  Alt+3       New blank query in Explorer, Details, queries and reports",
 	"              Inside More: original button numbers; Alt+digit runs a matching item",
 	"              Quit is 10, inside More on overflow; normal exit checks apply",
 	"  F9          Connect to server",

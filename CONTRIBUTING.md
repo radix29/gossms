@@ -47,6 +47,11 @@ built binary, so run it and exercise your change; `docs/testing.md` explains
 how. Never test against a server you do not own, and create only disposable
 objects.
 
+When a live blocking workload is needed, run the canonical
+`todo/sql/workload-with-blocking.yml` fixture rather than generating new SQL.
+Follow `docs/testing.md` § Blocking workload for target selection, platform
+rules, persistent sessions and cleanup; ordinary tests must not start it.
+
 ## Pull requests
 
 - One logical change per PR, with tests for new behaviour.

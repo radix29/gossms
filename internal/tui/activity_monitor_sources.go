@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
+	"github.com/radix29/gossms/internal/query"
 	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/charts"
@@ -23,6 +24,47 @@ var amFabricHistories = fabricui.Histories
 var amFabricHistoryLabels = fabricui.HistoryLabels
 
 const amFabricInterval = fabricui.Interval
+
+func (pt *amProcTab) fabricBlock() bool {
+	return pt.am.conn.IsFabricDW() && pt == pt.am.blk
+}
+
+func (pt *amProcTab) runName() string {
+	if pt.fabricBlock() {
+		return "Fabric DW blocking (" + pt.am.warehouse + ")"
+	}
+	return pt.proc.Qualified(pt.loc)
+}
+
+func (pt *amProcTab) refreshFabricBlock() {
+	conn, warehouse := pt.conn, pt.am.warehouse
+	pt.busy = true
+	pt.setStatus("Reading " + pt.runName() + "...")
+	pt.am.buildTools()
+	pt.am.app.safegoRepair("reading Fabric blocking", pt.panicRepair, func() {
+		snapshot, err := fabricdata.ReadBlocking(conn.Server.Context(), conn.Server, warehouse)
+		var result *query.Result
+		if err != nil {
+			result = &query.Result{Messages: []query.Message{{Text: err.Error(), IsError: true}}}
+		} else {
+			result = fabricui.BlockingResult(snapshot)
+		}
+		pt.am.app.postAndWake(func() {
+			if !pt.am.app.panelHosted(pt.am) || pt.conn != conn {
+				return
+			}
+			if err != nil {
+				pt.applyResult(result)
+				return
+			}
+			pt.credit = fabricui.BlockingCredit
+			if snapshot.IdleTextUnavailable {
+				pt.credit += " Idle SQL text unavailable."
+			}
+			pt.applyResult(result)
+		})
+	})
+}
 
 type amFabricFeed struct {
 	amFeed

@@ -209,6 +209,7 @@ func TestMonitorRefreshTimeMatchesAcrossEngines(t *testing.T) {
 	native.applyInstanceSample(amInstanceSample{At: at})
 	native.blk.sampleAt, native.sess.sampleAt = at, at
 	fabric.applyFabricSnapshot(fabricdata.FabricSnapshot{At: at.UTC()})
+	fabric.blk.sampleAt = at
 	want := "Refresh time: " + at.Local().Format("15:04:05 -07:00")
 	for _, am := range []*ActivityMonitor{native, fabric} {
 		for _, tab := range am.visibleTabs() {
@@ -231,8 +232,8 @@ func TestFabricSharedHeadingPrecedesBothTabsAndStaysVisible(t *testing.T) {
 	am.conn.Opts.Server = "workspace.datawarehouse.fabric.microsoft.com"
 	am.SetBounds(3, 2, 110, 30)
 	rows := amRender(am, 116, 35)
-	if labels := am.tabBar().Labels; strings.Join(labels, ",") != "Pool Activity,Warehouse Activity" {
-		t.Fatalf("want two real tabs below the heading, got %v", labels)
+	if labels := am.tabBar().Labels; strings.Join(labels, ",") != "Pool Activity,Warehouse Activity,Block" {
+		t.Fatalf("want Fabric dashboards and Block below the heading, got %v", labels)
 	}
 	for _, want := range []string{"workspace (Fabric DW)"} {
 		y := -1
@@ -542,10 +543,13 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 
 func TestFabricMonitorHasOnlyApplicableTabsAndControls(t *testing.T) {
 	am := newFabricActivityMonitor(t)
-	if am.tab != amTabFabricPools || strings.Join(tabLabels(am), ",") != "Pool Activity,Warehouse Activity" {
+	if am.tab != amTabFabricPools || strings.Join(tabLabels(am), ",") != "Pool Activity,Warehouse Activity,Block" {
 		t.Fatalf("initial tab = %v, visible tabs = %v", am.tab, tabLabels(am))
 	}
 	for _, tab := range amAllTabs {
+		if tab == amTabBlock {
+			continue // its read-only activation is exercised separately
+		}
 		am.setTab(tab)
 		if !am.tab.fabricTab() {
 			t.Fatalf("switched Fabric to unsupported %s", amTabLabels[tab])

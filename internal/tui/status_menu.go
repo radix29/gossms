@@ -196,6 +196,7 @@ func statusCommand(key, label string, action func(), enabled func() bool) status
 
 func (a *App) statusActions() []statusAction {
 	var actions []statusAction
+	report := false
 	if a.focus == focusOnExplorer {
 		actions = a.explorerStatusActions()
 	} else {
@@ -207,11 +208,12 @@ func (a *App) statusActions() []statusAction {
 		case nil:
 		default:
 			actions = a.reportStatusActions(p)
+			report = true
 		}
 	}
-	if a.explorerHidden() {
+	if !report && a.explorerHidden() {
 		actions = append(actions, statusCommand("explorer", "ObjectExplorer", a.focusExplorer, nil).abbreviated("Explorer", "Expl"))
-	} else if _, showingDetails := a.panels.ActivePanel().(*DetailBrowser); !showingDetails {
+	} else if _, showingDetails := a.panels.ActivePanel().(*DetailBrowser); !report && !showingDetails {
 		n := a.explorer.Selected()
 		details := statusCommand("details", "ObjectExplorerDetails", a.showObjectExplorerDetails,
 			func() bool { return a.statusNodeLive(n) })
@@ -292,8 +294,8 @@ func (a *App) queryStatusActions(qp *QueryPanel) []statusAction {
 	plan := statusCommand("actual", "ActPlan", a.toggleActualExecutionPlan, a.actualPlanAvailable).abbreviated("ActP")
 	plan.Checked = func() bool { return a.actualPlanEnabled }
 	return []statusAction{
-		statusCommand("new", "New", a.newQueryPanel, nil),
 		run,
+		statusCommand("new", "New", a.newQueryPanel, nil),
 		statusCommand("estimated", "EstPlan", qp.ShowEstimatedPlan, func() bool { return !qp.executing }).abbreviated("EstP"),
 		plan,
 		statusCommand("save", "Save", func() { a.saveQuery(false) }, nil),
@@ -386,12 +388,17 @@ func (a *App) detailsPropertyTarget(d, source *DetailBrowser, row int) *explorer
 }
 
 func (a *App) reportStatusActions(panel layout.Panel) []statusAction {
-	var actions []statusAction
-	if layout.PanelClosable(panel) {
-		actions = append(actions, statusCommand("close", "Close", a.closeActivePanel, nil))
+	n := a.explorer.Selected()
+	details := statusCommand("details", "ObjectExplorerDetails", a.showObjectExplorerDetails,
+		func() bool { return a.statusNodeLive(n) })
+	actions := []statusAction{
+		statusCommand("close", "Close", a.closeActivePanel, func() bool { return layout.PanelClosable(panel) }),
+		statusCommand("new", "NewQuery", a.newQueryPanel, nil).abbreviated("New"),
+		details.abbreviated("OEDetails", "Details", "Dtls"),
+		statusCommand("refresh", "Refresh", nil, func() bool { return false }).abbreviated("Refr"),
 	}
 	addRefresh := func(run func(), enabled func() bool) {
-		actions = append(actions, statusCommand("refresh", "Refresh", run, enabled).abbreviated("Refr"))
+		actions[3] = statusCommand("refresh", "Refresh", run, enabled).abbreviated("Refr")
 	}
 	switch p := panel.(type) {
 	case *QueryStorePanel:

@@ -46,6 +46,7 @@ Read the named section, only when the task touches it.
 | Permission gating, emitted T-SQL, OE filters, query execution | `docs/db-rules.md` |
 | The command line (`internal/cli`, `gossms <command>`) | `docs/cli.md` |
 | Writing/running tests, or calling anything done | `docs/testing.md` |
+| Creating a live blocking workload | `docs/testing.md` § Blocking workload; run `todo/sql/workload-with-blocking.yml` on the explicitly selected profile/database |
 | tuikit (`~/go/tuikit`, any widget/dialog mechanics) | `~/go/tuikit/CLAUDE.md`, then its `README.md` § Design principles and `ARCHITECTURE.md` § Mouse gestures |
 | gosmo, tuikit or gokit changes / the `replace` directives | the `dev-with-local-gosmo` skill (covers tuikit and gokit too); `~/go/gosmo/CLAUDE.md` |
 | gokit (`~/go/gokit`: atomic writes, log rotation, sealed passwords, text decoding, export, JSON/XML format) | `~/go/gokit/CLAUDE.md` |
@@ -138,7 +139,11 @@ cleanup.
   When work is ready, say so and ask the user to commit; never do it yourself,
   even if a skill, hook or reminder suggests committing.
 - `todo/` is tracked scratch (notes, mockups, SQL) — don't build from it, act on
-  it, or clean it up unless asked. **Never read `todo/todo.txt`** — not for
+  it, or clean it up unless asked. The exception is
+  `todo/sql/workload-with-blocking.yml`: use this canonical fixture whenever
+  a requested verification needs a live blocking workload, following
+  `docs/testing.md` § Blocking workload; do not invent replacement scenarios.
+  **Never read `todo/todo.txt`** — not for
   context, not when it's cited elsewhere (e.g. a review plan).
 - Don't edit `CHANGELOG.md`/`RELEASE.md` in a feature or fix unless asked.
 - **A doc-link exemption ships with the document it excuses, never before** —

@@ -216,7 +216,7 @@ gossms/
 │   │                        #   capabilities.go: the connect-time capability probe (what this login may do) + the lazy per-database one, cached on ServerConn
 │   │                        #   flight.go: the keyed single-flight both share (a probe or dial in progress; later callers wait on it)
 │   │                        #   entra.go: the process-wide gosmo.EntraCache every Entra connection shares, the device-code prompt hook, and the sign-in phase (SignIn) run before the dial
-│   ├── fabricdw/            # Fabric Warehouse Query Insights: UTC windows, snapshots, numeric formatting, warehouse-scoped SQL reads and source aggregation; gosmo + stdlib, no db wrapper or TUI dependency
+│   ├── fabricdw/            # Fabric Warehouse Query Insights and read-only blocking: UTC windows, snapshots, numeric formatting, warehouse-scoped SQL reads and source aggregation; sql/ embeds the Fabric blocking batches; gosmo + stdlib, no db wrapper or TUI dependency
 │   ├── activity/            # Activity Monitor collection over gosmo's DMV readings (Source): cntr_type decode, wait categories, 30-minute store, collector goroutines, Poller for a feed whose source is already aggregated, and the Block/Sessions helper procedures — no TUI imports, no DMV SQL of its own
 │   │                        #   proc.go: helper-procedure lookup/install shared by the Block and Sessions tabs; block.go: sp_block; whoisactive.go + whoisactive.sql: the embedded GPL-3.0 sp_WhoIsActive
 │   │                        #   tempdb.go + tempdb_collector.go: tempdb space/file/session usage on its own slower cadence
@@ -283,7 +283,7 @@ gossms/
 │   │
 │   └── tui/                  # goSSMS application layer (built on tuikit)
 │       ├── dashboard/            # Activity Monitor dashboard layout: draws a HistoryView/SampleView/TempDBView/InstanceView with tuikit/charts; no App, no connection
-│       ├── fabricdw/             # Fabric monitor UI: view/state, pool and refresh controls, source-bucket pin resolution, peak-preserving fitting and visibility-bound load animation; imports internal/fabricdw and dashboard, never App or internal/db
+│       ├── fabricdw/             # Fabric monitor UI: view/state, blocking-chain result rows, pool and refresh controls, source-bucket pin resolution, peak-preserving fitting and visibility-bound load animation; imports internal/fabricdw and dashboard, never App or internal/db
 │       ├── gate/                 # the permission gate: gate.RightsAllow — the right(s) each action needs (server-, database-, schema- or object-scoped), the object/column/schema DENY asked first, and the fail-open rule that withholds a menu/toolbar/context item only on a measured "no". The banner's check and the menus' gate are this one function
 │       ├── planview/             # reusable control rendering a parsed plan: Plan (graph)/Tree/XML tabs
 │       ├── sqlparse/             # T-SQL token stream (over sqltext.Next) + statement-scope scanner behind IntelliSense: flat FROM/clause scan, ScopeAt's Query tree (CTEs, derived tables, sub-SELECTs, PIVOT, rowset functions' WITH lists) and ScanBindings' batch-wide temp-table/table-variable declarations, with CarryTempBindings handing temp tables on across GO. Functions over runes; no App, no connection — pure but for its two caches, PrefixCache (prefix_cache.go: the completion prefix scan) and BatchCache (batch_cache.go: the batch-wide binding scan and the temp tables carried into it), each making a per-keystroke scan incremental and owned by the QueryPanel that calls it
@@ -407,7 +407,8 @@ gossms/
 │       ├── activity_monitor_sources.go # App/warehouse binding and Fabric integration with the common feed lifecycle; feature state, controls, rendering and pin resolution live in fabricdw/
 │       ├── activity_monitor_tooltip.go # click-pinned chart readout: each tab's bucket times for tuikit charts.Pin, which owns the pin (identity, drift, drop) and draws charts.DrawReadout (shared with the Detail Browser strip) and charts.DrawAxisCallout
 │       ├── activity_monitor_toolbar.go # toolbar cells per tab (rate, Pause/Continue, Refresh), overflow menu, and the collection-state summary and dashboard header
-│       ├── activity_monitor_proctab.go # Block and Sessions tabs: own connection, procedure lookup/install, Refresh + Install in master, the procedure's option switches (activity.ProcOption: Sessions' Sleeping Sessions / Additional Info), result grid, Kill Process
+│       ├── activity_monitor_proctab.go # Block and Sessions result grids: own connection, native procedure lookup/install, Refresh + Install in master, procedure options and Kill Process; Fabric Block bypasses procedures and native row actions
+│       ├── activity_monitor_block.go # Block-only logical SPIDs with display-only branches and documented lock-wait hints
 │       │
 │       │  ── Log File Viewer ──
 │       ├── log_viewer.go              # LogViewer state, construction and layout: the selectors, the filter field and the grid; implements layout.Panel

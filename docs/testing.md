@@ -28,6 +28,45 @@ caught by driving the built binary. For TUI or database changes, run it:
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
 
+## Blocking workload
+
+Whenever a requested live verification needs blocking sessions (Activity
+Monitor's Block tab, blocking trees, wait/resource hints or SQL previews),
+run `todo/sql/workload-with-blocking.yml`. It is the canonical SQL fixture,
+not disposable scratch: do not generate replacement scenarios. It contains
+SQL data, not a standalone executable; a runner must parse it and execute its
+statements over persistent database connections.
+
+- Use the explicitly selected profile, database and platform; ask if they are
+  missing. Verify the actual database before setup. Never start this workload
+  as part of ordinary tests or merely because this document was loaded.
+- Choose a fresh safe identifier for `{{prefix}}`. Create only this run's
+  objects; never reuse, modify or drop pre-existing objects. Record the prefix,
+  successfully created tables, session IDs and how to stop the runner.
+- Follow the YAML's execution order: all setup before holders, then waiters.
+  Include `platform_specific.sql_server_and_azure_sql` on SQL Server/Azure SQL
+  Database; skip that entire block on Fabric Warehouse, including its cleanup.
+  Substitute only the prefix and this run's positive numeric session IDs;
+  do not rewrite SQL, add hints or change database isolation.
+- Keep one connection per session name, reusing it across holders and waiters.
+  Execute each session's statements in order. Start a waiter's final query
+  asynchronously, establish whether it blocked or completed, then start the
+  next waiter without waiting for a blocked query to return. Never query a
+  busy connection or retry a completed write.
+- Disable statement/read timeouts for intentionally blocked commands,
+  including the driver's connection/read timeout; retain a finite dial
+  timeout. Keep the runner and its connections alive until an explicit stop
+  request. Do not automatically COMMIT, ROLLBACK or stop after verification.
+- Use the supplied verification query and record actual blocking edges, wait
+  types and resources. Check the multi-level chain and OBJECT/KEY goals;
+  `possible_waits` and conditional cases are guidance, not guarantees under
+  every engine, isolation level or lock queue.
+- On an explicit stop request, cancel and drain pending commands, ROLLBACK
+  every session, then run only the applicable cleanup for tables successfully
+  created by this run. Verify cleanup without disturbing other workloads.
+
+## Verification rules
+
 **Manually dispatched events still need frame synchronization.** Call
 `a.modals.Sync()` between events after showing or hiding a dialog; `Top()` reads
 the cached stack. Drawing-only screen fixtures may not implement `Fini`: use a

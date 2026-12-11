@@ -112,7 +112,11 @@ func (am *ActivityMonitor) HandleMouse(ev *tcell.EventMouse) bool {
 		// drag latch, so both see the release even if hidden or uninvolved.
 		for _, pt := range []*amProcTab{am.blk, am.sess} {
 			if pt.grid != nil {
-				pt.grid.HandleMouse(ev)
+				event := ev
+				if pt != am.procTab() {
+					event = core.ReleaseNowhere(ev)
+				}
+				pt.grid.HandleMouse(event)
 			}
 		}
 		am.dragZone.Release()

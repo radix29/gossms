@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode"
 
@@ -16,8 +17,94 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 )
+
+func TestBlockDisplaySetSwapsHostAndElapsedTimeWithoutChangingRawResult(t *testing.T) {
+	for _, waitColumn := range []string{"waittime", "waittime (ms)"} {
+		t.Run(waitColumn, func(t *testing.T) {
+			cases := []struct{ ms, want string }{
+				{"0", "00:00:00"}, {"999", "00:00:00"}, {"83000", "00:01:23"},
+				{"97510000", "27:05:10"}, {"NULL", "NULL"}, {"N/A", "N/A"},
+			}
+			set := query.ResultSet{
+				Columns:     []string{"blktree", "type", "hostname", "sql text", "wait resource", "command", waitColumn, "blocking_spid"},
+				ColumnTypes: []string{"nvarchar", "nvarchar", "nvarchar", "xml", "nvarchar", "nvarchar", "bigint", "int"},
+				Truncated:   true,
+			}
+			for i, tc := range cases {
+				set.Rows = append(set.Rows, []string{"193", "LCK_M_S", "host", "<?query --select 1--?>", "OBJECT", "SELECT", tc.ms, "192"})
+				if tc.ms == "NULL" {
+					set.MarkNull(i, 6)
+				}
+			}
+			display := blockDisplaySet(set)
+			if display.Columns[2] != "wait time" || display.Columns[3] != "sql text" || display.Columns[6] != "hostname" {
+				t.Fatalf("unexpected display columns: %v", display.Columns)
+			}
+			for i, tc := range cases {
+				if display.Rows[i][2] != tc.want || display.Rows[i][6] != "host" ||
+					display.IsNull(i, 2) != (tc.ms == "NULL") {
+					t.Fatalf("display row %d = %v, NULL=%v", i, display.Rows[i], display.IsNull(i, 2))
+				}
+				if set.Rows[i][6] != tc.ms || set.Rows[i][2] != "host" || set.Columns[6] != waitColumn {
+					t.Fatal("presentation changed the original millisecond result")
+				}
+			}
+			if display.ColumnTypes[3] != "xml" || display.ColumnTypes[2] != "nvarchar" || !display.Truncated {
+				t.Fatal("projection lost XML type, display type or truncation metadata")
+			}
+		})
+	}
+}
+
+func TestBlockCellHoverIsSharedAcrossEnginesButNotOtherTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fabric bool
+		tab    amTab
+		want   bool
+	}{
+		{"SQL Server Block", false, amTabBlock, true},
+		{"Fabric Block", true, amTabBlock, true},
+		{"Sessions unchanged", false, amTabSessions, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var am *ActivityMonitor
+			if tc.fabric {
+				am = newFabricActivityMonitor(t)
+				am.tab = amTabBlock
+				am.blk.grid = am.blk.newGrid()
+			} else {
+				am = hostedProcMonitor(t, tc.tab)
+			}
+			am.app.cfg.MaxCellLength = 12
+			am.SetBounds(0, 0, 110, 30)
+			pt := am.procTab()
+			pt.applyResult(&query.Result{Sets: []query.ResultSet{{
+				Columns: []string{"blktree", "type", "hostname", "sql text", "wait resource", "command", "waittime", "blocking_spid"},
+				Rows:    [][]string{{"193", "LCK_M_S", "host", "SELECT some_really_long_command FROM table_name LAST_TOKEN", "OBJECT", "SELECT", "83000", "192"}},
+			}}})
+			rows := amRender(am, 110, 30)
+			header := rows[pt.gridRect.Y]
+			at := strings.Index(header, "sql text")
+			if at < 0 {
+				t.Fatalf("SQL text header is not visible: %q", header)
+			}
+			x := core.DisplayWidth(header[:at])
+			if am.HandleMouse(tcell.NewEventMouse(x, pt.gridRect.Y+2, tcell.ButtonNone, 0)) {
+				t.Fatal("hover claimed the panel's input")
+			}
+			if got := amRowsContain(amRender(am, 110, 30), "LAST_TOKEN"); got != tc.want {
+				t.Fatalf("full command hover visible=%v, want %v", got, tc.want)
+			}
+			if am.OverlayActive() || pt.grid.SelectedRow() != 0 {
+				t.Fatal("hover interfered with panel routing or selection")
+			}
+		})
+	}
+}
 
 // procResult is one run shaped like sp_block's.
 func procResult() *query.Result {
@@ -483,6 +570,10 @@ func TestKillProcessIsGatedOnAlterAnyConnection(t *testing.T) {
 // The confirmation names the session the server reports now, opens on No,
 // and Yes sends KILL for the selected row's session.
 func TestKillProcessConfirmsThenKills(t *testing.T) {
+	synctest.Test(t, testKillProcessConfirmsThenKills)
+}
+
+func testKillProcessConfirmsThenKills(t *testing.T) {
 	am, pt, inst := killTarget(t, sessionRow("SSMS", 4242))
 	a := am.app
 	killItem(t, pt).Action()
@@ -492,13 +583,27 @@ func TestKillProcessConfirmsThenKills(t *testing.T) {
 			t.Errorf("confirmation %q does not name %q", a.confirmDialog().Message(), want)
 		}
 	}
+	beforeNo := len(inst.Queries())
+	original := pt.result
 	answerConfirm(t, a, false) // Enter on the opening focus
-	if got := killStatements(inst); len(got) != 0 {
-		t.Fatalf("Enter on the opening focus killed: %q; No must be the default", got)
+	if a.progressDialog().Running() {
+		t.Fatal("Enter on the opening focus started a termination job")
+	}
+	synctest.Wait()
+	a.drainPending()
+	synctest.Wait()
+	if len(inst.Queries()) != beforeNo || pt.result != original || pt.busy {
+		t.Fatal("default No read an identity, wrote, refreshed or removed a row")
 	}
 
 	killItem(t, pt).Action()
 	drainUntil(t, a, a.confirmDialog().Visible, "the kill confirmation")
+	fresh := sessionRow("SSMS", 4242)
+	fresh[5], fresh[6], fresh[8], fresh[10] = "running", int64(17), int64(12345), "SELECT another batch"
+	inst.Rescript([]fakeResponse{
+		{match: "WHERE  s.session_id = @p1", arg: "57", cols: 29, rows: [][]driver.Value{fresh}},
+		{match: "usp_block", cols: 2, colNames: []string{"blktree", "sql text"}},
+	})
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	drainUntil(t, a, func() bool { return a.statusText == "Session 57 killed" }, "the kill to finish")
@@ -542,18 +647,19 @@ func TestKillProcessRefusesTheMonitorsOwnSession(t *testing.T) {
 	drainUntil(t, am.app, am.app.confirmDialog().Visible, "the kill confirmation")
 }
 
-// A session that ended since the grid was filled is said so, not killed —
-// its id may be reused by the time anyone answers.
-func TestKillProcessOfAnEndedSession(t *testing.T) {
+// A missing fresh identity may mean termination, visibility loss or a scope
+// change. None of those allows killing the cached session ID.
+func TestKillProcessOfAnUnavailableSession(t *testing.T) {
 	am, pt, inst := killTarget(t, nil)
 	a := am.app
 	killItem(t, pt).Action()
-	drainUntil(t, a, a.alertDialog().Visible, "the ended-session alert")
-	if !strings.Contains(a.alertDialog().Message(), "Session 57 has ended") {
+	drainUntil(t, a, func() bool { return a.alertDialog().Visible() && !pt.busy }, "the unavailable-session alert and refresh")
+	if !strings.Contains(a.alertDialog().Message(), "Session 57 was not found") ||
+		strings.Contains(a.alertDialog().Message(), "has ended") {
 		t.Errorf("alert = %q", a.alertDialog().Message())
 	}
 	if a.confirmDialog().Visible() || len(killStatements(inst)) != 0 {
-		t.Error("an ended session was offered for killing")
+		t.Error("an unavailable session was offered for killing")
 	}
 }
 
