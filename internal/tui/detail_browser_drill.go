@@ -27,6 +27,7 @@ type drillHint struct {
 	next               func(*explorerNode)
 	source             *DetailBrowser
 	panel              layout.Panel
+	focus              appFocus
 	suppressActivation bool
 }
 
@@ -157,7 +158,8 @@ func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNo
 	}
 	oe.drill = &drillHint{
 		parent: parent, match: match, next: next,
-		panel: oe.app.panels.ActivePanel(), suppressActivation: oe.suppressDetailActivation,
+		panel: oe.app.panels.ActivePanel(), focus: oe.app.focus,
+		suppressActivation: oe.suppressDetailActivation,
 	}
 	if !parent.Expanded {
 		oe.tree.Expand(parent)
@@ -174,7 +176,7 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 	}
 	oe.drill = nil
 	oe.app.modals.Sync()
-	if oe.app.overlaySnapshot() != (overlayStack{}) {
+	if oe.app.focus != h.focus || oe.app.overlaySnapshot() != (overlayStack{}) {
 		return
 	}
 	previous := oe.suppressDetailActivation
