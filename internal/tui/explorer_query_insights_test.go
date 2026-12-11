@@ -413,7 +413,11 @@ func TestQueryInsightsDetailsRefreshActivatesNewlyVisibleView(t *testing.T) {
 }
 
 func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
-	for _, outcome := range []string{"activate", "switch-tab", "focus-explorer", "move-selection", "move-detail-selection", "resort-details", "disconnect", "dialog", "dialog-before-sync", "context-menu", "show-value"} {
+	for _, outcome := range []string{
+		"activate", "switch-tab", "focus-explorer", "move-selection",
+		"move-detail-selection", "resort-details", "reactivate-details", "disconnect",
+		"dialog", "dialog-before-sync", "context-menu", "show-value",
+	} {
 		t.Run(outcome, func(t *testing.T) {
 			sc, _ := newGConnFabric(t, true)
 			sc.Opts = config.Connection{Server: "warehouse", AuthMethod: config.AuthMethod(-1)}
@@ -422,7 +426,7 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				Name: "exec_requests_history", DBName: "owning_db", conn: sc,
 			}
 			objects := []nodeData{data}
-			if outcome == "move-detail-selection" || outcome == "resort-details" {
+			if outcome == "move-detail-selection" || outcome == "resort-details" || outcome == "reactivate-details" {
 				other := data
 				other.Name = "exec_sessions_history"
 				objects = append(objects, other)
@@ -440,6 +444,7 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 			if a.panels.Count() != 1 {
 				t.Fatal("preview opened before its tree child arrived")
 			}
+			target := data
 			switch outcome {
 			case "switch-tab":
 				other := NewQueryPanel(a, "Keep editing")
@@ -452,9 +457,15 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				}
 			case "move-selection":
 				a.explorer.tree.Select(a.explorer.tree.Roots()[0])
-			case "move-detail-selection":
+			case "move-detail-selection", "reactivate-details":
 				if !pane.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0)) || pane.grid.SelectedRow() != 1 {
 					t.Fatal("test did not move to the other Details row")
+				}
+				if outcome == "reactivate-details" {
+					if !pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) || a.explorer.drill == nil {
+						t.Fatal("Details did not replace the pending activation")
+					}
+					target = objects[1]
 				}
 			case "resort-details":
 				revision := pane.rowRevision
@@ -483,7 +494,7 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 			}
 			before, active, focus := a.panels.Count(), a.panels.ActivePanel(), a.focus
 			a.explorer.SetChildren(folder, drillChildren(objects))
-			if outcome != "activate" {
+			if outcome != "activate" && outcome != "reactivate-details" {
 				if qp, ok := a.panels.ActivePanel().(*QueryPanel); ok && qp != active {
 					drainUntil(t, a, func() bool { return qp.connectingTo == "" }, "unexpected preview dial")
 					qp.Close()
@@ -495,7 +506,7 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 			}
 			qp, ok := a.panels.ActivePanel().(*QueryPanel)
 			if !ok || a.panels.Count() != before+1 ||
-				qp.editor.Text() != queryInsightsPreviewSQL(data) || qp.connectingDB != data.DBName {
+				qp.editor.Text() != queryInsightsPreviewSQL(target) || qp.connectingDB != target.DBName {
 				t.Fatal("lazy activation lost its SQL or owning target")
 			}
 			drainUntil(t, a, func() bool { return qp.connectingTo == "" }, "rejected lazy preview dial")
