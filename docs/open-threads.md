@@ -55,19 +55,6 @@ of the partial 20-review batch. They are follow-up work, not claimed fixed by th
 Eight original reports exist; twelve have no final report. Original reports
 and executable probes are archived outside the repository.
 
-- **Commit-on-close under `SET NOEXEC ON` silently commits nothing.**
-  Found while fixing S8 (2026-12-11), not fixed. `Session.EndTransactions`'s
-  COMMIT loop is compiled and not executed while the session has `NOEXEC` (or
-  `PARSEONLY`) on, and returns no error. The prompt's Yes then reports
-  "Committed", and ending the session rolls the work back. Verified live on
-  win10cli: `BEGIN TRAN; SET NOEXEC ON; <the commit loop>; SET NOEXEC OFF;
-  SELECT @@TRANCOUNT` gives 1. This predates S8: a count read before a later
-  `SET NOEXEC ON` run reaches the same Yes. It is more likely now, because the
-  conservative unknown-state prompt is what such a session gets. Fix: re-read
-  `@@TRANCOUNT` after the COMMIT and fail the commit when the read fails or
-  the count is non-zero, so the failed-commit path keeps the window open. Do
-  not switch `NOEXEC` off for the user. The TUI and query fakes answer a fixed
-  count, so commit tests will need a count that changes after the COMMIT.
 - **S9 / P2: single-database Details caches retryable DiskUsage failure.**
   The separate `loadDatabaseDetails` producer keeps metadata but drops
   `usageErr` before cache admission. A deadline leaves N/A and missing charts on

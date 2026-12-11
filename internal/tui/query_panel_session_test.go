@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
@@ -216,8 +217,9 @@ func TestUseDatabaseMenuGuards(t *testing.T) {
 
 // hostedSessionPanel adds a query panel connected the way connectForQueryPanel
 // connects one — a pool plus a query.Session opened on it — over the scripted
-// driver, with the session reporting tranCount open transactions. extra is
-// appended to the script, for a COMMIT that should fail.
+// driver, with the session reporting tranCount open transactions until a
+// COMMIT or ROLLBACK ends them (gFake.tranCount). extra is the script, answered
+// first, for a COMMIT that should fail.
 func hostedSessionPanel(t *testing.T, a *App, tranCount int64, extra ...fakeResponse) (*QueryPanel, *gFake) {
 	t.Helper()
 	return hostedSessionPanelOn(t, a, false, tranCount, extra...)
@@ -227,8 +229,16 @@ func hostedSessionPanel(t *testing.T, a *App, tranCount int64, extra ...fakeResp
 // is set (newGConnFabric).
 func hostedSessionPanelOn(t *testing.T, a *App, fabric bool, tranCount int64, extra ...fakeResponse) (*QueryPanel, *gFake) {
 	t.Helper()
-	state := fakeResponse{match: "@@TRANCOUNT", cols: 3, rows: [][]driver.Value{{int64(61), "master", tranCount}}}
-	sc, inst := newGConnFabric(t, fabric, append(slices.Clone(extra), state)...) // extras first: a COMMIT statement may mention @@TRANCOUNT
+	sc, inst := newGConnFabric(t, fabric, extra...)
+	inst.tranCount.Store(tranCount)
+	// After the scripted answers, so a scripted COMMIT failure or state answer
+	// wins. The ending statement first: it mentions @@TRANCOUNT too.
+	inst.OnFunc(func(q gosmotest.Query) bool { return q.Exec && strings.Contains(q.Text, " TRANSACTION") },
+		func(gosmotest.Query) gosmotest.Result { inst.tranCount.Store(0); return gosmotest.Result{} })
+	inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "@@TRANCOUNT") },
+		func(q gosmotest.Query) gosmotest.Result {
+			return gResponder(fakeResponse{cols: 3, rows: [][]driver.Value{{int64(61), "master", inst.tranCount.Load()}}})(q)
+		})
 	sc.Opts = config.Connection{Server: "fake", User: "sa"}
 	sess, st, err := query.Open(context.Background(), sc.Server.DB(), "")
 	if err != nil {
@@ -307,6 +317,33 @@ func TestFailedCommitKeepsThePanelOpen(t *testing.T) {
 	}
 	if !a.alertDialog().Visible() {
 		t.Error("a failed commit was not reported")
+	}
+}
+
+// A COMMIT under SET NOEXEC ON is compiled, not run, and returns no error; the
+// state read after it answers no row. That is a failed commit, not "Committed":
+// the close would end the session and roll the work back.
+func TestCommitUnderNoexecKeepsThePanelOpen(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewAlertDialog())
+	qp, inst := hostedSessionPanel(t, a, 1)
+	inst.Rescript([]fakeResponse{stateEmpty}) // after Open, whose read must answer
+
+	a.requestClosePanel(0)
+	answer(a, 0)
+	drainUntil(t, a, func() bool { return !qp.executing }, "the commit to come back")
+	if !sentStatement(inst, "COMMIT TRANSACTION") {
+		t.Fatalf("statements = %q, want the COMMIT sent", inst.Statements())
+	}
+	if !a.panelHosted(qp) || !qp.connected() || qp.tranCount != 1 {
+		t.Fatalf("hosted = %v, connected = %v, tranCount = %d; want the panel kept open with its transaction",
+			a.panelHosted(qp), qp.connected(), qp.tranCount)
+	}
+	if !a.alertDialog().Visible() || !strings.Contains(a.alertDialog().Message(), "NOEXEC") {
+		t.Errorf("alert = %q, want the unrun commit reported", a.alertDialog().Message())
+	}
+	if strings.HasPrefix(a.statusText, "Committed") {
+		t.Errorf("status = %q, want no claim of a commit", a.statusText)
 	}
 }
 
@@ -516,7 +553,8 @@ func TestCloseAfterUnreadableStateRechecksAndPrompts(t *testing.T) {
 			if got := qp.connInfoText(); !strings.HasSuffix(got, "| transactions unknown") {
 				t.Errorf("connInfoText() = %q, want the unknown state called out", got)
 			}
-			inst.Rescript([]fakeResponse{stateAnswer(1)})
+			inst.Rescript(nil)
+			inst.tranCount.Store(1) // the run opened one, and the COMMIT ends it
 
 			a.requestClosePanel(0)
 			drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")

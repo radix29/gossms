@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/radix29/gosmo"
@@ -28,6 +29,12 @@ type gFake struct {
 	*gosmotest.Fake
 	mu        sync.Mutex
 	responses []fakeResponse
+
+	// tranCount is the session's @@TRANCOUNT as hostedSessionPanelOn's state
+	// read answers it: a COMMIT or ROLLBACK the script does not fail sets it to
+	// zero, as the server does, so EndTransactions' post-COMMIT re-read sees
+	// the commit land. A scripted state answer overrides it (first match wins).
+	tranCount atomic.Int64
 }
 
 // Rescript replaces the scripted responses, as fakeInstance's responses field

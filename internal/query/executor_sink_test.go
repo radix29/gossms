@@ -79,7 +79,12 @@ type fakeMsgConn struct {
 	// deadline does; stateNoRows answers it with no row, as SET NOEXEC ON does.
 	stateErr    error
 	stateNoRows bool
-	execs       []string
+	// A COMMIT or ROLLBACK that succeeds ends the transactions (tranCount 0),
+	// unless stateNoRows says the session is under SET NOEXEC ON, where it is
+	// compiled and not run; keepTranCount keeps the count regardless, as a
+	// COMMIT that ended only some of them would.
+	keepTranCount bool
+	execs         []string
 	// batchTexts is the text of every scripted batch QueryContext served, in order.
 	batchTexts []string
 }
@@ -112,6 +117,9 @@ func (c *fakeMsgConn) ExecContext(_ context.Context, q string, _ []driver.NamedV
 	c.execs = append(c.execs, q)
 	if c.failExec != "" && strings.Contains(q, c.failExec) {
 		return nil, errors.New("fakeMsgConn: scripted exec failure")
+	}
+	if strings.Contains(q, " TRANSACTION") && !c.stateNoRows && !c.keepTranCount {
+		c.tranCount = 0
 	}
 	return driver.RowsAffected(0), nil
 }

@@ -12,6 +12,7 @@ package query
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -132,5 +133,43 @@ func TestLiveSessionOpensWithArithAbortOn(t *testing.T) {
 	}
 	if got := res.Sets[0].Rows[0]; got[0] != "1" || got[1] != "64" {
 		t.Errorf("SESSIONPROPERTY('ARITHABORT'), @@OPTIONS & 64 = %v, want [1 64]", got)
+	}
+}
+
+// Under SET NOEXEC ON the commit loop is compiled, not run, and returns no
+// error; EndTransactions must fail it rather than report a commit the session's
+// end would roll back. With NOEXEC off again the same transaction commits.
+func TestLiveSessionCommitUnderNoexecFails(t *testing.T) {
+	db, ctx, done := livePlanDB(t)
+	defer done()
+
+	s, _, err := Open(ctx, db, "tempdb")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer s.Close()
+
+	if res := s.Execute(ctx, "CREATE TABLE #t (i int); BEGIN TRAN; INSERT #t VALUES (1); SET NOEXEC ON;"); res.HasErrors() {
+		t.Fatalf("setup: %v", messageTexts(res))
+	}
+	err = s.EndTransactions(ctx, true)
+	if err == nil || !strings.Contains(err.Error(), "NOEXEC") {
+		t.Fatalf("EndTransactions(commit) under NOEXEC = %v, want it refused", err)
+	}
+	t.Logf("refused: %v", err)
+	if s.Lost() {
+		t.Fatal("the refused commit lost the session")
+	}
+
+	res := s.Execute(ctx, "SET NOEXEC OFF;")
+	if res.State == nil || res.State.TranCount != 1 {
+		t.Fatalf("state after NOEXEC OFF = %+v, want the transaction still open", res.State)
+	}
+	if err := s.EndTransactions(ctx, true); err != nil {
+		t.Fatalf("EndTransactions(commit) with NOEXEC off: %v", err)
+	}
+	after := s.Execute(ctx, "SELECT COUNT(*) FROM #t")
+	if after.HasErrors() || after.State == nil || after.State.TranCount != 0 || after.Sets[0].Rows[0][0] != "1" {
+		t.Errorf("after the commit: state %+v, messages %v; want the row kept and no transaction", after.State, messageTexts(after))
 	}
 }

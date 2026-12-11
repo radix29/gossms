@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -191,6 +192,12 @@ func (s *Session) readState(ctx context.Context) (SessionState, error) {
 // query window does after the "commit these transactions?" prompt. Nested BEGIN
 // TRANs need one COMMIT each; the loop is bounded by the starting count, so a
 // failing COMMIT ends it with the error.
+//
+// A commit is confirmed by re-reading @@TRANCOUNT, and fails unless that read
+// answers zero: under SET NOEXEC ON or SET PARSEONLY ON the loop is compiled,
+// not run, and returns no error, so the work the caller asked to keep would be
+// rolled back by the session's end. The session's NOEXEC is left as the user set
+// it. A rollback needs no check: ending the session rolls back anyway.
 func (s *Session) EndTransactions(ctx context.Context, commit bool) error {
 	if s.lost.Load() {
 		return ErrSessionLost
@@ -205,10 +212,32 @@ func (s *Session) EndTransactions(ctx context.Context, commit bool) error {
 			"END"
 	}
 	_, err := s.conn.ExecContext(ctx, stmt)
+	if err == nil && commit {
+		err = s.confirmCommitted(ctx)
+	}
 	if !s.alive() {
 		s.markLost()
 	}
 	return err
+}
+
+// confirmCommitted reads @@TRANCOUNT after EndTransactions' COMMIT loop: an
+// error unless the read answers zero. Detached from ctx, as execute's state read
+// is, so a commit that landed just before ctx's deadline is still confirmed.
+func (s *Session) confirmCommitted(ctx context.Context) error {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stateReadTimeout)
+	defer cancel()
+	st, err := s.readState(sctx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return errors.New("the COMMIT did not run: the session returned no transaction count, " +
+			"as it does under SET NOEXEC ON or SET PARSEONLY ON; switch that off and commit again")
+	case err != nil:
+		return fmt.Errorf("could not confirm the COMMIT: reading @@TRANCOUNT failed: %w", err)
+	case st.TranCount != 0:
+		return fmt.Errorf("@@TRANCOUNT is still %d after the COMMIT", st.TranCount)
+	}
+	return nil
 }
 
 // alive reports whether the driver considers the connection usable (go-mssqldb

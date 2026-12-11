@@ -210,6 +210,43 @@ func TestSessionEndTransactions(t *testing.T) {
 	}
 }
 
+// A COMMIT that SET NOEXEC ON (or PARSEONLY) compiled without running returns
+// no error; EndTransactions re-reads @@TRANCOUNT and fails it, so the caller
+// keeps the window open instead of reporting "Committed" over work the
+// session's end would roll back.
+func TestSessionEndTransactionsConfirmsTheCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup func(*fakeMsgConn)
+		want  string // "" for success
+	}{
+		"committed":  {func(*fakeMsgConn) {}, ""},
+		"noexec":     {func(c *fakeMsgConn) { c.stateNoRows = true }, "NOEXEC"},
+		"read fails": {func(c *fakeMsgConn) { c.stateErr = context.DeadlineExceeded }, "could not confirm"},
+		"still open": {func(c *fakeMsgConn) { c.keepTranCount = true }, "still 2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _ := openFakeSession(t)
+			defer s.Close()
+			fc.conn.tranCount = 2
+			c.setup(fc.conn)
+			err := s.EndTransactions(context.Background(), true)
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("EndTransactions(commit) = %v, want success", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("EndTransactions(commit) = %v, want an error mentioning %q", err, c.want)
+			}
+			if s.Lost() {
+				t.Error("an unconfirmed commit marked the session lost")
+			}
+			// A rollback is never checked: ending the session rolls back anyway.
+			if err := s.EndTransactions(context.Background(), false); err != nil {
+				t.Errorf("EndTransactions(rollback) = %v, want no check", err)
+			}
+		})
+	}
+}
+
 func errorsContain(res *Result, text string) bool {
 	for _, m := range res.Messages {
 		if m.IsError && strings.Contains(m.Text, text) {
