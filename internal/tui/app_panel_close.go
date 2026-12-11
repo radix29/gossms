@@ -103,11 +103,12 @@ func (a *App) requestClosePanel(i int) {
 	})
 }
 
-// hasOpenTransaction reports whether p's session is holding a transaction
-// that ending the session would roll back. A panel mid-run is left out: its
-// count is from before the run, and the run is cancelled on close anyway.
+// hasOpenTransaction reports whether p's session is, or may be (tranUnknown),
+// holding a transaction that ending the session would roll back. A panel mid-run
+// is left out: its count is from before the run, and the run is cancelled on
+// close anyway.
 func (p *QueryPanel) hasOpenTransaction() bool {
-	return p.tranCount > 0 && p.connected() && !p.executing
+	return (p.tranCount > 0 || p.tranUnknown) && p.connected() && !p.executing
 }
 
 // confirmOpenTransactions asks SSMS's "There are uncommitted transactions"
@@ -115,6 +116,11 @@ func (p *QueryPanel) hasOpenTransaction() bool {
 // it, exiting — and runs then once the transactions are dealt with: Yes
 // commits, No rolls back, Cancel abandons the action. With no open transaction
 // then runs straight away.
+//
+// When the last run's state read failed (tranUnknown), the count is first read
+// again (recheckTransactions): an answer decides as above, and a session that
+// still won't say is asked about conservatively, as possibly holding
+// transactions, rather than ended without a word.
 //
 // A commit that fails stops there with an alert (see endTransactions) rather
 // than going on to end the session, which would roll back what the user just
@@ -124,8 +130,25 @@ func (a *App) confirmOpenTransactions(qp *QueryPanel, action string, then func()
 		then()
 		return
 	}
-	a.confirmDialog().ShowConfirmCancel("Uncommitted Transactions",
-		fmt.Sprintf("There are uncommitted transactions in %s. Do you wish to commit them before %s?", qp.Title(), action),
+	if qp.tranUnknown {
+		qp.recheckTransactions(func() { a.askAboutOpenTransactions(qp, action, then) })
+		return
+	}
+	a.askAboutOpenTransactions(qp, action, then)
+}
+
+// askAboutOpenTransactions is confirmOpenTransactions' prompt, once qp's count is
+// as known as it will get.
+func (a *App) askAboutOpenTransactions(qp *QueryPanel, action string, then func()) {
+	if !qp.hasOpenTransaction() {
+		then()
+		return
+	}
+	msg := fmt.Sprintf("There are uncommitted transactions in %s. Do you wish to commit them before %s?", qp.Title(), action)
+	if qp.tranUnknown {
+		msg = fmt.Sprintf("The transaction state of %s could not be read after its last run, so it may have uncommitted transactions. Do you wish to commit any before %s?", qp.Title(), action)
+	}
+	a.confirmDialog().ShowConfirmCancel("Uncommitted Transactions", msg,
 		func(answer dialogs.ConfirmAnswer) {
 			switch answer {
 			case dialogs.ConfirmYes:

@@ -478,3 +478,150 @@ func TestExecPanickedClearsEnding(t *testing.T) {
 		t.Errorf("cancelled = %v, status = %q; want the run cancelled", cancelled, a.statusText)
 	}
 }
+
+// S8: a run whose post-run state read fails (a deadline, or an empty answer as
+// SET NOEXEC ON gives) leaves the transaction count unknown, not at the zero
+// from before the run, which may have opened a transaction.
+func runWithUnreadableState(t *testing.T, a *App, inst *gFake, qp *QueryPanel, state fakeResponse) {
+	t.Helper()
+	inst.Rescript([]fakeResponse{{match: "BEGIN TRAN"}, state})
+	qp.editor.SetText("BEGIN TRAN")
+	qp.markSaved() // nothing unsaved to ask about: only the transaction prompt is under test
+	qp.Execute()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the run to come back")
+	if !qp.connected() || qp.tranCount != 0 || !qp.tranUnknown {
+		t.Fatalf("connected = %v, tranCount = %d, tranUnknown = %v; want a connected panel whose state is unknown",
+			qp.connected(), qp.tranCount, qp.tranUnknown)
+	}
+}
+
+var (
+	stateDeadline = fakeResponse{match: "SELECT @@SPID", err: context.DeadlineExceeded}
+	stateEmpty    = fakeResponse{match: "SELECT @@SPID", cols: 3}
+)
+
+func stateAnswer(tranCount int64) fakeResponse {
+	return fakeResponse{match: "SELECT @@SPID", cols: 3, rows: [][]driver.Value{{int64(61), "master", tranCount}}}
+}
+
+// The close re-reads the state, sending only the state query, and an answer of
+// one open transaction earns the ordinary prompt, whose Yes commits.
+func TestCloseAfterUnreadableStateRechecksAndPrompts(t *testing.T) {
+	for name, failed := range map[string]fakeResponse{"deadline": stateDeadline, "empty": stateEmpty} {
+		t.Run(name, func(t *testing.T) {
+			a := newTestApp()
+			qp, inst := hostedSessionPanel(t, a, 0)
+			qp.markSaved()
+			runWithUnreadableState(t, a, inst, qp, failed)
+			if got := qp.connInfoText(); !strings.HasSuffix(got, "| transactions unknown") {
+				t.Errorf("connInfoText() = %q, want the unknown state called out", got)
+			}
+			inst.Rescript([]fakeResponse{stateAnswer(1)})
+
+			a.requestClosePanel(0)
+			drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+			if !a.confirmDialog().Visible() {
+				t.Fatal("closed a panel whose session holds a transaction without asking")
+			}
+			if strings.Contains(a.confirmDialog().Message(), "could not be read") {
+				t.Errorf("prompt = %q, want the ordinary wording once the count is known", a.confirmDialog().Message())
+			}
+			if qp.tranUnknown || qp.tranCount != 1 {
+				t.Errorf("tranUnknown = %v, tranCount = %d after the re-read, want false, 1", qp.tranUnknown, qp.tranCount)
+			}
+			answer(a, 0)
+			drainUntil(t, a, func() bool { return !a.panelHosted(qp) }, "the panel to close after the commit")
+			if !sentStatement(inst, "COMMIT TRANSACTION") {
+				t.Errorf("statements = %q, want a COMMIT before the close", inst.Statements())
+			}
+			if n := len(inst.Reads("BEGIN TRAN")); n != 1 {
+				t.Errorf("the user's script ran %d times, want once", n)
+			}
+		})
+	}
+}
+
+// A re-read that also fails asks conservatively; Cancel keeps the session.
+func TestCloseAfterUnreadableStateAsksConservatively(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateDeadline)
+
+	a.requestClosePanel(0)
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() || !strings.Contains(a.confirmDialog().Message(), "may have uncommitted transactions") {
+		t.Fatalf("visible = %v, prompt = %q; want the conservative prompt", a.confirmDialog().Visible(), a.confirmDialog().Message())
+	}
+	answer(a, 2)
+	if !a.panelHosted(qp) || !qp.connected() || !qp.tranUnknown {
+		t.Fatal("Cancel closed the panel, ended its session, or forgot the state is unknown")
+	}
+	if n := len(inst.Reads("BEGIN TRAN")); n != 1 || sentStatement(inst, "TRANSACTION") {
+		t.Errorf("script runs = %d, statements = %q; want the script once and nothing ended", n, inst.Statements())
+	}
+}
+
+// A re-read finding no transaction closes without a prompt.
+func TestCloseAfterUnreadableStateWithNoTransactionDoesNotAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateEmpty)
+	inst.Rescript([]fakeResponse{stateAnswer(0)})
+
+	a.requestClosePanel(0)
+	drainUntil(t, a, func() bool { return !a.panelHosted(qp) }, "the panel to close")
+	if a.confirmDialog().Visible() {
+		t.Error("asked about a session the re-read found without a transaction")
+	}
+}
+
+// Quit and Reconnect take the same route as close.
+func TestQuitAndReconnectAfterUnreadableStateAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	runWithUnreadableState(t, a, inst, qp, stateDeadline)
+
+	if a.requestQuit() {
+		t.Fatal("quit without asking about a session whose state is unknown")
+	}
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() {
+		t.Fatal("quit did not ask about a session whose state is unknown")
+	}
+	answer(a, 2)
+	if a.wake.Closed() || !qp.connected() {
+		t.Fatal("Cancel did not abandon the quit")
+	}
+
+	qp.Reconnect()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the state re-read")
+	if !a.confirmDialog().Visible() {
+		t.Fatal("reconnect did not ask about a session whose state is unknown")
+	}
+	answer(a, 2)
+	if !qp.connected() || len(inst.Reads("BEGIN TRAN")) != 1 {
+		t.Fatal("Cancel did not keep the session, or the script was re-run")
+	}
+}
+
+// Control: a readable post-run state of zero is trusted, as before.
+func TestCloseAfterReadableZeroStateDoesNotAsk(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	qp.markSaved()
+	inst.Rescript([]fakeResponse{{match: "SELECT 1"}, stateAnswer(0)})
+	qp.editor.SetText("SELECT 1")
+	qp.markSaved()
+	qp.Execute()
+	drainUntil(t, a, func() bool { return !qp.executing }, "the run to come back")
+	if qp.tranUnknown {
+		t.Fatal("a readable state was marked unknown")
+	}
+	a.requestClosePanel(0)
+	if a.confirmDialog().Visible() || a.panelHosted(qp) {
+		t.Fatal("asked about, or failed to close, a panel with nothing to lose")
+	}
+}

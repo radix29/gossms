@@ -104,7 +104,10 @@ Query execution and database-context changes share `QueryPanel.launchSession`
 catalog reads use the `ServerConn` pool, never the session, so they never
 queue behind a query. A lost session closes the panel's connection (Query >
 Reconnect opens a new one); closing, reconnecting or quitting with
-`@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`).
+`@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`). A run whose
+state read failed leaves the count *unknown* (`QueryPanel.tranUnknown`), never
+the stale one: the prompt re-reads it (`Session.ReadState`, the script is never
+re-run) and asks conservatively if the session still won't say.
 
 ## How a CLI call runs
 

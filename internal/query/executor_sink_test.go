@@ -75,7 +75,11 @@ type fakeMsgConn struct {
 	dbAfterBatch string
 	invalid      bool
 	failExec     string
-	execs        []string
+	// stateErr fails the post-run state read (not Open's) with it, as a
+	// deadline does; stateNoRows answers it with no row, as SET NOEXEC ON does.
+	stateErr    error
+	stateNoRows bool
+	execs       []string
 	// batchTexts is the text of every scripted batch QueryContext served, in order.
 	batchTexts []string
 }
@@ -118,6 +122,12 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 		// that forgot to detach fails here.
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if q == stateQuery && c.stateErr != nil {
+			return nil, c.stateErr
+		}
+		if q == stateQuery && c.stateNoRows {
+			return &fakeMsgRows{sets: []fakeMsg{{cols: []string{"", "", ""}}}}, nil
 		}
 		if q == stateQuery || q == openQuery {
 			return &fakeMsgRows{sets: []fakeMsg{{cols: []string{"", "", ""}, rows: [][]driver.Value{{c.spid, c.dbName, c.tranCount}}}}}, nil

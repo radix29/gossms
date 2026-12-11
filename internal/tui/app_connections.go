@@ -366,7 +366,7 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 			qp.conn = newConn
 			qp.profile = profile
 			qp.session = sess
-			qp.tranCount = state.TranCount
+			qp.tranCount, qp.tranUnknown = state.TranCount, false
 			qp.database = state.Database
 			a.setStatus(fmt.Sprintf("Connected to %s (SPID %d)", opts.Server, sess.SPID()))
 			a.ensureSysCompletionInventory(newConn)

@@ -162,7 +162,24 @@ func (s *Session) execute(ctx context.Context, script string, capture planCaptur
 	return res
 }
 
-// readState reads the session's database and transaction count.
+// ReadState reads the session's database and transaction count now, running
+// nothing else: how an owner whose last run came back without a State learns
+// whether the session holds a transaction, rather than assuming the count from
+// before that run still stands (it doesn't: the run may have opened one). Never
+// re-runs anything of the owner's. Not concurrently with a run.
+func (s *Session) ReadState(ctx context.Context) (SessionState, error) {
+	if s.lost.Load() {
+		return SessionState{}, ErrSessionLost
+	}
+	st, err := s.readState(ctx)
+	if err != nil && !s.alive() {
+		s.markLost()
+	}
+	return st, err
+}
+
+// readState reads the session's database and transaction count. No row (SET
+// NOEXEC ON, SET PARSEONLY ON) is sql.ErrNoRows, an error like any other.
 func (s *Session) readState(ctx context.Context) (SessionState, error) {
 	var spid int
 	var st SessionState

@@ -166,7 +166,7 @@ func (p *QueryPanel) closeConnection() {
 	if p.conn != nil {
 		p.conn.Close()
 	}
-	p.tranCount = 0
+	p.tranCount, p.tranUnknown = 0, false
 }
 
 // endTransactionsTimeout bounds the COMMIT or ROLLBACK a close/reconnect/quit
@@ -213,12 +213,50 @@ func (p *QueryPanel) endTransactions(commit bool, then func()) {
 					fmt.Sprintf("The open transactions in %s could not be committed: %v\n\nThe window was left open; the transaction is still there to deal with.", p.Title(), err))
 				return
 			}
-			p.tranCount = 0
+			p.tranCount, p.tranUnknown = 0, false
 			done := "Rolled back"
 			if commit {
 				done = "Committed"
 			}
 			p.app.setStatus(fmt.Sprintf("%s the open transactions in %s", done, p.Title()))
+			then()
+		})
+	})
+}
+
+// transactionCheckTimeout bounds recheckTransactions' state read.
+const transactionCheckTimeout = 10 * time.Second
+
+// recheckTransactions re-reads the session's @@TRANCOUNT in the background, for a
+// panel whose last run's state read failed (tranUnknown), then runs then on the
+// UI goroutine. Only the state query is sent: the user's script is never re-run,
+// and a session that answers is never ended for having been unsure. A read that
+// fails again leaves tranUnknown set, so the prompt then asks conservatively; one
+// that finds the session lost closes the panel's connection like any lost run
+// (the server rolled the transaction back), so there is nothing to ask.
+//
+// The run latch is held throughout, as endTransactions does.
+func (p *QueryPanel) recheckTransactions(then func()) {
+	sess := p.session
+	ctx, cancel := context.WithTimeout(p.conn.Server.Context(), transactionCheckTimeout)
+	p.executing, p.ending = true, "Checking"
+	p.execStart = time.Now()
+	p.app.setStatus(fmt.Sprintf("Checking open transactions in %s...", p.Title()))
+	p.app.safegoRepair("checking a query window's transactions", p.execPanicked, func() {
+		defer cancel()
+		st, err := sess.ReadState(ctx)
+		p.app.postAndWake(func() {
+			p.executing, p.ending = false, ""
+			switch {
+			case p.session != sess:
+				// Closed or reconnected meanwhile; nothing of sess's is the panel's now.
+			case err == nil:
+				p.tranCount, p.tranUnknown = st.TranCount, false
+				p.database = st.Database
+			case sess.Lost():
+				p.closeConnection()
+				p.app.setStatus("Connection lost — the session's state is gone; use Query > Reconnect")
+			}
 			then()
 		})
 	})
@@ -456,7 +494,10 @@ func (p *QueryPanel) noteSessionState(res *query.Result) (lost bool) {
 		return true
 	}
 	if res.State != nil {
-		p.tranCount = res.State.TranCount
+		p.tranCount, p.tranUnknown = res.State.TranCount, false
+	} else {
+		// Not "unchanged": the run may have opened a transaction (S8).
+		p.tranUnknown = true
 	}
 	return false
 }

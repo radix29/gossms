@@ -218,3 +218,49 @@ func errorsContain(res *Result, text string) bool {
 	}
 	return false
 }
+
+// S8: a post-run state read that fails or comes back empty leaves State nil on
+// a session that is not lost, which owners must take as unknown; ReadState then
+// asks again without re-running the script.
+func TestSessionUnreadableStateIsUnknownAndReadStateRecovers(t *testing.T) {
+	for name, fail := range map[string]func(*fakeMsgConn){
+		"deadline": func(c *fakeMsgConn) { c.stateErr = context.DeadlineExceeded },
+		"empty":    func(c *fakeMsgConn) { c.stateNoRows = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _ := openFakeSession(t, oneRow("x"))
+			defer s.Close()
+			fc.conn.tranCount = 1
+			fail(fc.conn)
+
+			res := s.Execute(context.Background(), "BEGIN TRAN")
+			if res.State != nil || res.SessionLost || s.Lost() {
+				t.Fatalf("State = %+v, SessionLost = %v, Lost = %v; want no state on a live session", res.State, res.SessionLost, s.Lost())
+			}
+			if _, err := s.ReadState(context.Background()); err == nil {
+				t.Fatal("ReadState succeeded while the state read still fails")
+			}
+			if s.Lost() {
+				t.Fatal("a failed state read on a valid connection lost the session")
+			}
+
+			fc.conn.stateErr, fc.conn.stateNoRows = nil, false
+			batches := len(fc.conn.batchTexts)
+			st, err := s.ReadState(context.Background())
+			if err != nil || st.TranCount != 1 || st.Database != "testdb" {
+				t.Fatalf("ReadState = %+v, %v; want testdb with 1 open transaction", st, err)
+			}
+			if len(fc.conn.batchTexts) != batches {
+				t.Errorf("ReadState re-ran a script batch: %q", fc.conn.batchTexts[batches:])
+			}
+		})
+	}
+}
+
+func TestSessionReadStateOnALostSession(t *testing.T) {
+	s, _, _ := openFakeSession(t)
+	s.Close()
+	if _, err := s.ReadState(context.Background()); !errors.Is(err, ErrSessionLost) {
+		t.Errorf("ReadState on a closed session = %v, want ErrSessionLost", err)
+	}
+}
