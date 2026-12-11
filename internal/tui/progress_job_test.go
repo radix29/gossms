@@ -38,6 +38,9 @@ func TestCancelStopsADeleteBatchAtTheObjectInFlight(t *testing.T) {
 	gamma := opTestNode(sc, NodeTable, "sales", "Gamma", "").data
 	op := objectOpFor(NodeTable)
 	refreshed := false
+	a.detailBrowser = NewDetailBrowser("Details")
+	permissions := &explorerNode{data: nodeData{Type: NodeUserPermissions, DBName: beta.DBName, Name: "alice", conn: sc}}
+	a.detailBrowser.childCache[permissions] = &detailResult{}
 
 	a.runDeletes(sc, []nodeData{beta, gamma}, []*objectOp{op, op}, false, func() { refreshed = true })
 	if !a.progressDialog().Visible() {
@@ -62,6 +65,9 @@ func TestCancelStopsADeleteBatchAtTheObjectInFlight(t *testing.T) {
 	}
 	if !refreshed {
 		t.Error("the folder was not refreshed after a cancelled batch")
+	}
+	if _, cached := a.detailBrowser.childCache[permissions]; cached {
+		t.Error("cancelled delete retained permissions although its write may have committed")
 	}
 }
 

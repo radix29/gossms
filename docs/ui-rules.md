@@ -8,6 +8,15 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **User Details is read-only SQL catalog information.** Reuse gosmo's user,
+  role, permission and schema results; do not infer effective access or expand
+  external identities. Explain direct memberships, column exceptions and the
+  schema/database-role ownership scope above the grid. Preserve partial
+  results with visible unavailable rows, and do not cache partial failures.
+  Reload identities use securable/column/permission or ownership kind/name,
+  never a repeated scope label or a deletable object identity.
+  Tabs own their entire mouse gesture. Ctrl+PgUp/PgDn also reaches tabs in
+  narrow panes, where the strip shows the active tab's number and name.
 - **Reports share fixed footer actions.** Every report in the right pane uses
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,

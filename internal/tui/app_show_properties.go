@@ -52,8 +52,9 @@ func (a *App) showDatabaseProperties() {
 // showDatabasePropertiesFor opens Database Properties for a known connection
 // and database, for the Tools menu and the Object Explorer context menu.
 func (a *App) showDatabasePropertiesFor(sc *db.ServerConn, dbName string) {
-	a.propDialog().show(sc, dbName, "Database Properties", "Database: "+dbName, "Server: "+sc.Opts.Server,
-		func() []propPage { return databasePropPages(sc, dbName) })
+	a.propDialog().showReloading(sc, dbName, "Database Properties", "Database: "+dbName, "Server: "+sc.Opts.Server,
+		func() []propPage { return databasePropPages(sc, dbName) }, folderOf(dbName, NodeUsers),
+		principalDetailDependents(nodeData{Type: NodeDatabase, DBName: dbName}))
 }
 
 // showAGPropertiesFor opens Availability Group Properties for a group on sc,
@@ -334,8 +335,9 @@ func (a *App) showUserPropertiesFor(sc *db.ServerConn, dbName, userName string) 
 // showSchemaPropertiesFor opens Schema Properties for a known connection,
 // database, and schema name.
 func (a *App) showSchemaPropertiesFor(sc *db.ServerConn, dbName, schemaName string) {
-	a.propDialog().show(sc, dbName, "Schema Properties", "Schema: "+schemaName, "Database: "+dbName,
-		func() []propPage { return schemaPropPages(sc, dbName, schemaName) })
+	a.propDialog().showReloading(sc, dbName, "Schema Properties", "Schema: "+schemaName, "Database: "+dbName,
+		func() []propPage { return schemaPropPages(sc, dbName, schemaName) }, folderOf(dbName, NodeSchemas),
+		principalDetailDependents(nodeData{Type: NodeSchema, DBName: dbName}))
 }
 
 // showPartitionFunctionPropertiesFor opens the read-only Partition Function

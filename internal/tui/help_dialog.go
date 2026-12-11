@@ -74,6 +74,8 @@ var helpLines = []string{
 	"              Footer 2Enter does the same; Up is omitted at the server root",
 	"              Openable children use their default tree action",
 	"  Alt+Up/Down Scroll the Table Details summary without moving its grid",
+	"  User Details Ctrl+PgUp/PgDn switches General, Roles, Permissions, Ownership",
+	"              Tab moves between tabs and table; Left/Right selects a tab",
 	"  Details /.. When shown: Up from the first row focuses the parent;",
 	"              Enter navigates up, Down returns to the first row",
 	"              Double-click /.. also navigates up; server root is inert",

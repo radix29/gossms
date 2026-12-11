@@ -53,6 +53,16 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
+Database User Details has read-only **General**, **Roles**, **Permissions** and
+**Ownership** tabs. They show SQL identity, direct database role memberships
+(including implicit `public`), explicit grants/denies and column exceptions,
+and owned schemas/database roles, using existing gosmo catalog APIs.
+Permissions cover database, schema, supported object, type, certificate and
+column scopes; other SQL securable classes are not included.
+Each tab explains its scope: this is not an effective-access calculation,
+an exhaustive object-ownership inventory, or an external security integration.
+Use **Ctrl+PgUp/PgDn** to switch tabs and **F5** to refresh.
+
 Fabric Warehouse's Activity Monitor includes a procedure-free **Block** tab:
 request-level blocking chains, idle head blockers and SQL text where visible
 to the workspace role. Refresh sends local SQL directly to the selected
