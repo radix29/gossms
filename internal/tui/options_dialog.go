@@ -111,7 +111,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	return d
 }
 
-// Show opens the dialog with the color theme focused, pre-filling every
+// Show opens the dialog with OK focused, pre-filling every
 // control from the current config.
 func (d *OptionsDialog) Show() {
 	for i, st := range config.AllIconStyles() {
@@ -149,6 +149,7 @@ func (d *OptionsDialog) Show() {
 	d.cbIntelliSense.SetChecked(!d.app.cfg.IntelliSenseDisabled)
 	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
 	d.ring.Reset()
+	d.ring.SetFocus(len(d.focusable))
 	d.ModalDialog.Show()
 	d.layout()
 }
