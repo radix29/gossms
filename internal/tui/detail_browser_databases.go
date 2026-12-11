@@ -27,6 +27,21 @@ func formatMB(mb float64) string {
 	return core.FormatThousands(int64(mb+0.5)) + " MB"
 }
 
+// formatSizeShort renders a size in MB as a whole number in the largest
+// unit that still leaves it two digits or more: "786 MB", "9,800 MB",
+// "45 GB", "12 TB". It is the chart total's form, where the width is taken
+// from the bar — formatMB's "1,234,567 MB" would be twelve columns of it.
+// Never a fraction: "0.786 GB" reads as a smaller number than it is.
+func formatSizeShort(mb float64) string {
+	switch {
+	case mb >= 10*1024*1024:
+		return core.FormatThousands(int64(mb/(1024*1024)+0.5)) + " TB"
+	case mb >= 10*1024:
+		return core.FormatThousands(int64(mb/1024+0.5)) + " GB"
+	}
+	return formatMB(mb)
+}
+
 // loadDatabasesFolderDetails shows the Databases folder's Name/State/
 // Recovery columns as soon as the single, fast database-list query
 // returns, then backfills each row's size columns — up to
@@ -186,17 +201,18 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 // StackedBar's zero Scale fills the width — which is why the data-file bar carries
 // the file size as its total and the parts, which sum to slightly less (see
 // gosmo.DiskUsage), still fill it. Format puts megabytes on the tooltip a click
-// pins: the legend under the bar has room for the names only.
+// pins: the legend under the bar has room for the names only. TotalFormat puts
+// a unit on the total after the bar.
 func diskUsageCharts(u gosmo.DiskUsage) []detailChart {
 	cyan, green, _, blue, _, purple, _ := chartColors()
 	return []detailChart{
-		{Title: "DATA FILES SPACE USAGE", Format: formatMB, Series: []charts.Series{
+		{Title: "DATA FILES SPACE USAGE", Format: formatMB, TotalFormat: formatSizeShort, Series: []charts.Series{
 			{Label: "Data", Short: "Dat", Color: blue, Values: []float64{u.DataMB}},
 			{Label: "Index", Short: "Idx", Color: purple, Values: []float64{u.IndexMB}},
 			{Label: "Unused", Short: "Unu", Color: cyan, Values: []float64{u.UnusedMB}},
 			{Label: "Unallocated", Short: "Unall", Color: green, Values: []float64{u.UnallocatedMB}},
 		}},
-		{Title: "TRANSACTION LOG SPACE USAGE", Format: formatMB, Series: []charts.Series{
+		{Title: "TRANSACTION LOG SPACE USAGE", Format: formatMB, TotalFormat: formatSizeShort, Series: []charts.Series{
 			{Label: "Used", Short: "Use", Color: blue, Values: []float64{u.LogUsedMB}},
 			{Label: "Unused", Short: "Unu", Color: green, Values: []float64{u.LogUnusedMB}},
 		}},

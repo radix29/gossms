@@ -125,6 +125,29 @@ func TestFormatMB(t *testing.T) {
 	}
 }
 
+// The Disk Usage bar totals carried no unit (charts.FormatValue's bare
+// "786", or "0.786"-style fractions); they are whole numbers with one now.
+func TestFormatSizeShort(t *testing.T) {
+	cases := []struct {
+		mb   float64
+		want string
+	}{
+		{0, "0 MB"},
+		{786.4, "786 MB"},
+		{9800, "9,800 MB"},
+		{10*1024 - 1, "10,239 MB"},
+		{10 * 1024, "10 GB"},
+		{45.4 * 1024, "45 GB"},
+		{10*1024*1024 - 1024, "10,239 GB"},
+		{12 * 1024 * 1024, "12 TB"},
+	}
+	for _, c := range cases {
+		if got := formatSizeShort(c.mb); got != c.want {
+			t.Errorf("formatSizeShort(%v) = %q, want %q", c.mb, got, c.want)
+		}
+	}
+}
+
 // The Audits folder's Maximum file size spelled its MB with a bare FormatInt
 // ("10240 MB") while every other size column used formatMB ("10,240 MB") —
 // review 2026-11-12 S2. 0 is the catalog's UNLIMITED.
