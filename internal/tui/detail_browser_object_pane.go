@@ -25,6 +25,7 @@ type objectDetailConfig struct {
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
+	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -319,6 +320,9 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.split.SetBounds(body.X, body.Y, body.W, body.H)
 	top, bottom := p.split.FirstRect(), p.split.SecondRect()
 	leftW := min(p.config.selectorWidth, max(top.W/3, 0))
+	if p.key.Type == NodeSchema {
+		leftW = min(p.config.selectorWidth, max(top.W/2, 0))
+	}
 	// The selector's right edge is the │ draw puts before the properties
 	// (propsRect.X-1), which stands in for a frame there: no column bar or │
 	// scrollbar track beside it. Its last column's bar is dropped too

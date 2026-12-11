@@ -99,6 +99,10 @@ func (r *detailRuns) forget(node *explorerNode) { delete(r.pending, node) }
 // loader derives each read's timeout from it, never from sc.Server.Context(),
 // or cancelling it would stop nothing.
 func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
+	if db.embedded && isSchemaDetailFolder(node) {
+		db.loadSchemaContents(fetchCtx, app, sc, node, seq)
+		return
+	}
 	if db.embedded && node.data.Type == NodeColumns && sc.Server.Info().IsDatabaseScoped() && !sc.IsFabricDW() {
 		shared := db.sharedColumns
 		if shared != nil && (shared.node != node.Parent || !shared.reusable()) {
@@ -288,6 +292,14 @@ func fetchNodeDetails(ctx context.Context, sc *dbconn.ServerConn, node *explorer
 // left out when empty: a server-scoped object has neither, and a blank row
 // reads as a value that failed to load.
 func basicDetailRows(node *explorerNode) [][]string {
+	if node.data.Type == NodeSchema {
+		return [][]string{
+			{"Name", node.label},
+			{"Schema ID", unavailableValue},
+			{"Owner", unavailableValue},
+			{"Is System", unavailableValue},
+		}
+	}
 	rows := [][]string{
 		{"Name", node.label},
 		{"Type", nodeDisplayType(node.data)},

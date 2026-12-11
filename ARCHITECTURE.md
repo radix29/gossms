@@ -461,6 +461,7 @@ gossms/
 │       ├── detail_browser_logins.go     # Logins folder
 │       ├── detail_browser_tables.go     # Tables folder count/space backfill; Columns, Keys, Constraints, Indexes and Triggers metadata
 │       ├── detail_browser_object_pane.go # Configurable object selector, summary or read-only SQL editor, and embedded Details
+│       ├── detail_browser_schema.go # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
 │       ├── detail_browser_table_summary.go # Table metrics and Fabric health summary
 │       ├── detail_browser_view_summary.go # View definition adapter for the shared SQL editor
 │       ├── detail_browser_module_definition.go # Procedure, function and DML/database/server trigger definitions for full-panel read-only Details

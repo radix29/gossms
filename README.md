@@ -118,6 +118,12 @@ The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**.
 
+Select a schema under **Security > Schemas** to see **Name**, **Schema ID**,
+**Owner** and **Is System** alongside
+**Tables**, **Views**, **Procedures**, **Functions** and **Permissions** lists.
+Functions of all kinds share one list; Permissions shows explicit schema grants
+and denies, not effective permissions. These lists do not open object details.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and

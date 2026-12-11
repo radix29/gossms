@@ -607,7 +607,7 @@ func TestFetchNodeDetailsLeafKeepsPropertyValue(t *testing.T) {
 
 // The fallback grid names the leaf's own type — it said "Object" for most of
 // them — and leaves out the Database and Schema rows a server-scoped object
-// can never fill.
+// can never fill. Schema keeps its compact four-field metadata placeholder.
 func TestFetchNodeDetailsLeafRows(t *testing.T) {
 	sc := &dbconn.ServerConn{}
 	for _, tc := range []struct {
@@ -619,7 +619,7 @@ func TestFetchNodeDetailsLeafRows(t *testing.T) {
 		{&explorerNode{label: "IX_a", data: nodeData{Type: NodeIndex, DBName: "appdb", Schema: "dbo"}},
 			[][]string{{"Name", "IX_a"}, {"Type", "Index"}, {"Database", "appdb"}, {"Schema", "dbo"}}},
 		{&explorerNode{label: "app", data: nodeData{Type: NodeSchema, DBName: "appdb"}},
-			[][]string{{"Name", "app"}, {"Type", "Schema"}, {"Database", "appdb"}}},
+			[][]string{{"Name", "app"}, {"Schema ID", unavailableValue}, {"Owner", unavailableValue}, {"Is System", unavailableValue}}},
 		{&explorerNode{label: "PK_t", data: nodeData{Type: NodeKey, DBName: "appdb", Schema: "dbo", IsPrimaryKey: true}},
 			[][]string{{"Name", "PK_t"}, {"Type", "Primary Key"}, {"Database", "appdb"}, {"Schema", "dbo"}}},
 		{&explorerNode{label: "UQ_t", data: nodeData{Type: NodeKey, DBName: "appdb", Schema: "dbo"}},

@@ -619,7 +619,8 @@ func (d *PropDialog) staleDetails() {
 	related := tableChildDetailDependents(node.data, false)
 	d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
 		return n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
-			related != nil && resolveConn(n) == resolveConn(node) && related(n.data)
+			resolveConn(n) == resolveConn(node) &&
+				(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data))
 	})
 }
 

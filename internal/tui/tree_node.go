@@ -116,6 +116,7 @@ const (
 	NodeApplicationRole
 	NodeSchemas
 	NodeSchema
+	NodeSchemaPermissions
 	NodeTriggers
 	NodeTrigger
 	NodeProgrammability

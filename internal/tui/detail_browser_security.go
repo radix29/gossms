@@ -29,9 +29,9 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers
 		}
 	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
-		return folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas)
+		return folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas, NodeSchema, NodeSchemaPermissions)
 	case NodeDatabaseRole, NodeDatabaseRoles:
-		return folderOf(source.DBName, NodeSchemas)
+		return folderOf(source.DBName, NodeSchemas, NodeSchema, NodeSchemaPermissions)
 	}
 	return nil
 }
