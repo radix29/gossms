@@ -413,7 +413,7 @@ func TestQueryInsightsDetailsRefreshActivatesNewlyVisibleView(t *testing.T) {
 }
 
 func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
-	for _, outcome := range []string{"activate", "switch-tab", "focus-explorer", "move-selection", "disconnect", "dialog", "dialog-before-sync", "context-menu", "show-value"} {
+	for _, outcome := range []string{"activate", "switch-tab", "focus-explorer", "move-selection", "move-detail-selection", "resort-details", "disconnect", "dialog", "dialog-before-sync", "context-menu", "show-value"} {
 		t.Run(outcome, func(t *testing.T) {
 			sc, _ := newGConnFabric(t, true)
 			sc.Opts = config.Connection{Server: "warehouse", AuthMethod: config.AuthMethod(-1)}
@@ -421,7 +421,13 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				Type: NodeQueryInsightsView, Schema: "queryinsights",
 				Name: "exec_requests_history", DBName: "owning_db", conn: sc,
 			}
-			a, pane, folder := drillTree(t, []nodeData{data}, false)
+			objects := []nodeData{data}
+			if outcome == "move-detail-selection" || outcome == "resort-details" {
+				other := data
+				other.Name = "exec_sessions_history"
+				objects = append(objects, other)
+			}
+			a, pane, folder := drillTree(t, objects, false)
 			folder.data.Type, folder.data.DBName, folder.data.conn = NodeQueryInsights, data.DBName, sc
 			folder.Expanded = true
 			a.explorer.tree.Load = func(*explorerNode) {}
@@ -446,6 +452,16 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				}
 			case "move-selection":
 				a.explorer.tree.Select(a.explorer.tree.Roots()[0])
+			case "move-detail-selection":
+				if !pane.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0)) || pane.grid.SelectedRow() != 1 {
+					t.Fatal("test did not move to the other Details row")
+				}
+			case "resort-details":
+				revision := pane.rowRevision
+				pane.setSort(detailSort{col: "Name", desc: true})
+				if pane.rowRevision == revision || pane.rowObjs[0].Name != "exec_sessions_history" {
+					t.Fatal("test did not reorder the installed Details rows")
+				}
 			case "disconnect":
 				sc.Close()
 			case "dialog", "dialog-before-sync":
@@ -466,7 +482,7 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				}
 			}
 			before, active, focus := a.panels.Count(), a.panels.ActivePanel(), a.focus
-			a.explorer.SetChildren(folder, drillChildren([]nodeData{data}))
+			a.explorer.SetChildren(folder, drillChildren(objects))
 			if outcome != "activate" {
 				if qp, ok := a.panels.ActivePanel().(*QueryPanel); ok && qp != active {
 					drainUntil(t, a, func() bool { return qp.connectingTo == "" }, "unexpected preview dial")

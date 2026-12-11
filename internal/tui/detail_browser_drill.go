@@ -26,6 +26,8 @@ type drillHint struct {
 	match              func(*explorerNode) bool
 	next               func(*explorerNode)
 	source             *DetailBrowser
+	sourceRow          int
+	sourceRevision     uint64
 	panel              layout.Panel
 	focus              appFocus
 	suppressActivation bool
@@ -83,15 +85,17 @@ func (a *App) drillIntoRow(db *DetailBrowser, row int) bool {
 			func(n *explorerNode) bool { return n.data.key() == folder.data.key() },
 			func(realFolder *explorerNode) {
 				a.explorer.DrillInto(realFolder, match)
-				if a.explorer.drill != nil {
-					a.explorer.drill.source = db
+				if h := a.explorer.drill; h != nil {
+					h.source = db
+					h.sourceRow, h.sourceRevision = db.grid.SelectedRow(), db.rowRevision
 				}
 			})
 	} else {
 		a.explorer.DrillInto(db.currentNode, match)
 	}
-	if a.explorer.drill != nil {
-		a.explorer.drill.source = db
+	if h := a.explorer.drill; h != nil {
+		h.source = db
+		h.sourceRow, h.sourceRevision = db.grid.SelectedRow(), db.rowRevision
 	}
 	return true
 }
@@ -177,6 +181,9 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 	oe.drill = nil
 	oe.app.modals.Sync()
 	if oe.app.focus != h.focus || oe.app.overlaySnapshot() != (overlayStack{}) {
+		return
+	}
+	if h.source != nil && (h.source.grid.SelectedRow() != h.sourceRow || h.source.rowRevision != h.sourceRevision) {
 		return
 	}
 	previous := oe.suppressDetailActivation
