@@ -9,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 func moduleDetailsResponses(responses ...fakeResponse) []fakeResponse {
@@ -17,6 +18,487 @@ func moduleDetailsResponses(responses ...fakeResponse) []fakeResponse {
 		fakeResponse{match: "sys.sql_expression_dependencies sed", cols: 5},
 		fakeResponse{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)", arg: "VIEW DEFINITION",
 			cols: 1, rows: [][]driver.Value{{true}}})
+}
+
+func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
+	previous := *theme.Active()
+	defer theme.SetPalette(previous)
+	for _, palette := range []struct {
+		name  string
+		value theme.Palette
+	}{{"Default", theme.Default}, {"MC Retro", theme.MCRetro}} {
+		for _, typ := range []NodeType{NodeView, NodeStoredProcedure, NodeFunction} {
+			for _, fabric := range []bool{false, true} {
+				t.Run(palette.name+"/"+nodeTypeName(typ)+map[bool]string{false: "/SQL", true: "/Fabric"}[fabric], func(t *testing.T) {
+					const body = "SELECT 'read-only module source';"
+					query := "sys.dm_sql_referencing_entities"
+					if fabric {
+						query = "sys.sql_expression_dependencies sed"
+					}
+					columns := typedColumnResp()
+					columns.match, columns.arg = "c.object_id = OBJECT_ID(@p1)", "[sales].[Example]"
+					sc, inst := newGConnFabric(t, fabric, moduleDetailsResponses(
+						dbByNameResp(idxDatabase, 5), moduleDefinitionResponse("[sales].[Example]", body),
+						columns,
+						fakeResponse{match: query, cols: 5, rows: [][]driver.Value{{idxSchema, "report", "VIEW", false, false}}},
+						fakeResponse{match: "SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT = @p1",
+							arg: "report", cols: 10, rows: [][]driver.Value{
+								{int64(1), idxSchema, "report", "V", "VIEW", "", "", treeFamilyCreated, treeFamilyCreated, false},
+							}},
+					)...)
+					a, screen := newStatusTestApp(t, 140, 40)
+					a.setScreen(&reviewResizeScreen{screen})
+					theme.SetPalette(palette.value)
+					var copied string
+					a.clip().Go = func(_ string, fn func()) { fn() }
+					a.clip().Post = func(fn func()) { fn() }
+					a.clip().NativeWrite = func(text string) bool { copied = text; return true }
+					a.connections = append(a.connections, sc)
+					a.showObjectExplorerDetails()
+					browser := a.detailBrowser
+					defer browser.Close()
+					node := &explorerNode{data: nodeData{
+						Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
+					}}
+					browser.ShowNodeDetails(a, node)
+					drainUntil(t, a, func() bool {
+						return browser.run.Idle() && browser.objectPane.child.run.Idle()
+					}, "module lower tabs")
+					p := browser.objectPane
+					wantTabs := "Used by"
+					if typ == NodeView {
+						wantTabs = "Columns|Used by"
+					}
+					tab := p.detailTabsRect()
+					if strings.Join(p.config.tabs, "|") != wantTabs ||
+						browser.grid.Bounds().W != 0 || p.definition.Bounds() != p.split.FirstRect() ||
+						tab.Y != p.definition.Bounds().Bottom()+1 ||
+						p.child.grid.Bounds().Y != tab.Y+1 || p.child.grid.OnParentClick != nil ||
+						!p.definition.Focused() || !p.definition.ReadOnly() {
+						t.Fatal("module did not use full-width source and lower results tabs without parent chrome")
+					}
+					buffer := core.NewBuffer(140, 40)
+					browser.Draw(buffer)
+					var rendered strings.Builder
+					for y := tab.Y; y < tab.Bottom(); y++ {
+						for x := tab.X; x < tab.Right(); x++ {
+							text, _, _ := buffer.Get(x, y)
+							rendered.WriteString(text)
+						}
+					}
+					if !strings.Contains(rendered.String(), "Used by") ||
+						(typ == NodeView && !strings.Contains(rendered.String(), "Columns")) {
+						t.Fatal("lower tab labels were not rendered at their mouse targets")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyCtrlA, "", 0))
+					a.handleEvent(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+					drainUntil(t, a, p.child.run.Idle, "keyboard Used by tab")
+					if p.child.currentNode.data.Type != NodeUsedBy || !p.definition.Focused() ||
+						p.definition.SelectedText() != body {
+						t.Fatal("tab switching changed source focus/selection or failed to select Used by")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyCtrlC, "", 0))
+					if copied != body {
+						t.Fatal("source Copy stopped working with lower tabs")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+					drainUntil(t, a, p.child.run.Idle, "previous module tab")
+					wantIndex := len(p.config.tabs) - 1
+					x := -1
+					for col := tab.X; col < tab.Right(); col++ {
+						if p.detailTabBar().TabAt(col, tab.Y) == wantIndex {
+							x = col
+							break
+						}
+					}
+					if x < 0 {
+						t.Fatal("no rendered Used by tab mouse target")
+					}
+					copied = ""
+					a.handleEvent(tcell.NewEventMouse(x, tab.Y, tcell.Button2, 0))
+					a.handleEvent(tcell.NewEventMouse(x, tab.Y, tcell.ButtonNone, 0))
+					a.handleEvent(tcell.NewEventKey(tcell.KeyCtrlC, "", 0))
+					if copied != body || !p.definition.Focused() {
+						t.Fatal("right-clicking the lower tab strip stole source focus or Copy")
+					}
+					a.handleEvent(tcell.NewEventMouse(x, tab.Y, tcell.Button1, 0))
+					drainUntil(t, a, p.child.run.Idle, "clicked Used by tab")
+					r := p.definition.Bounds()
+					a.handleEvent(tcell.NewEventMouse(r.X+10, r.Y, tcell.Button1, 0))
+					a.handleEvent(tcell.NewEventMouse(tab.X+1, tab.Y, tcell.Button1, 0))
+					a.handleEvent(tcell.NewEventMouse(r.X+10, r.Y, tcell.ButtonNone, 0))
+					if p.child.currentNode.data.Type != NodeUsedBy || !p.definition.Focused() ||
+						p.definition.SelectedText() != body || len(inst.Reads(query)) != 1 {
+						t.Fatal("tab press leaked into source/another tab or refetched cached Used by")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+					if !p.child.grid.Focused() {
+						t.Fatal("Tab did not move from source into lower results")
+					}
+					p.child.grid.SetColumnWidth(0, 37)
+					a.handleEvent(tcell.NewEventKey(tcell.KeyF5, "", 0))
+					drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "selected module tab refresh")
+					if p.child.currentNode.data.Type != NodeUsedBy ||
+						p.child.grid.ColumnWidthOverrides()[0] != 37 ||
+						p.definition.SelectedText() != body || len(inst.Reads(query)) != 2 ||
+						len(inst.Reads("OBJECT_DEFINITION")) != 2 {
+						t.Fatal("F5 lost active tab, source selection, manual width or issued extra reads")
+					}
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+					ratio := p.split.Ratio()
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+					if !p.definition.Focused() || p.split.Ratio() != ratio {
+						t.Fatal("source Ctrl+Up resized results instead of reaching the editor")
+					}
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+					if !browser.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl)) || p.split.Ratio() == ratio {
+						t.Fatal("lower results splitter lost its keyboard resize behavior")
+					}
+					if p.definition.Bounds().W != browser.bodyRect().W || browser.grid.Focused() {
+						t.Fatal("splitter resize restored a hidden selector")
+					}
+					browser.SetBounds(3, 3, 100, 24)
+					for range 20 {
+						a.handleEvent(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
+						if !p.child.grid.Focused() {
+							t.Fatal("keyboard shrinking stranded the lower grid and lost resize focus")
+						}
+					}
+					minimumHeight := p.child.grid.Bounds().H
+					a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+					if !p.child.grid.Focused() || p.child.grid.Bounds().H <= minimumHeight {
+						t.Fatal("reverse keyboard resize could not grow the lower grid")
+					}
+					if typ == NodeView {
+						browser.SetBounds(3, 3, 12, 25)
+						buffer.Clear()
+						browser.Draw(buffer)
+						bar := p.detailTabBar()
+						if len(bar.Labels) != 1 || !strings.HasPrefix(bar.Labels[0], "2/2") {
+							t.Fatal("narrow lower tabs did not show the active tab ordinal")
+						}
+						rendered.Reset()
+						narrowTab := p.detailTabsRect()
+						for x := narrowTab.X; x < narrowTab.Right(); x++ {
+							text, _, _ := buffer.Get(x, narrowTab.Y)
+							rendered.WriteString(text)
+						}
+						if !strings.Contains(rendered.String(), "2/2") {
+							t.Fatal("narrow lower tab fallback was blank on screen")
+						}
+						browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+						drainUntil(t, a, p.child.run.Idle, "narrow Columns tab")
+						if p.child.currentNode.data.Type != NodeViewColumns || browser.grid.Focused() {
+							t.Fatal("narrow lower tabs lost keyboard access to Columns")
+						}
+						browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+						drainUntil(t, a, p.child.run.Idle, "narrow Used by tab")
+						if p.child.currentNode.data.Type != NodeUsedBy || len(inst.Reads(query)) != 2 {
+							t.Fatal("narrow tab switch lost cached Used by")
+						}
+					}
+					p.selectDetailTab(0)
+					drainUntil(t, a, p.child.run.Idle, "first module tab before shrinking")
+					p.split.SetRatio(0.5)
+					browser.SetBounds(3, 3, 100, 5)
+					if p.detailTabsRect().H != 0 || !p.definition.Focused() {
+						t.Fatal("tiny module did not hide the tab strip and retain source focus")
+					}
+					longSource := strings.Repeat("SELECT 1;\n", 100)
+					p.definition.SetText(longSource)
+					ev := tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl)
+					if !p.definition.HandleKey(ev) {
+						t.Fatal("tiny editor control did not handle source paging")
+					}
+					wantRow, wantCol := p.definition.CursorPos()
+					p.definition.SetText(longSource)
+					browser.HandleKey(ev)
+					gotRow, gotCol := p.definition.CursorPos()
+					if gotRow != wantRow || gotCol != wantCol || browser.grid.SelectedRow() != 0 {
+						t.Fatal("size-hidden tab strip swallowed source paging or switched invisible tabs")
+					}
+					browser.SetBounds(3, 3, 100, 30)
+					browser.HandleKey(ev)
+					drainUntil(t, a, p.child.run.Idle, "grown module tabs")
+					if p.child.currentNode.data.Type != NodeUsedBy {
+						t.Fatal("growing the module did not restore visible tab shortcuts")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestViewDetailsWidthHiddenTabsKeepSourcePaging(t *testing.T) {
+	body := strings.Repeat("SELECT 1;\n", 100)
+	columns := typedColumnResp()
+	columns.match, columns.arg = "c.object_id = OBJECT_ID(@p1)", "[sales].[Example]"
+	sc, inst := newGConn(t, moduleDetailsResponses(
+		dbByNameResp(idxDatabase, 5),
+		moduleDefinitionResponse("[sales].[Example]", body), columns,
+	)...)
+	a, screen := newStatusTestApp(t, 20, 25)
+	a.setScreen(&reviewResizeScreen{screen})
+	a.connections = append(a.connections, sc)
+	a.showObjectExplorerDetails()
+	a.explorerSplit.SetRatio(0.8)
+	a.layoutAll()
+	browser := a.detailBrowser
+	t.Cleanup(browser.Close)
+	browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+		Type: NodeView, DBName: idxDatabase, Schema: idxSchema, Name: "Example", conn: sc,
+	}})
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "narrow View Columns")
+	p := browser.objectPane
+	ev := tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl)
+	for _, width := range []int{20, 25} {
+		screen.SetSize(width, 25)
+		a.handleEvent(tcell.NewEventResize(width, 25))
+		if got := browser.bodyRect().W; got != width/5-2 || !p.definition.Focused() {
+			t.Fatalf("width %d: unexpected Details width/focus: %d", width, got)
+		}
+		p.definition.SetText(body)
+		if !p.definition.HandleKey(ev) {
+			t.Fatal("narrow source control did not handle paging")
+		}
+		wantRow, wantCol := p.definition.CursorPos()
+		if wantRow == 0 {
+			t.Fatal("control did not move the source cursor")
+		}
+		p.definition.SetText(body)
+		a.handleEvent(ev)
+		drainUntil(t, a, p.child.run.Idle, "narrow source paging")
+		gotRow, gotCol := p.definition.CursorPos()
+		if gotRow != wantRow || gotCol != wantCol || browser.grid.SelectedRow() != 0 ||
+			p.child.currentNode.data.Type != NodeViewColumns || len(inst.Reads("sys.dm_sql_referencing_entities")) != 0 {
+			t.Fatalf("width %d: invisible tabs swallowed paging or fetched Used by: cursor %d,%d, want %d,%d",
+				width, gotRow, gotCol, wantRow, wantCol)
+		}
+		if p.detailTabsRect().H != 0 || p.child.grid.Bounds() != p.split.SecondRect() {
+			t.Fatal("undrawable strip reserved a lower content row")
+		}
+	}
+	screen.SetSize(30, 25)
+	a.handleEvent(tcell.NewEventResize(30, 25))
+	if browser.bodyRect().W != 4 || p.detailTabsRect().H != 1 || len(p.detailTabBar().Segments()) != 1 {
+		t.Fatal("first drawable width did not restore the lower tab strip")
+	}
+	a.handleEvent(ev)
+	drainUntil(t, a, p.child.run.Idle, "widened View Used by")
+	if p.child.currentNode.data.Type != NodeUsedBy || !p.definition.Focused() ||
+		len(inst.Reads("sys.dm_sql_referencing_entities")) != 1 {
+		t.Fatal("widening did not restore visible tab switching")
+	}
+}
+
+func TestModuleDetailsTerminalResizeKeepsResultsKeyboardReachable(t *testing.T) {
+	for _, typ := range []NodeType{NodeView, NodeStoredProcedure, NodeFunction} {
+		t.Run(nodeTypeName(typ), func(t *testing.T) {
+			columns := typedColumnResp()
+			columns.match, columns.arg = "c.object_id = OBJECT_ID(@p1)", "[sales].[Example]"
+			sc, _ := newGConn(t, moduleDetailsResponses(
+				dbByNameResp(idxDatabase, 5),
+				moduleDefinitionResponse("[sales].[Example]", "SELECT 'module source';"),
+				columns,
+				fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5,
+					rows: [][]driver.Value{{idxSchema, "report", "VIEW", false, false}}},
+				fakeResponse{match: "SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT = @p1", cols: 10,
+					rows: [][]driver.Value{{int64(1), idxSchema, "report", "V", "VIEW", "", "",
+						treeFamilyCreated, treeFamilyCreated, false}}},
+			)...)
+			a, screen := newStatusTestApp(t, 80, 17)
+			a.setScreen(&reviewResizeScreen{screen})
+			a.connections = append(a.connections, sc)
+			a.showObjectExplorerDetails()
+			browser := a.detailBrowser
+			t.Cleanup(browser.Close)
+			browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+				Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
+			}})
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "module before terminal shrink")
+			pane := browser.objectPane
+			a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			if !pane.child.grid.Focused() {
+				t.Fatal("fixture did not focus the lower grid before resizing")
+			}
+			screen.SetSize(80, 16)
+			a.handleEvent(tcell.NewEventResize(80, 16))
+			if !pane.child.grid.Focused() || pane.child.grid.Bounds().H <= 3 {
+				t.Fatalf("terminal shrink stranded the lower grid: bounds=%+v, focused=%v",
+					pane.child.grid.Bounds(), pane.child.grid.Focused())
+			}
+			a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+			if !pane.definition.Focused() {
+				t.Fatal("Shift+Tab did not return to the visible source")
+			}
+			a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			if !pane.child.grid.Focused() {
+				t.Fatal("Tab could not reach the lower grid after terminal shrink")
+			}
+			height := pane.child.grid.Bounds().H
+			a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+			if !pane.child.grid.Focused() || pane.child.grid.Bounds().H <= height {
+				t.Fatal("Ctrl+Up could not grow the lower grid after terminal shrink")
+			}
+			t.Run("shrinking past the tab strip", func(t *testing.T) {
+				screen.SetSize(80, 46)
+				a.handleEvent(tcell.NewEventResize(80, 46))
+				pane.split.SetRatio(0.5)
+				pane.layout(browser.bodyRect())
+				for range 6 {
+					a.handleEvent(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
+				}
+				if !pane.child.grid.Focused() {
+					t.Fatal("keyboard resizing lost focus before the terminal shrink")
+				}
+				screen.SetSize(80, 14)
+				a.handleEvent(tcell.NewEventResize(80, 14))
+				if !pane.child.grid.Focused() || pane.child.grid.Bounds().H <= 3 {
+					t.Fatalf("large shrink hid reachable Properties: bounds=%+v, focused=%v",
+						pane.child.grid.Bounds(), pane.child.grid.Focused())
+				}
+			})
+			t.Run("restoring the preferred split", func(t *testing.T) {
+				screen.SetSize(80, 30)
+				a.handleEvent(tcell.NewEventResize(80, 30))
+				pane.split.SetRatio(0.5)
+				pane.layout(browser.bodyRect())
+				for i := range 2 {
+					if i > 0 {
+						a.handleEvent(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
+					}
+					source := pane.definition.Bounds().H
+					for _, height := range []int{14, 30} {
+						screen.SetSize(80, height)
+						a.handleEvent(tcell.NewEventResize(80, height))
+					}
+					if got := pane.definition.Bounds().H; got != source {
+						t.Fatalf("temporary terminal shrink changed the preferred split: source height %d -> %d", source, got)
+					}
+				}
+			})
+			t.Run("divider motion preserves the intended split", func(t *testing.T) {
+				resize := func(height int) {
+					screen.SetSize(80, height)
+					a.handleEvent(tcell.NewEventResize(80, height))
+				}
+				resize(30)
+				pane.split.SetRatio(0.5)
+				pane.layout(browser.bodyRect())
+				source := pane.definition.Bounds().H
+				resize(14)
+				x, y := browser.bodyRect().X+5, pane.split.SplitPos()
+				a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x+4, y, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x+4, y, tcell.ButtonNone, 0))
+				resize(30)
+				if got := pane.definition.Bounds().H; got != source {
+					t.Fatalf("sideways divider motion replaced the preferred split: source height %d -> %d", source, got)
+				}
+				resize(14)
+				y = pane.split.SplitPos()
+				a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x, y+1, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x, y+1, tcell.ButtonNone, 0))
+				if got := pane.split.SplitPos(); got != y {
+					t.Fatalf("fixture drag was not blocked by the minimum: divider %d -> %d", y, got)
+				}
+				resize(30)
+				if got := pane.definition.Bounds().H; got != source {
+					t.Fatalf("blocked divider motion replaced the preferred split: source height %d -> %d", source, got)
+				}
+				y = pane.split.SplitPos()
+				a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x, y+1, tcell.Button1, 0))
+				a.handleEvent(tcell.NewEventMouse(x, y+1, tcell.ButtonNone, 0))
+				moved := pane.definition.Bounds().H
+				if moved == source {
+					t.Fatal("vertical divider drag did not change the source allocation")
+				}
+				resize(14)
+				resize(30)
+				if got := pane.definition.Bounds().H; got != moved {
+					t.Fatalf("vertical divider preference was not restored: source height %d -> %d", moved, got)
+				}
+			})
+			t.Run("dragging into the minimum stores the accepted split", func(t *testing.T) {
+				for _, intermediate := range []bool{true, false} {
+					t.Run(map[bool]string{true: "intermediate motion", false: "coalesced motion"}[intermediate], func(t *testing.T) {
+						resize := func(height int) {
+							screen.SetSize(80, height)
+							a.handleEvent(tcell.NewEventResize(80, height))
+						}
+						resize(14)
+						pane.split.SetRatio(0.125)
+						pane.layout(browser.bodyRect())
+						if pane.definition.Bounds().H != 1 {
+							t.Fatal("fixture divider did not start below the minimum-height limit")
+						}
+						x, y := browser.bodyRect().X+5, pane.split.SplitPos()
+						a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+						if intermediate {
+							a.handleEvent(tcell.NewEventMouse(x, y+1, tcell.Button1, 0))
+						}
+						a.handleEvent(tcell.NewEventMouse(x, y+3, tcell.Button1, 0))
+						a.handleEvent(tcell.NewEventMouse(x, y+3, tcell.ButtonNone, 0))
+						if pane.definition.Bounds().H != 2 || pane.child.grid.Bounds().H <= 3 {
+							t.Fatal("drag did not stop at the visible Properties minimum")
+						}
+						resize(30)
+						if got := pane.definition.Bounds().H; got != 6 {
+							t.Fatalf("event delivery changed the accepted split: source height %d, want 6", got)
+						}
+					})
+				}
+			})
+			t.Run("hiding the strip preserves reachable grid rows", func(t *testing.T) {
+				a.explorerSplit.SetRatio(0.8)
+				for _, width := range []int{25, 20} {
+					t.Run(map[int]string{25: "25 columns", 20: "20 columns"}[width], func(t *testing.T) {
+						resize := func(width, height int) {
+							screen.SetSize(width, height)
+							a.handleEvent(tcell.NewEventResize(width, height))
+						}
+						resize(80, 30)
+						pane.split.SetRatio(0.5)
+						pane.layout(browser.bodyRect())
+						resize(30, 14)
+						if pane.definition.Focused() {
+							a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+						}
+						if browser.bodyRect().W != 4 || pane.detailTabsRect().H != 1 ||
+							!pane.child.grid.Focused() || pane.child.grid.Bounds().H != 4 {
+							t.Fatal("fixture did not focus the minimum-height grid beside a visible strip")
+						}
+						resize(width, 14)
+						if pane.detailTabsRect().H != 0 || !pane.child.grid.Focused() ||
+							pane.child.grid.Bounds().H < 4 {
+							t.Fatalf("width-only shrink stranded Properties: body=%+v, grid=%+v, focused=%v",
+								browser.bodyRect(), pane.child.grid.Bounds(), pane.child.grid.Focused())
+						}
+						height := pane.child.grid.Bounds().H
+						a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+						if !pane.child.grid.Focused() || pane.child.grid.Bounds().H <= height {
+							t.Fatal("Ctrl+Up could not grow the width-hidden lower grid")
+						}
+						a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+						if !pane.definition.Focused() {
+							t.Fatal("Shift+Tab did not return to the narrow source")
+						}
+						a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+						resize(30, 14)
+						if !pane.child.grid.Focused() || pane.detailTabsRect().H != 1 {
+							t.Fatal("widening lost grid focus or did not restore the strip")
+						}
+					})
+				}
+			})
+		})
+	}
 }
 
 func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
@@ -75,9 +557,12 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 				!pane.definition.ReadOnly() {
 				t.Fatal("module did not show its read-only definition")
 			}
-			if browser.grid.Bounds().W != 0 || pane.child.grid.Bounds().H != 0 ||
-				pane.definition.Bounds() != browser.bodyRect() {
-				t.Fatal("module without dependents did not use the full definition-only layout")
+			if browser.grid.Bounds().W != 0 {
+				t.Fatal("module exposed a left selector")
+			}
+			if pane.child.grid.Bounds().H != 0 || pane.definition.Bounds() != browser.bodyRect() ||
+				pane.sourceTabs() && pane.detailTabsRect().H != 0 {
+				t.Fatal("module without dependencies did not retain definition-only layout")
 			}
 			reads := inst.Reads(query)
 			if len(reads) != 1 || (tc.predicate != "" && !strings.Contains(reads[0], tc.predicate)) {
@@ -97,7 +582,7 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 			}
 			handled := browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 			if handled {
-				t.Fatal("definition-only panel trapped Tab in a hidden grid")
+				t.Fatal("Tab did not leave the full-size source for Explorer")
 			}
 			for _, size := range [][2]int{{90, 25}, {1, 3}, {0, 0}} {
 				browser.SetBounds(3, 3, size[0], size[1])
@@ -118,6 +603,52 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 			browser.ShowNodeDetails(a, nil)
 			if browser.objectPane != nil || browser.FocusedClipboardTarget() == pane.definition {
 				t.Fatal("leaving the object retained its definition or clipboard target")
+			}
+		})
+	}
+}
+
+func TestModuleDetailsHiddenUsedByKeepsSourcePaging(t *testing.T) {
+	const body = "SELECT 1;\n"
+	for _, typ := range []NodeType{NodeStoredProcedure, NodeFunction} {
+		t.Run(nodeTypeName(typ), func(t *testing.T) {
+			source := strings.Repeat(body, 100)
+			sc, _ := newGConn(t, moduleDetailsResponses(
+				dbByNameResp(idxDatabase, 5), moduleDefinitionResponse("[sales].[Example]", source),
+			)...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.SetBounds(0, 0, 100, 30)
+			browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+				Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
+			}})
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "source without Used by")
+			browser.SetActive(true)
+			pane := browser.objectPane
+			for _, key := range []tcell.Key{tcell.KeyPgDn, tcell.KeyPgUp} {
+				if key == tcell.KeyPgUp {
+					pane.definition.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				}
+				startRow, startCol := pane.definition.CursorPos()
+				ev := tcell.NewEventKey(key, "", tcell.ModCtrl)
+				if !pane.definition.HandleKey(ev) {
+					t.Fatal("editor control did not handle paging")
+				}
+				wantRow, wantCol := pane.definition.CursorPos()
+				pane.definition.SetText(source)
+				if key == tcell.KeyPgUp {
+					pane.definition.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				}
+				if row, col := pane.definition.CursorPos(); row != startRow || col != startCol {
+					t.Fatal("paging control did not reset to the original cursor")
+				}
+				browser.HandleKey(ev)
+				if row, col := pane.definition.CursorPos(); row != wantRow || col != wantCol {
+					t.Fatalf("hidden Used by swallowed source paging: cursor=(%d,%d), want=(%d,%d)", row, col, wantRow, wantCol)
+				}
 			}
 		})
 	}
@@ -253,7 +784,8 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 					}
 					if state == "empty" {
 						if browser.grid.Bounds().W != 0 || pane.child.grid.Bounds().H != 0 ||
-							pane.definition.Bounds() != browser.bodyRect() || pane.childFocused ||
+							pane.definition.Bounds() != browser.bodyRect() || pane.detailTabsRect().H != 0 ||
+							pane.childFocused || !pane.definition.Focused() ||
 							browser.FocusedClipboardTarget() != pane.definition {
 							t.Fatal("empty Used by did not collapse to the focused full-size definition")
 						}
@@ -267,13 +799,18 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 							}
 							pane.definition.SelectAll()
 							r := pane.definition.Bounds()
-							browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+							browser.HandleMouse(tcell.NewEventMouse(r.X+8, r.Y, tcell.Button1, 0))
 							if pane.definition.SelectedText() != body {
 								t.Fatal("held Used by press leaked into the enlarged definition")
 							}
-							browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+							browser.HandleMouse(tcell.NewEventMouse(r.X+8, r.Y, tcell.ButtonNone, 0))
 							if _, held := pane.gesture.Owner(); held || browser.discardMouseGesture {
 								t.Fatal("release did not clear the disappearing Used by gesture")
+							}
+							browser.HandleMouse(tcell.NewEventMouse(r.X+8, r.Y, tcell.Button1, 0))
+							browser.HandleMouse(tcell.NewEventMouse(r.X+8, r.Y, tcell.ButtonNone, 0))
+							if !pane.definition.Focused() || pane.definition.SelectedText() == body {
+								t.Fatal("release did not allow a fresh click in the definition")
 							}
 						}
 						for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab} {
@@ -287,11 +824,11 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 						if !browser.run.Idle() || !browser.objectPane.child.run.Idle() ||
 							browser.objectPane.definition.Bounds() != browser.bodyRect() ||
 							len(inst.Reads(query)) != reads {
-							t.Fatal("cached empty Used by lost its full-size layout or refetched")
+							t.Fatal("cached empty Used by lost its source-only layout or refetched")
 						}
 						continue
 					}
-					if browser.grid.Bounds().W == 0 || pane.child.grid.Bounds().H == 0 ||
+					if browser.grid.Bounds().W != 0 || pane.child.grid.Bounds().H == 0 ||
 						pane.definition.Bounds() == browser.bodyRect() {
 						t.Fatalf("%s Used by was hidden as if it were empty", state)
 					}
@@ -524,7 +1061,7 @@ func TestModuleDetailsDropsQueuedUsedByAfterSwitch(t *testing.T) {
 	}
 }
 
-func TestModuleDetailsStartsWithFullDefinitionWhileUsedByLoads(t *testing.T) {
+func TestModuleDetailsShowsSourceBeforeUsedByLoads(t *testing.T) {
 	const body = "SELECT 'module definition';"
 	for _, typ := range []NodeType{NodeStoredProcedure, NodeFunction} {
 		for _, fabric := range []bool{false, true} {
@@ -557,29 +1094,43 @@ func TestModuleDetailsStartsWithFullDefinitionWhileUsedByLoads(t *testing.T) {
 						Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
 					}})
 					pane := browser.objectPane
-					fullDefinition := func() bool {
+					sourceOnly := func() bool {
 						return browser.grid.Bounds().W == 0 && pane.child.grid.Bounds().H == 0 &&
-							pane.definition.Bounds() == browser.bodyRect()
+							pane.definition.Bounds() == browser.bodyRect() && pane.detailTabsRect().H == 0
 					}
-					if !fullDefinition() {
-						t.Fatal("loading module exposed Used by before its result")
+					if !sourceOnly() {
+						t.Fatal("loading module exposed a lower properties pane before dependencies were known")
 					}
 					drainUntil(t, a, func() bool {
 						return browser.run.Idle() && pane.definition.Text() == body &&
 							len(readContexts(inst, query)) == 1
 					}, "source definition while dependencies are blocked")
-					if !fullDefinition() || pane.child.run.Idle() {
-						t.Fatal("pending dependency read did not preserve the full-size source definition")
+					if !sourceOnly() || pane.child.run.Idle() {
+						t.Fatal("pending dependency read shrank the full-size source")
 					}
+					browser.SetActive(true)
+					if populated {
+						source := pane.definition.Bounds()
+						browser.HandleMouse(tcell.NewEventMouse(source.X+8, source.Bottom()-2, tcell.Button1, 0))
+					}
+					pane.definition.SelectAll()
 					gate <- struct{}{}
 					drainUntil(t, a, pane.child.run.Idle, "dependency result")
 					if populated {
-						if browser.grid.Bounds().W == 0 || pane.child.grid.Bounds().H == 0 ||
+						if browser.grid.Bounds().W != 0 || pane.child.grid.Bounds().H == 0 ||
 							pane.definition.Bounds() == browser.bodyRect() || len(pane.child.base.rows) != 1 {
-							t.Fatal("confirmed dependencies did not reveal the shared selector and grid")
+							t.Fatal("confirmed dependencies did not populate the lower table")
 						}
-					} else if !fullDefinition() {
-						t.Fatal("empty dependencies changed the source-only layout")
+					} else if !sourceOnly() {
+						t.Fatal("empty dependencies exposed the properties pane")
+					}
+					if populated {
+						target := pane.child.grid.Bounds()
+						browser.HandleMouse(tcell.NewEventMouse(target.X+2, target.Y+2, tcell.Button1, 0))
+						browser.HandleMouse(tcell.NewEventMouse(target.X+2, target.Y+2, tcell.ButtonNone, 0))
+					}
+					if !pane.definition.Focused() || pane.definition.SelectedText() != body {
+						t.Fatal("dependency completion redirected a held source gesture or lost its selection")
 					}
 				})
 			}

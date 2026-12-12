@@ -466,7 +466,8 @@ gossms/
 │       ├── detail_browser_user.go       # Read-only user identity, direct roles/permissions and schema/role ownership from existing gosmo APIs
 │       ├── detail_browser_user_pane.go  # User Details tab scope explanations for the shared read-only tab host
 │       ├── detail_browser_schema.go     # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
-│       ├── detail_browser_tabs.go      # Read-only object tabs: layout, scope text, keyboard and gesture-owned mouse routing
+│       ├── detail_browser_tabs.go      # Read-only object tabs and query-style SQL/results layout: scope text, keyboard and gesture-owned mouse routing
+│       ├── results_pane.go            # Shared Query/SQL Details lower-tab geometry, TabBar construction and Ctrl+PgUp/PgDn routing
 │       ├── detail_browser_roles.go     # Database Role Details: identity, direct members and parent roles, explicit permissions, owned schemas and roles
 │       ├── detail_browser_server_roles.go # Server Role Details: shared principal tabs, identity, direct members and parent roles, explicit SERVER permissions and owned server roles
 │       ├── detail_browser_dependencies.go # Shared Used by metadata backfill and read-only reference definitions; uses the existing object pane and input routing

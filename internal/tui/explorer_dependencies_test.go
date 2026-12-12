@@ -69,17 +69,24 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 			}, "owner details")
 			pane := browser.objectPane
 			row := slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeUsedBy })
-			if row < 0 || browser.grid.Bounds().W == 0 || pane.child.grid.Bounds().H == 0 {
-				t.Fatal("Used by does not use the shared selector and lower grid")
+			if row < 0 || pane.child.grid.Bounds().H == 0 {
+				t.Fatal("Used by does not use the shared lower grid")
 			}
 			if typ != NodeTable && (pane.definition == nil || pane.definition.Text() != definition ||
 				pane.config.definitionOnly || pane.definition.Bounds() == browser.bodyRect()) {
 				t.Fatal("SQL module did not retain its definition beside the common selector")
 			}
 			browser.Draw(core.NewBuffer(110, 35))
-			r := browser.grid.Bounds()
-			browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.Button1, 0))
-			browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.ButtonNone, 0))
+			if typ == NodeTable {
+				r := browser.grid.Bounds()
+				browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.Button1, 0))
+				browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.ButtonNone, 0))
+			} else {
+				if browser.grid.Bounds().W != 0 || pane.definition.Bounds() != pane.split.FirstRect() {
+					t.Fatal("module selector remained beside full-width source")
+				}
+				pane.selectDetailTab(row)
+			}
 			drainUntil(t, a, pane.child.run.Idle, "clicked Used by")
 			want := [][]string{{"sales.report", "View", formatSQLDate(treeFamilyCreated), formatSQLDate(treeFamilyCreated)}}
 			if !slices.Equal(pane.child.base.cols, []string{"Name", "Type", "Created", "Modified"}) ||
@@ -113,6 +120,132 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 				t.Fatal("normal Enter routing did not open the same read-only reference definition")
 			}
 		})
+	}
+}
+
+func TestUsedByRefreshOpensNewReferenceFromLoadedEmptyFolder(t *testing.T) {
+	const definition = "SELECT 'owner definition';"
+	const referenceDefinition = "CREATE VIEW sales.report AS SELECT 1;"
+	const dependencyQuery = "sys.dm_sql_referencing_entities"
+	responses := []fakeResponse{
+		dbByNameResp(idxDatabase, 5),
+		moduleDefinitionResponse("[sales].[Example]", definition),
+		{match: dependencyQuery, cols: 5},
+		{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)", arg: "VIEW DEFINITION",
+			cols: 1, rows: [][]driver.Value{{true}}},
+		{match: "FROM   sys.all_objects o", arg: "report", db: idxDatabase, cols: 10,
+			rows: [][]driver.Value{{int64(1), "sales", "report", "V", "VIEW", "", "",
+				treeFamilyCreated, treeFamilyCreated, false}}},
+		moduleDefinitionResponse("[sales].[report]", referenceDefinition),
+	}
+	sc, inst := newGConn(t, responses...)
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	root := a.explorer.AddRoot("test", sc)
+	root.Expanded = true
+	owner := &explorerNode{label: "sales.Example", data: nodeData{
+		Type: NodeStoredProcedure, DBName: idxDatabase, Schema: "sales", Name: "Example", conn: sc,
+	}}
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	a.explorer.SetChildren(owner, a.fetchChildren(t.Context(), owner))
+	folder := findDescendantByType(owner, NodeUsedBy)
+	if folder == nil {
+		t.Fatal("procedure has no Used by folder")
+	}
+	folder.Expanded = true
+	a.explorer.SetChildren(folder, a.fetchChildren(t.Context(), folder))
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	t.Cleanup(browser.Close)
+	browser.SetBounds(0, 0, 110, 35)
+	browser.SetActive(true)
+	browser.ShowNodeDetails(a, owner)
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "initial empty Used by")
+	if !folder.Loaded || len(folder.Children) != 0 || !browser.objectPane.usedByHidden {
+		t.Fatal("fixture did not start with a loaded empty tree folder and source-only Details")
+	}
+
+	responses[2].rows = [][]driver.Value{{"sales", "report", "VIEW", false, false}}
+	inst.Rescript(responses)
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane.child.run.Idle()
+	}, "new Used by reference")
+	pane := browser.objectPane
+	if pane.usedByHidden || len(pane.child.base.rows) != 1 || pane.child.base.rows[0][0] != "sales.report" {
+		t.Fatal("Details F5 did not reveal the new reference")
+	}
+	for range len(pane.tabStops()) {
+		if pane.childFocused {
+			break
+		}
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	}
+	if !pane.child.grid.Focused() {
+		t.Fatal("new dependency grid did not receive focus")
+	}
+	pane.child.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	drainUntil(t, a, func() bool {
+		return browser.currentNode.data.Type == NodeUsedByObject && browser.run.Idle()
+	}, "fresh reference definition")
+	if selected := a.explorer.Selected(); selected.Parent != folder || selected.data.Name != "report" ||
+		browser.objectPane.definition == nil || browser.objectPane.definition.Text() != referenceDefinition {
+		t.Fatal("fresh reference did not open its definition under the original Used by folder")
+	}
+}
+
+func TestUsedByExplorerRefreshReusesFreshTree(t *testing.T) {
+	const dependencyQuery = "sys.dm_sql_referencing_entities"
+	const referenceDefinition = "CREATE VIEW sales.report AS SELECT 1;"
+	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5),
+		fakeResponse{match: dependencyQuery, cols: 5,
+			rows: [][]driver.Value{{"sales", "report", "VIEW", false, false}}},
+		fakeResponse{match: "FROM   sys.all_objects o", arg: "report", cols: 10,
+			rows: [][]driver.Value{{int64(1), "sales", "report", "V", "VIEW", "", "",
+				treeFamilyCreated, treeFamilyCreated, false}}},
+		moduleDefinitionResponse("[sales].[report]", referenceDefinition))
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	root := a.explorer.AddRoot("test", sc)
+	root.Expanded = true
+	owner := &explorerNode{label: "sales.Example", Expanded: true, data: nodeData{
+		Type: NodeStoredProcedure, DBName: idxDatabase, Schema: "sales", Name: "Example", conn: sc,
+	}}
+	folder := &explorerNode{label: "Used by", Expanded: true, data: nodeData{
+		Type: NodeUsedBy, DBName: idxDatabase, Schema: "sales", Name: "Example", conn: sc,
+	}}
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	a.explorer.SetChildren(owner, []*explorerNode{folder})
+	a.explorer.SetChildren(folder, a.fetchChildren(t.Context(), folder))
+	a.explorer.tree.Select(folder)
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	t.Cleanup(browser.Close)
+	browser.SetBounds(0, 0, 110, 35)
+	browser.SetActive(true)
+	browser.ShowNodeDetails(a, folder)
+	drainUntil(t, a, browser.run.Idle, "initial Used by folder")
+	old := folder.Children[0]
+	a.explorer.RefreshSelected()
+	drainUntil(t, a, func() bool {
+		return folder.Loaded && len(folder.Children) == 1 && folder.Children[0] != old && browser.run.Idle()
+	}, "Explorer and Details refresh")
+	fresh := folder.Children[0]
+	reads := len(inst.Reads(dependencyQuery))
+	inst.Rescript([]fakeResponse{
+		dbByNameResp(idxDatabase, 5),
+		{match: dependencyQuery, err: errors.New("unnecessary dependency read failed")},
+		moduleDefinitionResponse("[sales].[report]", referenceDefinition),
+	})
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	drainUntil(t, a, func() bool {
+		return browser.currentNode.data.Type == NodeUsedByObject && browser.run.Idle()
+	}, "already refreshed reference definition")
+	if a.explorer.Selected() != fresh || len(inst.Reads(dependencyQuery)) != reads ||
+		browser.objectPane.definition == nil || browser.objectPane.definition.Text() != referenceDefinition {
+		t.Fatal("Enter discarded the fresh tree child or performed another dependency-list read")
 	}
 }
 

@@ -20,7 +20,6 @@ type objectDetailConfig struct {
 	sqlText           bool
 	definitionOnly    bool
 	hideEmptyUsedBy   bool
-	hideSingleFolder  bool
 	shareTableColumns bool
 	tabs              []string
 	tabInfo           func(*explorerNode, int) string
@@ -33,9 +32,9 @@ var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
 	NodeDatabaseRole:    {summary: roleDetailsSummary, folders: roleDetailsFolders, tabs: roleDetailTabs, tabInfo: roleDetailsInfo},
 	NodeServerRole:      {summary: serverRoleDetailsSummary, folders: serverRoleDetailsFolders, tabs: serverRoleDetailTabs, tabInfo: serverRoleDetailsInfo},
-	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
-	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, hideEmptyUsedBy: true},
-	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, hideEmptyUsedBy: true},
+	NodeView:            {summary: viewDefinitionRows, folders: moduleDetailsFolders, sqlText: true, topRatio: 0.5, tabs: []string{"Columns", "Used by"}},
+	NodeStoredProcedure: {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
+	NodeFunction:        {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
 	NodeUsedByObject:    {summary: usedByDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeTrigger:         {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeDatabaseTrigger: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -236,6 +235,8 @@ type objectDetailPane struct {
 	key               nodeKey
 	folders           map[nodeKey]*explorerNode
 	split             *layout.Splitter
+	preferredRatio    float64
+	layoutRatio       float64
 	properties        [][]string
 	propsRect         core.Rect
 	propsScroll       int
@@ -295,11 +296,15 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	}
 	db.objectPane = &objectDetailPane{
 		app: app, owner: db, child: child, node: node, key: node.data.key(),
-		config:       config,
-		usedByHidden: config.hideEmptyUsedBy,
-		folders:      folders,
-		split:        layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
-		properties:   basicDetailRows(node),
+		config:         config,
+		selectorHidden: config.sqlText && len(config.tabs) > 0,
+		usedByHidden:   config.hideEmptyUsedBy,
+		folders:        folders,
+		split:          layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
+		properties:     basicDetailRows(node),
+	}
+	if db.objectPane.sourceTabs() {
+		db.objectPane.split.SetLabel("─── Properties ─── " + layout.ResizeHint)
 	}
 	if config.hideEmptyUsedBy {
 		child.onRowsChanged = db.objectPane.usedByRowsChanged
@@ -326,16 +331,16 @@ func (p *objectDetailPane) definitionOnly() bool {
 }
 
 func (p *objectDetailPane) layout(body core.Rect) {
-	if len(p.config.tabs) > 0 {
-		p.layoutDetailTabs(body)
-		return
-	}
 	if p.definitionOnly() {
 		p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
 		p.child.SetBounds(body.X, body.Y, 0, 0)
 		p.propsRect = body
 		p.definition.SetBounds(body.X, body.Y, body.W, body.H)
 		p.focus()
+		return
+	}
+	if len(p.config.tabs) > 0 {
+		p.layoutDetailTabs(body)
 		return
 	}
 	p.split.SetBounds(body.X, body.Y, body.W, body.H)
@@ -426,6 +431,9 @@ func (p *objectDetailPane) focus() {
 }
 
 func (p *objectDetailPane) selectorVisible() bool {
+	if p.sourceTabs() {
+		return false
+	}
 	if len(p.config.tabs) > 0 {
 		return p.owner.bodyRect().W > 0 && p.owner.bodyRect().H > 0
 	}
@@ -476,15 +484,8 @@ func (p *objectDetailPane) selectFolder() {
 		db.rowObjsNode != db.currentNode {
 		return
 	}
-	hidden := p.config.hideSingleFolder && p.definition != nil && len(db.rowObjs) == 1
-	if hidden != p.selectorHidden {
-		p.selectorHidden = hidden
-		_, held := p.gesture.Owner()
-		db.discardMouseGesture = db.discardMouseGesture || held
-		p.layout(db.bodyRect())
-	}
 	row := db.grid.SelectedRow()
-	if hidden && row != 0 {
+	if p.sourceTabs() && row < 0 {
 		db.grid.SetSelectedRow(0)
 		row = 0
 	}
@@ -504,7 +505,9 @@ func (p *objectDetailPane) selectFolder() {
 		node = &explorerNode{label: db.grid.Row(row)[0], Parent: db.currentNode, data: data}
 		p.folders[key] = node
 	}
-	p.split.SetLabel("─── " + node.label + " ─── " + layout.ResizeHint)
+	if !p.sourceTabs() {
+		p.split.SetLabel("─── " + node.label + " ─── " + layout.ResizeHint)
+	}
 	p.child.ShowNodeDetails(p.app, node)
 	if len(p.config.tabs) > 0 {
 		p.layout(p.owner.bodyRect())
@@ -530,9 +533,12 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 	if body.W <= 0 || body.H <= 0 {
 		return
 	}
-	if len(p.config.tabs) > 0 {
+	if len(p.config.tabs) > 0 && !p.sourceTabs() {
 		p.drawDetailTabs(s)
 		return
+	}
+	if p.sourceTabs() && p.detailTabsRect().H > 0 {
+		p.detailTabBar().Draw(s)
 	}
 	if !p.definitionOnly() {
 		p.split.Draw(s)
@@ -609,7 +615,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.owner.OnRefresh()
 		return true
 	}
-	if len(p.config.tabs) > 0 && p.handleDetailTabKey(ev) {
+	if len(p.config.tabs) > 0 && p.detailTabsRect().H > 0 && p.handleDetailTabKey(ev) {
 		return true
 	}
 	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
@@ -651,7 +657,14 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.focus()
 		return !exit
 	}
-	if len(p.config.tabs) == 0 && !p.definitionFocused && p.split.HandleKey(ev) {
+	ratio := p.split.Ratio()
+	if (len(p.config.tabs) == 0 || p.sourceTabs()) && !p.definitionFocused && p.split.HandleKey(ev) {
+		if p.sourceTabs() && p.childFocused {
+			_, content := resultsPaneLayout(p.split.SecondRect(), p.detailTabsRect().H > 0)
+			if content.H <= 3 {
+				p.split.SetRatio(ratio)
+			}
+		}
 		p.layout(p.owner.bodyRect())
 		return true
 	}
@@ -741,8 +754,15 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		}
 		return true
 	}
-	if len(p.config.tabs) > 0 {
+	if len(p.config.tabs) > 0 && !p.sourceTabs() {
 		return p.handleDetailTabMouse(ev)
+	}
+	if p.sourceTabs() && p.detailTabsRect().Contains(x, y) {
+		if ev.Buttons() == tcell.Button1 {
+			p.gesture.Arm(ev, objectActed)
+			p.detailTabBar().HandleMouse(ev)
+		}
+		return true
 	}
 	if p.propsRect.Contains(x, y) {
 		if p.definition != nil {

@@ -546,6 +546,27 @@ which owns them; the entries here say how goSSMS applies them.
   Refresh keeps the tab and logical row, not just its repeated first cell.
   Footer Properties targets the role on every tab, never the hidden selector
   or its read-only metadata rows.
+- **View, procedure and function Details share the query-style split.**
+  Full-width read-only SQL sits above the Properties splitter; the lower shared
+  tab strip hosts Columns/Used by for views and Used by for procedures/functions.
+  Views keep the lower pane while loading or empty. Procedures/functions start
+  with full-size source, adding the lower pane only when Used by returns rows;
+  confirmed empty results keep it hidden. Errors and unavailable metadata stay
+  visible, not disguised as empty dependencies. No left selector or parent chrome
+  is shown. Ctrl+PgUp/PgDn switches tabs without moving source/grid focus;
+  ordinary arrows stay with that control. Tab moves between source and grid,
+  and tab presses own their gesture through release. Reuse the existing child
+  browser, loaders, refresh and cache behavior; Table/User/Role layouts stay separate.
+  Keyboard shrinking keeps a focused lower grid's data row visible so the reverse
+  shortcut can grow it again; source-focused Ctrl+arrows still belong to the editor.
+  Terminal shrinking keeps that minimum when it fits, even if the old split hid
+  the strip; growing restores the preferred split rather than the temporary clamp.
+  Hiding the strip removes only its row, not the grid's minimum.
+  A strip too narrow to show a label reserves no row and cannot consume source
+  paging; growing the pane restores its tabs.
+  For Used by, Explorer refresh invalidates Details without re-staling the exact
+  tree folder it just reloaded; Details-only refresh still stales it for the next
+  drill. Other folders retain their existing invalidation and failed-read retry.
 - **The footer is ten fixed buttons, Midnight Commander's function-key bar.**
   Help is always 1 and Quit always 10; the focused pane's actions fill the slots
   between, the rest drawn as blank buttons that do nothing. The slots share the

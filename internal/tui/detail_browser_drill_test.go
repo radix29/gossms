@@ -21,6 +21,53 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestViewColumnsDrillRetriesFailedExplorerRefresh(t *testing.T) {
+	columns := typedColumnResp()
+	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+	responses := []fakeResponse{dbByNameResp(idxDatabase, 5), columns}
+	sc, inst := newGConn(t, responses...)
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	root := a.explorer.AddRoot("test", sc)
+	root.Expanded = true
+	owner := &explorerNode{label: idxSchema + ".vOrders", Expanded: true, data: nodeData{
+		Type: NodeView, DBName: idxDatabase, Schema: idxSchema, Name: "vOrders", conn: sc,
+	}}
+	folder := &explorerNode{label: "Columns", Expanded: true, data: nodeData{
+		Type: NodeViewColumns, DBName: idxDatabase, Schema: idxSchema, Name: "vOrders", conn: sc,
+	}}
+	a.explorer.SetChildren(root, []*explorerNode{owner})
+	a.explorer.SetChildren(owner, []*explorerNode{folder})
+	a.explorer.SetChildren(folder, a.fetchChildren(t.Context(), folder))
+	a.explorer.tree.Select(folder)
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	t.Cleanup(browser.Close)
+	browser.SetBounds(0, 0, 110, 35)
+	browser.SetActive(true)
+	failed := columns
+	failed.err = errors.New("tree column read temporarily unavailable")
+	inst.Rescript([]fakeResponse{dbByNameResp(idxDatabase, 5), failed})
+	a.explorer.RefreshSelected()
+	drainUntil(t, a, func() bool {
+		return folder.Loaded && len(folder.Children) == 1 && folder.Children[0].data.Type == NodeError
+	}, "failed Explorer column refresh")
+	inst.Rescript(responses)
+	browser.ShowNodeDetails(a, folder)
+	drainUntil(t, a, browser.run.Idle, "recovered column Details")
+	if len(browser.base.rows) != 2 {
+		t.Fatal("Details did not recover its visible columns")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	drainUntil(t, a, func() bool {
+		selected := a.explorer.Selected()
+		return selected != nil && selected.data.Type == NodeViewColumn && browser.run.Idle()
+	}, "retry and open the visible column")
+	if selected := a.explorer.Selected(); selected.Parent != folder || selected.data.Name != "PlacedAt" {
+		t.Fatal("Enter did not retry the failed tree and select the visible column")
+	}
+}
+
 func TestReviewSelectorRefreshCancelsOwnerDrill(t *testing.T) {
 	procs := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(procs)

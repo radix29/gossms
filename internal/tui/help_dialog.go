@@ -94,6 +94,8 @@ var helpLines = []string{
 	"  User/Role permissions: explicit database/schema permissions, supported",
 	"              objects, types, certificates and columns; other classes omitted",
 	"              Not effective access; inherited/fixed-role rights are omitted",
+	"  View/Procedure/Function Details: source above lower results tabs",
+	"              Ctrl+PgUp/PgDn switches tabs; Tab moves source/table",
 	"  Details /.. When shown: Up from the first row focuses the parent;",
 	"              Enter navigates up, Down returns to the first row",
 	"              Double-click /.. also navigates up; server root is inert",

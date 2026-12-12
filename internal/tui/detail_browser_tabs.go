@@ -1,23 +1,65 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
+	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
-func (p *objectDetailPane) detailTabBar() *controls.TabBar {
-	bar := panelTabBar(p.config.tabs, max(p.owner.grid.SelectedRow(), 0), p.selectDetailTab)
-	body := p.owner.bodyRect()
-	y := body.Y
-	if body.H > 1 {
-		y++
+func moduleDetailsFolders(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	l := loaderCtx{ctx: ctx, sc: sc}
+	var children []*explorerNode
+	if node.data.Type == NodeView {
+		children = append(children, l.node("Columns", NodeViewColumns, node.data.Schema, node.data.Name, node.data.DBName))
 	}
-	bar.SetBounds(body.X, y, body.W)
+	children = append(children, usedByFolder(l, node))
+	var rows [][]string
+	for _, child := range children {
+		rows = append(rows, []string{child.label})
+		*objs = append(*objs, child.data)
+	}
+	return []string{"Name"}, rows, nil
+}
+
+func (p *objectDetailPane) sourceTabs() bool {
+	return p.config.sqlText && len(p.config.tabs) > 0
+}
+
+func (p *objectDetailPane) detailTabsRect() core.Rect {
+	if p.definitionOnly() {
+		return core.Rect{}
+	}
+	if p.sourceTabs() {
+		tabs, _ := resultsPaneLayout(p.split.SecondRect(), true)
+		bar := resultsTabBar(nil, 0, tabs, nil)
+		if tabs.W <= bar.Inset+2 {
+			return core.Rect{}
+		}
+		return tabs
+	}
+	r := p.owner.bodyRect()
+	if r.H > 1 {
+		r.Y++
+	}
+	r.H = min(r.H, 1)
+	return r
+}
+
+func (p *objectDetailPane) detailTabBar() *controls.TabBar {
+	body := p.detailTabsRect()
+	var bar *controls.TabBar
+	if p.sourceTabs() {
+		bar = resultsTabBar(p.config.tabs, max(p.owner.grid.SelectedRow(), 0), body, p.selectDetailTab)
+	} else {
+		bar = panelTabBar(p.config.tabs, max(p.owner.grid.SelectedRow(), 0), p.selectDetailTab)
+		bar.SetBounds(body.X, body.Y, body.W)
+	}
 	if len(bar.Segments()) < len(bar.Labels) {
 		index := bar.Active
 		label := fmt.Sprintf("%d/%d %s", index+1, len(p.config.tabs), p.config.tabs[index])
@@ -46,6 +88,37 @@ func (p *objectDetailPane) detailTabInfo() string {
 
 func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
+	if p.sourceTabs() {
+		p.split.SetBounds(body.X, body.Y, body.W, body.H)
+		ratio := p.split.Ratio()
+		maxRatio := 1.0
+		minLowerH := 4
+		bar := resultsTabBar(nil, 0, body, nil)
+		if body.W > bar.Inset+2 {
+			minLowerH++
+		}
+		if body.W > 0 && body.H >= minLowerH+2 {
+			maxRatio = float64(body.H-minLowerH-1) / float64(body.H)
+		}
+		// Only a divider move that survives the minimum replaces the preference.
+		p.split.SetRatio(min(ratio, maxRatio))
+		accepted, position := p.split.Ratio(), p.split.SplitPos()
+		p.split.SetRatio(min(p.layoutRatio, maxRatio))
+		if p.preferredRatio == 0 {
+			p.preferredRatio = ratio
+		} else if p.split.SplitPos() != position {
+			p.preferredRatio = accepted
+		}
+		p.split.SetRatio(min(p.preferredRatio, maxRatio))
+		p.layoutRatio = p.split.Ratio()
+		top := p.split.FirstRect()
+		_, content := resultsPaneLayout(p.split.SecondRect(), p.detailTabsRect().H > 0)
+		p.propsRect = top
+		p.definition.SetBounds(top.X, top.Y, top.W, top.H)
+		p.child.SetBounds(content.X, content.Y, content.W, content.H)
+		p.focus()
+		return
+	}
 	p.propsRect = core.Rect{}
 	infoH := min(2, max(body.H-6, 0))
 	top := min(2+infoH, body.H)
@@ -84,6 +157,9 @@ func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
 }
 
 func (p *objectDetailPane) handleDetailTabKey(ev *tcell.EventKey) bool {
+	if p.sourceTabs() {
+		return handleResultsTabKey(ev, max(p.owner.grid.SelectedRow(), 0), len(p.config.tabs), p.selectDetailTab)
+	}
 	if ev.Modifiers()&tcell.ModCtrl != 0 && (ev.Key() == tcell.KeyPgUp || ev.Key() == tcell.KeyPgDn) {
 		delta := 1
 		if ev.Key() == tcell.KeyPgUp {

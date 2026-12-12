@@ -60,15 +60,8 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 	// Ctrl+PgUp/PgDn cycle the result tabs. Like Ctrl+Tab (app_events), the Ctrl
 	// modifier is reported only by terminals with a modern keyboard protocol;
 	// elsewhere they stay plain PgUp/PgDn and fall through to the editor.
-	if (p.result != nil || p.planView != nil) && ev.Modifiers()&tcell.ModCtrl != 0 {
-		switch ev.Key() {
-		case tcell.KeyPgUp:
-			p.setActiveTab(p.activeTab - 1)
-			return true
-		case tcell.KeyPgDn:
-			p.setActiveTab(p.activeTab + 1)
-			return true
-		}
+	if handleResultsTabKey(ev, p.activeTab, p.tabCount(), p.setActiveTab) {
+		return true
 	}
 	if !p.resultsFocused {
 		// A no-op dedent still belongs to the SQL editor, not the focus ring.

@@ -68,6 +68,11 @@ The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**. Tables, views, procedures and functions have a
 read-only **Used by** folder listing referencing objects.
+View, procedure and function Details show full-width SQL above lower results
+tabs: **Columns** and **Used by** for views, **Used by** for procedures and
+functions. **Ctrl+PgUp/PgDn** switches tabs. The lower **Properties** pane
+stays visible for views; procedures and functions initially show only SQL and
+add **Used by** when dependencies are found.
 
 ## Supported SQL Server versions
 

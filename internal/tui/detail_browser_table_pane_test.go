@@ -1435,8 +1435,8 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 			}, "Table/View Details")
 			a.setScreen(screen)
 			p := browser.objectPane
-			if p.selectorHidden {
-				t.Fatal("selector must retain access to Used by")
+			if p.selectorHidden != tc.view {
+				t.Fatal("only View should replace its selector with lower tabs")
 			}
 			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
 			selectorVisible := func() bool {
@@ -1559,23 +1559,23 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			browser.SetBounds(0, 0, 80, 2*h+1)
 			p.split.SetRatio(0.5)
 			p.layout(browser.bodyRect())
-			if browser.grid.Bounds().H != h || p.selectorHidden {
+			wantSourceH := h
+			if h == 4 {
+				wantSourceH = 2
+			}
+			if browser.grid.Bounds().H != 0 || !p.selectorHidden || p.propsRect.H != wantSourceH {
 				t.Fatalf("unexpected layout/focus: selector=%+v definition=%+v", browser.grid.Bounds(), p.propsRect)
 			}
-			data := browser.rowObjs[browser.grid.SelectedRow()]
-			folder := &explorerNode{label: "Columns", data: data}
-			a.explorer.SetChildren(node, []*explorerNode{folder})
-			browser.cache[folder] = &detailResult{cols: []string{"Name"}, rows: [][]string{{"ID"}}}
 			p.definitionFocused, p.childFocused = true, false
 			p.focus()
 			a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-			if h > 3 {
-				if a.explorer.Selected() != folder {
-					t.Fatal("visible selector did not retain Enter navigation")
+			if h == 4 {
+				if !p.child.grid.Focused() {
+					t.Fatal("minimum-height visible lower grid was skipped by Backtab")
 				}
-				return
+				a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
 			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 			if a.explorer.Selected() != node || browser.grid.Focused() || !p.definition.Focused() || !a.explorerHidden() {
 				t.Fatal("invisible selector accepted Backtab/Enter or changed Explorer visibility")
 			}
@@ -1591,12 +1591,12 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			}
 			browser.SetBounds(0, 0, 80, 35)
 			p.focus()
-			if !browser.grid.Focused() {
-				t.Fatal("restored selector did not regain focus")
+			if browser.grid.Focused() || !p.definition.Focused() {
+				t.Fatal("restored full-width definition did not regain focus")
 			}
-			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-			if a.explorer.Selected() != folder {
-				t.Fatal("restored selector did not regain Enter navigation")
+			a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			if !p.child.grid.Focused() || a.explorer.Selected() != node {
+				t.Fatal("restored lower table did not regain focus")
 			}
 		})
 	}
@@ -3024,7 +3024,7 @@ func TestTableSummaryCountsColumnsWithoutReloadingTheirMetadata(t *testing.T) {
 	}
 }
 
-func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
+func TestViewDetailsTabsUseFullWidthDefinition(t *testing.T) {
 	const body = "CREATE VIEW sales.vOrders AS SELECT 1 AS ID;"
 	columns := typedColumnResp()
 	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
@@ -3041,10 +3041,8 @@ func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "single-folder View")
 	pane := browser.objectPane
-	columnsOnly := []nodeData{browser.rowObjs[0]}
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, columnsOnly)
-	if len(browser.rowObjs) != 1 || browser.rowObjs[0].Type != NodeViewColumns {
-		t.Fatal("fixture must expose only the Columns folder")
+	if len(browser.rowObjs) != 2 || browser.rowObjs[0].Type != NodeViewColumns || browser.rowObjs[1].Type != NodeUsedBy {
+		t.Fatal("View must expose exactly Columns and Used by tabs")
 	}
 	if browser.grid.Bounds().W != 0 || pane.definition.Bounds() != pane.split.FirstRect() ||
 		pane.definition.Text() != body || len(pane.child.base.rows) != 2 {
@@ -3096,25 +3094,11 @@ func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
 	before := len(inst.Reads("sys.all_columns"))
 	browser.RefreshCurrent(a)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "single-folder refresh")
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, columnsOnly)
 	if pane.child != child || len(inst.Reads("sys.all_columns")) != before+1 || browser.grid.Bounds().W != 0 {
 		t.Fatal("hidden selector changed the existing child or refresh behavior")
 	}
-	col := browser.rowObjs[0]
-	trigger := col
-	trigger.Type = NodeTriggers
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}, {"Triggers"}}, []nodeData{col, trigger})
-	if browser.grid.Bounds().W != 14 || pane.definition.Bounds().W >= pane.split.FirstRect().W {
-		t.Fatal("selector did not return when another folder became available")
-	}
-	pane.gesture.Arm(tcell.NewEventMouse(6, 7, tcell.Button1, 0), objectSelector)
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, []nodeData{col})
-	if !browser.discardMouseGesture || browser.grid.Bounds().W != 0 {
-		t.Fatal("disappearing selector handed a held mouse gesture to the editor")
-	}
-	browser.HandleMouse(tcell.NewEventMouse(6, 7, tcell.ButtonNone, 0))
-	if _, held := pane.gesture.Owner(); held || browser.discardMouseGesture {
-		t.Fatal("release did not clear the disappearing selector gesture")
+	if pane.definition.Bounds().W != browser.bodyRect().W || pane.detailTabsRect().Y <= pane.definition.Bounds().Y {
+		t.Fatal("View tabs did not stay beneath the full-width definition")
 	}
 }
 
@@ -3137,16 +3121,11 @@ func TestTableDetailsKeepsSingleFolderSelector(t *testing.T) {
 func TestViewDetailsShowsDefinitionAndReturnedColumns(t *testing.T) {
 	const body = "CREATE VIEW sales.vOrders AS\n    SELECT PlacedAt, ContactPhone FROM sales.Orders;"
 	columns := typedColumnResp()
-	columns.match, columns.arg = "OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
-	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5),
+	columns.match, columns.arg = "c.object_id = OBJECT_ID(@p1)", "["+idxSchema+"].[vOrders]"
+	sc, inst := newGConn(t, moduleDetailsResponses(dbByNameResp(idxDatabase, 5),
 		moduleDefinitionResponse("["+idxSchema+"].[vOrders]", " \r\n\t"+body+"\r\n\t "),
-		idxViewResp(), idxListResp("CIX_vOrders", 1, indexFixture{typeDesc: "CLUSTERED", unique: true}),
-		idxColumnsResp([]driver.Value{int64(1), "PlacedAt", false, false}),
-		fabricStatisticResponse(false, false),
-		fakeResponse{match: "tr.parent_id = OBJECT_ID(@p1)", db: idxDatabase, cols: 5,
-			rows: [][]driver.Value{{"trg_view", "vOrders", idxSchema, false, jsonNames("INSERT")}}},
 		columns,
-	)
+	)...)
 	a := newTestApp()
 	browser := a.newDetailBrowser()
 	defer browser.Close()
@@ -3177,9 +3156,8 @@ func TestViewDetailsShowsDefinitionAndReturnedColumns(t *testing.T) {
 		t.Fatalf("definition = %q, want %q", pane.definition.Text(), body)
 	}
 	browser.SetActive(true)
-	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 	if !pane.definition.Focused() || browser.FocusedClipboardTarget() != pane.definition {
-		t.Fatal("Tab did not route focus and clipboard to the definition editor")
+		t.Fatal("initial focus and clipboard did not belong to definition editor")
 	}
 	pane.definition.SelectAll()
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", 0))
@@ -3199,22 +3177,23 @@ func TestViewDetailsShowsDefinitionAndReturnedColumns(t *testing.T) {
 		t.Fatal("View refresh lost its definition or duplicated metadata reads")
 	}
 	child := pane.child
-	for _, typ := range []NodeType{NodeViewColumns, NodeTriggers, NodeIndexes, NodeStatistics} {
+	standalone := a.newDetailBrowser()
+	defer standalone.Close()
+	for _, typ := range []NodeType{NodeViewColumns, NodeUsedBy} {
 		row := slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == typ })
 		if row < 0 {
 			t.Fatalf("View is missing folder %v", typ)
 		}
-		b := browser.grid.Bounds()
-		browser.HandleMouse(tcell.NewEventMouse(b.X+1, b.Y+row+2, tcell.Button1, 0))
-		browser.HandleMouse(tcell.NewEventMouse(b.X+1, b.Y+row+2, tcell.ButtonNone, 0))
+		pane.selectDetailTab(row)
 		drainUntil(t, a, func() bool {
 			return child.currentNode.data.Type == typ && child.run.Idle()
 		}, "selected View folder")
-		var objects []nodeData
-		cols, rows, err := fetchNodeDetails(t.Context(), sc, child.currentNode.snapshot(), &objects)
-		if err != nil || len(rows) == 0 || !slices.Equal(cols, child.base.cols) ||
-			!slices.EqualFunc(rows, child.base.rows, slices.Equal) {
-			t.Fatalf("embedded View folder %v differs from standalone Details: %v", typ, err)
+		standalone.ShowNodeDetails(a, child.currentNode)
+		drainUntil(t, a, standalone.run.Idle, "standalone View folder")
+		if (typ == NodeViewColumns && len(standalone.base.rows) == 0) ||
+			!slices.Equal(standalone.base.cols, child.base.cols) ||
+			!slices.EqualFunc(standalone.base.rows, child.base.rows, slices.Equal) {
+			t.Fatalf("embedded View folder %v differs from standalone Details", typ)
 		}
 		if pane.child != child || child.grid.OnParentClick != nil || pane.definition.Text() != body {
 			t.Fatal("View folder selection replaced the shared grid, added parent chrome or changed its definition")
@@ -3568,7 +3547,7 @@ func TestObjectDetailsFolderFailureClearsComposite(t *testing.T) {
 	}
 }
 
-func TestSingleFolderViewRefreshResetsParentCursor(t *testing.T) {
+func TestTabbedViewRefreshKeepsParentChromeHidden(t *testing.T) {
 	previous := *theme.Active()
 	defer theme.SetPalette(previous)
 	theme.SetPalette(theme.MCRetro)
@@ -3585,16 +3564,13 @@ func TestSingleFolderViewRefreshResetsParentCursor(t *testing.T) {
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "single-folder View")
 	child := browser.objectPane.child
-	col := browser.rowObjs[0]
-	trigger := col
-	trigger.Type = NodeTriggers
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}, {"Triggers"}}, []nodeData{col, trigger})
 	before := len(inst.Queries())
-	browser.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
-	if browser.grid.SelectedRow() != -1 {
-		t.Fatal("fixture did not select parent chrome")
+	browser.SetActive(true)
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	if browser.grid.Focused() || child.grid.OnParentClick != nil || browser.grid.Bounds().W != 0 {
+		t.Fatal("source or lower table exposed parent chrome")
 	}
-	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, []nodeData{col})
+	browser.showRows(browser.base.cols, browser.base.rows, browser.base.objs)
 	if browser.grid.SelectedRow() != 0 || child.currentNode.data.Type != NodeViewColumns ||
 		browser.grid.Bounds().W != 0 || len(inst.Queries()) != before {
 		t.Fatal("hidden selector retained parent cursor or reloaded the existing child")

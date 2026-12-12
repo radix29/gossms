@@ -368,7 +368,7 @@ func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool) {
 			return
 		}
 		switch n.data.Type {
-		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers, NodeQueryInsights:
+		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers, NodeQueryInsights, NodeUsedBy:
 			if match(n) {
 				n.detailsStale = true
 				return
@@ -437,6 +437,10 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 	n.load.Abandon()
 	oe.tree.Reload(n)
 	oe.app.detailBrowser.Invalidate(oe.app, n)
+	if n.data.Type == NodeUsedBy {
+		// The tree reload already replaces this exact dependency snapshot.
+		n.detailsStale = false
+	}
 }
 
 // SetChildren installs the loaded children for a node, from the background-load

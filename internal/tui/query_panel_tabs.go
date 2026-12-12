@@ -90,9 +90,7 @@ func (p *QueryPanel) planTabActive() bool {
 // built fresh each call so the labels and active tab are never stale; draw and
 // hit-test share it, so hits line up with what's on screen.
 func (p *QueryPanel) tabBar() *controls.TabBar {
-	b := &controls.TabBar{Labels: p.resultTabs(), Active: p.activeTab, Inset: 1, OnSelect: p.setActiveTab}
-	b.SetBounds(p.tabRect.X, p.tabRect.Y, p.tabRect.W)
-	return b
+	return resultsTabBar(p.resultTabs(), p.activeTab, p.tabRect, p.setActiveTab)
 }
 
 // drawTabBar renders the result-set/Messages tabs, styled like the

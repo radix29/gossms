@@ -424,13 +424,9 @@ func (p *QueryPanel) layoutChildren() {
 	// Once a result or plan exists, the first row of the results area is its tab bar.
 	// results, messages, resultsText and planView share the rect below it; only one
 	// is drawn or routed to at a time.
-	respY, respH := bottom.Y, bottom.H
-	if (p.result != nil || p.planView != nil) && bottom.H > 1 {
-		p.tabRect = core.Rect{X: bottom.X, Y: bottom.Y, W: bottom.W, H: 1}
-		respY, respH = bottom.Y+1, bottom.H-1
-	} else {
-		p.tabRect = core.Rect{}
-	}
+	var content core.Rect
+	p.tabRect, content = resultsPaneLayout(bottom, p.result != nil || p.planView != nil)
+	respY, respH := content.Y, content.H
 	// DataGrid draws its own status bar on the last row of its rect; the other three
 	// don't, so they get one row less and drawResultsStatus paints the same line into
 	// the gap. Sized here rather than per tab, so switching tabs needs no relayout.
