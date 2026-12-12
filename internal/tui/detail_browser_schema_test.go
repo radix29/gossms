@@ -259,6 +259,85 @@ func TestSchemaDetailsPermissionFailureKeepsProperties(t *testing.T) {
 	}
 }
 
+func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
+	for _, grantor := range []string{"dbo", "schema_owner"} {
+		for _, change := range []string{"unchanged", "reordered", "state changed"} {
+			for _, sorted := range []bool{false, true} {
+				name := grantor + "/" + change
+				if sorted {
+					name += "/sorted"
+				}
+				t.Run(name, func(t *testing.T) {
+					responses := schemaDetailResponses()
+					rows := [][]driver.Value{
+						{"report_reader", "DATABASE_ROLE", "dbo", "SELECT", "GRANT"},
+						{"report_reader", "DATABASE_ROLE", "dbo", "UPDATE", "GRANT"},
+						{"report_reader", "DATABASE_ROLE", "schema_owner", "UPDATE", "GRANT"},
+					}
+					responses[len(responses)-1].rows = rows
+					sc, inst := newGConn(t, responses...)
+					a := newTestApp()
+					browser := a.newDetailBrowser()
+					t.Cleanup(browser.Close)
+					browser.SetBounds(0, 0, 100, 35)
+					browser.SetActive(true)
+					node := &explorerNode{label: "sales", data: nodeData{
+						Type: NodeSchema, DBName: "appdb", Schema: "sales", Name: "sales", conn: sc,
+					}}
+					browser.ShowNodeDetails(a, node)
+					drainUntil(t, a, func() bool {
+						return browser.run.Idle() && browser.objectPane.child.run.Idle()
+					}, "schema details")
+					pane := browser.objectPane
+					browser.grid.SetSelectedRow(4)
+					pane.selectFolder()
+					child := pane.child
+					drainUntil(t, a, child.run.Idle, "schema permissions")
+					if sorted {
+						child.sortByColumn(4)
+						child.sortByColumn(4)
+					}
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+					index := slices.IndexFunc(child.perm, func(row int) bool {
+						return child.base.rows[row][2] == "UPDATE" && child.base.rows[row][4] == grantor
+					})
+					if index < 0 {
+						t.Fatal("fixture is missing the selected permission")
+					}
+					child.grid.SetSelectedRow(index)
+					want := slices.Clone(child.grid.Row(index))
+					switch change {
+					case "reordered":
+						slices.Reverse(rows)
+					case "state changed":
+						for _, row := range rows {
+							if row[2] == grantor && row[3] == "UPDATE" {
+								row[4] = "DENY"
+							}
+						}
+						want[3] = "DENY"
+					}
+					inst.Rescript(responses)
+					before := len(inst.Reads("dp.class_desc = 'SCHEMA'"))
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+					drainUntil(t, a, func() bool {
+						return browser.run.Idle() && child.run.Idle()
+					}, "schema permissions refresh")
+					if len(inst.Reads("dp.class_desc = 'SCHEMA'")) != before+1 {
+						t.Fatal("F5 did not refetch schema permissions")
+					}
+					if got := child.grid.Row(child.grid.SelectedRow()); !slices.Equal(got, want) {
+						t.Fatalf("refresh selected %v, want %v", got, want)
+					}
+					if len(child.selectedRowObjects()) != 0 {
+						t.Fatal("permission identity exposed actionable object rows")
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestSchemaDetailsObjectRefreshInvalidatesCombinedLists(t *testing.T) {
 	for _, source := range []struct {
 		typ, category NodeType

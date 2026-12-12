@@ -3,6 +3,18 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Details and Activity Monitor: align inactive tab styling
+
+User and Role Details share Fabric Activity Monitor's `panelTabBar` styling
+(`ChartSectionText` on `ChartSectionBg`). Native Activity Monitor overrides
+the inactive foreground with `palette.Text`, so the chrome differs in palettes
+such as Default and Light. All three views should eventually use the same
+`panelTabBar` styling without a native-only foreground override, preserving
+the shared section background and active-tab styling. Extend
+`TestPrincipalDetailsTabsShareMonitorChrome` to cover native monitor tabs as
+well as Fabric; it currently checks only Fabric. No runtime styling change
+was made in this documentation update.
+
 ## Object Explorer Details: remaining SDK/editor contracts
 
 The app-only Details fixes leave B02 (lossless partial SQL

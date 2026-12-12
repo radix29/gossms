@@ -10,16 +10,17 @@ import (
 )
 
 func (p *objectDetailPane) detailTabBar() *controls.TabBar {
-	bar := &controls.TabBar{
-		Labels: p.config.tabs, Active: max(p.owner.grid.SelectedRow(), 0),
-		OnSelect: p.selectDetailTab,
-	}
+	bar := panelTabBar(p.config.tabs, max(p.owner.grid.SelectedRow(), 0), p.selectDetailTab)
 	body := p.owner.bodyRect()
-	bar.SetBounds(body.X, body.Y, body.W)
+	y := body.Y
+	if body.H > 1 {
+		y++
+	}
+	bar.SetBounds(body.X, y, body.W)
 	if len(bar.Segments()) < len(bar.Labels) {
 		index := bar.Active
 		label := fmt.Sprintf("%d/%d %s", index+1, len(p.config.tabs), p.config.tabs[index])
-		bar.Labels = []string{core.Truncate(label, max(body.W-2, 0))}
+		bar.Labels = []string{core.Truncate(label, max(body.W-bar.Inset-2, 0))}
 		bar.Active = 0
 		bar.OnSelect = nil
 	}
@@ -45,8 +46,8 @@ func (p *objectDetailPane) detailTabInfo() string {
 func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
 	p.propsRect = core.Rect{}
-	infoH := min(len(core.WrapText(p.detailTabInfo(), max(body.W, 1))), max(body.H-5, 0))
-	top := min(1+infoH, body.H)
+	infoH := min(len(core.WrapText(p.detailTabInfo(), max(body.W, 1))), max(body.H-6, 0))
+	top := min(2+infoH, body.H)
 	p.child.SetBounds(body.X, body.Y+top, body.W, max(body.H-top, 0))
 	p.focus()
 }
@@ -54,10 +55,14 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
 	body := p.owner.bodyRect()
 	core.FillRect(s, body, ' ', theme.StyleGridRow())
-	p.detailTabBar().Draw(s)
+	bar := p.detailTabBar()
+	if body.H > 1 {
+		core.FillRect(s, core.Rect{X: body.X, Y: body.Y, W: body.W, H: 1}, ' ', bar.BarStyle)
+	}
+	bar.Draw(s)
 	lines := core.WrapText(p.detailTabInfo(), max(body.W, 1))
-	for i := 0; i < min(len(lines), max(body.H-5, 0)); i++ {
-		core.DrawTextClipped(s, body.X, body.Y+1+i, body.W, theme.StyleMenuDim(), lines[i])
+	for i := 0; i < min(len(lines), max(body.H-6, 0)); i++ {
+		core.DrawTextClipped(s, body.X, body.Y+2+i, body.W, theme.StyleMenuDim(), lines[i])
 	}
 	p.child.DrawContent(s)
 }
