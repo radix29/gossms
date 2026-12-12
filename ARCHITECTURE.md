@@ -460,6 +460,7 @@ gossms/
 │       ├── detail_browser_server.go     # Server node: version/edition/paths/CPU/memory, then NUMA + disk volumes
 │       ├── detail_browser_databases.go  # Databases folder: name/state/recovery, then per-database size backfill
 │       ├── detail_browser_logins.go     # Logins folder
+│       ├── detail_browser_login.go      # Login Details: shared User/Role tabs, identity, direct server roles, SID-based mappings, explicit server permissions and SQL-login status
 │       ├── detail_browser_tables.go     # Tables folder count/space backfill; Columns, Keys, Constraints, Indexes and Triggers metadata
 │       ├── detail_browser_object_pane.go # Configurable object selector, summary or read-only SQL editor, and embedded Details
 │       ├── detail_browser_user.go       # Read-only user identity, direct roles/permissions and schema/role ownership from existing gosmo APIs

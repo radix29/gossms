@@ -611,22 +611,28 @@ func (d *PropDialog) saved() {
 // the node it opened over, its parent folder (whose list may carry the edited
 // columns) and its cached children (the edited object, when opened from a row of
 // the folder's list). Database-scoped saves can also change users' and roles'
-// direct permissions. The one on screen refetches.
+// direct permissions and login mappings; server-scoped saves can change Login
+// Details. The one on screen refetches.
 func (d *PropDialog) staleDetails() {
 	node := d.detailNode
-	if node == nil && (d.sc == nil || d.database == "") {
+	if node == nil && d.sc == nil {
 		return
 	}
 	var related func(nodeData) bool
+	var principal func(nodeData) bool
 	if node != nil {
 		related = tableChildDetailDependents(node.data, false)
+		principal = principalDetailDependents(node.data)
 	}
 	d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
-		return d.sc != nil && d.database != "" && (n.data.Type == NodeUserPermissions || n.data.Type == NodeRolePermissions) &&
-			n.data.DBName == d.database && resolveConn(n) == d.sc ||
+		return d.sc != nil && resolveConn(n) == d.sc &&
+			(d.database != "" && (n.data.Type == NodeLoginUserMapping ||
+				n.data.DBName == d.database && (n.data.Type == NodeUserPermissions || n.data.Type == NodeRolePermissions)) ||
+				d.database == "" && isLoginDetailType(n.data.Type)) ||
 			node != nil && (n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
 				resolveConn(n) == resolveConn(node) &&
-					(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data)))
+					(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data) ||
+						principal != nil && isLoginDetailType(n.data.Type) && principal(n.data)))
 	})
 }
 

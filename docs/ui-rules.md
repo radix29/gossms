@@ -17,12 +17,22 @@ which owns them; the entries here say how goSSMS applies them.
   never a repeated scope label or a deletable object identity.
   Tabs own their entire mouse gesture. Ctrl+PgUp/PgDn also reaches tabs in
   narrow panes, where the strip shows the active tab's number and name.
-  User and Role Details share Fabric Activity Monitor's palette-aware tab chrome;
+  User, Role and Login Details share Fabric Activity Monitor's palette-aware tab chrome;
   inactive tabs and the empty row above them use the same section background.
   Scope summaries occupy two rows, clipped with an ellipsis in narrow panes,
   so metadata starts at the same height on every tab. Full scope and keyboard
   guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs, while
   Ctrl+Shift+Left/Right changes panels.
+- **Login Details reuses the User/Role tab host and grid.** General, Server
+  Roles, User Mapping, Permissions and Status are read-only; Properties still
+  targets the owning login. Membership is direct, with implicit public; mappings
+  are SID-based and may skip inaccessible/offline databases. Missing mapping
+  rows do not prove absence or effective access. Permissions contain only
+  explicit SERVER entries, not login/endpoint securables or inherited/fixed-role
+  rights. Password status is N/A for non-SQL logins; last visible login is not
+  login history. Keep good rows when related reads fail, mark them unavailable
+  and do not cache partial failures. Reload keys are permission/grantor and
+  database/user, not mutable state, schema or role lists.
 - **Reports share fixed footer actions.** Every report in the right pane uses
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,

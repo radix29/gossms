@@ -187,6 +187,8 @@ func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) 
 			}
 		case NodeUserOwnership, NodeRoleOwnership:
 			fields = 2 // Kind and name, not the current owner.
+		case NodeLoginPermissions, NodeLoginUserMapping:
+			fields = 2 // Permission/grantor or database/user; values may change.
 		}
 		if fields > 0 && len(rows[i]) >= fields {
 			return detailRowID{text: fmt.Sprintf("%q", rows[i][:fields])}

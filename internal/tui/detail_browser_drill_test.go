@@ -1167,6 +1167,8 @@ func TestDetailsParentFocusWithholdsObjectAndClipboardTargets(t *testing.T) {
 func parentRouterTree(t *testing.T) *selectionTree {
 	t.Helper()
 	st := newSelectionTree(t)
+	// Exercise a plain leaf; Login now owns a tabbed Details pane.
+	st.alice.data.Type = NodeCredential
 	a := st.a
 	a.setScreen(tuikittest.NewScreen(100, 30))
 	a.menuBar = controls.NewMenuBar()
@@ -1304,6 +1306,7 @@ func TestDetailsParentRowSelectsParentAndStopsAtServer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
 			st := newSelectionTree(t)
+			st.alice.data.Type = NodeCredential
 			a := st.a
 			a.detailBrowser = a.newDetailBrowser()
 			pane := a.detailBrowser
@@ -1481,6 +1484,7 @@ func TestDetailsParentKeyboardFollowsSettingAndStopsAtServer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
 			st := newSelectionTree(t)
+			st.alice.data.Type = NodeCredential
 			a := st.a
 			a.detailBrowser = a.newDetailBrowser()
 			pane := a.detailBrowser

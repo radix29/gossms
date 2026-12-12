@@ -28,14 +28,18 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 	case NodeDatabase:
 		// dbo's SID and login follow database ownership.
 		return func(n nodeData) bool {
-			return n.DBName == source.DBName && n.Type == NodeUser && n.Name == "dbo"
+			return n.Type == NodeLoginUserMapping || n.DBName == source.DBName && n.Type == NodeUser && n.Name == "dbo"
 		}
 	case NodeLogin, NodeLogins:
 		return func(n nodeData) bool {
-			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers ||
+			return isLoginDetailType(n.Type) || n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers ||
 				n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership ||
 				n.Type == NodeDatabaseRole || n.Type == NodeRoleMembers || n.Type == NodeRoleMembership ||
 				n.Type == NodeRolePermissions || n.Type == NodeRoleOwnership
+		}
+	case NodeServer, NodeServerRole, NodeServerRoles:
+		return func(n nodeData) bool {
+			return n.Type == NodeLoginServerRoles || n.Type == NodeLoginPermissions || n.Type == NodeLoginStatus
 		}
 	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
 		folders = folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas, NodeSchema, NodeSchemaPermissions)
@@ -47,7 +51,7 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 		return nil
 	}
 	return func(n nodeData) bool {
-		return folders(n) || n.DBName == source.DBName &&
+		return n.Type == NodeLoginUserMapping || folders(n) || n.DBName == source.DBName &&
 			(n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership ||
 				n.Type == NodeDatabaseRole || n.Type == NodeRoleMembers || n.Type == NodeRoleMembership ||
 				n.Type == NodeRolePermissions || n.Type == NodeRoleOwnership)
