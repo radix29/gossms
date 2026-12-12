@@ -249,6 +249,60 @@ func TestUsedByExplorerRefreshReusesFreshTree(t *testing.T) {
 	}
 }
 
+func TestUsedByDrillRetriesFailedExplorerRefresh(t *testing.T) {
+	const dependencyQuery = "sys.dm_sql_referencing_entities"
+	const definition = "CREATE VIEW sales.report AS SELECT 1;"
+	responses := []fakeResponse{
+		dbByNameResp(idxDatabase, 5),
+		{match: dependencyQuery, cols: 5,
+			rows: [][]driver.Value{{"sales", "report", "VIEW", false, false}}},
+		{match: "FROM   sys.all_objects o", arg: "report", cols: 10,
+			rows: [][]driver.Value{{int64(1), "sales", "report", "V", "VIEW", "", "",
+				treeFamilyCreated, treeFamilyCreated, false}}},
+		moduleDefinitionResponse("[sales].[report]", definition),
+	}
+	sc, inst := newGConn(t, responses...)
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	root := a.explorer.AddRoot("test", sc)
+	root.Expanded = true
+	folder := &explorerNode{label: "Used by", Expanded: true, data: nodeData{
+		Type: NodeUsedBy, DBName: idxDatabase, Schema: "sales", Name: "Example", conn: sc,
+	}}
+	a.explorer.SetChildren(root, []*explorerNode{folder})
+	a.explorer.SetChildren(folder, a.fetchChildren(t.Context(), folder))
+	a.explorer.tree.Select(folder)
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	t.Cleanup(browser.Close)
+	browser.SetBounds(0, 0, 110, 35)
+	browser.SetActive(true)
+	failed := slices.Clone(responses)
+	failed[1].err = errors.New("tree dependencies temporarily unavailable")
+	inst.Rescript(failed)
+	a.explorer.RefreshSelected()
+	drainUntil(t, a, func() bool {
+		return folder.Loaded && len(folder.Children) == 1 && folder.Children[0].data.Type == NodeError
+	}, "failed Used by Explorer refresh")
+	inst.Rescript(responses)
+	browser.ShowNodeDetails(a, folder)
+	drainUntil(t, a, browser.run.Idle, "recovered Used by Details")
+	if len(browser.base.rows) != 1 || browser.base.rows[0][0] != "sales.report" {
+		t.Fatal("Details did not recover its visible reference")
+	}
+	reads := len(inst.Reads(dependencyQuery))
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	drainUntil(t, a, func() bool {
+		return folder.load.Idle() && browser.run.Idle() && a.explorer.drill == nil
+	}, "retry and open the visible reference")
+	selected := a.explorer.Selected()
+	if selected == nil || selected.data.Type != NodeUsedByObject || selected.Parent != folder ||
+		browser.objectPane == nil || browser.objectPane.definition.Text() != definition ||
+		len(inst.Reads(dependencyQuery)) != reads+1 {
+		t.Fatal("Enter did not retry the failed tree exactly once and open the visible reference")
+	}
+}
+
 func TestUsedByDetailsShowsObjectMetadata(t *testing.T) {
 	for _, fabric := range []bool{false, true} {
 		t.Run(map[bool]string{false: "SQL Server", true: "Fabric"}[fabric], func(t *testing.T) {

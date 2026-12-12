@@ -1560,7 +1560,10 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			p.split.SetRatio(0.5)
 			p.layout(browser.bodyRect())
 			wantSourceH := h
-			if h == 4 {
+			switch h {
+			case 3:
+				wantSourceH = 1
+			case 4:
 				wantSourceH = 2
 			}
 			if browser.grid.Bounds().H != 0 || !p.selectorHidden || p.propsRect.H != wantSourceH {
@@ -1569,7 +1572,7 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			p.definitionFocused, p.childFocused = true, false
 			p.focus()
 			a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-			if h == 4 {
+			if h >= 3 {
 				if !p.child.grid.Focused() {
 					t.Fatal("minimum-height visible lower grid was skipped by Backtab")
 				}

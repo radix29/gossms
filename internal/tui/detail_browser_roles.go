@@ -31,18 +31,18 @@ func roleDetailsInfo(node *explorerNode, tab int) string {
 	var info string
 	switch tab {
 	case 1:
-		info = "Direct users, groups and roles; no nested membership or group expansion.\nCatalog visibility applies."
+		info = "Direct users, groups and roles only; no nested or group expansion.\nMembership shows visible catalog entries, not effective access."
 		if node.data.Name == publicRoleName {
-			info = "All database users belong to public implicitly.\nVisible users only; not an explicit membership list."
+			info = "All database users belong to public implicitly, including new users.\nVisible users only; this is not an explicit membership list."
 		}
 	case 2:
 		info = "Roles this role directly belongs to; no nested membership expansion.\nNot members of this role. Catalog visibility applies."
 	case 3:
-		info = "Explicit permissions: database, schema, supported objects, types, certificates and columns.\nFixed-role built-in rights are not listed; no inherited rights. Catalog visibility applies."
+		info = "Explicit database/schema/object/type/certificate/column permissions.\nExcludes fixed-role and inherited rights. Catalog visibility applies."
 	case 4:
 		info = "Owned schemas and database roles only; not a full object inventory.\nOwnership is not membership or a grant. Catalog visibility applies."
 	default:
-		info = "SQL role identity; owner and members are separate.\nCatalog visibility applies."
+		info = "SQL database role identity; ownership and membership are separate.\nUse Properties to make changes. Catalog visibility applies."
 	}
 	return info
 }

@@ -117,7 +117,7 @@ func TestRoleDetailsPublicAndFixedRoles(t *testing.T) {
 	}) {
 		t.Fatalf("fixed role identity lost: %+v", fixed)
 	}
-	if !strings.Contains(roleDetailsInfo(node, 3), "Fixed-role built-in rights are not listed") {
+	if !strings.Contains(roleDetailsInfo(node, 3), "Excludes fixed-role and inherited rights") {
 		t.Fatal("empty explicit permissions could be mistaken for no built-in rights")
 	}
 }
@@ -302,7 +302,7 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
 				theme.SetPalette(palette)
 				for _, width := range []int{25, 110} {
-					for _, height := range []int{2, 3, 7, 28} {
+					for _, height := range []int{2, 3, 7, 9, 10, 28} {
 						browser.SetBounds(3, 2, width, height)
 						p := browser.objectPane
 						body := browser.bodyRect()
@@ -325,6 +325,13 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 							_, got, _ := c.Get(segments[0].X, wantTabY)
 							if got != want {
 								t.Fatalf("%dx%d tab %d: style %v, want monitor style %v", width, height, i, got, want)
+							}
+						}
+						for i := range min(2, max(body.H-6, 0)) {
+							for x := body.X; x < body.Right(); x++ {
+								if _, style, _ := c.Get(x, body.Y+2+i); style != theme.StyleMenuDim() {
+									t.Fatalf("%dx%d: summary background does not span row %d at column %d", width, height, i+1, x)
+								}
 							}
 						}
 						if body.H > 1 {
@@ -376,7 +383,10 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					p.selectDetailTab(tab)
 					drainUntil(t, a, p.child.run.Idle, name)
-					for _, width := range []int{110, 25} {
+					if n := core.DisplayWidth(strings.ReplaceAll(p.detailTabInfo(), "\n", " ")); n < 110 || n > 140 {
+						t.Fatalf("summary length %d is outside 125 +/-15 characters", n)
+					}
+					for _, width := range []int{110, 70, 25} {
 						browser.SetBounds(0, 0, width, 28)
 						body := browser.bodyRect()
 						if p.child.rect.Y != body.Y+4 || p.child.rect.Bottom() != body.Bottom() {
@@ -385,7 +395,7 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 						}
 						c := core.NewBuffer(width, 28)
 						p.draw(c)
-						if width == 110 {
+						if width != 25 {
 							lines := strings.Split(p.detailTabInfo(), "\n")
 							if len(lines) != 2 {
 								t.Fatal("a full-width summary must contain two concise lines")
@@ -404,7 +414,50 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 					}
 				})
 			}
+			p.properties = [][]string{{"Status", "Loading..."}}
+			browser.SetBounds(0, 0, 110, 28)
+			body := browser.bodyRect()
+			c := core.NewBuffer(110, 28)
+			p.draw(c)
+			for x := body.X; x < body.Right(); x++ {
+				text, style, _ := c.Get(x, body.Y+3)
+				if text != " " || style != theme.StyleMenuDim() {
+					t.Fatalf("blank second summary row is not filled at column %d", x)
+				}
+			}
 		})
+	}
+}
+
+func TestPrincipalDetailsSummaryTruncatesOnResize(t *testing.T) {
+	_, browser := newRoleDetailsBrowser(t)
+	p := browser.objectPane
+	p.config.tabInfo = func(*explorerNode, int) string {
+		return "Alpha beta gamma delta.\nWide \u754c text stays intact."
+	}
+	for _, tc := range []struct {
+		width, height int
+		want          []string
+	}{
+		{40, 28, []string{"Alpha beta gamma delta.", "Wide \u754c text stays intact."}},
+		{12, 28, []string{"Alpha beta", "gamma delta\u2026"}},
+		{12, 8, []string{"Alpha beta \u2026"}},
+		{12, 7, nil},
+		{40, 28, []string{"Alpha beta gamma delta.", "Wide \u754c text stays intact."}},
+	} {
+		browser.SetBounds(3, 2, tc.width, tc.height)
+		body := browser.bodyRect()
+		if p.child.rect.Y != body.Y+2+len(tc.want) {
+			t.Fatalf("%dx%d: metadata overlaps or leaves unused summary rows", tc.width, tc.height)
+		}
+		c := core.NewBuffer(tc.width+6, tc.height+4)
+		p.draw(c)
+		for i, want := range tc.want {
+			got := strings.TrimRight(c.Text(body.X, body.Y+2+i, body.W), " ")
+			if got != want {
+				t.Fatalf("%dx%d row %d: got %q, want %q", tc.width, tc.height, i+1, got, want)
+			}
+		}
 	}
 }
 

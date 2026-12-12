@@ -20,10 +20,13 @@ which owns them; the entries here say how goSSMS applies them.
   User, Login, Database Role and Server Role Details share Fabric Activity
   Monitor's palette-aware tab chrome;
   inactive tabs and the empty row above them use the same section background.
-  Scope summaries occupy two rows, clipped with an ellipsis in narrow panes,
-  so metadata starts at the same height on every tab. Full scope and keyboard
-  guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs, while
-  Ctrl+Shift+Left/Right changes panels.
+  Scope summaries use two concise authored lines, 125 +/-15 characters total.
+  Use `core.WrapParagraphsLimit` with the available width and row count to
+  reflow narrow panes and mark omitted text with an ellipsis. Both rows share
+  the explanation background across the full pane width, including blank
+  space, so metadata starts at the same height on every tab. Full scope and
+  keyboard guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs,
+  while Ctrl+Shift+Left/Right changes panels.
 - **Login Details reuses the User/Role tab host and grid.** General, Server
   Roles, User Mapping, Permissions and Status are read-only; Properties still
   targets the owning login. Membership is direct, with implicit public; mappings
@@ -559,14 +562,18 @@ which owns them; the entries here say how goSSMS applies them.
   browser, loaders, refresh and cache behavior; Table/User/Role layouts stay separate.
   Keyboard shrinking keeps a focused lower grid's data row visible so the reverse
   shortcut can grow it again; source-focused Ctrl+arrows still belong to the editor.
-  Terminal shrinking keeps that minimum when it fits, even if the old split hid
-  the strip; growing restores the preferred split rather than the temporary clamp.
+  Terminal shrinking keeps one SQL row and that grid minimum when both fit, even
+  if the old split hid the strip; growing restores the preferred split rather
+  than the temporary clamp. Accepted divider moves save the same cell-centered
+  preference regardless of intermediate mouse events.
   Hiding the strip removes only its row, not the grid's minimum.
-  A strip too narrow to show a label reserves no row and cannot consume source
-  paging; growing the pane restores its tabs.
+  A strip too narrow to show a label or too short to fit above a usable grid
+  reserves no row and cannot consume source paging; growing the pane restores
+  its tabs.
   For Used by, Explorer refresh invalidates Details without re-staling the exact
-  tree folder it just reloaded; Details-only refresh still stales it for the next
-  drill. Other folders retain their existing invalidation and failed-read retry.
+  tree folder it just reloaded successfully. A failed tree read remains stale
+  so a recovered Details row can retry it; Details-only refresh still stales it
+  for the next drill. Other folders retain their existing invalidation and retry.
 - **The footer is ten fixed buttons, Midnight Commander's function-key bar.**
   Help is always 1 and Quit always 10; the focused pane's actions fill the slots
   between, the rest drawn as blank buttons that do nothing. The slots share the

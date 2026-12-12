@@ -381,6 +381,50 @@ func TestModuleDetailsTerminalResizeKeepsResultsKeyboardReachable(t *testing.T) 
 					}
 				}
 			})
+			t.Run("small preferred source stays reachable", func(t *testing.T) {
+				screen.SetSize(80, 30)
+				a.handleEvent(tcell.NewEventResize(80, 30))
+				pane.split.SetRatio(0.5)
+				pane.layout(browser.bodyRect())
+				for range 20 {
+					a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+				}
+				if pane.definition.Bounds().H != 2 {
+					t.Fatal("fixture did not reduce the preferred source to two rows")
+				}
+				a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+				for _, height := range []int{13, 12} {
+					screen.SetSize(80, height)
+					a.handleEvent(tcell.NewEventResize(80, height))
+					source := pane.definition.Bounds()
+					if source.H < 1 || pane.child.grid.Bounds().H < 4 || !pane.definition.Focused() {
+						t.Fatalf("%d-row terminal hid the preferred small source: source=%+v, grid=%+v, focused=%v",
+							height, source, pane.child.grid.Bounds(), pane.definition.Focused())
+					}
+					buffer := core.NewBuffer(80, height)
+					browser.Draw(buffer)
+					if !strings.Contains(buffer.Text(source.X, source.Y, source.W), "module source") {
+						t.Fatal("the remaining source row did not render the SQL")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+					if !pane.child.grid.Focused() {
+						t.Fatal("Tab did not reach Properties beside the small source")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+					if pane.definition.Bounds().H != 1 || !pane.child.grid.Focused() {
+						t.Fatal("a blocked upward divider move hid the source or lost Properties focus")
+					}
+					a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+					if !pane.definition.Focused() {
+						t.Fatal("Shift+Tab did not return to the small source")
+					}
+				}
+				screen.SetSize(80, 30)
+				a.handleEvent(tcell.NewEventResize(80, 30))
+				if pane.definition.Bounds().H != 2 {
+					t.Fatal("a blocked upward divider move replaced the preferred source split")
+				}
+			})
 			t.Run("divider motion preserves the intended split", func(t *testing.T) {
 				resize := func(height int) {
 					screen.SetSize(80, height)
@@ -455,6 +499,74 @@ func TestModuleDetailsTerminalResizeKeepsResultsKeyboardReachable(t *testing.T) 
 					})
 				}
 			})
+			t.Run("dragging into the source minimum stores the accepted split", func(t *testing.T) {
+				for _, intermediate := range []bool{true, false} {
+					t.Run(map[bool]string{true: "intermediate motion", false: "coalesced motion"}[intermediate], func(t *testing.T) {
+						resize := func(height int) {
+							screen.SetSize(80, height)
+							a.handleEvent(tcell.NewEventResize(80, height))
+						}
+						resize(14)
+						pane.split.SetRatio(0.25)
+						pane.layout(browser.bodyRect())
+						if pane.definition.Bounds().H != 2 {
+							t.Fatal("fixture divider did not start above the source minimum")
+						}
+						x, y := browser.bodyRect().X+5, pane.split.SplitPos()
+						a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+						if intermediate {
+							a.handleEvent(tcell.NewEventMouse(x, y-1, tcell.Button1, 0))
+						}
+						a.handleEvent(tcell.NewEventMouse(x, y-2, tcell.Button1, 0))
+						a.handleEvent(tcell.NewEventMouse(x, y-2, tcell.ButtonNone, 0))
+						if pane.definition.Bounds().H != 1 || pane.child.grid.Bounds().H < 4 {
+							t.Fatal("drag did not retain both visible pane minimums")
+						}
+						resize(30)
+						if got := pane.definition.Bounds().H; got != 4 {
+							t.Fatalf("event delivery changed the accepted source minimum: source height %d, want 4", got)
+						}
+					})
+				}
+			})
+			t.Run("dragging into native limits stores the accepted cell", func(t *testing.T) {
+				for _, tc := range []struct {
+					name                                    string
+					height, grownHeight, stop, target, want int
+				}{
+					{"lower", 26, 46, 2, 1, 5},
+					{"upper", 90, 146, 75, 76, 125},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						for _, intermediate := range []bool{true, false} {
+							t.Run(map[bool]string{true: "intermediate motion", false: "coalesced motion"}[intermediate], func(t *testing.T) {
+								resize := func(height int) {
+									screen.SetSize(80, height)
+									a.handleEvent(tcell.NewEventResize(80, height))
+								}
+								resize(tc.height)
+								pane.split.SetRatio(0.5)
+								pane.layout(browser.bodyRect())
+								x, y := browser.bodyRect().X+5, pane.split.SplitPos()
+								origin := browser.bodyRect().Y
+								a.handleEvent(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+								if intermediate {
+									a.handleEvent(tcell.NewEventMouse(x, origin+tc.stop, tcell.Button1, 0))
+								}
+								a.handleEvent(tcell.NewEventMouse(x, origin+tc.target, tcell.Button1, 0))
+								a.handleEvent(tcell.NewEventMouse(x, origin+tc.target, tcell.ButtonNone, 0))
+								if pane.definition.Bounds().H != tc.stop || pane.child.grid.Bounds().H < 4 {
+									t.Fatal("drag did not stop at the expected native limit with a usable grid")
+								}
+								resize(tc.grownHeight)
+								if got := pane.definition.Bounds().H; got != tc.want {
+									t.Fatalf("event delivery changed the accepted %s limit: source height %d, want %d", tc.name, got, tc.want)
+								}
+							})
+						}
+					})
+				}
+			})
 			t.Run("hiding the strip preserves reachable grid rows", func(t *testing.T) {
 				a.explorerSplit.SetRatio(0.8)
 				for _, width := range []int{25, 20} {
@@ -497,6 +609,77 @@ func TestModuleDetailsTerminalResizeKeepsResultsKeyboardReachable(t *testing.T) 
 					})
 				}
 			})
+		})
+	}
+}
+
+func TestModuleDetailsTinyHeightKeepsDependencyErrorReachable(t *testing.T) {
+	for _, typ := range []NodeType{NodeView, NodeStoredProcedure, NodeFunction} {
+		t.Run(nodeTypeName(typ), func(t *testing.T) {
+			const message = "denied"
+			columns := typedColumnResp()
+			columns.match, columns.arg = "c.object_id = OBJECT_ID(@p1)", "[sales].[Example]"
+			sc, _ := newGConn(t, moduleDetailsResponses(
+				dbByNameResp(idxDatabase, 5),
+				moduleDefinitionResponse("[sales].[Example]", "SELECT 'module source';"),
+				columns,
+				fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5, err: errors.New(message)},
+			)...)
+			a, screen := newStatusTestApp(t, 80, 30)
+			a.setScreen(&reviewResizeScreen{screen})
+			a.connections = append(a.connections, sc)
+			a.showObjectExplorerDetails()
+			browser := a.detailBrowser
+			t.Cleanup(browser.Close)
+			browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+				Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
+			}})
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "module before failed dependency resize")
+			pane := browser.objectPane
+			if typ == NodeView {
+				a.handleEvent(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+				drainUntil(t, a, pane.child.run.Idle, "failed Used by tab")
+			}
+			preferred := pane.definition.Bounds().H
+			a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			for _, height := range []int{13, 12, 13, 30} {
+				screen.SetSize(80, height)
+				a.handleEvent(tcell.NewEventResize(80, height))
+				wantTabH := 1
+				if height == 12 {
+					wantTabH = 0
+				}
+				r := pane.child.grid.Bounds()
+				if pane.detailTabsRect().H != wantTabH || r.H < 4 || !pane.child.grid.Focused() {
+					t.Fatalf("%d-row terminal hid the dependency error or stranded its grid: body=%+v, tab=%+v, grid=%+v, focused=%v",
+						height, browser.bodyRect(), pane.detailTabsRect(), r, pane.child.grid.Focused())
+				}
+				buffer := core.NewBuffer(80, height)
+				browser.Draw(buffer)
+				var rendered strings.Builder
+				for y := r.Y; y < r.Bottom(); y++ {
+					for x := r.X; x < r.Right(); x++ {
+						text, _, _ := buffer.Get(x, y)
+						rendered.WriteString(text)
+					}
+				}
+				if !strings.Contains(rendered.String(), message) || !strings.Contains(rendered.String(), "Error") {
+					t.Fatalf("%d-row terminal did not render the dependency failure: %q", height, rendered.String())
+				}
+				a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+				if !pane.definition.Focused() {
+					t.Fatal("Shift+Tab did not reach the source beside the dependency error")
+				}
+				a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
+				if !pane.child.grid.Focused() {
+					t.Fatal("Tab did not return to the dependency error grid")
+				}
+			}
+			if pane.definition.Bounds().H != preferred {
+				t.Fatal("hiding the tab strip replaced the preferred source split")
+			}
 		})
 	}
 }
