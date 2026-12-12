@@ -143,10 +143,15 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 	g := controls.NewDataGrid()
 	g.SetCellCursor(true)
 	g.SetRowNumbers(true)
-	g.SetCellTooltips(pt.proc == activity.BlockProc)
-	if pt.proc == activity.BlockProc {
+	g.SetCellTooltips(pt.proc == activity.BlockProc || pt.proc == activity.WhoIsActiveProc)
+	switch pt.proc {
+	case activity.BlockProc:
 		g.CanShowCellTooltip = func(_, col int) bool {
 			return col != g.ColumnIndex("wait resource")
+		}
+	case activity.WhoIsActiveProc:
+		g.CanShowCellTooltip = func(_, col int) bool {
+			return col == g.ColumnIndex("sql_text")
 		}
 	}
 	g.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
@@ -160,6 +165,13 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 		// monitored server by accident.
 		if pt.proc == activity.BlockProc && column == "sql text" && strings.TrimSpace(value) != "" {
 			return pt.am.app.openValuePanel(column, format.LangSQL, value)
+		}
+		// Sessions' sql_text is sp_WhoIsActive's XML wrapper; the editor gets
+		// the statement inside it, as Block's does.
+		if pt.proc == activity.WhoIsActiveProc && column == "sql_text" {
+			if body, ok := blockSQLText(value); ok && strings.TrimSpace(body) != "" {
+				return pt.am.app.openValuePanel(column, format.LangSQL, body)
+			}
 		}
 		return pt.am.app.openCellValuePanel(pt.columnType(col), column, value)
 	}
@@ -630,6 +642,8 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 		display.Sets = slices.Clone(res.Sets)
 		display.Sets[0] = set
 		pt.result = &display
+	} else if pt.proc == activity.WhoIsActiveProc {
+		rows = sessionGridRows{ResultSet: set, sqlCol: slices.Index(set.Columns, "sql_text")}
 	}
 	// Re-applied per result, like QueryPanel.renderActiveTab, so Options' max
 	// cell length reaches this grid.
@@ -808,3 +822,24 @@ func (pt *amProcTab) drawOverlay(s tcell.Screen) {
 	}
 	pt.grid.DrawOverlay(s)
 }
+
+// sessionGridRows is the Sessions grid's source: sp_WhoIsActive's sql_text
+// stays the XML it returns (Show Value opens it as such), but its hover shows
+// the statement without the <?query -- … --?> wrapper.
+type sessionGridRows struct {
+	query.ResultSet
+	sqlCol int
+}
+
+func (s sessionGridRows) CellTooltip(row, col int) string {
+	if col != s.sqlCol || row < 0 || row >= len(s.Rows) ||
+		col < 0 || col >= len(s.Rows[row]) || s.IsNull(row, col) {
+		return ""
+	}
+	if body, ok := blockSQLText(s.Rows[row][col]); ok {
+		return body
+	}
+	return ""
+}
+
+var _ controls.CellTooltipSource = sessionGridRows{}
