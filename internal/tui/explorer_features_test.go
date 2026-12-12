@@ -142,7 +142,7 @@ func TestAzureSQLExplorerFoldersAndDetailsKeepDatabaseFeatures(t *testing.T) {
 		{"database security", NodeDatabaseSecurity, []string{"Users", "Roles", "Schemas", "Asymmetric Keys",
 			"Certificates", "Symmetric Keys", "Database Scoped Credentials", "Security Policies", "Always Encrypted Keys"}},
 		{"table", NodeTable, []string{"Columns", "Keys", "Constraints", "Triggers", "Indexes", "Statistics", "Used by"}},
-		{"view", NodeView, []string{"Columns", "Triggers", "Indexes", "Statistics"}},
+		{"view", NodeView, []string{"Columns", "Triggers", "Indexes", "Statistics", "Used by"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := &explorerNode{data: nodeData{Type: tc.typ, DBName: "appdb", conn: sc}}

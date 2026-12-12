@@ -128,9 +128,15 @@ The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**.
 
-Each table's **Used by** folder, after **Statistics**, lists the objects that
-reference it. Select a reference to see its read-only SQL definition, or `N/A`
-when unavailable; these references have no child folders.
+Tables, views, stored procedures and functions share the same **Used by**
+folder. It lists referencing objects with their type, creation date and last modification date in
+Details. Unavailable dates show `N/A`. Select a reference to see its read-only
+SQL definition, or `N/A` when unavailable; these references have no child folders.
+Views, procedures and functions retain their read-only SQL definition above
+the list, using the same Details selection, navigation and refresh behavior.
+Procedures and functions initially show only their full-size definition while
+dependency information loads. If there are no referencing objects, the folder
+selector and lower grid stay hidden.
 
 Select a schema under **Security > Schemas** to see **Name**, **Schema ID**,
 **Owner** and **Is System** alongside

@@ -319,7 +319,7 @@ gossms/
 │       ├── explorer_query_insights.go # Fabric-only Query Insights schema views and read-only TOP (100) previews through the query executor
 │       ├── explorer_database_security.go # loaders and menus: a database's Security folder — Users, Roles (Database/Application), Schemas, Audit Specifications, Scoped Credentials, keys and certificates, Security Policies, Always Encrypted Keys
 │       ├── explorer_objects.go   # loaders: Tables/Views/Procs/Functions/Triggers/Sequences/Synonyms + System Views/Procedures/Functions folders + table columns
-│       ├── explorer_dependencies.go # table Used by folder: existing gosmo Dependents, non-expandable references with type-specific icons and read-only definitions
+│       ├── explorer_dependencies.go # Shared Used by folders for tables/views/procedures/functions, gosmo Dependents and read-only reference identities
 │       ├── explorer_security.go  # loaders: server Security folder — Logins, Server Roles, Credentials, Audits, Server Audit Specifications
 │       ├── explorer_storage.go   # loaders: a database's Storage folder — Partition Functions, Partition Schemes
 │       ├── explorer_management.go # loaders: Server Objects folder (Backup Devices, Endpoints, Linked Servers, Server Triggers), Management folder, SQL Server Logs / Agent Error Logs file lists
@@ -465,9 +465,10 @@ gossms/
 │       ├── detail_browser_user.go       # Read-only user identity, direct roles/permissions and schema/role ownership from existing gosmo APIs
 │       ├── detail_browser_user_pane.go  # User Details tabs, explanatory text and embedded grid input/layout
 │       ├── detail_browser_schema.go     # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
+│       ├── detail_browser_dependencies.go # Shared Used by metadata backfill and read-only reference definitions; uses the existing object pane and input routing
 │       ├── detail_browser_table_summary.go # Table metrics and Fabric health summary
 │       ├── detail_browser_view_summary.go # View definition adapter for the shared SQL editor
-│       ├── detail_browser_module_definition.go # Procedure, function and DML/database/server trigger definitions for full-panel read-only Details
+│       ├── detail_browser_module_definition.go # Procedure/function SQL for the shared object pane and full-panel DML/database/server trigger definitions
 │       ├── detail_browser_statistics.go # catalog-only statistics folders (Fabric creation flags; SQL Server counts) and a Fabric statistic's DBCC header
 │       ├── detail_browser_group_schema.go # Group by Schema in Details: a grouped folder's schemas with object counts, a schema group's objects (the folder's query narrowed)
 │       ├── detail_browser_storage.go    # Storage folders: partition functions and schemes

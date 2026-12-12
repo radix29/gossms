@@ -117,6 +117,9 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 		if db.objectPane != nil {
 			db.objectPane.selectFolder()
 		}
+		if db.onRowsChanged != nil {
+			db.onRowsChanged()
+		}
 	}()
 	reload := db.reload
 	if reload.node == db.currentNode && db.base.cols == nil {

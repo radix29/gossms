@@ -1,12 +1,14 @@
 package tui
 
-import (
-	"context"
-	"strings"
+import gosmo "github.com/radix29/gosmo"
 
-	gosmo "github.com/radix29/gosmo"
-	"github.com/radix29/gossms/internal/db"
-)
+func usedByFolder(l loaderCtx, node *explorerNode) *explorerNode {
+	return l.node(nodeTypeName(NodeUsedBy), NodeUsedBy, node.data.Schema, node.data.Name, node.data.DBName)
+}
+
+func loadModuleChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
+	return []*explorerNode{usedByFolder(l, node)}, nil
+}
 
 func loadUsedByChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	database, err := l.sc.Server.DatabaseByName(l.ctx, node.data.DBName)
@@ -59,27 +61,4 @@ func dependencyObjectType(typeDesc string) (NodeType, gosmo.FunctionType) {
 		return NodeTable, ""
 	}
 	return NodeUsedByObject, ""
-}
-
-func usedByDefinitionRows(ctx context.Context, sc *db.ServerConn, node *explorerNode) ([][]string, error) {
-	n := node.data
-	body := ""
-	database, err := sc.Server.DatabaseByName(ctx, n.DBName)
-	if err == nil {
-		typ, _ := dependencyObjectType(n.DependencyType)
-		switch typ {
-		case NodeView:
-			body, err = database.ViewRef(n.Schema, n.Name).Definition(ctx)
-		case NodeStoredProcedure:
-			body, err = database.StoredProcedureRef(n.Schema, n.Name).Definition(ctx)
-		case NodeFunction:
-			body, err = database.UserDefinedFunctionRef(n.Schema, n.Name).Definition(ctx)
-		case NodeTrigger:
-			body, err = database.TriggerRef(n.Schema, n.Name).Definition(ctx)
-		}
-	}
-	if err != nil || strings.TrimSpace(body) == "" {
-		body = "N/A"
-	}
-	return [][]string{{"Definition", body}}, err
 }
