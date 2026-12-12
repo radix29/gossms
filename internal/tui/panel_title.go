@@ -11,12 +11,20 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/tui/dashboard"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
 const refreshButtonLabel = "[ ⟳ ]"
+
+func panelTabBar(labels []string, active int, onSelect func(int)) *controls.TabBar {
+	return &controls.TabBar{
+		Labels: labels, Active: active, OnSelect: onSelect,
+		Inset: 1, BarStyle: theme.StyleChartSectionText(),
+	}
+}
 
 func panelRefreshRect(r core.Rect, visible bool) core.Rect {
 	if !visible || r.H <= 0 {

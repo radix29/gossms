@@ -180,6 +180,11 @@ func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) 
 		switch db.currentNode.data.Type {
 		case NodeUserPermissions, NodeRolePermissions:
 			fields = 4 // Scope, securable, column and permission; state may change.
+		case NodeSchemaPermissions:
+			if len(rows[i]) >= 5 {
+				// Principal, permission and grantor; state may change.
+				return detailRowID{text: fmt.Sprintf("%q", []string{rows[i][0], rows[i][2], rows[i][4]})}
+			}
 		case NodeUserOwnership, NodeRoleOwnership:
 			fields = 2 // Kind and name, not the current owner.
 		}

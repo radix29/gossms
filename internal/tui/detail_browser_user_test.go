@@ -478,10 +478,9 @@ func TestUserDetailsNewObjectGrantInvalidation(t *testing.T) {
 }
 
 func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
-	for _, title := range []bool{false, true} {
+	for _, origin := range []string{"spacer", "info", "title"} {
 		for _, refresh := range []bool{false, true} {
-			name := map[bool]string{false: "info", true: "title"}[title] + "/" +
-				map[bool]string{false: "tab", true: "refresh"}[refresh]
+			name := origin + "/" + map[bool]string{false: "tab", true: "refresh"}[refresh]
 			t.Run(name, func(t *testing.T) {
 				a, browser := newUserDetailsReviewBrowser(t)
 				p := browser.objectPane
@@ -489,11 +488,14 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				browser.OnRefresh = func() { count++ }
 				browser.DrawContent(tuikittest.NewScreen(100, 25))
 				body := browser.bodyRect()
-				startX, startY := body.X+1, body.Y+1
-				if title {
+				startX, startY := body.X+1, body.Y
+				if origin == "info" {
+					startY = body.Y + 2
+				} else if origin == "title" {
 					startY = browser.rect.Y
 				}
-				destX, destY := p.detailTabBar().Segments()[1][0].X+1, body.Y
+				bar := p.detailTabBar()
+				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y
 				if refresh {
 					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
 				}

@@ -61,18 +61,12 @@ func (am *ActivityMonitor) tabBar() *controls.TabBar {
 	for i, t := range tabs {
 		labels[i] = amTabLabels[t]
 	}
-	pal := theme.Active()
-	b := &controls.TabBar{
-		Labels: labels,
-		Active: slices.Index(tabs, am.tab),
-		Inset:  1,
+	b := panelTabBar(labels, slices.Index(tabs, am.tab), func(i int) { am.setTab(tabs[i]) })
+	if !am.tab.fabricTab() {
+		pal := theme.Active()
 		// Same background as the dashboard section bars, so the dividing
 		// strips read as one system.
-		BarStyle: tcell.StyleDefault.Background(pal.ChartSectionBg).Foreground(pal.Text),
-		OnSelect: func(i int) { am.setTab(tabs[i]) },
-	}
-	if am.tab.fabricTab() {
-		b.BarStyle = theme.StyleChartSectionText()
+		b.BarStyle = theme.On(pal.ChartSectionBg, pal.Text)
 	}
 	b.SetBounds(am.tabRect.X, am.tabRect.Y, am.tabRect.W)
 	return b

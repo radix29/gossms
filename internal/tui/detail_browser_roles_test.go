@@ -11,6 +11,8 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -282,8 +284,81 @@ func TestRoleDetailsTabsNavigateAndRefresh(t *testing.T) {
 	}
 }
 
+func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	for _, tc := range []struct {
+		name string
+		new  func(*testing.T) (*App, *DetailBrowser)
+	}{
+		{"role", newRoleDetailsBrowser},
+		{"user", newUserDetailsReviewBrowser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, browser := tc.new(t)
+			am := newFabricActivityMonitor(t)
+			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+				theme.SetPalette(palette)
+				for _, width := range []int{25, 110} {
+					for _, height := range []int{2, 3, 7, 28} {
+						browser.SetBounds(3, 2, width, height)
+						p := browser.objectPane
+						body := browser.bodyRect()
+						c := core.NewBuffer(width+6, height+4)
+						c.Fill('!', theme.StylePanel())
+						p.draw(c)
+						bar := p.detailTabBar()
+						wantTabY := body.Y
+						if body.H > 1 {
+							wantTabY++
+						}
+						if bar.Bounds().Y != wantTabY {
+							t.Fatal("tabs must follow the spacer when both rows fit")
+						}
+						for i, segments := range bar.Segments() {
+							want := am.tabBar().BarStyle
+							if i == bar.Active {
+								want = theme.StyleTitleActive()
+							}
+							_, got, _ := c.Get(segments[0].X, wantTabY)
+							if got != want {
+								t.Fatalf("%dx%d tab %d: style %v, want monitor style %v", width, height, i, got, want)
+							}
+						}
+						if body.H > 1 {
+							for x := body.X; x < body.Right(); x++ {
+								text, style, _ := c.Get(x, body.Y)
+								if text != " " || style != am.tabBar().BarStyle {
+									t.Fatalf("%dx%d: separator at %d must be blank and match inactive tabs", width, height, x)
+								}
+							}
+						}
+						for y := range height + 4 {
+							for x := range width + 6 {
+								if !body.Contains(x, y) {
+									if text, _, _ := c.Get(x, y); text != "!" {
+										t.Fatalf("%dx%d: painted outside body at %d,%d", width, height, x, y)
+									}
+								}
+							}
+						}
+						if height == 28 {
+							if !strings.HasPrefix(c.Rows()[body.Y+2][body.X:], strings.Fields(p.detailTabInfo())[0]) {
+								t.Fatal("scope explanation must follow the separator")
+							}
+							if p.child.rect.Y <= body.Y+2 || p.child.rect.Bottom() != body.Bottom() {
+								t.Fatal("metadata table overlaps the tab chrome or loses the bottom row")
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
-	for _, origin := range []string{"tab", "info", "title"} {
+	for _, origin := range []string{"tab", "spacer", "info", "title"} {
 		for _, refresh := range []bool{false, true} {
 			t.Run(origin+map[bool]string{false: "/tab", true: "/refresh"}[refresh], func(t *testing.T) {
 				a, browser := newRoleDetailsBrowser(t)
@@ -292,13 +367,16 @@ func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 				browser.OnRefresh = func() { count++ }
 				browser.DrawContent(tuikittest.NewScreen(110, 28))
 				body := browser.bodyRect()
-				startX, startY := body.X+1, body.Y+1
+				startX, startY := body.X+1, body.Y
 				if origin == "tab" {
-					startY = body.Y
+					startY = p.detailTabBar().Bounds().Y
+				} else if origin == "info" {
+					startY = body.Y + 2
 				} else if origin == "title" {
 					startY = browser.rect.Y
 				}
-				destX, destY := p.detailTabBar().Segments()[1][0].X+1, body.Y
+				bar := p.detailTabBar()
+				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y
 				if refresh {
 					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
 				}

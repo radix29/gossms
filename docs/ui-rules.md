@@ -17,6 +17,8 @@ which owns them; the entries here say how goSSMS applies them.
   never a repeated scope label or a deletable object identity.
   Tabs own their entire mouse gesture. Ctrl+PgUp/PgDn also reaches tabs in
   narrow panes, where the strip shows the active tab's number and name.
+  User and Role Details share Fabric Activity Monitor's palette-aware tab chrome;
+  inactive tabs and the empty row above them use the same section background.
 - **Reports share fixed footer actions.** Every report in the right pane uses
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,
@@ -41,6 +43,8 @@ which owns them; the entries here say how goSSMS applies them.
   Apply must invalidate the affected lists; principal writes also invalidate
   schema owner and permission metadata. Reuse `schemaDetailDependsOn` and
   `principalDetailDependents`, not a separate refresh event.
+  Schema permission reload keys include principal, permission and grantor,
+  never mutable permission state.
 - **Databases Details keeps the tree's fixed folders.** Share
   `databasesSubfolders`: System Databases requires a visible system/distributor
   database; Database Snapshots is omitted on Azure engines. Determine folder
