@@ -29,6 +29,7 @@ type objectDetailConfig struct {
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
 	NodeUser:            {summary: userDetailsSummary, folders: userDetailsFolders, tabs: userDetailTabs, tabInfo: userDetailsInfo},
+	NodeLogin:           {summary: loginDetailsSummary, folders: loginDetailsFolders, tabs: loginDetailTabs, tabInfo: loginDetailsInfo},
 	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
 	NodeDatabaseRole:    {summary: roleDetailsSummary, folders: roleDetailsFolders, tabs: roleDetailTabs, tabInfo: roleDetailsInfo},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},

@@ -121,6 +121,8 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		return
 	}
 	switch node.data.Type {
+	case NodeLogin, NodeLoginServerRoles, NodeLoginUserMapping, NodeLoginPermissions, NodeLoginStatus:
+		db.loadLoginDetails(fetchCtx, app, sc, node, seq)
 	case NodeUser, NodeUserMembership, NodeUserPermissions, NodeUserOwnership:
 		db.loadUserDetails(fetchCtx, app, sc, node, seq)
 	case NodeDatabaseRole, NodeRoleMembers, NodeRoleMembership, NodeRolePermissions, NodeRoleOwnership:

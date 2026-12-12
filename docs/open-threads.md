@@ -5,15 +5,23 @@ by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
 ## Details and Activity Monitor: align inactive tab styling
 
-User and Role Details share Fabric Activity Monitor's `panelTabBar` styling
+User, Role and Login Details share Fabric Activity Monitor's `panelTabBar` styling
 (`ChartSectionText` on `ChartSectionBg`). Native Activity Monitor overrides
 the inactive foreground with `palette.Text`, so the chrome differs in palettes
-such as Default and Light. All three views should eventually use the same
+such as Default and Light. These views should eventually use the same
 `panelTabBar` styling without a native-only foreground override, preserving
 the shared section background and active-tab styling. Extend
 `TestPrincipalDetailsTabsShareMonitorChrome` to cover native monitor tabs as
 well as Fabric; it currently checks only Fabric. No runtime styling change
 was made in this documentation update.
+
+## Login Details: remaining verification
+
+The five-tab Login view has offline regression coverage and a user-confirmed
+UI smoke check. Race verification remains blocked: CGO is disabled and enabling
+it fails because this environment has no C compiler. Comprehensive live SQL
+acceptance for restricted metadata visibility, inaccessible databases and
+certificate/key-mapped logins has not been run.
 
 ## Object Explorer Details: remaining SDK/editor contracts
 
