@@ -357,6 +357,53 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 	}
 }
 
+func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		new  func(*testing.T) (*App, *DetailBrowser)
+	}{
+		{"role", newRoleDetailsBrowser},
+		{"user", newUserDetailsReviewBrowser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, browser := tc.new(t)
+			p := browser.objectPane
+			for tab, name := range p.config.tabs {
+				t.Run(name, func(t *testing.T) {
+					p.selectDetailTab(tab)
+					drainUntil(t, a, p.child.run.Idle, name)
+					for _, width := range []int{110, 25} {
+						browser.SetBounds(0, 0, width, 28)
+						body := browser.bodyRect()
+						if p.child.rect.Y != body.Y+4 || p.child.rect.Bottom() != body.Bottom() {
+							t.Fatalf("width %d: metadata starts at %d, want %d after two summary rows",
+								width, p.child.rect.Y, body.Y+4)
+						}
+						c := core.NewBuffer(width, 28)
+						p.draw(c)
+						if width == 110 {
+							lines := strings.Split(p.detailTabInfo(), "\n")
+							if len(lines) != 2 {
+								t.Fatal("a full-width summary must contain two concise lines")
+							}
+							for i, line := range lines {
+								if !strings.HasPrefix(c.Rows()[body.Y+2+i][body.X:], line) {
+									t.Fatalf("summary line %d was clipped at full width: %q", i+1, line)
+								}
+							}
+						} else {
+							text, _, _ := c.Get(body.Right()-1, body.Y+3)
+							if text != "\u2026" {
+								t.Fatal("a narrow summary must indicate omitted text on its second line")
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 	for _, origin := range []string{"tab", "spacer", "info", "title"} {
 		for _, refresh := range []bool{false, true} {

@@ -31,20 +31,20 @@ func roleDetailsInfo(node *explorerNode, tab int) string {
 	var info string
 	switch tab {
 	case 1:
-		info = "Direct users, groups and roles in this role. Nested membership and group contents are not expanded. Catalog visibility applies."
+		info = "Direct users, groups and roles; no nested membership or group expansion.\nCatalog visibility applies."
 		if node.data.Name == publicRoleName {
-			info = "Every database user belongs to public implicitly. Only visible database users are listed, not an explicit membership list."
+			info = "All database users belong to public implicitly.\nVisible users only; not an explicit membership list."
 		}
 	case 2:
-		info = "Roles this role directly belongs to, not members of this role. Nested membership is not expanded. Catalog visibility applies."
+		info = "Roles this role directly belongs to; no nested membership expansion.\nNot members of this role. Catalog visibility applies."
 	case 3:
-		info = "Explicit SQL permissions assigned directly to this role: database, schema, supported objects, types, certificates and columns only. Other classes and inherited rights are omitted. Fixed-role built-in rights are not listed. Catalog visibility applies."
+		info = "Explicit permissions: database, schema, supported objects, types, certificates and columns.\nFixed-role built-in rights are not listed; no inherited rights. Catalog visibility applies."
 	case 4:
-		info = "Owned schemas and database roles only, not a complete object inventory. Ownership is not membership or an explicit grant. Catalog visibility applies."
+		info = "Owned schemas and database roles only; not a full object inventory.\nOwnership is not membership or a grant. Catalog visibility applies."
 	default:
-		info = "SQL database role identity. The owner is separate from the role's members. Catalog visibility applies."
+		info = "SQL role identity; owner and members are separate.\nCatalog visibility applies."
 	}
-	return info + " Ctrl+PgUp/PgDn: tabs."
+	return info
 }
 
 func (db *DetailBrowser) loadRoleDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {

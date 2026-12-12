@@ -19,6 +19,10 @@ which owns them; the entries here say how goSSMS applies them.
   narrow panes, where the strip shows the active tab's number and name.
   User and Role Details share Fabric Activity Monitor's palette-aware tab chrome;
   inactive tabs and the empty row above them use the same section background.
+  Scope summaries occupy two rows, clipped with an ellipsis in narrow panes,
+  so metadata starts at the same height on every tab. Full scope and keyboard
+  guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs, while
+  Ctrl+Shift+Left/Right changes panels.
 - **Reports share fixed footer actions.** Every report in the right pane uses
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,
