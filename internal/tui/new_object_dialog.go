@@ -244,7 +244,7 @@ func (d *dbFolderDialog[P]) initInFolder(app *App, cfg newObjectConfig[P]) {
 		d.app.detailBrowser.batchInvalidations(d.app, func() {
 			d.app.explorer.ReloadFolders(sc, sameNodeAs(d.node))
 			d.app.stalePrincipalDetails(sc, d.node.data)
-			d.app.staleUserPermissionDetails(sc, d.node.data)
+			d.app.stalePrincipalPermissionDetails(sc, d.node.data)
 		})
 	}
 	d.init(app, cfg)

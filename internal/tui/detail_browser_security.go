@@ -33,7 +33,9 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 	case NodeLogin, NodeLogins:
 		return func(n nodeData) bool {
 			return n.Type == NodeServerRoles || n.Type == NodeDatabaseRoles || n.Type == NodeUsers ||
-				n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership
+				n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership ||
+				n.Type == NodeDatabaseRole || n.Type == NodeRoleMembers || n.Type == NodeRoleMembership ||
+				n.Type == NodeRolePermissions || n.Type == NodeRoleOwnership
 		}
 	case NodeUser, NodeUsers, NodeApplicationRole, NodeApplicationRoles:
 		folders = folderOf(source.DBName, NodeDatabaseRoles, NodeSchemas, NodeSchema, NodeSchemaPermissions)
@@ -46,7 +48,9 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 	}
 	return func(n nodeData) bool {
 		return folders(n) || n.DBName == source.DBName &&
-			(n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership)
+			(n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership ||
+				n.Type == NodeDatabaseRole || n.Type == NodeRoleMembers || n.Type == NodeRoleMembership ||
+				n.Type == NodeRolePermissions || n.Type == NodeRoleOwnership)
 	}
 }
 
@@ -60,9 +64,9 @@ func (a *App) stalePrincipalDetails(sc *dbconn.ServerConn, source nodeData) {
 	})
 }
 
-func (a *App) staleUserPermissionDetails(sc *dbconn.ServerConn, sources ...nodeData) {
+func (a *App) stalePrincipalPermissionDetails(sc *dbconn.ServerConn, sources ...nodeData) {
 	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
-		if n.data.Type != NodeUserPermissions || resolveConn(n) != sc {
+		if (n.data.Type != NodeUserPermissions && n.data.Type != NodeRolePermissions) || resolveConn(n) != sc {
 			return false
 		}
 		for _, source := range sources {

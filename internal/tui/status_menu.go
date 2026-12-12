@@ -361,6 +361,9 @@ func (a *App) statusDetailsPropertyTarget(d *DetailBrowser) *explorerNode {
 }
 
 func (a *App) detailsPropertyTarget(d, source *DetailBrowser, row int) *explorerNode {
+	if d.objectPane != nil && len(d.objectPane.config.tabs) > 0 {
+		return d.currentNode
+	}
 	if source.grid.SelectedRowCount() > 1 {
 		return nil
 	}

@@ -610,7 +610,7 @@ func (d *PropDialog) saved() {
 // staleDetails drops the Details pane's cached view of what this dialog wrote:
 // the node it opened over, its parent folder (whose list may carry the edited
 // columns) and its cached children (the edited object, when opened from a row of
-// the folder's list). Database-scoped saves can also change a cached user's
+// the folder's list). Database-scoped saves can also change users' and roles'
 // direct permissions. The one on screen refetches.
 func (d *PropDialog) staleDetails() {
 	node := d.detailNode
@@ -622,7 +622,7 @@ func (d *PropDialog) staleDetails() {
 		related = tableChildDetailDependents(node.data, false)
 	}
 	d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
-		return d.sc != nil && d.database != "" && n.data.Type == NodeUserPermissions &&
+		return d.sc != nil && d.database != "" && (n.data.Type == NodeUserPermissions || n.data.Type == NodeRolePermissions) &&
 			n.data.DBName == d.database && resolveConn(n) == d.sc ||
 			node != nil && (n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
 				resolveConn(n) == resolveConn(node) &&

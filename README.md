@@ -138,6 +138,13 @@ Select a schema under **Security > Schemas** to see **Name**, **Schema ID**,
 Functions of all kinds share one list; Permissions shows explicit schema grants
 and denies, not effective permissions. These lists do not open object details.
 
+Database Role Details has read-only **General**, **Members**, **Member of**,
+**Permissions** and **Ownership** tabs; switch with **Ctrl+PgUp/PgDn**.
+Membership is direct, permissions are explicit rather than effective, and
+ownership lists schemas and database roles only. Catalog visibility applies.
+`public` shows implicit user membership; fixed-role built-in rights are not
+listed as explicit permissions.
+
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and
