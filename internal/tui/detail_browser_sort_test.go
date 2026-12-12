@@ -2,6 +2,7 @@ package tui
 
 import (
 	"database/sql/driver"
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -482,5 +483,47 @@ func TestDetailBrowserRefreshKeepsViewWhileParentFocused(t *testing.T) {
 	}
 	if a, b := db.grid.ColumnWidth(0), db.grid.ColumnWidth(1); a != 27 || b != 19 {
 		t.Errorf("reload widths=%d/%d, want 27/19", a, b)
+	}
+}
+
+func TestDetailBrowserEmptyRefreshKeepsColumnWidths(t *testing.T) {
+	for _, initiallyEmpty := range []bool{false, true} {
+		for _, refreshes := range []int{1, 2} {
+			t.Run(fmt.Sprintf("initiallyEmpty=%t/refreshes=%d", initiallyEmpty, refreshes), func(t *testing.T) {
+				a := newTestApp()
+				node, _ := newConnectedNode("Tables")
+				result := func(names ...string) *detailResult {
+					r := &detailResult{cols: []string{"Name", "Row Count"}}
+					for _, name := range names {
+						r.rows = append(r.rows, []string{name, "1"})
+					}
+					return r
+				}
+				db := NewDetailBrowser("test")
+				defer db.Close()
+				db.SetBounds(0, 0, 100, 30)
+				db.cache[node] = result()
+				if !initiallyEmpty {
+					db.cache[node] = result("before")
+				}
+				db.ShowNodeDetails(a, node)
+				db.grid.SetColumnWidth(0, 37)
+				db.grid.SetColumnWidth(1, 19)
+				if !initiallyEmpty {
+					db.RefreshCurrent(a)
+					db.applyResult(result())
+				}
+				for range refreshes {
+					db.RefreshCurrent(a)
+				}
+				db.applyResult(result("after"))
+				if got := db.grid.ColumnWidthOverrides(); !slices.Equal(got, []int{37, 19}) {
+					t.Errorf("repopulated widths=%v, want [37 19]", got)
+				}
+				if row, _ := db.grid.CursorCell(); row != 0 || db.grid.Row(row)[0] != "after" {
+					t.Errorf("repopulated cursor row=%d, want first new row", row)
+				}
+			})
+		}
 	}
 }

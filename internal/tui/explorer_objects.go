@@ -132,18 +132,17 @@ func loadTableChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error)
 		explorerFolder{"Triggers", NodeTriggers, oeTableTriggers},
 		explorerFolder{"Indexes", NodeIndexes, oeTableIndexes},
 		explorerFolder{"Statistics", NodeStatistics, 0},
-		explorerFolder{"Used by", NodeUsedBy, 0},
 	)
 	for _, folder := range folders {
 		folder.data.Schema, folder.data.Name = node.data.Schema, node.data.Name
 	}
-	return folders, nil
+	return append(folders, usedByFolder(l, node)), nil
 }
 
 // loadViewChildren returns one view's object-family folders, in SSMS's order:
 // its columns, its INSTEAD OF triggers (which SSMS also files under the view
 // rather than under the database), and an indexed view's indexes and
-// statistics. Those two are the table's folder types, marked OnView: every
+// statistics, followed by Used by. Indexes and Statistics are the table's folder types, marked OnView: every
 // index and statistic action is the same DDL on a view.
 func loadViewChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	folders := l.folders(node.data.DBName,
@@ -156,7 +155,7 @@ func loadViewChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) 
 		folder.data.Schema, folder.data.Name = node.data.Schema, node.data.Name
 		folder.data.OnView = folder.data.Type == NodeIndexes || folder.data.Type == NodeStatistics
 	}
-	return folders, nil
+	return append(folders, usedByFolder(l, node)), nil
 }
 
 // tableFor resolves node's owning table — node.data.Schema/Name are the

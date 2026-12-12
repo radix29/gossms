@@ -1401,9 +1401,9 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 	}{
 		{name: "Table"},
 		{name: "View", view: true},
-		{name: "single-folder View", view: true, fabric: true},
+		{name: "Fabric View", view: true, fabric: true},
 		{name: "short View", view: true, short: true},
-		{name: "short single-folder View", view: true, fabric: true, short: true},
+		{name: "short Fabric View", view: true, fabric: true, short: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			responses := tablePaneResponses()
@@ -1435,8 +1435,8 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 			}, "Table/View Details")
 			a.setScreen(screen)
 			p := browser.objectPane
-			if p.selectorHidden != tc.fabric {
-				t.Fatal("unexpected selector visibility")
+			if p.selectorHidden {
+				t.Fatal("selector must retain access to Used by")
 			}
 			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
 			selectorVisible := func() bool {
@@ -1835,7 +1835,10 @@ func TestObjectDetailsTitleDragDoesNotActivateRefresh(t *testing.T) {
 func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
 	responses := append(tablePaneResponses(),
 		fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5,
-			rows: [][]driver.Value{{"sales", "report", "VIEW", false, false}}})
+			rows: [][]driver.Value{{"sales", "report", "VIEW", false, false}}},
+		fakeResponse{match: "FROM   sys.all_objects o", arg: "report", db: idxDatabase, cols: 10,
+			rows: [][]driver.Value{{int64(1), "sales", "report", "V", "VIEW", "", "",
+				treeFamilyCreated, treeFamilyCreated, false}}})
 	sc, _ := newGConn(t, responses...)
 	a := newTestApp()
 	db := a.newDetailBrowser()
@@ -3038,6 +3041,8 @@ func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "single-folder View")
 	pane := browser.objectPane
+	columnsOnly := []nodeData{browser.rowObjs[0]}
+	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, columnsOnly)
 	if len(browser.rowObjs) != 1 || browser.rowObjs[0].Type != NodeViewColumns {
 		t.Fatal("fixture must expose only the Columns folder")
 	}
@@ -3091,6 +3096,7 @@ func TestViewDetailsSingleFolderUsesFullWidthDefinition(t *testing.T) {
 	before := len(inst.Reads("sys.all_columns"))
 	browser.RefreshCurrent(a)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "single-folder refresh")
+	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, columnsOnly)
 	if pane.child != child || len(inst.Reads("sys.all_columns")) != before+1 || browser.grid.Bounds().W != 0 {
 		t.Fatal("hidden selector changed the existing child or refresh behavior")
 	}

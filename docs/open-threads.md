@@ -15,6 +15,18 @@ The fixes have offline regression coverage and a Windows ConPTY startup/help/qui
 check, not live SQL/Entra verification. Race verification remains pending because
 this environment has no C compiler.
 
+## Details fault injection: panic inside driver QueryContext
+
+A Used by metadata probe that panics inside a gosmotest `QueryContext`
+responder blocks before the app's worker recovery: gosmo's deferred
+`sql.Conn.Close` waits on `database/sql`'s connection closing mutex while the
+panicking query still owns its read lock. The synctest probe reports deadlock.
+This is a synthetic deep-driver fault, not a reproduced live SQL failure.
+An independent fault injected after `ObjectByName` returns verifies the app's
+bounded workers recover, fill N/A, continue later rows and finish caching.
+Do not claim that result covers panics originating inside driver query entry.
+No SDK/standard-library change or app-specific connection workaround was made.
+
 ## gosmo storage aggregates: allocation-unit container identity
 
 Strict review G1 confirms that both `Table.SpaceUsed` and

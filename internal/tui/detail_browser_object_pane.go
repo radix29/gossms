@@ -19,6 +19,7 @@ type objectDetailConfig struct {
 	topRatio          float64
 	sqlText           bool
 	definitionOnly    bool
+	hideEmptyUsedBy   bool
 	hideSingleFolder  bool
 	shareTableColumns bool
 	tabs              []string
@@ -31,8 +32,8 @@ var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
 	NodeDatabaseRole:    {summary: roleDetailsSummary, folders: roleDetailsFolders, tabs: roleDetailTabs, tabInfo: roleDetailsInfo},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
-	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
-	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
+	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, hideEmptyUsedBy: true},
+	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, hideEmptyUsedBy: true},
 	NodeUsedByObject:    {summary: usedByDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeTrigger:         {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeDatabaseTrigger: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -239,6 +240,7 @@ type objectDetailPane struct {
 	childFocused      bool
 	definitionFocused bool
 	selectorHidden    bool
+	usedByHidden      bool
 	definition        *editor.Editor
 	definitionSource  string
 	gesture           core.Gesture[objectDetailZone]
@@ -291,10 +293,14 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	}
 	db.objectPane = &objectDetailPane{
 		app: app, owner: db, child: child, node: node, key: node.data.key(),
-		config:     config,
-		folders:    folders,
-		split:      layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
-		properties: basicDetailRows(node),
+		config:       config,
+		usedByHidden: config.hideEmptyUsedBy,
+		folders:      folders,
+		split:        layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
+		properties:   basicDetailRows(node),
+	}
+	if config.hideEmptyUsedBy {
+		child.onRowsChanged = db.objectPane.usedByRowsChanged
 	}
 	if config.sqlText {
 		p := db.objectPane
@@ -313,12 +319,16 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	db.layout()
 }
 
+func (p *objectDetailPane) definitionOnly() bool {
+	return p.config.definitionOnly || p.usedByHidden
+}
+
 func (p *objectDetailPane) layout(body core.Rect) {
 	if len(p.config.tabs) > 0 {
 		p.layoutDetailTabs(body)
 		return
 	}
-	if p.config.definitionOnly {
+	if p.definitionOnly() {
 		p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
 		p.child.SetBounds(body.X, body.Y, 0, 0)
 		p.propsRect = body
@@ -360,8 +370,8 @@ func (db *DetailBrowser) focusTabEntry(reverse bool) {
 		return
 	}
 	stops := p.tabStops()
-	if p.config.definitionOnly || len(stops) == 0 {
-		p.childFocused, p.definitionFocused = false, p.config.definitionOnly
+	if p.definitionOnly() || len(stops) == 0 {
+		p.childFocused, p.definitionFocused = false, p.definitionOnly()
 		p.focus()
 		return
 	}
@@ -418,7 +428,7 @@ func (p *objectDetailPane) selectorVisible() bool {
 		return p.owner.bodyRect().W > 0 && p.owner.bodyRect().H > 0
 	}
 	r := p.owner.grid.Bounds()
-	return !p.config.definitionOnly && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
+	return !p.definitionOnly() && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
 }
 
 func (p *objectDetailPane) selectorParentOnly() bool {
@@ -432,7 +442,7 @@ func (p *objectDetailPane) definitionVisible() bool {
 
 func (p *objectDetailPane) childVisible() bool {
 	r := p.child.grid.Bounds()
-	return !p.config.definitionOnly && r.W > 0 && r.H > 3
+	return !p.definitionOnly() && r.W > 0 && r.H > 3
 }
 
 // cancelDrill drops a pending drill started from this pane, whose destination
@@ -522,7 +532,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		p.drawDetailTabs(s)
 		return
 	}
-	if !p.config.definitionOnly {
+	if !p.definitionOnly() {
 		p.split.Draw(s)
 	}
 	if p.definition != nil {
@@ -530,13 +540,13 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			clip := core.NewClipScreen(s)
 			clip.SetClip(p.propsRect)
 			p.definition.Draw(clip)
-			if !p.selectorHidden && !p.config.definitionOnly {
+			if !p.selectorHidden && !p.definitionOnly() {
 				for y := 0; y < p.propsRect.H; y++ {
 					p.drawDivider(s, p.propsRect.X-1, p.propsRect.Y+y)
 				}
 			}
 		}
-		if !p.config.definitionOnly {
+		if !p.definitionOnly() {
 			p.child.DrawContent(s)
 		}
 		return
@@ -610,7 +620,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
-		if p.config.definitionOnly {
+		if p.definitionOnly() {
 			return false
 		}
 		stops := p.tabStops()

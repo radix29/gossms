@@ -127,6 +127,8 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		db.loadRoleDetails(fetchCtx, app, sc, node, seq)
 	case NodeSchemaGroup:
 		db.loadSchemaGroupDetails(fetchCtx, app, sc, node, seq)
+	case NodeUsedBy:
+		db.loadUsedByDetails(fetchCtx, app, sc, node, seq)
 	case NodeServer:
 		db.loadServerDetails(fetchCtx, app, sc, node, seq)
 	case NodeDatabases:

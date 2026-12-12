@@ -18,14 +18,15 @@ import (
 // wrapping controls.DataGrid with a title bar and the SQL Server loading
 // logic. Tables add a property bag and an embedded child DetailBrowser.
 type DetailBrowser struct {
-	rect        core.Rect
-	title       string
-	tabTitle    string
-	grid        *controls.DataGrid
-	active      bool
-	embedded    bool
-	objectPane  *objectDetailPane
-	settingRows bool
+	rect          core.Rect
+	title         string
+	tabTitle      string
+	grid          *controls.DataGrid
+	active        bool
+	embedded      bool
+	objectPane    *objectDetailPane
+	settingRows   bool
+	onRowsChanged func()
 
 	// OnRefresh runs on a click of the title bar's refresh button — the same
 	// action as F5 / Edit > Refresh. Nil makes the button a no-op.
@@ -344,6 +345,9 @@ func (db *DetailBrowser) applyResult(r *detailResult) {
 			db.objectPane.setProperties([][]string{{"Status", displayError(r.err).Error()}})
 			db.objectPane.child.ShowNodeDetails(db.objectPane.app, nil)
 		}
+		if db.onRowsChanged != nil {
+			db.onRowsChanged()
+		}
 		return
 	}
 	db.grid.SetFillLastColumn(isPropertyValueColumns(r.cols))
@@ -658,7 +662,7 @@ func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
 		p := db.objectPane
 		if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
 			p.child.grid.DrawOverlay(s)
-		} else if !p.config.definitionOnly {
+		} else if !p.definitionOnly() {
 			p.child.DrawOverlay(s)
 		}
 	}

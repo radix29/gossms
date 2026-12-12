@@ -65,7 +65,8 @@ Browse servers, databases and their objects as a tree. **Tools > Options >
 Tree style** switches between **[+]** boxes and classic **lines**, per theme.
 The Details pane lists the selected node's children and properties; Enter
 opens the selected item. Fabric Warehouse databases show **Query Insights** in
-place of **Query Store**.
+place of **Query Store**. Tables, views, procedures and functions have a
+read-only **Used by** folder listing referencing objects.
 
 ## Supported SQL Server versions
 
