@@ -282,6 +282,7 @@ var helpLines = []string{
 	"              with an open transaction)",
 	"  A           Sessions: add the additional_info column",
 	"  Right-click Sessions, Block: Show Live Execution Plan, Kill Process",
+	"  Show Value  Block's sql text: opens it in a new, unconnected editor",
 	"",
 	"Replication Monitor (Tools menu, or Launch Replication Monitor on",
 	"the Replication folders and a publication)",

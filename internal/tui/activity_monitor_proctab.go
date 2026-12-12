@@ -16,6 +16,7 @@ import (
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
@@ -154,6 +155,12 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 	g.OnCopyRequest = pt.am.app.copyWithStatus
 	g.SetMaxCellWidth(pt.am.app.cfg.MaxCellLength + 2)
 	g.OnShowValue = func(col int, column, value string) bool {
+		// Block's statement opens in its own SQL editor pane, connected to
+		// nothing: it is there to read or rework, not to run against the
+		// monitored server by accident.
+		if pt.proc == activity.BlockProc && column == "sql text" && strings.TrimSpace(value) != "" {
+			return pt.am.app.openValuePanel(column, format.LangSQL, value)
+		}
 		return pt.am.app.openCellValuePanel(pt.columnType(col), column, value)
 	}
 	g.OnMenuItems = pt.menuItems
