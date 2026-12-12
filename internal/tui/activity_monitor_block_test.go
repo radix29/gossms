@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/core"
 )
@@ -213,7 +214,7 @@ func TestBlockSQLRemovesOnlyTheLegacyXMLWrapper(t *testing.T) {
 	}
 }
 
-func TestBlockUnwrappedSQLUsesTheScrollableTextViewer(t *testing.T) {
+func TestBlockSQLTextShowValueOpensAnUnconnectedSQLEditor(t *testing.T) {
 	am := hostedProcMonitor(t, amTabBlock)
 	text := "SELECT 1\n" + strings.Repeat("-- more SQL\n", 100)
 	raw := "<?query --\r\n" + text + "\r\n--?>"
@@ -225,8 +226,21 @@ func TestBlockUnwrappedSQLUsesTheScrollableTextViewer(t *testing.T) {
 	am.blk.grid.SetSelectedCell(0, 1)
 	before := am.app.panels.Count()
 	am.blk.grid.ShowValue()
-	if am.app.panels.Count() != before || !am.blk.grid.OverlayActive() {
-		t.Fatal("unwrapped SQL was still treated as XML instead of scrollable plain text")
+	if am.app.panels.Count() != before+1 || am.blk.grid.OverlayActive() {
+		t.Fatal("Show Value on sql text did not open a new editor pane instead of the popup")
+	}
+	qp, ok := am.app.panels.ActivePanel().(*QueryPanel)
+	if !ok {
+		t.Fatalf("active panel is %T, want *QueryPanel", am.app.panels.ActivePanel())
+	}
+	if qp.conn != nil {
+		t.Fatal("the statement's editor pane was connected to a server")
+	}
+	if got := qp.editor.Text(); got != text {
+		t.Fatalf("editor text = %q, want the complete unwrapped statement", got)
+	}
+	if qp.lang != format.LangSQL {
+		t.Fatalf("editor language = %v, want SQL", qp.lang)
 	}
 	if copied := am.blk.grid.SelectedCellsText(); copied != text {
 		t.Fatalf("SQL copy lost the complete unwrapped text: %q", copied)

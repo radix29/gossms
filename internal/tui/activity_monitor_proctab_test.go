@@ -14,6 +14,7 @@ import (
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
@@ -103,6 +104,72 @@ func TestBlockCellHoverIsSharedAcrossEnginesButNotOtherTabs(t *testing.T) {
 				t.Fatal("hover interfered with panel routing or selection")
 			}
 		})
+	}
+}
+
+// Sessions hovers sp_WhoIsActive's sql_text as the bare statement: the XML
+// wrapper's "<?query --" line stays out of the hint. Other columns don't hover.
+func TestSessionsSQLTextHoverDropsTheQueryWrapper(t *testing.T) {
+	am := hostedProcMonitor(t, amTabSessions)
+	am.app.cfg.MaxCellLength = 12
+	am.SetBounds(0, 0, 110, 30)
+	pt := am.procTab()
+	pt.applyResult(&query.Result{Sets: []query.ResultSet{{
+		Columns:     []string{"session_id", "sql_text", "login_name"},
+		ColumnTypes: []string{"smallint", "xml", "nvarchar(128)"},
+		Rows: [][]string{{"57", "<?query --\r\nSELECT some_really_long_command FROM table_name LAST_TOKEN\r\n--?>",
+			"a_really_long_login_name_TAIL"}},
+	}}})
+	hover := func(column string) []string {
+		header := amRender(am, 110, 30)[pt.gridRect.Y]
+		at := strings.Index(header, column)
+		if at < 0 {
+			t.Fatalf("%s header is not visible: %q", column, header)
+		}
+		am.HandleMouse(tcell.NewEventMouse(core.DisplayWidth(header[:at])+1, pt.gridRect.Y+2, tcell.ButtonNone, 0))
+		return amRender(am, 110, 30)
+	}
+	rows := hover("sql_text")
+	if !amRowsContain(rows, "LAST_TOKEN") {
+		t.Fatal("sql_text hover does not show the full statement")
+	}
+	// Below the hovered row: the cell itself still shows the raw XML.
+	if tip := rows[pt.gridRect.Y+3:]; amRowsContain(tip, "?query") || amRowsContain(tip, "--?>") {
+		t.Fatalf("sql_text hover kept the XML wrapper:\n%s", strings.Join(rows, "\n"))
+	}
+	if amRowsContain(hover("login_name"), "_TAIL") {
+		t.Fatal("a column other than sql_text hovers")
+	}
+}
+
+// Show Value on Sessions' sql_text opens the statement, unwrapped from
+// sp_WhoIsActive's "<?query --" … "--?>", in an unconnected SQL editor.
+func TestSessionsSQLTextShowValueOpensTheUnwrappedStatement(t *testing.T) {
+	am := hostedProcMonitor(t, amTabSessions)
+	text := "SELECT 1\r\nFROM sys.objects"
+	am.sess.applyResult(&query.Result{Sets: []query.ResultSet{{
+		Columns: []string{"session_id", "sql_text"}, ColumnTypes: []string{"smallint", "xml"},
+		Rows: [][]string{{"57", "<?query --\r\n" + text + "\r\n--?>"}},
+	}}})
+	am.sess.grid.SetSelectedCell(0, 1)
+	before := am.app.panels.Count()
+	am.sess.grid.ShowValue()
+	if am.app.panels.Count() != before+1 || am.sess.grid.OverlayActive() {
+		t.Fatal("Show Value on sql_text did not open a new editor pane")
+	}
+	qp, ok := am.app.panels.ActivePanel().(*QueryPanel)
+	if !ok {
+		t.Fatalf("active panel is %T, want *QueryPanel", am.app.panels.ActivePanel())
+	}
+	if qp.conn != nil {
+		t.Fatal("the statement's editor pane was connected to a server")
+	}
+	if got := qp.editor.Text(); strings.Contains(got, "?query") || strings.Contains(got, "--?>") ||
+		!strings.Contains(got, "FROM sys.objects") {
+		t.Fatalf("editor text = %q, want the statement without its XML wrapper", got)
+	}
+	if qp.lang != format.LangSQL {
+		t.Fatalf("editor language = %v, want SQL", qp.lang)
 	}
 }
 
