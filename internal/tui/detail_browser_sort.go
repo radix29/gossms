@@ -193,33 +193,30 @@ func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) 
 	return detailRowID{text: rows[i][0]}
 }
 
-// cursorForReload captures where the cursor is in the list view on screen, for
-// the refetch of the same node to restore; the zero value when nothing is
-// shown or the cursor is on no row.
+// cursorForReload captures the cursor and column view for a refetch of the
+// same node. An empty view still needs its columns preserved.
 func (db *DetailBrowser) cursorForReload() detailReload {
 	row, col := db.grid.CursorCell()
 	if db.base.cols == nil {
 		reload := db.reload
-		if reload.node != db.currentNode || row < 0 || row >= len(reload.ids) {
+		if reload.node != db.currentNode {
 			return detailReload{}
 		}
-		reload.id, reload.col = reload.ids[row], col
+		if row >= 0 && row < len(reload.ids) {
+			reload.id, reload.col = reload.ids[row], col
+		}
 		return reload
 	}
+	reload := detailReload{node: db.currentNode, cols: db.base.cols, col: col}
 	if row < 0 || row >= len(db.perm) {
-		return detailReload{}
+		return reload
 	}
-	ids := make([]detailRowID, len(db.perm))
+	reload.ids = make([]detailRowID, len(db.perm))
 	for i, p := range db.perm {
-		ids[i] = db.detailRowIDOf(db.base.rows, db.base.objs, p)
+		reload.ids[i] = db.detailRowIDOf(db.base.rows, db.base.objs, p)
 	}
-	return detailReload{
-		node: db.currentNode,
-		cols: db.base.cols,
-		col:  col,
-		id:   ids[row],
-		ids:  ids,
-	}
+	reload.id = reload.ids[row]
+	return reload
 }
 
 // clearRows forgets the list view on screen, for every path that replaces it

@@ -462,6 +462,68 @@ func TestModuleDetailsDropsQueuedResultsAfterLeaving(t *testing.T) {
 	}
 }
 
+func TestModuleDetailsDropsQueuedUsedByAfterSwitch(t *testing.T) {
+	for _, typ := range []NodeType{NodeStoredProcedure, NodeFunction} {
+		for _, fabric := range []bool{false, true} {
+			t.Run(nodeTypeName(typ)+map[bool]string{false: "/SQL Server", true: "/Fabric"}[fabric], func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					query := "sys.dm_sql_referencing_entities"
+					if fabric {
+						query = "sys.sql_expression_dependencies sed"
+					}
+					const metadataQuery = "SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT = @p1"
+					const secondBody = "SELECT 'replacement definition';"
+					sc, inst := newGConnFabric(t, fabric, moduleDetailsResponses(
+						dbByNameResp(idxDatabase, 5),
+						moduleDefinitionResponse("[sales].[First]", "SELECT 'obsolete definition';"),
+						moduleDefinitionResponse("[sales].[Second]", secondBody),
+						fakeResponse{match: query, arg: "[sales].[First]", cols: 5,
+							rows: [][]driver.Value{{idxSchema, "report", "VIEW", false, false}}},
+						fakeResponse{match: metadataQuery, cols: 10,
+							rows: [][]driver.Value{{int64(1), idxSchema, "report", "V", "VIEW", "", "",
+								treeFamilyCreated, treeFamilyCreated, false}}},
+					)...)
+					a := newTestApp()
+					browser := a.newDetailBrowser()
+					defer browser.Close()
+					browser.SetBounds(0, 0, 110, 35)
+					browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+						Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "First", FuncType: "FN", conn: sc,
+					}})
+					synctest.Wait()
+					a.drainPending()
+					synctest.Wait()
+					previous := browser.objectPane
+					if len(readContexts(inst, metadataQuery)) != 1 || previous.child.run.Idle() ||
+						previous.child.base.cols != nil || a.wake.Pending() == 0 {
+						t.Fatal("obsolete Used by result was not queued before switching owners")
+					}
+					a.postAndWake(func() {
+						if browser.grid.Bounds().W != 0 ||
+							browser.objectPane.definition.Bounds() != browser.bodyRect() {
+							t.Fatal("obsolete Used by callback changed the replacement module layout")
+						}
+					})
+					next := NodeFunction
+					if typ == NodeFunction {
+						next = NodeStoredProcedure
+					}
+					browser.ShowNodeDetails(a, &explorerNode{data: nodeData{
+						Type: next, DBName: idxDatabase, Schema: idxSchema, Name: "Second", FuncType: "FN", conn: sc,
+					}})
+					drainUntil(t, a, func() bool {
+						return browser.run.Idle() && browser.objectPane.child.run.Idle()
+					}, "replacement module and obsolete dependency callbacks")
+					if browser.objectPane.definition.Text() != secondBody || browser.grid.Bounds().W != 0 ||
+						len(previous.child.base.rows) != 0 || len(browser.childCache) != 1 {
+						t.Fatal("obsolete Used by result reached the replacement module or shared cache")
+					}
+				})
+			})
+		}
+	}
+}
+
 func TestModuleDetailsStartsWithFullDefinitionWhileUsedByLoads(t *testing.T) {
 	const body = "SELECT 'module definition';"
 	for _, typ := range []NodeType{NodeStoredProcedure, NodeFunction} {
