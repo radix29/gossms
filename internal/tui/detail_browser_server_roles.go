@@ -39,9 +39,9 @@ func serverRoleDetailsInfo(node *explorerNode, tab int) string {
 	switch tab {
 	case 1:
 		if node.data.Name == publicRoleName {
-			return "All logins belong to public implicitly.\nVisible logins only; not an explicit membership list."
+			return "All server logins belong to public implicitly, including new logins.\nVisible logins only; this is not an explicit membership list."
 		}
-		return "Direct login and server-role members; no nested or group expansion.\nCatalog visibility applies."
+		return "Direct login and server-role members only; no nested expansion.\nWindows/Entra groups are not expanded. Catalog visibility applies."
 	case 2:
 		return "Roles this server role directly belongs to; no nested expansion.\nNot members of this role. Catalog visibility applies."
 	case 3:

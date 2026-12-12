@@ -451,6 +451,10 @@ func (oe *ObjectExplorer) SetChildren(n *explorerNode, children []*explorerNode)
 	if !oe.tree.SetChildren(n, children) {
 		return
 	}
+	if n.data.Type == NodeUsedBy && len(children) == 1 && children[0].data.Type == NodeError {
+		// A loaded error is not a dependency snapshot that Details can drill.
+		n.detailsStale = true
+	}
 	if groupedFolderTypes[n.data.Type] {
 		n.flat = children
 		oe.applyGrouping(n)

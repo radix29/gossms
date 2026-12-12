@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -38,7 +37,7 @@ func (p *objectDetailPane) detailTabsRect() core.Rect {
 	if p.sourceTabs() {
 		tabs, _ := resultsPaneLayout(p.split.SecondRect(), true)
 		bar := resultsTabBar(nil, 0, tabs, nil)
-		if tabs.W <= bar.Inset+2 {
+		if p.owner.bodyRect().H < 7 || tabs.W <= bar.Inset+2 {
 			return core.Rect{}
 		}
 		return tabs
@@ -91,25 +90,28 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	if p.sourceTabs() {
 		p.split.SetBounds(body.X, body.Y, body.W, body.H)
 		ratio := p.split.Ratio()
-		maxRatio := 1.0
+		minRatio, maxRatio := 0.0, 1.0
 		minLowerH := 4
 		bar := resultsTabBar(nil, 0, body, nil)
-		if body.W > bar.Inset+2 {
+		if body.H >= 7 && body.W > bar.Inset+2 {
 			minLowerH++
 		}
 		if body.W > 0 && body.H >= minLowerH+2 {
+			minRatio = 1 / float64(body.H)
 			maxRatio = float64(body.H-minLowerH-1) / float64(body.H)
 		}
-		// Only a divider move that survives the minimum replaces the preference.
-		p.split.SetRatio(min(ratio, maxRatio))
-		accepted, position := p.split.Ratio(), p.split.SplitPos()
-		p.split.SetRatio(min(p.layoutRatio, maxRatio))
+		// Compare accepted cells so blocked moves keep the preference; save
+		// their centers so sampled and coalesced drags agree at either limit.
+		p.split.SetRatio(core.Clamp(ratio, minRatio, maxRatio))
+		position := p.split.SplitPos()
+		p.split.SetRatio(core.Clamp(p.layoutRatio, minRatio, maxRatio))
 		if p.preferredRatio == 0 {
 			p.preferredRatio = ratio
 		} else if p.split.SplitPos() != position {
-			p.preferredRatio = accepted
+			p.split.SetRatio(core.Clamp((float64(position-body.Y)+0.5)/float64(body.H), minRatio, maxRatio))
+			p.preferredRatio = p.split.Ratio()
 		}
-		p.split.SetRatio(min(p.preferredRatio, maxRatio))
+		p.split.SetRatio(core.Clamp(p.preferredRatio, minRatio, maxRatio))
 		p.layoutRatio = p.split.Ratio()
 		top := p.split.FirstRect()
 		_, content := resultsPaneLayout(p.split.SecondRect(), p.detailTabsRect().H > 0)
@@ -126,21 +128,6 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.focus()
 }
 
-func (p *objectDetailPane) detailTabInfoLines(width int) []string {
-	lines := strings.Split(p.detailTabInfo(), "\n")
-	if len(lines) == 1 {
-		lines = core.WrapText(lines[0], max(width, 1))
-	}
-	if len(lines) > 2 {
-		lines[1] = strings.Join(lines[1:], " ")
-		lines = lines[:2]
-	}
-	for i := range lines {
-		lines[i] = core.Truncate(lines[i], width)
-	}
-	return lines
-}
-
 func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
 	body := p.owner.bodyRect()
 	core.FillRect(s, body, ' ', theme.StyleGridRow())
@@ -149,9 +136,11 @@ func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
 		core.FillRect(s, core.Rect{X: body.X, Y: body.Y, W: body.W, H: 1}, ' ', bar.BarStyle)
 	}
 	bar.Draw(s)
-	lines := p.detailTabInfoLines(body.W)
-	for i := 0; i < min(len(lines), max(body.H-6, 0)); i++ {
-		core.DrawTextClipped(s, body.X, body.Y+2+i, body.W, theme.StyleMenuDim(), lines[i])
+	info := core.Rect{X: body.X, Y: body.Y + 2, W: body.W, H: min(2, max(body.H-6, 0))}
+	style := theme.StyleMenuDim()
+	core.FillRect(s, info, ' ', style)
+	for i, line := range core.WrapParagraphsLimit(p.detailTabInfo(), info.W, info.H) {
+		core.DrawTextClipped(s, info.X, info.Y+i, info.W, style, line)
 	}
 	p.child.DrawContent(s)
 }

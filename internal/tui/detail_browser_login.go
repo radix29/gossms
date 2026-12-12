@@ -39,7 +39,7 @@ func loginDetailsFolders(_ context.Context, _ *dbconn.ServerConn, node *explorer
 func loginDetailsInfo(_ *explorerNode, tab int) string {
 	switch tab {
 	case 1:
-		return "Direct server role memberships; public is implicit.\nNo nested-role or Windows/Entra group expansion. Catalog visibility applies."
+		return "Direct server roles; public is implicit, with no nested expansion.\nWindows/Entra groups are not expanded. Catalog visibility applies."
 	case 2:
 		return "Visible SID-based user mappings and direct database roles.\nUnavailable databases are skipped; no Windows/Entra group expansion."
 	case 3:
