@@ -270,6 +270,8 @@ func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					responses := schemaDetailResponses()
 					rows := [][]driver.Value{
+						{"audit_reader", "DATABASE_ROLE", "dbo", "UPDATE", "GRANT"},
+						{"audit_reader", "DATABASE_ROLE", "schema_owner", "UPDATE", "GRANT"},
 						{"report_reader", "DATABASE_ROLE", "dbo", "SELECT", "GRANT"},
 						{"report_reader", "DATABASE_ROLE", "dbo", "UPDATE", "GRANT"},
 						{"report_reader", "DATABASE_ROLE", "schema_owner", "UPDATE", "GRANT"},
@@ -299,7 +301,8 @@ func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
 					}
 					browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 					index := slices.IndexFunc(child.perm, func(row int) bool {
-						return child.base.rows[row][2] == "UPDATE" && child.base.rows[row][4] == grantor
+						return child.base.rows[row][0] == "report_reader" &&
+							child.base.rows[row][2] == "UPDATE" && child.base.rows[row][4] == grantor
 					})
 					if index < 0 {
 						t.Fatal("fixture is missing the selected permission")
@@ -311,7 +314,7 @@ func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
 						slices.Reverse(rows)
 					case "state changed":
 						for _, row := range rows {
-							if row[2] == grantor && row[3] == "UPDATE" {
+							if row[0] == "report_reader" && row[2] == grantor && row[3] == "UPDATE" {
 								row[4] = "DENY"
 							}
 						}
