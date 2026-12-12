@@ -55,7 +55,7 @@ specifics are in the wiki.
 
 Highlights: query editor with IntelliSense and results grid, Object Explorer,
 Activity Monitor (including blocking trees and Kill Process), reports, read-only
-object and user details, and Microsoft Fabric Data Warehouse support. A footer
+object, user and database role details, and Microsoft Fabric Data Warehouse support. A footer
 function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. Details are
 in the wiki.
 

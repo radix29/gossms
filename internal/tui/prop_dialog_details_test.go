@@ -306,6 +306,11 @@ func TestPrincipalWritesStaleRelatedDetailsWithoutReloadingTheTree(t *testing.T)
 		{"Role", func(a *App, sc *db.ServerConn) { a.showRolePropertiesFor(sc, database, "readers") },
 			[]nodeData{{Type: NodeSchemas, DBName: database}},
 			[]nodeData{{Type: NodeSchemas, DBName: "otherdb"}, {Type: NodeServerRoles}}},
+		{"Schema", func(a *App, sc *db.ServerConn) { a.showSchemaPropertiesFor(sc, database, "sales") },
+			[]nodeData{{Type: NodeRoleOwnership, DBName: database, Name: "old_owner"},
+				{Type: NodeRoleOwnership, DBName: database, Name: "new_owner"}},
+			[]nodeData{{Type: NodeRoleOwnership, DBName: "otherdb", Name: "old_owner"},
+				{Type: NodeServerRoles}}},
 		{"Application Role", func(a *App, sc *db.ServerConn) { a.showApplicationRolePropertiesFor(sc, database, "app") },
 			[]nodeData{{Type: NodeSchemas, DBName: database}, {Type: NodeDatabaseRoles, DBName: database}},
 			[]nodeData{{Type: NodeSchemas, DBName: "otherdb"}, {Type: NodeDatabaseRoles, DBName: "otherdb"}, {Type: NodeServerRoles}}},
@@ -351,6 +356,7 @@ func TestPrincipalWritesStaleRelatedDetailsWithoutReloadingTheTree(t *testing.T)
 			add := func(data nodeData, stale bool) {
 				n := &explorerNode{data: data}
 				a.detailBrowser.cache[n] = &detailResult{}
+				a.detailBrowser.childCache[n] = &detailResult{}
 				a.explorer.SetChildren(n, []*explorerNode{{label: "unchanged child"}})
 				folders = append(folders, n)
 				want[n] = stale
@@ -372,6 +378,9 @@ func TestPrincipalWritesStaleRelatedDetailsWithoutReloadingTheTree(t *testing.T)
 			for n, stale := range want {
 				if _, cached := a.detailBrowser.cache[n]; cached == stale {
 					t.Errorf("type=%v database=%q conn=%p cached=%v, want %v", n.data.Type, n.data.DBName, n.data.conn, cached, !stale)
+				}
+				if _, cached := a.detailBrowser.childCache[n]; cached == stale {
+					t.Errorf("type=%v database=%q conn=%p child cached=%v, want %v", n.data.Type, n.data.DBName, n.data.conn, cached, !stale)
 				}
 				if n.Children[0].Retired() {
 					t.Errorf("related folder %v had its tree reloaded", n.data.Type)

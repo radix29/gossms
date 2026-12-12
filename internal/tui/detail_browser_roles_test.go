@@ -1,0 +1,576 @@
+package tui
+
+import (
+	"context"
+	"database/sql/driver"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gosmo"
+	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/tuikittest"
+)
+
+func roleDetailsNode() *explorerNode {
+	return &explorerNode{label: principalRole, data: nodeData{
+		Type: NodeDatabaseRole, DBName: principalDatabase, Name: principalRole,
+	}}
+}
+
+func roleDetailsResponses() []fakeResponse {
+	responses := []fakeResponse{
+		dbByNameResp(principalDatabase, 5),
+		{match: "SELECT m.name, m.type_desc", cols: 2, rows: [][]driver.Value{
+			{principalUser, "SQL_USER"}, {"DOMAIN\\readers", "WINDOWS_GROUP"}, {"nested_reader", "DATABASE_ROLE"},
+		}},
+		{match: "dp.minor_id > 0", cols: 9, rows: [][]driver.Value{
+			{principalRole, "DATABASE_ROLE", "dbo", "sales", "Beta", "U", "Secret", "SELECT", "REVOKE"},
+		}},
+		{match: "FROM   sys.database_permissions dp", cols: 6, rows: [][]driver.Value{
+			{"SCHEMA", "SELECT", "GRANT", "sales", "", ""},
+			{"OBJECT_OR_COLUMN", "SELECT", "GRANT", "sales", "Alpha", "U"},
+			{"OBJECT_OR_COLUMN", "UPDATE", "DENY", "sales", "Beta", "U"},
+		}},
+		databaseUsersResponse(),
+	}
+	responses = append(responses, databaseRoleResponses()...)
+	for i := range responses {
+		if responses[i].match == "FROM   sys.database_principals r" {
+			responses[i].rows[1][4] = jsonNames(principalRole)
+		}
+	}
+	return append(responses, databaseSchemaResponses()...)
+}
+
+func TestRoleDetailsUsesExistingSQLData(t *testing.T) {
+	sc, inst := newGConn(t, roleDetailsResponses()...)
+	node := roleDetailsNode()
+	node.data.conn = sc
+	for _, typ := range []NodeType{NodeDatabaseRole, NodeRoleMembers, NodeRoleMembership, NodeRolePermissions, NodeRoleOwnership} {
+		node.data.Type = typ
+		got := roleDetailsResult(t.Context(), sc, node)
+		if got.err != nil || got.uncacheable || len(got.rows) == 0 || len(got.objs) != 0 {
+			t.Fatalf("type %v: unusable or writable result: %+v", typ, got)
+		}
+		text := ""
+		for _, row := range got.rows {
+			text += strings.Join(row, "|") + "\n"
+		}
+		want := map[NodeType][]string{
+			NodeDatabaseRole:    {"Role name|app_admin", "Role type|User-defined", "Owner|dbo", "Principal ID|11", "SID|0x0A", "Created|2026"},
+			NodeRoleMembers:     {"appuser|SQL_USER|Direct", "DOMAIN\\readers|WINDOWS_GROUP|Direct", "nested_reader|DATABASE_ROLE|Direct"},
+			NodeRoleMembership:  {"audit_reader|User-defined|app_admin"},
+			NodeRolePermissions: {"sales", "Alpha", "Beta", "DENY", "Secret|SELECT|REVOKE"},
+			NodeRoleOwnership:   {"Schema|sales|app_admin", "Schema|archive|app_admin", "Database role|audit_reader|app_admin"},
+		}[typ]
+		for _, part := range want {
+			if !strings.Contains(text, part) {
+				t.Errorf("type %v missing %q in %s", typ, part, text)
+			}
+		}
+		if typ == NodeRoleMembership && (strings.Contains(text, "public") || strings.Contains(text, "appuser") || strings.Contains(text, "report_reader")) {
+			t.Fatal("members, implicit public or an unrelated role appeared as a parent role")
+		}
+		if typ == NodeRoleOwnership && strings.Contains(text, "staging") {
+			t.Fatal("another principal's schema appeared as role-owned")
+		}
+	}
+	if len(inst.Statements()) != 0 {
+		t.Fatal("browsing role details performed a write")
+	}
+}
+
+func TestRoleDetailsPublicAndFixedRoles(t *testing.T) {
+	responses := append([]fakeResponse{
+		{match: "WHERE  r.type = 'R' AND r.name = @p1", arg: publicRoleName, cols: 8, rows: [][]driver.Value{
+			{publicRoleName, int64(0), false, "dbo", nil, principalEpoch, principalEpoch, nil},
+		}},
+	}, roleDetailsResponses()...)
+	sc, inst := newGConn(t, responses...)
+	node := roleDetailsNode()
+	node.data.Name = publicRoleName
+	general := roleDetailsResult(t.Context(), sc, node)
+	if general.err != nil || !slices.ContainsFunc(general.rows, func(row []string) bool {
+		return row[0] == "Membership" && strings.Contains(row[1], "implicit")
+	}) {
+		t.Fatalf("public was described as an ordinary empty role: %+v", general)
+	}
+	node.data.Type = NodeRoleMembers
+	members := roleDetailsResult(t.Context(), sc, node)
+	if members.err != nil || len(members.rows) != 3 || len(inst.Reads("SELECT m.name, m.type_desc")) != 0 {
+		t.Fatalf("public did not use visible database users for implicit membership: %+v", members)
+	}
+	for _, row := range members.rows {
+		if row[2] != "Implicit" {
+			t.Fatalf("public membership labeled explicit: %v", row)
+		}
+	}
+	node.data.Type, node.data.Name = NodeDatabaseRole, "db_owner"
+	fixed := roleDetailsResult(t.Context(), sc, node)
+	if fixed.err != nil || !slices.ContainsFunc(fixed.rows, func(row []string) bool {
+		return row[0] == "Role type" && row[1] == "Fixed"
+	}) {
+		t.Fatalf("fixed role identity lost: %+v", fixed)
+	}
+	if !strings.Contains(roleDetailsInfo(node, 3), "Fixed-role built-in rights are not listed") {
+		t.Fatal("empty explicit permissions could be mistaken for no built-in rights")
+	}
+}
+
+func TestRoleDetailsPreservesPartialResults(t *testing.T) {
+	for _, tc := range []struct {
+		name, match, want string
+		kind              NodeType
+	}{
+		{"column permissions", "dp.minor_id > 0", "GRANT", NodeRolePermissions},
+		{"other permissions", "FROM   sys.database_permissions dp", "REVOKE", NodeRolePermissions},
+		{"owned roles", "FROM   sys.database_principals r", "Schema|sales", NodeRoleOwnership},
+		{"owned schemas", "FROM   sys.schemas s", "Database role|audit_reader", NodeRoleOwnership},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := roleDetailsResponses()
+			for i := range responses {
+				if responses[i].match == tc.match {
+					responses[i].err = errors.New("metadata denied")
+				}
+			}
+			sc, _ := newGConn(t, responses...)
+			node := roleDetailsNode()
+			node.data.Type = tc.kind
+			got := roleDetailsResult(t.Context(), sc, node)
+			var text string
+			for _, row := range got.rows {
+				text += strings.Join(row, "|") + "\n"
+			}
+			if got.err != nil || !got.uncacheable || !strings.Contains(text, tc.want) ||
+				!strings.Contains(text, "Unavailable") || !strings.Contains(text, "metadata denied") {
+				t.Fatalf("partial results lost, failure hidden or partial data cached: %+v", got)
+			}
+		})
+	}
+}
+
+func newRoleDetailsBrowser(t *testing.T) (*App, *DetailBrowser) {
+	t.Helper()
+	sc, _ := newGConn(t, roleDetailsResponses()...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	a.detailBrowser = browser
+	t.Cleanup(browser.Close)
+	browser.SetBounds(0, 0, 110, 28)
+	browser.SetActive(true)
+	node := roleDetailsNode()
+	node.data.conn = sc
+	browser.ShowNodeDetails(a, node)
+	drainUntil(t, a, func() bool {
+		return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+	}, "role General tab")
+	return a, browser
+}
+
+func TestRoleDetailsFooterPropertiesAlwaysTargetsRole(t *testing.T) {
+	for tab, label := range roleDetailTabs {
+		for _, focus := range []string{"tabs", "table"} {
+			t.Run(label+"/"+focus, func(t *testing.T) {
+				sc, inst := newGConn(t, roleDetailsResponses()...)
+				responses := append(roleDetailsResponses(), fakeResponse{
+					match: "", err: errors.New("optional Properties metadata unavailable"),
+				})
+				inst.Rescript(responses)
+				a, _ := newStatusTestApp(t, 180, 30)
+				a.setScreen(nil)
+				browser := a.detailBrowser
+				t.Cleanup(browser.Close)
+				a.detailBrowser = nil
+				addTestConnOf(a, sc)
+				root := a.explorer.Selected()
+				a.explorer.tree.OnSelect = nil
+				node := roleDetailsNode()
+				node.data.conn = sc
+				a.explorer.SetChildren(root, []*explorerNode{node})
+				a.explorer.tree.Select(node)
+				a.detailBrowser = browser
+				a.focusPanels()
+				browser.ShowNodeDetails(a, node)
+				drainUntil(t, a, func() bool {
+					return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+				}, "role General tab")
+				for range tab {
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+				}
+				p := browser.objectPane
+				drainUntil(t, a, func() bool { return p.child.run.Idle() }, label)
+				if len(p.child.base.rows) == 0 {
+					t.Fatal("fixture did not populate the selected tab")
+				}
+				if focus == "table" {
+					browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+					if !p.childFocused {
+						t.Fatal("Enter did not focus the metadata table")
+					}
+				}
+				if target := a.statusDetailsPropertyTarget(browser); target != node {
+					t.Fatalf("Properties targets %v instead of the owner role", target)
+				}
+				const roleRead = "WHERE  r.type = 'R' AND r.name = @p1"
+				before := len(inst.Reads(roleRead))
+				runStatusTestAction(t, a, "properties")
+				dialog := a.propDialog()
+				t.Cleanup(dialog.onClose)
+				drainUntil(t, a, func() bool { return len(dialog.pageRuns) == 0 }, "role Properties")
+				if !dialog.Visible() || dialog.sc != sc || dialog.database != principalDatabase {
+					t.Fatal("footer opened Properties for a different connection or database")
+				}
+				args := inst.LastReadArgs(roleRead)
+				if len(inst.Reads(roleRead)) <= before || len(args) != 1 || args[0] != principalRole {
+					t.Fatalf("footer did not load Properties for the owner role: %v", args)
+				}
+			})
+		}
+	}
+}
+
+func TestRoleDetailsTabsNavigateAndRefresh(t *testing.T) {
+	a, browser := newRoleDetailsBrowser(t)
+	p := browser.objectPane
+	if !slices.Equal(p.config.tabs, roleDetailTabs) || p.child.currentNode.data.Type != NodeDatabaseRole {
+		t.Fatal("role tabs did not replace the generic details view")
+	}
+	if len(browser.selectedRowObjects()) != 0 || len(p.child.selectedRowObjects()) != 0 {
+		t.Fatal("read-only role views exposed actionable row objects")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Members")
+	if p.child.currentNode.data.Type != NodeRoleMembers || !strings.Contains(p.detailTabInfo(), "Direct") {
+		t.Fatal("Ctrl+PgDn did not select Members and its explanation")
+	}
+	browser.RefreshCurrent(a)
+	drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "role refresh")
+	if p.child.currentNode.data.Type != NodeRoleMembers || len(p.child.base.rows) != 3 {
+		t.Fatal("refresh lost the selected role tab or its data")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if !p.childFocused || !p.child.grid.Focused() {
+		t.Fatal("Enter from tabs did not focus the table")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+	if p.childFocused {
+		t.Fatal("Shift+Tab did not return to the tab strip")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Ownership")
+	if p.child.currentNode.data.Type != NodeRoleOwnership {
+		t.Fatal("End did not select the last tab")
+	}
+	browser.SetBounds(0, 0, 25, 16)
+	bar := p.detailTabBar()
+	if len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Ownership") {
+		t.Fatal("narrow tab strip lost the active tab")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "wrapped General")
+	if p.child.currentNode.data.Type != NodeDatabaseRole {
+		t.Fatal("narrow tab strip lost keyboard navigation")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "wrapped Ownership")
+	if p.child.currentNode.data.Type != NodeRoleOwnership {
+		t.Fatal("Ctrl+PgUp did not wrap to the last tab")
+	}
+}
+
+func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
+	for _, origin := range []string{"tab", "info", "title"} {
+		for _, refresh := range []bool{false, true} {
+			t.Run(origin+map[bool]string{false: "/tab", true: "/refresh"}[refresh], func(t *testing.T) {
+				a, browser := newRoleDetailsBrowser(t)
+				p := browser.objectPane
+				count := 0
+				browser.OnRefresh = func() { count++ }
+				browser.DrawContent(tuikittest.NewScreen(110, 28))
+				body := browser.bodyRect()
+				startX, startY := body.X+1, body.Y+1
+				if origin == "tab" {
+					startY = body.Y
+				} else if origin == "title" {
+					startY = browser.rect.Y
+				}
+				destX, destY := p.detailTabBar().Segments()[1][0].X+1, body.Y
+				if refresh {
+					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
+				}
+				mouse := func(x, y int, button tcell.ButtonMask) {
+					browser.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
+				}
+				mouse(startX, startY, tcell.Button1)
+				mouse(destX, destY, tcell.Button1)
+				mouse(destX, destY, tcell.ButtonNone)
+				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "held press")
+				if browser.grid.SelectedRow() != 0 || count != 0 {
+					t.Fatal("a held tab/inert press activated its destination")
+				}
+				mouse(destX, destY, tcell.Button1)
+				mouse(destX, destY, tcell.ButtonNone)
+				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "fresh action")
+				if refresh && count != 1 || !refresh && browser.grid.SelectedRow() != 1 {
+					t.Fatal("a subsequent fresh press did not activate its target")
+				}
+			})
+		}
+	}
+}
+
+func TestRoleDetailsRefreshKeepsDistinctRows(t *testing.T) {
+	for _, tab := range []int{3, 4} {
+		for _, sorted := range []bool{false, true} {
+			t.Run(roleDetailTabs[tab]+map[bool]string{false: "", true: "/sorted"}[sorted], func(t *testing.T) {
+				a, browser := newRoleDetailsBrowser(t)
+				p := browser.objectPane
+				p.selectDetailTab(tab)
+				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "selected tab")
+				if sorted {
+					p.child.sortByColumn(1)
+					p.child.sortByColumn(1)
+				}
+				target := "sales"
+				if tab == 3 {
+					target = "Beta"
+				}
+				for i := range p.child.base.rows {
+					row := p.child.grid.Row(i)
+					if strings.Contains(row[1], target) {
+						p.child.grid.SetSelectedRow(i)
+						break
+					}
+				}
+				want := strings.Join(p.child.grid.Row(p.child.grid.SelectedRow()), "|")
+				browser.RefreshCurrent(a)
+				drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "refresh")
+				if got := strings.Join(p.child.grid.Row(p.child.grid.SelectedRow()), "|"); got != want {
+					t.Errorf("refresh selected %q, want %q", got, want)
+				}
+				if len(p.child.selectedRowObjects()) != 0 {
+					t.Fatal("row identity enabled object actions on read-only data")
+				}
+			})
+		}
+	}
+}
+
+func TestRoleDetailsPermissionStateChangeKeepsLogicalRow(t *testing.T) {
+	a, browser := newRoleDetailsBrowser(t)
+	p := browser.objectPane
+	p.selectDetailTab(3)
+	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "permission rows")
+	child := p.child
+	child.grid.SetSelectedRow(2)
+	child.reload = child.cursorForReload()
+	alpha := slices.Clone(child.grid.Row(1))
+	beta := slices.Clone(child.grid.Row(2))
+	beta[4] = "GRANT"
+	child.applyResult(&detailResult{cols: child.base.cols, rows: [][]string{beta, alpha}})
+	if got := strings.Join(child.grid.Row(child.grid.SelectedRow()), "|"); got != strings.Join(beta, "|") {
+		t.Errorf("a reordered permission with a changed state lost selection: %q", got)
+	}
+}
+
+func TestRoleDetailsPermissionRefreshKeepsSiblingRows(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		sibling, target []string
+	}{
+		{"permissions on one object",
+			[]string{"TABLE", "[sales].[Orders]", "", "SELECT", "GRANT"},
+			[]string{"TABLE", "[sales].[Orders]", "", "UPDATE", "DENY"}},
+		{"columns on one object",
+			[]string{"COLUMN", "[sales].[Orders]", "Public", "SELECT", "GRANT"},
+			[]string{"COLUMN", "[sales].[Orders]", "Secret", "SELECT", "DENY"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, browser := newRoleDetailsBrowser(t)
+			p := browser.objectPane
+			p.selectDetailTab(3)
+			drainUntil(t, a, func() bool { return p.child.run.Idle() }, "permission rows")
+			child := p.child
+			cols := child.base.cols
+			child.applyResult(&detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
+			child.grid.SetSelectedRow(1)
+			child.reload = child.cursorForReload()
+			target := slices.Clone(tc.target)
+			target[4] = "GRANT"
+			child.applyResult(&detailResult{cols: cols, rows: [][]string{
+				{"SCHEMA", "[sales]", "", "SELECT", "GRANT"}, tc.sibling, target,
+			}})
+			if got := child.grid.Row(child.grid.SelectedRow()); !slices.Equal(got, target) {
+				t.Errorf("refresh selected sibling %v instead of logical permission %v", got, target)
+			}
+		})
+	}
+}
+
+func TestRoleDetailsInvalidatesRelatedSecurityChanges(t *testing.T) {
+	for _, source := range []NodeType{NodeUser, NodeLogin, NodeDatabaseRole, NodeSchema, NodeSchemas, NodeApplicationRole} {
+		match := principalDetailDependents(nodeData{Type: source, DBName: principalDatabase})
+		for _, section := range []NodeType{NodeDatabaseRole, NodeRoleMembers, NodeRoleMembership, NodeRolePermissions, NodeRoleOwnership} {
+			if !match(nodeData{Type: section, DBName: principalDatabase}) {
+				t.Errorf("%v failed to invalidate role section %v", source, section)
+			}
+			if source != NodeLogin && match(nodeData{Type: section, DBName: "another_db"}) {
+				t.Errorf("%v invalidated another database", source)
+			}
+		}
+	}
+}
+
+func TestRoleDetailsPermissionsInvalidatedAfterPropertiesSave(t *testing.T) {
+	for _, capturedNode := range []bool{false, true} {
+		t.Run(map[bool]string{false: "without captured Details", true: "Table Properties"}[capturedNode], func(t *testing.T) {
+			a := newTestApp()
+			a.detailBrowser = NewDetailBrowser("Details")
+			sc, otherConn := &dbconn.ServerConn{}, &dbconn.ServerConn{}
+			d := &PropDialog{app: a, sc: sc, database: principalDatabase}
+			if capturedNode {
+				d.detailNode = &explorerNode{data: nodeData{
+					Type: NodeTable, DBName: principalDatabase, Schema: "sales", Name: "Alpha", conn: sc,
+				}}
+			}
+			nodes := []*explorerNode{
+				{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: "readers", conn: sc}},
+				{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: "writers", conn: sc}},
+				{data: nodeData{Type: NodeRolePermissions, DBName: "another_db", Name: "readers", conn: sc}},
+				{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: "readers", conn: otherConn}},
+				{data: nodeData{Type: NodeRoleOwnership, DBName: principalDatabase, Name: "readers", conn: sc}},
+			}
+			for _, n := range nodes {
+				a.detailBrowser.cache[n] = &detailResult{}
+				a.detailBrowser.childCache[n] = &detailResult{}
+			}
+			d.saved()
+			for i, n := range nodes {
+				_, cached := a.detailBrowser.cache[n]
+				_, childCached := a.detailBrowser.childCache[n]
+				if wantCached := i >= 2; cached != wantCached || childCached != wantCached {
+					t.Errorf("node %d cached=%v childCached=%v, want %v", i, cached, childCached, wantCached)
+				}
+			}
+		})
+	}
+}
+
+func TestRoleDetailsBatchDeleteInvalidationFollowsWrites(t *testing.T) {
+	for _, kind := range []NodeType{NodeSchema, NodeTable} {
+		for _, outcome := range []string{"success", "partial", "cancelled", "first failure"} {
+			t.Run(kindOf(kind).name+"/"+outcome, func(t *testing.T) {
+				a := newTestApp()
+				a.detailBrowser = NewDetailBrowser("Details")
+				prefix := "DROP SCHEMA ["
+				if kind == NodeTable {
+					prefix = "DROP TABLE [sales].["
+				}
+				var responses []fakeResponse
+				switch outcome {
+				case "partial", "first failure":
+					name := "Beta"
+					if outcome == "first failure" {
+						name = "Alpha"
+					}
+					responses = append(responses, fakeResponse{match: prefix + name + "]", err: errors.New("delete denied")})
+				case "cancelled":
+					hold := make(chan struct{})
+					defer close(hold)
+					responses = append(responses, fakeResponse{match: prefix + "Beta]", blockExec: hold})
+				}
+				sc, inst := newGConn(t, responses...)
+				otherConn := &dbconn.ServerConn{}
+				nodes := []*explorerNode{
+					{data: nodeData{Type: NodeRoleOwnership, DBName: principalDatabase, Name: principalRole, conn: sc}},
+					{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: principalRole, conn: sc}},
+					{data: nodeData{Type: NodeRoleOwnership, DBName: "another_db", Name: principalRole, conn: sc}},
+					{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: principalRole, conn: otherConn}},
+				}
+				for _, n := range nodes {
+					a.detailBrowser.cache[n] = &detailResult{}
+					a.detailBrowser.childCache[n] = &detailResult{}
+				}
+				objs := []nodeData{
+					{Type: kind, DBName: principalDatabase, Schema: "sales", Name: "Alpha", conn: sc},
+					{Type: kind, DBName: principalDatabase, Schema: "sales", Name: "Beta", conn: sc},
+				}
+				op := objectOpFor(kind)
+				a.runDeletes(sc, objs, []*objectOp{op, op}, false, func() {})
+				if outcome == "cancelled" {
+					waitForStatement(t, inst, prefix+"Beta]")
+					a.progressDialog().HandleKey(escapeKey())
+				}
+				drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "batch delete completion")
+				for i, n := range nodes {
+					wantCached := i >= 2 || outcome == "first failure" || kind == NodeTable && i == 0
+					_, cached := a.detailBrowser.cache[n]
+					_, childCached := a.detailBrowser.childCache[n]
+					if cached != wantCached || childCached != wantCached {
+						t.Errorf("node %d cached=%v childCached=%v, want %v", i, cached, childCached, wantCached)
+					}
+				}
+				wantStatements := 2
+				if outcome == "first failure" {
+					wantStatements = 1
+				}
+				if got := len(inst.Statements()); got != wantStatements {
+					t.Errorf("executed %d deletes, want %d", got, wantStatements)
+				}
+			})
+		}
+	}
+}
+
+func TestRoleDetailsCreatePermissionsInvalidationFollowsWrites(t *testing.T) {
+	for _, kind := range []NodeType{NodeSequences, NodeSynonyms} {
+		for _, outcome := range []string{"success", "partial failure", "cancelled", "first failure", "script"} {
+			t.Run(nodeKinds[kind].name+"/"+outcome, func(t *testing.T) {
+				a := newTestApp()
+				a.detailBrowser = NewDetailBrowser("Details")
+				sc, otherConn := &dbconn.ServerConn{}, &dbconn.ServerConn{}
+				d := &NewNewSequenceDialog(a).dbFolderDialog
+				if kind == NodeSynonyms {
+					d = &NewNewSynonymDialog(a).dbFolderDialog
+				}
+				d.sc, d.dbName = sc, principalDatabase
+				d.node = &explorerNode{data: nodeData{Type: kind, DBName: principalDatabase, conn: sc}}
+				d.objectName = func() string { return "new_object" }
+				nodes := []*explorerNode{
+					{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: principalRole, conn: sc}},
+					{data: nodeData{Type: NodeRolePermissions, DBName: "another_db", Name: principalRole, conn: sc}},
+					{data: nodeData{Type: NodeRolePermissions, DBName: principalDatabase, Name: principalRole, conn: otherConn}},
+				}
+				for _, n := range nodes {
+					a.detailBrowser.childCache[n] = &detailResult{}
+				}
+				ctx := t.Context()
+				progress := applyProgress{completed: 1, stopped: 1}
+				switch outcome {
+				case "success":
+					d.refresh(sc)
+				case "cancelled":
+					d.run.cancelled = true
+					d.createFailed(ctx, context.Canceled, applyProgress{})
+				case "first failure":
+					d.createFailed(ctx, errors.New("create denied"), applyProgress{})
+				case "script":
+					ctx, _ = gosmo.WithScript(ctx)
+					d.createFailed(ctx, errors.New("script failed"), progress)
+				default:
+					d.createFailed(ctx, errors.New("grant denied"), progress)
+				}
+				for i, n := range nodes {
+					wantCached := i != 0 || outcome == "first failure" || outcome == "script"
+					if _, cached := a.detailBrowser.childCache[n]; cached != wantCached {
+						t.Errorf("node %d cached=%v, want %v", i, cached, wantCached)
+					}
+				}
+			})
+		}
+	}
+}

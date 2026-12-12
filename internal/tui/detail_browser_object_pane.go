@@ -22,12 +22,14 @@ type objectDetailConfig struct {
 	hideSingleFolder  bool
 	shareTableColumns bool
 	tabs              []string
+	tabInfo           func(*explorerNode, int) string
 }
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
-	NodeUser:            {summary: userDetailsSummary, folders: userDetailsFolders, tabs: userDetailTabs},
+	NodeUser:            {summary: userDetailsSummary, folders: userDetailsFolders, tabs: userDetailTabs, tabInfo: userDetailsInfo},
 	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
+	NodeDatabaseRole:    {summary: roleDetailsSummary, folders: roleDetailsFolders, tabs: roleDetailTabs, tabInfo: roleDetailsInfo},
 	NodeView:            {summary: viewDefinitionRows, sqlText: true, hideSingleFolder: true},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
 	NodeFunction:        {summary: moduleDefinitionRows, sqlText: true, definitionOnly: true},
@@ -313,7 +315,7 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 
 func (p *objectDetailPane) layout(body core.Rect) {
 	if len(p.config.tabs) > 0 {
-		p.layoutUserDetails(body)
+		p.layoutDetailTabs(body)
 		return
 	}
 	if p.config.definitionOnly {
@@ -517,7 +519,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		return
 	}
 	if len(p.config.tabs) > 0 {
-		p.drawUserDetails(s)
+		p.drawDetailTabs(s)
 		return
 	}
 	if !p.config.definitionOnly {
@@ -595,7 +597,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.owner.OnRefresh()
 		return true
 	}
-	if len(p.config.tabs) > 0 && p.handleUserDetailsKey(ev) {
+	if len(p.config.tabs) > 0 && p.handleDetailTabKey(ev) {
 		return true
 	}
 	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
@@ -728,7 +730,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if len(p.config.tabs) > 0 {
-		return p.handleUserDetailsMouse(ev)
+		return p.handleDetailTabMouse(ev)
 	}
 	if p.propsRect.Contains(x, y) {
 		if p.definition != nil {

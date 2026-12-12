@@ -175,9 +175,9 @@ func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) 
 	if db.currentNode != nil {
 		fields := 0
 		switch db.currentNode.data.Type {
-		case NodeUserPermissions:
+		case NodeUserPermissions, NodeRolePermissions:
 			fields = 4 // Scope, securable, column and permission; state may change.
-		case NodeUserOwnership:
+		case NodeUserOwnership, NodeRoleOwnership:
 			fields = 2 // Kind and name, not the current owner.
 		}
 		if fields > 0 && len(rows[i]) >= fields {

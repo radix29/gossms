@@ -415,20 +415,23 @@ func TestMoveToSchemaTransfersTheObject(t *testing.T) {
 			node := opTestNode(sc, tc.typ, "sales", tc.name, "")
 			a.detailBrowser = NewDetailBrowser("Details")
 			related := map[*explorerNode]bool{}
-			for _, kind := range []NodeType{NodeKeys, NodeUserPermissions} {
-				for _, conn := range []*db.ServerConn{sc, {}} {
-					for _, database := range []string{"appdb", "otherdb"} {
-						n := &explorerNode{data: nodeData{Type: kind, DBName: database, Schema: "dbo", Name: "Child", conn: conn}}
+			for _, conn := range []*db.ServerConn{sc, {}} {
+				for _, database := range []string{"appdb", "otherdb"} {
+					for _, typ := range []NodeType{NodeKeys, NodeUserPermissions, NodeRolePermissions} {
+						n := &explorerNode{data: nodeData{Type: typ, DBName: database, Schema: "dbo", Name: "Child", conn: conn}}
+						if typ == NodeUserPermissions || typ == NodeRolePermissions {
+							n.data.Schema, n.data.Name = "", "readers"
+						}
 						a.detailBrowser.cache[n] = &detailResult{}
 						a.detailBrowser.childCache[n] = &detailResult{}
-						related[n] = (kind == NodeUserPermissions || tc.typ == NodeTable) && conn == sc && database == "appdb"
+						related[n] = (typ == NodeUserPermissions || typ == NodeRolePermissions || tc.typ == NodeTable) && conn == sc && database == "appdb"
 					}
 				}
 			}
 
 			a.confirmMoveToSchema(sc, node, objectOpFor(tc.typ), "archive")
 			answerConfirm(t, a, false)
-			waitAndDrain(t, a)
+			drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "schema transfer completion")
 
 			stmts := inst.StatementsIn("appdb")
 			if len(stmts) != 1 {
@@ -516,15 +519,22 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 	node := opTestNode(sc, NodeColumn, "sales", "flagged", "Orders")
 	a.detailBrowser = NewDetailBrowser("Details")
 	related := map[*explorerNode]bool{}
-	for _, typ := range []NodeType{NodeKeys, NodeIndexes, NodeChecks, NodeUserPermissions} {
+	for _, typ := range []NodeType{NodeKeys, NodeIndexes, NodeChecks, NodeUserPermissions, NodeRolePermissions} {
 		for _, conn := range []*db.ServerConn{sc, {}} {
-			n := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", Schema: "sales", Name: "Orders", conn: conn}}
-			a.detailBrowser.cache[n] = &detailResult{}
-			related[n] = conn == sc
+			for _, database := range []string{"appdb", "otherdb"} {
+				n := &explorerNode{data: nodeData{Type: typ, DBName: database, Schema: "sales", Name: "Orders", conn: conn}}
+				if typ == NodeUserPermissions || typ == NodeRolePermissions {
+					n.data.Schema, n.data.Name = "", "readers"
+				}
+				a.detailBrowser.cache[n] = &detailResult{}
+				a.detailBrowser.childCache[n] = &detailResult{}
+				related[n] = conn == sc && database == "appdb"
+			}
 		}
 	}
 	other := &explorerNode{data: nodeData{Type: NodeIndexes, DBName: "appdb", Schema: "sales", Name: "Other", conn: sc}}
 	a.detailBrowser.cache[other], related[other] = &detailResult{}, false
+	a.detailBrowser.childCache[other] = &detailResult{}
 
 	a.renameObject(node)
 	answerPrompt(t, a, "is_flagged")
@@ -532,7 +542,7 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 		t.Fatal("the column rename went ahead without asking about dependent objects")
 	}
 	answerConfirm(t, a, false)
-	waitAndDrain(t, a)
+	drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "column rename completion")
 
 	stmts := inst.StatementsIn("appdb")
 	if len(stmts) != 1 {
@@ -550,6 +560,9 @@ func TestRenameColumnRenamesInItsOwnTable(t *testing.T) {
 	for n, stale := range related {
 		if _, cached := a.detailBrowser.cache[n]; cached == stale {
 			t.Errorf("related folder %v %s cached=%v, want %v", n.data.Type, n.data.Name, cached, !stale)
+		}
+		if _, cached := a.detailBrowser.childCache[n]; cached == stale {
+			t.Errorf("related folder %v %s child cached=%v, want %v", n.data.Type, n.data.Name, cached, !stale)
 		}
 	}
 }

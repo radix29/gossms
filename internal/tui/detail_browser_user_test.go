@@ -119,7 +119,7 @@ func TestUserDetailsTabsNavigateAndRefresh(t *testing.T) {
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "user Roles tab")
-	if p.child.currentNode.data.Type != NodeUserMembership || !strings.Contains(p.userInfo(), "Direct") {
+	if p.child.currentNode.data.Type != NodeUserMembership || !strings.Contains(p.detailTabInfo(), "Direct") {
 		t.Fatal("keyboard did not select the Roles tab and explanation")
 	}
 	before := len(inst.Reads("FROM   sys.database_principals r"))
@@ -138,7 +138,7 @@ func TestUserDetailsTabsNavigateAndRefresh(t *testing.T) {
 	if p.childFocused {
 		t.Fatal("Shift+Tab did not return to the tab strip")
 	}
-	bar := p.userTabBar()
+	bar := p.detailTabBar()
 	segments := bar.Segments()
 	first, second := segments[0][0], segments[1][0]
 	y := bar.Bounds().Y
@@ -154,7 +154,7 @@ func TestUserDetailsTabsNavigateAndRefresh(t *testing.T) {
 		t.Fatal("a fresh click did not select Roles")
 	}
 	browser.SetBounds(0, 0, 25, 16)
-	bar = p.userTabBar()
+	bar = p.detailTabBar()
 	if len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "2/4 Roles") {
 		t.Fatal("narrow tab strip lost the active tab")
 	}
@@ -295,7 +295,7 @@ func TestUserDetailsRefreshKeepsDistinctRows(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				a, browser := newUserDetailsReviewBrowser(t)
 				p := browser.objectPane
-				p.selectUserTab(tab)
+				p.selectDetailTab(tab)
 				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "selected tab")
 				if len(p.child.base.rows) != 2 {
 					t.Fatal("expected two distinct rows with the same scope/type")
@@ -323,7 +323,7 @@ func TestUserDetailsRefreshKeepsDistinctRows(t *testing.T) {
 func TestUserDetailsPermissionStateChangeKeepsLogicalRow(t *testing.T) {
 	a, browser := newUserDetailsReviewBrowser(t)
 	child := browser.objectPane.child
-	browser.objectPane.selectUserTab(2)
+	browser.objectPane.selectDetailTab(2)
 	drainUntil(t, a, func() bool { return child.run.Idle() }, "permission rows")
 	child.grid.SetSelectedRow(1)
 	child.reload = child.cursorForReload()
@@ -493,7 +493,7 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				if title {
 					startY = browser.rect.Y
 				}
-				destX, destY := p.userTabBar().Segments()[1][0].X+1, body.Y
+				destX, destY := p.detailTabBar().Segments()[1][0].X+1, body.Y
 				if refresh {
 					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
 				}

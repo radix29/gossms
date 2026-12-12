@@ -506,6 +506,18 @@ which owns them; the entries here say how goSSMS applies them.
   at the opposite boundary. A hidden Explorer stays skipped. The SQL editor keeps
   indent/dedent, dialogs keep their own rings, and open panel menus receive even
   Ctrl+Tab before global cycling. Footer actions are not Tab stops.
+- **Database Role Details uses read-only tabs, not actionable object rows.**
+  Members and Member of are opposite direct-membership directions; `public`
+  lists visible users with implicit membership. Permissions keeps raw states,
+  including column REVOKE, and discloses its supported scopes and the omission
+  of inherited and fixed-role built-in rights. Ownership covers schemas and
+  database roles only. Partial reads retain successful rows with an Unavailable
+  row and are not cached. Ctrl+PgUp/PgDn cycles tabs; Left/Right/Home/End selects
+  while the tab strip is focused, Enter/Down enters its table. A narrow strip
+  shows the active tab's ordinal and name; keyboard cycling remains available.
+  Refresh keeps the tab and logical row, not just its repeated first cell.
+  Footer Properties targets the role on every tab, never the hidden selector
+  or its read-only metadata rows.
 - **The footer is ten fixed buttons, Midnight Commander's function-key bar.**
   Help is always 1 and Quit always 10; the focused pane's actions fill the slots
   between, the rest drawn as blank buttons that do nothing. The slots share the

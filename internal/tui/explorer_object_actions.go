@@ -333,7 +333,7 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 			a.detailBrowser.batchInvalidations(a, func() {
 				after()
 				a.staleTableChildDetails(sc, option, objs...)
-				a.staleUserPermissionDetails(sc, objs...)
+				a.stalePrincipalPermissionDetails(sc, objs...)
 				for _, obj := range objs {
 					a.stalePrincipalDetails(sc, obj)
 				}
@@ -414,7 +414,7 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 			a.detailBrowser.batchInvalidations(a, func() {
 				a.stalePrincipalDetails(sc, data)
 				a.staleTableChildDetails(sc, data.Type == NodeTable, data)
-				a.staleUserPermissionDetails(sc, data)
+				a.stalePrincipalPermissionDetails(sc, data)
 			})
 		}
 	})
@@ -556,7 +556,7 @@ func (a *App) confirmMoveToSchemaWhen(sc *db.ServerConn, node *explorerNode, op 
 				if err == nil || cancelled {
 					a.detailBrowser.batchInvalidations(a, func() {
 						a.staleTableChildDetails(sc, data.Type == NodeTable, data)
-						a.staleUserPermissionDetails(sc, data)
+						a.stalePrincipalPermissionDetails(sc, data)
 					})
 				}
 			})
