@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls"
@@ -46,10 +47,25 @@ func (p *objectDetailPane) detailTabInfo() string {
 func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.owner.grid.SetBounds(body.X, body.Y, 0, 0)
 	p.propsRect = core.Rect{}
-	infoH := min(len(core.WrapText(p.detailTabInfo(), max(body.W, 1))), max(body.H-6, 0))
+	infoH := min(2, max(body.H-6, 0))
 	top := min(2+infoH, body.H)
 	p.child.SetBounds(body.X, body.Y+top, body.W, max(body.H-top, 0))
 	p.focus()
+}
+
+func (p *objectDetailPane) detailTabInfoLines(width int) []string {
+	lines := strings.Split(p.detailTabInfo(), "\n")
+	if len(lines) == 1 {
+		lines = core.WrapText(lines[0], max(width, 1))
+	}
+	if len(lines) > 2 {
+		lines[1] = strings.Join(lines[1:], " ")
+		lines = lines[:2]
+	}
+	for i := range lines {
+		lines[i] = core.Truncate(lines[i], width)
+	}
+	return lines
 }
 
 func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
@@ -60,7 +76,7 @@ func (p *objectDetailPane) drawDetailTabs(s tcell.Screen) {
 		core.FillRect(s, core.Rect{X: body.X, Y: body.Y, W: body.W, H: 1}, ' ', bar.BarStyle)
 	}
 	bar.Draw(s)
-	lines := core.WrapText(p.detailTabInfo(), max(body.W, 1))
+	lines := p.detailTabInfoLines(body.W)
 	for i := 0; i < min(len(lines), max(body.H-6, 0)); i++ {
 		core.DrawTextClipped(s, body.X, body.Y+2+i, body.W, theme.StyleMenuDim(), lines[i])
 	}
