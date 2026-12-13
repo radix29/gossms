@@ -120,11 +120,12 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
 - [Report an issue](https://github.com/radix29/gossms/issues)
 - [Discord server](https://discord.gg/7YVKzB3vZ)
 
-## Contributors
+## Co-Author
 
-- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — main author
-  of the Microsoft Fabric Data Warehouse support, with numerous contributions
-  across the whole application
+- [Jovan Popovic](https://www.linkedin.com/in/jovan-popovic/) — co-author of
+  goSSMS, [gosmo](https://github.com/radix29/gosmo) and
+  [tuikit](https://github.com/radix29/tuikit); main author of the Microsoft
+  Fabric Data Warehouse support
 
 ## License
 
