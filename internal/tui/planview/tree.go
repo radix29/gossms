@@ -51,9 +51,10 @@ var treePrefixLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
 // treeState holds the Tree tab's view state: flattened rows, scroll, collapsed
 // operators.
 type treeState struct {
-	rows      []treeRow
-	vp        core.Viewport
-	collapsed map[int]bool // NodeID -> collapsed; absent = expanded (default)
+	rows         []treeRow
+	vp           core.Viewport
+	collapsed    map[int]bool // NodeID -> collapsed; absent = expanded (default)
+	realOverflow bool
 }
 
 func (v *PlanView) treeView() *core.Viewport {
@@ -92,17 +93,28 @@ func (v *PlanView) treeView() *core.Viewport {
 		start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
 		vp.ContentW = max(vp.ContentW, start+width+row.textWidth)
 	}
+	w, _ := vp.Visible()
+	realOverflow := vp.ContentW > w
 	if v.liveOn && vp.View.W >= liveTreeMinW {
-		w, _ := vp.Visible()
-		if vp.ContentW <= w && v.treeLiveColumnClipsText(w) {
+		if !realOverflow && v.treeLiveColumnClipsText(w) {
+			if v.treeSt.realOverflow {
+				// Real overflow ended; do not turn resize-induced pan into live-column pan.
+				vp.X = 0
+			}
 			// Allow panning to dismiss a live column that alone hides text.
 			vp.ContentW = w + 1
-			if coupledW, _ := vp.Visible(); coupledW < w && !v.treeLiveColumnClipsText(coupledW) {
-				// Extra bars must not remove the live column that justified them.
-				vp.BarsInside = false
+			if coupledW, _ := vp.Visible(); coupledW < w {
+				for _, row := range v.treeSt.rows {
+					if v.treeRowKeepsLiveColumn(row, w) && !v.treeRowKeepsLiveColumn(row, coupledW) {
+						// Synthetic bars must not remove any fitting live column.
+						vp.BarsInside = false
+						break
+					}
+				}
 			}
 		}
 	}
+	v.treeSt.realOverflow = realOverflow
 	vp.Clamp()
 	w, h := vp.Visible()
 	if wasVisible && h < oldH {
