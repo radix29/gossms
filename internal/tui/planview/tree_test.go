@@ -93,8 +93,8 @@ func TestTreeScrollbarDragScrolls(t *testing.T) {
 	if z, held := v.drag.Owner(); !held || z != pzTreeBar {
 		t.Fatalf("drag owner = %v (held %v) after pressing on the scrollbar, want pzTreeBar", z, held)
 	}
-	if v.treeSt.scroll == 0 {
-		t.Error("treeSt.scroll should have jumped forward when clicking near the bottom of the track")
+	if v.treeSt.vp.Y == 0 {
+		t.Error("treeSt.vp.Y should have jumped forward when clicking near the bottom of the track")
 	}
 	if v.selectedID != selBefore {
 		t.Errorf("selectedID changed, clicking the scrollbar must not select a node")
@@ -103,12 +103,13 @@ func TestTreeScrollbarDragScrolls(t *testing.T) {
 	// Held, the bar keeps the drag across the rows and off the pane: back to
 	// the top over the row column, then below the view to the end.
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, tcell.ModNone))
-	if v.treeSt.scroll != 0 {
-		t.Errorf("dragging the thumb to the top over the rows left scroll = %d, want 0", v.treeSt.scroll)
+	if v.treeSt.vp.Y != 0 {
+		t.Errorf("dragging the thumb to the top over the rows left scroll = %d, want 0", v.treeSt.vp.Y)
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Bottom()+5, tcell.Button1, tcell.ModNone))
-	if want := len(v.treeSt.rows) - r.H; v.treeSt.scroll != want {
-		t.Errorf("dragging the thumb below the pane left scroll = %d, want %d", v.treeSt.scroll, want)
+	_, visibleH := v.treeView().Visible()
+	if want := len(v.treeSt.rows) - visibleH; v.treeSt.vp.Y != want {
+		t.Errorf("dragging the thumb below the pane left scroll = %d, want %d", v.treeSt.vp.Y, want)
 	}
 	if v.selectedID != selBefore {
 		t.Errorf("selectedID changed, dragging the thumb over the rows must not select a node")
@@ -131,15 +132,15 @@ func TestTreeCollapseClampsScroll(t *testing.T) {
 		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.treePaneRect.H)
 	}
 	v.selectNode(v.currentStatement().Root.ID)
-	v.treeSt.scroll = 1 // selectNode may scroll the root into view
+	v.treeSt.vp.Y = 1 // selectNode may scroll the root into view
 	if !v.collapseSelected() {
 		t.Fatal("collapsing the root should collapse something")
 	}
 	if len(v.treeSt.rows) > v.treePaneRect.H {
 		t.Fatalf("after collapsing the root %d rows remain, want them all to fit in %d", len(v.treeSt.rows), v.treePaneRect.H)
 	}
-	if v.treeSt.scroll != 0 {
-		t.Errorf("scroll = %d after a collapse that fits every row, want 0", v.treeSt.scroll)
+	if v.treeSt.vp.Y != 0 {
+		t.Errorf("scroll = %d after a collapse that fits every row, want 0", v.treeSt.vp.Y)
 	}
 }
 
@@ -158,8 +159,8 @@ func TestTreeRowDragOntoScrollbarDoesNotScroll(t *testing.T) {
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+1, tcell.Button1, tcell.ModNone))
 	sel := v.selectedID
 	v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Y+r.H-1, tcell.Button1, tcell.ModNone))
-	if v.treeSt.scroll != 0 {
-		t.Errorf("a row press dragged onto the scrollbar scrolled to %d, want 0", v.treeSt.scroll)
+	if v.treeSt.vp.Y != 0 {
+		t.Errorf("a row press dragged onto the scrollbar scrolled to %d, want 0", v.treeSt.vp.Y)
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, tcell.ModNone))
 	if v.selectedID != sel {
@@ -237,7 +238,7 @@ func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
 func TestLiveTreeKeepsDeepOperatorVisible(t *testing.T) {
 	v := newTreeTabView(t)
 	v.liveOn = true
-	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 2}
+	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 3}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9002, PhysicalOp: "Shallow"}},
 		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 7},
@@ -269,15 +270,15 @@ func TestLiveTreeKeepsDeepOperatorVisible(t *testing.T) {
 	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y+1) != '\u754c' {
 		t.Fatalf("complete wide operator grapheme was not revealed\n%s", s.Snapshot())
 	}
-	v.treeSt.scroll = 1
+	v.treeSt.vp.Y = 1
 	v.drawTreePane(s)
 	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y) != '\u754c' {
 		t.Fatalf("scrolled viewport did not keep the same prefix geometry\n%s", s.Snapshot())
 	}
-	v.treeSt.scroll = len(v.treeSt.rows) + 1
+	v.treeSt.vp.Y = len(v.treeSt.rows) + 1
 	v.drawTreePane(s)
-	if s.RuneAt(v.treePaneRect.X, v.treePaneRect.Y) != ' ' {
-		t.Fatalf("out-of-range scroll left stale row text\n%s", s.Snapshot())
+	if v.treeSt.vp.Y != v.treeView().MaxY() {
+		t.Fatalf("out-of-range scroll was not clamped to the last page\n%s", s.Snapshot())
 	}
 }
 
@@ -343,6 +344,9 @@ func TestTreeRowText_CostThresholds(t *testing.T) {
 				t.Errorf("cost %.2f: treeRowText = %q, want badge %q", tt.cost, text, tt.want)
 			}
 		}
+		if tt.want != "" && !strings.HasPrefix(text, tt.want+" Scan") {
+			t.Errorf("treeRowText = %q, want badge before the operator", text)
+		}
 		v.treeSt.rows = []treeRow{{node: n}}
 		v.drawTreePane(s)
 		want := theme.Active().Text
@@ -352,6 +356,67 @@ func TestTreeRowText_CostThresholds(t *testing.T) {
 		if _, style, _ := s.Get(v.treePaneRect.X, v.treePaneRect.Y); style.GetForeground() != want {
 			t.Errorf("cost %.2f: row color = %v, want %v", tt.cost, style.GetForeground(), want)
 		}
+	}
+}
+
+func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		cost  float64
+		warn  bool
+		badge string
+	}{
+		{"yellow", 20, false, "🟡"},
+		{"orange", 40, false, "🟠"},
+		{"red", 80, false, "🔴"},
+		{"warning", 40, true, "⚠"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, live := range []bool{false, true} {
+				v := newTreeTabView(t)
+				v.currentStatement().SubTreeCost = 100
+				v.liveOn = live
+				n := &showplan.Node{ID: 9001, PhysicalOp: "Clustered Index Scan", EstSubtreeCost: tt.cost}
+				if tt.warn {
+					n.Warnings = []string{"Missing Index"}
+				}
+				v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
+				want := "└─ " + tt.badge + " Clustered"
+				if got := v.treeRowText(v.treeSt.rows[0]); !strings.HasPrefix(got, want) {
+					t.Fatalf("row = %q, want prefix %q", got, want)
+				}
+				for _, width := range []int{18, 50} {
+					v.treePaneRect = core.Rect{W: width, H: 2}
+					s := tuikittest.NewScreen(width+10, 3)
+					v.drawTreePane(s)
+					if x, y, ok := s.Find(tt.badge); !ok || x != 3 || y != 0 {
+						t.Fatalf("live=%t width=%d: badge not before the operator\n%s", live, width, s.Snapshot())
+					}
+					if x, _, ok := s.Find("Clustered"); !ok || x != 4+core.DisplayWidth(tt.badge) {
+						t.Fatalf("live=%t width=%d: operator not visible after badge\n%s", live, width, s.Snapshot())
+					}
+					if s.RuneAt(width, 0) != ' ' {
+						t.Fatalf("drawing escaped the tree pane\n%s", s.Snapshot())
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestLiveTreeBadgeWidthKeepsOperatorVisible(t *testing.T) {
+	v := newTreeTabView(t)
+	v.currentStatement().SubTreeCost = 100
+	v.liveOn = true
+	v.treePaneRect = core.Rect{W: liveTreeMinW, H: 1}
+	nameWidth := v.treePaneRect.W - liveTreeColW - 1 - 3
+	name := strings.Repeat("X", nameWidth-2) + "界"
+	n := &showplan.Node{ID: 9001, PhysicalOp: name, EstSubtreeCost: 40}
+	v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
+	s := tuikittest.NewScreen(liveTreeMinW, 2)
+	v.drawTreePane(s)
+	if _, _, ok := s.Find("🟠 " + name); !ok {
+		t.Fatalf("live column hid the operator after adding its badge\n%s", s.Snapshot())
 	}
 }
 
@@ -585,7 +650,8 @@ func TestTree_LeftJumpsToParent(t *testing.T) {
 // selected operator inside the visible window.
 func treeShowsSelection(v *PlanView) bool {
 	idx := v.selectedRowIndex()
-	return idx >= 0 && idx >= v.treeSt.scroll && idx < v.treeSt.scroll+v.treePaneRect.H
+	_, h := v.treeView().Visible()
+	return idx >= 0 && idx >= v.treeSt.vp.Y && idx < v.treeSt.vp.Y+h
 }
 
 // A Summary Enter on an operator under a collapsed Tree root expands its
@@ -653,15 +719,15 @@ func TestTreeGrowingPaneClampsScroll(t *testing.T) {
 	}
 	v.HandleKey(namedKey(tcell.KeyEnd))
 	sel := v.selectedID
-	if v.treeSt.scroll == 0 {
+	if v.treeSt.vp.Y == 0 {
 		t.Fatal("End in a short pane should scroll")
 	}
 	v.SetBounds(0, 0, 120, 60)
 	if len(v.treeSt.rows) > v.treePaneRect.H {
 		t.Fatalf("pane %d rows high still can't fit %d rows", v.treePaneRect.H, len(v.treeSt.rows))
 	}
-	if v.treeSt.scroll != 0 {
-		t.Errorf("scroll = %d after growing the pane to fit every row, want 0", v.treeSt.scroll)
+	if v.treeSt.vp.Y != 0 {
+		t.Errorf("scroll = %d after growing the pane to fit every row, want 0", v.treeSt.vp.Y)
 	}
 	if v.selectedID != sel {
 		t.Errorf("selectedID = %d after the resize, want %d unchanged", v.selectedID, sel)
@@ -674,7 +740,7 @@ func TestTreeGrowingPaneClampsScroll(t *testing.T) {
 func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
 	v := newTreeTabView(t)
 	v.liveOn = true
-	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 3}
+	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 4}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9100, PhysicalOp: "Top"}},
 		{node: &showplan.Node{ID: 9101, PhysicalOp: "Nested Loops"}, depth: 1},
@@ -683,14 +749,14 @@ func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
 	}
 	liveX := v.treePaneRect.Right() - 1 - liveTreeColW // left of the scrollbar
 	s := tuikittest.NewScreen(60, 10)
-	v.treeSt.scroll = 0
+	v.treeSt.vp.Y = 0
 	v.drawTreePane(s)
 	for row := range 3 {
 		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {
 			t.Fatalf("scroll 0: row %d lost its live column\n%s", row, s.Snapshot())
 		}
 	}
-	v.treeSt.scroll = 1
+	v.treeSt.vp.Y = 1
 	v.drawTreePane(s)
 	for row := range 2 {
 		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {

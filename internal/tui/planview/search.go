@@ -27,6 +27,9 @@ func (v *PlanView) searchEligibleTab() bool {
 // handleSearchKey handles '/' typing, Enter/Escape, and the n/N/w/p keys.
 // Returns false for anything else, so the caller falls through to the tab.
 func (v *PlanView) handleSearchKey(ev *tcell.EventKey) bool {
+	if v.plan == nil {
+		return false
+	}
 	if v.searchSt.active {
 		switch ev.Key() {
 		case tcell.KeyEnter:

@@ -85,10 +85,12 @@ func (v *PlanView) drawSummary(s tcell.Screen, rect core.Rect) {
 // mouse event until dismissed.
 
 // summaryVisible reports whether the summary table is on screen (Tree tab,
-// bottomSummary mode; see cycleBottomMode). Both overlay hooks gate on it, so
-// the popups can't be reached or drawn from a tab not showing the table.
+// bottomSummary mode with room for a data row; see cycleBottomMode). Both
+// overlay hooks gate on it, so popups can't be reached or drawn from a tab
+// not showing the table.
 func (v *PlanView) summaryVisible() bool {
-	return v.activeTab == TabTree && v.bottomMode == bottomSummary
+	return v.plan != nil && v.activeTab == TabTree && v.bottomMode == bottomSummary &&
+		v.bottomRect.W > 0 && v.bottomRect.H >= 4
 }
 
 // summaryOverlayActive reports whether the summary grid has its right-click
@@ -109,6 +111,9 @@ func (v *PlanView) drawSummaryOverlay(s tcell.Screen) {
 // summaryHeaderStyleAndText builds the header's style and title by focus.
 func (v *PlanView) summaryHeaderStyleAndText() (tcell.Style, string) {
 	hs := theme.StyleTitleInactive()
+	if !v.summaryVisible() {
+		return hs, "Operator Summary (enlarge pane to navigate)"
+	}
 	title := "Operator Summary  ('o' to cycle, c/r/t to sort, Tab to focus)"
 	if v.bottomFocused {
 		hs = theme.StyleTitleActive()

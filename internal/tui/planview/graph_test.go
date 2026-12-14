@@ -1,6 +1,7 @@
 package planview
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -58,8 +59,8 @@ func TestGraph_CostBadgesAndBorders(t *testing.T) {
 			if found != (badge == tt.badge) {
 				t.Errorf("cost %.2f: badge %q present = %v", tt.cost, badge, found)
 			}
-			if found && (x != graphTileW-1-core.DisplayWidth(badge) || y != 1) {
-				t.Errorf("badge %q at (%d,%d), want inside the top-right corner", badge, x, y)
+			if found && (x != 1 || y != 1) {
+				t.Errorf("badge %q at (%d,%d), want before the operator at (1,1)", badge, x, y)
 			}
 			if found {
 				_, style, _ := s.Get(x, y)
@@ -76,9 +77,6 @@ func TestGraph_CostBadgesAndBorders(t *testing.T) {
 	}
 }
 
-// TestGraph_BadgeDoesNotOverwriteOperatorName checks a long operator name is
-// clipped one column short of the corner badge instead of being drawn under it
-// ("Table Valued Function" read as "Table Valued Fun🟡").
 func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	v := newGraphTabView(t)
 	v.currentStatement().SubTreeCost = 100
@@ -91,11 +89,51 @@ func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	if !ok {
 		t.Fatal("no 🟡 badge for a 21% operator")
 	}
-	if got, _, _ := s.Get(x-1, y); got != " " {
-		t.Errorf("cell left of the badge = %q, want a blank gap; row %q", got, s.Row(y))
+	nameX := x + core.DisplayWidth("🟡") + 1
+	if got, _, _ := s.Get(nameX-1, y); got != " " {
+		t.Errorf("cell right of the badge = %q, want a blank gap; row %q", got, s.Row(y))
 	}
-	if _, _, ok := s.Find("Table Valued Fu"); !ok {
-		t.Errorf("operator name lost its visible prefix; row %q", s.Row(y))
+	if gotX, gotY, ok := s.Find("Table Valued Fu"); !ok || gotX != nameX || gotY != y {
+		t.Errorf("operator name does not follow the badge; row %q", s.Row(y))
+	}
+}
+
+type graphWideWriteScreen struct {
+	tcell.Screen
+	wide []core.Rect
+}
+
+func (s *graphWideWriteScreen) Put(x, y int, text string, style tcell.Style) (string, int) {
+	rest, width := s.Screen.Put(x, y, text, style)
+	if width > 1 {
+		s.wide = append(s.wide, core.Rect{X: x, Y: y, W: width, H: 1})
+	}
+	return rest, width
+}
+
+func TestGraphWideBadgeCannotStraddleInsideScrollbar(t *testing.T) {
+	v := newGraphTabView(t)
+	st := v.currentStatement()
+	st.SubTreeCost = 1
+	st.MissingIndexes = nil
+	st.Root = &showplan.Node{ID: 0, PhysicalOp: "Sort", EstSubtreeCost: 1, Children: []*showplan.Node{
+		{ID: 1, PhysicalOp: "Index Scan", EstSubtreeCost: 0.9},
+		{ID: 2, PhysicalOp: "Index Scan", EstSubtreeCost: 0.1},
+	}}
+	v.SetPlan(v.Plan())
+	v.SetBounds(0, 0, 27, 8)
+	s := &graphWideWriteScreen{Screen: tuikittest.NewScreen(27, 8)}
+	v.drawGraphCanvas(s)
+	vp := v.graphView()
+	w, h := vp.Visible()
+	if w >= vp.View.W {
+		t.Fatal("fixture needs a vertical inside scrollbar")
+	}
+	content := core.Rect{X: vp.View.X, Y: vp.View.Y, W: w, H: h}
+	for _, written := range s.wide {
+		if !rectFullyIn(content, written) {
+			t.Fatalf("wide graph write %+v straddled scrollbar outside %+v", written, content)
+		}
 	}
 }
 
@@ -337,6 +375,7 @@ func TestGraph_DetailStripIsResizeable(t *testing.T) {
 	if !v.HandleMouse(tcell.NewEventMouse(mx, barY, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("press on the splitter bar returned false")
 	}
+
 	if !v.HandleMouse(tcell.NewEventMouse(mx, barY-5, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("drag on the splitter bar returned false")
 	}
@@ -344,6 +383,106 @@ func TestGraph_DetailStripIsResizeable(t *testing.T) {
 
 	if v.graphCanvasRect.H >= before {
 		t.Errorf("graphCanvasRect.H = %d after dragging the splitter up by 5, want less than %d", v.graphCanvasRect.H, before)
+	}
+}
+
+func TestGraphKeyboardResizeRefreshesCanvasAndScrollbar(t *testing.T) {
+	v := newGraphTabView(t)
+	v.SetBounds(0, 0, 120, 22)
+	before := v.graphCanvasRect
+	if !v.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl)) {
+		t.Fatal("Ctrl+Up did not resize the graph split")
+	}
+	v.SetBounds(0, 0, 120, 22)
+	v.Draw(tuikittest.NewScreen(120, 22))
+	if v.graphCanvasRect == before || v.graphCanvasRect != v.graphSplit.FirstRect() {
+		t.Fatal("keyboard resizing left stale canvas geometry")
+	}
+	if v.graphCanvasRect.Bottom() != v.graphSplit.SplitPos() {
+		t.Fatal("splitter overwrote the last canvas row")
+	}
+	v.HandleMouse(tcell.NewEventMouse(v.graphCanvasRect.X+2, v.graphCanvasRect.Bottom()-1, tcell.Button1, tcell.ModNone))
+	if owner, held := v.drag.Owner(); !held || owner != pzGraphBar {
+		t.Fatal("canvas scrollbar was intercepted by the keyboard-resized splitter")
+	}
+}
+
+func TestGraphKeyboardShrinkKeepsVisibleSelectedTile(t *testing.T) {
+	v := newGraphTabView(t)
+	root := v.currentStatement().Root
+	root.Children = []*showplan.Node{
+		{ID: 101, PhysicalOp: "LeafA"},
+		{ID: 102, PhysicalOp: "LeafB"},
+		{ID: 103, PhysicalOp: "LeafC"},
+	}
+	v.SetPlan(v.Plan())
+	v.SetBounds(0, 0, 100, 21)
+	v.selectNode(103)
+	s := tuikittest.NewScreen(100, 21)
+	for range 5 {
+		v.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+		v.Draw(s)
+	}
+	vp := v.graphView()
+	_, h := vp.Visible()
+	tile := v.graphSt.layout.rects[103]
+	if tile.Y < vp.Y || tile.Bottom() > vp.Y+h || !strings.Contains(rectText(s, v.graphCanvasRect), "LeafC") {
+		t.Fatal("keyboard splitter shrink hid the selected tile")
+	}
+}
+
+func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
+	v := newGraphTabView(t)
+	st := v.currentStatement()
+	st.MissingIndexes = nil
+	st.Root = &showplan.Node{ID: 0, PhysicalOp: "Sort", Children: []*showplan.Node{
+		{ID: 1, PhysicalOp: "LeafA"},
+		{ID: 2, PhysicalOp: "LeafB"},
+	}}
+	v.SetPlan(v.Plan())
+	v.SetBounds(0, 0, 80, 9)
+	s := tuikittest.NewScreen(80, 9)
+	key := func(code tcell.Key, mods tcell.ModMask) {
+		t.Helper()
+		v.HandleKey(tcell.NewEventKey(code, "", mods))
+		v.SetBounds(0, 0, 80, 9)
+		v.Draw(s)
+	}
+	for range 5 {
+		key(tcell.KeyUp, tcell.ModCtrl)
+	}
+	if v.graphCanvasRect.H != 0 {
+		t.Fatal("fixture did not collapse the graph canvas")
+	}
+	key(tcell.KeyRight, tcell.ModNone)
+	key(tcell.KeyDown, tcell.ModNone)
+	for range 5 {
+		key(tcell.KeyDown, tcell.ModCtrl)
+	}
+	tile := v.graphSt.layout.rects[2]
+	vp := v.graphView()
+	_, h := vp.Visible()
+	if v.selectedID != 2 || tile.Y < vp.Y || tile.Bottom() > vp.Y+h ||
+		!strings.Contains(rectText(s, v.graphCanvasRect), "LeafB") {
+		t.Fatal("reopening the graph hid the operator selected while collapsed")
+	}
+}
+
+func TestGraphBarUsesHostEdgeWhenPropertiesClosed(t *testing.T) {
+	v := newGraphTabView(t)
+	v.SetFrameBottom(false)
+	v.SetBounds(0, 0, 80, 20)
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	s := tuikittest.NewScreen(80, 20)
+	v.Draw(s)
+	r := v.graphCanvasRect
+	if got := s.RuneAt(r.Right()-2, r.Bottom()-1); got != '─' {
+		t.Fatalf("graph track over status text = %q, want line track", got)
+	}
+	v.SetFrameBottom(true)
+	v.Draw(s)
+	if got := s.RuneAt(r.Right()-2, r.Bottom()-1); got != '░' {
+		t.Fatalf("graph track over frame = %q, want shaded track", got)
 	}
 }
 
