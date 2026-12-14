@@ -105,6 +105,15 @@ func (v *PlanView) drawDetailTooltip(s tcell.Screen) {
 	if text == "" || sw < 6 || sh < 5 {
 		return
 	}
+	// Bound wrapping work too; Show Value still receives the original value.
+	runes := 0
+	for at := range text {
+		if runes == 512 {
+			text = text[:at] + "…"
+			break
+		}
+		runes++
+	}
 	innerWidth := min(76, sw-4)
 	lines := core.WrapParagraphsLimit(text, innerWidth, min(6, sh-4))
 	width := 0

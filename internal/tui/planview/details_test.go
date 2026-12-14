@@ -368,3 +368,29 @@ func TestDetailValueViewerOwnsOpeningAndClosingGestures(t *testing.T) {
 		t.Fatal("viewer survived replacement of its plan")
 	}
 }
+
+func TestDetailTooltipPreviewWorkIsBounded(t *testing.T) {
+	v := newTreeTabView(t)
+	s := tuikittest.NewScreen(120, 40)
+	n := v.selectedNode()
+	n.Predicate = strings.Repeat("column = value OR ", 64)
+	row := -1
+	for i, kv := range detailKVs(n, v.currentStatement(), nil) {
+		if kv.Key == "Predicate" {
+			row = i
+		}
+	}
+	if row < 0 {
+		t.Fatal("missing predicate")
+	}
+	v.HandleMouse(tcell.NewEventMouse(v.detailsContentRect.Right()-2, v.detailsContentRect.Y+row, tcell.ButtonNone, tcell.ModNone))
+	if v.detailTooltipText() != n.Predicate {
+		t.Fatal("missing tooltip")
+	}
+	small := testing.AllocsPerRun(1, func() { v.drawDetailTooltip(s) })
+	n.Predicate = strings.Repeat(n.Predicate, 2048)
+	large := testing.AllocsPerRun(1, func() { v.drawDetailTooltip(s) })
+	if large > 4*small {
+		t.Fatalf("bounded tooltip allocations scale with the full value: small %.0f, large %.0f", small, large)
+	}
+}
