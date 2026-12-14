@@ -22,6 +22,9 @@ var queryInsightsFrequentlyRunSQL string
 //go:embed sql/query-insights-sql-pool-insights.sql
 var queryInsightsPoolSQL string
 
+//go:embed sql/query-insights-external-api-call-stats.sql
+var queryInsightsExternalAPISQL string
+
 //go:embed sql/query-insights-default.sql
 var queryInsightsDefaultSQL string
 
@@ -43,6 +46,8 @@ func QueryInsightsPreviewSQL(schema, name string) string {
 		query = queryInsightsFrequentlyRunSQL
 	case "sql_pool_insights":
 		query = queryInsightsPoolSQL
+	case "external_api_call_stats":
+		query = queryInsightsExternalAPISQL
 	default:
 		query = strings.ReplaceAll(queryInsightsDefaultSQL, "{{view}}", gosmo.QualifiedName(schema, name))
 	}
