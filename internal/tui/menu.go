@@ -217,11 +217,8 @@ func (a *App) showAbout() {
 		{Key: "Commit", Value: version.Commit},
 		{Key: "Built", Value: version.Date},
 		{Key: "Author", Value: "Radu Colceriu"},
+		{Key: "Co-Author", Value: "Jovan Popovic"},
 		{Key: "Repository", Value: "github.com/radix29/gossms"},
-
-		PropertySection("Contributors"),
-		{Key: "Jovan Popovic", Value: "Fabric DW author; contributions throughout"},
-		{Key: "", Value: "https://www.linkedin.com/in/jovan-popovic/"},
 
 		PropertySection("License"),
 		{Key: "License", Value: version.License},
