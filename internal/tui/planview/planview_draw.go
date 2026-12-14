@@ -38,13 +38,15 @@ func (v *PlanView) Draw(s tcell.Screen) {
 	}
 }
 
-// DrawOverlay renders the summary grid's right-click menu and "Show Value"
-// popup, if open. Call it after every other widget in the frame has drawn: both
+// DrawOverlay renders detail tooltips, value viewers and the summary grid's
+// popups. Call it after every other widget in the frame has drawn: they
 // float free of the grid's rect, so later drawing paints over them. Hosts
 // (QueryPanel, PlanPanel) call it at the end of their Draw, as for DataGrid/
 // Editor overlays.
 func (v *PlanView) DrawOverlay(s tcell.Screen) {
+	v.drawDetailTooltip(s)
 	v.drawSummaryOverlay(s)
+	v.detailViewer.DrawOverlay(s)
 }
 
 // OverlayActive reports whether one of those popups is showing. It carries
@@ -53,7 +55,7 @@ func (v *PlanView) DrawOverlay(s tcell.Screen) {
 // meant for a popup goes to whatever sits under it. PlanView applies the same
 // rule in HandleKey/HandleMouse.
 func (v *PlanView) OverlayActive() bool {
-	return v.summaryOverlayActive()
+	return v.detailViewer.OverlayActive() || v.summaryOverlayActive()
 }
 
 // drawMessage fills the content area with one line of placeholder or error text.

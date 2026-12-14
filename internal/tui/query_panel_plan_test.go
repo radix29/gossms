@@ -189,6 +189,69 @@ func TestSetEstimatedPlanReusesPlanView(t *testing.T) {
 	}
 }
 
+func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
+	for _, mode := range []string{"estimated/messages", "actual/messages", "actual/results"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newTestApp()
+			a.focus = focusOnPanels
+			qp := NewQueryPanel(a, "Query 1")
+			planTab := 0
+			if strings.HasPrefix(mode, "actual/") {
+				res := newTestResult(1, false)
+				res.PlanXML = []string{testPlanXML}
+				qp.setResult(res, false)
+				planTab = 1
+				qp.setActiveTab(planTab)
+			} else {
+				qp.setEstimatedPlan(testPlanResult(), false)
+			}
+			qp.SetBounds(0, 0, 120, 40)
+			qp.SetActive(true)
+			qp.setResultsFocused(true)
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+
+			s := core.NewBuffer(120, 40)
+			qp.DrawContent(s)
+			x, y := -1, -1
+			for row := range 40 {
+				line := s.Row(row)
+				if at := strings.Index(line, "Physical Operator"); at >= 0 {
+					x, y = core.DisplayWidth(line[:at+strings.Index(line[at:], ":")+2]), row
+					break
+				}
+			}
+			if x < 0 {
+				t.Fatal("Operator Details were not drawn")
+			}
+			hasTooltip := func() bool {
+				b := core.NewBuffer(120, 40)
+				before := strings.Join(b.Rows(), "\n")
+				qp.planView.DrawOverlay(b)
+				return strings.Join(b.Rows(), "\n") != before
+			}
+			hover := tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone)
+			qp.HandleMouse(hover)
+			if !hasTooltip() {
+				t.Fatal("visible plan did not show a detail tooltip")
+			}
+			otherTab := qp.messagesTabIndex()
+			if mode == "actual/results" {
+				otherTab = 0
+			}
+			qp.setActiveTab(otherTab)
+			qp.HandleMouse(hover)
+			qp.setActiveTab(planTab)
+			if hasTooltip() {
+				t.Fatal("hover over another results tab armed a tooltip in the hidden plan")
+			}
+			qp.HandleMouse(hover)
+			if !hasTooltip() {
+				t.Fatal("returning to the plan must still allow fresh hover")
+			}
+		})
+	}
+}
+
 // TestSetResultAfterPlanRevertsToResultsTabs confirms a normal query
 // execution after a plan was shown drops the plan and reverts the response
 // area back to Results/Messages — the mutual-exclusion half of the

@@ -164,8 +164,14 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 		if p.results.HandleMouse(ev) {
 			handled = true
 		}
-		if p.planView != nil && p.planView.HandleMouse(ev) {
-			handled = true
+		if p.planView != nil {
+			planEv := ev
+			if !p.resultsShown || !p.planTabActive() {
+				planEv = core.ReleaseNowhere(ev)
+			}
+			if p.planView.HandleMouse(planEv) {
+				handled = true
+			}
 		}
 		p.dragZone.Release()
 		return handled
