@@ -128,7 +128,8 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	// narrowing it keeps a clip s already carries (a clamped dialog's), with
 	// nothing to restore.
 	edges := core.NewClipScreen(s)
-	edges.SetClip(r)
+	w, h := vp.Visible()
+	edges.SetClip(core.Rect{X: r.X, Y: r.Y, W: w, H: h})
 	for _, e := range v.graphSt.layout.edges {
 		v.drawEdge(edges, e, pal)
 	}
@@ -275,10 +276,6 @@ func (v *PlanView) ensureTileVisible(id int) {
 	}
 	rect, ok := v.graphSt.layout.rects[id]
 	if !ok {
-		return
-	}
-	r := v.graphCanvasRect
-	if r.W <= 0 || r.H <= 0 {
 		return
 	}
 	v.graphView().EnsureVisible(rect)

@@ -98,6 +98,45 @@ func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	}
 }
 
+type graphWideWriteScreen struct {
+	tcell.Screen
+	wide []core.Rect
+}
+
+func (s *graphWideWriteScreen) Put(x, y int, text string, style tcell.Style) (string, int) {
+	rest, width := s.Screen.Put(x, y, text, style)
+	if width > 1 {
+		s.wide = append(s.wide, core.Rect{X: x, Y: y, W: width, H: 1})
+	}
+	return rest, width
+}
+
+func TestGraphWideBadgeCannotStraddleInsideScrollbar(t *testing.T) {
+	v := newGraphTabView(t)
+	st := v.currentStatement()
+	st.SubTreeCost = 1
+	st.MissingIndexes = nil
+	st.Root = &showplan.Node{ID: 0, PhysicalOp: "Sort", EstSubtreeCost: 1, Children: []*showplan.Node{
+		{ID: 1, PhysicalOp: "Index Scan", EstSubtreeCost: 0.9},
+		{ID: 2, PhysicalOp: "Index Scan", EstSubtreeCost: 0.1},
+	}}
+	v.SetPlan(v.Plan())
+	v.SetBounds(0, 0, 27, 8)
+	s := &graphWideWriteScreen{Screen: tuikittest.NewScreen(27, 8)}
+	v.drawGraphCanvas(s)
+	vp := v.graphView()
+	w, h := vp.Visible()
+	if w >= vp.View.W {
+		t.Fatal("fixture needs a vertical inside scrollbar")
+	}
+	content := core.Rect{X: vp.View.X, Y: vp.View.Y, W: w, H: h}
+	for _, written := range s.wide {
+		if !rectFullyIn(content, written) {
+			t.Fatalf("wide graph write %+v straddled scrollbar outside %+v", written, content)
+		}
+	}
+}
+
 // TestGraphScrollbarDragScrolls confirms dragging either of the canvas's
 // scrollbars (horizontal along the bottom edge, vertical along the right
 // edge) scrolls the canvas instead of being read as a click that selects
@@ -389,6 +428,43 @@ func TestGraphKeyboardShrinkKeepsVisibleSelectedTile(t *testing.T) {
 	tile := v.graphSt.layout.rects[103]
 	if tile.Y < vp.Y || tile.Bottom() > vp.Y+h || !strings.Contains(rectText(s, v.graphCanvasRect), "LeafC") {
 		t.Fatal("keyboard splitter shrink hid the selected tile")
+	}
+}
+
+func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
+	v := newGraphTabView(t)
+	st := v.currentStatement()
+	st.MissingIndexes = nil
+	st.Root = &showplan.Node{ID: 0, PhysicalOp: "Sort", Children: []*showplan.Node{
+		{ID: 1, PhysicalOp: "LeafA"},
+		{ID: 2, PhysicalOp: "LeafB"},
+	}}
+	v.SetPlan(v.Plan())
+	v.SetBounds(0, 0, 80, 9)
+	s := tuikittest.NewScreen(80, 9)
+	key := func(code tcell.Key, mods tcell.ModMask) {
+		t.Helper()
+		v.HandleKey(tcell.NewEventKey(code, "", mods))
+		v.SetBounds(0, 0, 80, 9)
+		v.Draw(s)
+	}
+	for range 5 {
+		key(tcell.KeyUp, tcell.ModCtrl)
+	}
+	if v.graphCanvasRect.H != 0 {
+		t.Fatal("fixture did not collapse the graph canvas")
+	}
+	key(tcell.KeyRight, tcell.ModNone)
+	key(tcell.KeyDown, tcell.ModNone)
+	for range 5 {
+		key(tcell.KeyDown, tcell.ModCtrl)
+	}
+	tile := v.graphSt.layout.rects[2]
+	vp := v.graphView()
+	_, h := vp.Visible()
+	if v.selectedID != 2 || tile.Y < vp.Y || tile.Bottom() > vp.Y+h ||
+		!strings.Contains(rectText(s, v.graphCanvasRect), "LeafB") {
+		t.Fatal("reopening the graph hid the operator selected while collapsed")
 	}
 }
 

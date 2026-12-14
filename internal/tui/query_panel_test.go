@@ -259,6 +259,58 @@ func TestQueryPanelClickRoutesFocusBetweenEditorAndResults(t *testing.T) {
 	}
 }
 
+func TestQueryPanelPlanPlaceholderClickFocusesResults(t *testing.T) {
+	for _, mode := range []string{"waiting", "parse-error"} {
+		for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.Button2} {
+			t.Run(fmt.Sprintf("%s/%d", mode, button), func(t *testing.T) {
+				qp := NewQueryPanel(newTestApp(), "Query 1")
+				qp.SetBounds(0, 0, 80, 24)
+				qp.editor.SetText("SELECT 1")
+				qp.planView = qp.newPlanView()
+				if mode == "waiting" {
+					qp.planView.SetLive(nil, nil)
+				} else if err := qp.planView.SetPlanXML("bad"); err == nil {
+					t.Fatal("invalid XML was accepted")
+				}
+				qp.resultsShown = true
+				qp.layoutChildren()
+				r := qp.splitter.SecondRect()
+				if !qp.HandleMouse(tcell.NewEventMouse(r.X+4, r.Y+4, button, tcell.ModNone)) || !qp.resultsFocused {
+					t.Fatal("clicking the plan placeholder did not focus results")
+				}
+				qp.HandleMouse(tcell.NewEventMouse(r.X+4, r.Y+4, tcell.ButtonNone, tcell.ModNone))
+				qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+				if qp.editor.Text() != "SELECT 1" {
+					t.Fatal("plan navigation edited SQL after clicking the placeholder")
+				}
+			})
+		}
+	}
+}
+
+func TestQueryPanelShortSummaryClickFocusesResults(t *testing.T) {
+	for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.Button2} {
+		t.Run(fmt.Sprint(button), func(t *testing.T) {
+			qp := NewQueryPanel(newTestApp(), "Query 1")
+			qp.SetBounds(0, 0, 80, 24)
+			qp.editor.SetText("SELECT 1")
+			qp.setEstimatedPlan(testPlanResult(), false)
+			for _, key := range []string{"2", "o", "o"} {
+				qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyRune, key, tcell.ModNone))
+			}
+			qp.setResultsFocused(false)
+			if !qp.HandleMouse(tcell.NewEventMouse(2, 20, button, tcell.ModNone)) || !qp.resultsFocused {
+				t.Fatal("clicking the shortened Summary header did not focus results")
+			}
+			qp.HandleMouse(tcell.NewEventMouse(2, 20, tcell.ButtonNone, tcell.ModNone))
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModNone))
+			if qp.editor.Text() != "SELECT 1" || qp.planView.OverlayActive() {
+				t.Fatal("short Summary click edited SQL or opened an invisible overlay")
+			}
+		})
+	}
+}
+
 // TestQueryPanelEditorDragDoesNotStealSplitterOrTabs pins down the gesture
 // ownership QueryPanel.dragZone establishes: a text-selection drag started
 // in the editor keeps every event until the button comes back up, even

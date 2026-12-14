@@ -819,3 +819,44 @@ func TestLiveTreeCollapseEndsAutomaticPan(t *testing.T) {
 		}
 	}
 }
+
+func TestTreeZeroWidthSelectionRemainsVisibleWhenReopened(t *testing.T) {
+	v := newTreeTabView(t)
+	st := v.currentStatement()
+	st.MissingIndexes = nil
+	root := &showplan.Node{ID: 0, PhysicalOp: "Sort"}
+	for id := 1; id < 6; id++ {
+		root.Children = append(root.Children, &showplan.Node{ID: id, PhysicalOp: "Scan"})
+	}
+	st.Root = root
+	v.SetPlan(v.Plan())
+	v.setActiveTab(TabTree)
+	v.SetBounds(0, 0, 9, 6)
+	y := v.treePaneRect.Y
+	for _, event := range []struct {
+		x      int
+		button tcell.ButtonMask
+	}{
+		{v.treePaneRect.Right(), tcell.Button1}, {0, tcell.Button1}, {0, tcell.ButtonNone},
+	} {
+		v.HandleMouse(tcell.NewEventMouse(event.x, y, event.button, tcell.ModNone))
+	}
+	if v.treePaneRect.W != 0 {
+		t.Fatal("fixture did not close the Tree pane")
+	}
+	v.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
+	for _, event := range []struct {
+		x      int
+		button tcell.ButtonMask
+	}{
+		{0, tcell.Button1}, {7, tcell.Button1}, {7, tcell.ButtonNone},
+	} {
+		v.HandleMouse(tcell.NewEventMouse(event.x, y, event.button, tcell.ModNone))
+	}
+	vp := v.treeView()
+	_, h := vp.Visible()
+	idx := v.selectedRowIndex()
+	if v.treePaneRect.W <= 0 || idx != 5 || idx < vp.Y || idx >= vp.Y+h {
+		t.Fatal("reopening the zero-width Tree pane hid the keyboard selection")
+	}
+}

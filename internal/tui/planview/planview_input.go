@@ -104,7 +104,9 @@ func (v *PlanView) routeDrag(ev *tcell.EventMouse, z planZone) {
 // shared by HandleMouse's release and fresh-press branches.
 func (v *PlanView) routeToContent(ev *tcell.EventMouse) bool {
 	if v.plan == nil {
-		return false
+		mx, my := ev.Position()
+		return v.contentRect.Contains(mx, my) &&
+			(ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2)
 	}
 	switch {
 	case v.activeTab == TabXML:

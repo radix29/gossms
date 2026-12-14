@@ -317,10 +317,22 @@ func TestNoPlanTransitionsClearOldControlsAndXML(t *testing.T) {
 				len(v.summarySt.rows) != 0 || v.graphSt.layout != nil {
 				t.Fatal("no-plan state retained the previous plan's document or derived controls")
 			}
-			v.setActiveTab(TabTree)
-			r := v.treePaneRect
-			if v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Bottom()-1, tcell.Button1, tcell.ModNone)) {
-				t.Fatal("waiting/error placeholder routed a press to invisible content")
+			for _, tab := range []Tab{TabPlan, TabTree, TabXML} {
+				v.setActiveTab(tab)
+				r := v.contentRect
+				for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.Button2} {
+					if !v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, button, tcell.ModNone)) {
+						t.Fatal("waiting/error placeholder rejected click-to-focus")
+					}
+					if owner, held := v.drag.Owner(); held && owner != pzNone {
+						t.Fatal("waiting/error placeholder armed an invisible content drag")
+					}
+					v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, tcell.ModNone))
+					if v.selectedID != -1 || v.treeSt.vp.X != 0 || v.treeSt.vp.Y != 0 ||
+						v.graphSt.vp.X != 0 || v.graphSt.vp.Y != 0 || v.SelectedText() != "" {
+						t.Fatal("waiting/error placeholder changed invisible content")
+					}
+				}
 			}
 		})
 	}

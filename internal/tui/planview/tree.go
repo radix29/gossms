@@ -484,7 +484,7 @@ func (v *PlanView) moveTreeSelection(delta int) {
 // on-screen — called whenever the selection changes (see selectNode).
 func (v *PlanView) ensureTreeRowVisible() {
 	idx := v.selectedRowIndex()
-	if idx < 0 || v.treePaneRect.H <= 0 || v.treePaneRect.W <= 0 {
+	if idx < 0 || v.treePaneRect.H <= 0 {
 		return
 	}
 	v.treeView().EnsureVisible(v.treeRowTitleRect(idx))
@@ -713,7 +713,10 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 			v.bottomFocused = true
 		}
 	}
-	if v.summaryVisible() && v.bottomRect.Contains(mx, my) {
+	if v.bottomMode == bottomSummary && v.bottomRect.Contains(mx, my) {
+		if !v.summaryVisible() {
+			return ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2
+		}
 		// A right-click opens the grid's cell menu, so it takes focus too, or
 		// the tree would still own the menu's keys.
 		if ev.Buttons() == tcell.Button2 {
