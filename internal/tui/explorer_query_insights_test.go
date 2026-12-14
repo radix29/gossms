@@ -161,22 +161,21 @@ func TestQueryInsightsDisconnectedPreviewIsInert(t *testing.T) {
 
 func TestQueryInsightsPreviewSQL(t *testing.T) {
 	for _, tc := range []struct {
-		name, suffix string
+		name, want string
 	}{
-		{"exec_requests_history", "\nWHERE [total_elapsed_time_ms] > 0 OR [status] IN (N'Failed', N'Canceled')\nORDER BY [submit_time] DESC;"},
-		{"exec_sessions_history", "\nWHERE [total_query_elapsed_time_ms] > 0 OR [status] IN (N'Failed', N'Killed')\nORDER BY [session_start_time] DESC;"},
-		{"long_running_queries", "\nWHERE [median_total_elapsed_time_ms] > 0 OR [last_run_total_elapsed_time_ms] > 0\nORDER BY [median_total_elapsed_time_ms] DESC;"},
-		{"frequently_run_queries", "\nWHERE [max_run_total_elapsed_time_ms] > 0 OR [number_of_runs] > [number_of_successful_runs]\nORDER BY [number_of_runs] DESC;"},
-		{"sql_pool_insights", "\nORDER BY [timestamp] DESC;"},
-		{"external_api_call_stats", ";"},
-		{"active_long_running_queries", ";"},
-		{"future_view", ";"},
+		{"exec_requests_history", "FROM queryinsights.exec_requests_history\nSELECT TOP (100) *\nWHERE total_elapsed_time_ms > 0 OR status IN (N'Failed', N'Canceled')\nORDER BY submit_time DESC;"},
+		{"exec_sessions_history", "FROM queryinsights.exec_sessions_history\nSELECT TOP (100) *\nWHERE total_query_elapsed_time_ms > 0 OR status IN (N'Failed', N'Killed')\nORDER BY session_start_time DESC;"},
+		{"long_running_queries", "FROM queryinsights.long_running_queries\nSELECT TOP (100) *\nWHERE median_total_elapsed_time_ms > 0 OR last_run_total_elapsed_time_ms > 0\nORDER BY median_total_elapsed_time_ms DESC;"},
+		{"frequently_run_queries", "FROM queryinsights.frequently_run_queries\nSELECT TOP (100) *\nWHERE max_run_total_elapsed_time_ms > 0 OR number_of_runs > number_of_successful_runs\nORDER BY number_of_runs DESC;"},
+		{"sql_pool_insights", "FROM queryinsights.sql_pool_insights\nSELECT TOP (100) *\nORDER BY timestamp DESC;"},
+		{"external_api_call_stats", "SELECT TOP (100) *\nFROM [queryinsights].[external_api_call_stats];"},
+		{"active_long_running_queries", "SELECT TOP (100) *\nFROM [queryinsights].[active_long_running_queries];"},
+		{"future_view", "SELECT TOP (100) *\nFROM [queryinsights].[future_view];"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := queryInsightsPreviewSQL(nodeData{Schema: "queryinsights", Name: tc.name})
-			want := "SELECT TOP (100) *\nFROM [queryinsights].[" + tc.name + "]" + tc.suffix
-			if got != want {
-				t.Fatalf("preview = %s\nwant = %s", got, want)
+			if got != tc.want {
+				t.Fatalf("preview = %s\nwant = %s", got, tc.want)
 			}
 		})
 	}
