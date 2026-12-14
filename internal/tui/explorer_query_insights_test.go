@@ -167,8 +167,8 @@ func TestQueryInsightsPreviewSQL(t *testing.T) {
 		{"exec_sessions_history", "FROM queryinsights.exec_sessions_history\nSELECT TOP (100) *\nWHERE total_query_elapsed_time_ms > 0 OR status IN (N'Failed', N'Killed')\nORDER BY session_start_time DESC;"},
 		{"long_running_queries", "FROM queryinsights.long_running_queries\nSELECT TOP (100) *\nWHERE median_total_elapsed_time_ms > 0 OR last_run_total_elapsed_time_ms > 0\nORDER BY median_total_elapsed_time_ms DESC;"},
 		{"frequently_run_queries", "FROM queryinsights.frequently_run_queries\nSELECT TOP (100) *\nWHERE max_run_total_elapsed_time_ms > 0 OR number_of_runs > number_of_successful_runs\nORDER BY number_of_runs DESC;"},
-		{"sql_pool_insights", "FROM queryinsights.sql_pool_insights\nSELECT TOP (100) *\nORDER BY timestamp DESC;"},
-		{"external_api_call_stats", "SELECT TOP (100) *\nFROM [queryinsights].[external_api_call_stats];"},
+		{"sql_pool_insights", "FROM queryinsights.sql_pool_insights\nSELECT TOP (100)\n    timestamp, sql_pool_name,\n    vnodes_used, max_vnodes_available,\n    CAST(100.0 * vnodes_used / NULLIF(max_vnodes_available, 0) AS decimal(5,1)) AS vnodes_utilization_pct,\n    is_pool_under_pressure\nWHERE timestamp >= DATEADD(day, -1, SYSUTCDATETIME())\nAND vnodes_used > 0\nORDER BY timestamp DESC;"},
+		{"external_api_call_stats", "FROM queryinsights.external_api_call_stats api\n      JOIN queryinsights.exec_requests_history q ON api.distributed_statement_id = q.distributed_statement_id\nSELECT  TOP (100) \n        q.distributed_statement_id, function_name, function_type, execution_mode,\n        batch_call_count, row_call_count,\n        data_received_bytes, data_sent_bytes,\n        external_service_wait_time_ms,\n        rows_service_error, rows_text_too_long, rows_throttled,\n        rows_content_filtered, rows_failed\nWHERE api.external_service_wait_time_ms > 5000\nAND   q.is_using_external_api = 1;"},
 		{"active_long_running_queries", "SELECT TOP (100) *\nFROM [queryinsights].[active_long_running_queries];"},
 		{"future_view", "SELECT TOP (100) *\nFROM [queryinsights].[future_view];"},
 	} {
