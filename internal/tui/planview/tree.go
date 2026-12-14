@@ -94,14 +94,12 @@ func (v *PlanView) treeView() *core.Viewport {
 	}
 	if v.liveOn && vp.View.W >= liveTreeMinW {
 		w, _ := vp.Visible()
-		if vp.ContentW <= w {
-			for _, row := range v.treeSt.rows {
-				start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
-				if v.treeRowKeepsLiveColumn(row, w) && start+width+row.textWidth > w-liveTreeColW-1 {
-					// Allow panning to dismiss a live column that alone hides text.
-					vp.ContentW = w + 1
-					break
-				}
+		if vp.ContentW <= w && v.treeLiveColumnClipsText(w) {
+			// Allow panning to dismiss a live column that alone hides text.
+			vp.ContentW = w + 1
+			if coupledW, _ := vp.Visible(); coupledW < w && !v.treeLiveColumnClipsText(coupledW) {
+				// Extra bars must not remove the live column that justified them.
+				vp.BarsInside = false
 			}
 		}
 	}
@@ -363,6 +361,16 @@ func (v *PlanView) treeRowTitle(tr treeRow) string {
 func (v *PlanView) treeRowKeepsLiveColumn(tr treeRow, w int) bool {
 	start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
 	return core.ClippedTextWidth(tr.title, w-start-width) <= max(0, w-liveTreeColW-1-start-width)
+}
+
+func (v *PlanView) treeLiveColumnClipsText(w int) bool {
+	for _, row := range v.treeSt.rows {
+		start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
+		if v.treeRowKeepsLiveColumn(row, w) && start+width+row.textWidth > w-liveTreeColW-1 {
+			return true
+		}
+	}
+	return false
 }
 
 // treeRowText builds one row: ancestor continuation bars, the node's connector,

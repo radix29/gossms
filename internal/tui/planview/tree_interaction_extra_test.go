@@ -684,3 +684,39 @@ func TestTreeUnchangedViewportDoesNotReformatEveryRow(t *testing.T) {
 		t.Fatal("in-place operator/depth changes left a stale measured width")
 	}
 }
+
+func TestLiveTreeSyntheticBarDoesNotRemoveFittingCounters(t *testing.T) {
+	v := newTreeTabView(t)
+	st := v.currentStatement()
+	st.SubTreeCost = 1
+	child := &showplan.Node{
+		ID: 100, PhysicalOp: "Clustered Index Scan", EstSubtreeCost: 0.9,
+		Object: showplan.Object{Schema: "dbo", Table: "T", Index: "PK_T"},
+	}
+	st.Root = &showplan.Node{ID: 0, PhysicalOp: "Sort", EstSubtreeCost: 1, Children: []*showplan.Node{child}}
+	v.SetPlan(v.Plan())
+	counters := map[int]showplan.LiveCounters{
+		child.ID: {NodeID: child.ID, Rows: 123, EstRows: 456, State: showplan.LiveRunning},
+	}
+	v.SetLive(v.Plan(), counters)
+	v.setActiveTab(TabTree)
+	v.treePaneRect = core.Rect{W: 54, H: 2}
+	s := tuikittest.NewScreen(54, 2)
+	for range 3 {
+		v.SetLive(v.Plan(), counters)
+		v.drawTreePane(s)
+		if !strings.Contains(rectText(s, core.Rect{Y: 1, W: 54, H: 1}), "123 of 456") {
+			t.Fatal("synthetic scrollbar removed counters from an otherwise fitting live row")
+		}
+	}
+	v.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
+	v.drawTreePane(s)
+	if v.treeSt.vp.X == 0 || !strings.Contains(rectText(s, v.treePaneRect), "PK_T") {
+		t.Fatal("barless panning no longer reveals the text hidden by live counters")
+	}
+	v.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModShift))
+	v.drawTreePane(s)
+	if !strings.Contains(rectText(s, core.Rect{Y: 1, W: 54, H: 1}), "123 of 456") {
+		t.Fatal("returning to the left edge did not restore live counters")
+	}
+}
