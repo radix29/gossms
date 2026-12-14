@@ -64,6 +64,7 @@ func main() {
 	w, h := s.Size()
 	view.SetBounds(0, 0, w, h)
 	view.Draw(s)
+	view.DrawOverlay(s)
 	s.Show()
 
 	for {
@@ -96,6 +97,7 @@ func main() {
 			}
 		}
 		view.Draw(s)
+		view.DrawOverlay(s)
 		s.Show()
 	}
 }

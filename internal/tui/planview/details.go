@@ -57,6 +57,77 @@ func (v *PlanView) scrollBottomProps(delta int) {
 	v.propsPane.ScrollBy(delta, total, v.bottomRect.H)
 }
 
+func (v *PlanView) detailValueAt(x, y int) (showplan.KV, bool) {
+	n := v.selectedNode()
+	if n == nil || v.OverlayActive() {
+		return showplan.KV{}, false
+	}
+	var rect core.Rect
+	var scroll int
+	switch v.activeTab {
+	case TabTree:
+		rect, scroll = v.detailsContentRect, v.detailsPane.Scroll
+	case TabPlan:
+		if v.graphSt.detailOpen {
+			rect, scroll = v.graphPropsRect, v.graphPropsPane.Scroll
+		}
+	}
+	if !rect.Contains(x, y) || x >= rect.Right()-1 {
+		return showplan.KV{}, false
+	}
+	kvs := detailKVs(n, v.currentStatement(), v.liveCountersPtr(n))
+	width := 0
+	for _, kv := range kvs {
+		width = max(width, core.DisplayWidth(kv.Key))
+	}
+	if x < rect.X+1+width+3 {
+		return showplan.KV{}, false
+	}
+	row := core.Clamp(scroll, 0, max(0, len(kvs)-rect.H)) + y - rect.Y
+	if row < 0 || row >= len(kvs) || kvs[row].Value == "" {
+		return showplan.KV{}, false
+	}
+	return kvs[row], true
+}
+
+func (v *PlanView) detailTooltipText() string {
+	if v.detailTip.visible {
+		if kv, ok := v.detailValueAt(v.detailTip.x, v.detailTip.y); ok {
+			return kv.Value
+		}
+	}
+	return ""
+}
+
+func (v *PlanView) drawDetailTooltip(s tcell.Screen) {
+	text := v.detailTooltipText()
+	sw, sh := s.Size()
+	if text == "" || sw < 6 || sh < 5 {
+		return
+	}
+	innerWidth := min(76, sw-4)
+	lines := core.WrapParagraphsLimit(text, innerWidth, min(6, sh-4))
+	width := 0
+	for _, line := range lines {
+		width = max(width, core.DisplayWidth(line))
+	}
+	width += 2
+	height := len(lines) + 2
+	x := core.Clamp(v.detailTip.x, 1, sw-width-1)
+	y := v.detailTip.y + 1
+	if y+height > sh {
+		y = v.detailTip.y - height
+	}
+	y = core.Clamp(y, 0, sh-height)
+	rect := core.Rect{X: x, Y: y, W: width, H: height}
+	style := theme.StyleTooltip()
+	core.FillRect(s, rect, ' ', style)
+	core.DrawBox(s, rect, style)
+	for i, line := range lines {
+		core.DrawTextClipped(s, x+1, y+1+i, width-2, style, line)
+	}
+}
+
 // drawDetails renders n's aligned key/value lines in pane, shared by the Tree
 // tab's right pane and the Plan tab's strip. live is n's live counters, else
 // nil (see detailKVs).

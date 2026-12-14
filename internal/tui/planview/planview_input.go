@@ -9,6 +9,10 @@ import (
 // forwards to the XML editor when it's the active tab. Returns false for
 // anything else so the host can route focus-navigation keys elsewhere.
 func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
+	v.detailTip.visible = false
+	if v.detailViewer.HandleKey(ev) {
+		return true
+	}
 	// An open summary popup outranks everything below, search included: its
 	// keys would be read as tab digits, sort keys or search input, leaving no
 	// way to dismiss it.
@@ -123,6 +127,12 @@ func (v *PlanView) routeToContent(ev *tcell.EventMouse) bool {
 // statement selector's ◀/▶ arrows, or the XML editor.
 func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
+	v.detailTip.visible = false
+	if ev.Buttons() == tcell.ButtonNone && !v.OverlayActive() && !v.mouseDragging {
+		if _, held := v.drag.Owner(); !held {
+			v.detailTip.x, v.detailTip.y, v.detailTip.visible = mx, my, true
+		}
+	}
 	released := false
 	if ev.Buttons() == tcell.ButtonNone {
 		// A tab can change during a drag; inactive controls still need release.
@@ -131,6 +141,18 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 		treeSplit := v.treeSplit.HandleMouse(ev)
 		graphSplit := v.graphSplit.HandleMouse(ev)
 		released = tree || graph || treeSplit || graphSplit
+	}
+	if v.detailViewer.OverlayActive() {
+		if ev.Buttons() == tcell.ButtonNone {
+			v.drag.Release()
+			v.mouseDragging = false
+		} else if v.drag.Route(ev, v.routeDrag) {
+			return true
+		}
+		return v.detailViewer.HandleMouse(ev)
+	}
+	if v.detailViewer.HandleMouse(ev) {
+		return true
 	}
 	// An open summary popup outranks the tab row, statement bar and content area:
 	// it's centred on the whole screen, so its coordinates land inside all of them.
@@ -201,6 +223,13 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			v.OnContextMenu(mx, my)
 		}
 		return true
+	}
+	if ev.Buttons() == tcell.Button1 {
+		if kv, ok := v.detailValueAt(mx, my); ok {
+			v.drag.Arm(ev, pzNone)
+			v.detailViewer.Show("Show Value: "+kv.Key, kv.Value)
+			return true
+		}
 	}
 	handled := v.routeToContent(ev)
 	// Every fresh press in the view is claimed, so one the tab's handler left

@@ -65,12 +65,18 @@ type PlanView struct {
 	detailsHeaderRect  core.Rect
 	detailsContentRect core.Rect
 	detailsPane        core.LinePane // the details content's scroll
-	bottomMode         bottomMode    // hidden / properties / summary — cycled by 'o'
-	bottomFocused      bool          // Tab-toggled; keyboard focus on the operator summary table rather than the tree — meaningful only in the Tree tab's bottomSummary mode (the Plan tab has no summary table)
+	detailViewer       controls.ValueViewer
+	bottomMode         bottomMode // hidden / properties / summary — cycled by 'o'
+	bottomFocused      bool       // Tab-toggled; keyboard focus on the operator summary table rather than the tree — meaningful only in the Tree tab's bottomSummary mode (the Plan tab has no summary table)
 	bottomHeaderRect   core.Rect
 	bottomRect         core.Rect
 	propsPane          core.LinePane // the bottom Properties section's own scroll
 	summarySt          summaryState
+
+	detailTip struct {
+		x, y    int
+		visible bool
+	}
 
 	// Plan tab (TabPlan) state — see graph.go, graph_layout.go. The detail strip
 	// (open initially; Enter toggles graphSt.detailOpen) is a draggable graphSplit
@@ -236,6 +242,8 @@ func (v *PlanView) selectedNode() *showplan.Node {
 // selectFirstNode selects the statement's root (or clears the selection if no
 // plan tree) and rebuilds dependent tab state, on load and statement switch.
 func (v *PlanView) selectFirstNode() {
+	v.detailTip.visible = false
+	v.detailViewer.Close()
 	// NodeIDs restart per statement; search and collapsed state cannot cross it.
 	v.treeSt.collapsed = make(map[int]bool)
 	v.searchSt = searchState{}
@@ -308,6 +316,8 @@ func (v *PlanView) selectNode(id int) {
 		return
 	}
 	v.selectedID = id
+	v.detailTip.visible = false
+	v.detailViewer.Close()
 	v.propsPane.Scroll = 0
 	v.detailsPane.Scroll = 0
 	v.graphPropsPane.Scroll = 0
@@ -323,6 +333,7 @@ func (v *PlanView) SetBounds(x, y, w, h int) {
 		return
 	}
 	v.rect = r
+	v.detailTip.visible = false
 	v.layout()
 }
 
@@ -369,6 +380,9 @@ func (v *PlanView) layout() {
 // SetActive marks the control focused; the XML cursor shows only when focused
 // and XML is the active tab.
 func (v *PlanView) SetActive(active bool) {
+	if !active {
+		v.detailTip.visible = false
+	}
 	v.active = active
 	v.syncFocus()
 }
@@ -383,6 +397,8 @@ func (v *PlanView) setActiveTab(t Tab) {
 		return
 	}
 	v.activeTab = t
+	v.detailTip.visible = false
+	v.detailViewer.Close()
 	v.syncFocus()
 	if v.OnStatus != nil {
 		v.OnStatus(tabLabels[t] + " view selected")

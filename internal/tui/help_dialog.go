@@ -132,6 +132,7 @@ var helpLines = []string{
 	"  Left/Bksp   Operator tree: collapse; if already collapsed, go to parent",
 	"  Shift+Left/Right  Operator tree: scroll horizontally",
 	"  Shift+wheel / horizontal scrollbar  Scroll the operator tree sideways",
+	"  Hover value Detail tooltip; click a value for full, copyable Show Value",
 	"  [ / ]       Previous / next statement of the batch",
 	"  m           Missing-index details (when the banner is showing)",
 	"  / , n/N     Search operators, next / previous match",
