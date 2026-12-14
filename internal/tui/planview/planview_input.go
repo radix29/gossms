@@ -41,6 +41,9 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 		// in the Plan tab and collapses a subtree in the Tree tab.
 		return v.openMissingIndexDetails()
 	}
+	if v.plan == nil {
+		return false
+	}
 	switch {
 	case v.activeTab == TabXML:
 		return v.xml.HandleKey(ev)
@@ -67,7 +70,7 @@ const (
 	pzGraphBar                   // the Plan tab's canvas scrollbars
 	pzGraphTile                  // the Plan tab's canvas (a tile, or the space between)
 	pzTreeSplit                  // the Tree tab's tree|details splitter
-	pzTreeBar                    // the Tree tab's tree pane scrollbar
+	pzTreeBar                    // the Tree tab's tree pane scrollbars
 	pzTreeRow                    // a Tree tab row
 	pzSummary                    // the Tree tab's operator summary grid: it extends its selection
 )
@@ -91,7 +94,7 @@ func (v *PlanView) routeDrag(ev *tcell.EventMouse, z planZone) {
 			v.layoutTree()
 		}
 	case pzTreeBar:
-		v.dragTreeBar(ev)
+		v.treeView().HandleScrollbars(ev, false)
 	case pzSummary:
 		v.handleSummaryMouse(ev)
 	}
@@ -100,6 +103,9 @@ func (v *PlanView) routeDrag(ev *tcell.EventMouse, z planZone) {
 // routeToContent forwards ev to the active tab (XML editor, Tree, or Plan);
 // shared by HandleMouse's release and fresh-press branches.
 func (v *PlanView) routeToContent(ev *tcell.EventMouse) bool {
+	if v.plan == nil {
+		return false
+	}
 	switch {
 	case v.activeTab == TabXML:
 		v.drag.Arm(ev, pzXML)
@@ -115,6 +121,15 @@ func (v *PlanView) routeToContent(ev *tcell.EventMouse) bool {
 // statement selector's ◀/▶ arrows, or the XML editor.
 func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
+	released := false
+	if ev.Buttons() == tcell.ButtonNone {
+		// A tab can change during a drag; inactive controls still need release.
+		tree := v.treeSt.vp.Release()
+		graph := v.graphSt.vp.Release()
+		treeSplit := v.treeSplit.HandleMouse(ev)
+		graphSplit := v.graphSplit.HandleMouse(ev)
+		released = tree || graph || treeSplit || graphSplit
+	}
 	// An open summary popup outranks the tab row, statement bar and content area:
 	// it's centred on the whole screen, so its coordinates land inside all of them.
 	//
@@ -136,7 +151,8 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		v.mouseDragging = false
 		v.drag.Release()
-		return v.routeToContent(ev)
+		handled := v.routeToContent(ev)
+		return handled || released
 	}
 	// Ahead of the bounds test: a held drag keeps its zone after leaving the
 	// view, so a scrollbar thumb dragged past the end still reaches it.
@@ -197,6 +213,9 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 // contextMenuAt reports whether a right-click at (x, y) opens the host's plan
 // menu: on the operators themselves, the graph canvas or the tree pane.
 func (v *PlanView) contextMenuAt(x, y int) bool {
+	if v.plan == nil {
+		return false
+	}
 	switch v.activeTab {
 	case TabPlan:
 		return v.graphCanvasRect.Contains(x, y)

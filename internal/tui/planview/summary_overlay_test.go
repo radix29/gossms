@@ -76,6 +76,30 @@ func TestSummaryOverlayClosesOnEscape(t *testing.T) {
 	}
 }
 
+func TestSummaryMenuDoesNotReturnAfterHiddenStatementSwitch(t *testing.T) {
+	for _, height := range []int{8, 2} {
+		v := newSummaryTabView(t)
+		if err := v.SetPlanXML(twoStatementPlanXML); err != nil {
+			t.Fatal(err)
+		}
+		v.setActiveTab(TabTree)
+		v.bottomMode = bottomSummary
+		v.layoutTree()
+		rightClickSummary(t, v)
+		v.SetBounds(0, 0, 120, height)
+		v.HandleKey(namedKey(tcell.KeyEscape))
+		v.HandleKey(keyRune(']'))
+		v.SetBounds(0, 0, 120, 40)
+		if v.stmtIdx != 1 || v.OverlayActive() {
+			t.Fatalf("height %d: hidden Summary menu survived a statement change", height)
+		}
+		v.HandleKey(keyRune('1'))
+		if v.activeTab != TabPlan {
+			t.Fatal("the previous statement's menu intercepted tab navigation")
+		}
+	}
+}
+
 // The overlay only exists in the Tree tab's summary mode, so switching away
 // must stop reporting it — a host that kept giving PlanView first refusal
 // would otherwise starve its own widgets.

@@ -36,8 +36,7 @@ func (v *PlanView) SetLive(p *showplan.Plan, counters map[int]showplan.LiveCount
 	v.live = counters
 	switch {
 	case p == nil:
-		v.plan, v.err = nil, nil
-		v.layout()
+		v.clearPlan()
 	case p != v.plan:
 		tab := v.activeTab
 		v.installPlan(p)

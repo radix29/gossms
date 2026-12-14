@@ -33,6 +33,17 @@ type treeRow struct {
 	// ancestor strictly between the root and this node's parent, whether it
 	// still has a pending sibling, i.e. "│" (true) or blank (false) there.
 	continuation []bool
+
+	widthKey  treeWidthKey
+	textWidth int
+	title     string
+}
+
+type treeWidthKey struct {
+	op, logical, badge string
+	object             showplan.Object
+	cost               float64
+	parallel           bool
 }
 
 var treePrefixLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
@@ -41,8 +52,69 @@ var treePrefixLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
 // operators.
 type treeState struct {
 	rows      []treeRow
-	scroll    int
+	vp        core.Viewport
 	collapsed map[int]bool // NodeID -> collapsed; absent = expanded (default)
+}
+
+func (v *PlanView) treeView() *core.Viewport {
+	vp := &v.treeSt.vp
+	oldW, oldH := vp.Visible()
+	idx := v.selectedRowIndex()
+	wasVisible := idx >= vp.Y && idx < vp.Y+oldH
+	var title core.Rect
+	if wasVisible {
+		title = v.treeRowTitleRect(idx)
+		right := min(title.Right(), vp.X+oldW)
+		title.X = max(title.X, vp.X)
+		title.W = right - title.X
+	}
+	vp.View = v.treePaneRect
+	// Tiny panes keep the operator cell; keys and wheel still scroll without bars.
+	vp.BarsInside = vp.View.W > 2 && vp.View.H > 1
+	vp.FrameRight = true
+	vp.FrameBottom = v.frameBottom && v.treePaneRect.Bottom() == v.contentRect.Bottom()
+	vp.ContentW, vp.ContentH = 0, len(v.treeSt.rows)
+	for i := range v.treeSt.rows {
+		row := &v.treeSt.rows[i]
+		n := row.node
+		cost := v.nodeCostPct(n)
+		key := treeWidthKey{op: n.DisplayOp(), badge: operatorBadge(n, cost),
+			object: n.Object, cost: cost, parallel: n.Parallel}
+		if n.LogicalOp != n.PhysicalOp {
+			key.logical = n.LogicalOp
+		}
+		if row.textWidth == 0 || row.widthKey != key {
+			// Cache formatting, not identity: callers can replace node fields in place.
+			row.widthKey = key
+			row.title = v.treeRowTitle(*row)
+			row.textWidth = core.DisplayWidth(v.treeRowText(treeRow{node: n}))
+		}
+		start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
+		vp.ContentW = max(vp.ContentW, start+width+row.textWidth)
+	}
+	if v.liveOn && vp.View.W >= liveTreeMinW {
+		w, _ := vp.Visible()
+		if vp.ContentW <= w {
+			for _, row := range v.treeSt.rows {
+				start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
+				if v.treeRowKeepsLiveColumn(row, w) && start+width+row.textWidth > w-liveTreeColW-1 {
+					// Allow panning to dismiss a live column that alone hides text.
+					vp.ContentW = w + 1
+					break
+				}
+			}
+		}
+	}
+	vp.Clamp()
+	w, h := vp.Visible()
+	if wasVisible && h < oldH {
+		// A new horizontal bar must not cover the previously visible selection.
+		vp.EnsureVisible(core.Rect{X: vp.X, Y: idx, W: 1, H: 1})
+	}
+	if wasVisible && w > 0 && w < oldW && title.W > 0 {
+		vp.EnsureVisible(title)
+	}
+	return vp
 }
 
 // rebuildTreeRows re-flattens the statement's tree, respecting collapsed state,
@@ -68,11 +140,8 @@ func (v *PlanView) rebuildTreeRows() {
 		}
 	}
 	walk(st.Root, 0, true, nil)
-	// Clamped to the last full page, not len(rows): scrolled to 1, a collapse
-	// that lets every row fit otherwise hid the first row with no scrollbar
-	// drawn. Before the first layout H is 0, which bounds scroll by len(rows);
-	// ensureTreeRowVisible clamps again on the next move.
-	v.treeSt.scroll = core.Clamp(v.treeSt.scroll, 0, max(0, len(v.treeSt.rows)-v.treePaneRect.H))
+	// A collapse can remove either overflow; clamp both offsets to a full page.
+	v.treeView()
 }
 
 // layoutTree computes the Tree tab's layout: a 1-row metrics header, a
@@ -83,6 +152,10 @@ func (v *PlanView) layoutTree() {
 		v.treeHeaderRect, v.treePaneRect, v.detailsPaneRect = core.Rect{}, core.Rect{}, core.Rect{}
 		v.detailsHeaderRect, v.detailsContentRect = core.Rect{}, core.Rect{}
 		v.bottomHeaderRect, v.bottomRect = core.Rect{}, core.Rect{}
+		v.bottomFocused = false
+		if v.summarySt.grid.OverlayActive() {
+			v.summarySt.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+		}
 		return
 	}
 	y := r.Y
@@ -92,7 +165,7 @@ func (v *PlanView) layoutTree() {
 	remaining := r.Bottom() - y
 	bottomTotal := 0
 	if v.bottomMode != bottomHidden && remaining > 4 {
-		bottomTotal = core.Clamp(remaining/3, 4, bottomSectionHeight)
+		bottomTotal = min(core.Clamp(remaining/3, 4, bottomSectionHeight), remaining-2)
 	}
 	midH := remaining - bottomTotal
 
@@ -102,7 +175,7 @@ func (v *PlanView) layoutTree() {
 	// (End in a short pane, then grow it): clamp to the last full page, as
 	// rebuildTreeRows does. The selection stays: it was below the old offset,
 	// so it is below the clamped one too.
-	v.treeSt.scroll = core.Clamp(v.treeSt.scroll, 0, max(0, len(v.treeSt.rows)-v.treePaneRect.H))
+	v.treeView()
 	v.detailsPaneRect = v.treeSplit.SecondRect()
 	v.detailsHeaderRect, v.detailsContentRect = core.Rect{}, core.Rect{}
 	if dr := v.detailsPaneRect; dr.H > 1 {
@@ -122,6 +195,12 @@ func (v *PlanView) layoutTree() {
 	// hit-tests the grid's rect, so a click before the first frame would hit
 	// stale bounds.
 	v.summarySt.grid.SetBounds(v.bottomRect.X, v.bottomRect.Y, v.bottomRect.W, v.bottomRect.H)
+	if !v.summaryVisible() {
+		v.bottomFocused = false
+		if v.summarySt.grid.OverlayActive() {
+			v.summarySt.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+		}
+	}
 }
 
 // expensiveCostThreshold is the cost-percentage cutoff above which an operator
@@ -136,6 +215,21 @@ const expensiveCostThreshold = 0.80
 // "80%" without 🔴. RoundToEven is fmt's own rounding of an exact half.
 func costAtLeast(pct, threshold float64) bool {
 	return math.RoundToEven(pct*100) >= math.RoundToEven(threshold*100)
+}
+
+func operatorBadge(n *showplan.Node, costPct float64) string {
+	switch {
+	case costAtLeast(costPct, expensiveCostThreshold):
+		return "🔴"
+	case len(n.Warnings) > 0:
+		return "⚠"
+	case costAtLeast(costPct, expensiveCostThreshold/2):
+		return "🟠"
+	case costAtLeast(costPct, expensiveCostThreshold/4):
+		return "🟡"
+	default:
+		return ""
+	}
 }
 
 // nodeCostPct returns n's cost as a fraction of the statement's total, 0 if no
@@ -207,17 +301,17 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 	bg := theme.StylePanel()
 	r := v.treePaneRect
 	core.FillRect(s, r, ' ', bg)
-	if r.H <= 0 {
+	if r.H <= 0 || r.W <= 0 {
 		return
 	}
-	rows := v.treeSt.rows[min(v.treeSt.scroll, len(v.treeSt.rows)):]
-	rows = rows[:min(len(rows), r.H)]
+	vp := v.treeView()
+	w, h := vp.Visible()
+	rows := v.treeSt.rows[min(vp.Y, len(v.treeSt.rows)):]
+	rows = rows[:min(len(rows), h)]
 	// The live column sits left of the scrollbar column, when there is one.
-	textW, liveX, usableW := r.W, 0, r.W
-	if v.liveOn && r.W >= liveTreeMinW {
-		if len(v.treeSt.rows) > r.H {
-			usableW--
-		}
+	// Panning gives the full width to text; Details keeps the live figures.
+	textW, liveX, usableW := w, 0, w
+	if v.liveOn && vp.X == 0 && r.W >= liveTreeMinW {
 		liveX = r.X + usableW - liveTreeColW
 		textW = liveX - r.X - 1
 	}
@@ -227,11 +321,8 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 		// its own figures (Details keeps them). Deciding for the whole pane hid
 		// every visible row's figures whenever one deep row scrolled in.
 		rowTextW, rowLiveX := textW, liveX
-		if liveX > 0 {
-			start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
-			if core.ClippedTextWidth(tr.node.DisplayOp(), usableW-start-width) > max(0, textW-start-width) {
-				rowTextW, rowLiveX = usableW, 0
-			}
+		if liveX > 0 && !v.treeRowKeepsLiveColumn(tr, usableW) {
+			rowTextW, rowLiveX = usableW, 0
 		}
 		y := r.Y + row
 		style := bg
@@ -243,8 +334,8 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 		case len(tr.node.Warnings) > 0:
 			style = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
 		}
-		core.FillRect(s, core.Rect{X: r.X, Y: y, W: r.W, H: 1}, ' ', style)
-		core.DrawTextClipped(s, r.X, y, rowTextW, style, v.treeRowText(tr))
+		core.FillRect(s, core.Rect{X: r.X, Y: y, W: w, H: 1}, ' ', style)
+		core.DrawTextOffset(s, r.X, y, vp.X, rowTextW, style, v.treeRowText(tr))
 		if rowLiveX > 0 {
 			c, ok := v.liveFor(tr.node)
 			colStyle := style
@@ -254,39 +345,41 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 			core.DrawTextClipped(s, rowLiveX, y, liveTreeColW, colStyle, liveTreeColumn(c, ok))
 		}
 	}
-	if len(v.treeSt.rows) > r.H {
-		sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
-		sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
-		// Beside the tree/details splitter bar, which a │ track would double.
-		core.DrawScrollbarTrack(s, r.Right()-1, r.Y, r.H, len(v.treeSt.rows), r.H, v.treeSt.scroll, '░', sbStyle, sbThumb)
+	sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
+	sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
+	if vp.BarsInside {
+		vp.DrawScrollbars(s, sbStyle, sbThumb)
 	}
 }
 
+func (v *PlanView) treeRowTitle(tr treeRow) string {
+	title := tr.node.DisplayOp()
+	if badge := operatorBadge(tr.node, v.nodeCostPct(tr.node)); badge != "" {
+		title = badge + " " + title
+	}
+	return title
+}
+
+func (v *PlanView) treeRowKeepsLiveColumn(tr treeRow, w int) bool {
+	start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: tr.depth})
+	return core.ClippedTextWidth(tr.title, w-start-width) <= max(0, w-liveTreeColW-1-start-width)
+}
+
 // treeRowText builds one row: ancestor continuation bars, the node's connector,
-// name, cost%, and status/parallelism icons.
+// status badge, name, cost%, and parallelism icon.
 func (v *PlanView) treeRowText(tr treeRow) string {
 	var sb strings.Builder
 	core.AppendTreePrefix(&sb, core.TreePrefixRow{
 		Depth: tr.depth, LastSibling: tr.lastSib,
 		Continuation: tr.continuation,
 	}, treePrefixLayout)
-	sb.WriteString(tr.node.DisplayOp())
+	sb.WriteString(v.treeRowTitle(tr))
 	if tr.node.LogicalOp != "" && tr.node.LogicalOp != tr.node.PhysicalOp {
 		sb.WriteString(" (")
 		sb.WriteString(tr.node.LogicalOp)
 		sb.WriteByte(')')
 	}
 	fmt.Fprintf(&sb, " (%.0f%%)", v.nodeCostPct(tr.node)*100)
-	switch {
-	case costAtLeast(v.nodeCostPct(tr.node), expensiveCostThreshold):
-		sb.WriteString(" 🔴")
-	case len(tr.node.Warnings) > 0:
-		sb.WriteString(" ⚠")
-	case costAtLeast(v.nodeCostPct(tr.node), expensiveCostThreshold/2):
-		sb.WriteString(" 🟠")
-	case costAtLeast(v.nodeCostPct(tr.node), expensiveCostThreshold/4):
-		sb.WriteString(" 🟡")
-	}
 	if tr.node.Parallel {
 		sb.WriteString(" ⇄")
 	}
@@ -371,16 +464,16 @@ func (v *PlanView) moveTreeSelection(delta int) {
 // on-screen — called whenever the selection changes (see selectNode).
 func (v *PlanView) ensureTreeRowVisible() {
 	idx := v.selectedRowIndex()
-	h := v.treePaneRect.H
-	if idx < 0 || h <= 0 {
+	if idx < 0 || v.treePaneRect.H <= 0 || v.treePaneRect.W <= 0 {
 		return
 	}
-	if idx < v.treeSt.scroll {
-		v.treeSt.scroll = idx
-	}
-	if idx >= v.treeSt.scroll+h {
-		v.treeSt.scroll = idx - h + 1
-	}
+	v.treeView().EnsureVisible(v.treeRowTitleRect(idx))
+}
+
+func (v *PlanView) treeRowTitleRect(idx int) core.Rect {
+	row := v.treeSt.rows[idx]
+	start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
+	return core.Rect{X: start + width, Y: idx, W: core.DisplayWidth(v.treeRowTitle(row)), H: 1}
 }
 
 // expandSelected, collapseSelected, and toggleSelectedExpand change the
@@ -472,7 +565,7 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 		v.cycleBottomMode()
 		return true
 	}
-	if v.bottomMode == bottomSummary {
+	if v.summaryVisible() {
 		if v.trySummarySort(ev) {
 			return true
 		}
@@ -484,6 +577,12 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 			return v.handleSummaryKey(ev)
 		}
 	}
+	if ev.Modifiers() == tcell.ModShift && (ev.Key() == tcell.KeyLeft || ev.Key() == tcell.KeyRight) {
+		vp := v.treeView()
+		w, _ := vp.Visible()
+		vp.ScrollKey(ev, min(core.WheelCells, max(1, w-1)))
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyUp:
 		v.moveTreeSelection(-1)
@@ -492,10 +591,12 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 		v.moveTreeSelection(1)
 		return true
 	case tcell.KeyPgUp:
-		v.moveTreeSelection(-max(1, v.treePaneRect.H))
+		_, h := v.treeView().Visible()
+		v.moveTreeSelection(-max(1, h))
 		return true
 	case tcell.KeyPgDn:
-		v.moveTreeSelection(max(1, v.treePaneRect.H))
+		_, h := v.treeView().Visible()
+		v.moveTreeSelection(max(1, h))
 		return true
 	case tcell.KeyHome:
 		if len(v.treeSt.rows) > 0 {
@@ -528,6 +629,7 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 // splitter, and forwards to the summary grid while it's shown.
 func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
+	vp := v.treeView()
 	if d, ok := core.LineWheel(ev, v.detailsPaneRect); ok {
 		v.scrollDetails(d)
 		return true
@@ -538,28 +640,25 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 	}
+	if v.treePaneRect.Contains(mx, my) {
+		w, _ := vp.Visible()
+		if wheel, _ := vp.Wheel(ev, min(core.WheelCells, max(1, w-1)), 1); wheel {
+			return true
+		}
+	}
 	switch ev.Buttons() {
-	case tcell.WheelUp:
-		if v.treePaneRect.Contains(mx, my) && v.treeSt.scroll > 0 {
-			v.treeSt.scroll--
-			return true
-		}
-	case tcell.WheelDown:
-		if v.treePaneRect.Contains(mx, my) && v.treeSt.scroll < len(v.treeSt.rows)-v.treePaneRect.H {
-			v.treeSt.scroll++
-			return true
-		}
 	case tcell.ButtonNone:
 		// The splitter needs its own release to clear sp.dragging; otherwise
 		// the next plain click anywhere in the tab is read as a drag
 		// continuation and moves the divider instead of selecting. The summary
 		// grid's selection drag likewise ends wherever the release lands.
+		bars := vp.Release()
 		split := v.treeSplit.HandleMouse(ev)
 		if split {
 			v.layoutTree()
 		}
 		grid := v.handleSummaryMouse(ev)
-		return split || grid
+		return bars || split || grid
 	case tcell.Button1:
 		// Every Button1 here is a fresh press: PlanView.HandleMouse routes a
 		// held one to the zone this press arms (routeDrag), so a row click
@@ -569,18 +668,16 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 			v.layoutTree()
 			return true
 		}
-		// Scrollbar drag/click outranks row hit-testing: the bar is drawn at
-		// treePaneRect.Right()-1 (see drawTreePane) and would otherwise read as
-		// a click on the row in that column.
-		if core.OnScrollbar(mx, my, v.treePaneRect.Right()-1, v.treePaneRect.Y, v.treePaneRect.H, len(v.treeSt.rows)) {
+		// Both inside bars outrank row hit-testing and own the full drag.
+		if vp.BarsInside && v.treePaneRect.Contains(mx, my) && vp.HandleScrollbars(ev, true) {
 			v.drag.Arm(ev, pzTreeBar)
-			v.dragTreeBar(ev)
 			return true
 		}
-		if v.treePaneRect.Contains(mx, my) {
+		w, h := vp.Visible()
+		if (core.Rect{X: v.treePaneRect.X, Y: v.treePaneRect.Y, W: w, H: h}).Contains(mx, my) {
 			v.drag.Arm(ev, pzTreeRow)
 			v.bottomFocused = false
-			idx := v.treeSt.scroll + (my - v.treePaneRect.Y)
+			idx := vp.Y + (my - v.treePaneRect.Y)
 			if idx >= 0 && idx < len(v.treeSt.rows) {
 				n := v.treeSt.rows[idx].node
 				if n.ID == v.selectedID {
@@ -591,12 +688,12 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 			}
 			return true
 		}
-		if v.bottomMode == bottomSummary && v.bottomRect.Contains(mx, my) {
+		if v.summaryVisible() && v.bottomRect.Contains(mx, my) {
 			v.drag.Arm(ev, pzSummary)
 			v.bottomFocused = true
 		}
 	}
-	if v.bottomMode == bottomSummary && v.bottomRect.Contains(mx, my) {
+	if v.summaryVisible() && v.bottomRect.Contains(mx, my) {
 		// A right-click opens the grid's cell menu, so it takes focus too, or
 		// the tree would still own the menu's keys.
 		if ev.Buttons() == tcell.Button2 {
@@ -605,17 +702,6 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 		return v.handleSummaryMouse(ev)
 	}
 	return false
-}
-
-// dragTreeBar scrolls the tree pane to the pointer's place on its scrollbar,
-// for the press that claimed the bar (pzTreeBar) and every held repeat, which
-// keeps the bar even once the pointer leaves its column.
-func (v *PlanView) dragTreeBar(ev *tcell.EventMouse) {
-	_, my := ev.Position()
-	r := v.treePaneRect
-	if total := len(v.treeSt.rows); total > r.H && r.H > 0 {
-		v.treeSt.scroll = core.ScrollOffsetForDrag(my-r.Y, r.H, total, r.H)
-	}
 }
 
 // orDash returns s, or "—" if empty (metrics absent from estimated-only plans).

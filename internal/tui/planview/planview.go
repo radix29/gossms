@@ -30,11 +30,12 @@ type PlanView struct {
 	liveRect    core.Rect // live mode's progress row; zero outside live mode
 	contentRect core.Rect
 
-	plan      *showplan.Plan
-	err       error // set by SetPlanXML on a parse failure
-	stmtIdx   int
-	activeTab Tab
-	active    bool
+	plan        *showplan.Plan
+	err         error // set by SetPlanXML on a parse failure
+	stmtIdx     int
+	activeTab   Tab
+	active      bool
+	frameBottom bool
 
 	xml *editor.Editor // backs TabXML
 
@@ -124,7 +125,7 @@ type PlanView struct {
 
 // New creates an empty PlanView. Call SetPlanXML or SetPlan to load a plan.
 func New() *PlanView {
-	v := new(PlanView{activeTab: TabPlan, selectedID: -1})
+	v := new(PlanView{activeTab: TabPlan, selectedID: -1, frameBottom: true})
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
 	// Flush against the frame of the panel the view sits in, like the summary
@@ -157,10 +158,11 @@ func New() *PlanView {
 // SetFrameBottom says whether the row below the view is a border line (the
 // default: the frame's bottom in the Plan and Live Execution Plan panels) or
 // not (a query panel's results status row). The views whose last row meets
-// it, the XML editor and the Tree tab's operator summary, then shade their
+// it, the XML editor and the Tree tab's tree or operator summary, shade their
 // horizontal scrollbar track (░) or draw it as a line (─), docs/ui-rules.md §
-// Panels. The graph's bottom is the Properties splitter bar either way.
+// Panels. The graph uses the Properties splitter line while that strip is open.
 func (v *PlanView) SetFrameBottom(onBorder bool) {
+	v.frameBottom = onBorder
 	v.xml.SetFrameEdges(true, onBorder)
 	v.summarySt.grid.SetFrameBottom(onBorder)
 }
@@ -171,9 +173,8 @@ func (v *PlanView) SetPlanXML(xml string) error {
 	v.clearLive()
 	plan, err := showplan.Parse([]byte(xml))
 	if err != nil {
-		v.plan = nil
+		v.clearPlan()
 		v.err = err
-		v.layout()
 		return err
 	}
 	v.installPlan(plan)
@@ -192,16 +193,22 @@ func (v *PlanView) installPlan(p *showplan.Plan) {
 	v.err = nil
 	v.stmtIdx = 0
 	v.activeTab = TabPlan
-	v.xml.SetText(showplan.Indent(p.XML))
+	text := ""
+	if p != nil {
+		text = showplan.Indent(p.XML)
+	}
+	v.xml.SetText(text)
 	v.bottomMode = bottomHidden
-	v.treeSt.collapsed = make(map[int]bool)
-	// searchSt.matches holds NodeIDs, assigned per statement from 0, so they
-	// collide with unrelated operators in a different plan (re-run, an
-	// Estimated<->Actual toggle, QueryPanel reusing this *PlanView). Without this
-	// reset, n/N after a swap jumps to whatever now owns the stale ID.
-	v.searchSt = searchState{}
+	v.bottomFocused = false
 	v.selectFirstNode()
 	v.layout()
+	v.syncFocus()
+}
+
+func (v *PlanView) clearPlan() {
+	tab := v.activeTab
+	v.installPlan(nil)
+	v.activeTab = tab
 	v.syncFocus()
 }
 
@@ -229,6 +236,13 @@ func (v *PlanView) selectedNode() *showplan.Node {
 // selectFirstNode selects the statement's root (or clears the selection if no
 // plan tree) and rebuilds dependent tab state, on load and statement switch.
 func (v *PlanView) selectFirstNode() {
+	// NodeIDs restart per statement; search and collapsed state cannot cross it.
+	v.treeSt.collapsed = make(map[int]bool)
+	v.searchSt = searchState{}
+	v.treeSt.vp.X, v.treeSt.vp.Y = 0, 0
+	v.treeSt.vp.Release()
+	v.graphSt.vp.X, v.graphSt.vp.Y = 0, 0
+	v.graphSt.vp.Release()
 	st := v.currentStatement()
 	if st != nil && st.Root != nil {
 		v.selectedID = st.Root.ID
@@ -304,7 +318,11 @@ func (v *PlanView) selectNode(id int) {
 // SetBounds positions the control and lays out its tab/statement bars and
 // content area.
 func (v *PlanView) SetBounds(x, y, w, h int) {
-	v.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	r := core.Rect{X: x, Y: y, W: w, H: h}
+	if v.rect == r {
+		return
+	}
+	v.rect = r
 	v.layout()
 }
 

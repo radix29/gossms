@@ -130,6 +130,8 @@ var helpLines = []string{
 	"Execution Plan",
 	"  1/2/3       Plan graph / operator tree / raw XML",
 	"  Left/Bksp   Operator tree: collapse; if already collapsed, go to parent",
+	"  Shift+Left/Right  Operator tree: scroll horizontally",
+	"  Shift+wheel / horizontal scrollbar  Scroll the operator tree sideways",
 	"  [ / ]       Previous / next statement of the batch",
 	"  m           Missing-index details (when the banner is showing)",
 	"  / , n/N     Search operators, next / previous match",

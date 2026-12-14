@@ -23,16 +23,30 @@ type graphState struct {
 // graphCanvasRect and the current layout, and the offset clamped to them.
 func (v *PlanView) graphView() *core.Viewport {
 	vp := &v.graphSt.vp
+	oldW, oldH := vp.Visible()
+	var selected core.Rect
+	if l := v.graphSt.layout; l != nil {
+		if tile, ok := l.rects[v.selectedID]; ok {
+			x, y := max(tile.X, vp.X), max(tile.Y, vp.Y)
+			selected = core.Rect{X: x, Y: y,
+				W: min(tile.Right(), vp.X+oldW) - x,
+				H: min(tile.Bottom(), vp.Y+oldH) - y}
+		}
+	}
 	vp.View, vp.BarsInside = v.graphCanvasRect, true
-	// The canvas's right side is the panel frame's and the row below it the
-	// properties' splitter bar (or the frame's bottom): no │ or ─ track beside
-	// them (docs/ui-rules.md § Panels).
-	vp.FrameRight, vp.FrameBottom = true, true
+	// Properties supplies a splitter line; without it the host's edge applies.
+	vp.FrameRight = true
+	vp.FrameBottom = v.graphSt.detailOpen || v.frameBottom
 	vp.ContentW, vp.ContentH = 0, 0
 	if l := v.graphSt.layout; l != nil {
 		vp.ContentW, vp.ContentH = l.canvasW, l.canvasH
 	}
 	vp.Clamp()
+	w, h := vp.Visible()
+	if w > 0 && h > 0 && (w < oldW || h < oldH) && selected.W > 0 && selected.H > 0 {
+		// Preserve the previously visible tile portion without undoing manual pan.
+		vp.EnsureVisible(selected)
+	}
 	return vp
 }
 
@@ -188,35 +202,19 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 		textStyle = textStyle.Foreground(pal.TextDim)
 	}
 
-	// Corner badge: at most one of cost/warning, same priority as the border
-	// color above. Right-aligned by the glyph's display width, not a fixed
-	// offset: the circle glyphs are double-width and would hit the border.
-	var badge string
-	var badgeStyle tcell.Style
-	switch {
-	case costAtLeast(costPct, expensiveCostThreshold):
-		badge = "🔴"
-		badgeStyle = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Error)
-	case len(t.node.Warnings) > 0:
-		badge = "⚠"
-		badgeStyle = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
-	case costAtLeast(costPct, expensiveCostThreshold/2):
-		badge = "🟠"
-		badgeStyle = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
-	case costAtLeast(costPct, expensiveCostThreshold/4):
-		badge = "🟡"
-		badgeStyle = tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
+	badge := operatorBadge(t.node, costPct)
+	badgeStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Warning)
+	if costAtLeast(costPct, expensiveCostThreshold) {
+		badgeStyle = badgeStyle.Foreground(pal.Error)
 	}
 
-	// The operator name stops one column short of the badge rather than
-	// running under it: overdrawn, "Table Valued Function" read as
-	// "Table Valued Fun🟡", the badge glued to a cut word.
 	inner := screenRect.Inner(1)
-	nameW := inner.W
+	nameX := inner.X
 	if badge != "" {
-		nameW -= core.DisplayWidth(badge) + 1
+		core.DrawTextClipped(s, inner.X, inner.Y, inner.W, badgeStyle, badge)
+		nameX += core.DisplayWidth(badge) + 1
 	}
-	core.DrawTextClipped(s, inner.X, inner.Y, nameW, textStyle, t.node.DisplayOp())
+	core.DrawTextClipped(s, nameX, inner.Y, inner.Right()-nameX, textStyle, t.node.DisplayOp())
 
 	line2 := t.node.LogicalOp
 	if line2 == "" || line2 == t.node.PhysicalOp {
@@ -237,10 +235,6 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 			metrics += "  ⇄"
 		}
 		core.DrawTextClipped(s, inner.X, inner.Y+2, inner.W, textStyle, metrics)
-	}
-
-	if badge != "" {
-		core.DrawText(s, inner.Right()-core.DisplayWidth(badge), inner.Y, badgeStyle, badge)
 	}
 }
 
@@ -383,6 +377,7 @@ func (v *PlanView) handleGraphTabKey(ev *tcell.EventKey) bool {
 	// unconditionally: it acts only on a Ctrl (not Ctrl+Shift) chord, which
 	// nothing below binds.
 	if v.graphSt.detailOpen && v.graphSplit.HandleKey(ev) {
+		v.layoutGraphTab()
 		return true
 	}
 	switch ev.Key() {

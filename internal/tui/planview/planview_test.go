@@ -292,6 +292,64 @@ const twoStatementPlanXML = `<?xml version="1.0"?>
  </Statements></Batch></BatchSequence>
 </ShowPlanXML>`
 
+func TestNoPlanTransitionsClearOldControlsAndXML(t *testing.T) {
+	for _, mode := range []string{"waiting", "parse-error"} {
+		t.Run(mode, func(t *testing.T) {
+			v := New()
+			v.SetBounds(0, 0, 40, 8)
+			if err := v.SetPlanXML(twoStatementPlanXML); err != nil {
+				t.Fatal(err)
+			}
+			v.setActiveTab(TabXML)
+			v.SelectAll()
+			if v.SelectedText() == "" {
+				t.Fatal("fixture needs a previously loaded XML document")
+			}
+			v.setActiveTab(TabTree)
+			if mode == "waiting" {
+				v.SetLive(nil, nil)
+			} else if err := v.SetPlanXML("bad"); err == nil {
+				t.Fatal("invalid XML was accepted")
+			}
+			v.setActiveTab(TabXML)
+			v.SelectAll()
+			if v.SelectedText() != "" || v.selectedID != -1 || len(v.treeSt.rows) != 0 ||
+				len(v.summarySt.rows) != 0 || v.graphSt.layout != nil {
+				t.Fatal("no-plan state retained the previous plan's document or derived controls")
+			}
+			v.setActiveTab(TabTree)
+			r := v.treePaneRect
+			if v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Bottom()-1, tcell.Button1, tcell.ModNone)) {
+				t.Fatal("waiting/error placeholder routed a press to invisible content")
+			}
+		})
+	}
+}
+
+func TestStatementSwitchResetsLocalSearchAndCollapseIDs(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 100, 30)
+	if err := v.SetPlanXML(twoStatementPlanXML); err != nil {
+		t.Fatal(err)
+	}
+	v.setActiveTab(TabTree)
+	v.HandleKey(namedKey(tcell.KeyLeft))
+	v.HandleKey(keyRune(']'))
+	if len(v.treeSt.rows) != 3 {
+		t.Error("the previous statement's collapsed root hid unrelated operators")
+	}
+	v.HandleKey(keyRune('/'))
+	for _, r := range "clustered" {
+		v.HandleKey(keyRune(r))
+	}
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	v.HandleKey(keyRune('['))
+	v.HandleKey(keyRune('n'))
+	if v.selectedNode() == nil || len(v.searchSt.matches) != 0 {
+		t.Fatal("a stale statement-local search selected a missing operator")
+	}
+}
+
 // TestSelectNodeSwitchesStatementAndRevealsTheOperator. SelectNode is how a host
 // opens a plan at an operator, so it has to land on the right statement (NodeIds
 // repeat across a batch) and show the operator in the Tree tab even when an
