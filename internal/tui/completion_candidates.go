@@ -533,9 +533,14 @@ func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggrega
 		}
 		if windowsFirst && item.Detail == "function" &&
 			completionBuiltins[strings.ToUpper(item.Label)].kind&builtinWindow != 0 {
-			return 2
+			return 4
 		}
-		return completionGroup(item, source)
+		rank := 2 * completionGroup(item, source)
+		// New UDFs must not displace existing expression templates on Tab.
+		if item.Detail == "function" && strings.Contains(item.Label, ".") {
+			rank++
+		}
+		return rank
 	}
 	slices.SortStableFunc(items, func(a, b editor.CompletionItem) int {
 		if a.Partial != b.Partial {

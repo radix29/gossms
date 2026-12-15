@@ -356,6 +356,95 @@ func TestSQLCompletionScalarScopeReview(t *testing.T) {
 	}
 }
 
+func TestSQLScalarFunctionCompletionPreservesCallSuffixInEditor(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, tt := range []struct {
+			schema, name, sql, want string
+		}{
+			{"dbo", "ScalarValue", "SELECT dbo.Sca|(1)", "SELECT dbo.ScalarValue(|1)"},
+			{"dbo", "GETDATE", "SELECT dbo.GET| /* keep */ (1)", "SELECT dbo.GETDATE /* keep */ (|1)"},
+			{"odd schema", "two words", "SELECT [odd schema].[tw|](1)", "SELECT [odd schema].[two words](|1)"},
+			{"odd]schema", "value]name", "SELECT [odd]]schema].[va|](1)", "SELECT [odd]]schema].[value]]name](|1)"},
+			{"dbo", "ScalarValue", "SELECT 1;\nSELECT dbo.Sca| -- keep\n(1)", "SELECT 1;\nSELECT dbo.ScalarValue -- keep\n(|1)"},
+		} {
+			t.Run(fmt.Sprintf("fabric=%v/%s", fabric, tt.sql), func(t *testing.T) {
+				qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+				function := &gosmo.UserDefinedFunction{Schema: tt.schema, Name: tt.name, FuncType: "FN"}
+				if fabric {
+					qp.conn.Server = fabricConn(t).Server
+					function.FuncType = "XF"
+				}
+				qp.currentInventory().setScalarFunctions([]*gosmo.UserDefinedFunction{function})
+				_, row, col := linesAndCursor(t, tt.sql)
+				qp.editor.SetText(strings.Replace(tt.sql, "|", "", 1))
+				qp.editor.SelectRange(row, col, row, col)
+				qp.editor.ClearSelection()
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+				if qp.editor.OverlayActive() {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+				}
+				_, wantRow, wantCol := linesAndCursor(t, tt.want)
+				gotRow, gotCol := qp.editor.CursorPos()
+				if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "", 1) ||
+					gotRow != wantRow || gotCol != wantCol {
+					t.Fatalf("completion = %q at %d:%d, want %q at %d:%d",
+						got, gotRow, gotCol, tt.want, wantRow, wantCol)
+				}
+				qp.editor.Undo()
+				gotRow, gotCol = qp.editor.CursorPos()
+				if got := qp.editor.Text(); got != strings.Replace(tt.sql, "|", "", 1) || gotRow != row || gotCol != col {
+					t.Fatalf("undo = %q at %d:%d, want %q at %d:%d", got, gotRow, gotCol, tt.sql, row, col)
+				}
+				qp.editor.Redo()
+				gotRow, gotCol = qp.editor.CursorPos()
+				if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "", 1) ||
+					gotRow != wantRow || gotCol != wantCol {
+					t.Fatalf("redo = %q at %d:%d, want %q at %d:%d", got, gotRow, gotCol, tt.want, wantRow, wantCol)
+				}
+			})
+		}
+	}
+}
+
+func TestSQLScalarInventoryPreservesBuiltinSelectionInEditor(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, tt := range []struct{ name, want string }{
+			{"SUM", "SELECT SUM(|)"},
+			{"ROW_NUMBER", "SELECT ROW_NUMBER() OVER (ORDER BY |)"},
+			{"GETDATE", "SELECT GETDATE()|"},
+		} {
+			t.Run(fmt.Sprintf("fabric=%v/%s", fabric, tt.name), func(t *testing.T) {
+				qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+				function := &gosmo.UserDefinedFunction{Schema: "dbo", Name: tt.name, FuncType: "FN"}
+				if fabric {
+					qp.conn.Server = fabricConn(t).Server
+					function.FuncType = "XF"
+				}
+				qp.currentInventory().setScalarFunctions([]*gosmo.UserDefinedFunction{function})
+				sql := "SELECT " + strings.ToLower(tt.name)
+				lines, row, col := linesAndCursor(t, sql+"|")
+				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+				if !containsLabel(items, tt.name) || !containsLabel(items, "dbo."+tt.name) {
+					t.Fatalf("builtin or UDF candidate missing: %v", labels(items))
+				}
+				qp.editor.SetText(sql)
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+				if qp.editor.OverlayActive() {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+				}
+				_, wantRow, wantCol := linesAndCursor(t, tt.want)
+				gotRow, gotCol := qp.editor.CursorPos()
+				if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "", 1) ||
+					gotRow != wantRow || gotCol != wantCol {
+					t.Fatalf("completion = %q at %d:%d, want %q at %d:%d",
+						got, gotRow, gotCol, tt.want, wantRow, wantCol)
+				}
+			})
+		}
+	}
+}
+
 func TestSQLScalarFunctionCompletionGrammar(t *testing.T) {
 	for _, fabric := range []bool{false, true} {
 		t.Run(fmt.Sprintf("fabric=%v", fabric), func(t *testing.T) {
@@ -474,6 +563,11 @@ func TestSQLScalarInventoryPreservesBuiltinCompletion(t *testing.T) {
 			"SELECT SUM(Id) OVER (PARTITION BY ab|) FROM dbo.Customers",
 			"SELECT COALESCE(ab|, 0) FROM dbo.Customers",
 			"SELECT * FROM dbo.fnOrdersFor(ab|)",
+			"SELECT * FROM dbo.Customers c CROSS APPLY dbo.fnOrdersFor(ab|) f",
+			"SELECT * FROM dbo.Customers c OUTER APPLY dbo.fnOrdersFor(ab|) f",
+			"WITH q AS (SELECT * FROM dbo.Customers) SELECT COALESCE(ab|, 0) FROM q",
+			"SELECT 1;\nSELECT ab| FROM dbo.Customers",
+			"DECLARE @p int;\nUPDATE dbo.Customers SET Id = ab|",
 			"SELECT DATEPART(mo|, GETDATE())",
 			"SELECT CAST(Name AS in|) FROM dbo.Customers",
 			"SELECT JSON_VALUE(Name, |) FROM dbo.Customers",
@@ -491,6 +585,11 @@ func TestSQLScalarInventoryPreservesBuiltinCompletion(t *testing.T) {
 				lines, row, col := linesAndCursor(t, sql)
 				before, from := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 				before = builtins(before)
+				if strings.Contains(sql, " APPLY ") || strings.HasPrefix(sql, "WITH ") || strings.Contains(sql, "\n") {
+					if !containsLabel(before, "ABS") {
+						t.Fatalf("complex-path baseline did not exercise ABS: %v", labels(before))
+					}
+				}
 				functions := []*gosmo.UserDefinedFunction{
 					{Schema: "dbo", Name: "ScalarValue", FuncType: "FN"},
 					{Schema: "dbo", Name: "ClrValue", FuncType: "FS"},
