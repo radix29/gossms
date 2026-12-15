@@ -463,11 +463,11 @@ gossms/
 │       ├── detail_browser_logins.go     # Logins folder
 │       ├── detail_browser_login.go      # Login Details data/captions: identity, direct server roles, SID-based mappings, explicit server permissions and SQL-login status
 │       ├── detail_browser_tables.go     # Tables folder count/space backfill; Columns, Keys, Constraints, Indexes and Triggers metadata
-│       ├── detail_browser_object_pane.go # Configurable object selector, summary or read-only SQL editor, and embedded Details
+│       ├── detail_browser_object_pane.go # Object summary/definition and splitter; source tabs host the persistent Details child through TabGroup
 │       ├── detail_browser_user.go       # Read-only user identity, direct roles/permissions and schema/role ownership from existing gosmo APIs
 │       ├── detail_browser_user_pane.go  # User Details tab scope explanations for the shared read-only tab host
 │       ├── detail_browser_schema.go     # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
-│       ├── detail_browser_tabs.go      # Source/module lower tabs and SQL/results splitter layout; principal tabs belong to GridTabs
+│       ├── detail_browser_tabs.go      # Shared source TabGroup binding and SQL/results splitter policy; principals use GridTabs
 │       ├── results_pane.go            # Shared Query/SQL Details lower-tab geometry, TabBar construction and Ctrl+PgUp/PgDn routing
 │       ├── detail_browser_roles.go     # Database Role Details data/captions: identity, direct members and parent roles, explicit permissions, owned schemas and roles
 │       ├── detail_browser_server_roles.go # Server Role Details data/captions: identity, direct members and parent roles, explicit SERVER permissions and owned server roles

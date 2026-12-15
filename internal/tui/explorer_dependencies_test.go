@@ -85,7 +85,7 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 				if browser.grid.Bounds().W != 0 || pane.definition.Bounds() != pane.split.FirstRect() {
 					t.Fatal("module selector remained beside full-width source")
 				}
-				pane.selectDetailTab(row)
+				pane.tabs.SetActiveIndex(row)
 			}
 			drainUntil(t, a, pane.child.run.Idle, "clicked Used by")
 			want := [][]string{{"sales.report", "View", formatSQLDate(treeFamilyCreated), formatSQLDate(treeFamilyCreated)}}

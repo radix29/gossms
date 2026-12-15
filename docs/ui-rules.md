@@ -37,7 +37,14 @@ which owns them; the entries here say how goSSMS applies them.
   The selected page never comes from a hidden grid. Keep data acquisition and
   generation/cache guards in the shared principal binding, not in the control.
   Embedded/root and standalone pseudo-folder loads retain their flat read-only
-  path; source/module editor and splitter policy remains separate.
+  path. Source lower tabs host one persistent embedded DetailBrowser
+  through TabGroup.SharedContent; active page identity comes from ActiveIndex,
+  never a hidden selector grid. The group owns lower-child layout, rendering,
+  input and overlays; the host retains the definition/splitter and its two-stop
+  focus ring.   Columns/Parameters/Used by reuse existing folder loaders and cache guards.
+  The existing sqlText/tabs configuration selects this composition for View,
+  Procedure and all Function variants, including Fabric external functions;
+  do not keep a parallel host or introduce object-type exclusions.
 - **Login Details reuses the User/Role tab host and grid.** General, Server
   Roles, User Mapping, Permissions and Status are read-only; Properties still
   targets the owning login. Membership is direct, with implicit public; mappings

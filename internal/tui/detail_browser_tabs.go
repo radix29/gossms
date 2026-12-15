@@ -3,9 +3,7 @@ package tui
 import (
 	"context"
 
-	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -31,31 +29,10 @@ func (p *objectDetailPane) sourceTabs() bool {
 }
 
 func (p *objectDetailPane) detailTabsRect() core.Rect {
-	if p.definitionOnly() {
+	if p.tabs == nil || p.definitionOnly() {
 		return core.Rect{}
 	}
-	tabs, _ := resultsPaneLayout(p.split.SecondRect(), true)
-	bar := resultsTabBar(nil, 0, tabs, nil)
-	if p.owner.bodyRect().H < 7 || tabs.W <= bar.Inset+2 {
-		return core.Rect{}
-	}
-	return tabs
-}
-
-func (p *objectDetailPane) detailTabBar() *controls.TabBar {
-	body := p.detailTabsRect()
-	bar := resultsTabBar(p.config.tabs, max(p.owner.grid.SelectedRow(), 0), body, p.selectDetailTab)
-	view, _ := bar.SummaryView()
-	return view
-}
-
-func (p *objectDetailPane) selectDetailTab(index int) {
-	if index < 0 || index >= len(p.owner.rowObjs) {
-		return
-	}
-	p.owner.grid.SetSelectedRow(index)
-	p.selectFolder()
-	p.layout(p.owner.bodyRect())
+	return p.tabs.Rects().Tabs
 }
 
 func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
@@ -64,8 +41,8 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	ratio := p.split.Ratio()
 	minRatio, maxRatio := 0.0, 1.0
 	minLowerH := 4
-	bar := resultsTabBar(nil, 0, body, nil)
-	if body.H >= 7 && body.W > bar.Inset+2 {
+	p.tabs.Layout.Hidden = body.H < 7
+	if p.tabs.Layout.Split(body).Tabs.H > 0 {
 		minLowerH++
 	}
 	if body.W > 0 && body.H >= minLowerH+2 {
@@ -86,13 +63,10 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.split.SetRatio(core.Clamp(p.preferredRatio, minRatio, maxRatio))
 	p.layoutRatio = p.split.Ratio()
 	top := p.split.FirstRect()
-	_, content := resultsPaneLayout(p.split.SecondRect(), p.detailTabsRect().H > 0)
 	p.propsRect = top
 	p.definition.SetBounds(top.X, top.Y, top.W, top.H)
-	p.child.SetBounds(content.X, content.Y, content.W, content.H)
+	bottom := p.split.SecondRect()
+	p.tabs.SetBounds(bottom.X, bottom.Y, bottom.W, bottom.H)
+	p.tabs.Navigation.Paging = p.tabs.Rects().Tabs.H > 0
 	p.focus()
-}
-
-func (p *objectDetailPane) handleDetailTabKey(ev *tcell.EventKey) bool {
-	return handleResultsTabKey(ev, max(p.owner.grid.SelectedRow(), 0), len(p.config.tabs), p.selectDetailTab)
 }

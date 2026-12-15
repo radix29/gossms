@@ -35,12 +35,8 @@ This fixture is outside the Query Results/DataGrid diff and remains unchanged.
 ## DataGrid/TabGroup: deferred refactoring
 
 Keep further componentization outside the current principal/Activity Monitor
-and native DataGrid changes; extend this diff only to fix introduced regressions.
+and source Details changes unless separately requested.
 
-- Source/module Details still derives its tab selection from a hidden DataGrid
-  (`detail_browser_tabs.go`). A separate TabGroup migration should remove that
-  selector and host actual page controls, preserving definition/splitter and
-  loading policy; another strip-only wrapper is not sufficient.
 - Query Results still repeats active-child layout, focus, drawing and
   key/mouse/overlay routing. Consider a separate heterogeneous TabGroup migration,
   not GridTabs; preserve result-set lifetime, text/messages/plan behavior and
@@ -50,6 +46,30 @@ and native DataGrid changes; extend this diff only to fix introduced regressions
   prevent a direct substitution. Defer until a concrete, behavior-preserving
   shared mechanism is established; do not add another grid or presenter.
 
+## Source Details TabGroup: deferred integration cleanup
+
+Revisit when Table/Schema, triggers and the remaining Details layouts are addressed.
+Do not add artificial tabs to definition-only views just to remove conditionals.
+
+- Consolidate repeated `p.tabs != nil` branches in `detail_browser_object_pane.go`
+  and overlay routing in `detail_browser.go`. They currently distinguish source
+  TabGroup composition from direct-child layouts, not Fabric or migration status.
+  Remove duplicated routing through genuine composition, not forwarding wrappers
+  or new/legacy switches in shared components.
+- Reassess the child's `hostedTabs` back-reference and the
+  `CancelPageInput(ActiveIndex())` call in `detail_browser_sort.go`. Their purpose is
+  to retire captured input before row replacement/reordering, but the necessity of
+  this exact call has not been established by an isolated reproduction.
+  Focused ordinary-grid and overlay-origin row-replacement probes also pass with
+  this call removed; that does not establish redundancy for every input sequence.
+  Establish a distinguishing regression and mutation before retaining, relocating or
+  removing it; preserve release/discard behavior. This is not a confirmed bug fix.
+- Express strip-click content focus as a clear TabGroup policy if reused, rather
+  than repeating `OnFocus = func() { FocusContent(true) }` in hosts. Preserve the
+  source editor/content two-stop ring, intentional strip focus for other consumers
+  and correct active-tab/blank-strip clicks. Do not globally change defaults without
+  checking those consumers; hidden-chrome traversal remains the separate issue below.
+
 ## tuikit TabGroup: hidden chrome retains an invisible focus stop
 
 With `Layout.Hidden = true`, forward focus entry still selects the invisible
@@ -57,8 +77,10 @@ tab strip instead of the visible child. Ordinary keys and clipboard targeting
 do not reach the child until content focus is set explicitly. Shift+Tab from
 content also returns to that invisible stop instead of leaving the group.
 Reproduced with a public-API executable probe; visible chrome behaves correctly.
-No current goSSMS adopter enables this setting. Fix entry and traversal to skip
-hidden chrome, preserving normal visible-strip behavior.
+Source Details explicitly choose content focus for their shared
+child, including size-hidden chrome, rather than relying on default focus entry.
+Fix the generic entry and traversal to skip hidden chrome, preserving normal
+visible-strip behavior.
 
 ## Login Details: remaining verification
 

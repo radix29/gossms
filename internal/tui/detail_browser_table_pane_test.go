@@ -3201,7 +3201,7 @@ func TestViewDetailsShowsDefinitionAndReturnedColumns(t *testing.T) {
 		if row < 0 {
 			t.Fatalf("View is missing folder %v", typ)
 		}
-		pane.selectDetailTab(row)
+		pane.tabs.SetActiveIndex(row)
 		drainUntil(t, a, func() bool {
 			return child.currentNode.data.Type == typ && child.run.Idle()
 		}, "selected View folder")
@@ -3588,9 +3588,10 @@ func TestTabbedViewRefreshKeepsParentChromeHidden(t *testing.T) {
 		t.Fatal("source or lower table exposed parent chrome")
 	}
 	browser.showRows(browser.base.cols, browser.base.rows, browser.base.objs)
-	if browser.grid.SelectedRow() != 0 || child.currentNode.data.Type != NodeViewColumns ||
+	if browser.objectPane.tabs.ActiveIndex() != 0 || browser.grid.SelectedRow() != -1 ||
+		child.currentNode.data.Type != NodeViewColumns ||
 		browser.grid.Bounds().W != 0 || len(inst.Queries()) != before {
-		t.Fatal("hidden selector retained parent cursor or reloaded the existing child")
+		t.Fatal("source refresh restored hidden selector state or reloaded the existing child")
 	}
 }
 
