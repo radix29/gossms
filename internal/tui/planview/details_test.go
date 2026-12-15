@@ -335,6 +335,34 @@ func TestDetailValueClickOpensFullCopyableViewer(t *testing.T) {
 	}
 }
 
+func TestDetailValueViewerClosesOnEscapeWithZeroBounds(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			s := tuikittest.NewScreen(120, 40)
+			v.Draw(s)
+			r := v.detailsContentRect
+			if tab == TabPlan {
+				r = v.graphPropsRect
+			}
+			x, y := r.Right()-2, r.Y
+			if kv, ok := v.detailValueAt(x, y); !ok || kv.Key != "Physical Operator" {
+				t.Fatalf("click target = %+v, %v; want Physical Operator", kv, ok)
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+			if !v.detailViewer.OverlayActive() {
+				t.Fatal("viewer did not open")
+			}
+			v.SetBounds(0, 0, 0, 0)
+			if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.detailViewer.OverlayActive() {
+				t.Fatal("active zero-bounds viewer did not receive Escape")
+			}
+		})
+	}
+}
+
 func TestDetailValueViewerOwnsOpeningAndClosingGestures(t *testing.T) {
 	v := newTreeTabView(t)
 	x, y := v.detailsContentRect.Right()-2, v.detailsContentRect.Y

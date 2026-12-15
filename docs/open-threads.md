@@ -3,6 +3,18 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Table/Schema summary: existing Form trial
+
+The shared summary uses Form/StaticRow with only `SetAutoLabelWidth(true)`
+enabled after user evaluation exposed the fixed-width gap. Focused rows are not
+yet connected to App clipboard dispatch or a full-value viewer. This is a
+visible limitation for evaluation, not an automatic request for more APIs.
+Clipped values have Form's default passive preview, capped at 300 characters.
+Keep clipping safe and never copy a neighboring grid on behalf of the summary.
+The old custom Alt+Up/Down shortcut and artificial malformed-row slots are gone.
+Review the concrete display before deciding whether any library extension is
+worth adding. Populated live acceptance needs an explicitly selected target.
+
 ## Principal Details containers: remaining acceptance
 
 User, Login, Database Role and Server Role have populated offline App coverage
