@@ -512,11 +512,11 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 						}
 					} else if am.tools.More.Rect.Contains(x, am.toolRect.Y) {
 						want = cellStyle
-					} else if am.prefixVisible() && x > am.toolRect.X && x <= am.toolRect.X+core.DisplayWidth(am.toolPrefix) {
+					} else if am.tools.PrefixShown(am.toolRect) && x > am.toolRect.X && x <= am.toolRect.X+core.DisplayWidth(am.toolPrefix) {
 						want = prefixStyle
 					}
 					if _, style, _ := c.Get(x, am.toolRect.Y); style != want &&
-						!(x >= am.toolsEnd && style == theme.StyleMenuDim()) {
+						!(x >= am.tools.TextEnd() && style == theme.StyleMenuDim()) {
 						t.Fatalf("shared toolbar text/background differs at %s width %d column %d: got %v, want %v",
 							amTabLabels[tab], width, x, style, want)
 					}
@@ -971,6 +971,48 @@ func (*fabricRunnerTest) SetPaused(bool) {}
 func (*fabricRunnerTest) Stop() {}
 
 func (r *fabricRunnerTest) Trigger() { r.triggers++ }
+
+func TestFabricSnapshotOnBlockKeepsDashboardCollecting(t *testing.T) {
+	for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
+		t.Run(amTabLabels[tab], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				am := newFabricActivityMonitor(t)
+				am.setTab(tab)
+				am.blk.conn = am.conn
+				runner := &fabricRunnerTest{started: make(chan struct{})}
+				var emit func(fabricdata.FabricSnapshot)
+				startFeed(am, &am.fabric.amFeed, t.Context(), "test Fabric tab switch",
+					func(onSample func(fabricdata.FabricSnapshot), _ func(error)) amRunner {
+						emit = onSample
+						return runner
+					}, am.applyFabricSnapshot)
+				<-runner.started
+				columns := am.fabric.Columns
+				if columns <= 0 {
+					t.Fatal("dashboard fixture has no plot capacity")
+				}
+				am.setTab(amTabBlock)
+				if !am.viewRect.IsZero() {
+					t.Fatal("Block unexpectedly retained a dashboard viewport")
+				}
+				at := time.Now()
+				emit(fabricdata.FabricSnapshot{At: at})
+				am.app.drainPending()
+				if am.fabric.Snapshot == nil || am.fabric.Snapshot.At != at ||
+					am.fabric.runner != runner || !am.fabric.collecting || am.fabric.Columns != columns ||
+					strings.HasPrefix(am.fabric.status, "Widen the panel") {
+					t.Fatal("a snapshot on Block stopped collection or discarded dashboard capacity")
+				}
+				am.SetBounds(0, 0, 60, 30)
+				am.setTab(tab)
+				if am.fabric.Columns <= 0 || am.fabric.Columns >= columns ||
+					am.fabric.runner != runner || !am.fabric.collecting {
+					t.Fatal("dashboard activation did not recalculate capacity without restarting collection")
+				}
+			})
+		})
+	}
+}
 
 func TestFabricManualRefreshDoesNotResumePausedFeed(t *testing.T) {
 	for _, width := range []int{240, 60} {
@@ -1439,6 +1481,29 @@ func TestFabricConnectionStatusFitsWithoutResize(t *testing.T) {
 				t.Fatal("connection failure disappeared after loading stopped without a resize")
 			}
 		})
+	}
+}
+
+func TestFabricExtraControlsFollowToolbarOnLoadingFrame(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	for _, width := range []int{64, 80, 120} {
+		am.SetBounds(0, 0, width, 30)
+		for _, loading := range []bool{false, true, false} {
+			am.fabric.Loading = nil
+			if loading {
+				am.fabric.Loading = make(chan struct{})
+				am.fabric.LoadingAt = time.Now()
+			}
+			amRender(am, width, 30)
+			r := am.tabBar().ActiveContent().(*amCanvasPage).extra
+			if am.fabric.NoteRect.Y != r.Y || am.fabric.NoteRect.H != r.H {
+				t.Fatal("Fabric controls escaped the component's extra row")
+			}
+			history := am.tools.Cells[len(am.tools.Cells)-1].Rect
+			if !history.IsZero() && am.fabric.NoteRect.X != history.X+1 {
+				t.Fatal("loading frame left the history note at the previous toolbar placement")
+			}
+		}
 	}
 }
 

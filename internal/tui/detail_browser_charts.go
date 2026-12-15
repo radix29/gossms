@@ -92,6 +92,11 @@ func (db *DetailBrowser) layout() {
 	db.tooltip = nil
 	body := db.bodyRect()
 	db.grid.SetFrameEdges(true, true)
+	if db.principalPane != nil {
+		db.grid.SetBounds(body.X, body.Y, 0, 0)
+		db.syncPrincipalPane()
+		return
+	}
 	if db.objectPane != nil {
 		db.objectPane.layout(body)
 		return

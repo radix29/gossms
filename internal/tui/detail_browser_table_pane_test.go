@@ -18,6 +18,7 @@ import (
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -618,13 +619,13 @@ func TestReviewRowReplacementDiscardsHeldGridPress(t *testing.T) {
 	child.postPartialObjects(a, child.run.token, child.base.cols, child.base.rows, child.base.objs)
 	a.drainPending()
 	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, 0))
-	if child.sort.col != "" {
+	if child.grid.Sort().Column != "" {
 		t.Fatal("held motion became a header click after async row replacement")
 	}
 	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.ButtonNone, 0))
 	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.Button1, 0))
 	browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y, tcell.ButtonNone, 0))
-	if child.sort.col != "Name" {
+	if child.grid.Sort().Column != "Name" {
 		t.Fatal("fresh header click stopped sorting after release")
 	}
 }
@@ -695,25 +696,27 @@ func TestObjectDetailsChildSortSurvivesOwnerReplacementAndPurge(t *testing.T) {
 		}, "Columns on replacement owner")
 		return browser.objectPane.child
 	}
-	want := detailSort{col: "Name", desc: true}
-	show(sc).setSort(want)
-	if child := show(other); child.sort != (detailSort{}) {
+	want := controls.GridSort{Column: "Name", Descending: true}
+	child := show(sc)
+	child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
+	child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
+	if child := show(other); child.grid.Sort() != (controls.GridSort{}) {
 		t.Fatal("child sort leaked to another connection")
 	} else {
-		child.setSort(detailSort{col: "Name"})
+		child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
 	}
-	if child := show(sc); child.sort != want {
+	if child := show(sc); child.grid.Sort() != want {
 		t.Fatal("child sort lost on owner replacement")
 	}
 	browser.ShowNodeDetails(a, nil)
-	if child := show(sc); child.sort != want {
+	if child := show(sc); child.grid.Sort() != want {
 		t.Fatal("child sort lost on reselect")
 	}
 	browser.PurgeConn(sc)
-	if child := show(other); child.sort != (detailSort{col: "Name"}) {
+	if child := show(other); child.grid.Sort() != (controls.GridSort{Column: "Name"}) {
 		t.Fatal("purging one connection removed another connection's sort")
 	}
-	if child := show(sc); child.sort != (detailSort{}) {
+	if child := show(sc); child.grid.Sort() != (controls.GridSort{}) {
 		t.Fatal("purged connection retained child sort")
 	}
 }
@@ -1683,14 +1686,14 @@ func TestObjectDetailsSummaryPanicClearsPartialState(t *testing.T) {
 		close(release)
 		synctest.Wait()
 		a.drainPending()
-		if len(browser.base.rows) != 0 || len(browser.rowObjs) != 0 || browser.reload.node != nil ||
+		if len(browser.base.rows) != 0 || len(browser.rowObjs) != 0 || browser.reload != nil ||
 			browser.objectPane.child.currentNode != nil || !browser.objectPane.child.run.Idle() {
 			t.Fatal("summary panic retained actionable partial state")
 		}
 		if tablePaneValue(browser.objectPane.properties, "Status") != errDetailFetchPanicked.Error() {
 			t.Fatal("summary panic retained stale owner properties")
 		}
-		browser.sortByColumn(0)
+		browser.grid.SortByColumn(0)
 		if browser.grid.Row(0)[0] != errDetailFetchPanicked.Error() {
 			t.Fatal("sorting resurrected failed partial rows")
 		}
@@ -1717,7 +1720,7 @@ func TestObjectDetailsFailedRefreshClearsPendingCursor(t *testing.T) {
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && child.run.Idle()
 	}, "denied Columns refresh")
-	if child.reload.node != nil || len(child.rowObjs) != 0 {
+	if child.reload != nil || len(child.rowObjs) != 0 {
 		t.Fatal("failed refresh retained cursor or object identities")
 	}
 	inst.Rescript(responses)
@@ -1740,11 +1743,22 @@ func TestObjectDetailsRepeatedRefreshKeepsBothCursors(t *testing.T) {
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "Table details")
-	browser.setSort(detailSort{col: "Name", desc: true})
-	columns := slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeColumns })
+	browser.grid.SortByColumn(browser.grid.ColumnIndex("Name"))
+	browser.grid.SortByColumn(browser.grid.ColumnIndex("Name"))
+	columns := -1
+	for row := range len(browser.rowObjs) {
+		if object, ok := browser.rowObject(row); ok && object.Type == NodeColumns {
+			columns = row
+			break
+		}
+	}
+	if columns < 0 {
+		t.Fatal("Columns folder is missing")
+	}
 	selectTablePaneFolder(browser, columns)
 	child := browser.objectPane.child
-	child.setSort(detailSort{col: "Name", desc: true})
+	child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
+	child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
 	child.grid.SetSelectedRow(1)
 	want := child.grid.Row(1)[0]
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
@@ -1756,7 +1770,7 @@ func TestObjectDetailsRepeatedRefreshKeepsBothCursors(t *testing.T) {
 		t.Fatal("repeated Refresh changed the selected folder")
 	}
 	if child.grid.Row(child.grid.SelectedRow())[0] != want ||
-		child.sort != (detailSort{col: "Name", desc: true}) {
+		child.grid.Sort() != (controls.GridSort{Column: "Name", Descending: true}) {
 		t.Fatal("repeated Refresh lost the selected child or sort")
 	}
 }
@@ -2002,7 +2016,7 @@ func TestTableDetailsDeleteRefreshesUnloadedSource(t *testing.T) {
 			selectTablePaneFolder(db, row)
 			child := db.objectPane.child
 			drainUntil(t, a, func() bool { return child.run.Idle() && len(child.base.rows) == 2 }, "Constraints")
-			child.setSort(detailSort{col: "Name"})
+			child.grid.SortByColumn(child.grid.ColumnIndex("Name"))
 			last := 0
 			if partial {
 				last = 1
@@ -2028,7 +2042,7 @@ func TestTableDetailsDeleteRefreshesUnloadedSource(t *testing.T) {
 			drainUntil(t, a, func() bool {
 				return child.run.Idle() && len(child.base.rows) == 1 && child.base.rows[0][0] == "CK_B_Keep"
 			}, "embedded source after delete")
-			if owner.Loaded || child.sort.col != "Name" {
+			if owner.Loaded || child.grid.Sort().Column != "Name" {
 				t.Fatal("delete forced tree expansion or discarded child sorting")
 			}
 			if !strings.Contains(strings.Join(inst.StatementsIn(idxDatabase), "\n"), "DROP CONSTRAINT [CK_A_Deleted]") {

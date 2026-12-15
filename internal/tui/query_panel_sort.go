@@ -13,11 +13,10 @@ import (
 	"github.com/radix29/tuikit/controls"
 )
 
-// query_panel_sort.go is the results grid's column sort, the Object Explorer
-// Details pane's (detail_browser_sort.go) for a query's result sets: a header
-// click orders the set on screen by that column, a second click on the same
-// header reverses it, and the cell menu offers the same as Sort Ascending / Sort
-// Descending. The rows are reordered for display only: the set keeps the order
+// query_panel_sort.go binds native DataGrid sort requests to SQL-typed
+// comparison, async scheduling and per-result order lifetime. DataGrid owns
+// header toggling, standard sort menu items and permutation installation.
+// The rows are reordered for display only: the set keeps the order
 // the server returned it in, which Results to Text and a re-run still show.
 //
 // Unlike the Details pane's cells, a result set's carry their declared type, so a
@@ -59,16 +58,14 @@ func (p *QueryPanel) activeSort() (resultSort, bool) {
 func (p *QueryPanel) showResultSet(set query.ResultSet) {
 	s, ok := p.activeSort()
 	if !ok {
-		// The set itself, not its Rows: it is the grid's NullSource.
-		p.results.SetSource(set.Columns, set)
-		p.results.SetColumnAlignments(resultColumnAligns(set))
-		return
+		s.col = -1
 	}
-	// PermutedSource passes the set's NullSource through: reordered NULLs still
-	// draw dimmed.
-	p.results.SetSource(set.Columns, controls.PermutedSource{Src: set, Perm: s.perm})
+	p.results.SetSortedView(controls.GridData{Columns: set.Columns, Rows: set, Sortable: true},
+		s.col, s.desc, s.perm)
+	if p.sorting() {
+		p.results.SetPendingSort(p.sortRunKey.col, p.sortRunKey.desc)
+	}
 	p.results.SetColumnAlignments(resultColumnAligns(set))
-	p.results.SetSortIndicator(s.col, s.desc)
 }
 
 // resultColumnAligns right-aligns set's numeric columns, as SSMS's grid does.
@@ -94,17 +91,6 @@ func resultColumnIsNumeric(typ string) bool {
 		return true
 	}
 	return false
-}
-
-// sortResultsByColumn is the results grid's OnHeaderClick: the clicked column
-// ascending, or the order reversed when it is the column already sorted on (or
-// being sorted on, so a second click while a large set sorts still reverses).
-func (p *QueryPanel) sortResultsByColumn(col int) {
-	cur, ok := p.activeSort()
-	if k := p.sortRunKey; p.sorting() {
-		cur, ok = resultSort{col: k.col, desc: k.desc}, true
-	}
-	p.setResultSort(col, ok && cur.col == col && !cur.desc)
 }
 
 // sortSyncRows is the largest set sortResultSet orders on the UI goroutine. A
@@ -148,11 +134,21 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 	// memory, and a disconnect leaves them worth sorting.
 	ctx, token := p.sortRun.Begin(context.Background())
 	p.sortRunKey = key
-	repair := func() { p.sortRun.Done(token) }
+	repair := func() {
+		if p.sortRun.Done(token) && p.result == key.result && p.activeTab == key.tab {
+			p.results.SetPendingSort(-1, false)
+		}
+	}
 	p.app.safegoRepair("sorting results", repair, func() {
 		perm, err := sortResultSet(ctx, set, col, desc)
 		p.app.postAndWake(func() {
-			if !p.sortRun.Done(token) || err != nil || p.result != key.result {
+			if !p.sortRun.Done(token) || p.result != key.result {
+				return
+			}
+			if err != nil {
+				if p.activeTab == key.tab {
+					p.results.SetPendingSort(-1, false)
+				}
 				return
 			}
 			p.applyResultSort(key, perm)
@@ -166,12 +162,6 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 // the dragged column widths.
 func (p *QueryPanel) applyResultSort(key sortRunKey, perm []int) {
 	shown := key.tab == p.activeTab && p.resultsMode != ResultsModeText
-	// The order on screen now; nil, the identity, while unsorted.
-	var oldPerm []int
-	if prev, ok := p.activeSort(); ok && shown {
-		oldPerm = prev.perm
-	}
-
 	if p.sorts.result != key.result {
 		p.sorts = resultSorts{result: key.result, byTab: make(map[int]resultSort)}
 	}
@@ -179,27 +169,7 @@ func (p *QueryPanel) applyResultSort(key sortRunKey, perm []int) {
 	if !shown {
 		return
 	}
-	set := key.result.Sets[key.tab]
-	p.results.SetSourceReordered(set.Columns, controls.PermutedSource{Src: set, Perm: perm}, oldPerm, perm)
-	p.results.SetSortIndicator(key.col, key.desc)
-}
-
-// resultSortMenuItems are the cell menu's keyboard route to the header click
-// (the menu opens on the cursor's cell with Ctrl+Space): the cursor's column in
-// either direction, the one it is already sorted in withheld.
-func (p *QueryPanel) resultSortMenuItems() []controls.MenuItem {
-	set, ok := p.activeResultSet()
-	_, col := p.results.SelectedCell()
-	if !ok || col < 0 || col >= len(set.Columns) {
-		return nil
-	}
-	return controls.SortMenuItems(
-		func(desc bool) bool {
-			s, ok := p.activeSort()
-			return ok && s.col == col && s.desc == desc
-		},
-		func(desc bool) { p.setResultSort(col, desc) },
-	)
+	p.results.ApplySort(key.col, key.desc, perm)
 }
 
 // resultSortKind is how a column's cells compare, from its declared type.

@@ -440,7 +440,7 @@ func TestActivityMonitorToolbarStateDoesNotOverlapControls(t *testing.T) {
 				t.Errorf("at width %d the toolbar row %q lost %q", w, row, label)
 			}
 		}
-		if controls := string([]rune(row)[:am.toolsEnd]); strings.Contains(controls, am.act.status) {
+		if controls := string([]rune(row)[:am.tools.TextEnd()]); strings.Contains(controls, am.act.status) {
 			t.Errorf("at width %d the state text was drawn among the controls: %q", w, controls)
 		}
 	}
@@ -553,6 +553,250 @@ func TestActivityMonitorTabClickAndKeyboardSwitching(t *testing.T) {
 	}
 }
 
+func TestActivityMonitorHostsPersistentPageControls(t *testing.T) {
+	for _, engine := range []string{"native", "azure", "fabric"} {
+		t.Run(engine, func(t *testing.T) {
+			sc := &db.ServerConn{Opts: config.Connection{Server: "OFFLINE-MONITOR"}}
+			switch engine {
+			case "azure":
+				sc, _ = newGConnOnAzure(t, 5)
+			case "fabric":
+				sc = fabricConn(t)
+			}
+			am := NewActivityMonitor(newTestApp(), sc)
+			defer am.Close()
+			am.blk.conn, am.sess.conn = sc, sc
+			am.SetBounds(0, 0, 110, 30)
+			am.SetActive(true)
+			group := am.tabBar()
+			if group.ActiveContent() == nil {
+				t.Fatal("Activity Monitor still uses chrome without a hosted content control")
+			}
+			first, initialTab := group.ActiveContent(), am.tab
+			for _, tab := range am.visibleTabs() {
+				am.setTab(tab)
+				if got := am.tabBar(); got != group || got.ActiveContent() == nil ||
+					got.ActiveIndex() != slices.Index(am.visibleTabs(), tab) {
+					t.Fatal("tab switch replaced the group or left selection outside the page container")
+				}
+				if group.ActiveContent().Bounds() != group.Rects().Content {
+					t.Fatal("the active page was not laid out by TabGroup")
+				}
+				if pt := am.procTab(); pt != nil {
+					if any(group.ActiveContent()) != any(pt) || !pt.grid.Focused() {
+						t.Fatal("the actual procedure page or its content focus was not hosted")
+					}
+					pt.grid.SetData([]string{"Session"}, [][]string{{"retained session"}})
+					pt.grid.SetColumnWidth(0, 27)
+				}
+			}
+			am.setTab(initialTab)
+			if group.ActiveContent() != first {
+				t.Fatal("returning replaced the original canvas")
+			}
+			for _, pt := range []*amProcTab{am.blk, am.sess} {
+				if pt.grid != nil && (pt.grid.Focused() || pt.grid.ColumnWidthOverrides()[0] != 27) {
+					t.Fatal("tab switching lost grid widths or kept a hidden grid focused")
+				}
+			}
+		})
+	}
+}
+
+func TestActivityMonitorStripPressKeepsWholePageNavigation(t *testing.T) {
+	am := newTestActivityMonitor(110, 30)
+	defer am.Close()
+	am.SetActive(true)
+	am.blk.conn, am.sess.conn = am.conn, am.conn
+	am.setTab(amTabSessions)
+	group := am.tabBar()
+	for _, tab := range []amTab{amTabSessions, amTabBlock} {
+		bar := group.BarView()
+		index := slices.Index(am.tabs, tab)
+		x, y := bar.Segments()[index][0].X+1, bar.Bounds().Y
+		am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+		if am.tab != tab || !group.ContentFocused() || !am.procTab().grid.Focused() {
+			t.Fatal("a strip press introduced an extra focus stop in Activity Monitor")
+		}
+		am.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	}
+	am.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if am.tab != amTabHistory || !group.ContentFocused() {
+		t.Fatal("Tab after a strip press did not cycle whole pages")
+	}
+}
+
+func TestActivityMonitorRetiresCapturedGridOnSwitchAndRefresh(t *testing.T) {
+	for _, change := range []string{"switch", "refresh", "resize"} {
+		t.Run(change, func(t *testing.T) {
+			am := hostedProcMonitor(t, amTabSessions)
+			defer am.Close()
+			pt := am.sess
+			rows := make([][]string, 40)
+			for i := range rows {
+				rows[i] = []string{fmt.Sprint(i)}
+			}
+			pt.grid.SetData([]string{"Session"}, rows)
+			r := pt.grid.Bounds()
+			am.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+2, tcell.Button1, 0))
+			switch change {
+			case "switch":
+				am.setTab(amTabBlock)
+				pt = am.blk
+				pt.grid.SetData([]string{"Session"}, rows)
+			case "refresh":
+				pt.grid.SetData([]string{"Session"}, rows)
+			case "resize":
+				am.SetBounds(1, 1, 95, 25)
+			}
+			before := pt.grid.SelectedRow()
+			r = pt.grid.Bounds()
+			am.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+7, tcell.Button1, 0))
+			am.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+7, tcell.WheelDown, 0))
+			if pt.grid.SelectedRow() != before {
+				t.Fatal("a cancelled gesture selected rows in replacement content")
+			}
+			am.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			amClick(am, r.X+5, r.Y+4)
+			if pt.grid.SelectedRow() == before {
+				t.Fatal("the next fresh click was lost after gesture cancellation")
+			}
+		})
+	}
+}
+
+func TestActivityMonitorRetiresCapturedCanvasOnSwitch(t *testing.T) {
+	am := newTestActivityMonitor(100, 25)
+	defer am.Close()
+	old := am.tabBar().ActiveContent()
+	am.HandleMouse(tcell.NewEventMouse(am.viewRect.Right(), am.viewRect.Bottom()-2, tcell.Button1, 0))
+	before := am.vp[amTabHistory].Y
+	if before == 0 {
+		t.Fatal("fixture did not start a canvas scrollbar drag")
+	}
+	am.setTab(amTabSample)
+	am.HandleMouse(tcell.NewEventMouse(am.viewRect.Right(), am.viewRect.Bottom()-2, tcell.Button1, 0))
+	if am.vp[amTabHistory].Y != before || am.vp[amTabSample].Y != 0 {
+		t.Fatal("the held scrollbar gesture transferred to another canvas")
+	}
+	am.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	am.setTab(amTabHistory)
+	if am.tabBar().ActiveContent() != old || am.vp[amTabHistory].Y != before {
+		t.Fatal("returning did not preserve the original canvas and its viewport")
+	}
+	amClick(am, am.viewRect.Right(), am.viewRect.Y)
+	if am.vp[amTabHistory].Y >= before {
+		t.Fatal("cancellation left the original canvas's scrollbar latched")
+	}
+}
+
+func TestActivityMonitorAppHostsMixedPagesAndOverlays(t *testing.T) {
+	a, screen := newStatusTestApp(t, 150, 36)
+	a.setScreen(&reviewResizeScreen{screen})
+	a.cfg.MaxCellLength = config.DefaultMaxCellLength
+	sc := &db.ServerConn{Opts: config.Connection{Server: "OFFLINE-MONITOR"}}
+	am := NewActivityMonitor(a, sc)
+	t.Cleanup(am.Close)
+	// Keep activation offline; the populated grids below need no procedure read.
+	am.blk.conn, am.sess.conn = sc, sc
+	amWithSamples(am, 20)
+	a.panels.SetActiveIndex(a.panels.AddPanel(am))
+	a.focusPanels()
+	a.modals.Sync()
+	a.layoutAll()
+	group := am.group
+	for index, tab := range am.visibleTabs() {
+		if index > 0 {
+			a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+		}
+		want := "SQL SERVER ACTIVITY"
+		if tab == amTabTempDB {
+			want = "TEMPDB SPACE"
+		}
+		if pt := am.procTab(); pt != nil {
+			want = "hosted " + amTabLabels[tab] + " row"
+			pt.grid.SetData([]string{"Session"}, [][]string{{want}})
+		}
+		a.draw()
+		if am.tab != tab || group != am.group || !strings.Contains(screen.Snapshot(), want) ||
+			!strings.Contains(screen.Row(group.Rects().Tabs.Y), amTabLabels[tab]) {
+			t.Fatalf("App did not render hosted %s:\n%s", amTabLabels[tab], screen.Snapshot())
+		}
+		t.Logf("%s offline App capture:\n%s", amTabLabels[tab], screen.Snapshot())
+	}
+	grid := am.blk.grid
+	grid.ShowText("Hosted monitor value", "Activity Monitor App popup")
+	a.draw()
+	if !a.panels.OverlayActive() || !strings.Contains(screen.Snapshot(), "Activity Monitor App popup") {
+		t.Fatal("the hosted grid's overlay did not paint after workspace frames")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if am.tab != amTabBlock {
+		t.Fatal("App tab navigation escaped the hosted grid's overlay")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if am.OverlayActive() || am.tab != amTabHistory || grid.Focused() {
+		t.Fatal("dismissing the overlay did not restore page navigation and focus")
+	}
+}
+
+func TestActivityMonitorAppClipboardFollowsHostedPage(t *testing.T) {
+	for _, tc := range procTabs {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 150, 36)
+			sc := &db.ServerConn{Opts: config.Connection{Server: "OFFLINE-MONITOR"}}
+			am := NewActivityMonitor(a, sc)
+			t.Cleanup(am.Close)
+			am.blk.conn, am.sess.conn = sc, sc
+			a.panels.SetActiveIndex(a.panels.AddPanel(am))
+			a.focusPanels()
+			a.modals.Sync()
+			a.layoutAll()
+			if a.activeClipboardTarget() != nil {
+				t.Fatal("a canvas page exposed a clipboard target")
+			}
+			am.setTab(tc.tab)
+			grid := am.procTab().grid
+			grid.SetData([]string{"Session"}, [][]string{{"hosted cell"}})
+			if !grid.Focused() || a.activeClipboardTarget() != grid {
+				t.Fatal("the focused hosted grid did not become the App clipboard target")
+			}
+			copied := make(chan string, 1)
+			a.clip().NativeWrite = func(text string) bool {
+				copied <- text
+				return true
+			}
+			copyText := func(want string) {
+				t.Helper()
+				a.handleKey(tcell.NewEventKey(tcell.KeyCtrlC, "", 0))
+				select {
+				case got := <-copied:
+					if got != want {
+						t.Fatalf("Ctrl+C copied %q, want %q", got, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("Ctrl+C did not reach the clipboard")
+				}
+			}
+			copyText("hosted cell")
+			grid.ShowText("Hosted value", "hosted viewer text")
+			grid.SelectAll()
+			copyText("hosted viewer text")
+			am.setTab(amTabHistory)
+			if !grid.OverlayActive() || am.OverlayActive() || a.activeClipboardTarget() != nil {
+				t.Fatal("an inactive page's retained viewer claimed the clipboard")
+			}
+			am.setTab(tc.tab)
+			grid.DismissOverlay()
+			am.SetActive(false)
+			if a.activeClipboardTarget() != nil {
+				t.Fatal("an unfocused monitor exposed a clipboard target")
+			}
+		})
+	}
+}
+
 // tcell resends Button1 on motion while held: a twitching click must not re-run
 // its control, and a toolbar gesture must not switch tabs.
 func TestActivityMonitorHeldClickFiresOnce(t *testing.T) {
@@ -573,7 +817,7 @@ func TestActivityMonitorHeldClickFiresOnce(t *testing.T) {
 	}
 
 	am.HandleMouse(tcell.NewEventMouse(4, am.tabRect.Y, tcell.ButtonNone, tcell.ModNone))
-	if _, held := am.dragZone.Owner(); held {
+	if am.group.MouseCaptured() {
 		t.Error("the release didn't end the gesture")
 	}
 }
@@ -630,8 +874,10 @@ func TestActivityMonitorWheelScrolls(t *testing.T) {
 	if am.vp[amTabHistory].Y == 0 {
 		t.Error("the wheel claimed the event without scrolling")
 	}
-	if am.HandleMouse(tcell.NewEventMouse(mx, am.tabRect.Y, tcell.WheelDown, tcell.ModNone)) {
-		t.Error("a wheel event over the tab row was treated as dashboard scrolling")
+	before := am.vp[amTabHistory].Y
+	if !am.HandleMouse(tcell.NewEventMouse(mx, am.tabRect.Y, tcell.WheelDown, tcell.ModNone)) ||
+		am.vp[amTabHistory].Y != before {
+		t.Error("the tab container must consume a strip wheel without scrolling its canvas")
 	}
 }
 
@@ -674,7 +920,7 @@ func TestActivityMonitorTinyBounds(t *testing.T) {
 }
 
 // amClick sends a press and release at one spot; a press without release leaves
-// dragZone armed.
+// the tab container's gesture armed.
 func amClick(am *ActivityMonitor, x, y int) bool {
 	claimed := am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
 	am.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
@@ -1136,7 +1382,7 @@ func TestActivityMonitorCollectorStoppedClearsCollecting(t *testing.T) {
 	if am.act.status != collectionStoppedStatus {
 		t.Errorf("status = %q, want %q for a Run that returned without reporting why", am.act.status, collectionStoppedStatus)
 	}
-	if got := am.collectionText(); got != collectionStoppedStatus {
+	if got := am.tools.FittedText(am.toolRect, am.collectionStatus(), am.tab.fabricTab()); got != collectionStoppedStatus {
 		t.Errorf("collector message = %q, want %q", got, collectionStoppedStatus)
 	}
 }

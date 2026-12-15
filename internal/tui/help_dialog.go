@@ -260,6 +260,7 @@ var helpLines = []string{
 	"",
 	"Activity Monitor (Tools menu)",
 	"  Tab         Next tab (History, Sample, TempDB, Sessions, Block, ...)",
+	"  Ctrl+C      Sessions/Block: copy selected cells or viewer text",
 	"  P           Dashboards: pause / continue collecting",
 	"  + / -       Dashboards: faster / slower refresh rate",
 	"  R           Refresh the active tab once, also while paused",

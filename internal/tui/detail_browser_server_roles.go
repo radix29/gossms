@@ -20,21 +20,6 @@ func isServerRoleDetailType(typ NodeType) bool {
 	return false
 }
 
-func serverRoleDetailsSummary(_ context.Context, _ *dbconn.ServerConn, node *explorerNode) ([][]string, error) {
-	return basicDetailRows(node), nil
-}
-
-func serverRoleDetailsFolders(_ context.Context, _ *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	var rows [][]string
-	for i, typ := range []NodeType{NodeServerRole, NodeServerRoleMembers, NodeServerRoleMembership, NodeServerRolePermissions, NodeServerRoleOwnership} {
-		data := node.data
-		data.Type = typ
-		rows = append(rows, []string{serverRoleDetailTabs[i], "View"})
-		*objs = append(*objs, data)
-	}
-	return []string{"Property", "Value"}, rows, nil
-}
-
 func serverRoleDetailsInfo(node *explorerNode, tab int) string {
 	switch tab {
 	case 1:
@@ -53,31 +38,12 @@ func serverRoleDetailsInfo(node *explorerNode, tab int) string {
 	}
 }
 
-func (db *DetailBrowser) loadServerRoleDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
-	snap := node.snapshot()
-	app.safegoRepair("loading server role details", db.panicRepair(node, seq), func() {
-		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
-		defer cancel()
-		result := serverRoleDetailsResult(ctx, sc, snap)
-		result.uncacheable = result.uncacheable || ctx.Err() != nil || summaryRetryable(result.err)
-		db.postFinalResult(app, node, seq, result)
-	})
-}
-
 func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) *detailResult {
 	r := &detailResult{}
 	role, err := sc.Server.ServerRoleByName(ctx, node.data.Name)
 	if err != nil {
 		r.err, r.uncacheable = err, true
 		return r
-	}
-	unavailable := func(label string, err error) {
-		if err != nil {
-			r.uncacheable = true
-			row := make([]string, len(r.cols))
-			row[0], row[1] = "Unavailable", label+": "+displayError(err).Error()
-			r.rows = append(r.rows, row)
-		}
 	}
 	collation := serverCollation(sc)
 	switch node.data.Type {
@@ -103,13 +69,13 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 			for _, login := range logins {
 				r.rows = append(r.rows, []string{login.Name, string(login.LoginType), "Implicit"})
 			}
-			unavailable("Visible logins", err)
+			r.addUnavailable("Visible logins", err)
 		} else {
 			members, err := sc.Server.ServerRoleMembers(ctx, role.Name)
 			for _, member := range members {
 				r.rows = append(r.rows, []string{member.Name, string(member.Type), "Direct"})
 			}
-			unavailable("Direct members", err)
+			r.addUnavailable("Direct members", err)
 		}
 	case NodeServerRoleMembership, NodeServerRoleOwnership:
 		r.cols = []string{"Role", "Type", "Owner"}
@@ -129,7 +95,7 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 					orDefault(related.Owner, "N/A (not visible)")})
 			}
 		}
-		unavailable("Server roles", err)
+		r.addUnavailable("Server roles", err)
 	case NodeServerRolePermissions:
 		r.cols = []string{"Permission", "Grantor", "State"}
 		permissions, err := sc.Server.ServerPermissions(ctx)
@@ -138,7 +104,7 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 				r.rows = append(r.rows, []string{string(permission.Permission), permission.Grantor, string(permission.State)})
 			}
 		}
-		unavailable("Explicit server permissions", err)
+		r.addUnavailable("Explicit server permissions", err)
 	}
 	return r
 }

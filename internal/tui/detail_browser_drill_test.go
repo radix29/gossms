@@ -255,10 +255,10 @@ func TestQueryStoreReportNamesUseEmphasisWithoutFolderPrefixes(t *testing.T) {
 				t.Fatal("report-name emphasis changed its description")
 			}
 		}
-		pane.reload = pane.cursorForReload()
+		pane.reload = pane.currentNode
 		pane.showRows([]string{"Report", "Description"}, rows, nil)
 	}
-	pane.setSort(detailSort{col: "Report"})
+	pane.grid.SetSort(controls.GridSort{Column: "Report"})
 	pane.Draw(screen)
 	b := pane.grid.Bounds()
 	for i := range rows {
@@ -590,7 +590,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 		if ordinary.GetForeground() != itemText || description.GetForeground() != itemText {
 			t.Fatal("ordinary properties or a value named Name received emphasis")
 		}
-		pane.reload = pane.cursorForReload()
+		pane.reload = pane.currentNode
 		pane.showRows([]string{"Property", "Value"}, rows, nil)
 	}
 	pane.showRows([]string{"Name", "Type"}, [][]string{{"Name", "Size"}, {"other", "table"}}, nil)
@@ -720,7 +720,7 @@ func TestDetailsFolderPrefixKeepsSortedAndReloadedObjectIdentity(t *testing.T) {
 		{Type: NodeSchemaGroup, Schema: "dbo"}, {Type: NodeUser, Name: "Tables"},
 	}
 	pane.showRows([]string{"Name"}, rows, objs)
-	pane.setSort(detailSort{col: "Name"})
+	pane.grid.SetSort(controls.GridSort{Column: "Name"})
 	pane.grid.SetSelectedCell(2, 0)
 	s := tuikittest.NewMockScreen(t, 100, 20)
 	for pass := range 2 {
@@ -736,11 +736,13 @@ func TestDetailsFolderPrefixKeepsSortedAndReloadedObjectIdentity(t *testing.T) {
 				t.Errorf("pass %d row %d = %q, want %q", pass, i, got, want)
 			}
 		}
-		if row := pane.grid.SelectedRow(); row != 2 || pane.rowObjs[row].Type != NodeTables ||
+		row := pane.grid.SelectedRow()
+		object, ok := pane.rowObject(row)
+		if row != 2 || !ok || object.Type != NodeTables ||
 			pane.grid.SelectedCellsText() != "Tables" {
 			t.Fatal("prefix changed the cursor, copied name or sorted object identity")
 		}
-		pane.reload = pane.cursorForReload()
+		pane.reload = pane.currentNode
 		pane.showRows([]string{"Name"}, rows, objs)
 	}
 }
@@ -852,8 +854,12 @@ func TestDetailsSameNamedFolderAndSchemaNavigateByIdentity(t *testing.T) {
 			pane.showRows(groupedFolderColumns, [][]string{{label, ""}, {label, "1"}},
 				[]nodeData{fixed.data, group.data})
 			for _, desc := range []bool{false, true} {
-				pane.setSort(detailSort{col: "Objects", desc: desc})
-				for row, data := range pane.rowObjs {
+				pane.grid.SetSort(controls.GridSort{Column: "Objects", Descending: desc})
+				for row := range len(pane.rowObjs) {
+					data, ok := pane.rowObject(row)
+					if !ok {
+						t.Fatal("displayed row lost its source identity")
+					}
 					want := fixed
 					if data.Type == NodeSchemaGroup {
 						want = group
@@ -1297,14 +1303,13 @@ func TestDetailsResortKeepsEnterOnParent(t *testing.T) {
 			rows := [][]string{{"Alice", "1"}, {"Bob", "2"}, {"Carol", "3"}}
 			objs := []nodeData{st.alice.data, st.bob.data, st.carol.data}
 			pane.showRows([]string{"Name", "Rank"}, rows, objs)
-			pane.sort = detailSort{col: "Rank"}
-			pane.resort()
+			pane.grid.SetSort(controls.GridSort{Column: "Rank"})
 			pane.grid.SetSelectedCell(0, 1)
 			pane.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
 			if move {
 				rows[0][1] = "4"
 			}
-			pane.resort()
+			pane.grid.SetSort(pane.grid.Sort())
 			if pane.grid.SelectedRow() != -1 {
 				t.Error("backfill resort dropped parent focus")
 			}

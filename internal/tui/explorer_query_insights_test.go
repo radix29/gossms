@@ -286,10 +286,10 @@ func TestQueryInsightsSortedDetailsKeepsExactViewIdentity(t *testing.T) {
 			addTestConn(a, "different-server")
 			a.panels.SetActiveIndex(a.panels.AddPanel(pane))
 			a.focusPanels()
-			pane.setSort(detailSort{col: "Name", desc: descending})
+			pane.grid.SetSort(controls.GridSort{Column: "Name", Descending: descending})
 			pane.grid.SetCursorCell(1, 0)
-			want := pane.rowObjs[1]
-			if want.Name != "future]view" {
+			want, ok := pane.rowObject(1)
+			if !ok || want.Name != "future]view" {
 				t.Fatal("test did not sort the escaped future view into the selected row")
 			}
 			before := a.panels.Count()
@@ -468,8 +468,9 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				}
 			case "resort-details":
 				revision := pane.rowRevision
-				pane.setSort(detailSort{col: "Name", desc: true})
-				if pane.rowRevision == revision || pane.rowObjs[0].Name != "exec_sessions_history" {
+				pane.grid.SetSort(controls.GridSort{Column: "Name", Descending: true})
+				object, ok := pane.rowObject(0)
+				if pane.rowRevision == revision || !ok || object.Name != "exec_sessions_history" {
 					t.Fatal("test did not reorder the installed Details rows")
 				}
 			case "disconnect":

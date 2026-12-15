@@ -54,51 +54,51 @@ func newServerRoleDetailsBrowserOn(t *testing.T, sc *dbconn.ServerConn) (*App, *
 		data: nodeData{Type: NodeServerRole, Name: principalSrvRole, conn: sc}}
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool {
-		return browser.run.Idle() && (browser.objectPane == nil || browser.objectPane.child.run.Idle())
+		return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 	}, "server role General")
 	return a, browser
 }
 
 func TestServerRoleDetailsUsesSharedPrincipalTabs(t *testing.T) {
 	a, browser := newServerRoleDetailsBrowser(t)
-	p := browser.objectPane
+	p := browser.principalPane
 	tabs := []string{"General", "Members", "Member of", "Permissions", "Ownership"}
-	if p == nil || !slices.Equal(p.config.tabs, tabs) {
+	if p == nil || browser.objectPane != nil || !slices.Equal(p.group.Labels, tabs) {
 		t.Fatal("Server Role Details must use the existing principal tab host")
 	}
-	for _, label := range tabs {
-		drainUntil(t, a, p.child.run.Idle, label)
-		if len(p.child.base.rows) == 0 || p.child.cache[p.child.currentNode] == nil ||
-			len(browser.selectedRowObjects()) != 0 || len(p.child.selectedRowObjects()) != 0 ||
-			len(a.detailMenuItems(browser)) != 0 || len(a.detailMenuItems(p.child)) != 0 {
+	for index, label := range tabs {
+		page, grid := p.pages[index], p.group.Grid(index)
+		drainUntil(t, a, page.run.Idle, label)
+		if grid.Data().Rows.Len() == 0 || p.cache[page.currentNode] == nil ||
+			len(browser.selectedRowObjects()) != 0 || len(a.detailMenuItems(browser)) != 0 {
 			t.Fatalf("%s: metadata missing, unavailable or exposed as writable objects", label)
 		}
 		if a.statusDetailsPropertyTarget(browser) != browser.currentNode {
 			t.Fatal("Properties must target the owning server role on every tab")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-		if !p.childFocused {
+		if !p.group.ContentFocused() {
 			t.Fatal("Enter did not focus the metadata table")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-		if p.childFocused {
+		if p.group.ContentFocused() {
 			t.Fatal("Shift+Tab did not return to the tab strip")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 	}
-	drainUntil(t, a, p.child.run.Idle, "wrapped General")
-	if browser.grid.SelectedRow() != 0 {
+	drainUntil(t, a, p.pages[0].run.Idle, "wrapped General")
+	if p.group.ActiveIndex() != 0 {
 		t.Fatal("Ctrl+PgDn did not wrap to General")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
-	drainUntil(t, a, p.child.run.Idle, "Ownership")
+	drainUntil(t, a, p.pages[4].run.Idle, "Ownership")
 	browser.SetBounds(0, 0, 25, 16)
-	if bar := p.detailTabBar(); len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Ownership") {
+	if bar := p.group.BarView(); len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Ownership") {
 		t.Fatal("narrow pane did not retain active tab and ordinal")
 	}
 	browser.RefreshCurrent(a)
-	drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "server role refresh")
-	if browser.grid.SelectedRow() != 4 || p.child.cache[p.child.currentNode] == nil {
+	drainUntil(t, a, p.pages[4].run.Idle, "server role refresh")
+	if p.group.ActiveIndex() != 4 || p.cache[p.pages[4].currentNode] == nil {
 		t.Fatal("refresh lost the active server-role tab or usable metadata")
 	}
 }
@@ -240,21 +240,24 @@ func TestServerRoleDetailsFailuresRemainRetryable(t *testing.T) {
 			}
 			sc, inst := newGConn(t, responses...)
 			a, browser := newServerRoleDetailsBrowserOn(t, sc)
-			p := browser.objectPane
-			p.selectDetailTab(tc.tab)
-			drainUntil(t, a, p.child.run.Idle, "failed metadata")
-			node := p.child.currentNode
-			if p.child.cache[node] != nil || !slices.ContainsFunc(p.child.base.rows, func(row []string) bool {
-				return len(row) == len(p.child.base.cols) && row[0] == "Unavailable" &&
+			p := browser.principalPane
+			p.group.SetActiveIndex(tc.tab)
+			page, grid := p.pages[tc.tab], p.group.Grid(tc.tab)
+			drainUntil(t, a, page.run.Idle, "failed metadata")
+			node := page.currentNode
+			rows := principalGridRows(grid)
+			if p.cache[node] != nil || !slices.ContainsFunc(rows, func(row []string) bool {
+				return len(row) == len(grid.Data().Columns) && row[0] == "Unavailable" &&
 					strings.Contains(row[1], "metadata denied")
 			}) {
 				t.Fatal("failure was hidden, malformed or cached")
 			}
 			inst.Rescript(serverRoleDetailsResponses())
-			p.child.RefreshCurrent(a)
-			drainUntil(t, a, p.child.run.Idle, "metadata recovery")
-			if p.child.cache[node] == nil || len(p.child.base.rows) == 0 ||
-				slices.ContainsFunc(p.child.base.rows, func(row []string) bool { return row[0] == "Unavailable" }) {
+			browser.RefreshCurrent(a)
+			drainUntil(t, a, page.run.Idle, "metadata recovery")
+			rows = principalGridRows(grid)
+			if p.cache[node] == nil || len(rows) == 0 ||
+				slices.ContainsFunc(rows, func(row []string) bool { return row[0] == "Unavailable" }) {
 				t.Fatal("refresh did not recover usable metadata")
 			}
 		})
@@ -269,14 +272,13 @@ func TestServerRoleDetailsRefreshPreservesCompositeIdentity(t *testing.T) {
 		{4, []string{"Server role", "app_readers", "sa"}, []string{"Server role", "app_writers", "sa"}}} {
 		t.Run(serverRoleDetailTabs[tc.tab], func(t *testing.T) {
 			a, browser := newServerRoleDetailsBrowser(t)
-			p := browser.objectPane
-			p.selectDetailTab(tc.tab)
-			drainUntil(t, a, p.child.run.Idle, "identity fixture")
-			child := p.child
-			cols := child.base.cols
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
-			child.grid.SetSelectedRow(1)
-			child.reload = child.cursorForReload()
+			p := browser.principalPane
+			p.group.SetActiveIndex(tc.tab)
+			page, grid := p.pages[tc.tab], p.group.Grid(tc.tab)
+			drainUntil(t, a, page.run.Idle, "identity fixture")
+			cols := grid.Data().Columns
+			p.install(tc.tab, &detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
+			grid.SetSelectedRow(1)
 			target := slices.Clone(tc.target)
 			target[2] = "new_owner"
 			extra := []string{"Server role", "extra_role", "sa"}
@@ -284,8 +286,8 @@ func TestServerRoleDetailsRefreshPreservesCompositeIdentity(t *testing.T) {
 				target[2] = "GRANT"
 				extra = []string{"VIEW SERVER STATE", "sa", "GRANT"}
 			}
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{extra, tc.sibling, target}})
-			if got := child.grid.Row(child.grid.SelectedRow()); !slices.Equal(got, target) {
+			p.install(tc.tab, &detailResult{cols: cols, rows: [][]string{extra, tc.sibling, target}})
+			if got := grid.Row(grid.SelectedRow()); !slices.Equal(got, target) {
 				t.Fatalf("reload selected a sibling after mutable state/owner changed: %v", got)
 			}
 		})
@@ -355,22 +357,22 @@ func TestServerRoleDetailsSupersedesSlowTab(t *testing.T) {
 	}
 	sc, inst := newGConn(t, responses...)
 	a, browser := newServerRoleDetailsBrowserOn(t, sc)
-	p := browser.objectPane
-	p.selectDetailTab(1)
+	p := browser.principalPane
+	p.group.SetActiveIndex(1)
 	drainUntil(t, a, func() bool { return len(inst.Reads("SELECT m.name, m.type_desc")) > 0 }, "blocked members")
 	oldCtx, ok := inst.ReadContext("SELECT m.name, m.type_desc")
 	if !ok {
 		t.Fatal("fixture did not capture the blocked membership context")
 	}
-	p.selectDetailTab(3)
+	p.group.SetActiveIndex(3)
 	if oldCtx.Err() == nil {
 		t.Fatal("switching tabs did not cancel the old membership read")
 	}
-	drainUntil(t, a, p.child.run.Idle, "newer permissions")
+	drainUntil(t, a, p.pages[3].run.Idle, "newer permissions")
 	release()
 	settleDetails(a)
-	if p.child.currentNode.data.Type != NodeServerRolePermissions || p.child.base.cols[0] != "Permission" ||
-		p.child.cache[p.child.currentNode] == nil {
+	if p.pages[3].currentNode.data.Type != NodeServerRolePermissions || p.group.Grid(3).Data().Columns[0] != "Permission" ||
+		p.cache[p.pages[3].currentNode] == nil {
 		t.Fatal("superseded membership read replaced the newer Permissions tab")
 	}
 }
@@ -398,11 +400,11 @@ func TestServerRoleDetailsFooterOpensOwnerProperties(t *testing.T) {
 			a.focusPanels()
 			browser.ShowNodeDetails(a, node)
 			drainUntil(t, a, func() bool {
-				return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+				return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 			}, "server role General")
-			p := browser.objectPane
-			p.selectDetailTab(tab)
-			drainUntil(t, a, p.child.run.Idle, label)
+			p := browser.principalPane
+			p.group.SetActiveIndex(tab)
+			drainUntil(t, a, p.pages[tab].run.Idle, label)
 			browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 			const lookup = "\tWHERE r.type = 'R' AND r.name = @p1"
 			before := len(inst.Reads(lookup))

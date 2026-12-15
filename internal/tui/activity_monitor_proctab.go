@@ -75,6 +75,7 @@ type amProcTab struct {
 	// credit row.
 	rect     core.Rect
 	gridRect core.Rect
+	focused  bool
 }
 
 // newProcTab creates a tab over proc; nothing connects or runs until first
@@ -118,14 +119,17 @@ func (pt *amProcTab) optionLabel(i int) string {
 	return controls.CheckMark(pt.on[i]) + pt.proc.Options[i].Label
 }
 
-// procTab is the showing procedure tab, nil otherwise.
 // OverlayActive implements layout.OverlayPanel: the shown tab's grid has its
 // menu or popup open.
 func (am *ActivityMonitor) OverlayActive() bool {
-	pt := am.procTab()
-	return pt != nil && pt.grid != nil && pt.grid.OverlayActive()
+	return am.group.OverlayActive()
 }
 
+func (am *ActivityMonitor) FocusedClipboardTarget() core.ClipboardTarget {
+	return am.group.FocusedClipboardTarget()
+}
+
+// procTab is the showing procedure tab, nil otherwise.
 func (am *ActivityMonitor) procTab() *amProcTab {
 	switch am.tab {
 	case amTabBlock:
@@ -141,6 +145,14 @@ func (am *ActivityMonitor) procTab() *amProcTab {
 // panel.
 func (pt *amProcTab) newGrid() *controls.DataGrid {
 	g := controls.NewDataGrid()
+	g.Focus(pt.focused)
+	g.OnSourceChanging = func() {
+		tab := amTabBlock
+		if pt == pt.am.sess {
+			tab = amTabSessions
+		}
+		pt.am.group.CancelPageInput(slices.Index(pt.am.tabs, tab))
+	}
 	g.SetCellCursor(true)
 	g.SetRowNumbers(true)
 	g.SetCellTooltips(pt.proc == activity.BlockProc || pt.proc == activity.WhoIsActiveProc)
@@ -429,7 +441,7 @@ func (pt *amProcTab) setStatus(s string) {
 func (pt *amProcTab) activate() {
 	if pt.grid == nil {
 		pt.grid = pt.newGrid()
-		pt.layout()
+		pt.SetBounds(pt.rect.X, pt.rect.Y, pt.rect.W, pt.rect.H)
 	}
 	if pt.conn != nil || pt.busy {
 		return
@@ -786,10 +798,14 @@ func (pt *amProcTab) masterInstalled(err error, cancelled bool) {
 	pt.refresh()
 }
 
-// layout gives the grid the content area, minus the credit row. The grid draws
+// SetBounds gives the grid the content area, minus the credit row. The grid draws
 // its own status bar.
-func (pt *amProcTab) layout() {
-	pt.rect = pt.am.contentRect
+func (pt *amProcTab) SetBounds(x, y, w, h int) {
+	pt.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	if pt == pt.am.procTab() {
+		pt.am.contentRect = pt.rect
+		pt.am.viewRect = core.Rect{}
+	}
 	r := pt.rect
 	if pt.credit != "" && r.H > 1 {
 		r.Y++
@@ -801,9 +817,28 @@ func (pt *amProcTab) layout() {
 	}
 }
 
-// draw renders the credit row and grid. The grid's menu and value popup extend
-// outside its rect and must paint over everything, hence a separate call.
-func (pt *amProcTab) draw(s tcell.Screen) {
+func (pt *amProcTab) Bounds() core.Rect { return pt.rect }
+
+func (pt *amProcTab) Focused() bool { return pt.focused }
+
+func (pt *amProcTab) Focus(v bool) {
+	pt.focused = v
+	if pt.grid != nil {
+		pt.grid.Focus(v)
+	}
+}
+
+func (pt *amProcTab) FocusedClipboardTarget() core.ClipboardTarget {
+	return gridClipboardTarget(pt.grid)
+}
+
+func (pt *amProcTab) Draw(s tcell.Screen) {
+	pt.DrawContent(s)
+	pt.DrawOverlay(s)
+}
+
+func (pt *amProcTab) DrawContent(s tcell.Screen) {
+	core.FillRect(s, pt.rect, ' ', theme.StylePanel())
 	if pt.grid == nil {
 		return
 	}
@@ -812,15 +847,26 @@ func (pt *amProcTab) draw(s tcell.Screen) {
 		core.DrawTextClipped(s, pt.rect.X+1, pt.rect.Y, pt.rect.W-2,
 			theme.StylePanel().Foreground(pal.TextDim), pt.credit)
 	}
-	pt.grid.Focus(pt.am.active)
 	pt.grid.Draw(s)
 }
 
-func (pt *amProcTab) drawOverlay(s tcell.Screen) {
+func (pt *amProcTab) DrawOverlay(s tcell.Screen) {
 	if pt.grid == nil {
 		return
 	}
 	pt.grid.DrawOverlay(s)
+}
+
+func (pt *amProcTab) OverlayActive() bool {
+	return pt.grid != nil && pt.grid.OverlayActive()
+}
+
+func (pt *amProcTab) HandleKey(ev *tcell.EventKey) bool {
+	return pt.grid != nil && pt.grid.HandleKey(ev)
+}
+
+func (pt *amProcTab) HandleMouse(ev *tcell.EventMouse) bool {
+	return pt.grid != nil && pt.grid.HandleMouse(ev)
 }
 
 // sessionGridRows is the Sessions grid's source: sp_WhoIsActive's sql_text

@@ -139,28 +139,9 @@ func (am *ActivityMonitor) buildTools() {
 
 // layoutTools assigns control rects, collapsing what doesn't fit into "More ▾".
 func (am *ActivityMonitor) layoutTools() {
-	r := am.toolRect
-	if am.tab.fabricTab() {
-		status := am.collectionStatus()
-		if am.fabric.Loading != nil {
-			status = "Loading..."
-		}
-		if status != "" && status != noSamplesStatus {
-			keep := core.DisplayWidth(controls.Strings.More) + 3
-			// The first kept cell is Retry/Pause/Continue; shorten the status before hiding it.
-			for _, cell := range am.tools.Cells {
-				if cell.KeepVisible {
-					keep += max(core.DisplayWidth(cell.Label)+2, cell.MinWidth) + controls.ToolRowGap
-					break
-				}
-			}
-			reserve := min(core.DisplayWidth(status)+2, max(r.W-keep, 0))
-			r.W -= reserve
-		}
-	}
-	am.toolsEnd = am.tools.Layout(r, am.toolPrefix)
-	h := am.header()
-	am.refreshRect = panelRefreshRect(am.rect, h.SampleTime != "" || !h.SampleAt.IsZero())
+	bar := am.tabBar()
+	bar.LayoutTools()
+	am.refreshRect = bar.Header.ActionRect()
 	am.refreshTools.Cells[0].Rect = am.refreshRect
 	if am.tab.fabricTab() && len(am.tools.Cells) > 0 {
 		am.buildFabricControls(len(am.tools.Cells) - 1)
@@ -200,27 +181,6 @@ func (am *ActivityMonitor) syncLoading() {
 	}
 	am.loadingDone, am.loadingAt = make(chan struct{}), time.Now()
 	am.app.animateUntil("loading activity monitor", widgets.SpinnerDots3.Interval(), am.loadingDone)
-}
-
-// prefixVisible reports whether the rate selector's label is drawn; "More ▾"
-// replaces it on a narrow row, and they'd otherwise overlap.
-func (am *ActivityMonitor) prefixVisible() bool {
-	return am.tools.PrefixShown(am.toolRect)
-}
-
-func (am *ActivityMonitor) collectionText() string {
-	if am.toolRect.H != 1 {
-		return ""
-	}
-	status := am.collectionStatus()
-	avail := am.toolRect.Right() - am.toolsEnd - 1
-	if core.DisplayWidth(status) <= avail {
-		return status
-	}
-	if am.tab.fabricTab() {
-		return core.Truncate(status, max(avail, 0))
-	}
-	return ""
 }
 
 func (am *ActivityMonitor) collectionStatus() string {

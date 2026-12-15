@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
@@ -142,12 +143,121 @@ func TestResultsSortIsPerTabAndPerRun(t *testing.T) {
 	}
 }
 
+func TestResultsNativeSortHandlesRepeatedHeadersAndSourceIdentity(t *testing.T) {
+	for _, header := range []string{"n", ""} {
+		t.Run("header="+header, func(t *testing.T) {
+			qp, _ := sortTestQueryPanel(t)
+			set := query.ResultSet{
+				Columns: []string{header, header}, ColumnTypes: []string{"int", "int"},
+				Rows: [][]string{{"2", "30"}, {"10", "1"}, {"3", "2"}},
+			}
+			set.MarkNull(0, 0)
+			other := qp.result.Sets[1]
+			qp.setResult(&query.Result{Sets: []query.ResultSet{set, other}}, false)
+			qp.results.SortByColumn(1)
+			if got := resultsColumn(qp, 1); !slices.Equal(got, []string{"1", "2", "30"}) {
+				t.Fatalf("native custom ascending sort = %v", got)
+			}
+			if qp.results.SourceRow(2) != 0 || !qp.results.IsNull(2, 0) {
+				t.Fatal("custom sorting lost raw row identity or NULL decoration")
+			}
+			qp.results.SortByColumn(1)
+			if got := resultsColumn(qp, 1); !slices.Equal(got, []string{"30", "2", "1"}) {
+				t.Fatalf("second repeated header descending = %v", got)
+			}
+			qp.setActiveTab(1)
+			qp.setActiveTab(0)
+			if col, desc := qp.results.SortIndicator(); col != 1 || !desc ||
+				qp.results.Row(0)[1] != "30" {
+				t.Fatal("restoring a result tab lost its prepared order or repeated-header identity")
+			}
+			qp.results.SortByColumn(0)
+			if got := resultsColumn(qp, 0); !slices.Equal(got, []string{"3", "10", "2"}) {
+				t.Fatalf("switching repeated headers did not sort numerically with NULL last: %v", got)
+			}
+			if col, desc := qp.results.SortIndicator(); col != 0 || desc {
+				t.Fatal("switching repeated headers reversed the wrong column")
+			}
+		})
+	}
+}
+
+func TestResultsNativeSortCompletionKeepsOtherTabsAndTextUnchanged(t *testing.T) {
+	qp, _ := sortTestQueryPanel(t)
+	key := sortRunKey{result: qp.result, tab: 0, col: 1}
+	qp.setActiveTab(1)
+	qp.applyResultSort(key, []int{0, 1, 4, 3, 2})
+	if got := resultsColumn(qp, 0); !slices.Equal(got, []string{"2", "1"}) {
+		t.Fatal("an inactive result's sort changed the active tab")
+	}
+	qp.setActiveTab(0)
+	if got := resultsColumn(qp, 1); !slices.Equal(got, []string{"9", "100", "9007199254740992", "9007199254740993", "NULL"}) {
+		t.Fatal("an inactive result's completed sort was not restored")
+	}
+	qp.SetResultsMode(ResultsModeText)
+	text := qp.resultsText.Text()
+	if gamma, delta := strings.Index(text, "gamma"), strings.Index(text, "delta"); gamma < 0 || delta <= gamma {
+		t.Fatalf("Results to Text lost rows or adopted the grid's display permutation:\n%s", text)
+	}
+	before := qp.results.Sort()
+	qp.results.SortByColumn(0)
+	if qp.results.Sort() != before || qp.resultsText.Text() != text {
+		t.Fatal("the hidden grid accepted a sort while Results to Text was active")
+	}
+	qp.SetResultsMode(ResultsModeGrid)
+	if qp.results.Row(2)[0] != "delta" {
+		t.Fatal("switching from text lost the cached grid order")
+	}
+}
+
+func TestResultsNativeSortThroughAppHeaderAndMenu(t *testing.T) {
+	a, screen := newStatusTestApp(t, 120, 32)
+	qp := NewQueryPanel(a, "Query")
+	t.Cleanup(qp.Close)
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	qp.setResult(&query.Result{Sets: []query.ResultSet{{
+		Columns: []string{"n"}, ColumnTypes: []string{"int"},
+		Rows: [][]string{{"10"}, {"2"}},
+	}}}, false)
+	a.layoutAll()
+	a.draw()
+	b := qp.results.Bounds()
+	for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+		a.handleMouse(tcell.NewEventMouse(b.X+4, b.Y, buttons, 0))
+	}
+	a.draw()
+	if qp.results.Row(0)[0] != "2" || !qp.resultsFocused {
+		t.Fatal("the real App header route did not sort and focus Query Results")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+	a.draw()
+	capture := screen.Snapshot()
+	ascending, descending, export := strings.Index(capture, "Sort Ascending"),
+		strings.Index(capture, "Sort Descending"), strings.Index(capture, "Export Results")
+	if !qp.results.OverlayActive() || ascending < 0 || descending <= ascending || export <= descending {
+		t.Fatalf("the App did not render native sort actions before Export:\n%s", capture)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+	if qp.activeTab != 0 {
+		t.Fatal("result tab navigation escaped the native sort menu")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	a.draw()
+	if qp.results.OverlayActive() || qp.results.Row(0)[0] != "10" {
+		t.Fatalf("the App's native context-menu route did not apply descending SQL sorting:\n%s", screen.Snapshot())
+	}
+	t.Logf("Offline App Query Results capture:\n%s", screen.Snapshot())
+}
+
 // The cell menu's Sort items sort the cursor's column, the current order's
 // withheld.
 func TestResultsSortMenuItems(t *testing.T) {
 	qp, _ := sortTestQueryPanel(t)
 	qp.results.SetSelectedCell(0, 2)
-	items := qp.resultSortMenuItems()
+	items := qp.results.SortMenuItems()
 	if len(items) != 2 {
 		t.Fatalf("menu items = %d, want 2", len(items))
 	}
@@ -164,42 +274,57 @@ func TestResultsSortMenuItems(t *testing.T) {
 // shown sorted once the run lands. A second click while it runs reverses the
 // order being produced, superseding the first run.
 func TestResultsSortsALargeSetOffTheUIGoroutine(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	set := query.ResultSet{Columns: []string{"n"}, ColumnTypes: []string{"int"}}
-	for r := range sortSyncRows + 1 {
-		set.Rows = append(set.Rows, []string{strconv.Itoa((r * 7919) % (sortSyncRows + 1))})
-	}
-	qp.setResult(&query.Result{Sets: []query.ResultSet{set}}, false)
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Query 1")
+		defer qp.Close()
+		qp.SetBounds(0, 0, 80, 24)
+		set := query.ResultSet{Columns: []string{"n"}, ColumnTypes: []string{"int"}}
+		for r := range sortSyncRows + 1 {
+			set.Rows = append(set.Rows, []string{strconv.Itoa((r * 7919) % (sortSyncRows + 1))})
+		}
+		qp.setResult(&query.Result{Sets: []query.ResultSet{set}}, false)
 
-	qp.sortResultsByColumn(0)
-	if !qp.sorting() || !strings.Contains(qp.resultsStatusText(), "Sorting...") {
-		t.Fatalf("status while sorting = %q, want it to say so", qp.resultsStatusText())
-	}
-	qp.sortResultsByColumn(0) // reverses the order in flight
-	drainUntil(t, a, func() bool { return !qp.sorting() }, "the sort")
-	a.drainPending()
+		qp.results.SortByColumn(0)
+		if !qp.sorting() || !strings.Contains(qp.resultsStatusText(), "Sorting...") {
+			t.Fatalf("status while sorting = %q, want it to say so", qp.resultsStatusText())
+		}
+		qp.setActiveTab(qp.messagesTabIndex())
+		qp.setActiveTab(0)
+		qp.results.SortByColumn(0) // reverses the restored order in flight
+		synctest.Wait()
+		a.drainPending()
+		if !qp.sortRun.Idle() {
+			t.Fatal("the latest completed sort retained its busy latch")
+		}
 
-	if got := qp.results.Row(0)[0]; got != strconv.Itoa(sortSyncRows) {
-		t.Errorf("first row = %s, want the largest value (descending)", got)
-	}
-	if col, desc := qp.results.SortIndicator(); col != 0 || !desc {
-		t.Errorf("indicator = (%d, %v), want (0, true)", col, desc)
-	}
-	if strings.Contains(qp.resultsStatusText(), "Sorting") {
-		t.Errorf("status after the sort landed = %q, still sorting", qp.resultsStatusText())
-	}
+		if got := qp.results.Row(0)[0]; got != strconv.Itoa(sortSyncRows) {
+			t.Errorf("first row = %s, want the largest value (descending)", got)
+		}
+		if col, desc := qp.results.SortIndicator(); col != 0 || !desc {
+			t.Errorf("indicator = (%d, %v), want (0, true)", col, desc)
+		}
+		if strings.Contains(qp.resultsStatusText(), "Sorting") {
+			t.Errorf("status after the sort landed = %q, still sorting", qp.resultsStatusText())
+		}
 
-	// A new run drops a sort still in flight for the old result.
-	qp.sortResultsByColumn(0)
-	qp.clearResults()
-	small := &query.Result{Sets: []query.ResultSet{{Columns: []string{"n"}, Rows: [][]string{{"2"}, {"1"}}}}}
-	qp.setResult(small, false)
-	a.drainPending()
-	if got := qp.results.Row(0)[0]; got != "2" {
-		t.Errorf("the new run shows %q first, want the server's order", got)
-	}
+		// A new run drops a successful completion already queued for the old result.
+		qp.results.SortByColumn(0)
+		synctest.Wait()
+		qp.clearResults()
+		if qp.sorts.result != nil || len(qp.sorts.byTab) != 0 || qp.sortRunKey.result != nil {
+			t.Fatal("clearing results retained the previous sorted result")
+		}
+		small := &query.Result{Sets: []query.ResultSet{{Columns: []string{"n"}, Rows: [][]string{{"2"}, {"1"}}}}}
+		qp.setResult(small, false)
+		a.drainPending()
+		if got := qp.results.Row(0)[0]; got != "2" {
+			t.Errorf("the new run shows %q first, want the server's order", got)
+		}
+		if qp.sorts.result != nil {
+			t.Fatal("an obsolete completion restored the retired result's sort cache")
+		}
+	})
 }
 
 // sortedColumn sorts a one-column set of type typ ascending and returns the

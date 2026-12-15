@@ -143,26 +143,12 @@ func (p *QueryPanel) canExportResults() bool {
 	return ok
 }
 
-// gridExportMenuItems is the results grid's OnGridMenuItems: Export Results
-// below Copy All on the row-number header cell's menu.
+// gridExportMenuItems contributes Export Results to both grid context menus.
 func (p *QueryPanel) gridExportMenuItems() []controls.MenuItem {
 	if !p.canExportResults() {
 		return nil
 	}
 	return []controls.MenuItem{exportResultsMenu(func() *QueryPanel { return p })}
-}
-
-// resultMenuItems is the results grid's OnMenuItems: the column's sort items,
-// then Export Results, so the keyboard (Ctrl+Space) reaches Export too.
-func (p *QueryPanel) resultMenuItems() []controls.MenuItem {
-	items := p.resultSortMenuItems()
-	if exp := p.gridExportMenuItems(); len(exp) > 0 {
-		if len(items) > 0 {
-			items = append(items, controls.MenuItem{Divider: true})
-		}
-		items = append(items, exp...)
-	}
-	return items
 }
 
 // exportResults asks where to write the active result set as format f, then

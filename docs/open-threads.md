@@ -3,18 +3,62 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## Details and Activity Monitor: align inactive tab styling
+## Principal Details containers: remaining acceptance
 
-User, Login, Database Role and Server Role Details share Fabric Activity Monitor's
-`panelTabBar` styling
-(`ChartSectionText` on `ChartSectionBg`). Native Activity Monitor overrides
-the inactive foreground with `palette.Text`, so the chrome differs in palettes
-such as Default and Light. These views should eventually use the same
-`panelTabBar` styling without a native-only foreground override, preserving
-the shared section background and active-tab styling. Extend
-`TestPrincipalDetailsTabsShareMonitorChrome` to cover native monitor tabs as
-well as Fabric; it currently checks only Fabric. No runtime styling change
-was made in this documentation update.
+User, Login, Database Role and Server Role have populated offline App coverage
+for all nineteen pages.
+Populated production-binary verification still needs an explicitly selected
+live target.
+The isolated production startup/Connect/resize/quit check does not cover that
+lane. Race verification is blocked by the missing C compiler.
+
+## Query Results DataGrid: remaining verification
+
+Native custom-sort binding has populated offline App header/menu/rendering
+coverage, including SQL-typed order, NULL/source identity, async supersession
+and tab restoration. Production-binary verification covers isolated
+startup/Connect/resize/quit only, not populated Query Results. That lane still
+needs an explicitly selected live target. Race verification is blocked by
+disabled CGO and the missing C compiler.
+
+## Database-owner save: intermittent Properties test fixture
+
+`TestUserDetailsDatabaseOwnerSaveInvalidatesDbo` opens Database Properties but
+scripts only the database lookup, not the General page's background
+`sys.database_files` reads. If the loader runs before Hide cancels it, the full
+suite fails on an unscripted query. Reproduced from the unchanged HEAD fixture
+by waiting deterministically for that loader; an isolated 100-run pass does
+not resolve the timing dependency. Script the page's reads and await its
+lifecycle without removing the owner-save invalidation assertions.
+This fixture is outside the Query Results/DataGrid diff and remains unchanged.
+
+## DataGrid/TabGroup: deferred refactoring
+
+Keep further componentization outside the current principal/Activity Monitor
+and native DataGrid changes; extend this diff only to fix introduced regressions.
+
+- Source/module Details still derives its tab selection from a hidden DataGrid
+  (`detail_browser_tabs.go`). A separate TabGroup migration should remove that
+  selector and host actual page controls, preserving definition/splitter and
+  loading policy; another strip-only wrapper is not sufficient.
+- Query Results still repeats active-child layout, focus, drawing and
+  key/mouse/overlay routing. Consider a separate heterogeneous TabGroup migration,
+  not GridTabs; preserve result-set lifetime, text/messages/plan behavior and
+  typed asynchronous sorting.
+- XE cursor restoration overlaps partly with DataGrid's keyed refresh, but its
+  mutable source, keyed columns, collapsed-group fallback and follow-tail policy
+  prevent a direct substitution. Defer until a concrete, behavior-preserving
+  shared mechanism is established; do not add another grid or presenter.
+
+## tuikit TabGroup: hidden chrome retains an invisible focus stop
+
+With `Layout.Hidden = true`, forward focus entry still selects the invisible
+tab strip instead of the visible child. Ordinary keys and clipboard targeting
+do not reach the child until content focus is set explicitly. Shift+Tab from
+content also returns to that invisible stop instead of leaving the group.
+Reproduced with a public-API executable probe; visible chrome behaves correctly.
+No current goSSMS adopter enables this setting. Fix entry and traversal to skip
+hidden chrome, preserving normal visible-strip behavior.
 
 ## Login Details: remaining verification
 
@@ -77,6 +121,15 @@ This is not live SQL acceptance; no library change was made.
 cancellation, so the callback can observe an uncancelled context. Implementation
 and test are unchanged from the review base. An isolated 100-run repeat and full
 retry passed; the intermittent ordering issue still needs a separate tuikit fix.
+
+## Table health cancellation: intermittent offline fixture
+
+An uncached TUI run failed
+`TestReviewHealthCancellationAfterScanIsNotSuccessful`: scanned metrics were
+returned without the expected cancellation error. Its fixture/context hooks and
+`readTableHealthRows` match HEAD; 120 isolated repetitions then passed. Investigate
+separately from DataGrid/TabGroup, without treating retries as proof of resolution.
+No health implementation or fixture change was made.
 
 ## tuikit DataGrid: invisible header mouse target at H=2
 

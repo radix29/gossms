@@ -124,7 +124,7 @@ func TestReviewProgressiveResortRejectsCapturedDelete(t *testing.T) {
 	defer pane.Close()
 	rows := [][]string{{"Alpha", "1"}, {"Beta", "2"}, {"Gamma", "3"}}
 	pane.showRows([]string{"Name", "Row Count"}, rows, opsPaneObjects())
-	pane.setSort(detailSort{col: "Row Count"})
+	pane.grid.SetSort(controls.GridSort{Column: "Row Count"})
 	selectPaneRows(pane, 1, 2)
 	label, enabled, _, run := paneDeleteItem(t, a, pane)
 	if !enabled || label != "Delete 2 Tables..." {

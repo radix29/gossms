@@ -161,6 +161,38 @@ func TestSetActiveTabBounds(t *testing.T) {
 	}
 }
 
+func TestResultsTabPagingOnlySelectsChangedTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		active, count int
+		key           tcell.Key
+		mod           tcell.ModMask
+		selected      int
+		handled       bool
+	}{
+		{"next", 0, 3, tcell.KeyPgDn, tcell.ModCtrl, 1, true},
+		{"previous", 2, 3, tcell.KeyPgUp, tcell.ModCtrl, 1, true},
+		{"combined modifiers", 1, 3, tcell.KeyPgDn, tcell.ModCtrl | tcell.ModShift | tcell.ModAlt, 2, true},
+		{"first boundary", 0, 3, tcell.KeyPgUp, tcell.ModCtrl, -1, true},
+		{"last boundary", 2, 3, tcell.KeyPgDn, tcell.ModCtrl, -1, true},
+		{"single tab", 0, 1, tcell.KeyPgDn, tcell.ModCtrl, -1, true},
+		{"plain paging", 0, 3, tcell.KeyPgDn, 0, -1, false},
+		{"other shortcut", 0, 3, tcell.KeyTab, tcell.ModCtrl, -1, false},
+		{"empty", 0, 0, tcell.KeyPgDn, tcell.ModCtrl, -1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected, calls := -1, 0
+			handled := handleResultsTabKey(tcell.NewEventKey(tc.key, "", tc.mod), tc.active, tc.count, func(i int) {
+				selected, calls = i, calls+1
+			})
+			if handled != tc.handled || selected != tc.selected || calls > 1 || (calls == 1) != (tc.selected >= 0) {
+				t.Fatalf("handled %v, selected %d (%d calls); want %v, %d",
+					handled, selected, calls, tc.handled, tc.selected)
+			}
+		})
+	}
+}
+
 // TestQueryPanelCtrlUpDownReachesEditorByDefault pins down that Ctrl+Up/Down
 // reaches the editor while it holds focus: giving the splitter first
 // refusal of every key would resize instead of ever reaching the editor.

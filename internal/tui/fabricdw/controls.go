@@ -33,13 +33,12 @@ func (f *State) ShowHistoryMenu(x, y int) {
 }
 
 type ToolbarLayout struct {
-	Bounds, Rect, History core.Rect
-	PoolTab               bool
+	Extra, History core.Rect
+	PoolTab        bool
 }
 
 func (f *State) BuildControls(view ToolbarLayout) {
-	y := view.Rect.Bottom()
-	f.PoolRect = core.Rect{X: view.Bounds.X, Y: y, W: view.Bounds.W, H: min(max(view.Bounds.Bottom()-y, 0), 1)}
+	f.PoolRect = view.Extra
 	noteWidth := min(core.DisplayWidth(HistoryNote), max(f.PoolRect.W-2, 0))
 	poolMinimum := 0
 	if view.PoolTab {
@@ -52,7 +51,7 @@ func (f *State) BuildControls(view ToolbarLayout) {
 	}
 	x = max(x, f.PoolRect.X+poolMinimum+1)
 	noteWidth = min(noteWidth, max(f.PoolRect.Right()-1-x, 0))
-	f.NoteRect = core.Rect{X: x, Y: y, W: noteWidth, H: f.PoolRect.H}
+	f.NoteRect = core.Rect{X: x, Y: view.Extra.Y, W: noteWidth, H: f.PoolRect.H}
 	if noteWidth > 0 {
 		f.PoolRect.W = max(f.NoteRect.X-f.PoolRect.X-1, 0)
 	}

@@ -127,8 +127,8 @@ func (db *DetailBrowser) drillMatch(row int) func(*explorerNode) bool {
 		}
 	}
 	var key *nodeKey
-	if db.rowObjsNode == parent && row < len(db.rowObjs) {
-		key = new(db.rowObjs[row].key())
+	if obj, ok := db.rowObject(row); ok {
+		key = new(obj.key())
 	}
 	if parent.data.Type == NodeEventSession && (key == nil || key.Type != NodeEventTarget) {
 		return nil // event rows have no corresponding tree child

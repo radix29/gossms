@@ -74,6 +74,40 @@ func TestSetEstimatedPlanReplacesExistingResults(t *testing.T) {
 	}
 }
 
+func TestSetEstimatedPlanReleasesPreviousResultData(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "success", true: "failure"}[failed], func(t *testing.T) {
+			qp := NewQueryPanel(newTestApp(), "Query")
+			t.Cleanup(qp.Close)
+			res := newTestResult(1, false)
+			res.PlanXML = []string{testPlanXML}
+			qp.setResult(res, false)
+			previousPlan := qp.planView
+			qp.results.SortByColumn(0)
+			qp.SetResultsMode(ResultsModeText)
+			qp.SetResultsMode(ResultsModeGrid)
+			if qp.results.SourceRow(0) < 0 || qp.resultsText.Text() == "" || qp.sorts.result != res {
+				t.Fatal("fixture did not retain the old grid, text and sort data")
+			}
+			next := testPlanResult()
+			if failed {
+				next = &query.Result{Messages: []query.Message{{Text: "failed", IsError: true}}}
+			}
+			qp.setEstimatedPlan(next, false)
+			if qp.results.SourceRow(0) >= 0 || qp.results.Data().Rows != nil {
+				t.Fatal("an estimated-plan result retained the previous hidden grid source")
+			}
+			if qp.resultsText.Text() != "" || qp.textMemo.lines != nil ||
+				qp.sorts.result != nil || len(qp.sorts.byTab) != 0 || qp.sortRunKey.result != nil {
+				t.Fatal("an estimated-plan result retained the previous text or sort data")
+			}
+			if !failed && qp.planView != previousPlan {
+				t.Fatal("retiring query data replaced the reusable plan control")
+			}
+		})
+	}
+}
+
 // TestSetEstimatedPlanFetchErrorShowsInMessages confirms a capture failure
 // (e.g. a syntax error surfaced through the driver) lands on the Messages
 // tab with the same "Msg N, Level L..." formatting query.Execute itself

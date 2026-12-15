@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
@@ -168,7 +169,7 @@ func newRoleDetailsBrowser(t *testing.T) (*App, *DetailBrowser) {
 	node.data.conn = sc
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool {
-		return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+		return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 	}, "role General tab")
 	return a, browser
 }
@@ -198,19 +199,19 @@ func TestRoleDetailsFooterPropertiesAlwaysTargetsRole(t *testing.T) {
 				a.focusPanels()
 				browser.ShowNodeDetails(a, node)
 				drainUntil(t, a, func() bool {
-					return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+					return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 				}, "role General tab")
 				for range tab {
 					browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 				}
-				p := browser.objectPane
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, label)
-				if len(p.child.base.rows) == 0 {
+				p := browser.principalPane
+				drainUntil(t, a, p.pages[tab].run.Idle, label)
+				if p.group.Grid(tab).Data().Rows.Len() == 0 {
 					t.Fatal("fixture did not populate the selected tab")
 				}
 				if focus == "table" {
 					browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-					if !p.childFocused {
+					if !p.group.ContentFocused() {
 						t.Fatal("Enter did not focus the metadata table")
 					}
 				}
@@ -237,51 +238,141 @@ func TestRoleDetailsFooterPropertiesAlwaysTargetsRole(t *testing.T) {
 
 func TestRoleDetailsTabsNavigateAndRefresh(t *testing.T) {
 	a, browser := newRoleDetailsBrowser(t)
-	p := browser.objectPane
-	if !slices.Equal(p.config.tabs, roleDetailTabs) || p.child.currentNode.data.Type != NodeDatabaseRole {
+	p := browser.principalPane
+	if browser.objectPane != nil || !slices.Equal(p.group.Labels, roleDetailTabs) || p.pages[0].currentNode.data.Type != NodeDatabaseRole {
 		t.Fatal("role tabs did not replace the generic details view")
 	}
-	if len(browser.selectedRowObjects()) != 0 || len(p.child.selectedRowObjects()) != 0 {
+	if len(browser.selectedRowObjects()) != 0 || len(a.detailMenuItems(browser)) != 0 {
 		t.Fatal("read-only role views exposed actionable row objects")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Members")
-	if p.child.currentNode.data.Type != NodeRoleMembers || !strings.Contains(p.detailTabInfo(), "Direct") {
+	drainUntil(t, a, p.pages[1].run.Idle, "Members")
+	if p.pages[1].currentNode.data.Type != NodeRoleMembers || !strings.Contains(p.group.Caption, "Direct") {
 		t.Fatal("Ctrl+PgDn did not select Members and its explanation")
 	}
 	browser.RefreshCurrent(a)
-	drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "role refresh")
-	if p.child.currentNode.data.Type != NodeRoleMembers || len(p.child.base.rows) != 3 {
+	drainUntil(t, a, p.pages[1].run.Idle, "role refresh")
+	if p.group.ActiveIndex() != 1 || p.group.Grid(1).Data().Rows.Len() != 3 {
 		t.Fatal("refresh lost the selected role tab or its data")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-	if !p.childFocused || !p.child.grid.Focused() {
+	if !p.group.ContentFocused() || !p.group.Grid(1).Focused() {
 		t.Fatal("Enter from tabs did not focus the table")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-	if p.childFocused {
+	if p.group.ContentFocused() {
 		t.Fatal("Shift+Tab did not return to the tab strip")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "Ownership")
-	if p.child.currentNode.data.Type != NodeRoleOwnership {
+	drainUntil(t, a, p.pages[4].run.Idle, "Ownership")
+	if p.pages[4].currentNode.data.Type != NodeRoleOwnership || p.group.ActiveIndex() != 4 {
 		t.Fatal("End did not select the last tab")
 	}
 	browser.SetBounds(0, 0, 25, 16)
-	bar := p.detailTabBar()
+	bar := p.group.BarView()
 	if len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Ownership") {
 		t.Fatal("narrow tab strip lost the active tab")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "wrapped General")
-	if p.child.currentNode.data.Type != NodeDatabaseRole {
+	drainUntil(t, a, p.pages[0].run.Idle, "wrapped General")
+	if p.group.ActiveIndex() != 0 {
 		t.Fatal("narrow tab strip lost keyboard navigation")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "wrapped Ownership")
-	if p.child.currentNode.data.Type != NodeRoleOwnership {
+	drainUntil(t, a, p.pages[4].run.Idle, "wrapped Ownership")
+	if p.group.ActiveIndex() != 4 {
 		t.Fatal("Ctrl+PgUp did not wrap to the last tab")
 	}
+}
+
+func TestPrincipalDetailsRetainsHostedPages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		new  func(*testing.T) (*App, *DetailBrowser)
+	}{
+		{"user", newUserDetailsReviewBrowser},
+		{"login", newLoginDetailsBrowser},
+		{"database role", newRoleDetailsBrowser},
+		{"server role", newServerRoleDetailsBrowser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, browser := tc.new(t)
+			p := browser.principalPane
+			if p == nil || browser.objectPane != nil {
+				t.Fatal("principal still uses a selector and embedded browser instead of hosted grids")
+			}
+			grids := make([]*controls.DataGrid, len(p.pages))
+			for index, page := range p.pages {
+				p.group.SetActiveIndex(index)
+				drainUntil(t, a, page.run.Idle, p.group.Labels[index])
+				grid := p.group.Grid(index)
+				if grid != p.group.ActiveContent() || grid.Data().Rows == nil || grid.Data().Rows.Len() == 0 {
+					t.Fatal("selected page is not the populated, directly hosted grid")
+				}
+				grids[index] = grid
+				grid.SetCursorCell(0, 0)
+				grid.SetColumnWidth(0, 31+index)
+			}
+			for index := range p.pages {
+				p.group.SetActiveIndex(index)
+				if p.group.ActiveContent() != grids[index] || !p.pages[index].ready ||
+					grids[index].ColumnWidthOverrides()[0] != 31+index {
+					t.Fatal("revisiting a ready page rebuilt its grid, lost state or restarted loading")
+				}
+			}
+		})
+	}
+}
+
+func TestPrincipalDetailsKeepsEmbeddedLoadsFlat(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		new  func(*testing.T) (*App, *DetailBrowser)
+	}{
+		{"user", newUserDetailsReviewBrowser},
+		{"login", newLoginDetailsBrowser},
+		{"database role", newRoleDetailsBrowser},
+		{"server role", newServerRoleDetailsBrowser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, browser := tc.new(t)
+			for _, mode := range []struct {
+				embedded bool
+				index    int
+			}{{true, 0}, {true, 1}, {false, 1}} {
+				child := a.newDetailBrowser()
+				child.embedded = mode.embedded
+				t.Cleanup(child.Close)
+				child.SetBounds(0, 0, 100, 24)
+				node := browser.principalPane.pages[mode.index].currentNode
+				child.ShowNodeDetails(a, node)
+				drainUntil(t, a, child.run.Idle, "embedded principal metadata")
+				if child.principalPane != nil || child.objectPane != nil || len(child.base.rows) == 0 ||
+					child.currentNode != node || len(child.selectedRowObjects()) != 0 {
+					t.Fatal("shared loader changed the flat embedded/read-only contract")
+				}
+			}
+		})
+	}
+}
+
+func principalGridRows(grid *controls.DataGrid) [][]string {
+	source := grid.Data().Rows
+	rows := make([][]string, source.Len())
+	for i := range rows {
+		rows[i] = source.Row(i)
+	}
+	return rows
+}
+
+func principalChromeFixture(browser *DetailBrowser) (*controls.TabGroup, *controls.DataGrid, func(tcell.Screen), func() bool) {
+	p := browser.principalPane
+	browser.syncPrincipalPane()
+	return p.group.TabGroup, p.group.Grid(p.group.ActiveIndex()), func(s tcell.Screen) {
+		clip := core.NewClipScreen(s)
+		clip.SetClip(browser.bodyRect())
+		p.group.DrawContent(clip)
+	}, p.pages[p.group.ActiveIndex()].run.Idle
 }
 
 func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
@@ -298,18 +389,21 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, browser := tc.new(t)
-			am := newFabricActivityMonitor(t)
+			monitors := []*ActivityMonitor{newFabricActivityMonitor(t), newTestActivityMonitor(110, 28)}
+			for _, am := range monitors {
+				t.Cleanup(am.Close)
+			}
 			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
 				theme.SetPalette(palette)
 				for _, width := range []int{25, 110} {
 					for _, height := range []int{2, 3, 7, 9, 10, 28} {
 						browser.SetBounds(3, 2, width, height)
-						p := browser.objectPane
+						group, grid, draw, _ := principalChromeFixture(browser)
 						body := browser.bodyRect()
 						c := core.NewBuffer(width+6, height+4)
 						c.Fill('!', theme.StylePanel())
-						p.draw(c)
-						bar := p.detailTabBar()
+						draw(c)
+						bar := group.BarView()
 						wantTabY := body.Y
 						if body.H > 1 {
 							wantTabY++
@@ -318,13 +412,16 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 							t.Fatal("tabs must follow the spacer when both rows fit")
 						}
 						for i, segments := range bar.Segments() {
-							want := am.tabBar().BarStyle
-							if i == bar.Active {
-								want = theme.StyleTitleActive()
-							}
 							_, got, _ := c.Get(segments[0].X, wantTabY)
-							if got != want {
-								t.Fatalf("%dx%d tab %d: style %v, want monitor style %v", width, height, i, got, want)
+							for _, am := range monitors {
+								want := am.tabBar().BarStyle
+								if i == bar.Active {
+									want = theme.StyleTitleActive()
+								}
+								if got != want {
+									t.Fatalf("%dx%d tab %d Fabric=%v: style %v, want monitor style %v",
+										width, height, i, am.conn.IsFabricDW(), got, want)
+								}
 							}
 						}
 						for i := range min(2, max(body.H-6, 0)) {
@@ -337,7 +434,7 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 						if body.H > 1 {
 							for x := body.X; x < body.Right(); x++ {
 								text, style, _ := c.Get(x, body.Y)
-								if text != " " || style != am.tabBar().BarStyle {
+								if text != " " || style != theme.StyleChartSectionText() {
 									t.Fatalf("%dx%d: separator at %d must be blank and match inactive tabs", width, height, x)
 								}
 							}
@@ -352,10 +449,10 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 							}
 						}
 						if height == 28 {
-							if !strings.HasPrefix(c.Rows()[body.Y+2][body.X:], strings.Fields(p.detailTabInfo())[0]) {
+							if !strings.HasPrefix(c.Rows()[body.Y+2][body.X:], strings.Fields(group.Caption)[0]) {
 								t.Fatal("scope explanation must follow the separator")
 							}
-							if p.child.rect.Y <= body.Y+2 || p.child.rect.Bottom() != body.Bottom() {
+							if grid.Bounds().Y <= body.Y+2 || grid.Bounds().Bottom() != body.Bottom() {
 								t.Fatal("metadata table overlaps the tab chrome or loses the bottom row")
 							}
 						}
@@ -378,25 +475,28 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, browser := tc.new(t)
-			p := browser.objectPane
-			for tab, name := range p.config.tabs {
+			group, _, _, _ := principalChromeFixture(browser)
+			for tab, name := range group.Labels {
 				t.Run(name, func(t *testing.T) {
-					p.selectDetailTab(tab)
-					drainUntil(t, a, p.child.run.Idle, name)
-					if n := core.DisplayWidth(strings.ReplaceAll(p.detailTabInfo(), "\n", " ")); n < 110 || n > 140 {
+					browser.principalPane.group.SetActiveIndex(tab)
+					_, _, _, idle := principalChromeFixture(browser)
+					drainUntil(t, a, idle, name)
+					group, _, _, _ := principalChromeFixture(browser)
+					if n := core.DisplayWidth(strings.ReplaceAll(group.Caption, "\n", " ")); n < 110 || n > 140 {
 						t.Fatalf("summary length %d is outside 125 +/-15 characters", n)
 					}
 					for _, width := range []int{110, 70, 25} {
 						browser.SetBounds(0, 0, width, 28)
 						body := browser.bodyRect()
-						if p.child.rect.Y != body.Y+4 || p.child.rect.Bottom() != body.Bottom() {
+						group, grid, draw, _ := principalChromeFixture(browser)
+						if grid.Bounds().Y != body.Y+4 || grid.Bounds().Bottom() != body.Bottom() {
 							t.Fatalf("width %d: metadata starts at %d, want %d after two summary rows",
-								width, p.child.rect.Y, body.Y+4)
+								width, grid.Bounds().Y, body.Y+4)
 						}
 						c := core.NewBuffer(width, 28)
-						p.draw(c)
+						draw(c)
 						if width != 25 {
-							lines := strings.Split(p.detailTabInfo(), "\n")
+							lines := strings.Split(group.Caption, "\n")
 							if len(lines) != 2 {
 								t.Fatal("a full-width summary must contain two concise lines")
 							}
@@ -414,11 +514,13 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 					}
 				})
 			}
-			p.properties = [][]string{{"Status", "Loading..."}}
+			p := browser.principalPane
+			p.group.SetPageText(p.group.ActiveIndex(), "Loading...")
 			browser.SetBounds(0, 0, 110, 28)
 			body := browser.bodyRect()
 			c := core.NewBuffer(110, 28)
-			p.draw(c)
+			_, _, draw, _ := principalChromeFixture(browser)
+			draw(c)
 			for x := body.X; x < body.Right(); x++ {
 				text, style, _ := c.Get(x, body.Y+3)
 				if text != " " || style != theme.StyleMenuDim() {
@@ -431,10 +533,8 @@ func TestPrincipalDetailsTabSummariesReserveTwoRows(t *testing.T) {
 
 func TestPrincipalDetailsSummaryTruncatesOnResize(t *testing.T) {
 	_, browser := newRoleDetailsBrowser(t)
-	p := browser.objectPane
-	p.config.tabInfo = func(*explorerNode, int) string {
-		return "Alpha beta gamma delta.\nWide \u754c text stays intact."
-	}
+	p := browser.principalPane
+	p.group.SetPageText(0, "Alpha beta gamma delta.\nWide \u754c text stays intact.")
 	for _, tc := range []struct {
 		width, height int
 		want          []string
@@ -447,11 +547,12 @@ func TestPrincipalDetailsSummaryTruncatesOnResize(t *testing.T) {
 	} {
 		browser.SetBounds(3, 2, tc.width, tc.height)
 		body := browser.bodyRect()
-		if p.child.rect.Y != body.Y+2+len(tc.want) {
+		if p.group.Grid(0).Bounds().Y != body.Y+2+len(tc.want) {
 			t.Fatalf("%dx%d: metadata overlaps or leaves unused summary rows", tc.width, tc.height)
 		}
 		c := core.NewBuffer(tc.width+6, tc.height+4)
-		p.draw(c)
+		_, _, draw, _ := principalChromeFixture(browser)
+		draw(c)
 		for i, want := range tc.want {
 			got := strings.TrimRight(c.Text(body.X, body.Y+2+i, body.W), " ")
 			if got != want {
@@ -466,23 +567,24 @@ func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 		for _, refresh := range []bool{false, true} {
 			t.Run(origin+map[bool]string{false: "/tab", true: "/refresh"}[refresh], func(t *testing.T) {
 				a, browser := newRoleDetailsBrowser(t)
-				p := browser.objectPane
+				p := browser.principalPane
 				count := 0
 				browser.OnRefresh = func() { count++ }
 				browser.DrawContent(tuikittest.NewScreen(110, 28))
 				body := browser.bodyRect()
 				startX, startY := body.X+1, body.Y
 				if origin == "tab" {
-					startY = p.detailTabBar().Bounds().Y
+					startY = p.group.Rects().Tabs.Y
 				} else if origin == "info" {
 					startY = body.Y + 2
 				} else if origin == "title" {
 					startY = browser.rect.Y
 				}
-				bar := p.detailTabBar()
+				bar := p.group.BarView()
 				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y
 				if refresh {
-					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
+					r := p.group.Header.ActionRect()
+					destX, destY = r.X+1, r.Y
 				}
 				mouse := func(x, y int, button tcell.ButtonMask) {
 					browser.HandleMouse(tcell.NewEventMouse(x, y, button, 0))
@@ -490,14 +592,14 @@ func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 				mouse(startX, startY, tcell.Button1)
 				mouse(destX, destY, tcell.Button1)
 				mouse(destX, destY, tcell.ButtonNone)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "held press")
-				if browser.grid.SelectedRow() != 0 || count != 0 {
+				drainUntil(t, a, p.pages[p.group.ActiveIndex()].run.Idle, "held press")
+				if p.group.ActiveIndex() != 0 || count != 0 {
 					t.Fatal("a held tab/inert press activated its destination")
 				}
 				mouse(destX, destY, tcell.Button1)
 				mouse(destX, destY, tcell.ButtonNone)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "fresh action")
-				if refresh && count != 1 || !refresh && browser.grid.SelectedRow() != 1 {
+				drainUntil(t, a, p.pages[p.group.ActiveIndex()].run.Idle, "fresh action")
+				if refresh && count != 1 || !refresh && p.group.ActiveIndex() != 1 {
 					t.Fatal("a subsequent fresh press did not activate its target")
 				}
 			})
@@ -510,31 +612,32 @@ func TestRoleDetailsRefreshKeepsDistinctRows(t *testing.T) {
 		for _, sorted := range []bool{false, true} {
 			t.Run(roleDetailTabs[tab]+map[bool]string{false: "", true: "/sorted"}[sorted], func(t *testing.T) {
 				a, browser := newRoleDetailsBrowser(t)
-				p := browser.objectPane
-				p.selectDetailTab(tab)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "selected tab")
+				p := browser.principalPane
+				p.group.SetActiveIndex(tab)
+				page, grid := p.pages[tab], p.group.Grid(tab)
+				drainUntil(t, a, page.run.Idle, "selected tab")
 				if sorted {
-					p.child.sortByColumn(1)
-					p.child.sortByColumn(1)
+					grid.SortByColumn(1)
+					grid.SortByColumn(1)
 				}
 				target := "sales"
 				if tab == 3 {
 					target = "Beta"
 				}
-				for i := range p.child.base.rows {
-					row := p.child.grid.Row(i)
+				for i := range grid.Data().Rows.Len() {
+					row := grid.Row(i)
 					if strings.Contains(row[1], target) {
-						p.child.grid.SetSelectedRow(i)
+						grid.SetSelectedRow(i)
 						break
 					}
 				}
-				want := strings.Join(p.child.grid.Row(p.child.grid.SelectedRow()), "|")
+				want := strings.Join(grid.Row(grid.SelectedRow()), "|")
 				browser.RefreshCurrent(a)
-				drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "refresh")
-				if got := strings.Join(p.child.grid.Row(p.child.grid.SelectedRow()), "|"); got != want {
+				drainUntil(t, a, page.run.Idle, "refresh")
+				if got := strings.Join(grid.Row(grid.SelectedRow()), "|"); got != want {
 					t.Errorf("refresh selected %q, want %q", got, want)
 				}
-				if len(p.child.selectedRowObjects()) != 0 {
+				if len(browser.selectedRowObjects()) != 0 || len(a.detailMenuItems(browser)) != 0 {
 					t.Fatal("row identity enabled object actions on read-only data")
 				}
 			})
@@ -544,17 +647,16 @@ func TestRoleDetailsRefreshKeepsDistinctRows(t *testing.T) {
 
 func TestRoleDetailsPermissionStateChangeKeepsLogicalRow(t *testing.T) {
 	a, browser := newRoleDetailsBrowser(t)
-	p := browser.objectPane
-	p.selectDetailTab(3)
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "permission rows")
-	child := p.child
-	child.grid.SetSelectedRow(2)
-	child.reload = child.cursorForReload()
-	alpha := slices.Clone(child.grid.Row(1))
-	beta := slices.Clone(child.grid.Row(2))
+	p := browser.principalPane
+	p.group.SetActiveIndex(3)
+	page, grid := p.pages[3], p.group.Grid(3)
+	drainUntil(t, a, page.run.Idle, "permission rows")
+	grid.SetSelectedRow(2)
+	alpha := slices.Clone(grid.Row(1))
+	beta := slices.Clone(grid.Row(2))
 	beta[4] = "GRANT"
-	child.applyResult(&detailResult{cols: child.base.cols, rows: [][]string{beta, alpha}})
-	if got := strings.Join(child.grid.Row(child.grid.SelectedRow()), "|"); got != strings.Join(beta, "|") {
+	p.install(3, &detailResult{cols: grid.Data().Columns, rows: [][]string{beta, alpha}})
+	if got := strings.Join(grid.Row(grid.SelectedRow()), "|"); got != strings.Join(beta, "|") {
 		t.Errorf("a reordered permission with a changed state lost selection: %q", got)
 	}
 }
@@ -573,20 +675,19 @@ func TestRoleDetailsPermissionRefreshKeepsSiblingRows(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, browser := newRoleDetailsBrowser(t)
-			p := browser.objectPane
-			p.selectDetailTab(3)
-			drainUntil(t, a, func() bool { return p.child.run.Idle() }, "permission rows")
-			child := p.child
-			cols := child.base.cols
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
-			child.grid.SetSelectedRow(1)
-			child.reload = child.cursorForReload()
+			p := browser.principalPane
+			p.group.SetActiveIndex(3)
+			page, grid := p.pages[3], p.group.Grid(3)
+			drainUntil(t, a, page.run.Idle, "permission rows")
+			cols := grid.Data().Columns
+			p.install(3, &detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
+			grid.SetSelectedRow(1)
 			target := slices.Clone(tc.target)
 			target[4] = "GRANT"
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{
+			p.install(3, &detailResult{cols: cols, rows: [][]string{
 				{"SCHEMA", "[sales]", "", "SELECT", "GRANT"}, tc.sibling, target,
 			}})
-			if got := child.grid.Row(child.grid.SelectedRow()); !slices.Equal(got, target) {
+			if got := grid.Row(grid.SelectedRow()); !slices.Equal(got, target) {
 				t.Errorf("refresh selected sibling %v instead of logical permission %v", got, target)
 			}
 		})
