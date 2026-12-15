@@ -98,6 +98,10 @@ func LoadTrackedQueriesFrom(path string) *TrackedQueries {
 // set; one that doesn't parse is kept aside (fileutil.KeepCorrupt) and is empty
 // too. An unreadable file is an error, as is an unparseable one that can't be
 // kept aside.
+//
+// A wrongly typed value (isTypeError) is kept aside the same way but loses only
+// itself, as in decodeConfig: encoding/json decodes everything else, so the
+// other sets still load.
 func readTrackedFile(path string) (map[string]map[string][]int64, error) {
 	sets := map[string]map[string][]int64{}
 	data, err := os.ReadFile(path)
@@ -108,21 +112,33 @@ func readTrackedFile(path string) (map[string]map[string][]int64, error) {
 		return nil, err
 	}
 	var f trackedFile
-	if err := json.Unmarshal(data, &f); err != nil {
+	err = json.Unmarshal(data, &f)
+	typeErr := err != nil && isTypeError(err)
+	if err != nil {
 		// As with config.json: keep the bytes aside and start empty — or, if
 		// they can't be kept, refuse, so nothing writes over the only copy.
 		kept, kerr := keepCorrupt(path, data, time.Now())
 		if kerr != nil {
 			return nil, fmt.Errorf("%s did not parse (%v) and could not be kept aside: %w", path, err, kerr)
 		}
-		log.Printf("tracked queries: %s did not parse (%v); kept as %s", path, err, kept)
-		return sets, nil
+		if !typeErr {
+			log.Printf("tracked queries: %s did not parse (%v); kept as %s", path, err, kept)
+			return sets, nil
+		}
+		log.Printf("tracked queries: %s has a wrongly typed value (%v); "+
+			"skipping it, the rest loaded; original kept as %s", path, err, kept)
 	}
 	// Merged, not assigned: keys are re-folded on every read, so a file written
 	// under an older fold (ToLower(Server)) loads into today's keys and spellings
 	// naming one instance ("host", "host,1433") pool their ids.
 	for server, dbs := range f.Tracked {
 		for database, ids := range dbs {
+			if typeErr {
+				// A wrongly typed array element decodes as 0, which no
+				// Query Store id is (they start at 1); keeping it would pin
+				// a phantom query.
+				ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return id == 0 })
+			}
 			held := sets[serverKey(server)][database]
 			setTracked(sets, server, database, append(slices.Clone(held), ids...))
 		}

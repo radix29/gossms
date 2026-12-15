@@ -694,7 +694,8 @@ are `admin` (as are `monitor kill` and `xevent capture`).
   `[bracketed]` or `"quoted"` part keeps its dots and doubled `]]`:
   `Sales.[Order.Detail]`. Two parts are `schema.name`; three,
   `database.schema.name`, only when the database is the connection's
-  (compared exactly — another spelling may be another database), else a usage
+  (compared under the server collation: `healthclinic` is `[HealthClinic]`
+  unless the server is case-sensitive), else a usage
   error naming `-d`. Four parts, an empty part (`db..name`), or anything but
   parts and dots is a usage error.
 - **A name alone** is looked up in every schema: one match is that object; two
@@ -891,7 +892,9 @@ gossms query run -p dev --file by-id.sql --param id=42:int --param "who=O'Brien:
 - **Dates are ISO 8601 only** — `date datetime smalldatetime datetime2
   datetimeoffset` take `YYYY-MM-DD`, optionally followed by `T` or a space
   and `hh:mm[:ss[.fffffff]]`, and for `datetimeoffset` a `Z` or `±hh:mm`
-  after the time; `date` takes no time. The value is sent as `YYYYMMDD`, or
+  after the time; `date` takes no time. `datetime` and `smalldatetime` take
+  at most 3 fractional digits (`.fff`; trailing zeros don't count): the
+  server refuses more after connecting. The value is sent as `YYYYMMDD`, or
   `YYYY-MM-DDThh:mm:ss[.f…]` with a time: forms the server reads the same
   under every `DATEFORMAT` and language. (Sent as written, `2026-01-02` is
   1 February in `datetime` for a login whose language is British, German or

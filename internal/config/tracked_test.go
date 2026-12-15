@@ -134,6 +134,45 @@ func TestTrackedQueriesKeepsACorruptFileAside(t *testing.T) {
 	}
 }
 
+// A wrongly typed value costs only itself: the other sets load, the bad
+// element is not read as id 0, and the original bytes are kept aside.
+func TestTrackedQueriesWronglyTypedValueKeepsTheRest(t *testing.T) {
+	path := trackedPath(t)
+	raw := `{"tracked":{"srv":{"appdb":[1,"x",3],"bad":"x","other":[4]},"srv2":"x","srv3":{"db":[5]}}}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	tq := LoadTrackedQueriesFrom(path)
+	for _, c := range []struct {
+		server, database string
+		want             []int64
+	}{
+		{"srv", "appdb", []int64{1, 3}},
+		{"srv", "bad", nil},
+		{"srv", "other", []int64{4}},
+		{"srv2", "db", nil},
+		{"srv3", "db", []int64{5}},
+	} {
+		if got := tq.IDs(c.server, c.database); !slices.Equal(got, c.want) {
+			t.Errorf("IDs(%s, %s) = %v, want %v", c.server, c.database, got, c.want)
+		}
+	}
+	if got := corruptCopies(t, path); len(got) != 1 || got[0] != raw {
+		t.Errorf(".corrupt copies = %q, want one holding the original bytes", got)
+	}
+	// The save keeps the surviving sets and drops the bad values.
+	if _, err := toggleSaved(tq, "srv", "appdb", 7); err != nil {
+		t.Fatalf("save after a wrongly typed load: %v", err)
+	}
+	reread := LoadTrackedQueriesFrom(path)
+	if got := reread.IDs("srv", "appdb"); !slices.Equal(got, []int64{1, 3, 7}) {
+		t.Errorf("after save, IDs(srv, appdb) = %v, want [1 3 7]", got)
+	}
+	if got := reread.IDs("srv3", "db"); !slices.Equal(got, []int64{5}) {
+		t.Errorf("after save, IDs(srv3, db) = %v, want [5]", got)
+	}
+}
+
 // Server is folded, database is not: folding the database would merge Sales and
 // sales on a case-sensitive collation; not folding the server would split a set
 // by typed case.

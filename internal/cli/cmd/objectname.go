@@ -30,10 +30,12 @@ func (n ObjectName) String() string {
 // (database.schema.name) when the database is the connection's own, database
 // — another one is refused naming -d, since the commands look only in the
 // connection's database (D1). A three-part name's database is compared
-// exactly: a different spelling may be another database. An empty part
-// (db..name) or anything but parts and dots — a comment, a literal, a
-// four-part name — is a usage error.
-func parseObjectName(s, database string) (ObjectName, error) {
+// under collation, the server's (serverCollation): database names compare
+// there, case-insensitively by default, so healthclinic names [HealthClinic]
+// unless the server is case-sensitive, where it may be another database. An
+// empty part (db..name) or anything but parts and dots — a comment, a
+// literal, a four-part name — is a usage error.
+func parseObjectName(s, database, collation string) (ObjectName, error) {
 	bad := func(why string) error {
 		return usageError(fmt.Sprintf("object name %q: %s", s, why),
 			"Write schema.name or name; bracket a part holding a dot or space: Sales.[Order Detail].")
@@ -57,7 +59,7 @@ func parseObjectName(s, database string) (ObjectName, error) {
 			case wantPart:
 				return ObjectName{}, bad("it ends in a dot")
 			}
-			return objectName(s, parts, database)
+			return objectName(s, parts, database, collation)
 		case sqltext.KindWord, sqltext.KindQuotedIdent:
 			if !wantPart {
 				return ObjectName{}, bad("parts must be separated by dots")
@@ -85,14 +87,14 @@ func parseObjectName(s, database string) (ObjectName, error) {
 	}
 }
 
-func objectName(s string, parts []string, database string) (ObjectName, error) {
+func objectName(s string, parts []string, database, collation string) (ObjectName, error) {
 	switch len(parts) {
 	case 1:
 		return ObjectName{Name: parts[0]}, nil
 	case 2:
 		return ObjectName{Schema: parts[0], Name: parts[1]}, nil
 	case 3:
-		if parts[0] != database {
+		if !gosmo.SameName(collation, parts[0], database) {
 			return ObjectName{}, usageError(
 				fmt.Sprintf("object name %q names database %s; this command looks in %s", s,
 					gosmo.QuoteName(parts[0]), gosmo.QuoteName(database)),

@@ -262,7 +262,7 @@ func resolveTableOrView(ctx context.Context, srv *gosmo.Server, arg string, res 
 	if err != nil {
 		return nil, tableOrView{}, err
 	}
-	n, err := parseObjectName(arg, dbase.Name)
+	n, err := parseObjectName(arg, dbase.Name, serverCollation(srv))
 	if err != nil {
 		return nil, tableOrView{}, err
 	}
