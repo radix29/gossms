@@ -443,7 +443,7 @@ func (d Deps) lookupObject(ctx context.Context, inv *spec.Invocation, res *outpu
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	n, err := parseObjectName(inv.Args[0], dbase.Name)
+	n, err := parseObjectName(inv.Args[0], dbase.Name, serverCollation(dbase.Server()))
 	if err == nil {
 		var o *gosmo.ObjectInfo
 		if o, err = resolveObject(ctx, dbase, n); err == nil {

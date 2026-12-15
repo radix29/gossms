@@ -553,7 +553,7 @@ func resolveSecurable(ctx context.Context, dbase *gosmo.Database, on onSpec) (go
 	case onType:
 		return resolveType(ctx, dbase, on)
 	}
-	n, err := parseObjectName(on.name, dbase.Name)
+	n, err := parseObjectName(on.name, dbase.Name, serverCollation(dbase.Server()))
 	if err != nil {
 		return gosmo.Securable{}, err
 	}
@@ -572,7 +572,7 @@ func resolveSecurable(ctx context.Context, dbase *gosmo.Database, on onSpec) (go
 
 // onePartName is on's name as one unquoted part.
 func onePartName(on onSpec, dbase *gosmo.Database) (string, error) {
-	n, err := parseObjectName(on.name, dbase.Name)
+	n, err := parseObjectName(on.name, dbase.Name, serverCollation(dbase.Server()))
 	if err != nil {
 		return "", err
 	}
@@ -604,7 +604,7 @@ func matchName(names []string, name string) (string, bool) {
 // resolveType finds TYPE::'s user-defined data, table or CLR type: a
 // two-part name as given, a one-part one across schemas.
 func resolveType(ctx context.Context, dbase *gosmo.Database, on onSpec) (gosmo.Securable, error) {
-	n, err := parseObjectName(on.name, dbase.Name)
+	n, err := parseObjectName(on.name, dbase.Name, serverCollation(dbase.Server()))
 	if err != nil {
 		return gosmo.Securable{}, err
 	}

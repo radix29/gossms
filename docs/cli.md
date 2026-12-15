@@ -694,7 +694,8 @@ are `admin` (as are `monitor kill` and `xevent capture`).
   `[bracketed]` or `"quoted"` part keeps its dots and doubled `]]`:
   `Sales.[Order.Detail]`. Two parts are `schema.name`; three,
   `database.schema.name`, only when the database is the connection's
-  (compared exactly — another spelling may be another database), else a usage
+  (compared under the server collation: `healthclinic` is `[HealthClinic]`
+  unless the server is case-sensitive), else a usage
   error naming `-d`. Four parts, an empty part (`db..name`), or anything but
   parts and dots is a usage error.
 - **A name alone** is looked up in every schema: one match is that object; two

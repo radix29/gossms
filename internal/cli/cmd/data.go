@@ -179,7 +179,7 @@ func (s *dataSource) resolve(ctx context.Context, arg string, res *output.Result
 	if s.dbase, err = currentDatabase(ctx, s.conn.Server, res); err != nil {
 		return err
 	}
-	n, err := parseObjectName(arg, s.dbase.Name)
+	n, err := parseObjectName(arg, s.dbase.Name, serverCollation(s.conn.Server))
 	if err != nil {
 		return err
 	}

@@ -133,6 +133,17 @@ Fix:
    database, login or AG name against a catalog name (`serverCollation`'s
    doc lists the name kinds); fix any found the same way.
 
+**Fixed 2026-12-15 (uncommitted, gossms):** `parseObjectName(s, database,
+collation)` compares with `gosmo.SameName`; all six call sites (the plan
+missed `object.go:446` and `security_permissions.go:607`) pass
+`serverCollation`. `TestParseObjectNameDatabaseCollation`; `docs/cli.md` §
+Object names. The grep found no other user-typed name compared exactly (the
+remaining `==` compare catalog spellings; `lastBackupRows` already folds).
+Repro re-run with the binary on win10cli (`SQL_Latin1_General_CP1_CI_AS`):
+`object describe`, `data count`, `security grant --dry-run` and `maint
+index-rebuild --dry-run` accept `healthclinic.dbo.Appointments` and
+`[HEALTHCLINIC]…`; `otherdb.dbo.Appointments` is still `USAGE_ERROR` (exit 2).
+
 ## Recommended implementation order
 
 1. **Bug 1 (gosmo EXECUTE script).** A generated script that does not parse,
