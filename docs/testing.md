@@ -78,6 +78,10 @@ teardown-capable screen, or test quitting through the unsaved-changes confirmati
 batch with Microsoft's ScriptDom or run it on the target engine too. DuckDB
 accepted the unquoted `offsets` alias that Fabric rejected (error 156).
 
+**A doc-link exemption ships with the document it excuses, never before.**
+`exemptSource` in `internal/tui/doc_links_test.go` checks each path exists, so
+an early entry breaks `TestNoDanglingDocReference` on `main`.
+
 **Build the exact executable you launch.** A temporary verification build does
 not update the repository's `gossms.exe`. Check its path and timestamp before
 launching it; never replace a binary while the user is still running it.

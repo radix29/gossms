@@ -11,22 +11,16 @@ Studio in Go 1.27: one build for Linux/macOS/Windows, no CGO, no build tags.
 GOOS-suffixed: the native clipboard, Win32 path included, is tuikit's
 `clipboard` package.
 
-- Module `github.com/radix29/gossms`. Depends on `github.com/radix29/gosmo`
-  (the author's own SMO-style library, sibling checkout `~/go/gosmo`),
-  `github.com/radix29/tuikit` (the author's TUI widget library, extracted from
-  this repo; sibling `~/go/tuikit`),
-  `github.com/radix29/gotuipic` (the author's image-to-terminal-art library,
-  sibling `~/go/gotuipic`, behind the result-grid picture viewer),
-  `github.com/radix29/gokit` (the author's standard-library-only helpers —
-  `fileutil`, `secret`, `textenc`, `textutil`, `export`, and `format`'s
-  JSON/XML half —
-  extracted from this repo; sibling `~/go/gokit`) and
-  `github.com/gdamore/tcell/v3` (`go.mod` holds the version).
+- Module `github.com/radix29/gossms`. Depends on the author's own sibling
+  checkouts `~/go/gosmo` (SMO-style library), `~/go/tuikit` (TUI widgets),
+  `~/go/gotuipic` (image-to-terminal-art, behind the grid picture viewer) and
+  `~/go/gokit` (stdlib-only helpers: `fileutil`, `secret`, `textenc`,
+  `textutil`, `export`, `format` JSON/XML), plus `github.com/gdamore/tcell/v3`
+  (`go.mod` holds the version).
 - `go.mod`'s `replace … => ../gosmo`, `../tuikit` and `../gokit` are
-  deliberately **active** during development, so `HEAD` may depend on
-  untagged code in any of them. They are commented out only to tag a
-  release, against already-pushed tags of each (tuikit and gokit are
-  released like gosmo).
+  deliberately **active** during development, so `HEAD` may depend on untagged
+  library code. They are commented out only to tag a release, against
+  already-pushed tags.
 - The version resolves from the git tag (`internal/version/version.go`) — never
   hand-edited.
 
@@ -86,26 +80,18 @@ go test -race -count=1 ./internal/<pkg>/...  # a change crossing goroutines (doc
 scripts/wintest.sh [go args]   # sync tree to win11cli over ssh and run go there (default: test ./...)
 ```
 
-Version/Commit/Date (`internal/version`) resolve in order: `-ldflags -X` (set
-by `.github/workflows/release.yml`) → `debug.BuildInfo.Main.Version` (a tag, or
-a pseudo-version from a checkout build) → `"(devel)"` (`go run`,
-`-buildvcs=false`).
-
 **Green tests are not verification** — nearly every real bug was caught by
 driving the built binary. Read `docs/testing.md` before writing a test or
 calling a change done.
 
 ## Changing gosmo, tuikit or gokit
 
-All three are the author's libraries, not third-party dependencies: add what gossms
-needs there rather than working around it. Build and test inside the library
-first (`go test ./...` here no longer covers tuikit or gokit).
-
-**Never remove or narrow a gosmo, tuikit or gokit capability because gossms
-doesn't call it** — they have other users. Report unused library surface as "unused,
-kept deliberately", never as a deletion candidate (`~/go/gosmo/CLAUDE.md` §
-This is a library, not gossms's back end). Dead code inside gossms is ordinary
-cleanup.
+Add what gossms needs to the library rather than working around it (the
+`dev-with-local-gosmo` skill has the workflow). **Never remove or narrow a
+library capability because gossms doesn't call it** — they have other users.
+Report unused library surface as "unused, kept deliberately", never as a
+deletion candidate (`~/go/gosmo/CLAUDE.md` § This is a library, not gossms's
+back end). Dead code inside gossms is ordinary cleanup.
 
 ## Coding conventions
 
@@ -121,17 +107,12 @@ cleanup.
   it would freeze both modules on older APIs.
 - `core.DisplayWidth(s)`, never `len(s)`, for column-position math
   (`internal/cli`: `displaywidth.String`, core pulls tcell).
-- **Property-sheet labels must fit `propsheet.LabelWidth` (30).** Rows
-  hard-clip with no ellipsis, so an over-long label silently renders as a
-  different one. `TestNoPropertySheetLabelIsTruncated` enforces it; shorten the
-  label, don't widen `LabelWidth`. Check/Radio/Section/Note are exempt.
+- Property-sheet labels must fit `propsheet.LabelWidth`: shorten the label,
+  never widen it (`TestNoPropertySheetLabelIsTruncated`).
 - `internal/tui` files are one-per-purpose (tuikit's own conventions are in
   `~/go/tuikit/CLAUDE.md`).
-- **Over ~900 non-test lines** is a prompt to split a file (not a defect) when
-  a change lands there anyway, along its own section comments: extract by
-  exact line range, diff byte-for-byte against the original, then delete the
-  source. A new `internal/tui` file needs an `ARCHITECTURE.md` § Package map
-  row in the same commit (`TestPackageMapListsEveryTUIFile`).
+- Over ~900 non-test lines, consider splitting a file the change touches
+  anyway: `ARCHITECTURE.md` § Splitting a large file.
 
 ## Repo hygiene
 
@@ -145,15 +126,9 @@ cleanup.
   `docs/testing.md` § Blocking workload; do not invent replacement scenarios.
   **Never read `todo/todo.txt`** — not for
   context, not when it's cited elsewhere (e.g. a review plan).
-- **Keep README files compact.** Every `README.md` (root and per-package) is a
-  short front door: what it is, how to use it, a link onward. Add a line or a
-  table row for a new feature, not a section; detail belongs in the owning doc
-  (`docs/`, `ARCHITECTURE.md`, F1 help) and the README links to it. When editing
-  one, tighten nearby prose instead of only appending.
+- **Keep READMEs compact**: a new feature gets a line or table row linking to
+  its owning doc (`docs/`, `ARCHITECTURE.md`, F1 help), never a section.
 - Don't edit `CHANGELOG.md`/`RELEASE.md` in a feature or fix unless asked.
-- **A doc-link exemption ships with the document it excuses, never before** —
-  `exemptSource` in `internal/tui/doc_links_test.go` checks each path exists,
-  so an early entry breaks `TestNoDanglingDocReference` on `main`.
 - **Check a path exists before writing to it** — `Write`/`cat >` overwrite
   silently, and plausible new names are often taken. Recover a committed file
   with `git show HEAD:<path> > /tmp/...` and merge.

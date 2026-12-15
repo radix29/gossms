@@ -718,6 +718,14 @@ state.
 
 ## Common tasks
 
+### Splitting a large file
+
+Over ~900 non-test lines is a prompt to split a file (not a defect) when a
+change lands there anyway, along its own section comments: extract by exact
+line range, diff byte-for-byte against the original, then delete the source.
+A new `internal/tui` file needs a § Package map row in the same commit
+(`TestPackageMapListsEveryTUIFile`).
+
 ### Adding a new dialog
 
 Add an accessor to `app_dialogs.go` (`func (a *App) xDialog() *XDialog {
