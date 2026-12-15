@@ -361,11 +361,11 @@ gossms/
 │       │  ── Query panel & IntelliSense ──
 │       ├── query_panel.go        # QueryPanel state/layout, implements layout.Panel
 │       ├── format_document.go    # Edit > Format Document (Alt+Shift+F): the active query panel's text, or its selection's whole lines, through internal/format in the panel's language, as one undo step; failures leave the text and say why
-│       ├── query_panel_draw.go   # QueryPanel rendering: editor/results split, tab strip, results status line
+│       ├── query_panel_draw.go   # editor/results composition and status data; TabGroup draws its actual child/footer
 │       ├── query_panel_input.go  # QueryPanel HandleKey/HandleMouse, incl. the results-side drag zones
 │       ├── query_panel_exec.go   # Execute/Execute Selection/Cancel, plan-capture wiring
 │       ├── query_panel_database.go # Use Database for the active query session, matching its Object Explorer connection identity
-│       ├── query_panel_tabs.go   # result-set tabs + Messages tab
+│       ├── query_panel_tabs.go   # persistent TabGroup bindings for shared Grid/Text results, Messages and PlanView
 │       ├── query_panel_plan.go   # Estimated/Actual Execution Plan tabs, backed by planview.PlanView
 │       ├── query_panel_live.go   # Live Query Statistics: the toggle's run, DMV poller, live tab → actual plan
 │       ├── query_panel_export.go # Results To File (Text/Grid/File modes); Export Results (CSV/TSV/JSON/XML of the active set, grid menus and File menu)
@@ -468,7 +468,6 @@ gossms/
 │       ├── detail_browser_user_pane.go  # User Details tab scope explanations for the shared read-only tab host
 │       ├── detail_browser_schema.go     # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
 │       ├── detail_browser_tabs.go      # Shared source TabGroup binding and SQL/results splitter policy; principals use GridTabs
-│       ├── results_pane.go            # Shared Query/SQL Details lower-tab geometry, TabBar construction and Ctrl+PgUp/PgDn routing
 │       ├── detail_browser_roles.go     # Database Role Details data/captions: identity, direct members and parent roles, explicit permissions, owned schemas and roles
 │       ├── detail_browser_server_roles.go # Server Role Details data/captions: identity, direct members and parent roles, explicit SERVER permissions and owned server roles
 │       ├── detail_browser_dependencies.go # Shared Used by metadata backfill and read-only reference definitions; uses the existing object pane and input routing
@@ -791,6 +790,11 @@ Activity Monitor delegates chrome/page capture, cancellation and overlay routing
 to its persistent tuikit `TabGroup`. Its dashboard leaves retain only their
 `core.Viewport` scrollbar interaction and a local `core.PressLatch` for pin and
 Fabric pool actions; procedure leaves host the existing `DataGrid`.
+QueryPanel's outer gesture distinguishes editor, splitter and results group;
+the persistent `TabGroup` owns all capture and routing within the lower region.
+It hosts one shared Grid/Text control plus the actual Messages editor and
+PlanView, and owns the strip/content/footer partition. Query retains data
+binding, SQL-aware sorting and the editor/results focus ring.
 
 `App` also snapshots the modal layer per gesture (`gestureOverlay`, a
 `core.OverlayGuard` over `overlaySnapshot`) and drops held `Button1` across a

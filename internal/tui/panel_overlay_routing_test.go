@@ -90,10 +90,9 @@ func TestQueryPhasesOnlyPaintTheVisibleResultsOverlay(t *testing.T) {
 			}}}, false)
 			switch mode {
 			case "messages":
-				qp.setActiveTab(qp.messagesTabIndex())
+				qp.tabs.SetActiveIndex(qp.messagesTabIndex())
 			case "text":
-				qp.resultsMode = ResultsModeText
-				qp.renderActiveTab()
+				qp.SetResultsMode(ResultsModeText)
 			case "hidden":
 				qp.resultsShown = false
 				qp.SetBounds(0, 0, 100, 30)

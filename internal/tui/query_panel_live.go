@@ -105,9 +105,7 @@ func (p *QueryPanel) startLiveStats(done <-chan struct{}) {
 
 	p.planView = p.newPlanView()
 	p.planView.SetLive(nil, nil)
-	p.activeTab = 0
-	p.layoutChildren()
-	p.syncFocusVisuals()
+	p.bindResultTabs(0)
 
 	p.app.safego("polling live query statistics", func() {
 		pollLiveStats(ctx, srv, spid, done, livePollTiming, nil, func(u liveUpdate) {
@@ -146,7 +144,7 @@ func (p *QueryPanel) setRunResult(res *query.Result, cancelled bool) {
 	p.stopLiveStats()
 	p.setResult(res, cancelled)
 	if onLive && p.planView != nil && !res.HasErrors() {
-		p.setActiveTab(len(res.Sets))
+		p.tabs.SetActiveIndex(len(res.Sets))
 	}
 }
 

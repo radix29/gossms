@@ -17,13 +17,8 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 	// (controls.DataGrid.DrawOverlay), independent of resultsFocused, so otherwise
 	// their keys (Shift+arrows, Ctrl+A, Escape) would fall through to the editor
 	// whenever it holds focus.
-	if !p.onMessagesTab() && !p.textTabActive() && !p.planTabActive() && p.results.OverlayActive() {
-		return p.results.HandleKey(ev)
-	}
-	// Same rule for the execution plan's Operator Summary grid, which owns the same
-	// pair of popups one level down (PlanView.OverlayActive).
-	if p.planTabActive() && p.planView.OverlayActive() {
-		return p.planView.HandleKey(ev)
+	if p.resultsShown && p.tabs.OverlayActive() {
+		return p.tabs.HandleKey(ev)
 	}
 	// Same for the SQL editor's completion popup: it floats over the editor's rect
 	// independently of resultsFocused, so it must get every key before
@@ -60,7 +55,7 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 	// Ctrl+PgUp/PgDn cycle the result tabs. Like Ctrl+Tab (app_events), the Ctrl
 	// modifier is reported only by terminals with a modern keyboard protocol;
 	// elsewhere they stay plain PgUp/PgDn and fall through to the editor.
-	if handleResultsTabKey(ev, p.activeTab, p.tabCount(), p.setActiveTab) {
+	if p.tabs.HandleNavigation(ev) {
 		return true
 	}
 	if !p.resultsFocused {
@@ -71,28 +66,13 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 		p.layoutChildren()
 		return true
 	}
-	switch {
-	case p.onMessagesTab():
-		if ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone {
-			if row, _ := p.messages.CursorPos(); p.goToMessageLine(row) {
-				return true
-			}
-		}
-		if p.messages.HandleKey(ev) {
+	if p.onMessagesTab() && ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone {
+		if row, _ := p.messages.CursorPos(); p.goToMessageLine(row) {
 			return true
 		}
-	case p.planTabActive():
-		if p.planView.HandleKey(ev) {
-			return true
-		}
-	case p.textTabActive():
-		if p.resultsText.HandleKey(ev) {
-			return true
-		}
-	default:
-		if p.results.HandleKey(ev) {
-			return true
-		}
+	}
+	if p.tabs.HandleKey(ev) {
+		return true
 	}
 	if ev.Key() == tcell.KeyEscape {
 		p.setResultsFocused(false)
@@ -108,74 +88,57 @@ func (p *QueryPanel) setResultsFocused(v bool) {
 	p.syncFocusVisuals()
 }
 
+// FocusedClipboardTarget preserves the editor/results ring and gives only the
+// visible page's overlay precedence over the SQL editor.
+func (p *QueryPanel) FocusedClipboardTarget() core.ClipboardTarget {
+	if p.resultsShown && (p.resultsHasFocus() || p.tabs.OverlayActive()) {
+		return p.tabs.FocusedClipboardTarget()
+	}
+	return p.editor
+}
+
 // OverlayActive implements layout.OverlayPanel: one of the three overlays
 // HandleMouse gives first refusal to is open.
 func (p *QueryPanel) OverlayActive() bool {
-	return (!p.onMessagesTab() && !p.textTabActive() && !p.planTabActive() && p.results.OverlayActive()) ||
-		(p.planTabActive() && p.planView.OverlayActive()) ||
-		p.editor.OverlayActive()
+	return p.resultsShown && p.tabs.OverlayActive() || p.editor.OverlayActive()
 }
 
 // HandleMouse routes mouse events to the splitter (drag), result tabs,
 // editor, results grid, or results-text view.
 func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
+	if ev.Buttons() == tcell.ButtonNone {
+		p.dragZone.Release()
+		editorEv, groupEv, splitterEv := ev, ev, ev
+		if p.resultsShown && p.tabs.OverlayActive() {
+			editorEv, splitterEv = core.ReleaseNowhere(ev), core.ReleaseNowhere(ev)
+		} else if p.editor.OverlayActive() {
+			groupEv, splitterEv = core.ReleaseNowhere(ev), core.ReleaseNowhere(ev)
+		}
+		if !p.resultsShown {
+			groupEv = core.ReleaseNowhere(ev)
+		}
+		handled := p.splitter.HandleMouse(splitterEv)
+		if handled {
+			p.layoutChildren()
+		}
+		handled = p.editor.HandleMouse(editorEv) || handled
+		return p.tabs.HandleMouseWithFresh(groupEv, false) || handled
+	}
+	_, held := p.dragZone.Owner()
 	// Same reasoning as the OverlayActive check at the top of HandleKey: the
 	// popup/menu can overlap the editor's rect, so it must get every mouse event
 	// (including the drag-release after a click-drag selection inside it) before
 	// position-based routing hands the click to the editor.
-	if !p.onMessagesTab() && !p.textTabActive() && !p.planTabActive() && p.results.OverlayActive() {
+	if p.resultsShown && p.tabs.OverlayActive() {
+		p.dragZone.Arm(ev, qZoneResults)
 		p.setResultsFocused(true)
-		return p.results.HandleMouse(ev)
-	}
-	// Same rule for the execution plan's Operator Summary grid. PlanView's own
-	// HandleMouse lets releases through to its inner branches, so the forwarding
-	// below still clears any latch this doesn't reach.
-	if p.planTabActive() && p.planView.OverlayActive() {
-		p.setResultsFocused(true)
-		return p.planView.HandleMouse(ev)
+		return p.tabs.HandleMouseWithFresh(ev, !held)
 	}
 	// Same reasoning, for the SQL editor's own completion popup.
 	if p.editor.OverlayActive() {
 		return p.editor.HandleMouse(ev)
 	}
 	mx, my := ev.Position()
-	// Always forward release events, regardless of position, to the splitter, query
-	// editor, messages view, results-text view, execution plan view and results grid,
-	// so an in-progress splitter drag, text-selection drag or cell-block selection
-	// drag ends cleanly even if the cursor has left this panel's column (or the
-	// widget that started the drag). Without forwarding to results too, its
-	// drag-tracking flag never resets, and every click after the first in the grid's
-	// lifetime is mistaken for a continued drag from that first click's anchor.
-	if ev.Buttons() == tcell.ButtonNone {
-		handled := false
-		if p.splitter.HandleMouse(ev) {
-			p.layoutChildren()
-			handled = true
-		}
-		if p.editor.HandleMouse(ev) {
-			handled = true
-		}
-		if p.messages.HandleMouse(ev) {
-			handled = true
-		}
-		if p.resultsText.HandleMouse(ev) {
-			handled = true
-		}
-		if p.results.HandleMouse(ev) {
-			handled = true
-		}
-		if p.planView != nil {
-			planEv := ev
-			if !p.resultsShown || !p.planTabActive() {
-				planEv = core.ReleaseNowhere(ev)
-			}
-			if p.planView.HandleMouse(planEv) {
-				handled = true
-			}
-		}
-		p.dragZone.Release()
-		return handled
-	}
 	// Everything from the press that armed dragZone through its release belongs to
 	// the sub-region that claimed it, wherever the pointer drifts (including out of
 	// the panel's columns), which is why this outranks the bounds check. See the
@@ -199,11 +162,6 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 		p.dragZone.Arm(ev, qZoneSplitter)
 		return true
 	}
-	if p.tabRect.H == 1 && my == p.tabRect.Y && ev.Buttons() == tcell.Button1 {
-		p.dragZone.Arm(ev, qZoneTabs)
-		p.tabBar().HandleMouse(ev)
-		return true
-	}
 	// A left- or right-click decides which sub-region owns keyboard focus from now on
 	// (resultsFocused), as ordinary click-to-focus, and is the only way focus moves
 	// into the results grid (Escape is the way out, see HandleKey).
@@ -214,12 +172,16 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 		p.wentToLine = false
-		if p.resultsShown && p.resultsHandleMouse(ev) {
+		if p.resultsShown && p.tabs.Bounds().Contains(mx, my) {
 			p.dragZone.Arm(ev, qZoneResults)
+			contentPress := p.tabs.Rects().Content.Contains(mx, my)
+			handled := p.tabs.HandleMouseWithFresh(ev, true)
 			// Except the double-click on an error in Messages that just sent the caret to
 			// its line: that hands focus to the editor, and this click must not take it back.
-			p.setResultsFocused(!p.wentToLine)
-			return true
+			if handled && contentPress {
+				p.setResultsFocused(!p.wentToLine)
+			}
+			return handled
 		}
 		p.dragZone.Arm(ev, qZoneUnclaimed)
 		return false
@@ -227,28 +189,11 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	if p.editor.HandleMouse(ev) {
 		return true
 	}
-	return p.resultsShown && p.resultsHandleMouse(ev)
-}
-
-// resultsHandleMouse dispatches to whichever of the four widgets sharing the
-// results rect is shown (layoutChildren).
-func (p *QueryPanel) resultsHandleMouse(ev *tcell.EventMouse) bool {
-	switch {
-	case p.onMessagesTab():
-		return p.messages.HandleMouse(ev)
-	case p.planTabActive():
-		return p.planView.HandleMouse(ev)
-	case p.textTabActive():
-		return p.resultsText.HandleMouse(ev)
-	default:
-		return p.results.HandleMouse(ev)
-	}
+	return p.resultsShown && p.tabs.HandleMouseWithFresh(ev, true)
 }
 
 // routeDrag delivers a held-Button1 event to the sub-region that armed the
-// gesture. qZoneTabs and qZoneUnclaimed swallow it: the tab switch already
-// happened on the press, and the point is only that no other sub-region sees the
-// repeats.
+// gesture. The TabGroup owns capture within the lower results region.
 func (p *QueryPanel) routeDrag(ev *tcell.EventMouse, zone queryDragZone) {
 	switch zone {
 	case qZoneSplitter:
@@ -258,6 +203,6 @@ func (p *QueryPanel) routeDrag(ev *tcell.EventMouse, zone queryDragZone) {
 	case qZoneEditor:
 		p.editor.HandleMouse(ev)
 	case qZoneResults:
-		p.resultsHandleMouse(ev)
+		p.tabs.HandleMouseWithFresh(ev, false)
 	}
 }

@@ -117,9 +117,8 @@ type QueryPanel struct {
 	// reads this, not resultsMode, which the Query menu can change mid-run.
 	runMode ResultsMode
 
-	result    *query.Result // last execution's result; nil until first run
-	activeTab int           // 0..len(result.Sets)-1 = result grids; len(result.Sets) = Messages
-	tabRect   core.Rect     // results tab bar row; zero rect while hidden
+	result *query.Result // last execution's result; nil until first run
+	tabs   *controls.TabGroup
 
 	// sorts is the column order picked for each grid tab of result, with a header
 	// click or the cell menu (query_panel_sort.go).
@@ -149,11 +148,6 @@ type QueryPanel struct {
 	// see formatActiveDocument.
 	formatRun latest
 	formatJob *formatJob
-
-	// statusRect is the results area's bottom row, where drawResultsStatus paints the
-	// execution status for every tab the DataGrid isn't drawing (the grid renders the
-	// same line inside its own rect). Zero when the area is too short to spare a row.
-	statusRect core.Rect
 
 	// execStart marks when the in-flight execution began, read by
 	// updateResultsStatus for the live elapsed timer, which the execDone ticker wakes
@@ -243,7 +237,6 @@ type queryDragZone int
 
 const (
 	qZoneSplitter queryDragZone = iota
-	qZoneTabs
 	qZoneEditor
 	qZoneResults
 	// qZoneUnclaimed is a press no sub-region wanted. It still owns the gesture, so
@@ -291,6 +284,15 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// offers them Copy and Select All (showClipboardMenu).
 	p.messages.OnRightClick = func(x, y int) { app.showClipboardMenu(p.messages, x, y) }
 	p.resultsText.OnRightClick = func(x, y int) { app.showClipboardMenu(p.resultsText, x, y) }
+	p.tabs = controls.NewTabGroupWithPages([]controls.TabPage{{HideFooter: true}}, func(int) {
+		p.renderActiveTab()
+	})
+	p.tabs.Layout = controls.TabGroupLayout{FooterRows: 1, MinHeight: 2, Hidden: true}
+	p.tabs.Navigation = controls.TabNavigation{ConsumeBoundary: true}
+	p.tabs.ActiveSummary = false
+	p.tabs.ContentFocusOnly = true
+	p.tabs.SetSharedContent(results)
+	results.OnSourceChanging = func() { p.tabs.CancelPageInput(p.tabs.ActiveIndex()) }
 	// An XML or JSON cell goes to its own query tab with matching highlighting
 	// instead of the grid's 60-column popup; anything else falls through to the
 	// popup. The declared column type comes from the active result set, since a
@@ -404,7 +406,7 @@ func (p *QueryPanel) SetResultsMode(m ResultsMode) {
 		ResultsModeText: "Results To Text",
 		ResultsModeFile: "Results To File",
 	}[m]
-	p.renderActiveTab()
+	p.bindResultTabs(p.tabs.ActiveIndex())
 	p.app.setStatus(label + " selected for " + p.title)
 }
 
@@ -419,34 +421,13 @@ func (p *QueryPanel) SetBounds(x, y, w, h int) {
 func (p *QueryPanel) layoutChildren() {
 	if !p.resultsShown {
 		p.editor.SetBounds(p.rect.X, p.rect.Y+1, p.rect.W, p.rect.H-1)
-		p.tabRect, p.statusRect = core.Rect{}, core.Rect{}
+		p.tabs.SetBounds(0, 0, 0, 0)
 		return
 	}
 	top := p.splitter.FirstRect()
 	bottom := p.splitter.SecondRect()
 	p.editor.SetBounds(top.X, top.Y, top.W, top.H)
-	// Once a result or plan exists, the first row of the results area is its tab bar.
-	// results, messages, resultsText and planView share the rect below it; only one
-	// is drawn or routed to at a time.
-	var content core.Rect
-	p.tabRect, content = resultsPaneLayout(bottom, p.result != nil || p.planView != nil)
-	respY, respH := content.Y, content.H
-	// DataGrid draws its own status bar on the last row of its rect; the other three
-	// don't, so they get one row less and drawResultsStatus paints the same line into
-	// the gap. Sized here rather than per tab, so switching tabs needs no relayout.
-	// Below two rows nothing is left to give up.
-	p.statusRect = core.Rect{}
-	otherH := respH
-	if respH > 1 {
-		otherH = respH - 1
-		p.statusRect = core.Rect{X: bottom.X, Y: respY + respH - 1, W: bottom.W, H: 1}
-	}
-	p.results.SetBounds(bottom.X, respY, bottom.W, respH)
-	p.messages.SetBounds(bottom.X, respY, bottom.W, otherH)
-	p.resultsText.SetBounds(bottom.X, respY, bottom.W, otherH)
-	if p.planView != nil {
-		p.planView.SetBounds(bottom.X, respY, bottom.W, otherH)
-	}
+	p.tabs.SetBounds(bottom.X, bottom.Y, bottom.W, bottom.H)
 }
 
 // showResultsPane lays out the results area below the editor; see resultsShown.
@@ -474,27 +455,23 @@ func (p *QueryPanel) editorHasFocus() bool  { return p.active && !p.resultsFocus
 func (p *QueryPanel) resultsHasFocus() bool { return p.active && p.resultsFocused }
 
 // syncFocusVisuals applies editorHasFocus/resultsHasFocus to the editor's cursor,
-// the results grid's selection highlight and the Messages editor's cursor. Called
+// the active results child's highlight/cursor. Called
 // whenever p.active or p.resultsFocused changes, so at most one sub-region shows
 // as focused.
 func (p *QueryPanel) syncFocusVisuals() {
 	p.editor.Focus(p.editorHasFocus())
-	p.results.Focus(p.resultsHasFocus())
-	p.messages.Focus(p.resultsHasFocus())
-	if p.planView != nil {
-		p.planView.SetActive(p.resultsHasFocus() && p.planTabActive())
-	}
+	p.tabs.Focus(p.resultsHasFocus())
 }
 
 // activeResultSet returns the result set the active tab shows, or ok false when
 // the active tab isn't one (Messages, Execution Plan) or there is no result.
-// Every caller indexing result.Sets by activeTab goes through here:
-// setResult/setActiveTab keep the indices in step, but a mismatch would panic.
+// The group's selected index is the only selection authority.
 func (p *QueryPanel) activeResultSet() (query.ResultSet, bool) {
-	if p.result == nil || p.activeTab < 0 || p.activeTab >= len(p.result.Sets) {
+	index := p.tabs.ActiveIndex()
+	if p.result == nil || index < 0 || index >= len(p.result.Sets) {
 		return query.ResultSet{}, false
 	}
-	return p.result.Sets[p.activeTab], true
+	return p.result.Sets[index], true
 }
 
 // columnType returns the declared SQL Server type of the active result set's

@@ -29,32 +29,14 @@ func (p *QueryPanel) DrawContent(s tcell.Screen) {
 	}
 	p.splitter.Focus(p.resultsHasFocus())
 	p.splitter.Draw(s)
-	p.drawTabBar(s)
 	p.updateResultsStatus()
-	switch {
-	case p.onMessagesTab():
-		p.messages.Draw(s)
-		p.drawResultsStatus(s)
-	case p.planTabActive():
-		p.planView.Draw(s)
-		p.drawResultsStatus(s)
-	case p.textTabActive():
-		p.resultsText.Draw(s)
-		p.drawResultsStatus(s)
-	default:
-		p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
-		p.results.Draw(s)
-	}
+	p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
+	p.tabs.DrawContent(s)
 }
 
 func (p *QueryPanel) DrawOverlay(s tcell.Screen) {
 	if p.resultsShown {
-		switch {
-		case p.planTabActive():
-			p.planView.DrawOverlay(s)
-		case !p.onMessagesTab() && !p.textTabActive():
-			p.results.DrawOverlay(s)
-		}
+		p.tabs.DrawOverlay(s)
 	}
 	// Drawn last, after the results grid's own overlay; see the "overlays drawn last"
 	// rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
@@ -116,9 +98,12 @@ func (p *QueryPanel) notConnectedMessage() string {
 // updateResultsStatus pushes the current status line into the results grid,
 // recomputed on every Draw so it tracks row/column navigation and, while a query
 // is executing, ticks live off execStart (the launch ticker repaints). The other
-// three tabs get the same line from drawResultsStatus.
+// three tabs get the same line through TabGroup's footer.
 func (p *QueryPanel) updateResultsStatus() {
-	p.results.SetStatus(p.resultsStatusText())
+	text := p.resultsStatusText()
+	p.results.SetStatus(text)
+	p.tabs.FooterText = text
+	p.tabs.FooterStyle = p.resultsStatusStyle()
 }
 
 // resultsStatusStyle is the status line's style: the usual one, or a bold alert
@@ -154,21 +139,6 @@ func (p *QueryPanel) truncatedNotice() string {
 		return ""
 	}
 	return fmt.Sprintf("MORE ROWS NOT FETCHED - MAX FETCH ROWS IS %d", cut)
-}
-
-// drawResultsStatus paints the status line for a tab the results grid isn't
-// drawing (Messages, Results To Text, Execution Plan). The line lives on the
-// DataGrid, which isn't on screen for any of them, so without this elapsed time,
-// row counts and the live "Executing..." counter all vanished when the tab
-// changed.
-func (p *QueryPanel) drawResultsStatus(s tcell.Screen) {
-	if p.statusRect.H != 1 {
-		return
-	}
-	style := p.resultsStatusStyle()
-	core.FillRect(s, p.statusRect, ' ', style)
-	core.DrawTextRight(s, p.statusRect.X+1, p.statusRect.Y, p.statusRect.W-2,
-		style, p.resultsStatusText())
 }
 
 // resultsStatusText builds the results area's status line for the active tab,
