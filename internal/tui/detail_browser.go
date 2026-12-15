@@ -26,6 +26,7 @@ type DetailBrowser struct {
 	embedded      bool
 	objectPane    *objectDetailPane
 	principalPane *principalDetailPane
+	hostedTabs    *controls.TabGroup
 	settingRows   bool
 	onRowsChanged func()
 
@@ -168,6 +169,12 @@ func NewDetailBrowser(title string) *DetailBrowser {
 
 // Title returns the fixed tab label (Panel interface).
 func (db *DetailBrowser) Title() string { return db.tabTitle }
+
+func (db *DetailBrowser) Bounds() core.Rect { return db.rect }
+
+func (db *DetailBrowser) Focus(v bool) { db.SetActive(v) }
+
+func (db *DetailBrowser) Focused() bool { return db.active }
 
 // SetBounds positions the panel; embedded browsers omit the title bar.
 func (db *DetailBrowser) SetBounds(x, y, w, h int) {
@@ -712,7 +719,9 @@ func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
 	}
 	if db.objectPane != nil {
 		p := db.objectPane
-		if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
+		if p.tabs != nil {
+			p.tabs.DrawOverlay(s)
+		} else if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
 			p.child.grid.DrawOverlay(s)
 		} else if !p.definitionOnly() {
 			p.child.DrawOverlay(s)

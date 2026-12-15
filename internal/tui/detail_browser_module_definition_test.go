@@ -58,6 +58,10 @@ func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
 			browser.ShowNodeDetails(a, node)
 			pane := browser.objectPane
 			drainUntil(t, a, func() bool { return browser.run.Idle() && pane.child.run.Idle() }, "function parameters")
+			if pane.tabs == nil || pane.tabs.ActiveContent() != pane.child ||
+				pane.child.Bounds() != pane.tabs.Rects().Content {
+				t.Fatal("function tabs did not host the actual shared child")
+			}
 			if strings.Join(pane.config.tabs, "|") != "Parameters|Used by" ||
 				pane.definition.Text() != body || pane.detailTabsRect().H != 1 ||
 				pane.child.grid.Bounds().H == 0 || browser.grid.Bounds().W != 0 ||
@@ -65,6 +69,12 @@ func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
 				t.Fatal("external function did not show Parameters before Used by beneath the definition")
 			}
 			if state == "populated" {
+				browser.grid.SetData([]string{"Unused selector"}, [][]string{{"Used by"}, {"Parameters"}})
+				browser.grid.SetSelectedRow(1)
+				pane.selectFolder()
+				if pane.tabs.ActiveIndex() != 0 || pane.child.currentNode.data.Type != NodeFunctionParameters {
+					t.Fatal("hidden selector still controlled the function's active page")
+				}
 				if a.enterDetailRow(pane.child, 0) || a.explorer.drill != nil ||
 					len(pane.child.selectedRowObjects()) != 0 {
 					t.Fatal("parameter metadata exposed object navigation or writes")
@@ -138,7 +148,7 @@ func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
 				browser.SetBounds(3, 3, 12, 25)
 				buffer := core.NewBuffer(120, 40)
 				browser.Draw(buffer)
-				if !strings.HasPrefix(pane.detailTabBar().Labels[0], "1/2") {
+				if !strings.HasPrefix(pane.tabs.BarView().Labels[0], "1/2") {
 					t.Fatal("narrow Parameters tab lost its ordinal fallback")
 				}
 				browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
@@ -198,6 +208,50 @@ func TestFabricFunctionDetailsDropsQueuedParametersAfterSwitch(t *testing.T) {
 				(q.Database != idxDatabase || len(q.Args) < 2 || q.Args[0] != idxSchema) {
 				t.Fatalf("parameter read lost selected database/schema: %v", q)
 			}
+		}
+	})
+}
+
+func TestFabricFunctionTabsRejectQueuedParameterCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const query = "p.parameter_id > 0"
+		const body = "CREATE FUNCTION sales.Example AS EXTERNAL FUNCTION [example].[handler];"
+		sc, inst := newGConnFabric(t, true, moduleDetailsResponses(
+			dbByNameResp(idxDatabase, 5), moduleDefinitionResponse("[sales].[Example]", body),
+			fakeResponse{match: query, arg: "Example", cols: 16,
+				rows: [][]driver.Value{{"@input", int64(1), "int", int64(4), int64(10), int64(0),
+					false, false, "sys", false, "", "", false, int64(0), "", false}}},
+		)...)
+		a := newTestApp()
+		browser := a.newDetailBrowser()
+		defer browser.Close()
+		browser.SetBounds(0, 0, 110, 35)
+		browser.SetActive(true)
+		browser.ShowNodeDetails(a, &explorerNode{data: nodeData{Type: NodeFunction, FuncType: "XF",
+			DBName: idxDatabase, Schema: idxSchema, Name: "Example", conn: sc}})
+		synctest.Wait()
+		a.drainPending()
+		synctest.Wait()
+		pane := browser.objectPane
+		child := pane.child
+		parameters := child.currentNode
+		if len(inst.Reads(query)) != 1 || child.run.Idle() ||
+			child.base.cols != nil || a.wake.Pending() == 0 {
+			t.Fatal("Parameters completion was not queued before switching the shared child")
+		}
+		pane.definition.SelectAll()
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+		drainUntil(t, a, child.run.Idle, "shared child Used by")
+		if pane.tabs.ActiveIndex() != 1 || pane.tabs.ActiveContent() != child ||
+			child.currentNode.data.Type != NodeUsedBy || len(child.base.rows) != 0 ||
+			child.cache[parameters] != nil || pane.definition.SelectedText() != body {
+			t.Fatal("queued Parameters completion reached Used by, its cache or the definition selection")
+		}
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+		drainUntil(t, a, child.run.Idle, "retried Parameters")
+		if pane.tabs.ActiveContent() != child || child.currentNode != parameters ||
+			len(inst.Reads(query)) != 2 || len(child.base.rows) != 1 || child.base.rows[0][0] != "@input" {
+			t.Fatal("returning to Parameters replaced the child or failed to retry the cancelled load")
 		}
 	})
 }
@@ -275,6 +329,65 @@ func TestFabricFunctionDetailsReturnTypeInHeading(t *testing.T) {
 	}
 }
 
+func TestFabricFunctionTabsRowReplacementRetiresHeldPress(t *testing.T) {
+	for _, overlay := range []bool{false, true} {
+		t.Run(map[bool]string{false: "grid", true: "overlay"}[overlay], func(t *testing.T) {
+			const query = "p.parameter_id > 0"
+			sc, inst := newGConnFabric(t, true, moduleDetailsResponses(
+				dbByNameResp(idxDatabase, 5), moduleDefinitionResponse("[sales].[Example]", "SELECT 1;"),
+				fakeResponse{match: query, arg: "Example", cols: 16,
+					rows: [][]driver.Value{
+						{"@first", int64(1), "int", int64(4), int64(10), int64(0),
+							false, false, "sys", false, "", "", false, int64(0), "", false},
+						{"@second", int64(2), "int", int64(4), int64(10), int64(0),
+							false, false, "sys", false, "", "", false, int64(0), "", false},
+					}},
+			)...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.SetBounds(0, 0, 110, 35)
+			browser.SetActive(true)
+			browser.ShowNodeDetails(a, &explorerNode{data: nodeData{Type: NodeFunction, FuncType: "XF",
+				DBName: idxDatabase, Schema: idxSchema, Name: "Example", conn: sc}})
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "Parameters before row replacement")
+			pane := browser.objectPane
+			child := pane.child
+			r := child.grid.Bounds()
+			if overlay {
+				child.grid.ShowText("Parameter", "old parameter value")
+				browser.Draw(core.NewBuffer(120, 40))
+			}
+			browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2, tcell.Button1, 0))
+			if !pane.tabs.MouseCaptured() || child.grid.SelectedRow() != 0 {
+				t.Fatal("initial Parameters press did not select and capture the first row")
+			}
+			child.showRows(child.base.cols, [][]string{
+				{"@replacement", "int", "No", "No"}, {"@another", "int", "No", "No"},
+			}, nil)
+			before := child.grid.SelectedRow()
+			browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, 0))
+			if !pane.tabs.MouseCaptured() || child.grid.SelectedRow() != before ||
+				child.grid.Row(0)[0] != "@replacement" {
+				t.Fatalf("row replacement replayed held input: captured=%v row=%d want=%d first=%q",
+					pane.tabs.MouseCaptured(), child.grid.SelectedRow(), before, child.grid.Row(0)[0])
+			}
+			browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if pane.tabs.MouseCaptured() || child.OverlayActive() {
+				t.Fatal("physical release or row replacement retained the old capture or overlay")
+			}
+			browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, 0))
+			browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			if child.grid.SelectedRow() != 1 || len(inst.Reads(query)) != 1 ||
+				pane.tabs.ActiveIndex() != 0 || pane.tabs.ActiveContent() != child {
+				t.Fatal("a fresh press did not resume on the same Parameters page without reloading")
+			}
+		})
+	}
+}
+
 func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 	previous := *theme.Active()
 	defer theme.SetPalette(previous)
@@ -320,6 +433,10 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 						return browser.run.Idle() && browser.objectPane.child.run.Idle()
 					}, "module lower tabs")
 					p := browser.objectPane
+					if p.tabs == nil || p.tabs.ActiveContent() != p.child ||
+						p.child.Bounds() != p.tabs.Rects().Content || browser.grid.SelectedRow() != -1 {
+						t.Fatal("module still used selector-grid presentation instead of a hosted child")
+					}
 					wantTabs := "Used by"
 					if typ == NodeView {
 						wantTabs = "Columns|Used by"
@@ -361,7 +478,7 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 					wantIndex := len(p.config.tabs) - 1
 					x := -1
 					for col := tab.X; col < tab.Right(); col++ {
-						if p.detailTabBar().TabAt(col, tab.Y) == wantIndex {
+						if p.tabs.BarView().TabAt(col, tab.Y) == wantIndex {
 							x = col
 							break
 						}
@@ -389,6 +506,13 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 					a.handleEvent(tcell.NewEventKey(tcell.KeyTab, "", 0))
 					if !p.child.grid.Focused() {
 						t.Fatal("Tab did not move from source into lower results")
+					}
+					for _, clickX := range []int{x, tab.Right() - 1} {
+						a.handleEvent(tcell.NewEventMouse(clickX, tab.Y, tcell.Button1, 0))
+						a.handleEvent(tcell.NewEventMouse(clickX, tab.Y, tcell.ButtonNone, 0))
+						if !p.child.grid.Focused() || !p.tabs.ContentFocused() || len(inst.Reads(query)) != 1 {
+							t.Fatal("active-tab or blank-strip click lost lower content focus or reloaded its data")
+						}
 					}
 					p.child.grid.SetColumnWidth(0, 37)
 					a.handleEvent(tcell.NewEventKey(tcell.KeyF5, "", 0))
@@ -428,7 +552,7 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 						browser.SetBounds(3, 3, 12, 25)
 						buffer.Clear()
 						browser.Draw(buffer)
-						bar := p.detailTabBar()
+						bar := p.tabs.BarView()
 						if len(bar.Labels) != 1 || !strings.HasPrefix(bar.Labels[0], "2/2") {
 							t.Fatal("narrow lower tabs did not show the active tab ordinal")
 						}
@@ -452,7 +576,7 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 							t.Fatal("narrow tab switch lost cached Used by")
 						}
 					}
-					p.selectDetailTab(0)
+					p.tabs.SetActiveIndex(0)
 					drainUntil(t, a, p.child.run.Idle, "first module tab before shrinking")
 					p.split.SetRatio(0.5)
 					browser.SetBounds(3, 3, 100, 5)
@@ -469,7 +593,7 @@ func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
 					p.definition.SetText(longSource)
 					browser.HandleKey(ev)
 					gotRow, gotCol := p.definition.CursorPos()
-					if gotRow != wantRow || gotCol != wantCol || browser.grid.SelectedRow() != 0 {
+					if gotRow != wantRow || gotCol != wantCol || p.tabs.ActiveIndex() != 0 {
 						t.Fatal("size-hidden tab strip swallowed source paging or switched invisible tabs")
 					}
 					browser.SetBounds(3, 3, 100, 30)
@@ -526,7 +650,7 @@ func TestViewDetailsWidthHiddenTabsKeepSourcePaging(t *testing.T) {
 		a.handleEvent(ev)
 		drainUntil(t, a, p.child.run.Idle, "narrow source paging")
 		gotRow, gotCol := p.definition.CursorPos()
-		if gotRow != wantRow || gotCol != wantCol || browser.grid.SelectedRow() != 0 ||
+		if gotRow != wantRow || gotCol != wantCol || p.tabs.ActiveIndex() != 0 ||
 			p.child.currentNode.data.Type != NodeViewColumns || len(inst.Reads("sys.dm_sql_referencing_entities")) != 0 {
 			t.Fatalf("width %d: invisible tabs swallowed paging or fetched Used by: cursor %d,%d, want %d,%d",
 				width, gotRow, gotCol, wantRow, wantCol)
@@ -537,7 +661,7 @@ func TestViewDetailsWidthHiddenTabsKeepSourcePaging(t *testing.T) {
 	}
 	screen.SetSize(30, 25)
 	a.handleEvent(tcell.NewEventResize(30, 25))
-	if browser.bodyRect().W != 4 || p.detailTabsRect().H != 1 || len(p.detailTabBar().Segments()) != 1 {
+	if browser.bodyRect().W != 4 || p.detailTabsRect().H != 1 || len(p.tabs.BarView().Segments()) != 1 {
 		t.Fatal("first drawable width did not restore the lower tab strip")
 	}
 	a.handleEvent(ev)

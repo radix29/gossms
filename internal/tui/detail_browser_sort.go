@@ -110,6 +110,9 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	db.reload = nil
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
 	db.setRowObjects(rows, objs)
+	if db.objectPane != nil && db.objectPane.tabs != nil {
+		return
+	}
 	node := db.currentNode
 	db.grid.SetView(controls.GridData{
 		Columns: cols, Rows: detailRowSource{SliceRowSource: rows, cols: cols, objs: objs,
@@ -171,6 +174,9 @@ func (db *DetailBrowser) clearRows() {
 // they are replaced or reordered: it bumps rowRevision, discards a held press,
 // and closes the grid's overlay.
 func (db *DetailBrowser) dismissRowMenu() {
+	if db.hostedTabs != nil {
+		db.hostedTabs.CancelPageInput(db.hostedTabs.ActiveIndex())
+	}
 	db.rowRevision++
 	if _, held := db.dragZone.Owner(); held {
 		db.discardMouseGesture = true
