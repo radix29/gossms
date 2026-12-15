@@ -259,6 +259,31 @@ func (p *QueryPanel) memberCandidates(inv, sysInv *completionInventory, rels []r
 	return p.databaseSchemaItems(other, sysInv, prefix), false
 }
 
+func (p *QueryPanel) scalarFunctionCandidates(inv *completionInventory, qualifier, prefix string, buf []rune, cursor int) []editor.CompletionItem {
+	var items []editor.CompletionItem
+	pl := strings.ToLower(prefix)
+	for _, f := range inv.scalarFunctions {
+		if qualifier != "" && !inv.sameName(f.Schema, qualifier) {
+			continue
+		}
+		ok, partial := nameMatch(f.Name, pl)
+		if !ok {
+			continue
+		}
+		// Qualified templates must not inherit a built-in's argument rules.
+		schemaPrefix := gosmo.QuoteNameIfNeeded(f.Schema) + "."
+		name := schemaPrefix + gosmo.QuoteNameIfNeeded(f.Name)
+		item := completionCallItem(buf, cursor, name, "function", false)
+		if qualifier != "" {
+			item.Text = strings.TrimPrefix(item.Text, schemaPrefix)
+		}
+		item.Label, item.Partial = f.Schema+"."+f.Name, partial
+		item.Icon = p.tableIcon(gosmo.CatalogFunction)
+		items = append(items, item)
+	}
+	return items
+}
+
 func (p *QueryPanel) bindingItems(bindings []sqlparse.Binding, prefix string) []editor.CompletionItem {
 	pl := strings.ToLower(prefix)
 	var items []editor.CompletionItem

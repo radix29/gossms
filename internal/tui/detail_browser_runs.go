@@ -399,6 +399,8 @@ var detailLoaders = map[NodeType]detailLoader{
 	NodeUsers:             usersFolderDetail,
 	NodeSchemas:           schemasFolderDetail,
 
+	NodeFunctionParameters: nodeDetail(functionParametersRows),
+
 	NodePartitionFunction:   nodeDetail(storageSecurityDetail),
 	NodePartitionScheme:     nodeDetail(storageSecurityDetail),
 	NodeSecurityPolicy:      nodeDetail(storageSecurityDetail),

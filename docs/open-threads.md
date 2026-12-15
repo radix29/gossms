@@ -190,6 +190,21 @@ cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
+## IntelliSense: scalar UDFs in routine bodies (deferred)
+
+Qualified UDF suggestions inside a procedure's SELECT/SET and scalar-function
+RETURN expressions remain incomplete. The routine-signature path can mistake
+scalar builtin names such as CHAR for data-type suggestions; RETURN also uses
+a keyword-only scalar list that does not merge catalog UDFs.
+
+Extending these paths failed existing RETURN builtin/template and qualified
+parameter/return-type regressions. The attempted runtime changes were reversed
+before release. Keep the existing rules; revisit with explicit routine-scope
+and type-position handling, not broader keyword-list heuristics.
+Fuzz seeds cover these bodies for crashes and replacement ranges, not correct
+UDF candidate presence. Common query/DML/function-argument contexts retain
+candidate assertions. No live routine-body acceptance is claimed.
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through

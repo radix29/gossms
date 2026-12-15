@@ -328,6 +328,7 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeSearchPropertyLists:         {kindFolder, "Search Property Lists", 0, 0},
 	NodeSearchPropertyList:          {kindLeaf, "Search Property List", '🗒', '≔'},
 	NodeViewColumns:                 {kindFolder, "Columns", 0, 0},
+	NodeFunctionParameters:          {kindFolder, "Parameters", 0, 0},
 	NodeViewColumn:                  {kindLeaf, "View Column", '🏷', '◆'},
 	NodeSchemaGroup:                 {kindFolder, "Schema Group", 0, 0},
 	NodeLoading:                     {kindPlaceholder, "Loading", '⏳', '…'},

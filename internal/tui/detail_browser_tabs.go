@@ -16,6 +16,8 @@ func moduleDetailsFolders(ctx context.Context, sc *dbconn.ServerConn, node *expl
 	var children []*explorerNode
 	if node.data.Type == NodeView {
 		children = append(children, l.node("Columns", NodeViewColumns, node.data.Schema, node.data.Name, node.data.DBName))
+	} else if hasFunctionParametersDetails(sc, node) {
+		children = append(children, l.node("Parameters", NodeFunctionParameters, node.data.Schema, node.data.Name, node.data.DBName))
 	}
 	children = append(children, usedByFolder(l, node))
 	var rows [][]string

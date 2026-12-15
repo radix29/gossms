@@ -55,7 +55,8 @@ func (a *App) detailParent(db *DetailBrowser) *explorerNode {
 func (a *App) enterDetailRow(db *DetailBrowser, row int) bool {
 	node := db.currentNode
 	if row < 0 || row >= len(db.base.rows) || node == nil || node.Retired() ||
-		!hasChildren(node.data.Type) || isSchemaDetailFolder(node) || !a.isConnected(resolveConn(node)) {
+		!hasChildren(node.data.Type) || node.data.Type == NodeFunctionParameters ||
+		isSchemaDetailFolder(node) || !a.isConnected(resolveConn(node)) {
 		return false
 	}
 	target := node

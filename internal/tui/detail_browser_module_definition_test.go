@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"strings"
@@ -14,10 +15,264 @@ import (
 
 func moduleDetailsResponses(responses ...fakeResponse) []fakeResponse {
 	return append(responses,
+		fakeResponse{match: "p.parameter_id = 0", cols: 16},
 		fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5},
 		fakeResponse{match: "sys.sql_expression_dependencies sed", cols: 5},
 		fakeResponse{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)", arg: "VIEW DEFINITION",
 			cols: 1, rows: [][]driver.Value{{true}}})
+}
+
+func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
+	const body = "CREATE FUNCTION sales.Example(@input nvarchar(16), @count int) RETURNS int AS EXTERNAL NAME [Example];"
+	const query = "p.parameter_id > 0"
+	for _, state := range []string{"populated", "empty", "failed", "server error"} {
+		t.Run(state, func(t *testing.T) {
+			parameters := fakeResponse{match: query, arg: "Example", db: idxDatabase, cols: 16,
+				rows: [][]driver.Value{
+					{"@input", int64(1), "nvarchar", int64(32), int64(0), int64(0), false, false,
+						"sys", false, "", "", false, int64(0), "", false},
+					{"@count", int64(2), "int", int64(4), int64(10), int64(0), true, true,
+						"sys", false, "", "", false, int64(0), "", false},
+				}}
+			if state == "empty" {
+				parameters.rows = nil
+			} else if state == "failed" {
+				parameters.err = context.DeadlineExceeded
+			} else if state == "server error" {
+				parameters.err = errors.New("parameter metadata denied")
+			}
+			sc, inst := newGConnFabric(t, true, moduleDetailsResponses(
+				dbByNameResp(idxDatabase, 5), moduleDefinitionResponse("[sales].[Example]", body),
+				parameters,
+			)...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			t.Cleanup(browser.Close)
+			browser.SetBounds(3, 3, 110, 35)
+			browser.SetActive(true)
+			node := &explorerNode{label: "Example", data: nodeData{
+				Type: NodeFunction, FuncType: "XF", DBName: idxDatabase, Schema: idxSchema, Name: "Example", conn: sc,
+			}}
+			root := a.explorer.AddRoot("test", sc)
+			a.explorer.SetChildren(root, []*explorerNode{node})
+			browser.ShowNodeDetails(a, node)
+			pane := browser.objectPane
+			drainUntil(t, a, func() bool { return browser.run.Idle() && pane.child.run.Idle() }, "function parameters")
+			if strings.Join(pane.config.tabs, "|") != "Parameters|Used by" ||
+				pane.definition.Text() != body || pane.detailTabsRect().H != 1 ||
+				pane.child.grid.Bounds().H == 0 || browser.grid.Bounds().W != 0 ||
+				nodeTypeName(pane.child.currentNode.data.Type) != "Parameters" {
+				t.Fatal("external function did not show Parameters before Used by beneath the definition")
+			}
+			if state == "populated" {
+				if a.enterDetailRow(pane.child, 0) || a.explorer.drill != nil ||
+					len(pane.child.selectedRowObjects()) != 0 {
+					t.Fatal("parameter metadata exposed object navigation or writes")
+				}
+				shown := 0
+				pane.child.grid.OnShowValue = func(_ int, column, value string) bool {
+					shown++
+					if column != "Name" || value != "@input" {
+						t.Fatalf("parameter Show Value = (%q, %q)", column, value)
+					}
+					return false
+				}
+				pane.child.grid.OnRowDoubleClick(0)
+				if shown != 1 || a.explorer.drill != nil || !pane.child.grid.OverlayActive() {
+					t.Fatal("parameter double-click swallowed Show Value")
+				}
+				pane.child.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				if pane.child.grid.OverlayActive() {
+					t.Fatal("parameter Show Value did not close on Escape")
+				}
+				want := [][]string{{"@input", "nvarchar(16)", "No", "No"}, {"@count", "int", "Yes", "Yes"}}
+				if len(pane.child.base.rows) != len(want) {
+					t.Fatalf("parameter rows = %v", pane.child.base.rows)
+				}
+				for i, row := range want {
+					if strings.Join(pane.child.base.rows[i], "|") != strings.Join(row, "|") {
+						t.Fatalf("parameter row %d = %v, want %v", i, pane.child.base.rows[i], row)
+					}
+				}
+			} else if state == "empty" && len(pane.child.base.rows) != 0 {
+				t.Fatalf("empty parameters = %v", pane.child.base.rows)
+			} else if state == "failed" && (pane.child.grid.Status() != "Error" ||
+				pane.child.cache[pane.child.currentNode] != nil) {
+				t.Fatal("failed parameter load was hidden or cached")
+			} else if state == "server error" && (pane.child.grid.Status() != "Error" ||
+				pane.child.cache[pane.child.currentNode] == nil) {
+				t.Fatal("server parameter error was hidden or lost the existing cache policy")
+			}
+			reads := inst.Reads(query)
+			if len(reads) != 1 || !strings.Contains(reads[0], "p.parameter_id > 0") ||
+				!strings.Contains(reads[0], "ORDER  BY p.parameter_id") ||
+				!strings.Contains(reads[0], "OBJECT_ID(QUOTENAME(@p1) + N'.' + QUOTENAME(@p2))") {
+				t.Fatalf("parameter lookup lost function scope or declaration order: %v", reads)
+			}
+			pane.definition.SelectAll()
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			drainUntil(t, a, pane.child.run.Idle, "function Used by")
+			if pane.child.currentNode.data.Type != NodeUsedBy || pane.definition.SelectedText() != body ||
+				pane.detailTabsRect().H != 1 {
+				t.Fatal("empty Used by hid Parameters or changed source selection")
+			}
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			drainUntil(t, a, pane.child.run.Idle, "return to Parameters")
+			wantReads := 1
+			if state == "failed" {
+				wantReads = 2
+			}
+			if len(inst.Reads(query)) != wantReads {
+				t.Fatal("parameter tab cache/retry policy is incorrect")
+			}
+			if state == "populated" {
+				browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+				pane.child.grid.SetColumnWidth(0, 37)
+				browser.RefreshCurrent(a)
+				drainUntil(t, a, func() bool { return browser.run.Idle() && pane.child.run.Idle() }, "parameter refresh")
+				if len(inst.Reads(query)) != 2 || pane.child.grid.ColumnWidthOverrides()[0] != 37 ||
+					pane.definition.SelectedText() != body ||
+					nodeTypeName(pane.child.currentNode.data.Type) != "Parameters" {
+					t.Fatal("refresh lost Parameters state or did not reread the catalog")
+				}
+				browser.SetBounds(3, 3, 12, 25)
+				buffer := core.NewBuffer(120, 40)
+				browser.Draw(buffer)
+				if !strings.HasPrefix(pane.detailTabBar().Labels[0], "1/2") {
+					t.Fatal("narrow Parameters tab lost its ordinal fallback")
+				}
+				browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+				drainUntil(t, a, pane.child.run.Idle, "narrow function Used by")
+				if pane.child.currentNode.data.Type != NodeUsedBy {
+					t.Fatal("narrow tabs lost keyboard access to Used by")
+				}
+			}
+		})
+	}
+}
+
+func TestFabricFunctionDetailsDropsQueuedParametersAfterSwitch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const query = "p.parameter_id > 0"
+		const secondBody = "CREATE FUNCTION sales.Second AS EXTERNAL FUNCTION [example].[second];"
+		parameter := func(name, value string) fakeResponse {
+			return fakeResponse{match: query, arg: name, db: idxDatabase, cols: 16,
+				rows: [][]driver.Value{{value, int64(1), "int", int64(4), int64(10), int64(0),
+					false, false, "sys", false, "", "", false, int64(0), "", false}}}
+		}
+		sc, inst := newGConnFabric(t, true, moduleDetailsResponses(
+			dbByNameResp(idxDatabase, 5),
+			moduleDefinitionResponse("[sales].[First]", "SELECT 'obsolete';"),
+			moduleDefinitionResponse("[sales].[Second]", secondBody),
+			parameter("First", "obsolete"), parameter("Second", "current"),
+		)...)
+		a := newTestApp()
+		browser := a.newDetailBrowser()
+		defer browser.Close()
+		browser.SetBounds(0, 0, 110, 35)
+		node := func(name string) *explorerNode {
+			return &explorerNode{data: nodeData{Type: NodeFunction, FuncType: "XF",
+				DBName: idxDatabase, Schema: idxSchema, Name: name, conn: sc}}
+		}
+		browser.ShowNodeDetails(a, node("First"))
+		synctest.Wait()
+		a.drainPending()
+		synctest.Wait()
+		previous := browser.objectPane.child
+		folder := previous.currentNode
+		if len(inst.Reads(query)) != 1 || previous.run.Idle() ||
+			previous.base.cols != nil || a.wake.Pending() == 0 {
+			t.Fatal("obsolete Parameters result was not queued before switching owners")
+		}
+		browser.ShowNodeDetails(a, node("Second"))
+		drainUntil(t, a, func() bool {
+			p := browser.objectPane
+			return browser.run.Idle() && p.child.run.Idle() &&
+				len(p.child.base.rows) == 1 && p.definition.Text() == secondBody
+		}, "replacement function Parameters")
+		if browser.objectPane.child.base.rows[0][0] != "current" || previous.cache[folder] != nil {
+			t.Fatal("queued obsolete parameters leaked into the replacement or shared cache")
+		}
+		for _, q := range inst.Queries() {
+			if strings.Contains(q.Text, query) &&
+				(q.Database != idxDatabase || len(q.Args) < 2 || q.Args[0] != idxSchema) {
+				t.Fatalf("parameter read lost selected database/schema: %v", q)
+			}
+		}
+	})
+}
+
+func TestFabricFunctionDetailsReturnTypeInHeading(t *testing.T) {
+	const body = "CREATE FUNCTION sales.Example AS EXTERNAL FUNCTION [example].[handler];"
+	for _, state := range []string{"available", "empty", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			result := fakeResponse{match: "p.parameter_id = 0", arg: "Example", db: idxDatabase, cols: 16,
+				rows: [][]driver.Value{{"", int64(0), "decimal", int64(9), int64(18), int64(4),
+					false, false, "sys", false, "", "", false, int64(0), "", false}}}
+			if state == "empty" {
+				result.rows = nil
+			} else if state == "failed" {
+				result.err = context.DeadlineExceeded
+			}
+			responses := func() []fakeResponse {
+				return moduleDetailsResponses(dbByNameResp(idxDatabase, 5),
+					moduleDefinitionResponse("[sales].[Example]", body), result,
+					fakeResponse{match: "p.parameter_id > 0", cols: 16})
+			}
+			sc, inst := newGConnFabric(t, true, responses()...)
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.SetBounds(0, 0, 110, 35)
+			node := &explorerNode{label: "sales.Example", data: nodeData{
+				Type: NodeFunction, FuncType: "XF", DBName: idxDatabase, Schema: idxSchema, Name: "Example", conn: sc,
+			}}
+			show := func() {
+				browser.ShowNodeDetails(a, node)
+				drainUntil(t, a, func() bool {
+					return browser.run.Idle() && browser.objectPane.child.run.Idle()
+				}, "function return type")
+			}
+			show()
+			if browser.objectPane.definition.Text() != body {
+				t.Fatal("return metadata changed or hid the function definition")
+			}
+			if state != "available" {
+				if strings.Contains(browser.title, " RETURNING ") {
+					t.Fatal("unavailable return type appeared in the heading")
+				}
+				if state == "failed" && browser.cache[node] != nil {
+					t.Fatal("timed-out return type was cached")
+				}
+				return
+			}
+			check := func() {
+				if !strings.HasSuffix(browser.title, " — sales.Example RETURNING decimal(18,4)") {
+					t.Fatalf("function heading = %q", browser.title)
+				}
+			}
+			check()
+			browser.Retitle(a, node)
+			check()
+			browser.ShowNodeDetails(a, nil)
+			show()
+			check()
+			if len(inst.Reads("p.parameter_id = 0")) != 1 {
+				t.Fatal("cached heading refetched the return type")
+			}
+			browser.objectPane.definition.SelectAll()
+			result.rows = nil
+			inst.Rescript(responses())
+			browser.RefreshCurrent(a)
+			drainUntil(t, a, func() bool {
+				return browser.run.Idle() && browser.objectPane.child.run.Idle()
+			}, "refresh without a return type")
+			if strings.Contains(browser.title, " RETURNING ") ||
+				browser.objectPane.definition.SelectedText() != body {
+				t.Fatal("refresh retained an obsolete return type or lost source selection")
+			}
+		})
+	}
 }
 
 func TestModuleDetailsLowerTabsShareQueryLayoutAndEvents(t *testing.T) {
@@ -699,7 +954,6 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 		{name: "table function", data: nodeData{Type: NodeFunction, FuncType: "TF"}},
 		{name: "CLR scalar function", data: nodeData{Type: NodeFunction, FuncType: "FS"}},
 		{name: "CLR table function", data: nodeData{Type: NodeFunction, FuncType: "FT"}},
-		{name: "external function", data: nodeData{Type: NodeFunction, FuncType: "XF"}, fabric: true},
 		{name: "DML trigger", data: nodeData{Type: NodeTrigger}, predicate: "o.type IN ('TR','TA')"},
 		{name: "database trigger", data: nodeData{Type: NodeDatabaseTrigger}, query: "tr.parent_class = 0"},
 		{name: "server trigger", data: nodeData{Type: NodeServerTrigger}, query: "FROM   sys.server_triggers"},

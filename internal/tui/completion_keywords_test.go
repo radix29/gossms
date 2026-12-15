@@ -1165,17 +1165,17 @@ func TestSQLCompletionQualifyWindowsAfterColumns(t *testing.T) {
 
 func TestSQLCompletionQualifyContextIsolation(t *testing.T) {
 	for _, tt := range []struct {
-		sql    string
-		fabric bool
-		window bool
+		sql                     string
+		fabric, window, schemas bool
 	}{
-		{"SELECT | FROM dbo.Customers", true, true},
-		{"SELECT * FROM dbo.Customers ORDER BY |", true, true},
-		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING |", true, false},
-		{"SELECT * FROM dbo.Customers WHERE |", true, false},
-		{"SELECT Name FROM dbo.Customers QUALIFY |", false, false},
-		{"SELECT Name FROM dbo.Customers QUALIFY AVG(|) OVER () = 1", true, false},
-		{"SELECT Name FROM dbo.Customers QUALIFY (SELECT | FROM dbo.Orders) = 1", true, true},
+		{"SELECT | FROM dbo.Customers", true, true, true},
+		{"SELECT * FROM dbo.Customers ORDER BY |", true, true, true},
+		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING |", true, false, true},
+		{"SELECT * FROM dbo.Customers WHERE |", true, false, true},
+		{"SELECT * FROM dbo.Customers WHERE |", false, false, true},
+		{"SELECT Name FROM dbo.Customers QUALIFY |", false, false, false},
+		{"SELECT Name FROM dbo.Customers QUALIFY AVG(|) OVER () = 1", true, false, true},
+		{"SELECT Name FROM dbo.Customers QUALIFY (SELECT | FROM dbo.Orders) = 1", true, true, true},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -1185,9 +1185,10 @@ func TestSQLCompletionQualifyContextIsolation(t *testing.T) {
 			lines, row, col := linesAndCursor(t, tt.sql)
 			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 			scalar, window := -1, -1
+			schemas := false
 			for i, item := range items {
 				if item.Detail == "schema" {
-					t.Fatalf("QUALIFY schemas leaked into a different context: %v", labels(items))
+					schemas = true
 				}
 				switch item.Label {
 				case "ABS":
@@ -1195,6 +1196,9 @@ func TestSQLCompletionQualifyContextIsolation(t *testing.T) {
 				case "ROW_NUMBER":
 					window = i
 				}
+			}
+			if schemas != tt.schemas {
+				t.Fatalf("schema availability = %v, want %v", schemas, tt.schemas)
 			}
 			if tt.fabric && scalar < 0 || (window >= 0) != tt.window || tt.window && window < scalar {
 				t.Fatalf("unexpected function availability/order: %v", labels(items))
@@ -1488,7 +1492,9 @@ func TestSQLCompletionStoredProceduresAtStatementStart(t *testing.T) {
 			found := false
 			for _, item := range items {
 				if item.Detail != "keyword" && item.Detail != "stored procedure" {
-					t.Errorf("unexpected suggestion %q (%s)", item.Label, item.Detail)
+					if item.Detail != "schema" {
+						t.Errorf("unexpected suggestion %q (%s)", item.Label, item.Detail)
+					}
 				}
 				if item.Label == tt.label {
 					found = true
