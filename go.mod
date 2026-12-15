@@ -13,8 +13,8 @@ require (
 	github.com/radix29/gosmo v0.6.0
 	github.com/radix29/gotuipic v0.0.4
 	github.com/radix29/tuikit v0.2.1
-	golang.org/x/image v0.48.0
-	golang.org/x/term v0.48.0
+	golang.org/x/image v0.49.0
+	golang.org/x/term v0.49.0
 )
 
 require (
@@ -32,10 +32,10 @@ require (
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 replace github.com/radix29/gosmo => ../gosmo
