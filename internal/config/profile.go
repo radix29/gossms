@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,7 +218,12 @@ func LoadReadOnly() (*Config, error) {
 	}
 	cfg, err := decodeConfig(data)
 	cfg.readOnly = true
-	if err != nil {
+	switch {
+	case err != nil && isTypeError(err):
+		// The rest decoded, the bad value defaulted (decodeConfig); the TUI
+		// keeps the original aside on its next Load.
+		log.Printf("config: %s has a wrongly typed value (%v); using the default for it", path, err)
+	case err != nil:
 		return cfg, fmt.Errorf("config: %s did not parse: %w", path, err)
 	}
 	key, err := secret.ReadKey(filepath.Join(filepath.Dir(path), keyFileName))

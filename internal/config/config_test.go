@@ -570,6 +570,149 @@ func TestLoadCorruptFileKeepsACopy(t *testing.T) {
 	}
 }
 
+// wronglyTypedConfig has two connections and a setting of the wrong type, as a
+// hand edit or another build might write it.
+const wronglyTypedConfig = `{"connections":[` +
+	`{"name":"a","server":"srv-a","port":1433},` +
+	`{"name":"b","server":"srv-b","port":1434}],` +
+	`"max_cell_length":"40","indent_width":2}`
+
+// One wrongly typed setting must not discard the rest of the file: it once hid
+// every saved connection, and the next Save wrote the file back without them.
+func TestLoadWronglyTypedSettingKeepsConnections(t *testing.T) {
+	cfgDir := scratchConfigDir(t)
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(path, []byte(wronglyTypedConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := Load()
+
+	if got := connectionNames(cfg); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("connections = %q, want [a b]", got)
+	}
+	if cfg.MaxCellLength != DefaultMaxCellLength {
+		t.Errorf("MaxCellLength = %d, want the default %d", cfg.MaxCellLength, DefaultMaxCellLength)
+	}
+	if cfg.IndentWidth != 2 {
+		t.Errorf("IndentWidth = %d, want 2 (decoded after the bad value)", cfg.IndentWidth)
+	}
+	if got := corruptCopies(t, path); len(got) != 1 || got[0] != wronglyTypedConfig {
+		t.Errorf(".corrupt copies = %q, want one holding the original bytes", got)
+	}
+
+	// Save keeps both connections and rewrites the bad value as a valid one.
+	cfg.AddOrUpdate(Connection{Name: "c", Server: "srv-c"})
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := Load()
+	if got, want := connectionNames(reloaded), []string{"a", "b", ConnectionName("srv-c", 0, "", "")}; !slices.Equal(got, want) {
+		t.Errorf("after Save, connections = %q, want %q", got, want)
+	}
+	if reloaded.MaxCellLength != DefaultMaxCellLength || reloaded.IndentWidth != 2 {
+		t.Errorf("after Save, MaxCellLength, IndentWidth = %d, %d; want %d, 2",
+			reloaded.MaxCellLength, reloaded.IndentWidth, DefaultMaxCellLength)
+	}
+}
+
+// A wrongly typed field inside one connection costs that field only: the entry
+// keeps its other fields, and the connections after it still load.
+func TestLoadWronglyTypedConnectionFieldKeepsTheRest(t *testing.T) {
+	cfgDir := scratchConfigDir(t)
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"connections":[` +
+		`{"name":"a","server":"srv-a","port":"1433","encrypt":true},` +
+		`{"name":"b","server":"srv-b","port":1434}],"indent_width":2}`
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, load := range []func() *Config{Load, func() *Config {
+		c, err := LoadReadOnly()
+		if err != nil {
+			t.Fatalf("LoadReadOnly: %v, want the wrongly typed field tolerated", err)
+		}
+		return c
+	}} {
+		cfg := load()
+		if got := connectionNames(cfg); !slices.Equal(got, []string{"a", "b"}) {
+			t.Fatalf("connections = %q, want [a b]", got)
+		}
+		a, b := cfg.Connections[0], cfg.Connections[1]
+		if a.Server != "srv-a" || a.Port != 0 || a.Encrypt != EncryptMandatory {
+			t.Errorf("a = server %q, port %d, encrypt %q; want srv-a, 0, %q",
+				a.Server, a.Port, a.Encrypt, EncryptMandatory)
+		}
+		if b.Server != "srv-b" || b.Port != 1434 {
+			t.Errorf("b = server %q, port %d; want srv-b, 1434", b.Server, b.Port)
+		}
+		if cfg.IndentWidth != 2 {
+			t.Errorf("IndentWidth = %d, want 2", cfg.IndentWidth)
+		}
+	}
+}
+
+// LoadReadOnly reads past a wrongly typed setting as Load does, rather than
+// failing every command that needs a profile.
+func TestLoadReadOnlyWronglyTypedSettingKeepsConnections(t *testing.T) {
+	cfgDir := scratchConfigDir(t)
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(path, []byte(wronglyTypedConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadReadOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := connectionNames(cfg); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("connections = %q, want [a b]", got)
+	}
+	if got := corruptCopies(t, path); len(got) != 0 {
+		t.Errorf("LoadReadOnly kept %d .corrupt copies, want none (it writes nothing)", len(got))
+	}
+}
+
+// A syntax error still starts empty; the original bytes survive in .corrupt.
+func TestLoadSyntaxErrorStillStartsEmpty(t *testing.T) {
+	cfgDir := scratchConfigDir(t)
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfgDir, "config.json")
+	raw := `{"connections":[{"name":"a","server":"srv-a"}],"max_cell_length":40,}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Load()
+	if len(cfg.Connections) != 0 || cfg.MaxCellLength != DefaultMaxCellLength {
+		t.Errorf("connections = %q, MaxCellLength = %d; want none, %d",
+			connectionNames(cfg), cfg.MaxCellLength, DefaultMaxCellLength)
+	}
+	if got := corruptCopies(t, path); len(got) != 1 || got[0] != raw {
+		t.Errorf(".corrupt copies = %q, want one holding the original bytes", got)
+	}
+	if _, err := LoadReadOnly(); err == nil {
+		t.Error("LoadReadOnly on a syntax error: nil error, want one")
+	}
+}
+
+func connectionNames(cfg *Config) []string {
+	var names []string
+	for _, c := range cfg.Connections {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
 // corruptCopies returns the contents of each recovery copy of path
 // (path.corrupt*).
 func corruptCopies(t *testing.T, path string) []string {
