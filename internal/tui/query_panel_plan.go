@@ -49,7 +49,7 @@ func (p *QueryPanel) runEstimatedPlan(queryText string, firstLine int) {
 // a previous run's plan can't stay browsable next to an unrelated new failure's
 // Messages.
 func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
-	p.result = nil // Estimated mode has no result; setResultPlan clears the other way
+	p.clearResultData()
 	p.showResultsPane()
 
 	fetchFailed := res.HasErrors()

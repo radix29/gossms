@@ -12,6 +12,26 @@ live target.
 The isolated production startup/Connect/resize/quit check does not cover that
 lane. Race verification is blocked by the missing C compiler.
 
+## Query Results DataGrid: remaining verification
+
+Native custom-sort binding has populated offline App header/menu/rendering
+coverage, including SQL-typed order, NULL/source identity, async supersession
+and tab restoration. Production-binary verification covers isolated
+startup/Connect/resize/quit only, not populated Query Results. That lane still
+needs an explicitly selected live target. Race verification is blocked by
+disabled CGO and the missing C compiler.
+
+## Database-owner save: intermittent Properties test fixture
+
+`TestUserDetailsDatabaseOwnerSaveInvalidatesDbo` opens Database Properties but
+scripts only the database lookup, not the General page's background
+`sys.database_files` reads. If the loader runs before Hide cancels it, the full
+suite fails on an unscripted query. Reproduced from the unchanged HEAD fixture
+by waiting deterministically for that loader; an isolated 100-run pass does
+not resolve the timing dependency. Script the page's reads and await its
+lifecycle without removing the owner-save invalidation assertions.
+This fixture is outside the Query Results/DataGrid diff and remains unchanged.
+
 ## DataGrid/TabGroup: deferred refactoring
 
 Keep further componentization outside the current principal/Activity Monitor

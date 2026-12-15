@@ -262,12 +262,10 @@ func (p *QueryPanel) recheckTransactions(then func()) {
 	})
 }
 
-// clearResults empties the results area before a new run so the previous run's
-// grid, tabs, messages and plan don't look current. setResult repopulates it.
-func (p *QueryPanel) clearResults() {
+// clearResultData releases query rows and derived views/runs without replacing
+// the plan control, which an estimated-plan result reuses.
+func (p *QueryPanel) clearResultData() {
 	p.result = nil
-	p.planView = nil
-	p.activeTab = 0
 	p.results.SetData(nil, nil)
 	p.resultsText.SetText("")
 	// The previous result's text rendering is dead weight from here (a million-row
@@ -275,6 +273,16 @@ func (p *QueryPanel) clearResults() {
 	p.textRun.Abandon()
 	p.textMemo.key, p.textMemo.lines = textKey{}, nil
 	p.sortRun.Abandon()
+	p.sortRunKey = sortRunKey{}
+	p.sorts = resultSorts{}
+}
+
+// clearResults empties the results area before a new run so the previous run's
+// grid, tabs, messages and plan don't look current. setResult repopulates it.
+func (p *QueryPanel) clearResults() {
+	p.clearResultData()
+	p.planView = nil
+	p.activeTab = 0
 	p.messages.SetText("")
 	p.messageErrorLines = nil
 	p.messageLines = nil

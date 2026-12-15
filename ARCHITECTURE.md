@@ -369,7 +369,7 @@ gossms/
 │       ├── query_panel_plan.go   # Estimated/Actual Execution Plan tabs, backed by planview.PlanView
 │       ├── query_panel_live.go   # Live Query Statistics: the toggle's run, DMV poller, live tab → actual plan
 │       ├── query_panel_export.go # Results To File (Text/Grid/File modes); Export Results (CSV/TSV/JSON/XML of the active set, grid menus and File menu)
-│       ├── query_panel_sort.go   # header-click column sort of a result set's grid, by declared type, display order only
+│       ├── query_panel_sort.go   # native DataGrid sort binding, SQL-typed comparison and per-result async order cache
 │       ├── column_meta.go        # the Output Column Metadata block folded into a result's Messages
 │       ├── cell_value.go         # classifies a grid cell as plain/XML/JSON/picture and routes all but plain to their own panel
 │       ├── picture_panel.go      # PicturePanel: a binary cell's picture (sniffed by magic bytes) decoded once off the UI goroutine, rendered by gotuipic; fit/zoom/pan state

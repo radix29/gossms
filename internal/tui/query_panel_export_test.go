@@ -118,9 +118,12 @@ func TestExportResultsIsOfferedOnlyOnAResultSetTab(t *testing.T) {
 		t.Fatal("the test panel is not the active one")
 	}
 	qp.results.SetSelectedCell(0, 0)
-	cell := qp.resultMenuItems()
-	if n := len(cell); n != 4 || cell[0].Label != "Sort Ascending" || !cell[2].Divider || cell[3].Label != "Export Results" {
-		t.Fatalf("cell menu = %+v, want sort items, divider, Export Results", cell)
+	cell := qp.results.OnMenuItems()
+	if n := len(cell); n != 1 || cell[0].Label != "Export Results" {
+		t.Fatalf("application cell menu = %+v, want Export Results", cell)
+	}
+	if items := qp.results.SortMenuItems(); len(items) != 2 {
+		t.Fatal("native result view omitted its sort menu actions")
 	}
 
 	qp.setActiveTab(qp.messagesTabIndex())
