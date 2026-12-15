@@ -82,3 +82,50 @@ func TestLiveParamCodePage(t *testing.T) {
 	check(utf8db, "v=éé:varchar(4)", "")
 	check(utf8db, "v=Жук:varchar(10)", "")
 }
+
+// TestLiveParamDateLongestForm runs, for every date type, the longest value
+// dateLiteral accepts through parameterize: a form the validator lets past
+// must convert on the server, not fail there with Msg 8114 after connecting
+// (datetime once took 7 fractional digits).
+//
+//	go test -tags livedb ./internal/cli/cmd/ -run TestLiveParamDateLongestForm -v \
+//	  -live-server win10cli -live-user sa -live-password PASS
+func TestLiveParamDateLongestForm(t *testing.T) {
+	if *liveServer == "" || *liveUser == "" {
+		t.Skip("no -live-server/-live-user given")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sc, err := db.Connect(ctx, config.Connection{Server: *liveServer, User: *liveUser, Password: *livePassword,
+		Database: "tempdb", TrustServerCertificate: true, Encrypt: config.EncryptMandatory}, db.RoleCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	for _, raw := range []string{
+		"t=2026-01-02:date",
+		"t=2026-01-02T10:30:59.123:datetime",
+		"t=2026-01-02T10:30:59.1230000:datetime",
+		"t=2026-01-02T10:30:29.123:smalldatetime",
+		"t=2026-01-02T10:30:59.1234567:datetime2(7)",
+		"t=2026-01-02T10:30:59.1234567:datetime2(0)",
+		"t=2026-01-02T10:30:59.1234567+14:00:datetimeoffset(7)",
+		"t=10:30:59.1234567:time(7)",
+	} {
+		p, err := parseParam(raw)
+		if err != nil {
+			t.Errorf("%q: refused: %v", raw, err)
+			continue
+		}
+		sql, err := parameterize("SELECT CONVERT(nvarchar(40), @t, 121)", []param{p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := sc.Server.DB().QueryRowContext(ctx, sql).Scan(&got); err != nil {
+			t.Errorf("%q: the server refused what --param accepted: %v", raw, err)
+			continue
+		}
+		t.Logf("%-55s -> %s", raw, got)
+	}
+}

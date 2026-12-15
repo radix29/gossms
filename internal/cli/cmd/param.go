@@ -357,16 +357,22 @@ func timeLiteral(name, value string) (string, error) {
 // YYYY-MM-DDThh:mm:ss[.f…][zone] with a time. The server reads YYYY-MM-DD as
 // year-day-month for datetime and smalldatetime under a dmy language
 // (British, German, French…), and any other form (01/02/2026) by DATEFORMAT
-// for every type — a different date, with no error. What does not fit the
+// for every type — a different date, with no error. The server converts a
+// string to datetime or smalldatetime only with at most 3 fractional digits
+// (Msg 241/295 otherwise, after connecting), so more are refused here;
+// trailing zeros don't count and are dropped. What else does not fit the
 // type (a year before 1753 for datetime, more decimals than it keeps) is
 // left to the server to refuse or round, as for time.
 func dateLiteral(name, value, base string) (string, error) {
 	v := strings.TrimSpace(value)
+	legacy := base == "datetime" || base == "smalldatetime"
 	form := "YYYY-MM-DD[Thh:mm[:ss[.fffffff]]]"
-	switch base {
-	case "date":
+	switch {
+	case base == "date":
 		form = "YYYY-MM-DD"
-	case "datetimeoffset":
+	case legacy:
+		form = "YYYY-MM-DD[Thh:mm[:ss[.fff]]]"
+	case base == "datetimeoffset":
 		form += "[Z|±hh:mm]"
 	}
 	bad := func(msg string) (string, error) {
@@ -395,7 +401,14 @@ func dateLiteral(name, value, base string) (string, error) {
 	if !hasTime {
 		return m[1] + m[2] + m[3], nil
 	}
-	clock, ok := clockLiteral(m[4], m[5], m[6], m[7])
+	frac := m[7]
+	if legacy {
+		frac = strings.TrimRight(frac, "0")
+		if n := len(frac); n > 3 {
+			return bad(fmt.Sprintf("has %d fractional digits; %s takes at most 3", n, base))
+		}
+	}
+	clock, ok := clockLiteral(m[4], m[5], m[6], frac)
 	if !ok {
 		return bad("is not a time of day")
 	}

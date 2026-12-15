@@ -179,6 +179,14 @@ func TestParseParamDate(t *testing.T) {
 		{"d=2026-01-02 10:30:datetime", "N'2026-01-02T10:30:00'"},
 		{"d=2026-01-02T10:30:15:smalldatetime", "N'2026-01-02T10:30:15'"},
 		{"d=2026-01-02T10:30:15.123:datetime", "N'2026-01-02T10:30:15.123'"},
+		{"d=2026-01-02T10:30:15.123:smalldatetime", "N'2026-01-02T10:30:15.123'"},
+		{"d=2026-01-02T10:30:15.1230000:datetime", "N'2026-01-02T10:30:15.123'"},
+		{"d=2026-01-02T10:30:15.000:smalldatetime", "N'2026-01-02T10:30:15'"},
+		{"d=2026-01-02T10:30:15.1234:datetime", "!has 4 fractional digits; datetime takes at most 3"},
+		{"d=2026-01-02T10:30:15.1234567:datetime", "!has 7 fractional digits; datetime takes at most 3"},
+		{"d=2026-01-02T10:30:15.1234:smalldatetime", "!smalldatetime takes at most 3"},
+		{"d=2026-01-02T10:30:15.1234567:smalldatetime", "!has 7 fractional digits"},
+		{"d=2026-01-02T10:30:15.1234567:datetimeoffset(7)", "N'2026-01-02T10:30:15.1234567'"},
 		{"d=2026-01-02 10:30:15.1234567:datetime2(7)", "N'2026-01-02T10:30:15.1234567'"},
 		{"d=2026-01-02T10:30:15Z:datetimeoffset(0)", "N'2026-01-02T10:30:15Z'"},
 		{"d=2026-01-02T10:30+02:00:datetimeoffset", "N'2026-01-02T10:30:00+02:00'"},
@@ -221,6 +229,24 @@ func TestParseParamDate(t *testing.T) {
 		}
 		if err != nil || p.value != tt.want {
 			t.Errorf("%q: %v %q, want %q", tt.raw, err, p.value, tt.want)
+		}
+	}
+}
+
+// The hint names the fraction each date type takes: datetime and
+// smalldatetime convert at most 3 digits.
+func TestParseParamDateHintForm(t *testing.T) {
+	for _, tt := range []struct{ typ, form string }{
+		{"datetime", "YYYY-MM-DD[Thh:mm[:ss[.fff]]]:"},
+		{"smalldatetime", "YYYY-MM-DD[Thh:mm[:ss[.fff]]]:"},
+		{"datetime2", "YYYY-MM-DD[Thh:mm[:ss[.fffffff]]]:"},
+		{"datetimeoffset", "YYYY-MM-DD[Thh:mm[:ss[.fffffff]]][Z|±hh:mm]:"},
+		{"date", "YYYY-MM-DD:"},
+	} {
+		_, err := parseParam("d=01/02/2026:" + tt.typ)
+		e, ok := err.(*output.Error)
+		if !ok || !strings.Contains(e.Hint, tt.form) {
+			t.Errorf("%s: %v, want a hint naming %s", tt.typ, err, tt.form)
 		}
 	}
 }
