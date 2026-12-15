@@ -4,6 +4,71 @@ All notable changes to goSSMS are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); detailed
 entries start with v0.0.2 onward.
 
+## [1.0.2] - 2026-12-15
+
+Object Explorer Details gains read-only Login, Server Role, Database Role,
+User and Schema details and a **Used by** dependency folder. A contextual
+footer function-key bar, a vertical splitter with consistent panel frames and
+Tools > Options tree styles reshape the interface. Fabric Data Warehouse gets
+blocking monitoring, Query Insights browsing and improved reports. Built on
+gosmo v0.6.1, tuikit v0.2.2 and gokit v0.0.2.
+
+### Added
+
+- **Principal Details**: read-only Login, Server Role, Database Role and User
+  details built on shared principal tabs, with two-line summaries and schema
+  permission tabs. Schema Details are expanded.
+- **Used by**: tables, views, procedures and functions list the objects that
+  reference them, with navigation to the referencing object. View, procedure
+  and function Details show full-width SQL above **Columns**/**Parameters**
+  and **Used by** tabs (Ctrl+PgUp/PgDn switches).
+- **Footer status bar**: context-sensitive function-key actions (Alt+1..9,
+  Alt+0) that follow the focused pane, with adaptive Details labels and a
+  More overflow.
+- **Fabric blocking monitor**: warehouse-scoped blocking snapshots and chains,
+  compact native blocking rows, resource-aware wait explanations and bounded
+  SQL previews. Session actions resolve from the marked row and recheck
+  identity before Kill; Block can open a session's SQL text in an unconnected
+  editor.
+- **Fabric Query Insights**: browse its views from Object Explorer; improved
+  Query Insights reports.
+- **Vertical splitter** with consistent frames and separators around panels,
+  grids and Details; theme grid edges apply to results and Details.
+- **Options**: Tree style (boxes or lines, per theme), dropdowns, aligned
+  decimal fields; the default button is OK.
+- **Plan view**: operator details tooltip.
+- IntelliSense: scalar-function fixes and `SUM` completion.
+- New Object Explorer icons, an icon-generation script and a larger
+  HealthClinic sample database.
+
+### Fixed
+
+- Object Explorer and Details: asynchronous refresh and action ownership, press
+  identity, delayed previews cancelled when rows, overlays or connections
+  change, Explorer focus kept during activation, pending navigation cancelled
+  on collapse.
+- Popup corruption, modal key leaks and hidden Details activation.
+- Dashboards: focus stays on visible grids, chrome gestures stay out of
+  grids, partial all-groups read failures are reported, AG refreshes wait for
+  mouse gestures.
+- Commits under `SET NOEXEC ON` and unknown transaction state after a failed
+  state read are reported correctly.
+- Statistics sampling reflects actual ratios; retryable database size
+  failures are no longer cached; chart tooltips and size totals align.
+- Plan view selection reveals collapsed ancestors.
+- Undersized terminals give clear feedback; query focus and viewports survive
+  relayout; MC Retro Details colors.
+- Fabric pool activity keeps short-lived peaks; six-row activity charts use
+  six Y-axis levels.
+
+### Changed
+
+- Built on `gosmo` v0.6.1, `tuikit` v0.2.2 and `gokit` v0.0.2; JSON, XML and
+  text handling moved to `gokit`, and Go dependencies are bumped.
+- Fabric DW queries refactored; execution-plan rendering handles partially
+  visible tiles.
+- Status menu and footer layout simplified.
+
 ## [1.0.1] - 2026-12-08
 
 Object Explorer Details grows up: Tables and Views get composite panels,

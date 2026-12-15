@@ -1,7 +1,7 @@
 # Microsoft Store listing text
 
 Paste-ready text for the Partner Center listing (`windows_store.md` § 4).
-Drafted 2026-12-02 for v1.0.0, refreshed 2026-12-08 for v1.0.1; refresh "What's new" from `RELEASE.md` on each
+Drafted 2026-12-02 for v1.0.0, refreshed 2026-12-15 for v1.0.2; refresh "What's new" from `RELEASE.md` on each
 submission. Limits are Partner Center's: verify them on the live form.
 
 ## Product name
@@ -42,15 +42,13 @@ For the best display, run goSSMS in Windows Terminal. You need network access to
 
 goSSMS is an independent project. It is not affiliated with or endorsed by Microsoft. SQL Server, Azure and Microsoft Fabric are trademarks of Microsoft Corporation.
 
-## What's new in this version (v1.0.1, max 1500 characters)
+## What's new in this version (v1.0.2, max 1500 characters)
 
-- Fabric Data Warehouse Activity Monitor.
-- Table and View details panels; procedures, functions and triggers show their SQL definition.
-- Open .sql files from the command line or desktop.
-- Midnight Commander style Object Explorer.
-- Name matching ignores trailing spaces and respects case-sensitive servers.
-- Safer write checks for hidden foreign keys and edge constraints.
-- Consistent headers and Refresh in Activity Monitor, Replication and Profiler.
+- Login, Server Role, Database Role, User and Schema details.
+- Used by dependencies for tables, views, procedures and functions.
+- Footer function-key bar and vertical splitter.
+- Fabric blocking monitor and Query Insights browsing.
+- Fixes for Object Explorer and Details refresh, focus and previews.
 
 ## Search terms (max 7)
 

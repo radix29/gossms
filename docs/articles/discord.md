@@ -1,22 +1,22 @@
-# **🚀 goSSMS v1.0.1**
-Fabric Activity Monitor, richer Object Explorer Details and safer writes.
+# **🚀 goSSMS v1.0.2**
+Principal details, Used by dependencies and a footer function-key bar.
 
 ## ✨ New
-- Fabric Data Warehouse Activity Monitor
-- Table and View Details; SQL definitions for procedures, functions and triggers
-- Open `.sql` files from the command line or desktop
-- Midnight Commander tree styling
-- Statistics `AUTO_DROP` and `PERSIST_SAMPLE_PERCENT`
+- Login, Server Role, Database Role, User and Schema details
+- **Used by** dependencies for tables, views, procedures, functions
+- Footer function-key bar, vertical splitter
+- Fabric blocking monitor and Query Insights browsing
+- Tree style option, plan view operator tooltip
 
 ## 🔧 Fixes
-- Name matching: trailing spaces, case-sensitive servers
-- Write safety: hidden foreign keys, edge constraints
-- No panic on CLR user-defined type columns
-- Details focus and F5 refresh
-- Consistent monitor headers and Refresh
+- Object Explorer and Details refresh, focus and preview races
+- Popup corruption, modal key leaks
+- Dashboard focus and partial read failures
+- `SET NOEXEC ON` commits, transaction state
+- Undersized terminal handling
 
 ## ⚡ Changes
-- `gosmo` v0.6.0, `tuikit` v0.2.1
+- `gosmo` v0.6.1, `tuikit` v0.2.2, `gokit` v0.0.2
 
 ## 📦 Install or upgrade
 ```
@@ -25,4 +25,4 @@ brew install radix29/tap/gossms
 APT, downloads, checksums: <https://github.com/radix29/gossms#installation>
 
 📋 Notes — <https://github.com/radix29/gossms/blob/main/RELEASE.md>
-⬇️ Downloads — <https://github.com/radix29/gossms/releases/tag/v1.0.1>
+⬇️ Downloads — <https://github.com/radix29/gossms/releases/tag/v1.0.2>

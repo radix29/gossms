@@ -9,10 +9,10 @@ require (
 	github.com/golang-sql/sqlexp v0.1.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
-	github.com/radix29/gokit v0.0.1
-	github.com/radix29/gosmo v0.6.0
+	github.com/radix29/gokit v0.0.2
+	github.com/radix29/gosmo v0.6.1
 	github.com/radix29/gotuipic v0.0.4
-	github.com/radix29/tuikit v0.2.1
+	github.com/radix29/tuikit v0.2.2
 	golang.org/x/image v0.49.0
 	golang.org/x/term v0.49.0
 )
@@ -38,8 +38,8 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 )
 
-replace github.com/radix29/gosmo => ../gosmo
+//replace github.com/radix29/gosmo => ../gosmo
 
-replace github.com/radix29/tuikit => ../tuikit
+//replace github.com/radix29/tuikit => ../tuikit
 
-replace github.com/radix29/gokit => ../gokit
+//replace github.com/radix29/gokit => ../gokit

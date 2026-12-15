@@ -361,7 +361,7 @@ STATUS: OK
 COMMAND: version
 DURATION_MS: 0
 
-VERSION: v1.0.1
+VERSION: v1.0.2
 COMMIT: 72a0e3c
 CLI_SCHEMA: 1.0
 ```
@@ -412,7 +412,7 @@ CLI_SCHEMA: 1.0
   "rowsAffected": null,
   "outFile": null,
   "data": {
-    "version": "v1.0.1",
+    "version": "v1.0.2",
     "commit": "72a0e3c",
     "cliSchema": "1.0"
   },
