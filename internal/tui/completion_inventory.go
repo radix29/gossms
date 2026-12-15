@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
@@ -49,8 +50,9 @@ type completionInventory struct {
 	loading bool
 	err     error
 
-	catalog    *gosmo.Catalog
-	procedures []*gosmo.StoredProcedure
+	catalog         *gosmo.Catalog
+	procedures      []*gosmo.StoredProcedure
+	scalarFunctions []*gosmo.UserDefinedFunction
 
 	// collation is the database's catalog collation (databaseCollation, not the
 	// data collation, which a contained database does not compare names under). It
@@ -156,6 +158,22 @@ func (inv *completionInventory) applyCatalog(cat *gosmo.Catalog, collation strin
 // qualifiedKey is byQualifiedName's key for schema.name. Joined with a NUL, not
 // '.', which a bracketed schema or object name may contain.
 func qualifiedKey(schema, name string) string { return schema + "\x00" + name }
+
+func (inv *completionInventory) setScalarFunctions(functions []*gosmo.UserDefinedFunction) {
+	inv.scalarFunctions = slices.DeleteFunc(functions, func(f *gosmo.UserDefinedFunction) bool {
+		return !f.FuncType.IsScalar()
+	})
+	for _, f := range inv.scalarFunctions {
+		// A function-only schema must not be mistaken for a database.
+		if _, ok := inv.bySchema.Get(f.Schema); !ok {
+			inv.bySchema.Set(f.Schema, nil)
+		}
+		if !slices.ContainsFunc(inv.catalog.Schemas, func(schema string) bool { return inv.sameName(schema, f.Schema) }) {
+			inv.catalog.Schemas = append(inv.catalog.Schemas, f.Schema)
+		}
+	}
+	slices.Sort(inv.catalog.Schemas)
+}
 
 // sameName reports whether a and b name the same object in inv's database.
 func (inv *completionInventory) sameName(a, b string) bool {
@@ -284,8 +302,10 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		collation     string
 		compatibility gosmo.CompatibilityLevel
 		procedures    []*gosmo.StoredProcedure
+		functions     []*gosmo.UserDefinedFunction
 	}
 	srv := sc.Server
+	fabric := sc.IsFabricDW()
 	startCompletionLoad(a, sc, inventoryLoad(a.completion.inventories, key, inv, completionInventoryTimeout,
 		"loading the autocomplete catalog",
 		func(ctx context.Context) (r result, err error) {
@@ -307,6 +327,11 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			// Procedure suggestions are optional; a refused read must not
 			// disable table/column completion.
 			r.procedures, _ = srv.DatabaseRef(database).StoredProcedures(ctx, gosmo.ObjectFilter{})
+			r.functions, _ = srv.DatabaseRef(database).UserDefinedFunctions(ctx, gosmo.ObjectFilter{})
+			if fabric {
+				external, _ := srv.DatabaseRef(database).ExternalFunctions(ctx, gosmo.ObjectFilter{})
+				r.functions = append(r.functions, external...)
+			}
 			return r, nil
 		},
 		func(r result, err error) {
@@ -320,6 +345,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures
+			inv.setScalarFunctions(r.functions)
 			a.setStatus(fmt.Sprintf("Autocomplete ready for %s (%d tables/views)", database, len(r.cat.Objects)))
 		}))
 }

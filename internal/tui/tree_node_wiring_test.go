@@ -172,9 +172,9 @@ func TestEveryNodeTypeIsWired(t *testing.T) {
 		}
 		switch k.class {
 		case kindFolder:
-			// Schema groups reuse their folder's children; schema permissions
-			// exist only in the Details selector, never in the tree.
-			virtual := nt == NodeSchemaGroup || nt == NodeSchemaPermissions
+			// Schema groups reuse their folder's children; the other virtual
+			// folders exist only in the Details selector, never in the tree.
+			virtual := nt == NodeSchemaGroup || nt == NodeSchemaPermissions || nt == NodeFunctionParameters
 			if hasLoader == virtual {
 				t.Errorf("%s: childLoaders entry = %v — a folder needs one or it expands to "+
 					"nothing; a virtual folder must have none", name(nt), hasLoader)

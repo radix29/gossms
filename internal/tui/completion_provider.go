@@ -559,7 +559,11 @@ func (p *QueryPanel) catalogCandidates(pos *completionPosition, inv *completionI
 		if !explicit && keywordNextToken(pos.buf, pos.pre.GoStart).Start < procStart {
 			return nil, true
 		}
-		return p.procedureCandidates(inv, pos.chain, pos.prefix), true
+		items := p.procedureCandidates(inv, pos.chain, pos.prefix)
+		if explicit && len(pos.chain) == 0 && inv.catalog != nil {
+			items = append(items, p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix))...)
+		}
+		return items, true
 	}
 	return nil, false
 }
@@ -598,6 +602,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	rc.pending = &pending
 	rels := resolveRefs(rc, refs)
 	sourceObject := clause == sqlparse.ClauseTable && !pos.cc.scalar
+	qualifiedRelation := false
 	if pos.hasQualifier && !sourceObject {
 		matches := func(ref sqlparse.FromRef) bool {
 			name := ref.Alias
@@ -606,11 +611,13 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 			}
 			return inv.sameName(name, qualifier)
 		}
-		if !slices.ContainsFunc(refs, matches) {
+		qualifiedRelation = slices.ContainsFunc(refs, matches)
+		if !qualifiedRelation {
 		outerScopes:
 			for _, outer := range scope.Outer {
 				for _, ref := range outer.Query.FromRefs() {
 					if matches(ref) {
+						qualifiedRelation = true
 						outerRC := rc
 						outerRC.ctes = outer.CTEs
 						rels = append(rels, resolveRefs(outerRC, []sqlparse.FromRef{ref})...)
@@ -624,6 +631,38 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		if spatial, handled := p.spatialMemberCandidates(pos.stmt, tokens, pos.pre.GoStart, pos.at, pos.upTo, rels, inv.collation, prefix); handled {
 			return spatial
 		}
+	}
+	var scalarFunctions []editor.CompletionItem
+	scalarAllowed := func(cc completionContext, at int) bool {
+		// UDFs share grammar gates, but not Fabric's built-in GROUP BY restriction.
+		if cc.clause == "GROUP" {
+			cc.classifyPosition(pos.stmt, at, false)
+		}
+		if cc.parenthesized && !cc.scalar && !cc.only && p.conn.IsFabricDW() {
+			start := 0
+			if scope.Query != nil {
+				start = scope.Query.Start
+			}
+			stack, _ := completionFrames(pos.stmt, pos.stmtTokens, start, at, true)
+			if len(stack) > 1 {
+				p.parenthesizedPosition(pos.stmt, stack, at, false, &cc)
+			}
+		}
+		return cc.scalar && !cc.only
+	}
+	scalarContext := scalarAllowed(pos.cc, pos.at)
+	// Classify before the schema, so AS/COLLATE stay name-only contexts.
+	if pos.hasQualifier && len(chain) == 1 {
+		for i := len(pos.tokens) - 1; i > 0; i-- {
+			if pos.tokens[i].Start < pos.at && pos.tokens[i].Kind == sqlparse.TokenDot {
+				cc := p.analyzeCompletionContext(pos.stmt, pos.stmtTokens, scope.Query, pos.tokens[i-1].Start)
+				scalarContext = scalarAllowed(cc, pos.tokens[i-1].Start)
+				break
+			}
+		}
+	}
+	if scalarContext && !qualifiedRelation && len(chain) < 2 {
+		scalarFunctions = p.scalarFunctionCandidates(inv, qualifier, prefix, pos.stmt, pos.forwardFrom)
 	}
 	loadingOr := func(items []editor.CompletionItem, wait bool) []editor.CompletionItem {
 		if len(items) == 0 && wait {
@@ -646,29 +685,45 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	case len(chain) >= 2:
 		return loadingOr(p.chainCandidates(inv, sysInv, chain, prefix))
 	case pos.hasQualifier:
+		if qualifiedRelation {
+			if r, ok := findRelation(inv.collation, rels, qualifier); ok {
+				return p.columnItemsFor(r.columns(), prefix)
+			}
+			return loadingOr(nil, pending)
+		}
+		for _, in := range []*completionInventory{inv, sysInv} {
+			if in != nil {
+				if objs, ok := in.bySchema.Get(qualifier); ok {
+					if sourceObject {
+						return p.objectItems(objs, prefix)
+					}
+					return scalarFunctions
+				}
+			}
+		}
 		if sourceObject {
 			rels = nil
 		}
 		items, wait := p.memberCandidates(inv, sysInv, rels, qualifier, prefix)
-		return loadingOr(items, wait || pending)
-	case clause == sqlparse.ClauseTable:
+		return loadingOr(append(items, scalarFunctions...), wait || pending)
+	case sourceObject:
 		return p.tableCandidates(inv, sysInv, scope.CTEs, bindings, prefix)
 	case pending:
 		return []editor.CompletionItem{loadingCompletionItem}
-	case len(rels) == 0:
+	case len(rels) == 0 && pos.cc.clause != "GROUP":
 		// Column context but nothing resolvable FROM'd yet: no columns to
 		// pull, so fall back to the object list.
-		return p.tableCandidates(inv, sysInv, nil, bindings, prefix)
+		return append(p.tableCandidates(inv, sysInv, nil, bindings, prefix), scalarFunctions...)
 	default:
 		items := p.scopedColumnCandidates(rels, inv.collation, prefix)
-		if pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
+		if scalarContext || pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
 			pl := strings.ToLower(prefix)
 			items = append(items, p.schemaItems(inv.catalog.Schemas, pl)...)
 			if sysInv != nil && sysInv.catalog != nil {
 				items = append(items, p.schemaItems(sysInv.catalog.Schemas, pl)...)
 			}
 		}
-		return items
+		return append(items, scalarFunctions...)
 	}
 }
 

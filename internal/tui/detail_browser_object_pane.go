@@ -258,6 +258,10 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	enabled := false
 	if node != nil {
 		config, enabled = objectDetailConfigFor(node.data.Type)
+		if enabled && hasFunctionParametersDetails(resolveConn(node), node) {
+			config.tabs = []string{"Parameters", "Used by"}
+			config.hideEmptyUsedBy = false
+		}
 	}
 	if db.objectPane != nil && enabled &&
 		db.objectPane.key == node.data.key() && db.objectPane.node == node {
@@ -473,6 +477,7 @@ func (p *objectDetailPane) setProperties(rows [][]string) {
 		p.definition.SetText(rows[0][1])
 		p.definitionSource = rows[0][1]
 	}
+	p.owner.Retitle(p.app, p.node)
 }
 
 func (p *objectDetailPane) selectFolder() {

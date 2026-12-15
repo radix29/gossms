@@ -28,6 +28,8 @@ caught by driving the built binary. For TUI or database changes, run it:
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
 
+Match fake catalog state to SDK invariants; impossible fixtures are not bug evidence.
+
 ## Blocking workload
 
 Whenever a requested live verification needs blocking sessions (Activity

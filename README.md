@@ -53,7 +53,8 @@ Integrated or Microsoft Entra ID authentication), then press **F1** for the
 keyboard reference. Connection options, Entra methods, encryption and Fabric
 specifics are in the wiki.
 
-Highlights: query editor with IntelliSense and results grid, Object Explorer,
+Highlights: query editor with context-aware IntelliSense (including scalar UDFs)
+and results grid, Object Explorer,
 Activity Monitor (including blocking trees and Kill Process), reports, read-only
 object, login, user, database role and server role details, and Microsoft Fabric
 Data Warehouse support. A footer
@@ -69,10 +70,10 @@ opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**. Tables, views, procedures and functions have a
 read-only **Used by** folder listing referencing objects.
 View, procedure and function Details show full-width SQL above lower results
-tabs: **Columns** and **Used by** for views, **Used by** for procedures and
-functions. **Ctrl+PgUp/PgDn** switches tabs. The lower **Properties** pane
-stays visible for views; procedures and functions initially show only SQL and
-add **Used by** when dependencies are found.
+tabs: **Columns** or Fabric external-function **Parameters**, then **Used by**.
+Fabric external-function headings include **RETURNING** and the return type.
+**Ctrl+PgUp/PgDn** switches tabs. Other procedures and functions initially
+show only SQL and add **Used by** when dependencies are found.
 
 ## Supported SQL Server versions
 

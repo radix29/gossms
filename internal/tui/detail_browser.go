@@ -394,6 +394,14 @@ func (db *DetailBrowser) Retitle(app *App, node *explorerNode) {
 		return
 	}
 	db.title = detailTitle(app, node)
+	if p := db.objectPane; p != nil && p.node == node && hasFunctionParametersDetails(resolveConn(node), node) {
+		for _, row := range p.properties {
+			if len(row) > 1 && row[0] == "Return Type" && row[1] != "" {
+				db.title += " RETURNING " + row[1]
+				break
+			}
+		}
+	}
 }
 
 // detailTitle names the selected object after the shared connection caption.

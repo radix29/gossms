@@ -378,9 +378,9 @@ gossms/
 │       ├── plan_panel.go         # pops an Execution Plan tab out into its own closable panel
 │       ├── live_plan_panel.go    # Activity Monitor's Show Live Execution Plan: another session's live plan, read-only
 │       ├── completion_provider.go   # SQL completion.Provider: cursor-context resolution (FROM-scope, qualifiers) against the cached inventory
-│       ├── completion_inventory.go  # per-database + per-server(sys schema) catalog cache for IntelliSense, async load
+│       ├── completion_inventory.go  # per-database + per-server(sys schema) catalog cache and scalar UDF metadata for IntelliSense, async load
 │       ├── completion_load.go       # the one lazy-load lifecycle every IntelliSense cache shares: latest + timeout, panic eviction, closed-connection eviction, popup refresh
-│       ├── completion_candidates.go # schema/table/column candidate lookup against the cached inventory
+│       ├── completion_candidates.go # schema/table/column and scalar-function candidate lookup against the cached inventory
 │       ├── completion_keywords.go   # contextual SQL keywords, aggregates and multiword clauses/windows, connection-scoped Fabric syntax
 │       ├── completion_security.go   # GRANT/DENY/REVOKE grammar: permission lists, securables, columns, principals and options
 │       ├── completion_security_load.go # lazy permission vocabulary and typed security catalogs, shared async cache lifecycle
@@ -473,7 +473,7 @@ gossms/
 │       ├── detail_browser_dependencies.go # Shared Used by metadata backfill and read-only reference definitions; uses the existing object pane and input routing
 │       ├── detail_browser_table_summary.go # Table metrics and Fabric health summary
 │       ├── detail_browser_view_summary.go # View definition adapter for the shared SQL editor
-│       ├── detail_browser_module_definition.go # Procedure/function SQL for the shared object pane and full-panel DML/database/server trigger definitions
+│       ├── detail_browser_module_definition.go # Procedure/function SQL and Fabric external-function parameters for the shared object pane; full-panel trigger definitions
 │       ├── detail_browser_statistics.go # catalog-only statistics folders (Fabric creation flags; SQL Server counts) and a Fabric statistic's DBCC header
 │       ├── detail_browser_group_schema.go # Group by Schema in Details: a grouped folder's schemas with object counts, a schema group's objects (the folder's query narrowed)
 │       ├── detail_browser_storage.go    # Storage folders: partition functions and schemes

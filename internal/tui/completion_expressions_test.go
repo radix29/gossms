@@ -908,8 +908,87 @@ func FuzzSQLExpressionCompletion(f *testing.F) {
 		"SELECT JSON_ARRAYAGG(Name ORDER BY Id DESC, Name ASC ABSENT ON NULL RETURNING JSON)",
 		"SELECT JSON_QUERY(Name, '$.x[*]' WITH ARRAY WRAPPER), JSON_VALUE(Name, '$.x' RETURNING NVARCHAR(MAX))",
 		"SELECT TRY_PARSE(Name AS DECIMAL(18,2) USING 'en-US')",
+		"SELECT * FROM dbo.Customers GROUP BY Sca",
+		"SELECT * FROM dbo.Customers GROUP BY ROLLUP(HW",
+		"SELECT * FROM dbo.fnOrdersFor(Sca",
+		"SELECT * FROM dbo.Customers GROUP BY dbo.ScalarValue(Sca",
+		"SELECT * FROM dbo.Customers GROUP BY dbo.ScalarValue(Name) db",
+		"SELECT ) + dbo.ScalarValue(1 Sca",
+		"SELECT ) + dbo.HW3(1 HW",
+		"SELECT [odd schema].[tw",
+		"SELECT dbo.GETDATE(1)",
+		"CREATE PROCEDURE dbo.p AS BEGIN SELECT dbo.Sca| FROM dbo.Customers; END",
+		"CREATE PROCEDURE dbo.p AS BEGIN DECLARE @v int; SET @v = dbo.Sca|; EXEC dbo.GetCustomers @value = @v; END",
+		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN dbo.Sca|; END",
+		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN Sca|; END",
+		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN 1 + dbo.Sca|; END",
 	} {
-		f.Add(sql, len([]rune(sql)))
+		cursor := len([]rune(sql))
+		if at := strings.IndexByte(sql, '|'); at >= 0 {
+			cursor = len([]rune(sql[:at]))
+			sql = strings.Replace(sql, "|", "", 1)
+		}
+		f.Add(sql, cursor)
+	}
+	functionSeeds := []struct {
+		sql            string
+		scalar, source bool
+	}{
+		{"SELECT dbo.|", true, false},
+		{"SELECT | FROM dbo.Customers", true, false},
+		{"SELECT 1 + dbo.|", true, false},
+		{"SELECT (dbo.|)", true, false},
+		{"SELECT * FROM dbo.Customers WHERE Id = dbo.|", true, false},
+		{"SELECT * FROM dbo.Customers WHERE Id = |", true, false},
+		{"SELECT c.Id FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = dbo.|", true, false},
+		{"SELECT CustomerId FROM dbo.Orders GROUP BY CustomerId HAVING SUM(Total) > dbo.|", true, false},
+		{"SELECT * FROM dbo.Customers ORDER BY dbo.|", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY dbo.|", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY |", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY ROLLUP(dbo.|)", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY ROLLUP(|)", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY dbo.ScalarValue(dbo.|)", true, false},
+		{"SELECT * FROM dbo.Customers GROUP BY dbo.ScalarValue(|)", true, false},
+		{"SELECT SUM(Id) OVER (PARTITION BY dbo.|) FROM dbo.Customers", true, false},
+		{"SELECT SUM(Id) OVER (ORDER BY dbo.|) FROM dbo.Customers", true, false},
+		{"SELECT CASE WHEN dbo.| > 0 THEN 1 ELSE 0 END", true, false},
+		{"SELECT CASE WHEN Id = 1 THEN dbo.| ELSE 0 END FROM dbo.Customers", true, false},
+		{"SELECT CASE WHEN Id = 1 THEN 0 ELSE dbo.| END FROM dbo.Customers", true, false},
+		{"SELECT COUNT(dbo.|) FROM dbo.Customers", true, false},
+		{"SELECT COALESCE(Name, dbo.|) FROM dbo.Customers", true, false},
+		{"SELECT CONVERT(int, COALESCE(dbo.|, 0))", true, false},
+		{"SELECT DATEADD(day, dbo.|, GETDATE())", true, false},
+		{"SELECT dbo.ScalarValue(dbo.|)", true, false},
+		{"SELECT dbo.ClrValue(dbo.|)", true, false},
+		{"SELECT dbo.HW3(dbo.|)", true, false},
+		{"SELECT * FROM dbo.fnOrdersFor(|)", true, false},
+		{"SELECT * FROM dbo.fnOrdersFor(dbo.|)", true, false},
+		{"WITH q AS (SELECT * FROM dbo.Customers) SELECT dbo.| FROM q", true, false},
+		{"SELECT c.Id FROM dbo.Customers c WHERE EXISTS (SELECT 1 FROM dbo.Orders o WHERE o.CustomerId = dbo.|)", true, false},
+		{"SELECT (SELECT dbo.|)", true, false},
+		{"SELECT 1 UNION ALL SELECT dbo.|", true, false},
+		{"UPDATE dbo.Customers SET Name = dbo.|", true, false},
+		{"DELETE FROM dbo.Customers WHERE Id = dbo.|", true, false},
+		{"INSERT INTO dbo.Customers (Name) VALUES (dbo.|)", true, false},
+		{"SELECT * FROM dbo.|", false, true},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.|", false, true},
+		{"SELECT * FROM dbo.Customers CROSS APPLY dbo.|", false, true},
+		{"EXEC dbo.|", false, false},
+		{"EXEC @rc = dbo.|", false, false},
+		{"EXEC dbo.GetCustomers @value = dbo.|", false, false},
+		{"CREATE PROCEDURE dbo.p @value dbo.| AS BEGIN SELECT 1; END", false, false},
+		{"SELECT CAST(Name AS dbo.|) FROM dbo.Customers", false, false},
+		{"SELECT DATEPART(dbo.|, GETDATE())", false, false},
+		{"CREATE FUNCTION dbo.f() RETURNS dbo.| AS BEGIN RETURN 1; END", false, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN 1 dbo.|; END", false, false},
+		{"SELECT 1 AS dbo.|", false, false},
+		{"SELECT Name COLLATE dbo.| FROM dbo.Customers", false, false},
+		{"SELECT * FROM dbo.Customers GROUP BY Name dbo.|", false, false},
+		{"SELECT dbo.| FROM dbo.Unavailable dbo", false, false},
+	}
+	for _, seed := range functionSeeds {
+		at := strings.IndexByte(seed.sql, '|')
+		f.Add(strings.Replace(seed.sql, "|", "", 1), len([]rune(seed.sql[:at])))
 	}
 	f.Fuzz(func(t *testing.T, sql string, cursor int) {
 		if len(sql) > 1024 || strings.ContainsRune(sql, '|') {
@@ -918,14 +997,47 @@ func FuzzSQLExpressionCompletion(f *testing.F) {
 		buf := []rune(sql)
 		cursor = max(0, min(cursor, len(buf)))
 		lines, row, col := linesAndCursor(t, string(buf[:cursor])+"|"+string(buf[cursor:]))
-		qp := newTestQueryPanelWithFunctions(t)
-		items, from := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-		if from < 0 || from > col {
-			t.Fatalf("invalid replacement column %d at %d", from, col)
-		}
-		for _, item := range items {
-			if !item.Placeholder && item.Text == "" {
-				t.Fatalf("empty completion %+v", item)
+		for _, fabric := range []bool{false, true} {
+			qp := newTestQueryPanelWithFunctions(t)
+			functions := []*gosmo.UserDefinedFunction{
+				{Schema: "dbo", Name: "ScalarValue", FuncType: "FN"},
+				{Schema: "dbo", Name: "ClrValue", FuncType: "FS"},
+				{Schema: "dbo", Name: "GETDATE", FuncType: "FN"},
+				{Schema: "odd schema", Name: "two words", FuncType: "FN"},
+			}
+			if fabric {
+				qp.conn.Server = fabricConn(t).Server
+				functions = append(functions, &gosmo.UserDefinedFunction{Schema: "dbo", Name: "HW3", FuncType: "XF"})
+			}
+			qp.currentInventory().setScalarFunctions(functions)
+			qp.currentInventory().procedures = []*gosmo.StoredProcedure{{Schema: "dbo", Name: "GetCustomers"}}
+			items, from := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			if from < 0 || from > col {
+				t.Fatalf("fabric=%v: invalid replacement column %d at %d", fabric, from, col)
+			}
+			for _, item := range items {
+				if !item.Placeholder && item.Text == "" {
+					t.Fatalf("fabric=%v: empty completion %+v", fabric, item)
+				}
+			}
+			for _, seed := range functionSeeds {
+				at := strings.IndexByte(seed.sql, '|')
+				if sql != strings.Replace(seed.sql, "|", "", 1) || cursor != len([]rune(seed.sql[:at])) {
+					continue
+				}
+				for _, label := range []string{"dbo.ScalarValue", "dbo.ClrValue", "dbo.HW3"} {
+					want := seed.scalar && (label != "dbo.HW3" || fabric)
+					if containsLabel(items, label) != want {
+						t.Fatalf("fabric=%v: %s: %q present != %v: %v", fabric, seed.sql, label, want, labels(items))
+					}
+				}
+				if containsLabel(items, "dbo.fnOrdersFor") != seed.source {
+					t.Fatalf("fabric=%v: %s: TVF present != %v: %v", fabric, seed.sql, seed.source, labels(items))
+				}
+				wantProcedure := seed.sql == "EXEC dbo.|" || seed.sql == "EXEC @rc = dbo.|"
+				if containsLabel(items, "dbo.GetCustomers") != wantProcedure {
+					t.Fatalf("fabric=%v: %s: procedure present != %v: %v", fabric, seed.sql, wantProcedure, labels(items))
+				}
 			}
 		}
 	})
