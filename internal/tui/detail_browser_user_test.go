@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,8 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -108,57 +111,58 @@ func TestUserDetailsTabsNavigateAndRefresh(t *testing.T) {
 	node.data.conn = sc
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool {
-		return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+		return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 	}, "user General tab")
-	p := browser.objectPane
-	if !slices.Equal(p.config.tabs, userDetailTabs) || p.child.currentNode.data.Type != NodeUser {
+	p := browser.principalPane
+	if browser.objectPane != nil || len(p.pages) != 4 || p.pages[0].currentNode.data.Type != NodeUser ||
+		p.group.ActiveContent() != p.group.Grid(0) || browser.grid.Bounds().W != 0 {
 		t.Fatal("user tabs did not replace the generic details view")
 	}
-	if len(browser.selectedRowObjects()) != 0 || len(p.child.selectedRowObjects()) != 0 {
+	if len(browser.selectedRowObjects()) != 0 || p.group.Grid(0).OnActivateCell != nil {
 		t.Fatal("read-only user views exposed a deletable object")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "user Roles tab")
-	if p.child.currentNode.data.Type != NodeUserMembership || !strings.Contains(p.detailTabInfo(), "Direct") {
+	drainUntil(t, a, func() bool { return p.pages[1].run.Idle() }, "user Roles tab")
+	if p.group.ActiveIndex() != 1 || p.pages[1].currentNode.data.Type != NodeUserMembership || !strings.Contains(p.group.Caption, "Direct") {
 		t.Fatal("keyboard did not select the Roles tab and explanation")
 	}
 	before := len(inst.Reads("FROM   sys.database_principals r"))
 	browser.RefreshCurrent(a)
-	drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "user refresh")
+	drainUntil(t, a, func() bool { return p.pages[1].run.Idle() }, "user refresh")
 	if len(inst.Reads("FROM   sys.database_principals r")) != before+1 ||
-		p.child.currentNode.data.Type != NodeUserMembership {
+		p.group.ActiveIndex() != 1 {
 		t.Fatal("refresh did not reload and preserve the selected tab")
 	}
 	browser.SetActive(true)
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-	if !p.childFocused || !p.child.grid.Focused() {
+	if !p.group.ContentFocused() || !p.group.Grid(1).Focused() {
 		t.Fatal("Enter from tabs did not focus the table")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-	if p.childFocused {
+	if p.group.ContentFocused() {
 		t.Fatal("Shift+Tab did not return to the tab strip")
 	}
-	bar := p.detailTabBar()
+	bar := p.group.BarView()
 	segments := bar.Segments()
 	first, second := segments[0][0], segments[1][0]
 	y := bar.Bounds().Y
 	browser.HandleMouse(tcell.NewEventMouse(first.X+1, y, tcell.Button1, 0))
 	browser.HandleMouse(tcell.NewEventMouse(second.X+1, y, tcell.Button1, 0))
-	if browser.grid.SelectedRow() != 0 {
+	if p.group.ActiveIndex() != 0 {
 		t.Fatal("a held tab press activated another tab")
 	}
 	browser.HandleMouse(tcell.NewEventMouse(second.X+1, y, tcell.ButtonNone, 0))
 	browser.HandleMouse(tcell.NewEventMouse(second.X+1, y, tcell.Button1, 0))
 	browser.HandleMouse(tcell.NewEventMouse(second.X+1, y, tcell.ButtonNone, 0))
-	if browser.grid.SelectedRow() != 1 {
+	if p.group.ActiveIndex() != 1 {
 		t.Fatal("a fresh click did not select Roles")
 	}
 	browser.SetBounds(0, 0, 25, 16)
-	bar = p.detailTabBar()
+	bar = p.group.BarView()
 	if len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "2/4 Roles") {
 		t.Fatal("narrow tab strip lost the active tab")
 	}
-	drainUntil(t, a, func() bool { return p.child.run.Idle() }, "mouse tab selection")
+	drainUntil(t, a, func() bool { return p.pages[1].run.Idle() }, "mouse tab selection")
 }
 
 func TestUserDetailsOwnershipPartialFailure(t *testing.T) {
@@ -213,7 +217,7 @@ func newUserDetailsReviewBrowser(t *testing.T) (*App, *DetailBrowser) {
 	node.data.conn = sc
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool {
-		return browser.run.Idle() && browser.objectPane != nil && browser.objectPane.child.run.Idle()
+		return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 	}, "user General tab")
 	return a, browser
 }
@@ -294,25 +298,27 @@ func TestUserDetailsRefreshKeepsDistinctRows(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				a, browser := newUserDetailsReviewBrowser(t)
-				p := browser.objectPane
-				p.selectDetailTab(tab)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "selected tab")
-				if len(p.child.base.rows) != 2 {
+				p := browser.principalPane
+				p.group.SetActiveIndex(tab)
+				page := p.pages[tab]
+				drainUntil(t, a, page.run.Idle, "selected tab")
+				grid := p.group.Grid(tab)
+				if p.group.Grid(tab).Data().Rows.Len() != 2 {
 					t.Fatal("expected two distinct rows with the same scope/type")
 				}
 				if sorted {
-					p.child.sortByColumn(1)
-					p.child.sortByColumn(1)
+					grid.SortByColumn(1)
+					grid.SortByColumn(1)
 				}
-				p.child.grid.SetSelectedRow(1)
-				want := strings.Join(p.child.grid.Row(1), "|")
+				grid.SetSelectedRow(1)
+				want := strings.Join(grid.Row(1), "|")
 				browser.RefreshCurrent(a)
-				drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "refresh")
-				got := strings.Join(p.child.grid.Row(p.child.grid.SelectedRow()), "|")
+				drainUntil(t, a, page.run.Idle, "refresh")
+				got := strings.Join(grid.Row(grid.SelectedRow()), "|")
 				if got != want {
 					t.Errorf("refresh selected %q, want %q", got, want)
 				}
-				if len(p.child.selectedRowObjects()) != 0 {
+				if len(browser.selectedRowObjects()) != 0 || grid.OnActivateCell != nil {
 					t.Fatal("row identity enabled object actions on read-only data")
 				}
 			})
@@ -322,16 +328,17 @@ func TestUserDetailsRefreshKeepsDistinctRows(t *testing.T) {
 
 func TestUserDetailsPermissionStateChangeKeepsLogicalRow(t *testing.T) {
 	a, browser := newUserDetailsReviewBrowser(t)
-	child := browser.objectPane.child
-	browser.objectPane.selectDetailTab(2)
+	p := browser.principalPane
+	child := p.pages[2]
+	p.group.SetActiveIndex(2)
 	drainUntil(t, a, func() bool { return child.run.Idle() }, "permission rows")
-	child.grid.SetSelectedRow(1)
-	child.reload = child.cursorForReload()
-	alpha := append([]string(nil), child.grid.Row(0)...)
-	beta := append([]string(nil), child.grid.Row(1)...)
+	grid := p.group.Grid(2)
+	grid.SetSelectedRow(1)
+	alpha := append([]string(nil), grid.Row(0)...)
+	beta := append([]string(nil), grid.Row(1)...)
 	beta[4] = "DENY"
-	child.applyResult(&detailResult{cols: child.base.cols, rows: [][]string{beta, alpha}})
-	if got := strings.Join(child.grid.Row(child.grid.SelectedRow()), "|"); got != strings.Join(beta, "|") {
+	p.install(2, &detailResult{cols: p.group.Grid(2).Data().Columns, rows: [][]string{beta, alpha}})
+	if got := strings.Join(grid.Row(grid.SelectedRow()), "|"); got != strings.Join(beta, "|") {
 		t.Errorf("a reordered permission with a changed state lost selection: %q", got)
 	}
 }
@@ -483,7 +490,7 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 			name := origin + "/" + map[bool]string{false: "tab", true: "refresh"}[refresh]
 			t.Run(name, func(t *testing.T) {
 				a, browser := newUserDetailsReviewBrowser(t)
-				p := browser.objectPane
+				p := browser.principalPane
 				count := 0
 				browser.OnRefresh = func() { count++ }
 				browser.DrawContent(tuikittest.NewScreen(100, 25))
@@ -494,7 +501,7 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				} else if origin == "title" {
 					startY = browser.rect.Y
 				}
-				bar := p.detailTabBar()
+				bar := p.group.BarView()
 				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y
 				if refresh {
 					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
@@ -505,17 +512,464 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				mouse(startX, startY, tcell.Button1)
 				mouse(destX, destY, tcell.Button1)
 				mouse(destX, destY, tcell.ButtonNone)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "held inert press")
-				if browser.grid.SelectedRow() != 0 || count != 0 {
-					t.Errorf("inert drag selected tab %d and refreshed %d times", browser.grid.SelectedRow(), count)
+				drainUntil(t, a, func() bool { return p.pages[p.group.ActiveIndex()].run.Idle() }, "held inert press")
+				if p.group.ActiveIndex() != 0 || count != 0 {
+					t.Errorf("inert drag selected tab %d and refreshed %d times", p.group.ActiveIndex(), count)
 				}
 				mouse(destX, destY, tcell.Button1)
 				mouse(destX, destY, tcell.ButtonNone)
-				drainUntil(t, a, func() bool { return p.child.run.Idle() }, "fresh action")
-				if refresh && count != 1 || !refresh && browser.grid.SelectedRow() != 1 {
+				drainUntil(t, a, func() bool { return p.pages[p.group.ActiveIndex()].run.Idle() }, "fresh action")
+				if refresh && count != 1 || !refresh && p.group.ActiveIndex() != 1 {
 					t.Fatal("the subsequent fresh press did not activate its target")
 				}
 			})
 		}
 	}
+}
+
+func TestUserDetailsContainerPopulatesEveryPage(t *testing.T) {
+	a, browser := newUserDetailsReviewBrowser(t)
+	p := browser.principalPane
+	screen := tuikittest.NewScreen(110, 28)
+	browser.SetBounds(0, 0, 110, 28)
+	expected := []string{"appuser", "public", "Alpha", "alpha"}
+	for index, text := range expected {
+		if index > 0 {
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+		}
+		page := p.pages[index]
+		grid := p.group.Grid(index)
+		drainUntil(t, a, page.run.Idle, userDetailTabs[index])
+		screen.Fill(' ', tcell.Style{})
+		browser.Draw(screen)
+		if browser.objectPane != nil || len(browser.rowObjs) != 0 ||
+			p.group.ActiveIndex() != index || p.group.ActiveContent() != grid ||
+			!strings.Contains(screen.Snapshot(), text) ||
+			!strings.Contains(screen.Row(p.group.Rects().Tabs.Y), userDetailTabs[index]) ||
+			!strings.Contains(screen.Row(p.group.Rects().Caption.Y), strings.Split(userDetailsInfo(p.node, index), "\n")[0]) {
+			t.Fatalf("page %s is not a populated direct-control composition:\n%s", userDetailTabs[index], screen.Snapshot())
+		}
+		t.Logf("%s offline populated capture:\n%s", userDetailTabs[index], screen.Snapshot())
+		for _, other := range p.pages[index+1:] {
+			if other.ready || !other.run.Idle() {
+				t.Fatal("an unvisited page was loaded eagerly")
+			}
+		}
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+		if browser.FocusedClipboardTarget() != grid || !grid.Focused() {
+			t.Fatal("actual grid did not receive focus and cell-copy ownership")
+		}
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+		if browser.FocusedClipboardTarget() != nil {
+			t.Fatal("strip focus still exposes a clipboard target")
+		}
+	}
+	if target := a.statusDetailsPropertyTarget(browser); target != p.node {
+		t.Fatal("Properties stopped targeting the owner user")
+	}
+}
+
+func TestUserDetailsRetainsEachPageGridWithoutReload(t *testing.T) {
+	a, browser := newUserDetailsReviewBrowser(t)
+	p := browser.principalPane
+	for index := range p.pages {
+		rows := make([][]string, 50)
+		for row := range rows {
+			rows[row] = []string{fmt.Sprintf("%02d", row), fmt.Sprintf("page-%d", index)}
+		}
+		p.install(index, &detailResult{cols: []string{"Name", "Value"}, rows: rows})
+		p.group.SetActiveIndex(index)
+		grid := p.group.Grid(index)
+		grid.SetSelectedCell(15+index, 1)
+		grid.SetColumnWidth(0, 20+index)
+		grid.SetScroll(10, 0)
+	}
+	for index, page := range p.pages {
+		p.group.SetActiveIndex(index)
+		p.activate(index)
+		p.activate(index)
+		grid := p.group.Grid(index)
+		if row, col := grid.SelectedCell(); row != 15+index || col != 1 {
+			t.Fatalf("page %d lost its own cursor", index)
+		}
+		if grid.ColumnWidthOverrides()[0] != 20+index || grid.ScrollRow() != 10 || !page.run.Idle() {
+			t.Fatal("page switch rebuilt a grid or reloaded a ready page")
+		}
+	}
+	drainUntil(t, a, p.pages[0].run.Idle, "ready page")
+}
+
+func TestPrincipalPageCompletionGuards(t *testing.T) {
+	for _, changed := range []string{"generation", "owner"} {
+		t.Run(changed, func(t *testing.T) {
+			a, browser := newUserDetailsReviewBrowser(t)
+			p := browser.principalPane
+			page := p.pages[0]
+			delete(p.cache, page.currentNode)
+			_, seq := page.run.begin(t.Context(), page.currentNode)
+			if changed == "generation" {
+				page.run.supersede()
+			} else {
+				// Isolate owner identity from the independent cancellation guard.
+				browser.principalPane = &principalDetailPane{}
+				defer func() { browser.principalPane = p }()
+			}
+			grid := p.group.Grid(0)
+			before := grid.Row(0)[0]
+			a.postAndWake(func() {
+				p.finish(0, seq, &detailResult{cols: []string{"Name"}, rows: [][]string{{"obsolete"}}})
+			})
+			waitAndDrain(t, a)
+			if grid.Row(0)[0] != before || p.cache[page.currentNode] != nil {
+				t.Fatal("an obsolete completion installed or cached its result")
+			}
+			page.run.supersede()
+		})
+	}
+}
+
+func TestUserDetailsInvalidatesInactivePagesAndOverlays(t *testing.T) {
+	a, browser := newUserDetailsReviewBrowser(t)
+	p := browser.principalPane
+	p.group.SetActiveIndex(2)
+	page := p.pages[2]
+	drainUntil(t, a, page.run.Idle, "permissions")
+	grid := p.group.Grid(2)
+	grid.ShowText("Old permission", "old immutable snapshot")
+	p.group.SetActiveIndex(0)
+	if !grid.OverlayActive() || p.group.OverlayActive() {
+		t.Fatal("programmatic selection did not retain an inactive page's popup")
+	}
+	browser.InvalidateWhere(a, func(node *explorerNode) bool { return node.data.Type == NodeUserPermissions })
+	if page.ready || grid.OverlayActive() || p.cache[page.currentNode] != nil || !page.run.Idle() {
+		t.Fatal("inactive invalidation kept data ready, a popup, or started a background load")
+	}
+	screen := tuikittest.NewScreen(100, 25)
+	p.group.SetActiveIndex(2)
+	browser.Draw(screen)
+	if !strings.Contains(screen.Snapshot(), "Loading") {
+		t.Fatal("stale rows were shown as current while reloading")
+	}
+	drainUntil(t, a, page.run.Idle, "reloaded permissions")
+	if !page.ready || grid.OverlayActive() {
+		t.Fatal("revisited invalid page did not replace its data cleanly")
+	}
+}
+
+func TestUserDetailsRetryablePageRetriesOnlyOnActivation(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(principalDatabase, 5),
+		userByNameResponse(principalUser, "dbo", principalUser),
+		fakeResponse{match: "dp.minor_id > 0", err: errors.New("columns denied")},
+		fakeResponse{match: "FROM   sys.database_permissions dp", cols: 6, rows: [][]driver.Value{
+			{"SCHEMA", "SELECT", "GRANT", "sales", "", ""},
+		}})
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	node := userDetailsNode()
+	node.data.conn = sc
+	browser.SetBounds(0, 0, 110, 28)
+	browser.ShowNodeDetails(a, node)
+	p := browser.principalPane
+	drainUntil(t, a, p.pages[0].run.Idle, "general")
+	p.group.SetActiveIndex(2)
+	page := p.pages[2]
+	drainUntil(t, a, page.run.Idle, "partial permissions")
+	if page.ready || p.cache[page.currentNode] != nil || p.group.Grid(2).Data().Rows.Len() != 2 {
+		t.Fatal("partial results were lost or promoted to a complete cache entry")
+	}
+	before := len(inst.Reads("dp.minor_id > 0"))
+	browser.SetActive(true)
+	for range 3 {
+		browser.Draw(tuikittest.NewScreen(110, 28))
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+		p.group.SetActiveIndex(2)
+	}
+	if len(inst.Reads("dp.minor_id > 0")) != before {
+		t.Fatal("draw, focus or same-page activation retried a failed page")
+	}
+	p.group.SetActiveIndex(0)
+	p.group.SetActiveIndex(2)
+	drainUntil(t, a, page.run.Idle, "retry on revisit")
+	if len(inst.Reads("dp.minor_id > 0")) != before+1 {
+		t.Fatal("fresh revisit did not perform exactly one retry")
+	}
+}
+
+func TestDetailGridSharedReloadIdentity(t *testing.T) {
+	a, browser := newUserDetailsReviewBrowser(t)
+	p := browser.principalPane
+	page := p.pages[2]
+	cols := []string{"Scope", "Securable", "Column", "Permission", "State"}
+	alpha := []string{"OBJECT", "Alpha", "", "SELECT", "GRANT"}
+	beta := []string{"OBJECT", "Beta", "", "SELECT", "GRANT"}
+	old := &detailResult{cols: cols, rows: [][]string{alpha, beta}}
+	p.install(2, old)
+	legacy := NewDetailBrowser("Legacy")
+	defer legacy.Close()
+	legacy.currentNode = page.currentNode
+	legacy.applyResult(old)
+	p.group.Grid(2).SetSelectedCell(1, 4)
+	legacy.grid.SetSelectedCell(1, 4)
+	legacy.reload = legacy.currentNode
+	changed := append([]string(nil), beta...)
+	changed[4] = "DENY"
+	next := &detailResult{cols: cols, rows: [][]string{changed, alpha}}
+	legacy.applyResult(next)
+	p.install(2, next)
+	for _, grid := range []*controls.DataGrid{legacy.grid, p.group.Grid(2)} {
+		if row, col := grid.SelectedCell(); row != 0 || col != 4 ||
+			grid.Row(row)[1] != "Beta" || grid.Row(row)[4] != "DENY" {
+			t.Fatal("shared installation lost composite identity or selected a repeated Scope")
+		}
+	}
+	drainUntil(t, a, p.pages[0].run.Idle, "initial load")
+}
+
+func TestUserDetailsOwnerReplacementDropsHeldInput(t *testing.T) {
+	a, browser := newUserDetailsReviewBrowser(t)
+	old := browser.principalPane
+	r := old.group.Rects().Content
+	browser.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+2, tcell.Button1, 0))
+	browser.ShowNodeDetails(a, nil)
+	browser.ShowNodeDetails(a, old.node)
+	p := browser.principalPane
+	drainUntil(t, a, p.pages[0].run.Idle, "reopened user")
+	tabs := p.group.BarView()
+	second := tabs.Segments()[1][0]
+	browser.HandleMouse(tcell.NewEventMouse(second.X+1, tabs.Bounds().Y, tcell.Button1, 0))
+	if p == old || p.group.ActiveIndex() != 0 {
+		t.Fatal("old owner's held press reached the replacement view")
+	}
+	browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	browser.HandleMouse(tcell.NewEventMouse(second.X+1, tabs.Bounds().Y, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if p.group.ActiveIndex() != 1 {
+		t.Fatal("fresh press after replacement was swallowed")
+	}
+	drainUntil(t, a, p.pages[1].run.Idle, "fresh roles activation")
+}
+
+func TestUserDetailsGridOverlayDrawsAfterWorkspaceFrames(t *testing.T) {
+	_, browser := newUserDetailsReviewBrowser(t)
+	screen := tuikittest.NewScreen(100, 25)
+	grid := browser.principalPane.group.Grid(0)
+	grid.ShowText("Value", "principal popup")
+	browser.DrawContent(screen)
+	expected := tuikittest.NewScreen(100, 25)
+	screen.Blit(expected, core.Rect{W: 100, H: 25}, core.Rect{W: 100, H: 25})
+	grid.DrawOverlay(expected)
+	browser.DrawOverlay(screen)
+	if screen.Snapshot() != expected.Snapshot() {
+		t.Fatal("principal overlay rendering was missing or duplicated")
+	}
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+	if browser.principalPane.group.ActiveIndex() != 0 {
+		t.Fatal("popup navigation leaked to the tab selection")
+	}
+}
+
+func TestUserDetailsCancelsAndRestartsOnlyTheActivePage(t *testing.T) {
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	responses := []fakeResponse{
+		dbByNameResp(principalDatabase, 5),
+		userByNameResponse(principalUser, "dbo", principalUser),
+		{match: "dp.minor_id > 0", cols: 9},
+		{match: "FROM   sys.database_permissions dp", cols: 6},
+	}
+	for _, response := range databaseRoleResponses() {
+		if response.match == "FROM   sys.database_principals r" {
+			response.block = block
+		}
+		responses = append(responses, response)
+	}
+	sc, inst := newGConn(t, responses...)
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	node := userDetailsNode()
+	node.data.conn = sc
+	browser.ShowNodeDetails(a, node)
+	p := browser.principalPane
+	drainUntil(t, a, p.pages[0].run.Idle, "General")
+	if len(inst.Reads("FROM   sys.database_principals r")) != 0 || !p.pages[1].run.Idle() {
+		t.Fatal("unvisited Roles loaded eagerly")
+	}
+	p.group.SetActiveIndex(1)
+	roles := p.pages[1]
+	const read = "FROM   sys.database_principals r"
+	drainUntil(t, a, func() bool { return len(inst.Reads(read)) == 1 }, "blocked Roles")
+	old := roles.run.token
+	for range 3 {
+		p.activate(1)
+	}
+	if len(inst.Reads(read)) != 1 {
+		t.Fatal("Loading activation launched duplicate reads")
+	}
+	p.group.SetActiveIndex(2)
+	drainUntil(t, a, p.pages[2].run.Idle, "Permissions")
+	if !roles.run.Idle() || roles.run.Current(old) || roles.ready {
+		t.Fatal("leaving the page did not cancel its incomplete generation")
+	}
+	p.group.SetActiveIndex(1)
+	drainUntil(t, a, func() bool { return len(inst.Reads(read)) == 2 }, "restarted Roles")
+	current := roles.run.token
+	p.finish(1, old, &detailResult{cols: []string{"Name"}, rows: [][]string{{"obsolete"}}})
+	if roles.ready || p.cache[roles.currentNode] != nil || roles.run.token != current {
+		t.Fatal("A -> B -> A accepted the first A completion")
+	}
+	browser.InvalidateWhere(a, func(n *explorerNode) bool { return n.data.Type == NodeUserMembership })
+	drainUntil(t, a, func() bool { return len(inst.Reads(read)) == 3 }, "invalidated active Roles")
+	p.finish(1, current, &detailResult{cols: []string{"Name"}, rows: [][]string{{"stale"}}})
+	if roles.ready || p.cache[roles.currentNode] != nil {
+		t.Fatal("invalidation accepted the previous active generation")
+	}
+}
+
+func TestPrincipalDetailsAppRendersHostedGridAndOwnerCommands(t *testing.T) {
+	userResponses := []fakeResponse{dbByNameResp(principalDatabase, 5),
+		userByNameResponse(principalUser, "dbo", principalUser),
+		{match: "dp.minor_id > 0", cols: 9},
+		{match: "FROM   sys.database_permissions dp", cols: 6, rows: [][]driver.Value{
+			{"OBJECT_OR_COLUMN", "SELECT", "GRANT", "sales", "Alpha", "U"},
+		}},
+		{match: "FROM   sys.schemas s", cols: 3, rows: [][]driver.Value{
+			{"alpha", int64(7), principalUser},
+		}},
+		{match: "FROM   sys.database_principals r", cols: 5},
+	}
+	for _, tc := range []struct {
+		name      string
+		data      nodeData
+		responses []fakeResponse
+		info      func(*explorerNode, int) string
+		want      []string
+	}{
+		{"user", nodeData{Type: NodeUser, DBName: principalDatabase, Name: principalUser},
+			userResponses, userDetailsInfo, []string{"User name", "public", "[sales].[Alpha]", "alpha"}},
+		{"login", nodeData{Type: NodeLogin, Name: principalUser},
+			loginDetailsResponses(), loginDetailsInfo, []string{"Login name", "public", "appdb", "CONNECT SQL", "Login status"}},
+		{"database role", nodeData{Type: NodeDatabaseRole, DBName: principalDatabase, Name: principalRole},
+			roleDetailsResponses(), roleDetailsInfo, []string{"Role name", principalUser, "audit_reader", "[sales].[Alpha]", "sales"}},
+		{"server role", nodeData{Type: NodeServerRole, Name: principalSrvRole},
+			serverRoleDetailsResponses(), serverRoleDetailsInfo, []string{"Role name", principalUser, "app_readers", "VIEW ANY DATABASE", "app_readers"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, _ := newGConn(t, tc.responses...)
+			a, screen := newStatusTestApp(t, 140, 32)
+			a.setScreen(nil)
+			browser := a.detailBrowser
+			t.Cleanup(browser.Close)
+			a.detailBrowser = nil
+			addTestConnOf(a, sc)
+			root := a.explorer.Selected()
+			a.explorer.tree.OnSelect = nil
+			node := &explorerNode{label: tc.data.Name, data: tc.data}
+			node.data.conn = sc
+			a.explorer.SetChildren(root, []*explorerNode{node})
+			a.explorer.tree.Select(node)
+			a.detailBrowser = browser
+			a.focusPanels()
+			browser.ShowNodeDetails(a, node)
+			p := browser.principalPane
+			drainUntil(t, a, p.pages[0].run.Idle, "App General")
+			a.setScreen(&reviewResizeScreen{screen})
+			a.modals.Sync()
+			a.layoutAll()
+			a.draw()
+			if !strings.Contains(screen.Snapshot(), tc.want[0]) || browser.objectPane != nil ||
+				a.statusDetailsPropertyTarget(browser) != node {
+				t.Fatal("real App path did not present the direct grid with owner commands")
+			}
+			for index, text := range tc.want {
+				if index > 0 {
+					a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+				}
+				drainUntil(t, a, p.pages[index].run.Idle, p.group.Labels[index])
+				a.draw()
+				rows := p.group.Grid(index).Data().Rows
+				hasData := false
+				for row := range rows.Len() {
+					hasData = hasData || slices.Contains(rows.Row(row), text)
+				}
+				if !hasData || p.group.ActiveIndex() != index || !strings.Contains(screen.Snapshot(), text) ||
+					!strings.Contains(screen.Row(p.group.Rects().Tabs.Y), p.group.Labels[index]) ||
+					!strings.Contains(screen.Row(p.group.Rects().Caption.Y), strings.Split(tc.info(node, index), "\n")[0]) {
+					t.Fatalf("App did not render populated %s:\n%s", p.group.Labels[index], screen.Snapshot())
+				}
+				t.Logf("%s offline App capture:\n%s", p.group.Labels[index], screen.Snapshot())
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			grid := p.group.Grid(0)
+			a.draw()
+			bar := p.group.BarView()
+			x, y := bar.Segments()[0][0].X+1, bar.Bounds().Y
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if p.group.ContentFocused() || grid.Focused() || browser.FocusedClipboardTarget() != nil {
+				t.Fatal("App strip click retained grid focus or its clipboard target")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+			if p.group.ActiveIndex() != 1 {
+				t.Fatal("App arrow after a strip click did not navigate tabs")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if p.group.ActiveIndex() != 0 || !grid.Focused() {
+				t.Fatal("App could not return from the strip to its original grid")
+			}
+			grid.ShowText("Hosted value", "App principal popup")
+			a.draw()
+			if !a.panels.OverlayActive() || !strings.Contains(screen.Snapshot(), "App principal popup") {
+				t.Fatal("workspace did not render the hosted grid's overlay")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			if p.group.ActiveIndex() != 0 {
+				t.Fatal("App navigation escaped the hosted overlay")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if p.group.OverlayActive() {
+				t.Fatal("App could not dismiss the hosted overlay")
+			}
+		})
+	}
+}
+
+func TestUserDetailsLargePagesShareCachedRows(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(principalDatabase, 5),
+		userByNameResponse(principalUser, "dbo", principalUser))
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	node := userDetailsNode()
+	node.data.conn = sc
+	browser.ShowNodeDetails(a, node)
+	p := browser.principalPane
+	drainUntil(t, a, p.pages[0].run.Idle, "General")
+	reads := len(inst.Reads(""))
+	for index, page := range p.pages {
+		result := &detailResult{cols: []string{"Name", "Value"}, rows: make([][]string, 10_000)}
+		for row := range result.rows {
+			result.rows[row] = []string{fmt.Sprintf("page-%d-row-%05d", index, row), "cached catalog value"}
+		}
+		p.cache[page.currentNode] = result
+		p.install(index, result)
+		for row := range result.rows {
+			if &p.group.Grid(index).Row(row)[0] != &result.rows[row][0] {
+				t.Fatal("a presenter copied cached cell data")
+			}
+		}
+	}
+	for range 2 {
+		for index := range p.pages {
+			p.group.SetActiveIndex(index)
+			p.activate(index)
+		}
+	}
+	if len(inst.Reads("")) != reads {
+		t.Fatal("revisiting large ready pages issued extra SQL reads")
+	}
+	t.Log("40,000 cache-owned rows shared without copied cells; ready-revisit reads: 0")
 }

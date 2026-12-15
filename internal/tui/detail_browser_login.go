@@ -21,21 +21,6 @@ func isLoginDetailType(typ NodeType) bool {
 	return false
 }
 
-func loginDetailsSummary(_ context.Context, _ *dbconn.ServerConn, node *explorerNode) ([][]string, error) {
-	return basicDetailRows(node), nil
-}
-
-func loginDetailsFolders(_ context.Context, _ *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	var rows [][]string
-	for i, typ := range []NodeType{NodeLogin, NodeLoginServerRoles, NodeLoginUserMapping, NodeLoginPermissions, NodeLoginStatus} {
-		data := node.data
-		data.Type = typ
-		rows = append(rows, []string{loginDetailTabs[i], "View"})
-		*objs = append(*objs, data)
-	}
-	return []string{"Property", "Value"}, rows, nil
-}
-
 func loginDetailsInfo(_ *explorerNode, tab int) string {
 	switch tab {
 	case 1:
@@ -51,31 +36,12 @@ func loginDetailsInfo(_ *explorerNode, tab int) string {
 	}
 }
 
-func (db *DetailBrowser) loadLoginDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
-	snap := node.snapshot()
-	app.safegoRepair("loading login details", db.panicRepair(node, seq), func() {
-		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
-		defer cancel()
-		result := loginDetailsResult(ctx, sc, snap)
-		result.uncacheable = result.uncacheable || ctx.Err() != nil || summaryRetryable(result.err)
-		db.postFinalResult(app, node, seq, result)
-	})
-}
-
 func loginDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) *detailResult {
 	r := &detailResult{}
 	login, err := sc.Server.LoginByName(ctx, node.data.Name)
 	if err != nil {
 		r.err, r.uncacheable = err, true
 		return r
-	}
-	unavailable := func(label string, err error) {
-		if err != nil {
-			r.uncacheable = true
-			row := make([]string, len(r.cols))
-			row[0], row[1] = "Unavailable", label+": "+displayError(err).Error()
-			r.rows = append(r.rows, row)
-		}
 	}
 	status := "Enabled"
 	if login.IsDisabled {
@@ -98,7 +64,7 @@ func loginDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explor
 			"System login", boolStr(login.IsSystem()), "SID", sid,
 			"Created", formatSQLDate(login.CreateDate), "Modified", formatSQLDate(login.ModifyDate),
 		)
-		unavailable("Certificate/key mapping", mappingErr)
+		r.addUnavailable("Certificate/key mapping", mappingErr)
 	case NodeLoginServerRoles:
 		r.cols = []string{"Role", "Membership", "Type", "Owner"}
 		r.rows = append(r.rows, []string{publicRoleName, "Implicit", "Public", ""})
@@ -115,7 +81,7 @@ func loginDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explor
 			}
 			r.rows = append(r.rows, []string{role.Name, "Direct", kind, orDefault(role.Owner, "N/A (not visible)")})
 		}
-		unavailable("Server role membership", err)
+		r.addUnavailable("Server role membership", err)
 	case NodeLoginUserMapping:
 		r.cols = []string{"Database", "User", "Default schema", "Database roles"}
 		mappings, err := login.UserMappings(ctx)
@@ -124,7 +90,7 @@ func loginDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explor
 			r.rows = append(r.rows, []string{mapping.Database, mapping.User,
 				orDefault(mapping.DefaultSchema, "N/A"), strings.Join(roles, ", ")})
 		}
-		unavailable("User mappings", err)
+		r.addUnavailable("User mappings", err)
 	case NodeLoginPermissions:
 		r.cols = []string{"Permission", "Grantor", "State"}
 		permissions, err := sc.Server.ServerPermissions(ctx)
@@ -133,13 +99,13 @@ func loginDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explor
 				r.rows = append(r.rows, []string{string(permission.Permission), permission.Grantor, string(permission.State)})
 			}
 		}
-		unavailable("Explicit server permissions", err)
+		r.addUnavailable("Explicit server permissions", err)
 	case NodeLoginStatus:
 		r.cols = []string{"Property", "Value"}
 		r.rows = append(r.rows, []string{"Login status", status})
 		details, err := login.Details(ctx)
 		if err != nil {
-			unavailable("Login status", err)
+			r.addUnavailable("Login status", err)
 			break
 		}
 		sqlValue := func(value string) string {

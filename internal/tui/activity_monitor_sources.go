@@ -218,6 +218,9 @@ func (am *ActivityMonitor) stopFabricPoller() {
 }
 
 func (am *ActivityMonitor) resizeFabric() {
+	if !am.tab.fabricTab() {
+		return
+	}
 	v := am.buildFabricView()
 	columns := fabricui.FabricColumns(am.viewRect.W, v)
 	// Shared buckets must fit both chart sets before switching tabs.
@@ -308,8 +311,12 @@ func (am *ActivityMonitor) fabricHeader() fabricui.FabricView {
 }
 
 func (am *ActivityMonitor) buildFabricControls(history int) {
+	page, ok := am.group.ActiveContent().(*amCanvasPage)
+	if !ok || history < 0 {
+		return
+	}
 	am.fabric.BuildControls(fabricui.ToolbarLayout{
-		Bounds: am.rect, Rect: am.toolRect, History: am.tools.Cells[history].Rect,
+		Extra: page.extra, History: am.tools.Cells[history].Rect,
 		PoolTab: am.tab == amTabFabricPools,
 	})
 }

@@ -396,13 +396,16 @@ func TestDetailsEventTargetsHaveTypedNavigationWithoutNavigatingEvents(t *testin
 	pane := a.newDetailBrowser()
 	pane.currentNode = session
 	pane.showRows(cols, rows, objects)
-	pane.setSort(detailSort{col: "Name"})
+	pane.grid.SetSort(controls.GridSort{Column: "Name"})
 	a.panels.SetBounds(0, 0, 120, 40)
 	a.panels.AddPanel(pane)
 	for row := range pane.rowObjs {
 		a.panels.SetActiveIndex(0)
 		pane.grid.SetSelectedCell(row, 0)
-		obj := pane.rowObjs[row]
+		obj, ok := pane.rowObject(row)
+		if !ok {
+			t.Fatal("displayed row lost its event/target identity")
+		}
 		if obj.Type != NodeEventTarget {
 			before := a.explorer.Selected()
 			if pane.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) ||

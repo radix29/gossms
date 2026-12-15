@@ -341,7 +341,7 @@ func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
 				}
 				if showValue {
 					a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-					if browser.sort.col != "" || !browser.OverlayActive() {
+					if browser.grid.Sort().Column != "" || !browser.OverlayActive() {
 						t.Fatal("resize changed Show Value into a different menu action")
 					}
 				}
@@ -514,13 +514,13 @@ func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
 			a.handleEvent(tcell.NewEventResize(100, 30))
 			r = browser.grid.Bounds()
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
-			if browser.sort.col != "" {
+			if browser.grid.Sort().Column != "" {
 				t.Fatal("held undersize press activated the newly visible header")
 			}
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
-			if browser.sort.col != "Name" {
+			if browser.grid.Sort().Column != "Name" {
 				t.Fatal("fresh visible header click was not restored after release")
 			}
 		})

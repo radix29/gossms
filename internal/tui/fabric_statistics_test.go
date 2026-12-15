@@ -220,11 +220,11 @@ func TestStatisticsFolderDetailsUseOnlyCatalogReads(t *testing.T) {
 				if result.err != nil || !reflect.DeepEqual(result.rows, want) {
 					t.Fatalf("statistics details = %v, %v; want %v", result.rows, result.err, want)
 				}
-				db.sortByColumn(0)
+				db.grid.SortByColumn(0)
 				for i := range want {
 					row := db.grid.Row(i)
-					obj := db.rowObjs[i]
-					if obj.Type != NodeStatistic || obj.Name != row[0] || obj.TableName != name ||
+					obj, ok := db.rowObject(i)
+					if !ok || obj.Type != NodeStatistic || obj.Name != row[0] || obj.TableName != name ||
 						obj.OnView != onView || obj.DBName != idxDatabase || obj.Schema != idxSchema {
 						t.Fatalf("sort lost statistic identity: %v, %+v", row, obj)
 					}

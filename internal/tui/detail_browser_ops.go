@@ -39,10 +39,11 @@ func (db *DetailBrowser) selectedRowObjects() []nodeData {
 	rows := db.grid.SelectedRows()
 	objs := make([]nodeData, 0, len(rows))
 	for _, r := range rows {
-		if r < 0 || r >= len(db.rowObjs) {
+		obj, ok := db.rowObject(r)
+		if !ok {
 			return nil
 		}
-		objs = append(objs, db.rowObjs[r])
+		objs = append(objs, obj)
 	}
 	if len(objs) == 0 {
 		return nil

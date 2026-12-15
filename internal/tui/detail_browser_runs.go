@@ -120,15 +120,11 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		db.loadObjectDetails(fetchCtx, app, sc, node, seq, config)
 		return
 	}
+	if config, ok := principalDetailConfigFor(node.data.Type); ok {
+		db.loadPrincipalDetails(fetchCtx, app, sc, node, seq, config.load)
+		return
+	}
 	switch node.data.Type {
-	case NodeLogin, NodeLoginServerRoles, NodeLoginUserMapping, NodeLoginPermissions, NodeLoginStatus:
-		db.loadLoginDetails(fetchCtx, app, sc, node, seq)
-	case NodeUser, NodeUserMembership, NodeUserPermissions, NodeUserOwnership:
-		db.loadUserDetails(fetchCtx, app, sc, node, seq)
-	case NodeDatabaseRole, NodeRoleMembers, NodeRoleMembership, NodeRolePermissions, NodeRoleOwnership:
-		db.loadRoleDetails(fetchCtx, app, sc, node, seq)
-	case NodeServerRole, NodeServerRoleMembers, NodeServerRoleMembership, NodeServerRolePermissions, NodeServerRoleOwnership:
-		db.loadServerRoleDetails(fetchCtx, app, sc, node, seq)
 	case NodeSchemaGroup:
 		db.loadSchemaGroupDetails(fetchCtx, app, sc, node, seq)
 	case NodeUsedBy:
@@ -196,7 +192,6 @@ func (db *DetailBrowser) postPartialObjects(app *App, seq int, cols []string, ro
 		if !db.run.Current(seq) {
 			return
 		}
-		db.grid.SetFillLastColumn(isPropertyValueColumns(cols))
 		db.setCharts(nil)
 		db.showRows(cols, rows, objs)
 	})
@@ -230,8 +225,8 @@ func (db *DetailBrowser) postFinalResult(app *App, node *explorerNode, seq int, 
 func (db *DetailBrowser) cacheOnlyObjects(app *App, node *explorerNode, seq int, cols []string, rows [][]string, objs []nodeData, err error) {
 	app.postAndWake(func() {
 		db.cacheIfCurrent(node, seq, &detailResult{cols: cols, rows: rows, objs: objs, err: err})
-		if db.run.Current(seq) && db.sort.col != "" {
-			db.resort()
+		if db.run.Current(seq) && db.base.cols != nil && db.grid.Sort().Column != "" {
+			db.grid.SetSort(db.grid.Sort())
 		}
 	})
 }

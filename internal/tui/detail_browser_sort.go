@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -10,23 +9,8 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// detail_browser_sort.go is the Object Explorer Details pane's column sort: a
-// click on a list view's column header orders its rows by that column, a second
-// click on the same header reverses it. The rows are sorted here, in the pane,
-// never by the query: the loaders fill cells in place after the first paint
-// (the Tables and Databases folders' sizes), and only the pane holds the
-// row-to-object mapping the order has to carry along (rowObjs, which Delete
-// indexes by grid row).
-
-// detailSort is the order the user picked for the node on screen: a column, by
-// name, and a direction. The zero value is the loader's own order.
-//
-// By name rather than index: a Refresh re-installs the node's columns from a
-// new result, and the name is what still means the same column there.
-type detailSort struct {
-	col  string
-	desc bool
-}
+// detail_browser_sort.go binds Details rows to DataGrid's native presentation.
+// Per-node preferences and SQL object identities stay with the pane.
 
 // detailRows is a list view as its loader handed it over, in the loader's
 // order: what every sort reorders. rows' inner []string are the loader's own,
@@ -106,11 +90,10 @@ func (s detailRowSource) isFixedFolder(row int) bool {
 // loader's first stage keeps the sort the user picked.
 //
 // The first rows a Refresh of the node on screen shows keep the cursor on the
-// row it was on (see detailReload), and the scroll and dragged column widths
+// row it was on, and the scroll and dragged column widths
 // with it, when the columns are the same ones; everything else starts at the
 // top.
 func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeData) {
-	db.dismissRowMenu()
 	db.settingRows = true
 	defer func() {
 		db.settingRows = false
@@ -121,44 +104,19 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 			db.onRowsChanged()
 		}
 	}()
-	reload := db.reload
-	if reload.node == db.currentNode && db.base.cols == nil {
-		reload = db.cursorForReload()
+	if db.reload == nil || db.reload != db.currentNode {
+		db.grid.SetData(nil, nil)
 	}
-	db.reload = detailReload{}
+	db.reload = nil
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
-	sorted, sortedObjs, perm := db.sortedRows()
-	source := detailRowSource{SliceRowSource: sorted, cols: cols, objs: sortedObjs,
-		queryStore: db.currentNode != nil && db.currentNode.data.Type == NodeQueryStore}
-	if reload.node == nil || reload.node != db.currentNode || !slices.Equal(reload.cols, cols) {
-		db.grid.SetSource(cols, source)
-	} else {
-		db.grid.SetSourcePreservingView(cols, source)
-		// On a miss (the row is gone) the cursor stays on its index.
-		for i := range sorted {
-			if db.detailRowIDOf(sorted, sortedObjs, i) == reload.id {
-				db.grid.SetCursorCell(i, reload.col)
-				break
-			}
-		}
-	}
-	db.perm = perm
-	db.setRowObjects(sorted, sortedObjs)
-	db.grid.SetSortIndicator(db.sortColumn())
-}
-
-// detailReload is the cursor of a list view whose node is being refetched: the
-// node, the columns shown, the cursor's column, and id, what its row stands
-// for. Index alone is not enough: the reload may add or drop rows above it, or
-// reorder a sorted view (its figures changed, or a progressive loader's read
-// "…" until they land and sort last), so the cursor's index names another row
-// by then.
-type detailReload struct {
-	node *explorerNode
-	cols []string
-	col  int
-	id   detailRowID
-	ids  []detailRowID
+	db.setRowObjects(rows, objs)
+	node := db.currentNode
+	db.grid.SetView(controls.GridData{
+		Columns: cols, Rows: detailRowSource{SliceRowSource: rows, cols: cols, objs: objs,
+			queryStore: node != nil && node.data.Type == NodeQueryStore},
+		RowKey:   func(row int) any { return detailRowIDOf(node, rows, objs, row) },
+		Sortable: !isPropertyValueColumns(cols), FillLastColumn: isPropertyValueColumns(cols),
+	})
 }
 
 // detailRowID is what a list-view row stands for across a reload: its object,
@@ -171,13 +129,13 @@ type detailRowID struct {
 }
 
 // detailRowIDOf is row i's detailRowID, objs being parallel to rows or nil.
-func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) detailRowID {
+func detailRowIDOf(node *explorerNode, rows [][]string, objs []nodeData, i int) detailRowID {
 	if len(objs) == len(rows) {
 		return detailRowID{obj: objs[i].key(), hasObj: true}
 	}
-	if db.currentNode != nil {
+	if node != nil {
 		fields := 0
-		switch db.currentNode.data.Type {
+		switch node.data.Type {
 		case NodeUserPermissions, NodeRolePermissions:
 			fields = 4 // Scope, securable, column and permission; state may change.
 		case NodeSchemaPermissions:
@@ -202,37 +160,11 @@ func (db *DetailBrowser) detailRowIDOf(rows [][]string, objs []nodeData, i int) 
 	return detailRowID{text: rows[i][0]}
 }
 
-// cursorForReload captures the cursor and column view for a refetch of the
-// same node. An empty view still needs its columns preserved.
-func (db *DetailBrowser) cursorForReload() detailReload {
-	row, col := db.grid.CursorCell()
-	if db.base.cols == nil {
-		reload := db.reload
-		if reload.node != db.currentNode {
-			return detailReload{}
-		}
-		if row >= 0 && row < len(reload.ids) {
-			reload.id, reload.col = reload.ids[row], col
-		}
-		return reload
-	}
-	reload := detailReload{node: db.currentNode, cols: db.base.cols, col: col}
-	if row < 0 || row >= len(db.perm) {
-		return reload
-	}
-	reload.ids = make([]detailRowID, len(db.perm))
-	for i, p := range db.perm {
-		reload.ids[i] = db.detailRowIDOf(db.base.rows, db.base.objs, p)
-	}
-	reload.id = reload.ids[row]
-	return reload
-}
-
 // clearRows forgets the list view on screen, for every path that replaces it
 // with something no header click may reorder (an error, the loading state).
 func (db *DetailBrowser) clearRows() {
 	db.dismissRowMenu()
-	db.base, db.perm = detailRows{}, nil
+	db.base = detailRows{}
 }
 
 // dismissRowMenu invalidates actions captured against the rows on screen before
@@ -253,31 +185,6 @@ func (db *DetailBrowser) dismissRowMenu() {
 	}
 }
 
-// sortByColumn is the grid's OnHeaderClick: the clicked column ascending, or the
-// order reversed when it is the column already sorted on. A Property/Value view
-// is a record, not a list, and keeps the order its fields were given in.
-func (db *DetailBrowser) sortByColumn(col int) {
-	if col < 0 || col >= len(db.base.cols) || isPropertyValueColumns(db.base.cols) {
-		return
-	}
-	name := db.base.cols[col]
-	if db.sort.col == name {
-		db.setSort(detailSort{col: name, desc: !db.sort.desc})
-	} else {
-		db.setSort(detailSort{col: name})
-	}
-}
-
-// setSort makes s the order of the node on screen, remembered for it (see
-// DetailBrowser.sorts), and applies it.
-func (db *DetailBrowser) setSort(s detailSort) {
-	db.sort = s
-	if db.currentNode != nil {
-		db.sorts[sortKeyOf(db.currentNode)] = s
-	}
-	db.resort()
-}
-
 // nodeSortKey names a node for DetailBrowser.sorts: the same server object or
 // folder on the same connection, whichever *explorerNode stands for it now.
 type nodeSortKey struct {
@@ -292,84 +199,4 @@ func sortKeyOf(n *explorerNode) nodeSortKey {
 		return nodeSortKey{}
 	}
 	return nodeSortKey{conn: resolveConn(n), node: n.data.key()}
-}
-
-// sortMenuItems are the cell menu's keyboard route to the header click (the
-// menu opens on the cursor's cell with Ctrl+Space): the cursor's column in
-// either direction, the one it is already sorted in withheld.
-func (db *DetailBrowser) sortMenuItems() []controls.MenuItem {
-	_, col := db.grid.SelectedCell()
-	if col < 0 || col >= len(db.base.cols) || isPropertyValueColumns(db.base.cols) {
-		return nil
-	}
-	name := db.base.cols[col]
-	return controls.SortMenuItems(
-		func(desc bool) bool { return db.sort == detailSort{col: name, desc: desc} },
-		func(desc bool) { db.setSort(detailSort{col: name, desc: desc}) },
-	)
-}
-
-// resort re-applies the order in force to the rows on screen, keeping the
-// cursor on the row it was on (not on its old index, which now holds another
-// object), the scroll and the dragged column widths. Run after a header click,
-// and after a progressive loader's last cells land: rows sorted while their
-// figures still read "…" are otherwise left in the order the placeholders had.
-func (db *DetailBrowser) resort() {
-	if db.base.cols == nil {
-		return
-	}
-	db.dismissRowMenu()
-	sorted, sortedObjs, perm := db.sortedRows()
-	source := detailRowSource{SliceRowSource: sorted, cols: db.base.cols, objs: sortedObjs,
-		queryStore: db.currentNode != nil && db.currentNode.data.Type == NodeQueryStore}
-	db.grid.SetSourceReordered(db.base.cols, source, db.perm, perm)
-	db.perm = perm
-	db.setRowObjects(sorted, sortedObjs)
-	db.grid.SetSortIndicator(db.sortColumn())
-}
-
-// sortColumn is the index of the sorted column in the rows on screen and its
-// direction, -1 when nothing is sorted or the view lacks the column.
-func (db *DetailBrowser) sortColumn() (int, bool) {
-	if db.sort.col == "" || isPropertyValueColumns(db.base.cols) {
-		return -1, false
-	}
-	return slices.Index(db.base.cols, db.sort.col), db.sort.desc
-}
-
-// sortedRows is db.base in the order in force: the rows, the row objects
-// permuted alongside them (nil when they do not line up with the rows, which
-// setRowObjects refuses anyway), and perm, where perm[i] is the base index of
-// the i-th row shown.
-func (db *DetailBrowser) sortedRows() ([][]string, []nodeData, []int) {
-	b := db.base
-	perm := make([]int, len(b.rows))
-	for i := range perm {
-		perm[i] = i
-	}
-	if c, desc := db.sortColumn(); c >= 0 {
-		// A row too short for the column keeps the zero key, a blank.
-		keys := make([]controls.TextCellKey, len(b.rows))
-		for i, r := range b.rows {
-			if c < len(r) {
-				keys[i] = controls.NewTextCellKey(r[c])
-			}
-		}
-		// Stable, so rows tied on the column keep the loader's order between them.
-		slices.SortStableFunc(perm, func(i, j int) int {
-			return controls.CompareTextCells(keys[i], keys[j], desc)
-		})
-	}
-	rows := make([][]string, len(perm))
-	for i, p := range perm {
-		rows[i] = b.rows[p]
-	}
-	var objs []nodeData
-	if len(b.objs) == len(b.rows) {
-		objs = make([]nodeData, len(perm))
-		for i, p := range perm {
-			objs[i] = b.objs[p]
-		}
-	}
-	return rows, objs, perm
 }

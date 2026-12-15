@@ -110,7 +110,9 @@ type ActivityMonitor struct {
 	rect   core.Rect
 	active bool
 
-	tab amTab
+	tab   amTab
+	tabs  []amTab
+	group *controls.TabGroup
 
 	// vp is per tab, so returning to a tab restores its position; viewport
 	// sets the active one's geometry. Each holds its scrollbar drag latches.
@@ -167,11 +169,8 @@ type ActivityMonitor struct {
 	// cell holds controls the row is too narrow for: a dashboard row needs 47
 	// columns and the pane gets 70% of the terminal, so Pause (no key binding)
 	// would vanish below 68 columns.
-	tools      controls.ToolRow
-	toolPrefix string
-	// toolsEnd is the column past the last control (More included); the
-	// collector state fits into what's left.
-	toolsEnd     int
+	tools        controls.ToolRow
+	toolPrefix   string
 	refreshTools controls.ToolRow
 	refreshRect  core.Rect
 	loadingDone  chan struct{}
@@ -195,8 +194,6 @@ type ActivityMonitor struct {
 	// redraws, so a paused dashboard keeps it; refreshTooltip moves it onto its
 	// sample's column each draw.
 	tooltip *charts.Pin
-
-	dragZone core.Gesture[amDragZone]
 }
 
 // amFeed is one dashboard's collector state: rates, Pause, running, last
@@ -357,6 +354,9 @@ func (am *ActivityMonitor) SetActive(v bool) {
 		am.killLookup.Abandon()
 	}
 	am.active = v
+	if am.group != nil {
+		am.group.Focus(v)
+	}
 	am.syncLoading()
 	if am.conn.IsFabricDW() {
 		am.fabric.State.SetActive(v)
@@ -366,6 +366,7 @@ func (am *ActivityMonitor) SetActive(v bool) {
 // Close releases the collector goroutines, per-tab connections and samples.
 func (am *ActivityMonitor) Close() {
 	am.SetActive(false)
+	am.group.SetPages(nil)
 	if am.fabric.stopDial != nil {
 		am.fabric.stopDial()
 		am.fabric.stopDial = nil
@@ -660,27 +661,15 @@ func (am *ActivityMonitor) adopt(sc *db.ServerConn) {
 
 // SetBounds lays out the shared heading, tab/tool rows and active content.
 func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
-	oldWidth := am.viewRect.W
 	am.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	am.tabRect = core.Rect{X: x, Y: y + 2, W: w, H: min(max(h-2, 0), 1)}
-	am.toolRect = core.Rect{X: x, Y: y + 3, W: w, H: min(max(h-3, 0), 1)}
-	am.contentRect = core.Rect{X: x, Y: y + 4, W: w, H: max(h-4, 0)}
+	r := am.tabBar().Rects()
+	am.tabRect, am.toolRect = r.Tabs, r.Tools
 	if am.tab.fabricTab() {
-		am.fabric.HeaderRect = core.Rect{X: x, Y: y, W: w, H: min(h, 1)}
-		am.contentRect = core.Rect{X: x, Y: y + 5, W: w, H: max(h-5, 0)}
+		am.fabric.HeaderRect = r.Header
+		am.fabric.HeaderRect.H = min(am.fabric.HeaderRect.H, 1)
 	}
 
-	// Scrollbars are always present: bars appearing on overflow change the
-	// viewport, which changes overflow, oscillating at certain sizes.
-	am.viewRect = core.Rect{
-		X: am.contentRect.X,
-		Y: am.contentRect.Y,
-		W: max(am.contentRect.W-1, 0),
-		H: max(am.contentRect.H-1, 0),
-	}
-	am.blk.layout()
-	am.sess.layout()
-	if am.tab.fabricTab() && oldWidth != am.viewRect.W {
+	if am.tab.fabricTab() {
 		am.resizeFabric()
 	}
 	am.buildTools()
@@ -765,39 +754,15 @@ func (am *ActivityMonitor) setTab(t amTab) {
 		return
 	}
 	am.killLookup.Abandon()
-	wasFabric := am.tab.fabricTab()
 	if pt := am.procTab(); pt != nil && pt.grid != nil {
 		pt.grid.ClearCellTooltip()
 	}
 	am.tab = t
 	am.tooltip = nil
-	if t.fabricTab() {
-		am.resizeFabric()
-	}
-	if t.fabricTab() || wasFabric {
-		am.SetBounds(am.rect.X, am.rect.Y, am.rect.W, am.rect.H)
-	} else {
-		am.buildTools()
-	}
+	am.SetBounds(am.rect.X, am.rect.Y, am.rect.W, am.rect.H)
 	if pt := am.procTab(); pt != nil {
 		pt.activate()
 	}
-}
-
-// stepTab moves d places along visibleTabs, wrapping, so Tab never lands on an
-// undrawn tab.
-func (am *ActivityMonitor) stepTab(d int) {
-	tabs := am.visibleTabs()
-	if len(tabs) == 0 {
-		return
-	}
-	i := slices.Index(tabs, am.tab)
-	if i < 0 {
-		// The active tab is no longer offered; land on the first visible one.
-		am.setTab(tabs[0])
-		return
-	}
-	am.setTab(tabs[((i+d)%len(tabs)+len(tabs))%len(tabs)])
 }
 
 // feed selects the active dashboard's collector. Procedure headers use their

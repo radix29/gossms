@@ -81,7 +81,7 @@ func TestTabCyclingVisitsEveryVisibleTabAndNoOther(t *testing.T) {
 			seen := make([]amTab, 0, len(want))
 			for range want {
 				seen = append(seen, am.tab)
-				am.stepTab(1)
+				am.tabBar().Step(1, true)
 			}
 			if am.tab != want[0] {
 				t.Errorf("a full cycle ended on %q, not back at %q",
@@ -93,7 +93,7 @@ func TestTabCyclingVisitsEveryVisibleTabAndNoOther(t *testing.T) {
 				}
 			}
 			// And backwards, where a modulo off-by-one shows first.
-			am.stepTab(-1)
+			am.tabBar().Step(-1, true)
 			if am.tab != want[len(want)-1] {
 				t.Errorf("Backtab from the first tab landed on %q, want the last (%q)",
 					amTabLabels[am.tab], amTabLabels[want[len(want)-1]])

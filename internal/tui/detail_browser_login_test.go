@@ -41,7 +41,7 @@ func newLoginDetailsBrowserOn(t *testing.T, sc *dbconn.ServerConn) (*App, *Detai
 	node := &explorerNode{label: principalUser, data: nodeData{Type: NodeLogin, Name: principalUser, conn: sc}}
 	browser.ShowNodeDetails(a, node)
 	drainUntil(t, a, func() bool {
-		return browser.run.Idle() && (browser.objectPane == nil || browser.objectPane.child.run.Idle())
+		return browser.principalPane != nil && browser.principalPane.pages[0].run.Idle()
 	}, "login General tab")
 	return a, browser
 }
@@ -205,10 +205,11 @@ func TestLoginDetailsFailuresRemainVisibleAndRetryable(t *testing.T) {
 			responses = append([]fakeResponse{{match: tc.match, err: errors.New("metadata denied")}}, responses...)
 			inst.Rescript(responses)
 			a, browser := newLoginDetailsBrowserOn(t, sc)
-			p := browser.objectPane
-			p.selectDetailTab(tc.tab)
-			drainUntil(t, a, p.child.run.Idle, tc.name)
-			rows := p.child.base.rows
+			p := browser.principalPane
+			p.group.SetActiveIndex(tc.tab)
+			page, grid := p.pages[tc.tab], p.group.Grid(tc.tab)
+			drainUntil(t, a, page.run.Idle, tc.name)
+			rows := principalGridRows(grid)
 			if !slices.ContainsFunc(rows, func(row []string) bool {
 				return row[0] == "Unavailable" && strings.Contains(row[1], "metadata denied")
 			}) {
@@ -217,13 +218,14 @@ func TestLoginDetailsFailuresRemainVisibleAndRetryable(t *testing.T) {
 			if tc.retained != "" && !slices.ContainsFunc(rows, func(row []string) bool { return row[0] == tc.retained }) {
 				t.Fatalf("good rows lost: %v", rows)
 			}
-			if p.child.cache[p.child.currentNode] != nil {
+			if p.cache[page.currentNode] != nil {
 				t.Fatal("failed or partial metadata was cached")
 			}
 			inst.Rescript(loginDetailsResponses())
 			browser.RefreshCurrent(a)
-			drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "metadata recovery")
-			if p.child.cache[p.child.currentNode] == nil || slices.ContainsFunc(p.child.base.rows, func(row []string) bool {
+			drainUntil(t, a, page.run.Idle, "metadata recovery")
+			rows = principalGridRows(grid)
+			if p.cache[page.currentNode] == nil || slices.ContainsFunc(rows, func(row []string) bool {
 				return row[0] == "Unavailable"
 			}) {
 				t.Fatal("refresh did not recover after a metadata failure")
@@ -242,14 +244,13 @@ func TestLoginDetailsRefreshPreservesCompositeIdentity(t *testing.T) {
 	} {
 		t.Run(loginDetailTabs[tc.tab], func(t *testing.T) {
 			a, browser := newLoginDetailsBrowser(t)
-			p := browser.objectPane
-			p.selectDetailTab(tc.tab)
-			drainUntil(t, a, p.child.run.Idle, "metadata")
-			child := p.child
-			cols := child.base.cols
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
-			child.grid.SetCursorCell(1, 2)
-			child.reload = child.cursorForReload()
+			p := browser.principalPane
+			p.group.SetActiveIndex(tc.tab)
+			page, grid := p.pages[tc.tab], p.group.Grid(tc.tab)
+			drainUntil(t, a, page.run.Idle, "metadata")
+			cols := grid.Data().Columns
+			p.install(tc.tab, &detailResult{cols: cols, rows: [][]string{tc.sibling, tc.target}})
+			grid.SetCursorCell(1, 2)
 			target := slices.Clone(tc.target)
 			if tc.tab == 3 {
 				target[2] = "GRANT_WITH_GRANT_OPTION"
@@ -258,11 +259,11 @@ func TestLoginDetailsRefreshPreservesCompositeIdentity(t *testing.T) {
 			}
 			extra := slices.Clone(tc.sibling)
 			extra[0] = "another"
-			child.applyResult(&detailResult{cols: cols, rows: [][]string{extra, tc.sibling, target}})
-			if !slices.Equal(child.grid.Row(child.grid.SelectedRow()), target) {
+			p.install(tc.tab, &detailResult{cols: cols, rows: [][]string{extra, tc.sibling, target}})
+			if !slices.Equal(grid.Row(grid.SelectedRow()), target) {
 				t.Fatal("refresh selected a sibling after mutable values changed")
 			}
-			if _, col := child.grid.CursorCell(); col != 2 {
+			if _, col := grid.CursorCell(); col != 2 {
 				t.Fatal("refresh lost the selected metadata column")
 			}
 		})
@@ -318,6 +319,46 @@ func TestLoginDetailsPropertiesSavesInvalidateRelatedMetadata(t *testing.T) {
 	}
 }
 
+func TestLoginDetailsInvalidatesOnlyAffectedHostedPage(t *testing.T) {
+	a, browser := newLoginDetailsBrowser(t)
+	p := browser.principalPane
+	before := make([]*detailResult, len(p.pages))
+	for index, page := range p.pages {
+		p.group.SetActiveIndex(index)
+		drainUntil(t, a, page.run.Idle, p.group.Labels[index])
+		before[index] = p.cache[page.currentNode]
+		if !page.ready || before[index] == nil {
+			t.Fatal("fixture did not populate every cached page")
+		}
+	}
+	p.group.SetActiveIndex(0)
+	source := nodeData{Type: NodeUser, DBName: principalDatabase}
+	a.stalePrincipalDetails(&dbconn.ServerConn{}, source)
+	for index, page := range p.pages {
+		if !page.ready || p.cache[page.currentNode] != before[index] {
+			t.Fatal("another connection invalidated this login's hosted pages")
+		}
+	}
+	a.stalePrincipalDetails(resolveConn(browser.currentNode), source)
+	if p.group.ActiveIndex() != 0 {
+		t.Fatal("an inactive mapping invalidation changed the selected tab")
+	}
+	for index, page := range p.pages {
+		if index == 2 {
+			if page.ready || p.cache[page.currentNode] != nil || p.group.Grid(index).Data().Rows.Len() == 0 {
+				t.Fatal("inactive mappings were not retired while keeping their readable rows")
+			}
+		} else if !page.ready || p.cache[page.currentNode] != before[index] {
+			t.Fatal("a database user change invalidated unrelated login metadata")
+		}
+	}
+	p.group.SetActiveIndex(2)
+	drainUntil(t, a, p.pages[2].run.Idle, "invalidated mappings")
+	if !p.pages[2].ready || p.cache[p.pages[2].currentNode] == before[2] {
+		t.Fatal("revisiting invalidated mappings did not load fresh metadata")
+	}
+}
+
 func TestLoginDetailsSupersedesSlowTab(t *testing.T) {
 	responses := loginDetailsResponses()
 	block := make(chan struct{})
@@ -329,55 +370,55 @@ func TestLoginDetailsSupersedesSlowTab(t *testing.T) {
 	}
 	sc, inst := newGConn(t, responses...)
 	a, browser := newLoginDetailsBrowserOn(t, sc)
-	p := browser.objectPane
-	p.selectDetailTab(1)
+	p := browser.principalPane
+	p.group.SetActiveIndex(1)
 	drainUntil(t, a, func() bool { return len(inst.Reads("FROM sys.server_principals r")) > 0 }, "blocked membership read")
-	p.selectDetailTab(2)
-	drainUntil(t, a, p.child.run.Idle, "newer mapping tab")
-	if p.child.currentNode.data.Type != NodeLoginUserMapping || p.child.base.cols[0] != "Database" {
+	p.group.SetActiveIndex(2)
+	drainUntil(t, a, p.pages[2].run.Idle, "newer mapping tab")
+	if p.pages[2].currentNode.data.Type != NodeLoginUserMapping || p.group.Grid(2).Data().Columns[0] != "Database" {
 		t.Fatal("superseded membership read replaced the newer mapping tab")
 	}
 }
 
 func TestLoginDetailsUsesSharedPrincipalTabs(t *testing.T) {
 	a, browser := newLoginDetailsBrowser(t)
-	p := browser.objectPane
+	p := browser.principalPane
 	wantTabs := []string{"General", "Server Roles", "User Mapping", "Permissions", "Status"}
-	if p == nil || !slices.Equal(p.config.tabs, wantTabs) {
+	if p == nil || browser.objectPane != nil || !slices.Equal(p.group.Labels, wantTabs) {
 		t.Fatal("Login Details must use the shared read-only principal tab host")
 	}
-	for _, label := range wantTabs {
-		drainUntil(t, a, p.child.run.Idle, label)
-		if len(p.child.base.rows) == 0 || len(p.child.selectedRowObjects()) != 0 ||
-			len(browser.selectedRowObjects()) != 0 || p.child.cache[p.child.currentNode] == nil {
+	for index, label := range wantTabs {
+		page, grid := p.pages[index], p.group.Grid(index)
+		drainUntil(t, a, page.run.Idle, label)
+		if grid.Data().Rows.Len() == 0 || len(browser.selectedRowObjects()) != 0 || p.cache[page.currentNode] == nil {
 			t.Fatalf("%s: missing metadata or exposed writable row objects", label)
 		}
 		if a.statusDetailsPropertyTarget(browser) != browser.currentNode {
 			t.Fatal("Properties must target the owning login on every tab")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-		if !p.childFocused {
+		if !p.group.ContentFocused() {
 			t.Fatal("Enter did not enter the metadata table")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-		if p.childFocused {
+		if p.group.ContentFocused() {
 			t.Fatal("Shift+Tab did not return to the tabs")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 	}
-	drainUntil(t, a, p.child.run.Idle, "wrapped General")
-	if browser.grid.SelectedRow() != 0 {
+	drainUntil(t, a, p.pages[0].run.Idle, "wrapped General")
+	if p.group.ActiveIndex() != 0 {
 		t.Fatal("Ctrl+PgDn did not wrap to General")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
-	drainUntil(t, a, p.child.run.Idle, "Status")
+	drainUntil(t, a, p.pages[4].run.Idle, "Status")
 	browser.SetBounds(0, 0, 25, 16)
-	if bar := p.detailTabBar(); len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Status") {
+	if bar := p.group.BarView(); len(bar.Segments()) != 1 || !strings.Contains(bar.Labels[0], "5/5 Status") {
 		t.Fatal("narrow panes must retain the active tab and keyboard navigation")
 	}
 	browser.RefreshCurrent(a)
-	drainUntil(t, a, func() bool { return browser.run.Idle() && p.child.run.Idle() }, "login refresh")
-	if browser.grid.SelectedRow() != 4 || len(p.child.base.rows) == 0 {
+	drainUntil(t, a, p.pages[4].run.Idle, "login refresh")
+	if p.group.ActiveIndex() != 4 || p.group.Grid(4).Data().Rows.Len() == 0 {
 		t.Fatal("refresh lost the selected Login Details tab")
 	}
 }

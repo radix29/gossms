@@ -17,8 +17,8 @@ which owns them; the entries here say how goSSMS applies them.
   never a repeated scope label or a deletable object identity.
   Tabs own their entire mouse gesture. Ctrl+PgUp/PgDn also reaches tabs in
   narrow panes, where the strip shows the active tab's number and name.
-  User, Login, Database Role and Server Role Details share Fabric Activity
-  Monitor's palette-aware tab chrome;
+  User, Login, Database Role and Server Role Details share native and Fabric
+  Activity Monitor's palette-aware tab chrome;
   inactive tabs and the empty row above them use the same section background.
   Scope summaries use two concise authored lines, 125 +/-15 characters total.
   Use `core.WrapParagraphsLimit` with the available width and row count to
@@ -27,6 +27,17 @@ which owns them; the entries here say how goSSMS applies them.
   space, so metadata starts at the same height on every tab. Full scope and
   keyboard guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs,
   while Ctrl+Shift+Left/Right changes panels.
+  All four principal families declare retained DataGrids through tuikit
+  GridTabs over TabGroup: four User pages and five pages for each other family.
+  GridTabs constructs the grids and binds source-change cancellation to
+  TabGroup; DataGrid owns optional native sorting/keyed refresh. Inject its
+  HeaderBar through GridTabsOptions rather than setting header row flags.
+  Update the actual `Grid(index)` with DataGrid's data/status/error APIs;
+  GridTabs does not mirror them. Its source hook protects direct setters too.
+  The selected page never comes from a hidden grid. Keep data acquisition and
+  generation/cache guards in the shared principal binding, not in the control.
+  Embedded/root and standalone pseudo-folder loads retain their flat read-only
+  path; source/module editor and splitter policy remains separate.
 - **Login Details reuses the User/Role tab host and grid.** General, Server
   Roles, User Mapping, Permissions and Status are read-only; Properties still
   targets the owning login. Membership is direct, with implicit public; mappings
@@ -472,8 +483,10 @@ which owns them; the entries here say how goSSMS applies them.
   `core.ClipboardTarget`; read-only → Copy and Select All only). **A panel
   is a `core.ClipboardHost`, never a forwarding `ClipboardTarget`**: it names
   its focused copyable widget, or an explicit nil (Log Viewer's filter, Plan's
-  PlanView, Query Store's focused grid, Detail Browser's grid only while its
-  viewer is open). `activeClipboardTarget` asks the active panel, so
+  PlanView, Query Store's focused grid, or a hosted Details/Activity Monitor grid).
+  Hosted panels delegate to `TabGroup.FocusedClipboardTarget`; page wrappers
+  expose their actual grid. Strip/canvas focus and inactive pages return nil.
+  `activeClipboardTarget` asks the active panel, so
   Ctrl+C/X/V and a terminal paste reach it. A host answering a different
   widget per focus needs no `ClipboardTargetTokener` — `Dispatcher.Deliver`'s
   identity check sees the move; only a host answering with itself does. Return a grid
@@ -506,6 +519,14 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Panels, toolbars and grid hosts
 
+- **Activity Monitor hosts actual pages in one persistent `TabGroup`.**
+  Sessions/Block retain their procedure grid controls; dashboard leaves own
+  their viewport/pins and Fabric's extra controls row. The group owns page
+  geometry, focus, overlays and gesture cancellation, including source
+  replacement and resize. Wheel over the strip is consumed without scrolling
+  the dashboard. Do not force charts into `GridTabs` or restore a second
+  application-level tab/content router.
+
 - **One line between frames, never two or three.** Object Explorer and the
   panels share the splitter bar as one border (`newVerticalSplitter`,
   tuikit `Splitter.SetJoinedFrames`), drawn after both frames so it joins
@@ -537,6 +558,10 @@ which owns them; the entries here say how goSSMS applies them.
   at the opposite boundary. A hidden Explorer stays skipped. The SQL editor keeps
   indent/dedent, dialogs keep their own rings, and open panel menus receive even
   Ctrl+Tab before global cycling. Footer actions are not Tab stops.
+  A fresh press on a hosted Details tab strip takes inner focus from the grid,
+  even on the selected tab or a narrow summary; arrows then navigate tabs and
+  Enter/Down enters the grid. Activity Monitor deliberately keeps whole-page
+  navigation through the group's existing OnFocus callback.
 - **Database Role Details uses read-only tabs, not actionable object rows.**
   Members and Member of are opposite direct-membership directions; `public`
   lists visible users with implicit membership. Permissions keeps raw states,
@@ -618,11 +643,17 @@ which owns them; the entries here say how goSSMS applies them.
 - **Hosts acting on whole objects read `DataGrid.SelectedRows()`, never
   `SelectionBounds()`** — bounds are a rectangle, so Ctrl+click rows 1 and 3
   deletes row 2 too. `selectedRowObjects` (`detail_browser_ops.go`) is the
-  example; bounds are for cell ranges (block copy).
+  example; bounds are for cell ranges (block copy). Native `SetView` indices
+  map through `SourceRow` before indexing source-order domain objects.
+  `rowObject` also checks the owning node; error/invalid rows have no source index.
 - **Details reorders invalidate captured actions too.** Progressive final
-  resort uses `SetSourceReordered`, which collapses Shift selection and resets
-  the grid's gesture. Call `dismissRowMenu` before that reset, just as for row
-  replacement, while retaining the reorder API's cursor/scroll/marked identities.
+  resort uses the grid's native `SetSort`, preserving cursor/scroll/marked
+  identities while collapsing Shift selection. `OnSourceChanging` calls
+  `dismissRowMenu` before any replacement or reorder. While same-node loading
+  retains readable rows, `CanSort` withholds sort actions and SQL object
+  bindings are cleared. `SetView` restores only the cursor's current `RowKey`;
+  a different node or fresh result resets the view. Do not retain all-row key
+  snapshots or a second permutation in the host.
 - **A timer-driven refresh skips while a grid's overlay is open**
   (`DataGrid.OverlayActive()`): `SetData`/`redrawGrid` close the value popup
   and cell menu, so Replication Monitor's 10 s tick closed the error a user had

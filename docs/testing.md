@@ -89,6 +89,10 @@ launching it; never replace a binary while the user is still running it.
 **Verify a mouse test's target, not just its label.** A tab's full label may be
 clipped there but repeated in its panel title; confirm the tab row before clicking.
 
+**Reconstruct terminal frames before asserting captured text.** ANSI output is
+incremental: stripping escapes can omit unchanged letters or match an old frame.
+Use a terminal emulator and assert page content, not a tab label present on both pages.
+
 **Batch-write refreshes cover every selected kind, not the first row.**
 A Keys folder starts with PK/unique keys before FKs, but a header sort can put
 an FK first. Drive that sort and the actual mixed delete; assert all backing

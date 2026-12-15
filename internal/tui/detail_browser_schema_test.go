@@ -296,14 +296,18 @@ func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
 					child := pane.child
 					drainUntil(t, a, child.run.Idle, "schema permissions")
 					if sorted {
-						child.sortByColumn(4)
-						child.sortByColumn(4)
+						child.grid.SortByColumn(4)
+						child.grid.SortByColumn(4)
 					}
 					browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
-					index := slices.IndexFunc(child.perm, func(row int) bool {
-						return child.base.rows[row][0] == "report_reader" &&
-							child.base.rows[row][2] == "UPDATE" && child.base.rows[row][4] == grantor
-					})
+					index := -1
+					for row := range len(child.base.rows) {
+						cells := child.grid.Row(row)
+						if cells[0] == "report_reader" && cells[2] == "UPDATE" && cells[4] == grantor {
+							index = row
+							break
+						}
+					}
 					if index < 0 {
 						t.Fatal("fixture is missing the selected permission")
 					}

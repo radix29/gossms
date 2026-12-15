@@ -399,8 +399,9 @@ gossms/
 │       │
 │       │  ── Activity Monitor ──
 │       ├── activity_monitor.go        # ActivityMonitor state: tabs, toolbar, per-tab scroll, teardown; implements layout.Panel
-│       ├── activity_monitor_draw.go   # tab/toolbar rows, dashboard canvas blit, both scrollbars
-│       ├── activity_monitor_input.go  # HandleKey/HandleMouse: tab switching, scrolling, gesture zones, scrollbar drags
+│       ├── activity_monitor_draw.go   # persistent TabGroup pages and header/toolbar data binding; domain dashboard canvas rendering/cache
+│       ├── activity_monitor_canvas.go # hosted dashboard leaf: canvas blit, viewport geometry, scrollbar/pin input and Fabric pool controls
+│       ├── activity_monitor_input.go  # TabGroup event delegation and collector/option shortcuts
 │       ├── activity_monitor_history.go # activity.Store → HistoryView: one charts.Series per metric, colour roles
 │       ├── activity_monitor_sample.go  # activity.Store.Latest() → SampleView: bars, KPIs, memory composition
 │       ├── activity_monitor_tempdb.go # TempDB tab: space stack, per-file bars, top-session usage grid, configuration advisory
@@ -460,16 +461,16 @@ gossms/
 │       ├── detail_browser_server.go     # Server node: version/edition/paths/CPU/memory, then NUMA + disk volumes
 │       ├── detail_browser_databases.go  # Databases folder: name/state/recovery, then per-database size backfill
 │       ├── detail_browser_logins.go     # Logins folder
-│       ├── detail_browser_login.go      # Login Details: shared User/Role tabs, identity, direct server roles, SID-based mappings, explicit server permissions and SQL-login status
+│       ├── detail_browser_login.go      # Login Details data/captions: identity, direct server roles, SID-based mappings, explicit server permissions and SQL-login status
 │       ├── detail_browser_tables.go     # Tables folder count/space backfill; Columns, Keys, Constraints, Indexes and Triggers metadata
 │       ├── detail_browser_object_pane.go # Configurable object selector, summary or read-only SQL editor, and embedded Details
 │       ├── detail_browser_user.go       # Read-only user identity, direct roles/permissions and schema/role ownership from existing gosmo APIs
 │       ├── detail_browser_user_pane.go  # User Details tab scope explanations for the shared read-only tab host
 │       ├── detail_browser_schema.go     # Schema Details: existing object-pane layout, schema-scoped object lists and explicit permissions, without tree drill-down
-│       ├── detail_browser_tabs.go      # Read-only object tabs and query-style SQL/results layout: scope text, keyboard and gesture-owned mouse routing
+│       ├── detail_browser_tabs.go      # Source/module lower tabs and SQL/results splitter layout; principal tabs belong to GridTabs
 │       ├── results_pane.go            # Shared Query/SQL Details lower-tab geometry, TabBar construction and Ctrl+PgUp/PgDn routing
-│       ├── detail_browser_roles.go     # Database Role Details: identity, direct members and parent roles, explicit permissions, owned schemas and roles
-│       ├── detail_browser_server_roles.go # Server Role Details: shared principal tabs, identity, direct members and parent roles, explicit SERVER permissions and owned server roles
+│       ├── detail_browser_roles.go     # Database Role Details data/captions: identity, direct members and parent roles, explicit permissions, owned schemas and roles
+│       ├── detail_browser_server_roles.go # Server Role Details data/captions: identity, direct members and parent roles, explicit SERVER permissions and owned server roles
 │       ├── detail_browser_dependencies.go # Shared Used by metadata backfill and read-only reference definitions; uses the existing object pane and input routing
 │       ├── detail_browser_table_summary.go # Table metrics and Fabric health summary
 │       ├── detail_browser_view_summary.go # View definition adapter for the shared SQL editor
@@ -490,7 +491,8 @@ gossms/
 │       ├── detail_browser_charts.go     # composition bars under the grid (a database's disk usage) and their pinned readout (charts.DrawReadout)
 │       ├── detail_browser_ops.go        # the pane's write path: Delete over the grid's block/Ctrl+click selection (SelectedRows, never SelectionBounds)
 │       ├── detail_browser_drill.go      # double-click navigation: a row selects the tree child it stands for (by row object key, else label), waiting for the folder's first load; Show Value otherwise; the server and database records' leading folder rows (childFolderRows)
-│       ├── detail_browser_sort.go       # header-click column sort of list views: the pane reorders rows and row objects together, numbers by value, placeholders last
+│       ├── detail_browser_sort.go       # native DataGrid data/key binding, typed SQL row identities and display decoration, per-node sort keys; no host permutation or reload snapshots
+│       ├── detail_browser_principal.go  # User/Login/Database Role/Server Role: shared GridTabs descriptors, flat-loader dispatch and domain-only guarded loading/cache/invalidation
 │       │
 │       │  ── SQL Server Agent ──
 │       ├── agent_common.go              # shared Job/Alert/Notify enum formatters, generic async enable/disable/delete plumbing for every Agent entity
@@ -782,9 +784,13 @@ from a continuation, and records the claiming region in `App.gestureOwner`
 (`app_events.go`). Every other router holds its own `core.Gesture[Z]` as
 `dragZone`: `propsheet.PropertySheet` (inside tuikit), and `QueryPanel`,
 `LogViewer`, `XEventViewer`, `QueryStorePanel`, `ReplicationMonitorPanel`,
-`PlanComparePanel`, `ActivityMonitor`, `DetailBrowser` and `AGDashboard`.
-`ActivityMonitor`, `DetailBrowser` and `AGDashboard` read `Owner()` instead of
+`PlanComparePanel`, `DetailBrowser` and `AGDashboard`.
+`DetailBrowser` and `AGDashboard` read `Owner()` instead of
 `Route`, because their grids take the wheel mid-gesture.
+Activity Monitor delegates chrome/page capture, cancellation and overlay routing
+to its persistent tuikit `TabGroup`. Its dashboard leaves retain only their
+`core.Viewport` scrollbar interaction and a local `core.PressLatch` for pin and
+Fabric pool actions; procedure leaves host the existing `DataGrid`.
 
 `App` also snapshots the modal layer per gesture (`gestureOverlay`, a
 `core.OverlayGuard` over `overlaySnapshot`) and drops held `Button1` across a

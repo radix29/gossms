@@ -22,16 +22,11 @@ type objectDetailConfig struct {
 	hideEmptyUsedBy   bool
 	shareTableColumns bool
 	tabs              []string
-	tabInfo           func(*explorerNode, int) string
 }
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
-	NodeUser:            {summary: userDetailsSummary, folders: userDetailsFolders, tabs: userDetailTabs, tabInfo: userDetailsInfo},
-	NodeLogin:           {summary: loginDetailsSummary, folders: loginDetailsFolders, tabs: loginDetailTabs, tabInfo: loginDetailsInfo},
 	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
-	NodeDatabaseRole:    {summary: roleDetailsSummary, folders: roleDetailsFolders, tabs: roleDetailTabs, tabInfo: roleDetailsInfo},
-	NodeServerRole:      {summary: serverRoleDetailsSummary, folders: serverRoleDetailsFolders, tabs: serverRoleDetailTabs, tabInfo: serverRoleDetailsInfo},
 	NodeView:            {summary: viewDefinitionRows, folders: moduleDetailsFolders, sqlText: true, topRatio: 0.5, tabs: []string{"Columns", "Used by"}},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
 	NodeFunction:        {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
@@ -59,6 +54,9 @@ func objectDetailConfigFor(typ NodeType) (objectDetailConfig, bool) {
 }
 
 func objectDetailEnabled(typ NodeType) bool {
+	if config, ok := principalDetailConfigFor(typ); ok {
+		return typ == config.types[0]
+	}
 	_, ok := objectDetailConfigFor(typ)
 	return ok
 }
@@ -376,6 +374,10 @@ func (p *objectDetailPane) layout(body core.Rect) {
 // focusTabEntry lands focus on the pane's first visible stop (Tab from
 // Object Explorer) or its last (Shift+Tab).
 func (db *DetailBrowser) focusTabEntry(reverse bool) {
+	if db.principalPane != nil {
+		db.principalPane.group.FocusEntry(reverse)
+		return
+	}
 	p := db.objectPane
 	if p == nil {
 		return
@@ -438,9 +440,6 @@ func (p *objectDetailPane) selectorVisible() bool {
 	if p.sourceTabs() {
 		return false
 	}
-	if len(p.config.tabs) > 0 {
-		return p.owner.bodyRect().W > 0 && p.owner.bodyRect().H > 0
-	}
 	r := p.owner.grid.Bounds()
 	return !p.definitionOnly() && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
 }
@@ -494,10 +493,10 @@ func (p *objectDetailPane) selectFolder() {
 		db.grid.SetSelectedRow(0)
 		row = 0
 	}
-	if row < 0 || row >= len(db.rowObjs) {
+	data, ok := db.rowObject(row)
+	if !ok {
 		return
 	}
-	data := db.rowObjs[row]
 	key := data.key()
 	if p.child.currentNode != nil && p.child.currentNode.data.key() == key {
 		return
@@ -536,10 +535,6 @@ func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
 func (p *objectDetailPane) draw(s tcell.Screen) {
 	body := p.owner.bodyRect()
 	if body.W <= 0 || body.H <= 0 {
-		return
-	}
-	if len(p.config.tabs) > 0 && !p.sourceTabs() {
-		p.drawDetailTabs(s)
 		return
 	}
 	if p.sourceTabs() && p.detailTabsRect().H > 0 {
@@ -620,7 +615,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.owner.OnRefresh()
 		return true
 	}
-	if len(p.config.tabs) > 0 && p.detailTabsRect().H > 0 && p.handleDetailTabKey(ev) {
+	if p.sourceTabs() && p.detailTabsRect().H > 0 && p.handleDetailTabKey(ev) {
 		return true
 	}
 	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
@@ -663,7 +658,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return !exit
 	}
 	ratio := p.split.Ratio()
-	if (len(p.config.tabs) == 0 || p.sourceTabs()) && !p.definitionFocused && p.split.HandleKey(ev) {
+	if !p.definitionFocused && p.split.HandleKey(ev) {
 		if p.sourceTabs() && p.childFocused {
 			_, content := resultsPaneLayout(p.split.SecondRect(), p.detailTabsRect().H > 0)
 			if content.H <= 3 {
@@ -683,9 +678,6 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return p.definition.HandleKey(ev)
 	}
 	if !p.selectorVisible() {
-		return false
-	}
-	if len(p.config.tabs) > 0 {
 		return false
 	}
 	if p.selectorParentOnly() && (ev.Key() != tcell.KeyEnter || ev.Modifiers() != 0) {
@@ -758,9 +750,6 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 			p.owner.OnRefresh()
 		}
 		return true
-	}
-	if len(p.config.tabs) > 0 && !p.sourceTabs() {
-		return p.handleDetailTabMouse(ev)
 	}
 	if p.sourceTabs() && p.detailTabsRect().Contains(x, y) {
 		if ev.Buttons() == tcell.Button1 {

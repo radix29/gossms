@@ -143,7 +143,7 @@ type LogViewer struct {
 	// unreachable.
 	//
 	// toolsEnd is the column just past the last laid-out cell, where the filter
-	// field starts (cf. ActivityMonitor.toolsEnd).
+	// field starts.
 	toolsEnd int
 
 	// detailCache is the last detailLines result, valid for the entry and width it
