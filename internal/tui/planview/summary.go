@@ -255,17 +255,13 @@ func (v *PlanView) refreshSummary(preserve bool) {
 	if preserve && old != nil && old.generation == source.generation &&
 		old.statement == source.statement && old.live == source.live {
 		order := grid.Sort()
-		// Clear on the OLD binding so SetView can capture its correct row key,
-		// without ever applying native float/text ordering to the new counters.
-		grid.SetSort(controls.GridSort{})
-		v.summarySt.source = source
 		data := source.data()
-		grid.SetView(data)
 		column := slices.Index(data.Columns, order.Column)
 		if column < 0 {
 			column, order.Descending = 0, true
 		}
-		grid.ApplySort(column, order.Descending, source.order(column, order.Descending))
+		v.summarySt.source = source
+		grid.SetSortedViewPreservingView(data, column, order.Descending, source.order(column, order.Descending))
 		return
 	}
 	v.summarySt.source = source

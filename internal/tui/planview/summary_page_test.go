@@ -235,6 +235,70 @@ func TestSummaryPageSnapshotRefreshFreezesCountersAndPreservesKey(t *testing.T) 
 	}
 }
 
+func TestSummaryPagePreparedRefreshReplacesSourceOnce(t *testing.T) {
+	const low int64 = 1 << 53
+	root := &showplan.Node{ID: 0, PhysicalOp: "Root", Children: []*showplan.Node{
+		{ID: 1, PhysicalOp: "Scan"}, {ID: 2, PhysicalOp: "Scan"}, {ID: 3, PhysicalOp: "Scan"},
+	}}
+	v := summaryPageFixture(root)
+	v.liveOn = true
+	v.live = map[int]showplan.LiveCounters{
+		1: {Rows: low}, 2: {Rows: low + 1}, 3: {Rows: low},
+	}
+	v.rebuildSummaryRows()
+	grid := v.summarySt.grid
+	column := summaryPageColumn(t, grid, "Live rows (total)")
+	grid.SortByColumn(column)
+	grid.SortByColumn(column)
+	if got := summaryPageIDs(v); !slices.Equal(got, []int{2, 1, 3, 0}) {
+		t.Fatalf("initial exact counter order = %v", got)
+	}
+	grid.SetCursorCell(0, column)
+	grid.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+	if grid.SelectedRowCount() != 2 {
+		t.Fatal("fixture has no block selection")
+	}
+	grid.SetColumnWidth(column, 25)
+	grid.ShowText("Old counters", "inspected snapshot")
+	replacements := 0
+	cancel := grid.OnSourceChanging
+	grid.OnSourceChanging = func() { replacements++; cancel() }
+	v.live[1] = showplan.LiveCounters{Rows: low + 2}
+	v.refreshSummary(true)
+	if replacements != 1 {
+		t.Fatalf("refresh replaced the source %d times, want one prepared installation", replacements)
+	}
+	if got := summaryPageIDs(v); !slices.Equal(got, []int{1, 2, 3, 0}) {
+		t.Fatalf("refreshed exact counters/missing-last order = %v", got)
+	}
+	if node := v.selectedSummaryNode(); node == nil || node.ID != 1 || grid.SelectedRow() != 0 {
+		t.Fatal("refreshed Summary cursor no longer identifies the selected operator")
+	}
+	if grid.ColumnWidthOverrides()[column] != 25 || grid.SelectedRowCount() != 1 || grid.OverlayActive() {
+		t.Fatal("refresh lost dragged width or retained obsolete selection/popup state")
+	}
+	grid.SortByColumn(column)
+	if got := summaryPageIDs(v); !slices.Equal(got, []int{3, 2, 1, 0}) {
+		t.Fatalf("native sort did not resume from the accepted descending order: %v", got)
+	}
+}
+
+func TestSummaryPagePreparedRefreshFallsBackWhenMetricDisappears(t *testing.T) {
+	root := &showplan.Node{ID: 0, EstSubtreeCost: 10, Children: []*showplan.Node{
+		{ID: 1, EstSubtreeCost: 7}, {ID: 2, EstSubtreeCost: 2},
+	}}
+	v := summaryPageFixture(root)
+	grid := v.summarySt.grid
+	grid.SetSort(controls.GridSort{Column: "Actual rows (total)"})
+	v.refreshSummary(true)
+	if got := grid.Sort(); got != (controls.GridSort{Column: "Cost %", Descending: true}) {
+		t.Fatalf("unavailable metric did not restore the Summary fallback: %+v", got)
+	}
+	if got := summaryPageIDs(v); !slices.Equal(got, []int{1, 2, 0}) {
+		t.Fatalf("fallback did not use typed operator costs: %v", got)
+	}
+}
+
 func TestSummaryPagePopupEnterAndRetiredMenuNeverJump(t *testing.T) {
 	v := summaryPageFixture(&showplan.Node{ID: 9, PhysicalOp: "Root"})
 	grid := v.summarySt.grid
