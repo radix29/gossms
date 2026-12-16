@@ -83,14 +83,7 @@ func (d *LogSearchDialog) ShowLogSearch(current gosmo.LogSearch, onApply func(go
 	d.fFrom.SetValue(formatLogSearchTime(current.From))
 	d.fTo.SetValue(formatLogSearchTime(current.To))
 	d.status, d.statusErr = "", false
-	d.form.Focus(false)
-	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, tcell.ModNone)
-	for _, row := range d.form.Rows() {
-		if field, ok := row.(*propsheet.FieldRow); ok {
-			field.HandleMouse(release)
-		}
-	}
-	d.form = propsheet.NewForm(d.form.Rows()...)
+	d.form.Reset()
 	d.gesture.Release()
 	d.buttonsFocused, d.btnFocus = false, 0
 	d.form.Focus(true)
@@ -179,9 +172,6 @@ func (d *LogSearchDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	}) {
 		return true
 	}
-	if ev.Buttons() != tcell.Button1 && ev.Buttons() != tcell.WheelUp && ev.Buttons() != tcell.WheelDown {
-		return true
-	}
 	if d.ConsumeOutsideClick(ev) {
 		d.gesture.Arm(ev, nil)
 		return true
@@ -202,9 +192,7 @@ func (d *LogSearchDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		d.buttonsFocused = false
 		d.form.Focus(true)
 	}
-	if !d.form.HandleMouse(ev) {
-		d.gesture.Cancel()
-	}
+	d.form.HandleMouse(ev)
 	return true
 }
 

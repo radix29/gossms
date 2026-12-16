@@ -295,9 +295,7 @@ func TestOptionsDialogReleaseOutsideClearsTheFieldLatch(t *testing.T) {
 	}
 }
 
-// The two dialogs the drag invariant was never covered on. Both route through
-// dialogs.FieldGesture now; before it they carried their own copy of the
-// protocol, and a copy is only ever one edit away from hit-testing the motion.
+// Search Log delegates field capture to Form; Filter uses FieldGesture.
 func TestLogSearchDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	a := newTestApp()
 	a.setScreen(tuikittest.NewScreen(100, 40)) // before the dialog: withScreen hands it on

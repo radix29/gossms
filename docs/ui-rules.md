@@ -478,14 +478,15 @@ which owns them; the entries here say how goSSMS applies them.
   rows declare grouping and order once. Form owns row layout, scrolling,
   navigation, overlays and clipboard hit-testing; the dialog owns its content
   rectangle and OK/Cancel boundary. Reuse the native fields and callbacks,
-  including per-theme tree styles. Reopening resets scroll and capture without
-  replacing the fields or losing their requested widths.
+  including per-theme tree styles. Reopening calls Form.Reset to release
+  retained fields and reset scroll/capture without replacing fields or rows.
 - **Search Log also uses Form/FieldRow.** Its four native inputs retain their
   identity and search semantics; Note rows own the two format hints. Form
   handles layout, scrolling and field navigation. The dialog keeps validation
   visible above Search/Clear/Cancel and routes the outer button boundary and
-  gestures like Options. Reopening releases retained fields before replacing
-  the Form, resets scrolling and focuses Contains.
+  gestures like Options. Reopening calls Form.Reset and focuses Contains.
+  Form itself owns retained-field release, inert presses, overlay click-through
+  protection and resize reveal; do not repeat those guards in each dialog.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by

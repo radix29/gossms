@@ -191,6 +191,30 @@ func TestLogSearchDialogValidationAndButtonBoundary(t *testing.T) {
 	}
 }
 
+func TestLogSearchDialogShrinkKeepsFocusedFieldVisible(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(100, 30)
+	a.setScreen(s)
+	d := withScreen(NewLogSearchDialog(a), s)
+	d.ShowLogSearch(gosmo.LogSearch{}, nil)
+	d.Draw(s)
+	for range 3 {
+		d.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+		d.Draw(s)
+	}
+	s.SetSize(40, 10)
+	d.Relayout()
+	d.Draw(s)
+	if d.FocusedClipboardTarget() != d.fTo || !d.form.Bounds().Contains(d.fTo.InputX(), d.fTo.Bounds().Y) {
+		t.Fatalf("shrinking hid the focused To field:\n%s", s.Snapshot())
+	}
+	d.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2030-01-02", tcell.ModNone))
+	d.Draw(s)
+	if d.fTo.Value() != "2030-01-02" || !strings.Contains(s.Snapshot(), "2030-01-02") {
+		t.Fatalf("the focused date edit is not visible:\n%s", s.Snapshot())
+	}
+}
+
 func TestParseLogSearchTime(t *testing.T) {
 	for _, c := range []struct {
 		in      string
