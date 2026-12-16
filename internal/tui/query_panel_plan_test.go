@@ -432,6 +432,218 @@ func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
 	}
 }
 
+func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
+	for _, mode := range []string{"graph-properties", "tree-properties", "tree-summary"} {
+		t.Run(mode, func(t *testing.T) {
+			a, screen := newStatusTestApp(t, 160, 70)
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setEstimatedPlan(testPlanResult(), false)
+			a.layoutAll()
+			qp.setResultsFocused(true)
+			tab := "1"
+			if strings.HasPrefix(mode, "tree-") {
+				tab = "2"
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			summary := mode == "tree-summary"
+			if summary {
+				for range 2 {
+					a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
+				}
+			}
+			a.draw()
+			label := "Physical Operator"
+			if summary {
+				label = "Operator Summary"
+			}
+			x, y, found := screen.Find(label)
+			if !found {
+				t.Fatalf("fixture did not draw %s", label)
+			}
+			if summary {
+				x, y = x+5, y+3
+			} else {
+				x += core.DisplayWidth("Physical Operator") + 1
+			}
+			for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+				a.handleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
+			}
+			a.draw()
+			style := screen.StyleAt(x, y)
+			stmt, operator := qp.planView.SelectedOperator()
+			text := qp.planView.SelectedText()
+			if !summary && text != "Top" {
+				t.Fatalf("fixture did not focus the Physical Operator row: %q", text)
+			}
+			if summary && !strings.Contains(screen.Snapshot(), "Operator Summary  (focused") {
+				t.Fatal("fixture did not focus the Summary grid")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			a.draw()
+			if !qp.onMessagesTab() || qp.planView.Focused() || any(a.activeClipboardTarget()) != qp.messages {
+				t.Fatal("hidden plan retained effective keyboard or clipboard ownership")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			a.draw()
+			if !qp.planTabActive() || any(a.activeClipboardTarget()) != qp.planView {
+				t.Fatal("paging did not restore the plan's outer owner")
+			}
+			if summary {
+				if !strings.Contains(screen.Snapshot(), "Operator Summary  (focused") {
+					t.Error("returning to the plan lost Summary focus")
+				}
+			} else {
+				if got := qp.planView.SelectedText(); got != text {
+					t.Errorf("returning to the plan changed the copied property from %q to %q", text, got)
+				}
+				if screen.StyleAt(x, y) != style {
+					t.Error("returning to the plan lost the focused property's styling")
+				}
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+			if !summary {
+				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+				if got := qp.planView.SelectedText(); !strings.HasSuffix(got, "%") || strings.Contains(got, "\n") {
+					t.Errorf("Down did not navigate to the property Cost row: %q", got)
+				}
+			}
+			if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
+				t.Fatal("Down changed the operator instead of navigating the retained inner owner")
+			}
+		})
+	}
+}
+
+func TestHostedPlanTreeShortcutsWhilePropertiesFocused(t *testing.T) {
+	a, screen := newStatusTestApp(t, 160, 70)
+	qp := NewQueryPanel(a, "Query")
+	t.Cleanup(qp.Close)
+	a.jumpToPanel(a.panels.AddPanel(qp))
+	a.focusPanels()
+	result := testPlanResult()
+	result.PlanXML[0] = strings.ReplaceAll(testPlanXML, `="0.0065"`, `="0.1"`)
+	qp.setEstimatedPlan(result, false)
+	a.layoutAll()
+	qp.setResultsFocused(true)
+	for _, key := range []string{"2", "o", "o"} {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, key, tcell.ModNone))
+	}
+	a.draw()
+	_, summaryY, found := screen.Find("Operator Summary")
+	if !found || !strings.Contains(screen.Row(summaryY+3), "Top") {
+		t.Fatal("fixture did not rank Top first by cost")
+	}
+	x, y, found := screen.Find("Physical Operator")
+	if !found {
+		t.Fatal("fixture did not draw operator properties")
+	}
+	x += core.DisplayWidth("Physical Operator") + 1
+	for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+		a.handleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
+	}
+	a.draw()
+	style := screen.StyleAt(x, y)
+	stmt, operator := qp.planView.SelectedOperator()
+	if qp.planView.SelectedText() != "Top" {
+		t.Fatal("fixture did not focus the Physical Operator row")
+	}
+	for _, sort := range []struct{ key, first string }{
+		{"r", "Clustered Index Scan"}, {"c", "Top"}, {"r", "Clustered Index Scan"}, {"t", "Top"},
+	} {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, sort.key, tcell.ModNone))
+		a.draw()
+		if !strings.Contains(screen.Row(summaryY+3), sort.first) {
+			t.Errorf("%s did not put %s first while properties had focus", sort.key, sort.first)
+		}
+		if qp.planView.SelectedText() != "Top" || screen.StyleAt(x, y) != style {
+			t.Errorf("%s changed property ownership", sort.key)
+		}
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
+	a.draw()
+	if strings.Contains(screen.Snapshot(), "Operator Summary") {
+		t.Error("o did not hide Summary while properties had focus")
+	}
+	for range 2 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
+	}
+	a.draw()
+	if !strings.Contains(screen.Snapshot(), "Operator Summary") || qp.planView.SelectedText() != "Top" {
+		t.Error("o did not cycle back to Summary with property ownership retained")
+	}
+	if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
+		t.Fatal("Tree shortcuts changed the selected operator")
+	}
+}
+
+func TestHostedPlanCopyFallsBackWhenPropertiesAreUnavailable(t *testing.T) {
+	a, screen := newStatusTestApp(t, 160, 70)
+	qp := NewQueryPanel(a, "Query")
+	t.Cleanup(qp.Close)
+	a.jumpToPanel(a.panels.AddPanel(qp))
+	a.focusPanels()
+	qp.setEstimatedPlan(testPlanResult(), false)
+	a.layoutAll()
+	qp.setResultsFocused(true)
+	a.draw()
+	operatorText := qp.planView.SelectedText()
+	if !strings.Contains(operatorText, "\n") {
+		t.Fatal("fixture did not provide full-operator copy")
+	}
+	x, y, found := screen.Find("Physical Operator")
+	if !found {
+		t.Fatal("fixture did not draw operator properties")
+	}
+	x += core.DisplayWidth("Physical Operator") + 1
+	for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+		a.handleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
+	}
+	a.draw()
+	style := screen.StyleAt(x, y)
+	stmt, operator := qp.planView.SelectedOperator()
+	if !qp.planView.HasSelection() || qp.planView.SelectedText() != "Top" {
+		t.Fatal("fixture did not focus the Physical Operator row for copy")
+	}
+	for range 30 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
+	}
+	a.draw()
+	if r := qp.planView.Bounds(); r.W <= 0 || r.H != 4 {
+		t.Fatalf("splitter did not leave the outer Plan page available with four rows: %v", r)
+	}
+	if _, _, found := screen.Find("Physical Operator"); found {
+		t.Fatal("splitter did not make the inner property Form unavailable")
+	}
+	target := a.activeClipboardTarget()
+	if any(target) != qp.planView || !qp.planView.Focused() || !target.HasSelection() || !target.CanCopy() {
+		t.Fatal("available Plan page lost its full-operator clipboard target")
+	}
+	if got := target.SelectedText(); got != operatorText {
+		t.Errorf("unavailable property remained the copy owner: %q, want full operator %q", got, operatorText)
+	}
+	for range 30 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+	}
+	a.draw()
+	x, y, found = screen.Find("Physical Operator")
+	if !found || qp.planView.SelectedText() != "Top" ||
+		screen.StyleAt(x+core.DisplayWidth("Physical Operator")+1, y) != style {
+		t.Fatal("growing Results did not restore the saved property copy and highlight")
+	}
+	for range 2 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	}
+	if got := qp.planView.SelectedText(); !strings.HasSuffix(got, "%") || strings.Contains(got, "\n") {
+		t.Errorf("growing Results did not restore property-row navigation: %q", got)
+	}
+	if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
+		t.Fatal("splitter/copy restoration changed the selected operator")
+	}
+}
+
 func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 	for _, mode := range []string{"estimated/messages", "actual/messages", "actual/results"} {
 		t.Run(mode, func(t *testing.T) {
