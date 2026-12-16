@@ -271,6 +271,10 @@ for every location or monotonic representation.
 The host must still enforce a different domain fallback when required.
 It can compare old and new selected identities to calculate dependent `keep`.
 
+Use preserving refresh for the same parent only. In `showAgents` and
+`applySessions`, `keep=false` currently resets cursor, scroll and widths.
+Retain that reset boundary instead of always calling `SetView`.
+
 ### Acceptance
 
 Cover reorder, deletion, duplicate labels, initial selection, note/error recovery,
@@ -379,6 +383,11 @@ At this baseline, Ctrl-click marking invokes `OnSelectRow` even when the cursor
 row stays unchanged. See `tuikit: controls\datagrid_input.go:422` and
 `rowHeaderPress` at line 607. Do not assume every callback means a new record.
 Preserve or explicitly align the same-record details-scroll behavior.
+
+Log Viewer's current `routeDrag` forwards held grid input without the outer
+row comparison. Moving details updates into `OnSelectRow` also resets details
+when selection moves during that drag. Record this as intentional alignment,
+not strict behavior parity.
 
 ### Acceptance
 
@@ -823,6 +832,12 @@ identities before and after the accepted update when calculating `keep`.
 Apply the same pattern to agents and sessions only with their own key and
 fallback policies. Do not mechanically reuse publication keys for those rows.
 
+For agents/sessions, use `SetView(data)` when `keep=true`. When `keep=false`,
+reset the view and install its keyed binding, for example with the existing
+`SetSortedView(data, -1, false, nil)`. Moving the cursor to zero alone does not
+reset the old parent's scroll and widths. Plain `SetData`/`SetError` retires the
+native binding; do not assume keyed preservation across a note/error transition.
+
 ### 16.4 DG04: install a prepared refresh in one operation
 
 **Before: existing**, the preserved Summary path combines these operations:
@@ -895,37 +910,47 @@ Keep routing, focus changes and XE's separate group-activation comparison.
 Preserve any existing callback behavior when wiring another handler.
 
 This simple variant also resets details on same-row Ctrl-click notifications.
-Either accept that explicit alignment or guard by record identity. Do not add a
-second selection controller. Keep programmatic reset paths such as `applyFilter`,
+It adopts the held-drag details reset described in section 9 as well.
+Accept the drag-reset alignment deliberately. For same-row Ctrl-clicks, accept
+the extra reset or guard by record identity. Do not add a second selection
+controller. Keep programmatic reset paths such as `applyFilter`,
 because selection setters do not invoke `OnSelectRow`.
 
 ### 16.6 DG06: keep the model swap in the caller
 
-One possible extension is a `Move func(from, to int) bool` field on
-`ListEditorSpec`, with a `ListEditor.Move(delta int)` command. Both are **proposed**.
-The editor can own bounds checks, commit-before-move, refusal handling,
-redraw/reselection and its existing change notification.
+Job Steps currently uses a plain grid and `BindGridDetail`, not ListEditor.
+An additive helper beside that binding can supply the move command directly.
+`BindGridMove` below is a **proposed** name and signature, not an existing API.
 
-**Proposed caller fragment**, for an already compatible Job Steps editor:
+**Proposed caller fragment**, using the current Job Steps model and detail hooks:
 
 ```go
-spec.Move = func(from, to int) bool {
-	vis := edits.Visible()
-	edits.Swap(vis[from], vis[to])
-	return true
-}
-moveUpBtn := widgets.NewButton("Move Up", func() { editor.Move(-1) })
-moveDownBtn := widgets.NewButton("Move Down", func() { editor.Move(1) })
+commit := func() { panel.read(current) }
+propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
+moveSelected := propsheet.BindGridMove(
+	grid, cols, rowsFor, commit, syncFieldsFromSelection,
+	func(from, to int) bool {
+		vis := edits.Visible()
+		edits.Swap(vis[from], vis[to])
+		return true
+	},
+)
+moveUpBtn := widgets.NewButton("Move Up", func() { moveSelected(-1) })
+moveDownBtn := widgets.NewButton("Move Down", func() { moveSelected(1) })
 ```
 
-The editor checks current visible bounds before calling this callback.
-Job Steps still supplies the pending-edit operation, not a raw slice swap.
-The library can reuse `Commit`, `Reselect` and its change notification.
-Refusal must not falsely report a move or change selection.
+The helper returns a delta command beside the existing selection binding.
+It does not replace `OnSelectRow` or perform another initial detail load.
+For a move, it commits details, checks current visible bounds, invokes the model
+callback, redraws while retaining widths/scroll, selects the destination and
+runs the supplied detail-show hook. Refusal must not falsely report a move or
+change selection. Preserve caller-specific hints and change notifications.
 
-Do not migrate Job Steps wholesale just to use this sketch: its New flow differs
-from ListEditor's name-field Add flow. Extending the existing grid/detail binding
-is also valid. The target is the repeated move command, not a universal editor.
+Job Steps retains `edits.Swap` on visible items, not a raw presentation-slice swap.
+Its New, Delete, Revert and validation paths stay outside this helper.
+A `ListEditor.Move` can optionally reuse the same mechanism for compatible
+editors. Do not migrate Job Steps wholesale or change its New flow for this sketch.
+The target is the repeated move command, not a universal editor.
 
 ### 16.7 DG07: illustrate ownership without prescribing another framework
 
