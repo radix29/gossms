@@ -27,7 +27,7 @@ func TestFindCommandShowsAndTogglesExpandedState(t *testing.T) {
 					label := "Find Operators " + mark
 					s := tuikittest.NewScreen(width, 24)
 					v.Draw(s)
-					line := s.Row(v.commandRect.Y)
+					line := s.Row(v.tabs.Rects().Tools.Y)
 					if !strings.Contains(line, label) && !strings.Contains(line, "Find "+mark) {
 						t.Fatalf("Find's visible state is missing from %q", line)
 					}
@@ -102,8 +102,10 @@ func TestFindInlineNavigation(t *testing.T) {
 			if v.searchSt.idx != 0 || v.selectedID != v.searchSt.matches[0] {
 				t.Fatal("inline Next did not select the first matching operator")
 			}
-			v.HandleKey(namedKey(tcell.KeyLeft))
-			v.HandleKey(namedKey(tcell.KeyEnter))
+			prev := v.findTools().Cells[0].Rect
+			for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+				v.HandleMouse(tcell.NewEventMouse(prev.X+1, prev.Y, buttons, 0))
+			}
 			last := len(v.searchSt.matches) - 1
 			if v.searchSt.idx != last || v.selectedID != v.searchSt.matches[last] {
 				t.Fatal("inline Previous did not wrap to the last matching operator")
@@ -186,8 +188,8 @@ func TestSearch_DigitDuringSearchDoesNotSwitchTabs(t *testing.T) {
 	v := newTreeTabView(t)
 	v.openFind()
 	typeString(v, "123[]/nNwmpcrot")
-	if v.activeTab != TabTree {
-		t.Errorf("activeTab = %v after typing '1' during search, want it to stay TabTree", v.activeTab)
+	if v.activeTab() != TabTree {
+		t.Errorf("activeTab = %v after typing '1' during search, want it to stay TabTree", v.activeTab())
 	}
 	if v.find.Value() != "123[]/nNwmpcrot" {
 		t.Errorf("Find did not preserve command characters as text: %q", v.find.Value())

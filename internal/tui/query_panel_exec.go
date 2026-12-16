@@ -595,7 +595,7 @@ func (p *QueryPanel) newPlanView() *planview.PlanView {
 		}
 	}
 	v.OnContextMenu = func(x, y int, items []controls.MenuItem) { p.app.showPlanContextMenu(x, y, p, items...) }
-	v.OnTextContextMenu = func(x, y int) { p.app.showClipboardMenu(v, x, y) }
+	v.OnTextContextMenu = p.app.showClipboardMenu
 	return v
 }
 

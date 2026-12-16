@@ -32,7 +32,7 @@ func (v *PlanView) graphView() *core.Viewport {
 				H: min(tile.Bottom(), vp.Y+oldH) - y}
 		}
 	}
-	vp.View, vp.BarsInside = v.graphCanvasRect, true
+	vp.View, vp.BarsInside = v.operators.graphRect, true
 	vp.FrameRight = true
 	vp.FrameBottom = v.frameBottom
 	vp.ContentW, vp.ContentH = 0, 0
@@ -71,7 +71,7 @@ func (v *PlanView) drawGraphTab(s tcell.Screen) {
 
 // drawGraphCanvas draws edges then tiles, scrolled and clipped to the canvas.
 func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	bg := theme.StylePanel()
 	core.FillRect(s, r, ' ', bg)
 	if r.H <= 0 || r.W <= 0 {
@@ -110,7 +110,7 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 // (drawGraphCanvas), so a tile straddling its edge draws the visible part; one
 // wholly outside is skipped.
 func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	screenRect := core.Rect{
 		X: r.X + t.rect.X - v.graphSt.vp.X, Y: r.Y + t.rect.Y - v.graphSt.vp.Y,
 		W: t.rect.W, H: t.rect.H,
@@ -330,7 +330,7 @@ func (v *PlanView) handleGraphTabMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		return vp.Release()
 	}
-	if !v.graphCanvasRect.Contains(mx, my) {
+	if !v.operators.graphRect.Contains(mx, my) {
 		return false
 	}
 	// Shift+wheel scrolls sideways too (core.WheelDelta), as DataGrid and
@@ -344,12 +344,12 @@ func (v *PlanView) handleGraphTabMouse(ev *tcell.EventMouse) bool {
 		// the canvas's bottom row/right column (see drawGraphCanvas), so a click
 		// would otherwise select the tile underneath.
 		if vp.HandleScrollbars(ev, true) {
-			v.drag.Arm(ev, pzGraphBar)
+			v.operators.drag.Arm(ev, pzGraphBar)
 			return true
 		}
 		// Claimed, so the drag selects no other tile it passes and grabs no
 		// bar it reaches.
-		v.drag.Arm(ev, pzGraphTile)
+		v.operators.drag.Arm(ev, pzGraphTile)
 		// No layout on a statement without a plan tree ("No plan tree for this
 		// statement"); a press there has nothing to select.
 		if v.graphSt.layout == nil {

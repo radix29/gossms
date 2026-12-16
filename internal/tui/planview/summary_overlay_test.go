@@ -11,8 +11,8 @@ func newSummaryTabView(t *testing.T) *PlanView {
 	t.Helper()
 	v := newTreeTabView(t)
 	v.setActiveTab(TabSummary)
-	if v.contentRect.H <= 0 || v.contentRect.W <= 0 {
-		t.Fatalf("summary page has no area to click in: %+v", v.contentRect)
+	if v.tabs.Rects().Content.H <= 0 || v.tabs.Rects().Content.W <= 0 {
+		t.Fatalf("summary page has no area to click in: %+v", v.tabs.Rects().Content)
 	}
 	return v
 }
@@ -27,6 +27,7 @@ func rightClickSummary(t *testing.T, v *PlanView) {
 	t.Helper()
 	r := v.summarySt.grid.Bounds()
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.Button2, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
 	if !v.OverlayActive() {
 		t.Fatal("right-click on an Operator Summary row did not open the grid's context menu")
 	}
@@ -50,8 +51,8 @@ func TestSummaryOverlayTakesKeysBeforeTabSwitching(t *testing.T) {
 	rightClickSummary(t, v)
 
 	v.HandleKey(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModNone))
-	if v.activeTab != TabSummary {
-		t.Errorf("a key typed at the open overlay switched to tab %v, want it consumed by the overlay", v.activeTab)
+	if v.activeTab() != TabSummary {
+		t.Errorf("a key typed at the open overlay switched to tab %v, want it consumed by the overlay", v.activeTab())
 	}
 }
 
@@ -82,7 +83,7 @@ func TestSummaryMenuDoesNotReturnAfterHiddenStatementSwitch(t *testing.T) {
 			t.Fatalf("height %d: hidden Summary menu survived a statement change", height)
 		}
 		v.setActiveTab(TabPlan)
-		if v.activeTab != TabPlan {
+		if v.activeTab() != TabPlan {
 			t.Fatal("the previous statement's menu intercepted tab navigation")
 		}
 	}
@@ -143,7 +144,7 @@ func TestSummaryCopyHookMirrorsHost(t *testing.T) {
 	v.OnCopyRequest = nil
 	v.HandleKey(namedKey(tcell.KeyEscape))
 	r := v.summarySt.grid.Bounds()
-	v.handleSummaryMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
 	if v.summarySt.grid.OnCopyRequest != nil {
 		t.Error("grid kept a copy hook after the host cleared its own, so Copy would appear and do nothing")
 	}
@@ -184,9 +185,9 @@ func openShowValue(t *testing.T, v *PlanView) {
 		for range steps {
 			v.HandleKey(namedKey(tcell.KeyDown))
 		}
-		tab, id := v.activeTab, v.selectedID
+		tab, id := v.activeTab(), v.selectedID
 		v.HandleKey(namedKey(tcell.KeyEnter))
-		if v.activeTab != tab || v.selectedID != id {
+		if v.activeTab() != tab || v.selectedID != id {
 			t.Fatal("native Show Value must precede operator navigation items")
 		}
 		v.SelectAll()

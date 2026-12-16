@@ -101,15 +101,19 @@ func TestQueryResultsTabGroupHostsAllViewsThroughApp(t *testing.T) {
 				for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
 					a.handleMouse(tcell.NewEventMouse(x, y, buttons, 0))
 				}
+				target := child.(core.ClipboardTarget)
+				if host, ok := child.(core.ClipboardHost); ok {
+					target = host.FocusedClipboardTarget()
+				}
 				if !qp.resultsHasFocus() || !child.(core.Focusable).Focused() ||
-					qp.editor.Focused() || any(a.activeClipboardTarget()) != child {
+					qp.editor.Focused() || target == nil || a.activeClipboardTarget() != target {
 					t.Fatalf("page %d did not own content focus and the actual clipboard target", index)
 				}
 				x, y = bar.Segments()[index][0].X+1, bar.Bounds().Y
 				for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
 					a.handleMouse(tcell.NewEventMouse(x, y, buttons, 0))
 				}
-				if !child.(core.Focusable).Focused() || any(a.activeClipboardTarget()) != child {
+				if !child.(core.Focusable).Focused() || a.activeClipboardTarget() != target {
 					t.Fatal("an active-strip click introduced a hidden inner focus stop")
 				}
 				if index == 2 {

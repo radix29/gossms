@@ -43,9 +43,9 @@ func (v *PlanView) SetLive(p *showplan.Plan, counters map[int]showplan.LiveCount
 	case p == nil:
 		v.clearPlan()
 	case p != v.plan:
-		tab := v.activeTab
+		tab := v.activeTab()
 		v.installPlan(p)
-		v.activeTab = tab
+		v.tabs.SetActiveIndex(int(tab))
 		v.layout()
 	case !wasLive:
 		// Same plan entering live mode: tiles grow a line, the progress row

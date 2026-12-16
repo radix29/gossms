@@ -59,8 +59,8 @@ func TestDetailLines_NilNode(t *testing.T) {
 func focusDetailRow(t *testing.T, v *PlanView, label string) *propsheet.StaticRow {
 	t.Helper()
 	v.setFocus(focusDetails)
-	for ok := v.details.FocusFirst(); ok; ok = v.details.FocusNext() {
-		if row, ok := v.details.FocusedRow().(*propsheet.StaticRow); ok && row.Label() == label {
+	for ok := v.operators.details.FocusFirst(); ok; ok = v.operators.details.FocusNext() {
+		if row, ok := v.operators.details.FocusedRow().(*propsheet.StaticRow); ok && row.Label() == label {
 			return row
 		}
 	}
@@ -79,7 +79,7 @@ func TestOperatorDetailsFormSelectionAndCopy(t *testing.T) {
 			var id, x, y int
 			if tab == TabTree {
 				id = v.treeSt.rows[1].node.ID
-				x, y = v.treePaneRect.X+2, v.treePaneRect.Y+1
+				x, y = v.operators.surfaceRect.X+2, v.operators.surfaceRect.Y+1
 			} else {
 				ids, pts := visibleTiles(v)
 				found := false
@@ -99,7 +99,7 @@ func TestOperatorDetailsFormSelectionAndCopy(t *testing.T) {
 			if v.selectedID != id {
 				t.Fatal("operator click did not change selection")
 			}
-			r := v.details.Bounds()
+			r := v.operators.details.Bounds()
 			row := v.detailRows[0]
 			if row.Value() != v.selectedNode().PhysicalOp || !strings.Contains(rectText(s, r), row.Value()) {
 				t.Fatal("operator selection did not bind and draw its StaticRows")
@@ -113,11 +113,11 @@ func TestOperatorDetailsFormSelectionAndCopy(t *testing.T) {
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
-			if !v.details.Focused() || v.OverlayActive() || v.SelectedText() != row.Value() {
+			if !v.operators.details.Focused() || v.OverlayActive() || v.SelectedText() != row.Value() {
 				t.Fatal("standard StaticRow click/focus/copy was not used")
 			}
 			v.HandleKey(namedKey(tcell.KeyDown))
-			if v.selectedID != id || v.details.FocusedRow() == row {
+			if v.selectedID != id || v.operators.details.FocusedRow() == row {
 				t.Fatal("Form navigation changed the operator instead of its focused row")
 			}
 		})
@@ -129,7 +129,7 @@ func TestPropertyCopyUsesTheSharedPlanContextMenu(t *testing.T) {
 	var copied string
 	v.OnCopyRequest = func(text string) { copied = text }
 	v.Draw(tuikittest.NewScreen(120, 40))
-	r := v.details.Bounds()
+	r := v.operators.details.Bounds()
 	for _, buttons := range []tcell.ButtonMask{tcell.Button2, tcell.ButtonNone} {
 		v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, buttons, 0))
 	}
@@ -137,7 +137,7 @@ func TestPropertyCopyUsesTheSharedPlanContextMenu(t *testing.T) {
 	if !v.menu.OverlayActive() || len(items) != 2 || items[1].Label != "Copy Property Value" || !items[1].Enabled() {
 		t.Fatal("right-clicking a visible Form property did not enable its shared-menu copy")
 	}
-	want, ok := v.details.CopyText()
+	want, ok := v.operators.details.CopyText()
 	if !ok || want == "" {
 		t.Fatal("fixture did not focus a populated property")
 	}
@@ -155,50 +155,34 @@ func TestPropertyCopyUsesTheSharedPlanContextMenu(t *testing.T) {
 
 func TestOperatorFormKeyboardTraversal(t *testing.T) {
 	v := newTreeTabView(t)
-	v.SetActive(true)
-	v.openFind()
-	v.setFocus(focusCommands)
-	for _, want := range []planFocus{focusFind, focusFindTools, focusSurface} {
-		if !v.HandleKey(namedKey(tcell.KeyTab)) || v.focus != want {
-			t.Fatalf("Commands/Find/surface route reached %v, want %v", v.focus, want)
-		}
+	v.tabs.FocusContent(false)
+	if !v.HandleKey(namedKey(tcell.KeyTab)) || !v.tabs.ContentFocused() {
+		t.Fatal("Tab did not enter the actual operator child")
 	}
-	v.closeFind()
 	id := v.selectedID
-	rows := v.detailRows
-	for _, field := range rows {
-		if field == nil {
-			continue
-		}
-		if !v.HandleKey(namedKey(tcell.KeyTab)) || !v.details.Focused() ||
-			v.details.FocusedRow() != field || v.SelectedText() != field.Value() ||
-			v.selectedID != id {
-			t.Fatal("Tab did not traverse the operator's property rows")
-		}
+	if !v.HandleKey(namedKey(tcell.KeyEnter)) || !v.operators.details.Focused() {
+		t.Fatal("Enter did not reveal Properties")
+	}
+	v.operators.details.FocusFirst()
+	first := v.operators.details.FocusedRow()
+	if !v.HandleKey(namedKey(tcell.KeyDown)) || v.operators.details.FocusedRow() == first || v.selectedID != id {
+		t.Fatal("native Properties row navigation changed the operator or stayed on its first row")
+	}
+	if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.focus != focusSurface || v.operators.details.Focused() {
+		t.Fatal("Escape did not return from Properties to the operator")
+	}
+	if !v.HandleKey(namedKey(tcell.KeyBacktab)) || v.tabs.ContentFocused() || v.FocusedClipboardTarget() != nil {
+		t.Fatal("Shift+Tab did not return to the native strip without a clipboard target")
+	}
+	if v.HandleKey(namedKey(tcell.KeyBacktab)) {
+		t.Fatal("Shift+Tab before the strip did not leave for the host")
+	}
+	v.openFind()
+	if !v.HandleKey(namedKey(tcell.KeyTab)) || v.focus != focusSurface || v.find.Focused() {
+		t.Fatal("Tab did not finish editing Find and return to content")
 	}
 	if v.HandleKey(namedKey(tcell.KeyTab)) {
-		t.Fatal("Tab after the last property did not leave for the host")
-	}
-	v.setFocus(focusDetails)
-	v.details.FocusLast()
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i] == nil {
-			continue
-		}
-		if !v.details.Focused() ||
-			v.details.FocusedRow() != rows[i] || v.SelectedText() != rows[i].Value() ||
-			v.selectedID != id {
-			t.Fatal("Shift+Tab did not traverse the property rows backwards")
-		}
-		v.HandleKey(namedKey(tcell.KeyBacktab))
-	}
-	if v.focus != focusSurface || v.details.Focused() {
-		t.Fatal("Shift+Tab before first property did not return to surface")
-	}
-	if !v.HandleKey(namedKey(tcell.KeyBacktab)) || v.focus != focusCommands ||
-		!v.HandleKey(namedKey(tcell.KeyBacktab)) || v.focus != focusTabs ||
-		v.HandleKey(namedKey(tcell.KeyBacktab)) {
-		t.Fatal("reverse route did not reach Commands, tabs, then host")
+		t.Fatal("Tab after content did not leave for the host")
 	}
 }
 
@@ -210,7 +194,7 @@ func TestDetailsPane_WheelScrolls(t *testing.T) {
 			v.SetBounds(0, 0, 120, 10)
 			s := tuikittest.NewScreen(120, 10)
 			v.Draw(s)
-			r := v.details.Bounds()
+			r := v.operators.details.Bounds()
 			before := rectText(s, r)
 			if !strings.Contains(before, "Physical Operator") {
 				t.Fatal("initial Form row is not visible")
@@ -242,14 +226,14 @@ func TestKeyboardNavigationDismissesOperatorPropertyPreview(t *testing.T) {
 	if !ok {
 		t.Fatal("fixture did not reveal the clipped property")
 	}
-	v.HandleMouse(tcell.NewEventMouse(v.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
+	v.HandleMouse(tcell.NewEventMouse(v.operators.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
 	v.DrawOverlay(s)
 	if !strings.Contains(s.Snapshot(), "PREVIEW_END") {
 		t.Fatal("fixture did not show the passive value preview")
 	}
 	v.HandleKey(namedKey(tcell.KeyBacktab))
-	if v.focus != focusCommands {
-		t.Fatal("Backtab did not reach the command toolbar")
+	if v.tabs.ContentFocused() {
+		t.Fatal("Backtab did not reach the native tab strip")
 	}
 	s = tuikittest.NewScreen(66, 12)
 	v.Draw(s)
@@ -272,12 +256,12 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 			s := tuikittest.NewScreen(66, 12)
 			v.Draw(s)
 			x, y, ok := s.Find("Predicate")
-			if !ok || !v.details.Bounds().Contains(x, y) || strings.Contains(s.Snapshot(), "PREVIEW_END") {
+			if !ok || !v.operators.details.Bounds().Contains(x, y) || strings.Contains(s.Snapshot(), "PREVIEW_END") {
 				t.Fatal("fixture needs a visible, clipped Predicate row")
 			}
-			v.HandleMouse(tcell.NewEventMouse(v.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
+			v.HandleMouse(tcell.NewEventMouse(v.operators.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
 			v.DrawOverlay(s)
-			if !strings.Contains(s.Snapshot(), "PREVIEW_END") || v.OverlayActive() || v.details.Focused() {
+			if !strings.Contains(s.Snapshot(), "PREVIEW_END") || v.OverlayActive() || v.operators.details.Focused() {
 				t.Fatalf("clipped value did not receive passive tooltip\n%s", s.Snapshot())
 			}
 			v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
@@ -295,7 +279,7 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 				t.Fatal("fixture needs fully visible wrapping")
 			}
 			before := s.Snapshot()
-			v.HandleMouse(tcell.NewEventMouse(v.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
+			v.HandleMouse(tcell.NewEventMouse(v.operators.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
 			v.DrawOverlay(s)
 			if s.Snapshot() != before {
 				t.Fatal("fully visible wrapped value drew a tooltip")
@@ -419,14 +403,14 @@ func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	v.SetActive(true)
 	s := tuikittest.NewScreen(120, 40)
 	v.Draw(s)
-	r := v.details.Bounds()
+	r := v.operators.details.Bounds()
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button1, 0))
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
 	v.setActiveTab(TabSummary)
 	rightClickSummary(t, v)
 	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 	v.HandleKey(namedKey(tcell.KeyEscape))
-	if v.details.Focused() || v.focus != focusSurface {
+	if v.operators.details.Focused() || v.focus != focusSurface {
 		t.Fatal("Summary right-click left the Form owning keyboard focus")
 	}
 	row := v.summarySt.grid.SelectedRow()
@@ -436,14 +420,14 @@ func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	}
 	want := v.summarySt.source.nodes[v.summarySt.grid.SourceRow(row+1)].ID
 	v.HandleKey(namedKey(tcell.KeyEnter))
-	if v.selectedID != want || v.activeTab != TabPlan || v.focus != focusSurface {
+	if v.selectedID != want || v.activeTab() != TabPlan || v.focus != focusSurface {
 		t.Fatal("Summary Enter did not select its operator and return to Plan")
 	}
 	v.Draw(s)
-	r = v.details.Bounds()
+	r = v.operators.details.Bounds()
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button2, 0))
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
-	if !v.details.Focused() || v.focus != focusDetails {
+	if !v.operators.details.Focused() || v.focus != focusDetails {
 		t.Fatal("Form right-click did not take focus back from Summary")
 	}
 }
@@ -456,13 +440,13 @@ func TestOperatorFormRetirementPreservesRowsAndScroll(t *testing.T) {
 				v.setActiveTab(tab)
 				v.SetBounds(2, 1, 120, 12)
 				v.setFocus(focusDetails)
-				v.details.FocusLast()
+				v.operators.details.FocusLast()
 				s := tuikittest.NewScreen(130, 20)
 				v.Draw(s)
-				r := v.details.Bounds()
+				r := v.operators.details.Bounds()
 				v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Bottom()-1, tcell.Button1, 0))
 				v.Draw(s)
-				form, row := v.details, v.details.FocusedRow()
+				form, row := v.operators.details, v.operators.details.FocusedRow()
 				before := rectText(s, r)
 				if row == nil || strings.Contains(before, "Physical Operator") {
 					t.Fatal("fixture needs a retained focused row in a scrolled Form")
@@ -483,7 +467,7 @@ func TestOperatorFormRetirementPreservesRowsAndScroll(t *testing.T) {
 					v.SetBounds(3, 2, 120, 12)
 				}
 				v.Draw(s)
-				if v.details != form || form.FocusedRow() != row || rectText(s, form.Bounds()) != before {
+				if v.operators.details != form || form.FocusedRow() != row || rectText(s, form.Bounds()) != before {
 					t.Fatal("retirement reset the retained operator Form, row or scroll")
 				}
 				r = form.Bounds()
@@ -513,7 +497,7 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 				v.SetBounds(0, 0, 120, 12)
 				s := tuikittest.NewScreen(120, 12)
 				v.Draw(s)
-				r := v.details.Bounds()
+				r := v.operators.details.Bounds()
 				x := r.X + 18
 				if origin == "scrollbar" {
 					x = r.Right() - 1
@@ -530,9 +514,9 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 					v.SetActive(true)
 				}
 				v.Draw(s)
-				r = v.details.Bounds()
+				r = v.operators.details.Bounds()
 				before := rectText(s, r)
-				focused := v.details.FocusedRow()
+				focused := v.operators.details.FocusedRow()
 				x, y := r.Right()-1, r.Bottom()-1
 				if origin == "scrollbar" {
 					x = r.X + 18
@@ -542,13 +526,13 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 				}
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 				v.Draw(s)
-				if rectText(s, r) != before || v.details.FocusedRow() != focused {
+				if rectText(s, r) != before || v.operators.details.FocusedRow() != focused {
 					t.Fatal("interrupted held press acquired a different Form target")
 				}
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 				v.Draw(s)
-				if rectText(s, r) == before && v.details.FocusedRow() == focused {
+				if rectText(s, r) == before && v.operators.details.FocusedRow() == focused {
 					t.Fatal("physical release did not allow a fresh press")
 				}
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))

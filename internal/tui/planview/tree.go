@@ -49,7 +49,7 @@ func (v *PlanView) treeView() *core.Viewport {
 		title.X = max(title.X, vp.X)
 		title.W = right - title.X
 	}
-	vp.View = v.treePaneRect
+	vp.View = v.operators.surfaceRect
 	vp.BarsInside = vp.View.W > 2 && vp.View.H > 1
 	vp.FrameRight, vp.FrameBottom = true, v.frameBottom
 	vp.ContentW, vp.ContentH = 0, len(v.treeSt.rows)
@@ -175,7 +175,7 @@ func (v *PlanView) drawStatementMetrics(s tcell.Screen, st *showplan.Statement) 
 
 func (v *PlanView) drawTreePane(s tcell.Screen) {
 	pal := theme.Active()
-	bg, r := theme.StylePanel(), v.treePaneRect
+	bg, r := theme.StylePanel(), v.operators.surfaceRect
 	core.FillRect(s, r, ' ', bg)
 	if r.H <= 0 || r.W <= 0 {
 		return
@@ -264,7 +264,7 @@ func (v *PlanView) moveTreeSelection(delta int) {
 }
 
 func (v *PlanView) ensureTreeRowVisible() {
-	if idx := v.selectedRowIndex(); idx >= 0 && v.treePaneRect.H > 0 {
+	if idx := v.selectedRowIndex(); idx >= 0 && v.operators.surfaceRect.H > 0 {
 		v.treeView().EnsureVisible(v.treeRowTitleRect(idx))
 	}
 }
@@ -365,7 +365,7 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	vp := v.treeView()
-	if !v.treePaneRect.Contains(mx, my) {
+	if !v.operators.surfaceRect.Contains(mx, my) {
 		return false
 	}
 	if wheel, _ := vp.Wheel(ev, core.WheelCells, core.WheelRows); wheel {
@@ -375,18 +375,18 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 		return false
 	}
 	if vp.BarsInside && vp.HandleScrollbars(ev, true) {
-		v.drag.Arm(ev, pzTreeBar)
+		v.operators.drag.Arm(ev, pzTreeBar)
 		return true
 	}
-	v.drag.Arm(ev, pzTreeRow)
+	v.operators.drag.Arm(ev, pzTreeRow)
 	_, h := vp.Visible()
-	idx := vp.Y + my - v.treePaneRect.Y
-	if my >= v.treePaneRect.Y+h || idx < 0 || idx >= len(v.treeSt.rows) {
+	idx := vp.Y + my - v.operators.surfaceRect.Y
+	if my >= v.operators.surfaceRect.Y+h || idx < 0 || idx >= len(v.treeSt.rows) {
 		return true
 	}
 	row := v.treeSt.rows[idx]
 	start, width := treePrefixLayout.PrefixColumns(core.TreePrefixRow{Depth: row.depth})
-	x := mx - v.treePaneRect.X + vp.X
+	x := mx - v.operators.surfaceRect.X + vp.X
 	v.selectNode(row.node.ID)
 	if x >= start+width && x < start+width+3 && len(row.node.Children) > 0 {
 		v.toggleSelectedExpand()
