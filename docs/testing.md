@@ -88,6 +88,8 @@ launching it; never replace a binary while the user is still running it.
 
 **Verify a mouse test's target, not just its label.** A tab's full label may be
 clipped there but repeated in its panel title; confirm the tab row before clicking.
+Use reconstructed terminal-cell positions, not string offsets, when wide glyphs
+precede a mouse target or asserted cell.
 
 **Reconstruct terminal frames before asserting captured text.** ANSI output is
 incremental: stripping escapes can omit unchanged letters or match an old frame.

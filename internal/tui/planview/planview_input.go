@@ -75,12 +75,13 @@ func (v *PlanView) releaseHeldMouse() {
 		v.routeChrome(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0), z)
 	}
 	v.tabs.CancelPageInput(v.tabs.ActiveIndex())
+	v.summarySt.grid.CancelMouseDrag()
 	v.operators.releaseHeldMouse()
 }
 
 func (v *PlanView) releaseSummaryMouse() {
 	v.tabs.CancelPageInput(int(TabSummary))
-	v.summarySt.grid.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	v.summarySt.grid.CancelMouseDrag()
 }
 
 func (v *PlanView) retireInput() {

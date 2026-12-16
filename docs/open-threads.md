@@ -103,6 +103,15 @@ window separately; do not report the full suite as green.
 Keep further componentization outside the principal/Activity Monitor,
 source Details and Query Results changes unless separately requested.
 
+- Generic `TabGroup.cancelPageGesture` still sends an off-screen release.
+  A focused MC Retro parent-row probe shows that this retains the child's
+  interrupted double-click pairing. DG01's Plan Summary adopter explicitly
+  calls `DataGrid.CancelMouseDrag`; it has no parent-navigation row.
+  Do not replace generic release with a blanket `core.DragCanceller` dispatch:
+  that trial fails `TestFormBorrowedFieldCallbackDetachesItsGesture`, because
+  Form deliberately retains in-callback cancellation until physical release.
+  A shared change must reconcile both contracts. The trial was reversed;
+  no TabGroup/Form runtime change is included.
 - XE cursor restoration overlaps partly with DataGrid's keyed refresh, but its
   mutable source, keyed columns, collapsed-group fallback and follow-tail policy
   prevent a direct substitution. Defer until a concrete, behavior-preserving

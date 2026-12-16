@@ -127,6 +127,8 @@ which owns them; the entries here say how goSSMS applies them.
   Summary borrows preorder nodes, freezes one live sample on entry/Refresh,
   labels its acceptance time and uses native DataGrid typed prepared sorting,
   keyed refresh, cell copy/menu/viewer and SourceRow-based operator navigation.
+  Retire Summary child capture through DataGrid.CancelMouseDrag, not synthetic
+  releases; its native TabGroup discards held input until the physical release.
   Plan/Tree retain independent viewports; Tree live facts are inline rather
   than a pinned column with synthetic overflow. Selected graph cards retain an
   explicit live-state label. Source replacement/hide/resize retires original
@@ -136,6 +138,14 @@ which owns them; the entries here say how goSSMS applies them.
   across page/panel changes so physical release restores the original child.
   Full-operator copy, source XML saving and host capabilities stay application
   policy. F1 owns the keyboard reference.
+- **Log/XE details follow native selection notifications.** Each actual viewer
+  constructor binds `DataGrid.OnSelectRow` to its details-scroll reset; do not
+  infer selection changes around separate key/mouse calls. Held row-selection
+  drags and same-row Ctrl marking reset details in both viewers. Ordinary
+  same-row presses and horizontal navigation preserve scroll. Programmatic
+  setters are silent: keep explicit Log filter and XE Find resets. XE retains
+  its pre-click row only to distinguish group selection from label activation;
+  group glyphs still toggle immediately.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns
