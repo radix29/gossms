@@ -15,7 +15,7 @@ type searchState struct {
 }
 
 func (v *PlanView) searchEligibleTab() bool {
-	return v.activeTab == TabTree || v.activeTab == TabPlan
+	return v.activeTab() == TabTree || v.activeTab() == TabPlan
 }
 
 func (v *PlanView) initFind() {

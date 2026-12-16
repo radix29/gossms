@@ -97,23 +97,29 @@ which owns them; the entries here say how goSSMS applies them.
   switches folders without moving focus; a strip click focuses lower content.
   Existing SQL, shared table-column work, caches, refresh, actions and cleanup
   remain application policy. Drawing and resizing never load data.
-- **Plan/Tree share right-hand Operator Properties.** One native vertical
-  Splitter and Form serve both views; XML and the fourth Summary page are
-  full-width. There are no bottom modes. Merge only proven direct-RelOp aliases
+- **Execution Plan hosts its inner pages in one native TabGroup.** Plan/Tree
+  share a real operator child containing one native vertical Splitter and Form.
+  XML is the actual editor; Summary is the actual full-width DataGrid.
+  ActiveIndex owns selection, and the group owns strip/tools/body geometry,
+  drawing, child focus, input, overlays and clipboard routing. Empty/error
+  messages hide the covered XML caret only while PlanView owns focus.
+  There are no bottom modes. Merge only proven direct-RelOp aliases
   using exact literals; keep other ordered occurrences in the Form's visible
   Additional XML attributes section. StaticRow bindings exclude SectionRows.
   Keep missing-sample live fields stable, update values without rebuilding,
   and never substitute parsed Actual counters for absent live samples.
   Form owns content clipping, wrapping, row focus, scrolling, copy and passive
   value previews. Use Form.CancelMouseDrag for child lifetime cancellation;
-  keep the outer PlanView clip, gesture and hover-leave routing.
-  At narrow widths, entering Properties focus reveals that side; keep its Tab
-  stop even when the Form's current bounds are zero.
+  keep operator gestures inside the shared child and common-header gestures
+  in PlanView. Tab/Backtab uses only native strip/content stops. Enter reveals
+  Properties, including at narrow widths; Escape returns to the operator.
+  Ctrl+PgUp/PgDn remains outer Query Results navigation.
   Visible tabs/toolbars expose commands without an Actions aggregation or legacy
-  letter/digit aliases. Persistent native ToolRows own button geometry, gates,
-  overflow, keyboard focus, cursor and activation. The host supplies actions
-  and the shared popup, not another cell index. If shrinking removes the command row and
-  content, restore focus to the remaining view strip. Native Find input owns its
+  letter/digit aliases. Persistent native ToolRows own button geometry, gates
+  and overflow. Commands, statement arrows and the missing-index banner use
+  mouse activation, without additional keyboard stops. The host supplies
+  actions and the shared popup, not another cell index. If shrinking removes
+  content, the native group exposes only its remaining strip. Native Find input owns its
   editable clipboard target; adjacent Previous/Next buttons are
   disabled without matches. The existing Save/Compare context menu also copies
   the selected operator, independent of the right-click location, and the focused

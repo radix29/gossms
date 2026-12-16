@@ -72,7 +72,7 @@ func TestSummaryViewerReleaseKeepsPopupAndClearsOwnLatch(t *testing.T) {
 	if !v.summarySt.grid.OverlayActive() {
 		t.Error("releasing inside the cell viewer closed it")
 	}
-	if _, held := v.drag.Owner(); held {
+	if _, held := v.operators.drag.Owner(); held {
 		t.Error("PlanView kept its own drag latch armed after the release")
 	}
 }

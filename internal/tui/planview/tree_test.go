@@ -17,7 +17,7 @@ func newTreeTabView(t *testing.T) *PlanView {
 	t.Helper()
 	v := New()
 	v.SetBounds(0, 0, 120, 40)
-	v.treeSplit.SetRatio(0.55) // pre-narrowing Properties width: these tests read full-width detail rows
+	v.operators.split.SetRatio(0.55) // pre-narrowing Properties width: these tests read full-width detail rows
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
 	v.SetActive(true)
@@ -54,11 +54,11 @@ func TestTreeSelectedNodeColors(t *testing.T) {
 				for _, focused := range []bool{false, true} {
 					v.SetActive(focused)
 					v.Draw(s)
-					x, y := v.treePaneRect.X, v.treePaneRect.Y
+					x, y := v.operators.surfaceRect.X, v.operators.surfaceRect.Y
 					if live {
 						var found bool
 						x, y, found = s.Find("500 of 1000")
-						if !found || y != v.treePaneRect.Y {
+						if !found || y != v.operators.surfaceRect.Y {
 							t.Fatal("selected root's live counters are not visible")
 						}
 					}
@@ -82,7 +82,7 @@ func TestTreeScrollbarDragScrolls(t *testing.T) {
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
 
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	if len(v.treeSt.rows) <= r.H {
 		t.Fatalf("test needs more tree rows than treePaneRect.H (%d) to exercise scrolling, got %d rows", r.H, len(v.treeSt.rows))
 	}
@@ -92,7 +92,7 @@ func TestTreeScrollbarDragScrolls(t *testing.T) {
 	if !v.HandleMouse(tcell.NewEventMouse(sbX, r.Y+r.H-1, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("handling a click on the tree pane's scrollbar column should return true")
 	}
-	if z, held := v.drag.Owner(); !held || z != pzTreeBar {
+	if z, held := v.operators.drag.Owner(); !held || z != pzTreeBar {
 		t.Fatalf("drag owner = %v (held %v) after pressing on the scrollbar, want pzTreeBar", z, held)
 	}
 	if v.treeSt.vp.Y == 0 {
@@ -118,7 +118,7 @@ func TestTreeScrollbarDragScrolls(t *testing.T) {
 	}
 
 	v.HandleMouse(tcell.NewEventMouse(sbX, r.Y, tcell.ButtonNone, tcell.ModNone))
-	if _, held := v.drag.Owner(); held {
+	if _, held := v.operators.drag.Owner(); held {
 		t.Error("the gesture should end on release")
 	}
 }
@@ -130,16 +130,16 @@ func TestTreeCollapseClampsScroll(t *testing.T) {
 	v.SetBounds(0, 0, 120, 8)
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
-	if len(v.treeSt.rows) <= v.treePaneRect.H {
-		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.treePaneRect.H)
+	if len(v.treeSt.rows) <= v.operators.surfaceRect.H {
+		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.operators.surfaceRect.H)
 	}
 	v.selectNode(v.currentStatement().Root.ID)
 	v.treeSt.vp.Y = 1 // selectNode may scroll the root into view
 	if !v.collapseSelected() {
 		t.Fatal("collapsing the root should collapse something")
 	}
-	if len(v.treeSt.rows) > v.treePaneRect.H {
-		t.Fatalf("after collapsing the root %d rows remain, want them all to fit in %d", len(v.treeSt.rows), v.treePaneRect.H)
+	if len(v.treeSt.rows) > v.operators.surfaceRect.H {
+		t.Fatalf("after collapsing the root %d rows remain, want them all to fit in %d", len(v.treeSt.rows), v.operators.surfaceRect.H)
 	}
 	if v.treeSt.vp.Y != 0 {
 		t.Errorf("scroll = %d after a collapse that fits every row, want 0", v.treeSt.vp.Y)
@@ -153,7 +153,7 @@ func TestTreeRowDragOntoScrollbarDoesNotScroll(t *testing.T) {
 	v.SetBounds(0, 0, 120, 8)
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	if len(v.treeSt.rows) <= r.H {
 		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), r.H)
 	}
@@ -174,18 +174,18 @@ func TestTreeRowDragOntoScrollbarDoesNotScroll(t *testing.T) {
 // enters the tree pane.
 func TestSummaryDragIntoTreeSelectsNoRow(t *testing.T) {
 	v := newSummaryTabView(t)
-	b, r := v.summarySt.grid.Bounds(), v.commandRect
+	b, r := v.summarySt.grid.Bounds(), v.tabs.Rects().Tools
 	sel := v.selectedID
 
 	v.HandleMouse(tcell.NewEventMouse(b.X+2, b.Y+summaryDataRowY, tcell.Button1, tcell.ModNone))
-	if z, held := v.drag.Owner(); !held || z != pzSummary {
-		t.Fatalf("drag owner = %v (held %v) after pressing in the summary grid, want pzSummary", z, held)
+	if !v.tabs.MouseCaptured() {
+		t.Fatal("native TabGroup did not capture the Summary grid press")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, tcell.ModNone))
 	if v.selectedID != sel {
 		t.Errorf("a summary drag entering the tree selected %d, want %d kept", v.selectedID, sel)
 	}
-	if v.focus != focusSurface || v.activeTab != TabSummary {
+	if v.focus != focusSurface || v.activeTab() != TabSummary {
 		t.Error("a summary drag entering the tree moved focus to the tree")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.ButtonNone, tcell.ModNone))
@@ -243,7 +243,7 @@ func TestLiveTreeInlineMetricsPanWithOperator(t *testing.T) {
 	v.live = map[int]showplan.LiveCounters{
 		9000: {NodeID: 9000, Rows: 123, EstRows: 1000, State: showplan.LiveRunning, Timed: true, ElapsedMS: 77},
 	}
-	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 35, H: 3}
+	v.operators.surfaceRect = core.Rect{X: 3, Y: 2, W: 35, H: 3}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9002, PhysicalOp: "Shallow"}},
 		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 3},
@@ -263,7 +263,7 @@ func TestLiveTreeInlineMetricsPanWithOperator(t *testing.T) {
 	vp := v.treeView()
 	vp.X = vp.MaxX()
 	v.drawTreePane(s)
-	if !strings.Contains(rectText(s, v.treePaneRect), "0.077s") {
+	if !strings.Contains(rectText(s, v.operators.surfaceRect), "0.077s") {
 		t.Fatalf("native horizontal pan cannot reveal inline time\n%s", s.Snapshot())
 	}
 }
@@ -308,7 +308,7 @@ func TestTreeRowText_WarningBadgeWhenNotExpensive(t *testing.T) {
 		}
 		s := tuikittest.NewScreen(120, 40)
 		v.drawTreePane(s)
-		if _, style, _ := s.Get(v.treePaneRect.X, v.treePaneRect.Y); style.GetForeground() != theme.Active().Warning {
+		if _, style, _ := s.Get(v.operators.surfaceRect.X, v.operators.surfaceRect.Y); style.GetForeground() != theme.Active().Warning {
 			t.Errorf("cost %.2f: row color = %v, want Warning", cost, style.GetForeground())
 		}
 	}
@@ -339,7 +339,7 @@ func TestTreeRowText_CostThresholds(t *testing.T) {
 		if tt.want == "🔴" {
 			want = theme.Active().Error
 		}
-		if _, style, _ := s.Get(v.treePaneRect.X, v.treePaneRect.Y); style.GetForeground() != want {
+		if _, style, _ := s.Get(v.operators.surfaceRect.X, v.operators.surfaceRect.Y); style.GetForeground() != want {
 			t.Errorf("cost %.2f: row color = %v, want %v", tt.cost, style.GetForeground(), want)
 		}
 	}
@@ -372,7 +372,7 @@ func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
 					t.Fatalf("row = %q, want prefix %q", got, want)
 				}
 				for _, width := range []int{24, 50} {
-					v.treePaneRect = core.Rect{W: width, H: 2}
+					v.operators.surfaceRect = core.Rect{W: width, H: 2}
 					s := tuikittest.NewScreen(width+10, 3)
 					v.drawTreePane(s)
 					if x, y, ok := s.Find(tt.badge); !ok || x != 8 || y != 0 {
@@ -394,8 +394,8 @@ func TestLiveTreeBadgeWidthKeepsOperatorVisible(t *testing.T) {
 	v := newTreeTabView(t)
 	v.currentStatement().SubTreeCost = 100
 	v.liveOn = true
-	v.treePaneRect = core.Rect{W: 50, H: 1}
-	nameWidth := v.treePaneRect.W - 8 - core.DisplayWidth("🟠 ")
+	v.operators.surfaceRect = core.Rect{W: 50, H: 1}
+	nameWidth := v.operators.surfaceRect.W - 8 - core.DisplayWidth("🟠 ")
 	name := strings.Repeat("X", nameWidth-2) + "界"
 	n := &showplan.Node{ID: 9001, PhysicalOp: name, EstSubtreeCost: 40}
 	v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
@@ -457,8 +457,8 @@ func TestTreePropertiesCommandTogglesOnlyProperties(t *testing.T) {
 				tools.RunCell(i)
 			}
 		}
-		if v.propertiesShown != shown || v.activeTab != TabTree {
-			t.Fatalf("Properties command: shown=%v tab=%v, want shown=%v Tree", v.propertiesShown, v.activeTab, shown)
+		if v.propertiesShown != shown || v.activeTab() != TabTree {
+			t.Fatalf("Properties command: shown=%v tab=%v, want shown=%v Tree", v.propertiesShown, v.activeTab(), shown)
 		}
 	}
 }
@@ -480,8 +480,8 @@ func TestSummary_SortAndJumpToTree(t *testing.T) {
 	grid.SetSelectedRow(0)
 	want := v.selectedSummaryNode().ID
 	v.showSummaryNode(TabTree)
-	if v.selectedID != want || v.activeTab != TabTree {
-		t.Errorf("Show in Tree selected %d on %v, want %d Tree", v.selectedID, v.activeTab, want)
+	if v.selectedID != want || v.activeTab() != TabTree {
+		t.Errorf("Show in Tree selected %d on %v, want %d Tree", v.selectedID, v.activeTab(), want)
 	}
 	if v.focus != focusSurface {
 		t.Error("Show in Tree must focus operator surface")
@@ -506,13 +506,13 @@ func TestTree_HasSelectionAndSelectedText(t *testing.T) {
 // continuation, moving the divider instead of selecting the clicked row.
 func TestSplitter_ClickAfterDragSelectsTree(t *testing.T) {
 	v := newTreeTabView(t)
-	r0 := v.treeSplit.Ratio()
+	r0 := v.operators.split.Ratio()
 
-	pos, barY := v.treeSplit.SplitPos(), v.treePaneRect.Y
+	pos, barY := v.operators.split.SplitPos(), v.operators.surfaceRect.Y
 	v.HandleMouse(tcell.NewEventMouse(pos, barY, tcell.Button1, tcell.ModNone))       // press on the bar
 	v.HandleMouse(tcell.NewEventMouse(pos+10, barY, tcell.Button1, tcell.ModNone))    // drag
 	v.HandleMouse(tcell.NewEventMouse(pos+10, barY, tcell.ButtonNone, tcell.ModNone)) // release
-	r1 := v.treeSplit.Ratio()
+	r1 := v.operators.split.Ratio()
 	if r1 == r0 {
 		t.Fatal("ratio unchanged after a drag — test setup didn't actually drag the splitter")
 	}
@@ -520,10 +520,10 @@ func TestSplitter_ClickAfterDragSelectsTree(t *testing.T) {
 	// A plain click well inside the tree pane, away from the bar, at the row
 	// that should select treeSt.rows[3].
 	row := 3
-	clickY := v.treePaneRect.Y + row
+	clickY := v.operators.surfaceRect.Y + row
 	v.HandleMouse(tcell.NewEventMouse(2, clickY, tcell.Button1, tcell.ModNone))
 
-	if got := v.treeSplit.Ratio(); got != r1 {
+	if got := v.operators.split.Ratio(); got != r1 {
 		t.Errorf("ratio changed to %v after a plain tree click, want unchanged %v — splitter is still eating clicks", got, r1)
 	}
 	want := v.treeSt.rows[row].node.ID
@@ -535,7 +535,7 @@ func TestSplitter_ClickAfterDragSelectsTree(t *testing.T) {
 // Row presses select only; an explicit expander toggles once per physical press.
 func TestTreeRowClickIsOnePerPhysicalPress(t *testing.T) {
 	v := newTreeTabView(t)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 
 	// Row 1 is a child of the root, which starts selected and expanded.
 	target := v.treeSt.rows[1].node
@@ -709,8 +709,8 @@ func TestTreeGrowingPaneClampsScroll(t *testing.T) {
 	v.SetBounds(0, 0, 120, 8)
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
-	if len(v.treeSt.rows) <= v.treePaneRect.H {
-		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.treePaneRect.H)
+	if len(v.treeSt.rows) <= v.operators.surfaceRect.H {
+		t.Fatalf("test needs more tree rows (%d) than treePaneRect.H (%d)", len(v.treeSt.rows), v.operators.surfaceRect.H)
 	}
 	v.HandleKey(namedKey(tcell.KeyEnd))
 	sel := v.selectedID
@@ -718,8 +718,8 @@ func TestTreeGrowingPaneClampsScroll(t *testing.T) {
 		t.Fatal("End in a short pane should scroll")
 	}
 	v.SetBounds(0, 0, 120, 60)
-	if len(v.treeSt.rows) > v.treePaneRect.H {
-		t.Fatalf("pane %d rows high still can't fit %d rows", v.treePaneRect.H, len(v.treeSt.rows))
+	if len(v.treeSt.rows) > v.operators.surfaceRect.H {
+		t.Fatalf("pane %d rows high still can't fit %d rows", v.operators.surfaceRect.H, len(v.treeSt.rows))
 	}
 	if v.treeSt.vp.Y != 0 {
 		t.Errorf("scroll = %d after growing the pane to fit every row, want 0", v.treeSt.vp.Y)
@@ -735,7 +735,7 @@ func TestTreeGrowingPaneClampsScroll(t *testing.T) {
 func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
 	v := newTreeTabView(t)
 	v.liveOn = true
-	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 4}
+	v.operators.surfaceRect = core.Rect{X: 3, Y: 2, W: 50, H: 4}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9100, PhysicalOp: "Top"}},
 		{node: &showplan.Node{ID: 9101, PhysicalOp: "Nested Loops"}, depth: 1},
@@ -757,7 +757,7 @@ func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
 			t.Errorf("row %d lost its inline live state after scroll", row)
 		}
 	}
-	if !strings.Contains(rectText(s, v.treePaneRect), "Compute Scalar") {
+	if !strings.Contains(rectText(s, v.operators.surfaceRect), "Compute Scalar") {
 		t.Errorf("deep row's name not shown whole\n%s", s.Snapshot())
 	}
 }

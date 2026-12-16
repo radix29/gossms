@@ -45,7 +45,7 @@ func NewPlanPanel(app *App, title string, plan *showplan.Plan) *PlanPanel {
 	v.SetPlan(plan)
 	pp := new(PlanPanel{app: app, title: title, planView: v})
 	v.OnContextMenu = func(x, y int, items []controls.MenuItem) { app.showPlanContextMenu(x, y, pp, items...) }
-	v.OnTextContextMenu = func(x, y int) { app.showClipboardMenu(v, x, y) }
+	v.OnTextContextMenu = app.showClipboardMenu
 	return pp
 }
 

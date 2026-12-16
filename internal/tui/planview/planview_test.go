@@ -60,8 +60,8 @@ func TestSetPlan_InstallsAndDefaultsToPlanTab(t *testing.T) {
 	if v.Plan() == nil {
 		t.Fatal("Plan() is nil after SetPlan")
 	}
-	if v.activeTab != TabPlan {
-		t.Errorf("activeTab = %v, want TabPlan", v.activeTab)
+	if v.activeTab() != TabPlan {
+		t.Errorf("activeTab = %v, want TabPlan", v.activeTab())
 	}
 	// The fixture is a single-statement plan, so no statement bar.
 	if v.stmtRect.H != 0 {
@@ -121,13 +121,13 @@ func TestHandleKey_TabSwitching(t *testing.T) {
 	v.SetPlan(loadTestPlan(t))
 
 	for _, tab := range []Tab{TabTree, TabXML, TabSummary, TabPlan} {
-		v.setFocus(focusTabs)
+		v.tabs.FocusContent(false)
 		v.HandleKey(namedKey(tcell.KeyHome))
 		for i := TabPlan; i < tab; i++ {
 			v.HandleKey(namedKey(tcell.KeyRight))
 		}
-		if v.activeTab != tab {
-			t.Fatalf("tab strip selected %v, want %v", v.activeTab, tab)
+		if v.activeTab() != tab {
+			t.Fatalf("tab strip selected %v, want %v", v.activeTab(), tab)
 		}
 		v.HandleKey(namedKey(tcell.KeyEnter))
 	}
@@ -137,7 +137,7 @@ func TestHandleKey_TabSwitching(t *testing.T) {
 			if alias == ' ' {
 				continue
 			}
-			if v.HandleKey(keyRune(alias)) || v.activeTab != tab {
+			if v.HandleKey(keyRune(alias)) || v.activeTab() != tab {
 				t.Errorf("retired %q handled on %s surface", alias, tabLabels[tab])
 			}
 		}
@@ -296,10 +296,72 @@ const twoStatementPlanXML = `<?xml version="1.0"?>
  </Statements></Batch></BatchSequence>
 </ShowPlanXML>`
 
+func TestNativePagesOwnActualChildren(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 120, 35)
+	v.SetActive(true)
+	v.SetPlan(loadTestPlan(t))
+	for tab, child := range []controls.TabContent{v.operators, v.operators, v.xml, v.summarySt.grid} {
+		v.setActiveTab(Tab(tab))
+		if v.tabs.ActiveContent() != child || child.Bounds() != v.tabs.Rects().Content {
+			t.Fatalf("%s does not host its actual child", tabLabels[tab])
+		}
+		if v.FocusedClipboardTarget() != child.(core.ClipboardTarget) {
+			t.Fatalf("%s did not route clipboard to its actual child", tabLabels[tab])
+		}
+		for _, other := range []controls.TabContent{v.operators, v.xml, v.summarySt.grid} {
+			if other != child && (other.Bounds() != (core.Rect{}) || other.(core.Focusable).Focused()) {
+				t.Fatalf("%s retained an inactive child's bounds or focus", tabLabels[tab])
+			}
+		}
+		v.HandleKey(namedKey(tcell.KeyBacktab))
+		if v.FocusedClipboardTarget() != nil || v.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl)) ||
+			v.activeTab() != Tab(tab) {
+			t.Fatal("inner strip retained clipboard or consumed the outer Results shortcut")
+		}
+	}
+}
+
+func TestFindFocusSurvivesHeldToolbarPressAndYieldsToNativePage(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 150, 35)
+	v.SetActive(true)
+	v.SetPlan(loadTestPlan(t))
+	s := core.NewBuffer(150, 35)
+	v.Draw(s)
+	r := v.tabs.Rects().Tools
+	x := strings.Index(s.Row(r.Y), "Find Operators [+]")
+	if x < 0 {
+		t.Fatal("fixture has no actual Find command")
+	}
+	press := tcell.NewEventMouse(x+1, r.Y, tcell.Button1, 0)
+	v.HandleMouse(press)
+	v.HandleMouse(press)
+	if !v.find.Focused() {
+		t.Fatal("held command motion stole focus from the Find it opened")
+	}
+	v.HandleMouse(tcell.NewEventMouse(x+1, r.Y, tcell.ButtonNone, 0))
+	for _, tab := range []Tab{TabPlan, TabTree, TabXML} {
+		v.openFind()
+		segment := v.tabs.BarView().Segments()[tab][0]
+		y := v.tabs.Rects().Tabs.Y
+		v.HandleMouse(tcell.NewEventMouse(segment.X+1, y, tcell.Button1, 0))
+		v.HandleMouse(tcell.NewEventMouse(segment.X+1, y, tcell.ButtonNone, 0))
+		if v.find.Focused() || !v.tabs.Focused() || v.activeTab() != tab {
+			t.Fatal("a fresh native strip press retained Find's keyboard ownership")
+		}
+		v.HandleKey(namedKey(tcell.KeyEnter))
+		if v.FocusedClipboardTarget() != v.tabs.ActiveContent().(core.ClipboardTarget) {
+			t.Fatal("Enter did not enter the actual selected child after leaving Find")
+		}
+	}
+}
+
 func TestNoPlanTransitionsClearOldControlsAndXML(t *testing.T) {
 	for _, mode := range []string{"waiting", "parse-error"} {
 		t.Run(mode, func(t *testing.T) {
 			v := New()
+			v.SetActive(true)
 			v.SetBounds(0, 0, 40, 8)
 			if err := v.SetPlanXML(twoStatementPlanXML); err != nil {
 				t.Fatal(err)
@@ -323,12 +385,17 @@ func TestNoPlanTransitionsClearOldControlsAndXML(t *testing.T) {
 			}
 			for _, tab := range []Tab{TabPlan, TabTree, TabXML} {
 				v.setActiveTab(tab)
-				r := v.contentRect
+				screen := tuikittest.NewScreen(40, 8)
+				v.Draw(screen)
+				if _, _, visible := screen.Cursor(); visible {
+					t.Fatal("waiting/error placeholder exposed an invisible child's caret")
+				}
+				r := v.tabs.Rects().Content
 				for _, button := range []tcell.ButtonMask{tcell.Button1, tcell.Button2} {
 					if !v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, button, tcell.ModNone)) {
 						t.Fatal("waiting/error placeholder rejected click-to-focus")
 					}
-					if owner, held := v.drag.Owner(); held && owner != pzNone {
+					if owner, held := v.operators.drag.Owner(); held && owner != pzNone {
 						t.Fatal("waiting/error placeholder armed an invisible content drag")
 					}
 					v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, tcell.ModNone))
@@ -436,7 +503,7 @@ func TestRightClickOnOperatorsOpensTheHostMenuOncePerPress(t *testing.T) {
 	var at []core.Rect
 	v.OnContextMenu = func(x, y int, _ []controls.MenuItem) { at = append(at, core.Rect{X: x, Y: y}) }
 
-	c := v.graphCanvasRect
+	c := v.operators.graphRect
 	press := tcell.NewEventMouse(c.X+2, c.Y+1, tcell.Button2, tcell.ModNone)
 	v.HandleMouse(press)
 	v.HandleMouse(tcell.NewEventMouse(c.X+3, c.Y+1, tcell.Button2, tcell.ModNone)) // held, moved
@@ -446,14 +513,14 @@ func TestRightClickOnOperatorsOpensTheHostMenuOncePerPress(t *testing.T) {
 	}
 
 	v.setActiveTab(TabTree)
-	v.HandleMouse(tcell.NewEventMouse(v.treePaneRect.X+1, v.treePaneRect.Y, tcell.Button2, tcell.ModNone))
-	v.HandleMouse(tcell.NewEventMouse(v.treePaneRect.X+1, v.treePaneRect.Y, tcell.ButtonNone, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(v.operators.surfaceRect.X+1, v.operators.surfaceRect.Y, tcell.Button2, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(v.operators.surfaceRect.X+1, v.operators.surfaceRect.Y, tcell.ButtonNone, tcell.ModNone))
 	if len(at) != 2 {
 		t.Fatalf("tree tab: OnContextMenu calls = %d, want 2", len(at))
 	}
 
 	v.setActiveTab(TabXML)
-	v.HandleMouse(tcell.NewEventMouse(v.contentRect.X+1, v.contentRect.Y+1, tcell.Button2, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(v.tabs.Rects().Content.X+1, v.tabs.Rects().Content.Y+1, tcell.Button2, tcell.ModNone))
 	if len(at) != 2 {
 		t.Error("a right-click in the XML tab opened the plan menu")
 	}
@@ -477,7 +544,7 @@ func TestPlanContextCopyUsesSelectionNotMouseTarget(t *testing.T) {
 				index := len(v.treeSt.rows) - 1
 				vp := v.treeView()
 				vp.EnsureVisible(core.Rect{Y: index, W: 1, H: 1})
-				x, y = v.treePaneRect.X+1, v.treePaneRect.Y+index-vp.Y
+				x, y = v.operators.surfaceRect.X+1, v.operators.surfaceRect.Y+index-vp.Y
 				if vp.Y == 0 {
 					t.Fatal("fixture did not scroll the tree")
 				}
@@ -485,7 +552,7 @@ func TestPlanContextCopyUsesSelectionNotMouseTarget(t *testing.T) {
 				r := v.graphSt.layout.rects[target.ID]
 				vp := v.graphView()
 				vp.EnsureVisible(r)
-				x, y = v.graphCanvasRect.X+r.X-vp.X+1, v.graphCanvasRect.Y+r.Y-vp.Y+1
+				x, y = v.operators.graphRect.X+r.X-vp.X+1, v.operators.graphRect.Y+r.Y-vp.Y+1
 				if vp.X == 0 && vp.Y == 0 {
 					t.Fatal("fixture did not pan the graph")
 				}
@@ -521,23 +588,23 @@ func TestFocusTraversalRevealsCollapsedProperties(t *testing.T) {
 				v.SetBounds(0, 0, width, 20)
 				v.setFocus(focusSurface)
 				visible := width == 60
-				r := v.details.Bounds()
+				r := v.operators.details.Bounds()
 				if got := r.W > 0 && r.H > 0; got != visible {
 					t.Fatalf("width %d: unexpected Properties bounds %+v", width, r)
 				}
-				if !v.HandleKey(namedKey(tcell.KeyTab)) ||
-					v.focus != focusDetails || !v.details.Focused() {
-					t.Fatal("Tab did not reveal and focus Properties")
+				if !v.HandleKey(namedKey(tcell.KeyEnter)) ||
+					v.focus != focusDetails || !v.operators.details.Focused() {
+					t.Fatal("Enter did not reveal and focus Properties")
 				}
-				r = v.details.Bounds()
+				r = v.operators.details.Bounds()
 				if r.W <= 0 || r.H <= 0 {
 					t.Fatal("focused Properties is not visible")
 				}
-				if !v.HandleKey(namedKey(tcell.KeyBacktab)) || v.focus != focusSurface {
-					t.Fatal("Backtab did not leave the first Properties row")
+				if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.focus != focusSurface {
+					t.Fatal("Escape did not leave Properties")
 				}
-				if r := v.details.Bounds(); (r.W > 0 && r.H > 0) != visible {
-					t.Fatal("Backtab did not restore the surface layout")
+				if r := v.operators.details.Bounds(); (r.W > 0 && r.H > 0) != visible {
+					t.Fatal("Escape did not restore the surface layout")
 				}
 			}
 		})
@@ -559,11 +626,11 @@ func TestDistributedToolbarAndNativeOverflow(t *testing.T) {
 		}
 	}
 	v.SetBounds(0, 0, 12, 24)
-	v.setFocus(focusCommands)
-	v.HandleKey(namedKey(tcell.KeyEnd))
-	v.HandleKey(namedKey(tcell.KeyEnter))
+	r := v.commandTools().More.Rect
+	v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
+	v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
 	if !v.menu.OverlayActive() {
-		t.Fatal("native overflow did not open from the focused toolbar")
+		t.Fatal("native toolbar overflow did not open")
 	}
 	for _, item := range v.menu.Items() {
 		if item.Label == "Actions" || item.Label == "View" || item.Label == "Plan Actions..." {
@@ -582,15 +649,15 @@ func TestFocusedViewStripRetainsSelectedTabStyle(t *testing.T) {
 			v := newTreeTabView(t)
 			v.setActiveTab(TabXML)
 			v.SetBounds(0, 0, 24, height)
-			v.setFocus(focusTabs)
+			v.tabs.FocusContent(false)
 			s := tuikittest.NewScreen(24, 15)
 			v.Draw(s)
-			segments := v.tabBar().Segments()
-			if len(segments) < 3 || v.activeTab != TabXML {
+			segments := v.tabs.BarView().Segments()
+			if len(segments) < 3 || v.activeTab() != TabXML {
 				t.Fatal("fixture did not retain the selected XML tab")
 			}
-			_, inactive, _ := s.Get(segments[0][0].X+1, v.tabRect.Y)
-			_, selected, _ := s.Get(segments[2][0].X+1, v.tabRect.Y)
+			_, inactive, _ := s.Get(segments[0][0].X+1, v.tabs.Rects().Tabs.Y)
+			_, selected, _ := s.Get(segments[2][0].X+1, v.tabs.Rects().Tabs.Y)
 			if inactive == selected {
 				t.Fatal("focused strip rendered inactive Plan as selected XML")
 			}
@@ -598,30 +665,34 @@ func TestFocusedViewStripRetainsSelectedTabStyle(t *testing.T) {
 	}
 }
 
-func TestToolbarHiddenCommandFocusMovesToOverflow(t *testing.T) {
+func TestToolbarOverflowAfterResizeRunsTheIntendedAction(t *testing.T) {
 	for _, width := range []int{20, 24, 30} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			v := newTreeTabView(t)
 			v.currentStatement().Root.Warnings = []string{"warning"}
-			v.OnExpand = func() {}
-			v.setFocus(focusCommands)
-			v.HandleKey(namedKey(tcell.KeyRight))
-			v.HandleKey(namedKey(tcell.KeyRight))
-			if i, ok := v.commandTools().FocusedCell(); !ok || i != 2 {
-				t.Fatal("fixture did not focus the warning command")
-			}
+			expanded := 0
+			v.OnExpand = func() { expanded++ }
 			v.SetBounds(0, 0, width, 24)
 			s := tuikittest.NewScreen(width, 24)
 			v.Draw(s)
 			row := v.commandTools()
-			x, y, visible := s.Cursor()
-			if !visible || row.More.Rect.W == 0 || !row.More.Rect.Contains(x, y) {
-				t.Fatal("hidden command focus did not move to visible overflow")
+			r := row.More.Rect
+			if r.W == 0 || v.tabs.Tools != row {
+				t.Fatal("native TabGroup did not retain the actual overflow ToolRow")
 			}
 			shown := v.propertiesShown
-			v.HandleKey(namedKey(tcell.KeyEnter))
+			v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
 			if !v.menu.OverlayActive() || v.propertiesShown != shown {
-				t.Fatal("Enter did not activate overflow at the visible cursor")
+				t.Fatal("overflow click changed Properties or failed to open the menu")
+			}
+			for _, item := range v.menu.Items() {
+				if item.Label == openSourceCommand {
+					item.Action()
+				}
+			}
+			if expanded != 1 {
+				t.Fatal("overflow did not retain the hidden Open Source action")
 			}
 		})
 	}
@@ -633,7 +704,7 @@ func TestRightClickRemainsRetiredAcrossPlanTransitions(t *testing.T) {
 			v := newTreeTabView(t)
 			v.OnCopyRequest = func(string) {}
 			press := func(button tcell.ButtonMask) {
-				r := v.treePaneRect
+				r := v.operators.surfaceRect
 				v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, button, 0))
 			}
 			press(tcell.Button2)

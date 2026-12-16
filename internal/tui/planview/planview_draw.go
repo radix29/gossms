@@ -5,7 +5,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gokit/textutil"
-	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -16,9 +15,17 @@ func (v *PlanView) Draw(s tcell.Screen) {
 	clip := core.NewClipScreen(s)
 	clip.SetClip(v.rect)
 	s = clip
-	v.tabBar().Draw(s)
-	tools := v.commandTools()
-	tools.DrawWithText(s, v.commandRect, "", v.notice, false)
+	v.commandTools()
+	v.syncSummaryCopyHook()
+	v.tabs.ToolsText = v.notice
+	if v.activeTab() == TabXML {
+		v.tabs.ToolsText = "Full plan XML (all statements)"
+	}
+	v.tabs.Right = ""
+	if v.active && !v.tabs.ContentFocused() {
+		v.tabs.Right = "Left/Right: view"
+	}
+	v.tabs.DrawContent(s)
 	v.drawStatementBar(s)
 	v.drawMissingIndexBanner(s)
 	v.drawLiveRow(s)
@@ -38,9 +45,6 @@ func (v *PlanView) Draw(s tcell.Screen) {
 			core.DrawTextClipped(s, x, v.findRect.Y, max(0, v.findRect.Right()-x), theme.StyleMenuDim(), v.searchIndicatorText())
 		}
 	}
-	if v.activeTab == TabXML {
-		tools.DrawWithText(s, v.commandRect, "", "Full plan XML (all statements)", false)
-	}
 	if v.summaryHeaderRect.H > 0 {
 		drawDetailsHeader(s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan")
 	}
@@ -53,14 +57,9 @@ func (v *PlanView) Draw(s tcell.Screen) {
 		v.drawMessage(s, "Waiting for the running statement's plan…")
 	case v.plan == nil:
 		v.drawMessage(s, "No execution plan loaded")
-	case v.activeTab == TabXML:
-		v.xml.Draw(s)
-	case v.activeTab == TabTree:
-		v.drawTreeTab(s)
-	case v.activeTab == TabSummary:
-		v.drawSummary(s, v.contentRect)
-	default: // TabPlan
-		v.drawGraphTab(s)
+	}
+	if v.plan == nil && v.active {
+		s.HideCursor()
 	}
 }
 
@@ -70,10 +69,9 @@ func (v *PlanView) Draw(s tcell.Screen) {
 // (QueryPanel, PlanPanel) call it at the end of their Draw, as for DataGrid/
 // Editor overlays.
 func (v *PlanView) DrawOverlay(s tcell.Screen) {
-	if !v.OverlayActive() && v.searchEligibleTab() {
-		v.details.DrawOverlay(s)
+	if !v.menu.OverlayActive() {
+		v.tabs.DrawOverlay(s)
 	}
-	v.drawSummaryOverlay(s)
 	v.menu.DrawOverlay(s)
 }
 
@@ -83,15 +81,15 @@ func (v *PlanView) DrawOverlay(s tcell.Screen) {
 // meant for a popup goes to whatever sits under it. PlanView applies the same
 // rule in HandleKey/HandleMouse.
 func (v *PlanView) OverlayActive() bool {
-	return v.menu.OverlayActive() || v.summaryOverlayActive()
+	return v.menu.OverlayActive() || v.tabs.OverlayActive()
 }
 
 // drawMessage fills the content area with one line of placeholder or error text.
 func (v *PlanView) drawMessage(s tcell.Screen, msg string) {
 	st := theme.StylePanel()
-	core.FillRect(s, v.contentRect, ' ', st)
-	if v.contentRect.H > 0 && v.contentRect.W > 2 {
-		core.DrawTextClipped(s, v.contentRect.X+1, v.contentRect.Y, v.contentRect.W-2, st, msg)
+	core.FillRect(s, v.tabs.Rects().Content, ' ', st)
+	if v.tabs.Rects().Content.H > 0 && v.tabs.Rects().Content.W > 2 {
+		core.DrawTextClipped(s, v.tabs.Rects().Content.X+1, v.tabs.Rects().Content.Y, v.tabs.Rects().Content.W-2, st, msg)
 	}
 }
 
@@ -99,28 +97,13 @@ func (v *PlanView) drawMessage(s tcell.Screen, msg string) {
 // to the content width (SetLiveNote's explanations).
 func (v *PlanView) drawWrappedMessage(s tcell.Screen, msg string) {
 	st := theme.StylePanel()
-	core.FillRect(s, v.contentRect, ' ', st)
-	if v.contentRect.W <= 2 {
+	core.FillRect(s, v.tabs.Rects().Content, ' ', st)
+	if v.tabs.Rects().Content.W <= 2 {
 		return
 	}
-	for i, line := range core.WrapTextLimit(msg, v.contentRect.W-2, v.contentRect.H) {
-		core.DrawTextClipped(s, v.contentRect.X+1, v.contentRect.Y+i, v.contentRect.W-2, st, line)
+	for i, line := range core.WrapTextLimit(msg, v.tabs.Rects().Content.W-2, v.tabs.Rects().Content.H) {
+		core.DrawTextClipped(s, v.tabs.Rects().Content.X+1, v.tabs.Rects().Content.Y+i, v.tabs.Rects().Content.W-2, st, line)
 	}
-}
-
-// tabBar shares geometry between drawing and hit testing.
-func (v *PlanView) tabBar() *controls.TabBar {
-	b := &controls.TabBar{
-		Labels:   tabLabels[:],
-		Active:   int(v.activeTab),
-		Inset:    1,
-		OnSelect: func(i int) { v.setActiveTab(Tab(i)) },
-	}
-	if v.active && v.focus == focusTabs {
-		b.Right = "Left/Right: view"
-	}
-	b.SetBounds(v.tabRect.X, v.tabRect.Y, v.tabRect.W)
-	return b
 }
 
 // arrowRects returns the ◀ and ▶ hit-test rectangles for the statement
@@ -150,11 +133,6 @@ func (v *PlanView) drawStatementBar(s tcell.Screen) {
 	core.DrawText(s, prev.X+prev.W, prev.Y, st,
 		fmt.Sprintf(" Statement %d/%d ", v.stmtIdx+1, len(v.plan.Statements)))
 	core.DrawText(s, next.X, next.Y, st, "▶")
-	if v.active && v.focus == focusStatement {
-		focusStyle := theme.StyleMenuSelected()
-		core.DrawText(s, prev.X, prev.Y, focusStyle, "◀")
-		core.DrawText(s, next.X, next.Y, focusStyle, "▶")
-	}
 
 	rest := fmt.Sprintf("  %.0f%%  %s", v.statementCostPct(v.stmtIdx), textutil.Collapse(stmt.Text))
 	restX := next.X + next.W

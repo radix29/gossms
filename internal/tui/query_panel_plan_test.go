@@ -28,8 +28,8 @@ func testPlanResult() *query.Result {
 	return &query.Result{PlanXML: []string{testPlanXML}}
 }
 
-func TestPlanToolbarFocusRecoversAfterResultsCollapse(t *testing.T) {
-	a, screen := newStatusTestApp(t, 150, 40)
+func TestPlanStripFocusRecoversAfterResultsCollapse(t *testing.T) {
+	a, _ := newStatusTestApp(t, 150, 40)
 	q := NewQueryPanel(a, "Query")
 	t.Cleanup(q.Close)
 	a.jumpToPanel(a.panels.AddPanel(q))
@@ -37,12 +37,12 @@ func TestPlanToolbarFocusRecoversAfterResultsCollapse(t *testing.T) {
 	a.focusPanels()
 	a.layoutAll()
 	q.setResultsFocused(true)
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
 	a.draw()
 	view := q.planView
-	_, y, visible := screen.Cursor()
-	if !visible || y != view.Bounds().Y+1 {
-		t.Fatal("fixture did not focus the PlanView toolbar")
+	if !q.resultsHasFocus() || !view.Focused() || view.FocusedClipboardTarget() != nil {
+		t.Fatal("fixture did not focus the native PlanView strip")
 	}
 	for range 12 {
 		a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
@@ -52,10 +52,6 @@ func TestPlanToolbarFocusRecoversAfterResultsCollapse(t *testing.T) {
 	}
 	if view.Bounds().H != 1 {
 		t.Fatalf("native splitter did not leave only the view strip: %v", view.Bounds())
-	}
-	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-	if a.focus == focusOnExplorer {
-		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
 	q.splitter.SetRatio(0.5)
@@ -516,6 +512,7 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 			style := screen.StyleAt(x, y)
 			stmt, operator := qp.planView.SelectedOperator()
 			text := qp.planView.SelectedText()
+			target := a.activeClipboardTarget()
 			if !summary && text != "Top" {
 				t.Fatalf("fixture did not focus the Physical Operator row: %q", text)
 			}
@@ -529,8 +526,8 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
 			a.draw()
-			if !qp.planTabActive() || any(a.activeClipboardTarget()) != qp.planView {
-				t.Fatal("paging did not restore the plan's outer owner")
+			if !qp.planTabActive() || target == nil || a.activeClipboardTarget() != target {
+				t.Fatal("paging did not restore the plan's actual inner clipboard owner")
 			}
 			if summary {
 				if got := qp.planView.SelectedText(); got != text || screen.StyleAt(x, y) != style {
@@ -623,8 +620,10 @@ func TestHostedPlanCopyFallsBackWhenPropertiesAreUnavailable(t *testing.T) {
 	qp.setEstimatedPlan(testPlanResult(), false)
 	a.layoutAll()
 	qp.setResultsFocused(true)
+	clickPlanViewTab(t, qp.planView, "Plan", qp.HandleMouse)
 	a.draw()
 	operatorText := qp.planView.SelectedText()
+	operatorTarget := a.activeClipboardTarget()
 	if !strings.Contains(operatorText, "\n") {
 		t.Fatal("fixture did not provide full-operator copy")
 	}
@@ -653,7 +652,7 @@ func TestHostedPlanCopyFallsBackWhenPropertiesAreUnavailable(t *testing.T) {
 		t.Fatal("splitter did not make the inner property Form unavailable")
 	}
 	target := a.activeClipboardTarget()
-	if any(target) != qp.planView || !qp.planView.Focused() || !target.HasSelection() || !target.CanCopy() {
+	if target == nil || target != operatorTarget || !qp.planView.Focused() || !target.HasSelection() || !target.CanCopy() {
 		t.Fatal("available Plan page lost its full-operator clipboard target")
 	}
 	if got := target.SelectedText(); got != operatorText {

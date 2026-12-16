@@ -92,8 +92,8 @@ func TestTreeEndScrollsLastRowIntoViewAndDrawsItSelected(t *testing.T) {
 	theme.SetPalette(theme.Default)
 	v := newTreeTabView(t)
 	v.SetBounds(0, 0, 120, 8)
-	if len(v.treeSt.rows) <= v.treePaneRect.H {
-		t.Fatalf("fixture needs scrolling: %d rows, pane height %d", len(v.treeSt.rows), v.treePaneRect.H)
+	if len(v.treeSt.rows) <= v.operators.surfaceRect.H {
+		t.Fatalf("fixture needs scrolling: %d rows, pane height %d", len(v.treeSt.rows), v.operators.surfaceRect.H)
 	}
 	v.HandleKey(namedKey(tcell.KeyEnd))
 	last := len(v.treeSt.rows) - 1
@@ -106,11 +106,11 @@ func TestTreeEndScrollsLastRowIntoViewAndDrawsItSelected(t *testing.T) {
 	}
 	s := tuikittest.NewScreen(120, 8)
 	v.Draw(s)
-	y := v.treePaneRect.Y + visibleH - 1
-	if !strings.Contains(rectText(s, core.Rect{X: v.treePaneRect.X, Y: y, W: v.treePaneRect.W, H: 1}), v.treeSt.rows[last].node.DisplayOp()) {
+	y := v.operators.surfaceRect.Y + visibleH - 1
+	if !strings.Contains(rectText(s, core.Rect{X: v.operators.surfaceRect.X, Y: y, W: v.operators.surfaceRect.W, H: 1}), v.treeSt.rows[last].node.DisplayOp()) {
 		t.Fatalf("last operator is not drawn on the bottom tree line\n%s", s.Snapshot())
 	}
-	if st := s.StyleAt(v.treePaneRect.X, y); st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
+	if st := s.StyleAt(v.operators.surfaceRect.X, y); st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
 		t.Fatalf("bottom row is not drawn selected: %v", st)
 	}
 }
@@ -124,15 +124,15 @@ func TestTreeMouseAndKeyboardSelectionDriveSamePanes(t *testing.T) {
 		t.Fatalf("fixture has %d rows", len(v.treeSt.rows))
 	}
 	v.Draw(s)
-	rootDetails := rectText(s, v.detailsContentRect)
+	rootDetails := rectText(s, v.operators.detailsContentRect)
 
-	v.HandleMouse(tcell.NewEventMouse(v.treePaneRect.X+1, v.treePaneRect.Y+target, tcell.Button1, tcell.ModNone))
-	v.HandleMouse(tcell.NewEventMouse(v.treePaneRect.X+1, v.treePaneRect.Y+target, tcell.ButtonNone, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(v.operators.surfaceRect.X+1, v.operators.surfaceRect.Y+target, tcell.Button1, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(v.operators.surfaceRect.X+1, v.operators.surfaceRect.Y+target, tcell.ButtonNone, tcell.ModNone))
 	if v.selectedRowIndex() != target {
 		t.Fatalf("mouse selected row %d, want %d", v.selectedRowIndex(), target)
 	}
 	v.Draw(s)
-	mouseDetails := rectText(s, v.detailsContentRect)
+	mouseDetails := rectText(s, v.operators.detailsContentRect)
 
 	v.HandleKey(namedKey(tcell.KeyHome))
 	v.HandleKey(namedKey(tcell.KeyDown))
@@ -141,7 +141,7 @@ func TestTreeMouseAndKeyboardSelectionDriveSamePanes(t *testing.T) {
 		t.Fatalf("keyboard selected row %d, want %d", v.selectedRowIndex(), target)
 	}
 	v.Draw(s)
-	if got := rectText(s, v.detailsContentRect); got != mouseDetails {
+	if got := rectText(s, v.operators.detailsContentRect); got != mouseDetails {
 		t.Errorf("details differ between mouse and keyboard selection\nmouse:\n%s\nkey:\n%s", mouseDetails, got)
 	}
 	if mouseDetails == rootDetails {
@@ -185,7 +185,7 @@ func TestTreeNarrowRedrawKeepsSelectedAndWarningRowStyles(t *testing.T) {
 	for _, w := range []int{120, 50, 24} {
 		v.SetBounds(0, 0, w, 40)
 		v.Draw(s)
-		r := v.treePaneRect
+		r := v.operators.surfaceRect
 		if st := s.StyleAt(r.X, r.Y); st.GetBackground() != tcell.NewRGBColor(0, 122, 204) {
 			t.Fatalf("width %d: selected root lost its style: %v", w, st)
 		}
@@ -207,11 +207,11 @@ func newHorizontalTreeView(t *testing.T) *PlanView {
 
 func TestTreeHorizontalKeysAndWheelPreserveSelection(t *testing.T) {
 	v := newHorizontalTreeView(t)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	s := tuikittest.NewScreen(120, 40)
 	v.Draw(s)
 	before := rectText(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: 1})
-	details := rectText(s, v.detailsPaneRect)
+	details := rectText(s, v.operators.detailsRect)
 	selected := v.selectedID
 	for _, ev := range []*tcell.EventKey{
 		tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift),
@@ -228,7 +228,7 @@ func TestTreeHorizontalKeysAndWheelPreserveSelection(t *testing.T) {
 		if ev.Key() == tcell.KeyLeft && after != before {
 			t.Fatal("Shift+Left did not restore the operator's start")
 		}
-		if v.selectedID != selected || rectText(s, v.detailsPaneRect) != details {
+		if v.selectedID != selected || rectText(s, v.operators.detailsRect) != details {
 			t.Fatal("horizontal scrolling changed the selection or Details")
 		}
 	}
@@ -253,14 +253,14 @@ func TestTreeHorizontalKeysAndWheelPreserveSelection(t *testing.T) {
 func TestTreeHorizontalBarOwnsDragAndRevealsTail(t *testing.T) {
 	v := newHorizontalTreeView(t)
 	v.SetBounds(0, 0, 120, 7)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	selected := v.selectedID
 	vertical := v.treeSt.vp.Y
 	if v.treeView().MaxY() == 0 {
 		t.Fatal("fixture needs both scrollbars")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+r.W/2, r.Bottom()-1, tcell.Button1, tcell.ModNone))
-	if z, held := v.drag.Owner(); !held || z != pzTreeBar {
+	if z, held := v.operators.drag.Owner(); !held || z != pzTreeBar {
 		t.Fatal("horizontal bar did not claim the drag")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.Right()+30, r.Y, tcell.Button1, tcell.ModNone))
@@ -273,7 +273,7 @@ func TestTreeHorizontalBarOwnsDragAndRevealsTail(t *testing.T) {
 		t.Fatal("horizontal bar drag changed the selection or vertical offset")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.Right()+30, r.Y, tcell.ButtonNone, tcell.ModNone))
-	if _, held := v.drag.Owner(); held {
+	if _, held := v.operators.drag.Owner(); held {
 		t.Fatal("horizontal scrollbar gesture did not end outside the pane")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+1, tcell.Button1, tcell.ModNone))
@@ -288,7 +288,7 @@ func TestTreeHorizontalScrollSurvivesRelayoutAndResetsForNewPlan(t *testing.T) {
 	s := tuikittest.NewScreen(120, 40)
 	v.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
 	v.Draw(s)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	scrolled := rectText(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: 1})
 	v.SetBounds(0, 0, 120, 40)
 	v.Draw(s)
@@ -319,7 +319,7 @@ func TestTreeHorizontalScrollClampsOnCollapseAndResize(t *testing.T) {
 		t.Fatal("root did not collapse")
 	}
 	w, h := vp.Visible()
-	if vp.X != 0 || vp.Y != 0 || w != v.treePaneRect.W || h != v.treePaneRect.H {
+	if vp.X != 0 || vp.Y != 0 || w != v.operators.surfaceRect.W || h != v.operators.surfaceRect.H {
 		t.Fatal("collapse left stale offsets or scrollbars")
 	}
 	v.expandSelected()
@@ -336,7 +336,7 @@ func TestTreeHorizontalScrollHandlesWideGraphemeAtLeftEdge(t *testing.T) {
 		ID: 9001, PhysicalOp: "A界e\u0301_" + strings.Repeat("x", 100),
 	}}}
 	r := core.Rect{X: 3, Y: 2, W: 18, H: 3}
-	v.treePaneRect = r
+	v.operators.surfaceRect = r
 	v.treeView().ScrollTo(6, 0)
 	s := tuikittest.NewScreen(30, 8)
 	core.FillRect(s, core.Rect{W: 30, H: 8}, 'Z', theme.StylePanel())
@@ -364,7 +364,7 @@ func TestTreeSelectionRevealsDeepOperatorHorizontally(t *testing.T) {
 	v.selectNode(leaf.ID)
 	s := tuikittest.NewScreen(120, 40)
 	v.Draw(s)
-	if v.treeSt.vp.X == 0 || !strings.Contains(rectText(s, v.treePaneRect), leaf.PhysicalOp) {
+	if v.treeSt.vp.X == 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), leaf.PhysicalOp) {
 		t.Fatalf("selecting a deep operator did not reveal its title\n%s", s.Snapshot())
 	}
 	v.HandleKey(namedKey(tcell.KeyHome))
@@ -387,7 +387,7 @@ func TestTreeHorizontalScrollSurvivesLivePoll(t *testing.T) {
 
 func TestTreeScrollbarReleaseAfterTabSwitch(t *testing.T) {
 	v := newHorizontalTreeView(t)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Bottom()-1, tcell.Button1, tcell.ModNone))
 	if !v.treeSt.vp.Dragging() {
 		t.Fatal("fixture did not start a scrollbar drag")
@@ -429,11 +429,11 @@ func TestTreeExpandingWideSubtreeKeepsBottomSelectionVisible(t *testing.T) {
 			}
 			s := tuikittest.NewScreen(120, 8)
 			v.Draw(s)
-			y := v.treePaneRect.Y + idx - vp.Y
-			if !strings.Contains(rectText(s, core.Rect{X: v.treePaneRect.X, Y: y, W: v.treePaneRect.W, H: 1}), n.PhysicalOp) {
+			y := v.operators.surfaceRect.Y + idx - vp.Y
+			if !strings.Contains(rectText(s, core.Rect{X: v.operators.surfaceRect.X, Y: y, W: v.operators.surfaceRect.W, H: 1}), n.PhysicalOp) {
 				t.Fatal("expanded selection was not drawn")
 			}
-			x := v.treePaneRect.X + 4 - v.treeSt.vp.X
+			x := v.operators.surfaceRect.X + 4 - v.treeSt.vp.X
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
 			if !v.treeSt.collapsed[n.ID] {
@@ -451,7 +451,7 @@ func TestLiveTreeCanPanTextHiddenByCounters(t *testing.T) {
 	v.SetLive(v.Plan(), map[int]showplan.LiveCounters{
 		root.ID: {NodeID: root.ID, Rows: 123, EstRows: 456, State: showplan.LiveRunning},
 	})
-	v.treePaneRect = core.Rect{W: 25, H: 5}
+	v.operators.surfaceRect = core.Rect{W: 25, H: 5}
 	s := tuikittest.NewScreen(70, 8)
 	v.drawTreePane(s)
 	before := rectText(s, core.Rect{W: 25, H: 1})
@@ -475,7 +475,7 @@ func TestTreeSplitterKeepsBottomSelectionAboveNewScrollbar(t *testing.T) {
 	}
 	id := v.treeSt.rows[h-1].node.ID
 	v.selectNode(id)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	v.HandleMouse(tcell.NewEventMouse(r.Right(), r.Y+1, tcell.Button1, tcell.ModNone))
 	v.HandleMouse(tcell.NewEventMouse(r.X+30, r.Y+1, tcell.Button1, tcell.ModNone))
 	v.HandleMouse(tcell.NewEventMouse(r.X+30, r.Y+1, tcell.ButtonNone, tcell.ModNone))
@@ -489,7 +489,7 @@ func TestTreeSplitterKeepsBottomSelectionAboveNewScrollbar(t *testing.T) {
 func TestTreeSingleRowKeepsOperatorAndScrollsWithoutBars(t *testing.T) {
 	v := newHorizontalTreeView(t)
 	r := core.Rect{X: 3, Y: 2, W: 40, H: 1}
-	v.treePaneRect = r
+	v.operators.surfaceRect = r
 	s := tuikittest.NewScreen(50, 6)
 	core.FillRect(s, core.Rect{W: 50, H: 6}, 'Z', theme.StylePanel())
 	v.drawTreePane(s)
@@ -511,7 +511,7 @@ func TestTreeSingleRowKeepsOperatorAndScrollsWithoutBars(t *testing.T) {
 
 func TestTreeEmptyPaneCannotCaptureHeaderClick(t *testing.T) {
 	v := newHorizontalTreeView(t)
-	v.treePaneRect = core.Rect{X: 3, Y: 3, W: 40}
+	v.operators.surfaceRect = core.Rect{X: 3, Y: 3, W: 40}
 	v.treeView()
 	before := v.treeSt.vp.X
 	ev := tcell.NewEventMouse(5, 2, tcell.Button1, tcell.ModNone)
@@ -522,11 +522,10 @@ func TestTreeEmptyPaneCannotCaptureHeaderClick(t *testing.T) {
 
 func TestTreeBottomSectionLeavesRoomForAnOperatorAndBar(t *testing.T) {
 	v := newHorizontalTreeView(t)
-	v.contentRect = core.Rect{W: 82, H: 6}
-	v.layoutOperators()
+	v.operators.SetBounds(0, 0, 82, 6)
 	s := tuikittest.NewScreen(82, 6)
 	v.drawTreePane(s)
-	if !strings.Contains(rectText(s, v.treePaneRect), "WideOperator") || v.details.Bounds().H == 0 {
+	if !strings.Contains(rectText(s, v.operators.surfaceRect), "WideOperator") || v.operators.details.Bounds().H == 0 {
 		t.Fatal("right Properties left no operator above horizontal bar")
 	}
 }
@@ -537,7 +536,7 @@ func TestTreeNarrowScrollDoesNotSkipText(t *testing.T) {
 			v := newTreeTabView(t)
 			v.currentStatement().Root = &showplan.Node{ID: v.selectedID, PhysicalOp: "Index Scan"}
 			v.rebuildTreeRows()
-			v.treePaneRect = core.Rect{W: 3, H: 1}
+			v.operators.surfaceRect = core.Rect{W: 3, H: 1}
 			v.treeView()
 			v.treeSt.vp.X = 0
 			switch input {
@@ -582,7 +581,7 @@ func TestTreeSplitterRevealsDeepTitleWithoutResettingManualPan(t *testing.T) {
 			v.treeView().ScrollTo(v.treeSt.vp.MaxX(), 0)
 		}
 		before := v.treeSt.vp.X
-		r := v.treePaneRect
+		r := v.operators.surfaceRect
 		v.HandleMouse(tcell.NewEventMouse(r.Right(), r.Y+1, tcell.Button1, tcell.ModNone))
 		v.HandleMouse(tcell.NewEventMouse(20, r.Y+1, tcell.Button1, tcell.ModNone))
 		v.HandleMouse(tcell.NewEventMouse(20, r.Y+1, tcell.ButtonNone, tcell.ModNone))
@@ -594,8 +593,8 @@ func TestTreeSplitterRevealsDeepTitleWithoutResettingManualPan(t *testing.T) {
 			s := tuikittest.NewScreen(120, 40)
 			v.drawTreePane(s)
 			firstWord := strings.Fields(v.selectedNode().DisplayOp())[0]
-			y := v.treePaneRect.Y + v.selectedRowIndex() - v.treeSt.vp.Y
-			if !strings.Contains(rectText(s, core.Rect{X: v.treePaneRect.X, Y: y, W: v.treePaneRect.W, H: 1}), firstWord) {
+			y := v.operators.surfaceRect.Y + v.selectedRowIndex() - v.treeSt.vp.Y
+			if !strings.Contains(rectText(s, core.Rect{X: v.operators.surfaceRect.X, Y: y, W: v.operators.surfaceRect.W, H: 1}), firstWord) {
 				t.Fatal("narrowed Tree pane shows only indentation for the selected operator")
 			}
 		}
@@ -604,13 +603,13 @@ func TestTreeSplitterRevealsDeepTitleWithoutResettingManualPan(t *testing.T) {
 
 func TestTreeSplitterReleaseSurvivesTabSwitch(t *testing.T) {
 	v := newHorizontalTreeView(t)
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	v.HandleMouse(tcell.NewEventMouse(r.Right(), r.Y+1, tcell.Button1, tcell.ModNone))
 	v.setActiveTab(TabPlan)
 	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, tcell.ModNone))
 	v.setActiveTab(TabTree)
 	v.HandleMouse(tcell.NewEventMouse(r.X+10, r.Bottom()-1, tcell.Button1, tcell.ModNone))
-	if owner, held := v.drag.Owner(); !held || owner != pzTreeBar {
+	if owner, held := v.operators.drag.Owner(); !held || owner != pzTreeBar {
 		t.Fatal("inactive splitter's stale drag stole the next scrollbar press")
 	}
 }
@@ -620,13 +619,13 @@ func TestTreeBarUsesActualBottomEdgeWhenSectionDoesNotFit(t *testing.T) {
 		v := newHorizontalTreeView(t)
 		v.propertiesShown = shown
 		v.SetBounds(0, 0, 40, 6)
-		if v.treePaneRect != v.contentRect {
+		if v.operators.surfaceRect != v.tabs.Rects().Content {
 			t.Fatal("narrow surface must receive all content width")
 		}
 
 		s := tuikittest.NewScreen(40, 6)
 		v.Draw(s)
-		r := v.treePaneRect
+		r := v.operators.surfaceRect
 		if got := s.RuneAt(r.Right()-2, r.Bottom()-1); got != '░' {
 			t.Fatalf("tree track over frame = %q, want shaded track", got)
 		}
@@ -640,10 +639,10 @@ func TestTreeTwoColumnPaneCanPanToTitle(t *testing.T) {
 	}
 	v.SetBounds(0, 0, 20, 5)
 	v.setActiveTab(TabTree)
-	v.treePaneRect = core.Rect{W: 2, H: 1}
+	v.operators.surfaceRect = core.Rect{W: 2, H: 1}
 	v.treeView()
 	v.treeSt.vp.X = 0
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	s := tuikittest.NewScreen(20, 5)
 	v.drawTreePane(s)
 	var seen strings.Builder
@@ -715,14 +714,14 @@ func TestLiveTreeInlineRowsFitWithoutSyntheticBars(t *testing.T) {
 			for range 3 {
 				v.SetLive(v.Plan(), counters)
 				v.drawTreePane(s)
-				if vp.MaxX() != 0 || !strings.Contains(rectText(s, v.treePaneRect), "123 of 456") {
+				if vp.MaxX() != 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), "123 of 456") {
 					t.Fatal("fitting inline row lost counters or acquired a synthetic scrollbar")
 				}
 			}
 			v.SetBounds(0, 0, 100, 12)
 			vp.ScrollTo(vp.MaxX(), 0)
 			v.drawTreePane(s)
-			if vp.X == 0 || !strings.Contains(rectText(s, v.treePaneRect), "123 of 456") {
+			if vp.X == 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), "123 of 456") {
 				t.Fatal("native panning cannot reveal inline counters")
 			}
 			pan := vp.X
@@ -737,7 +736,7 @@ func TestLiveTreeInlineRowsFitWithoutSyntheticBars(t *testing.T) {
 			for range 3 {
 				v.SetLive(v.Plan(), counters)
 				v.drawTreePane(s)
-				if vp.X != 0 || !strings.Contains(rectText(s, v.treePaneRect), "123 of 456") {
+				if vp.X != 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), "123 of 456") {
 					t.Fatal("growing to fit did not clamp native pan and retain counters")
 				}
 			}
@@ -761,14 +760,14 @@ func TestLiveTreeNativePanSurvivesCoupledBars(t *testing.T) {
 	}
 	v.SetLive(v.Plan(), counters)
 	v.setActiveTab(TabTree)
-	v.treePaneRect = core.Rect{W: 54, H: 2}
+	v.operators.surfaceRect = core.Rect{W: 54, H: 2}
 	s := tuikittest.NewScreen(54, 2)
 	v.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 	v.treeView().ScrollTo(v.treeView().MaxX(), v.treeSt.vp.Y)
 	for range 3 {
 		v.SetLive(v.Plan(), counters)
 		v.drawTreePane(s)
-		if v.treeSt.vp.X == 0 || !strings.Contains(rectText(s, v.treePaneRect), "123 of 456") {
+		if v.treeSt.vp.X == 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), "123 of 456") {
 			t.Fatal("coupled native bars reset deliberate pan before revealing inline counters")
 		}
 	}
@@ -804,7 +803,7 @@ func TestLiveTreeCollapseEndsAutomaticPan(t *testing.T) {
 	for range 3 {
 		v.SetLive(v.Plan(), counters)
 		v.drawTreePane(s)
-		if v.treeSt.vp.X != 0 || !strings.Contains(rectText(s, v.treePaneRect), "123 of 456") {
+		if v.treeSt.vp.X != 0 || !strings.Contains(rectText(s, v.operators.surfaceRect), "123 of 456") {
 			t.Fatal("collapse retained automatic pan after real overflow ended")
 		}
 	}
@@ -823,7 +822,7 @@ func TestTreeZeroWidthSelectionRemainsVisibleWhenReopened(t *testing.T) {
 	v.setActiveTab(TabTree)
 	v.SetBounds(0, 0, 40, 10)
 	v.setFocus(focusDetails)
-	if v.treePaneRect.W != 0 {
+	if v.operators.surfaceRect.W != 0 {
 		t.Fatal("fixture did not close the Tree pane")
 	}
 	v.selectNode(5)
@@ -831,7 +830,7 @@ func TestTreeZeroWidthSelectionRemainsVisibleWhenReopened(t *testing.T) {
 	vp := v.treeView()
 	_, h := vp.Visible()
 	idx := v.selectedRowIndex()
-	if v.treePaneRect.W <= 0 || idx != 5 || idx < vp.Y || idx >= vp.Y+h {
+	if v.operators.surfaceRect.W <= 0 || idx != 5 || idx < vp.Y || idx >= vp.Y+h {
 		t.Fatal("reopening the zero-width Tree pane hid the keyboard selection")
 	}
 }

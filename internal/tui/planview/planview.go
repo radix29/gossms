@@ -29,25 +29,17 @@ type planFocus int
 
 const (
 	focusSurface planFocus = iota
-	focusCommands
 	focusFind
 	focusDetails
-	focusTabs
-	focusStatement
-	focusBanner
-	focusFindTools
 )
 
 // PlanView renders a parsed execution plan as a tabbed control: a
 // graphical plan, an expandable tree, raw XML and an operator Summary. See doc.go.
 type PlanView struct {
 	rect              core.Rect
-	tabRect           core.Rect
 	stmtRect          core.Rect
 	bannerRect        core.Rect // missing-index banner; zero when the statement has none
 	liveRect          core.Rect // live mode's progress row; zero outside live mode
-	contentRect       core.Rect
-	commandRect       core.Rect
 	findRect          core.Rect
 	findToolsRect     core.Rect
 	metricsRect       core.Rect
@@ -56,8 +48,9 @@ type PlanView struct {
 	plan            *showplan.Plan
 	err             error // set by SetPlanXML on a parse failure
 	stmtIdx         int
-	activeTab       Tab
 	active          bool
+	tabs            *controls.TabGroup
+	operators       *operatorPage
 	frameBottom     bool
 	generation      uint64
 	focus           planFocus
@@ -87,18 +80,11 @@ type PlanView struct {
 	searchSt searchState
 
 	// Tree tab (TabTree) state — see tree.go, details.go, summary.go.
-	treeSt             treeState
-	treeSplit          *layout.Splitter // shared operator surface / Properties split
-	treePaneRect       core.Rect
-	detailsPaneRect    core.Rect // whole right-of-splitter pane (header + content)
-	detailsHeaderRect  core.Rect
-	detailsContentRect core.Rect
-	details            *propsheet.Form
-	summarySt          summaryState
+	treeSt    treeState
+	summarySt summaryState
 
 	// Plan tab (TabPlan) state — see graph.go, graph_layout.go.
-	graphSt         graphState
-	graphCanvasRect core.Rect
+	graphSt graphState
 
 	// OnExpand offers Open Source Plan in New Panel through the toolbar.
 	OnExpand func()
@@ -117,25 +103,23 @@ type PlanView struct {
 	// Plan/Tree or Properties. The host adds them to its existing Save/Compare
 	// menu. Summary and XML retain their native cell/text context menus.
 	OnContextMenu func(x, y int, items []controls.MenuItem)
-	// OnTextContextMenu, when set, is called with the pointer's screen position
-	// on a right-click in the XML tab's text: the host's Copy / Select All menu,
-	// acting on this view as its clipboard target.
-	OnTextContextMenu func(x, y int)
+	// OnTextContextMenu opens the host's Copy / Select All menu for the actual
+	// XML editor, even when the host has not yet focused the clicked child.
+	OnTextContextMenu func(target core.ClipboardTarget, x, y int)
 
-	// drag owns left and operator-menu right presses until release: every held
-	// resend goes back to the zone that claimed the press (planZone,
-	// routeDrag), never hit-tested again. Without it a twitching click on the
-	// tab bar re-fired OnExpand per motion event, and a drag from a tile or
-	// tree row grabbed a scrollbar it crossed.
-	drag core.Gesture[planZone]
+	chromeDrag core.Gesture[chromeZone]
 }
 
 // New creates an empty PlanView. Call SetPlanXML or SetPlan to load a plan.
 func New() *PlanView {
-	v := new(PlanView{activeTab: TabPlan, selectedID: -1, frameBottom: true, propertiesShown: true})
+	v := new(PlanView{selectedID: -1, frameBottom: true, propertiesShown: true})
+	v.operators = &operatorPage{
+		view: v, details: propsheet.NewForm(),
+		split: layout.NewSplitter(layout.SplitterVertical, 0.7),
+	}
+	v.operators.split.SetLimits(0.1, 0.8)
 	v.commandRow = controls.ToolRow{KeepFirst: true, Status: v.notify, Menu: &v.menu}
 	v.findToolRow = controls.ToolRow{Status: v.notify, Menu: &v.menu}
-	v.details = propsheet.NewForm()
 	v.initFind()
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
@@ -145,11 +129,9 @@ func New() *PlanView {
 	v.xml.SetFrameEdges(true, true)
 	v.xml.OnRightClick = func(x, y int) {
 		if v.OnTextContextMenu != nil {
-			v.OnTextContextMenu(x, y)
+			v.OnTextContextMenu(v.xml, x, y)
 		}
 	}
-	v.treeSplit = layout.NewSplitter(layout.SplitterVertical, 0.7) // tree gets more room than the details pane
-	v.treeSplit.SetLimits(0.1, 0.8)
 	v.treeSt.collapsed = make(map[int]bool)
 	v.initSummary()
 	// Flush against the frame of the panel the view sits in (each PlanView
@@ -160,8 +142,22 @@ func New() *PlanView {
 	// the right-click / Ctrl+Space menu and "Show Value" (the Status column's
 	// full warning text gets clipped). Copy goes through OnCopyRequest.
 	v.summarySt.grid.SetCellCursor(true)
+	v.tabs = controls.NewTabGroupWithPages([]controls.TabPage{
+		{Label: tabLabels[TabPlan]},
+		{Label: tabLabels[TabTree]},
+		{Label: tabLabels[TabXML], Content: v.xml},
+		{Label: tabLabels[TabSummary], Content: v.summarySt.grid},
+	}, v.onTabSelected)
+	v.tabs.Layout = controls.TabGroupLayout{}
+	v.tabs.Navigation = controls.TabNavigation{Arrows: true, ConsumeBoundary: true}
+	v.tabs.ActiveSummary = false
+	v.tabs.SetSharedContent(v.operators)
+	v.tabs.Tools, v.tabs.Menu = &v.commandRow, &v.menu
+	v.tabs.FocusContent(true)
 	return v
 }
+
+func (v *PlanView) activeTab() Tab { return Tab(v.tabs.ActiveIndex()) }
 
 // SetFrameBottom says whether the row below the view is a border line (the
 // default: the frame's bottom in the Plan and Live Execution Plan panels) or
@@ -202,7 +198,8 @@ func (v *PlanView) installPlan(p *showplan.Plan) {
 	v.plan = p
 	v.err = nil
 	v.stmtIdx = 0
-	v.activeTab = TabPlan
+	v.tabs.SetActiveIndex(int(TabPlan))
+	v.tabs.FocusContent(true)
 	text := ""
 	if p != nil {
 		text = showplan.Indent(p.XML)
@@ -215,9 +212,9 @@ func (v *PlanView) installPlan(p *showplan.Plan) {
 }
 
 func (v *PlanView) clearPlan() {
-	tab := v.activeTab
+	tab := v.activeTab()
 	v.installPlan(nil)
-	v.activeTab = tab
+	v.tabs.SetActiveIndex(int(tab))
 	v.layout()
 }
 
@@ -337,21 +334,32 @@ func (v *PlanView) SetBounds(x, y, w, h int) {
 	v.layout()
 }
 
-// layout recomputes tabRect/stmtRect/contentRect from rect and the plan (the
-// statement bar exists only for multi-statement plans), then re-bounds the XML
-// editor.
+// layout binds domain rows; TabGroup owns the strip, toolbar and page bounds.
 func (v *PlanView) layout() {
-	y := v.rect.Y
+	rows := 0
+	for _, show := range []bool{
+		v.plan != nil && len(v.plan.Statements) > 1,
+		len(v.missingIndexes()) > 0, v.liveOn,
+		v.searchSt.active && v.searchEligibleTab(),
+		v.plan != nil && v.activeTab() != TabXML, v.activeTab() == TabSummary,
+	} {
+		if show {
+			rows++
+		}
+	}
+	v.tabs.Layout.ExtraRows = rows
+	v.tabs.SetBounds(v.rect.X, v.rect.Y, v.rect.W, v.rect.H)
+	v.commandTools()
+	extra := v.tabs.Rects().Extra
+	y := extra.Y
 	row := func(show bool) core.Rect {
-		if !show || y >= v.rect.Bottom() || v.rect.W <= 0 {
+		if !show || y >= extra.Bottom() || extra.W <= 0 {
 			return core.Rect{}
 		}
-		r := core.Rect{X: v.rect.X, Y: y, W: v.rect.W, H: 1}
+		r := core.Rect{X: extra.X, Y: y, W: extra.W, H: 1}
 		y++
 		return r
 	}
-	v.tabRect = row(true)
-	v.commandRect = row(true)
 	if v.plan != nil && len(v.plan.Statements) > 1 {
 		v.stmtRect = row(true)
 	} else {
@@ -383,21 +391,23 @@ func (v *PlanView) layout() {
 			v.findToolsRect = core.Rect{X: v.find.Bounds().Right() + 1, Y: v.findRect.Y, W: toolsWidth, H: 1}
 		}
 	}
-	v.metricsRect = row(v.plan != nil && v.activeTab != TabXML)
-	v.summaryHeaderRect = row(v.activeTab == TabSummary)
-	h := max(v.rect.Bottom()-y, 0)
-	v.contentRect = core.Rect{X: v.rect.X, Y: y, W: v.rect.W, H: h}
-	v.xml.SetBounds(v.contentRect.X, v.contentRect.Y, v.contentRect.W, v.contentRect.H)
-	v.summarySt.grid.SetBounds(v.contentRect.X, v.contentRect.Y, v.contentRect.W, v.contentRect.H)
-	v.layoutOperators()
+	v.metricsRect = row(v.plan != nil && v.activeTab() != TabXML)
+	v.summaryHeaderRect = row(v.activeTab() == TabSummary)
+	if v.tabs.ActiveContent() == v.operators {
+		v.operators.layout()
+	}
+	if v.focus == focusFind && (v.findRect.H == 0 || v.findRect.W < 10) {
+		v.focus = focusSurface
+	}
 	// Reveal a new plan/statement after its first usable layout, not when a
 	// hosted page is hidden and shown again after the user deliberately panned.
-	if v.selectionPending && v.graphCanvasRect.W > 0 && v.graphCanvasRect.H > 0 &&
-		v.treePaneRect.W > 0 && v.treePaneRect.H > 0 {
+	if v.selectionPending && v.operators.graphRect.W > 0 && v.operators.graphRect.H > 0 &&
+		v.operators.surfaceRect.W > 0 && v.operators.surfaceRect.H > 0 {
 		v.ensureTreeRowVisible()
 		v.ensureTileVisible(v.selectedID)
 		v.selectionPending = false
 	}
+	v.syncFocus()
 }
 
 // SetActive marks the control focused; the XML cursor shows only when focused
@@ -415,12 +425,8 @@ func (v *PlanView) Focus(active bool) { v.SetActive(active) }
 func (v *PlanView) Focused() bool     { return v.active }
 
 func (v *PlanView) syncFocus() {
-	v.xml.Focus(v.active && v.focus == focusSurface && v.activeTab == TabXML)
-	v.summarySt.grid.Focus(v.active && v.focus == focusSurface && v.summaryVisible())
+	v.tabs.Focus(v.active && v.focus != focusFind)
 	v.find.Focus(v.active && v.focus == focusFind && v.findRect.H > 0)
-	r := v.details.Bounds()
-	v.details.Focus(v.active && v.focus == focusDetails && r.W > 0 && r.H > 0)
-	v.treeSplit.Focus(v.active && (v.focus == focusSurface || v.focus == focusDetails))
 }
 
 // setActiveTab switches tabs, if t differs from the current one.
@@ -428,18 +434,19 @@ func (v *PlanView) setActiveTab(t Tab) {
 	if t < TabPlan || t > TabSummary {
 		return
 	}
-	if v.activeTab == t {
-		return
-	}
+	v.tabs.SetActiveIndex(int(t))
+	v.tabs.FocusContent(true)
+}
+
+func (v *PlanView) onTabSelected(i int) {
 	v.retireInput()
-	v.activeTab = t
 	v.focus = focusSurface
-	if t == TabSummary {
+	if Tab(i) == TabSummary {
 		v.refreshSummary(true)
 	}
 	v.layout()
 	if v.OnStatus != nil {
-		v.OnStatus(tabLabels[t] + " view selected")
+		v.OnStatus(tabLabels[i] + " view selected")
 	}
 }
 
