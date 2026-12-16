@@ -99,10 +99,16 @@ func (v *PlanView) layoutOperators() {
 		v.treeView()
 		v.graphView()
 	}
-	if v.rect.W > 0 && v.rect.H > 0 && (v.focus == focusFind && (v.findRect.H <= 0 || v.findRect.W < 10) ||
+	if v.rect.W > 0 && v.rect.H > 0 && (v.focus == focusCommands && !v.commandTools().HasVisibleCells() ||
+		v.focus == focusStatement && v.stmtRect.H <= 0 ||
+		v.focus == focusBanner && v.bannerRect.H <= 0 ||
+		v.focus == focusFind && (v.findRect.H <= 0 || v.findRect.W < 10) ||
 		v.focus == focusFindTools && v.findToolsRect.W <= 0 ||
 		v.focus == focusDetails && (v.detailsContentRect.W <= 0 || v.detailsContentRect.H <= 0)) {
 		v.focus = focusSurface
+	}
+	if v.focus == focusSurface && v.tabRect.H > 0 && (v.contentRect.W <= 0 || v.contentRect.H <= 0) {
+		v.focus = focusTabs
 	}
 	v.layoutDetails()
 }

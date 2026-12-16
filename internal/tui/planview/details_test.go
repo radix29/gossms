@@ -229,6 +229,36 @@ func TestDetailsPane_WheelScrolls(t *testing.T) {
 	}
 }
 
+func TestKeyboardNavigationDismissesOperatorPropertyPreview(t *testing.T) {
+	v := newTreeTabView(t)
+	v.selectedNode().Predicate = strings.Repeat("long value ", 6) + "PREVIEW_END"
+	v.rebuildDetails()
+	v.SetBounds(0, 0, 66, 12)
+	focusDetailRow(t, v, "Predicate")
+	v.setFocus(focusSurface)
+	s := tuikittest.NewScreen(66, 12)
+	v.Draw(s)
+	_, y, ok := s.Find("Predicate")
+	if !ok {
+		t.Fatal("fixture did not reveal the clipped property")
+	}
+	v.HandleMouse(tcell.NewEventMouse(v.details.Bounds().Right()-2, y, tcell.ButtonNone, 0))
+	v.DrawOverlay(s)
+	if !strings.Contains(s.Snapshot(), "PREVIEW_END") {
+		t.Fatal("fixture did not show the passive value preview")
+	}
+	v.HandleKey(namedKey(tcell.KeyBacktab))
+	if v.focus != focusCommands {
+		t.Fatal("Backtab did not reach the command toolbar")
+	}
+	s = tuikittest.NewScreen(66, 12)
+	v.Draw(s)
+	v.DrawOverlay(s)
+	if strings.Contains(s.Snapshot(), "PREVIEW_END") {
+		t.Fatal("passive property preview survived keyboard navigation")
+	}
+}
+
 func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 	for _, tab := range []Tab{TabTree, TabPlan} {
 		t.Run(tabLabels[tab], func(t *testing.T) {
