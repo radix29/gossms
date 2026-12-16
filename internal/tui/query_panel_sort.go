@@ -49,7 +49,7 @@ func (p *QueryPanel) activeSort() (resultSort, bool) {
 	if p.sorts.result != p.result || p.result == nil {
 		return resultSort{}, false
 	}
-	s, ok := p.sorts.byTab[p.activeTab]
+	s, ok := p.sorts.byTab[p.tabs.ActiveIndex()]
 	return s, ok
 }
 
@@ -111,7 +111,7 @@ type sortRunKey struct {
 // goroutine right now.
 func (p *QueryPanel) sorting() bool {
 	k := p.sortRunKey
-	return !p.sortRun.Idle() && k.result == p.result && k.tab == p.activeTab
+	return !p.sortRun.Idle() && k.result == p.result && k.tab == p.tabs.ActiveIndex()
 }
 
 // setResultSort orders the active set by col, remembered for its tab: in place
@@ -123,7 +123,7 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 	if !ok || p.resultsMode == ResultsModeText || col < 0 || col >= len(set.Columns) {
 		return
 	}
-	key := sortRunKey{result: p.result, tab: p.activeTab, col: col, desc: desc}
+	key := sortRunKey{result: p.result, tab: p.tabs.ActiveIndex(), col: col, desc: desc}
 	if len(set.Rows) <= sortSyncRows {
 		p.sortRun.Abandon()
 		perm, _ := sortResultSet(context.Background(), set, col, desc)
@@ -135,7 +135,7 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 	ctx, token := p.sortRun.Begin(context.Background())
 	p.sortRunKey = key
 	repair := func() {
-		if p.sortRun.Done(token) && p.result == key.result && p.activeTab == key.tab {
+		if p.sortRun.Done(token) && p.result == key.result && p.tabs.ActiveIndex() == key.tab {
 			p.results.SetPendingSort(-1, false)
 		}
 	}
@@ -146,7 +146,7 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 				return
 			}
 			if err != nil {
-				if p.activeTab == key.tab {
+				if p.tabs.ActiveIndex() == key.tab {
 					p.results.SetPendingSort(-1, false)
 				}
 				return
@@ -161,7 +161,7 @@ func (p *QueryPanel) setResultSort(col int, desc bool) {
 // was on (not on its old index, which now holds another row), the scroll and
 // the dragged column widths.
 func (p *QueryPanel) applyResultSort(key sortRunKey, perm []int) {
-	shown := key.tab == p.activeTab && p.resultsMode != ResultsModeText
+	shown := key.tab == p.tabs.ActiveIndex() && p.resultsMode != ResultsModeText
 	if p.sorts.result != key.result {
 		p.sorts = resultSorts{result: key.result, byTab: make(map[int]resultSort)}
 	}

@@ -64,37 +64,6 @@ func (a *App) activeClipboardTarget() clipboardTarget {
 	if target, owned := a.modals.ClipboardTarget(); owned {
 		return target
 	}
-	if qp := a.activeQueryPanel(); qp != nil {
-		// Every view below shares the results half of the panel, so which one shows
-		// decides the target only when that half holds keyboard focus. Without the
-		// resultsHasFocus() gate, an execution leaving the pane on Messages, the plan
-		// or Results To Text redirects Ctrl+V from the SQL editor to a read-only view
-		// whose Paste is a no-op.
-		if qp.resultsHasFocus() {
-			// The Messages tab's read-only text view, while showing, takes priority; see
-			// QueryPanel.onMessagesTab.
-			if qp.onMessagesTab() {
-				return qp.messages
-			}
-			// Then the Execution Plan view, while showing; see QueryPanel.planTabActive.
-			if qp.planTabActive() {
-				return qp.planView
-			}
-			// Then Results To Text's read-only view, while showing; see
-			// QueryPanel.textTabActive.
-			if qp.textTabActive() {
-				return qp.resultsText
-			}
-			return qp.results
-		}
-		// The results grid's "Show Value" viewer is a modal overlay: it keeps its own
-		// selection while open whichever half is focused, so it wins over the SQL
-		// editor. controls.DataGrid.HasSelection is true only while it shows.
-		if qp.results.HasSelection() {
-			return qp.results
-		}
-		return qp.editor
-	}
 	switch p := a.panels.ActivePanel().(type) {
 	case *AGDashboard:
 		// The Always On dashboard is two grids and nothing else, so whichever has the

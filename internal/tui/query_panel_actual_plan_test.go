@@ -44,7 +44,7 @@ func TestSetResultPlanInstallsExecutionPlanTab(t *testing.T) {
 		t.Error("result = nil, want it still set (Actual mode keeps Results, unlike Estimated)")
 	}
 	planIdx := 2
-	qp.setActiveTab(planIdx)
+	qp.tabs.SetActiveIndex(planIdx)
 	if !qp.planTabActive() {
 		t.Errorf("planTabActive() = false at tab %d, want true", planIdx)
 	}
@@ -144,8 +144,8 @@ func TestSetResultMessagesFallbackIndexAccountsForPlanTab(t *testing.T) {
 
 	tabs := qp.resultTabs()
 	wantIdx := len(tabs) - 1
-	if qp.activeTab != wantIdx {
-		t.Errorf("activeTab = %d, want %d (Messages, the real last tab of %v)", qp.activeTab, wantIdx, tabs)
+	if qp.tabs.ActiveIndex() != wantIdx {
+		t.Errorf("activeTab = %d, want %d (Messages, the real last tab of %v)", qp.tabs.ActiveIndex(), wantIdx, tabs)
 	}
 	if !qp.onMessagesTab() {
 		t.Error("onMessagesTab() = false, want true")
@@ -166,7 +166,7 @@ func TestRenderAndStatusDoNotPanicOnPlanTabWithResults(t *testing.T) {
 	qp.setResult(res, false)
 
 	planIdx := len(res.Sets) // 1 — where Actual mode places Execution Plan
-	qp.setActiveTab(planIdx)
+	qp.tabs.SetActiveIndex(planIdx)
 	if !qp.planTabActive() {
 		t.Fatalf("planTabActive() = false at tab %d, want true (test setup is wrong)", planIdx)
 	}

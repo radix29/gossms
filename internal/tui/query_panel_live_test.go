@@ -213,6 +213,7 @@ func TestLiveTabBecomesTheExecutionPlanTab(t *testing.T) {
 	qp := NewQueryPanel(a, "Query 1")
 	qp.planView = qp.newPlanView()
 	qp.planView.SetLive(nil, nil)
+	qp.bindResultTabs(0)
 
 	if tabs := qp.resultTabs(); len(tabs) != 2 || tabs[0] != "Live Query Statistics" || tabs[1] != "Messages" {
 		t.Fatalf("running: resultTabs() = %v, want [Live Query Statistics Messages]", tabs)
@@ -236,7 +237,7 @@ func TestLiveTabBecomesTheExecutionPlanTab(t *testing.T) {
 		}
 	}
 	if !qp.planTabActive() {
-		t.Errorf("active tab = %d, want the Execution Plan tab (2)", qp.activeTab)
+		t.Errorf("active tab = %d, want the Execution Plan tab (2)", qp.tabs.ActiveIndex())
 	}
 }
 
@@ -246,13 +247,14 @@ func TestLiveRunFinishedOffTheLiveTabKeepsTheUsualTab(t *testing.T) {
 	qp := NewQueryPanel(a, "Query 1")
 	qp.planView = qp.newPlanView()
 	qp.planView.SetLive(nil, nil)
-	qp.activeTab = 1 // Messages
+	qp.bindResultTabs(0)
+	qp.tabs.SetActiveIndex(1) // Messages
 
 	res := newTestResult(1, false)
 	res.PlanXML = []string{testPlanXML}
 	qp.setRunResult(res, false)
-	if qp.activeTab != 0 {
-		t.Errorf("active tab = %d, want 0 (Results)", qp.activeTab)
+	if qp.tabs.ActiveIndex() != 0 {
+		t.Errorf("active tab = %d, want 0 (Results)", qp.tabs.ActiveIndex())
 	}
 }
 
@@ -264,6 +266,7 @@ func TestLiveUpdateAfterTheRunEndsIsDropped(t *testing.T) {
 	_, token := qp.liveRun.Begin(context.Background())
 	qp.planView = qp.newPlanView()
 	qp.planView.SetLive(nil, nil)
+	qp.bindResultTabs(0)
 
 	res := newTestResult(1, false)
 	res.PlanXML = []string{testPlanXML}

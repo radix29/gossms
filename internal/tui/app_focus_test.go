@@ -29,19 +29,19 @@ func TestEmbeddedPlanResizeRetainsOnlyVisibleFocusedCaret(t *testing.T) {
 			plan.XML = "<!--" + strings.Repeat("x", 73) + "-->\n<ShowPlanXML/>"
 			qp.planView = qp.newPlanView()
 			qp.planView.SetPlan(plan)
-			qp.layoutChildren()
-			qp.setActiveTab(1)
+			qp.bindResultTabs(0)
+			qp.tabs.SetActiveIndex(1)
 			qp.setResultsFocused(true)
 			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone))
 			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
 			if hidden {
-				qp.setActiveTab(0)
+				qp.tabs.SetActiveIndex(0)
 			}
 			s.SetSize(90, 32)
 			a.layoutAll()
 			if hidden {
 				qp.setResultsFocused(false)
-				qp.setActiveTab(1)
+				qp.tabs.SetActiveIndex(1)
 			}
 			a.draw()
 			if hidden {

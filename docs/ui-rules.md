@@ -45,6 +45,14 @@ which owns them; the entries here say how goSSMS applies them.
   The existing sqlText/tabs configuration selects this composition for View,
   Procedure and all Function variants, including Fabric external functions;
   do not keep a parallel host or introduce object-type exclusions.
+- **Query Results hosts all lower views in one persistent TabGroup.** Result
+  pages borrow the existing grid or text editor; Messages and Estimated/Actual/
+  Live plans are actual explicit children. ActiveIndex is the only selection
+  authority. TabGroup owns drawing, geometry, input, overlays and clipboard
+  routing; its footer is suppressed for the grid's own status row. Keep Query's
+  editor/results focus ring with ContentFocusOnly and offer HandleNavigation
+  while the SQL editor has focus. SQL execution, typed sorting, exports, message
+  activation and async result/cache guards remain application policy.
 - **Login Details reuses the User/Role tab host and grid.** General, Server
   Roles, User Mapping, Permissions and Status are read-only; Properties still
   targets the owning login. Membership is direct, with implicit public; mappings

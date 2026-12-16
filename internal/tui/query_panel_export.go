@@ -194,7 +194,7 @@ func (p *QueryPanel) exportFileName(ext string) string {
 		name = strings.TrimSuffix(filepath.Base(p.filePath), filepath.Ext(p.filePath))
 	}
 	if p.result != nil && len(p.result.Sets) > 1 {
-		name += fmt.Sprintf("-%d", p.activeTab+1)
+		name += fmt.Sprintf("-%d", p.tabs.ActiveIndex()+1)
 	}
 	return name + "." + ext
 }
