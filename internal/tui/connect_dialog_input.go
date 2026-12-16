@@ -170,11 +170,7 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 			if ev.Buttons() == tcell.Button1 {
 				d.setFocus(i)
 			}
-			before := d.focusedWidget()
 			d.routeMouse(ev, scope)
-			if before != d.focusedWidget() {
-				d.refreshConnStrPreview()
-			}
 			return true
 		}
 	}
