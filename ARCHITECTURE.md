@@ -438,7 +438,7 @@ gossms/
 │       ├── xevent_viewer_export.go    # Export menu: CSV, tab-separated, a CREATE TABLE + INSERT script to a file or a new query window
 │       ├── xevent_viewer_settings.go  # Settings menu: the display (hidden columns, filter, grouping, aggregates) saved by name in config.XEventViewSettings, applied or deleted
 │       ├── xevent_merge.go            # Merge Extended Event Files: the prompt (Extended Events folder, File menu), the session-less viewer, the reader merging server .xel files by timestamp
-│       ├── log_search_dialog.go       # Log File Viewer search: a query the server runs across the archives, not a filter over what was read
+│       ├── log_search_dialog.go       # Form/FieldRow Log Viewer search: server-side texts/date range, validation and Search/Clear/Cancel
 │       │
 │       │  ── Query Store ──
 │       ├── query_store_reports.go     # the seven SSMS views: one table of title/description/default statistic/loader, and the typed rows (qsResult) both surfaces render — the Detail Browser's grid and the panel's chart

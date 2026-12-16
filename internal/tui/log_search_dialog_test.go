@@ -8,6 +8,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 func newTestLogSearchDialog(t *testing.T) *LogSearchDialog {
@@ -119,6 +121,73 @@ func TestLogSearchDialogRefusesABadDate(t *testing.T) {
 				t.Errorf("status = %q (err %v), want it to name %q", d.status, d.statusErr, c.want)
 			}
 		})
+	}
+}
+
+func TestLogSearchDialogFormNavigationAndResize(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(40, 10)
+	a.setScreen(s)
+	d := withScreen(NewLogSearchDialog(a), s)
+	d.ShowLogSearch(gosmo.LogSearch{Text1: "keep this text"}, nil)
+	d.Draw(s)
+	targets := []core.ClipboardTarget{d.fText1, d.fText2, d.fFrom, d.fTo, nil, d.fText1}
+	for i, want := range targets {
+		if got := d.FocusedClipboardTarget(); got != want {
+			t.Fatalf("clipboard target = %T %p, want %T %p", got, got, want, want)
+		}
+		if want != nil {
+			field := want.(interface{ Bounds() core.Rect })
+			y := field.Bounds().Y
+			if y < d.form.Bounds().Y || y >= d.statusY {
+				t.Fatalf("focused field at row %d is not visible above the status", y)
+			}
+		}
+		if i < len(targets)-1 {
+			d.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			d.Draw(s)
+		}
+	}
+	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	d.Draw(s)
+	if !d.FocusClipboardTargetAt(d.fTo.InputX()+1, d.fTo.Bounds().Y) || d.FocusedClipboardTarget() != d.fTo {
+		t.Fatal("right-click did not resolve the scrolled native To field")
+	}
+	s.SetSize(100, 30)
+	d.Relayout()
+	d.Draw(s)
+	if d.fText1.Value() != "keep this text" || d.fText1.Width() != logSearchFieldW {
+		t.Fatal("growing the dialog lost the value or requested native field width")
+	}
+	if s.RowOf("Both texts must appear") < 0 || s.RowOf("YYYY-MM-DD HH:MM:SS.") < 0 {
+		t.Fatalf("form hints are missing:\n%s", s.Snapshot())
+	}
+}
+
+func TestLogSearchDialogValidationAndButtonBoundary(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(80, 10)
+	a.setScreen(s)
+	d := withScreen(NewLogSearchDialog(a), s)
+	calls := 0
+	d.ShowLogSearch(gosmo.LogSearch{}, func(gosmo.LogSearch) { calls++ })
+	d.fFrom.SetValue("yesterday")
+	d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	d.Draw(s)
+	if calls != 0 || !d.Visible() || s.RowOf("From: expected") != d.statusY {
+		t.Fatalf("invalid Search did not retain a visible validation error:\n%s", s.Snapshot())
+	}
+	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	d.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+	d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if calls != 1 || d.Visible() || d.fFrom.Value() != "" {
+		t.Fatal("Clear on the button row did not clear, deliver once and close")
+	}
+	d.ShowLogSearch(gosmo.LogSearch{Text1: "new search"}, nil)
+	d.Draw(s)
+	if d.FocusedClipboardTarget() != d.fText1 || d.statusErr || d.status != "" {
+		t.Fatal("reopening did not reset the status and focus the first native field")
 	}
 }
 
