@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/radix29/tuikit/dialogs"
 	"io"
 	"log"
 	"testing"
@@ -63,20 +62,20 @@ func TestConnectDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	// Two rows below the server field: over the Authentication dropdown and
 	// the User Name field, either of which would otherwise take the focus out
 	// from under the drag.
-	server := dialogs.IndexOfFocusable(d.focusable, d.fServer)
+	d.Draw(a.screen)
 	ix, y := d.fServer.InputX(), d.fServer.Bounds().Y
 	if got := dragOutOf(t, d, d.fServer, ix+6, y+2); got != "abcde" {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "abcde")
 	}
-	if d.focusIdx != server {
-		t.Errorf("focusIdx = %d, want %d — a widget below stole a gesture fServer owned", d.focusIdx, server)
+	if d.focusedWidget() != d.fServer {
+		t.Errorf("focus = %T — a widget below stole a gesture fServer owned", d.focusedWidget())
 	}
 
 	// The release ends it wherever it lands, including outside the dialog,
 	// where ConsumeOutsideClick would otherwise swallow it and strand the
 	// latch into the next press.
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-	if d.drag.Field() != nil {
+	if d.tabs.MouseCaptured() {
 		t.Fatal("a release outside the dialog left the gesture latched")
 	}
 	if d.fServer.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {
@@ -92,16 +91,17 @@ func TestConnectDialogShowClearsTheDragLatch(t *testing.T) {
 	d := withScreen(NewConnectDialog(a), a.screen)
 	d.Show()
 	d.layoutFields()
+	d.Draw(a.screen)
 	// Arm the latch the way a user does — a press inside the field — rather
 	// than by assignment, so the test also pins that a press arms one at all.
 	ix, y := d.fServer.InputX(), d.fServer.Bounds().Y
 	d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone))
-	if d.drag.Field() == nil {
+	if !d.tabs.MouseCaptured() {
 		t.Fatal("the press did not arm a latch — test premise is wrong")
 	}
 
 	d.Show()
-	if d.drag.Field() != nil {
+	if d.tabs.MouseCaptured() {
 		t.Error("Show left a drag latch armed from the previous showing")
 	}
 }
@@ -346,19 +346,20 @@ func TestConnectDialogShowClearsTheFieldLatchTooNotJustTheGesture(t *testing.T) 
 	d := withScreen(NewConnectDialog(a), a.screen)
 	d.Show()
 	d.layoutFields()
+	d.Draw(a.screen)
 	d.fServer.SetValue("abcdefgh")
 
 	ix, y := d.fServer.InputX(), d.fServer.Bounds().Y
 	// Pressed and never released: the dialog goes away with the button down.
 	d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone))
-	if d.drag.Field() == nil {
+	if !d.tabs.MouseCaptured() {
 		t.Fatal("the press did not arm a latch — test premise is wrong")
 	}
 	d.Hide()
 
 	d.Show()
 	d.layoutFields()
-	if d.drag.Field() != nil {
+	if d.tabs.MouseCaptured() {
 		t.Fatal("Show left the gesture armed from the previous showing")
 	}
 	if d.fServer.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {

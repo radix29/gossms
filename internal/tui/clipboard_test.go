@@ -10,6 +10,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // newClipboardTestApp is newTestApp plus the dialogs activeClipboardTarget
@@ -127,6 +128,7 @@ func TestBracketedPasteAppliesAsOneEdit(t *testing.T) {
 func newConnectDialogApp(t *testing.T) (*App, *QueryPanel) {
 	t.Helper()
 	a := newClipboardTestApp()
+	a.setScreen(tuikittest.NewScreen(80, 30))
 	qp := focusedQueryPanel(t, a)
 	a.modals.Register(a.connectDialog())
 	a.connectDialog().Show()
@@ -162,6 +164,29 @@ func TestPasteIsDroppedWhenItsTargetIsNoLongerFocused(t *testing.T) {
 	}
 }
 
+func TestConnectPendingPasteIsDroppedWhileConnecting(t *testing.T) {
+	a, _ := newConnectDialogApp(t)
+	d := a.connectDialog()
+	target, token := a.activeClipboardTarget(), clipboardTargetToken(a.modals.Top())
+	d.connecting = true
+	a.clip().Deliver(target, token, "changed during attempt")
+	if d.fServer.Value() != "" {
+		t.Fatal("a pending clipboard paste changed the credentials during an attempt")
+	}
+}
+
+func TestConnectPasteIsDroppedAfterPageSwitch(t *testing.T) {
+	a, _ := newConnectDialogApp(t)
+	d := a.connectDialog()
+	target, token := a.activeClipboardTarget(), clipboardTargetToken(a.modals.Top())
+	d.tabs.SetActiveIndex(connectTabString)
+	before := d.fConnStrPreview.Text()
+	a.clip().Deliver(target, token, "stale paste")
+	if d.fServer.Value() != "" || d.fConnStrPreview.Text() != before {
+		t.Fatal("a delayed field paste edited a detached page or its replacement")
+	}
+}
+
 // The same paste applied while the dialog is still open goes in — to the
 // field that was focused when the read started, and to no other. It used to
 // be able to reach another: every edit site checked connectDialog.Visible()
@@ -178,7 +203,7 @@ func TestPasteLandsOnlyInTheFieldItWasAimedAt(t *testing.T) {
 		t.Fatalf("server field = %q, want %q", got, "ubus")
 	}
 
-	d.setFocus(slices.Index(d.focusable, focusable(d.fPassword)))
+	d.focusWidget(d.fPassword)
 	target := a.activeClipboardTarget()
 	token := clipboardTargetToken(a.modals.Top())
 	if target != clipboardTarget(d.fPassword) {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // connectingDialog is a shown ConnectDialog put into the state a pressed
@@ -12,7 +13,7 @@ import (
 // what the state exists for, and no test may reach a server.
 func connectingDialog(t *testing.T) *ConnectDialog {
 	t.Helper()
-	d := NewConnectDialog(newTestApp())
+	d := withScreen(NewConnectDialog(newTestApp()), tuikittest.NewScreen(80, 30))
 	d.Show()
 	d.fServer.SetValue("srv")
 	d.connecting = true

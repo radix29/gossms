@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/radix29/tuikit/dialogs"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/microsoft/go-mssqldb/msdsn"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 func TestConnectCertificateValidationReachesTheDriver(t *testing.T) {
@@ -40,9 +40,9 @@ func TestConnectCertificateValidationReachesTheDriver(t *testing.T) {
 		check(t, NewConnectDialog(newTestApp()), false)
 	})
 	t.Run("explicit opt-in and reset", func(t *testing.T) {
-		d := NewConnectDialog(newTestApp())
+		d := withScreen(NewConnectDialog(newTestApp()), tuikittest.NewScreen(80, 30))
 		d.Show()
-		d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.cbTrust))
+		d.focusWidget(d.cbTrust)
 		d.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone))
 		check(t, d, true)
 		d.btnFocus = connectBtnNew

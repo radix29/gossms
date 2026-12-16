@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"github.com/radix29/tuikit/dialogs"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -14,8 +14,12 @@ import (
 // own reaction to the change runs as it would.
 func selectAuth(t *testing.T, d *ConnectDialog, m config.AuthMethod) {
 	t.Helper()
+	if d.Screen() == nil {
+		d.SetScreen(tuikittest.NewScreen(80, 30))
+		d.Relayout()
+	}
 	key := func(k tcell.Key) { d.HandleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
-	d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.ddAuth))
+	d.focusWidget(d.ddAuth)
 	key(tcell.KeyF4)
 	methods := config.AllAuthMethods()
 	for range methods {
@@ -123,15 +127,15 @@ func TestConnectDialogTabSkipsDisabledFields(t *testing.T) {
 	// Managed Identity; Client ID is the next live control after the method
 	// dropdown.
 	selectAuth(t, d, config.AuthEntraMSI)
-	d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.ddAuth))
+	d.focusWidget(d.ddAuth)
 
 	d.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-	if d.focusable[d.focusIdx] != d.fClientID {
-		t.Fatalf("Tab from Authentication focused %T #%d, want the Client ID field", d.focusable[d.focusIdx], d.focusIdx)
+	if d.focusedWidget() != d.fClientID {
+		t.Fatalf("Tab from Authentication focused %T, want the Client ID field", d.focusedWidget())
 	}
 	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
-	if d.focusable[d.focusIdx] != d.ddAuth {
-		t.Fatalf("Backtab from Client ID focused #%d, want Authentication", d.focusIdx)
+	if d.focusedWidget() != d.ddAuth {
+		t.Fatalf("Backtab from Client ID focused %T, want Authentication", d.focusedWidget())
 	}
 }
 
@@ -175,10 +179,10 @@ func TestConnectDialogEscapeClosesAnOpenListNotTheDialog(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			key := func(d *ConnectDialog, k tcell.Key) { d.HandleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
-			d := NewConnectDialog(newTestApp())
+			d := withScreen(NewConnectDialog(newTestApp()), tuikittest.NewScreen(80, 30))
 			d.Show()
 			dd := tc.dd(d)
-			d.setFocus(dialogs.IndexOfFocusable(d.focusable, dd))
+			d.focusWidget(dd)
 			key(d, tcell.KeyF4)
 			if !dd.OverlayActive() {
 				t.Fatal("F4 did not open the list")
