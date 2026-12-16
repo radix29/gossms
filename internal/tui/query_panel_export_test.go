@@ -126,7 +126,7 @@ func TestExportResultsIsOfferedOnlyOnAResultSetTab(t *testing.T) {
 		t.Fatal("native result view omitted its sort menu actions")
 	}
 
-	qp.setActiveTab(qp.messagesTabIndex())
+	qp.tabs.SetActiveIndex(qp.messagesTabIndex())
 	if fileItem.Enabled() {
 		t.Error("File > Export Results enabled on the Messages tab")
 	}
@@ -142,7 +142,7 @@ func TestExportFileName(t *testing.T) {
 		t.Errorf("name = %q, want results-1.csv", got)
 	}
 	qp.filePath = filepath.Join("dir", "report.sql")
-	qp.setActiveTab(1)
+	qp.tabs.SetActiveIndex(1)
 	if got := qp.exportFileName("xml"); got != "report-2.xml" {
 		t.Errorf("name = %q, want report-2.xml", got)
 	}

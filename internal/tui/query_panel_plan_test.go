@@ -44,8 +44,8 @@ func TestSetEstimatedPlanSuccessInstallsPlan(t *testing.T) {
 	if len(tabs) != 2 || tabs[0] != "Execution Plan" || tabs[1] != "Messages" {
 		t.Errorf("resultTabs() = %v, want [Execution Plan Messages]", tabs)
 	}
-	if qp.activeTab != 0 {
-		t.Errorf("activeTab = %d, want 0 (Execution Plan)", qp.activeTab)
+	if qp.tabs.ActiveIndex() != 0 {
+		t.Errorf("activeTab = %d, want 0 (Execution Plan)", qp.tabs.ActiveIndex())
 	}
 	if qp.planView.Plan() == nil {
 		t.Errorf("planView.Plan() = nil, want the parsed plan")
@@ -133,8 +133,8 @@ func TestSetEstimatedPlanFetchErrorShowsInMessages(t *testing.T) {
 	if len(tabs) != 1 || tabs[0] != "Messages" {
 		t.Errorf("resultTabs() = %v, want [Messages] only — no stale Execution Plan tab", tabs)
 	}
-	if qp.activeTab != 0 {
-		t.Errorf("activeTab = %d, want 0 (Messages, the only tab)", qp.activeTab)
+	if qp.tabs.ActiveIndex() != 0 {
+		t.Errorf("activeTab = %d, want 0 (Messages, the only tab)", qp.tabs.ActiveIndex())
 	}
 	if qp.planView != nil {
 		t.Errorf("planView = %v, want nil after a fetch error", qp.planView)
@@ -156,8 +156,8 @@ func TestSetEstimatedPlanCancelledShowsFriendlyMessage(t *testing.T) {
 
 	qp.setEstimatedPlan(&query.Result{}, true)
 
-	if qp.activeTab != 0 {
-		t.Errorf("activeTab = %d, want 0 (Messages, the only tab)", qp.activeTab)
+	if qp.tabs.ActiveIndex() != 0 {
+		t.Errorf("activeTab = %d, want 0 (Messages, the only tab)", qp.tabs.ActiveIndex())
 	}
 	if got := qp.messages.Text(); got != "Query was cancelled by user." {
 		t.Errorf("messages.Text() = %q, want %q", got, "Query was cancelled by user.")
@@ -180,8 +180,8 @@ func TestSetEstimatedPlanSuccessDespiteCancelFlag(t *testing.T) {
 	if !qp.planTabActive() {
 		t.Errorf("planTabActive() = false, want true — a successful plan must still show even if cancelled raced true")
 	}
-	if qp.activeTab != 0 {
-		t.Errorf("activeTab = %d, want 0 (Execution Plan)", qp.activeTab)
+	if qp.tabs.ActiveIndex() != 0 {
+		t.Errorf("activeTab = %d, want 0 (Execution Plan)", qp.tabs.ActiveIndex())
 	}
 }
 
@@ -235,7 +235,7 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 				res.PlanXML = []string{testPlanXML}
 				qp.setResult(res, false)
 				planTab = 1
-				qp.setActiveTab(planTab)
+				qp.tabs.SetActiveIndex(planTab)
 			} else {
 				qp.setEstimatedPlan(testPlanResult(), false)
 			}
@@ -279,9 +279,9 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 			if mode == "actual/results" {
 				otherTab = 0
 			}
-			qp.setActiveTab(otherTab)
+			qp.tabs.SetActiveIndex(otherTab)
 			qp.HandleMouse(hover)
-			qp.setActiveTab(planTab)
+			qp.tabs.SetActiveIndex(planTab)
 			if hasTooltip() {
 				t.Fatal("hover over another results tab armed a tooltip in the hidden plan")
 			}

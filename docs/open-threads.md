@@ -24,14 +24,29 @@ live target.
 The isolated production startup/Connect/resize/quit check does not cover that
 lane. Race verification is blocked by the missing C compiler.
 
-## Query Results DataGrid: remaining verification
+## Query Results: remaining verification
 
-Native custom-sort binding has populated offline App header/menu/rendering
-coverage, including SQL-typed order, NULL/source identity, async supersession
-and tab restoration. Production-binary verification covers isolated
-startup/Connect/resize/quit only, not populated Query Results. That lane still
-needs an explicitly selected live target. Race verification is blocked by
-disabled CGO and the missing C compiler.
+Native custom-sort binding and child-hosting TabGroup have populated offline App
+and authorized production TUI coverage on SqlServer / HealthClinic, including
+typed/NULL ordering, cached results and Estimated/Actual/running Live plans in
+Graph/Tree/XML with scrolling, operator Details and narrow/tiny restoration.
+Race verification remains blocked: enabling CGO fails without a C compiler.
+The separate Stop/TDS finding below is not marked resolved.
+
+## Live actual-plan Stop: session lost during capture cleanup
+
+After the populated running-Live interaction matrix on SqlServer / HealthClinic,
+Stop cancelled the read-only computation and retired Live to Messages, but
+actual-plan cleanup reported `Invalid TDS stream: did not get cancellation
+confirmation` and the session became disconnected. No database objects or data
+were modified; an independent DMV read confirmed the fixture request ended.
+The same late-Stop failure reproduces after forty seconds on a build restoring
+the twelve changed goSSMS runtime files from HEAD through a Go overlay, with
+the same local libraries. It does not require the Results refactor.
+An early-Stop comparison preserves the session in both builds, as does a short
+CLI actual-plan timeout; those controls do not resolve the late failure.
+Investigate the driver/capture cleanup path separately. Successful reconnect
+after this failure has not been verified.
 
 ## Database-owner save: intermittent Properties test fixture
 
@@ -44,15 +59,22 @@ not resolve the timing dependency. Script the page's reads and await its
 lifecycle without removing the owner-save invalidation assertions.
 This fixture is outside the Query Results/DataGrid diff and remains unchanged.
 
+## Concurrent config reads: intermittent Windows sharing violation
+
+The post-review full suite failed `TestConcurrentSavesDoNotLoseEachOther`:
+`Load()` could not read `config.json` while another save held the file, returned
+an empty configuration and refused to overwrite it. The assertion then saw
+`ExtraProperties = "<missing>"`; this does not establish persisted data loss.
+The config source/tests are unchanged in the Query Results diff. Five isolated
+runs with the HEAD-runtime overlay passed, so the isolated control did not
+reproduce or resolve the full-suite failure. Investigate the read-side sharing
+window separately; do not report the full suite as green.
+
 ## DataGrid/TabGroup: deferred refactoring
 
-Keep further componentization outside the current principal/Activity Monitor
-and source Details changes unless separately requested.
+Keep further componentization outside the principal/Activity Monitor,
+source Details and Query Results changes unless separately requested.
 
-- Query Results still repeats active-child layout, focus, drawing and
-  key/mouse/overlay routing. Consider a separate heterogeneous TabGroup migration,
-  not GridTabs; preserve result-set lifetime, text/messages/plan behavior and
-  typed asynchronous sorting.
 - XE cursor restoration overlaps partly with DataGrid's keyed refresh, but its
   mutable source, keyed columns, collapsed-group fallback and follow-tail policy
   prevent a direct substitution. Defer until a concrete, behavior-preserving

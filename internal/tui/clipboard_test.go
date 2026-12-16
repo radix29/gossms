@@ -39,9 +39,9 @@ func bracketedPaste(a *App, text string) {
 func focusedQueryPanel(t *testing.T, a *App) *QueryPanel {
 	t.Helper()
 	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
 	a.panels.AddPanel(qp)
 	qp.setResult(newTestResult(1, true), false)
+	qp.SetBounds(0, 0, 80, 24)
 	if !qp.onMessagesTab() {
 		t.Fatal("setup: expected the results pane to land on the Messages tab")
 	}
@@ -295,9 +295,9 @@ func TestBracketedPasteDrawsOnceAtTheEnd(t *testing.T) {
 func TestCopyFromEmptyResultsGridLeavesClipboardAlone(t *testing.T) {
 	a := newClipboardTestApp()
 	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
 	a.panels.AddPanel(qp)
 	qp.setResult(&query.Result{Sets: []query.ResultSet{{Columns: []string{"c"}}}}, false)
+	qp.SetBounds(0, 0, 80, 24)
 	a.focus = focusOnPanels
 	a.syncActivePanelFocus()
 	qp.setResultsFocused(true)

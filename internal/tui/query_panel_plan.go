@@ -67,7 +67,6 @@ func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
 		p.planView = nil
 		p.result = res
 		p.setMessages(res.Messages)
-		p.activeTab = p.messagesTabIndex()
 	}
 
 	var parseErr error
@@ -86,11 +85,9 @@ func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
 			}
 			p.planView.SetPlan(plan)
 			p.setMessages(nil) // clear any stale Messages from an earlier failed run
-			p.activeTab = 0
 		}
 	}
-	p.layoutChildren()
-	p.syncFocusVisuals()
+	p.bindResultTabs(0)
 
 	switch {
 	case cancelled:

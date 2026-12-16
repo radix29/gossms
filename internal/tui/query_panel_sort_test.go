@@ -53,7 +53,7 @@ func sortTestQueryPanel(t *testing.T) (qp *QueryPanel, click func(col int)) {
 		qp.Draw(scr)
 		b := qp.results.Bounds()
 		// Past the row-number gutter: the widest row number plus a pad each side.
-		x := b.X + 1 + len(strconv.Itoa(len(qp.result.Sets[qp.activeTab].Rows))) + 2
+		x := b.X + 1 + len(strconv.Itoa(len(qp.result.Sets[qp.tabs.ActiveIndex()].Rows))) + 2
 		for i := range col {
 			x += qp.results.ColumnWidth(i)
 		}
@@ -64,7 +64,7 @@ func sortTestQueryPanel(t *testing.T) (qp *QueryPanel, click func(col int)) {
 
 func resultsColumn(qp *QueryPanel, col int) []string {
 	var out []string
-	for i := range len(qp.result.Sets[qp.activeTab].Rows) {
+	for i := range len(qp.result.Sets[qp.tabs.ActiveIndex()].Rows) {
 		out = append(out, qp.results.Row(i)[col])
 	}
 	return out
@@ -121,14 +121,14 @@ func TestResultsSortIsPerTabAndPerRun(t *testing.T) {
 	qp, click := sortTestQueryPanel(t)
 	click(0)
 
-	qp.setActiveTab(1)
+	qp.tabs.SetActiveIndex(1)
 	if got := resultsColumn(qp, 0); !slices.Equal(got, []string{"2", "1"}) {
 		t.Errorf("second set = %v, want the server's order", got)
 	}
 	if col, _ := qp.results.SortIndicator(); col != -1 {
 		t.Errorf("second set shows a sort indicator on column %d", col)
 	}
-	qp.setActiveTab(0)
+	qp.tabs.SetActiveIndex(0)
 	if got := resultsColumn(qp, 0); got[0] != "Alpha" {
 		t.Errorf("first set back = %v, want it still sorted", got)
 	}
@@ -165,8 +165,8 @@ func TestResultsNativeSortHandlesRepeatedHeadersAndSourceIdentity(t *testing.T) 
 			if got := resultsColumn(qp, 1); !slices.Equal(got, []string{"30", "2", "1"}) {
 				t.Fatalf("second repeated header descending = %v", got)
 			}
-			qp.setActiveTab(1)
-			qp.setActiveTab(0)
+			qp.tabs.SetActiveIndex(1)
+			qp.tabs.SetActiveIndex(0)
 			if col, desc := qp.results.SortIndicator(); col != 1 || !desc ||
 				qp.results.Row(0)[1] != "30" {
 				t.Fatal("restoring a result tab lost its prepared order or repeated-header identity")
@@ -185,12 +185,12 @@ func TestResultsNativeSortHandlesRepeatedHeadersAndSourceIdentity(t *testing.T) 
 func TestResultsNativeSortCompletionKeepsOtherTabsAndTextUnchanged(t *testing.T) {
 	qp, _ := sortTestQueryPanel(t)
 	key := sortRunKey{result: qp.result, tab: 0, col: 1}
-	qp.setActiveTab(1)
+	qp.tabs.SetActiveIndex(1)
 	qp.applyResultSort(key, []int{0, 1, 4, 3, 2})
 	if got := resultsColumn(qp, 0); !slices.Equal(got, []string{"2", "1"}) {
 		t.Fatal("an inactive result's sort changed the active tab")
 	}
-	qp.setActiveTab(0)
+	qp.tabs.SetActiveIndex(0)
 	if got := resultsColumn(qp, 1); !slices.Equal(got, []string{"9", "100", "9007199254740992", "9007199254740993", "NULL"}) {
 		t.Fatal("an inactive result's completed sort was not restored")
 	}
@@ -239,7 +239,7 @@ func TestResultsNativeSortThroughAppHeaderAndMenu(t *testing.T) {
 		t.Fatalf("the App did not render native sort actions before Export:\n%s", capture)
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-	if qp.activeTab != 0 {
+	if qp.tabs.ActiveIndex() != 0 {
 		t.Fatal("result tab navigation escaped the native sort menu")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
@@ -289,8 +289,8 @@ func TestResultsSortsALargeSetOffTheUIGoroutine(t *testing.T) {
 		if !qp.sorting() || !strings.Contains(qp.resultsStatusText(), "Sorting...") {
 			t.Fatalf("status while sorting = %q, want it to say so", qp.resultsStatusText())
 		}
-		qp.setActiveTab(qp.messagesTabIndex())
-		qp.setActiveTab(0)
+		qp.tabs.SetActiveIndex(qp.messagesTabIndex())
+		qp.tabs.SetActiveIndex(0)
 		qp.results.SortByColumn(0) // reverses the restored order in flight
 		synctest.Wait()
 		a.drainPending()

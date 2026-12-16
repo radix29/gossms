@@ -315,6 +315,9 @@ func (v *PlanView) selectNode(id int) {
 	v.ensureTileVisible(id)
 }
 
+// Bounds returns the control's complete rectangle.
+func (v *PlanView) Bounds() core.Rect { return v.rect }
+
 // SetBounds positions the control and lays out its tab/statement bars and
 // content area.
 func (v *PlanView) SetBounds(x, y, w, h int) {
@@ -375,6 +378,10 @@ func (v *PlanView) SetActive(active bool) {
 	v.active = active
 	v.syncFocus()
 }
+
+// Focus and Focused expose the same focus state to child-hosting containers.
+func (v *PlanView) Focus(active bool) { v.SetActive(active) }
+func (v *PlanView) Focused() bool     { return v.active }
 
 func (v *PlanView) syncFocus() {
 	v.xml.Focus(v.active && v.activeTab == TabXML)

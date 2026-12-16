@@ -282,11 +282,10 @@ func (p *QueryPanel) clearResultData() {
 func (p *QueryPanel) clearResults() {
 	p.clearResultData()
 	p.planView = nil
-	p.activeTab = 0
 	p.messages.SetText("")
 	p.messageErrorLines = nil
 	p.messageLines = nil
-	p.layoutChildren() // the tab bar's row goes back to the results area
+	p.bindResultTabs(0)
 }
 
 // runQuery is the shared execution path for Execute and Execute Selection; GO
@@ -560,13 +559,11 @@ func (p *QueryPanel) setResult(res *query.Result, cancelled bool) {
 	p.result = res
 	p.showResultsPane()
 	p.setResultPlan(res)
-	p.activeTab = 0
+	selected := 0
 	if len(res.Sets) == 0 || res.HasErrors() {
-		p.activeTab = p.messagesTabIndex() // wherever it now sits
+		selected = p.messagesTabIndex() // wherever it now sits
 	}
-	p.layoutChildren()
-
-	p.renderActiveTab()
+	p.bindResultTabs(selected)
 
 	elapsed := res.Elapsed.Round(time.Millisecond)
 	switch {
