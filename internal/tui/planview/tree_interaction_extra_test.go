@@ -433,7 +433,7 @@ func TestTreeExpandingWideSubtreeKeepsBottomSelectionVisible(t *testing.T) {
 			if !strings.Contains(rectText(s, core.Rect{X: v.treePaneRect.X, Y: y, W: v.treePaneRect.W, H: 1}), n.PhysicalOp) {
 				t.Fatal("expanded selection was not drawn")
 			}
-			x := v.treePaneRect.X + 3 - v.treeSt.vp.X
+			x := v.treePaneRect.X + 4 - v.treeSt.vp.X
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
 			if !v.treeSt.collapsed[n.ID] {

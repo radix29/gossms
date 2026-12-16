@@ -150,7 +150,7 @@ func New() *PlanView {
 			v.OnTextContextMenu(x, y)
 		}
 	}
-	v.treeSplit = layout.NewSplitter(layout.SplitterVertical, 0.55) // tree gets more room than the details pane
+	v.treeSplit = layout.NewSplitter(layout.SplitterVertical, 0.7) // tree gets more room than the details pane
 	v.treeSplit.SetLimits(0.1, 0.8)
 	v.treeSt.collapsed = make(map[int]bool)
 	v.initSummary()

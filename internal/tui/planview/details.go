@@ -13,7 +13,7 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-const additionalAttributes = "Additional XML attributes"
+const additionalAttributes = "XML attributes"
 
 func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string) {
 	if rect.H <= 0 || rect.W <= 0 {
@@ -137,10 +137,19 @@ func metricText(value int64, presence showplan.MetricPresence, unit string) stri
 var relOpAliases = map[string]string{
 	"NodeId": "Node ID", "PhysicalOp": "Physical Operator", "LogicalOp": "Logical Operator",
 	"EstimateRows": "Estimated Rows", "EstimateIO": "Estimated I/O", "EstimateCPU": "Estimated CPU",
-	"EstimatedTotalSubtreeCost": "Estimated Subtree Cost", "AvgRowSize": "Estimated Row Size",
+	"EstimatedTotalSubtreeCost": "Est. Subtree Cost", "AvgRowSize": "Estimated Row Size",
 	"EstimateRebinds": "Estimated Rebinds", "EstimateRewinds": "Estimated Rewinds",
 	"EstimatedRowsRead": "Estimated Rows Read", "Parallel": "Parallel",
 }
+
+// shortAttr abbreviates the long camel-case XML attribute names shown under
+// the XML attributes heading (EstimatedRowsWithoutRowGoal -> Est.RowsWithoutRowGoal)
+// so they don't widen the label column.
+var shortAttr = strings.NewReplacer(
+	"Estimated", "Est.", "Execution", "Exec.", "Optimization", "Opt.",
+	"Cardinality", "Card.", "Parameter", "Param.", "Statistics", "Stats",
+	"Memory", "Mem.", "Maximum", "Max", "Minimum", "Min",
+)
 
 func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCounters, liveOn bool) []showplan.KV {
 	if n == nil {
@@ -198,12 +207,12 @@ func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCoun
 	}
 	add("Warnings", warn)
 	if st != nil && st.Root == n {
-		add("Statement Estimated Cost", strconv.FormatFloat(st.SubTreeCost, 'g', -1, 64))
-		add("Statement DOP", strconv.Itoa(st.DOP))
-		add("Statement Query Hash", orDash(st.QueryHash))
+		add("Stmt Estimated Cost", strconv.FormatFloat(st.SubTreeCost, 'g', -1, 64))
+		add("Stmt DOP", strconv.Itoa(st.DOP))
+		add("Stmt Query Hash", orDash(st.QueryHash))
 		if st.TimeStats != nil && !liveOn {
-			add("Statement CPU", metricText(st.TimeStats.CPUMS, st.TimeStats.CPUPresence, " ms"))
-			add("Statement Elapsed", metricText(st.TimeStats.ElapsedMS, st.TimeStats.ElapsedPresence, " ms"))
+			add("Stmt CPU", metricText(st.TimeStats.CPUMS, st.TimeStats.CPUPresence, " ms"))
+			add("Stmt Elapsed", metricText(st.TimeStats.ElapsedMS, st.TimeStats.ElapsedPresence, " ms"))
 		}
 		if st.MemoryGrant != nil {
 			add("Memory Grant", fmt.Sprintf("%d KB", st.MemoryGrant.GrantedKB))
@@ -250,7 +259,7 @@ func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCoun
 			add(additionalAttributes, "")
 		}
 		counts[raw.Key]++
-		label := "XML " + raw.Key
+		label := shortAttr.Replace(raw.Key)
 		if counts[raw.Key] > 1 {
 			label += fmt.Sprintf(" #%d", counts[raw.Key])
 		}

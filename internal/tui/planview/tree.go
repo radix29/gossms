@@ -27,7 +27,9 @@ type treeWidthKey struct {
 	parallel, collapsed      bool
 }
 
-var treePrefixLayout = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
+// Indent 1 and LevelWidth 4 put each child's connector under the parent's +/- sign
+// (the row text is "[-] ", so the sign sits one column right of the "[").
+var treePrefixLayout = core.TreePrefixLayout{Indent: 1, ChildLeaf: 3, LevelWidth: 4}
 
 type treeState struct {
 	rows      []treeRow
