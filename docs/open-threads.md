@@ -82,14 +82,9 @@ source Details and Query Results changes unless separately requested.
 
 ## Source Details TabGroup: deferred integration cleanup
 
-Revisit when Table/Schema, triggers and the remaining Details layouts are addressed.
+Table/Schema now shares the native lower-page composition with source Details.
 Do not add artificial tabs to definition-only views just to remove conditionals.
 
-- Consolidate repeated `p.tabs != nil` branches in `detail_browser_object_pane.go`
-  and overlay routing in `detail_browser.go`. They currently distinguish source
-  TabGroup composition from direct-child layouts, not Fabric or migration status.
-  Remove duplicated routing through genuine composition, not forwarding wrappers
-  or new/legacy switches in shared components.
 - Reassess the child's `hostedTabs` back-reference and the
   `CancelPageInput(ActiveIndex())` call in `detail_browser_sort.go`. Their purpose is
   to retire captured input before row replacement/reordering, but the necessity of
@@ -98,11 +93,6 @@ Do not add artificial tabs to definition-only views just to remove conditionals.
   this call removed; that does not establish redundancy for every input sequence.
   Establish a distinguishing regression and mutation before retaining, relocating or
   removing it; preserve release/discard behavior. This is not a confirmed bug fix.
-- Express strip-click content focus as a clear TabGroup policy if reused, rather
-  than repeating `OnFocus = func() { FocusContent(true) }` in hosts. Preserve the
-  source editor/content two-stop ring, intentional strip focus for other consumers
-  and correct active-tab/blank-strip clicks. Do not globally change defaults without
-  checking those consumers; hidden-chrome traversal remains the separate issue below.
 
 ## tuikit TabGroup: hidden chrome retains an invisible focus stop
 
@@ -111,8 +101,8 @@ tab strip instead of the visible child. Ordinary keys and clipboard targeting
 do not reach the child until content focus is set explicitly. Shift+Tab from
 content also returns to that invisible stop instead of leaving the group.
 Reproduced with a public-API executable probe; visible chrome behaves correctly.
-Source Details explicitly choose content focus for their shared
-child, including size-hidden chrome, rather than relying on default focus entry.
+Source and Table/Schema Details use `ContentFocusOnly` for their shared child,
+including size-hidden chrome, rather than relying on default focus entry.
 Fix the generic entry and traversal to skip hidden chrome, preserving normal
 visible-strip behavior.
 

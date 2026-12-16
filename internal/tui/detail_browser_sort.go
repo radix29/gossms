@@ -94,9 +94,7 @@ func (s detailRowSource) isFixedFolder(row int) bool {
 // with it, when the columns are the same ones; everything else starts at the
 // top.
 func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeData) {
-	db.settingRows = true
 	defer func() {
-		db.settingRows = false
 		if db.objectPane != nil {
 			db.objectPane.selectFolder()
 		}
@@ -111,6 +109,7 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	db.base = detailRows{cols: cols, rows: rows, objs: objs}
 	db.setRowObjects(rows, objs)
 	if db.objectPane != nil && db.objectPane.tabs != nil {
+		db.objectPane.setFolderTabs()
 		return
 	}
 	node := db.currentNode
@@ -180,11 +179,6 @@ func (db *DetailBrowser) dismissRowMenu() {
 	db.rowRevision++
 	if _, held := db.dragZone.Owner(); held {
 		db.discardMouseGesture = true
-	}
-	if p := db.objectPane; p != nil {
-		if zone, held := p.gesture.Owner(); held && zone == objectSelector {
-			db.discardMouseGesture = true
-		}
 	}
 	if db.grid.OverlayActive() {
 		db.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))

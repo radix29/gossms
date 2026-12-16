@@ -77,16 +77,10 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 				t.Fatal("SQL module did not retain its definition beside the common selector")
 			}
 			browser.Draw(core.NewBuffer(110, 35))
-			if typ == NodeTable {
-				r := browser.grid.Bounds()
-				browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.Button1, 0))
-				browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+2+row, tcell.ButtonNone, 0))
-			} else {
-				if browser.grid.Bounds().W != 0 || pane.definition.Bounds() != pane.split.FirstRect() {
-					t.Fatal("module selector remained beside full-width source")
-				}
-				pane.tabs.SetActiveIndex(row)
+			if browser.grid.Bounds().W != 0 || pane.propsRect != pane.split.FirstRect() {
+				t.Fatal("selector remained beside full-width Properties/source")
 			}
+			selectTablePaneFolder(browser, row)
 			drainUntil(t, a, pane.child.run.Idle, "clicked Used by")
 			want := [][]string{{"sales.report", "View", formatSQLDate(treeFamilyCreated), formatSQLDate(treeFamilyCreated)}}
 			if !slices.Equal(pane.child.base.cols, []string{"Name", "Type", "Created", "Modified"}) ||

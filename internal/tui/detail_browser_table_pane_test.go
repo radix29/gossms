@@ -189,9 +189,8 @@ func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
 			if text, _, _ := b.Get(valueX, p.propsRect.Y); text != "1" {
 				t.Fatal("summary values did not follow the widest label with one space")
 			}
-			browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 			if !p.summary.Focused() || browser.grid.Focused() || p.child.active {
-				t.Fatal("Tab did not give the summary exclusive focus")
+				t.Fatal("summary did not receive exclusive initial focus")
 			}
 			for range len(p.properties) {
 				browser.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
@@ -211,11 +210,11 @@ func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
 			if row := p.summary.FocusedRow().(*propsheet.StaticRow); row.Label() != "Reserved" {
 				t.Fatal("Shift+Tab did not browse the previous Form row")
 			}
-			for range len(p.properties) - 1 {
+			for range len(p.properties) - 2 {
 				browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
 			}
-			if p.summary.Focused() || !browser.grid.Focused() {
-				t.Fatal("Shift+Tab did not leave the summary for the selector")
+			if browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0)) || browser.grid.Focused() {
+				t.Fatal("Shift+Tab did not leave the first summary row for the outer focus ring")
 			}
 		})
 	}
@@ -236,7 +235,7 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 			browser.prepareObjectPane(a, node)
 			p := browser.objectPane
 			const end = "LAST_TOKEN"
-			p.setProperties([][]string{{"Name", strings.Repeat("long value ", 20) + end}})
+			p.setProperties([][]string{{"Name", strings.Repeat("long value ", 25) + end}})
 			screen := core.NewBuffer(120, 45)
 			browser.DrawContent(screen)
 			if strings.Contains(strings.Join(screen.Rows(), "\n"), end) {
@@ -250,8 +249,9 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 				browser.DrawOverlay(screen)
 				return strings.Join(screen.Rows(), "\n")
 			}
+			focused := p.summary.Focused()
 			hover()
-			if !strings.Contains(overlay(), end) || p.summary.Focused() || browser.OverlayActive() {
+			if !strings.Contains(overlay(), end) || p.summary.Focused() != focused || browser.OverlayActive() {
 				t.Fatal("clipped value did not get a passive default Form tooltip")
 			}
 			for _, focus := range []appFocus{focusOnPanels, focusOnExplorer} {
@@ -277,8 +277,8 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 					t.Fatalf("fresh passive hover stopped working with focus on %v", focus)
 				}
 			}
-			selector := browser.grid.Bounds()
-			browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
+			lower := p.split.SecondRect()
+			browser.HandleMouse(tcell.NewEventMouse(lower.X, lower.Y, tcell.Button1, 0))
 			if strings.Contains(overlay(), end) {
 				t.Fatal("neighboring press left the summary preview visible")
 			}
@@ -309,7 +309,12 @@ func TestObjectSummaryReplacementRetiresHeldScrollbar(t *testing.T) {
 	defer browser.Close()
 	browser.SetBounds(0, 0, 100, 14)
 	browser.SetActive(true)
-	browser.prepareObjectPane(a, tablePaneNode(nodeData{}))
+	node := tablePaneNode(nodeData{})
+	browser.currentNode = node
+	browser.prepareObjectPane(a, node)
+	data := node.data
+	data.Type = NodeColumns
+	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, []nodeData{data})
 	p := browser.objectPane
 	rows := [][]string{{"First", "one"}, {"Second", "two"}, {"Third", "three"},
 		{"Fourth", "four"}, {"Fifth", "five"}, {"Last", "six"}}
@@ -327,20 +332,20 @@ func TestObjectSummaryReplacementRetiresHeldScrollbar(t *testing.T) {
 	if p.summary == old || len(p.summary.Rows()) != 1 || !p.summary.Focused() {
 		t.Fatal("replacement did not install a fresh focused Form with valid rows")
 	}
-	selector := browser.grid.Bounds()
-	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
+	lower := p.child.Bounds()
+	browser.HandleMouse(tcell.NewEventMouse(lower.X, lower.Y+1, tcell.Button1, 0))
 	if !p.summary.Focused() {
-		t.Fatal("replacement transferred the held summary press to the selector")
+		t.Fatal("replacement transferred the held summary press to the child")
 	}
-	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.ButtonNone, 0))
-	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
-	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.ButtonNone, 0))
-	if p.summary.Focused() || !browser.grid.Focused() {
-		t.Fatal("fresh selector press was lost after summary replacement")
+	browser.HandleMouse(tcell.NewEventMouse(lower.X, lower.Y+1, tcell.ButtonNone, 0))
+	browser.HandleMouse(tcell.NewEventMouse(lower.X, lower.Y+1, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(lower.X, lower.Y+1, tcell.ButtonNone, 0))
+	if p.summary.Focused() || !p.child.active {
+		t.Fatal("fresh child press was lost after summary replacement")
 	}
 	p.setProperties(nil)
 	browser.Draw(screen)
-	if p.summary.Focused() || !browser.grid.Focused() {
+	if p.summary.Focused() || !p.child.active {
 		t.Fatal("empty summary retained an invisible focus stop")
 	}
 	p.setProperties(rows)
@@ -350,10 +355,7 @@ func TestObjectSummaryReplacementRetiresHeldScrollbar(t *testing.T) {
 	}
 }
 
-// The selector's closing line is the pane's own │ before the properties:
-// its last column's bar, drawn a column or two short of it, read as a second
-// line ("Keys  | │Name:"). The header separator joins it as ┤.
-func TestObjectPaneSelectorDrawsOneLineBeforeProperties(t *testing.T) {
+func TestObjectPanePropertiesHasNoSelectorDivider(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()
 	addTestConnOf(a, sc)
@@ -368,30 +370,24 @@ func TestObjectPaneSelectorDrawsOneLineBeforeProperties(t *testing.T) {
 	browser.ShowNodeDetails(a, owner)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
 	p := browser.objectPane
-	g := p.owner.grid.Bounds()
-	if g.W <= 0 || g.H <= 0 || p.propsRect.X != g.Right()+1 {
-		t.Fatalf("selector %v, properties %v: test geometry drifted", g, p.propsRect)
+	r := p.propsRect
+	if browser.grid.Bounds().W != 0 || r != p.split.FirstRect() {
+		t.Fatalf("Properties still shares its region with a selector: %v", r)
 	}
 	if len(browser.base.rows) == 0 {
-		t.Fatal("selector has no rows to draw bars on")
+		t.Fatal("fixture has no accepted folders")
 	}
 	b := core.NewBuffer(100, 20)
 	browser.Draw(b)
 	bars := string(core.GridVerticalSeparatorRune()) + "│┼┤"
-	for y := g.Y; y < g.Bottom(); y++ {
-		for x := g.X; x < g.Right(); x++ {
+	if !strings.Contains(b.Row(r.Y), "Name") {
+		t.Fatal("fixture did not draw populated Properties")
+	}
+	for y := r.Y; y < r.Bottom(); y++ {
+		for x := r.X; x < r.Right()-1; x++ {
 			if got, _, _ := b.Get(x, y); strings.ContainsAny(got, bars) {
-				t.Errorf("selector row %d draws %q at %d, beside the divider at %d:\n%s", y, got, x, g.Right(), b.Row(y))
+				t.Errorf("retired selector/divider at (%d,%d): %q:\n%s", x, y, got, b.Row(y))
 			}
-		}
-		// The header separator (the row under the headings) meets the
-		// divider as a tee.
-		want := "│"
-		if y == g.Y+1 {
-			want = "┤"
-		}
-		if got, _, _ := b.Get(g.Right(), y); got != want {
-			t.Errorf("divider at (%d,%d) = %q, want %s:\n%s", g.Right(), y, got, want, b.Row(y))
 		}
 	}
 }
@@ -439,27 +435,28 @@ func TestReviewChildDataRowHeightBoundary(t *testing.T) {
 	p := browser.objectPane
 	enters := 0
 	p.child.OnRowEnter = func(int) bool { enters++; return true }
-	for _, height := range []int{4, 3, 2, 4} {
-		for total := 4; total <= 24; total++ {
-			browser.SetBounds(0, 0, 80, total)
-			if p.child.grid.Bounds().H == height {
-				break
-			}
-		}
-		if got := p.child.grid.Bounds().H; got != height {
-			t.Fatalf("could not lay out child height %d: %d", height, got)
-		}
+	hidden, visible := false, false
+	for _, total := range []int{8, 7, 6, 5, 4, 3, 2, 8, 24} {
+		browser.SetBounds(0, 0, 80, total)
+		height := p.child.grid.Bounds().H
 		p.childFocused = true
 		p.focus()
 		before := enters
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 		if got := enters - before; height > 3 {
+			visible = true
 			if got != 1 || !p.childFocused {
 				t.Fatalf("visible child H=%d did not accept Enter", height)
 			}
-		} else if got != 0 || p.childFocused {
-			t.Fatalf("invisible child H=%d accepted Enter or retained focus", height)
+		} else {
+			hidden = true
+			if got != 0 || p.childFocused {
+				t.Fatalf("invisible child H=%d accepted Enter or retained focus", height)
+			}
 		}
+	}
+	if !hidden || !visible {
+		t.Fatal("fixture did not cross the visible-data-row boundary")
 	}
 }
 
@@ -789,19 +786,23 @@ func TestReviewRowReplacementDiscardsHeldGridPress(t *testing.T) {
 }
 
 func selectTablePaneFolder(db *DetailBrowser, row int) {
-	for db.grid.SelectedRow() < row {
-		db.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
-	}
-
-	for db.grid.SelectedRow() > row {
-		db.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	for range len(db.objectPane.tabs.Labels) {
+		current := db.objectPane.tabs.ActiveIndex()
+		if current == row {
+			return
+		}
+		key := tcell.KeyPgDn
+		if current > row {
+			key = tcell.KeyPgUp
+		}
+		db.HandleKey(tcell.NewEventKey(key, "", tcell.ModCtrl))
 	}
 }
 
 func tabThroughObjectSummary(t *testing.T, browser *DetailBrowser) {
 	t.Helper()
 	p := browser.objectPane
-	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	browser.focusTabEntry(false)
 	if !p.summaryFocused {
 		t.Fatal("Tab skipped the summary Form")
 	}
@@ -894,9 +895,9 @@ func TestObjectDetailsChildSortSurvivesOwnerReplacementAndPurge(t *testing.T) {
 	}
 }
 
-func TestObjectDetailsEnterUsesMainNavigationForSelectorAndChild(t *testing.T) {
+func TestObjectDetailsEnterUsesMainNavigationOnlyForChild(t *testing.T) {
 	for _, childFocused := range []bool{false, true} {
-		t.Run(map[bool]string{false: "selector", true: "child"}[childFocused], func(t *testing.T) {
+		t.Run(map[bool]string{false: "summary", true: "child"}[childFocused], func(t *testing.T) {
 			sc, _ := newGConn(t, tablePaneResponses()...)
 			a := newTestApp()
 			addTestConnOf(a, sc)
@@ -919,12 +920,13 @@ func TestObjectDetailsEnterUsesMainNavigationForSelectorAndChild(t *testing.T) {
 			browser.SetActive(true)
 			browser.ShowNodeDetails(a, owner)
 			drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
-			want := folder
+			want := a.explorer.Selected()
 			if childFocused {
 				tabThroughObjectSummary(t, browser)
 				want = leaf
 			}
-			if !browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) || a.explorer.Selected() != want {
+			handled := browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if childFocused && !handled || a.explorer.Selected() != want {
 				t.Fatal("Enter did not use the existing real-tree navigation")
 			}
 		})
@@ -981,8 +983,8 @@ func TestObjectDetailsEmbeddedChildNeverShowsParentRow(t *testing.T) {
 				t.Fatal("Up moved the embedded cursor into a parent row")
 			}
 			b = browser.grid.Bounds()
-			if browser.grid.ParentRowAt(b.X+1, b.Y+1) != palette.GridShowParentRow {
-				t.Fatal("embedded override changed the owner's parent row")
+			if browser.grid.Bounds().W != 0 || browser.grid.ParentRowAt(b.X+1, b.Y+1) {
+				t.Fatal("retired selector exposed owner parent chrome")
 			}
 			browser.RefreshCurrent(a)
 			drainUntil(t, a, func() bool {
@@ -1063,9 +1065,9 @@ func TestTableDetailsReusesChildViewsAndKeepsOwner(t *testing.T) {
 			len(db.objectPane.child.base.rows) == 2 && tablePaneValue(db.objectPane.properties, "Columns") == "2"
 	}, "initial Table details")
 	p := db.objectPane
-	for _, row := range db.base.rows {
-		if core.DisplayWidth(theme.Active().GridFolderPrefix+row[0]) > db.grid.ColumnWidth(0) {
-			t.Fatal("compact selector clipped a folder label")
+	for i, row := range db.base.rows {
+		if p.tabs.Labels[i] != row[0] {
+			t.Fatal("native tab did not retain the accepted folder label")
 		}
 	}
 	if p.child.currentNode.data.Type != NodeColumns {
@@ -1148,7 +1150,7 @@ func TestTableDetailsRefreshBothRegionsAndPreservesSelection(t *testing.T) {
 	db.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 	db.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 	drainUntil(t, a, func() bool { return db.run.Idle() && p.child.run.Idle() }, "refreshed Keys details")
-	if p.child.currentNode.data.Type != NodeKeys || db.grid.SelectedRow() != keys {
+	if p.child.currentNode.data.Type != NodeKeys || p.tabs.ActiveIndex() != keys {
 		t.Fatal("Refresh reset the selected child folder to Columns")
 	}
 	if len(inst.Reads("SELECT SUM(p.rows)")) != summaryReads+2 {
@@ -1611,19 +1613,15 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 			}, "Table/View Details")
 			a.setScreen(screen)
 			p := browser.objectPane
-			if p.selectorHidden != tc.view {
-				t.Fatal("only View should replace its selector with lower tabs")
+			if p.tabs == nil || browser.grid.Bounds().W != 0 {
+				t.Fatal("Details retained a side selector instead of native lower tabs")
 			}
 			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
-			selectorVisible := func() bool {
-				r := browser.grid.Bounds()
-				return !p.selectorHidden && r.W > 0 && r.H > 3
-			}
 			firstStop := func() {
 				t.Helper()
 				if a.focus != focusOnPanels || p.child.grid.Focused() ||
-					browser.grid.Focused() != selectorVisible() ||
-					(p.definition != nil && p.definition.Focused() == selectorVisible()) {
+					browser.grid.Focused() ||
+					(tc.view && !p.definition.Focused()) || (!tc.view && !p.summary.Focused()) {
 					t.Fatal("Tab did not focus the first visible Details control")
 				}
 			}
@@ -1643,20 +1641,15 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 					key(tcell.KeyTab)
 				}
 				firstStop()
-				if tc.view && selectorVisible() {
-					key(tcell.KeyTab)
-					if !p.definition.Focused() || browser.grid.Focused() || p.child.grid.Focused() {
-						t.Fatal("Tab skipped the View definition")
+				if !tc.view {
+					for range len(p.summary.Rows()) - 1 {
+						key(tcell.KeyTab)
 					}
 				}
 				if wantChildVisible {
 					if !tc.view {
-						key(tcell.KeyTab)
 						if !p.summary.Focused() || browser.grid.Focused() || p.child.grid.Focused() {
 							t.Fatal("Tab skipped the summary Form")
-						}
-						for range len(p.summary.Rows()) - 1 {
-							key(tcell.KeyTab)
 						}
 					}
 					key(tcell.KeyTab)
@@ -1698,18 +1691,12 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 				if a.focus != focusOnPanels || !p.child.grid.Focused() {
 					t.Fatal("Shift+Tab from Explorer did not enter the last Details control")
 				}
-				if tc.view && !p.selectorHidden {
-					key(tcell.KeyBacktab)
-					if !p.definition.Focused() || p.child.grid.Focused() {
-						t.Fatal("Shift+Tab skipped the View definition")
-					}
-				}
 				key(tcell.KeyBacktab)
 				if !tc.view {
 					if !p.summary.Focused() {
 						t.Fatal("Shift+Tab skipped the summary Form")
 					}
-					for range len(p.summary.Rows()) {
+					for range len(p.summary.Rows()) - 1 {
 						key(tcell.KeyBacktab)
 					}
 				}
@@ -1759,7 +1746,7 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			case 4:
 				wantSourceH = 2
 			}
-			if browser.grid.Bounds().H != 0 || !p.selectorHidden || p.propsRect.H != wantSourceH {
+			if browser.grid.Bounds().H != 0 || p.tabs == nil || p.propsRect.H != wantSourceH {
 				t.Fatalf("unexpected layout/focus: selector=%+v definition=%+v", browser.grid.Bounds(), p.propsRect)
 			}
 			p.definitionFocused, p.childFocused = true, false
@@ -1933,15 +1920,7 @@ func TestObjectDetailsRepeatedRefreshKeepsBothCursors(t *testing.T) {
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "Table details")
-	browser.grid.SortByColumn(browser.grid.ColumnIndex("Name"))
-	browser.grid.SortByColumn(browser.grid.ColumnIndex("Name"))
-	columns := -1
-	for row := range len(browser.rowObjs) {
-		if object, ok := browser.rowObject(row); ok && object.Type == NodeColumns {
-			columns = row
-			break
-		}
-	}
+	columns := slices.IndexFunc(browser.rowObjs, func(object nodeData) bool { return object.Type == NodeColumns })
 	if columns < 0 {
 		t.Fatal("Columns folder is missing")
 	}
@@ -1956,7 +1935,7 @@ func TestObjectDetailsRepeatedRefreshKeepsBothCursors(t *testing.T) {
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && child.run.Idle()
 	}, "repeated Refresh")
-	if child.currentNode.data.Type != NodeColumns || browser.grid.SelectedRow() != columns {
+	if child.currentNode.data.Type != NodeColumns || browser.objectPane.tabs.ActiveIndex() != columns {
 		t.Fatal("repeated Refresh changed the selected folder")
 	}
 	if child.grid.Row(child.grid.SelectedRow())[0] != want ||
@@ -2055,17 +2034,25 @@ func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
 	db.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool { return db.run.Idle() && db.objectPane.child.run.Idle() }, "initial Table details")
 	p := db.objectPane
-	r := db.grid.Bounds()
+	r := p.tabs.Rects().Tabs
+	keys := slices.IndexFunc(db.rowObjs, func(n nodeData) bool { return n.Type == NodeKeys })
+	x := r.X
+	for x < r.Right() && p.tabs.BarView().TabAt(x, r.Y) != keys {
+		x++
+	}
+	if x == r.Right() {
+		t.Fatal("Keys tab has no native mouse target")
+	}
 	ratio := p.split.Ratio()
-	db.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, 0))
+	db.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
 	if p.child.currentNode.data.Type != NodeKeys {
 		t.Fatal("clicking Keys did not select its existing detail view")
 	}
 	bottom := p.split.SecondRect()
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.Button1, 0))
-	if p.child.currentNode.data.Type != db.rowObjs[db.grid.SelectedRow()].Type ||
-		p.childFocused || p.split.Ratio() != ratio {
-		t.Fatal("selector drag crossing the divider changed its gesture owner")
+	if p.child.currentNode.data.Type != db.rowObjs[p.tabs.ActiveIndex()].Type ||
+		!p.childFocused || p.split.Ratio() != ratio {
+		t.Fatal("tab-strip drag crossing into content changed its gesture owner")
 	}
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.ButtonNone, 0))
 	y := p.split.SplitPos()
@@ -2317,6 +2304,7 @@ func TestDetailsLayoutChangeRetainsHeldMouseOwnership(t *testing.T) {
 			grid := db.grid
 			if leaving {
 				db.prepareObjectPane(a, tablePaneNode(nodeData{}))
+				db.objectPane.tabs.SetPages([]controls.TabPage{{Label: "Columns"}})
 				grid = db.objectPane.child.grid
 			}
 			grid.SetData([]string{"Name"}, [][]string{{"object"}})
@@ -2490,12 +2478,9 @@ func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 		db.Draw(screen)
 		r := db.objectPane.propsRect
 		for y := r.Y; y < r.Y+r.H; y++ {
-			for x := r.X - 1; x < r.X+r.W; x++ {
+			for x := r.X; x < r.X+r.W; x++ {
 				text, style, _ := screen.Get(x, y)
 				want := theme.StyleDialog()
-				if x == r.X-1 {
-					want = theme.StyleGridRow()
-				}
 				if i := y - r.Y; i < len(db.objectPane.properties) {
 					row := db.objectPane.properties[i]
 					if x >= r.X && x < r.X+core.DisplayWidth(row[0]) {
@@ -3307,7 +3292,7 @@ func TestViewDetailsTabsUseFullWidthDefinition(t *testing.T) {
 	}
 }
 
-func TestTableDetailsKeepsSingleFolderSelector(t *testing.T) {
+func TestTableDetailsKeepsSingleFolderNativeTab(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()
 	browser := a.newDetailBrowser()
@@ -3318,8 +3303,10 @@ func TestTableDetailsKeepsSingleFolderSelector(t *testing.T) {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "Table details")
 	browser.showRows([]string{"Name"}, [][]string{{"Columns"}}, []nodeData{browser.rowObjs[0]})
-	if browser.grid.Bounds().W != 14 || browser.objectPane.propsRect.W >= browser.objectPane.split.FirstRect().W {
-		t.Fatal("single-folder option hid the Table selector")
+	if browser.grid.Bounds().W != 0 || browser.objectPane.tabs.ActiveIndex() != 0 ||
+		browser.objectPane.detailTabsRect().H != 1 ||
+		browser.objectPane.propsRect != browser.objectPane.split.FirstRect() {
+		t.Fatal("single-folder data bypassed native tabs or narrowed Properties")
 	}
 }
 
@@ -3785,7 +3772,7 @@ func TestTabbedViewRefreshKeepsParentChromeHidden(t *testing.T) {
 
 func TestObjectDetailsOverlayConsumesInputBeforeOtherGrid(t *testing.T) {
 	for _, owner := range []bool{true, false} {
-		t.Run(map[bool]string{true: "selector", false: "child"}[owner], func(t *testing.T) {
+		t.Run(map[bool]string{true: "child", false: "summary"}[owner], func(t *testing.T) {
 			sc, _ := newGConn(t, tablePaneResponses()...)
 			a := newTestApp()
 			browser := a.newDetailBrowser()
@@ -3796,20 +3783,18 @@ func TestObjectDetailsOverlayConsumesInputBeforeOtherGrid(t *testing.T) {
 			pane := browser.objectPane
 			browser.SetActive(true)
 			pane.childFocused = owner
+			pane.summaryFocused = !owner
 			pane.focus()
 			grid := pane.child.grid
-			if owner {
-				grid = browser.grid
-			}
 			grid.ShowValue()
 			if !grid.OverlayActive() {
 				t.Fatal("fixture did not open Show Value")
 			}
 			browser.Draw(core.NewBuffer(100, 35))
-			selected := browser.grid.SelectedRow()
-			browser.HandleMouse(tcell.NewEventMouse(2, pane.split.SecondRect().Y+2, tcell.WheelDown, 0))
-			if pane.childFocused != owner || browser.grid.SelectedRow() != selected {
-				t.Fatal("overlay mouse input reached the other grid")
+			selected := pane.tabs.ActiveIndex()
+			browser.HandleMouse(tcell.NewEventMouse(pane.propsRect.X, pane.propsRect.Y, tcell.WheelDown, 0))
+			if pane.childFocused != owner || pane.tabs.ActiveIndex() != selected {
+				t.Fatal("child overlay mouse input reached the summary or another tab")
 			}
 			browser.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 			if grid.OverlayActive() || pane.childFocused != owner {
@@ -3890,13 +3875,20 @@ func TestTableSummaryWheelScrollIsBoundedAndPressStaysInSummary(t *testing.T) {
 	if !strings.Contains(screen.Row(b.Y), "Name") {
 		t.Fatal("standard Form scrolling did not return to the first summary row")
 	}
-	selected := browser.grid.SelectedRow()
+	selected := pane.tabs.ActiveIndex()
 	browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.Button1, 0))
-	r := browser.grid.Bounds()
-	browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button1, 0))
-	browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, 0))
-	if browser.grid.SelectedRow() != selected {
-		t.Fatal("summary press transferred to folder selector")
+	r := pane.tabs.Rects().Tabs
+	x := r.X
+	for x < r.Right() && pane.tabs.BarView().TabAt(x, r.Y) != 1 {
+		x++
+	}
+	if x == r.Right() {
+		t.Fatal("fixture has no second visible tab")
+	}
+	browser.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.ButtonNone, 0))
+	if pane.tabs.ActiveIndex() != selected {
+		t.Fatal("summary press transferred to the tab strip")
 	}
 }
 
@@ -4128,10 +4120,8 @@ func TestObjectDetailsConfigurationReusesExistingChildBrowser(t *testing.T) {
 					return [][]string{{"Object type", nodeDisplayType(n.data)}}, nil
 				},
 			}
-			width := 14
 			if typ != NodeView {
-				width = 18
-				config.selectorWidth, config.topRatio = width, 0.6
+				config.topRatio = 0.6
 				config.folders = func(_ context.Context, _ *dbconn.ServerConn, n *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
 					data := n.data
 					data.Type = NodeColumns
@@ -4154,7 +4144,7 @@ func TestObjectDetailsConfigurationReusesExistingChildBrowser(t *testing.T) {
 					len(db.objectPane.child.base.rows) == 2
 			}, "configured object Details")
 			pane := db.objectPane
-			if db.grid.Bounds().W != width ||
+			if db.grid.Bounds().W != 0 || pane.tabs == nil || pane.propsRect.W != db.bodyRect().W ||
 				tablePaneValue(pane.properties, "Object type") != nodeDisplayType(node.data) {
 				t.Fatal("configuration did not supply layout/summary")
 			}

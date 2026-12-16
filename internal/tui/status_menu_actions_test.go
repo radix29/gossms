@@ -687,8 +687,10 @@ func TestStatusMorePropertiesRejectsAnAsynchronouslyReplacedInnerTarget(t *testi
 			d.objectPane = &objectDetailPane{
 				owner: d, child: child, childFocused: true,
 				summary: propsheet.NewForm(),
-				split:   layout.NewStackSplitter(""), config: objectDetailConfig{selectorWidth: 20},
+				split:   layout.NewStackSplitter(""),
+				tabs:    controls.NewTabGroupWithPages([]controls.TabPage{{Label: "Indexes", Content: child}}, nil),
 			}
+			d.objectPane.tabs.ContentFocusOnly = true
 			a.detailBrowser = d
 			// Lay the pane out: focus() refuses a child zone with no drawn rows.
 			d.objectPane.layout(d.bodyRect())

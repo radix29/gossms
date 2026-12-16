@@ -68,7 +68,7 @@ func TestViewColumnsDrillRetriesFailedExplorerRefresh(t *testing.T) {
 	}
 }
 
-func TestReviewSelectorRefreshCancelsOwnerDrill(t *testing.T) {
+func TestReviewEmbeddedRefreshCancelsLazyDrill(t *testing.T) {
 	procs := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(procs)
 	for _, refresh := range []bool{false, true} {
@@ -93,15 +93,16 @@ func TestReviewSelectorRefreshCancelsOwnerDrill(t *testing.T) {
 					return browser.run.Idle() && browser.objectPane.child.run.Idle()
 				}, "Table Details")
 				pane := browser.objectPane
+				browser.focusTabEntry(true)
 				a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-				if a.explorer.drill == nil || a.explorer.drill.source != browser {
-					t.Fatal("selector Enter did not create an owner-sourced lazy drill")
+				if a.explorer.drill == nil || a.explorer.drill.source != pane.child {
+					t.Fatal("embedded Enter did not create a child-sourced lazy drill")
 				}
 				// Deliver buffered F5 before the tree worker's next scheduler turn.
 				if refresh {
 					a.handleEvent(tcell.NewEventKey(tcell.KeyF5, "", 0))
 					if a.explorer.drill != nil {
-						t.Error("F5 retained the selector's obsolete drill")
+						t.Error("F5 retained the child's obsolete drill")
 					}
 				}
 				synctest.Wait()
@@ -112,8 +113,8 @@ func TestReviewSelectorRefreshCancelsOwnerDrill(t *testing.T) {
 					if a.explorer.Selected() != owner || browser.currentNode != owner || browser.objectPane != pane {
 						t.Fatal("queued pre-F5 drill replaced refreshed Table Details")
 					}
-				} else if a.explorer.Selected() == owner || browser.currentNode.data.Type != NodeColumns {
-					t.Fatal("no-refresh control did not navigate to Columns")
+				} else if a.explorer.Selected() == owner || browser.currentNode.data.Type != NodeColumn {
+					t.Fatal("no-refresh control did not navigate to the column")
 				}
 			})
 		})

@@ -78,7 +78,7 @@ which owns them; the entries here say how goSSMS applies them.
   regardless of engine or Explorer visibility; other pane contexts stay separate.
 - **Table/Schema summaries use Form/StaticRow.** Build the
   small Form when accepted summary data arrives, not on Draw or resize. The
-  host owns selector/splitter placement and focus traversal; Form owns row
+  host owns splitter placement and summary/content traversal; Form owns row
   rendering, navigation and scrolling. Clip it to the summary rectangle.
   Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
   Form's default hover preview shows up to 300 value characters only when some
@@ -86,6 +86,16 @@ which owns them; the entries here say how goSSMS applies them.
   Standard wrapping, dialog styles and browsable focus replace the old custom
   layout and Alt+Up/Down shortcut. Retire held input before
   replacing the child; do not add shared APIs merely to preserve old cosmetics.
+- **Table/Schema folder tabs host the existing browser.** Properties spans the
+  upper region; a native `TabGroup` below the splitter places, clips, draws and
+  routes the one persistent embedded `DetailBrowser`. Accepted folder metadata
+  supplies labels and typed page identities, including version/edition gates;
+  no hidden selector grid chooses the active page. Preserve native selection
+  during loading and restore it by typed identity when folders are reordered.
+  `ContentFocusOnly` keeps the strip out of the outer focus ring. Ctrl+PgUp/PgDn
+  switches folders without moving focus; a strip click focuses lower content.
+  Existing SQL, shared table-column work, caches, refresh, actions and cleanup
+  remain application policy. Drawing and resizing never load data.
 - **Plan/Tree operator details also use Form/StaticRow.** One retained Form
   follows the selected operator in both views, with automatic label width,
   ordinary wrapping, row focus, scrolling and default clipped-value previews.
@@ -577,10 +587,8 @@ which owns them; the entries here say how goSSMS applies them.
   the frame's line, and `SetFrameBottom` when a frame or splitter line is the
   next row down, so its horizontal scrollbar's track is ░, not a ─ above it
   (not over a text bar: the Always On dashboard's grids, Details over its
-  chart strip, a query panel's plan tabs — `PlanView.SetFrameBottom`); the
-  Details selector beside the object properties treats
-  the pane's │ divider as its right frame and drops its trailing bar, so the
-  divider is the one line between the two. A panel editor (the SQL editor,
+  chart strip, a query panel's plan tabs — `PlanView.SetFrameBottom`).
+  A panel editor (the SQL editor,
   Messages, results as text, the Details definition, PlanView's XML) calls
   tuikit `Editor.SetFrameEdges` for the right side and, where a frame or
   splitter line is the next row down, the bottom: its scrollbar tracks are
@@ -624,7 +632,10 @@ which owns them; the entries here say how goSSMS applies them.
   is shown. Ctrl+PgUp/PgDn switches tabs without moving source/grid focus;
   ordinary arrows stay with that control. Tab moves between source and grid,
   and tab presses own their gesture through release. Reuse the existing child
-  browser, loaders, refresh and cache behavior; Table/User/Role layouts stay separate.
+  browser, loaders, refresh and cache behavior. Table/Schema uses the same
+  lower child-hosting composition with a summary Form above it; principal
+  User/Role layouts remain separate. Source strip presses preserve source
+  selection/focus, unlike the summary composition's content-entry policy.
   Keyboard shrinking keeps a focused lower grid's data row visible so the reverse
   shortcut can grow it again; source-focused Ctrl+arrows still belong to the editor.
   Terminal shrinking keeps one SQL row and that grid minimum when both fit, even
