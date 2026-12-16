@@ -17,7 +17,6 @@ import (
 type objectDetailConfig struct {
 	summary           func(context.Context, *dbconn.ServerConn, *explorerNode) ([][]string, error)
 	folders           detailLoader
-	selectorWidth     int
 	topRatio          float64
 	sqlText           bool
 	definitionOnly    bool
@@ -28,7 +27,7 @@ type objectDetailConfig struct {
 
 var objectDetailConfigs = map[NodeType]objectDetailConfig{
 	NodeTable:           {summary: tableSummaryRows, shareTableColumns: true},
-	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail, selectorWidth: 26},
+	NodeSchema:          {summary: schemaSummaryRows, folders: schemaFoldersDetail},
 	NodeView:            {summary: viewDefinitionRows, folders: moduleDetailsFolders, sqlText: true, topRatio: 0.5, tabs: []string{"Columns", "Used by"}},
 	NodeStoredProcedure: {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
 	NodeFunction:        {summary: moduleDefinitionRows, folders: moduleDetailsFolders, sqlText: true, hideEmptyUsedBy: true, topRatio: 0.5, tabs: []string{"Used by"}},
@@ -45,9 +44,6 @@ func objectDetailConfigFor(typ NodeType) (objectDetailConfig, bool) {
 	}
 	if config.folders == nil {
 		config.folders = fetchChildObjectsDetail
-	}
-	if config.selectorWidth <= 0 {
-		config.selectorWidth = 14
 	}
 	if config.topRatio <= 0 || config.topRatio >= 1 {
 		config.topRatio = 0.4
@@ -234,6 +230,7 @@ type objectDetailPane struct {
 	node              *explorerNode
 	key               nodeKey
 	folders           map[nodeKey]*explorerNode
+	tabFolders        []nodeData
 	split             *layout.Splitter
 	preferredRatio    float64
 	layoutRatio       float64
@@ -243,7 +240,6 @@ type objectDetailPane struct {
 	summaryFocused    bool
 	childFocused      bool
 	definitionFocused bool
-	selectorHidden    bool
 	usedByHidden      bool
 	definition        *editor.Editor
 	definitionSource  string
@@ -302,15 +298,14 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 	}
 	db.objectPane = &objectDetailPane{
 		app: app, owner: db, child: child, node: node, key: node.data.key(),
-		config:         config,
-		selectorHidden: config.sqlText && len(config.tabs) > 0,
-		usedByHidden:   config.hideEmptyUsedBy,
-		folders:        folders,
-		split:          layout.NewStackSplitter("─── Details ─── " + layout.ResizeHint),
-		properties:     basicDetailRows(node),
+		config:       config,
+		usedByHidden: config.hideEmptyUsedBy,
+		folders:      folders,
+		split:        layout.NewStackSplitter("─── Properties ─── " + layout.ResizeHint),
+		properties:   basicDetailRows(node),
 	}
 	p := db.objectPane
-	if p.sourceTabs() {
+	if !config.definitionOnly {
 		pages := make([]controls.TabPage, len(config.tabs))
 		for i, label := range config.tabs {
 			pages[i].Label = label
@@ -319,12 +314,14 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		p.tabs.SharedContent = child
 		p.tabs.Layout = controls.TabGroupLayout{MinWidth: 4, MinContentRows: 4}
 		p.tabs.Navigation = controls.TabNavigation{Paging: true, ConsumeBoundary: true}
-		// The source editor and lower content retain their existing two-stop ring.
-		p.tabs.OnFocus = func() { p.tabs.FocusContent(true) }
+		p.tabs.ContentFocusOnly = true
+		if !config.sqlText {
+			p.tabs.OnFocus = func() {
+				p.childFocused, p.summaryFocused = true, false
+				p.focus()
+			}
+		}
 		child.hostedTabs = p.tabs
-	}
-	if db.objectPane.sourceTabs() {
-		db.objectPane.split.SetLabel("─── Properties ─── " + layout.ResizeHint)
 	}
 	if config.hideEmptyUsedBy {
 		child.onRowsChanged = db.objectPane.usedByRowsChanged
@@ -365,35 +362,7 @@ func (p *objectDetailPane) layout(body core.Rect) {
 		p.focus()
 		return
 	}
-	if p.tabs != nil {
-		p.layoutDetailTabs(body)
-		return
-	}
-	p.split.SetBounds(body.X, body.Y, body.W, body.H)
-	top, bottom := p.split.FirstRect(), p.split.SecondRect()
-	leftW := min(p.config.selectorWidth, max(top.W/3, 0))
-	if p.key.Type == NodeSchema {
-		leftW = min(p.config.selectorWidth, max(top.W/2, 0))
-	}
-	// The selector's right edge is the │ draw puts before the properties
-	// (propsRect.X-1), which stands in for a frame there: no column bar or │
-	// scrollbar track beside it. Its last column's bar is dropped too
-	// (DetailBrowser.Draw), since a narrow column puts it short of the edge.
-	p.owner.grid.SetFrameEdges(true, true)
-	p.owner.grid.SetFrameBottom(true) // the child pane's splitter bar is below
-	p.owner.grid.SetBounds(top.X, top.Y, leftW, top.H)
-	p.propsRect = core.Rect{X: top.X + leftW + 1, Y: top.Y, W: max(top.W-leftW-1, 0), H: top.H}
-	if p.selectorHidden {
-		p.owner.grid.SetBounds(top.X, top.Y, 0, top.H)
-		p.propsRect = top
-	}
-	if p.definition != nil {
-		p.definition.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
-	} else if p.summary != nil {
-		p.summary.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
-	}
-	p.child.SetBounds(bottom.X, bottom.Y, bottom.W, bottom.H)
-	p.focus()
+	p.layoutDetailTabs(body)
 }
 
 // focusTabEntry lands focus on the pane's first visible stop (Tab from
@@ -431,10 +400,7 @@ func (db *DetailBrowser) focusTabEntry(reverse bool) {
 // tabStops lists the zones Tab visits, in order, skipping any the current
 // size leaves undrawn.
 func (p *objectDetailPane) tabStops() []objectDetailZone {
-	stops := make([]objectDetailZone, 0, 3)
-	if p.selectorVisible() {
-		stops = append(stops, objectSelector)
-	}
+	stops := make([]objectDetailZone, 0, 2)
 	if p.definitionVisible() {
 		stops = append(stops, objectDefinition)
 	}
@@ -448,9 +414,6 @@ func (p *objectDetailPane) tabStops() []objectDetailZone {
 }
 
 func (p *objectDetailPane) focus() {
-	if p.selectorParentOnly() && !p.owner.grid.OverlayActive() {
-		p.owner.focusParentKeepingCursor()
-	}
 	switch {
 	case p.childFocused && p.childVisible():
 		p.definitionFocused, p.summaryFocused = false, false
@@ -460,15 +423,12 @@ func (p *objectDetailPane) focus() {
 		p.childFocused, p.definitionFocused = false, false
 	default:
 		p.childFocused, p.definitionFocused, p.summaryFocused = false, false, false
-		if !p.selectorVisible() {
-			p.definitionFocused = p.definitionVisible()
-			p.summaryFocused = !p.definitionFocused && p.summaryVisible()
-			p.childFocused = !p.definitionFocused && !p.summaryFocused && p.childVisible()
-		}
+		p.definitionFocused = p.definitionVisible()
+		p.summaryFocused = !p.definitionFocused && p.summaryVisible()
+		p.childFocused = !p.definitionFocused && !p.summaryFocused && p.childVisible()
 	}
-	p.owner.grid.Focus(p.owner.active && p.selectorVisible() && !p.childFocused && !p.definitionFocused && !p.summaryFocused)
+	p.owner.grid.Focus(false)
 	if p.tabs != nil {
-		p.tabs.FocusContent(true)
 		p.tabs.Focus(p.owner.active && p.childFocused)
 	} else {
 		p.child.SetActive(p.owner.active && p.childFocused)
@@ -480,19 +440,6 @@ func (p *objectDetailPane) focus() {
 		p.summary.Focus(p.owner.active && p.summaryFocused)
 	}
 	p.split.Focus(p.owner.active)
-}
-
-func (p *objectDetailPane) selectorVisible() bool {
-	if p.sourceTabs() {
-		return false
-	}
-	r := p.owner.grid.Bounds()
-	return !p.definitionOnly() && !p.selectorHidden && r.W > 0 && (r.H > 3 || p.selectorParentOnly())
-}
-
-func (p *objectDetailPane) selectorParentOnly() bool {
-	r := p.owner.grid.Bounds()
-	return r.H == 3 && p.owner.grid.ParentRowAt(r.X, r.Y+1)
 }
 
 func (p *objectDetailPane) definitionVisible() bool {
@@ -555,21 +502,11 @@ func (p *objectDetailPane) selectFolder() {
 		db.rowObjsNode != db.currentNode {
 		return
 	}
-	row := -1
-	var data nodeData
-	var ok bool
-	if p.tabs != nil {
-		row = p.tabs.ActiveIndex()
-		if row >= 0 && row < len(db.rowObjs) {
-			data, ok = db.rowObjs[row], true
-		}
-	} else {
-		row = db.grid.SelectedRow()
-		data, ok = db.rowObject(row)
-	}
-	if !ok {
+	row := p.tabs.ActiveIndex()
+	if row < 0 || row >= len(db.rowObjs) {
 		return
 	}
+	data := db.rowObjs[row]
 	key := data.key()
 	if p.child.currentNode != nil && p.child.currentNode.data.key() == key {
 		return
@@ -579,22 +516,12 @@ func (p *objectDetailPane) selectFolder() {
 	}
 	node := p.folders[key]
 	if node == nil {
-		var label []string
-		if p.tabs != nil {
-			label = db.base.rows[row]
-		} else {
-			label = db.grid.Row(row)
-		}
+		label := db.base.rows[row]
 		node = &explorerNode{label: label[0], Parent: db.currentNode, data: data}
 		p.folders[key] = node
 	}
-	if !p.sourceTabs() {
-		p.split.SetLabel("─── " + node.label + " ─── " + layout.ResizeHint)
-	}
 	p.child.ShowNodeDetails(p.app, node)
-	if p.tabs != nil {
-		p.layout(p.owner.bodyRect())
-	}
+	p.layout(p.owner.bodyRect())
 }
 
 func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
@@ -624,65 +551,21 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			clip := core.NewClipScreen(s)
 			clip.SetClip(p.propsRect)
 			p.definition.Draw(clip)
-			if !p.selectorHidden && !p.definitionOnly() {
-				for y := 0; y < p.propsRect.H; y++ {
-					p.drawDivider(s, p.propsRect.X-1, p.propsRect.Y+y)
-				}
-			}
 		}
-		if !p.definitionOnly() {
-			if p.tabs != nil {
-				p.tabs.DrawContent(s)
-			} else {
-				p.child.DrawContent(s)
-			}
-		}
-		return
-	}
-	r := p.propsRect
-	if r.W > 0 && r.H > 0 {
+	} else if r := p.propsRect; r.W > 0 && r.H > 0 {
 		clip := core.NewClipScreen(s)
 		clip.SetClip(r)
 		p.summary.Draw(clip)
-		if !p.selectorHidden {
-			for y := 0; y < r.H; y++ {
-				p.drawDivider(s, r.X-1, r.Y+y)
-			}
-		}
 	}
-	p.child.DrawContent(s)
-}
-
-// drawDivider draws one cell of the │ between the selector and the
-// properties: ┤ where a line the selector drew runs into it (its header
-// separator), so the line meets the divider as it meets the panel frame. A
-// hidden selector leaves nothing to join; the cell is then the frame's edge.
-func (p *objectDetailPane) drawDivider(s tcell.Screen, x, y int) {
-	divider := "│"
-	if !p.selectorHidden {
-		switch left, _, _ := s.Get(x-1, y); left {
-		case "─", "┼", "├", "┬", "┴", "┌", "└":
-			divider = "┤"
-		}
+	if !p.definitionOnly() {
+		p.tabs.DrawContent(s)
 	}
-	core.DrawTextClipped(s, x, y, 1, theme.StyleGridRow(), divider)
 }
 
 func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
-	p.owner.grid.ResetParentClickPair()
 	p.child.grid.ResetParentClickPair()
-	if p.child.OverlayActive() {
-		if p.tabs != nil {
-			return p.tabs.HandleKey(ev)
-		}
-		return p.child.HandleKey(ev)
-	}
-	if p.owner.grid.OverlayActive() {
-		handled := p.owner.grid.HandleKey(ev)
-		if p.owner.objectPane == p {
-			p.focus()
-		}
-		return handled
+	if p.tabs != nil && p.tabs.OverlayActive() {
+		return p.tabs.HandleKey(ev)
 	}
 	p.focus()
 	if ev.Key() == tcell.KeyF5 && p.owner.OnRefresh != nil {
@@ -690,7 +573,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	if p.tabs != nil && p.detailTabsRect().H > 0 &&
-		p.tabs.Navigation.HandleKey(ev, p.tabs.ActiveIndex(), len(p.tabs.Labels), false, p.tabs.SetActiveIndex) {
+		p.tabs.HandleNavigation(ev) {
 		return true
 	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
@@ -736,7 +619,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 	}
 	ratio := p.split.Ratio()
 	if !p.definitionFocused && p.split.HandleKey(ev) {
-		if p.tabs != nil && p.childFocused {
+		if p.childFocused {
 			if p.tabs.Layout.Split(p.split.SecondRect()).Content.H <= 3 {
 				p.split.SetRatio(ratio)
 			}
@@ -748,10 +631,7 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		if !p.childVisible() {
 			return false
 		}
-		if p.tabs != nil {
-			return p.tabs.HandleKey(ev)
-		}
-		return p.child.HandleKey(ev)
+		return p.tabs.HandleKey(ev)
 	}
 	if p.definitionFocused {
 		return p.definition.HandleKey(ev)
@@ -759,20 +639,13 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 	if p.summaryFocused {
 		return p.summary.HandleKey(ev)
 	}
-	if !p.selectorVisible() {
-		return false
-	}
-	if p.selectorParentOnly() && (ev.Key() != tcell.KeyEnter || ev.Modifiers() != 0) {
-		return false
-	}
-	return p.owner.handleGridKey(ev)
+	return false
 }
 
 type objectDetailZone int
 
 const (
-	objectSelector objectDetailZone = iota
-	objectChild
+	objectChild objectDetailZone = iota
 	objectSplitter
 	objectActed
 	objectDefinition
@@ -781,13 +654,8 @@ const (
 
 func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZone) bool {
 	switch zone {
-	case objectSelector:
-		return p.owner.grid.HandleMouse(ev)
 	case objectChild:
-		if p.tabs != nil {
-			return p.tabs.HandleMouseWithFresh(ev, false)
-		}
-		return p.child.HandleMouse(ev)
+		return p.tabs.HandleMouseWithFresh(ev, false)
 	case objectSplitter:
 		p.split.HandleMouse(ev)
 		p.layout(p.owner.bodyRect())
@@ -802,11 +670,8 @@ func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZon
 func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		p.gesture.Release()
-		p.owner.grid.HandleMouse(ev)
 		if p.tabs != nil {
 			p.tabs.HandleMouseWithFresh(ev, false)
-		} else {
-			p.child.HandleMouse(ev)
 		}
 		p.split.HandleMouse(ev)
 		if p.definition != nil {
@@ -821,18 +686,8 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		}
 		return true
 	}
-	if p.child.OverlayActive() {
-		if p.tabs != nil {
-			return p.tabs.HandleMouseWithFresh(ev, true)
-		}
-		return p.child.HandleMouse(ev)
-	}
-	if p.owner.grid.OverlayActive() {
-		handled := p.owner.grid.HandleMouse(ev)
-		if p.owner.objectPane == p {
-			p.focus()
-		}
-		return handled
+	if p.tabs != nil && p.tabs.OverlayActive() {
+		return p.tabs.HandleMouseWithFresh(ev, true)
 	}
 	if zone, held := p.gesture.Owner(); held {
 		if p.gesture.Cancelled() {
@@ -845,9 +700,6 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	}
 	x, y := ev.Position()
 	if ev.Buttons() == tcell.Button1 {
-		if !p.owner.grid.Bounds().Contains(x, y) {
-			p.owner.grid.ResetParentClickPair()
-		}
 		if !p.child.grid.Bounds().Contains(x, y) {
 			p.child.grid.ResetParentClickPair()
 		}
@@ -878,13 +730,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		p.summary.HandleMouse(ev)
 		return true
 	}
-	zone := objectSelector
-	switch {
-	case p.split.SecondRect().Contains(x, y):
-		zone = objectChild
-	case p.split.FirstRect().Contains(x, y):
-		zone = objectSelector
-	default:
+	if p.definitionOnly() || !p.split.SecondRect().Contains(x, y) {
 		if !p.split.HandleMouse(ev) {
 			if ev.Buttons() == tcell.Button1 && p.owner.rect.Contains(x, y) {
 				p.gesture.Arm(ev, objectActed)
@@ -897,18 +743,15 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-		if p.tabs == nil || !p.tabs.Rects().Tabs.Contains(x, y) {
+		if !p.tabs.Rects().Tabs.Contains(x, y) {
 			p.definitionFocused = false
 			p.summaryFocused = false
-			p.childFocused = zone == objectChild
+			p.childFocused = true
 			p.focus()
 		}
 	}
 	if ev.Buttons() == tcell.Button1 {
-		p.gesture.Arm(ev, zone)
+		p.gesture.Arm(ev, objectChild)
 	}
-	if zone == objectChild && p.tabs != nil {
-		return p.tabs.HandleMouseWithFresh(ev, true)
-	}
-	return p.routeMouse(ev, zone)
+	return p.tabs.HandleMouseWithFresh(ev, true)
 }

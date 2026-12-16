@@ -144,12 +144,18 @@ func TestSchemaDetailsReusesPaneAndListsOnlyItsObjects(t *testing.T) {
 				if name == "Views" {
 					browser.SetActive(true)
 					browser.Draw(core.NewBuffer(100, 35))
-					r := browser.grid.Bounds()
-					browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.Button1, 0))
-					browser.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.ButtonNone, 0))
+					r := pane.tabs.Rects().Tabs
+					x := r.X
+					for x < r.Right() && pane.tabs.BarView().TabAt(x, r.Y) != i {
+						x++
+					}
+					if x == r.Right() {
+						t.Fatal("Views tab has no visible native mouse target")
+					}
+					browser.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
+					browser.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.ButtonNone, 0))
 				} else {
-					browser.grid.SetSelectedRow(i)
-					pane.selectFolder()
+					selectTablePaneFolder(browser, i)
 				}
 				drainUntil(t, a, pane.child.run.Idle, name)
 				var names []string
@@ -212,8 +218,7 @@ func TestSchemaDetailsRefreshesSelectedCategory(t *testing.T) {
 	if browser.objectPane == nil {
 		t.Fatal("schema has no object detail pane")
 	}
-	browser.grid.SetSelectedRow(4)
-	browser.objectPane.selectFolder()
+	selectTablePaneFolder(browser, 4)
 	child := browser.objectPane.child
 	drainUntil(t, a, child.run.Idle, "schema permissions")
 	before := len(inst.Reads("dp.class_desc = 'SCHEMA'"))
@@ -222,7 +227,7 @@ func TestSchemaDetailsRefreshesSelectedCategory(t *testing.T) {
 	}
 	browser.RefreshCurrent(a)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "schema refresh")
-	if browser.grid.SelectedRow() != 4 || len(inst.Reads("dp.class_desc = 'SCHEMA'")) != before+1 {
+	if browser.objectPane.tabs.ActiveIndex() != 4 || len(inst.Reads("dp.class_desc = 'SCHEMA'")) != before+1 {
 		t.Fatal("refresh did not retain and reload the selected schema category")
 	}
 }
@@ -247,9 +252,8 @@ func TestSchemaDetailsPermissionFailureKeepsProperties(t *testing.T) {
 	if browser.objectPane == nil {
 		t.Fatal("schema has no object detail pane")
 	}
-	browser.grid.SetSelectedRow(4)
 	pane := browser.objectPane
-	pane.selectFolder()
+	selectTablePaneFolder(browser, 4)
 	drainUntil(t, a, pane.child.run.Idle, "denied schema permissions")
 	result := pane.child.cache[pane.child.currentNode]
 	var actual mssql.Error
@@ -291,8 +295,7 @@ func TestSchemaDetailsPermissionRefreshKeepsLogicalRow(t *testing.T) {
 						return browser.run.Idle() && browser.objectPane.child.run.Idle()
 					}, "schema details")
 					pane := browser.objectPane
-					browser.grid.SetSelectedRow(4)
-					pane.selectFolder()
+					selectTablePaneFolder(browser, 4)
 					child := pane.child
 					drainUntil(t, a, child.run.Idle, "schema permissions")
 					if sorted {
@@ -456,7 +459,7 @@ func TestSchemaDetailsPrincipalWritesInvalidateOwnerAndPermissions(t *testing.T)
 	}
 }
 
-func TestSchemaDetailsSelectorShowsFullValues(t *testing.T) {
+func TestSchemaDetailsTabsKeepPropertiesFullWidth(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
 	for _, palette := range []theme.Palette{theme.Default, theme.MCRetro} {
@@ -472,20 +475,23 @@ func TestSchemaDetailsSelectorShowsFullValues(t *testing.T) {
 		browser.ShowNodeDetails(a, node)
 		drainUntil(t, a, func() bool {
 			return browser.run.Idle() && browser.objectPane.child.run.Idle()
-		}, "schema selector layout")
+		}, "schema tab layout")
 		for _, width := range []int{52, 64, 100} {
 			browser.SetBounds(0, 0, width, 35)
 			screen := core.NewBuffer(width, 35)
-			browser.Draw(screen)
-			var top strings.Builder
-			r := browser.grid.Bounds()
-			for y := r.Y; y < r.Bottom(); y++ {
-				top.WriteString(screen.Row(y))
-				top.WriteByte('\n')
-			}
-			if !strings.Contains(top.String(), "Value") || strings.Count(top.String(), "Folder") != 5 ||
-				!strings.Contains(top.String(), "Permissions") || !strings.Contains(top.String(), "schema_owner") {
-				t.Fatalf("schema selector clipped at width %d:\n%s", width, top.String())
+			p := browser.objectPane
+			for i, label := range p.tabs.Labels {
+				selectTablePaneFolder(browser, i)
+				drainUntil(t, a, p.child.run.Idle, label)
+				browser.Draw(screen)
+				var top strings.Builder
+				for y := p.propsRect.Y; y < p.propsRect.Bottom(); y++ {
+					top.WriteString(screen.Row(y))
+				}
+				if p.propsRect.W != browser.bodyRect().W || !strings.Contains(top.String(), "schema_owner") ||
+					!strings.Contains(screen.Row(p.tabs.Rects().Tabs.Y), label) {
+					t.Fatalf("schema Properties/tab clipped at width %d:\n%s", width, strings.Join(screen.Rows(), "\n"))
+				}
 			}
 		}
 	}
@@ -511,8 +517,7 @@ func TestSchemaDetailsFolderReloadRefreshesVisibleCategoryOnce(t *testing.T) {
 	drainUntil(t, a, func() bool {
 		return browser.run.Idle() && browser.objectPane.child.run.Idle()
 	}, "schema details")
-	browser.grid.SetSelectedRow(1)
-	browser.objectPane.selectFolder()
+	selectTablePaneFolder(browser, 1)
 	child := browser.objectPane.child
 	drainUntil(t, a, child.run.Idle, "schema views")
 	before := len(inst.Reads("FROM   sys.views o"))
@@ -522,7 +527,7 @@ func TestSchemaDetailsFolderReloadRefreshesVisibleCategoryOnce(t *testing.T) {
 	a.explorer.Reload(folder)
 	drainUntil(t, a, func() bool { return browser.run.Idle() && child.run.Idle() }, "folder reload")
 	if got := len(inst.Reads("FROM   sys.views o")); got != before+1 ||
-		browser.grid.SelectedRow() != 1 || child.currentNode.data.Type != NodeViews {
-		t.Fatalf("folder reload: views reads=%d; selected category=%d", got, browser.grid.SelectedRow())
+		browser.objectPane.tabs.ActiveIndex() != 1 || child.currentNode.data.Type != NodeViews {
+		t.Fatalf("folder reload: views reads=%d; selected category=%d", got, browser.objectPane.tabs.ActiveIndex())
 	}
 }

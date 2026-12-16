@@ -1122,7 +1122,7 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 				t.Fatal("module exposed a left selector")
 			}
 			if pane.child.grid.Bounds().H != 0 || pane.definition.Bounds() != browser.bodyRect() ||
-				pane.sourceTabs() && pane.detailTabsRect().H != 0 {
+				pane.detailTabsRect().H != 0 {
 				t.Fatal("module without dependencies did not retain definition-only layout")
 			}
 			reads := inst.Reads(query)

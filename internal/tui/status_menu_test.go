@@ -558,15 +558,17 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	child.showRows([]string{"Name"}, [][]string{{"ID"}}, []nodeData{column.data})
 	pane.objectPane = &objectDetailPane{
 		owner: pane, child: child, split: layout.NewStackSplitter(""),
-		summary: propsheet.NewForm(),
-		config:  objectDetailConfig{selectorWidth: 20},
+		summary: propsheet.NewForm(propsheet.Static("Name", owner.data.Name)),
+		tabs:    controls.NewTabGroupWithPages([]controls.TabPage{{Label: "Columns", Content: child}}, nil),
 	}
+	pane.objectPane.tabs.ContentFocusOnly = true
 	a.panels.SetActiveIndex(a.panels.AddPanel(pane))
 	a.focusPanels()
 	pane.SetBounds(0, 0, 80, 20)
 	for _, childFocused := range []bool{false, true} {
 		pane.objectPane.childFocused = childFocused
-		want := columns
+		pane.objectPane.summaryFocused = !childFocused
+		want := owner
 		if childFocused {
 			want = column
 		}
@@ -612,22 +614,18 @@ func TestSummaryPropertiesIgnoresNeighborMultiSelection(t *testing.T) {
 			owner := tablePaneNode(nodeData{})
 			owner.data.Type = typ
 			pane.currentNode = owner
-			pane.showRows([]string{"Name"}, [][]string{{"First"}, {"Second"}}, nil)
-			pane.prepareObjectPane(a, owner)
-			pane.objectPane.setProperties([][]string{{"Name", owner.data.Name}})
 			pane.SetBounds(0, 0, 100, 25)
 			pane.SetActive(true)
-			pane.Draw(core.NewBuffer(100, 25))
+			pane.showRows([]string{"Name"}, [][]string{{"First"}, {"Second"}}, nil)
 			pane.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
 			if pane.grid.SelectedRowCount() != 2 {
-				t.Fatal("fixture did not select both neighboring selector rows")
+				t.Fatal("fixture did not select both previous list rows")
 			}
-			if a.statusDetailsPropertyTarget(pane) != nil {
-				t.Fatal("focused grid multi-selection was not treated as ambiguous")
-			}
-			pane.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			pane.prepareObjectPane(a, owner)
+			pane.objectPane.setProperties([][]string{{"Name", owner.data.Name}})
+			pane.Draw(core.NewBuffer(100, 25))
 			if !pane.objectPane.summary.Focused() {
-				t.Fatal("Tab did not enter the summary")
+				t.Fatal("summary did not receive initial focus")
 			}
 			if a.statusDetailsPropertyTarget(pane) != owner {
 				t.Fatal("inactive selector multi-selection suppressed owner Properties")

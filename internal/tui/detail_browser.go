@@ -27,7 +27,6 @@ type DetailBrowser struct {
 	objectPane    *objectDetailPane
 	principalPane *principalDetailPane
 	hostedTabs    *controls.TabGroup
-	settingRows   bool
 	onRowsChanged func()
 
 	// OnRefresh runs on a click of the title bar's refresh button — the same
@@ -157,11 +156,6 @@ func NewDetailBrowser(title string) *DetailBrowser {
 	grid.OnSortChanged = func(order controls.GridSort) {
 		if db.currentNode != nil {
 			db.sorts[sortKeyOf(db.currentNode)] = order
-		}
-	}
-	grid.OnSelectRow = func(int) {
-		if db.objectPane != nil && !db.settingRows {
-			db.objectPane.selectFolder()
 		}
 	}
 	return db
@@ -704,9 +698,7 @@ func (db *DetailBrowser) DrawContent(s tcell.Screen) {
 	}
 	if r := db.grid.Bounds(); r.W > 0 && r.H > 0 {
 		db.grid.SetLeadingSeparator(theme.Active().ShowGridLeadingSeparator)
-		// The object pane's selector ends on the pane's own divider, so a
-		// closing bar would draw a second line beside it.
-		db.grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator && db.objectPane == nil)
+		db.grid.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
 		db.grid.Draw(s)
 	}
 	if db.objectPane != nil {
@@ -727,16 +719,14 @@ func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
 		}
 		if p.tabs != nil {
 			p.tabs.DrawOverlay(s)
-		} else if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
-			p.child.grid.DrawOverlay(s)
-		} else if !p.definitionOnly() {
-			p.child.DrawOverlay(s)
 		}
 	}
 	db.drawChartTooltip(s)
 	// After the strip: the grid's "Show Value" viewer and cell menu open over
 	// the whole panel, chart rows included.
-	db.grid.DrawOverlay(s)
+	if db.objectPane == nil {
+		db.grid.DrawOverlay(s)
+	}
 }
 
 // HandleKey closes a pinned chart readout on Escape and gives the grid first
@@ -810,7 +800,10 @@ func (db *DetailBrowser) OverlayActive() bool {
 	if db.principalPane != nil {
 		return db.principalPane.group.OverlayActive()
 	}
-	return db.grid.OverlayActive() || (db.objectPane != nil && db.objectPane.child.OverlayActive())
+	if p := db.objectPane; p != nil {
+		return p.tabs != nil && p.tabs.OverlayActive()
+	}
+	return db.grid.OverlayActive()
 }
 
 func (db *DetailBrowser) inertParentAt(x, y int) bool {
@@ -893,13 +886,13 @@ func (db *DetailBrowser) FocusedClipboardTarget() core.ClipboardTarget {
 	if db.principalPane != nil {
 		return db.principalPane.group.FocusedClipboardTarget()
 	}
-	if db.objectPane != nil && db.objectPane.child.OverlayActive() {
-		return db.objectPane.child.FocusedClipboardTarget()
-	}
-	if p := db.objectPane; p != nil && p.definition != nil && p.definition.Focused() {
-		return p.definition
-	}
-	if p := db.objectPane; p != nil && p.summaryFocused {
+	if p := db.objectPane; p != nil {
+		if p.tabs != nil && (p.childFocused || p.tabs.OverlayActive()) {
+			return p.tabs.FocusedClipboardTarget()
+		}
+		if p.definition != nil && p.definition.Focused() {
+			return p.definition
+		}
 		return nil
 	}
 	if db.grid.HasSelection() {

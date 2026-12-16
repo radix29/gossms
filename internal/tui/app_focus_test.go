@@ -268,31 +268,36 @@ func reviewSizedTableApp(t *testing.T) (*App, *explorerNode, *explorerNode, *tui
 	return a, node, tree.root, screen
 }
 
-func TestReviewParentOnlySelectorAcceptsKeyboardNavigation(t *testing.T) {
+func TestReviewCompactFolderTabsAcceptKeyboardNavigation(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	theme.SetPalette(theme.MCRetro)
 	for _, h := range []int{16, 14} {
 		t.Run(fmt.Sprint(h), func(t *testing.T) {
-			a, _, parent, screen := reviewSizedTableApp(t)
+			a, owner, _, screen := reviewSizedTableApp(t)
 			screen.SetSize(100, h)
 			a.handleEvent(tcell.NewEventResize(100, h))
 			a.draw()
-			grid := a.detailBrowser.grid
-			r := grid.Bounds()
-			if !strings.Contains(screen.Row(r.Y+1), "/..") || !grid.ParentRowAt(r.X+1, r.Y+1) {
-				t.Fatal("fixture did not render visible parent chrome")
+			browser := a.detailBrowser
+			p := browser.objectPane
+			r := p.tabs.Rects().Tabs
+			if r.H != 1 || !strings.Contains(screen.Row(r.Y), "Columns") || browser.grid.Bounds().W != 0 {
+				t.Fatal("compact Details did not render native tabs without a selector")
 			}
-			a.handleEvent(tcell.NewEventKey(tcell.KeyUp, "", 0))
-			a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-			if a.explorer.Selected() != parent {
-				t.Fatal("visible parent chrome was not accessible through the App keyboard route")
+			a.handleEvent(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			drainUntil(t, a, p.child.run.Idle, "compact Keys tab")
+			if p.child.currentNode.data.Type != NodeKeys || a.explorer.Selected() != owner || !p.summaryFocused {
+				t.Fatal("compact paging changed the owner or stole summary focus")
+			}
+			a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+			if a.focus != focusOnExplorer {
+				t.Fatal("first summary row did not return focus to Explorer")
 			}
 		})
 	}
 }
 
-func TestReviewParentOnlySelectorDoesNotExposeHiddenData(t *testing.T) {
+func TestReviewCompactSummaryDoesNotActivateHiddenSelectorData(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	theme.SetPalette(theme.MCRetro)
@@ -301,12 +306,13 @@ func TestReviewParentOnlySelectorDoesNotExposeHiddenData(t *testing.T) {
 	selectTablePaneFolder(browser, slices.IndexFunc(browser.rowObjs, func(n nodeData) bool { return n.Type == NodeKeys }))
 	child := browser.objectPane.child
 	drainUntil(t, a, func() bool { return child.run.Idle() }, "Keys")
-	row, col := browser.grid.CursorCell()
+	selected := browser.objectPane.tabs.ActiveIndex()
 	current := child.currentNode
 	screen.SetSize(100, 14)
 	a.handleEvent(tcell.NewEventResize(100, 14))
-	if browser.grid.Bounds().H != 3 || !browser.grid.Focused() || browser.grid.SelectedRowCount() != 0 {
-		t.Fatal("parent-only selector either lost focus or exposed invisible data as selected")
+	if browser.grid.Bounds().H != 0 || browser.grid.Focused() || browser.grid.SelectedRowCount() != 0 ||
+		!browser.objectPane.summary.Focused() {
+		t.Fatal("compact summary exposed a hidden selector or lost focus")
 	}
 	for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp, tcell.KeyPgDn} {
 		a.handleEvent(tcell.NewEventKey(key, "", 0))
@@ -316,13 +322,12 @@ func TestReviewParentOnlySelectorDoesNotExposeHiddenData(t *testing.T) {
 	}
 	screen.SetSize(100, 30)
 	a.handleEvent(tcell.NewEventResize(100, 30))
-	gotRow, gotCol := browser.grid.CursorCell()
-	if gotRow != row || gotCol != col || child.currentNode != current {
-		t.Fatal("parent-only resize lost the remembered data cursor or current child")
+	if browser.objectPane.tabs.ActiveIndex() != selected || child.currentNode != current {
+		t.Fatal("compact resize lost the accepted tab or current child")
 	}
 }
 
-func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
+func TestReviewCompactResizePreservesHostedChildOverlay(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	theme.SetPalette(theme.MCRetro)
@@ -331,9 +336,10 @@ func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
 			t.Run(fmt.Sprintf("resize=%v/value=%v", resize, showValue), func(t *testing.T) {
 				a, owner, _, screen := reviewSizedTableApp(t)
 				browser := a.detailBrowser
+				browser.focusTabEntry(true)
 				a.handleEvent(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
 				if !browser.OverlayActive() {
-					t.Fatal("selector cell menu did not open")
+					t.Fatal("hosted child cell menu did not open")
 				}
 				if resize {
 					screen.SetSize(100, 14)
@@ -341,7 +347,7 @@ func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
 				}
 				if showValue {
 					a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-					if browser.grid.Sort().Column != "" || !browser.OverlayActive() {
+					if browser.objectPane.child.grid.Sort().Column != "" || !browser.OverlayActive() {
 						t.Fatal("resize changed Show Value into a different menu action")
 					}
 				}
@@ -350,7 +356,7 @@ func TestReviewParentOnlyResizePreservesSelectorOverlay(t *testing.T) {
 					t.Fatal("overlay did not dismiss without navigating away")
 				}
 				if resize && browser.grid.SelectedRowCount() != 0 {
-					t.Fatal("closing the overlay exposed hidden data instead of parent chrome")
+					t.Fatal("closing the overlay exposed hidden selector data")
 				}
 			})
 		}
@@ -362,7 +368,7 @@ func TestReviewUndersizeAppBlocksHiddenInput(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			a, owner, _, screen := reviewSizedTableApp(t)
 			browser := a.detailBrowser
-			row := browser.grid.SelectedRow()
+			row := browser.objectPane.summary.FocusedRow()
 			refreshes := 0
 			browser.OnRefresh = func() { refreshes++ }
 			screen.SetSize(size[0], size[1])
@@ -370,7 +376,7 @@ func TestReviewUndersizeAppBlocksHiddenInput(t *testing.T) {
 			for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyEnter, tcell.KeyF5, tcell.KeyCtrlC, tcell.KeyCtrlV} {
 				a.handleEvent(tcell.NewEventKey(key, "", 0))
 			}
-			if browser.grid.SelectedRow() != row || browser.currentNode != owner ||
+			if browser.objectPane.summary.FocusedRow() != row || browser.currentNode != owner ||
 				a.explorer.Selected() != owner || refreshes != 0 || a.activeClipboardTarget() != nil {
 				t.Fatal("undersize App accepted offscreen navigation, refresh or clipboard input")
 			}
@@ -381,7 +387,7 @@ func TestReviewUndersizeAppBlocksHiddenInput(t *testing.T) {
 			screen.SetSize(100, 30)
 			a.handleEvent(tcell.NewEventResize(100, 30))
 			a.handleEvent(tcell.NewEventKey(tcell.KeyDown, "", 0))
-			if browser.grid.SelectedRow() == row {
+			if browser.objectPane.summary.FocusedRow() == row {
 				t.Fatal("normal navigation was not restored after growing the terminal")
 			}
 		})
@@ -500,7 +506,8 @@ func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
 		t.Run(fmt.Sprint(startedOutside), func(t *testing.T) {
 			a, owner, _, screen := reviewSizedTableApp(t)
 			browser := a.detailBrowser
-			r := browser.grid.Bounds()
+			grid := browser.objectPane.child.grid
+			r := grid.Bounds()
 			if startedOutside {
 				a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y+2, tcell.Button1, 0))
 			}
@@ -512,15 +519,15 @@ func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
 			}
 			screen.SetSize(100, 30)
 			a.handleEvent(tcell.NewEventResize(100, 30))
-			r = browser.grid.Bounds()
+			r = grid.Bounds()
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
-			if browser.grid.Sort().Column != "" {
+			if grid.Sort().Column != "" {
 				t.Fatal("held undersize press activated the newly visible header")
 			}
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
-			if browser.grid.Sort().Column != "Name" {
+			if grid.Sort().Column != "Name" {
 				t.Fatal("fresh visible header click was not restored after release")
 			}
 		})

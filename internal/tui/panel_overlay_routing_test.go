@@ -35,6 +35,7 @@ func TestPanelValuePopupComposesAfterWorkspaceFrames(t *testing.T) {
 					grid = db.grid
 					if kind == "nested-details" {
 						db.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeTable, Name: "Table"}})
+						db.objectPane.tabs.SetPages([]controls.TabPage{{Label: "Columns"}})
 						grid = db.objectPane.child.grid
 					}
 					grid.SetData([]string{"Value"}, [][]string{{"┌│└─ popup value"}})

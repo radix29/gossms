@@ -4,6 +4,7 @@ import (
 	"context"
 
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -24,8 +25,32 @@ func moduleDetailsFolders(ctx context.Context, sc *dbconn.ServerConn, node *expl
 	return []string{"Name"}, rows, nil
 }
 
-func (p *objectDetailPane) sourceTabs() bool {
-	return p.config.sqlText && len(p.config.tabs) > 0
+func (p *objectDetailPane) setFolderTabs() {
+	db := p.owner
+	pages := make([]controls.TabPage, len(db.rowObjs))
+	active := max(p.tabs.ActiveIndex(), 0)
+	var selected nodeKey
+	known := active < len(p.tabFolders)
+	if known {
+		selected = p.tabFolders[active].key()
+		active = 0
+	}
+	changed := len(pages) != len(p.tabs.Labels)
+	for i, data := range db.rowObjs {
+		if len(db.base.rows[i]) > 0 {
+			pages[i].Label = db.base.rows[i][0]
+		}
+		changed = changed || pages[i].Label != p.tabs.Labels[i]
+		if known && selected == data.key() {
+			active = i
+		}
+	}
+	p.tabFolders = db.rowObjs
+	if changed {
+		p.tabs.SetPages(pages)
+	}
+	p.tabs.SetActiveIndex(active)
+	p.layout(db.bodyRect())
 }
 
 func (p *objectDetailPane) detailTabsRect() core.Rect {
@@ -64,7 +89,11 @@ func (p *objectDetailPane) layoutDetailTabs(body core.Rect) {
 	p.layoutRatio = p.split.Ratio()
 	top := p.split.FirstRect()
 	p.propsRect = top
-	p.definition.SetBounds(top.X, top.Y, top.W, top.H)
+	if p.definition != nil {
+		p.definition.SetBounds(top.X, top.Y, top.W, top.H)
+	} else if p.summary != nil {
+		p.summary.SetBounds(top.X, top.Y, top.W, top.H)
+	}
 	bottom := p.split.SecondRect()
 	p.tabs.SetBounds(bottom.X, bottom.Y, bottom.W, bottom.H)
 	p.tabs.Navigation.Paging = p.tabs.Rects().Tabs.H > 0

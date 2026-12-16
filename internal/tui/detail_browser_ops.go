@@ -30,7 +30,7 @@ import (
 // Nil also when the objects were installed for another node than the current one:
 // detailMenuItems pairs them with currentNode's connection.
 func (db *DetailBrowser) selectedRowObjects() []nodeData {
-	if db.objectPane != nil && len(db.objectPane.config.tabs) > 0 {
+	if db.objectPane != nil {
 		return nil
 	}
 	if len(db.rowObjs) == 0 || db.rowObjsNode != db.currentNode {
