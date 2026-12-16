@@ -76,6 +76,16 @@ which owns them; the entries here say how goSSMS applies them.
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,
   regardless of engine or Explorer visibility; other pane contexts stay separate.
+- **Table/Schema summaries use Form/StaticRow.** Build the
+  small Form when accepted summary data arrives, not on Draw or resize. The
+  host owns selector/splitter placement and focus traversal; Form owns row
+  rendering, navigation and scrolling. Clip it to the summary rectangle.
+  Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
+  Form's default hover preview shows up to 300 value characters only when some
+  content is clipped, not when wrapping still leaves the whole value visible.
+  Standard wrapping, dialog styles and browsable focus replace the old custom
+  layout and Alt+Up/Down shortcut. Retire held input before
+  replacing the child; do not add shared APIs merely to preserve old cosmetics.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns

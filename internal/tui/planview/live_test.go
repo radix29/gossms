@@ -9,6 +9,7 @@ import (
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // liveScreen is a mock terminal the size of the views below, so a test can
@@ -246,6 +247,84 @@ func TestLiveDetailsReplaceTheActualFigures(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(detailLines(n, st, nil), "\n"), "Actual Rows") {
 		t.Error("without live counters the Actual figures should be back")
+	}
+}
+
+func TestLiveDetailViewerKeepsSnapshotAcrossPolls(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			p := v.Plan()
+			id := v.selectedID
+			counters := map[int]showplan.LiveCounters{
+				id: {NodeID: id, State: showplan.LiveRunning, Rows: 100, EstRows: 1000},
+			}
+			v.SetLive(p, counters)
+			v.setActiveTab(tab)
+			r, pane := v.detailsContentRect, &v.detailsPane
+			if tab == TabPlan {
+				r, pane = v.graphPropsRect, &v.graphPropsPane
+			}
+			kvs := detailKVs(v.selectedNode(), v.currentStatement(), v.liveCountersPtr(v.selectedNode()))
+			row := -1
+			for i, kv := range kvs {
+				if kv.Key == "Live Rows" {
+					row = i
+				}
+			}
+			if row < 0 {
+				t.Fatal("live details have no Live Rows property")
+			}
+			pane.ScrollTo(row, len(kvs), r.H)
+			s := tuikittest.NewScreen(120, 40)
+			v.Draw(s)
+			x, y := r.Right()-2, r.Y+row-pane.Scroll
+			valueX := r.X + 4
+			for _, kv := range kvs {
+				valueX = max(valueX, r.X+4+core.DisplayWidth(kv.Key))
+			}
+			assertDisplayed := func(want string) {
+				t.Helper()
+				for i, ch := range want {
+					if got := s.RuneAt(valueX+i, y); got != ch {
+						t.Fatalf("value cell (%d,%d) = %q, want %q", valueX+i, y, got, ch)
+					}
+				}
+			}
+			assertDisplayed("100 of 1000 (10%)")
+			if got := s.RuneAt(x, y); got != ' ' {
+				t.Fatalf("trailing value-column cell = %q, want blank", got)
+			}
+			if kv, ok := v.detailValueAt(x, y); !ok || kv.Key != "Live Rows" {
+				t.Fatalf("click target = %+v, %v; want Live Rows", kv, ok)
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+			if !v.detailViewer.OverlayActive() || v.detailViewer.Text() != "100 of 1000 (10%)" {
+				t.Fatal("click did not open the initial live value")
+			}
+			v.SelectAll()
+			counters = map[int]showplan.LiveCounters{
+				id: {NodeID: id, State: showplan.LiveRunning, Rows: 800, EstRows: 1000},
+			}
+			v.SetLive(p, counters)
+			v.Draw(s)
+			assertDisplayed("800 of 1000 (80%)")
+			v.selectNode(id)
+			v.SetActive(false)
+			v.SetBounds(0, 0, 0, 0)
+			v.DrawOverlay(s)
+			if !v.detailViewer.OverlayActive() || !strings.Contains(s.Snapshot(), "Show Value: Live Rows") {
+				t.Fatal("same-node selection, blur or zero host bounds dismissed the viewer")
+			}
+			if !v.CanCopy() || v.SelectedText() != "100 of 1000 (10%)" {
+				t.Fatalf("live update replaced the selected snapshot: %q", v.SelectedText())
+			}
+			v.SetPlan(p)
+			if v.detailViewer.OverlayActive() {
+				t.Fatal("explicit plan installation retained the old snapshot")
+			}
+		})
 	}
 }
 

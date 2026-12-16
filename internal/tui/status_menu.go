@@ -313,7 +313,7 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 		statusCommand("enter", "Enter", func() {
 			d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 		}, func() bool {
-			return live() && (d.objectPane == nil || !d.objectPane.definitionFocused)
+			return live() && (d.objectPane == nil || !d.objectPane.definitionFocused && !d.objectPane.summaryFocused)
 		}).abbreviated("Entr"),
 		statusCommand("new", "NewQuery", func() {
 			if live() {
@@ -349,7 +349,7 @@ func statusDetailsSource(d *DetailBrowser) (*DetailBrowser, int) {
 		source = p.child
 	}
 	row, _ := source.grid.SelectedCell()
-	if p := d.objectPane; p != nil && p.definitionFocused {
+	if p := d.objectPane; p != nil && (p.definitionFocused || p.summaryFocused) {
 		row = -1
 	}
 	return source, row
@@ -361,13 +361,13 @@ func (a *App) statusDetailsPropertyTarget(d *DetailBrowser) *explorerNode {
 }
 
 func (a *App) detailsPropertyTarget(d, source *DetailBrowser, row int) *explorerNode {
-	if d.principalPane != nil || d.objectPane != nil && len(d.objectPane.config.tabs) > 0 {
+	if row < 0 || d.principalPane != nil || d.objectPane != nil && len(d.objectPane.config.tabs) > 0 {
 		return d.currentNode
 	}
 	if source.grid.SelectedRowCount() > 1 {
 		return nil
 	}
-	if row < 0 || row >= len(source.base.rows) {
+	if row >= len(source.base.rows) {
 		return d.currentNode
 	}
 	if len(source.rowObjs) > 0 {
