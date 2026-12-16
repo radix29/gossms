@@ -381,6 +381,28 @@ func TestConnectDialogPreviewRightClickMenu(t *testing.T) {
 	}
 }
 
+func TestConnectDeclinedOverlayDoesNotCaptureNextFieldClick(t *testing.T) {
+	d := twoPaneConnectDialog(t, config.Connection{Server: "saved", User: "fixture"})
+	d.focusWidget(d.ddAuth)
+	d.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", 0))
+	if !d.tabs.OverlayActive() {
+		t.Fatal("fixture did not open the Authentication list")
+	}
+	click := func(x, y int) {
+		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	}
+	history := d.history.Bounds()
+	click(history.X+1, history.Y)
+	if d.tabs.OverlayActive() || d.focusedWidget() != d.history {
+		t.Fatal("clicking History did not close the list and focus History")
+	}
+	click(d.fServer.InputX()+1, d.fServer.Bounds().Y)
+	if d.focusedWidget() != d.fServer {
+		t.Fatal("a declined overlay click captured the next fresh field click")
+	}
+}
+
 func TestConnectHostedPagesKeepSharedAndButtonFocus(t *testing.T) {
 	a, d := connectDialogOnStack(t)
 	d.fServer.SetValue("hosted-server")

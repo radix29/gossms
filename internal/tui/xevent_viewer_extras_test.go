@@ -557,7 +557,6 @@ func TestXEventViewerGroupedBatchWaitsForAnOpenOverlay(t *testing.T) {
 	v := groupedViewer(t)
 	// Show Value on a group row: the grid's own popup (no event to hand off).
 	v.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
-	v.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone)) // Copy
 	v.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone)) // Show Value
 	v.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	viewerOpen := func() bool { v.grid.SelectAll(); return v.grid.SelectedText() != "" }

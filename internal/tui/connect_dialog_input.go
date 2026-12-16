@@ -63,7 +63,8 @@ func (d *ConnectDialog) HandleKey(ev *tcell.EventKey) bool {
 	// checkbox Enter, an editor Enter (a new line). What it declines is the
 	// ring's; Enter left over presses Connect.
 	dialogs.FieldRingKey(ev, focused, d.doButton, d.Hide, d.moveFocus)
-	if before != d.focusedWidget() {
+	// setFocus already refreshes when the outer scope changes.
+	if focused == d.focusedScope() && before != d.focusedWidget() {
 		if !d.onButtons() {
 			d.btnFocus = connectBtnConnect
 		}
