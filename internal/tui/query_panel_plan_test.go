@@ -28,6 +28,51 @@ func testPlanResult() *query.Result {
 	return &query.Result{PlanXML: []string{testPlanXML}}
 }
 
+func TestPlanToolbarFocusRecoversAfterResultsCollapse(t *testing.T) {
+	a, screen := newStatusTestApp(t, 150, 40)
+	q := NewQueryPanel(a, "Query")
+	t.Cleanup(q.Close)
+	a.jumpToPanel(a.panels.AddPanel(q))
+	q.setEstimatedPlan(testPlanResult(), false)
+	a.focusPanels()
+	a.layoutAll()
+	q.setResultsFocused(true)
+	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+	a.draw()
+	view := q.planView
+	_, y, visible := screen.Cursor()
+	if !visible || y != view.Bounds().Y+1 {
+		t.Fatal("fixture did not focus the PlanView toolbar")
+	}
+	for range 12 {
+		a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModCtrl))
+		if view.Bounds().H == 1 {
+			break
+		}
+	}
+	if view.Bounds().H != 1 {
+		t.Fatalf("native splitter did not leave only the view strip: %v", view.Bounds())
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+	if a.focus == focusOnExplorer {
+		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+	q.splitter.SetRatio(0.5)
+	q.layoutChildren()
+	r := view.Bounds()
+	s := core.NewBuffer(150, 40)
+	view.Draw(s)
+	var content strings.Builder
+	for row := r.Y; row < r.Bottom(); row++ {
+		content.WriteString(s.Row(row))
+		content.WriteByte('\n')
+	}
+	if !strings.Contains(content.String(), "[-]") {
+		t.Fatal("collapsed results lost keyboard navigation to the Tree view")
+	}
+}
+
 // TestSetEstimatedPlanSuccessInstallsPlan confirms a successful fetch
 // replaces any Results tabs with exactly Execution Plan + Messages, selects
 // the plan tab, and clears p.result.

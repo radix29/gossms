@@ -575,3 +575,92 @@ func TestDistributedToolbarAndNativeOverflow(t *testing.T) {
 		t.Fatal("replacement source retained toolbar overflow")
 	}
 }
+
+func TestFocusedViewStripRetainsSelectedTabStyle(t *testing.T) {
+	for _, height := range []int{1, 15} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(TabXML)
+			v.SetBounds(0, 0, 24, height)
+			v.setFocus(focusTabs)
+			s := tuikittest.NewScreen(24, 15)
+			v.Draw(s)
+			segments := v.tabBar().Segments()
+			if len(segments) < 3 || v.activeTab != TabXML {
+				t.Fatal("fixture did not retain the selected XML tab")
+			}
+			_, inactive, _ := s.Get(segments[0][0].X+1, v.tabRect.Y)
+			_, selected, _ := s.Get(segments[2][0].X+1, v.tabRect.Y)
+			if inactive == selected {
+				t.Fatal("focused strip rendered inactive Plan as selected XML")
+			}
+		})
+	}
+}
+
+func TestToolbarHiddenCommandFocusMovesToOverflow(t *testing.T) {
+	for _, width := range []int{20, 24, 30} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.currentStatement().Root.Warnings = []string{"warning"}
+			v.OnExpand = func() {}
+			v.setFocus(focusCommands)
+			v.HandleKey(namedKey(tcell.KeyRight))
+			v.HandleKey(namedKey(tcell.KeyRight))
+			if i, ok := v.commandTools().FocusedCell(); !ok || i != 2 {
+				t.Fatal("fixture did not focus the warning command")
+			}
+			v.SetBounds(0, 0, width, 24)
+			s := tuikittest.NewScreen(width, 24)
+			v.Draw(s)
+			row := v.commandTools()
+			x, y, visible := s.Cursor()
+			if !visible || row.More.Rect.W == 0 || !row.More.Rect.Contains(x, y) {
+				t.Fatal("hidden command focus did not move to visible overflow")
+			}
+			shown := v.propertiesShown
+			v.HandleKey(namedKey(tcell.KeyEnter))
+			if !v.menu.OverlayActive() || v.propertiesShown != shown {
+				t.Fatal("Enter did not activate overflow at the visible cursor")
+			}
+		})
+	}
+}
+
+func TestRightClickRemainsRetiredAcrossPlanTransitions(t *testing.T) {
+	for _, transition := range []string{"resize", "replacement", "hide"} {
+		t.Run(transition, func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.OnCopyRequest = func(string) {}
+			press := func(button tcell.ButtonMask) {
+				r := v.treePaneRect
+				v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, button, 0))
+			}
+			press(tcell.Button2)
+			if !v.menu.OverlayActive() {
+				t.Fatal("fixture did not open the operator menu")
+			}
+			switch transition {
+			case "resize":
+				v.SetBounds(0, 0, 119, 40)
+			case "replacement":
+				v.SetPlan(loadTestPlan(t))
+			case "hide":
+				v.SetActive(false)
+				v.SetActive(true)
+			}
+			if v.menu.OverlayActive() {
+				t.Fatal("transition retained the old menu")
+			}
+			press(tcell.Button2)
+			if v.menu.OverlayActive() {
+				t.Fatal("retired right press reopened the menu")
+			}
+			press(tcell.ButtonNone)
+			press(tcell.Button2)
+			if !v.menu.OverlayActive() {
+				t.Fatal("fresh right press did not open the menu after release")
+			}
+		})
+	}
+}
