@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/radix29/tuikit/controls/editor"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -71,6 +72,7 @@ func TestEveryDialogWithATextFieldOwnsAFieldGesture(t *testing.T) {
 	a := newAppWithEveryDialog()
 
 	field, gesture := gestureFieldType(), reflect.TypeFor[dialogs.FieldGesture]()
+	routerGesture := reflect.TypeFor[core.Gesture[focusable]]()
 	checked, withField := 0, 0
 	for _, d := range a.modals.Registered() {
 		name := reflect.TypeOf(d).String()
@@ -83,8 +85,8 @@ func TestEveryDialogWithATextFieldOwnsAFieldGesture(t *testing.T) {
 			t.Logf("%s exempt: %s", name, why)
 			continue
 		}
-		if !reaches(reflect.ValueOf(d), gesture, map[uintptr]bool{}) {
-			t.Errorf("%s owns a *widgets.InputField but no dialogs.FieldGesture — a "+
+		if !reaches(reflect.ValueOf(d), gesture, map[uintptr]bool{}) && !reaches(reflect.ValueOf(d), routerGesture, map[uintptr]bool{}) {
+			t.Errorf("%s owns a *widgets.InputField but no FieldGesture or scope Gesture — a "+
 				"text-selection drag out of the field will freeze at its rect, and one "+
 				"reaching the button row will press the button under the pointer", name)
 		}

@@ -522,15 +522,16 @@ which owns them; the entries here say how goSSMS applies them.
   the dialog first, confirming when it is `Dirty()`. Resource Governor's New
   classifier... shipped leaving it open with "create it, then F5 here" —
   impossible (`rgNewClassifier`).
-- **A tabbed dialog rebuilds its focus ring per tab** rather than skipping
-  hidden controls in draw — hidden controls left in the ring take invisible
-  keystrokes. Connect's `rebuildFocusable` does this per tab and per
-  one/two-pane layout, carrying focus over when the widget is in both rings.
-  `TestConnectDialogTabRingHoldsOnlyTheVisibleTab`.
+- **A tabbed dialog hosts actual children in `TabGroup`.** Connect supplies a
+  retained `propsheet.Form` of borrowed native fields and its preview editor.
+  The group owns page focus, geometry, overlays and capture; Form owns field
+  navigation and scrolling. Connect's outer ring contains History when visible,
+  the group, the shared Custom Properties editor and the button row. Shared
+  focus survives tab changes; hidden pages expose no clipboard target.
 - **A dialog sized from the terminal re-decides its layout in `Show` and
   `Relayout`**, not only the constructor — `ModalDialog.Relayout` recentres at
   the last requested size, so override it to recompute and `SetSize`.
-  Hit-testing uses the same `layoutFields` as drawing, once per frame.
+  Hit-testing reads the geometry established before drawing, not a second layout.
 
 ## Panels, toolbars and grid hosts
 

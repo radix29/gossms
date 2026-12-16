@@ -240,6 +240,24 @@ func TestConnectTabReachesTheButtonRow(t *testing.T) {
 	}
 }
 
+func TestConnectInnerFormNavigationRestoresDefaultButton(t *testing.T) {
+	d := twoPaneConnectDialog(t, config.Connection{Server: "saved", User: "fixture"})
+	d.setFocus(len(d.focusable))
+	for range connectButtonCount {
+		d.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
+	}
+	if d.btnFocus != connectBtnDelete {
+		t.Fatal("fixture did not select Delete on the button row")
+	}
+	x, y := d.fServer.InputX()+1, d.fServer.Bounds().Y
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	d.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if d.focusedWidget() != d.ddAuth || d.btnFocus != connectBtnConnect {
+		t.Fatal("inner field navigation retained a destructive default button")
+	}
+}
+
 // Left/Right step over a gated button, so the highlight never rests on one
 // Enter would refuse.
 func TestConnectButtonRowSkipsGatedButtons(t *testing.T) {

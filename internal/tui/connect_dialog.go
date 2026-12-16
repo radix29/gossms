@@ -13,6 +13,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -37,11 +38,8 @@ const (
 	connectDialogTitle  = "Connect to Server"
 )
 
-// connectTab is which of the right pane's two tabs is showing.
-type connectTab int
-
 const (
-	connectTabProperties connectTab = iota
+	connectTabProperties = iota
 	connectTabString
 )
 
@@ -110,6 +108,8 @@ type ConnectDialog struct {
 	// Focusable so text can be copied, but rebuilt on every blur (setFocus), so
 	// manual edits do not survive.
 	fConnStrPreview *editor.Editor
+	properties      *propsheet.Form
+	tabs            *controls.TabGroup
 
 	// history is the saved-connection picker; historyConns the connections
 	// behind its rows, most recent first (config.Config.MatchByServer("")).
@@ -123,14 +123,11 @@ type ConnectDialog struct {
 	rightX           int
 	paneRuleX        int
 	historyHeaderY   int
-	tabRect          core.Rect
 	extraPropsLabelY int
-	connStrLabelY    int
+	layoutRect       core.Rect
 
-	tab connectTab
 	// focusIdx == len(focusable) is the button row, the stop after the last
-	// field (dialogs.RingStep, ButtonRowKey); every field is blurred while it
-	// holds focus.
+	// outer scope. Form owns focus among the properties fields.
 	focusIdx  int
 	focusable []focusable
 	btnFocus  int // an index into the button row; see connectBtnDelete
@@ -162,9 +159,7 @@ type ConnectDialog struct {
 	forPeer  bool
 	peerThen func()
 
-	// drag is the text-selection gesture a field click starts; see
-	// dialogs.FieldGesture for call ordering.
-	drag dialogs.FieldGesture
+	gesture core.Gesture[focusable]
 }
 
 // NewConnectDialog creates the connection dialog.
@@ -202,6 +197,31 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d.fConnStrPreview.SetWrapMode(true)
 	d.fConnStrPreview.OnRightClick = d.showConnStrMenu
 
+	fields := []propsheet.Field{
+		d.fServer, d.ddAuth, d.fUser, d.fPassword, d.cbRemember,
+		d.fTenantID, d.fClientID, d.fDatabase, d.ddEncrypt, d.cbTrust, d.fHostCert,
+	}
+	d.properties = propsheet.NewForm()
+	for _, field := range fields {
+		d.properties.Add(propsheet.NewFieldRow(field))
+	}
+	d.tabs = controls.NewTabGroupWithPages([]controls.TabPage{
+		{Label: connectTabLabels[0], Content: d.properties},
+		{Label: connectTabLabels[1], Text: "Connection String:", Content: d.fConnStrPreview},
+	}, func(int) { d.refreshConnStrPreview() })
+	d.tabs.Layout = controls.TabGroupLayout{CaptionRows: 1}
+	d.tabs.Separator = true
+	d.tabs.ContentFocusOnly = true
+	d.tabs.Navigation = controls.TabNavigation{Paging: true, ConsumeBoundary: true}
+
+	d.ddAuth.OnChange = func(int) {
+		d.applyAuthFields()
+		d.refreshConnStrPreview()
+	}
+	d.ddEncrypt.OnChange = func(int) { d.refreshConnStrPreview() }
+	d.cbRemember.OnChange = func(bool) { d.refreshConnStrPreview() }
+	d.cbTrust.OnChange = func(bool) { d.refreshConnStrPreview() }
+
 	d.history = controls.NewListBox()
 	d.history.OnSelect = func(i int) { d.applyHistory(i) }
 	d.history.OnActivate = func(i int) {
@@ -211,7 +231,6 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	}
 
 	d.applySize()
-	d.rebuildFocusable()
 	d.applyAuthFields()
 	return d
 }
@@ -227,31 +246,23 @@ func (d *ConnectDialog) applySize() {
 		}
 	}
 	d.SetSize(w, connectDialogHeight)
+	d.layoutFields()
 }
 
 // Relayout re-fits the dialog to a resized terminal, re-deciding the pane mode
 // first: ModalDialog.Relayout only recentres at the size last requested.
 func (d *ConnectDialog) Relayout() { d.applySize() }
 
-// rebuildFocusable rebuilds the focus ring for the current pane mode and
-// tab; a hidden tab's controls must not be reachable by Tab (the Custom
-// Properties editor is in both rings). Focus stays on the same widget if it
-// survives, else the first entry, and on the button row if it was there.
+// rebuildFocusable maintains only the outer stops; TabGroup and Form own the
+// active page and its fields. A disappearing History stop cannot retain focus.
 func (d *ConnectDialog) rebuildFocusable() {
 	onButtons := d.focusable != nil && d.onButtons()
-	prev := d.focusedWidget()
+	prev := d.focusedScope()
 	var list []focusable
 	if d.twoPane {
 		list = append(list, d.history)
 	}
-	if d.tab == connectTabString {
-		list = append(list, d.fConnStrPreview, d.fExtraProps)
-	} else {
-		list = append(list,
-			d.fServer, d.ddAuth, d.fUser, d.fPassword, d.cbRemember,
-			d.fTenantID, d.fClientID, d.fDatabase, d.ddEncrypt, d.cbTrust,
-			d.fHostCert, d.fExtraProps)
-	}
+	list = append(list, d.tabs, d.fExtraProps)
 	d.focusable = list
 	if onButtons {
 		// A resize switching the pane mode is no reason to leave the buttons.
@@ -264,25 +275,43 @@ func (d *ConnectDialog) rebuildFocusable() {
 // onButtons reports whether the button row has focus.
 func (d *ConnectDialog) onButtons() bool { return d.focusIdx == len(d.focusable) }
 
-// focusedWidget is the ring entry that has focus, or nil on the button row and
-// before the first rebuild.
-func (d *ConnectDialog) focusedWidget() focusable {
+func (d *ConnectDialog) focusedScope() focusable {
 	if d.focusIdx < 0 || d.focusIdx >= len(d.focusable) {
 		return nil
 	}
 	return d.focusable[d.focusIdx]
 }
 
-// setTab switches the right pane and rebuilds the focus ring for it.
-func (d *ConnectDialog) setTab(t connectTab) {
-	if d.tab == t {
-		return
+// focusedWidget resolves inner form focus without keeping a second field index.
+func (d *ConnectDialog) focusedWidget() focusable {
+	w := d.focusedScope()
+	if w == d.tabs {
+		if d.tabs.ActiveContent() == d.properties {
+			if row, ok := d.properties.FocusedRow().(*propsheet.FieldRow); ok {
+				return row.Field
+			}
+			return nil
+		}
+		return d.fConnStrPreview
 	}
-	d.tab = t
-	// The preview is what the other tab shows; rebuild it before it is looked
-	// at rather than waiting for the next blur.
-	d.refreshConnStrPreview()
-	d.rebuildFocusable()
+	return w
+}
+
+// focusWidget also serves domain actions which need a specific credential field.
+func (d *ConnectDialog) focusWidget(w focusable) {
+	for i, row := range d.properties.Rows() {
+		if field, ok := row.(*propsheet.FieldRow); ok && field.Field == w {
+			d.tabs.SetActiveIndex(connectTabProperties)
+			d.properties.FocusRow(i)
+			d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.tabs))
+			return
+		}
+	}
+	if w == d.fConnStrPreview {
+		d.tabs.SetActiveIndex(connectTabString)
+		w = d.tabs
+	}
+	d.setFocus(dialogs.IndexOfFocusable(d.focusable, w))
 }
 
 // authMethod is the method selected in ddAuth.
@@ -304,10 +333,9 @@ func (d *ConnectDialog) applyAuthFields() {
 	d.cbRemember.SetEnabled(f.Password)
 	d.fTenantID.SetEnabled(f.Tenant)
 	d.fClientID.SetEnabled(f.Client)
-	// The dropdown is only in the ring on the properties tab; on the other one
-	// nothing focusable can be disabled, so there is nothing to move off.
-	if i := dialogs.IndexOfFocusable(d.focusable, d.ddAuth); i >= 0 && !d.onButtons() && !dialogs.FocusableEnabled(d.focusedWidget()) {
-		d.setFocus(i)
+	// Only the properties page can have a newly disabled focused field.
+	if d.properties.Focused() && !dialogs.FocusableEnabled(d.focusedWidget()) {
+		d.focusWidget(d.ddAuth)
 	}
 }
 
@@ -316,6 +344,13 @@ func (d *ConnectDialog) applyAuthFields() {
 // Enter presses from a field.
 func (d *ConnectDialog) moveFocus(dir int) {
 	d.setFocus(dialogs.RingStep(d.focusable, d.focusIdx, dir))
+	if d.focusedScope() == d.tabs && d.tabs.ActiveContent() == d.properties {
+		if dir < 0 {
+			d.properties.FocusLast()
+		} else {
+			d.properties.FocusFirst()
+		}
+	}
 	if !d.onButtons() {
 		d.btnFocus = connectBtnConnect
 	}
@@ -428,12 +463,10 @@ func (d *ConnectDialog) resetForm() {
 	d.cbTrust.SetChecked(false)
 	d.ddAuth.SetSelected(0)
 	d.setEncryptMode(config.EncryptMandatory)
-	d.setTab(connectTabProperties)
+	d.tabs.SetActiveIndex(connectTabProperties)
 	d.applyAuthFields()
 	d.btnFocus = connectBtnConnect
-	if i := dialogs.IndexOfFocusable(d.focusable, d.fServer); i >= 0 {
-		d.setFocus(i)
-	}
+	d.focusWidget(d.fServer)
 	d.refreshConnStrPreview()
 }
 
@@ -444,12 +477,13 @@ func (d *ConnectDialog) Show() {
 	d.ModalDialog.Show()
 	// A latch must not survive into the next showing (it would route every
 	// click to that field).
-	d.drag.Clear()
+	d.cancelInput()
+	d.gesture.Release()
+	d.tabs.CancelMouseDrag()
 	// Back onto Connect: an attempt moves focus to Cancel, and one that
 	// succeeded or was cancelled closed the dialog with it still there, so Enter
 	// would close instead of connecting.
 	d.btnFocus = connectBtnConnect
-	d.twoPane = d.Rect().W >= connectTwoPaneWidth
 	d.reloadHistory()
 	// Open on the most recent connection (as SSMS does), but only into an empty
 	// form: fields persist across Show/Hide and a half-typed server name must
@@ -481,7 +515,7 @@ func (d *ConnectDialog) ShowForQueryPanel(qp *QueryPanel, then func()) {
 	d.Show()
 	// Onto the form, not History: Enter there re-fills from the highlighted row,
 	// which carries no database and, unremembered, no password.
-	d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.fServer))
+	d.focusWidget(d.fServer)
 	d.target, d.targetThen = qp, then
 }
 
@@ -499,7 +533,7 @@ func (d *ConnectDialog) ShowForPeer(opts config.Connection, then func()) {
 	d.SetTitle("Connect to " + opts.Server)
 	// Onto the form, as ShowForQueryPanel: Enter on History would replace the
 	// pre-fill with an unrelated row.
-	d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.fServer))
+	d.focusWidget(d.fServer)
 	d.forPeer, d.peerThen = true, then
 }
 
@@ -695,6 +729,9 @@ func (d *ConnectDialog) stopConnecting() {
 // Hide leaves the connecting state so a dismissed dialog does not reopen
 // with a spinner running.
 func (d *ConnectDialog) Hide() {
+	d.cancelInput()
+	d.tabs.Focus(false)
+	d.fExtraProps.Focus(false)
 	d.stopConnecting()
 	d.target, d.targetThen = nil, nil
 	d.forPeer, d.peerThen = false, nil
@@ -711,8 +748,15 @@ func (d *ConnectDialog) FocusClipboardTargetAt(x, y int) bool {
 	if d.connecting {
 		return false
 	}
+	if d.tabs.OverlayActive() {
+		return false
+	}
+	if d.tabs.ActiveContent() == d.properties && d.properties.FocusCopyableAt(x, y) {
+		d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.tabs))
+		return true
+	}
 	i := dialogs.ClipboardFieldAt(d.focusable, x, y)
-	if i < 0 || d.focusable[i] == focusable(d.fConnStrPreview) {
+	if i < 0 {
 		return false
 	}
 	d.setFocus(i)
@@ -722,5 +766,11 @@ func (d *ConnectDialog) FocusClipboardTargetAt(x, y int) bool {
 // FocusedClipboardTarget implements core.ClipboardHost: whichever text field or
 // editor has focus. A dropdown, checkbox, list or button answers nil.
 func (d *ConnectDialog) FocusedClipboardTarget() core.ClipboardTarget {
+	if d.connecting {
+		return nil
+	}
+	if d.focusedScope() == d.tabs {
+		return d.tabs.FocusedClipboardTarget()
+	}
 	return dialogs.FocusedClipboardTarget(d.focusable, d.focusIdx)
 }

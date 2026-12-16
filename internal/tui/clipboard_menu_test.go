@@ -7,7 +7,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/tui/planview"
-	"github.com/radix29/tuikit/dialogs"
 )
 
 // menuState is the open context menu's entries, label → enabled, and their
@@ -91,7 +90,7 @@ func TestRightClickOnADialogFieldFocusesItAndOpensTheClipboardMenu(t *testing.T)
 func TestConnectPreviewKeepsItsOwnRightClickMenu(t *testing.T) {
 	a, d := connectDialogOnStack(t)
 	d.fServer.SetValue("myhost")
-	d.setTab(connectTabString)
+	d.tabs.SetActiveIndex(connectTabString)
 	d.layoutFields()
 	r := d.fConnStrPreview.Bounds()
 	rightPress(a, r.X+2, r.Y)
@@ -148,7 +147,7 @@ func TestFilterDialogRightClickSkipsADisabledValueField(t *testing.T) {
 // over the still-open list.
 func TestRightClickOnAnOpenDropdownListOpensNoClipboardMenu(t *testing.T) {
 	a, d := connectDialogOnStack(t)
-	d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.ddAuth))
+	d.focusWidget(d.ddAuth)
 	d.ddAuth.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", tcell.ModNone))
 	if !d.ddAuth.OverlayActive() {
 		t.Fatal("setup: F4 did not open the Authentication list")
