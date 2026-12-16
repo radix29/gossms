@@ -25,7 +25,7 @@ func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string) {
 }
 
 func (v *PlanView) releaseDetailsMouse() {
-	v.details.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	v.details.CancelMouseDrag()
 	if zone, held := v.drag.Owner(); held && zone == pzDetails {
 		v.drag.Cancel()
 	}
@@ -114,9 +114,7 @@ func (v *PlanView) layoutDetails() {
 }
 
 func (v *PlanView) drawDetails(s tcell.Screen) {
-	clip := core.NewClipScreen(s)
-	clip.SetClip(v.details.Bounds())
-	v.details.Draw(clip)
+	v.details.Draw(s)
 	drawDetailsHeader(s, v.detailsHeaderRect, "Operator Properties")
 	v.treeSplit.Draw(s)
 }

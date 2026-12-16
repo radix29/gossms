@@ -467,7 +467,7 @@ func (p *objectDetailPane) setProperties(rows [][]string) {
 	p.properties = rows
 	if p.definition == nil {
 		if p.summary != nil {
-			p.summary.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			p.summary.CancelMouseDrag()
 		}
 		if zone, held := p.gesture.Owner(); held && zone == objectSummary {
 			p.gesture.Cancel()
@@ -553,9 +553,7 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 			p.definition.Draw(clip)
 		}
 	} else if r := p.propsRect; r.W > 0 && r.H > 0 {
-		clip := core.NewClipScreen(s)
-		clip.SetClip(r)
-		p.summary.Draw(clip)
+		p.summary.Draw(s)
 	}
 	if !p.definitionOnly() {
 		p.tabs.DrawContent(s)

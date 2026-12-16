@@ -355,6 +355,53 @@ func TestObjectSummaryReplacementRetiresHeldScrollbar(t *testing.T) {
 	}
 }
 
+func TestObjectSummaryBlurRetiresCaptureWithoutResettingRows(t *testing.T) {
+	a := newTestApp()
+	browser := a.newDetailBrowser()
+	defer browser.Close()
+	browser.SetBounds(0, 0, 100, 14)
+	node := tablePaneNode(nodeData{})
+	browser.currentNode = node
+	browser.prepareObjectPane(a, node)
+	p := browser.objectPane
+	var rows [][]string
+	for i := range 12 {
+		rows = append(rows, []string{fmt.Sprintf("Row %02d", i), "value"})
+	}
+	p.setProperties(rows)
+	browser.SetActive(true)
+	screen := core.NewBuffer(100, 14)
+	browser.Draw(screen)
+	r := p.summary.Bounds()
+	browser.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Bottom()-1, tcell.Button1, 0))
+	before := core.NewBuffer(100, 14)
+	p.summary.Draw(before)
+	if strings.Contains(before.Row(r.Y), "Row 00") {
+		t.Fatal("the test did not scroll the summary")
+	}
+	focused := p.summary.FocusedRow()
+	browser.SetActive(false)
+	after := core.NewBuffer(100, 14)
+	p.summary.Draw(after)
+	if p.summary.FocusedRow() != focused || p.summary.Focused() ||
+		strings.Join(before.Rows(), "\n") != strings.Join(after.Rows(), "\n") {
+		t.Fatal("blur reset row/scroll state")
+	}
+	browser.SetActive(true)
+	browser.Draw(screen)
+	browser.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+1, tcell.Button1, 0))
+	if p.summary.FocusedRow() == focused {
+		t.Fatal("reactivation refused the first fresh press without the missing old release")
+	}
+	browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	browser.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Y, tcell.Button1, 0))
+	screen.Clear()
+	p.summary.Draw(screen)
+	if !strings.Contains(screen.Row(r.Y), "Row 00") {
+		t.Fatal("reactivation refused a fresh summary press after release")
+	}
+}
+
 func TestObjectPanePropertiesHasNoSelectorDivider(t *testing.T) {
 	sc, _ := newGConn(t, tablePaneResponses()...)
 	a := newTestApp()

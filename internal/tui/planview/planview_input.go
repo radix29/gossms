@@ -226,7 +226,11 @@ func (v *PlanView) routeDrag(ev *tcell.EventMouse, z planZone) {
 
 func (v *PlanView) releaseHeldMouse() {
 	if z, held := v.drag.Cancel(); held {
-		v.routeDrag(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0), z)
+		if z == pzDetails {
+			v.details.CancelMouseDrag()
+		} else {
+			v.routeDrag(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0), z)
+		}
 	}
 }
 
@@ -243,7 +247,7 @@ func (v *PlanView) retireInput() {
 	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)
 	v.xml.HandleMouse(release)
 	v.find.HandleMouse(release)
-	v.details.HandleMouse(release)
+	v.details.CancelMouseDrag()
 	v.treeSplit.HandleMouse(release)
 	v.treeSt.vp.Release()
 	v.graphSt.vp.Release()
