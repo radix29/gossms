@@ -1,0 +1,17 @@
+What is my SQL Server doing right now? Get the answer from any terminal, even over SSH.
+goSSMS now has a live Activity Monitor: history charts, waits, tempdb and sessions with sp_WhoIsActive.
+Not a replacement for a real monitoring solution, just a quick peek when something feels slow.
+
+📈 History: CPU, waits, memory and I/O for the last few minutes
+🔍 Sample and TempDB: what is running and who is using tempdb
+👥 Sessions: sp_WhoIsActive in a sortable grid, with blocking
+☁️ Azure SQL Managed Instance: an extra Instance tab
+
+Free, open source, no installer. One binary for macOS, Linux and Windows.
+Windows: winget install 9N8KB271SVXK --source msstore
+
+Ideas, suggestions or contributions? Open an issue on GitHub or get in touch. More functionality is on the way.
+
+https://github.com/radix29/gossms
+
+#SQLServer #DBA #PerformanceTuning #OpenSource #Go #TUI #goSSMS

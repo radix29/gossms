@@ -1,6 +1,8 @@
 # Activity Monitor in Your Terminal: Live SQL Server Diagnostics with goSSMS
 
-When a SQL Server instance slows down, the first question is always the same: *what is it doing right now?* For most of us the answer lives in SQL Server Management Studio's Activity Monitor, which means a Windows machine, a GUI session, and often a remote desktop hop to get there.
+When a SQL Server instance slows down, the first question is always the same: *what is it doing right now?* For most of us the answer comes from well-known procedures like sp_WhoIsActive and sp_BlitzFirst and, in some cases, the SSMS Activity Monitor when the SQL monitoring solution in place is less than ideal for real-time monitoring.
+
+goSSMS's Activity Monitor is not a replacement for a proper SQL Server monitoring solution. It is a quick peek at what is happening right now.
 
 goSSMS is an open-source, terminal-based reimplementation of SSMS, written in Go. It runs on Linux, macOS and Windows as a single binary with no CGO and no installer. Its Activity Monitor (Tools menu) brings live instance diagnostics to any terminal, including an SSH session into a jump box.
 
@@ -68,6 +70,16 @@ The **Instance limits** grid completes the picture with the SQL Server and host-
 
 ### Install goSSMS
 
+#### Microsoft Store — Windows
+
+Install goSSMS from the [Microsoft Store](https://apps.microsoft.com/detail/9N8KB271SVXK), or from a terminal:
+
+```powershell
+winget install 9N8KB271SVXK --source msstore
+```
+
+The Store keeps it updated and puts `gossms` on your PATH.
+
 #### Homebrew — macOS and Linux
 
 ```bash
@@ -112,10 +124,14 @@ cosign verify-blob \
   checksums.txt
 ```
 
-Homebrew and APT installs are covered without this: Homebrew checks the formula's `sha256`, and APT checks the repository's GPG-signed `Release` file.
+Store, Homebrew and APT installs are covered without this: the Store signs and verifies its packages, Homebrew checks the formula's `sha256`, and APT checks the repository's GPG-signed `Release` file.
 
 Source and releases: <https://github.com/radix29/gossms>
 
-Connect to an instance, open **Tools > Activity Monitor**, and press `Tab`. Feedback and issues are welcome on the repository.
+Connect to an instance, open **Tools > Activity Monitor**, and press `Tab`.
+
+## Ideas, Suggestions and Contributions
+
+The plan is to extend this with more and better functionality. If you have suggestions, contact us or create an issue on [GitHub](https://github.com/radix29/gossms/issues). Contributions are welcome! :)
 
 *#SQLServer #DBA #Go #OpenSource #PerformanceTuning #TUI*
