@@ -233,15 +233,14 @@ func buildNewLoginServerRolesPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 
 	roleNameStatic := propsheet.Static("Role name", "")
 	descStatic := propsheet.Static("Description", "")
+	detail := propsheet.NewStaticBlock(roleNameStatic, descStatic)
 	syncFromSelection := func(row int) {
 		if row < 0 || row >= len(toggleable) {
-			roleNameStatic.SetValue("")
-			descStatic.SetValue("")
+			detail.Set()
 			return
 		}
 		r := toggleable[row]
-		roleNameStatic.SetValue(r.Name)
-		descStatic.SetValue(ratings[r.Name].description)
+		detail.Set(r.Name, ratings[r.Name].description)
 	}
 	rolesGrid.Grid.OnSelectRow = syncFromSelection
 	if len(toggleable) > 0 {

@@ -174,6 +174,7 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 			descStatic := propsheet.Static("Description", "")
 			filterStatic := propsheet.Static("Row filter", "")
 			preStatic := propsheet.Static("Existing destination object", "")
+			detail := propsheet.NewStaticBlock(descStatic, filterStatic, preStatic)
 			optsHeaders := []string{"Schema option"}
 			opts := controls.NewDataGrid()
 			// The options are sentences; the default cap cut them mid-word.
@@ -183,16 +184,12 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 			// nothing here writes (docs/ui-rules.md).
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(arts) {
-					descStatic.SetValue("")
-					filterStatic.SetValue("")
-					preStatic.SetValue("")
+					detail.Set()
 					resetGrid(opts, optsHeaders, nil, 0)
 					return
 				}
 				a := arts[row]
-				descStatic.SetValue(a.Description)
-				filterStatic.SetValue(orNone(a.Filter))
-				preStatic.SetValue(a.PreCreationCommand)
+				detail.Set(a.Description, orNone(a.Filter), a.PreCreationCommand)
 				var optRows [][]string
 				for _, o := range a.SchemaOption.Options() {
 					optRows = append(optRows, []string{o})

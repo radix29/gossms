@@ -321,17 +321,14 @@ func pageLoginServerRoles(sc *db.ServerConn, loginName *string) propPage {
 			roleNameStatic := propsheet.Static("Role name", "")
 			descStatic := propsheet.Static("Description", "")
 			membersStatic := propsheet.Static("Members", "")
+			detail := propsheet.NewStaticBlock(roleNameStatic, descStatic, membersStatic)
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(roles) {
-					roleNameStatic.SetValue("")
-					descStatic.SetValue("")
-					membersStatic.SetValue("")
+					detail.Set()
 					return
 				}
 				r := roles[row]
-				roleNameStatic.SetValue(r.Name)
-				descStatic.SetValue(ratings[r.Name].description)
-				membersStatic.SetValue(strconv.Itoa(len(r.Members)))
+				detail.Set(r.Name, ratings[r.Name].description, strconv.Itoa(len(r.Members)))
 			}
 			rolesGrid.Grid.OnSelectRow = syncFromSelection
 			if len(roles) > 0 {

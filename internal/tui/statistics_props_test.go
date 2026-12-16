@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 )
 
@@ -27,4 +29,26 @@ func TestStatisticSamplingMethodUsesActualRatio(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
+}
+
+func TestStatisticColumnsClearMetadataMissingFromTheLaterTableRead(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(),
+		fakeResponse{match: "JOIN   sys.stats_columns", db: idxDatabase, cols: 1,
+			rows: [][]driver.Value{{"PlacedAt"}, {"RenamedAfterStatisticRead"}}},
+		fabricStatisticResponse(false, true), typedColumnResp())
+	form, _ := loadPageG(t, pageStatisticColumns(sc, idxDatabase, idxSchema, idxTable, "ST_Selected"), inst)
+	if got := staticValue(t, form, "Data type"); got != "datetime2(0)" {
+		t.Fatalf("initial column type = %q, want datetime2(0)", got)
+	}
+
+	gridKey(t, plainGrid(t, form), tcell.KeyDown)
+	if got := staticValue(t, form, "Selected column"); got != "RenamedAfterStatisticRead" {
+		t.Fatalf("selected column = %q, want the column without later metadata", got)
+	}
+	for _, label := range []string{"Data type", "Nullable", "Computed", "Collation"} {
+		if got := staticValue(t, form, label); got != "" {
+			t.Errorf("%s = %q, want no metadata from the previous column", label, got)
+		}
+	}
+	assertNoStatementsIn(t, inst, idxDatabase)
 }

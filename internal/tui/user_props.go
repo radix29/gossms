@@ -286,11 +286,10 @@ func pageUserMembership(sc *db.ServerConn, dbName string, userName *string) prop
 			roleTypeStatic := propsheet.Static("Role type", "")
 			ownerStatic := propsheet.Static("Owner", "")
 			membersStatic := propsheet.Static("Members", "")
+			detail := propsheet.NewStaticBlock(roleTypeStatic, ownerStatic, membersStatic)
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(roles) {
-					roleTypeStatic.SetValue("")
-					ownerStatic.SetValue("")
-					membersStatic.SetValue("")
+					detail.Set()
 					return
 				}
 				r := roles[row]
@@ -298,9 +297,7 @@ func pageUserMembership(sc *db.ServerConn, dbName string, userName *string) prop
 				if r.IsFixedRole {
 					roleType = "Fixed database role"
 				}
-				roleTypeStatic.SetValue(roleType)
-				ownerStatic.SetValue(r.Owner)
-				membersStatic.SetValue(strconv.Itoa(len(r.Members)))
+				detail.Set(roleType, r.Owner, strconv.Itoa(len(r.Members)))
 			}
 			rolesGrid.Grid.OnSelectRow = syncFromSelection
 			if len(roles) > 0 {

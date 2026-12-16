@@ -173,32 +173,26 @@ func pageTableColumns(sc *db.ServerConn, dbName, schema, name string) propPage {
 			collationStatic := propsheet.Static("Collation", "")
 			computedStatic := propsheet.Static("Computed", "")
 			rowGUIDStatic := propsheet.Static("RowGuidCol", "")
+			detail := propsheet.NewStaticBlock(nameStatic, typeStatic, nullableStatic, identityStatic,
+				seedStatic, incrStatic, defaultStatic, collationStatic, computedStatic, rowGUIDStatic)
 
 			syncFromSelection := func() {
 				i := grid.SelectedRow()
 				if i < 0 || i >= len(cols) {
+					detail.Set()
 					return
 				}
 				c := cols[i]
-				nameStatic.SetValue(c.Name)
-				typeStatic.SetValue(c.TypeString())
-				nullableStatic.SetValue(boolStr(c.IsNullable))
-				identityStatic.SetValue(boolStr(c.IsIdentity))
+				seed, incr := "n/a", "n/a"
 				if c.IsIdentity {
-					seedStatic.SetValue(c.IdentitySeed)
-					incrStatic.SetValue(c.IdentityIncrement)
-				} else {
-					seedStatic.SetValue("n/a")
-					incrStatic.SetValue("n/a")
+					seed, incr = c.IdentitySeed, c.IdentityIncrement
 				}
 				def := "n/a"
 				if c.DefaultValue != nil {
 					def = c.DefaultValue.Definition
 				}
-				defaultStatic.SetValue(def)
-				collationStatic.SetValue(orDefault(c.Collation, "n/a"))
-				computedStatic.SetValue(boolStr(c.IsComputed))
-				rowGUIDStatic.SetValue(boolStr(c.IsRowGUID))
+				detail.Set(c.Name, c.TypeString(), boolStr(c.IsNullable), boolStr(c.IsIdentity),
+					seed, incr, def, orDefault(c.Collation, "n/a"), boolStr(c.IsComputed), boolStr(c.IsRowGUID))
 			}
 			grid.OnSelectRow = func(row int) { syncFromSelection() }
 			if len(cols) > 0 {
