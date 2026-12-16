@@ -17,6 +17,7 @@ func newTreeTabView(t *testing.T) *PlanView {
 	t.Helper()
 	v := New()
 	v.SetBounds(0, 0, 120, 40)
+	v.treeSplit.SetRatio(0.55) // pre-narrowing Properties width: these tests read full-width detail rows
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
 	v.SetActive(true)
@@ -214,12 +215,12 @@ func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
 		{"root leaf", 0, true, nil, false, false, "    "},
 		{"root collapsed", 0, true, nil, true, true, "[+] "},
 		{"root expanded", 0, true, nil, true, false, "[-] "},
-		{"child leaf", 1, false, nil, false, false, "├─     "},
-		{"last child", 1, true, nil, false, false, "└─     "},
-		{"child collapsed", 1, false, nil, true, true, "├─ [+] "},
-		{"child expanded", 1, true, nil, true, false, "└─ [-] "},
-		{"grandchild leaf", 2, true, []bool{true}, false, false, "│  └─     "},
-		{"grandchild expanded", 2, false, []bool{false}, true, false, "   ├─ [-] "},
+		{"child leaf", 1, false, nil, false, false, " ├─     "},
+		{"last child", 1, true, nil, false, false, " └─     "},
+		{"child collapsed", 1, false, nil, true, true, " ├─ [+] "},
+		{"child expanded", 1, true, nil, true, false, " └─ [-] "},
+		{"grandchild leaf", 2, true, []bool{true}, false, false, " │   └─     "},
+		{"grandchild expanded", 2, false, []bool{false}, true, false, "     ├─ [-] "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := New()
@@ -366,7 +367,7 @@ func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
 					n.Warnings = []string{"Missing Index"}
 				}
 				v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
-				want := "└─     " + tt.badge + " Clustered"
+				want := " └─     " + tt.badge + " Clustered"
 				if got := v.treeRowText(v.treeSt.rows[0]); !strings.HasPrefix(got, want) {
 					t.Fatalf("row = %q, want prefix %q", got, want)
 				}
@@ -374,10 +375,10 @@ func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
 					v.treePaneRect = core.Rect{W: width, H: 2}
 					s := tuikittest.NewScreen(width+10, 3)
 					v.drawTreePane(s)
-					if x, y, ok := s.Find(tt.badge); !ok || x != 7 || y != 0 {
+					if x, y, ok := s.Find(tt.badge); !ok || x != 8 || y != 0 {
 						t.Fatalf("live=%t width=%d: badge not before the operator\n%s", live, width, s.Snapshot())
 					}
-					if x, _, ok := s.Find("Clustered"); !ok || x != 8+core.DisplayWidth(tt.badge) {
+					if x, _, ok := s.Find("Clustered"); !ok || x != 9+core.DisplayWidth(tt.badge) {
 						t.Fatalf("live=%t width=%d: operator not visible after badge\n%s", live, width, s.Snapshot())
 					}
 					if s.RuneAt(width, 0) != ' ' {
@@ -394,7 +395,7 @@ func TestLiveTreeBadgeWidthKeepsOperatorVisible(t *testing.T) {
 	v.currentStatement().SubTreeCost = 100
 	v.liveOn = true
 	v.treePaneRect = core.Rect{W: 50, H: 1}
-	nameWidth := v.treePaneRect.W - 7 - core.DisplayWidth("🟠 ")
+	nameWidth := v.treePaneRect.W - 8 - core.DisplayWidth("🟠 ")
 	name := strings.Repeat("X", nameWidth-2) + "界"
 	n := &showplan.Node{ID: 9001, PhysicalOp: name, EstSubtreeCost: 40}
 	v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
@@ -568,7 +569,7 @@ func TestTreeRowClickIsOnePerPhysicalPress(t *testing.T) {
 			v.treeSt.collapsed[target.ID])
 	}
 	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
-	x := r.X + 3 - v.treeSt.vp.X
+	x := r.X + 4 - v.treeSt.vp.X
 	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 	if v.treeSt.collapsed[target.ID] == collapsedBefore {
 		t.Fatal("explicit drawn expander did not toggle")

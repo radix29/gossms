@@ -359,7 +359,7 @@ func TestGraph_PropertiesShareTreeSplitterRatio(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 160, 100) // tall enough that rounding noise is negligible
 
-	if v.treeSplit.Ratio() != 0.55 || v.graphCanvasRect != v.treeSplit.FirstRect() {
+	if v.treeSplit.Ratio() != 0.7 || v.graphCanvasRect != v.treeSplit.FirstRect() {
 		t.Fatal("Plan must use the shared 55/45 vertical splitter")
 	}
 	before := v.graphCanvasRect

@@ -382,7 +382,7 @@ func (a *App) buildUI() {
 // keyboard focus is always on one side or the other, and each draws it as
 // part of its box.
 func newVerticalSplitter() *layout.Splitter {
-	sp := layout.NewSplitter(layout.SplitterVertical, 0.3)
+	sp := layout.NewSplitter(layout.SplitterVertical, 0.25)
 	sp.SetLimits(0.1, 0.8)
 	sp.SetJoinedFrames(true)
 	sp.Focus(true)

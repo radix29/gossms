@@ -235,7 +235,7 @@ func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 	plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
 		"VisitID > 0 /* HOVER_PREVIEW_END */"
 	qp.planView.SetPlan(plan)
-	const width, height = 90, 70
+	const width, height = 120, 70
 	qp.SetBounds(0, 0, width, height)
 	qp.SetActive(true)
 	qp.setResultsFocused(true)
@@ -659,7 +659,7 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 			plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
 				"VisitID > 0 /* HOVER_PREVIEW_END */"
 			qp.planView.SetPlan(plan)
-			const width, height = 90, 70
+			const width, height = 120, 70
 			qp.SetBounds(0, 0, width, height)
 			qp.SetActive(true)
 			qp.setResultsFocused(true)
