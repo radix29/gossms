@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -37,12 +38,10 @@ type OptionsDialog struct {
 	// from the config.
 	treeStyles map[config.ColorTheme]config.TreeStyle
 
-	// focusable is the Tab order, top to bottom as optionsLayout draws them;
-	// Tab/Backtab, hit-testing and the clipboard target derive from it, so a new
-	// control is one entry here plus its row in optionsLayout. ring is the focus ring over it and optionsButtons; its
-	// default button is OK (0), so Enter from a field applies.
-	focusable []focusable
-	ring      dialogs.FieldRing
+	form           *propsheet.Form
+	buttonsFocused bool
+	btnFocus       int
+	gesture        core.Gesture[focusable]
 }
 
 // NewOptionsDialog creates the Options dialog.
@@ -96,17 +95,20 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	for _, f := range []*widgets.InputField{d.fIndentWidth, d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.fXECapacity} {
 		f.SetInputKind(widgets.InputDigits)
 	}
-	d.focusable = []focusable{
-		d.ddTheme, d.ddTreeStyle, d.ddIconStyle,
-		d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense,
-		d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize,
-		d.fXECapacity,
-	}
-	d.ring = dialogs.FieldRing{
-		Fields:  func() []focusable { return d.focusable },
-		Buttons: func() []string { return optionsButtons },
-		Press:   d.doButton,
-		Dismiss: d.Hide,
+	d.form = propsheet.NewForm()
+	for _, section := range []struct {
+		title  string
+		fields []propsheet.Field
+	}{
+		{"Appearance", []propsheet.Field{d.ddTheme, d.ddTreeStyle, d.ddIconStyle}},
+		{"Query Editor", []propsheet.Field{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense}},
+		{"Results", []propsheet.Field{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
+		{"Extended Events", []propsheet.Field{d.fXECapacity}},
+	} {
+		d.form.Add(propsheet.Section(section.title))
+		for _, field := range section.fields {
+			d.form.Add(propsheet.NewFieldRow(field))
+		}
 	}
 	return d
 }
@@ -148,8 +150,18 @@ func (d *OptionsDialog) Show() {
 	d.fMaxFetchRows.SetValue(strconv.Itoa(max(d.app.cfg.MaxFetchRows, 0)))
 	d.cbIntelliSense.SetChecked(!d.app.cfg.IntelliSenseDisabled)
 	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
-	d.ring.Reset()
-	d.ring.SetFocus(len(d.focusable))
+	d.form.Focus(false)
+	// A dismissed press may never deliver its release to the borrowed field.
+	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, tcell.ModNone)
+	for _, row := range d.form.Rows() {
+		if field, ok := row.(*propsheet.FieldRow); ok {
+			field.HandleMouse(release)
+		}
+	}
+	// Reset scrolling and capture while retaining the native fields and widths.
+	d.form = propsheet.NewForm(d.form.Rows()...)
+	d.gesture.Release()
+	d.buttonsFocused, d.btnFocus = true, 0
 	d.ModalDialog.Show()
 	d.layout()
 }
@@ -193,47 +205,9 @@ func optionsLabel(s string) string {
 	return s + strings.Repeat(" ", max(optionsLabelWidth-core.DisplayWidth(s), 0))
 }
 
-// optionsControl is what a section lays out and draws.
-type optionsControl interface {
-	SetBounds(x, y int)
-	Draw(s tcell.Screen)
-}
-
-// optionsSection is one titled group of controls.
-type optionsSection struct {
-	title    string
-	controls []optionsControl
-}
-
-// sections is the dialog's grouping, top to bottom; layout and Draw both walk
-// it, and its control order is the focusable order.
-func (d *OptionsDialog) sections() []optionsSection {
-	return []optionsSection{
-		{"Appearance", []optionsControl{d.ddTheme, d.ddTreeStyle, d.ddIconStyle}},
-		{"Query Editor", []optionsControl{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense}},
-		{"Results", []optionsControl{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
-		{"Extended Events", []optionsControl{d.fXECapacity}},
-	}
-}
-
-// layout positions every control: a titled rule per section, its controls on
-// the rows below, indented two columns, and a blank row between sections.
-// Show runs it so hit-testing works before the first frame; Draw runs it every
-// frame, after a Relayout may have moved the dialog. It returns the rule rows.
-func (d *OptionsDialog) layout() []int {
+func (d *OptionsDialog) layout() {
 	inner := d.InnerRect()
-	y := inner.Y + 1
-	var rules []int
-	for _, sec := range d.sections() {
-		rules = append(rules, y)
-		y++
-		for _, c := range sec.controls {
-			c.SetBounds(inner.X+3, y)
-			y++
-		}
-		y++
-	}
-	return rules
+	d.form.SetBounds(inner.X+3, inner.Y, max(0, inner.W-6), max(0, inner.H-3))
 }
 
 // Draw renders the dialog.
@@ -242,62 +216,100 @@ func (d *OptionsDialog) Draw(s tcell.Screen) {
 		return
 	}
 	d.DrawBase(s)
-	inner := d.InnerRect()
-	ruleStyle, titleStyle := theme.StyleDialogLine(), theme.StyleDialogHighlight()
-	sections := d.sections()
-	for i, y := range d.layout() {
-		// The rule spans the inner width less a column each side, as the
-		// Connect dialog's section rules do.
-		core.DrawHLine(s, inner.X+1, y, inner.W-2, ruleStyle)
-		core.DrawText(s, inner.X+2, y, titleStyle, " "+sections[i].title+" ")
-		for _, c := range sections[i].controls {
-			c.Draw(s)
-		}
-	}
+	d.layout()
+	d.form.Draw(s)
 
 	d.DrawSeparator(s)
 	activeIdx := -1
-	if d.ring.OnButtons() {
-		activeIdx = d.ring.BtnFocus
+	if d.buttonsFocused {
+		activeIdx = d.btnFocus
 	}
 	d.DrawButtons(s, optionsButtons, activeIdx)
-	for _, dd := range d.dropDowns() {
-		dd.DrawOverlay(s)
-	}
+	d.form.DrawOverlay(s)
 }
 
-// dropDowns are the dialog's dropdowns, top to bottom: their open lists overlap
-// the controls below them, so Draw paints them last, and HandleKey (as the
-// focused control) and dialogs.RingMouse offer them every event first.
-func (d *OptionsDialog) dropDowns() []*widgets.DropDown {
-	return []*widgets.DropDown{d.ddTheme, d.ddTreeStyle, d.ddIconStyle, d.ddSQLStyle}
-}
-
-// openDropDown is the dropdown whose list is open, or nil.
-func (d *OptionsDialog) openDropDown() *widgets.DropDown {
-	dd, _ := core.OpenOverlay(d.dropDowns()...)
-	return dd
-}
-
-// HandleKey processes keyboard events through the focus ring. An open
-// dropdown is the focused control (DropDown.Focus(false) closes it), so Escape
-// closes its list only and Up/Down move in it rather than between controls.
+// HandleKey leaves row navigation to Form and wraps through the button row.
 func (d *OptionsDialog) HandleKey(ev *tcell.EventKey) bool {
 	if !d.Visible() {
 		return false
 	}
-	return d.ring.Key(ev)
+	if d.buttonsFocused {
+		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(optionsButtons), nil,
+			func() { d.doButton(d.btnFocus) }, d.Hide, func(dir int) {
+				if dir > 0 {
+					d.form.FocusFirst()
+				} else {
+					d.form.FocusLast()
+				}
+				d.buttonsFocused, d.btnFocus = false, 0
+				d.form.Focus(true)
+			})
+	}
+	return dialogs.FieldRingKey(ev, d.form, func() { d.doButton(0) }, d.Hide, func(int) {
+		d.form.Focus(false)
+		d.buttonsFocused = true
+	})
 }
 
 // optionsButtons is the button row, drawn and hit-tested alike.
 var optionsButtons = []string{"OK", "Cancel"}
 
-// HandleMouse is the focus ring's (dialogs.RingMouse).
+// HandleMouse keeps form gestures away from the dialog's button row.
 func (d *OptionsDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	if !d.Visible() {
 		return false
 	}
-	return d.ring.Mouse(ev, &d.ModalDialog)
+	d.TrackPress(ev)
+	if ev.Buttons() == tcell.ButtonNone {
+		d.gesture.Release()
+		d.form.HandleMouse(ev)
+		return true
+	}
+	route := func(ev *tcell.EventMouse, owner focusable) {
+		if owner == d.form {
+			d.form.HandleMouse(ev)
+		}
+	}
+	if d.gesture.Route(ev, route) {
+		return true
+	}
+	if ev.Buttons() != tcell.Button1 && ev.Buttons() != tcell.WheelUp && ev.Buttons() != tcell.WheelDown {
+		return true
+	}
+	if d.form.OverlayActive() {
+		d.gesture.Arm(ev, d.form)
+		if d.form.HandleMouse(ev) {
+			return true
+		}
+		d.gesture.Release()
+	}
+	if d.ConsumeOutsideClick(ev) {
+		d.gesture.Arm(ev, nil)
+		return true
+	}
+	if i := d.ButtonClicked(ev, optionsButtons); i >= 0 {
+		d.form.Focus(false)
+		d.buttonsFocused, d.btnFocus = true, i
+		d.doButton(i)
+		return true
+	}
+	x, y := ev.Position()
+	inForm := d.form.Bounds().Contains(x, y)
+	if inForm {
+		d.gesture.Arm(ev, d.form)
+	} else {
+		d.gesture.Arm(ev, nil)
+	}
+	if inForm {
+		if ev.Buttons() == tcell.Button1 {
+			d.buttonsFocused = false
+			d.form.Focus(true)
+		}
+		if !d.form.HandleMouse(ev) {
+			d.gesture.Cancel()
+		}
+	}
+	return true
 }
 
 func (d *OptionsDialog) doButton(btn int) {
@@ -397,13 +409,18 @@ func (d *OptionsDialog) apply() {
 // FocusClipboardTargetAt implements core.ClipboardFocuser: a right-click on a
 // number field focuses it.
 func (d *OptionsDialog) FocusClipboardTargetAt(x, y int) bool {
-	return d.ring.FocusClipboardTargetAt(x, y)
+	if !d.form.FocusCopyableAt(x, y) {
+		return false
+	}
+	d.buttonsFocused = false
+	d.form.Focus(true)
+	return true
 }
 
 // FocusedClipboardTarget implements core.ClipboardHost: whichever input field
 // has focus. The dropdowns, checkboxes and button row answer nil.
 func (d *OptionsDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	return d.ring.FocusedClipboardTarget()
+	return d.form.FocusedClipboardTarget()
 }
 
 // applyColorTheme makes t's palette the active one, and s's default style its

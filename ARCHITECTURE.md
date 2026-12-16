@@ -525,7 +525,7 @@ gossms/
 │       ├── device_code_dialog.go # Microsoft Entra Device Code sign-in: the code + URL, open for exactly as long as the sign-in
 │       ├── find_replace_dialog.go # Edit > Find/Replace — tuikit's dialogs.FindReplaceDialog aimed at the active query editor; F3/Shift+F3/Ctrl+F3 and the XEvent viewer redirect
 │       ├── filter_dialog.go      # Object Explorer > Filter Settings — one operator/value row per filterable property
-│       ├── options_dialog.go     # Tools > Options — icon style, max cell length, IntelliSense on/off, saved to config.json
+│       ├── options_dialog.go     # Tools > Options — Form/FieldRow settings, saved to config.json
 │       ├── query_list_dialog.go  # Tools > Query List — switch between open query panels (a dialogs.ListDialog)
 │       ├── tasks_dialog.go       # Tools > Background Tasks — live task list + Cancel (a dialogs.ListDialog)
 │       ├── help_dialog.go        # F1 help modal — helpLines in a dialogs.TextDialog

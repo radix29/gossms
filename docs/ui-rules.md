@@ -440,7 +440,7 @@ which owns them; the entries here say how goSSMS applies them.
   focused widget gets every key first (an open dropdown's list, a radio box's
   arrows, a checkbox's Enter); what it declines moves focus (Up/Down too) or
   fires the default button. Use `dialogs.FieldRingKey` + `ButtonRowKey` with
-  `dialogs.RingStep` (Find/Replace, Log Search, Filter, Options, Profile,
+  `dialogs.RingStep` (Find/Replace, Log Search, Filter, Profile,
   Connect, Back Up, Restore's form and Files view) rather than a per-dialog
   switch: eight of them had drifted into two models and more semantics, one of
   which trapped Tab on OK/Cancel and another Tabbed onto greyed controls. The
@@ -450,20 +450,26 @@ which owns them; the entries here say how goSSMS applies them.
   the one key the dialog takes first: Tab/Backtab, which it would indent with
   (`propsheet.EditorRow`'s rule); Enter still goes to it.
 - **Its mouse is `dialogs.RingMouse`**, the whole `HandleMouse` over the same
-  ring (Find/Replace, Log Search, Filter, Options, Profile). It fixes the order
+  ring (Find/Replace, Log Search, Filter, Profile). It fixes the order
   of § Mouse's calls — `TrackPress`, the release to every latch, an open
   dropdown's first refusal, `ConsumeOutsideClick`, `Replay`, buttons, `Claim` —
-  which the five hand-rolled copies had in five variants, and leaves the wheel
+  which the hand-rolled copies had in different variants, and leaves the wheel
   inside the box to the host. A dialog with tabs, a scrollable pane or a mode
   (Connect, Back Up, Restore) keeps its own; don't stretch the helper to fit.
 - **A dialog whose whole surface is that ring holds a `dialogs.FieldRing`**
-  (Find/Replace, Log Search, Filter, Options, Profile): it owns `focusIdx`,
+  (Find/Replace, Log Search, Filter, Profile): it owns `focusIdx`,
   `btnFocus` and the `FieldGesture` and wires `FieldRingKey`/`ButtonRowKey`,
   `RingMouse` and the clipboard pair over them. Set its callbacks once in the
   constructor, call `ring.Reset()` on the opening path (the gesture latch's
   `Clear` — `TestFieldGestureCallsAreOrderedCorrectly` checks it) and forward
   `HandleKey`/`HandleMouse`/the clipboard methods; a new flat-ring dialog
   starts here, not from the free functions.
+- **Options uses a Form of borrowed native fields.** Section and FieldRow
+  rows declare grouping and order once. Form owns row layout, scrolling,
+  navigation, overlays and clipboard hit-testing; the dialog owns its content
+  rectangle and OK/Cancel boundary. Reuse the native fields and callbacks,
+  including per-theme tree styles. Reopening resets scroll and capture without
+  replacing the fields or losing their requested widths.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by
