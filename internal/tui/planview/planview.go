@@ -6,6 +6,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -64,8 +65,8 @@ type PlanView struct {
 	detailsPaneRect    core.Rect // whole right-of-splitter pane (header + content)
 	detailsHeaderRect  core.Rect
 	detailsContentRect core.Rect
-	detailsPane        core.LinePane // the details content's scroll
-	detailViewer       controls.ValueViewer
+	details            *propsheet.Form
+	detailsFocused     bool
 	bottomMode         bottomMode // hidden / properties / summary — cycled by 'o'
 	bottomFocused      bool       // Tab-toggled; keyboard focus on the operator summary table rather than the tree — meaningful only in the Tree tab's bottomSummary mode (the Plan tab has no summary table)
 	bottomHeaderRect   core.Rect
@@ -73,14 +74,9 @@ type PlanView struct {
 	propsPane          core.LinePane // the bottom Properties section's own scroll
 	summarySt          summaryState
 
-	detailTip struct {
-		x, y    int
-		visible bool
-	}
-
 	// Plan tab (TabPlan) state — see graph.go, graph_layout.go. The detail strip
 	// (open initially; Enter toggles graphSt.detailOpen) is a draggable graphSplit
-	// below the canvas, default 70/30, showing "Properties" (detailLines for the
+	// below the canvas, default 70/30, showing "Properties" (detailKVs for the
 	// selected node). The Operator Summary is Tree-tab-only; its Cost % is folded
 	// into detailKVs.
 	graphSt              graphState
@@ -88,7 +84,6 @@ type PlanView struct {
 	graphCanvasRect      core.Rect
 	graphPropsHeaderRect core.Rect
 	graphPropsRect       core.Rect
-	graphPropsPane       core.LinePane
 
 	// OnExpand, when set, shows a "[ Expand ]" button in the tab bar and is
 	// called on click (the host decides what it opens). Hidden while nil.
@@ -132,6 +127,7 @@ type PlanView struct {
 // New creates an empty PlanView. Call SetPlanXML or SetPlan to load a plan.
 func New() *PlanView {
 	v := new(PlanView{activeTab: TabPlan, selectedID: -1, frameBottom: true})
+	v.details = propsheet.NewForm()
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
 	// Flush against the frame of the panel the view sits in, like the summary
@@ -215,7 +211,7 @@ func (v *PlanView) clearPlan() {
 	tab := v.activeTab
 	v.installPlan(nil)
 	v.activeTab = tab
-	v.syncFocus()
+	v.layoutDetails()
 }
 
 // Plan returns the currently displayed plan, or nil.
@@ -242,8 +238,6 @@ func (v *PlanView) selectedNode() *showplan.Node {
 // selectFirstNode selects the statement's root (or clears the selection if no
 // plan tree) and rebuilds dependent tab state, on load and statement switch.
 func (v *PlanView) selectFirstNode() {
-	v.detailTip.visible = false
-	v.detailViewer.Close()
 	// NodeIDs restart per statement; search and collapsed state cannot cross it.
 	v.treeSt.collapsed = make(map[int]bool)
 	v.searchSt = searchState{}
@@ -261,8 +255,7 @@ func (v *PlanView) selectFirstNode() {
 	v.rebuildSummaryRows()
 	v.rebuildGraphLayout()
 	v.propsPane.Scroll = 0
-	v.detailsPane.Scroll = 0
-	v.graphPropsPane.Scroll = 0
+	v.rebuildDetails()
 }
 
 // nodeByID returns the node with the given ID in root's subtree, or nil.
@@ -316,11 +309,8 @@ func (v *PlanView) selectNode(id int) {
 		return
 	}
 	v.selectedID = id
-	v.detailTip.visible = false
-	v.detailViewer.Close()
 	v.propsPane.Scroll = 0
-	v.detailsPane.Scroll = 0
-	v.graphPropsPane.Scroll = 0
+	v.rebuildDetails()
 	v.ensureTreeRowVisible()
 	v.ensureTileVisible(id)
 }
@@ -333,7 +323,6 @@ func (v *PlanView) SetBounds(x, y, w, h int) {
 		return
 	}
 	v.rect = r
-	v.detailTip.visible = false
 	v.layout()
 }
 
@@ -381,7 +370,7 @@ func (v *PlanView) layout() {
 // and XML is the active tab.
 func (v *PlanView) SetActive(active bool) {
 	if !active {
-		v.detailTip.visible = false
+		v.releaseDetailsMouse()
 	}
 	v.active = active
 	v.syncFocus()
@@ -389,6 +378,7 @@ func (v *PlanView) SetActive(active bool) {
 
 func (v *PlanView) syncFocus() {
 	v.xml.Focus(v.active && v.activeTab == TabXML)
+	v.details.Focus(v.active && v.detailsFocused)
 }
 
 // setActiveTab switches tabs, if t differs from the current one.
@@ -397,9 +387,9 @@ func (v *PlanView) setActiveTab(t Tab) {
 		return
 	}
 	v.activeTab = t
-	v.detailTip.visible = false
-	v.detailViewer.Close()
-	v.syncFocus()
+	v.releaseDetailsMouse()
+	v.detailsFocused, v.bottomFocused = false, false
+	v.layoutDetails()
 	if v.OnStatus != nil {
 		v.OnStatus(tabLabels[t] + " view selected")
 	}

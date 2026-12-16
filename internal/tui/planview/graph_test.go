@@ -497,26 +497,6 @@ func TestGraph_PropertiesBlockShowsSelectedNode(t *testing.T) {
 	}
 }
 
-// TestGraph_PropertiesWheelScrolls exercises the Properties block's own
-// mouse-wheel scrolling, the same mechanism added to the Tree tab's
-// Operator Details pane.
-func TestGraph_PropertiesWheelScrolls(t *testing.T) {
-	v := newGraphTabView(t)
-	v.SetBounds(0, 0, 160, 14) // short enough that the strip's Properties block overflows
-
-	total := len(detailLines(v.selectedNode(), v.currentStatement(), nil))
-	if total <= v.graphPropsRect.H {
-		t.Fatalf("detail lines (%d) fit entirely in the Properties block (%d rows) — test needs an overflow", total, v.graphPropsRect.H)
-	}
-	mx, my := v.graphPropsRect.X+1, v.graphPropsRect.Y
-	if !v.HandleMouse(tcell.NewEventMouse(mx, my, tcell.WheelDown, tcell.ModNone)) {
-		t.Fatal("HandleMouse(WheelDown) over the Properties block returned false")
-	}
-	if v.graphPropsPane.Scroll != 1 {
-		t.Errorf("graphPropsPane.Scroll = %d after WheelDown, want 1", v.graphPropsPane.Scroll)
-	}
-}
-
 // TestGraph_CanvasWheelLeftRightScrollsHorizontally checks the canvas
 // honours WheelLeft/WheelRight directly, not just Shift+WheelUp/WheelDown —
 // some terminals send the former for a horizontal scroll gesture.

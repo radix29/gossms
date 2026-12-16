@@ -5,18 +5,19 @@ package planview
 // internal/tui/clipboard.go's clipboardTarget interface); PlanPanel and
 // LivePlanPanel name it as their core.ClipboardHost target. The XML tab forwards to its editor's selection; the Plan and Tree
 // tabs report the selected operator's details (details.go's formatDetailsText).
-// Detail values' Show Value viewer takes precedence while open, followed by
-// the summary grid's popup: DataGrid is
+// A focused Form row copies its full value. The summary grid's popup takes
+// precedence: DataGrid is
 // then a clipboard target backed by the popup's read-only editor, so Ctrl+C
 // copies its selected text. Its HasSelection is false when the popup is closed,
 // so this falls through (the fall-back contract DataGrid documents for
 // propsheet.GridRow).
 func (v *PlanView) HasSelection() bool {
-	if v.detailViewer.OverlayActive() {
-		return v.detailViewer.HasSelection()
-	}
 	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
 		return true
+	}
+	if v.detailsFocused {
+		text, ok := v.details.CopyText()
+		return ok && text != ""
 	}
 	switch {
 	case v.activeTab == TabXML:
@@ -27,11 +28,12 @@ func (v *PlanView) HasSelection() bool {
 	return false
 }
 func (v *PlanView) SelectedText() string {
-	if v.detailViewer.OverlayActive() {
-		return v.detailViewer.SelectedText()
-	}
 	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
 		return v.summarySt.grid.SelectedText()
+	}
+	if v.detailsFocused {
+		text, _ := v.details.CopyText()
+		return text
 	}
 	switch {
 	case v.activeTab == TabXML:
@@ -54,7 +56,7 @@ func (v *PlanView) CanPaste() bool { return false }
 
 // CanSelectAll follows SelectAll below: an open value popup, or the XML tab's text.
 func (v *PlanView) CanSelectAll() bool {
-	return v.detailViewer.OverlayActive() || (v.summaryVisible() && v.summarySt.grid.OverlayActive()) || v.activeTab == TabXML
+	return (v.summaryVisible() && v.summarySt.grid.OverlayActive()) || v.activeTab == TabXML
 }
 
 // SelectAll gates on OverlayActive, not the HasSelection its siblings use:
@@ -62,10 +64,6 @@ func (v *PlanView) CanSelectAll() bool {
 // exactly when this must route to the popup. DataGrid.SelectAll is a no-op
 // unless its viewer is open, so the wider gate costs nothing.
 func (v *PlanView) SelectAll() {
-	if v.detailViewer.OverlayActive() {
-		v.detailViewer.SelectAll()
-		return
-	}
 	if v.summaryVisible() && v.summarySt.grid.OverlayActive() {
 		v.summarySt.grid.SelectAll()
 		return

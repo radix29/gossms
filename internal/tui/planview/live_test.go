@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -250,7 +251,7 @@ func TestLiveDetailsReplaceTheActualFigures(t *testing.T) {
 	}
 }
 
-func TestLiveDetailViewerKeepsSnapshotAcrossPolls(t *testing.T) {
+func TestLiveDetailsFormRefreshKeepsRowsAndFocus(t *testing.T) {
 	for _, tab := range []Tab{TabTree, TabPlan} {
 		t.Run(tabLabels[tab], func(t *testing.T) {
 			v := newTreeTabView(t)
@@ -261,68 +262,82 @@ func TestLiveDetailViewerKeepsSnapshotAcrossPolls(t *testing.T) {
 			}
 			v.SetLive(p, counters)
 			v.setActiveTab(tab)
-			r, pane := v.detailsContentRect, &v.detailsPane
-			if tab == TabPlan {
-				r, pane = v.graphPropsRect, &v.graphPropsPane
-			}
-			kvs := detailKVs(v.selectedNode(), v.currentStatement(), v.liveCountersPtr(v.selectedNode()))
-			row := -1
-			for i, kv := range kvs {
-				if kv.Key == "Live Rows" {
-					row = i
-				}
-			}
-			if row < 0 {
-				t.Fatal("live details have no Live Rows property")
-			}
-			pane.ScrollTo(row, len(kvs), r.H)
+			v.SetActive(true)
+			row := focusDetailRow(t, v, "Live Rows")
+			form := v.details
 			s := tuikittest.NewScreen(120, 40)
 			v.Draw(s)
-			x, y := r.Right()-2, r.Y+row-pane.Scroll
-			valueX := r.X + 4
-			for _, kv := range kvs {
-				valueX = max(valueX, r.X+4+core.DisplayWidth(kv.Key))
+			if row.Value() != "100 of 1000 (10%)" || !strings.Contains(rectText(s, form.Bounds()), row.Value()) {
+				t.Fatal("initial live value was not rendered")
 			}
-			assertDisplayed := func(want string) {
-				t.Helper()
-				for i, ch := range want {
-					if got := s.RuneAt(valueX+i, y); got != ch {
-						t.Fatalf("value cell (%d,%d) = %q, want %q", valueX+i, y, got, ch)
-					}
-				}
-			}
-			assertDisplayed("100 of 1000 (10%)")
-			if got := s.RuneAt(x, y); got != ' ' {
-				t.Fatalf("trailing value-column cell = %q, want blank", got)
-			}
-			if kv, ok := v.detailValueAt(x, y); !ok || kv.Key != "Live Rows" {
-				t.Fatalf("click target = %+v, %v; want Live Rows", kv, ok)
-			}
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			if !v.detailViewer.OverlayActive() || v.detailViewer.Text() != "100 of 1000 (10%)" {
-				t.Fatal("click did not open the initial live value")
-			}
-			v.SelectAll()
 			counters = map[int]showplan.LiveCounters{
 				id: {NodeID: id, State: showplan.LiveRunning, Rows: 800, EstRows: 1000},
 			}
 			v.SetLive(p, counters)
 			v.Draw(s)
-			assertDisplayed("800 of 1000 (80%)")
-			v.selectNode(id)
-			v.SetActive(false)
-			v.SetBounds(0, 0, 0, 0)
-			v.DrawOverlay(s)
-			if !v.detailViewer.OverlayActive() || !strings.Contains(s.Snapshot(), "Show Value: Live Rows") {
-				t.Fatal("same-node selection, blur or zero host bounds dismissed the viewer")
+			if v.details != form || form.FocusedRow() != row || !form.Focused() {
+				t.Fatal("live refresh replaced the Form or lost its focused row")
 			}
-			if !v.CanCopy() || v.SelectedText() != "100 of 1000 (10%)" {
-				t.Fatalf("live update replaced the selected snapshot: %q", v.SelectedText())
+			if v.SelectedText() != "800 of 1000 (80%)" || !strings.Contains(rectText(s, form.Bounds()), v.SelectedText()) {
+				t.Fatal("live refresh did not update rendered and copied values")
 			}
 			v.SetPlan(p)
-			if v.detailViewer.OverlayActive() {
-				t.Fatal("explicit plan installation retained the old snapshot")
+			for _, field := range v.details.Rows() {
+				if strings.HasPrefix(field.(*propsheet.StaticRow).Label(), "Live ") {
+					t.Fatal("final actual plan retained a live field")
+				}
+			}
+		})
+	}
+}
+
+func TestLiveDetailsReplacementRetiresHeldPress(t *testing.T) {
+	for _, origin := range []string{"row", "scrollbar"} {
+		t.Run(origin, func(t *testing.T) {
+			v := newTreeTabView(t)
+			p := v.Plan()
+			v.SetLive(p, nil)
+			v.SetActive(true)
+			v.SetBounds(0, 0, 120, 12)
+			s := tuikittest.NewScreen(120, 12)
+			v.Draw(s)
+			r := v.details.Bounds()
+			x := r.X + 18
+			if origin == "scrollbar" {
+				x = r.Right() - 1
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
+			old := v.details
+			v.SetLive(p, map[int]showplan.LiveCounters{
+				v.selectedID: {NodeID: v.selectedID, State: showplan.LiveRunning, Rows: 100, EstRows: 1000},
+			})
+			v.Draw(s)
+			if v.details == old || !strings.Contains(rectText(s, v.details.Bounds()), v.selectedNode().PhysicalOp) {
+				t.Fatal("new live fields did not replace and render the operator Form")
+			}
+			before := rectText(s, v.details.Bounds())
+			focused := v.details.FocusedRow()
+			x, y := r.Right()-1, r.Bottom()-1
+			if origin == "scrollbar" {
+				x = r.X + 18
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.Draw(s)
+			if rectText(s, r) != before || v.details.FocusedRow() != focused {
+				t.Fatal("held press acquired a target in the replacement Form")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.Draw(s)
+			if rectText(s, r) == before && v.details.FocusedRow() == focused {
+				t.Fatal("replacement Form ignored a fresh press after release")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			row := focusDetailRow(t, v, "Live Rows")
+			v.Draw(s)
+			if row.Value() != "100 of 1000 (10%)" || v.SelectedText() != row.Value() ||
+				!strings.Contains(rectText(s, r), row.Value()) {
+				t.Fatal("replacement Form did not render and copy the new live field")
 			}
 		})
 	}

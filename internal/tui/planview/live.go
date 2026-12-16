@@ -41,13 +41,14 @@ func (v *PlanView) SetLive(p *showplan.Plan, counters map[int]showplan.LiveCount
 		tab := v.activeTab
 		v.installPlan(p)
 		v.activeTab = tab
-		v.syncFocus()
+		v.layoutDetails()
 	case !wasLive:
 		// Same plan entering live mode: tiles grow a line, the progress row
 		// needs its place.
 		v.rebuildGraphLayout()
 		v.layout()
 	}
+	v.refreshDetails()
 }
 
 // Live reports whether the view is in live mode (see SetLive).

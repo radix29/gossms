@@ -500,12 +500,7 @@ func TestSummary_SortAndJumpToTree(t *testing.T) {
 	}
 
 	v.summarySt.grid.SetSelectedRow(0)
-	if !v.HandleKey(namedKey(tcell.KeyTab)) {
-		t.Fatal("HandleKey(Tab) returned false while the summary table is shown")
-	}
-	if !v.bottomFocused {
-		t.Fatal("bottomFocused = false after Tab, want true")
-	}
+	focusSummary(t, v)
 	v.HandleKey(namedKey(tcell.KeyEnter))
 	if v.selectedID != v.summarySt.rows[0].ID {
 		t.Errorf("selectedID = %d after Enter, want %d (top summary row)", v.selectedID, v.summarySt.rows[0].ID)
@@ -677,13 +672,25 @@ func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
 		t.Fatal("summary has no non-root operator")
 	}
 	v.summarySt.grid.SetSelectedRow(row)
-	v.HandleKey(namedKey(tcell.KeyTab))
+	focusSummary(t, v)
 	v.HandleKey(namedKey(tcell.KeyEnter))
 	if v.selectedID != v.summarySt.rows[row].ID {
 		t.Fatalf("selectedID = %d, want %d", v.selectedID, v.summarySt.rows[row].ID)
 	}
 	if !treeShowsSelection(v) {
 		t.Errorf("Tree shows no selected row for %d after Summary Enter (row index %d)", v.selectedID, v.selectedRowIndex())
+	}
+}
+
+func focusSummary(t *testing.T, v *PlanView) {
+	t.Helper()
+	for i := 0; i <= len(v.details.Rows()) && !v.bottomFocused; i++ {
+		if !v.HandleKey(namedKey(tcell.KeyTab)) {
+			t.Fatal("Tab left PlanView before reaching Summary")
+		}
+	}
+	if !v.bottomFocused {
+		t.Fatal("Tab did not reach the visible Summary")
 	}
 }
 

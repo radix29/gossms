@@ -239,29 +239,36 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 			} else {
 				qp.setEstimatedPlan(testPlanResult(), false)
 			}
-			qp.SetBounds(0, 0, 120, 40)
+			plan := qp.planView.Plan()
+			plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
+				"VisitID > 0 /* HOVER_PREVIEW_END */"
+			qp.planView.SetPlan(plan)
+			const width, height = 90, 30
+			qp.SetBounds(0, 0, width, height)
 			qp.SetActive(true)
 			qp.setResultsFocused(true)
 			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
 
-			s := core.NewBuffer(120, 40)
+			s := core.NewBuffer(width, height)
 			qp.DrawContent(s)
 			x, y := -1, -1
-			for row := range 40 {
+			for row := range height {
 				line := s.Row(row)
-				if at := strings.Index(line, "Physical Operator"); at >= 0 {
-					x, y = core.DisplayWidth(line[:at+strings.Index(line[at:], ":")+2]), row
+				if at := strings.Index(line, "Predicate"); at >= 0 {
+					x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
 					break
 				}
 			}
 			if x < 0 {
-				t.Fatal("Operator Details were not drawn")
+				t.Fatal("Operator Details Predicate was not drawn")
+			}
+			if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+				t.Fatal("fixture needs a clipped Predicate value")
 			}
 			hasTooltip := func() bool {
-				b := core.NewBuffer(120, 40)
-				before := strings.Join(b.Rows(), "\n")
+				b := core.NewBuffer(width, height)
 				qp.planView.DrawOverlay(b)
-				return strings.Join(b.Rows(), "\n") != before
+				return strings.Contains(strings.Join(b.Rows(), "\n"), "HOVER_PREVIEW_END")
 			}
 			hover := tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone)
 			qp.HandleMouse(hover)

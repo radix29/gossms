@@ -65,6 +65,7 @@ func (v *PlanView) rebuildGraphLayout() {
 // layoutGraphTab computes the canvas rect and, while the strip is open, the
 // Properties block below it, sized by graphSplit (draggable, default 70/30).
 func (v *PlanView) layoutGraphTab() {
+	defer v.layoutDetails()
 	r := v.contentRect
 	zero := func() {
 		v.graphCanvasRect = core.Rect{}
@@ -102,12 +103,8 @@ func (v *PlanView) drawGraphTab(s tcell.Screen) {
 		return
 	}
 	v.graphSplit.Draw(s)
-	n, st := v.selectedNode(), v.currentStatement()
-	live := v.liveCountersPtr(n)
-	drawDetails(s, v.graphPropsRect, &v.graphPropsPane, n, st, live) // clamps first, as in drawTreeTab
-	total := len(detailLines(n, st, live))
-	p := &v.graphPropsPane
-	drawDetailsHeader(s, v.graphPropsHeaderRect, "Properties", p.CanUp(), p.CanDown(total, v.graphPropsRect.H))
+	v.drawDetails(s)
+	drawDetailsHeader(s, v.graphPropsHeaderRect, "Properties")
 }
 
 // drawGraphCanvas draws edges then tiles, scrolled and clipped to the canvas.
@@ -359,24 +356,8 @@ func (v *PlanView) graphSelectRoot() {
 	v.ensureTileVisible(st.Root.ID)
 }
 
-// scrollGraphProps shifts the Plan tab's Properties block scroll offset by
-// delta rows, clamped to the current selection's line count.
-func (v *PlanView) scrollGraphProps(delta int) {
-	n := v.selectedNode()
-	total := len(detailLines(n, v.currentStatement(), v.liveCountersPtr(n)))
-	v.graphPropsPane.ScrollBy(delta, total, v.graphPropsRect.H)
-}
-
-// handleGraphTabKey handles Plan tab navigation, the strip toggle, and (strip
-// open) the summary table's keys, mirroring handleTreeTabKey's bottomFocused.
+// handleGraphTabKey handles canvas navigation and the Properties strip toggle.
 func (v *PlanView) handleGraphTabKey(ev *tcell.EventKey) bool {
-	// Ctrl+Up/Down resizes the split (layout.Splitter.HandleKey). Safe to try
-	// unconditionally: it acts only on a Ctrl (not Ctrl+Shift) chord, which
-	// nothing below binds.
-	if v.graphSt.detailOpen && v.graphSplit.HandleKey(ev) {
-		v.layoutGraphTab()
-		return true
-	}
 	switch ev.Key() {
 	case tcell.KeyLeft:
 		v.graphSelectParent()
@@ -419,10 +400,6 @@ func (v *PlanView) handleGraphTabMouse(ev *tcell.EventMouse) bool {
 		return bars || split
 	}
 	if v.graphSt.detailOpen {
-		if d, ok := core.LineWheel(ev, v.graphPropsRect); ok {
-			v.scrollGraphProps(d)
-			return true
-		}
 		if ev.Buttons() == tcell.Button1 && v.graphSplit.HandleMouse(ev) {
 			v.drag.Arm(ev, pzGraphSplit)
 			v.layoutGraphTab()

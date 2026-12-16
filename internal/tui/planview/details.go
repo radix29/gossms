@@ -7,12 +7,11 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
-// detailsHeaderText builds a details header's title plus right-aligned scroll
-// indicator, shared by the Tree tab's "Operator Details" and the Plan tab's
-// "Properties".
+// detailsHeaderText adds the bottom attribute list's scroll indicator.
 func detailsHeaderText(title string, w int, canUp, canDown bool) string {
 	var indicator string
 	switch {
@@ -33,126 +32,82 @@ func detailsHeaderText(title string, w int, canUp, canDown bool) string {
 }
 
 // drawDetailsHeader renders a details-style pane's title row.
-func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string, canUp, canDown bool) {
+func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string) {
 	if rect.H == 0 {
 		return
 	}
 	hs := theme.StyleMenuBar()
 	core.FillRect(s, rect, ' ', hs)
-	core.DrawTextClipped(s, rect.X+1, rect.Y, rect.W-2, hs, detailsHeaderText(title, rect.W-2, canUp, canDown))
-}
-
-// scrollDetails shifts the Operator Details pane's scroll offset by delta
-// rows, clamped to the current selection's line count.
-func (v *PlanView) scrollDetails(delta int) {
-	n := v.selectedNode()
-	total := len(detailLines(n, v.currentStatement(), v.liveCountersPtr(n)))
-	v.detailsPane.ScrollBy(delta, total, v.detailsContentRect.H)
+	core.DrawTextClipped(s, rect.X+1, rect.Y, rect.W-2, hs, title)
 }
 
 // scrollBottomProps shifts the bottom Properties scroll by delta rows, clamped
-// to its (Warnings-inclusive) row count; mirrors scrollDetails.
+// to its (Warnings-inclusive) row count.
 func (v *PlanView) scrollBottomProps(delta int) {
 	total := len(nodePropsForDisplay(v.selectedNode()))
 	v.propsPane.ScrollBy(delta, total, v.bottomRect.H)
 }
 
-func (v *PlanView) detailValueAt(x, y int) (showplan.KV, bool) {
-	n := v.selectedNode()
-	if n == nil || v.OverlayActive() {
-		return showplan.KV{}, false
+func (v *PlanView) releaseDetailsMouse() {
+	v.details.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	if zone, held := v.drag.Owner(); held && zone == pzDetails {
+		v.drag.Cancel()
 	}
-	var rect core.Rect
-	var scroll int
-	switch v.activeTab {
-	case TabTree:
-		rect, scroll = v.detailsContentRect, v.detailsPane.Scroll
-	case TabPlan:
-		if v.graphSt.detailOpen {
-			rect, scroll = v.graphPropsRect, v.graphPropsPane.Scroll
+}
+
+func (v *PlanView) rebuildDetails() {
+	v.releaseDetailsMouse()
+	var rows []propsheet.Row
+	if n := v.selectedNode(); n != nil {
+		for _, kv := range detailKVs(n, v.currentStatement(), v.liveCountersPtr(n)) {
+			rows = append(rows, propsheet.Static(kv.Key, kv.Value))
 		}
 	}
-	if !rect.Contains(x, y) || x >= rect.Right()-1 {
-		return showplan.KV{}, false
+	v.details = propsheet.NewForm(rows...)
+	v.details.SetAutoLabelWidth(true)
+	v.layoutDetails()
+}
+
+func (v *PlanView) refreshDetails() {
+	n := v.selectedNode()
+	if n == nil {
+		return
 	}
 	kvs := detailKVs(n, v.currentStatement(), v.liveCountersPtr(n))
-	width := 0
-	for _, kv := range kvs {
-		width = max(width, core.DisplayWidth(kv.Key))
-	}
-	if x < rect.X+1+width+3 {
-		return showplan.KV{}, false
-	}
-	row := core.Clamp(scroll, 0, max(0, len(kvs)-rect.H)) + y - rect.Y
-	if row < 0 || row >= len(kvs) || kvs[row].Value == "" {
-		return showplan.KV{}, false
-	}
-	return kvs[row], true
-}
-
-func (v *PlanView) detailTooltipText() string {
-	if v.detailTip.visible {
-		if kv, ok := v.detailValueAt(v.detailTip.x, v.detailTip.y); ok {
-			return kv.Value
-		}
-	}
-	return ""
-}
-
-func (v *PlanView) drawDetailTooltip(s tcell.Screen) {
-	text := v.detailTooltipText()
-	sw, sh := s.Size()
-	if text == "" || sw < 6 || sh < 5 {
+	rows := v.details.Rows()
+	if len(rows) != len(kvs) {
+		v.rebuildDetails()
 		return
 	}
-	// Bound wrapping work too; Show Value still receives the original value.
-	runes := 0
-	for at := range text {
-		if runes == 512 {
-			text = text[:at] + "…"
-			break
+	for i, kv := range kvs {
+		row := rows[i].(*propsheet.StaticRow)
+		if row.Label() != kv.Key {
+			v.rebuildDetails()
+			return
 		}
-		runes++
-	}
-	innerWidth := min(76, sw-4)
-	lines := core.WrapParagraphsLimit(text, innerWidth, min(6, sh-4))
-	width := 0
-	for _, line := range lines {
-		width = max(width, core.DisplayWidth(line))
-	}
-	width += 2
-	height := len(lines) + 2
-	x := core.Clamp(v.detailTip.x, 1, sw-width-1)
-	y := v.detailTip.y + 1
-	if y+height > sh {
-		y = v.detailTip.y - height
-	}
-	y = core.Clamp(y, 0, sh-height)
-	rect := core.Rect{X: x, Y: y, W: width, H: height}
-	style := theme.StyleTooltip()
-	core.FillRect(s, rect, ' ', style)
-	core.DrawBox(s, rect, style)
-	for i, line := range lines {
-		core.DrawTextClipped(s, x+1, y+1+i, width-2, style, line)
+		row.SetValue(kv.Value)
 	}
 }
 
-// drawDetails renders n's aligned key/value lines in pane, shared by the Tree
-// tab's right pane and the Plan tab's strip. live is n's live counters, else
-// nil (see detailKVs).
-func drawDetails(s tcell.Screen, rect core.Rect, pane *core.LinePane, n *showplan.Node, st *showplan.Statement, live *showplan.LiveCounters) {
-	bg := theme.StylePanel()
-	if n == nil {
-		pane.DrawEmpty(s, rect, bg, "(no operator selected)")
-		return
+func (v *PlanView) layoutDetails() {
+	var r core.Rect
+	switch v.activeTab {
+	case TabTree:
+		r = v.detailsContentRect
+	case TabPlan:
+		r = v.graphPropsRect
 	}
-	lines := detailLines(n, st, live)
-	pane.Draw(s, rect, bg, lines, func(i int) tcell.Style {
-		if strings.HasPrefix(lines[i], "Warnings") && len(n.Warnings) > 0 {
-			return warningStyle()
-		}
-		return bg
-	})
+	v.details.SetBounds(r.X, r.Y, r.W, r.H)
+	if r.W <= 0 || r.H <= 0 {
+		v.detailsFocused = false
+	}
+	v.syncFocus()
+}
+
+func (v *PlanView) drawDetails(s tcell.Screen) {
+	clip := core.NewClipScreen(s)
+	clip.SetClip(v.details.Bounds())
+	v.details.Draw(clip)
 }
 
 // warningStyle is a Warnings row's style on the panel background.
@@ -230,7 +185,7 @@ func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCoun
 }
 
 // detailLines renders detailKVs as "Label : Value" lines, labels padded so the
-// colons align; shared by drawDetails and formatDetailsText (Copy).
+// colons align, for full-operator Copy. On-screen rows use Form instead.
 func detailLines(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCounters) []string {
 	if n == nil {
 		return nil
