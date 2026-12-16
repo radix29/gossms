@@ -445,7 +445,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 		barStyle := theme.StyleChartSectionText()
 		toolbarStyle := theme.StyleMenuBar()
 		prefixStyle := theme.StyleMenuDim()
-		if barStyle.GetBackground() != native.tabBar().BarStyle.GetBackground() {
+		if barStyle.GetBackground() != native.tabBar().BarView().BarStyle.GetBackground() {
 			t.Fatal("Fabric chrome must reuse the native tab background")
 		}
 		_, selectedStyle, _ := sql.Get(native.tools.Cells[native.act.rateIdx].Rect.X+1, native.toolRect.Y)

@@ -13,6 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -84,11 +85,8 @@ func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
 			for _, tc := range []struct {
 				title string
 				panel interface {
-					Title() string
-					SetBounds(int, int, int, int)
+					layout.Panel
 					SetActive(bool)
-					Draw(tcell.Screen)
-					HandleMouse(*tcell.EventMouse) bool
 				}
 				tools *controls.ToolRow
 			}{
@@ -97,11 +95,26 @@ func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
 				{"XEvent(TSQL)", tsql, &tsql.tools},
 			} {
 				t.Run(tc.title, func(t *testing.T) {
-					tc.panel.SetBounds(3, 2, 140, 30)
-					tc.panel.SetActive(true)
+					panels := layout.NewPanelManager()
+					panels.SetFramed(true)
+					panels.AddPanel(tc.panel)
+					panels.SetBounds(2, 1, 142, 32)
 					screen := core.NewBuffer(146, 34)
-					tc.panel.Draw(screen)
-					heading := strings.TrimSpace(screen.Row(2))
+					for _, focused := range []bool{false, true} {
+						panels.Focus(focused)
+						tc.panel.SetActive(focused)
+						panels.Draw(screen)
+						want := theme.StyleTitleInactive()
+						if focused {
+							want = theme.StyleTitleActive()
+						}
+						_, captionStyle, _ := screen.Get(4, 1)
+						_, headerStyle, _ := screen.Get(4, 2)
+						if captionStyle != want || headerStyle != want {
+							t.Fatal("monitor/profiler tab and header must share panel focus")
+						}
+					}
+					heading := strings.Trim(screen.Row(2), " │")
 					if tc.title == "Replication Monitor" {
 						heading = strings.TrimSpace(strings.TrimSuffix(heading, refreshButtonLabel))
 					}
