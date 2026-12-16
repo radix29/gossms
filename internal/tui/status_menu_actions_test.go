@@ -21,6 +21,7 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -685,7 +686,8 @@ func TestStatusMorePropertiesRejectsAnAsynchronouslyReplacedInnerTarget(t *testi
 			d.currentNode = table
 			d.objectPane = &objectDetailPane{
 				owner: d, child: child, childFocused: true,
-				split: layout.NewStackSplitter(""), config: objectDetailConfig{selectorWidth: 20},
+				summary: propsheet.NewForm(),
+				split:   layout.NewStackSplitter(""), config: objectDetailConfig{selectorWidth: 20},
 			}
 			a.detailBrowser = d
 			// Lay the pane out: focus() refuses a child zone with no drawn rows.

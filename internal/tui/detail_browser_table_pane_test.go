@@ -20,6 +20,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -163,32 +164,189 @@ func TestReviewCompositeRefreshInvalidatesStandaloneAndOwner(t *testing.T) {
 }
 
 func TestReviewClippedSummaryAndKeyboardScroll(t *testing.T) {
+	for _, typ := range []NodeType{NodeTable, NodeSchema} {
+		t.Run(map[NodeType]string{NodeTable: "Table", NodeSchema: "Schema"}[typ], func(t *testing.T) {
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			browser.SetBounds(0, 0, 100, 14)
+			browser.SetActive(true)
+			node := tablePaneNode(nodeData{})
+			node.data.Type = typ
+			browser.prepareObjectPane(a, node)
+			p := browser.objectPane
+			p.setProperties([][]string{
+				{"Rows (approx.)", "123,456,789"}, {"Data", "2"}, {"LOB", "3"},
+				{"Index", "4"}, {"Reserved", "9"}, {"Unused", "0"},
+			})
+			b := core.NewBuffer(100, 14)
+			browser.Draw(b)
+			line := b.Row(p.propsRect.Y)
+			if !strings.Contains(line, "123,456,789") {
+				t.Fatalf("Form did not display the summary value: %q", line)
+			}
+			valueX := p.propsRect.X + core.DisplayWidth("Rows (approx.)") + 1
+			if text, _, _ := b.Get(valueX, p.propsRect.Y); text != "1" {
+				t.Fatal("summary values did not follow the widest label with one space")
+			}
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			if !p.summary.Focused() || browser.grid.Focused() || p.child.active {
+				t.Fatal("Tab did not give the summary exclusive focus")
+			}
+			for range len(p.properties) {
+				browser.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+			}
+			browser.Draw(b)
+			visible := false
+			for y := p.propsRect.Y; y < p.propsRect.Bottom(); y++ {
+				visible = visible || strings.Contains(b.Row(y), "Unused")
+			}
+			if !visible {
+				t.Fatal("last summary row is unreachable without a mouse")
+			}
+			if row, ok := p.summary.FocusedRow().(*propsheet.StaticRow); !ok || row.Label() != "Unused" {
+				t.Fatal("summary did not use standard Form row navigation")
+			}
+			browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+			if row := p.summary.FocusedRow().(*propsheet.StaticRow); row.Label() != "Reserved" {
+				t.Fatal("Shift+Tab did not browse the previous Form row")
+			}
+			for range len(p.properties) - 1 {
+				browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
+			}
+			if p.summary.Focused() || !browser.grid.Focused() {
+				t.Fatal("Shift+Tab did not leave the summary for the selector")
+			}
+		})
+	}
+}
+
+func TestObjectSummaryDefaultTooltip(t *testing.T) {
+	for _, typ := range []NodeType{NodeTable, NodeSchema} {
+		t.Run(map[NodeType]string{NodeTable: "Table", NodeSchema: "Schema"}[typ], func(t *testing.T) {
+			a := newTestApp()
+			browser := a.newDetailBrowser()
+			defer browser.Close()
+			a.focus = focusOnPanels
+			a.panels.SetBounds(0, 0, 60, 14)
+			details := a.panels.AddPanel(browser)
+			other := a.panels.AddPanel(NewDetailBrowser("Other"))
+			node := tablePaneNode(nodeData{})
+			node.data.Type = typ
+			browser.prepareObjectPane(a, node)
+			p := browser.objectPane
+			const end = "LAST_TOKEN"
+			p.setProperties([][]string{{"Name", strings.Repeat("long value ", 20) + end}})
+			screen := core.NewBuffer(120, 45)
+			browser.DrawContent(screen)
+			if strings.Contains(strings.Join(screen.Rows(), "\n"), end) {
+				t.Fatal("fixture needs a clipped summary value")
+			}
+			hover := func() {
+				browser.HandleMouse(tcell.NewEventMouse(p.propsRect.X+5, p.propsRect.Y, tcell.ButtonNone, 0))
+			}
+			overlay := func() string {
+				screen.Fill('~', tcell.StyleDefault)
+				browser.DrawOverlay(screen)
+				return strings.Join(screen.Rows(), "\n")
+			}
+			hover()
+			if !strings.Contains(overlay(), end) || p.summary.Focused() || browser.OverlayActive() {
+				t.Fatal("clipped value did not get a passive default Form tooltip")
+			}
+			for _, focus := range []appFocus{focusOnPanels, focusOnExplorer} {
+				a.focus = focus
+				a.syncActivePanelFocus()
+				hover()
+				if !strings.Contains(overlay(), end) {
+					t.Fatalf("visible unfocused summary lost its tooltip with focus on %v", focus)
+				}
+				bounds := browser.Bounds()
+				a.jumpToPanel(other)
+				a.panels.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+				a.jumpToPanel(details)
+				browser.DrawContent(screen)
+				if browser.Bounds() != bounds {
+					t.Fatal("panel switch changed fixture geometry")
+				}
+				if strings.Contains(overlay(), end) {
+					t.Fatalf("panel return resurrected tooltip with focus on %v", focus)
+				}
+				hover()
+				if !strings.Contains(overlay(), end) {
+					t.Fatalf("fresh passive hover stopped working with focus on %v", focus)
+				}
+			}
+			selector := browser.grid.Bounds()
+			browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
+			if strings.Contains(overlay(), end) {
+				t.Fatal("neighboring press left the summary preview visible")
+			}
+			browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			hover()
+			p.setProperties([][]string{{"Name", "replacement"}})
+			if strings.Contains(overlay(), end) {
+				t.Fatal("accepted replacement retained the old summary tooltip")
+			}
+			p.setProperties([][]string{{"Name", strings.Repeat("long value ", 20) + end}})
+			browser.SetBounds(0, 0, 100, 40)
+			screen.Clear()
+			browser.DrawContent(screen)
+			if !strings.Contains(strings.Join(screen.Rows(), "\n"), end) {
+				t.Fatal("fixture needs the wrapped value fully visible after resize")
+			}
+			hover()
+			if strings.Contains(overlay(), end) {
+				t.Fatal("fully visible wrapped value showed a tooltip after resize")
+			}
+		})
+	}
+}
+
+func TestObjectSummaryReplacementRetiresHeldScrollbar(t *testing.T) {
 	a := newTestApp()
 	browser := a.newDetailBrowser()
 	defer browser.Close()
-	browser.SetBounds(0, 0, 34, 10)
+	browser.SetBounds(0, 0, 100, 14)
+	browser.SetActive(true)
 	browser.prepareObjectPane(a, tablePaneNode(nodeData{}))
 	p := browser.objectPane
-	p.setProperties([][]string{
-		{"Rows (approx.)", "123,456,789"}, {"Data", "2"}, {"LOB", "3"},
-		{"Index", "4"}, {"Reserved", "9"}, {"Unused", "0"},
-	})
-	b := core.NewBuffer(38, 10)
-	browser.Draw(b)
-	line := b.Row(p.propsRect.Y)
-	if !strings.Contains(line, "123,456,789") && !strings.Contains(line, "…") {
-		t.Fatalf("count clipped without a marker: %q", line)
+	rows := [][]string{{"First", "one"}, {"Second", "two"}, {"Third", "three"},
+		{"Fourth", "four"}, {"Fifth", "five"}, {"Last", "six"}}
+	p.setProperties(rows)
+	screen := core.NewBuffer(100, 14)
+	browser.Draw(screen)
+	r := p.propsRect
+	if r.H >= len(rows) {
+		t.Fatal("fixture needs a summary scrollbar")
 	}
-	for range len(p.properties) {
-		browser.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModAlt))
+	browser.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Y, tcell.Button1, 0))
+	old := p.summary
+	p.setProperties([][]string{{"Status", "Not connected"}, nil, {"malformed"}})
+	browser.Draw(screen)
+	if p.summary == old || len(p.summary.Rows()) != 1 || !p.summary.Focused() {
+		t.Fatal("replacement did not install a fresh focused Form with valid rows")
 	}
-	browser.Draw(b)
-	visible := false
-	for y := p.propsRect.Y; y < p.propsRect.Bottom(); y++ {
-		visible = visible || strings.Contains(b.Row(y), "Unused")
+	selector := browser.grid.Bounds()
+	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
+	if !p.summary.Focused() {
+		t.Fatal("replacement transferred the held summary press to the selector")
 	}
-	if !visible {
-		t.Fatal("last summary row is unreachable without a mouse")
+	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.ButtonNone, 0))
+	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.Button1, 0))
+	browser.HandleMouse(tcell.NewEventMouse(selector.X, selector.Y+1, tcell.ButtonNone, 0))
+	if p.summary.Focused() || !browser.grid.Focused() {
+		t.Fatal("fresh selector press was lost after summary replacement")
+	}
+	p.setProperties(nil)
+	browser.Draw(screen)
+	if p.summary.Focused() || !browser.grid.Focused() {
+		t.Fatal("empty summary retained an invisible focus stop")
+	}
+	p.setProperties(rows)
+	browser.Draw(screen)
+	if !strings.Contains(screen.Row(r.Y), "First") {
+		t.Fatal("reinstalled summary retained its previous scroll position")
 	}
 }
 
@@ -264,7 +422,7 @@ func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
 	}
 	browser.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 	browser.SetBounds(0, 0, 80, 24)
-	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	tabThroughObjectSummary(t, browser)
 	if !p.childFocused {
 		t.Fatal("visible child did not rejoin the focus cycle")
 	}
@@ -640,6 +798,21 @@ func selectTablePaneFolder(db *DetailBrowser, row int) {
 	}
 }
 
+func tabThroughObjectSummary(t *testing.T, browser *DetailBrowser) {
+	t.Helper()
+	p := browser.objectPane
+	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	if !p.summaryFocused {
+		t.Fatal("Tab skipped the summary Form")
+	}
+	for range len(p.summary.Rows()) {
+		browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	}
+	if !p.childFocused {
+		t.Fatal("Tab did not leave the summary's last row for the child")
+	}
+}
+
 func TestObjectDetailsTimedOutSummaryRetriesOnReselect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc, _ := newGConn(t, tablePaneResponses()...)
@@ -748,7 +921,7 @@ func TestObjectDetailsEnterUsesMainNavigationForSelectorAndChild(t *testing.T) {
 			drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
 			want := folder
 			if childFocused {
-				browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+				tabThroughObjectSummary(t, browser)
 				want = leaf
 			}
 			if !browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0)) || a.explorer.Selected() != want {
@@ -937,7 +1110,7 @@ func TestTableDetailsReusesChildViewsAndKeepsOwner(t *testing.T) {
 	buf := core.NewBuffer(100, 35)
 	db.Draw(buf)
 	top := p.split.FirstRect()
-	if !strings.Contains(buf.Row(top.Y), "Name:") {
+	if !strings.Contains(buf.Row(top.Y), "Name") || !strings.Contains(buf.Row(top.Y), "Orders") {
 		t.Fatalf("property bag missing: %q", buf.Row(top.Y))
 	}
 }
@@ -1477,6 +1650,15 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 					}
 				}
 				if wantChildVisible {
+					if !tc.view {
+						key(tcell.KeyTab)
+						if !p.summary.Focused() || browser.grid.Focused() || p.child.grid.Focused() {
+							t.Fatal("Tab skipped the summary Form")
+						}
+						for range len(p.summary.Rows()) - 1 {
+							key(tcell.KeyTab)
+						}
+					}
 					key(tcell.KeyTab)
 					if !p.child.grid.Focused() || browser.grid.Focused() ||
 						(p.definition != nil && p.definition.Focused()) {
@@ -1523,6 +1705,14 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 					}
 				}
 				key(tcell.KeyBacktab)
+				if !tc.view {
+					if !p.summary.Focused() {
+						t.Fatal("Shift+Tab skipped the summary Form")
+					}
+					for range len(p.summary.Rows()) {
+						key(tcell.KeyBacktab)
+					}
+				}
 				firstStop()
 				key(tcell.KeyBacktab)
 				if a.focus != focusOnExplorer || browser.active ||
@@ -1617,7 +1807,7 @@ func TestTableDetailsKeyboardFocusAndSmallLayouts(t *testing.T) {
 	db.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool { return db.objectPane != nil && db.run.Idle() && db.objectPane.child.run.Idle() }, "initial Table details")
 	db.SetActive(true)
-	db.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	tabThroughObjectSummary(t, db)
 	if !db.objectPane.child.active || db.grid.Focused() {
 		t.Fatal("Tab did not move exclusive focus to the child grid")
 	}
@@ -1648,7 +1838,7 @@ func TestObjectDetailsCursorMovementDuringRepeatedRefresh(t *testing.T) {
 	}, "Table details")
 	child := browser.objectPane.child
 	child.grid.SetSelectedRow(1)
-	browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	tabThroughObjectSummary(t, browser)
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
 	want := child.grid.Row(child.grid.SelectedRow())[0]
@@ -2302,16 +2492,14 @@ func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X - 1; x < r.X+r.W; x++ {
 				text, style, _ := screen.Get(x, y)
-				if style.GetBackground() != palette.PanelBg {
-					t.Fatalf("property cell (%d,%d) must share the body background", x, y)
+				want := theme.StyleDialog()
+				if x == r.X-1 {
+					want = theme.StyleGridRow()
 				}
-				want := theme.StyleGridRow()
 				if i := y - r.Y; i < len(db.objectPane.properties) {
 					row := db.objectPane.properties[i]
-					valueX := r.X + core.DisplayWidth("Schema:") + 1
-					if x >= r.X && x < r.X+core.DisplayWidth(row[0])+1 ||
-						x >= valueX && x < valueX+core.DisplayWidth(row[1]) {
-						want = theme.StyleGridItem()
+					if x >= r.X && x < r.X+core.DisplayWidth(row[0]) {
+						want = theme.StyleDialogDim()
 					}
 				}
 				if style != want {
@@ -3690,14 +3878,17 @@ func TestTableSummaryWheelScrollIsBoundedAndPressStaysInSummary(t *testing.T) {
 	for range len(pane.properties) + 2 {
 		browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.WheelDown, 0))
 	}
-	if pane.propsScroll != limit {
-		t.Fatal("summary scrolled beyond its last visible row")
+	screen := core.NewBuffer(100, 12)
+	browser.Draw(screen)
+	if !strings.Contains(screen.Row(b.Bottom()-1), "Unused (MB)") {
+		t.Fatal("standard Form scrolling did not reach the last summary row")
 	}
 	for range len(pane.properties) + 2 {
 		browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.WheelUp, 0))
 	}
-	if pane.propsScroll != 0 {
-		t.Fatal("summary scrolled above its first row")
+	browser.Draw(screen)
+	if !strings.Contains(screen.Row(b.Y), "Name") {
+		t.Fatal("standard Form scrolling did not return to the first summary row")
 	}
 	selected := browser.grid.SelectedRow()
 	browser.HandleMouse(tcell.NewEventMouse(b.X, b.Y, tcell.Button1, 0))

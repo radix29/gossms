@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -557,7 +558,8 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	child.showRows([]string{"Name"}, [][]string{{"ID"}}, []nodeData{column.data})
 	pane.objectPane = &objectDetailPane{
 		owner: pane, child: child, split: layout.NewStackSplitter(""),
-		config: objectDetailConfig{selectorWidth: 20},
+		summary: propsheet.NewForm(),
+		config:  objectDetailConfig{selectorWidth: 20},
 	}
 	a.panels.SetActiveIndex(a.panels.AddPanel(pane))
 	a.focusPanels()
@@ -590,6 +592,47 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	a.runStatusAction(a.currentStatusContext(), "enter")
 	if a.explorer.drill != nil {
 		t.Fatal("definition focus navigated a stale row")
+	}
+	pane.objectPane.definitionFocused, pane.objectPane.summaryFocused = false, true
+	if a.statusDetailsPropertyTarget(pane) != owner {
+		t.Fatal("summary focus targeted the neighboring selector instead of its owner")
+	}
+	enter = a.statusActions()[1]
+	if enter.key != "enter" || enter.Enabled() {
+		t.Fatal("summary focus enabled neighboring row navigation")
+	}
+}
+
+func TestSummaryPropertiesIgnoresNeighborMultiSelection(t *testing.T) {
+	for _, typ := range []NodeType{NodeTable, NodeSchema} {
+		t.Run(nodeTypeName(typ), func(t *testing.T) {
+			a := newTestApp()
+			pane := a.newDetailBrowser()
+			defer pane.Close()
+			owner := tablePaneNode(nodeData{})
+			owner.data.Type = typ
+			pane.currentNode = owner
+			pane.showRows([]string{"Name"}, [][]string{{"First"}, {"Second"}}, nil)
+			pane.prepareObjectPane(a, owner)
+			pane.objectPane.setProperties([][]string{{"Name", owner.data.Name}})
+			pane.SetBounds(0, 0, 100, 25)
+			pane.SetActive(true)
+			pane.Draw(core.NewBuffer(100, 25))
+			pane.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+			if pane.grid.SelectedRowCount() != 2 {
+				t.Fatal("fixture did not select both neighboring selector rows")
+			}
+			if a.statusDetailsPropertyTarget(pane) != nil {
+				t.Fatal("focused grid multi-selection was not treated as ambiguous")
+			}
+			pane.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+			if !pane.objectPane.summary.Focused() {
+				t.Fatal("Tab did not enter the summary")
+			}
+			if a.statusDetailsPropertyTarget(pane) != owner {
+				t.Fatal("inactive selector multi-selection suppressed owner Properties")
+			}
+		})
 	}
 }
 

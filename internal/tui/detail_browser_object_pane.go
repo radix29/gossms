@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -238,7 +239,8 @@ type objectDetailPane struct {
 	layoutRatio       float64
 	properties        [][]string
 	propsRect         core.Rect
-	propsScroll       int
+	summary           *propsheet.Form
+	summaryFocused    bool
 	childFocused      bool
 	definitionFocused bool
 	selectorHidden    bool
@@ -339,6 +341,8 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		p.definition.SetWrapMode(app.wordWrap)
 		p.definition.SetText("-- Loading definition...")
 		p.definition.OnRightClick = func(x, y int) { app.showClipboardMenu(p.definition, x, y) }
+	} else {
+		p.setProperties(p.properties)
 	}
 	db.objectPane.split.SetRatio(config.topRatio)
 	db.layout()
@@ -383,9 +387,10 @@ func (p *objectDetailPane) layout(body core.Rect) {
 		p.owner.grid.SetBounds(top.X, top.Y, 0, top.H)
 		p.propsRect = top
 	}
-	p.propsScroll = min(p.propsScroll, max(len(p.properties)-p.propsRect.H, 0))
 	if p.definition != nil {
 		p.definition.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
+	} else if p.summary != nil {
+		p.summary.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
 	}
 	p.child.SetBounds(bottom.X, bottom.Y, bottom.W, bottom.H)
 	p.focus()
@@ -412,7 +417,14 @@ func (db *DetailBrowser) focusTabEntry(reverse bool) {
 	if reverse {
 		stop = stops[len(stops)-1]
 	}
-	p.definitionFocused, p.childFocused = stop == objectDefinition, stop == objectChild
+	p.definitionFocused, p.childFocused, p.summaryFocused = stop == objectDefinition, stop == objectChild, stop == objectSummary
+	if p.summaryFocused {
+		if reverse {
+			p.summary.FocusLast()
+		} else {
+			p.summary.FocusFirst()
+		}
+	}
 	p.focus()
 }
 
@@ -426,6 +438,9 @@ func (p *objectDetailPane) tabStops() []objectDetailZone {
 	if p.definitionVisible() {
 		stops = append(stops, objectDefinition)
 	}
+	if p.summaryVisible() {
+		stops = append(stops, objectSummary)
+	}
 	if p.childVisible() {
 		stops = append(stops, objectChild)
 	}
@@ -438,17 +453,20 @@ func (p *objectDetailPane) focus() {
 	}
 	switch {
 	case p.childFocused && p.childVisible():
-		p.definitionFocused = false
+		p.definitionFocused, p.summaryFocused = false, false
 	case p.definitionFocused && p.definitionVisible():
-		p.childFocused = false
-	default:
+		p.childFocused, p.summaryFocused = false, false
+	case p.summaryFocused && p.summaryVisible():
 		p.childFocused, p.definitionFocused = false, false
+	default:
+		p.childFocused, p.definitionFocused, p.summaryFocused = false, false, false
 		if !p.selectorVisible() {
 			p.definitionFocused = p.definitionVisible()
-			p.childFocused = !p.definitionFocused && p.childVisible()
+			p.summaryFocused = !p.definitionFocused && p.summaryVisible()
+			p.childFocused = !p.definitionFocused && !p.summaryFocused && p.childVisible()
 		}
 	}
-	p.owner.grid.Focus(p.owner.active && p.selectorVisible() && !p.childFocused && !p.definitionFocused)
+	p.owner.grid.Focus(p.owner.active && p.selectorVisible() && !p.childFocused && !p.definitionFocused && !p.summaryFocused)
 	if p.tabs != nil {
 		p.tabs.FocusContent(true)
 		p.tabs.Focus(p.owner.active && p.childFocused)
@@ -457,6 +475,9 @@ func (p *objectDetailPane) focus() {
 	}
 	if p.definition != nil {
 		p.definition.Focus(p.owner.active && p.definitionFocused)
+	}
+	if p.summary != nil {
+		p.summary.Focus(p.owner.active && p.summaryFocused)
 	}
 	p.split.Focus(p.owner.active)
 }
@@ -478,6 +499,10 @@ func (p *objectDetailPane) definitionVisible() bool {
 	return p.definition != nil && p.propsRect.W > 0 && p.propsRect.H > 0
 }
 
+func (p *objectDetailPane) summaryVisible() bool {
+	return p.summary != nil && len(p.summary.Rows()) > 0 && p.propsRect.W > 0 && p.propsRect.H > 0
+}
+
 func (p *objectDetailPane) childVisible() bool {
 	r := p.child.grid.Bounds()
 	return !p.definitionOnly() && r.W > 0 && r.H > 3
@@ -493,7 +518,24 @@ func (p *objectDetailPane) cancelDrill() {
 
 func (p *objectDetailPane) setProperties(rows [][]string) {
 	p.properties = rows
-	p.propsScroll = 0
+	if p.definition == nil {
+		if p.summary != nil {
+			p.summary.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+		}
+		if zone, held := p.gesture.Owner(); held && zone == objectSummary {
+			p.gesture.Cancel()
+		}
+		var fields []propsheet.Row
+		for _, row := range rows {
+			if len(row) >= 2 {
+				fields = append(fields, propsheet.Static(row[0], row[1]))
+			}
+		}
+		p.summary = propsheet.NewForm(fields...)
+		p.summary.SetAutoLabelWidth(true)
+		p.summary.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
+		p.focus()
+	}
 	if p.tabs != nil {
 		p.layout(p.owner.bodyRect())
 	}
@@ -598,24 +640,15 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 		return
 	}
 	r := p.propsRect
-	core.FillRect(s, r, ' ', theme.StyleGridRow())
-	labelW := 0
-	for _, row := range p.properties {
-		if len(row) >= 2 {
-			labelW = max(labelW, core.DisplayWidth(row[0])+1)
+	if r.W > 0 && r.H > 0 {
+		clip := core.NewClipScreen(s)
+		clip.SetClip(r)
+		p.summary.Draw(clip)
+		if !p.selectorHidden {
+			for y := 0; y < r.H; y++ {
+				p.drawDivider(s, r.X-1, r.Y+y)
+			}
 		}
-	}
-	labelW = min(labelW, max(r.W/2, 0))
-	for y := 0; y < r.H && r.W > 0; y++ {
-		p.drawDivider(s, r.X-1, r.Y+y)
-		i := p.propsScroll + y
-		if i >= len(p.properties) || len(p.properties[i]) < 2 {
-			continue
-		}
-		row := p.properties[i]
-		core.DrawTextClipped(s, r.X, r.Y+y, labelW, theme.StyleGridItem(), row[0]+":")
-		valueW := max(r.W-labelW-1, 0)
-		core.DrawTextClipped(s, r.X+labelW+1, r.Y+y, valueW, theme.StyleGridItem(), core.Truncate(row[1], valueW))
 	}
 	p.child.DrawContent(s)
 }
@@ -660,16 +693,10 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.tabs.Navigation.HandleKey(ev, p.tabs.ActiveIndex(), len(p.tabs.Labels), false, p.tabs.SetActiveIndex) {
 		return true
 	}
-	if p.definition == nil && ev.Modifiers() == tcell.ModAlt &&
-		(ev.Key() == tcell.KeyUp || ev.Key() == tcell.KeyDown) {
-		delta := 1
-		if ev.Key() == tcell.KeyUp {
-			delta = -1
-		}
-		p.propsScroll = min(max(p.propsScroll+delta, 0), max(len(p.properties)-p.propsRect.H, 0))
-		return true
-	}
 	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
+		if p.summaryFocused && p.summary.HandleKey(ev) {
+			return true
+		}
 		if p.definitionOnly() {
 			return false
 		}
@@ -680,7 +707,8 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		focus := 0
 		for i, stop := range stops {
 			if stop == objectChild && p.childFocused ||
-				stop == objectDefinition && p.definitionFocused {
+				stop == objectDefinition && p.definitionFocused ||
+				stop == objectSummary && p.summaryFocused {
 				focus = i
 			}
 		}
@@ -695,7 +723,14 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		} else {
 			focus = (focus + 1) % len(stops)
 		}
-		p.definitionFocused, p.childFocused = stops[focus] == objectDefinition, stops[focus] == objectChild
+		p.definitionFocused, p.childFocused, p.summaryFocused = stops[focus] == objectDefinition, stops[focus] == objectChild, stops[focus] == objectSummary
+		if p.summaryFocused {
+			if reverse {
+				p.summary.FocusLast()
+			} else {
+				p.summary.FocusFirst()
+			}
+		}
 		p.focus()
 		return !exit
 	}
@@ -721,6 +756,9 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 	if p.definitionFocused {
 		return p.definition.HandleKey(ev)
 	}
+	if p.summaryFocused {
+		return p.summary.HandleKey(ev)
+	}
 	if !p.selectorVisible() {
 		return false
 	}
@@ -738,6 +776,7 @@ const (
 	objectSplitter
 	objectActed
 	objectDefinition
+	objectSummary
 )
 
 func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZone) bool {
@@ -754,6 +793,8 @@ func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZon
 		p.layout(p.owner.bodyRect())
 	case objectDefinition:
 		return p.definition.HandleMouse(ev)
+	case objectSummary:
+		return p.summary.HandleMouse(ev)
 	}
 	return true
 }
@@ -771,6 +812,13 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		if p.definition != nil {
 			p.definition.HandleMouse(ev)
 		}
+		if p.summary != nil {
+			if p.owner.OverlayActive() {
+				p.summary.HandleMouse(core.ReleaseNowhere(ev))
+			} else {
+				p.summary.HandleMouse(ev)
+			}
+		}
 		return true
 	}
 	if p.child.OverlayActive() {
@@ -787,7 +835,13 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 		return handled
 	}
 	if zone, held := p.gesture.Owner(); held {
+		if p.gesture.Cancelled() {
+			return true
+		}
 		return p.routeMouse(ev, zone)
+	}
+	if p.summary != nil {
+		p.summary.HandleMouse(core.ReleaseNowhere(ev))
 	}
 	x, y := ev.Position()
 	if ev.Buttons() == tcell.Button1 {
@@ -816,14 +870,12 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 			}
 			return p.definition.HandleMouse(ev)
 		}
-		switch ev.Buttons() {
-		case tcell.WheelDown:
-			p.propsScroll = min(p.propsScroll+1, max(len(p.properties)-p.propsRect.H, 0))
-		case tcell.WheelUp:
-			p.propsScroll = max(p.propsScroll-1, 0)
-		case tcell.Button1:
-			p.gesture.Arm(ev, objectActed)
+		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
+			p.summaryFocused, p.childFocused, p.definitionFocused = true, false, false
+			p.focus()
 		}
+		p.gesture.Arm(ev, objectSummary)
+		p.summary.HandleMouse(ev)
 		return true
 	}
 	zone := objectSelector
@@ -847,6 +899,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
 		if p.tabs == nil || !p.tabs.Rects().Tabs.Contains(x, y) {
 			p.definitionFocused = false
+			p.summaryFocused = false
 			p.childFocused = zone == objectChild
 			p.focus()
 		}

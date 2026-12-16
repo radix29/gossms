@@ -93,7 +93,11 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 				!slices.EqualFunc(pane.child.base.rows, want, slices.Equal) {
 				t.Fatalf("shared Used by details = %v %v", pane.child.base.cols, pane.child.base.rows)
 			}
-			for range len(pane.tabStops()) {
+			steps := len(pane.tabStops())
+			if pane.summary != nil {
+				steps += len(pane.summary.Rows())
+			}
+			for range steps {
 				if pane.childFocused {
 					break
 				}
