@@ -314,8 +314,8 @@ func TestAPanelThatIsAClipboardHostIsAsked(t *testing.T) {
 // one grid that arrives after focus moved to the other, with no
 // core.ClipboardTargetTokener; a panel answering with itself would need one.
 // The target being the grid itself also gives Ctrl+C there the results grid's
-// behaviour: with no viewer open it copies the cell under the cursor
-// (copySelection's DataGrid branch), where the forwarding panel copied nothing.
+// behaviour: its native clipboard capability copies the cell under the cursor
+// without a viewer, where the forwarding panel copied nothing.
 func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	a := newClipboardTestApp()
 	plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))

@@ -1,9 +1,6 @@
 package planview
 
-import (
-	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
-)
+import "github.com/radix29/tuikit/core"
 
 func (v *PlanView) FocusedClipboardTarget() core.ClipboardTarget {
 	if v.menu.OverlayActive() {
@@ -24,13 +21,8 @@ func (v *PlanView) findClipboard() bool {
 }
 
 func (v *PlanView) SelectedText() string {
-	if target := v.FocusedClipboardTarget(); target != nil {
-		if grid, ok := target.(*controls.DataGrid); ok && !grid.OverlayActive() {
-			return grid.SelectedCellsText()
-		}
-		return target.SelectedText()
-	}
-	return ""
+	text, _ := core.ClipboardCopyText(v.FocusedClipboardTarget())
+	return text
 }
 
 func (v *PlanView) HasSelection() bool { return v.SelectedText() != "" }

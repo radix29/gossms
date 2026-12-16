@@ -2,7 +2,7 @@
 
 ## 1. Status, scope and source baseline
 
-**Status: analysis complete; implementation not started.**
+**Status: DG02 implemented; other slices are not marked implemented here.**
 
 This document records the remaining reusable grid behavior in goSSMS and its
 proposed ownership in tuikit. It does not propose a replacement DataGrid.
@@ -24,9 +24,10 @@ The audit included production constructors, shared factories and related input,
 draw, refresh, sorting and clipboard code. It excluded test constructors from
 the inventory counts. Existing tests were inspected as regression starting points.
 
-No runtime implementation, full-suite verification or live SQL acceptance is
-claimed by this document. The earlier analysis included seven offline public-API
-characterization checks, listed in section 15.
+The original analysis claimed no runtime implementation or live SQL acceptance.
+The DG02 implementation and its verification are recorded in section 6 below.
+The earlier analysis included seven offline public-API characterization checks,
+listed in section 15.
 
 ## 2. Ownership rules
 
@@ -222,6 +223,36 @@ Protected text elsewhere must not lose its existing refusal semantics.
 Start with `internal\tui\clipboard_menu_test.go`,
 `internal\tui\planview\summary_overlay_test.go` and
 `tuikit: controls\datagrid_tooltip_test.go`.
+
+### Implemented DG02: native copy capability
+
+The actual development checkout is `C:\GitHubProjects\tuikit-2`, resolved by
+goSSMS's `go.work`. The original source pointers above remain historical.
+
+| Screen or mechanism | Library owner | Removed host logic | Retained policy and behavior |
+|---|---|---|---|
+| Query Results and App-resolved grid targets | DataGrid implements `core.ClipboardCopySource`; `core.ClipboardCopyText` resolves Copy | `App.copySelection` no longer recognizes DataGrid or chooses cell fallback | Active target, native/OSC52 delivery, async dispatcher and status |
+| Plan Summary | The same native resolver | PlanView's DataGrid-specific `SelectedText` branch | Focused-child selection and read-only operator data |
+| Edit Copy and shared text menus | `core.ClipboardCanCopy` and native `CanClipboardCopy` | Selection-only Copy enablement | Empty-grid refusal, protected text and existing Cut/Paste gates |
+| GridRow/PropertySheet | Existing row and viewer contracts, unchanged | None | Row/cell fallback and explicit viewer selection retain their previous behavior |
+
+`ClipboardCopyText() (string, bool)` distinguishes an allowed empty value from
+refusal. `CanClipboardCopy()` checks menu availability without serializing
+rows. Existing DataGrid `HasSelection`, `SelectedText` and `CanCopy` remain
+viewer-only. An unselected viewer retains App's existing cell fallback;
+PlanView now delegates to that same rule instead of keeping a divergent branch.
+
+Both full uncached module suites, builds, vet and staticcheck pass; goSSMS
+deadcode and whitespace checks pass. Focused tests cover cells, rectangles,
+discontiguous marks, sorted display order, empty/NULL values, viewer selection,
+GridRow, read-only editing and protected-text refusal.
+Four behavioral mutations fail their targeted regressions.
+The exact production binary passes nineteen SqlServer/master UI steps,
+including populated/empty/NULL Copy menu availability and viewer selection.
+Payload delivery is asserted in populated App tests with an intercepted native
+writer. The production UI check does not alter or claim to verify the shared
+OS clipboard. Original configuration and isolated-process cleanup are verified.
+DG01 and the other agent's separate `tuikit` checkout are outside this slice.
 
 ## 7. DG03: Replication Monitor keyed refresh
 

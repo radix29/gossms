@@ -8,6 +8,15 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Tuikit resolves grid Copy, not the App dispatcher.** Use
+  `core.ClipboardCopyText` for delivery and `core.ClipboardCanCopy` for menu
+  availability. DataGrid's additive `ClipboardCopySource` gives viewer text
+  selection priority, then copies native cells, blocks or marked rows in display
+  order. An unselected viewer retains the cell fallback. Empty cells can copy
+  empty text; empty grids cannot copy. Existing viewer-only selection methods
+  and GridRow's row/cell fallback stay unchanged. Normal protected-text refusal
+  still applies. goSSMS owns target selection, OS/OSC52 delivery and status.
+
 - **User Details is read-only SQL catalog information.** Reuse gosmo's user,
   role, permission and schema results; do not infer effective access or expand
   external identities. Explain direct memberships, column exceptions and the

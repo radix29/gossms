@@ -176,6 +176,22 @@ func TestSummaryViewerOwnsClipboardWhileOpen(t *testing.T) {
 	}
 }
 
+func TestSummaryClipboardUsesNativeUnselectedViewerFallback(t *testing.T) {
+	v := newSummaryTabView(t)
+	want := v.summarySt.grid.SelectedCellsText()
+	if want == "" {
+		t.Fatal("fixture has no source cell")
+	}
+	v.summarySt.grid.ShowText("Preview", "viewer text")
+	if got := v.SelectedText(); got != want {
+		t.Fatalf("unselected viewer Copy = %q, want the native cell fallback %q", got, want)
+	}
+	v.SelectAll()
+	if got := v.SelectedText(); got != "viewer text" {
+		t.Fatalf("selected viewer Copy = %q, want viewer text", got)
+	}
+}
+
 // Walk the native menu until Enter opens a selectable viewer, without
 // assuming an item index around the optional Copy and native sort entries.
 func openShowValue(t *testing.T, v *PlanView) {
