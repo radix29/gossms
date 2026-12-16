@@ -36,7 +36,10 @@ func (v *PlanView) bannerText() string {
 	if len(mi) > 1 {
 		text += fmt.Sprintf("  (+%d more)", len(mi)-1)
 	}
-	return text + "  —  m / click for details"
+	if v.OnMissingIndex != nil {
+		return text + "  —  click / Enter for script"
+	}
+	return text
 }
 
 // drawMissingIndexBanner renders the banner row, in the green SSMS uses for
@@ -47,6 +50,9 @@ func (v *PlanView) drawMissingIndexBanner(s tcell.Screen) {
 	}
 	pal := theme.Active()
 	st := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Success)
+	if v.active && v.focus == focusBanner {
+		st = theme.StyleMenuSelected()
+	}
 	core.FillRect(s, v.bannerRect, ' ', st)
 	if v.bannerRect.W > 2 {
 		core.DrawTextClipped(s, v.bannerRect.X+1, v.bannerRect.Y, v.bannerRect.W-2, st, v.bannerText())

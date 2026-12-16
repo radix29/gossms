@@ -62,10 +62,21 @@ func (s *Statement) Nodes() []*Node {
 	return out
 }
 
+// MetricPresence describes how many contributing counters supplied a valid value.
+type MetricPresence uint8
+
+const (
+	MetricUnavailable MetricPresence = iota // no valid values supplied
+	MetricComplete                          // every contributor supplied a valid value
+	MetricPartial                           // only some contributors supplied valid values
+)
+
 // TimeStats is the statement's QueryTimeStats, in milliseconds.
 type TimeStats struct {
-	CPUMS     int64
-	ElapsedMS int64
+	CPUMS           int64
+	ElapsedMS       int64
+	CPUPresence     MetricPresence
+	ElapsedPresence MetricPresence
 }
 
 // MemoryGrant is the statement's MemoryGrantInfo, in kilobytes.
@@ -134,13 +145,14 @@ type Node struct {
 	Parallel       bool
 	ExecMode       string // EstimatedExecutionMode: Row / Batch
 
-	Predicate     string // ScalarString of the operator's Predicate
-	SeekPredicate string // ScalarString of the first seek predicate
-	OutputColumns []string
-	Warnings      []string
-	Runtime       *Runtime // nil = estimated-only node
-	Props         []KV     // all RelOp + operator-element attributes, in order
-	Children      []*Node
+	Predicate      string // ScalarString of the operator's Predicate
+	SeekPredicate  string // ScalarString of the first seek predicate
+	OutputColumns  []string
+	Warnings       []string
+	Runtime        *Runtime // nil = estimated-only node
+	Props          []KV     // all RelOp + operator-element attributes, in order
+	RelOpAttrCount int      // Props[:RelOpAttrCount] contains the direct RelOp attributes
+	Children       []*Node
 }
 
 // DisplayOp returns the operator name the Plan and Tree views show: PhysicalOp,
@@ -184,12 +196,15 @@ func (n *Node) OwnCost() float64 {
 // threads share; CPU is spent per thread and adds up (the busiest thread alone
 // showed a DOP-4 operator at a quarter of its CPU).
 type Runtime struct {
-	Rows          int64
-	RowsRead      int64
-	Executions    int64
-	ElapsedMS     int64
-	CPUMS         int64
-	LogicalReads  int64
-	PhysicalReads int64
-	Threads       int
+	Rows            int64
+	RowsRead        int64
+	Executions      int64
+	ElapsedMS       int64
+	CPUMS           int64
+	LogicalReads    int64
+	PhysicalReads   int64
+	Threads         int
+	RowsPresence    MetricPresence
+	CPUPresence     MetricPresence
+	ElapsedPresence MetricPresence
 }

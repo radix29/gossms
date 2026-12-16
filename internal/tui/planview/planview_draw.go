@@ -17,9 +17,33 @@ func (v *PlanView) Draw(s tcell.Screen) {
 	clip.SetClip(v.rect)
 	s = clip
 	v.tabBar().Draw(s)
+	tools := v.commandTools()
+	tools.DrawWithText(s, v.commandRect, "", v.notice, false)
 	v.drawStatementBar(s)
 	v.drawMissingIndexBanner(s)
 	v.drawLiveRow(s)
+	if st := v.currentStatement(); st != nil && v.metricsRect.H > 0 {
+		v.drawStatementMetrics(s, st)
+	}
+	if v.findRect.H > 0 {
+		core.FillRect(s, v.findRect, ' ', theme.StylePanel())
+		if v.findRect.W >= 10 {
+			v.find.Draw(s)
+			x := v.find.Bounds().Right() + 1
+			if v.findToolsRect.W > 0 {
+				findTools := v.findTools()
+				findTools.Draw(s, v.findToolsRect, nil, false)
+				x = v.findToolsRect.Right() + 1
+			}
+			core.DrawTextClipped(s, x, v.findRect.Y, max(0, v.findRect.Right()-x), theme.StyleMenuDim(), v.searchIndicatorText())
+		}
+	}
+	if v.activeTab == TabXML {
+		tools.DrawWithText(s, v.commandRect, "", "Full plan XML (all statements)", false)
+	}
+	if v.summaryHeaderRect.H > 0 {
+		drawDetailsHeader(s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan")
+	}
 	switch {
 	case v.err != nil:
 		v.drawMessage(s, fmt.Sprintf("Error parsing execution plan: %v", v.err))
@@ -33,8 +57,23 @@ func (v *PlanView) Draw(s tcell.Screen) {
 		v.xml.Draw(s)
 	case v.activeTab == TabTree:
 		v.drawTreeTab(s)
+	case v.activeTab == TabSummary:
+		v.drawSummary(s, v.contentRect)
 	default: // TabPlan
 		v.drawGraphTab(s)
+	}
+	if v.active && !v.OverlayActive() && (v.focus == focusCommands || v.focus == focusFindTools) {
+		row := tools
+		if v.focus == focusFindTools {
+			row = v.findTools()
+		}
+		r := row.More.Rect
+		if v.toolIndex >= 0 && v.toolIndex < len(row.Cells) && row.Cells[v.toolIndex].Rect.W > 0 {
+			r = row.Cells[v.toolIndex].Rect
+		}
+		if r.W > 0 {
+			s.ShowCursor(r.X, r.Y)
+		}
 	}
 }
 
@@ -44,10 +83,11 @@ func (v *PlanView) Draw(s tcell.Screen) {
 // (QueryPanel, PlanPanel) call it at the end of their Draw, as for DataGrid/
 // Editor overlays.
 func (v *PlanView) DrawOverlay(s tcell.Screen) {
-	if !v.summaryOverlayActive() {
+	if !v.OverlayActive() && v.searchEligibleTab() {
 		v.details.DrawOverlay(s)
 	}
 	v.drawSummaryOverlay(s)
+	v.menu.DrawOverlay(s)
 }
 
 // OverlayActive reports whether one of those popups is showing. It carries
@@ -56,7 +96,7 @@ func (v *PlanView) DrawOverlay(s tcell.Screen) {
 // meant for a popup goes to whatever sits under it. PlanView applies the same
 // rule in HandleKey/HandleMouse.
 func (v *PlanView) OverlayActive() bool {
-	return v.summaryOverlayActive()
+	return v.menu.OverlayActive() || v.summaryOverlayActive()
 }
 
 // drawMessage fills the content area with one line of placeholder or error text.
@@ -81,47 +121,20 @@ func (v *PlanView) drawWrappedMessage(s tcell.Screen, msg string) {
 	}
 }
 
-// expandLabel is the tab bar's right-aligned Expand button, offered when
-// OnExpand is set and no search is showing.
-const expandLabel = "[ Expand ]"
-
-// tabBar returns the Plan/Tree/XML tab bar, built fresh each call so draw and
-// hit-test share one layout. Its right cell is the search indicator while one
-// shows (it takes priority), else the Expand button when OnExpand is set.
+// tabBar shares geometry between drawing and hit testing.
 func (v *PlanView) tabBar() *controls.TabBar {
 	b := &controls.TabBar{
 		Labels:   tabLabels[:],
 		Active:   int(v.activeTab),
 		Inset:    1,
-		Right:    v.searchIndicatorText(),
 		OnSelect: func(i int) { v.setActiveTab(Tab(i)) },
 	}
-	if b.Right == "" && v.OnExpand != nil {
-		b.Right = expandLabel
+	if v.active && v.focus == focusTabs {
+		b.Right = "Left/Right: view"
+		b.BarStyle = theme.StyleTitleActive()
 	}
 	b.SetBounds(v.tabRect.X, v.tabRect.Y, v.tabRect.W)
 	return b
-}
-
-// expandRect returns where the Expand button is drawn, or the zero Rect when
-// it isn't (no OnExpand, a search indicator in its place, or no room).
-func (v *PlanView) expandRect() core.Rect {
-	if b := v.tabBar(); b.Right == expandLabel {
-		return b.RightRect()
-	}
-	return core.Rect{}
-}
-
-// searchIndicatorText returns the tab bar's search display: "/query_" while
-// typing, "/query (i/n)" once confirmed with matches, else "".
-func (v *PlanView) searchIndicatorText() string {
-	switch {
-	case v.searchSt.active:
-		return "/" + v.searchSt.query + "_"
-	case len(v.searchSt.matches) > 0:
-		return fmt.Sprintf("/%s (%d/%d)", v.searchSt.query, v.searchSt.idx+1, len(v.searchSt.matches))
-	}
-	return ""
 }
 
 // arrowRects returns the ◀ and ▶ hit-test rectangles for the statement
@@ -151,6 +164,11 @@ func (v *PlanView) drawStatementBar(s tcell.Screen) {
 	core.DrawText(s, prev.X+prev.W, prev.Y, st,
 		fmt.Sprintf(" Statement %d/%d ", v.stmtIdx+1, len(v.plan.Statements)))
 	core.DrawText(s, next.X, next.Y, st, "▶")
+	if v.active && v.focus == focusStatement {
+		focusStyle := theme.StyleMenuSelected()
+		core.DrawText(s, prev.X, prev.Y, focusStyle, "◀")
+		core.DrawText(s, next.X, next.Y, focusStyle, "▶")
+	}
 
 	rest := fmt.Sprintf("  %.0f%%  %s", v.statementCostPct(v.stmtIdx), textutil.Collapse(stmt.Text))
 	restX := next.X + next.W

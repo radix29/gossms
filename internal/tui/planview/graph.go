@@ -9,10 +9,9 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// graphState holds the Plan tab's view state: layout, scroll, detail strip.
+// graphState holds the Plan tab's independent layout and viewport.
 type graphState struct {
-	layout     *graphLayout
-	detailOpen bool
+	layout *graphLayout
 
 	// vp is the canvas scroll and its scrollbar drag latches; graphView sets
 	// its geometry. The bars are drawn inside the canvas rect.
@@ -34,9 +33,8 @@ func (v *PlanView) graphView() *core.Viewport {
 		}
 	}
 	vp.View, vp.BarsInside = v.graphCanvasRect, true
-	// Properties supplies a splitter line; without it the host's edge applies.
 	vp.FrameRight = true
-	vp.FrameBottom = v.graphSt.detailOpen || v.frameBottom
+	vp.FrameBottom = v.frameBottom
 	vp.ContentW, vp.ContentH = 0, 0
 	if l := v.graphSt.layout; l != nil {
 		vp.ContentW, vp.ContentH = l.canvasW, l.canvasH
@@ -62,49 +60,13 @@ func (v *PlanView) rebuildGraphLayout() {
 	v.graphSt.vp.X, v.graphSt.vp.Y = 0, 0
 }
 
-// layoutGraphTab computes the canvas rect and, while the strip is open, the
-// Properties block below it, sized by graphSplit (draggable, default 70/30).
-func (v *PlanView) layoutGraphTab() {
-	defer v.layoutDetails()
-	r := v.contentRect
-	zero := func() {
-		v.graphCanvasRect = core.Rect{}
-		v.graphPropsHeaderRect, v.graphPropsRect = core.Rect{}, core.Rect{}
-	}
-	if r.H <= 0 || r.W <= 0 {
-		zero()
-		return
-	}
-	if !v.graphSt.detailOpen {
-		zero()
-		v.graphCanvasRect = r
-		return
-	}
-	v.graphSplit.SetBounds(r.X, r.Y, r.W, r.H)
-	v.graphCanvasRect = v.graphSplit.FirstRect()
-	propsRect := v.graphSplit.SecondRect()
-	v.graphPropsHeaderRect, v.graphPropsRect = core.Rect{}, core.Rect{}
-	if propsRect.H > 1 {
-		v.graphPropsHeaderRect = core.Rect{X: propsRect.X, Y: propsRect.Y, W: propsRect.W, H: 1}
-		v.graphPropsRect = core.Rect{X: propsRect.X, Y: propsRect.Y + 1, W: propsRect.W, H: propsRect.H - 1}
-	} else {
-		v.graphPropsRect = propsRect
-	}
-}
-
-// drawGraphTab renders the graph and, while open, the splitter and Properties.
 func (v *PlanView) drawGraphTab(s tcell.Screen) {
 	if v.graphSt.layout == nil || len(v.graphSt.layout.tiles) == 0 {
 		v.drawMessage(s, "No plan tree for this statement")
 		return
 	}
 	v.drawGraphCanvas(s)
-	if !v.graphSt.detailOpen {
-		return
-	}
-	v.graphSplit.Draw(s)
 	v.drawDetails(s)
-	drawDetailsHeader(s, v.graphPropsHeaderRect, "Properties")
 }
 
 // drawGraphCanvas draws edges then tiles, scrolled and clipped to the canvas.
@@ -127,8 +89,12 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	edges := core.NewClipScreen(s)
 	w, h := vp.Visible()
 	edges.SetClip(core.Rect{X: r.X, Y: r.Y, W: w, H: h})
-	for _, e := range v.graphSt.layout.edges {
-		v.drawEdge(edges, e, pal)
+	style := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.TextDim)
+	for p, bits := range v.graphSt.layout.lines {
+		core.PutRune(edges, r.X+p.x-vp.X, r.Y+p.y-vp.Y, connectorRune(bits), style)
+	}
+	for _, p := range v.graphSt.layout.arrows {
+		core.PutRune(edges, r.X+p.x-vp.X, r.Y+p.y-vp.Y, '◄', style)
 	}
 	// Tiles share the edges' clip: one straddling the canvas edge draws its
 	// visible part rather than vanishing.
@@ -138,26 +104,6 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
 	sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
 	vp.DrawScrollbars(s, sbStyle, sbThumb)
-}
-
-// drawEdge renders one connector as three segments plus an arrowhead into the
-// parent. s clips to the canvas (drawGraphCanvas).
-func (v *PlanView) drawEdge(s tcell.Screen, e edge, pal *theme.Palette) {
-	r := v.graphCanvasRect
-	style := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.TextDim)
-	sx, sy := v.graphSt.vp.X, v.graphSt.vp.Y
-	x1, y1 := r.X+e.x1-sx, r.Y+e.y1-sy
-	x2, y2 := r.X+e.x2-sx, r.Y+e.y2-sy
-	midX := r.X + e.midX - sx
-
-	core.DrawHLine(s, min(x1, midX), y1, absInt(midX-x1), style)
-	top, h := y1, y2-y1
-	if h < 0 {
-		top, h = y2, -h
-	}
-	core.DrawVLine(s, midX, top, h+1, style)
-	core.DrawHLine(s, min(midX, x2), y2, absInt(x2-midX), style)
-	core.PutRune(s, x1, y1, '◄', style)
 }
 
 // drawTile renders one operator's card. s clips to the canvas
@@ -214,15 +160,11 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 	}
 	core.DrawTextClipped(s, nameX, inner.Y, inner.Right()-nameX, textStyle, t.node.DisplayOp())
 
-	line2 := t.node.LogicalOp
-	if line2 == "" || line2 == t.node.PhysicalOp {
-		line2 = ""
-		if !t.node.Object.IsZero() {
-			line2 = t.node.Object.Table
-		}
+	if t.node.LogicalOp != "" && t.node.LogicalOp != t.node.PhysicalOp {
+		core.DrawTextClipped(s, inner.X, inner.Y+1, inner.W, textStyle, t.node.LogicalOp)
 	}
-	if line2 != "" {
-		core.DrawTextClipped(s, inner.X, inner.Y+1, inner.W, textStyle, line2)
+	if !t.node.Object.IsZero() {
+		core.DrawTextClipped(s, inner.X, inner.Y+2, inner.W, textStyle, t.node.Object.Short())
 	}
 
 	if v.liveOn {
@@ -232,7 +174,7 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 		if t.node.Parallel {
 			metrics += "  ⇄"
 		}
-		core.DrawTextClipped(s, inner.X, inner.Y+2, inner.W, textStyle, metrics)
+		core.DrawTextClipped(s, inner.X, inner.Y+3, inner.W, textStyle, metrics)
 	}
 }
 
@@ -374,10 +316,6 @@ func (v *PlanView) handleGraphTabKey(ev *tcell.EventKey) bool {
 	case tcell.KeyHome:
 		v.graphSelectRoot()
 		return true
-	case tcell.KeyEnter:
-		v.graphSt.detailOpen = !v.graphSt.detailOpen
-		v.layoutGraphTab()
-		return true
 	}
 	return false
 }
@@ -390,21 +328,7 @@ func (v *PlanView) handleGraphTabMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	vp := v.graphView()
 	if ev.Buttons() == tcell.ButtonNone {
-		bars := vp.Release()
-		// The splitter needs its own release to clear sp.dragging (why
-		// handleTreeTabMouse forwards ButtonNone to treeSplit unconditionally).
-		split := v.graphSt.detailOpen && v.graphSplit.HandleMouse(ev)
-		if split {
-			v.layoutGraphTab()
-		}
-		return bars || split
-	}
-	if v.graphSt.detailOpen {
-		if ev.Buttons() == tcell.Button1 && v.graphSplit.HandleMouse(ev) {
-			v.drag.Arm(ev, pzGraphSplit)
-			v.layoutGraphTab()
-			return true
-		}
+		return vp.Release()
 	}
 	if !v.graphCanvasRect.Contains(mx, my) {
 		return false

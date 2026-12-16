@@ -1,178 +1,364 @@
 package planview
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 )
 
-// summarySort selects the operator summary table's descending sort column:
-// showplan's ranking, shared with the CLI's plan digest.
-type summarySort = showplan.RankBy
+type summaryState struct {
+	grid     *controls.DataGrid
+	source   *summarySource
+	revision uint64
+}
+
+type summaryColumn uint8
 
 const (
-	sortByCost = showplan.RankByCost
-	sortByRows = showplan.RankByRows
-	sortByTime = showplan.RankByTime
+	summaryCost summaryColumn = iota
+	summaryEstimate
+	summaryOperator
+	summaryObject
+	summaryWarnings
+	summaryActualRows
+	summaryElapsed
+	summaryLiveRows
+	summaryLiveState
 )
 
-var summaryColumns = []string{"Cost%", "Rows", "Time", "Operator", "Object", "Status"}
-
-// summaryState holds the operator summary table's grid, sort mode, and the node
-// list backing it (parallel to the grid's rows, so Enter resolves a row to a
-// *showplan.Node).
-type summaryState struct {
-	grid *controls.DataGrid
-	sort summarySort
-	rows []*showplan.Node
+var summaryHeaders = [...]string{
+	"Cost %", "Estimated rows / execution", "Operator", "Object", "Warnings",
+	"Actual rows (total)", "Elapsed (ms)", "Live rows (total)", "State",
 }
 
-// rebuildSummaryRows re-sorts and re-renders the summary table for the current
-// statement (on load, statement switch and sort change).
-func (v *PlanView) rebuildSummaryRows() {
-	st := v.currentStatement()
-	if st == nil || st.Root == nil {
-		v.summarySt.rows = nil
-		v.summarySt.grid.SetData(summaryColumns, nil)
+type summaryRowKey struct {
+	generation uint64
+	statement  int
+	nodeID     int
+}
+
+// summarySource borrows the installed, immutable plan and freezes one accepted
+// counter sample. Formatting never consults PlanView's advancing live state.
+type summarySource struct {
+	generation uint64
+	statement  int
+	nodes      []*showplan.Node
+	total      float64
+	columns    []summaryColumn
+	live       bool
+	counters   map[int]showplan.LiveCounters
+	acceptedAt time.Time
+}
+
+func (s *summarySource) Len() int { return len(s.nodes) }
+
+func (s *summarySource) Row(i int) []string {
+	row := make([]string, len(s.columns))
+	for col, field := range s.columns {
+		value := s.value(i, field)
+		switch {
+		case value.missing:
+			row[col] = "-"
+			if field == summaryLiveState {
+				row[col] = "unavailable"
+			}
+		case value.textual:
+			row[col] = value.text
+		case field == summaryCost:
+			row[col] = strconv.FormatFloat(value.floating, 'f', 1, 64)
+		case field == summaryEstimate:
+			row[col] = strconv.FormatFloat(value.floating, 'g', -1, 64)
+		default:
+			row[col] = strconv.FormatInt(value.integer, 10)
+			if value.partial {
+				row[col] += " (partial)"
+			}
+		}
+	}
+	return row
+}
+
+func (s *summarySource) data() controls.GridData {
+	headers := make([]string, len(s.columns))
+	for i, field := range s.columns {
+		headers[i] = summaryHeaders[field]
+	}
+	return controls.GridData{
+		Columns: headers, Rows: s, Sortable: true,
+		RowKey: func(i int) any {
+			return summaryRowKey{s.generation, s.statement, s.nodes[i].ID}
+		},
+	}
+}
+
+type summaryValue struct {
+	floating float64
+	integer  int64
+	text     string
+	textual  bool
+	missing  bool
+	partial  bool
+}
+
+func summaryMetric(value int64, presence showplan.MetricPresence) summaryValue {
+	return summaryValue{integer: value, missing: presence == showplan.MetricUnavailable,
+		partial: presence == showplan.MetricPartial}
+}
+
+func (s *summarySource) value(i int, field summaryColumn) summaryValue {
+	n := s.nodes[i]
+	switch field {
+	case summaryCost:
+		value := n.Cost(s.total) * 100
+		return summaryValue{floating: value, missing: math.IsNaN(value) || math.IsInf(value, 0)}
+	case summaryEstimate:
+		return summaryValue{floating: n.EstRows, missing: math.IsNaN(n.EstRows) || math.IsInf(n.EstRows, 0)}
+	case summaryOperator:
+		return summaryValue{text: n.DisplayOp(), textual: true}
+	case summaryObject:
+		text := n.Object.Short()
+		return summaryValue{text: text, textual: true, missing: text == ""}
+	case summaryWarnings:
+		if len(n.Warnings) > 0 {
+			return summaryValue{text: n.Warnings[0], textual: true}
+		}
+		return summaryValue{missing: true}
+	case summaryActualRows:
+		if n.Runtime != nil {
+			return summaryMetric(n.Runtime.Rows, n.Runtime.RowsPresence)
+		}
+	case summaryElapsed:
+		if s.live {
+			if counter, ok := s.counters[n.ID]; ok && counter.Timed {
+				return summaryValue{integer: counter.ElapsedMS}
+			}
+		} else if n.Runtime != nil {
+			return summaryMetric(n.Runtime.ElapsedMS, n.Runtime.ElapsedPresence)
+		}
+	case summaryLiveRows:
+		if counter, ok := s.counters[n.ID]; ok {
+			return summaryValue{integer: counter.Rows}
+		}
+	case summaryLiveState:
+		if counter, ok := s.counters[n.ID]; ok {
+			return summaryValue{text: counter.State.String(), textual: true}
+		}
+	}
+	return summaryValue{missing: true}
+}
+
+// order compares typed counters without a float64 conversion, and always
+// starts from preorder so ties cannot inherit a previous column's ordering.
+func (s *summarySource) order(column int, descending bool) []int {
+	if column < 0 || column >= len(s.columns) {
+		return nil
+	}
+	field := s.columns[column]
+	order := make([]int, len(s.nodes))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		a, b := s.value(i, field), s.value(j, field)
+		if a.missing || b.missing {
+			if a.missing == b.missing {
+				return 0
+			}
+			if a.missing {
+				return 1
+			}
+			return -1
+		}
+		if a.textual {
+			return controls.CompareTextCells(controls.NewTextCellKey(a.text),
+				controls.NewTextCellKey(b.text), descending)
+		}
+		result := cmp.Compare(a.integer, b.integer)
+		if field == summaryCost || field == summaryEstimate {
+			result = cmp.Compare(a.floating, b.floating)
+		}
+		if descending {
+			return -result
+		}
+		return result
+	})
+	return order
+}
+
+func (v *PlanView) initSummary() {
+	grid := controls.NewDataGrid()
+	v.summarySt.grid = grid
+	grid.SetFrameEdges(true, true)
+	grid.SetFrameBottom(v.frameBottom)
+	grid.SetCellCursor(true)
+	grid.OnSourceChanging = func() {
+		v.releaseSummaryMouse()
+		grid.DismissOverlay()
+	}
+	grid.OnSortRequest = func(column int, descending bool) {
+		if source := v.summarySt.source; source != nil {
+			grid.ApplySort(column, descending, source.order(column, descending))
+		}
+	}
+	grid.OnMenuItems = func() []controls.MenuItem {
+		source, node := v.summarySt.source, v.selectedSummaryNode()
+		if node == nil {
+			return nil
+		}
+		generation, statement, id, revision := source.generation, source.statement, node.ID, v.summarySt.revision
+		show := func(tab Tab) func() {
+			return func() {
+				if v.summarySt.revision == revision && v.summaryVisible() &&
+					generation == v.generation && statement == v.stmtIdx {
+					v.showSummaryOperator(tab, id)
+				}
+			}
+		}
+		return []controls.MenuItem{
+			{Label: "Show in Plan", Shortcut: "Enter", Action: show(TabPlan)},
+			{Label: "Show in Tree", Action: show(TabTree)},
+		}
+	}
+}
+
+func (v *PlanView) rebuildSummaryRows() { v.refreshSummary(false) }
+
+func (v *PlanView) refreshSummary(preserve bool) {
+	v.summarySt.revision++
+	source := &summarySource{
+		generation: v.generation, statement: v.stmtIdx,
+		columns: []summaryColumn{summaryCost, summaryEstimate, summaryOperator, summaryObject, summaryWarnings},
+		live:    v.liveOn,
+	}
+	if st := v.currentStatement(); st != nil {
+		source.nodes, source.total = st.Nodes(), st.SubTreeCost
+	}
+	if source.live {
+		source.counters, source.acceptedAt = maps.Clone(v.live), v.liveAcceptedAt
+		source.columns = append(source.columns, summaryLiveRows, summaryElapsed, summaryLiveState)
+	} else {
+		for _, node := range source.nodes {
+			if node.Runtime != nil {
+				source.columns = append(source.columns, summaryActualRows, summaryElapsed)
+				break
+			}
+		}
+	}
+	grid, old := v.summarySt.grid, v.summarySt.source
+	if preserve && old != nil && old.generation == source.generation &&
+		old.statement == source.statement && old.live == source.live {
+		order := grid.Sort()
+		// Clear on the OLD binding so SetView can capture its correct row key,
+		// without ever applying native float/text ordering to the new counters.
+		grid.SetSort(controls.GridSort{})
+		v.summarySt.source = source
+		data := source.data()
+		grid.SetView(data)
+		column := slices.Index(data.Columns, order.Column)
+		if column < 0 {
+			column, order.Descending = 0, true
+		}
+		grid.ApplySort(column, order.Descending, source.order(column, order.Descending))
 		return
 	}
-	nodes := st.Rank(v.summarySt.sort)
-	v.summarySt.rows = nodes
-	rows := make([][]string, len(nodes))
-	for i, n := range nodes {
-		rows[i] = summaryRow(n, st.SubTreeCost)
-	}
-	v.summarySt.grid.SetData(summaryColumns, rows)
+	v.summarySt.source = source
+	grid.SetSortedView(source.data(), 0, true, source.order(0, true))
 }
 
-// summaryRow renders one operator as a summary table row.
-func summaryRow(n *showplan.Node, stmtTotal float64) []string {
-	status := "OK"
-	if len(n.Warnings) > 0 {
-		status = "⚠ " + n.Warnings[0]
+func (v *PlanView) selectedSummaryNode() *showplan.Node {
+	source := v.summarySt.source
+	if source == nil || source.generation != v.generation || source.statement != v.stmtIdx {
+		return nil
 	}
-	obj := ""
-	if !n.Object.IsZero() {
-		obj = n.Object.Short()
+	row := v.summarySt.grid.SourceRow(v.summarySt.grid.SelectedRow())
+	if row < 0 || row >= len(source.nodes) {
+		return nil
 	}
-	return []string{
-		fmt.Sprintf("%.1f", n.Cost(stmtTotal)*100),
-		fmt.Sprintf("%d", n.Rows()),
-		fmt.Sprintf("%d ms", n.ElapsedMS()),
-		n.DisplayOp(),
-		obj,
-		status,
+	return source.nodes[row]
+}
+
+func (v *PlanView) showSummaryNode(tab Tab) {
+	if node := v.selectedSummaryNode(); node != nil {
+		v.showSummaryOperator(tab, node.ID)
 	}
 }
 
-// drawSummary draws the summary grid into the Tree tab's bottom section (the
-// Plan tab's strip shows Properties only, see graph.go). The grid's bounds come
-// from layoutTree; see the note there.
+func (v *PlanView) showSummaryOperator(tab Tab, id int) {
+	if tab != TabPlan && tab != TabTree {
+		return
+	}
+	v.setActiveTab(tab)
+	v.selectNode(id)
+	if tab == TabPlan {
+		v.ensureTileVisible(id)
+	}
+}
+
+func (v *PlanView) summaryCaption() string {
+	source := v.summarySt.source
+	if source == nil {
+		return "Operator Summary"
+	}
+	caption := fmt.Sprintf("Statement %d · %d operators", source.statement+1, source.Len())
+	if source.live {
+		if source.acceptedAt.IsZero() {
+			return caption + " · Live snapshot - no accepted counters"
+		}
+		return caption + " · Live snapshot - accepted " + source.acceptedAt.Format("15:04:05")
+	}
+	return caption
+}
+
 func (v *PlanView) drawSummary(s tcell.Screen, rect core.Rect) {
 	v.summarySt.grid.SetBounds(rect.X, rect.Y, rect.W, rect.H)
 	v.summarySt.grid.Draw(s)
 }
 
-// The summary grid is a controls.DataGrid with the cell cursor enabled (see
-// New), so it carries that widget's right-click menu and "Show Value" popup
-// (HandleMouse's Button2 data-cell case, HandleKey's Ctrl+Space). Both float
-// free of the grid's rect, so the hooks below satisfy DataGrid.OverlayActive's
-// contract: an undrawn overlay opens invisibly and swallows every key and
-// mouse event until dismissed.
-
-// summaryVisible reports whether the summary table is on screen (Tree tab,
-// bottomSummary mode with room for a data row; see cycleBottomMode). Both
-// overlay hooks gate on it, so popups can't be reached or drawn from a tab
-// not showing the table.
 func (v *PlanView) summaryVisible() bool {
-	return v.plan != nil && v.activeTab == TabTree && v.bottomMode == bottomSummary &&
-		v.bottomRect.W > 0 && v.bottomRect.H >= 4
+	return v.plan != nil && v.activeTab == TabSummary && v.contentRect.W > 0 && v.contentRect.H > 0
 }
 
-// summaryOverlayActive reports whether the summary grid has its right-click
-// menu or "Show Value" popup open — see controls.DataGrid.OverlayActive.
 func (v *PlanView) summaryOverlayActive() bool {
 	return v.summaryVisible() && v.summarySt.grid.OverlayActive()
 }
 
-// drawSummaryOverlay paints the grid's popups. Called from
-// PlanView.DrawOverlay, never drawSummary: they must land after every other
-// widget (see the "overlays drawn last" rule in ~/go/tuikit/ARCHITECTURE.md § Overlays).
 func (v *PlanView) drawSummaryOverlay(s tcell.Screen) {
 	if v.summaryVisible() {
 		v.summarySt.grid.DrawOverlay(s)
 	}
 }
 
-// summaryHeaderStyleAndText builds the header's style and title by focus.
-func (v *PlanView) summaryHeaderStyleAndText() (tcell.Style, string) {
-	hs := theme.StyleTitleInactive()
-	if !v.summaryVisible() {
-		return hs, "Operator Summary (enlarge pane to navigate)"
-	}
-	title := "Operator Summary  ('o' to cycle, c/r/t to sort, Tab to focus)"
-	if v.bottomFocused {
-		hs = theme.StyleTitleActive()
-		title = "Operator Summary  (focused — Tab to return, ↑↓/Enter, Ctrl+Space to show full value)"
-	}
-	return hs, title
-}
-
-// trySummarySort applies a sort-column key (c/r/t) if ev is one, with or
-// without table focus: they collide with nothing the tree binds.
-func (v *PlanView) trySummarySort(ev *tcell.EventKey) bool {
-	switch core.EvRune(ev) {
-	case 'c':
-		v.summarySt.sort = sortByCost
-	case 'r':
-		v.summarySt.sort = sortByRows
-	case 't':
-		v.summarySt.sort = sortByTime
-	default:
-		return false
-	}
-	v.rebuildSummaryRows()
-	return true
-}
-
-// syncSummaryCopyHook mirrors v.OnCopyRequest onto the grid and must run
-// before anything that can open its context menu. DataGrid offers "Copy" only
-// when its hook is set; an unconditional forwarder would offer a Copy that does
-// nothing. Both input handlers call this.
+// Copy is offered only when the host really has a clipboard callback.
 func (v *PlanView) syncSummaryCopyHook() {
 	v.summarySt.grid.OnCopyRequest = v.OnCopyRequest
 }
 
-// handleSummaryOverlayKey forwards straight to the grid, bypassing
-// handleSummaryKey's Enter handling: with a popup open Enter activates the
-// highlighted menu item, not the jump-to-tree-node shortcut (otherwise Enter
-// jumps the tree and leaves the menu open, so "Show Value" can't be chosen by
-// keyboard).
 func (v *PlanView) handleSummaryOverlayKey(ev *tcell.EventKey) bool {
 	v.syncSummaryCopyHook()
 	return v.summarySt.grid.HandleKey(ev)
 }
 
-// handleSummaryKey drives the grid while focused (see bottomFocused): Enter
-// jumps the tree selection to the row and returns focus to the tree; anything
-// else forwards to the grid.
 func (v *PlanView) handleSummaryKey(ev *tcell.EventKey) bool {
 	v.syncSummaryCopyHook()
-	if ev.Key() == tcell.KeyEnter {
-		if row := v.summarySt.grid.SelectedRow(); row >= 0 && row < len(v.summarySt.rows) {
-			v.selectNode(v.summarySt.rows[row].ID)
-			v.bottomFocused = false
-		}
+	if v.summarySt.grid.OverlayActive() {
+		return v.summarySt.grid.HandleKey(ev)
+	}
+	if ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone {
+		v.showSummaryNode(TabPlan)
 		return true
 	}
 	return v.summarySt.grid.HandleKey(ev)
 }
 
-// handleSummaryMouse forwards to the summary grid.
 func (v *PlanView) handleSummaryMouse(ev *tcell.EventMouse) bool {
 	v.syncSummaryCopyHook()
 	return v.summarySt.grid.HandleMouse(ev)

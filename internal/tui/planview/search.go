@@ -1,130 +1,91 @@
 package planview
 
 import (
+	"fmt"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
-	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/widgets"
 )
 
-// searchState holds the Tree/Plan tabs' shared operator search: '/' starts a
-// query, Enter confirms and jumps to the first match, Escape cancels; then n/N
-// cycle matches.
 type searchState struct {
 	active  bool
-	query   string
-	matches []int // NodeIDs, in statement preorder
+	matches []int
 	idx     int
 }
 
-// searchEligibleTab reports whether operator search/warning-jump apply to the
-// active tab (not the XML tab, which browses raw text).
 func (v *PlanView) searchEligibleTab() bool {
 	return v.activeTab == TabTree || v.activeTab == TabPlan
 }
 
-// handleSearchKey handles '/' typing, Enter/Escape, and the n/N/w/p keys.
-// Returns false for anything else, so the caller falls through to the tab.
-func (v *PlanView) handleSearchKey(ev *tcell.EventKey) bool {
-	if v.plan == nil {
-		return false
-	}
-	if v.searchSt.active {
-		switch ev.Key() {
-		case tcell.KeyEnter:
-			v.confirmSearch()
-			return true
-		case tcell.KeyEscape:
-			v.searchSt.active = false
-			return true
-		case tcell.KeyBackspace, tcell.KeyBackspace2:
-			v.searchSt.query = core.TrimLastGrapheme(v.searchSt.query)
-			return true
-		}
-		// Swallow everything else while typing (digits and letters would
-		// switch tabs or fire other keys) so a query can contain any character.
-		if r := core.EvRune(ev); r != 0 && ev.Modifiers()&tcell.ModCtrl == 0 {
-			v.searchSt.query += ev.Str()
-		}
-		return true
-	}
-	if !v.searchEligibleTab() {
-		return false
-	}
-	switch core.EvRune(ev) {
-	case '/':
-		v.searchSt.active = true
-		v.searchSt.query = ""
-		return true
-	case 'n':
-		v.jumpToMatch(1)
-		return true
-	case 'N':
-		v.jumpToMatch(-1)
-		return true
-	case 'w':
-		v.jumpToWarning(1)
-		return true
-	case 'p':
-		v.showEstimated = !v.showEstimated
-		return true
-	}
-	return false
+func (v *PlanView) initFind() {
+	v.find = widgets.NewInputField("Find: ", 20, false)
+	v.find.OnChange = func(string) { v.updateSearch() }
 }
 
-// confirmSearch finds every operator matching the query (case-insensitive
-// substring of operator names/Object.Table) and jumps to the first.
-func (v *PlanView) confirmSearch() {
-	v.searchSt.active = false
-	st := v.currentStatement()
-	q := strings.ToLower(strings.TrimSpace(v.searchSt.query))
-	if st == nil || q == "" {
-		v.searchSt.matches = nil
-		return
+func (v *PlanView) openFind() {
+	if !v.searchSt.active {
+		v.initFind()
 	}
-	var matches []int
-	for _, n := range st.Nodes() {
-		if nodeMatchesQuery(n, q) {
-			matches = append(matches, n.ID)
-		}
+	v.searchSt.active = true
+	v.layout()
+	v.setFocus(focusFind)
+}
+
+func (v *PlanView) clearSearch() {
+	v.searchSt = searchState{idx: -1}
+	v.find.SetValue("")
+	if v.focus == focusFind {
+		v.focus = focusSurface
 	}
-	v.searchSt.matches = matches
+}
+
+func (v *PlanView) closeFind() {
+	v.releaseHeldMouse()
+	v.clearSearch()
+	v.layout()
+}
+
+func (v *PlanView) updateSearch() {
+	v.searchSt.matches = nil
 	v.searchSt.idx = -1
-	v.jumpToMatch(1)
+	q := strings.ToLower(strings.TrimSpace(v.find.Value()))
+	if st := v.currentStatement(); st != nil && q != "" {
+		for _, n := range st.Nodes() {
+			if nodeMatchesQuery(n, q) {
+				v.searchSt.matches = append(v.searchSt.matches, n.ID)
+			}
+		}
+	}
 }
 
-// nodeMatchesQuery reports whether n's operator name or object contains the
-// (lowercased) query.
+func (v *PlanView) searchIndicatorText() string {
+	if len(v.searchSt.matches) == 0 {
+		return "0 matches"
+	}
+	return fmt.Sprintf("%d/%d matches", v.searchSt.idx+1, len(v.searchSt.matches))
+}
+
 func nodeMatchesQuery(n *showplan.Node, q string) bool {
-	if strings.Contains(strings.ToLower(n.PhysicalOp), q) || strings.Contains(strings.ToLower(n.DisplayOp()), q) {
-		return true
-	}
-	if strings.Contains(strings.ToLower(n.LogicalOp), q) {
-		return true
-	}
-	return !n.Object.IsZero() && strings.Contains(strings.ToLower(n.Object.Table), q)
+	return strings.Contains(strings.ToLower(n.PhysicalOp), q) ||
+		strings.Contains(strings.ToLower(n.DisplayOp()), q) ||
+		strings.Contains(strings.ToLower(n.LogicalOp), q) ||
+		!n.Object.IsZero() && strings.Contains(strings.ToLower(n.Object.Table), q)
 }
 
-// jumpToMatch selects the next/previous match, wrapping; reports "no matches"
-// via OnStatus.
 func (v *PlanView) jumpToMatch(delta int) {
 	n := len(v.searchSt.matches)
 	if n == 0 {
-		if v.OnStatus != nil {
-			v.OnStatus(`No matches for "` + v.searchSt.query + `"`)
-		}
+		v.notify("No matching operators")
 		return
+	}
+	if v.searchSt.idx < 0 && delta < 0 {
+		v.searchSt.idx = 0
 	}
 	v.searchSt.idx = ((v.searchSt.idx+delta)%n + n) % n
 	v.selectNode(v.searchSt.matches[v.searchSt.idx])
 }
 
-// revealSelection expands any collapsed ancestor between the statement root
-// and id, so the flattened row list (rebuildTreeRows) contains it before
-// selectNode scrolls. Otherwise ensureTreeRowVisible silently no-ops for an
-// operator hidden under a collapsed node: details update but the Tree pane
-// shows no selected row. It rebuilds only when a flag actually cleared.
 func (v *PlanView) revealSelection(id int) {
 	st := v.currentStatement()
 	if st == nil {
@@ -136,16 +97,12 @@ func (v *PlanView) revealSelection(id int) {
 	}
 }
 
-// jumpToWarning selects the next/previous operator with a warning, wrapping.
 func (v *PlanView) jumpToWarning(delta int) {
 	st := v.currentStatement()
 	if st == nil {
 		return
 	}
 	nodes := st.Nodes()
-	if len(nodes) == 0 {
-		return
-	}
 	start := 0
 	for i, n := range nodes {
 		if n.ID == v.selectedID {
@@ -160,7 +117,5 @@ func (v *PlanView) jumpToWarning(delta int) {
 			return
 		}
 	}
-	if v.OnStatus != nil {
-		v.OnStatus("No operators with warnings")
-	}
+	v.notify("No operators with warnings")
 }

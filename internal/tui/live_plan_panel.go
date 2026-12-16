@@ -221,6 +221,7 @@ func (lp *LivePlanPanel) HandleMouse(ev *tcell.EventMouse) bool { return lp.plan
 // OverlayActive implements layout.OverlayPanel (PlanView's summary popup).
 func (lp *LivePlanPanel) OverlayActive() bool { return lp.planView.OverlayActive() }
 
-// FocusedClipboardTarget implements core.ClipboardHost: the PlanView, as
-// PlanPanel's does.
-func (lp *LivePlanPanel) FocusedClipboardTarget() core.ClipboardTarget { return lp.planView }
+// FocusedClipboardTarget exposes the PlanView's actual focused clipboard child.
+func (lp *LivePlanPanel) FocusedClipboardTarget() core.ClipboardTarget {
+	return lp.planView.FocusedClipboardTarget()
+}

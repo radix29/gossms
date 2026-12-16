@@ -19,6 +19,50 @@ func addPlanPanel(t *testing.T, a *App, title, xml string) *PlanPanel {
 	return pp
 }
 
+func TestPlanContextCopyJoinsTheExistingSaveCompareMenu(t *testing.T) {
+	a, _ := newStatusTestApp(t, 140, 35)
+	pp := addPlanPanel(t, a, "source.sqlplan", comparePlanXML("IX_source", 3, 1))
+	a.focusPanels()
+	a.layoutAll()
+	a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+	a.modals.Sync()
+	if !a.contextMenu.OverlayActive() || pp.planView.OverlayActive() {
+		t.Fatal("operator copy did not use the existing host context menu exclusively")
+	}
+	for _, label := range []string{"Copy Operator Details", "Copy Property Value", "Save Execution Plan As...", "Compare Showplan..."} {
+		count := 0
+		for _, item := range a.contextMenu.Items() {
+			if item.Label == label {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("existing context menu contains %d copies of %q, want one", count, label)
+		}
+	}
+}
+
+func TestPlanContextSaveKeepsTheMenuSourceAfterReplacement(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewFileDialog())
+	from := addPlanPanel(t, a, "source.sqlplan", comparePlanXML("IX_source", 3, 1))
+	xml := from.PlanXML()
+	a.showPlanContextMenu(1, 1, from)
+	save := a.contextMenu.Items()[0].Action
+	from.planView.SetPlan(mustParsePlan(t, comparePlanXML("IX_replacement", 9, 2)))
+	addPlanPanel(t, a, "unrelated.sqlplan", comparePlanXML("IX_other", 30, 8))
+	save()
+	path := filepath.Join(t.TempDir(), "captured.sqlplan")
+	a.fileDialog().OnChoose(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != xml || from.filePath != "" {
+		t.Fatal("Save retargeted the replacement/active plan or marked a replacement document saved")
+	}
+}
+
 // Compare with ▸ offers every other open plan — a query panel's plan tab
 // included, the plan's own panel and a panel without a plan not — and choosing
 // one compares the active plan as A against it as B.

@@ -223,21 +223,29 @@ func (a *App) savePlanPanel(pp *PlanPanel, saveAs bool) {
 // detached plan panel and from a query panel's Execution Plan tab alike —
 // unlike Save, which in a query panel means the script.
 func (a *App) saveExecutionPlanAs() {
-	switch p := a.panels.ActivePanel().(type) {
-	case *PlanPanel:
-		a.savePlanPanel(p, true)
-	case *QueryPanel:
-		plan := a.activePlan()
-		if plan == nil {
-			a.setStatus("No execution plan to save")
-			return
-		}
-		a.fileDialog().ShowSave("Save Execution Plan", core.SafeFileName(p.Title())+sqlPlanExt, func(path string) {
-			a.writePlanFile(path, plan.XML)
-		})
-	default:
+	from, ok := panelPlan(a.panels.ActivePanel())
+	if !ok {
 		a.setStatus("No execution plan to save")
+		return
 	}
+	a.saveExecutionPlanSource(from)
+}
+
+func (a *App) saveExecutionPlanSource(from openPlan) {
+	initial := core.SafeFileName(from.panel.Title()) + sqlPlanExt
+	pp, detached := from.panel.(*PlanPanel)
+	if detached {
+		initial = pp.filePath
+		if initial == "" {
+			initial = "plan" + sqlPlanExt
+		}
+	}
+	xml := from.plan.XML
+	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+		if a.writePlanFile(path, xml) && detached && pp.planView.Plan() == from.plan {
+			pp.filePath = path
+		}
+	})
 }
 
 // activePlan returns the plan the active panel is showing — a detached plan

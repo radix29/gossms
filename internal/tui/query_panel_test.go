@@ -113,10 +113,13 @@ func TestQueryResultsTabGroupHostsAllViewsThroughApp(t *testing.T) {
 					t.Fatal("an active-strip click introduced a hidden inner focus stop")
 				}
 				if index == 2 {
-					a.handleKey(tcell.NewEventKey(tcell.KeyRune, "3", 0))
+					clickPlanViewTab(t, qp.planView, "XML", func(ev *tcell.EventMouse) bool {
+						a.handleMouse(ev)
+						return true
+					})
 					a.draw()
-					if !strings.Contains(screen.Row(group.Rects().Content.Y+1), "<?xml") {
-						t.Fatal("the hosted PlanView did not receive its XML-view key or draw XML")
+					if !strings.Contains(screen.Row(group.Rects().Content.Y+2), "<?xml") {
+						t.Fatal("the hosted PlanView did not select or draw XML")
 					}
 				}
 				if index == 3 {
