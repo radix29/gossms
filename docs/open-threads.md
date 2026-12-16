@@ -3,6 +3,12 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## PlanView: race verification
+
+The populated production TUI passes read-only SqlServer/master Estimated, Actual
+and sampled running-Live checks, including frozen Summary/Refresh and actual-plan
+handoff. Race verification remains blocked: CGO-enabled tests cannot find gcc.
+
 ## Table/Schema summary: existing Form trial
 
 The shared summary uses Form/StaticRow with only `SetAutoLabelWidth(true)`

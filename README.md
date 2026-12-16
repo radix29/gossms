@@ -61,6 +61,9 @@ Data Warehouse support. A footer
 function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. Details are
 in the wiki.
 
+Execution plans offer Plan, Tree, XML and Summary views with shared operator
+properties ([UI rules](docs/ui-rules.md)).
+
 ## Object Explorer
 
 Browse servers, databases and their objects as a tree. **Tools > Options >

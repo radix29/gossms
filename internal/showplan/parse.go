@@ -116,9 +116,13 @@ func parseStatementChild(dec *xml.Decoder, el xml.StartElement, st *Statement) e
 		st.DOP = int(attrI(el, "DegreeOfParallelism"))
 		st.Props = appendAttrs(st.Props, el)
 	case "QueryTimeStats":
+		cpu, cpuPresence := attrMetric(el, "CpuTime")
+		elapsed, elapsedPresence := attrMetric(el, "ElapsedTime")
 		st.TimeStats = new(TimeStats{
-			CPUMS:     attrI(el, "CpuTime"),
-			ElapsedMS: attrI(el, "ElapsedTime"),
+			CPUMS:           cpu,
+			ElapsedMS:       elapsed,
+			CPUPresence:     cpuPresence,
+			ElapsedPresence: elapsedPresence,
 		})
 		return skip(dec)
 	case "MemoryGrantInfo":
@@ -169,6 +173,7 @@ func decodeRelOp(dec *xml.Decoder, start xml.StartElement) (*Node, error) {
 		ExecMode:       attrOf(start, "EstimatedExecutionMode"),
 	})
 	n.Props = appendAttrs(n.Props, start)
+	n.RelOpAttrCount = len(n.Props)
 	for {
 		tok, err := dec.Token()
 		if err != nil {
@@ -372,6 +377,7 @@ func warnString(el xml.StartElement) string {
 // as Runtime documents.
 func decodeRuntime(dec *xml.Decoder) (*Runtime, error) {
 	rt := &Runtime{}
+	var rowsCount, cpuCount, elapsedCount int
 	depth := 0
 	for {
 		tok, err := dec.Token()
@@ -382,22 +388,47 @@ func decodeRuntime(dec *xml.Decoder) (*Runtime, error) {
 		case xml.StartElement:
 			if t.Name.Local == "RunTimeCountersPerThread" {
 				rt.Threads++
-				rt.Rows += attrI(t, "ActualRows")
+				rows, rowsPresence := attrMetric(t, "ActualRows")
+				cpu, cpuPresence := attrMetric(t, "ActualCPUms")
+				elapsed, elapsedPresence := attrMetric(t, "ActualElapsedms")
+				if rowsPresence == MetricComplete {
+					rowsCount++
+				}
+				if cpuPresence == MetricComplete {
+					cpuCount++
+				}
+				if elapsedPresence == MetricComplete {
+					elapsedCount++
+				}
+				rt.Rows += rows
 				rt.RowsRead += attrI(t, "ActualRowsRead")
 				rt.Executions += attrI(t, "ActualExecutions")
 				rt.LogicalReads += attrI(t, "ActualLogicalReads")
 				rt.PhysicalReads += attrI(t, "ActualPhysicalReads")
-				rt.ElapsedMS = max(rt.ElapsedMS, attrI(t, "ActualElapsedms"))
-				rt.CPUMS += attrI(t, "ActualCPUms")
+				rt.ElapsedMS = max(rt.ElapsedMS, elapsed)
+				rt.CPUMS += cpu
 			}
 			depth++
 		case xml.EndElement:
 			if depth == 0 {
+				rt.RowsPresence = metricPresence(rowsCount, rt.Threads)
+				rt.CPUPresence = metricPresence(cpuCount, rt.Threads)
+				rt.ElapsedPresence = metricPresence(elapsedCount, rt.Threads)
 				return rt, nil
 			}
 			depth--
 		}
 	}
+}
+
+func metricPresence(valid, total int) MetricPresence {
+	if valid == 0 {
+		return MetricUnavailable
+	}
+	if valid == total {
+		return MetricComplete
+	}
+	return MetricPartial
 }
 
 // decodeMissingIndexes consumes the open <MissingIndexes> element.
@@ -487,6 +518,15 @@ func attrF(el xml.StartElement, name string) float64 {
 func attrI(el xml.StartElement, name string) int64 {
 	v, _ := strconv.ParseInt(attrOf(el, name), 10, 64)
 	return v
+}
+
+// attrMetric preserves attrI's numeric result even on overflow.
+func attrMetric(el xml.StartElement, name string) (int64, MetricPresence) {
+	v, err := strconv.ParseInt(attrOf(el, name), 10, 64)
+	if err != nil {
+		return v, MetricUnavailable
+	}
+	return v, MetricComplete
 }
 
 // attrBool accepts both XSD boolean forms, true/false and 1/0: SQL Server

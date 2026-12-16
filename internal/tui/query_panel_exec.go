@@ -9,6 +9,7 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
+	"github.com/radix29/tuikit/controls"
 )
 
 // Execute runs the query against the connected server: the selected text if the
@@ -588,10 +589,12 @@ func (p *QueryPanel) newPlanView() *planview.PlanView {
 	v.OnMissingIndex = func(script string) { p.app.openQueryWithText(p.conn, p.database, script) }
 	v.OnExpand = func() {
 		if plan := v.Plan(); plan != nil {
-			p.app.openPlanPanel("Execution Plan — "+p.Title(), plan)
+			stmt, id := v.SelectedOperator()
+			pp := p.app.openPlanPanel("Execution Plan — "+p.Title(), plan)
+			pp.planView.SelectNode(stmt, id)
 		}
 	}
-	v.OnContextMenu = func(x, y int) { p.app.showPlanContextMenu(x, y, p) }
+	v.OnContextMenu = func(x, y int, items []controls.MenuItem) { p.app.showPlanContextMenu(x, y, p, items...) }
 	v.OnTextContextMenu = func(x, y int) { p.app.showClipboardMenu(v, x, y) }
 	return v
 }

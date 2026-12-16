@@ -32,7 +32,7 @@ func TestEmbeddedPlanResizeRetainsOnlyVisibleFocusedCaret(t *testing.T) {
 			qp.bindResultTabs(0)
 			qp.tabs.SetActiveIndex(1)
 			qp.setResultsFocused(true)
-			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone))
+			clickPlanViewTab(t, qp.planView, "XML", qp.HandleMouse)
 			qp.planView.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
 			if hidden {
 				qp.tabs.SetActiveIndex(0)
@@ -86,7 +86,12 @@ func TestSwitchingResizedReadOnlyEditorsFromExplorerPreservesViewport(t *testing
 				a.jumpToPanel(i)
 				a.focusPanels()
 				if kind != "definition" {
-					panel.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone))
+					switch p := panel.(type) {
+					case *PlanPanel:
+						clickPlanViewTab(t, p.planView, "XML", p.HandleMouse)
+					case *LivePlanPanel:
+						clickPlanViewTab(t, p.planView, "XML", p.HandleMouse)
+					}
 				}
 				panel.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModNone))
 				a.nextPanel()

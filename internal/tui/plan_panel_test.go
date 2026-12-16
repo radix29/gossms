@@ -1,10 +1,144 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/gossms/internal/tui/planview"
+	"github.com/radix29/tuikit/core"
 )
+
+func TestPlanHostsRejectDeferredPasteAfterFindChanges(t *testing.T) {
+	for _, host := range []string{"plan", "query", "live"} {
+		for _, transition := range []string{"surface", "reopen", "replacement"} {
+			t.Run(host+"/"+transition, func(t *testing.T) {
+				a, screen := newStatusTestApp(t, 140, 35)
+				var view *planview.PlanView
+				switch host {
+				case "plan":
+					p := addPlanPanel(t, a, "Plan", testPlanXML)
+					view = p.planView
+				case "query":
+					p := NewQueryPanel(a, "Query")
+					t.Cleanup(p.Close)
+					a.jumpToPanel(a.panels.AddPanel(p))
+					p.setEstimatedPlan(testPlanResult(), false)
+					p.setResultsFocused(true)
+					view = p.planView
+				case "live":
+					p := newLivePlanPanel(a, nil, 1)
+					p.planView.SetPlan(loadTestPlan(t))
+					a.jumpToPanel(a.panels.AddPanel(p))
+					view = p.planView
+				}
+				a.focusPanels()
+				a.layoutAll()
+				find := func(open bool) {
+					t.Helper()
+					a.draw()
+					label := "Find Operators [+]"
+					if open {
+						label = "Find Operators [-]"
+					}
+					y := view.Bounds().Y + 1
+					line := screen.Row(y)
+					at := strings.Index(line, label)
+					if at < 0 {
+						t.Fatalf("Find toolbar target %q is absent from %q", label, line)
+					}
+					x := core.DisplayWidth(line[:at])
+					a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+					a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				}
+				if transition != "surface" {
+					find(false)
+				}
+				var finish func()
+				dispatcher := a.clip()
+				dispatcher.Go = func(_ string, run func()) { finish = run }
+				dispatcher.Post = func(run func()) { run() }
+				dispatcher.NativeRead = func() (string, bool) { return "index", true }
+				a.handleKey(tcell.NewEventKey(tcell.KeyCtrlV, "", tcell.ModCtrl))
+				if finish == nil {
+					t.Fatal("clipboard read was not queued")
+				}
+				switch transition {
+				case "reopen":
+					find(true)
+				case "replacement":
+					view.SetPlan(loadTestPlan(t))
+				}
+				find(false)
+				finish()
+				target := a.activeClipboardTarget()
+				target.SelectAll()
+				if got := target.SelectedText(); got != "" {
+					t.Fatalf("deferred paste reached the new Find: %q", got)
+				}
+				a.handleKey(tcell.NewEventKey(tcell.KeyCtrlV, "", tcell.ModCtrl))
+				finish()
+				target.SelectAll()
+				if got := target.SelectedText(); got != "index" {
+					t.Fatalf("paste into the unchanged Find = %q, want index", got)
+				}
+			})
+		}
+	}
+}
+
+func clickPlanViewTab(t *testing.T, view *planview.PlanView, label string, mouse func(*tcell.EventMouse) bool) {
+	t.Helper()
+	r := view.Bounds()
+	s := core.NewBuffer(r.Right()+1, r.Bottom()+1)
+	view.Draw(s)
+	line := s.Row(r.Y)
+	at := strings.Index(line, label)
+	if at < 0 {
+		t.Fatalf("%q is not on the actual plan strip: %q", label, line)
+	}
+	x := core.DisplayWidth(line[:at])
+	mouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
+	mouse(tcell.NewEventMouse(x, r.Y, tcell.ButtonNone, 0))
+}
+
+func TestOpenSourcePlanTransfersOnlyStatementAndOperator(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Source")
+		t.Cleanup(qp.Close)
+		qp.setEstimatedPlan(testPlanResult(), false)
+		source := qp.planView
+		p := mustParsePlan(t, twoStatementPlanXML("IX_date"))
+		source.SetPlan(p)
+		source.SetBounds(0, 0, 160, 40)
+		if live {
+			source.SetLive(p, map[int]showplan.LiveCounters{1: {Rows: 42, State: showplan.LiveRunning}})
+		}
+		if !source.SelectNode(1, 1) {
+			t.Fatal("fixture did not select a non-default statement/operator")
+		}
+		clickPlanViewTab(t, source, "Tree", source.HandleMouse)
+		source.OnExpand()
+		opened, ok := a.panels.ActivePanel().(*PlanPanel)
+		if !ok || opened.planView.Plan() != p || opened.planView.Live() {
+			t.Fatal("source opening did not reuse the parsed plan without acquiring live counters")
+		}
+		if stmt, id := opened.planView.SelectedOperator(); stmt != 1 || id != 1 {
+			t.Fatalf("destination selection = (%d,%d), want (1,1)", stmt, id)
+		}
+		if stmt, id := source.SelectedOperator(); stmt != 1 || id != 1 {
+			t.Fatal("opening a new panel mutated source selection")
+		}
+		opened.SetBounds(0, 0, 160, 40)
+		s := core.NewBuffer(160, 40)
+		opened.Draw(s)
+		if !strings.Contains(strings.Join(s.Rows(), "\n"), "Operator Properties") {
+			t.Fatal("the opened plan lacks its real shared Properties child")
+		}
+	}
+}
 
 func loadTestPlan(t *testing.T) *showplan.Plan {
 	t.Helper()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -99,8 +100,8 @@ func TestColumnstoreScanDisplayName(t *testing.T) {
 					t.Errorf("tab %v: Columnstore Scan present = %v", tab, found)
 				}
 			}
-			if got := v.treeRowText(treeRow{node: n}); got != tt.want+" (0%)" {
-				t.Errorf("treeRowText = %q, want %q", got, tt.want+" (0%)")
+			if got := v.treeRowText(treeRow{node: n}); !strings.HasPrefix(got, "    "+tt.want+" (0%)") {
+				t.Errorf("treeRowText = %q, want expander slot and %q", got, tt.want+" (0%)")
 			}
 			for _, query := range []string{tt.want, tt.physical} {
 				if !nodeMatchesQuery(n, strings.ToLower(query)) {
@@ -119,23 +120,27 @@ func TestHandleKey_TabSwitching(t *testing.T) {
 	v.SetBounds(0, 0, 80, 24)
 	v.SetPlan(loadTestPlan(t))
 
-	if !v.HandleKey(keyRune('3')) {
-		t.Fatal("HandleKey('3') returned false")
+	for _, tab := range []Tab{TabTree, TabXML, TabSummary, TabPlan} {
+		v.setFocus(focusTabs)
+		v.HandleKey(namedKey(tcell.KeyHome))
+		for i := TabPlan; i < tab; i++ {
+			v.HandleKey(namedKey(tcell.KeyRight))
+		}
+		if v.activeTab != tab {
+			t.Fatalf("tab strip selected %v, want %v", v.activeTab, tab)
+		}
+		v.HandleKey(namedKey(tcell.KeyEnter))
 	}
-	if v.activeTab != TabXML {
-		t.Errorf("activeTab = %v, want TabXML after '3'", v.activeTab)
-	}
-	if !v.HandleKey(keyRune('2')) {
-		t.Fatal("HandleKey('2') returned false")
-	}
-	if v.activeTab != TabTree {
-		t.Errorf("activeTab = %v, want TabTree after '2'", v.activeTab)
-	}
-	if !v.HandleKey(keyRune('1')) {
-		t.Fatal("HandleKey('1') returned false")
-	}
-	if v.activeTab != TabPlan {
-		t.Errorf("activeTab = %v, want TabPlan after '1'", v.activeTab)
+	for _, tab := range []Tab{TabPlan, TabTree} {
+		v.setActiveTab(tab)
+		for _, alias := range "123[]/nNwmpc rto" {
+			if alias == ' ' {
+				continue
+			}
+			if v.HandleKey(keyRune(alias)) || v.activeTab != tab {
+				t.Errorf("retired %q handled on %s surface", alias, tabLabels[tab])
+			}
+		}
 	}
 }
 
@@ -199,15 +204,11 @@ func TestStatementSelector_MultiStatement(t *testing.T) {
 	if v.stmtIdx != 0 {
 		t.Fatalf("stmtIdx = %d, want 0 right after load", v.stmtIdx)
 	}
-	if !v.HandleKey(keyRune(']')) {
-		t.Fatal("HandleKey(']') returned false")
-	}
+	v.stepStatement(1)
 	if v.stmtIdx != 1 {
 		t.Errorf("stmtIdx = %d, want 1 after ']'", v.stmtIdx)
 	}
-	if !v.HandleKey(keyRune(']')) {
-		t.Fatal("HandleKey(']') returned false")
-	}
+	v.stepStatement(1)
 	if v.stmtIdx != 0 {
 		t.Errorf("stmtIdx = %d, want 0 after wrapping past the last statement", v.stmtIdx)
 	}
@@ -219,8 +220,10 @@ func TestExpandButton_ClickNoopWithoutCallback(t *testing.T) {
 	v.SetPlan(loadTestPlan(t))
 	// With OnExpand nil there is no button: a click where it would be must
 	// be a harmless tab-bar click, not a panic.
-	if r := v.expandRect(); r != (core.Rect{}) {
-		t.Fatalf("expandRect = %+v with OnExpand nil, want zero", r)
+	for _, cell := range v.commandTools().Cells {
+		if cell.Label == openSourceCommand {
+			t.Fatal("Open Source offered without host capability")
+		}
 	}
 	if v.HandleMouse(newClick(72, 0)) == false {
 		t.Fatal("HandleMouse on the tab bar row returned false, want true (tab click)")
@@ -235,22 +238,23 @@ func TestExpandButton_ClickFiresCallback(t *testing.T) {
 	v.SetPlan(loadTestPlan(t))
 	calls := 0
 	v.OnExpand = func() { calls++ }
-	r := v.expandRect()
+	v.SetBounds(0, 0, 160, 24)
+	v.openFind()
+	var r core.Rect
+	for _, cell := range v.commandTools().Cells {
+		if cell.Label == openSourceCommand {
+			r = cell.Rect
+		}
+	}
 	if r.W == 0 {
-		t.Fatal("expandRect is zero with OnExpand set on an 80-column bar")
+		t.Fatal("Open Source lacks an independent visible command while Find is open")
 	}
-
-	if !v.HandleMouse(newClick(r.X+2, r.Y)) {
-		t.Fatal("HandleMouse on the Expand button returned false, want true")
-	}
+	v.HandleMouse(newClick(r.X+1, r.Y))
 	if calls != 1 {
 		t.Errorf("OnExpand called %d times, want 1", calls)
 	}
 
-	v.searchSt.active, v.searchSt.query = true, "x"
-	if r := v.expandRect(); r != (core.Rect{}) {
-		t.Errorf("expandRect = %+v while a search shows, want zero", r)
-	}
+	v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 }
 
 func newClick(x, y int) *tcell.EventMouse {
@@ -314,7 +318,7 @@ func TestNoPlanTransitionsClearOldControlsAndXML(t *testing.T) {
 			v.setActiveTab(TabXML)
 			v.SelectAll()
 			if v.SelectedText() != "" || v.selectedID != -1 || len(v.treeSt.rows) != 0 ||
-				len(v.summarySt.rows) != 0 || v.graphSt.layout != nil {
+				len(v.summarySt.source.nodes) != 0 || v.graphSt.layout != nil {
 				t.Fatal("no-plan state retained the previous plan's document or derived controls")
 			}
 			for _, tab := range []Tab{TabPlan, TabTree, TabXML} {
@@ -346,17 +350,17 @@ func TestStatementSwitchResetsLocalSearchAndCollapseIDs(t *testing.T) {
 	}
 	v.setActiveTab(TabTree)
 	v.HandleKey(namedKey(tcell.KeyLeft))
-	v.HandleKey(keyRune(']'))
+	v.stepStatement(1)
 	if len(v.treeSt.rows) != 3 {
 		t.Error("the previous statement's collapsed root hid unrelated operators")
 	}
-	v.HandleKey(keyRune('/'))
+	v.openFind()
 	for _, r := range "clustered" {
 		v.HandleKey(keyRune(r))
 	}
 	v.HandleKey(namedKey(tcell.KeyEnter))
-	v.HandleKey(keyRune('['))
-	v.HandleKey(keyRune('n'))
+	v.stepStatement(-1)
+	v.jumpToMatch(1)
 	if v.selectedNode() == nil || len(v.searchSt.matches) != 0 {
 		t.Fatal("a stale statement-local search selected a missing operator")
 	}
@@ -430,7 +434,7 @@ func TestRightClickOnOperatorsOpensTheHostMenuOncePerPress(t *testing.T) {
 	v.SetBounds(0, 0, 100, 30)
 	v.SetPlan(loadTestPlan(t))
 	var at []core.Rect
-	v.OnContextMenu = func(x, y int) { at = append(at, core.Rect{X: x, Y: y}) }
+	v.OnContextMenu = func(x, y int, _ []controls.MenuItem) { at = append(at, core.Rect{X: x, Y: y}) }
 
 	c := v.graphCanvasRect
 	press := tcell.NewEventMouse(c.X+2, c.Y+1, tcell.Button2, tcell.ModNone)
@@ -452,5 +456,122 @@ func TestRightClickOnOperatorsOpensTheHostMenuOncePerPress(t *testing.T) {
 	v.HandleMouse(tcell.NewEventMouse(v.contentRect.X+1, v.contentRect.Y+1, tcell.Button2, tcell.ModNone))
 	if len(at) != 2 {
 		t.Error("a right-click in the XML tab opened the plan menu")
+	}
+}
+
+func TestPlanContextCopyUsesSelectionNotMouseTarget(t *testing.T) {
+	for _, tab := range []Tab{TabPlan, TabTree} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.SetBounds(0, 0, 120, 12)
+			v.setActiveTab(tab)
+			nodes := v.currentStatement().Nodes()
+			target := nodes[len(nodes)-1]
+			selected := v.selectedID
+			var items []controls.MenuItem
+			var copied string
+			v.OnCopyRequest = func(text string) { copied = text }
+			v.OnContextMenu = func(_, _ int, local []controls.MenuItem) { items = local }
+			var x, y int
+			if tab == TabTree {
+				index := len(v.treeSt.rows) - 1
+				vp := v.treeView()
+				vp.EnsureVisible(core.Rect{Y: index, W: 1, H: 1})
+				x, y = v.treePaneRect.X+1, v.treePaneRect.Y+index-vp.Y
+				if vp.Y == 0 {
+					t.Fatal("fixture did not scroll the tree")
+				}
+			} else {
+				r := v.graphSt.layout.rects[target.ID]
+				vp := v.graphView()
+				vp.EnsureVisible(r)
+				x, y = v.graphCanvasRect.X+r.X-vp.X+1, v.graphCanvasRect.Y+r.Y-vp.Y+1
+				if vp.X == 0 && vp.Y == 0 {
+					t.Fatal("fixture did not pan the graph")
+				}
+			}
+			for _, buttons := range []tcell.ButtonMask{tcell.Button2, tcell.ButtonNone} {
+				v.HandleMouse(tcell.NewEventMouse(x, y, buttons, 0))
+			}
+			if len(items) != 2 || items[0].Label != "Copy Operator Details" ||
+				items[1].Label != "Copy Property Value" || items[1].Enabled() {
+				t.Fatalf("clicked operator did not provide its copy action: %v", items)
+			}
+			items[0].Action()
+			if copied != formatDetailsText(v.currentStatement().Root, v.currentStatement(), nil, false) || v.selectedID != selected {
+				t.Fatal("plan context menu did not copy the existing selection, or right-click moved it")
+			}
+			stale := items[0].Action
+			v.SetPlan(loadTestPlan(t))
+			copied = ""
+			stale()
+			if copied != "" {
+				t.Fatal("retired operator menu copied from the old source")
+			}
+		})
+	}
+}
+
+func TestFocusTraversalRevealsCollapsedProperties(t *testing.T) {
+	for _, tab := range []Tab{TabPlan, TabTree} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			for _, width := range []int{40, 60, 40} {
+				v.SetBounds(0, 0, width, 20)
+				v.setFocus(focusSurface)
+				visible := width == 60
+				r := v.details.Bounds()
+				if got := r.W > 0 && r.H > 0; got != visible {
+					t.Fatalf("width %d: unexpected Properties bounds %+v", width, r)
+				}
+				if !v.HandleKey(namedKey(tcell.KeyTab)) ||
+					v.focus != focusDetails || !v.details.Focused() {
+					t.Fatal("Tab did not reveal and focus Properties")
+				}
+				r = v.details.Bounds()
+				if r.W <= 0 || r.H <= 0 {
+					t.Fatal("focused Properties is not visible")
+				}
+				if !v.HandleKey(namedKey(tcell.KeyBacktab)) || v.focus != focusSurface {
+					t.Fatal("Backtab did not leave the first Properties row")
+				}
+				if r := v.details.Bounds(); (r.W > 0 && r.H > 0) != visible {
+					t.Fatal("Backtab did not restore the surface layout")
+				}
+			}
+		})
+	}
+}
+
+func TestDistributedToolbarAndNativeOverflow(t *testing.T) {
+	v := newTreeTabView(t)
+	v.OnExpand = func() {}
+	v.currentStatement().Root.Warnings = []string{"Review warning"}
+	tools := v.commandTools()
+	want := []string{propertiesCommand, findCommand, "Next Warning (1)", openSourceCommand}
+	if len(tools.Cells) != len(want) {
+		t.Fatalf("toolbar has %d cells, want %d", len(tools.Cells), len(want))
+	}
+	for i, cell := range tools.Cells {
+		if cell.Label != want[i] {
+			t.Fatalf("toolbar command %d = %q, want %q", i, cell.Label, want[i])
+		}
+	}
+	v.SetBounds(0, 0, 12, 24)
+	v.setFocus(focusCommands)
+	v.HandleKey(namedKey(tcell.KeyEnd))
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	if !v.menu.OverlayActive() {
+		t.Fatal("native overflow did not open from the focused toolbar")
+	}
+	for _, item := range v.menu.Items() {
+		if item.Label == "Actions" || item.Label == "View" || item.Label == "Plan Actions..." {
+			t.Fatal("overflow recreated the retired Actions aggregation")
+		}
+	}
+	v.SetPlan(loadTestPlan(t))
+	if v.menu.OverlayActive() {
+		t.Fatal("replacement source retained toolbar overflow")
 	}
 }

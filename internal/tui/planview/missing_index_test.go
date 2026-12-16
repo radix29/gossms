@@ -46,7 +46,8 @@ func TestBannerShowsTheSuggestionAndCostsARow(t *testing.T) {
 	if v.bannerRect.H != 1 {
 		t.Fatal("no banner row reserved for a statement with a missing index")
 	}
-	if v.bannerRect.Y != v.stmtRect.Y+1 || v.contentRect.Y != v.bannerRect.Y+1 {
+	if v.bannerRect.Y != v.stmtRect.Y+1 || v.metricsRect.Y != v.bannerRect.Y+1 ||
+		v.contentRect.Y != v.metricsRect.Y+1 {
 		t.Errorf("rows out of order: stmt %d banner %d content %d",
 			v.stmtRect.Y, v.bannerRect.Y, v.contentRect.Y)
 	}
@@ -79,7 +80,10 @@ func TestBannerKeyAndClickOpenTheDetails(t *testing.T) {
 		name string
 		act  func(v *PlanView) bool
 	}{
-		{"m", func(v *PlanView) bool { return v.HandleKey(keyRune('m')) }},
+		{"Enter", func(v *PlanView) bool {
+			v.setFocus(focusBanner)
+			return v.HandleKey(namedKey(tcell.KeyEnter))
+		}},
 		{"click", func(v *PlanView) bool {
 			return v.HandleMouse(tcell.NewEventMouse(5, v.bannerRect.Y, tcell.Button1, tcell.ModNone))
 		}},

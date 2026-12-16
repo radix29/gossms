@@ -12,6 +12,7 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -234,11 +235,11 @@ func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 	plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
 		"VisitID > 0 /* HOVER_PREVIEW_END */"
 	qp.planView.SetPlan(plan)
-	const width, height = 90, 30
+	const width, height = 90, 70
 	qp.SetBounds(0, 0, width, height)
 	qp.SetActive(true)
 	qp.setResultsFocused(true)
-	qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+	clickPlanViewTab(t, qp.planView, "Tree", qp.HandleMouse)
 	qp.setResultsFocused(false)
 	if !qp.editorHasFocus() || qp.FocusedClipboardTarget() != qp.editor {
 		t.Fatal("fixture did not establish the SQL editor's keyboard and clipboard ownership")
@@ -252,8 +253,12 @@ func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 	x, y := -1, -1
 	for row := range height {
 		line := s.Row(row)
-		if at := strings.Index(line, "Predicate"); at >= 0 {
-			x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
+		if strings.Contains(line, "Predicate") {
+			at := strings.Index(line, "Name")
+			if at < 0 {
+				t.Fatalf("no visible Predicate value on %q", line)
+			}
+			x, y = core.DisplayWidth(line[:at]), row
 			break
 		}
 	}
@@ -283,8 +288,8 @@ func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 }
 
 func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
-	for _, tab := range []string{"1", "2"} {
-		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+	for _, tab := range []string{"Plan", "Tree"} {
+		t.Run(tab, func(t *testing.T) {
 			a := newTestApp()
 			a.focus = focusOnPanels
 			qp := NewQueryPanel(a, "Query")
@@ -302,7 +307,7 @@ func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
 			qp.SetBounds(0, 0, width, height)
 			qp.SetActive(true)
 			qp.setResultsFocused(true)
-			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			clickPlanViewTab(t, qp.planView, tab, qp.HandleMouse)
 			frame := func() string {
 				s := core.NewBuffer(width, height)
 				qp.DrawContent(s)
@@ -312,7 +317,7 @@ func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
 			stmt, operator := qp.planView.SelectedOperator()
 			r := qp.planView.Bounds()
 			wheel := tcell.WheelRight
-			if tab == "2" {
+			if tab == "Tree" {
 				wheel = tcell.WheelDown
 			}
 			for range 5 {
@@ -341,8 +346,8 @@ func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
 }
 
 func TestHostedPlanRightClickAfterReleaseOnAnotherTab(t *testing.T) {
-	for _, tab := range []string{"1", "2"} {
-		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+	for _, tab := range []string{"Plan", "Tree"} {
+		t.Run(tab, func(t *testing.T) {
 			a, _ := newStatusTestApp(t, 160, 40)
 			qp := NewQueryPanel(a, "Query")
 			t.Cleanup(qp.Close)
@@ -351,12 +356,12 @@ func TestHostedPlanRightClickAfterReleaseOnAnotherTab(t *testing.T) {
 			qp.setEstimatedPlan(testPlanResult(), false)
 			a.layoutAll()
 			qp.setResultsFocused(true)
-			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			clickPlanViewTab(t, qp.planView, tab, qp.HandleMouse)
 			opens := 0
 			openMenu := qp.planView.OnContextMenu
-			qp.planView.OnContextMenu = func(x, y int) {
+			qp.planView.OnContextMenu = func(x, y int, items []controls.MenuItem) {
 				opens++
-				openMenu(x, y)
+				openMenu(x, y, items)
 			}
 			r := qp.planView.Bounds()
 			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
@@ -393,8 +398,8 @@ func TestHostedPlanRightClickAfterReleaseOnAnotherTab(t *testing.T) {
 }
 
 func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
-	for _, tab := range []string{"1", "2"} {
-		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+	for _, tab := range []string{"Plan", "Tree"} {
+		t.Run(tab, func(t *testing.T) {
 			a, _ := newStatusTestApp(t, 160, 40)
 			qp := NewQueryPanel(a, "Query")
 			t.Cleanup(qp.Close)
@@ -403,12 +408,12 @@ func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
 			qp.setEstimatedPlan(testPlanResult(), false)
 			a.layoutAll()
 			qp.setResultsFocused(true)
-			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			clickPlanViewTab(t, qp.planView, tab, qp.HandleMouse)
 			opens := 0
 			openMenu := qp.planView.OnContextMenu
-			qp.planView.OnContextMenu = func(x, y int) {
+			qp.planView.OnContextMenu = func(x, y int, items []controls.MenuItem) {
 				opens++
-				openMenu(x, y)
+				openMenu(x, y, items)
 			}
 			r := qp.planView.Bounds()
 			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
@@ -433,7 +438,7 @@ func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
 }
 
 func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
-	for _, mode := range []string{"graph-properties", "tree-properties", "tree-summary"} {
+	for _, mode := range []string{"Plan", "Tree", "Summary"} {
 		t.Run(mode, func(t *testing.T) {
 			a, screen := newStatusTestApp(t, 160, 70)
 			qp := NewQueryPanel(a, "Query")
@@ -443,28 +448,19 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 			qp.setEstimatedPlan(testPlanResult(), false)
 			a.layoutAll()
 			qp.setResultsFocused(true)
-			tab := "1"
-			if strings.HasPrefix(mode, "tree-") {
-				tab = "2"
-			}
-			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
-			summary := mode == "tree-summary"
-			if summary {
-				for range 2 {
-					a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
-				}
-			}
+			clickPlanViewTab(t, qp.planView, mode, qp.HandleMouse)
+			summary := mode == "Summary"
 			a.draw()
 			label := "Physical Operator"
 			if summary {
-				label = "Operator Summary"
+				label = "Cost %"
 			}
 			x, y, found := screen.Find(label)
 			if !found {
 				t.Fatalf("fixture did not draw %s", label)
 			}
 			if summary {
-				x, y = x+5, y+3
+				x, y = x+1, y+2
 			} else {
 				x += core.DisplayWidth("Physical Operator") + 1
 			}
@@ -478,8 +474,8 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 			if !summary && text != "Top" {
 				t.Fatalf("fixture did not focus the Physical Operator row: %q", text)
 			}
-			if summary && !strings.Contains(screen.Snapshot(), "Operator Summary  (focused") {
-				t.Fatal("fixture did not focus the Summary grid")
+			if summary && (text == "" || strings.Contains(text, "\n")) {
+				t.Fatal("fixture did not focus a native Summary cell")
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 			a.draw()
@@ -492,8 +488,8 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 				t.Fatal("paging did not restore the plan's outer owner")
 			}
 			if summary {
-				if !strings.Contains(screen.Snapshot(), "Operator Summary  (focused") {
-					t.Error("returning to the plan lost Summary focus")
+				if got := qp.planView.SelectedText(); got != text || screen.StyleAt(x, y) != style {
+					t.Error("returning to the plan lost the native Summary cell and focus")
 				}
 			} else {
 				if got := qp.planView.SelectedText(); got != text {
@@ -505,7 +501,9 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 			if !summary {
-				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+				for range 2 {
+					a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+				}
 				if got := qp.planView.SelectedText(); !strings.HasSuffix(got, "%") || strings.Contains(got, "\n") {
 					t.Errorf("Down did not navigate to the property Cost row: %q", got)
 				}
@@ -517,7 +515,7 @@ func TestHostedPlanRestoresInnerFocusAcrossResultsTabs(t *testing.T) {
 	}
 }
 
-func TestHostedPlanTreeShortcutsWhilePropertiesFocused(t *testing.T) {
+func TestHostedPlanUsesNativeSummarySortInsteadOfHiddenTreeShortcuts(t *testing.T) {
 	a, screen := newStatusTestApp(t, 160, 70)
 	qp := NewQueryPanel(a, "Query")
 	t.Cleanup(qp.Close)
@@ -528,14 +526,8 @@ func TestHostedPlanTreeShortcutsWhilePropertiesFocused(t *testing.T) {
 	qp.setEstimatedPlan(result, false)
 	a.layoutAll()
 	qp.setResultsFocused(true)
-	for _, key := range []string{"2", "o", "o"} {
-		a.handleKey(tcell.NewEventKey(tcell.KeyRune, key, tcell.ModNone))
-	}
+	clickPlanViewTab(t, qp.planView, "Tree", qp.HandleMouse)
 	a.draw()
-	_, summaryY, found := screen.Find("Operator Summary")
-	if !found || !strings.Contains(screen.Row(summaryY+3), "Top") {
-		t.Fatal("fixture did not rank Top first by cost")
-	}
 	x, y, found := screen.Find("Physical Operator")
 	if !found {
 		t.Fatal("fixture did not draw operator properties")
@@ -550,32 +542,30 @@ func TestHostedPlanTreeShortcutsWhilePropertiesFocused(t *testing.T) {
 	if qp.planView.SelectedText() != "Top" {
 		t.Fatal("fixture did not focus the Physical Operator row")
 	}
-	for _, sort := range []struct{ key, first string }{
-		{"r", "Clustered Index Scan"}, {"c", "Top"}, {"r", "Clustered Index Scan"}, {"t", "Top"},
-	} {
-		a.handleKey(tcell.NewEventKey(tcell.KeyRune, sort.key, tcell.ModNone))
+	for _, key := range []string{"r", "c", "t", "o", "p", "n", "N", "1", "2", "3"} {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, key, tcell.ModNone))
 		a.draw()
-		if !strings.Contains(screen.Row(summaryY+3), sort.first) {
-			t.Errorf("%s did not put %s first while properties had focus", sort.key, sort.first)
-		}
 		if qp.planView.SelectedText() != "Top" || screen.StyleAt(x, y) != style {
-			t.Errorf("%s changed property ownership", sort.key)
+			t.Errorf("retired %s changed property ownership", key)
 		}
 	}
-	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
+	clickPlanViewTab(t, qp.planView, "Summary", qp.HandleMouse)
 	a.draw()
-	if strings.Contains(screen.Snapshot(), "Operator Summary") {
-		t.Error("o did not hide Summary while properties had focus")
+	sortX, sortY, found := screen.Find("Cost %")
+	if !found || !strings.Contains(screen.Row(sortY+2), "Top") {
+		t.Fatalf("the actual native Summary header or first ranked operator is absent:\n%s", screen.Snapshot())
 	}
-	for range 2 {
-		a.handleKey(tcell.NewEventKey(tcell.KeyRune, "o", tcell.ModNone))
-	}
-	a.draw()
-	if !strings.Contains(screen.Snapshot(), "Operator Summary") || qp.planView.SelectedText() != "Top" {
-		t.Error("o did not cycle back to Summary with property ownership retained")
+	for _, first := range []string{"Clustered Index Scan", "Top"} {
+		for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+			a.handleMouse(tcell.NewEventMouse(sortX, sortY, buttons, tcell.ModNone))
+		}
+		a.draw()
+		if !strings.Contains(screen.Row(sortY+2), first) {
+			t.Errorf("native header sort did not put %s first", first)
+		}
 	}
 	if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
-		t.Fatal("Tree shortcuts changed the selected operator")
+		t.Fatal("sorting Summary changed the committed operator")
 	}
 }
 
@@ -629,11 +619,16 @@ func TestHostedPlanCopyFallsBackWhenPropertiesAreUnavailable(t *testing.T) {
 	}
 	a.draw()
 	x, y, found = screen.Find("Physical Operator")
+	if !found || qp.planView.SelectedText() != operatorText {
+		t.Fatal("growing Results did not retain the repaired surface clipboard owner")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	a.draw()
 	if !found || qp.planView.SelectedText() != "Top" ||
 		screen.StyleAt(x+core.DisplayWidth("Physical Operator")+1, y) != style {
 		t.Fatal("growing Results did not restore the saved property copy and highlight")
 	}
-	for range 2 {
+	for range 3 {
 		a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 	}
 	if got := qp.planView.SelectedText(); !strings.HasSuffix(got, "%") || strings.Contains(got, "\n") {
@@ -664,19 +659,23 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 			plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
 				"VisitID > 0 /* HOVER_PREVIEW_END */"
 			qp.planView.SetPlan(plan)
-			const width, height = 90, 30
+			const width, height = 90, 70
 			qp.SetBounds(0, 0, width, height)
 			qp.SetActive(true)
 			qp.setResultsFocused(true)
-			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+			clickPlanViewTab(t, qp.planView, "Tree", qp.HandleMouse)
 
 			s := core.NewBuffer(width, height)
 			qp.DrawContent(s)
 			x, y := -1, -1
 			for row := range height {
 				line := s.Row(row)
-				if at := strings.Index(line, "Predicate"); at >= 0 {
-					x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
+				if strings.Contains(line, "Predicate") {
+					at := strings.Index(line, "Name")
+					if at < 0 {
+						t.Fatalf("no visible Predicate value on %q", line)
+					}
+					x, y = core.DisplayWidth(line[:at]), row
 					break
 				}
 			}
@@ -808,7 +807,7 @@ func TestPlanViewXMLTrackFollowsWhatIsBelow(t *testing.T) {
 		if err := tc.v.SetPlanXML(testPlanXML); err != nil {
 			t.Fatal(err)
 		}
-		tc.v.HandleKey(tcell.NewEventKey(tcell.KeyRune, "3", tcell.ModNone)) // XML tab
+		clickPlanViewTab(t, tc.v, "XML", tc.v.HandleMouse)
 		b := core.NewBuffer(w, h)
 		tc.v.Draw(b)
 		if line := b.Row(h - 1); !strings.Contains(line, tc.track) || strings.Contains(line, tc.not) {

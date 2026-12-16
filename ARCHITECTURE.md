@@ -96,7 +96,7 @@ a sentence and link.
    verify against a live server.
 4. **`internal/showplan`** only *parses* (no TUI, no DB — testable from a
    file): `ParseAll` builds one navigable `Plan`, rendered by
-   `internal/tui/planview` as Plan/Tree/XML tabs.
+   `internal/tui/planview` as Plan/Tree/XML/Summary views.
 
 Query execution and database-context changes share `QueryPanel.launchSession`
 (`query_panel_exec.go`): executor on a background goroutine, `Result` back via

@@ -12,19 +12,12 @@ import (
 const planViewScreenW, planViewScreenH = 120, 40
 
 // openShowValueDrawn opens the cell viewer and draws one frame, returning
-// the popup's centre. That point is inside the popup's read-only editor
-// and — the part these tests turn on — outside v.bottomRect: the popup is
-// centred on the whole screen while the summary strip sits along the
-// bottom, so it is where an ordinary drag inside the popup both starts and
-// ends.
+// the popup's centre, inside its read-only editor.
 func openShowValueDrawn(t *testing.T, v *PlanView) (int, int) {
 	t.Helper()
 	openShowValue(t, v)
 	v.DrawOverlay(tuikittest.NewScreen(planViewScreenW, planViewScreenH))
 	cx, cy := planViewScreenW/2, planViewScreenH/2
-	if v.bottomRect.Contains(cx, cy) {
-		t.Fatalf("popup centre (%d,%d) is inside bottomRect %+v — these tests need it outside", cx, cy, v.bottomRect)
-	}
 	return cx, cy
 }
 
@@ -32,9 +25,8 @@ func openShowValueDrawn(t *testing.T, v *PlanView) (int, int) {
 // release has to reach the grid: DataGrid hands it to the popup's editor,
 // whose HandleMouse clears mouseDragging on a release regardless of
 // position, precisely so a drag terminates cleanly wherever it ends.
-// Routing the release by screen position instead never reaches the grid —
-// the popup is centred on the whole screen, nowhere near the summary strip
-// — so the latch stays armed and the *next* press is read as more of the
+// Losing the release would leave the latch armed, making the next press
+// look like more of the
 // same drag, extending the selection instead of re-anchoring it.
 func TestSummaryViewerReleaseClearsDragLatch(t *testing.T) {
 	v := newSummaryTabView(t)

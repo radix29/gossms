@@ -3,6 +3,7 @@ package showplan
 import (
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -245,6 +246,149 @@ func TestParse_RuntimeSumsCPUAndTakesTheSlowestElapsed(t *testing.T) {
 	}
 	if rt.Threads != 4 || rt.Rows != 4 {
 		t.Errorf("Threads, Rows = %d, %d, want 4, 4", rt.Threads, rt.Rows)
+	}
+	if rt.RowsPresence != MetricComplete || rt.CPUPresence != MetricComplete || rt.ElapsedPresence != MetricComplete {
+		t.Errorf("runtime presence = %+v, want all complete", rt)
+	}
+}
+
+func TestParse_RelOpAttributePrefixPreservesRepeatedKeys(t *testing.T) {
+	const xmlDoc = `<ShowPlanXML xmlns:q="urn:ignored"><StmtSimple><QueryPlan>
+<RelOp NodeId="7" PhysicalOp="Index Scan" Storage="ColumnStore" q:ignored="value">
+<IndexScan PhysicalOp="operator" Ordered="false" Storage="RowStore">
+<Object Table="[first]" Index="[first_index]"/>
+<Object Table="[second]" Index="[second_index]"/>
+<Object Table="[third]" Index="[third_index]"/>
+<RelOp><ComputeScalar PhysicalOp="child"/></RelOp>
+</IndexScan>
+</RelOp></QueryPlan></StmtSimple></ShowPlanXML>`
+	plan, err := Parse([]byte(xmlDoc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := plan.Statements[0].Root
+	if n.RelOpAttrCount != 3 {
+		t.Fatalf("RelOpAttrCount = %d, want 3 non-namespace attributes", n.RelOpAttrCount)
+	}
+	wantPrefix := []KV{{"NodeId", "7"}, {"PhysicalOp", "Index Scan"}, {"Storage", "ColumnStore"}}
+	wantSuffix := []KV{
+		{"PhysicalOp", "operator"}, {"Ordered", "false"}, {"Storage", "RowStore"},
+		{"Table", "[second]"}, {"Index", "[second_index]"},
+		{"Table", "[third]"}, {"Index", "[third_index]"},
+	}
+	if !slices.Equal(n.Props[:n.RelOpAttrCount], wantPrefix) {
+		t.Errorf("RelOp prefix = %v, want %v", n.Props[:n.RelOpAttrCount], wantPrefix)
+	}
+	if !slices.Equal(n.Props[n.RelOpAttrCount:], wantSuffix) {
+		t.Errorf("operator suffix = %v, want %v", n.Props[n.RelOpAttrCount:], wantSuffix)
+	}
+	if n.Object.Table != "first" || n.Object.Index != "first_index" {
+		t.Errorf("first Object = %+v, want first.first_index", n.Object)
+	}
+	if len(n.Children) != 1 {
+		t.Fatalf("Children = %v, want one", n.Children)
+	}
+	child := n.Children[0]
+	if child.RelOpAttrCount != 0 || !slices.Equal(child.Props, []KV{{"PhysicalOp", "child"}}) {
+		t.Errorf("child prefix = %d, Props = %v, want no direct attributes and one operator attribute", child.RelOpAttrCount, child.Props)
+	}
+	if plan.XML != xmlDoc {
+		t.Error("Parse changed source XML")
+	}
+}
+
+func TestParse_RuntimeMetricPresence(t *testing.T) {
+	tests := []struct {
+		name string
+		xml  string
+		want *Runtime
+	}{
+		{name: "absent"},
+		{name: "empty block", xml: `<RunTimeInformation/>`, want: &Runtime{}},
+		{name: "missing counters", xml: `<RunTimeInformation><RunTimeCountersPerThread Thread="0"/></RunTimeInformation>`,
+			want: &Runtime{Threads: 1}},
+		{name: "invalid counters", xml: `<RunTimeInformation><RunTimeCountersPerThread ActualRows="bad" ActualCPUms="" ActualElapsedms="1.5"/></RunTimeInformation>`,
+			want: &Runtime{Threads: 1}},
+		{name: "complete zero", xml: `<RunTimeInformation>
+<RunTimeCountersPerThread ActualRows="0" ActualCPUms="0" ActualElapsedms="0"/>
+<RunTimeCountersPerThread ActualRows="0" ActualCPUms="0" ActualElapsedms="0"/>
+</RunTimeInformation>`,
+			want: &Runtime{Threads: 2, RowsPresence: MetricComplete, CPUPresence: MetricComplete, ElapsedPresence: MetricComplete}},
+		{name: "independent mixed counters", xml: `<RunTimeInformation>
+<RunTimeCountersPerThread ActualRows="2" ActualCPUms="0" ActualElapsedms="bad"/>
+<RunTimeCountersPerThread ActualRows="3"/>
+</RunTimeInformation>`,
+			want: &Runtime{Threads: 2, Rows: 5, RowsPresence: MetricComplete, CPUPresence: MetricPartial}},
+		{name: "missing before valid", xml: `<RunTimeInformation>
+<RunTimeCountersPerThread/>
+<RunTimeCountersPerThread ActualRows="0" ActualCPUms="7" ActualElapsedms="11"/>
+<RunTimeCountersPerThread ActualRows="bad" ActualCPUms="bad" ActualElapsedms="bad"/>
+</RunTimeInformation>`,
+			want: &Runtime{Threads: 3, CPUMS: 7, ElapsedMS: 11,
+				RowsPresence: MetricPartial, CPUPresence: MetricPartial, ElapsedPresence: MetricPartial}},
+		{name: "overflow preserves numeric behavior", xml: `<RunTimeInformation>
+<RunTimeCountersPerThread ActualRows="9223372036854775808" ActualCPUms="9223372036854775808" ActualElapsedms="9223372036854775808"/>
+</RunTimeInformation>`,
+			want: &Runtime{Threads: 1, Rows: math.MaxInt64, CPUMS: math.MaxInt64, ElapsedMS: math.MaxInt64}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := `<ShowPlanXML><StmtSimple><QueryPlan><RelOp>` + tt.xml +
+				`</RelOp></QueryPlan></StmtSimple></ShowPlanXML>`
+			plan, err := Parse([]byte(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := plan.Statements[0].Root.Runtime
+			if tt.want == nil {
+				if got != nil {
+					t.Errorf("Runtime = %+v, want nil", got)
+				}
+			} else if got == nil || *got != *tt.want {
+				t.Errorf("Runtime = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParse_TimeStatsMetricPresence(t *testing.T) {
+	tests := []struct {
+		name string
+		xml  string
+		want *TimeStats
+	}{
+		{name: "absent"},
+		{name: "missing counters", xml: `<QueryTimeStats/>`, want: &TimeStats{}},
+		{name: "complete zero", xml: `<QueryTimeStats CpuTime="0" ElapsedTime="0"/>`,
+			want: &TimeStats{CPUPresence: MetricComplete, ElapsedPresence: MetricComplete}},
+		{name: "complete values", xml: `<QueryTimeStats CpuTime="7" ElapsedTime="11"/>`,
+			want: &TimeStats{CPUMS: 7, ElapsedMS: 11, CPUPresence: MetricComplete, ElapsedPresence: MetricComplete}},
+		{name: "missing elapsed", xml: `<QueryTimeStats CpuTime="0"/>`,
+			want: &TimeStats{CPUPresence: MetricComplete}},
+		{name: "invalid cpu", xml: `<QueryTimeStats CpuTime="bad" ElapsedTime="0"/>`,
+			want: &TimeStats{ElapsedPresence: MetricComplete}},
+		{name: "invalid values", xml: `<QueryTimeStats CpuTime="" ElapsedTime="1.5"/>`,
+			want: &TimeStats{}},
+		{name: "overflow preserves numeric behavior", xml: `<QueryTimeStats CpuTime="9223372036854775808" ElapsedTime="9223372036854775808"/>`,
+			want: &TimeStats{CPUMS: math.MaxInt64, ElapsedMS: math.MaxInt64}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := `<ShowPlanXML><StmtSimple><QueryPlan>` + tt.xml +
+				`</QueryPlan></StmtSimple></ShowPlanXML>`
+			plan, err := Parse([]byte(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := plan.Statements[0].TimeStats
+			if tt.want == nil {
+				if got != nil {
+					t.Errorf("TimeStats = %+v, want nil", got)
+				}
+			} else if got == nil || *got != *tt.want {
+				t.Errorf("TimeStats = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

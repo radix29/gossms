@@ -81,7 +81,10 @@ func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	v := newGraphTabView(t)
 	v.currentStatement().SubTreeCost = 100
 	v.graphCanvasRect = core.Rect{W: 80, H: 24}
-	n := &showplan.Node{ID: 9001, PhysicalOp: "Table Valued Function", EstSubtreeCost: 21}
+	n := &showplan.Node{
+		ID: 9001, PhysicalOp: "Table Valued Function", LogicalOp: "Logical Function", EstSubtreeCost: 21,
+		Object: showplan.Object{Schema: "dbo", Table: "T"},
+	}
 	tl := tile{node: n, rect: core.Rect{W: graphTileW, H: graphTileH}}
 	s := tuikittest.NewScreen(80, 24)
 	v.drawTile(s, tl, theme.Active())
@@ -95,6 +98,10 @@ func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	}
 	if gotX, gotY, ok := s.Find("Table Valued Fu"); !ok || gotX != nameX || gotY != y {
 		t.Errorf("operator name does not follow the badge; row %q", s.Row(y))
+	}
+	if !strings.Contains(s.Row(2), n.LogicalOp) || !strings.Contains(s.Row(3), n.Object.Short()) ||
+		!strings.Contains(s.Row(4), "21%") {
+		t.Fatalf("logical operator, qualified object and metrics must occupy separate card rows\n%s", s.Snapshot())
 	}
 }
 
@@ -321,68 +328,65 @@ func TestGraph_HomeSelectsRoot(t *testing.T) {
 	}
 }
 
-// TestGraph_DetailStripVisibleFromStart checks the Properties strip is open
-// as soon as a plan loads, with no Enter needed.
-func TestGraph_DetailStripVisibleFromStart(t *testing.T) {
+func TestGraphPropertiesVisibleFromStart(t *testing.T) {
 	v := newGraphTabView(t)
-	if !v.graphSt.detailOpen {
-		t.Fatal("detailOpen = false initially, want true (visible from the start)")
+	if !v.propertiesShown {
+		t.Fatal("Properties must start shown")
 	}
-	if v.graphPropsRect.H == 0 {
-		t.Error("graphPropsRect wasn't laid out even though detailOpen starts true")
+	if v.detailsContentRect.H == 0 || v.detailsContentRect.X <= v.graphCanvasRect.X {
+		t.Error("Properties must be laid out to the right of Plan")
 	}
 }
 
-func TestGraph_EnterTogglesDetailStrip(t *testing.T) {
+func TestGraph_EnterShowsAndFocusesProperties(t *testing.T) {
 	v := newGraphTabView(t)
+	v.propertiesShown = false
+	v.layout()
 	if !v.HandleKey(namedKey(tcell.KeyEnter)) {
 		t.Fatal("HandleKey(Enter) returned false")
 	}
-	if v.graphSt.detailOpen {
-		t.Error("detailOpen = true after Enter, want false (closed)")
+	if !v.propertiesShown || v.focus != focusDetails || v.detailsContentRect.H == 0 {
+		t.Error("Enter must show and focus Properties")
 	}
-	if v.graphPropsRect.H != 0 {
-		t.Error("graphPropsRect should be zeroed once the detail strip is closed")
-	}
+	v.setFocus(focusSurface)
 	v.HandleKey(namedKey(tcell.KeyEnter))
-	if !v.graphSt.detailOpen {
-		t.Error("detailOpen = false after a second Enter, want true (reopened)")
+	if !v.propertiesShown || v.focus != focusDetails {
+		t.Error("Enter must not toggle Properties closed")
 	}
 }
 
-// TestGraph_DetailStripDefaultRatioIs70_30 checks the splitter's default
-// ratio matches the user's original 70/30 ask.
-func TestGraph_DetailStripDefaultRatioIs70_30(t *testing.T) {
+func TestGraph_PropertiesShareTreeSplitterRatio(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 160, 100) // tall enough that rounding noise is negligible
 
-	total := v.graphCanvasRect.H + v.graphPropsHeaderRect.H + v.graphPropsRect.H
-	gotRatio := float64(v.graphCanvasRect.H) / float64(total)
-	if gotRatio < 0.65 || gotRatio > 0.75 {
-		t.Errorf("canvas ratio = %.2f, want ~0.70 (canvas %d of %d total rows)", gotRatio, v.graphCanvasRect.H, total)
+	if v.treeSplit.Ratio() != 0.55 || v.graphCanvasRect != v.treeSplit.FirstRect() {
+		t.Fatal("Plan must use the shared 55/45 vertical splitter")
+	}
+	before := v.graphCanvasRect
+	v.setActiveTab(TabTree)
+	if v.treePaneRect != before {
+		t.Fatal("Plan and Tree do not share operator pane geometry")
 	}
 }
 
-// TestGraph_DetailStripIsResizeable checks graphSplit responds to a mouse
-// drag, per the user's "make the panel resizeable" ask.
-func TestGraph_DetailStripIsResizeable(t *testing.T) {
+func TestGraphSharedPropertiesSplitterIsResizable(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 160, 40)
-	before := v.graphCanvasRect.H
+	before := v.graphCanvasRect.W
 
-	barY := v.graphSplit.SplitPos()
-	mx := v.graphCanvasRect.X + 2
+	mx := v.treeSplit.SplitPos()
+	barY := v.graphCanvasRect.Y + 2
 	if !v.HandleMouse(tcell.NewEventMouse(mx, barY, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("press on the splitter bar returned false")
 	}
 
-	if !v.HandleMouse(tcell.NewEventMouse(mx, barY-5, tcell.Button1, tcell.ModNone)) {
+	if !v.HandleMouse(tcell.NewEventMouse(mx-5, barY, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("drag on the splitter bar returned false")
 	}
-	v.HandleMouse(tcell.NewEventMouse(mx, barY-5, tcell.ButtonNone, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(mx-5, barY, tcell.ButtonNone, tcell.ModNone))
 
-	if v.graphCanvasRect.H >= before {
-		t.Errorf("graphCanvasRect.H = %d after dragging the splitter up by 5, want less than %d", v.graphCanvasRect.H, before)
+	if v.graphCanvasRect.W >= before {
+		t.Errorf("graphCanvasRect.W = %d after dragging splitter left, want less than %d", v.graphCanvasRect.W, before)
 	}
 }
 
@@ -390,15 +394,15 @@ func TestGraphKeyboardResizeRefreshesCanvasAndScrollbar(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 120, 22)
 	before := v.graphCanvasRect
-	if !v.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl)) {
-		t.Fatal("Ctrl+Up did not resize the graph split")
+	if !v.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModCtrl)) {
+		t.Fatal("Ctrl+Left did not resize the graph split")
 	}
 	v.SetBounds(0, 0, 120, 22)
 	v.Draw(tuikittest.NewScreen(120, 22))
-	if v.graphCanvasRect == before || v.graphCanvasRect != v.graphSplit.FirstRect() {
+	if v.graphCanvasRect == before || v.graphCanvasRect != v.treeSplit.FirstRect() {
 		t.Fatal("keyboard resizing left stale canvas geometry")
 	}
-	if v.graphCanvasRect.Bottom() != v.graphSplit.SplitPos() {
+	if v.graphCanvasRect.Right() != v.treeSplit.SplitPos() {
 		t.Fatal("splitter overwrote the last canvas row")
 	}
 	v.HandleMouse(tcell.NewEventMouse(v.graphCanvasRect.X+2, v.graphCanvasRect.Bottom()-1, tcell.Button1, tcell.ModNone))
@@ -420,7 +424,7 @@ func TestGraphKeyboardShrinkKeepsVisibleSelectedTile(t *testing.T) {
 	v.selectNode(103)
 	s := tuikittest.NewScreen(100, 21)
 	for range 5 {
-		v.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+		v.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModCtrl))
 		v.Draw(s)
 	}
 	vp := v.graphView()
@@ -440,25 +444,16 @@ func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
 		{ID: 2, PhysicalOp: "LeafB"},
 	}}
 	v.SetPlan(v.Plan())
-	v.SetBounds(0, 0, 80, 9)
-	s := tuikittest.NewScreen(80, 9)
-	key := func(code tcell.Key, mods tcell.ModMask) {
-		t.Helper()
-		v.HandleKey(tcell.NewEventKey(code, "", mods))
-		v.SetBounds(0, 0, 80, 9)
-		v.Draw(s)
-	}
-	for range 5 {
-		key(tcell.KeyUp, tcell.ModCtrl)
-	}
-	if v.graphCanvasRect.H != 0 {
+	v.SetBounds(0, 0, 40, 20)
+	s := tuikittest.NewScreen(80, 20)
+	v.setFocus(focusDetails)
+	v.Draw(s)
+	if v.graphCanvasRect.W != 0 {
 		t.Fatal("fixture did not collapse the graph canvas")
 	}
-	key(tcell.KeyRight, tcell.ModNone)
-	key(tcell.KeyDown, tcell.ModNone)
-	for range 5 {
-		key(tcell.KeyDown, tcell.ModCtrl)
-	}
+	v.selectNode(2)
+	v.setFocus(focusSurface)
+	v.Draw(s)
 	tile := v.graphSt.layout.rects[2]
 	vp := v.graphView()
 	_, h := vp.Visible()
@@ -472,7 +467,8 @@ func TestGraphBarUsesHostEdgeWhenPropertiesClosed(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetFrameBottom(false)
 	v.SetBounds(0, 0, 80, 20)
-	v.HandleKey(namedKey(tcell.KeyEnter))
+	v.propertiesShown = false
+	v.layout()
 	s := tuikittest.NewScreen(80, 20)
 	v.Draw(s)
 	r := v.graphCanvasRect
@@ -486,12 +482,10 @@ func TestGraphBarUsesHostEdgeWhenPropertiesClosed(t *testing.T) {
 	}
 }
 
-// TestGraph_PropertiesBlockShowsSelectedNode checks the strip's Properties
-// block renders the same curated, aligned field list as the Tree tab's
-// Operator Details pane.
+// Both surfaces use the canonical property list.
 func TestGraph_PropertiesBlockShowsSelectedNode(t *testing.T) {
 	v := newGraphTabView(t)
-	lines := detailLines(v.selectedNode(), v.currentStatement(), nil)
+	lines := detailLines(v.selectedNode(), v.currentStatement(), nil, false)
 	if len(lines) == 0 {
 		t.Fatal("detailLines empty for the selected root — Properties block would render nothing")
 	}

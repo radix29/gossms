@@ -1,11 +1,123 @@
 package planview
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestFindCommandShowsAndTogglesExpandedState(t *testing.T) {
+	for _, tab := range []Tab{TabPlan, TabTree} {
+		for _, width := range []int{140, 40} {
+			t.Run(fmt.Sprintf("%s/%d", tabLabels[tab], width), func(t *testing.T) {
+				v := newTreeTabView(t)
+				v.setActiveTab(tab)
+				v.SetBounds(0, 0, width, 24)
+				selected := v.selectedID
+				command := func(open bool, activate bool) {
+					t.Helper()
+					mark := "[+]"
+					if open {
+						mark = "[-]"
+					}
+					label := "Find Operators " + mark
+					s := tuikittest.NewScreen(width, 24)
+					v.Draw(s)
+					line := s.Row(v.commandRect.Y)
+					if !strings.Contains(line, label) && !strings.Contains(line, "Find "+mark) {
+						t.Fatalf("Find's visible state is missing from %q", line)
+					}
+					if !activate {
+						return
+					}
+					for _, cell := range v.commandTools().Cells {
+						if cell.Label == label && cell.Rect.W > 0 {
+							v.HandleMouse(tcell.NewEventMouse(cell.Rect.X, cell.Rect.Y, tcell.Button1, 0))
+							v.HandleMouse(tcell.NewEventMouse(cell.Rect.X, cell.Rect.Y, tcell.ButtonNone, 0))
+							return
+						}
+					}
+					t.Fatalf("Find command %q is unreachable", label)
+				}
+				command(false, true)
+				if !v.searchSt.active || v.findRect.H != 1 || v.focus != focusFind {
+					t.Fatal("Find [+] did not open and focus the search field")
+				}
+				v.Paste("doctors")
+				if len(v.searchSt.matches) == 0 {
+					t.Fatal("fixture did not populate search matches")
+				}
+				command(true, true)
+				if v.searchSt.active || v.findRect.H != 0 || v.find.Value() != "" ||
+					len(v.searchSt.matches) != 0 || v.selectedID != selected {
+					t.Fatal("Find [-] did not close and clear search without changing selection")
+				}
+				command(false, true)
+				v.HandleKey(namedKey(tcell.KeyEscape))
+				command(false, false)
+			})
+		}
+	}
+}
+
+func TestFindInlineNavigation(t *testing.T) {
+	for _, tab := range []Tab{TabPlan, TabTree} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			v.openFind()
+			initial := v.selectedID
+			tools := v.findTools()
+			for i, cell := range tools.Cells {
+				if !cell.Disabled || cell.Rect.W == 0 {
+					t.Fatal("empty Find must show disabled navigation buttons")
+				}
+				tools.RunCell(i)
+			}
+			if v.selectedID != initial || v.searchSt.idx != -1 {
+				t.Fatal("disabled navigation changed the operator")
+			}
+			v.Paste("index")
+			if len(v.searchSt.matches) < 2 {
+				t.Fatal("fixture needs multiple matching operators")
+			}
+			tools = v.findTools()
+			for _, cell := range tools.Cells {
+				if cell.Disabled || !v.findRect.Contains(cell.Rect.X, cell.Rect.Y) {
+					t.Fatal("matching Find did not enable its inline buttons")
+				}
+			}
+			tools.RunCell(0)
+			if v.searchSt.idx != len(v.searchSt.matches)-1 {
+				t.Fatal("initial Previous did not select the last match")
+			}
+			next := tools.Cells[1].Rect
+			for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+				v.HandleMouse(tcell.NewEventMouse(next.X+1, next.Y, buttons, 0))
+			}
+			if v.searchSt.idx != 0 || v.selectedID != v.searchSt.matches[0] {
+				t.Fatal("inline Next did not select the first matching operator")
+			}
+			v.HandleKey(namedKey(tcell.KeyLeft))
+			v.HandleKey(namedKey(tcell.KeyEnter))
+			last := len(v.searchSt.matches) - 1
+			if v.searchSt.idx != last || v.selectedID != v.searchSt.matches[last] {
+				t.Fatal("inline Previous did not wrap to the last matching operator")
+			}
+			stale := tools.Cells[1].Action
+			v.SetPlan(loadTestPlan(t))
+			initial = v.selectedID
+			stale()
+			if v.selectedID != initial || len(v.searchSt.matches) != 0 || v.searchSt.active {
+				t.Fatal("retired Find navigation affected the replacement plan")
+			}
+		})
+	}
+}
 
 // typeString feeds each rune of s through HandleKey, as if typed.
 func typeString(v *PlanView, s string) {
@@ -16,18 +128,19 @@ func typeString(v *PlanView, s string) {
 
 func TestSearch_FindsAndJumpsToMatch(t *testing.T) {
 	v := newTreeTabView(t)
-	if !v.HandleKey(keyRune('/')) {
-		t.Fatal("HandleKey('/') returned false")
-	}
+	v.openFind()
 	if !v.searchSt.active {
-		t.Fatal("searchSt.active = false after '/'")
+		t.Fatal("Find command did not open the native field")
 	}
 	typeString(v, "specialization")
+	if v.selectedID != v.currentStatement().Root.ID {
+		t.Fatal("editing Find moved selection before committing")
+	}
 	if !v.HandleKey(namedKey(tcell.KeyEnter)) {
 		t.Fatal("HandleKey(Enter) returned false")
 	}
-	if v.searchSt.active {
-		t.Error("searchSt.active = true after confirming, want false")
+	if v.focus != focusSurface || !v.searchSt.active {
+		t.Error("confirming Find must retain the field and return to the surface")
 	}
 	if len(v.searchSt.matches) == 0 {
 		t.Fatal("no matches found for \"specialization\", want at least one (Object.Table Specializations)")
@@ -42,7 +155,7 @@ func TestSearch_NoMatchesReportsStatus(t *testing.T) {
 	v := newTreeTabView(t)
 	var status string
 	v.OnStatus = func(msg string) { status = msg }
-	v.HandleKey(keyRune('/'))
+	v.openFind()
 	typeString(v, "nonexistentoperator")
 	v.HandleKey(namedKey(tcell.KeyEnter))
 	if len(v.searchSt.matches) != 0 {
@@ -56,7 +169,7 @@ func TestSearch_NoMatchesReportsStatus(t *testing.T) {
 func TestSearch_EscapeCancelsWithoutMovingSelection(t *testing.T) {
 	v := newTreeTabView(t)
 	start := v.selectedID
-	v.HandleKey(keyRune('/'))
+	v.openFind()
 	typeString(v, "doctors")
 	if !v.HandleKey(namedKey(tcell.KeyEscape)) {
 		t.Fatal("HandleKey(Escape) returned false while searching")
@@ -71,32 +184,32 @@ func TestSearch_EscapeCancelsWithoutMovingSelection(t *testing.T) {
 
 func TestSearch_DigitDuringSearchDoesNotSwitchTabs(t *testing.T) {
 	v := newTreeTabView(t)
-	v.HandleKey(keyRune('/'))
-	v.HandleKey(keyRune('1')) // would switch to TabPlan if not swallowed by search
+	v.openFind()
+	typeString(v, "123[]/nNwmpcrot")
 	if v.activeTab != TabTree {
 		t.Errorf("activeTab = %v after typing '1' during search, want it to stay TabTree", v.activeTab)
 	}
-	if v.searchSt.query != "1" {
-		t.Errorf("searchSt.query = %q, want \"1\" to have been appended", v.searchSt.query)
+	if v.find.Value() != "123[]/nNwmpcrot" {
+		t.Errorf("Find did not preserve command characters as text: %q", v.find.Value())
 	}
 }
 
 func TestSearch_NextPreviousCycle(t *testing.T) {
 	v := newTreeTabView(t)
-	v.HandleKey(keyRune('/'))
+	v.openFind()
 	typeString(v, "clustered index seek") // matches 4 leaf operators in the fixture
 	v.HandleKey(namedKey(tcell.KeyEnter))
 	if len(v.searchSt.matches) < 2 {
 		t.Fatalf("matches = %v, want at least 2 to test cycling", v.searchSt.matches)
 	}
 	first := v.selectedID
-	v.HandleKey(keyRune('n'))
+	v.jumpToMatch(1)
 	if v.selectedID == first {
-		t.Error("selectedID unchanged after 'n', want it to advance to the next match")
+		t.Error("Next Match did not advance selection")
 	}
-	v.HandleKey(keyRune('N'))
+	v.jumpToMatch(-1)
 	if v.selectedID != first {
-		t.Errorf("selectedID = %d after 'N', want back to %d", v.selectedID, first)
+		t.Errorf("Previous Match selected %d, want back to %d", v.selectedID, first)
 	}
 }
 
@@ -106,26 +219,56 @@ func TestJumpToWarning_MovesToWarnedOperator(t *testing.T) {
 	// the fixture happening to carry one.
 	target := v.currentStatement().Nodes()[5]
 	target.Warnings = []string{"Test Warning"}
-	v.HandleKey(keyRune('w'))
+	v.jumpToWarning(1)
 	if v.selectedID != target.ID {
-		t.Errorf("selectedID = %d after 'w', want %d (the only warned operator)", v.selectedID, target.ID)
+		t.Errorf("Next Warning selected %d, want %d (the only warned operator)", v.selectedID, target.ID)
+	}
+
+}
+
+func TestSearchNativeClipboardAndReadonlyOperatorSurface(t *testing.T) {
+	v := newTreeTabView(t)
+	v.openFind()
+	v.Paste("specialization")
+	if v.find.Value() != "specialization" || len(v.searchSt.matches) == 0 {
+		t.Fatal("native paste did not update Find results")
+	}
+	v.SelectAll()
+	if !v.CanCut() || v.SelectedText() != "specialization" || v.Cut() != "specialization" {
+		t.Fatal("Find did not own standard selection and cut")
+	}
+	if v.find.Value() != "" || len(v.searchSt.matches) != 0 {
+		t.Fatal("cut left stale query or matches")
+	}
+	v.Paste("doctors")
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	before := v.SelectedText()
+	if v.CanCut() || v.CanPaste() || v.Cut() != "" {
+		t.Fatal("operator surface must remain read-only")
+	}
+	v.Paste("must not edit plan")
+	if v.SelectedText() != before {
+		t.Fatal("paste changed read-only operator data")
+	}
+	v.HandleKey(namedKey(tcell.KeyEscape))
+	if v.find.Value() != "" || len(v.searchSt.matches) != 0 || v.findRect.H != 0 {
+		t.Fatal("Escape did not clear and close Find")
 	}
 }
 
-func TestEstimatedToggle_TileRowsText(t *testing.T) {
+func TestRetiredEstimateToggleDoesNotChangeRows(t *testing.T) {
 	v := newTreeTabView(t)
 	n := v.currentStatement().Nodes()[0]
 	if n.Runtime == nil {
 		t.Fatal("fixture's first node has no Runtime — test assumption broken")
 	}
 	before := v.tileRowsText(n)
-	v.HandleKey(keyRune('p'))
-	if !v.showEstimated {
-		t.Fatal("showEstimated = false after 'p', want true")
+	if v.HandleKey(keyRune('p')) {
+		t.Fatal("retired estimate alias was handled")
 	}
 	after := v.tileRowsText(n)
-	if before == after {
-		t.Errorf("tileRowsText unchanged (%q) after toggling showEstimated, want the estimate instead of the actual", before)
+	if before != after {
+		t.Errorf("readonly row caption changed: %q -> %q", before, after)
 	}
 }
 
@@ -133,14 +276,14 @@ func TestEstimatedToggle_TileRowsText(t *testing.T) {
 // one byte, leaving half of a multi-byte character in the query.
 func TestSearch_BackspaceRemovesWholeCharacter(t *testing.T) {
 	v := newTreeTabView(t)
-	v.HandleKey(keyRune('/'))
+	v.openFind()
 	typeString(v, "xé")
 	v.HandleKey(namedKey(tcell.KeyBackspace2))
-	if v.searchSt.query != "x" || !utf8.ValidString(v.searchSt.query) {
-		t.Errorf("query after Backspace = %q, want \"x\"", v.searchSt.query)
+	if v.find.Value() != "x" || !utf8.ValidString(v.find.Value()) {
+		t.Errorf("query after Backspace = %q, want \"x\"", v.find.Value())
 	}
 	v.HandleKey(namedKey(tcell.KeyBackspace2))
-	if v.searchSt.query != "" {
-		t.Errorf("query after second Backspace = %q, want empty", v.searchSt.query)
+	if v.find.Value() != "" {
+		t.Errorf("query after second Backspace = %q, want empty", v.find.Value())
 	}
 }

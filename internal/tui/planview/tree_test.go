@@ -19,6 +19,7 @@ func newTreeTabView(t *testing.T) *PlanView {
 	v.SetBounds(0, 0, 120, 40)
 	v.SetPlan(loadTestPlan(t))
 	v.setActiveTab(TabTree)
+	v.SetActive(true)
 	return v
 }
 
@@ -172,7 +173,7 @@ func TestTreeRowDragOntoScrollbarDoesNotScroll(t *testing.T) {
 // enters the tree pane.
 func TestSummaryDragIntoTreeSelectsNoRow(t *testing.T) {
 	v := newSummaryTabView(t)
-	b, r := v.bottomRect, v.treePaneRect
+	b, r := v.summarySt.grid.Bounds(), v.commandRect
 	sel := v.selectedID
 
 	v.HandleMouse(tcell.NewEventMouse(b.X+2, b.Y+summaryDataRowY, tcell.Button1, tcell.ModNone))
@@ -183,7 +184,7 @@ func TestSummaryDragIntoTreeSelectsNoRow(t *testing.T) {
 	if v.selectedID != sel {
 		t.Errorf("a summary drag entering the tree selected %d, want %d kept", v.selectedID, sel)
 	}
-	if !v.bottomFocused {
+	if v.focus != focusSurface || v.activeTab != TabSummary {
 		t.Error("a summary drag entering the tree moved focus to the tree")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.ButtonNone, tcell.ModNone))
@@ -210,15 +211,15 @@ func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
 		collapsed    bool
 		prefix       string
 	}{
-		{"root leaf", 0, true, nil, false, false, ""},
-		{"root collapsed", 0, true, nil, true, true, ""},
-		{"root expanded", 0, true, nil, true, false, ""},
-		{"child leaf", 1, false, nil, false, false, "├─ "},
-		{"last child", 1, true, nil, false, false, "└─ "},
-		{"child collapsed", 1, false, nil, true, true, "├─ "},
-		{"child expanded", 1, true, nil, true, false, "└─ "},
-		{"grandchild leaf", 2, true, []bool{true}, false, false, "│  └─ "},
-		{"grandchild expanded", 2, false, []bool{false}, true, false, "   ├─ "},
+		{"root leaf", 0, true, nil, false, false, "    "},
+		{"root collapsed", 0, true, nil, true, true, "[+] "},
+		{"root expanded", 0, true, nil, true, false, "[-] "},
+		{"child leaf", 1, false, nil, false, false, "├─     "},
+		{"last child", 1, true, nil, false, false, "└─     "},
+		{"child collapsed", 1, false, nil, true, true, "├─ [+] "},
+		{"child expanded", 1, true, nil, true, false, "└─ [-] "},
+		{"grandchild leaf", 2, true, []bool{true}, false, false, "│  └─     "},
+		{"grandchild expanded", 2, false, []bool{false}, true, false, "   ├─ [-] "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := New()
@@ -228,57 +229,41 @@ func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
 			}
 			v.treeSt.collapsed[n.ID] = c.collapsed
 			row := treeRow{node: n, depth: c.depth, lastSib: c.last, continuation: c.continuation}
-			if got, want := v.treeRowText(row), c.prefix+"Op (0%)"; got != want {
+			if got, want := v.treeRowText(row), c.prefix+"Op (0%)  ~0 rows"; got != want {
 				t.Fatalf("row = %q, want %q", got, want)
 			}
 		})
 	}
 }
 
-func TestLiveTreeKeepsDeepOperatorVisible(t *testing.T) {
+func TestLiveTreeInlineMetricsPanWithOperator(t *testing.T) {
 	v := newTreeTabView(t)
 	v.liveOn = true
-	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 50, H: 3}
+	v.live = map[int]showplan.LiveCounters{
+		9000: {NodeID: 9000, Rows: 123, EstRows: 1000, State: showplan.LiveRunning, Timed: true, ElapsedMS: 77},
+	}
+	v.treePaneRect = core.Rect{X: 3, Y: 2, W: 35, H: 3}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9002, PhysicalOp: "Shallow"}},
-		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 7},
+		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 3},
 		{node: &showplan.Node{ID: 9001, PhysicalOp: "Other"}},
 	}
 	s := tuikittest.NewScreen(60, 10)
 	v.drawTreePane(s)
 	if _, _, found := s.Find("DeepScan"); !found {
-		t.Fatalf("live column hid operator name\n%s", s.Snapshot())
+		t.Fatalf("operator name missing\n%s", s.Snapshot())
 	}
-	v.treeSt.rows[1].depth = 17
-	v.drawTreePane(s)
-	liveX := v.treePaneRect.Right() - liveTreeColW - 1
-	if s.RuneAt(liveX, v.treePaneRect.Y) != '—' {
-		t.Fatalf("unreachable operator name unnecessarily hid live metrics\n%s", s.Snapshot())
+	row := v.treeRowText(v.treeSt.rows[1])
+	for _, want := range []string{"DeepScan", "running", "123 of 1000", "0.077s"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("inline row %q omits %q", row, want)
+		}
 	}
-	v.treeSt.rows[1].depth = 16
+	vp := v.treeView()
+	vp.X = vp.MaxX()
 	v.drawTreePane(s)
-	if s.RuneAt(v.treePaneRect.Right()-2, v.treePaneRect.Y+1) != 'D' {
-		t.Fatalf("last usable column did not reveal operator text\n%s", s.Snapshot())
-	}
-	v.treeSt.rows[1].node.PhysicalOp = "\u754cScan"
-	v.drawTreePane(s)
-	if s.RuneAt(liveX, v.treePaneRect.Y) != '—' {
-		t.Fatalf("clipped wide operator unnecessarily hid live metrics\n%s", s.Snapshot())
-	}
-	v.treePaneRect.W++
-	v.drawTreePane(s)
-	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y+1) != '\u754c' {
-		t.Fatalf("complete wide operator grapheme was not revealed\n%s", s.Snapshot())
-	}
-	v.treeSt.vp.Y = 1
-	v.drawTreePane(s)
-	if s.RuneAt(v.treePaneRect.X+48, v.treePaneRect.Y) != '\u754c' {
-		t.Fatalf("scrolled viewport did not keep the same prefix geometry\n%s", s.Snapshot())
-	}
-	v.treeSt.vp.Y = len(v.treeSt.rows) + 1
-	v.drawTreePane(s)
-	if v.treeSt.vp.Y != v.treeView().MaxY() {
-		t.Fatalf("out-of-range scroll was not clamped to the last page\n%s", s.Snapshot())
+	if !strings.Contains(rectText(s, v.treePaneRect), "0.077s") {
+		t.Fatalf("native horizontal pan cannot reveal inline time\n%s", s.Snapshot())
 	}
 }
 
@@ -344,7 +329,7 @@ func TestTreeRowText_CostThresholds(t *testing.T) {
 				t.Errorf("cost %.2f: treeRowText = %q, want badge %q", tt.cost, text, tt.want)
 			}
 		}
-		if tt.want != "" && !strings.HasPrefix(text, tt.want+" Scan") {
+		if tt.want != "" && !strings.HasPrefix(text, "    "+tt.want+" Scan") {
 			t.Errorf("treeRowText = %q, want badge before the operator", text)
 		}
 		v.treeSt.rows = []treeRow{{node: n}}
@@ -381,18 +366,18 @@ func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
 					n.Warnings = []string{"Missing Index"}
 				}
 				v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
-				want := "└─ " + tt.badge + " Clustered"
+				want := "└─     " + tt.badge + " Clustered"
 				if got := v.treeRowText(v.treeSt.rows[0]); !strings.HasPrefix(got, want) {
 					t.Fatalf("row = %q, want prefix %q", got, want)
 				}
-				for _, width := range []int{18, 50} {
+				for _, width := range []int{24, 50} {
 					v.treePaneRect = core.Rect{W: width, H: 2}
 					s := tuikittest.NewScreen(width+10, 3)
 					v.drawTreePane(s)
-					if x, y, ok := s.Find(tt.badge); !ok || x != 3 || y != 0 {
+					if x, y, ok := s.Find(tt.badge); !ok || x != 7 || y != 0 {
 						t.Fatalf("live=%t width=%d: badge not before the operator\n%s", live, width, s.Snapshot())
 					}
-					if x, _, ok := s.Find("Clustered"); !ok || x != 4+core.DisplayWidth(tt.badge) {
+					if x, _, ok := s.Find("Clustered"); !ok || x != 8+core.DisplayWidth(tt.badge) {
 						t.Fatalf("live=%t width=%d: operator not visible after badge\n%s", live, width, s.Snapshot())
 					}
 					if s.RuneAt(width, 0) != ' ' {
@@ -408,12 +393,12 @@ func TestLiveTreeBadgeWidthKeepsOperatorVisible(t *testing.T) {
 	v := newTreeTabView(t)
 	v.currentStatement().SubTreeCost = 100
 	v.liveOn = true
-	v.treePaneRect = core.Rect{W: liveTreeMinW, H: 1}
-	nameWidth := v.treePaneRect.W - liveTreeColW - 1 - 3
+	v.treePaneRect = core.Rect{W: 50, H: 1}
+	nameWidth := v.treePaneRect.W - 7 - core.DisplayWidth("🟠 ")
 	name := strings.Repeat("X", nameWidth-2) + "界"
 	n := &showplan.Node{ID: 9001, PhysicalOp: name, EstSubtreeCost: 40}
 	v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
-	s := tuikittest.NewScreen(liveTreeMinW, 2)
+	s := tuikittest.NewScreen(50, 2)
 	v.drawTreePane(s)
 	if _, _, ok := s.Find("🟠 " + name); !ok {
 		t.Fatalf("live column hid the operator after adding its badge\n%s", s.Snapshot())
@@ -462,51 +447,43 @@ func TestTree_CollapseHidesChildren(t *testing.T) {
 	}
 }
 
-func TestTree_BottomModeCycles(t *testing.T) {
+func TestTreePropertiesCommandTogglesOnlyProperties(t *testing.T) {
 	v := newTreeTabView(t)
-	if v.bottomMode != bottomHidden {
-		t.Fatalf("bottomMode = %v, want bottomHidden initially", v.bottomMode)
-	}
-	v.HandleKey(keyRune('o'))
-	if v.bottomMode != bottomProperties {
-		t.Errorf("bottomMode = %v, want bottomProperties after one 'o'", v.bottomMode)
-	}
-	v.HandleKey(keyRune('o'))
-	if v.bottomMode != bottomSummary {
-		t.Errorf("bottomMode = %v, want bottomSummary after two 'o'", v.bottomMode)
-	}
-	v.HandleKey(keyRune('o'))
-	if v.bottomMode != bottomHidden {
-		t.Errorf("bottomMode = %v, want bottomHidden after three 'o'", v.bottomMode)
+	for _, shown := range []bool{false, true, false} {
+		tools := v.commandTools()
+		for i, item := range tools.Cells {
+			if item.Label == propertiesCommand {
+				tools.RunCell(i)
+			}
+		}
+		if v.propertiesShown != shown || v.activeTab != TabTree {
+			t.Fatalf("Properties command: shown=%v tab=%v, want shown=%v Tree", v.propertiesShown, v.activeTab, shown)
+		}
 	}
 }
 
 func TestSummary_SortAndJumpToTree(t *testing.T) {
-	v := newTreeTabView(t)
-	v.HandleKey(keyRune('o'))
-	v.HandleKey(keyRune('o')) // bottomSummary
-
-	v.HandleKey(keyRune('r')) // sort by rows
-	if v.summarySt.sort != sortByRows {
-		t.Fatalf("sort = %v, want sortByRows", v.summarySt.sort)
+	v := newSummaryTabView(t)
+	grid := v.summarySt.grid
+	grid.SortByColumn(grid.ColumnIndex("Estimated rows / execution"))
+	if len(v.summarySt.source.nodes) != 12 {
+		t.Fatalf("summary source has %d rows, want 12", len(v.summarySt.source.nodes))
 	}
-	if len(v.summarySt.rows) != 12 {
-		t.Fatalf("len(summarySt.rows) = %d, want 12", len(v.summarySt.rows))
-	}
-	for i := 1; i < len(v.summarySt.rows); i++ {
-		if v.summarySt.rows[i-1].Rows() < v.summarySt.rows[i].Rows() {
-			t.Fatalf("summary rows not sorted descending by rows at index %d", i)
+	for i := 1; i < len(v.summarySt.source.nodes); i++ {
+		prev := v.summarySt.source.nodes[grid.SourceRow(i-1)]
+		next := v.summarySt.source.nodes[grid.SourceRow(i)]
+		if prev.EstRows > next.EstRows {
+			t.Fatalf("native summary estimate order not ascending at %d", i)
 		}
 	}
-
-	v.summarySt.grid.SetSelectedRow(0)
-	focusSummary(t, v)
-	v.HandleKey(namedKey(tcell.KeyEnter))
-	if v.selectedID != v.summarySt.rows[0].ID {
-		t.Errorf("selectedID = %d after Enter, want %d (top summary row)", v.selectedID, v.summarySt.rows[0].ID)
+	grid.SetSelectedRow(0)
+	want := v.selectedSummaryNode().ID
+	v.showSummaryNode(TabTree)
+	if v.selectedID != want || v.activeTab != TabTree {
+		t.Errorf("Show in Tree selected %d on %v, want %d Tree", v.selectedID, v.activeTab, want)
 	}
-	if v.bottomFocused {
-		t.Error("bottomFocused should return to false after Enter jumps to the tree")
+	if v.focus != focusSurface {
+		t.Error("Show in Tree must focus operator surface")
 	}
 }
 
@@ -554,12 +531,7 @@ func TestSplitter_ClickAfterDragSelectsTree(t *testing.T) {
 	}
 }
 
-// A press on a tree row belongs to that press alone. All-motion tracking
-// resends Button1 on every motion while the button is down, and the row click
-// toggles: a press held over the selected row expanded and collapsed it once
-// per resent event, and a press on any other row selected it and then toggled
-// it on the very next one — so a click that so much as twitched collapsed
-// whatever it had just selected.
+// Row presses select only; an explicit expander toggles once per physical press.
 func TestTreeRowClickIsOnePerPhysicalPress(t *testing.T) {
 	v := newTreeTabView(t)
 	r := v.treePaneRect
@@ -581,21 +553,38 @@ func TestTreeRowClickIsOnePerPhysicalPress(t *testing.T) {
 			v.treeSt.collapsed[target.ID], collapsedBefore)
 	}
 
-	// After the release the next press is a fresh one, and on the row that
-	// is now selected it toggles — exactly once.
+	// Repeated row clicks remain selection-only.
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, y, tcell.ButtonNone, tcell.ModNone))
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, y, tcell.Button1, tcell.ModNone))
-	if v.treeSt.collapsed[target.ID] == collapsedBefore {
-		t.Errorf("a fresh press on the selected row did not toggle it; collapsed = %v",
+	if v.treeSt.collapsed[target.ID] != collapsedBefore {
+		t.Errorf("a fresh press on the selected row toggled it; collapsed = %v",
 			v.treeSt.collapsed[target.ID])
 	}
 	for range 3 {
 		v.HandleMouse(tcell.NewEventMouse(r.X+2, y, tcell.Button1, tcell.ModNone))
 	}
-	if v.treeSt.collapsed[target.ID] == collapsedBefore {
-		t.Errorf("holding that press toggled row 1 back; collapsed = %v, want it left toggled",
+	if v.treeSt.collapsed[target.ID] != collapsedBefore {
+		t.Errorf("holding another row press toggled it; collapsed = %v",
 			v.treeSt.collapsed[target.ID])
 	}
+	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	x := r.X + 3 - v.treeSt.vp.X
+	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if v.treeSt.collapsed[target.ID] == collapsedBefore {
+		t.Fatal("explicit drawn expander did not toggle")
+	}
+	for range 3 {
+		v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	}
+	if v.treeSt.collapsed[target.ID] == collapsedBefore {
+		t.Fatal("held expander press toggled more than once")
+	}
+	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if v.treeSt.collapsed[target.ID] != collapsedBefore {
+		t.Fatal("fresh expander press did not restore expansion")
+	}
+	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 }
 
 // TestTree_LeftJumpsToParent pins Explorer-style Left in the operator tree: a
@@ -659,10 +648,10 @@ func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
 	if !v.collapseSelected() {
 		t.Fatal("collapsing the root should collapse something")
 	}
-	v.HandleKey(keyRune('o'))
-	v.HandleKey(keyRune('o')) // bottomSummary
+	v.setActiveTab(TabSummary)
 	row := -1
-	for i, n := range v.summarySt.rows {
+	for i := range v.summarySt.source.nodes {
+		n := v.summarySt.source.nodes[v.summarySt.grid.SourceRow(i)]
 		if n.ID != root.ID {
 			row = i
 			break
@@ -673,9 +662,10 @@ func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
 	}
 	v.summarySt.grid.SetSelectedRow(row)
 	focusSummary(t, v)
-	v.HandleKey(namedKey(tcell.KeyEnter))
-	if v.selectedID != v.summarySt.rows[row].ID {
-		t.Fatalf("selectedID = %d, want %d", v.selectedID, v.summarySt.rows[row].ID)
+	want := v.selectedSummaryNode().ID
+	v.showSummaryNode(TabTree)
+	if v.selectedID != want {
+		t.Fatalf("selectedID = %d, want %d", v.selectedID, want)
 	}
 	if !treeShowsSelection(v) {
 		t.Errorf("Tree shows no selected row for %d after Summary Enter (row index %d)", v.selectedID, v.selectedRowIndex())
@@ -684,13 +674,10 @@ func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
 
 func focusSummary(t *testing.T, v *PlanView) {
 	t.Helper()
-	for i := 0; i <= len(v.details.Rows()) && !v.bottomFocused; i++ {
-		if !v.HandleKey(namedKey(tcell.KeyTab)) {
-			t.Fatal("Tab left PlanView before reaching Summary")
-		}
-	}
-	if !v.bottomFocused {
-		t.Fatal("Tab did not reach the visible Summary")
+	v.setActiveTab(TabSummary)
+	v.setFocus(focusSurface)
+	if !v.summaryVisible() {
+		t.Fatal("Summary page is not visible")
 	}
 }
 
@@ -754,23 +741,22 @@ func TestLiveTreeDeepRowKeepsOtherRowsFigures(t *testing.T) {
 		{node: &showplan.Node{ID: 9102, PhysicalOp: "Nested Loops"}, depth: 2},
 		{node: &showplan.Node{ID: 9103, PhysicalOp: "Compute Scalar"}, depth: 3},
 	}
-	liveX := v.treePaneRect.Right() - 1 - liveTreeColW // left of the scrollbar
 	s := tuikittest.NewScreen(60, 10)
 	v.treeSt.vp.Y = 0
 	v.drawTreePane(s)
 	for row := range 3 {
-		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {
-			t.Fatalf("scroll 0: row %d lost its live column\n%s", row, s.Snapshot())
+		if !strings.Contains(v.treeRowText(v.treeSt.rows[row]), "live unavailable") {
+			t.Fatalf("row %d lost its inline live state", row)
 		}
 	}
 	v.treeSt.vp.Y = 1
 	v.drawTreePane(s)
 	for row := range 2 {
-		if s.RuneAt(liveX, v.treePaneRect.Y+row) != '—' {
-			t.Errorf("scroll 1: row %d lost its live column to the deep row below\n%s", row, s.Snapshot())
+		if !strings.Contains(v.treeRowText(v.treeSt.rows[row]), "live unavailable") {
+			t.Errorf("row %d lost its inline live state after scroll", row)
 		}
 	}
-	if !strings.Contains(screenLine(s, v.treePaneRect.Y+2), "Compute Scalar") {
+	if !strings.Contains(rectText(s, v.treePaneRect), "Compute Scalar") {
 		t.Errorf("deep row's name not shown whole\n%s", s.Snapshot())
 	}
 }

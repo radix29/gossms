@@ -114,9 +114,11 @@ func (a *App) toggleOutputColumnMeta() {
 
 // openPlanPanel opens a new detached panel showing plan — the Execution Plan
 // tab's "[ Expand ]" action. Every call adds a new panel.
-func (a *App) openPlanPanel(title string, plan *showplan.Plan) {
-	a.panels.SetActiveIndex(a.panels.AddPanel(NewPlanPanel(a, title, plan)))
+func (a *App) openPlanPanel(title string, plan *showplan.Plan) *PlanPanel {
+	p := NewPlanPanel(a, title, plan)
+	a.panels.SetActiveIndex(a.panels.AddPanel(p))
 	a.focusPanels()
+	return p
 }
 
 // openPlanComparePanel opens a plan comparison in its own panel, the way

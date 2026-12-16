@@ -4,6 +4,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 )
@@ -43,7 +44,7 @@ func NewPlanPanel(app *App, title string, plan *showplan.Plan) *PlanPanel {
 	}
 	v.SetPlan(plan)
 	pp := new(PlanPanel{app: app, title: title, planView: v})
-	v.OnContextMenu = func(x, y int) { app.showPlanContextMenu(x, y, pp) }
+	v.OnContextMenu = func(x, y int, items []controls.MenuItem) { app.showPlanContextMenu(x, y, pp, items...) }
 	v.OnTextContextMenu = func(x, y int) { app.showClipboardMenu(v, x, y) }
 	return pp
 }
@@ -96,6 +97,7 @@ func (pp *PlanPanel) HandleMouse(ev *tcell.EventMouse) bool { return pp.planView
 // OverlayActive implements layout.OverlayPanel (PlanView's summary popup).
 func (pp *PlanPanel) OverlayActive() bool { return pp.planView.OverlayActive() }
 
-// FocusedClipboardTarget implements core.ClipboardHost: the wrapped PlanView,
-// whose text views are the panel's only copyable content.
-func (pp *PlanPanel) FocusedClipboardTarget() core.ClipboardTarget { return pp.planView }
+// FocusedClipboardTarget implements core.ClipboardHost for the current plan child.
+func (pp *PlanPanel) FocusedClipboardTarget() core.ClipboardTarget {
+	return pp.planView.FocusedClipboardTarget()
+}

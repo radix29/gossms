@@ -1,74 +1,85 @@
 package planview
 
-// HasSelection and the SelectedText, Cut, Paste and SelectAll beside it let a
-// host wire PlanView into its App-level Copy/Cut/Paste (see
-// internal/tui/clipboard.go's clipboardTarget interface); PlanPanel and
-// LivePlanPanel name it as their core.ClipboardHost target. The XML tab forwards to its editor's selection; the Plan and Tree
-// tabs report the selected operator's details (details.go's formatDetailsText).
-// A visible focused Form row copies its full value. The summary grid's popup takes
-// precedence: DataGrid is
-// then a clipboard target backed by the popup's read-only editor, so Ctrl+C
-// copies its selected text. Its HasSelection is false when the popup is closed,
-// so this falls through (the fall-back contract DataGrid documents for
-// propsheet.GridRow).
-func (v *PlanView) HasSelection() bool {
-	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
-		return true
+import "github.com/radix29/tuikit/core"
+
+func (v *PlanView) FocusedClipboardTarget() core.ClipboardTarget {
+	if v.findClipboard() {
+		return v.find
 	}
-	if v.detailsFocused && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
-		text, ok := v.details.CopyText()
-		return ok && text != ""
-	}
-	switch {
-	case v.activeTab == TabXML:
-		return v.xml.HasSelection()
-	case v.activeTab == TabTree, v.activeTab == TabPlan:
-		return v.selectedNode() != nil
-	}
-	return false
+	return v
 }
+
+func (v *PlanView) operatorText() string {
+	return formatDetailsText(v.selectedNode(), v.currentStatement(), v.liveCountersPtr(v.selectedNode()), v.liveOn)
+}
+
+func (v *PlanView) findClipboard() bool {
+	return !v.OverlayActive() && v.focus == focusFind && v.findRect.H > 0 && v.findRect.W >= 10
+}
+
 func (v *PlanView) SelectedText() string {
-	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
+	if v.menu.OverlayActive() {
+		return ""
+	}
+	if v.summaryOverlayActive() {
 		return v.summarySt.grid.SelectedText()
 	}
-	if v.detailsFocused && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
+	if v.findClipboard() {
+		return v.find.SelectedText()
+	}
+	if v.focus == focusDetails && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
 		text, _ := v.details.CopyText()
 		return text
 	}
-	switch {
-	case v.activeTab == TabXML:
+	if v.focus != focusSurface || v.contentRect.W <= 0 || v.contentRect.H <= 0 {
+		return ""
+	}
+	switch v.activeTab {
+	case TabXML:
 		return v.xml.SelectedText()
-	case v.activeTab == TabTree, v.activeTab == TabPlan:
-		if n := v.selectedNode(); n != nil {
-			return formatDetailsText(n, v.currentStatement(), v.liveCountersPtr(n))
-		}
+	case TabSummary:
+		return v.summarySt.grid.SelectedCellsText()
+	default:
+		return v.operatorText()
+	}
+}
+
+func (v *PlanView) HasSelection() bool { return v.SelectedText() != "" }
+func (v *PlanView) CanCopy() bool      { return v.HasSelection() }
+func (v *PlanView) CanCut() bool       { return v.findClipboard() && v.find.CanCut() }
+func (v *PlanView) CanPaste() bool     { return v.findClipboard() && v.find.CanPaste() }
+
+func (v *PlanView) Cut() string {
+	if v.CanCut() {
+		return v.find.Cut()
 	}
 	return ""
 }
-func (v *PlanView) Cut() string       { return "" } // read-only: nothing cut (Copy takes the text)
-func (v *PlanView) Paste(text string) {}
 
-// CanCopy, CanCut and CanPaste implement core.ClipboardTarget: the view is
-// read-only throughout, copied from wherever HasSelection finds something.
-func (v *PlanView) CanCopy() bool  { return v.HasSelection() }
-func (v *PlanView) CanCut() bool   { return false }
-func (v *PlanView) CanPaste() bool { return false }
-
-// CanSelectAll follows SelectAll below: an open value popup, or the XML tab's text.
-func (v *PlanView) CanSelectAll() bool {
-	return (v.summaryVisible() && v.summarySt.grid.OverlayActive()) || v.activeTab == TabXML
+func (v *PlanView) Paste(text string) {
+	if v.CanPaste() {
+		v.find.Paste(text)
+	}
 }
 
-// SelectAll gates on OverlayActive, not the HasSelection its siblings use:
-// nothing is selected yet when Select All is invoked, so HasSelection is false
-// exactly when this must route to the popup. DataGrid.SelectAll is a no-op
-// unless its viewer is open, so the wider gate costs nothing.
-func (v *PlanView) SelectAll() {
-	if v.summaryVisible() && v.summarySt.grid.OverlayActive() {
-		v.summarySt.grid.SelectAll()
-		return
+func (v *PlanView) CanSelectAll() bool {
+	if v.menu.OverlayActive() {
+		return false
 	}
-	if v.activeTab == TabXML {
+	if v.summaryOverlayActive() {
+		return v.summarySt.grid.CanSelectAll()
+	}
+	return v.findClipboard() || v.focus == focusSurface && v.activeTab == TabXML
+}
+
+func (v *PlanView) SelectAll() {
+	switch {
+	case !v.CanSelectAll():
+	case v.summaryOverlayActive():
+		v.summarySt.grid.SelectAll()
+	case v.findClipboard():
+		v.find.SelectAll()
+	case v.activeTab == TabXML:
 		v.xml.SelectAll()
 	}
 }

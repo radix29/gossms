@@ -8,7 +8,6 @@ import (
 	"github.com/gdamore/tcell/v3/vt"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -88,8 +87,8 @@ func TestSetLiveKeepsTheViewAcrossPolls(t *testing.T) {
 	if h := v.graphSt.layout.tiles[0].rect.H; h != graphLiveTileH {
 		t.Errorf("live tile height = %d, want %d", h, graphLiveTileH)
 	}
-	if v.contentRect.Y != v.liveRect.Y+1 {
-		t.Errorf("content starts at row %d, want right under the progress row (%d)", v.contentRect.Y, v.liveRect.Y+1)
+	if v.contentRect.Y <= v.liveRect.Y {
+		t.Errorf("content starts at row %d, want below progress and metrics rows (%d)", v.contentRect.Y, v.liveRect.Y)
 	}
 
 	v.setActiveTab(TabTree)
@@ -125,7 +124,7 @@ func TestSetLiveKeepsTheViewAcrossPolls(t *testing.T) {
 // operator's tile gains its rows-of-estimate line and a state-coloured
 // border; the unreported root shows a dash.
 func TestLiveTilesShowRowsOfEstimateByState(t *testing.T) {
-	const w, h = 160, 40
+	const w, h = 300, 60
 	s := liveScreen(t, w, h)
 	v := New()
 	v.SetBounds(0, 0, w, h)
@@ -168,7 +167,7 @@ func TestLiveTilesShowRowsOfEstimateByState(t *testing.T) {
 				t.Errorf("done operator %d border %v, want Success", tl.node.ID, st.GetForeground())
 			}
 		}
-		if got := screenLine(s, y+4)[x+1 : x+1+len("—")]; !ok && got != "—" {
+		if got := screenLine(s, y+5)[x+1 : x+1+len("—")]; !ok && got != "—" {
 			t.Errorf("unreported operator %d rows line %q, want a dash", tl.node.ID, got)
 		}
 	}
@@ -177,13 +176,11 @@ func TestLiveTilesShowRowsOfEstimateByState(t *testing.T) {
 	}
 }
 
-// TestLiveTreeColumn: the Tree tab draws each operator's live figures in a
-// right-hand column, a dash for one the DMV has not reported, and drops the
-// column in a pane too narrow to keep the operator text readable.
-func TestLiveTreeColumn(t *testing.T) {
-	const w, h = 160, 40
+func TestLiveTreeInlineRows(t *testing.T) {
+	const w, h = 300, 40
 	s := liveScreen(t, w, h)
 	v := New()
+	v.propertiesShown = false
 	v.SetBounds(0, 0, w, h)
 	p := loadTestPlan(t)
 	v.SetLive(p, liveCountersFor(p))
@@ -196,10 +193,13 @@ func TestLiveTreeColumn(t *testing.T) {
 			break
 		}
 		c, ok := v.liveFor(tr.node)
-		want := liveTreeColumn(c, ok)
+		want := v.operatorRowsText(tr.node)
 		line := screenLine(s, r.Y+i)
-		if !strings.Contains(line, strings.TrimRight(want, " ")) {
-			t.Errorf("tree row %d (%s): live column %q missing from %q", i, tr.node.PhysicalOp, want, line)
+		if !strings.Contains(line, want) {
+			t.Errorf("tree row %d (%s): inline metrics %q missing from %q", i, tr.node.PhysicalOp, want, line)
+		}
+		if ok && !strings.Contains(want, c.State.String()) {
+			t.Errorf("row %d does not identify live state", i)
 		}
 	}
 	if x, _ := findOnScreen(s, "Elapsed: "); x < 0 {
@@ -208,14 +208,12 @@ func TestLiveTreeColumn(t *testing.T) {
 		t.Error("tree header shows the in-flight plan's stale elapsed time in live mode, want a dash")
 	}
 
-	v.treeSplit.SetRatio(0.2) // pane well under liveTreeMinW
+	v.propertiesShown = true
+	v.treeSplit.SetRatio(0.2)
 	v.layout()
-	if v.treePaneRect.W >= liveTreeMinW {
-		t.Fatalf("tree pane %d wide, test needs it under %d", v.treePaneRect.W, liveTreeMinW)
-	}
 	v.Draw(s)
-	if x, _ := findOnScreen(s, "500 of 1000"); x >= 0 && x < v.treePaneRect.Right() {
-		t.Error("a narrow tree pane still drew the live column")
+	if v.treeView().MaxX() == 0 {
+		t.Error("narrow Tree must allow horizontal access to inline counters")
 	}
 }
 
@@ -235,7 +233,7 @@ func TestLiveDetailsReplaceTheActualFigures(t *testing.T) {
 		t.Fatal("fixture has no non-root operator with runtime counters")
 	}
 	live := showplan.LiveCounters{State: showplan.LiveRunning, Rows: 7781283, EstRows: 36000000, ElapsedMS: 898, CPUMS: 870, Threads: 4, Timed: true}
-	text := strings.Join(detailLines(n, st, &live), "\n")
+	text := strings.Join(detailLines(n, st, &live, true), "\n")
 	for _, want := range []string{"Live State", "running", "7781283 of 36000000 (21%)", "0.898s", "870 ms"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("live details lack %q:\n%s", want, text)
@@ -246,7 +244,7 @@ func TestLiveDetailsReplaceTheActualFigures(t *testing.T) {
 			t.Errorf("live details still show %q:\n%s", gone, text)
 		}
 	}
-	if !strings.Contains(strings.Join(detailLines(n, st, nil), "\n"), "Actual Rows") {
+	if !strings.Contains(strings.Join(detailLines(n, st, nil, false), "\n"), "Actual Rows") {
 		t.Error("without live counters the Actual figures should be back")
 	}
 }
@@ -282,8 +280,11 @@ func TestLiveDetailsFormRefreshKeepsRowsAndFocus(t *testing.T) {
 				t.Fatal("live refresh did not update rendered and copied values")
 			}
 			v.SetPlan(p)
-			for _, field := range v.details.Rows() {
-				if strings.HasPrefix(field.(*propsheet.StaticRow).Label(), "Live ") {
+			for _, field := range v.detailRows {
+				if field == nil {
+					continue
+				}
+				if strings.HasPrefix(field.Label(), "Live ") {
 					t.Fatal("final actual plan retained a live field")
 				}
 			}
@@ -308,12 +309,13 @@ func TestLiveDetailsReplacementRetiresHeldPress(t *testing.T) {
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
 			old := v.details
+			v.selectedNode().Parallel = true
 			v.SetLive(p, map[int]showplan.LiveCounters{
-				v.selectedID: {NodeID: v.selectedID, State: showplan.LiveRunning, Rows: 100, EstRows: 1000},
+				v.selectedID: {NodeID: v.selectedID, State: showplan.LiveRunning, Rows: 100, EstRows: 1000, Threads: 2},
 			})
 			v.Draw(s)
 			if v.details == old || !strings.Contains(rectText(s, v.details.Bounds()), v.selectedNode().PhysicalOp) {
-				t.Fatal("new live fields did not replace and render the operator Form")
+				t.Fatal("additional Threads field did not replace and render operator Form")
 			}
 			before := rectText(s, v.details.Bounds())
 			focused := v.details.FocusedRow()
@@ -358,8 +360,8 @@ func TestSetLiveWithoutAPlanWaits(t *testing.T) {
 }
 
 // The host's note replaces the waiting texts: wrapped in full in the content
-// area (it is longer than a line), only "not available" on the progress row
-// so it is not said twice. Leaving live mode drops it.
+// area (it is longer than a line) and as a preview on the progress row.
+// Leaving live mode drops it.
 func TestSetLiveNoteExplainsWhyNothingIsComing(t *testing.T) {
 	s := liveScreen(t, 40, 10)
 	v := New()
@@ -371,8 +373,8 @@ func TestSetLiveNoteExplainsWhyNothingIsComing(t *testing.T) {
 	if x, _ := findOnScreen(s, "Waiting for the running"); x >= 0 {
 		t.Error("the waiting note is still shown under the host's note")
 	}
-	if x, _ := findOnScreen(s, "not available"); x < 0 {
-		t.Error("progress row should say live figures are not available")
+	if !strings.Contains(screenLine(s, v.liveRect.Y), "No live statistics:") {
+		t.Errorf("progress row omitted unavailable explanation: %q", screenLine(s, v.liveRect.Y))
 	}
 	if x, _ := findOnScreen(s, "arrives."); x < 0 {
 		t.Error("the note's end is not on screen — it was clipped, not wrapped")
@@ -450,8 +452,11 @@ func TestSetLiveOnTheShownPlan(t *testing.T) {
 // not a measured 0.
 func TestLiveUntimedShowsDashes(t *testing.T) {
 	c := showplan.LiveCounters{State: showplan.LiveRunning, Rows: 5, EstRows: 10}
-	if got := strings.TrimSpace(liveTreeColumn(c, true)); !strings.HasSuffix(got, "—") {
-		t.Errorf("tree column = %q, want a dash for elapsed", got)
+	v := newTreeTabView(t)
+	v.liveOn = true
+	v.live = map[int]showplan.LiveCounters{v.selectedID: c}
+	if got := v.operatorRowsText(v.selectedNode()); !strings.HasSuffix(got, "—") {
+		t.Errorf("inline metrics = %q, want a dash for elapsed", got)
 	}
 	for _, kv := range liveKVs(c) {
 		if (kv.Key == "Live Elapsed" || kv.Key == "Live CPU") && kv.Value != "—" {

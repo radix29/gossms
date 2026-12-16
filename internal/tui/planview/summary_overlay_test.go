@@ -6,19 +6,13 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
-// newSummaryTabView returns a Tree-tab PlanView with the Operator Summary
-// showing in its bottom section. The grid's cell cursor comes from New() —
-// it's what makes the right-click / Ctrl+Space cell menu reachable, and so
-// what makes PlanView's overlay contract load-bearing: the popups float free
-// of the grid's rect and nothing else in the frame draws them.
+// newSummaryTabView opens the independent full-page native operator grid.
 func newSummaryTabView(t *testing.T) *PlanView {
 	t.Helper()
 	v := newTreeTabView(t)
-	v.bottomMode = bottomSummary
-	v.layoutTree()
-	v.rebuildSummaryRows()
-	if v.bottomRect.H <= 0 || v.bottomRect.W <= 0 {
-		t.Fatalf("summary section has no area to click in: %+v", v.bottomRect)
+	v.setActiveTab(TabSummary)
+	if v.contentRect.H <= 0 || v.contentRect.W <= 0 {
+		t.Fatalf("summary page has no area to click in: %+v", v.contentRect)
 	}
 	return v
 }
@@ -31,7 +25,7 @@ const summaryDataRowY = 2
 // would — a right-click on one of its rows, routed through PlanView.
 func rightClickSummary(t *testing.T, v *PlanView) {
 	t.Helper()
-	r := v.bottomRect
+	r := v.summarySt.grid.Bounds()
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.Button2, tcell.ModNone))
 	if !v.OverlayActive() {
 		t.Fatal("right-click on an Operator Summary row did not open the grid's context menu")
@@ -50,22 +44,18 @@ func TestSummaryContextMenuIsReportedAsAnActiveOverlay(t *testing.T) {
 	rightClickSummary(t, v)
 }
 
-// An open overlay must get first refusal of every key. Without it, a digit
-// typed at the menu switches PlanView's tab instead — and since the menu was
-// never drawn, the tab would appear to change for no reason while the
-// invisible menu stayed open.
+// An open overlay gets first refusal, without activating background commands.
 func TestSummaryOverlayTakesKeysBeforeTabSwitching(t *testing.T) {
 	v := newSummaryTabView(t)
 	rightClickSummary(t, v)
 
 	v.HandleKey(tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModNone))
-	if v.activeTab != TabTree {
+	if v.activeTab != TabSummary {
 		t.Errorf("a key typed at the open overlay switched to tab %v, want it consumed by the overlay", v.activeTab)
 	}
 }
 
-// Escape must reach the grid and close the menu, rather than being read as
-// the Tree tab's own key handling.
+// Escape must reach the grid and close its native menu.
 func TestSummaryOverlayClosesOnEscape(t *testing.T) {
 	v := newSummaryTabView(t)
 	rightClickSummary(t, v)
@@ -82,39 +72,34 @@ func TestSummaryMenuDoesNotReturnAfterHiddenStatementSwitch(t *testing.T) {
 		if err := v.SetPlanXML(twoStatementPlanXML); err != nil {
 			t.Fatal(err)
 		}
-		v.setActiveTab(TabTree)
-		v.bottomMode = bottomSummary
-		v.layoutTree()
+		v.setActiveTab(TabSummary)
 		rightClickSummary(t, v)
 		v.SetBounds(0, 0, 120, height)
 		v.HandleKey(namedKey(tcell.KeyEscape))
-		v.HandleKey(keyRune(']'))
+		v.stepStatement(1)
 		v.SetBounds(0, 0, 120, 40)
 		if v.stmtIdx != 1 || v.OverlayActive() {
 			t.Fatalf("height %d: hidden Summary menu survived a statement change", height)
 		}
-		v.HandleKey(keyRune('1'))
+		v.setActiveTab(TabPlan)
 		if v.activeTab != TabPlan {
 			t.Fatal("the previous statement's menu intercepted tab navigation")
 		}
 	}
 }
 
-// The overlay only exists in the Tree tab's summary mode, so switching away
-// must stop reporting it — a host that kept giving PlanView first refusal
-// would otherwise starve its own widgets.
+// Switching pages retires the grid's popup rather than starving host input.
 func TestSummaryOverlayNotReportedOutsideSummaryMode(t *testing.T) {
 	v := newSummaryTabView(t)
 	rightClickSummary(t, v)
 
 	v.setActiveTab(TabPlan)
 	if v.OverlayActive() {
-		t.Error("OverlayActive stayed true after leaving the Tree tab")
+		t.Error("OverlayActive stayed true after leaving Summary")
 	}
 	v.setActiveTab(TabTree)
-	v.bottomMode = bottomHidden
 	if v.OverlayActive() {
-		t.Error("OverlayActive stayed true after hiding the bottom section")
+		t.Error("OverlayActive stayed true on Tree")
 	}
 }
 
@@ -126,8 +111,9 @@ func TestSummaryRightClickSelectsCellAndOpensMenu(t *testing.T) {
 	v := newSummaryTabView(t)
 	rightClickSummary(t, v)
 
-	if !v.bottomFocused {
-		t.Error("right-clicking the summary did not move focus to it, so the menu is driven by keys the tree still owns")
+	if v.focus != focusSurface || !v.summarySt.grid.Focused() {
+		t.Errorf("Summary right-click lacks native focus: focus=%v grid.Focused()=%v active=%v",
+			v.focus, v.summarySt.grid.Focused(), v.active)
 	}
 }
 
@@ -156,20 +142,20 @@ func TestSummaryCopyHookMirrorsHost(t *testing.T) {
 
 	v.OnCopyRequest = nil
 	v.HandleKey(namedKey(tcell.KeyEscape))
-	v.handleSummaryMouse(tcell.NewEventMouse(v.bottomRect.X+2, v.bottomRect.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
+	r := v.summarySt.grid.Bounds()
+	v.handleSummaryMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
 	if v.summarySt.grid.OnCopyRequest != nil {
 		t.Error("grid kept a copy hook after the host cleared its own, so Copy would appear and do nothing")
 	}
 }
 
 // While the "Show Value" popup is open it owns the clipboard, so Ctrl+C
-// copies what's selected inside it rather than the Tree tab's operator
-// details. With it closed, the details are what Ctrl+C gets, as before.
+// copies its text rather than the closed grid's native cell selection.
 func TestSummaryViewerOwnsClipboardWhileOpen(t *testing.T) {
 	v := newSummaryTabView(t)
-	detailsText := v.SelectedText()
-	if detailsText == "" {
-		t.Fatal("expected the Tree tab to offer operator details as its selection")
+	gridText := v.summarySt.grid.SelectedCellsText()
+	if v.SelectedText() != gridText || gridText == "" {
+		t.Fatal("closed Summary must use native cell selection")
 	}
 
 	openShowValue(t, v)
@@ -184,26 +170,32 @@ func TestSummaryViewerOwnsClipboardWhileOpen(t *testing.T) {
 	if !v.HasSelection() {
 		t.Fatal("PlanView reported no selection while the cell viewer holds one")
 	}
-	if got := v.SelectedText(); got == detailsText {
-		t.Error("Ctrl+C returned the operator details instead of the cell viewer's own text")
+	if got := v.SelectedText(); got == "" || got != v.summarySt.grid.SelectedText() {
+		t.Error("Ctrl+C did not return the viewer's text")
 	}
 }
 
-// openShowValue picks "Show Value" out of the open cell menu with the
-// keyboard, the way a user does. ContextMenu.Show starts with nothing
-// hovered, so the first Down lands on the first item; "Copy" precedes
-// "Show Value" whenever the host wired a copy hook.
+// Walk the native menu until Enter opens a selectable viewer, without
+// assuming an item index around the optional Copy and native sort entries.
 func openShowValue(t *testing.T, v *PlanView) {
 	t.Helper()
-	rightClickSummary(t, v)
-	v.HandleKey(namedKey(tcell.KeyDown))
-	if v.OnCopyRequest != nil {
-		v.HandleKey(namedKey(tcell.KeyDown)) // step past "Copy"
+	for steps := 1; steps < 20; steps++ {
+		rightClickSummary(t, v)
+		for range steps {
+			v.HandleKey(namedKey(tcell.KeyDown))
+		}
+		tab, id := v.activeTab, v.selectedID
+		v.HandleKey(namedKey(tcell.KeyEnter))
+		if v.activeTab != tab || v.selectedID != id {
+			t.Fatal("native Show Value must precede operator navigation items")
+		}
+		v.SelectAll()
+		if v.summarySt.grid.HasSelection() {
+			return
+		}
+		v.HandleKey(namedKey(tcell.KeyEscape))
 	}
-	v.HandleKey(namedKey(tcell.KeyEnter))
-	if !v.summarySt.grid.OverlayActive() {
-		t.Fatal("Show Value did not open the cell viewer")
-	}
+	t.Fatal("native menu did not offer Show Value")
 }
 
 // Enter while the cell menu is open must activate the highlighted item, not

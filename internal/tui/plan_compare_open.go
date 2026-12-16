@@ -133,19 +133,23 @@ func (a *App) activeCompareWithItem() controls.MenuItem {
 	return a.compareWithItem(from, ok)
 }
 
-// showPlanContextMenu is the right-click menu of a plan's graph or tree
-// (planview.OnContextMenu), for the plan panel p shows.
-func (a *App) showPlanContextMenu(x, y int, p layout.Panel) {
+// showPlanContextMenu combines the selected-operator items with whole-plan
+// Save/Compare for the source panel p shows.
+func (a *App) showPlanContextMenu(x, y int, p layout.Panel, items ...controls.MenuItem) {
 	from, ok := panelPlan(p)
 	if !ok {
 		return
 	}
-	a.contextMenu.Show(x, y, []controls.MenuItem{
-		{Label: "Save Execution Plan As...", Action: func() { a.saveExecutionPlanAs() }},
-		{Divider: true},
-		{Label: "Compare Showplan...", Action: func() { a.compareShowplanFrom(from) }},
+	if len(items) > 0 {
+		items = append(items, controls.MenuItem{Divider: true})
+	}
+	items = append(items,
+		controls.MenuItem{Label: "Save Execution Plan As...", Action: func() { a.saveExecutionPlanSource(from) }},
+		controls.MenuItem{Divider: true},
+		controls.MenuItem{Label: "Compare Showplan...", Action: func() { a.compareShowplanFrom(from) }},
 		a.compareWithItem(from, true),
-	})
+	)
+	a.contextMenu.Show(x, y, items)
 }
 
 // parsePlanFile parses a .sqlplan as read from disk, through decodeTextFile like

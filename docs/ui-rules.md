@@ -96,14 +96,32 @@ which owns them; the entries here say how goSSMS applies them.
   switches folders without moving focus; a strip click focuses lower content.
   Existing SQL, shared table-column work, caches, refresh, actions and cleanup
   remain application policy. Drawing and resizing never load data.
-- **Plan/Tree operator details also use Form/StaticRow.** One retained Form
-  follows the selected operator in both views, with automatic label width,
-  ordinary wrapping, row focus, scrolling and default clipped-value previews.
-  Update existing rows for same-operator live counters; rebuild on a new
-  operator or changed field list. Operator formatting and full-operator copy
-  remain in PlanView. Standard row copy replaces the old click-to-Show-Value
-  viewer; do not retain its custom tooltip/hit geometry or warning colors.
-  The separate Tree bottom attribute list and operator-summary grid are unchanged.
+- **Plan/Tree share right-hand Operator Properties.** One native vertical
+  Splitter and Form serve both views; XML and the fourth Summary page are
+  full-width. There are no bottom modes. Merge only proven direct-RelOp aliases
+  using exact literals; keep other ordered occurrences in the Form's visible
+  Additional XML attributes section. StaticRow bindings exclude SectionRows.
+  Keep missing-sample live fields stable, update values without rebuilding,
+  and never substitute parsed Actual counters for absent live samples.
+  Form owns wrapping, row focus, scrolling, copy and passive value previews.
+  At narrow widths, entering Properties focus reveals that side; keep its Tab
+  stop even when the Form's current bounds are zero.
+  Visible tabs/toolbars expose commands without an Actions aggregation or legacy
+  letter/digit aliases. Native ToolRow owns button geometry, gates and overflow;
+  the composition's keyboard cursor follows those placed cells. Native Find
+  input owns its editable clipboard target; adjacent Previous/Next buttons are
+  disabled without matches. The existing Save/Compare context menu also copies
+  the selected operator, independent of the right-click location, and the focused
+  property value when a visible Form row is eligible.
+  Summary borrows preorder nodes, freezes one live sample on entry/Refresh,
+  labels its acceptance time and uses native DataGrid typed prepared sorting,
+  keyed refresh, cell copy/menu/viewer and SourceRow-based operator navigation.
+  Plan/Tree retain independent viewports; Tree live facts are inline rather
+  than a pinned column with synthetic overflow. Selected graph cards retain an
+  explicit live-state label. Source replacement/hide/resize retires original
+  held input and overlays; ordinary live polls do not dismiss inspected popups.
+  Full-operator copy, source XML saving and host capabilities stay application
+  policy. F1 owns the keyboard reference.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns
