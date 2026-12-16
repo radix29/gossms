@@ -49,7 +49,8 @@ type PlanView struct {
 
 	// selectedID is the selected operator's ID, shared by the Tree and Plan
 	// tabs so switching keeps it highlighted. -1 = none.
-	selectedID int
+	selectedID       int
+	selectionPending bool
 
 	// searchSt is the shared operator search state (see search.go).
 	// showEstimated ('p') makes a tile's row-count line prefer the estimate
@@ -238,6 +239,7 @@ func (v *PlanView) selectedNode() *showplan.Node {
 // selectFirstNode selects the statement's root (or clears the selection if no
 // plan tree) and rebuilds dependent tab state, on load and statement switch.
 func (v *PlanView) selectFirstNode() {
+	v.selectionPending = true
 	// NodeIDs restart per statement; search and collapsed state cannot cross it.
 	v.treeSt.collapsed = make(map[int]bool)
 	v.searchSt = searchState{}
@@ -361,18 +363,20 @@ func (v *PlanView) layout() {
 	v.xml.SetBounds(v.contentRect.X, v.contentRect.Y, v.contentRect.W, v.contentRect.H)
 	v.layoutTree()
 	v.layoutGraphTab()
-	// installPlan calls selectFirstNode before layout(), which can't scroll into
-	// view yet: SetPlanXML/SetPlan usually precede the host's first SetBounds, so
-	// graphCanvasRect/treePaneRect are still zero. The first real rect re-applies
-	// "scroll the selection into view"; a no-op on later resizes while visible.
-	v.ensureTreeRowVisible()
-	v.ensureTileVisible(v.selectedID)
+	// Reveal a new plan/statement after its first usable layout, not when a
+	// hosted page is hidden and shown again after the user deliberately panned.
+	if v.selectionPending && v.graphCanvasRect.W > 0 && v.graphCanvasRect.H > 0 &&
+		v.treePaneRect.W > 0 && v.treePaneRect.H > 0 {
+		v.ensureTreeRowVisible()
+		v.ensureTileVisible(v.selectedID)
+		v.selectionPending = false
+	}
 }
 
 // SetActive marks the control focused; the XML cursor shows only when focused
 // and XML is the active tab.
 func (v *PlanView) SetActive(active bool) {
-	if !active {
+	if v.active && !active {
 		v.releaseDetailsMouse()
 	}
 	v.active = active

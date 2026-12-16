@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/tuikit/core"
 )
@@ -220,6 +221,110 @@ func TestSetEstimatedPlanReusesPlanView(t *testing.T) {
 
 	if qp.planView != first {
 		t.Errorf("planView pointer changed across two successful fetches, want the same instance reused")
+	}
+}
+
+func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
+	a := newTestApp()
+	a.focus = focusOnPanels
+	qp := NewQueryPanel(a, "Query")
+	t.Cleanup(qp.Close)
+	qp.setEstimatedPlan(testPlanResult(), false)
+	plan := qp.planView.Plan()
+	plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
+		"VisitID > 0 /* HOVER_PREVIEW_END */"
+	qp.planView.SetPlan(plan)
+	const width, height = 90, 30
+	qp.SetBounds(0, 0, width, height)
+	qp.SetActive(true)
+	qp.setResultsFocused(true)
+	qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+	qp.setResultsFocused(false)
+	if !qp.editorHasFocus() || qp.FocusedClipboardTarget() != qp.editor {
+		t.Fatal("fixture did not establish the SQL editor's keyboard and clipboard ownership")
+	}
+
+	s := core.NewBuffer(width, height)
+	qp.DrawContent(s)
+	if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+		t.Fatal("fixture needs a clipped Predicate")
+	}
+	x, y := -1, -1
+	for row := range height {
+		line := s.Row(row)
+		if at := strings.Index(line, "Predicate"); at >= 0 {
+			x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
+			break
+		}
+	}
+	if x < 0 {
+		t.Fatal("Predicate was not drawn")
+	}
+	qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	qp.Draw(s)
+	if !strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+		t.Fatal("normal hosted drawing lost the passive property preview")
+	}
+	if !qp.editorHasFocus() || qp.planView.Focused() || qp.FocusedClipboardTarget() != qp.editor {
+		t.Fatal("passive hover transferred keyboard focus from the SQL editor")
+	}
+}
+
+func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a := newTestApp()
+			a.focus = focusOnPanels
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			qp.setEstimatedPlan(testPlanResult(), false)
+			plan := qp.planView.Plan()
+			parent := plan.Statements[0].Root.Children[0]
+			for id := range 26 {
+				child := new(showplan.Node{ID: id + 2, PhysicalOp: "Index Scan", LogicalOp: "Index Scan"})
+				parent.Children = []*showplan.Node{child}
+				parent = child
+			}
+			qp.planView.SetPlan(plan)
+			const width, height = 90, 30
+			qp.SetBounds(0, 0, width, height)
+			qp.SetActive(true)
+			qp.setResultsFocused(true)
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			frame := func() string {
+				s := core.NewBuffer(width, height)
+				qp.DrawContent(s)
+				return strings.Join(s.Rows(), "\n")
+			}
+			initial := frame()
+			stmt, operator := qp.planView.SelectedOperator()
+			r := qp.planView.Bounds()
+			wheel := tcell.WheelRight
+			if tab == "2" {
+				wheel = tcell.WheelDown
+			}
+			for range 5 {
+				qp.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, wheel, tcell.ModNone))
+			}
+			panned := frame()
+			if panned == initial {
+				t.Fatal("fixture did not pan away from the initial viewport")
+			}
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			if !qp.onMessagesTab() || qp.planView.Bounds().W != 0 {
+				t.Fatal("paging did not hide the hosted plan")
+			}
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			if !qp.planTabActive() {
+				t.Fatal("paging did not return to the hosted plan")
+			}
+			if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
+				t.Fatal("panning or paging changed the selected operator")
+			}
+			if got := frame(); got != panned {
+				t.Fatalf("returning to the plan changed its panned viewport:\nbefore:\n%s\nafter:\n%s", panned, got)
+			}
+		})
 	}
 }
 
