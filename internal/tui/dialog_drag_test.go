@@ -238,7 +238,7 @@ func TestOptionsDialogDragOverTheButtonRowDoesNotPressIt(t *testing.T) {
 func TestOptionsDialogInertPressDoesNotActivateFieldDuringDrag(t *testing.T) {
 	d := newOptionsForDrag(t)
 	before := d.cbIntelliSense.Checked()
-	r := d.form.Bounds()
+	r := d.Form.Bounds()
 	x, y := d.cbIntelliSense.Bounds().X+1, d.cbIntelliSense.Bounds().Y
 	d.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, tcell.ModNone))
 	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
@@ -262,13 +262,13 @@ func TestOptionsDialogShowClearsTheDragLatch(t *testing.T) {
 	d := newOptionsForDrag(t)
 	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
 	d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone))
-	if _, held := d.gesture.Owner(); !held {
-		t.Fatal("the press did not arm a latch — test premise is wrong")
+	if d.FocusedClipboardTarget() != d.fMaxCellLen {
+		t.Fatal("the press did not focus the native field")
 	}
 	d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
 	d.Show()
-	if _, held := d.gesture.Owner(); held {
-		t.Error("Show left a drag latch armed from the previous showing")
+	if d.FocusedButton() != 0 || d.FocusedClipboardTarget() != nil {
+		t.Error("Show did not restore the initial button focus")
 	}
 	// And the widget's own latch is no longer consulted: a press well clear of
 	// the field must land on whatever is actually there.
@@ -315,9 +315,6 @@ func TestLogSearchDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	}
 
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-	if _, held := d.gesture.Owner(); held {
-		t.Fatal("a release outside the dialog left the gesture latched")
-	}
 	if d.fText1.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {
 		t.Error("the field is still latched — its next off-rect press was accepted")
 	}

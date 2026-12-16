@@ -79,13 +79,14 @@ which owns them; the entries here say how goSSMS applies them.
 - **Table/Schema summaries use Form/StaticRow.** Build the
   small Form when accepted summary data arrives, not on Draw or resize. The
   host owns splitter placement and summary/content traversal; Form owns row
-  rendering, navigation and scrolling. Clip it to the summary rectangle.
+  rendering, navigation, scrolling and clipping to the summary rectangle.
   Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
   Form's default hover preview shows up to 300 value characters only when some
   content is clipped, not when wrapping still leaves the whole value visible.
   Standard wrapping, dialog styles and browsable focus replace the old custom
   layout and Alt+Up/Down shortcut. Retire held input before
-  replacing the child; do not add shared APIs merely to preserve old cosmetics.
+  replacing the child with Form.CancelMouseDrag, retaining its row/scroll state.
+  The host still retires its outer gesture; hover-leave uses ReleaseNowhere.
 - **Table/Schema folder tabs host the existing browser.** Properties spans the
   upper region; a native `TabGroup` below the splitter places, clips, draws and
   routes the one persistent embedded `DetailBrowser`. Accepted folder metadata
@@ -103,7 +104,9 @@ which owns them; the entries here say how goSSMS applies them.
   Additional XML attributes section. StaticRow bindings exclude SectionRows.
   Keep missing-sample live fields stable, update values without rebuilding,
   and never substitute parsed Actual counters for absent live samples.
-  Form owns wrapping, row focus, scrolling, copy and passive value previews.
+  Form owns content clipping, wrapping, row focus, scrolling, copy and passive
+  value previews. Use Form.CancelMouseDrag for child lifetime cancellation;
+  keep the outer PlanView clip, gesture and hover-leave routing.
   At narrow widths, entering Properties focus reveals that side; keep its Tab
   stop even when the Form's current bounds are zero.
   Visible tabs/toolbars expose commands without an Actions aggregation or legacy
@@ -494,17 +497,16 @@ which owns them; the entries here say how goSSMS applies them.
   starts here, not from the free functions.
 - **Options uses a Form of borrowed native fields.** Section and FieldRow
   rows declare grouping and order once. Form owns row layout, scrolling,
-  navigation, overlays and clipboard hit-testing; the dialog owns its content
-  rectangle and OK/Cancel boundary. Reuse the native fields and callbacks,
-  including per-theme tree styles. Reopening calls Form.Reset to release
-  retained fields and reset scroll/capture without replacing fields or rows.
+  navigation, overlays and clipboard hit-testing. Its FormDialog owns the
+  body/footer geometry, focus boundary, mouse capture and clipboard parent
+  focus. Keep native fields, config callbacks and initial OK focus in the
+  application. FormDialog.Show resets interaction without replacing rows.
 - **Search Log also uses Form/FieldRow.** Its four native inputs retain their
   identity and search semantics; Note rows own the two format hints. Form
-  handles layout, scrolling and field navigation. The dialog keeps validation
-  visible above Search/Clear/Cancel and routes the outer button boundary and
-  gestures like Options. Reopening calls Form.Reset and focuses Contains.
-  Form itself owns retained-field release, inert presses, overlay click-through
-  protection and resize reveal; do not repeat those guards in each dialog.
+  handles layout, scrolling and field navigation. The same FormDialog owns
+  the status line above Search/Clear/Cancel and all body/footer input, including
+  overlay priority and cancellation across resize. Search parsing, delivery
+  and callback cleanup stay in goSSMS. Reopening focuses Contains.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by

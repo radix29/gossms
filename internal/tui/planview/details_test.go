@@ -418,6 +418,62 @@ func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	}
 }
 
+func TestOperatorFormRetirementPreservesRowsAndScroll(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		for _, action := range []string{"key", "tab", "blur", "resize"} {
+			t.Run(tabLabels[tab]+"/"+action, func(t *testing.T) {
+				v := newTreeTabView(t)
+				v.setActiveTab(tab)
+				v.SetBounds(2, 1, 120, 12)
+				v.setFocus(focusDetails)
+				v.details.FocusLast()
+				s := tuikittest.NewScreen(130, 20)
+				v.Draw(s)
+				r := v.details.Bounds()
+				v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Bottom()-1, tcell.Button1, 0))
+				v.Draw(s)
+				form, row := v.details, v.details.FocusedRow()
+				before := rectText(s, r)
+				if row == nil || strings.Contains(before, "Physical Operator") {
+					t.Fatal("fixture needs a retained focused row in a scrolled Form")
+				}
+				switch action {
+				case "key":
+					v.HandleKey(namedKey(tcell.KeyF12))
+				case "tab":
+					next := TabPlan
+					if tab == TabPlan {
+						next = TabTree
+					}
+					v.setActiveTab(next)
+				case "blur":
+					v.SetActive(false)
+					v.SetActive(true)
+				case "resize":
+					v.SetBounds(3, 2, 120, 12)
+				}
+				v.Draw(s)
+				if v.details != form || form.FocusedRow() != row || rectText(s, form.Bounds()) != before {
+					t.Fatal("retirement reset the retained operator Form, row or scroll")
+				}
+				r = form.Bounds()
+				v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Y, tcell.Button1, 0))
+				v.Draw(s)
+				if form.FocusedRow() != row || rectText(s, r) != before {
+					t.Fatal("retired held input changed the operator Form")
+				}
+				v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+				v.HandleMouse(tcell.NewEventMouse(r.Right()-1, r.Y, tcell.Button1, 0))
+				v.Draw(s)
+				if !strings.Contains(rectText(s, r), "Physical Operator") {
+					t.Fatal("physical release did not allow a fresh Form scrollbar press")
+				}
+				v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			})
+		}
+	}
+}
+
 func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 	for _, origin := range []string{"row", "scrollbar"} {
 		for _, action := range []string{"key", "tab", "blur"} {
@@ -432,6 +488,7 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 				if origin == "scrollbar" {
 					x = r.Right() - 1
 				}
+
 				v.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
 				switch action {
 				case "key":

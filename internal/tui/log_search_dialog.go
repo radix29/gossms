@@ -6,12 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
-	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/propsheet"
-	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -33,7 +29,7 @@ const (
 
 // LogSearchDialog edits one gosmo.LogSearch.
 type LogSearchDialog struct {
-	dialogs.ModalDialog
+	*propsheet.FormDialog
 	app *App
 
 	fText1 *widgets.InputField
@@ -44,33 +40,27 @@ type LogSearchDialog struct {
 	// onApply receives the search when Search or Clear is pressed. Cleared on
 	// close so a dismissed showing cannot deliver into the next panel.
 	onApply func(gosmo.LogSearch)
-
-	form           *propsheet.Form
-	buttonsFocused bool
-	btnFocus       int
-	gesture        core.Gesture[focusable]
-
-	status    string
-	statusErr bool
-	statusY   int
 }
 
 // NewLogSearchDialog builds the dialog.
 func NewLogSearchDialog(app *App) *LogSearchDialog {
 	d := &LogSearchDialog{app: app}
-	d.InitModal("Search Log", logSearchDialogW, logSearchDialogH)
 	d.fText1 = widgets.NewInputField("Contains:     ", logSearchFieldW, false)
 	d.fText2 = widgets.NewInputField("And contains: ", logSearchFieldW, false)
 	d.fFrom = widgets.NewInputField("From:         ", logSearchFieldW, false)
 	d.fTo = widgets.NewInputField("To:           ", logSearchFieldW, false)
-	d.form = propsheet.NewForm()
+	form := propsheet.NewForm()
 	for _, field := range d.inputFields() {
-		d.form.Add(propsheet.NewFieldRow(field))
+		form.Add(propsheet.NewFieldRow(field))
 	}
-	d.form.Add(
+	form.Add(
 		propsheet.Note("Both texts must appear in the same entry."),
 		propsheet.Note("Dates: YYYY-MM-DD or YYYY-MM-DD HH:MM:SS."),
 	)
+	d.FormDialog = propsheet.NewFormDialog("Search Log", logSearchDialogW, logSearchDialogH,
+		form, []string{"Search", "Clear", "Cancel"})
+	d.StatusLine = true
+	d.OnButton, d.OnCancel = d.pressButton, d.dismiss
 	return d
 }
 
@@ -82,126 +72,20 @@ func (d *LogSearchDialog) ShowLogSearch(current gosmo.LogSearch, onApply func(go
 	d.fText2.SetValue(current.Text2)
 	d.fFrom.SetValue(formatLogSearchTime(current.From))
 	d.fTo.SetValue(formatLogSearchTime(current.To))
-	d.status, d.statusErr = "", false
-	d.form.Reset()
-	d.gesture.Release()
-	d.buttonsFocused, d.btnFocus = false, 0
-	d.form.Focus(true)
+	d.Status, d.StatusError = "", false
 	d.Show()
-	d.layout()
 }
-
-func (d *LogSearchDialog) buttons() []string { return []string{"Search", "Clear", "Cancel"} }
 
 func (d *LogSearchDialog) inputFields() []*widgets.InputField {
 	return []*widgets.InputField{d.fText1, d.fText2, d.fFrom, d.fTo}
 }
 
-// Draw renders the dialog.
-func (d *LogSearchDialog) Draw(s tcell.Screen) {
-	if !d.Visible() {
-		return
-	}
-	d.DrawBase(s)
-	d.layout()
-
-	hint := theme.StyleDialogDim()
-	inner := d.InnerRect()
-
-	d.form.Draw(s)
-
-	st := hint
-	if d.statusErr {
-		st = theme.StyleDialogWarning()
-	}
-	core.DrawTextClipped(s, inner.X+1, d.statusY, inner.W-2, st, d.status)
-
-	d.DrawSeparator(s)
-	active := -1
-	if d.buttonsFocused {
-		active = d.btnFocus
-	}
-	d.DrawButtons(s, d.buttons(), active)
-	d.form.DrawOverlay(s)
-}
-
-func (d *LogSearchDialog) layout() {
-	inner := d.InnerRect()
-	d.statusY = d.ButtonRowY() - 3
-	d.form.SetBounds(inner.X+1, inner.Y+1, max(0, inner.W-2), max(0, d.statusY-inner.Y-1))
-}
-
-// HandleKey leaves row navigation to Form and wraps through the button row.
-func (d *LogSearchDialog) HandleKey(ev *tcell.EventKey) bool {
-	if !d.Visible() {
-		return false
-	}
-	if d.buttonsFocused {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(d.buttons()), nil,
-			func() { d.pressButton(d.btnFocus) }, d.dismiss, func(dir int) {
-				if dir > 0 {
-					d.form.FocusFirst()
-				} else {
-					d.form.FocusLast()
-				}
-				d.buttonsFocused, d.btnFocus = false, 0
-				d.form.Focus(true)
-			})
-	}
-	return dialogs.FieldRingKey(ev, d.form, func() { d.pressButton(0) }, d.dismiss, func(int) {
-		d.form.Focus(false)
-		d.buttonsFocused = true
-	})
-}
-
-// HandleMouse keeps form gestures away from the dialog's button row.
-func (d *LogSearchDialog) HandleMouse(ev *tcell.EventMouse) bool {
-	if !d.Visible() {
-		return false
-	}
-	d.TrackPress(ev)
-	if ev.Buttons() == tcell.ButtonNone {
-		d.gesture.Release()
-		d.form.HandleMouse(ev)
-		return true
-	}
-	if d.gesture.Route(ev, func(ev *tcell.EventMouse, owner focusable) {
-		if owner == d.form {
-			d.form.HandleMouse(ev)
-		}
-	}) {
-		return true
-	}
-	if d.ConsumeOutsideClick(ev) {
-		d.gesture.Arm(ev, nil)
-		return true
-	}
-	if i := d.ButtonClicked(ev, d.buttons()); i >= 0 {
-		d.form.Focus(false)
-		d.buttonsFocused, d.btnFocus = true, i
-		d.pressButton(i)
-		return true
-	}
-	x, y := ev.Position()
-	if !d.form.Bounds().Contains(x, y) {
-		d.gesture.Arm(ev, nil)
-		return true
-	}
-	d.gesture.Arm(ev, d.form)
-	if ev.Buttons() == tcell.Button1 {
-		d.buttonsFocused = false
-		d.form.Focus(true)
-	}
-	d.form.HandleMouse(ev)
-	return true
-}
-
 func (d *LogSearchDialog) pressButton(i int) {
-	switch d.buttons()[i] {
+	switch d.Buttons[i] {
 	case "Search":
 		search, err := d.parse()
 		if err != nil {
-			d.status, d.statusErr = err.Error(), true
+			d.Status, d.StatusError = err.Error(), true
 			return
 		}
 		d.deliver(search)
@@ -284,21 +168,4 @@ func formatLogSearchTime(t time.Time) string {
 		return ""
 	}
 	return t.Format(logSearchTimeLayouts[0])
-}
-
-// FocusClipboardTargetAt implements core.ClipboardFocuser: a right-click on a
-// search field focuses it.
-func (d *LogSearchDialog) FocusClipboardTargetAt(x, y int) bool {
-	if !d.form.FocusCopyableAt(x, y) {
-		return false
-	}
-	d.buttonsFocused = false
-	d.form.Focus(true)
-	return true
-}
-
-// FocusedClipboardTarget implements core.ClipboardHost — every field here is
-// text the user pastes into.
-func (d *LogSearchDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	return d.form.FocusedClipboardTarget()
 }

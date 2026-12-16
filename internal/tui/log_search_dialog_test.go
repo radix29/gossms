@@ -117,8 +117,8 @@ func TestLogSearchDialogRefusesABadDate(t *testing.T) {
 			if !d.Visible() {
 				t.Error("the dialog closed on a rejected search")
 			}
-			if !d.statusErr || !strings.Contains(d.status, c.want) {
-				t.Errorf("status = %q (err %v), want it to name %q", d.status, d.statusErr, c.want)
+			if !d.StatusError || !strings.Contains(d.Status, c.want) {
+				t.Errorf("status = %q (err %v), want it to name %q", d.Status, d.StatusError, c.want)
 			}
 		})
 	}
@@ -139,7 +139,7 @@ func TestLogSearchDialogFormNavigationAndResize(t *testing.T) {
 		if want != nil {
 			field := want.(interface{ Bounds() core.Rect })
 			y := field.Bounds().Y
-			if y < d.form.Bounds().Y || y >= d.statusY {
+			if !d.Form.Bounds().Contains(field.Bounds().X, y) {
 				t.Fatalf("focused field at row %d is not visible above the status", y)
 			}
 		}
@@ -175,7 +175,7 @@ func TestLogSearchDialogValidationAndButtonBoundary(t *testing.T) {
 	d.fFrom.SetValue("yesterday")
 	d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	d.Draw(s)
-	if calls != 0 || !d.Visible() || s.RowOf("From: expected") != d.statusY {
+	if calls != 0 || !d.Visible() || s.RowOf("From: expected") != d.Form.Bounds().Bottom() {
 		t.Fatalf("invalid Search did not retain a visible validation error:\n%s", s.Snapshot())
 	}
 	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
@@ -186,7 +186,7 @@ func TestLogSearchDialogValidationAndButtonBoundary(t *testing.T) {
 	}
 	d.ShowLogSearch(gosmo.LogSearch{Text1: "new search"}, nil)
 	d.Draw(s)
-	if d.FocusedClipboardTarget() != d.fText1 || d.statusErr || d.status != "" {
+	if d.FocusedClipboardTarget() != d.fText1 || d.StatusError || d.Status != "" {
 		t.Fatal("reopening did not reset the status and focus the first native field")
 	}
 }
@@ -205,7 +205,7 @@ func TestLogSearchDialogShrinkKeepsFocusedFieldVisible(t *testing.T) {
 	s.SetSize(40, 10)
 	d.Relayout()
 	d.Draw(s)
-	if d.FocusedClipboardTarget() != d.fTo || !d.form.Bounds().Contains(d.fTo.InputX(), d.fTo.Bounds().Y) {
+	if d.FocusedClipboardTarget() != d.fTo || !d.Form.Bounds().Contains(d.fTo.InputX(), d.fTo.Bounds().Y) {
 		t.Fatalf("shrinking hid the focused To field:\n%s", s.Snapshot())
 	}
 	d.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2030-01-02", tcell.ModNone))

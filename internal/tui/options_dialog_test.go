@@ -188,10 +188,10 @@ func TestOptionsApplyMaxFetchRows(t *testing.T) {
 
 // optionsFocusName names what has keyboard focus on the Options dialog.
 func optionsFocusName(d *OptionsDialog) string {
-	if d.buttonsFocused {
-		return fmt.Sprintf("button%d", d.btnFocus)
+	if i := d.FocusedButton(); i >= 0 {
+		return fmt.Sprintf("button%d", i)
 	}
-	row, ok := d.form.FocusedRow().(*propsheet.FieldRow)
+	row, ok := d.Form.FocusedRow().(*propsheet.FieldRow)
 	if !ok {
 		return "?"
 	}
@@ -258,7 +258,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	for _, k := range keys {
 		ok := d.HandleKey(tcell.NewEventKey(k.k, "", tcell.ModNone))
 		fmt.Fprintf(&b, " %s>%s(%v,%v)", k.n, optionsFocusName(d), ok, d.FocusedClipboardTarget() != nil)
-		if k == enter && !d.form.OverlayActive() {
+		if k == enter && !d.Form.OverlayActive() {
 			t.Fatalf("Enter on a dropdown left its list closed")
 		}
 	}

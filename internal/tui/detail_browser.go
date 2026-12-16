@@ -192,7 +192,7 @@ func (db *DetailBrowser) SetActive(v bool) {
 		v = v && p.app.focus == focusOnPanels
 	}
 	if !v && db.objectPane != nil && db.objectPane.summary != nil {
-		db.objectPane.summary.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+		db.objectPane.summary.CancelMouseDrag()
 	}
 	db.active = v
 	db.grid.Focus(v)
