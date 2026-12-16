@@ -85,6 +85,47 @@ func TestRightClickOnADialogFieldFocusesItAndOpensTheClipboardMenu(t *testing.T)
 	}
 }
 
+func TestConnectHiddenFormDoesNotInterceptSharedEditorClipboardMenu(t *testing.T) {
+	a, screen := newStatusTestApp(t, 120, 24)
+	a.setScreen(&reviewResizeScreen{screen})
+	d := withScreen(NewConnectDialog(a), a.screen)
+	d.Show()
+	installDialog(a, d)
+	a.modals.Register(d)
+	a.modals.Sync()
+	resize := func(height int) {
+		screen.SetSize(120, height)
+		a.handleEvent(tcell.NewEventResize(120, height))
+		a.modals.Sync()
+		d.Draw(screen)
+	}
+	resize(24)
+	if d.properties.Bounds().H <= 0 {
+		t.Fatal("fixture did not draw the connection properties form")
+	}
+	x, y := d.fServer.InputX()+1, d.fServer.Bounds().Y
+	resize(11)
+	if d.properties.Bounds().H != 0 || !d.fExtraProps.Bounds().Contains(x, y) {
+		t.Fatal("fixture did not place the shared editor over the hidden field")
+	}
+	rightPress(a, x, y)
+	if !a.contextMenu.OverlayActive() || !d.fExtraProps.Focused() ||
+		a.activeClipboardTarget() != clipboardTarget(d.fExtraProps) {
+		t.Fatal("hidden form intercepted the shared editor's clipboard menu")
+	}
+	if order, _ := menuState(a); !slices.Equal(order, []string{"Cut", "Copy", "Paste", "-", "Select All"}) {
+		t.Fatalf("shared editor clipboard menu = %v", order)
+	}
+	a.contextMenu.Hide()
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	a.lastButtons = tcell.ButtonNone
+	resize(24)
+	rightPress(a, d.fServer.InputX()+1, d.fServer.Bounds().Y)
+	if !a.contextMenu.OverlayActive() || a.activeClipboardTarget() != clipboardTarget(d.fServer) {
+		t.Fatal("restored form field did not open its clipboard menu")
+	}
+}
+
 // The preview keeps its own menu (Copy Connection String): the generic route
 // declines it, so the dialog's right-click handler still runs.
 func TestConnectPreviewKeepsItsOwnRightClickMenu(t *testing.T) {

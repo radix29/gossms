@@ -390,7 +390,8 @@ func (v *PlanView) Focused() bool     { return v.active }
 
 func (v *PlanView) syncFocus() {
 	v.xml.Focus(v.active && v.activeTab == TabXML)
-	v.details.Focus(v.active && v.detailsFocused)
+	r := v.details.Bounds()
+	v.details.Focus(v.active && v.detailsFocused && r.W > 0 && r.H > 0)
 }
 
 // setActiveTab switches tabs, if t differs from the current one.

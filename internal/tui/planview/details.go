@@ -98,9 +98,6 @@ func (v *PlanView) layoutDetails() {
 		r = v.graphPropsRect
 	}
 	v.details.SetBounds(r.X, r.Y, r.W, r.H)
-	if r.W <= 0 || r.H <= 0 {
-		v.detailsFocused = false
-	}
 	v.syncFocus()
 }
 

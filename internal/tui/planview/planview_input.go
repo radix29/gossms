@@ -45,11 +45,20 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 	if v.plan == nil {
 		return false
 	}
+	if v.activeTab == TabTree && v.detailsFocused {
+		if core.EvRune(ev) == 'o' {
+			v.cycleBottomMode()
+			return true
+		}
+		if v.summaryVisible() && v.trySummarySort(ev) {
+			return true
+		}
+	}
 	if v.activeTab == TabPlan && v.graphSt.detailOpen && v.graphSplit.HandleKey(ev) {
 		v.layoutGraphTab()
 		return true
 	}
-	if v.detailsFocused {
+	if v.detailsFocused && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
 		if v.details.HandleKey(ev) {
 			return true
 		}

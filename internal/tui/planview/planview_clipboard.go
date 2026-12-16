@@ -5,7 +5,7 @@ package planview
 // internal/tui/clipboard.go's clipboardTarget interface); PlanPanel and
 // LivePlanPanel name it as their core.ClipboardHost target. The XML tab forwards to its editor's selection; the Plan and Tree
 // tabs report the selected operator's details (details.go's formatDetailsText).
-// A focused Form row copies its full value. The summary grid's popup takes
+// A visible focused Form row copies its full value. The summary grid's popup takes
 // precedence: DataGrid is
 // then a clipboard target backed by the popup's read-only editor, so Ctrl+C
 // copies its selected text. Its HasSelection is false when the popup is closed,
@@ -15,7 +15,7 @@ func (v *PlanView) HasSelection() bool {
 	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
 		return true
 	}
-	if v.detailsFocused {
+	if v.detailsFocused && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
 		text, ok := v.details.CopyText()
 		return ok && text != ""
 	}
@@ -31,7 +31,7 @@ func (v *PlanView) SelectedText() string {
 	if v.summaryVisible() && v.summarySt.grid.HasSelection() {
 		return v.summarySt.grid.SelectedText()
 	}
-	if v.detailsFocused {
+	if v.detailsFocused && v.details.Bounds().W > 0 && v.details.Bounds().H > 0 {
 		text, _ := v.details.CopyText()
 		return text
 	}

@@ -163,7 +163,6 @@ func (v *PlanView) layoutTree() {
 		v.treeHeaderRect, v.treePaneRect, v.detailsPaneRect = core.Rect{}, core.Rect{}, core.Rect{}
 		v.detailsHeaderRect, v.detailsContentRect = core.Rect{}, core.Rect{}
 		v.bottomHeaderRect, v.bottomRect = core.Rect{}, core.Rect{}
-		v.bottomFocused = false
 		if v.summarySt.grid.OverlayActive() {
 			v.summarySt.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
 		}
