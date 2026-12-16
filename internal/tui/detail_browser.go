@@ -197,6 +197,9 @@ func (db *DetailBrowser) SetActive(v bool) {
 	if p := db.objectPane; p != nil && p.app != nil && p.app.panels != nil && p.app.panels.ActivePanel() == db {
 		v = v && p.app.focus == focusOnPanels
 	}
+	if !v && db.objectPane != nil && db.objectPane.summary != nil {
+		db.objectPane.summary.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	}
 	db.active = v
 	db.grid.Focus(v)
 	if db.objectPane != nil {
@@ -719,6 +722,9 @@ func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
 	}
 	if db.objectPane != nil {
 		p := db.objectPane
+		if p.summaryVisible() && !db.OverlayActive() {
+			p.summary.DrawOverlay(s)
+		}
 		if p.tabs != nil {
 			p.tabs.DrawOverlay(s)
 		} else if body := db.bodyRect(); body.W <= 0 || body.H <= 0 {
@@ -892,6 +898,9 @@ func (db *DetailBrowser) FocusedClipboardTarget() core.ClipboardTarget {
 	}
 	if p := db.objectPane; p != nil && p.definition != nil && p.definition.Focused() {
 		return p.definition
+	}
+	if p := db.objectPane; p != nil && p.summaryFocused {
+		return nil
 	}
 	if db.grid.HasSelection() {
 		return db.grid
