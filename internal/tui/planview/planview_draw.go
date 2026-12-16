@@ -62,19 +62,6 @@ func (v *PlanView) Draw(s tcell.Screen) {
 	default: // TabPlan
 		v.drawGraphTab(s)
 	}
-	if v.active && !v.OverlayActive() && (v.focus == focusCommands || v.focus == focusFindTools) {
-		row := tools
-		if v.focus == focusFindTools {
-			row = v.findTools()
-		}
-		r := row.More.Rect
-		if v.toolIndex >= 0 && v.toolIndex < len(row.Cells) && row.Cells[v.toolIndex].Rect.W > 0 {
-			r = row.Cells[v.toolIndex].Rect
-		}
-		if r.W > 0 {
-			s.ShowCursor(r.X, r.Y)
-		}
-	}
 }
 
 // DrawOverlay renders Form tooltips and the summary grid's
@@ -131,7 +118,6 @@ func (v *PlanView) tabBar() *controls.TabBar {
 	}
 	if v.active && v.focus == focusTabs {
 		b.Right = "Left/Right: view"
-		b.BarStyle = theme.StyleTitleActive()
 	}
 	b.SetBounds(v.tabRect.X, v.tabRect.Y, v.tabRect.W)
 	return b

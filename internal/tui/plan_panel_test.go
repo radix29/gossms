@@ -10,6 +10,44 @@ import (
 	"github.com/radix29/tuikit/core"
 )
 
+func TestPlanRightReleaseWhileAnotherPanelOwnsInput(t *testing.T) {
+	a, _ := newStatusTestApp(t, 150, 40)
+	first := NewPlanPanel(a, "First", loadTestPlan(t))
+	second := NewPlanPanel(a, "Second", loadTestPlan(t))
+	firstIndex := a.panels.AddPanel(first)
+	a.panels.AddPanel(second)
+	a.jumpToPanel(firstIndex)
+	a.focusPanels()
+	a.layoutAll()
+	key := func(k tcell.Key, mods tcell.ModMask) {
+		a.handleEvent(tcell.NewEventKey(k, "", mods))
+		a.modals.Sync()
+	}
+	r := first.planView.Bounds()
+	mouse := func(button tcell.ButtonMask) {
+		a.handleEvent(tcell.NewEventMouse(r.X+2, r.Y+5, button, 0))
+		a.modals.Sync()
+	}
+	mouse(tcell.Button2)
+	if !a.contextMenu.OverlayActive() {
+		t.Fatal("fixture did not open the first plan's host menu")
+	}
+	key(tcell.KeyEscape, 0)
+	key(tcell.KeyRight, tcell.ModCtrl|tcell.ModShift)
+	if a.panels.ActivePanel() != second || first.planView.Focused() {
+		t.Fatal("panel shortcut did not hide the first PlanView")
+	}
+	mouse(tcell.ButtonNone)
+	key(tcell.KeyLeft, tcell.ModCtrl|tcell.ModShift)
+	if a.panels.ActivePanel() != first || !first.planView.Focused() {
+		t.Fatal("panel shortcut did not reactivate the first PlanView")
+	}
+	mouse(tcell.Button2)
+	if !a.contextMenu.OverlayActive() {
+		t.Fatal("first fresh right press was ignored after release in another panel")
+	}
+}
+
 func TestPlanHostsRejectDeferredPasteAfterFindChanges(t *testing.T) {
 	for _, host := range []string{"plan", "query", "live"} {
 		for _, transition := range []string{"surface", "reopen", "replacement"} {

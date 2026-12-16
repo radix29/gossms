@@ -8,6 +8,7 @@ import (
 
 func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 	v.releaseHeldMouse()
+	v.details.DismissPreview()
 	if v.menu.OverlayActive() {
 		return v.menu.HandleKey(ev)
 	}
@@ -26,9 +27,9 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 	}
 	switch v.focus {
 	case focusCommands:
-		return v.handleToolKey(v.commandTools(), v.commandRect, ev)
+		return v.commandTools().HandleKey(ev)
 	case focusFindTools:
-		return v.handleToolKey(v.findTools(), v.findToolsRect, ev)
+		return v.findTools().HandleKey(ev)
 	case focusTabs:
 		if ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone {
 			v.setFocus(focusSurface)
@@ -115,10 +116,16 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 }
 
 func (v *PlanView) setFocus(f planFocus) {
-	if v.focus != f && (f == focusCommands || f == focusFindTools) {
-		v.toolIndex = 0
-	}
+	changed := v.focus != f
 	v.focus = f
+	if changed {
+		switch f {
+		case focusCommands:
+			v.commandTools().FocusFirst()
+		case focusFindTools:
+			v.findTools().FocusFirst()
+		}
+	}
 	if f == focusDetails {
 		v.propertiesShown = true
 	}
@@ -131,7 +138,7 @@ func (v *PlanView) stepFocus(back bool) bool {
 		stops = append(stops, focusTabs)
 	}
 	tools := v.commandTools()
-	if len(toolPositions(tools)) > 0 {
+	if tools.HasVisibleCells() {
 		stops = append(stops, focusCommands)
 	}
 	if v.stmtRect.H > 0 {
@@ -143,7 +150,7 @@ func (v *PlanView) stepFocus(back bool) bool {
 	if v.findRect.H > 0 && v.findRect.W >= 10 {
 		stops = append(stops, focusFind)
 	}
-	if len(toolPositions(v.findTools())) > 0 {
+	if v.findTools().HasVisibleCells() {
 		stops = append(stops, focusFindTools)
 	}
 	if v.contentRect.W > 0 && v.contentRect.H > 0 {
@@ -169,8 +176,7 @@ func (v *PlanView) stepFocus(back bool) bool {
 			if v.focus == focusFindTools {
 				row = v.findTools()
 			}
-			positions := toolPositions(row)
-			v.toolIndex = positions[len(positions)-1]
+			row.FocusLast()
 		}
 		if v.focus == focusDetails {
 			if back {
@@ -242,7 +248,6 @@ func (v *PlanView) releaseSummaryMouse() {
 }
 
 func (v *PlanView) retireInput() {
-	v.mouseDragging = false
 	v.releaseHeldMouse()
 	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0)
 	v.xml.HandleMouse(release)
@@ -265,7 +270,6 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			v.releaseHeldMouse()
 		}
 		v.drag.Release()
-		v.mouseDragging = false
 		v.treeSplit.HandleMouse(ev)
 		v.treeSt.vp.Release()
 		v.graphSt.vp.Release()
@@ -319,14 +323,12 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			v.drag.Arm(ev, pzChrome)
 			v.setFocus(focusCommands)
 			tools := v.commandTools()
-			v.toolIndex = tools.CellAt(mx, my)
 			tools.Press(v.commandRect, mx, my, &v.menu, v.commandRect)
 			return true
 		case v.findToolsRect.Contains(mx, my):
 			v.drag.Arm(ev, pzChrome)
 			v.setFocus(focusFindTools)
 			tools := v.findTools()
-			v.toolIndex = tools.CellAt(mx, my)
 			tools.Press(v.findToolsRect, mx, my, &v.menu, v.findToolsRect)
 			return true
 		case v.findRect.Contains(mx, my) && v.findRect.W >= 10:
@@ -350,14 +352,12 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 	}
 	if ev.Buttons() == tcell.Button2 && v.contextMenuAt(mx, my) {
-		if !v.mouseDragging {
-			v.mouseDragging = true
-			if v.details.Bounds().Contains(mx, my) {
-				v.setFocus(focusDetails)
-				v.details.FocusCopyableAt(mx, my)
-			}
-			v.openOperatorMenu(mx, my)
+		v.drag.ArmButton(ev, pzChrome, tcell.Button2)
+		if v.details.Bounds().Contains(mx, my) {
+			v.setFocus(focusDetails)
+			v.details.FocusCopyableAt(mx, my)
 		}
+		v.openOperatorMenu(mx, my)
 		return true
 	}
 	if v.searchEligibleTab() && ev.Buttons() == tcell.Button1 {

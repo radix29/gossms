@@ -110,9 +110,11 @@ which owns them; the entries here say how goSSMS applies them.
   At narrow widths, entering Properties focus reveals that side; keep its Tab
   stop even when the Form's current bounds are zero.
   Visible tabs/toolbars expose commands without an Actions aggregation or legacy
-  letter/digit aliases. Native ToolRow owns button geometry, gates and overflow;
-  the composition's keyboard cursor follows those placed cells. Native Find
-  input owns its editable clipboard target; adjacent Previous/Next buttons are
+  letter/digit aliases. Persistent native ToolRows own button geometry, gates,
+  overflow, keyboard focus, cursor and activation. The host supplies actions
+  and the shared popup, not another cell index. If shrinking removes the command row and
+  content, restore focus to the remaining view strip. Native Find input owns its
+  editable clipboard target; adjacent Previous/Next buttons are
   disabled without matches. The existing Save/Compare context menu also copies
   the selected operator, independent of the right-click location, and the focused
   property value when a visible Form row is eligible.
@@ -123,6 +125,9 @@ which owns them; the entries here say how goSSMS applies them.
   than a pinned column with synthetic overflow. Selected graph cards retain an
   explicit live-state label. Source replacement/hide/resize retires original
   held input and overlays; ordinary live polls do not dismiss inspected popups.
+  Form.DismissPreview clears passive hover on external keys without synthetic
+  mouse releases. Native TabGroup/PanelManager retain right-press ownership
+  across page/panel changes so physical release restores the original child.
   Full-operator copy, source XML saving and host capabilities stay application
   policy. F1 owns the keyboard reference.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
