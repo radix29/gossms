@@ -467,7 +467,6 @@ func (d *ConnectDialog) resetForm() {
 	d.applyAuthFields()
 	d.btnFocus = connectBtnConnect
 	d.focusWidget(d.fServer)
-	d.refreshConnStrPreview()
 }
 
 // Show opens the dialog: re-decides the pane mode against the terminal size
@@ -494,7 +493,6 @@ func (d *ConnectDialog) Show() {
 	} else {
 		d.syncHistorySelection()
 	}
-	d.rebuildFocusable()
 	d.setFocus(0)
 }
 
