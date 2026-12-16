@@ -49,19 +49,14 @@ func pageJobHistory(d *PropDialog, sc *db.ServerConn, jobName *string) propPage 
 			outcomeStatic := propsheet.Static("Outcome", "")
 			durationStatic := propsheet.Static("Duration", "")
 			messageStatic := propsheet.Static("Message", "")
+			detail := propsheet.NewStaticBlock(dateStatic, outcomeStatic, durationStatic, messageStatic)
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(runs) {
-					dateStatic.SetValue("")
-					outcomeStatic.SetValue("")
-					durationStatic.SetValue("")
-					messageStatic.SetValue("")
+					detail.Set()
 					return
 				}
 				r := runs[row]
-				dateStatic.SetValue(r.date)
-				outcomeStatic.SetValue(r.outcome)
-				durationStatic.SetValue(r.duration)
-				messageStatic.SetValue(r.message)
+				detail.Set(r.date, r.outcome, r.duration, r.message)
 			}
 			grid.OnSelectRow = syncFromSelection
 			if len(runs) > 0 {

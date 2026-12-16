@@ -155,19 +155,19 @@ func pageStatisticColumns(sc *db.ServerConn, dbName, schema, table, name string)
 			nullableStatic := propsheet.Static("Nullable", "")
 			computedStatic := propsheet.Static("Computed", "")
 			collationStatic := propsheet.Static("Collation", "")
+			detail := propsheet.NewStaticBlock(nameStatic, dataTypeStatic, nullableStatic, computedStatic, collationStatic)
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(statCols) {
+					detail.Set()
 					return
 				}
-				nameStatic.SetValue(statCols[row])
 				c, ok := colByName[statCols[row]]
 				if !ok {
+					detail.Set(statCols[row])
 					return
 				}
-				dataTypeStatic.SetValue(c.TypeString())
-				nullableStatic.SetValue(boolStr(c.IsNullable))
-				computedStatic.SetValue(boolStr(c.IsComputed))
-				collationStatic.SetValue(orDefault(c.Collation, "n/a"))
+				detail.Set(statCols[row], c.TypeString(), boolStr(c.IsNullable),
+					boolStr(c.IsComputed), orDefault(c.Collation, "n/a"))
 			}
 			grid.OnSelectRow = syncFromSelection
 			if len(statCols) > 0 {
@@ -351,16 +351,15 @@ func pageStatisticHistogram(sc *db.ServerConn, dbName, schema, table, name strin
 			rangeStatic := propsheet.Static("Range rows", "")
 			distinctStatic := propsheet.Static("Distinct range rows", "")
 			avgStatic := propsheet.Static("Average range rows", "")
+			detail := propsheet.NewStaticBlock(rangeHiStatic, eqStatic, rangeStatic, distinctStatic, avgStatic)
 			syncFromSelection := func(row int) {
 				if row < 0 || row >= len(steps) {
+					detail.Set()
 					return
 				}
 				s := steps[row]
-				rangeHiStatic.SetValue(s.RangeHighKey)
-				eqStatic.SetValue(fmt.Sprintf("%.0f", s.EqRows))
-				rangeStatic.SetValue(fmt.Sprintf("%.0f", s.RangeRows))
-				distinctStatic.SetValue(strconv.FormatInt(s.DistinctRangeRows, 10))
-				avgStatic.SetValue(fmt.Sprintf("%.4f", s.AvgRangeRows))
+				detail.Set(s.RangeHighKey, fmt.Sprintf("%.0f", s.EqRows), fmt.Sprintf("%.0f", s.RangeRows),
+					strconv.FormatInt(s.DistinctRangeRows, 10), fmt.Sprintf("%.4f", s.AvgRangeRows))
 			}
 			grid.OnSelectRow = syncFromSelection
 			if len(steps) > 0 {
