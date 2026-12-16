@@ -463,7 +463,6 @@ func (d *ConnectDialog) resetForm() {
 	d.cbTrust.SetChecked(false)
 	d.ddAuth.SetSelected(0)
 	d.setEncryptMode(config.EncryptMandatory)
-	d.tabs.SetActiveIndex(connectTabProperties)
 	d.applyAuthFields()
 	d.btnFocus = connectBtnConnect
 	d.focusWidget(d.fServer)
