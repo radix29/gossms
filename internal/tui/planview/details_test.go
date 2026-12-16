@@ -334,7 +334,7 @@ func TestCanonicalPropertiesFullCopyIncludesVisibleAndRawValues(t *testing.T) {
 func TestCanonicalPropertiesIncludeRootStatementFacts(t *testing.T) {
 	v := newTreeTabView(t)
 	text := v.SelectedText()
-	for _, label := range []string{"Node ID", "Statement"} {
+	for _, label := range []string{"Node ID", "Stmt"} {
 		if !strings.Contains(text, label) {
 			t.Errorf("root properties omitted %q\n%s", label, text)
 		}
@@ -366,14 +366,14 @@ func TestCanonicalPropertiesExactAliasesAndRepeatedUnknownAttributes(t *testing.
 	}
 	for label, want := range map[string]string{
 		"Node ID": "42", "Physical Operator": "Index Seek", "Estimated Rows": "2810.43",
-		"XML EstimateRows": "nested literal", "XML Unknown": "same",
-		"XML Unknown #2": "same", "XML Unknown #3": "different",
+		"EstimateRows": "nested literal", "Unknown": "same",
+		"Unknown #2": "same", "Unknown #3": "different",
 	} {
 		if counts[label] != 1 || values[label] != want {
 			t.Errorf("%s count=%d value=%q, want one exact %q", label, counts[label], values[label], want)
 		}
 	}
-	if counts[additionalAttributes] != 1 || counts["XML PhysicalOp"] != 0 {
+	if counts[additionalAttributes] != 1 || counts["PhysicalOp"] != 0 {
 		t.Fatal("canonical Form duplicated direct alias or Additional XML attributes section")
 	}
 	text := v.SelectedText()
