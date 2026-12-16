@@ -218,7 +218,18 @@ func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
 				t.Fatalf("workspace frame/focus missing at (%d,%d), bounds %v", p.x, p.y, r)
 			}
 		}
+		if r.W > 10 && r.H > 3 && a.panels.ActivePanel() != nil {
+			titleStyle := theme.StyleTitleInactive()
+			if focused {
+				titleStyle = theme.StyleTitleActive()
+			}
+			if s.StyleAt(r.X+2, r.Y) != titleStyle ||
+				s.StyleAt(r.X+2, r.Y+1) != titleStyle {
+				t.Fatal("selected workspace tab and panel header must share the real focus style")
+			}
+		}
 	}
+	check(false)
 	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
 		theme.SetPalette(palette)
 		for _, size := range []core.Rect{{W: 100, H: 30}, {W: 60, H: 18}, {W: 20, H: 5}} {

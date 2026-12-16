@@ -414,7 +414,7 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 						for i, segments := range bar.Segments() {
 							_, got, _ := c.Get(segments[0].X, wantTabY)
 							for _, am := range monitors {
-								want := am.tabBar().BarStyle
+								want := am.tabBar().BarView().BarStyle
 								if i == bar.Active {
 									want = theme.StyleTitleActive()
 								}
@@ -455,6 +455,56 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 							if grid.Bounds().Y <= body.Y+2 || grid.Bounds().Bottom() != body.Bottom() {
 								t.Fatal("metadata table overlaps the tab chrome or loses the bottom row")
 							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPrincipalDetailsHeaderAndTabsSharePanelFocus(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for name, create := range map[string]func(*testing.T) (*App, *DetailBrowser){
+		"user": newUserDetailsReviewBrowser, "login": newLoginDetailsBrowser,
+		"database role": newRoleDetailsBrowser, "server role": newServerRoleDetailsBrowser,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, browser := create(t)
+			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+				theme.SetPalette(palette)
+				for _, focused := range []bool{false, true, false} {
+					browser.SetActive(focused)
+					for _, width := range []int{110, 25} {
+						browser.SetBounds(3, 2, width, 28)
+						screen := core.NewBuffer(width+6, 32)
+						browser.DrawContent(screen)
+						group := browser.principalPane.group
+						if group.Grid(0).Data().Rows.Len() == 0 {
+							t.Fatal("principal focus fixture has no catalog data")
+						}
+						want := theme.StyleTitleInactive()
+						if focused {
+							want = theme.StyleTitleActive()
+						}
+						_, headerStyle, _ := screen.Get(4, 2)
+						if headerStyle != want {
+							t.Fatal("principal header does not follow panel focus")
+						}
+						bar := group.BarView()
+						drawn := 0
+						for i, segments := range bar.Segments() {
+							if i == bar.Active {
+								drawn++
+								_, style, _ := screen.Get(segments[0].X, bar.Bounds().Y)
+								if style != want {
+									t.Fatalf("width=%d focused=%v: principal tab differs from its header", width, focused)
+								}
+							}
+						}
+						if drawn != 1 {
+							t.Fatal("principal selected tab was not rendered")
 						}
 					}
 				}

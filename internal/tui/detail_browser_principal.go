@@ -7,7 +7,6 @@ import (
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/theme"
 )
 
 type principalDetailLoader func(context.Context, *dbconn.ServerConn, *explorerNode) *detailResult
@@ -282,9 +281,7 @@ func (db *DetailBrowser) preparePrincipalPane(app *App, node *explorerNode) bool
 func (db *DetailBrowser) syncPrincipalPane() {
 	p := db.principalPane
 	g := p.group
-	g.BarStyle = theme.StyleChartSectionText()
 	g.Header.Left = db.title
-	g.Header.Active = db.active
 	g.Header.ActionDisabled = db.OnRefresh == nil
 	g.Header.OnAction = db.OnRefresh
 	g.SetBounds(db.rect.X, db.rect.Y, db.rect.W, db.rect.H)

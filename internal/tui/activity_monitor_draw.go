@@ -57,7 +57,6 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 	b.Navigation = controls.TabNavigation{Cycling: true, ConsumeBoundary: true}
 	b.Layout = controls.TabGroupLayout{HeaderRows: 2, KeepHeader: true}
 	b.ActiveSummary = false
-	b.BarStyle = theme.StyleChartSectionText()
 	b.Tools, b.ToolsPrefix, b.Menu = &am.tools, am.toolPrefix, am.app.contextMenu
 	b.ToolsText, b.ReserveToolsText = "", false
 	if am.tab.canvasTab() {
@@ -72,7 +71,7 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 		h.SampleTime = "Refreshing" + widgets.SpinnerDots3.Frame(time.Since(am.loadingAt))
 	}
 	b.Header = dashboard.MonitorHeader(h)
-	b.Header.Title, b.Header.Active = true, am.active
+	b.Header.Title = true
 	if refresh {
 		b.Header.ActionLabel = refreshButtonLabel
 		b.Header.ActionDisabled = am.refreshTools.Cells[0].Disabled

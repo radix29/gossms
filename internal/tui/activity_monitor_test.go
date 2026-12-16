@@ -68,12 +68,16 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 			for _, tab := range am.visibleTabs() {
 				am.setTab(tab)
 				for _, width := range []int{12, 130} {
-					am.SetBounds(3, 2, width, 30)
+					panels := layout.NewPanelManager()
+					panels.SetFramed(true)
+					panels.AddPanel(am)
+					panels.SetBounds(2, 1, width+2, 32)
 					var heading, secondRow string
 					for _, active := range []bool{false, true, false} {
+						panels.Focus(active)
 						am.SetActive(active)
 						c := core.NewBuffer(width+6, 34)
-						am.Draw(c)
+						panels.Draw(c)
 						want := core.NewBuffer(width+6, 34)
 						layout.DrawTitleBar(want, am.rect, "", active, "")
 						for x := am.rect.X; x < am.rect.Right(); x++ {
@@ -85,6 +89,24 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 							if gotStyle != wantStyle {
 								t.Fatalf("%s width %d active %v: title style at %d = %v, want %v",
 									amTabLabels[tab], width, active, x, gotStyle, wantStyle)
+							}
+						}
+						bar := am.group.BarView()
+						for i, segments := range bar.Segments() {
+							if i == bar.Active {
+								_, got, _ := c.Get(segments[0].X, bar.Bounds().Y)
+								_, titleStyle, _ := want.Get(am.rect.X+1, am.rect.Y)
+								if got != titleStyle {
+									t.Fatalf("%s width %d active %v: selected monitor tab differs from its title",
+										amTabLabels[tab], width, active)
+								}
+							}
+							if width == 130 {
+								_, tabStyle, _ := c.Get(4, 1)
+								_, titleStyle, _ := want.Get(am.rect.X+1, am.rect.Y)
+								if tabStyle != titleStyle {
+									t.Fatal("outer monitor tab differs from its panel header")
+								}
 							}
 						}
 						if heading == "" {
