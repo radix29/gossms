@@ -193,6 +193,24 @@ with a goSSMS-specific mouse workaround. Original and repeated evidence is
 preserved in the externally archived resolution pass03 report.
 B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
+## Panel routers: a release taken by a grid overlay strands the panel gesture
+
+`LogViewer`, `XEventViewer`, `QueryStorePanel`, `ReplicationMonitorPanel`
+and `PlanComparePanel` hand every event to an open grid overlay *before*
+their `ButtonNone` branch, so the release that ends a press armed on the
+grid never reaches `dragZone.Release()`. If the overlay opened while
+Button1 was held (`DataGrid.ShowValue`, or a cell menu opened by key
+mid-press), the gesture stays held after the overlay closes and the next
+press anywhere in the panel — splitter bar, filter field, toolbar — is
+routed to the grid instead (one click swallowed; the next release heals
+it). Reproduced with a throwaway probe on `LogViewer` (press grid row,
+`grid.ShowValue()`, release, Escape, press the splitter bar: the bar does
+not move). `QueryPanel`, `AGDashboard` and `DetailBrowser` handle the
+release first and are not affected. Fix: release `dragZone` (and forward
+the release to the splitters/fields) before the overlay early-return, as
+those three do — or structurally, by the shared panel router proposed in
+the tuikit extraction review.
+
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
 `TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and
