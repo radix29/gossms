@@ -48,6 +48,61 @@ func TestPlanRightReleaseWhileAnotherPanelOwnsInput(t *testing.T) {
 	}
 }
 
+func TestPlanXMLContextMenuTargetsActualEditor(t *testing.T) {
+	for _, host := range []string{"plan", "query", "live"} {
+		t.Run(host, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 140, 35)
+			var view *planview.PlanView
+			switch host {
+			case "plan":
+				view = addPlanPanel(t, a, "Plan", testPlanXML).planView
+			case "query":
+				p := NewQueryPanel(a, "Query")
+				t.Cleanup(p.Close)
+				a.jumpToPanel(a.panels.AddPanel(p))
+				p.setEstimatedPlan(testPlanResult(), false)
+				p.setResultsFocused(true)
+				view = p.planView
+			case "live":
+				p := newLivePlanPanel(a, nil, 1)
+				p.planView.SetPlan(loadTestPlan(t))
+				a.jumpToPanel(a.panels.AddPanel(p))
+				view = p.planView
+			}
+			a.focusPanels()
+			a.layoutAll()
+			clickPlanViewTab(t, view, "XML", func(ev *tcell.EventMouse) bool {
+				a.handleMouse(ev)
+				return true
+			})
+			target := a.activeClipboardTarget()
+			if target == nil || target == view || target.HasSelection() {
+				t.Fatal("fixture did not enter the actual unselected XML editor")
+			}
+			if query, ok := a.panels.ActivePanel().(*QueryPanel); ok {
+				query.setResultsFocused(false)
+			}
+			r := view.Bounds()
+			a.handleMouse(tcell.NewEventMouse(r.X+8, r.Y+2, tcell.Button2, 0))
+			a.modals.Sync()
+			a.handleMouse(tcell.NewEventMouse(r.X+8, r.Y+2, tcell.ButtonNone, 0))
+			if !a.contextMenu.OverlayActive() || a.clipboardMenuTarget != target {
+				t.Fatal("the XML menu did not bind the actual editor")
+			}
+			activated := false
+			for _, item := range a.contextMenu.Items() {
+				if item.Label == "Select All" {
+					item.Action()
+					activated = true
+				}
+			}
+			if !activated || !strings.Contains(target.SelectedText(), "ShowPlanXML") {
+				t.Fatal("Select All from the XML menu did not select the actual source")
+			}
+		})
+	}
+}
+
 func TestPlanHostsRejectDeferredPasteAfterFindChanges(t *testing.T) {
 	for _, host := range []string{"plan", "query", "live"} {
 		for _, transition := range []string{"surface", "reopen", "replacement"} {
@@ -73,6 +128,10 @@ func TestPlanHostsRejectDeferredPasteAfterFindChanges(t *testing.T) {
 				}
 				a.focusPanels()
 				a.layoutAll()
+				clickPlanViewTab(t, view, "Plan", func(ev *tcell.EventMouse) bool {
+					a.handleMouse(ev)
+					return true
+				})
 				find := func(open bool) {
 					t.Helper()
 					a.draw()
@@ -126,6 +185,7 @@ func TestPlanHostsRejectDeferredPasteAfterFindChanges(t *testing.T) {
 	}
 }
 
+// clickPlanViewTab selects the native strip and enters its content stop.
 func clickPlanViewTab(t *testing.T, view *planview.PlanView, label string, mouse func(*tcell.EventMouse) bool) {
 	t.Helper()
 	r := view.Bounds()
@@ -139,6 +199,7 @@ func clickPlanViewTab(t *testing.T, view *planview.PlanView, label string, mouse
 	x := core.DisplayWidth(line[:at])
 	mouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
 	mouse(tcell.NewEventMouse(x, r.Y, tcell.ButtonNone, 0))
+	view.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 }
 
 func TestOpenSourcePlanTransfersOnlyStatementAndOperator(t *testing.T) {
@@ -199,14 +260,16 @@ func TestNewPlanPanelTitle(t *testing.T) {
 
 // TestPlanPanelDelegatesToWrappedPlanView checks SetActive and SetBounds
 // forward to the wrapped PlanView without panicking, and that the clipboard
-// goes to it: the panel names it as its core.ClipboardHost target.
+// goes to its actual focused child.
 func TestPlanPanelDelegatesToWrappedPlanView(t *testing.T) {
-	pp := NewPlanPanel(newTestApp(), "Execution Plan — Query 1", loadTestPlan(t))
+	a := newTestApp()
+	a.focus = focusOnPanels
+	pp := NewPlanPanel(a, "Execution Plan — Query 1", loadTestPlan(t))
 	pp.SetBounds(0, 0, 80, 24)
 	pp.SetActive(true)
-
-	if got := pp.FocusedClipboardTarget(); got != clipboardTarget(pp.planView) {
-		t.Errorf("FocusedClipboardTarget() = %T, want the wrapped PlanView", got)
+	pp.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	if got := pp.FocusedClipboardTarget(); got == nil || got != pp.planView.FocusedClipboardTarget() || !got.CanCopy() {
+		t.Errorf("FocusedClipboardTarget() = %T, want the copyable operator child", got)
 	}
 }
 

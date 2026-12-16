@@ -87,22 +87,22 @@ func TestSetLiveKeepsTheViewAcrossPolls(t *testing.T) {
 	if h := v.graphSt.layout.tiles[0].rect.H; h != graphLiveTileH {
 		t.Errorf("live tile height = %d, want %d", h, graphLiveTileH)
 	}
-	if v.contentRect.Y <= v.liveRect.Y {
-		t.Errorf("content starts at row %d, want below progress and metrics rows (%d)", v.contentRect.Y, v.liveRect.Y)
+	if v.tabs.Rects().Content.Y <= v.liveRect.Y {
+		t.Errorf("content starts at row %d, want below progress and metrics rows (%d)", v.tabs.Rects().Content.Y, v.liveRect.Y)
 	}
 
 	v.setActiveTab(TabTree)
 	v.moveTreeSelection(2)
 	sel := v.selectedID
 	v.SetLive(p, liveCountersFor(p))
-	if v.activeTab != TabTree || v.selectedID != sel {
-		t.Errorf("a counters update moved the view: tab %v selection %d, want Tree / %d", v.activeTab, v.selectedID, sel)
+	if v.activeTab() != TabTree || v.selectedID != sel {
+		t.Errorf("a counters update moved the view: tab %v selection %d, want Tree / %d", v.activeTab(), v.selectedID, sel)
 	}
 
 	next := loadTestPlan(t)
 	v.SetLive(next, nil)
-	if v.activeTab != TabTree {
-		t.Errorf("a new statement's plan switched tab to %v, want Tree kept", v.activeTab)
+	if v.activeTab() != TabTree {
+		t.Errorf("a new statement's plan switched tab to %v, want Tree kept", v.activeTab())
 	}
 	if v.Plan() != next || v.selectedID != next.Statements[0].Root.ID {
 		t.Errorf("new plan: selection %d, want the new root %d", v.selectedID, next.Statements[0].Root.ID)
@@ -115,8 +115,8 @@ func TestSetLiveKeepsTheViewAcrossPolls(t *testing.T) {
 	if h := v.graphSt.layout.tiles[0].rect.H; h != graphTileH {
 		t.Errorf("tile height after SetPlan = %d, want %d", h, graphTileH)
 	}
-	if v.activeTab != TabPlan {
-		t.Errorf("the actual plan opened on %v, want Plan as any SetPlan does", v.activeTab)
+	if v.activeTab() != TabPlan {
+		t.Errorf("the actual plan opened on %v, want Plan as any SetPlan does", v.activeTab())
 	}
 }
 
@@ -146,7 +146,7 @@ func TestLiveTilesShowRowsOfEstimateByState(t *testing.T) {
 	pal := theme.Active()
 	var sawRunning, sawDone bool
 	for _, tl := range v.graphSt.layout.tiles {
-		r := v.graphCanvasRect
+		r := v.operators.graphRect
 		x, y := v.graphSt.vp.ToScreen(tl.rect.X, tl.rect.Y)
 		if !rectFullyIn(r, core.Rect{X: x, Y: y, W: tl.rect.W, H: tl.rect.H}) || tl.node.ID == v.selectedID {
 			continue
@@ -187,7 +187,7 @@ func TestLiveTreeInlineRows(t *testing.T) {
 	v.setActiveTab(TabTree)
 	v.Draw(s)
 
-	r := v.treePaneRect
+	r := v.operators.surfaceRect
 	for i, tr := range v.treeSt.rows {
 		if i >= r.H {
 			break
@@ -209,7 +209,7 @@ func TestLiveTreeInlineRows(t *testing.T) {
 	}
 
 	v.propertiesShown = true
-	v.treeSplit.SetRatio(0.2)
+	v.operators.split.SetRatio(0.2)
 	v.layout()
 	v.Draw(s)
 	if v.treeView().MaxX() == 0 {
@@ -262,7 +262,7 @@ func TestLiveDetailsFormRefreshKeepsRowsAndFocus(t *testing.T) {
 			v.setActiveTab(tab)
 			v.SetActive(true)
 			row := focusDetailRow(t, v, "Live Rows")
-			form := v.details
+			form := v.operators.details
 			s := tuikittest.NewScreen(120, 40)
 			v.Draw(s)
 			if row.Value() != "100 of 1000 (10%)" || !strings.Contains(rectText(s, form.Bounds()), row.Value()) {
@@ -273,7 +273,7 @@ func TestLiveDetailsFormRefreshKeepsRowsAndFocus(t *testing.T) {
 			}
 			v.SetLive(p, counters)
 			v.Draw(s)
-			if v.details != form || form.FocusedRow() != row || !form.Focused() {
+			if v.operators.details != form || form.FocusedRow() != row || !form.Focused() {
 				t.Fatal("live refresh replaced the Form or lost its focused row")
 			}
 			if v.SelectedText() != "800 of 1000 (80%)" || !strings.Contains(rectText(s, form.Bounds()), v.SelectedText()) {
@@ -302,36 +302,36 @@ func TestLiveDetailsReplacementRetiresHeldPress(t *testing.T) {
 			v.SetBounds(0, 0, 120, 12)
 			s := tuikittest.NewScreen(120, 12)
 			v.Draw(s)
-			r := v.details.Bounds()
+			r := v.operators.details.Bounds()
 			x := r.X + 18
 			if origin == "scrollbar" {
 				x = r.Right() - 1
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
-			old := v.details
+			old := v.operators.details
 			v.selectedNode().Parallel = true
 			v.SetLive(p, map[int]showplan.LiveCounters{
 				v.selectedID: {NodeID: v.selectedID, State: showplan.LiveRunning, Rows: 100, EstRows: 1000, Threads: 2},
 			})
 			v.Draw(s)
-			if v.details == old || !strings.Contains(rectText(s, v.details.Bounds()), v.selectedNode().PhysicalOp) {
+			if v.operators.details == old || !strings.Contains(rectText(s, v.operators.details.Bounds()), v.selectedNode().PhysicalOp) {
 				t.Fatal("additional Threads field did not replace and render operator Form")
 			}
-			before := rectText(s, v.details.Bounds())
-			focused := v.details.FocusedRow()
+			before := rectText(s, v.operators.details.Bounds())
+			focused := v.operators.details.FocusedRow()
 			x, y := r.Right()-1, r.Bottom()-1
 			if origin == "scrollbar" {
 				x = r.X + 18
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 			v.Draw(s)
-			if rectText(s, r) != before || v.details.FocusedRow() != focused {
+			if rectText(s, r) != before || v.operators.details.FocusedRow() != focused {
 				t.Fatal("held press acquired a target in the replacement Form")
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 			v.Draw(s)
-			if rectText(s, r) == before && v.details.FocusedRow() == focused {
+			if rectText(s, r) == before && v.operators.details.FocusedRow() == focused {
 				t.Fatal("replacement Form ignored a fresh press after release")
 			}
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))

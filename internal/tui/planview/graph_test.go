@@ -43,7 +43,7 @@ func TestGraph_CostBadgesAndBorders(t *testing.T) {
 		theme.SetPalette(tt.palette)
 		v := newGraphTabView(t)
 		v.currentStatement().SubTreeCost = 100
-		v.graphCanvasRect = core.Rect{W: 80, H: 24}
+		v.operators.graphRect = core.Rect{W: 80, H: 24}
 		n := &showplan.Node{ID: 9001, PhysicalOp: "Scan", EstSubtreeCost: tt.cost}
 		if tt.warn {
 			n.Warnings = []string{"Missing Index"}
@@ -80,7 +80,7 @@ func TestGraph_CostBadgesAndBorders(t *testing.T) {
 func TestGraph_BadgeDoesNotOverwriteOperatorName(t *testing.T) {
 	v := newGraphTabView(t)
 	v.currentStatement().SubTreeCost = 100
-	v.graphCanvasRect = core.Rect{W: 80, H: 24}
+	v.operators.graphRect = core.Rect{W: 80, H: 24}
 	n := &showplan.Node{
 		ID: 9001, PhysicalOp: "Table Valued Function", LogicalOp: "Logical Function", EstSubtreeCost: 21,
 		Object: showplan.Object{Schema: "dbo", Table: "T"},
@@ -153,7 +153,7 @@ func TestGraphScrollbarDragScrolls(t *testing.T) {
 	v.SetBounds(0, 0, 20, 6) // small enough that the 12-tile layout overflows both axes
 	v.SetPlan(loadTestPlan(t))
 
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	if v.graphSt.layout.canvasW <= r.W {
 		t.Fatalf("test needs canvasW (%d) > graphCanvasRect.W (%d) to exercise horizontal scrolling", v.graphSt.layout.canvasW, r.W)
 	}
@@ -208,7 +208,7 @@ func TestGraphScrollbarDragScrolls(t *testing.T) {
 // visibleTiles returns the screen cell of a point inside each tile wholly
 // clear of the canvas's scrollbars, in layout order.
 func visibleTiles(v *PlanView) (ids []int, pts [][2]int) {
-	r, vp := v.graphCanvasRect, v.graphView()
+	r, vp := v.operators.graphRect, v.graphView()
 	inner := core.Rect{X: r.X, Y: r.Y, W: r.W - 1, H: r.H - 1}
 	for _, tl := range v.graphSt.layout.tiles {
 		sx, sy := vp.ToScreen(tl.rect.X+1, tl.rect.Y+1)
@@ -226,7 +226,7 @@ func TestGraphTileDragOntoScrollbarDoesNotScroll(t *testing.T) {
 	v := New()
 	v.SetBounds(0, 0, 40, 14)
 	v.SetPlan(loadTestPlan(t))
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	ids, pts := visibleTiles(v)
 	if len(ids) == 0 {
 		t.Fatal("no tile wholly visible in the canvas")
@@ -333,7 +333,7 @@ func TestGraphPropertiesVisibleFromStart(t *testing.T) {
 	if !v.propertiesShown {
 		t.Fatal("Properties must start shown")
 	}
-	if v.detailsContentRect.H == 0 || v.detailsContentRect.X <= v.graphCanvasRect.X {
+	if v.operators.detailsContentRect.H == 0 || v.operators.detailsContentRect.X <= v.operators.graphRect.X {
 		t.Error("Properties must be laid out to the right of Plan")
 	}
 }
@@ -345,7 +345,7 @@ func TestGraph_EnterShowsAndFocusesProperties(t *testing.T) {
 	if !v.HandleKey(namedKey(tcell.KeyEnter)) {
 		t.Fatal("HandleKey(Enter) returned false")
 	}
-	if !v.propertiesShown || v.focus != focusDetails || v.detailsContentRect.H == 0 {
+	if !v.propertiesShown || v.focus != focusDetails || v.operators.detailsContentRect.H == 0 {
 		t.Error("Enter must show and focus Properties")
 	}
 	v.setFocus(focusSurface)
@@ -359,12 +359,12 @@ func TestGraph_PropertiesShareTreeSplitterRatio(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 160, 100) // tall enough that rounding noise is negligible
 
-	if v.treeSplit.Ratio() != 0.7 || v.graphCanvasRect != v.treeSplit.FirstRect() {
+	if v.operators.split.Ratio() != 0.7 || v.operators.graphRect != v.operators.split.FirstRect() {
 		t.Fatal("Plan must use the shared 55/45 vertical splitter")
 	}
-	before := v.graphCanvasRect
+	before := v.operators.graphRect
 	v.setActiveTab(TabTree)
-	if v.treePaneRect != before {
+	if v.operators.surfaceRect != before {
 		t.Fatal("Plan and Tree do not share operator pane geometry")
 	}
 }
@@ -372,10 +372,10 @@ func TestGraph_PropertiesShareTreeSplitterRatio(t *testing.T) {
 func TestGraphSharedPropertiesSplitterIsResizable(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 160, 40)
-	before := v.graphCanvasRect.W
+	before := v.operators.graphRect.W
 
-	mx := v.treeSplit.SplitPos()
-	barY := v.graphCanvasRect.Y + 2
+	mx := v.operators.split.SplitPos()
+	barY := v.operators.graphRect.Y + 2
 	if !v.HandleMouse(tcell.NewEventMouse(mx, barY, tcell.Button1, tcell.ModNone)) {
 		t.Fatal("press on the splitter bar returned false")
 	}
@@ -385,28 +385,28 @@ func TestGraphSharedPropertiesSplitterIsResizable(t *testing.T) {
 	}
 	v.HandleMouse(tcell.NewEventMouse(mx-5, barY, tcell.ButtonNone, tcell.ModNone))
 
-	if v.graphCanvasRect.W >= before {
-		t.Errorf("graphCanvasRect.W = %d after dragging splitter left, want less than %d", v.graphCanvasRect.W, before)
+	if v.operators.graphRect.W >= before {
+		t.Errorf("graphCanvasRect.W = %d after dragging splitter left, want less than %d", v.operators.graphRect.W, before)
 	}
 }
 
 func TestGraphKeyboardResizeRefreshesCanvasAndScrollbar(t *testing.T) {
 	v := newGraphTabView(t)
 	v.SetBounds(0, 0, 120, 22)
-	before := v.graphCanvasRect
+	before := v.operators.graphRect
 	if !v.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModCtrl)) {
 		t.Fatal("Ctrl+Left did not resize the graph split")
 	}
 	v.SetBounds(0, 0, 120, 22)
 	v.Draw(tuikittest.NewScreen(120, 22))
-	if v.graphCanvasRect == before || v.graphCanvasRect != v.treeSplit.FirstRect() {
+	if v.operators.graphRect == before || v.operators.graphRect != v.operators.split.FirstRect() {
 		t.Fatal("keyboard resizing left stale canvas geometry")
 	}
-	if v.graphCanvasRect.Right() != v.treeSplit.SplitPos() {
+	if v.operators.graphRect.Right() != v.operators.split.SplitPos() {
 		t.Fatal("splitter overwrote the last canvas row")
 	}
-	v.HandleMouse(tcell.NewEventMouse(v.graphCanvasRect.X+2, v.graphCanvasRect.Bottom()-1, tcell.Button1, tcell.ModNone))
-	if owner, held := v.drag.Owner(); !held || owner != pzGraphBar {
+	v.HandleMouse(tcell.NewEventMouse(v.operators.graphRect.X+2, v.operators.graphRect.Bottom()-1, tcell.Button1, tcell.ModNone))
+	if owner, held := v.operators.drag.Owner(); !held || owner != pzGraphBar {
 		t.Fatal("canvas scrollbar was intercepted by the keyboard-resized splitter")
 	}
 }
@@ -430,7 +430,7 @@ func TestGraphKeyboardShrinkKeepsVisibleSelectedTile(t *testing.T) {
 	vp := v.graphView()
 	_, h := vp.Visible()
 	tile := v.graphSt.layout.rects[103]
-	if tile.Y < vp.Y || tile.Bottom() > vp.Y+h || !strings.Contains(rectText(s, v.graphCanvasRect), "LeafC") {
+	if tile.Y < vp.Y || tile.Bottom() > vp.Y+h || !strings.Contains(rectText(s, v.operators.graphRect), "LeafC") {
 		t.Fatal("keyboard splitter shrink hid the selected tile")
 	}
 }
@@ -448,7 +448,7 @@ func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
 	s := tuikittest.NewScreen(80, 20)
 	v.setFocus(focusDetails)
 	v.Draw(s)
-	if v.graphCanvasRect.W != 0 {
+	if v.operators.graphRect.W != 0 {
 		t.Fatal("fixture did not collapse the graph canvas")
 	}
 	v.selectNode(2)
@@ -458,7 +458,7 @@ func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
 	vp := v.graphView()
 	_, h := vp.Visible()
 	if v.selectedID != 2 || tile.Y < vp.Y || tile.Bottom() > vp.Y+h ||
-		!strings.Contains(rectText(s, v.graphCanvasRect), "LeafB") {
+		!strings.Contains(rectText(s, v.operators.graphRect), "LeafB") {
 		t.Fatal("reopening the graph hid the operator selected while collapsed")
 	}
 }
@@ -471,7 +471,7 @@ func TestGraphBarUsesHostEdgeWhenPropertiesClosed(t *testing.T) {
 	v.layout()
 	s := tuikittest.NewScreen(80, 20)
 	v.Draw(s)
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	if got := s.RuneAt(r.Right()-2, r.Bottom()-1); got != '─' {
 		t.Fatalf("graph track over status text = %q, want line track", got)
 	}
@@ -496,7 +496,7 @@ func TestGraph_PropertiesBlockShowsSelectedNode(t *testing.T) {
 // some terminals send the former for a horizontal scroll gesture.
 func TestGraph_CanvasWheelLeftRightScrollsHorizontally(t *testing.T) {
 	v := newGraphTabView(t)
-	mx, my := v.graphCanvasRect.X+1, v.graphCanvasRect.Y+1
+	mx, my := v.operators.graphRect.X+1, v.operators.graphRect.Y+1
 
 	if !v.HandleMouse(tcell.NewEventMouse(mx, my, tcell.WheelRight, tcell.ModNone)) {
 		t.Fatal("HandleMouse(WheelRight) over the canvas returned false")
@@ -535,7 +535,7 @@ func TestGraph_PressOnStatementWithoutTreeDoesNotPanic(t *testing.T) {
 	if v.graphSt.layout != nil {
 		t.Fatal("setup: a statement without a tree should have no graph layout")
 	}
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	if r.W <= 0 || r.H <= 0 {
 		t.Fatalf("setup: empty graph canvas %+v", r)
 	}
@@ -560,7 +560,7 @@ func TestGraphEdgesStayInsideTheCanvasAndAnOuterClip(t *testing.T) {
 	}
 
 	v, scr := setup()
-	canvas := v.graphCanvasRect
+	canvas := v.operators.graphRect
 	v.drawGraphCanvas(scr)
 	inside := 0
 	for y := range 30 {
@@ -604,7 +604,7 @@ func rectFullyIn(outer, inner core.Rect) bool {
 // wide plan scrolled sideways otherwise showed bare edges leading into gaps.
 func TestGraphPartiallyVisibleTileDrawsItsVisiblePart(t *testing.T) {
 	v := newGraphTabView(t)
-	r := v.graphCanvasRect
+	r := v.operators.graphRect
 	var tl tile
 	for _, c := range v.graphSt.layout.tiles {
 		if c.rect.X > 0 {
@@ -651,7 +651,7 @@ func TestScrollbarTracksBesideBordersAreShaded(t *testing.T) {
 
 	tv := newTreeTabView(t)
 	tv.SetBounds(0, 0, 120, 12)
-	r := tv.treePaneRect
+	r := tv.operators.surfaceRect
 	if len(tv.treeSt.rows) <= r.H {
 		t.Fatalf("%d tree rows fit %v: test geometry drifted", len(tv.treeSt.rows), r)
 	}

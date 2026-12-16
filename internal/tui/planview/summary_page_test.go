@@ -77,7 +77,7 @@ func TestSummaryPageNavigationRevealsDestination(t *testing.T) {
 				case "enter-plan":
 					v.HandleKey(namedKey(tcell.KeyEnter))
 				}
-				if v.activeTab != tab || v.selectedID != target {
+				if v.activeTab() != tab || v.selectedID != target {
 					t.Fatal("Summary navigation selected the wrong destination or operator")
 				}
 				if tab == TabTree {
@@ -172,13 +172,13 @@ func TestSummaryPageJumpsUseDisplayedSourceRow(t *testing.T) {
 	v.treeSt.collapsed[root.ID] = true
 	v.rebuildTreeRows()
 	v.showSummaryNode(TabTree)
-	if v.activeTab != TabTree || v.selectedID != child.ID || v.treeSt.collapsed[root.ID] {
+	if v.activeTab() != TabTree || v.selectedID != child.ID || v.treeSt.collapsed[root.ID] {
 		t.Fatal("Show in Tree did not reveal the sorted row's collapsed ancestor")
 	}
 	v.setActiveTab(TabSummary)
 	grid.SetCursorCell(0, estimate)
-	v.handleSummaryKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-	if v.activeTab != TabPlan || v.selectedID != child.ID {
+	v.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if v.activeTab() != TabPlan || v.selectedID != child.ID {
 		t.Fatal("plain Enter did not show the displayed sorted operator in Plan")
 	}
 }
@@ -242,14 +242,15 @@ func TestSummaryPagePopupEnterAndRetiredMenuNeverJump(t *testing.T) {
 	if len(actions) != 2 {
 		t.Fatal("Summary cell menu lacks named Plan and Tree actions")
 	}
-	grid.SetBounds(0, 5, 150, 25)
-	v.handleSummaryMouse(tcell.NewEventMouse(2, 7, tcell.Button2, tcell.ModNone))
+	r := grid.Bounds()
+	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.Button2, tcell.ModNone))
+	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+summaryDataRowY, tcell.ButtonNone, tcell.ModNone))
 	if !grid.OverlayActive() {
 		t.Fatal("native Summary cell menu did not open")
 	}
-	v.handleSummaryKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
-	v.handleSummaryKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-	if v.activeTab != TabSummary {
+	v.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	v.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if v.activeTab() != TabSummary {
 		t.Fatal("Enter in native popup activated the background operator jump")
 	}
 	v.refreshSummary(true)
@@ -257,7 +258,7 @@ func TestSummaryPagePopupEnterAndRetiredMenuNeverJump(t *testing.T) {
 		t.Fatal("source refresh retained the old popup")
 	}
 	actions[0].Action()
-	if v.activeTab != TabSummary {
+	if v.activeTab() != TabSummary {
 		t.Fatal("detached menu action navigated the replacement Summary source")
 	}
 	oldKey := grid.Data().RowKey(0)

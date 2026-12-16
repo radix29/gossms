@@ -9,6 +9,28 @@ The populated production TUI passes read-only SqlServer/master Estimated, Actual
 and sampled running-Live checks, including frozen Summary/Refresh and actual-plan
 handoff. Race verification remains blocked: CGO-enabled tests cannot find gcc.
 
+## Estimated Plan: comment-only SQL reports a parser error
+
+Read-only production verification on SqlServer/master with
+`-- edge case: no executable statements` reports
+`showplan: parse statement 1: showplan: document contains no statements`
+and `Could not parse execution plan` instead of an empty-plan explanation.
+The previous plan and its tabs are correctly removed. This is deferred
+empty-result handling in the estimated-plan/parser path, not a TabGroup
+navigation or child-hosting failure. No parser change was made.
+
+## Standalone LivePlan: read-only verification boundary
+
+Populated production verification of the separate LivePlan panel remains open.
+Its Activity Monitor Sessions entry point can automatically install or update
+`tempdb.dbo.usp_WhoIsActive` while resolving the helper. An Install button is
+not an installation gate. A production route probe created this helper;
+explicitly authorized cleanup matched its object ID, creation/modification
+times and definition hash, removed it, and verified its absence.
+Do not treat that probe as read-only or as populated LivePlan acceptance.
+Future verification needs prior authorization for helper resolution or a
+verified existing current helper. No Activity Monitor behavior was changed.
+
 ## Table/Schema summary: existing Form trial
 
 The shared summary uses Form/StaticRow with only `SetAutoLabelWidth(true)`

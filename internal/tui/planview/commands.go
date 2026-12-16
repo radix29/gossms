@@ -37,7 +37,7 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 				if !v.propertiesShown && v.focus == focusDetails {
 					v.focus = focusSurface
 				}
-				v.layoutOperators()
+				v.operators.layout()
 			}},
 			controls.ToolCell{Label: findLabel, Shorts: []string{findShort},
 				Disabled: v.plan == nil, Action: func() {
@@ -63,7 +63,7 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 			})
 		}
 	}
-	if v.activeTab == TabSummary && v.liveOn {
+	if v.activeTab() == TabSummary && v.liveOn {
 		row.Cells = append(row.Cells, controls.ToolCell{Label: refreshCommand, Shorts: []string{"Refresh"},
 			Action: func() { v.refreshSummary(true) }})
 	}
@@ -71,7 +71,7 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 		row.Cells = append(row.Cells, controls.ToolCell{Label: openSourceCommand, Shorts: []string{"Open Source"},
 			Disabled: v.plan == nil, Action: v.OnExpand})
 	}
-	v.layoutTools(row, v.commandRect, focusCommands)
+	v.layoutTools(row, v.tabs.Rects().Tools)
 	return row
 }
 
@@ -81,25 +81,24 @@ func (v *PlanView) findTools() *controls.ToolRow {
 		{Label: "[<]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(-1) }},
 		{Label: "[>]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(1) }},
 	}
-	v.layoutTools(row, v.findToolsRect, focusFindTools)
+	v.layoutTools(row, v.findToolsRect)
 	return row
 }
 
 func (v *PlanView) guardAction(action func()) func() {
-	generation, statement, tab := v.generation, v.stmtIdx, v.activeTab
+	generation, statement, tab := v.generation, v.stmtIdx, v.activeTab()
 	return func() {
-		if v.generation == generation && v.stmtIdx == statement && v.activeTab == tab {
+		if v.generation == generation && v.stmtIdx == statement && v.activeTab() == tab {
 			action()
 		}
 	}
 }
 
-func (v *PlanView) layoutTools(row *controls.ToolRow, r core.Rect, focus planFocus) {
+func (v *PlanView) layoutTools(row *controls.ToolRow, r core.Rect) {
 	for i := range row.Cells {
 		row.Cells[i].Action = v.guardAction(row.Cells[i].Action)
 	}
 	row.Layout(r, "")
-	row.Focus(v.active && v.focus == focus && !v.OverlayActive())
 }
 
 func (v *PlanView) openOperatorMenu(x, y int) {
@@ -111,11 +110,11 @@ func (v *PlanView) openOperatorMenu(x, y int) {
 				v.OnCopyRequest(text)
 			}
 		})})
-		value, copyable := v.details.CopyText()
-		r := v.details.Bounds()
+		value, copyable := v.operators.details.CopyText()
+		r := v.operators.details.Bounds()
 		canCopy := copyable && v.focus == focusDetails && r.W > 0 && r.H > 0
 		items = append(items, controls.MenuItem{Label: "Copy Property Value", Enabled: func() bool { return canCopy }, Action: v.guardAction(func() {
-			r := v.details.Bounds()
+			r := v.operators.details.Bounds()
 			if canCopy && v.OnCopyRequest != nil && r.W > 0 && r.H > 0 {
 				v.OnCopyRequest(value)
 			}

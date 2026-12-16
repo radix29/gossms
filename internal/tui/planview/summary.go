@@ -9,10 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
 )
 
 type summaryState struct {
@@ -318,48 +316,11 @@ func (v *PlanView) summaryCaption() string {
 	return caption
 }
 
-func (v *PlanView) drawSummary(s tcell.Screen, rect core.Rect) {
-	v.summarySt.grid.SetBounds(rect.X, rect.Y, rect.W, rect.H)
-	v.summarySt.grid.Draw(s)
-}
-
 func (v *PlanView) summaryVisible() bool {
-	return v.plan != nil && v.activeTab == TabSummary && v.contentRect.W > 0 && v.contentRect.H > 0
-}
-
-func (v *PlanView) summaryOverlayActive() bool {
-	return v.summaryVisible() && v.summarySt.grid.OverlayActive()
-}
-
-func (v *PlanView) drawSummaryOverlay(s tcell.Screen) {
-	if v.summaryVisible() {
-		v.summarySt.grid.DrawOverlay(s)
-	}
+	return v.plan != nil && v.activeTab() == TabSummary && v.tabs.Rects().Content.W > 0 && v.tabs.Rects().Content.H > 0
 }
 
 // Copy is offered only when the host really has a clipboard callback.
 func (v *PlanView) syncSummaryCopyHook() {
 	v.summarySt.grid.OnCopyRequest = v.OnCopyRequest
-}
-
-func (v *PlanView) handleSummaryOverlayKey(ev *tcell.EventKey) bool {
-	v.syncSummaryCopyHook()
-	return v.summarySt.grid.HandleKey(ev)
-}
-
-func (v *PlanView) handleSummaryKey(ev *tcell.EventKey) bool {
-	v.syncSummaryCopyHook()
-	if v.summarySt.grid.OverlayActive() {
-		return v.summarySt.grid.HandleKey(ev)
-	}
-	if ev.Key() == tcell.KeyEnter && ev.Modifiers() == tcell.ModNone {
-		v.showSummaryNode(TabPlan)
-		return true
-	}
-	return v.summarySt.grid.HandleKey(ev)
-}
-
-func (v *PlanView) handleSummaryMouse(ev *tcell.EventMouse) bool {
-	v.syncSummaryCopyHook()
-	return v.summarySt.grid.HandleMouse(ev)
 }

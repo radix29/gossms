@@ -8,7 +8,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
@@ -25,9 +24,9 @@ func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string) {
 }
 
 func (v *PlanView) releaseDetailsMouse() {
-	v.details.CancelMouseDrag()
-	if zone, held := v.drag.Owner(); held && zone == pzDetails {
-		v.drag.Cancel()
+	v.operators.details.CancelMouseDrag()
+	if zone, held := v.operators.drag.Owner(); held && zone == pzDetails {
+		v.operators.drag.Cancel()
 	}
 }
 
@@ -49,10 +48,10 @@ func (v *PlanView) rebuildDetails() {
 			v.detailRows = append(v.detailRows, row)
 		}
 	}
-	v.details = propsheet.NewForm(rows...)
-	v.details.SetAutoLabelWidth(true)
-	v.details.SetFrameRight(true)
-	v.layoutDetails()
+	v.operators.details = propsheet.NewForm(rows...)
+	v.operators.details.SetAutoLabelWidth(true)
+	v.operators.details.SetFrameRight(true)
+	v.operators.layoutDetails()
 }
 
 func (v *PlanView) refreshDetails() {
@@ -74,55 +73,10 @@ func (v *PlanView) refreshDetails() {
 	}
 }
 
-func (v *PlanView) layoutOperators() {
-	v.treePaneRect, v.graphCanvasRect = core.Rect{}, core.Rect{}
-	v.detailsPaneRect, v.detailsHeaderRect, v.detailsContentRect = core.Rect{}, core.Rect{}, core.Rect{}
-	if v.activeTab == TabPlan || v.activeTab == TabTree {
-		r := v.contentRect
-		v.treeSplit.SetBounds(r.X, r.Y, r.W, r.H)
-		collapse := layout.CollapseNone
-		switch {
-		case !v.propertiesShown:
-			collapse = layout.CollapseSecond
-		case r.W < 51 && v.focus == focusDetails:
-			collapse = layout.CollapseFirst
-		case r.W < 51:
-			collapse = layout.CollapseSecond
-		}
-		v.treeSplit.SetCollapsed(collapse)
-		v.treePaneRect, v.graphCanvasRect = v.treeSplit.FirstRect(), v.treeSplit.FirstRect()
-		v.detailsPaneRect = v.treeSplit.SecondRect()
-		if dr := v.detailsPaneRect; dr.W > 0 && dr.H > 1 {
-			v.detailsHeaderRect = core.Rect{X: dr.X, Y: dr.Y, W: dr.W, H: 1}
-			v.detailsContentRect = core.Rect{X: dr.X, Y: dr.Y + 1, W: dr.W, H: dr.H - 1}
-		}
-		v.treeView()
-		v.graphView()
-	}
-	if v.rect.W > 0 && v.rect.H > 0 && (v.focus == focusCommands && !v.commandTools().HasVisibleCells() ||
-		v.focus == focusStatement && v.stmtRect.H <= 0 ||
-		v.focus == focusBanner && v.bannerRect.H <= 0 ||
-		v.focus == focusFind && (v.findRect.H <= 0 || v.findRect.W < 10) ||
-		v.focus == focusFindTools && v.findToolsRect.W <= 0 ||
-		v.focus == focusDetails && (v.detailsContentRect.W <= 0 || v.detailsContentRect.H <= 0)) {
-		v.focus = focusSurface
-	}
-	if v.focus == focusSurface && v.tabRect.H > 0 && (v.contentRect.W <= 0 || v.contentRect.H <= 0) {
-		v.focus = focusTabs
-	}
-	v.layoutDetails()
-}
-
-func (v *PlanView) layoutDetails() {
-	r := v.detailsContentRect
-	v.details.SetBounds(r.X, r.Y, r.W, r.H)
-	v.syncFocus()
-}
-
 func (v *PlanView) drawDetails(s tcell.Screen) {
-	v.details.Draw(s)
-	drawDetailsHeader(s, v.detailsHeaderRect, "Operator Properties")
-	v.treeSplit.Draw(s)
+	v.operators.details.Draw(s)
+	drawDetailsHeader(s, v.operators.detailsHeaderRect, "Operator Properties")
+	v.operators.split.Draw(s)
 }
 
 func metricText(value int64, presence showplan.MetricPresence, unit string) string {

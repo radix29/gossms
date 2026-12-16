@@ -24,6 +24,7 @@ func TestPlanContextCopyJoinsTheExistingSaveCompareMenu(t *testing.T) {
 	pp := addPlanPanel(t, a, "source.sqlplan", comparePlanXML("IX_source", 3, 1))
 	a.focusPanels()
 	a.layoutAll()
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
 	a.modals.Sync()
 	if !a.contextMenu.OverlayActive() || pp.planView.OverlayActive() {

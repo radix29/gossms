@@ -241,8 +241,12 @@ func TestReadOnlyViewsGetACopyOnlyMenu(t *testing.T) {
 	// through core.ClipboardTarget's Can* methods. The panels used to lack
 	// them and were taken as editable, so their menu offered Cut and Paste.
 	a := newClipboardTestApp()
+	plan := NewPlanPanel(a, "Plan", loadTestPlan(t))
+	plan.SetBounds(0, 0, 100, 30)
+	plan.planView.SetActive(true)
+	plan.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	for _, target := range []clipboardTarget{&DeviceCodeDialog{}, planview.New(),
-		NewPlanPanel(a, "Plan", loadTestPlan(t)).FocusedClipboardTarget(), a.newDetailBrowser().grid} {
+		plan.FocusedClipboardTarget(), a.newDetailBrowser().grid} {
 		if target.CanCut() || target.CanPaste() {
 			t.Errorf("%T: CanCut=%v CanPaste=%v, want both false", target, target.CanCut(), target.CanPaste())
 		}
@@ -290,15 +294,18 @@ func TestLogViewerFilterIsAClipboardTarget(t *testing.T) {
 	}
 }
 
-// A panel answering core.ClipboardHost (Plan, Query Store, …) is asked, and
-// its answer is the widget itself: Ctrl+C there used to reach nothing.
+// A panel answering core.ClipboardHost names the actual focused child.
 func TestAPanelThatIsAClipboardHostIsAsked(t *testing.T) {
 	a := newClipboardTestApp()
 	pp := NewPlanPanel(a, "Plan", loadTestPlan(t))
 	a.panels.AddPanel(pp)
 	a.focus = focusOnPanels
-	if got := a.activeClipboardTarget(); got != clipboardTarget(pp.planView) {
-		t.Errorf("target = %T, want the plan panel's PlanView", got)
+	pp.SetBounds(0, 0, 100, 30)
+	pp.SetActive(true)
+	pp.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+	want := pp.planView.FocusedClipboardTarget()
+	if got := a.activeClipboardTarget(); got == nil || got != want || !got.CanCopy() {
+		t.Errorf("target = %T, want the focused operator child with copyable content", got)
 	}
 }
 
