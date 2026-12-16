@@ -172,8 +172,8 @@ func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 // worked — but its ButtonNone latch-reset list omitted the field, so a
 // release outside the dialog (eaten by ConsumeOutsideClick) left it armed
 // and the field swallowed the next press.
-// newOptionsForDrag builds an Options dialog with fMaxCellLen laid out where
-// Draw puts it (Show runs the layout), rows above the button row, so a drag
+// newOptionsForDrag builds an Options dialog with fMaxCellLen laid out by
+// Form.Draw, rows above the button row, so a drag
 // from the field down onto the buttons is the gesture the user can actually
 // make.
 func newOptionsForDrag(t *testing.T) *OptionsDialog {
@@ -183,6 +183,7 @@ func newOptionsForDrag(t *testing.T) *OptionsDialog {
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
 	d.fMaxCellLen.SetValue("2000")
+	d.Draw(a.screen)
 	return d
 }
 
@@ -202,8 +203,8 @@ func TestOptionsDialogDragOutOfTheFieldKeepsExtending(t *testing.T) {
 	if got := dragOutOf(t, d, d.fMaxCellLen, ix+d.fMaxCellLen.Width()+1, y+2); got != "2000" {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "2000")
 	}
-	if d.ring.Focused() != d.fMaxCellLen {
-		t.Errorf("focus = %d, want fMaxCellLen — a widget below stole a gesture the field owned", d.ring.FocusIdx)
+	if got := optionsFocusName(d); got != "cell" {
+		t.Errorf("focus = %s, want cell — a widget below stole a gesture the field owned", got)
 	}
 }
 
@@ -234,6 +235,24 @@ func TestOptionsDialogDragOverTheButtonRowDoesNotPressIt(t *testing.T) {
 	}
 }
 
+func TestOptionsDialogInertPressDoesNotActivateFieldDuringDrag(t *testing.T) {
+	d := newOptionsForDrag(t)
+	before := d.cbIntelliSense.Checked()
+	r := d.form.Bounds()
+	x, y := d.cbIntelliSense.Bounds().X+1, d.cbIntelliSense.Bounds().Y
+	d.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, tcell.ModNone))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+	if d.cbIntelliSense.Checked() != before {
+		t.Fatal("dragging from a section heading toggled the checkbox without a fresh press")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	if d.cbIntelliSense.Checked() == before {
+		t.Fatal("the checkbox did not accept a fresh press after release")
+	}
+}
+
 // Invariant 4, in the shape this dialog gets it wrong: it routes a press to
 // fMaxCellLen by the field's own bounds check, and InputField skips that check
 // while it is latched. A dialog dismissed mid-drag — Escape with the button
@@ -243,17 +262,17 @@ func TestOptionsDialogShowClearsTheDragLatch(t *testing.T) {
 	d := newOptionsForDrag(t)
 	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
 	d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone))
-	if d.ring.Drag.Field() == nil {
+	if _, held := d.gesture.Owner(); !held {
 		t.Fatal("the press did not arm a latch — test premise is wrong")
 	}
 	d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
 	d.Show()
-	if d.ring.Drag.Field() != nil {
+	if _, held := d.gesture.Owner(); held {
 		t.Error("Show left a drag latch armed from the previous showing")
 	}
 	// And the widget's own latch is no longer consulted: a press well clear of
 	// the field must land on whatever is actually there.
-	if d.HandleMouse(tcell.NewEventMouse(ix+40, y+2, tcell.Button1, tcell.ModNone)); d.ring.Focused() == d.fMaxCellLen {
+	if d.HandleMouse(tcell.NewEventMouse(ix+40, y+2, tcell.Button1, tcell.ModNone)); d.FocusedClipboardTarget() == d.fMaxCellLen {
 		t.Error("a press outside the field was routed to it by a latch from the previous showing")
 	}
 }
@@ -263,8 +282,7 @@ func TestOptionsDialogReleaseOutsideClearsTheFieldLatch(t *testing.T) {
 	a.setScreen(tuikittest.NewScreen(100, 40))
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	inner := d.InnerRect()
-	d.fMaxCellLen.SetBounds(inner.X+1, inner.Y+1)
+	d.Draw(a.screen)
 
 	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
 	if !d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone)) {

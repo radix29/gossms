@@ -188,10 +188,14 @@ func TestOptionsApplyMaxFetchRows(t *testing.T) {
 
 // optionsFocusName names what has keyboard focus on the Options dialog.
 func optionsFocusName(d *OptionsDialog) string {
-	if d.ring.OnButtons() {
-		return fmt.Sprintf("button%d", d.ring.BtnFocus)
+	if d.buttonsFocused {
+		return fmt.Sprintf("button%d", d.btnFocus)
 	}
-	switch d.ring.Focused() {
+	row, ok := d.form.FocusedRow().(*propsheet.FieldRow)
+	if !ok {
+		return "?"
+	}
+	switch row.Field {
 	case d.ddTheme:
 		return "theme"
 	case d.ddTreeStyle:
@@ -254,7 +258,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	for _, k := range keys {
 		ok := d.HandleKey(tcell.NewEventKey(k.k, "", tcell.ModNone))
 		fmt.Fprintf(&b, " %s>%s(%v,%v)", k.n, optionsFocusName(d), ok, d.FocusedClipboardTarget() != nil)
-		if k == enter && d.openDropDown() == nil {
+		if k == enter && !d.form.OverlayActive() {
 			t.Fatalf("Enter on a dropdown left its list closed")
 		}
 	}
@@ -331,7 +335,7 @@ func TestOptionsDialogPressFocusesTheControlUnderIt(t *testing.T) {
 	a.setScreen(tuikittest.NewScreen(100, 40))
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	// Show lays the controls out where Draw puts them.
+	d.Draw(a.screen)
 
 	press := func(x, y int) {
 		d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
@@ -351,6 +355,55 @@ func TestOptionsDialogPressFocusesTheControlUnderIt(t *testing.T) {
 		if got := optionsFocusName(d); got != tc.name {
 			t.Errorf("a press on %s focused %s", tc.name, got)
 		}
+	}
+}
+
+func TestOptionsDialogShortViewportKeepsFieldsReachable(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(100, 16)
+	a.setScreen(s)
+	d := withScreen(NewOptionsDialog(a), s)
+	d.Show()
+	d.Draw(s)
+	if s.RowOf("Viewer holds (events):") >= 0 {
+		t.Fatal("the last field is already visible; the fixture does not need scrolling")
+	}
+
+	key := func(k tcell.Key) {
+		t.Helper()
+		if !d.HandleKey(tcell.NewEventKey(k, "", tcell.ModNone)) {
+			t.Fatalf("key %v was not consumed", k)
+		}
+		d.Draw(s)
+	}
+	key(tcell.KeyUp)
+	y := s.RowOf("Viewer holds (events):")
+	if y < d.InnerRect().Y || y >= d.ButtonRowY()-1 {
+		t.Fatalf("last field at row %d is not visible above the buttons:\n%s", y, s.Snapshot())
+	}
+	if d.FocusedClipboardTarget() != d.fXECapacity {
+		t.Fatal("the visible last field is not the clipboard target")
+	}
+	if !d.FocusClipboardTargetAt(d.fXECapacity.InputX()+1, y) {
+		t.Fatal("the scrolled last field cannot be focused for the clipboard")
+	}
+
+	key(tcell.KeyTab)
+	if d.FocusedClipboardTarget() != nil {
+		t.Fatal("the button row exposes the previous field as its clipboard target")
+	}
+	key(tcell.KeyTab)
+	if s.RowOf("Color theme:") < d.InnerRect().Y || optionsFocusName(d) != "theme" {
+		t.Fatalf("wrapping from the buttons did not reveal the first field:\n%s", s.Snapshot())
+	}
+
+	key(tcell.KeyBacktab)
+	key(tcell.KeyBacktab)
+	d.Hide()
+	d.Show()
+	d.Draw(s)
+	if optionsFocusName(d) != "button0" || s.RowOf("Appearance") < d.InnerRect().Y {
+		t.Fatalf("reopening did not reset the form and focus OK:\n%s", s.Snapshot())
 	}
 }
 
@@ -504,6 +557,72 @@ func TestOptionsDialogOpenSQLStyleListTakesTheClick(t *testing.T) {
 	if d.ddSQLStyle.OverlayActive() || d.ddSQLStyle.Selected() != 1 || optionsFocusName(d) != "sqlstyle" {
 		t.Errorf("after clicking item 2: open %v, selected %d, focus %s; want closed, 1, sqlstyle",
 			d.ddSQLStyle.OverlayActive(), d.ddSQLStyle.Selected(), optionsFocusName(d))
+	}
+}
+
+func TestOptionsDialogRightClickDoesNotFocusThroughOpenList(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(100, 40)
+	a.setScreen(s)
+	d := withScreen(NewOptionsDialog(a), s)
+	d.Show()
+	d.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	d.Draw(s)
+	if !d.ddTheme.OverlayActive() {
+		t.Fatal("the theme list did not open")
+	}
+	x, y := d.ddTheme.Bounds().Right()-3, d.ddTheme.Bounds().Y+1
+	if d.FocusClipboardTargetAt(x, y) {
+		t.Fatal("the open list exposed a covered clipboard target")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	if !d.ddTheme.OverlayActive() || optionsFocusName(d) != "theme" {
+		t.Fatalf("right-click through the list: open=%v, focus=%s",
+			d.ddTheme.OverlayActive(), optionsFocusName(d))
+	}
+}
+
+func TestOptionsDialogReopenClearsBorrowedPressLatches(t *testing.T) {
+	for _, control := range []string{"checkbox", "dropdown"} {
+		t.Run(control, func(t *testing.T) {
+			d := newOptionsForDrag(t)
+			var x, y int
+			if control == "checkbox" {
+				x, y = d.cbIntelliSense.Bounds().X+1, d.cbIntelliSense.Bounds().Y
+				d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+			} else {
+				x, y = d.ddTheme.Bounds().Right()-3, d.ddTheme.Bounds().Y
+				d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+				d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+				d.Draw(d.app.screen)
+				if !d.ddTheme.OverlayActive() {
+					t.Fatal("the theme list did not open")
+				}
+				d.HandleMouse(tcell.NewEventMouse(x, y+1, tcell.Button1, tcell.ModNone))
+				if d.ddTheme.OverlayActive() {
+					t.Fatal("the theme list did not close after picking an item")
+				}
+			}
+			d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			if d.Visible() {
+				t.Fatal("Escape did not dismiss Options mid-press")
+			}
+			d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+			d.Show()
+			d.Draw(d.app.screen)
+			d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+			before := d.cbIntelliSense.Checked()
+			d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+			d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+			if control == "checkbox" && d.cbIntelliSense.Checked() == before {
+				t.Fatal("the first fresh checkbox click after reopening was ignored")
+			}
+			if control == "dropdown" && !d.ddTheme.OverlayActive() {
+				t.Fatal("the first fresh dropdown click after reopening was ignored")
+			}
+		})
 	}
 }
 
