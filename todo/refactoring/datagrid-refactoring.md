@@ -2,7 +2,7 @@
 
 ## 1. Status, scope and source baseline
 
-**Status: DG01 implemented and accepted; DG02 implemented; DG03-DG07 pending; DG08 conditional.**
+**Status: DG01, DG02 and DG04 implemented and accepted; DG03, DG05-DG07 pending; DG08 conditional.**
 
 This document records the remaining reusable grid behavior in goSSMS and its
 proposed ownership in tuikit. It does not propose a replacement DataGrid.
@@ -26,7 +26,7 @@ draw, refresh, sorting and clipboard code. It excluded test constructors from
 the inventory counts. Existing tests were inspected as regression starting points.
 
 Sections 2-16 preserve the original audit, proposals and illustrative contracts,
-with the DG02 implementation and verification recorded in section 6.
+with DG02 implementation and verification in section 6 and DG04 in section 8.
 Section 17 records the DG01 implementation and offline verification; section
 18 records live acceptance and subsequent integration. The original analysis
 included seven offline public-API characterization checks, listed in section 15.
@@ -387,6 +387,52 @@ Starting tests:
 - `tuikit: controls\datagrid_view_test.go`,
   `TestDataGridDeferredSortKeepsTheAppliedViewUntilCompletion`
 
+### Implemented DG04 and acceptance
+
+`DataGrid.SetSortedViewPreservingView` now shares the existing view installer
+with `SetView` and `SetSortedView`. The existing public setters retain their
+defaults; the new operation installs the supplied order without text comparison.
+Matching headers and a native binding preserve the keyed cursor, widths and
+scroll. Missing keys retain the clamped cursor index; changed headers or retired
+bindings reset the view. Nil rows become an empty source, and nil permutation
+means source order. Blocks/marks collapse, pending sorts and overlays retire,
+and the source-change callback runs once before replacement without sort
+notifications. Source decorations and borrowed rows remain intact.
+
+`PlanView.refreshSummary` replaces its SetSort/SetView/ApplySort sequence with
+one prepared installation. Typed comparisons, exact integers above `2^53`,
+missing-last values, missing-column fallback, frozen counter samples and
+generation/statement/live compatibility remain application policy.
+
+Native regressions cover sorted key mapping, missing keys, unkeyed refresh,
+widths/scroll, selection collapse, retired/empty sources, decoration, pending
+sort retirement and one width-sampling pass without text sorting. Summary
+regressions cover one replacement, moved operator identity, exact live counters
+and fallback. The one-replacement regression fails on the previous host code.
+Three compiled behavioral mutations are rejected. Both full module suites,
+builds, vet and staticcheck pass; goSSMS deadcode also passes.
+
+The exact production binary and recorded Live PlanView replay pass 27 bounded
+offline stages, including actual Refresh Snapshot, preserved operator/dragged
+width, frozen counters, sorting, menus/viewer and shrink/grow. Configuration is
+isolated and cleaned up; no SQL connection or shared clipboard write occurs.
+This is offline production/replay acceptance, not a new live SQL Server run.
+
+Subsequent verification on the selected `SqlServer`/`master` target passes
+54 production-check stages on the same rebuilt executable. Running Live
+coverage includes frozen snapshots, new accepted counter samples, typed sorting,
+retained operator/dragged width/visible scroll, and collapse of old blocks and
+Ctrl marks. A shorter bounded query completes naturally and verifies the final
+Actual Summary, fresh widths, native menus/viewer, tiny-size recovery and the
+expected database/result. Completed stages are reused only with an identical
+executable hash; failed harness attempts remain separate.
+
+Fresh full uncached suites, builds, vet and staticcheck pass in both modules;
+goSSMS deadcode also passes. The CGO-enabled race command is attempted but
+blocked by missing `gcc`, not accepted. All live SQL is read-only and bounded
+with MAXDOP 1. No helper installation or clipboard write occurs. Original
+config/key hashes remain unchanged and private processes/configs are removed.
+
 ## 9. DG05: use selection callbacks for Log/XE details
 
 **Priority: medium. Classification: existing API, with modifier characterization.**
@@ -678,8 +724,8 @@ depend on unrelated library changes.
 | H | DG08: XE projection/mutable refresh | Explicit generic contract and justified usefulness; remains conditional |
 
 - [x] Implement and accept DG01.
-- [ ] Implement and accept DG02.
-- [ ] Implement and accept DG04.
+- [x] Implement and accept DG02.
+- [x] Implement and accept DG04.
 - [ ] Migrate and accept DG03.
 - [ ] Migrate and accept DG05.
 - [ ] Implement the bounded DG06 ordered-list slice.

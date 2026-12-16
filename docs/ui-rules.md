@@ -135,7 +135,9 @@ which owns them; the entries here say how goSSMS applies them.
   property value when a visible Form row is eligible.
   Summary borrows preorder nodes, freezes one live sample on entry/Refresh,
   labels its acceptance time and uses native DataGrid typed prepared sorting,
-  keyed refresh, cell copy/menu/viewer and SourceRow-based operator navigation.
+  cell copy/menu/viewer and SourceRow-based operator navigation. Compatible
+  snapshots refresh once through SetSortedViewPreservingView; keep the typed
+  comparator, snapshot eligibility and missing-column fallback in PlanView.
   Retire Summary child capture through DataGrid.CancelMouseDrag, not synthetic
   releases; its native TabGroup discards held input until the physical release.
   Plan/Tree retain independent viewports; Tree live facts are inline rather
