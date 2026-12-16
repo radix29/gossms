@@ -86,6 +86,14 @@ which owns them; the entries here say how goSSMS applies them.
   Standard wrapping, dialog styles and browsable focus replace the old custom
   layout and Alt+Up/Down shortcut. Retire held input before
   replacing the child; do not add shared APIs merely to preserve old cosmetics.
+- **Plan/Tree operator details also use Form/StaticRow.** One retained Form
+  follows the selected operator in both views, with automatic label width,
+  ordinary wrapping, row focus, scrolling and default clipped-value previews.
+  Update existing rows for same-operator live counters; rebuild on a new
+  operator or changed field list. Operator formatting and full-operator copy
+  remain in PlanView. Standard row copy replaces the old click-to-Show-Value
+  viewer; do not retain its custom tooltip/hit geometry or warning colors.
+  The separate Tree bottom attribute list and operator-summary grid are unchanged.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns

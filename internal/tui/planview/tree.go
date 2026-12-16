@@ -157,6 +157,7 @@ func (v *PlanView) rebuildTreeRows() {
 // layoutTree computes the Tree tab's layout: a 1-row metrics header, a
 // tree|details split, and (unless bottomMode is hidden) a bottom section.
 func (v *PlanView) layoutTree() {
+	defer v.layoutDetails()
 	r := v.contentRect
 	if r.H <= 0 || r.W <= 0 {
 		v.treeHeaderRect, v.treePaneRect, v.detailsPaneRect = core.Rect{}, core.Rect{}, core.Rect{}
@@ -272,14 +273,8 @@ func (v *PlanView) drawTreeTab(s tcell.Screen) {
 	v.drawTreeHeader(s, st)
 	v.drawTreePane(s)
 	v.treeSplit.Draw(s)
-	n := v.selectedNode()
-	live := v.liveCountersPtr(n)
-	// Content first: its Draw clamps a scroll left stale by a resize, which the
-	// header's ▲/▼ then reflects.
-	drawDetails(s, v.detailsContentRect, &v.detailsPane, n, st, live)
-	total := len(detailLines(n, st, live))
-	p := &v.detailsPane
-	drawDetailsHeader(s, v.detailsHeaderRect, "Operator Details", p.CanUp(), p.CanDown(total, v.detailsContentRect.H))
+	v.drawDetails(s)
+	drawDetailsHeader(s, v.detailsHeaderRect, "Operator Details")
 	v.drawBottomSection(s)
 }
 
@@ -650,10 +645,6 @@ func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
 func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	vp := v.treeView()
-	if d, ok := core.LineWheel(ev, v.detailsPaneRect); ok {
-		v.scrollDetails(d)
-		return true
-	}
 	if v.bottomMode == bottomProperties {
 		if d, ok := core.LineWheel(ev, v.bottomRect); ok {
 			v.scrollBottomProps(d)

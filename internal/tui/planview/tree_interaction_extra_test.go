@@ -550,10 +550,7 @@ func TestTreeHiddenSummaryCannotKeepOrAcquireFocus(t *testing.T) {
 		v := newHorizontalTreeView(t)
 		v.HandleKey(keyRune('o'))
 		v.HandleKey(keyRune('o'))
-		v.HandleKey(namedKey(tcell.KeyTab))
-		if !v.bottomFocused {
-			t.Fatal("fixture did not focus the visible Summary")
-		}
+		focusSummary(t, v)
 		v.SetBounds(0, 0, 120, height)
 		if v.bottomFocused {
 			t.Fatalf("height %d: hidden Summary kept focus", height)
@@ -561,6 +558,9 @@ func TestTreeHiddenSummaryCannotKeepOrAcquireFocus(t *testing.T) {
 		v.HandleKey(namedKey(tcell.KeyTab))
 		if v.bottomFocused {
 			t.Fatal("Tab focused an unavailable Summary")
+		}
+		if v.detailsFocused {
+			v.HandleKey(namedKey(tcell.KeyBacktab))
 		}
 		v.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
 		if v.treeSt.vp.X == 0 {

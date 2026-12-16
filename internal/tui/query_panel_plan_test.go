@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/tuikit/core"
 )
@@ -223,6 +224,214 @@ func TestSetEstimatedPlanReusesPlanView(t *testing.T) {
 	}
 }
 
+func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
+	a := newTestApp()
+	a.focus = focusOnPanels
+	qp := NewQueryPanel(a, "Query")
+	t.Cleanup(qp.Close)
+	qp.setEstimatedPlan(testPlanResult(), false)
+	plan := qp.planView.Plan()
+	plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
+		"VisitID > 0 /* HOVER_PREVIEW_END */"
+	qp.planView.SetPlan(plan)
+	const width, height = 90, 30
+	qp.SetBounds(0, 0, width, height)
+	qp.SetActive(true)
+	qp.setResultsFocused(true)
+	qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
+	qp.setResultsFocused(false)
+	if !qp.editorHasFocus() || qp.FocusedClipboardTarget() != qp.editor {
+		t.Fatal("fixture did not establish the SQL editor's keyboard and clipboard ownership")
+	}
+
+	s := core.NewBuffer(width, height)
+	qp.DrawContent(s)
+	if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+		t.Fatal("fixture needs a clipped Predicate")
+	}
+	x, y := -1, -1
+	for row := range height {
+		line := s.Row(row)
+		if at := strings.Index(line, "Predicate"); at >= 0 {
+			x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
+			break
+		}
+	}
+	if x < 0 {
+		t.Fatal("Predicate was not drawn")
+	}
+	qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	qp.Draw(s)
+	if !strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+		t.Fatal("normal hosted drawing lost the passive property preview")
+	}
+	if !qp.editorHasFocus() || qp.planView.Focused() || qp.FocusedClipboardTarget() != qp.editor {
+		t.Fatal("passive hover transferred keyboard focus from the SQL editor")
+	}
+	for _, r := range []core.Rect{qp.editor.Bounds(), qp.tabs.Rects().Tabs, qp.tabs.Rects().Footer} {
+		if r.W <= 0 || r.H <= 0 {
+			t.Fatal("fixture needs an editor, strip and footer")
+		}
+		qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		qp.Draw(s)
+		qp.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, tcell.ModNone))
+		qp.Draw(s)
+		if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+			t.Errorf("passive preview survived leaving the plan for %+v", r)
+		}
+	}
+}
+
+func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a := newTestApp()
+			a.focus = focusOnPanels
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			qp.setEstimatedPlan(testPlanResult(), false)
+			plan := qp.planView.Plan()
+			parent := plan.Statements[0].Root.Children[0]
+			for id := range 26 {
+				child := new(showplan.Node{ID: id + 2, PhysicalOp: "Index Scan", LogicalOp: "Index Scan"})
+				parent.Children = []*showplan.Node{child}
+				parent = child
+			}
+			qp.planView.SetPlan(plan)
+			const width, height = 90, 30
+			qp.SetBounds(0, 0, width, height)
+			qp.SetActive(true)
+			qp.setResultsFocused(true)
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			frame := func() string {
+				s := core.NewBuffer(width, height)
+				qp.DrawContent(s)
+				return strings.Join(s.Rows(), "\n")
+			}
+			initial := frame()
+			stmt, operator := qp.planView.SelectedOperator()
+			r := qp.planView.Bounds()
+			wheel := tcell.WheelRight
+			if tab == "2" {
+				wheel = tcell.WheelDown
+			}
+			for range 5 {
+				qp.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, wheel, tcell.ModNone))
+			}
+			panned := frame()
+			if panned == initial {
+				t.Fatal("fixture did not pan away from the initial viewport")
+			}
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			if !qp.onMessagesTab() || qp.planView.Bounds().W != 0 {
+				t.Fatal("paging did not hide the hosted plan")
+			}
+			qp.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			if !qp.planTabActive() {
+				t.Fatal("paging did not return to the hosted plan")
+			}
+			if gotStmt, gotOperator := qp.planView.SelectedOperator(); gotStmt != stmt || gotOperator != operator {
+				t.Fatal("panning or paging changed the selected operator")
+			}
+			if got := frame(); got != panned {
+				t.Fatalf("returning to the plan changed its panned viewport:\nbefore:\n%s\nafter:\n%s", panned, got)
+			}
+		})
+	}
+}
+
+func TestHostedPlanRightClickAfterReleaseOnAnotherTab(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 160, 40)
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setEstimatedPlan(testPlanResult(), false)
+			a.layoutAll()
+			qp.setResultsFocused(true)
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			opens := 0
+			openMenu := qp.planView.OnContextMenu
+			qp.planView.OnContextMenu = func(x, y int) {
+				opens++
+				openMenu(x, y)
+			}
+			r := qp.planView.Bounds()
+			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 1 {
+				t.Fatal("initial right press did not open the plan context menu")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			if !qp.onMessagesTab() {
+				t.Fatal("paging did not select Messages while the right button was held")
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			if !qp.planTabActive() {
+				t.Fatal("paging did not return to the plan")
+			}
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 2 {
+				t.Fatalf("first fresh right press opened the menu %d times, want 2 total", opens)
+			}
+			a.handleMouse(press)
+			if opens != 2 {
+				t.Fatal("holding the right button reopened the plan context menu")
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+		})
+	}
+}
+
+func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 160, 40)
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setEstimatedPlan(testPlanResult(), false)
+			a.layoutAll()
+			qp.setResultsFocused(true)
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			opens := 0
+			openMenu := qp.planView.OnContextMenu
+			qp.planView.OnContextMenu = func(x, y int) {
+				opens++
+				openMenu(x, y)
+			}
+			r := qp.planView.Bounds()
+			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
+			a.handleMouse(press)
+			a.modals.Sync()
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+			if !qp.resultsHasFocus() || !qp.planView.Focused() || opens != 1 {
+				t.Fatal("the plan did not remain visible and focused after dismissing its menu")
+			}
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 2 {
+				t.Fatalf("stationary fresh right press opened the menu %d times, want 2 total", opens)
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+		})
+	}
+}
+
 func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 	for _, mode := range []string{"estimated/messages", "actual/messages", "actual/results"} {
 		t.Run(mode, func(t *testing.T) {
@@ -239,29 +448,36 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 			} else {
 				qp.setEstimatedPlan(testPlanResult(), false)
 			}
-			qp.SetBounds(0, 0, 120, 40)
+			plan := qp.planView.Plan()
+			plan.Statements[0].Root.Predicate = strings.Repeat("Name LIKE N'Clinic%' OR ", 9) +
+				"VisitID > 0 /* HOVER_PREVIEW_END */"
+			qp.planView.SetPlan(plan)
+			const width, height = 90, 30
+			qp.SetBounds(0, 0, width, height)
 			qp.SetActive(true)
 			qp.setResultsFocused(true)
 			qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "2", tcell.ModNone))
 
-			s := core.NewBuffer(120, 40)
+			s := core.NewBuffer(width, height)
 			qp.DrawContent(s)
 			x, y := -1, -1
-			for row := range 40 {
+			for row := range height {
 				line := s.Row(row)
-				if at := strings.Index(line, "Physical Operator"); at >= 0 {
-					x, y = core.DisplayWidth(line[:at+strings.Index(line[at:], ":")+2]), row
+				if at := strings.Index(line, "Predicate"); at >= 0 {
+					x, y = core.DisplayWidth(line[:at])+core.DisplayWidth("Physical Operator")+1, row
 					break
 				}
 			}
 			if x < 0 {
-				t.Fatal("Operator Details were not drawn")
+				t.Fatal("Operator Details Predicate was not drawn")
+			}
+			if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+				t.Fatal("fixture needs a clipped Predicate value")
 			}
 			hasTooltip := func() bool {
-				b := core.NewBuffer(120, 40)
-				before := strings.Join(b.Rows(), "\n")
+				b := core.NewBuffer(width, height)
 				qp.planView.DrawOverlay(b)
-				return strings.Join(b.Rows(), "\n") != before
+				return strings.Contains(strings.Join(b.Rows(), "\n"), "HOVER_PREVIEW_END")
 			}
 			hover := tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone)
 			qp.HandleMouse(hover)

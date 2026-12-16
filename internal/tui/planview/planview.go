@@ -6,6 +6,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -48,7 +49,8 @@ type PlanView struct {
 
 	// selectedID is the selected operator's ID, shared by the Tree and Plan
 	// tabs so switching keeps it highlighted. -1 = none.
-	selectedID int
+	selectedID       int
+	selectionPending bool
 
 	// searchSt is the shared operator search state (see search.go).
 	// showEstimated ('p') makes a tile's row-count line prefer the estimate
@@ -64,8 +66,8 @@ type PlanView struct {
 	detailsPaneRect    core.Rect // whole right-of-splitter pane (header + content)
 	detailsHeaderRect  core.Rect
 	detailsContentRect core.Rect
-	detailsPane        core.LinePane // the details content's scroll
-	detailViewer       controls.ValueViewer
+	details            *propsheet.Form
+	detailsFocused     bool
 	bottomMode         bottomMode // hidden / properties / summary — cycled by 'o'
 	bottomFocused      bool       // Tab-toggled; keyboard focus on the operator summary table rather than the tree — meaningful only in the Tree tab's bottomSummary mode (the Plan tab has no summary table)
 	bottomHeaderRect   core.Rect
@@ -73,14 +75,9 @@ type PlanView struct {
 	propsPane          core.LinePane // the bottom Properties section's own scroll
 	summarySt          summaryState
 
-	detailTip struct {
-		x, y    int
-		visible bool
-	}
-
 	// Plan tab (TabPlan) state — see graph.go, graph_layout.go. The detail strip
 	// (open initially; Enter toggles graphSt.detailOpen) is a draggable graphSplit
-	// below the canvas, default 70/30, showing "Properties" (detailLines for the
+	// below the canvas, default 70/30, showing "Properties" (detailKVs for the
 	// selected node). The Operator Summary is Tree-tab-only; its Cost % is folded
 	// into detailKVs.
 	graphSt              graphState
@@ -88,7 +85,6 @@ type PlanView struct {
 	graphCanvasRect      core.Rect
 	graphPropsHeaderRect core.Rect
 	graphPropsRect       core.Rect
-	graphPropsPane       core.LinePane
 
 	// OnExpand, when set, shows a "[ Expand ]" button in the tab bar and is
 	// called on click (the host decides what it opens). Hidden while nil.
@@ -132,6 +128,7 @@ type PlanView struct {
 // New creates an empty PlanView. Call SetPlanXML or SetPlan to load a plan.
 func New() *PlanView {
 	v := new(PlanView{activeTab: TabPlan, selectedID: -1, frameBottom: true})
+	v.details = propsheet.NewForm()
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
 	// Flush against the frame of the panel the view sits in, like the summary
@@ -215,7 +212,7 @@ func (v *PlanView) clearPlan() {
 	tab := v.activeTab
 	v.installPlan(nil)
 	v.activeTab = tab
-	v.syncFocus()
+	v.layoutDetails()
 }
 
 // Plan returns the currently displayed plan, or nil.
@@ -242,8 +239,7 @@ func (v *PlanView) selectedNode() *showplan.Node {
 // selectFirstNode selects the statement's root (or clears the selection if no
 // plan tree) and rebuilds dependent tab state, on load and statement switch.
 func (v *PlanView) selectFirstNode() {
-	v.detailTip.visible = false
-	v.detailViewer.Close()
+	v.selectionPending = true
 	// NodeIDs restart per statement; search and collapsed state cannot cross it.
 	v.treeSt.collapsed = make(map[int]bool)
 	v.searchSt = searchState{}
@@ -261,8 +257,7 @@ func (v *PlanView) selectFirstNode() {
 	v.rebuildSummaryRows()
 	v.rebuildGraphLayout()
 	v.propsPane.Scroll = 0
-	v.detailsPane.Scroll = 0
-	v.graphPropsPane.Scroll = 0
+	v.rebuildDetails()
 }
 
 // nodeByID returns the node with the given ID in root's subtree, or nil.
@@ -316,11 +311,8 @@ func (v *PlanView) selectNode(id int) {
 		return
 	}
 	v.selectedID = id
-	v.detailTip.visible = false
-	v.detailViewer.Close()
 	v.propsPane.Scroll = 0
-	v.detailsPane.Scroll = 0
-	v.graphPropsPane.Scroll = 0
+	v.rebuildDetails()
 	v.ensureTreeRowVisible()
 	v.ensureTileVisible(id)
 }
@@ -336,7 +328,6 @@ func (v *PlanView) SetBounds(x, y, w, h int) {
 		return
 	}
 	v.rect = r
-	v.detailTip.visible = false
 	v.layout()
 }
 
@@ -372,19 +363,22 @@ func (v *PlanView) layout() {
 	v.xml.SetBounds(v.contentRect.X, v.contentRect.Y, v.contentRect.W, v.contentRect.H)
 	v.layoutTree()
 	v.layoutGraphTab()
-	// installPlan calls selectFirstNode before layout(), which can't scroll into
-	// view yet: SetPlanXML/SetPlan usually precede the host's first SetBounds, so
-	// graphCanvasRect/treePaneRect are still zero. The first real rect re-applies
-	// "scroll the selection into view"; a no-op on later resizes while visible.
-	v.ensureTreeRowVisible()
-	v.ensureTileVisible(v.selectedID)
+	// Reveal a new plan/statement after its first usable layout, not when a
+	// hosted page is hidden and shown again after the user deliberately panned.
+	if v.selectionPending && v.graphCanvasRect.W > 0 && v.graphCanvasRect.H > 0 &&
+		v.treePaneRect.W > 0 && v.treePaneRect.H > 0 {
+		v.ensureTreeRowVisible()
+		v.ensureTileVisible(v.selectedID)
+		v.selectionPending = false
+	}
 }
 
 // SetActive marks the control focused; the XML cursor shows only when focused
 // and XML is the active tab.
 func (v *PlanView) SetActive(active bool) {
-	if !active {
-		v.detailTip.visible = false
+	if v.active && !active {
+		v.mouseDragging = false
+		v.releaseDetailsMouse()
 	}
 	v.active = active
 	v.syncFocus()
@@ -396,6 +390,7 @@ func (v *PlanView) Focused() bool     { return v.active }
 
 func (v *PlanView) syncFocus() {
 	v.xml.Focus(v.active && v.activeTab == TabXML)
+	v.details.Focus(v.active && v.detailsFocused)
 }
 
 // setActiveTab switches tabs, if t differs from the current one.
@@ -404,9 +399,9 @@ func (v *PlanView) setActiveTab(t Tab) {
 		return
 	}
 	v.activeTab = t
-	v.detailTip.visible = false
-	v.detailViewer.Close()
-	v.syncFocus()
+	v.releaseDetailsMouse()
+	v.detailsFocused, v.bottomFocused = false, false
+	v.layoutDetails()
 	if v.OnStatus != nil {
 		v.OnStatus(tabLabels[t] + " view selected")
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -52,27 +52,175 @@ func TestDetailLines_NilNode(t *testing.T) {
 	}
 }
 
+func focusDetailRow(t *testing.T, v *PlanView, label string) *propsheet.StaticRow {
+	t.Helper()
+	v.detailsFocused = true
+	v.syncFocus()
+	for ok := v.details.FocusFirst(); ok; ok = v.details.FocusNext() {
+		if row := v.details.FocusedRow().(*propsheet.StaticRow); row.Label() == label {
+			return row
+		}
+	}
+	t.Fatalf("missing operator property %q", label)
+	return nil
+}
+
+func TestOperatorDetailsFormSelectionAndCopy(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			v.SetActive(true)
+			s := tuikittest.NewScreen(120, 40)
+			v.Draw(s)
+			var id, x, y int
+			if tab == TabTree {
+				id = v.treeSt.rows[1].node.ID
+				x, y = v.treePaneRect.X+2, v.treePaneRect.Y+1
+			} else {
+				ids, pts := visibleTiles(v)
+				found := false
+				for i, candidate := range ids {
+					if candidate != v.selectedID {
+						id, x, y, found = candidate, pts[i][0], pts[i][1], true
+						break
+					}
+				}
+				if !found {
+					t.Fatal("fixture has no visible non-selected operator")
+				}
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			v.Draw(s)
+			if v.selectedID != id {
+				t.Fatal("operator click did not change selection")
+			}
+			r := v.details.Bounds()
+			row := v.details.Rows()[0].(*propsheet.StaticRow)
+			if row.Value() != v.selectedNode().PhysicalOp || !strings.Contains(rectText(s, r), row.Value()) {
+				t.Fatal("operator selection did not bind and draw its StaticRows")
+			}
+			if got := s.RuneAt(r.X+18, r.Y); got != []rune(row.Value())[0] {
+				t.Fatalf("auto-sized value starts with %q, want %q", got, row.Value())
+			}
+			if v.SelectedText() != formatDetailsText(v.selectedNode(), v.currentStatement(), nil) {
+				t.Fatal("operator copy changed")
+			}
+			v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
+			if !v.details.Focused() || v.OverlayActive() || v.SelectedText() != row.Value() {
+				t.Fatal("standard StaticRow click/focus/copy was not used")
+			}
+			v.HandleKey(namedKey(tcell.KeyDown))
+			if v.selectedID != id || v.details.FocusedRow() == row {
+				t.Fatal("Form navigation changed the operator instead of its focused row")
+			}
+		})
+	}
+}
+
+func TestOperatorFormKeyboardTraversal(t *testing.T) {
+	v := newSummaryTabView(t)
+	v.SetActive(true)
+	id := v.selectedID
+	rows := v.details.Rows()
+	for _, field := range rows {
+		if !v.HandleKey(namedKey(tcell.KeyTab)) || !v.details.Focused() || v.bottomFocused ||
+			v.details.FocusedRow() != field || v.SelectedText() != field.(*propsheet.StaticRow).Value() ||
+			v.selectedID != id {
+			t.Fatal("Tab did not traverse the operator's property rows")
+		}
+	}
+	if !v.HandleKey(namedKey(tcell.KeyTab)) || !v.bottomFocused || v.details.Focused() {
+		t.Fatal("Tab after the last property did not reach Summary")
+	}
+	v.HandleKey(namedKey(tcell.KeyTab))
+	if v.bottomFocused {
+		t.Fatal("Tab did not return from Summary to the tree")
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !v.HandleKey(namedKey(tcell.KeyBacktab)) || !v.details.Focused() ||
+			v.details.FocusedRow() != rows[i] || v.SelectedText() != rows[i].(*propsheet.StaticRow).Value() ||
+			v.selectedID != id {
+			t.Fatal("Shift+Tab did not traverse the property rows backwards")
+		}
+	}
+	if v.HandleKey(namedKey(tcell.KeyBacktab)) || v.details.Focused() || v.bottomFocused {
+		t.Fatal("Shift+Tab before the first property did not leave PlanView")
+	}
+}
+
 func TestDetailsPane_WheelScrolls(t *testing.T) {
-	v := newTreeTabView(t)
-	v.SetBounds(0, 0, 120, 8) // short enough that the details pane can't fit every line
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			v.SetBounds(0, 0, 120, 10)
+			s := tuikittest.NewScreen(120, 10)
+			v.Draw(s)
+			r := v.details.Bounds()
+			before := rectText(s, r)
+			if !strings.Contains(before, "Physical Operator") {
+				t.Fatal("initial Form row is not visible")
+			}
+			v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.WheelDown, 0))
+			v.Draw(s)
+			if after := rectText(s, r); after == before || strings.Contains(after, "Physical Operator") {
+				t.Fatal("wheel did not scroll the Form's visible rows")
+			}
+			v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.WheelUp, 0))
+			v.Draw(s)
+			if rectText(s, r) != before {
+				t.Fatal("wheel up did not restore the first rows")
+			}
+		})
+	}
+}
 
-	total := len(detailLines(v.selectedNode(), v.currentStatement(), nil))
-	if total <= v.detailsContentRect.H {
-		t.Fatalf("detail lines (%d) fit entirely in the pane (%d rows) — test needs an overflow to be meaningful", total, v.detailsContentRect.H)
-	}
-
-	mx, my := v.detailsPaneRect.X+1, v.detailsPaneRect.Y+1
-	if !v.HandleMouse(tcell.NewEventMouse(mx, my, tcell.WheelDown, tcell.ModNone)) {
-		t.Fatal("HandleMouse(WheelDown) over the details pane returned false")
-	}
-	if v.detailsPane.Scroll != 1 {
-		t.Errorf("detailsPane.Scroll = %d after WheelDown, want 1", v.detailsPane.Scroll)
-	}
-	if !v.HandleMouse(tcell.NewEventMouse(mx, my, tcell.WheelUp, tcell.ModNone)) {
-		t.Fatal("HandleMouse(WheelUp) over the details pane returned false")
-	}
-	if v.detailsPane.Scroll != 0 {
-		t.Errorf("detailsPane.Scroll = %d after WheelUp, want back to 0", v.detailsPane.Scroll)
+func TestOperatorDetailsDefaultTooltip(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.selectedNode().Predicate = strings.Repeat("long value ", 18) + "PREVIEW_END"
+			v.rebuildDetails()
+			v.setActiveTab(tab)
+			v.SetBounds(0, 0, 66, 12)
+			focusDetailRow(t, v, "Predicate")
+			v.detailsFocused = false
+			v.syncFocus()
+			s := tuikittest.NewScreen(66, 12)
+			v.Draw(s)
+			x, y, ok := s.Find("Predicate")
+			if !ok || !v.details.Bounds().Contains(x, y) || strings.Contains(s.Snapshot(), "PREVIEW_END") {
+				t.Fatal("fixture needs a visible, clipped Predicate row")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x+18, y, tcell.ButtonNone, 0))
+			v.DrawOverlay(s)
+			if !strings.Contains(s.Snapshot(), "PREVIEW_END") || v.OverlayActive() || v.details.Focused() {
+				t.Fatal("clipped value did not receive the passive default tooltip")
+			}
+			v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			v.Draw(s)
+			v.DrawOverlay(s)
+			if strings.Contains(s.Snapshot(), "PREVIEW_END") {
+				t.Fatal("tooltip survived pointer leave")
+			}
+			v.SetBounds(0, 0, 140, 60)
+			s = tuikittest.NewScreen(140, 60)
+			focusDetailRow(t, v, "Predicate")
+			v.Draw(s)
+			x, y, ok = s.Find("Predicate")
+			if !ok || !strings.Contains(s.Snapshot(), "PREVIEW_END") {
+				t.Fatal("fixture needs fully visible wrapping")
+			}
+			before := s.Snapshot()
+			v.HandleMouse(tcell.NewEventMouse(x+18, y, tcell.ButtonNone, 0))
+			v.DrawOverlay(s)
+			if s.Snapshot() != before {
+				t.Fatal("fully visible wrapped value drew a tooltip")
+			}
+		})
 	}
 }
 
@@ -169,256 +317,87 @@ func TestDetailsHeaderText_ShowsScrollIndicatorOnlyWhenNeeded(t *testing.T) {
 	}
 }
 
-func TestDetailTooltipsShowEveryValueInBothTabs(t *testing.T) {
-	for _, tab := range []Tab{TabTree, TabPlan} {
-		t.Run(tabLabels[tab], func(t *testing.T) {
-			v := newTreeTabView(t)
-			v.selectedNode().Predicate = strings.Repeat("x", 90) + " UNIQUE_PREDICATE_TAIL"
-			v.setActiveTab(tab)
-			s := tuikittest.NewScreen(120, 40)
-			kvs := detailKVs(v.selectedNode(), v.currentStatement(), nil)
-			for row, kv := range kvs {
-				t.Run(kv.Key, func(t *testing.T) {
-					r, pane := v.detailsContentRect, &v.detailsPane
-					if tab == TabPlan {
-						r, pane = v.graphPropsRect, &v.graphPropsPane
-					}
-					pane.ScrollTo(row, len(kvs), r.H)
-					v.Draw(s)
-					lines := detailLines(v.selectedNode(), v.currentStatement(), nil)
-					x := r.X + 1 + core.DisplayWidth(strings.SplitN(lines[row], " : ", 2)[0]) + 3
-					y := r.Y + row - pane.Scroll
-					v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-					if got := v.detailTooltipText(); got != kv.Value {
-						t.Fatalf("tooltip = %q, want %q", got, kv.Value)
-					}
-					if v.OverlayActive() {
-						t.Fatal("passive tooltip must not take input")
-					}
-					if kv.Key == "Predicate" {
-						v.Draw(s)
-						if strings.Contains(s.Snapshot(), "UNIQUE_PREDICATE_TAIL") {
-							t.Fatal("fixture value must be clipped before the tooltip")
-						}
-						v.DrawOverlay(s)
-						if !strings.Contains(s.Snapshot(), "UNIQUE_PREDICATE_TAIL") {
-							t.Fatal("tooltip did not render the clipped value")
-						}
-					}
-				})
-			}
-		})
-	}
-}
-
-func TestDetailTooltipHitAreaAndScroll(t *testing.T) {
-	v := newTreeTabView(t)
-	v.SetBounds(3, 2, 120, 8)
-	v.detailsPane.Scroll = 3
-	v.Draw(tuikittest.NewScreen(130, 15))
-	kvs := detailKVs(v.selectedNode(), v.currentStatement(), nil)
-	r := v.detailsContentRect
-	hover := func(x, y int) string {
-		v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-		return v.detailTooltipText()
-	}
-	if got := hover(r.Right()-2, r.Y); got != kvs[v.detailsPane.Scroll].Value {
-		t.Fatalf("scrolled tooltip = %q", got)
-	}
-	for _, p := range [][2]int{{r.X + 1, r.Y}, {r.Right() - 1, r.Y}, {r.X + 1, r.Y - 1}, {-1, -1}} {
-		if got := hover(p[0], p[1]); got != "" {
-			t.Fatalf("tooltip outside a value at %v = %q", p, got)
-		}
-	}
-	v.SetBounds(0, 0, 120, 40)
-	v.Draw(tuikittest.NewScreen(120, 40))
-	if got := hover(v.detailsContentRect.Right()-2, v.detailsContentRect.Bottom()-1); got != "" {
-		t.Fatalf("blank row tooltip = %q", got)
-	}
-}
-
-func TestDetailTooltipDismissalAndDrag(t *testing.T) {
-	for _, action := range []string{"key", "wheel", "tab", "resize", "selection", "plan", "focus", "drag"} {
-		t.Run(action, func(t *testing.T) {
-			v := newTreeTabView(t)
-			v.Draw(tuikittest.NewScreen(120, 40))
-			x, y := v.detailsContentRect.Right()-2, v.detailsContentRect.Y
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			if v.detailTooltipText() == "" {
-				t.Fatal("hover did not show a tooltip")
-			}
-			switch action {
-			case "key":
-				v.HandleKey(namedKey(tcell.KeyEscape))
-			case "wheel":
-				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, tcell.ModNone))
-			case "tab":
-				v.setActiveTab(TabPlan)
-			case "resize":
-				v.SetBounds(0, 0, 100, 30)
-			case "selection":
-				v.selectNode(v.currentStatement().Nodes()[1].ID)
-			case "plan":
-				v.SetPlan(v.Plan())
-			case "focus":
-				v.SetActive(false)
-			case "drag":
-				v.HandleMouse(tcell.NewEventMouse(v.treePaneRect.X+1, v.treePaneRect.Y, tcell.Button1, tcell.ModNone))
-				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			}
-			if got := v.detailTooltipText(); got != "" {
-				t.Fatalf("stale tooltip after %s: %q", action, got)
-			}
-		})
-	}
+func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	v := newSummaryTabView(t)
+	v.SetActive(true)
+	s := tuikittest.NewScreen(120, 40)
+	v.Draw(s)
+	r := v.details.Bounds()
+	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button1, 0))
+	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
 	rightClickSummary(t, v)
-	v.HandleMouse(tcell.NewEventMouse(v.detailsContentRect.Right()-2, v.detailsContentRect.Y, tcell.ButtonNone, tcell.ModNone))
-	if got := v.detailTooltipText(); got != "" {
-		t.Fatalf("tooltip behind summary popup = %q", got)
+	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+	v.HandleKey(namedKey(tcell.KeyEscape))
+	if v.details.Focused() || v.detailsFocused || !v.bottomFocused {
+		t.Fatal("Summary right-click left the Form owning keyboard focus")
+	}
+	row := v.summarySt.grid.SelectedRow()
+	v.HandleKey(namedKey(tcell.KeyDown))
+	if v.summarySt.grid.SelectedRow() != row+1 {
+		t.Fatal("Down did not move the Summary cursor")
+	}
+	want := v.summarySt.rows[row+1].ID
+	v.HandleKey(namedKey(tcell.KeyEnter))
+	if v.selectedID != want || v.bottomFocused || v.detailsFocused {
+		t.Fatal("Summary Enter did not select its operator and return to the tree")
+	}
+	focusSummary(t, v)
+	v.Draw(s)
+	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button2, 0))
+	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
+	if !v.details.Focused() || !v.detailsFocused || v.bottomFocused {
+		t.Fatal("Form right-click did not take focus back from Summary")
 	}
 }
 
-func TestDetailValueClickOpensFullCopyableViewer(t *testing.T) {
-	for _, tab := range []Tab{TabTree, TabPlan} {
-		t.Run(tabLabels[tab], func(t *testing.T) {
-			v := newTreeTabView(t)
-			full := strings.Repeat("long predicate value ", 100) + "FULL_VALUE_END"
-			v.selectedNode().Predicate = full
-			v.setActiveTab(tab)
-			r, pane := v.detailsContentRect, &v.detailsPane
-			if tab == TabPlan {
-				r, pane = v.graphPropsRect, &v.graphPropsPane
-			}
-			kvs := detailKVs(v.selectedNode(), v.currentStatement(), nil)
-			row := 0
-			for i, kv := range kvs {
-				if kv.Key == "Predicate" {
-					row = i
+func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
+	for _, origin := range []string{"row", "scrollbar"} {
+		for _, action := range []string{"key", "tab", "blur"} {
+			t.Run(origin+"/"+action, func(t *testing.T) {
+				v := newTreeTabView(t)
+				v.SetActive(true)
+				v.SetBounds(0, 0, 120, 12)
+				s := tuikittest.NewScreen(120, 12)
+				v.Draw(s)
+				r := v.details.Bounds()
+				x := r.X + 18
+				if origin == "scrollbar" {
+					x = r.Right() - 1
 				}
-			}
-			pane.ScrollTo(row, len(kvs), r.H)
-			s := tuikittest.NewScreen(120, 40)
-			v.Draw(s)
-			x, y := r.Right()-2, r.Y+row-pane.Scroll
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			v.DrawOverlay(s)
-			if strings.Contains(s.Snapshot(), "FULL_VALUE_END") || !strings.Contains(s.Snapshot(), "…") {
-				t.Fatal("long tooltip should be a bounded preview with an ellipsis")
-			}
-			if !v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone)) || !v.OverlayActive() {
-				t.Fatal("click did not open Show Value")
-			}
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			v.Draw(s)
-			v.DrawOverlay(s)
-			if v.detailViewer.Text() != full || !strings.Contains(s.Snapshot(), "Show Value: Predicate") {
-				t.Fatal("Show Value did not receive the untruncated value")
-			}
-			if v.CanCopy() || v.SelectedText() != "" {
-				t.Fatal("unselected viewer must not fall through to copying operator details")
-			}
-			v.SelectAll()
-			if !v.CanCopy() || v.SelectedText() != full {
-				t.Fatal("copy did not preserve the full value")
-			}
-			v.HandleKey(keyRune('3'))
-			if v.activeTab != tab {
-				t.Fatal("viewer key changed the underlying plan tab")
-			}
-			v.HandleKey(namedKey(tcell.KeyEscape))
-			if v.OverlayActive() {
-				t.Fatal("Escape did not close the value viewer")
-			}
-		})
-	}
-}
-
-func TestDetailValueViewerClosesOnEscapeWithZeroBounds(t *testing.T) {
-	for _, tab := range []Tab{TabTree, TabPlan} {
-		t.Run(tabLabels[tab], func(t *testing.T) {
-			v := newTreeTabView(t)
-			v.setActiveTab(tab)
-			s := tuikittest.NewScreen(120, 40)
-			v.Draw(s)
-			r := v.detailsContentRect
-			if tab == TabPlan {
-				r = v.graphPropsRect
-			}
-			x, y := r.Right()-2, r.Y
-			if kv, ok := v.detailValueAt(x, y); !ok || kv.Key != "Physical Operator" {
-				t.Fatalf("click target = %+v, %v; want Physical Operator", kv, ok)
-			}
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-			if !v.detailViewer.OverlayActive() {
-				t.Fatal("viewer did not open")
-			}
-			v.SetBounds(0, 0, 0, 0)
-			if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.detailViewer.OverlayActive() {
-				t.Fatal("active zero-bounds viewer did not receive Escape")
-			}
-		})
-	}
-}
-
-func TestDetailValueViewerOwnsOpeningAndClosingGestures(t *testing.T) {
-	v := newTreeTabView(t)
-	x, y := v.detailsContentRect.Right()-2, v.detailsContentRect.Y
-	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-	s := tuikittest.NewScreen(120, 40)
-	v.DrawOverlay(s)
-	cx, cy, ok := s.Find("[ Close ]")
-	if !ok {
-		t.Fatal("viewer Close button was not drawn")
-	}
-	v.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.Button1, tcell.ModNone))
-	v.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.ButtonNone, tcell.ModNone))
-	if !v.OverlayActive() {
-		t.Fatal("opening drag activated the new viewer's Close button")
-	}
-	v.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.Button1, tcell.ModNone))
-	if v.OverlayActive() {
-		t.Fatal("fresh Close press did not close the viewer")
-	}
-	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-	if v.OverlayActive() {
-		t.Fatal("closing drag reopened the underlying detail value")
-	}
-	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-	v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-	if !v.OverlayActive() {
-		t.Fatal("fresh detail click did not reopen the viewer")
-	}
-	v.SetPlan(v.Plan())
-	if v.OverlayActive() {
-		t.Fatal("viewer survived replacement of its plan")
-	}
-}
-
-func TestDetailTooltipPreviewWorkIsBounded(t *testing.T) {
-	v := newTreeTabView(t)
-	s := tuikittest.NewScreen(120, 40)
-	n := v.selectedNode()
-	n.Predicate = strings.Repeat("column = value OR ", 64)
-	row := -1
-	for i, kv := range detailKVs(n, v.currentStatement(), nil) {
-		if kv.Key == "Predicate" {
-			row = i
+				v.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
+				switch action {
+				case "key":
+					v.HandleKey(namedKey(tcell.KeyDown))
+				case "tab":
+					v.HandleKey(keyRune('1'))
+				case "blur":
+					v.SetActive(false)
+					v.SetActive(true)
+				}
+				v.Draw(s)
+				r = v.details.Bounds()
+				before := rectText(s, r)
+				focused := v.details.FocusedRow()
+				x, y := r.Right()-1, r.Bottom()-1
+				if origin == "scrollbar" {
+					x = r.X + 18
+					if action == "key" {
+						y = r.Y
+					}
+				}
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				v.Draw(s)
+				if rectText(s, r) != before || v.details.FocusedRow() != focused {
+					t.Fatal("interrupted held press acquired a different Form target")
+				}
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				v.Draw(s)
+				if rectText(s, r) == before && v.details.FocusedRow() == focused {
+					t.Fatal("physical release did not allow a fresh press")
+				}
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			})
 		}
-	}
-	if row < 0 {
-		t.Fatal("missing predicate")
-	}
-	v.HandleMouse(tcell.NewEventMouse(v.detailsContentRect.Right()-2, v.detailsContentRect.Y+row, tcell.ButtonNone, tcell.ModNone))
-	if v.detailTooltipText() != n.Predicate {
-		t.Fatal("missing tooltip")
-	}
-	small := testing.AllocsPerRun(1, func() { v.drawDetailTooltip(s) })
-	n.Predicate = strings.Repeat(n.Predicate, 2048)
-	large := testing.AllocsPerRun(1, func() { v.drawDetailTooltip(s) })
-	if large > 4*small {
-		t.Fatalf("bounded tooltip allocations scale with the full value: small %.0f, large %.0f", small, large)
 	}
 }

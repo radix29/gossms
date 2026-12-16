@@ -9,10 +9,7 @@ import (
 // forwards to the XML editor when it's the active tab. Returns false for
 // anything else so the host can route focus-navigation keys elsewhere.
 func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
-	v.detailTip.visible = false
-	if v.detailViewer.HandleKey(ev) {
-		return true
-	}
+	v.releaseDetailsMouse()
 	// An open summary popup outranks everything below, search included: its
 	// keys would be read as tab digits, sort keys or search input, leaving no
 	// way to dismiss it.
@@ -48,6 +45,33 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 	if v.plan == nil {
 		return false
 	}
+	if v.activeTab == TabPlan && v.graphSt.detailOpen && v.graphSplit.HandleKey(ev) {
+		v.layoutGraphTab()
+		return true
+	}
+	if v.detailsFocused {
+		if v.details.HandleKey(ev) {
+			return true
+		}
+		if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
+			v.detailsFocused = false
+			v.bottomFocused = ev.Key() == tcell.KeyTab && v.summaryVisible()
+			v.syncFocus()
+			return v.bottomFocused
+		}
+		return false
+	}
+	if (ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab) && !v.bottomFocused &&
+		v.details.Bounds().W > 0 && v.details.Bounds().H > 0 && len(v.details.Rows()) > 0 {
+		v.detailsFocused = true
+		v.syncFocus()
+		if ev.Key() == tcell.KeyBacktab {
+			v.details.FocusLast()
+		} else {
+			v.details.FocusFirst()
+		}
+		return true
+	}
 	switch {
 	case v.activeTab == TabXML:
 		return v.xml.HandleKey(ev)
@@ -77,6 +101,7 @@ const (
 	pzTreeBar                    // the Tree tab's tree pane scrollbars
 	pzTreeRow                    // a Tree tab row
 	pzSummary                    // the Tree tab's operator summary grid: it extends its selection
+	pzDetails                    // the shared operator Form and its scrollbar
 )
 
 // routeDrag delivers a held Button1 to the zone that claimed the press. Only
@@ -101,6 +126,8 @@ func (v *PlanView) routeDrag(ev *tcell.EventMouse, z planZone) {
 		v.treeView().HandleScrollbars(ev, false)
 	case pzSummary:
 		v.handleSummaryMouse(ev)
+	case pzDetails:
+		v.details.HandleMouse(ev)
 	}
 }
 
@@ -127,32 +154,19 @@ func (v *PlanView) routeToContent(ev *tcell.EventMouse) bool {
 // statement selector's ◀/▶ arrows, or the XML editor.
 func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
-	v.detailTip.visible = false
-	if ev.Buttons() == tcell.ButtonNone && !v.OverlayActive() && !v.mouseDragging {
-		if _, held := v.drag.Owner(); !held {
-			v.detailTip.x, v.detailTip.y, v.detailTip.visible = mx, my, true
-		}
-	}
 	released := false
 	if ev.Buttons() == tcell.ButtonNone {
+		hover := ev
+		if _, held := v.drag.Owner(); held || v.OverlayActive() || v.mouseDragging {
+			hover = core.ReleaseNowhere(ev)
+		}
+		v.details.HandleMouse(hover)
 		// A tab can change during a drag; inactive controls still need release.
 		tree := v.treeSt.vp.Release()
 		graph := v.graphSt.vp.Release()
 		treeSplit := v.treeSplit.HandleMouse(ev)
 		graphSplit := v.graphSplit.HandleMouse(ev)
 		released = tree || graph || treeSplit || graphSplit
-	}
-	if v.detailViewer.OverlayActive() {
-		if ev.Buttons() == tcell.ButtonNone {
-			v.drag.Release()
-			v.mouseDragging = false
-		} else if v.drag.Route(ev, v.routeDrag) {
-			return true
-		}
-		return v.detailViewer.HandleMouse(ev)
-	}
-	if v.detailViewer.HandleMouse(ev) {
-		return true
 	}
 	// An open summary popup outranks the tab row, statement bar and content area:
 	// it's centred on the whole screen, so its coordinates land inside all of them.
@@ -182,6 +196,13 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 	// view, so a scrollbar thumb dragged past the end still reaches it.
 	if v.drag.Route(ev, v.routeDrag) {
 		return true
+	}
+	if !v.details.Bounds().Contains(mx, my) {
+		v.details.HandleMouse(core.ReleaseNowhere(ev))
+		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
+			v.detailsFocused = false
+			v.syncFocus()
+		}
 	}
 	if !v.rect.Contains(mx, my) {
 		return false
@@ -224,12 +245,13 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 		return true
 	}
-	if ev.Buttons() == tcell.Button1 {
-		if kv, ok := v.detailValueAt(mx, my); ok {
-			v.drag.Arm(ev, pzNone)
-			v.detailViewer.Show("Show Value: "+kv.Key, kv.Value)
-			return true
+	if v.details.Bounds().Contains(mx, my) {
+		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
+			v.drag.Arm(ev, pzDetails)
+			v.detailsFocused, v.bottomFocused = true, false
+			v.syncFocus()
 		}
+		return v.details.HandleMouse(ev)
 	}
 	handled := v.routeToContent(ev)
 	// Every fresh press in the view is claimed, so one the tab's handler left
