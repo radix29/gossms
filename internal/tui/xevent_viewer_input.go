@@ -65,14 +65,7 @@ func (v *XEventViewer) HandleKey(ev *tcell.EventKey) bool {
 		v.layoutChildren()
 		return true
 	}
-	beforeRow := v.grid.SelectedRow()
-	if !v.grid.HandleKey(ev) {
-		return false
-	}
-	if v.grid.SelectedRow() != beforeRow {
-		v.detail.Scroll = 0
-	}
-	return true
+	return v.grid.HandleKey(ev)
 }
 
 // scrollDetails moves the details pane by delta lines, clamped to its text.
@@ -137,9 +130,6 @@ func (v *XEventViewer) HandleMouse(ev *tcell.EventMouse) bool {
 		beforeRow := v.grid.SelectedRow()
 		if v.grid.HandleMouse(ev) {
 			v.dragZone.Arm(ev, xZoneGrid)
-			if v.grid.SelectedRow() != beforeRow {
-				v.detail.Scroll = 0
-			}
 			if ev.Buttons() == tcell.Button1 {
 				v.clickGroup(mx, beforeRow)
 			}

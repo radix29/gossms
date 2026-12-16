@@ -69,16 +69,7 @@ func (lv *LogViewer) HandleKey(ev *tcell.EventKey) bool {
 		}
 		return lv.filter.HandleKey(ev) // an edit re-filters through OnChange
 	}
-	// A row change moves the details pane to the top of the new entry: the old
-	// scroll offset points into a message no longer on screen.
-	beforeRow := lv.grid.SelectedRow()
-	if !lv.grid.HandleKey(ev) {
-		return false
-	}
-	if lv.grid.SelectedRow() != beforeRow {
-		lv.detail.Scroll = 0
-	}
-	return true
+	return lv.grid.HandleKey(ev)
 }
 
 // setFilterFocused moves keyboard focus between the filter field and the grid,
@@ -180,13 +171,9 @@ func (lv *LogViewer) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-		beforeRow := lv.grid.SelectedRow()
 		if lv.grid.HandleMouse(ev) {
 			lv.dragZone.Arm(ev, lZoneGrid)
 			lv.setFilterFocused(false)
-			if lv.grid.SelectedRow() != beforeRow {
-				lv.detail.Scroll = 0
-			}
 			return true
 		}
 		lv.dragZone.Arm(ev, lZoneUnclaimed)

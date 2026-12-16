@@ -191,6 +191,7 @@ func NewLogViewer(app *App, sc *db.ServerConn, logType gosmo.ErrorLogType, logNu
 		files:       make(map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile),
 		filter:      widgets.NewInputField(logFilterLabel, logFilterWidth, false),
 	})
+	lv.grid.OnSelectRow = func(int) { lv.detail.Scroll = 0 }
 	// Message takes whatever Date and Source leave rather than its own longest
 	// entry.
 	lv.grid.SetFillLastColumn(true)

@@ -171,6 +171,44 @@ func TestXEventGroupExpandsAndNests(t *testing.T) {
 	}
 }
 
+func TestXEventGroupMouseKeepsSelectionAndActivationDistinct(t *testing.T) {
+	for _, glyph := range []bool{false, true} {
+		name := "second click"
+		if glyph {
+			name = "glyph"
+		}
+		t.Run(name, func(t *testing.T) {
+			v := groupedViewer(t)
+			v.grid.SetColumnWidth(0, 40)
+			v.grid.SetSelectedRow(groupRow(v, "batch"))
+			row := groupRow(v, "rpc")
+			g, ok := v.groupAt(row)
+			if !ok {
+				t.Fatal("setup: rpc group not found")
+			}
+			x := v.gridRect.X + 8
+			if glyph {
+				x = v.gridRect.X + 1
+			}
+			y := v.gridRect.Y + 2 + row
+			v.detail.Scroll = 5
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if v.grid.SelectedRow() != row || v.expanded[g.Key] != glyph || v.detail.Scroll != 0 {
+				t.Fatalf("first click: row %d, expanded %v, scroll %d",
+					v.grid.SelectedRow(), v.expanded[g.Key], v.detail.Scroll)
+			}
+			if !glyph {
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+				if !v.expanded[g.Key] || v.grid.SelectedRow() != row {
+					t.Fatal("second click did not expand the selected group")
+				}
+			}
+		})
+	}
+}
+
 // A live read landing in a group above the cursor must not move it off the
 // event it is on: grouped, rows are found again by identity, not index.
 func TestXEventGroupedLiveUpdateKeepsTheSelectedEvent(t *testing.T) {

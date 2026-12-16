@@ -2,7 +2,8 @@
 
 ## 1. Status, scope and source baseline
 
-**Status: DG01, DG02 and DG04 implemented and accepted; DG03, DG05-DG07 pending; DG08 conditional.**
+**Status: DG01, DG02, DG04 and DG05 implemented and accepted; DG03 deferred locally;
+DG06/DG07 pending; DG08 conditional.**
 
 This document records the remaining reusable grid behavior in goSSMS and its
 proposed ownership in tuikit. It does not propose a replacement DataGrid.
@@ -28,7 +29,8 @@ the inventory counts. Existing tests were inspected as regression starting point
 Sections 2-16 preserve the original audit, proposals and illustrative contracts,
 with DG02 implementation and verification in section 6 and DG04 in section 8.
 Section 17 records the DG01 implementation and offline verification; section
-18 records live acceptance and subsequent integration. The original analysis
+18 records live acceptance and subsequent integration. Section 19 records DG05.
+The original analysis
 included seven offline public-API characterization checks, listed in section 15.
 
 ## 2. Ownership rules
@@ -437,7 +439,9 @@ config/key hashes remain unchanged and private processes/configs are removed.
 
 **Priority: medium. Classification: existing API, with modifier characterization.**
 
-### Current implementation
+Implemented and accepted in section 19. The following preserves the original audit.
+
+### Original implementation
 
 | Source | Symbol or range |
 |---|---|
@@ -726,8 +730,8 @@ depend on unrelated library changes.
 - [x] Implement and accept DG01.
 - [x] Implement and accept DG02.
 - [x] Implement and accept DG04.
-- [ ] Migrate and accept DG03.
-- [ ] Migrate and accept DG05.
+- [ ] Migrate and accept DG03 (deferred: no local replication target).
+- [x] Migrate and accept DG05.
 - [ ] Implement the bounded DG06 ordered-list slice.
 - [ ] Characterize and migrate one complete DG07 composition.
 - [ ] Decide whether DG08 merits implementation; record the decision.
@@ -1159,3 +1163,56 @@ The production reports are `dg01-live-actual-merged-stages.json` and
 These runs precede adopting the fork's existing merge commit; that fast-forward
 does not change the integrated runtime sources. Source pointers throughout this
 plan now use file/function/type anchors rather than drifting line numbers.
+
+## 19. DG05: native Log/XE selection notifications
+
+Implemented against goSSMS `4ec15201` and local tuikit `f846fc7`, resolved by
+`github.com/radix29/tuikit v0.2.2 => ../tuikit`. No library API or source changes
+were needed.
+
+| Screen | Previous host mechanism | Native owner | Removed logic | Retained application policy |
+|---|---|---|---|---|
+| Log Viewer | Selected-row comparisons in `LogViewer.HandleKey` and `LogViewer.HandleMouse` | Existing `DataGrid.OnSelectRow`, bound in `NewLogViewer` | Both before/after details-reset observers | Details content, explicit filter reset, focus and gesture routing |
+| XEvent Viewer | Selected-row comparisons in `XEventViewer.HandleKey` and `XEventViewer.HandleMouse` | Existing `DataGrid.OnSelectRow`, bound in `NewXEventViewer` | Both details-reset observers | Explicit Find reset, source policies and the pre-click row used by `clickGroup` |
+
+Callbacks reset the actual viewer instance's `detail.Scroll`; they are not
+installed on a temporary `viewerPanel` value. No selection cache or second
+notification mechanism was introduced. Programmatic selection setters remain
+silent. XE group labels still select first and toggle on the second click;
+glyphs toggle immediately.
+
+Intentional alignment: held row-selection drags now reset details in both
+viewers, including the direct `routeDrag` path. Same-row Ctrl marking also resets
+details because it is a native selection notification. Plain same-row presses,
+stationary held presses, horizontal movement and boundary keys preserve scroll.
+
+Verification:
+
+- `TestViewerDetailsFollowSelection` in `internal\tui\viewer_panel_test.go`
+  covers 11 input cases per real viewer constructor, asserting cursor, selected
+  rows, handled result and details scroll. The same file preserves explicit
+  Log filtering and XE Find resets.
+- `TestXEventGroupMouseKeepsSelectionAndActivationDistinct` in
+  `internal\tui\xevent_viewer_extras_test.go` covers second-label-click and
+  direct-glyph activation. Three compiled overlay mutations fail the intended
+  assertions: removing either callback and removing the old-row activation guard.
+- goSSMS passes focused viewer regressions, `go test ./...`, `go vet ./...`,
+  `staticcheck ./...`, `deadcode -test ./...` and the production build.
+  No goroutine ownership changed.
+- The exact production executable passes read-only graphical acceptance on
+  `SqlServer`: 34 Log Viewer stages using existing server logs and 38 XE stages
+  using the existing `system_health` ring buffer. Captures check actual populated
+  rows, styled selection, detail-scroll reset/preservation, modifiers, held drag,
+  context-menu dismissal, filtering and group activation. Original config/key
+  hashes remain unchanged; no SQL writes or session changes ran.
+
+Session reports are `dg05-logs-dark-report.json`,
+`dg05-events-dark-report.json` and `dg05-mutations.json`; styled frame galleries
+accompany both live reports. Production executable SHA256:
+`d4d75f4e0a4435b44c4fb04d622afd48e8ff3721e146b9b260fc811fd101c22b`.
+The driver was corrected to use terminal-cell coordinates around wide glyphs;
+both final matrices pass after that correction on the unchanged executable.
+
+DG03 remains deferred at the user's request because replication is unavailable
+locally. This record does not claim DG02 or DG04 acceptance in this checkout.
+No commit, staging or push ran.
