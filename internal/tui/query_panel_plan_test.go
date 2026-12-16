@@ -268,6 +268,18 @@ func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 	if !qp.editorHasFocus() || qp.planView.Focused() || qp.FocusedClipboardTarget() != qp.editor {
 		t.Fatal("passive hover transferred keyboard focus from the SQL editor")
 	}
+	for _, r := range []core.Rect{qp.editor.Bounds(), qp.tabs.Rects().Tabs, qp.tabs.Rects().Footer} {
+		if r.W <= 0 || r.H <= 0 {
+			t.Fatal("fixture needs an editor, strip and footer")
+		}
+		qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+		qp.Draw(s)
+		qp.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, tcell.ModNone))
+		qp.Draw(s)
+		if strings.Contains(strings.Join(s.Rows(), "\n"), "HOVER_PREVIEW_END") {
+			t.Errorf("passive preview survived leaving the plan for %+v", r)
+		}
+	}
 }
 
 func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
@@ -324,6 +336,98 @@ func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
 			if got := frame(); got != panned {
 				t.Fatalf("returning to the plan changed its panned viewport:\nbefore:\n%s\nafter:\n%s", panned, got)
 			}
+		})
+	}
+}
+
+func TestHostedPlanRightClickAfterReleaseOnAnotherTab(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 160, 40)
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setEstimatedPlan(testPlanResult(), false)
+			a.layoutAll()
+			qp.setResultsFocused(true)
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			opens := 0
+			openMenu := qp.planView.OnContextMenu
+			qp.planView.OnContextMenu = func(x, y int) {
+				opens++
+				openMenu(x, y)
+			}
+			r := qp.planView.Bounds()
+			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 1 {
+				t.Fatal("initial right press did not open the plan context menu")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			if !qp.onMessagesTab() {
+				t.Fatal("paging did not select Messages while the right button was held")
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgUp, "", tcell.ModCtrl))
+			if !qp.planTabActive() {
+				t.Fatal("paging did not return to the plan")
+			}
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 2 {
+				t.Fatalf("first fresh right press opened the menu %d times, want 2 total", opens)
+			}
+			a.handleMouse(press)
+			if opens != 2 {
+				t.Fatal("holding the right button reopened the plan context menu")
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+		})
+	}
+}
+
+func TestHostedPlanRightClickAfterReleaseUnderAppMenu(t *testing.T) {
+	for _, tab := range []string{"1", "2"} {
+		t.Run(map[string]string{"1": "graph", "2": "tree"}[tab], func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 160, 40)
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			a.focusPanels()
+			qp.setEstimatedPlan(testPlanResult(), false)
+			a.layoutAll()
+			qp.setResultsFocused(true)
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, tab, tcell.ModNone))
+			opens := 0
+			openMenu := qp.planView.OnContextMenu
+			qp.planView.OnContextMenu = func(x, y int) {
+				opens++
+				openMenu(x, y)
+			}
+			r := qp.planView.Bounds()
+			press := tcell.NewEventMouse(r.X+1, r.Y+3, tcell.Button2, tcell.ModNone)
+			a.handleMouse(press)
+			a.modals.Sync()
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
+			if !qp.resultsHasFocus() || !qp.planView.Focused() || opens != 1 {
+				t.Fatal("the plan did not remain visible and focused after dismissing its menu")
+			}
+			a.handleMouse(press)
+			a.modals.Sync()
+			if opens != 2 {
+				t.Fatalf("stationary fresh right press opened the menu %d times, want 2 total", opens)
+			}
+			a.handleMouse(tcell.NewEventMouse(r.X+1, r.Y+3, tcell.ButtonNone, tcell.ModNone))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			a.modals.Sync()
 		})
 	}
 }

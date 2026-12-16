@@ -377,6 +377,7 @@ func (v *PlanView) layout() {
 // and XML is the active tab.
 func (v *PlanView) SetActive(active bool) {
 	if v.active && !active {
+		v.mouseDragging = false
 		v.releaseDetailsMouse()
 	}
 	v.active = active
