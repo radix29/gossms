@@ -121,6 +121,7 @@ func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live
 		bookmarks:   map[uint64]bool{},
 	})
 	v.feed.autoScroll = live
+	v.grid.OnSelectRow = func(int) { v.detail.Scroll = 0 }
 	v.grid.OnShowValue = v.showValue
 	v.grid.OnMenuItems = v.cellMenuItems
 	v.buildTools()
