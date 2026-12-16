@@ -127,6 +127,8 @@ which owns them; the entries here say how goSSMS applies them.
   Summary borrows preorder nodes, freezes one live sample on entry/Refresh,
   labels its acceptance time and uses native DataGrid typed prepared sorting,
   keyed refresh, cell copy/menu/viewer and SourceRow-based operator navigation.
+  Retire Summary child capture through DataGrid.CancelMouseDrag, not synthetic
+  releases; its native TabGroup discards held input until the physical release.
   Plan/Tree retain independent viewports; Tree live facts are inline rather
   than a pinned column with synthetic overflow. Selected graph cards retain an
   explicit live-state label. Source replacement/hide/resize retires original
