@@ -133,13 +133,11 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	if d.gesture.Route(ev, d.routeMouse) {
 		return true
 	}
-	// Other text fields use the app's clipboard route. Only this editor has
-	// its own menu; a declined right-click must not focus a field under a list.
-	if ev.Buttons() == tcell.Button2 {
-		if !d.tabs.OverlayActive() && d.tabs.ActiveContent() == d.fConnStrPreview && d.fConnStrPreview.Bounds().Contains(ev.Position()) {
-			d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.tabs))
-			d.tabs.HandleMouseWithFresh(ev, false)
-		}
+	// The preview has its own menu; other fields use the app's clipboard route.
+	if ev.Buttons() == tcell.Button2 && !d.tabs.OverlayActive() &&
+		d.tabs.ActiveContent() == d.fConnStrPreview && d.fConnStrPreview.Bounds().Contains(ev.Position()) {
+		d.setFocus(dialogs.IndexOfFocusable(d.focusable, d.tabs))
+		d.tabs.HandleMouseWithFresh(ev, false)
 		return true
 	}
 	if d.tabs.OverlayActive() {

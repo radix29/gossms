@@ -403,6 +403,31 @@ func TestConnectDeclinedOverlayDoesNotCaptureNextFieldClick(t *testing.T) {
 	}
 }
 
+func TestConnectFormOverlayOwnsRightClick(t *testing.T) {
+	d := twoPaneConnectDialog(t)
+	d.focusWidget(d.ddAuth)
+	d.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", 0))
+	d.Draw(d.app.screen)
+	if !d.tabs.OverlayActive() {
+		t.Fatal("fixture did not open the Authentication list")
+	}
+	x, y := d.fHostCert.InputX()+1, d.fHostCert.Bounds().Y
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button2, 0))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	if !d.tabs.OverlayActive() || d.focusedWidget() != d.ddAuth {
+		t.Fatal("right-click passed through the open list to another field")
+	}
+	d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if d.tabs.OverlayActive() || !d.Visible() {
+		t.Fatal("Escape did not dismiss only the Authentication list")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	if d.focusedWidget() != d.fHostCert {
+		t.Fatal("the dismissed overlay captured the next fresh field click")
+	}
+}
+
 func TestConnectHostedPagesKeepSharedAndButtonFocus(t *testing.T) {
 	a, d := connectDialogOnStack(t)
 	d.fServer.SetValue("hosted-server")

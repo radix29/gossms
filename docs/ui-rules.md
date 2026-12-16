@@ -568,7 +568,9 @@ which owns them; the entries here say how goSSMS applies them.
   The group owns page focus, geometry, overlays and capture; Form owns field
   navigation and scrolling. Connect's outer ring contains History when visible,
   the group, the shared Custom Properties editor and the button row. Shared
-  focus survives tab changes; hidden pages expose no clipboard target.
+  focus survives tab changes; hidden pages expose no clipboard target. Offer
+  right-clicks to the group's open Form overlay instead of guarding them in
+  Connect; only the preview's application-specific menu needs a separate route.
 - **A dialog sized from the terminal re-decides its layout in `Show` and
   `Relayout`**, not only the constructor — `ModalDialog.Relayout` recentres at
   the last requested size, so override it to recompute and `SetSize`.
