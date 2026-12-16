@@ -150,16 +150,7 @@ func (d *OptionsDialog) Show() {
 	d.fMaxFetchRows.SetValue(strconv.Itoa(max(d.app.cfg.MaxFetchRows, 0)))
 	d.cbIntelliSense.SetChecked(!d.app.cfg.IntelliSenseDisabled)
 	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
-	d.form.Focus(false)
-	// A dismissed press may never deliver its release to the borrowed field.
-	release := tcell.NewEventMouse(-1, -1, tcell.ButtonNone, tcell.ModNone)
-	for _, row := range d.form.Rows() {
-		if field, ok := row.(*propsheet.FieldRow); ok {
-			field.HandleMouse(release)
-		}
-	}
-	// Reset scrolling and capture while retaining the native fields and widths.
-	d.form = propsheet.NewForm(d.form.Rows()...)
+	d.form.Reset()
 	d.gesture.Release()
 	d.buttonsFocused, d.btnFocus = true, 0
 	d.ModalDialog.Show()
@@ -273,9 +264,6 @@ func (d *OptionsDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	if d.gesture.Route(ev, route) {
 		return true
 	}
-	if ev.Buttons() != tcell.Button1 && ev.Buttons() != tcell.WheelUp && ev.Buttons() != tcell.WheelDown {
-		return true
-	}
 	if d.form.OverlayActive() {
 		d.gesture.Arm(ev, d.form)
 		if d.form.HandleMouse(ev) {
@@ -305,9 +293,7 @@ func (d *OptionsDialog) HandleMouse(ev *tcell.EventMouse) bool {
 			d.buttonsFocused = false
 			d.form.Focus(true)
 		}
-		if !d.form.HandleMouse(ev) {
-			d.gesture.Cancel()
-		}
+		d.form.HandleMouse(ev)
 	}
 	return true
 }

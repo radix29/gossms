@@ -295,16 +295,14 @@ func TestOptionsDialogReleaseOutsideClearsTheFieldLatch(t *testing.T) {
 	}
 }
 
-// The two dialogs the drag invariant was never covered on. Both route through
-// dialogs.FieldGesture now; before it they carried their own copy of the
-// protocol, and a copy is only ever one edit away from hit-testing the motion.
+// Search Log delegates field capture to Form; Filter uses FieldGesture.
 func TestLogSearchDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	a := newTestApp()
 	a.setScreen(tuikittest.NewScreen(100, 40)) // before the dialog: withScreen hands it on
 	d := withScreen(NewLogSearchDialog(a), a.screen)
 	d.ShowLogSearch(gosmo.LogSearch{}, func(gosmo.LogSearch) {})
-	d.layout() // Draw's job; the test isn't drawing
 	d.fText1.SetValue("abcdefgh")
+	d.Draw(a.screen)
 
 	// Two rows down, over fFrom/fTo, which would take the focus out from
 	// under the drag if the motion were hit-tested.
@@ -312,12 +310,12 @@ func TestLogSearchDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	if got := dragOutOf(t, d, d.fText1, ix+6, y+2); got != "abcde" {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "abcde")
 	}
-	if d.ring.FocusIdx != 0 {
-		t.Errorf("focusIdx = %d, want 0 — a field below stole a gesture fText1 owned", d.ring.FocusIdx)
+	if d.FocusedClipboardTarget() != d.fText1 {
+		t.Error("a field below stole a gesture fText1 owned")
 	}
 
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-	if d.ring.Drag.Field() != nil {
+	if _, held := d.gesture.Owner(); held {
 		t.Fatal("a release outside the dialog left the gesture latched")
 	}
 	if d.fText1.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {

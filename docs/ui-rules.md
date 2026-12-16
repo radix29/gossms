@@ -450,7 +450,7 @@ which owns them; the entries here say how goSSMS applies them.
   focused widget gets every key first (an open dropdown's list, a radio box's
   arrows, a checkbox's Enter); what it declines moves focus (Up/Down too) or
   fires the default button. Use `dialogs.FieldRingKey` + `ButtonRowKey` with
-  `dialogs.RingStep` (Find/Replace, Log Search, Filter, Profile,
+  `dialogs.RingStep` (Find/Replace, Filter, Profile,
   Connect, Back Up, Restore's form and Files view) rather than a per-dialog
   switch: eight of them had drifted into two models and more semantics, one of
   which trapped Tab on OK/Cancel and another Tabbed onto greyed controls. The
@@ -460,14 +460,14 @@ which owns them; the entries here say how goSSMS applies them.
   the one key the dialog takes first: Tab/Backtab, which it would indent with
   (`propsheet.EditorRow`'s rule); Enter still goes to it.
 - **Its mouse is `dialogs.RingMouse`**, the whole `HandleMouse` over the same
-  ring (Find/Replace, Log Search, Filter, Profile). It fixes the order
+  ring (Find/Replace, Filter, Profile). It fixes the order
   of § Mouse's calls — `TrackPress`, the release to every latch, an open
   dropdown's first refusal, `ConsumeOutsideClick`, `Replay`, buttons, `Claim` —
   which the hand-rolled copies had in different variants, and leaves the wheel
   inside the box to the host. A dialog with tabs, a scrollable pane or a mode
   (Connect, Back Up, Restore) keeps its own; don't stretch the helper to fit.
 - **A dialog whose whole surface is that ring holds a `dialogs.FieldRing`**
-  (Find/Replace, Log Search, Filter, Profile): it owns `focusIdx`,
+  (Find/Replace, Filter, Profile): it owns `focusIdx`,
   `btnFocus` and the `FieldGesture` and wires `FieldRingKey`/`ButtonRowKey`,
   `RingMouse` and the clipboard pair over them. Set its callbacks once in the
   constructor, call `ring.Reset()` on the opening path (the gesture latch's
@@ -478,8 +478,15 @@ which owns them; the entries here say how goSSMS applies them.
   rows declare grouping and order once. Form owns row layout, scrolling,
   navigation, overlays and clipboard hit-testing; the dialog owns its content
   rectangle and OK/Cancel boundary. Reuse the native fields and callbacks,
-  including per-theme tree styles. Reopening resets scroll and capture without
-  replacing the fields or losing their requested widths.
+  including per-theme tree styles. Reopening calls Form.Reset to release
+  retained fields and reset scroll/capture without replacing fields or rows.
+- **Search Log also uses Form/FieldRow.** Its four native inputs retain their
+  identity and search semantics; Note rows own the two format hints. Form
+  handles layout, scrolling and field navigation. The dialog keeps validation
+  visible above Search/Clear/Cancel and routes the outer button boundary and
+  gestures like Options. Reopening calls Form.Reset and focuses Contains.
+  Form itself owns retained-field release, inert presses, overlay click-through
+  protection and resize reveal; do not repeat those guards in each dialog.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by
@@ -561,7 +568,9 @@ which owns them; the entries here say how goSSMS applies them.
   The group owns page focus, geometry, overlays and capture; Form owns field
   navigation and scrolling. Connect's outer ring contains History when visible,
   the group, the shared Custom Properties editor and the button row. Shared
-  focus survives tab changes; hidden pages expose no clipboard target.
+  focus survives tab changes; hidden pages expose no clipboard target. Offer
+  right-clicks to the group's open Form overlay instead of guarding them in
+  Connect; only the preview's application-specific menu needs a separate route.
 - **A dialog sized from the terminal re-decides its layout in `Show` and
   `Relayout`**, not only the constructor — `ModalDialog.Relayout` recentres at
   the last requested size, so override it to recompute and `SetSize`.
