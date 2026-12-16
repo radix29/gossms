@@ -2,14 +2,14 @@
 
 ## 1. Status, scope and source baseline
 
-**Status: DG02 implemented; other slices are not marked implemented here.**
+**Status: DG01 implemented and accepted; DG02 implemented; DG03-DG07 pending; DG08 conditional.**
 
 This document records the remaining reusable grid behavior in goSSMS and its
 proposed ownership in tuikit. It does not propose a replacement DataGrid.
 The goal is to remove application-owned widget mechanisms, not application
 data adapters, SQL behavior or a few short helper functions.
 
-Source baseline, inspected on 2026-12-16:
+Original audit baseline, inspected on 2026-12-16:
 
 | Repository | Revision | Relevant module resolution |
 |---|---|---|
@@ -17,17 +17,19 @@ Source baseline, inspected on 2026-12-16:
 | tuikit | `7ebef1f` | The sibling development checkout supplies the actual API |
 
 Paths without a repository prefix are relative to goSSMS. A pointer prefixed
-with `tuikit:` is relative to that repository. Line numbers describe this
-baseline; function and type names remain the primary lookup keys.
+with `tuikit:` is relative to that repository. Source pointers use file paths
+plus function/type names, not line offsets. Resolve those symbols in the current
+checkout before editing; other contributors may move their implementations.
 
 The audit included production constructors, shared factories and related input,
 draw, refresh, sorting and clipboard code. It excluded test constructors from
 the inventory counts. Existing tests were inspected as regression starting points.
 
-The original analysis claimed no runtime implementation or live SQL acceptance.
-The DG02 implementation and its verification are recorded in section 6 below.
-The earlier analysis included seven offline public-API characterization checks,
-listed in section 15.
+Sections 2-16 preserve the original audit, proposals and illustrative contracts,
+with the DG02 implementation and verification recorded in section 6.
+Section 17 records the DG01 implementation and offline verification; section
+18 records live acceptance and subsequent integration. The original analysis
+included seven offline public-API characterization checks, listed in section 15.
 
 ## 2. Ownership rules
 
@@ -106,18 +108,18 @@ Shared factories matter when tracing adopters:
 | Capability | Current source pointer |
 |---|---|
 | RowSource and optional NULL/decorative interfaces | `tuikit: controls\datagrid.go` |
-| Native view and stable row-key refresh | `tuikit: controls\datagrid_view.go:103`, `DataGrid.SetView` |
-| Display-to-source mapping | `tuikit: controls\datagrid_view.go:92`, `DataGrid.SourceRow` |
-| Fresh prepared-order installation | `tuikit: controls\datagrid_view.go:137`, `DataGrid.SetSortedView` |
-| Accepted custom permutation | `tuikit: controls\datagrid_view.go:175`, `DataGrid.ApplySort` |
-| Pending versus applied sort state | `tuikit: controls\datagrid_view.go:188`, `DataGrid.SetPendingSort` |
-| Native sort toggling and menu entries | `tuikit: controls\datagrid_view.go:245`, `SortByColumn`; line 259, `SortMenuItems` |
-| Column-key-aware preserving refresh | `tuikit: controls\datagrid.go:508`, `SetSourcePreservingViewKeyed`; line 530, `SetSourceKeepingSelectionKeyed` |
-| Streaming front eviction | `tuikit: controls\datagrid_selection.go:102`, `DropLeadingRows` |
-| Cell/block/marked-row copy text | `tuikit: controls\datagrid_overlay.go:14`, `SelectedCellsText` |
-| Grid/detail commit and show binding | `tuikit: propsheet\griddetail.go:24`, `BindGridDetail` |
-| Item editor composition | `tuikit: propsheet\listeditor.go:17`, `ListEditorSpec`; line 83, `NewListEditor` |
-| Persistent tabbed grids | `tuikit: controls\grid_tabs.go:31`, `NewGridTabs` |
+| Native view and stable row-key refresh | `tuikit: controls\datagrid_view.go`, `DataGrid.SetView` |
+| Display-to-source mapping | `tuikit: controls\datagrid_view.go`, `DataGrid.SourceRow` |
+| Fresh prepared-order installation | `tuikit: controls\datagrid_view.go`, `DataGrid.SetSortedView` |
+| Accepted custom permutation | `tuikit: controls\datagrid_view.go`, `DataGrid.ApplySort` |
+| Pending versus applied sort state | `tuikit: controls\datagrid_view.go`, `DataGrid.SetPendingSort` |
+| Native sort toggling and menu entries | `tuikit: controls\datagrid_view.go`, `SortByColumn`; `SortMenuItems` |
+| Column-key-aware preserving refresh | `tuikit: controls\datagrid.go`, `SetSourcePreservingViewKeyed`; `SetSourceKeepingSelectionKeyed` |
+| Streaming front eviction | `tuikit: controls\datagrid_selection.go`, `DropLeadingRows` |
+| Cell/block/marked-row copy text | `tuikit: controls\datagrid_overlay.go`, `SelectedCellsText` |
+| Grid/detail commit and show binding | `tuikit: propsheet\griddetail.go`, `BindGridDetail` |
+| Item editor composition | `tuikit: propsheet\listeditor.go`, `ListEditorSpec`; `NewListEditor` |
+| Persistent tabbed grids | `tuikit: controls\grid_tabs.go`, `NewGridTabs` |
 
 `SetView` preserves keyed cursor identity only when its preserving conditions
 hold, including matching column headers. Its row keys describe source rows,
@@ -134,24 +136,26 @@ Neither alone supplies a prepared-order preserving source refresh.
 
 **Priority: high. Classification: extend the existing control.**
 
-### Current implementation
+### Baseline mechanism and current owners
 
 | Source | Symbol or behavior |
 |---|---|
-| `internal\tui\planview\planview_input.go:237` | `PlanView.releaseSummaryMouse` sends an off-screen `ButtonNone` to the grid |
-| `internal\tui\planview\planview_input.go:244` | `PlanView.retireInput` retires multiple child interactions |
-| `tuikit: core\control.go:68` | Existing `DragCanceller` interface |
+| `internal\tui\planview\planview_input.go` | `PlanView.releaseSummaryMouse`: originally synthetic release; now native child cancellation plus `TabGroup.CancelPageInput` for outer capture |
+| `internal\tui\planview\planview_input.go` | `PlanView.releaseHeldMouse` cancels native Summary input while retaining the merged TabGroup/operator-page routing |
+| `internal\tui\planview\planview_input.go` | `PlanView.retireInput` retires multiple child interactions |
+| `tuikit: core\control.go` | Existing `DragCanceller` interface |
 | `tuikit: controls\datagrid_input.go` | DataGrid selection, resize, scrollbar and parent-row gesture state |
-| `tuikit: controls\datagrid_overlay.go:224` | `DismissOverlay` closes overlays; it does not cancel captured gestures |
+| `tuikit: controls\datagrid_overlay.go` | `DismissOverlay` closes overlays; it does not cancel captured gestures |
 | `tuikit: propsheet\gridrow.go` | GridRow currently forwards grid input and overlays |
 
-DataGrid does not implement `core.DragCanceller` at this baseline.
-The host therefore simulates input when it needs to cancel a widget interaction.
+At the original audit baseline, DataGrid did not implement `core.DragCanceller`.
+DG01 adds that capability and removes direct synthetic Summary cancellation.
 
-### Proposed boundary
+### Implemented boundary
 
-Add `DataGrid.CancelMouseDrag` to implement the existing interface.
-This is a proposed method, not an already available DataGrid API.
+`DataGrid.CancelMouseDrag` implements the existing interface.
+This method was unavailable at the audit baseline; DG01 now implements it.
+See section 17 for the completed ownership transfer and verification.
 
 The control owns cancellation of its selection drag, resize, scrollbar and
 other internal mouse state. Preserve the cursor, selection, scroll and widths.
@@ -184,14 +188,14 @@ Start with `tuikit: controls\datagrid_gesture_test.go` and
 
 | Source | Symbol or behavior |
 |---|---|
-| `internal\tui\clipboard.go:56` | `App.activeClipboardTarget` selects the application target |
-| `internal\tui\clipboard.go:88` | `gridClipboardTarget` handles a nil grid interface |
-| `internal\tui\clipboard.go:97` | `App.copySelection` special-cases `*controls.DataGrid` |
-| `tuikit: controls\datagrid_overlay.go:14` | `SelectedCellsText` serializes selected cells and rows |
-| `tuikit: controls\datagrid_overlay.go:189` | `HasSelection` describes the value viewer |
-| `tuikit: controls\datagrid_overlay.go:191` | `SelectedText` reads the value viewer |
-| `tuikit: controls\datagrid_overlay.go:206` | `CanCopy` describes the value viewer |
-| `tuikit: propsheet\gridrow.go:94` | `GridRow.CopyText` and subsequent clipboard forwarding |
+| `internal\tui\clipboard.go` | `App.activeClipboardTarget` selects the application target |
+| `internal\tui\clipboard.go` | `gridClipboardTarget` handles a nil grid interface |
+| `internal\tui\clipboard.go` | `App.copySelection` special-cases `*controls.DataGrid` |
+| `tuikit: controls\datagrid_overlay.go` | `SelectedCellsText` serializes selected cells and rows |
+| `tuikit: controls\datagrid_overlay.go` | `HasSelection` describes the value viewer |
+| `tuikit: controls\datagrid_overlay.go` | `SelectedText` reads the value viewer |
+| `tuikit: controls\datagrid_overlay.go` | `CanCopy` describes the value viewer |
+| `tuikit: propsheet\gridrow.go` | `GridRow.CopyText` and subsequent clipboard forwarding |
 | `internal\tui\planview\planview_clipboard.go` | Summary grid clipboard behavior within PlanView |
 
 The application knows that a grid can have copyable cells while its ordinary
@@ -265,12 +269,12 @@ All three paths below live in
 
 | Pointer | Current work |
 |---|---|
-| `applySnapshot`, line 410 | Captures the publication key, replaces rows, scans for the old publication and restores selection |
-| `showAgents`, line 508 | Captures the agent key, rebuilds rows and scans for the selected agent |
-| `applySessions`, line 581 | Captures session start time, rebuilds rows and searches for the same session |
-| `selectedPubKey`, line 497 | Application publication identity |
-| `selectedAgentKey`, line 543 | Application agent identity |
-| `selectedSession`, line 632 | Selected session data |
+| `ReplicationMonitorPanel.applySnapshot` | Captures the publication key, replaces rows, scans for the old publication and restores selection |
+| `ReplicationMonitorPanel.showAgents` | Captures the agent key, rebuilds rows and scans for the selected agent |
+| `ReplicationMonitorPanel.applySessions` | Captures session start time, rebuilds rows and searches for the same session |
+| `ReplicationMonitorPanel.selectedPubKey` | Application publication identity |
+| `ReplicationMonitorPanel.selectedAgentKey` | Application agent identity |
+| `ReplicationMonitorPanel.selectedSession` | Selected session data |
 
 The cursor search is generic presentation work. The meaning of each key and the
 decision to retain dependent panes are application policy.
@@ -326,12 +330,12 @@ Starting tests in `internal\tui\replication_monitor_panel_test.go`:
 
 | Source | Symbol |
 |---|---|
-| `internal\tui\planview\summary.go:90` | `summarySource.data` supplies source rows and stable operator keys |
-| `internal\tui\planview\summary.go:197` | `PlanView.initSummary` binds custom sorting |
-| `internal\tui\planview\summary.go:235` | `PlanView.refreshSummary` installs a fresh or preserved snapshot |
-| `tuikit: controls\datagrid_view.go:103` | `DataGrid.SetView` |
-| `tuikit: controls\datagrid_view.go:137` | `DataGrid.SetSortedView` |
-| `tuikit: controls\datagrid_view.go:175` | `DataGrid.ApplySort` |
+| `internal\tui\planview\summary.go` | `summarySource.data` supplies source rows and stable operator keys |
+| `internal\tui\planview\summary.go` | `PlanView.initSummary` binds custom sorting |
+| `internal\tui\planview\summary.go` | `PlanView.refreshSummary` installs a fresh or preserved snapshot |
+| `tuikit: controls\datagrid_view.go` | `DataGrid.SetView` |
+| `tuikit: controls\datagrid_view.go` | `DataGrid.SetSortedView` |
+| `tuikit: controls\datagrid_view.go` | `DataGrid.ApplySort` |
 
 The preserving Summary path currently performs this sequence:
 
@@ -391,10 +395,10 @@ Starting tests:
 
 | Source | Symbol or range |
 |---|---|
-| `internal\tui\log_viewer_input.go:74` | `LogViewer.HandleKey` compares the selected row before and after grid input |
-| `internal\tui\log_viewer_input.go:183` | `LogViewer.HandleMouse` repeats the comparison |
-| `internal\tui\xevent_viewer_input.go:68` | `XEventViewer.HandleKey` repeats the same details-scroll reset pattern |
-| `internal\tui\xevent_viewer_input.go:137` | `XEventViewer.HandleMouse` combines details reset and group-click handling |
+| `internal\tui\log_viewer_input.go` | `LogViewer.HandleKey` compares the selected row before and after grid input |
+| `internal\tui\log_viewer_input.go` | `LogViewer.HandleMouse` repeats the comparison |
+| `internal\tui\xevent_viewer_input.go` | `XEventViewer.HandleKey` repeats the same details-scroll reset pattern |
+| `internal\tui\xevent_viewer_input.go` | `XEventViewer.HandleMouse` combines details reset and group-click handling |
 | `tuikit: controls\datagrid_input.go` | Native `OnSelectRow` dispatch for keyboard, press and selection drag |
 
 Use the existing `OnSelectRow` notification for details updates instead of
@@ -411,8 +415,9 @@ selection from activation. Do not delete that old-row comparison as duplicate
 details notification code.
 
 At this baseline, Ctrl-click marking invokes `OnSelectRow` even when the cursor
-row stays unchanged. See `tuikit: controls\datagrid_input.go:422` and
-`rowHeaderPress` at line 607. Do not assume every callback means a new record.
+row stays unchanged. See `tuikit: controls\datagrid_input.go`,
+`DataGrid.press` and `DataGrid.rowHeaderPress`.
+Do not assume every callback means a new record.
 Preserve or explicitly align the same-record details-scroll behavior.
 
 Log Viewer's current `routeDrag` forwards held grid input without the outer
@@ -438,12 +443,12 @@ Start with `internal\tui\log_viewer_test.go`,
 
 | Source | Function | Repeated mechanism |
 |---|---|---|
-| `internal\tui\new_statistics_dialog.go:249` | `orderedColumnRows` | Move bounds, swap, reload, cursor restoration and buttons |
-| `internal\tui\new_index_pages.go:255` | `NewIndexDialog.keyColumnRows` | Commit detail settings, move the chosen column and reselect it |
-| `internal\tui\agent_job_props_steps.go:228` | `pageJobSteps`, local `moveSelected` | Commit, move through visible pending edits, redraw and restore selection |
-| `internal\tui\database_mail_props_profiles.go:232` | `mailProfileAccountRows`, local `moveAccount` | Move an account in failover order and refresh both lists |
+| `internal\tui\new_statistics_dialog.go` | `orderedColumnRows` | Move bounds, swap, reload, cursor restoration and buttons |
+| `internal\tui\new_index_pages.go` | `NewIndexDialog.keyColumnRows` | Commit detail settings, move the chosen column and reselect it |
+| `internal\tui\agent_job_props_steps.go` | `pageJobSteps`, local `moveSelected` | Commit, move through visible pending edits, redraw and restore selection |
+| `internal\tui\database_mail_props_profiles.go` | `mailProfileAccountRows`, local `moveAccount` | Move an account in failover order and refresh both lists |
 | `tuikit: propsheet\listeditor.go` | `ListEditorSpec`, `ListEditor` | Existing item-editor flow, currently without Move operations |
-| `tuikit: propsheet\griddetail.go:24` | `BindGridDetail` | Existing commit/show/redraw sequence |
+| `tuikit: propsheet\griddetail.go` | `BindGridDetail` | Existing commit/show/redraw sequence |
 
 ### Proposed boundary
 
@@ -487,10 +492,10 @@ Start with `tuikit: propsheet\listeditor_test.go` and
 
 | Source | Symbols or responsibilities |
 |---|---|
-| `internal\tui\viewer_panel.go:18` | `viewerPanel`, shared Log/XE shell |
-| `internal\tui\viewer_panel.go:61` | `setShellBounds` reserves toolbar space |
-| `internal\tui\viewer_panel.go:74` | `layoutChildren` places the grid and details pane |
-| `internal\tui\viewer_panel.go:83` | `scrollDetailLines` clamps details scrolling |
+| `internal\tui\viewer_panel.go` | `viewerPanel`, shared Log/XE shell |
+| `internal\tui\viewer_panel.go` | `setShellBounds` reserves toolbar space |
+| `internal\tui\viewer_panel.go` | `layoutChildren` places the grid and details pane |
+| `internal\tui\viewer_panel.go` | `scrollDetailLines` clamps details scrolling |
 | `internal\tui\log_viewer_input.go` | `HandleKey`, `HandleMouse`, `routeDrag`, filter/grid focus |
 | `internal\tui\xevent_viewer_input.go` | `HandleKey`, `HandleMouse`, `routeDrag`, details input |
 | `internal\tui\query_store_panel_input.go` | Report/plans focus, splitters, overlays and captured-child routing |
@@ -542,17 +547,17 @@ regions. Constructors, Draw and resize must not start SQL reads.
 
 | Source | Symbols |
 |---|---|
-| `internal\tui\xevent_viewer_group.go:115` | `regroup` |
-| `internal\tui\xevent_viewer_group.go:124` | `rebuildDisplay` |
-| `internal\tui\xevent_viewer_group.go:151` | `selectionAnchor` |
-| `internal\tui\xevent_viewer_group.go:167` | `restoreSelection`, with visible-ancestor fallback |
+| `internal\tui\xevent_viewer_group.go` | `regroup` |
+| `internal\tui\xevent_viewer_group.go` | `rebuildDisplay` |
+| `internal\tui\xevent_viewer_group.go` | `selectionAnchor` |
+| `internal\tui\xevent_viewer_group.go` | `restoreSelection`, with visible-ancestor fallback |
 | `internal\tui\xevent_viewer_group.go` | `groupPath`, `setExpanded`, `expandAll` |
-| `internal\tui\xevent_viewer_input.go:169` | `handleGroupKey` |
-| `internal\tui\xevent_viewer_input.go:191` | `clickGroup`, including glyph hit geometry |
-| `internal\tui\xevent_viewer_rows.go:133` | `columnKeys` |
-| `internal\tui\xevent_viewer_rows.go:157` | `rebuild` |
-| `internal\tui\xevent_viewer_rows.go:285` | `followTail` |
-| `internal\tui\xevent_viewer_rows.go:308` | `trimShown` |
+| `internal\tui\xevent_viewer_input.go` | `handleGroupKey` |
+| `internal\tui\xevent_viewer_input.go` | `clickGroup`, including glyph hit geometry |
+| `internal\tui\xevent_viewer_rows.go` | `columnKeys` |
+| `internal\tui\xevent_viewer_rows.go` | `rebuild` |
+| `internal\tui\xevent_viewer_rows.go` | `followTail` |
+| `internal\tui\xevent_viewer_rows.go` | `trimShown` |
 
 ### Why a direct SetView replacement fails
 
@@ -612,11 +617,11 @@ worker threshold, per-result caches and asynchronous acceptance in goSSMS.
 
 ### Legitimate adapters
 
-`internal\tui\prop_grid_helpers.go:89` contains `redrawGrid`.
-Line 96 contains `resetGrid`. Both are short adapters over native grid methods.
+`internal\tui\prop_grid_helpers.go` contains `redrawGrid` and `resetGrid`.
+Both are short adapters over native grid methods.
 Moving only their bodies does not justify another public component.
 
-`autoAlignFormGrids`, at line 449, applies application classification policy
+`autoAlignFormGrids` in the same file applies application classification policy
 through native `Form.Grids` and `DataGrid.SetAutoAlign`.
 Do not recreate numeric classification already supplied by tuikit.
 
@@ -672,7 +677,7 @@ depend on unrelated library changes.
 | G | DG07: real child composition | Stable child cancellation/clipboard contracts and one characterized layout |
 | H | DG08: XE projection/mutable refresh | Explicit generic contract and justified usefulness; remains conditional |
 
-- [ ] Implement and accept DG01.
+- [x] Implement and accept DG01.
 - [ ] Implement and accept DG02.
 - [ ] Implement and accept DG04.
 - [ ] Migrate and accept DG03.
@@ -751,6 +756,7 @@ pointers, retained policy and acceptance cases for each example.
 **Existing** means available at the inspected baseline. **Proposed** means an
 illustrative addition, not a shipped API or an approved final design.
 Code fragments omit imports and unrelated branches. They are not complete patches.
+Section 17 identifies additions implemented after that baseline.
 
 ### 16.1 DG01: replace the synthetic release with native cancellation
 
@@ -760,18 +766,16 @@ Code fragments omit imports and unrelated branches. They are not complete patche
 v.summarySt.grid.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 ```
 
-**After: proposed**, once DataGrid implements the existing `core.DragCanceller`:
+**After: implemented in DG01**, using the existing `core.DragCanceller` contract:
 
 ```go
 func (v *PlanView) releaseSummaryMouse() {
+	v.tabs.CancelPageInput(int(TabSummary))
 	v.summarySt.grid.CancelMouseDrag()
-	if z, held := v.drag.Owner(); held && z == pzSummary {
-		v.drag.Cancel()
-	}
 }
 ```
 
-In tuikit, add `CancelMouseDrag` to DataGrid and verify interface conformance:
+DataGrid now supplies `CancelMouseDrag`. Interface conformance can be checked as:
 
 ```go
 var _ core.DragCanceller = (*DataGrid)(nil)
@@ -781,7 +785,10 @@ The method body belongs with DataGrid's gesture code, not in PlanView. Inspect
 `gesture`, `parentPress`, `parentMousePress`, resize/toggle state and click pairing.
 Do not blindly zero the whole grid or replace its source. Cancellation during a
 callback needs special care because the current input handler can continue.
-The host still cancels its own capture, as shown above.
+The native TabGroup retains outer capture/discard, as shown above.
+This reflects the merged page-hosting implementation, not the retired
+`PlanView.drag` router. `PlanView.releaseHeldMouse` also calls the native grid
+cancellation method when retiring input across real child controls.
 
 ### 16.2 DG02: let the grid resolve its copy text
 
@@ -1028,3 +1035,81 @@ same responsibility and preserves the documented data/lifetime contracts.
 Record any intentional alignment, remove the superseded host mechanism and use
 the acceptance cases in its DG section. These examples do not mark any checkbox
 complete or authorize implementation of the conditional slices.
+
+## 17. Initial DG01 implementation record (before TabGroup integration)
+
+The first iteration implements native mouse cancellation and migrates Plan
+Summary. DG02-DG07 remain pending; DG08 remains conditional.
+
+| Ownership | Implemented change |
+|---|---|
+| tuikit DataGrid | `CancelMouseDrag` releases grid gestures, press latches, click pairing and passive tooltip state without resetting cursor, selection, scroll or column widths. |
+| Actual popup children | `ValueViewer.CancelMouseDrag` releases popup/editor capture; `ContextMenu.CancelMouseDrag` releases its press latch. Neither dismisses the overlay. |
+| Callback dispatch | A cancellation generation prevents stale rearming, editable-cell activation or menu opening after a callback cancels input. |
+| Plan Summary | Both `releaseSummaryMouse` and the Summary branch of `releaseHeldMouse` call the native method instead of synthesizing an off-screen release. |
+| Retained application policy | PlanView still owns outer capture, discarding continued held input until physical release, overlay retirement and data/lifetime decisions. Ordinary release and hover-leave routing remain unchanged. |
+
+Implementation baseline: goSSMS `b876fa77`, tuikit `a43c07a`, plus these working
+changes. Before implementation, the local tuikit branch was fast-forwarded from
+`7ebef1f` to the already published `a43c07a`: current goSSMS required its existing
+ToolRow/Form APIs. No replacement directives or compatibility shims changed.
+
+Verification:
+
+- New cancellation tests cover cell/row selection, Ctrl marks, resize, both
+  scrollbars, parent click pairing, callback cancellation and retained overlays.
+  The Plan Summary regression covers refresh, hide/show, resize and fresh reuse.
+- Four compiled mutations fail the intended behavioral assertions: stale
+  rearming, stale activation, unreleased viewer and unreleased menu.
+- Both modules pass `go test ./...`, `go vet ./...` and `staticcheck ./...`.
+  tuikit also passes `go build ./...`; goSSMS passes `deadcode -test ./...` and
+  production executable builds. Later callback cases pass focused tests and
+  `staticcheck ./controls`.
+- The rebuilt production executable passes 42 native offline UI stages using
+  the local `actual_plan.sqlplan`: 12 populated operators, held-input rejection,
+  90x22 and 40x10 resize, fresh selection, Show Value retirement and Tree/Summary
+  switching. Styled-cell comparisons check selection stability, not text alone.
+  The initial driver omitted right-button release; correcting that input stream
+  passes on the same binary. Configuration contains zero SQL connections.
+
+This is populated offline App acceptance, not live SQL acceptance. No goroutine
+ownership changed. No commit, staging or push ran.
+
+## 18. DG01 live acceptance and integration
+
+Current bases are goSSMS `1e7edace` and tuikit `a43c07a`, plus local DG01 changes.
+Both local `main` branches match their fetched `fork/main`. goSSMS adopted the
+fork's existing upstream merge commit by fast-forward; local edits and staging
+were preserved exactly. No new commit, rebase or push was created.
+
+Incoming TabGroup ownership is retained. In
+`internal\tui\planview\planview_input.go`, `PlanView.releaseHeldMouse` and
+`PlanView.releaseSummaryMouse` cancel the real Summary DataGrid alongside
+`TabGroup.CancelPageInput`; the retired `PlanView.drag` router is not restored.
+Generic TabGroup/Form cancellation is unchanged. Its separate parent-row
+pairing limitation is recorded in `docs\open-threads.md`.
+
+The integrated code passes the full test, vet, staticcheck and build lanes in
+both modules, plus goSSMS deadcode. The exact production executable passes
+read-only graphical acceptance on `SqlServer`/`master`:
+
+| Lane | Scenarios | Stages |
+|---|---:|---:|
+| Actual Plan, populated production App | 15 | 316 |
+| Estimated Plan, populated production App | 13 | 266 |
+| Native library harness using a live catalog snapshot, not production App | 16 | 272 |
+
+Coverage includes held-input retirement and fresh reuse, selection/marks,
+scrollbars, widths, sort/selection callbacks, statement/source replacement,
+inner/outer page changes, narrow/tiny resize, menus and value viewers. The
+library lane additionally covers callback-only contracts, parent-row pairing
+and passive tooltip cleanup. Original profile/key hashes remain unchanged;
+no SQL writes or helper installation ran.
+
+The production reports are `dg01-live-actual-merged-stages.json` and
+`dg01-live-estimated-merged-stages.json`; the separate library report is
+`dg01-widget-matrix-result.json`. Production executable SHA256:
+`086368949b7d7dbf0b05485d8fc60413fdd56a1249f94787962fae922866024e`.
+These runs precede adopting the fork's existing merge commit; that fast-forward
+does not change the integrated runtime sources. Source pointers throughout this
+plan now use file/function/type anchors rather than drifting line numbers.
