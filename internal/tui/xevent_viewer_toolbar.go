@@ -50,11 +50,11 @@ func (v *XEventViewer) buildTools() {
 			xeToolFind, xeToolBookmarks, xeToolSettings, xeToolExport}
 	}
 	v.toolIDs = ids
-	v.tools.Cells = make([]controls.ToolCell, len(ids))
+	v.Tools.Cells = make([]controls.ToolCell, len(ids))
 	for i, id := range ids {
-		v.tools.Cells[i].Action = v.toolAction(id)
+		v.Tools.Cells[i].Action = v.toolAction(id)
 	}
-	v.tools.Disabled, v.tools.Reason, v.tools.Status = v.toolDisabled, v.toolReason, v.app.setStatus
+	v.Tools.Disabled, v.Tools.Reason, v.Tools.Status = v.toolDisabled, v.toolReason, v.app.setStatus
 	v.refreshToolLabels()
 }
 
@@ -135,7 +135,7 @@ func (v *XEventViewer) refreshToolLabels() {
 		case xeToolExport:
 			label = "Export ▾"
 		}
-		v.tools.Cells[i].Label = label
+		v.Tools.Cells[i].Label = label
 	}
 }
 
@@ -188,7 +188,7 @@ func (v *XEventViewer) runToolByID(id xeTool) bool {
 	if i < 0 {
 		return false
 	}
-	v.tools.RunCell(i)
+	v.Tools.RunCell(i)
 	return true
 }
 
@@ -197,9 +197,9 @@ func (v *XEventViewer) runToolByID(id xeTool) bool {
 func (v *XEventViewer) popMenu(id xeTool, items []controls.MenuItem) {
 	i := v.toolIndex(id)
 	if i < 0 {
-		i = len(v.tools.Cells) // not on the row: the fallback, not More (-1)
+		i = len(v.Tools.Cells) // not on the row: the fallback, not More (-1)
 	}
-	x, y := v.tools.MenuAnchor(i, v.rect)
+	x, y := v.Tools.MenuAnchor(i, v.Bounds())
 	v.app.contextMenu.Show(x, y, items)
 }
 
@@ -208,8 +208,8 @@ func (v *XEventViewer) toggleAutoScroll() {
 	v.feed.autoScroll = !v.feed.autoScroll
 	// Grouped, the rows are not in arrival order: there is no tail to follow.
 	if v.feed.autoScroll && len(v.shown) > 0 && !v.grouped() {
-		_, col := v.grid.SelectedCell()
-		v.grid.SetSelectedCell(len(v.shown)-1, col)
+		_, col := v.Grid.SelectedCell()
+		v.Grid.SetSelectedCell(len(v.shown)-1, col)
 	}
 	v.refreshToolLabels()
 }

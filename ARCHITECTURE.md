@@ -936,9 +936,9 @@ cancelled fetches it moved past.
   run's context — cancelled, not dropped, or it stays registered on its parent
   (timer armed, for `BeginTimeout`) for every run ever started.
 - **`Cancel`** stops the run **without** superseding it — a result already in
-  flight still lands (a panel's `Close`; `Begin` does it before starting the
-  replacement). **`Abandon`** supersedes too — for a result with nowhere to go
-  (node left the tree, selection cleared). Using `Cancel` for `Abandon` is the
+  flight still lands (a stopped feed's final batch; `Begin` does it before
+  starting the replacement). **`Abandon`** supersedes too — for a result with nowhere to go
+  (panel closed, node left the tree, selection cleared). Using `Cancel` for `Abandon` is the
   easy mistake: the run stops but its `Done` still reports current.
 - **`seq` is never reset.** A per-showing counter restarting at 0 lets the
   previous showing's first result pass the next showing's guard (the R5 bug).

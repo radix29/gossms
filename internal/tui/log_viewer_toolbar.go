@@ -28,7 +28,7 @@ const (
 // buildTools defines the toolbar: the two selectors, then the buttons, in
 // logTool* order. refreshToolLabels rebuilds labels every draw.
 func (lv *LogViewer) buildTools() {
-	lv.tools.Cells = []controls.ToolCell{
+	lv.Tools.Cells = []controls.ToolCell{
 		{Action: lv.showLogTypeMenu},
 		{Action: lv.showLogFileMenu},
 		{Label: "Refresh", Action: lv.Refresh},
@@ -36,7 +36,7 @@ func (lv *LogViewer) buildTools() {
 		{Label: "Recycle...", Action: lv.recycleOrDelete},
 		{Label: "Export...", Action: lv.export},
 	}
-	lv.tools.Disabled, lv.tools.Reason, lv.tools.Status = lv.toolDisabled, lv.toolReason, lv.setStatus
+	lv.Tools.Disabled, lv.Tools.Reason, lv.Tools.Status = lv.toolDisabled, lv.toolReason, lv.setStatus
 	lv.refreshToolLabels()
 	// The filter box on the same row re-filters on every edit, a paste or cut
 	// included (InputField.OnChange); SetValue does not fire it.
@@ -114,11 +114,11 @@ func (lv *LogViewer) toolReason(i int) string {
 // refreshToolLabels updates the selectors' labels from the current selection,
 // and the Recycle cell's from the family it acts on.
 func (lv *LogViewer) refreshToolLabels() {
-	lv.tools.Cells[logToolLogType].Label = "Log: " + lv.logType.String() + " ▾"
-	lv.tools.Cells[logToolFile].Label = "File: " + lv.selectionLabel() + " ▾"
-	lv.tools.Cells[logToolRecycle].Label = "Recycle..."
+	lv.Tools.Cells[logToolLogType].Label = "Log: " + lv.logType.String() + " ▾"
+	lv.Tools.Cells[logToolFile].Label = "File: " + lv.selectionLabel() + " ▾"
+	lv.Tools.Cells[logToolRecycle].Label = "Recycle..."
 	if lv.logType == gosmo.ErrorLogDatabaseMail {
-		lv.tools.Cells[logToolRecycle].Label = "Delete..."
+		lv.Tools.Cells[logToolRecycle].Label = "Delete..."
 	}
 }
 

@@ -162,6 +162,7 @@ func newTestApp() *App {
 	a.wireTasks()
 	a.explorer = NewObjectExplorer(a)
 	a.panels = layout.NewPanelManager()
+	a.panels.SetFramed(true)
 	installDialog(a, dialogs.NewConfirmDialog())
 	installDialog(a, dialogs.NewTypedConfirmDialog())
 	// handleKey and handleMouse query it, as App.buildUI guarantees it exists.

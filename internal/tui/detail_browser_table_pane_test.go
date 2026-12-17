@@ -255,8 +255,11 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 				t.Fatal("clipped value did not get a passive default Form tooltip")
 			}
 			for _, focus := range []appFocus{focusOnPanels, focusOnExplorer} {
-				a.focus = focus
-				a.syncActivePanelFocus()
+				if focus == focusOnPanels {
+					a.focusPanels()
+				} else {
+					a.focusExplorer()
+				}
 				hover()
 				if !strings.Contains(overlay(), end) {
 					t.Fatalf("visible unfocused summary lost its tooltip with focus on %v", focus)

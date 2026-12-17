@@ -71,7 +71,7 @@ func TestLogViewerSaysWhenTheMailLogIsOwnOnly(t *testing.T) {
 			lv.app, lv.conn = a, sc
 			lv.ShowLog(gosmo.ErrorLogDatabaseMail, 0)
 			drainUntil(t, a, func() bool { return !lv.busy }, "the mail log to load")
-			status := lv.grid.Status()
+			status := lv.Grid.Status()
 			if got := strings.Contains(status, "only your mail items' entries"); got != tc.note {
 				t.Errorf("status %q: own-only note = %v, want %v", status, got, tc.note)
 			}
@@ -84,12 +84,12 @@ func TestLogViewerSaysWhenTheMailLogIsOwnOnly(t *testing.T) {
 
 func TestLogViewerOffersDeleteInsteadOfRecycleOnTheMailLog(t *testing.T) {
 	lv := newTestLogViewer()
-	if got := lv.tools.Cells[logToolRecycle].Label; got != "Recycle..." {
+	if got := lv.Tools.Cells[logToolRecycle].Label; got != "Recycle..." {
 		t.Errorf("SQL Server log: cell = %q, want Recycle...", got)
 	}
 	lv.logType = gosmo.ErrorLogDatabaseMail
 	lv.refreshToolLabels()
-	if got := lv.tools.Cells[logToolRecycle].Label; got != "Delete..." {
+	if got := lv.Tools.Cells[logToolRecycle].Label; got != "Delete..." {
 		t.Errorf("Database Mail log: cell = %q, want Delete...", got)
 	}
 }
@@ -122,11 +122,11 @@ func TestLogViewerMailLogDeleteIsGatedOnMsdbRights(t *testing.T) {
 	}
 
 	lv.conn, lv.logType = outsider, gosmo.ErrorLogDatabaseMail
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if a.promptDialog().Visible() {
 		t.Error("a withheld Delete still asked for a date")
 	}
-	if st := lv.grid.Status(); !strings.Contains(st, "db_owner") || !strings.Contains(st, "CONTROL SERVER") {
+	if st := lv.Grid.Status(); !strings.Contains(st, "db_owner") || !strings.Contains(st, "CONTROL SERVER") {
 		t.Errorf("status = %q, want both alternatives named", st)
 	}
 }
@@ -136,9 +136,9 @@ func TestLogViewerMailLogDeleteIsGatedOnMsdbRights(t *testing.T) {
 func TestLogViewerDeletesMailLogEntriesBeforeTheSelectedRow(t *testing.T) {
 	a, lv, inst := newMailLogTestViewer(t)
 	// Newest first: row 1 is the 08:00 error, not the first row.
-	lv.grid.SetSelectedRow(1)
+	lv.Grid.SetSelectedRow(1)
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if !a.promptDialog().Visible() {
 		t.Fatal("Delete did not ask what to delete")
 	}
@@ -160,7 +160,7 @@ func TestLogViewerDeletesMailLogEntriesBeforeTheSelectedRow(t *testing.T) {
 
 func TestLogViewerDeletesTheWholeMailLogOnAll(t *testing.T) {
 	a, lv, inst := newMailLogTestViewer(t)
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	answerPrompt(t, a, "ALL")
 	answerConfirm(t, a, true)
 	drainUntil(t, a, func() bool { return !lv.busy && len(inst.Statements()) > 0 }, "the purge to finish")
@@ -174,7 +174,7 @@ func TestLogViewerDeletesTheWholeMailLogOnAll(t *testing.T) {
 // reason, and nothing is asked or sent.
 func TestLogViewerMailLogDeleteRefusesAnUnreadableTime(t *testing.T) {
 	a, lv, inst := newMailLogTestViewer(t)
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	answerPrompt(t, a, "last week")
 	if !a.promptDialog().Visible() {
 		t.Error("the prompt closed on a value it cannot read")

@@ -407,7 +407,7 @@ func (a *App) reportStatusActions(panel layout.Panel) []statusAction {
 	case *QueryStorePanel:
 		addRefresh(func() { p.sel.RunCell(qsToolRefresh) }, func() bool { return !p.selDisabled(qsToolRefresh) })
 	case *LogViewer:
-		addRefresh(func() { p.tools.RunCell(logToolRefresh) }, func() bool { return !p.toolDisabled(logToolRefresh) })
+		addRefresh(func() { p.Tools.RunCell(logToolRefresh) }, func() bool { return !p.toolDisabled(logToolRefresh) })
 	case *ActivityMonitor:
 		addRefresh(func() { p.refreshTools.RunCell(0) }, func() bool {
 			return len(p.refreshTools.Cells) > 0 && !p.refreshTools.Cells[0].Disabled

@@ -69,6 +69,17 @@ statements over persistent database connections.
 
 ## Verification rules
 
+**Grid/detail tests use actual compositions.** Cover the original held child
+through source replacement, resize/hide/deactivation and a popup-owned release;
+then assert the first fresh action works. A wheel during an older held gesture
+must not scroll a newly opened popup; prove a fresh wheel can scroll after release.
+Readout drawing and scrolling must
+share the same identity/width cache. Verify rendered record, width and edited
+content, not only projection call counts. Use real cell bounds, not centered header
+text, for ordered-grid assertions. After moving, assert typed detail settings
+follow the item, widths and selected cells survive, and first/last moves are
+inert. Distinguish populated offline Agent/Mail fixtures from live acceptance.
+
 **Manually dispatched events still need frame synchronization.** Call
 `a.modals.Sync()` between events after showing or hiding a dialog; `Top()` reads
 the cached stack. Drawing-only screen fixtures may not implement `Fini`: use a
@@ -91,9 +102,18 @@ clipped there but repeated in its panel title; confirm the tab row before clicki
 Use reconstructed terminal-cell positions, not string offsets, when wide glyphs
 precede a mouse target or asserted cell.
 
+**Verify the actual field caret and visible text.** InputField draws a styled
+block, not a terminal caret. Use a filter marker shorter than the input width.
+A scrolled prefix disappearing does not prove that the field cleared.
+
 **Reconstruct terminal frames before asserting captured text.** ANSI output is
 incremental: stripping escapes can omit unchanged letters or match an old frame.
 Use a terminal emulator and assert page content, not a tab label present on both pages.
+
+**Verify the actual palette, not its test label.** Private config files use numeric
+`theme` values, not display names. Assert rendered colors before theme-specific
+interactions. Also change the palette through Options while a populated readout
+keeps its selected record. Verify its text and semantic styles after both changes.
 
 **Batch-write refreshes cover every selected kind, not the first row.**
 A Keys folder starts with PK/unique keys before FKs, but a header sort can put

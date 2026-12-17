@@ -46,8 +46,7 @@ func focusedQueryPanel(t *testing.T, a *App) *QueryPanel {
 	if !qp.onMessagesTab() {
 		t.Fatal("setup: expected the results pane to land on the Messages tab")
 	}
-	a.focus = focusOnPanels
-	a.syncActivePanelFocus()
+	a.focusPanels()
 	qp.setResultsFocused(false)
 	return qp
 }
@@ -323,8 +322,7 @@ func TestCopyFromEmptyResultsGridLeavesClipboardAlone(t *testing.T) {
 	a.panels.AddPanel(qp)
 	qp.setResult(&query.Result{Sets: []query.ResultSet{{Columns: []string{"c"}}}}, false)
 	qp.SetBounds(0, 0, 80, 24)
-	a.focus = focusOnPanels
-	a.syncActivePanelFocus()
+	a.focusPanels()
 	qp.setResultsFocused(true)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(qp.results) {
 		t.Fatalf("setup: activeClipboardTarget() = %T, want the results grid", got)
@@ -370,8 +368,7 @@ func TestGridCopyAndEditMenuUseNativeClipboardContract(t *testing.T) {
 				Columns: []string{"c"}, Rows: [][]string{{"cell"}},
 			}}}, false)
 			p.SetBounds(0, 0, 80, 24)
-			a.focus = focusOnPanels
-			a.syncActivePanelFocus()
+			a.focusPanels()
 			p.setResultsFocused(true)
 			tc.setup(p)
 			var writes []string

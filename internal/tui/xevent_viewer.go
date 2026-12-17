@@ -1,11 +1,15 @@
 package tui
 
 import (
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/xevent"
+	"github.com/radix29/tuikit/containers"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
 )
 
 // xevent_viewer.go is SSMS's Extended Events viewer: Watch Live Data on a
@@ -28,7 +32,8 @@ import (
 // big event_file set runs for seconds, neither of which may queue ahead of
 // Object Explorer on the host connection.
 type XEventViewer struct {
-	viewerPanel
+	*containers.GridDetailView
+	frame core.Rect // includes the optional application-owned Profiler header
 
 	app *App
 	// host is the Object Explorer connection the panel was opened from: the
@@ -67,15 +72,13 @@ type XEventViewer struct {
 	shown   []*xevent.Event
 
 	// groupBy are the Grouping columns, outermost first, and aggs the Aggregation
-	// shown on each group row; groups are shown grouped, and display the grid's
-	// rows while grouped (group rows and the events of expanded groups), nil
-	// otherwise. expanded holds the Keys of the expanded groups. See
-	// xevent_viewer_group.go.
-	groupBy  []xevent.Column
-	aggs     []xevent.Aggregate
-	groups   []*xevent.Group
-	display  []xeDisplayRow
-	expanded map[string]bool
+	// shown on each group row. hierarchy owns visible rows and expansion over
+	// those domain groups. See xevent_viewer_group.go.
+	groupBy   []xevent.Column
+	aggs      []xevent.Aggregate
+	groups    []*xevent.Group
+	hierarchy controls.HierarchyProjection[xeAnchor, xeDisplayRow]
+	groupRows controls.GridGroupBinding
 
 	// bookmarks are the bookmarked events' IDs; find the text Find last
 	// looked for. See xevent_viewer_find.go.
@@ -84,46 +87,63 @@ type XEventViewer struct {
 
 	toolIDs []xeTool // what each of tools.Cells is; the cells differ by mode
 
-	detailCache      []string
-	detailCacheEvent *xevent.Event
-	detailCacheWidth int
-
 	feed xeFeedState
-
-	dragZone core.Gesture[xeDragZone]
 }
-
-// xeDragZone names the sub-region owning the mouse gesture in progress — see
-// QueryPanel.dragZone.
-type xeDragZone int
-
-const (
-	xZoneSplitter xeDragZone = iota
-	xZoneGrid
-	xZoneToolbar
-	xZoneUnclaimed
-)
 
 // NewXEventViewer makes the panel. live picks Watch Live Data; otherwise it
 // is View Target Data on target. Nothing is read until connectXEventViewer
 // has opened the panel's connection.
 func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live bool) *XEventViewer {
 	v := new(XEventViewer{
-		viewerPanel: newViewerPanel(app, "─── Event details ─── "+layout.ResizeHint, 0.65),
-		app:         app,
-		host:        host,
-		session:     session,
-		target:      target,
-		live:        live,
-		store:       xevent.NewStore(config.ClampXEventStoreCapacity(app.cfg.XEventStoreCapacity)),
-		hiddenCols:  loadXEHiddenColumns(app, session),
-		expanded:    map[string]bool{},
-		bookmarks:   map[uint64]bool{},
+		GridDetailView: newViewerPanel(app, "─── Event details ─── "+layout.ResizeHint, 0.65),
+		app:            app,
+		host:           host,
+		session:        session,
+		target:         target,
+		live:           live,
+		store:          xevent.NewStore(config.ClampXEventStoreCapacity(app.cfg.XEventStoreCapacity)),
+		hiddenCols:     loadXEHiddenColumns(app, session),
+		bookmarks:      map[uint64]bool{},
 	})
+	v.hierarchy.Key = xeDisplayKey
+	v.hierarchy.Children = xeDisplayChildren
+	v.groupRows = controls.GridGroupBinding{
+		Grid: v.Grid,
+		State: func(row int) (int, bool, bool) {
+			group, ok := v.groupAt(row)
+			if !ok {
+				return 0, false, false
+			}
+			return group.Level, v.hierarchy.Expanded(xeAnchor{group: group.Key}), true
+		},
+		Expand: func(row int, expanded bool) {
+			if group, ok := v.groupAt(row); ok {
+				v.setExpanded(group, expanded)
+			}
+		},
+	}
+	v.OnGridPress = v.groupRows.Press
+	v.Details.Empty = "No event selected"
+	v.Details.Key = func() any {
+		if event, ok := v.selectedEvent(); ok {
+			return event
+		}
+		return nil
+	}
+	v.Details.Lines = func(width int) []string {
+		event, _ := v.selectedEvent()
+		return v.detailLines(event, width)
+	}
+	v.Details.Style = func(line string) tcell.Style {
+		style := theme.StyleDefault()
+		if line == xeFieldsHeading || line == xeActionsHeading {
+			return style.Foreground(theme.Active().TextDim)
+		}
+		return style
+	}
 	v.feed.autoScroll = live
-	v.grid.OnSelectRow = func(int) { v.detail.Scroll = 0 }
-	v.grid.OnShowValue = v.showValue
-	v.grid.OnMenuItems = v.cellMenuItems
+	v.Grid.OnShowValue = v.showValue
+	v.Grid.OnMenuItems = v.cellMenuItems
 	v.buildTools()
 	v.rebuildRows()
 	return v
@@ -153,15 +173,15 @@ func (v *XEventViewer) Title() string {
 
 // SetActive marks this panel focused (Activatable interface).
 func (v *XEventViewer) SetActive(on bool) {
-	v.active = on
-	v.grid.Focus(on)
-	v.splitter.Focus(on)
+	v.Focus(on)
 }
 
-// Close stops the feed and closes the panel's connection. Called from
+// Close retires the feed and closes the panel's connection. Called from
 // App.closePanelAt.
 func (v *XEventViewer) Close() {
+	v.CancelMouseDrag()
 	v.stopFeed()
+	v.feed.run.Abandon()
 	if v.conn != nil {
 		v.conn.Close()
 		v.conn = nil
@@ -170,17 +190,10 @@ func (v *XEventViewer) Close() {
 
 // SetBounds places the optional Profiler header above the shared viewer shell.
 func (v *XEventViewer) SetBounds(x, y, w, h int) {
+	v.frame = core.Rect{X: x, Y: y, W: max(0, w), H: max(0, h)}
 	if v.profiler {
-		v.setShellBounds(x, y+1, w, max(0, h-1))
-		v.rect = core.Rect{X: x, Y: y, W: w, H: h}
+		v.GridDetailView.SetBounds(x, y+min(max(h, 0), 1), w, max(0, h-1))
 	} else {
-		v.setShellBounds(x, y, w, h)
+		v.GridDetailView.SetBounds(x, y, w, h)
 	}
-	v.layoutTools()
-}
-
-// layoutTools places the toolbar cells, folding whatever doesn't fit into
-// "More ▾".
-func (v *XEventViewer) layoutTools() {
-	v.tools.Layout(v.toolRect, "")
 }

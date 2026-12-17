@@ -70,7 +70,7 @@ func TestXEventViewerAppendsAgesOutAndFollowsTheTail(t *testing.T) {
 	// Reading b: the cursor is off the last row, so new events must not
 	// move it, and a pushed-out a must not shift it onto another event.
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("c", 3)}})
-	v.grid.SetSelectedRow(1) // b, the row above the new tail
+	v.Grid.SetSelectedRow(1) // b, the row above the new tail
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("d", 4), xeTestEvent("e", 5)}})
 	if got := shownNames(v); !slices.Equal(got, []string{"c", "d", "e"}) {
 		t.Fatalf("after capacity: shown %v, want [c d e]", got)
@@ -84,13 +84,13 @@ func TestXEventViewerAppendsAgesOutAndFollowsTheTail(t *testing.T) {
 		t.Errorf("selected %q after b aged out, want c", selectedName(v))
 	}
 
-	v.grid.SetSelectedRow(len(v.shown) - 1)
+	v.Grid.SetSelectedRow(len(v.shown) - 1)
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("f", 6)}})
 	if selectedName(v) != "f" {
 		t.Errorf("back on the last row: selected %q, want f", selectedName(v))
 	}
-	if !strings.Contains(v.grid.Status(), "3 oldest dropped") {
-		t.Errorf("status %q does not say events were dropped", v.grid.Status())
+	if !strings.Contains(v.Grid.Status(), "3 oldest dropped") {
+		t.Errorf("status %q does not say events were dropped", v.Grid.Status())
 	}
 }
 
@@ -100,7 +100,7 @@ func TestXEventViewerTrimKeepsTheCursorOnItsEvent(t *testing.T) {
 	v := newTestXEventViewer(t, 4)
 	v.feed.autoScroll = false
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("a", 1), xeTestEvent("b", 2), xeTestEvent("c", 3), xeTestEvent("d", 4)}})
-	v.grid.SetSelectedRow(2) // c
+	v.Grid.SetSelectedRow(2) // c
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("e", 5), xeTestEvent("f", 6)}})
 	if selectedName(v) != "c" {
 		t.Errorf("selected %q, want c still", selectedName(v))
@@ -117,7 +117,7 @@ func selectedNames(v *XEventViewer) []string {
 
 func shiftKey(t *testing.T, v *XEventViewer, k tcell.Key) {
 	t.Helper()
-	if !v.grid.HandleKey(tcell.NewEventKey(k, "", tcell.ModShift)) {
+	if !v.Grid.HandleKey(tcell.NewEventKey(k, "", tcell.ModShift)) {
 		t.Fatalf("DataGrid refused Shift+%v", k)
 	}
 }
@@ -131,7 +131,7 @@ func TestXEventViewerTrimKeepsABlockSelectionOnItsEvents(t *testing.T) {
 	v.feed.autoScroll = false
 	v.applyBatch(xeBatch{events: []xevent.Event{
 		xeTestEvent("a", 1), xeTestEvent("b", 2), xeTestEvent("c", 3), xeTestEvent("d", 4), xeTestEvent("e", 5)}})
-	v.grid.SetSelectedRow(2) // c
+	v.Grid.SetSelectedRow(2) // c
 	shiftKey(t, v, tcell.KeyDown)
 	if got := selectedNames(v); !slices.Equal(got, []string{"c", "d"}) {
 		t.Fatalf("before the trim: selected %v, want [c d]", got)
@@ -157,7 +157,7 @@ func TestXEventViewerBlockSelectionStopsFollowingTheTail(t *testing.T) {
 	}
 	// Anchor b, cursor c: the cursor is still on the last row, so only the
 	// block can stop the following.
-	v.grid.SetSelectedRow(1)
+	v.Grid.SetSelectedRow(1)
 	shiftKey(t, v, tcell.KeyDown)
 	if got := selectedNames(v); !slices.Equal(got, []string{"b", "c"}) {
 		t.Fatalf("before the batch: selected %v, want [b c]", got)
@@ -171,7 +171,7 @@ func TestXEventViewerBlockSelectionStopsFollowingTheTail(t *testing.T) {
 	}
 
 	// Collapsed back to one row on the last one, following resumes.
-	v.grid.SetSelectedRow(len(v.shown) - 1)
+	v.Grid.SetSelectedRow(len(v.shown) - 1)
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("e", 5)}})
 	if selectedName(v) != "e" {
 		t.Errorf("single row on the tail: selected %q, want e", selectedName(v))
@@ -189,7 +189,7 @@ func TestXEventViewerFilterCollapsesABlockOntoTheCursorsEvent(t *testing.T) {
 		xeTestEvent("a", 1, "duration", "10"), xeTestEvent("b", 2, "duration", "5000"),
 		xeTestEvent("c", 3, "duration", "20"), xeTestEvent("d", 4, "duration", "6000"),
 		xeTestEvent("e", 5, "duration", "7000")}})
-	v.grid.SetSelectedRow(2) // c
+	v.Grid.SetSelectedRow(2) // c
 	shiftKey(t, v, tcell.KeyDown)
 	if got := selectedNames(v); !slices.Equal(got, []string{"c", "d"}) {
 		t.Fatalf("before the filter: selected %v, want [c d]", got)
@@ -213,7 +213,7 @@ func TestXEventViewerResumeAfterEvictionCollapsesABlock(t *testing.T) {
 	v.feed.running = true
 	v.applyBatch(xeBatch{events: []xevent.Event{
 		xeTestEvent("a", 1), xeTestEvent("b", 2), xeTestEvent("c", 3), xeTestEvent("d", 4)}})
-	v.grid.SetSelectedRow(0) // a
+	v.Grid.SetSelectedRow(0) // a
 	shiftKey(t, v, tcell.KeyDown)
 	v.togglePause()
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("e", 5), xeTestEvent("f", 6), xeTestEvent("g", 7)}})
@@ -226,7 +226,7 @@ func TestXEventViewerResumeAfterEvictionCollapsesABlock(t *testing.T) {
 	}
 
 	// The cursor's event still held: the selection collapses onto it.
-	v.grid.SetSelectedRow(1) // e
+	v.Grid.SetSelectedRow(1) // e
 	shiftKey(t, v, tcell.KeyDown)
 	v.togglePause()
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("h", 8)}})
@@ -244,7 +244,7 @@ func TestXEventViewerColumnChangeKeepsABlock(t *testing.T) {
 	v.applyBatch(xeBatch{events: []xevent.Event{
 		xeTestEvent("a", 1, "duration", "1"), xeTestEvent("b", 2, "duration", "2"),
 		xeTestEvent("c", 3, "duration", "3")}})
-	v.grid.SetSelectedRow(0)
+	v.Grid.SetSelectedRow(0)
 	shiftKey(t, v, tcell.KeyDown)
 	v.toggleColumn("field:duration")
 	if got := selectedNames(v); !slices.Equal(got, []string{"a", "b"}) {
@@ -265,8 +265,8 @@ func TestXEventViewerPauseHoldsTheGridAndResumeCatchesUp(t *testing.T) {
 	if got := shownNames(v); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("paused: shown %v, want [a]", got)
 	}
-	if !strings.Contains(v.grid.Status(), "Paused — 2 new since the pause") {
-		t.Errorf("paused status %q", v.grid.Status())
+	if !strings.Contains(v.Grid.Status(), "Paused — 2 new since the pause") {
+		t.Errorf("paused status %q", v.Grid.Status())
 	}
 	v.togglePause()
 	if got := shownNames(v); !slices.Equal(got, []string{"a", "b", "c"}) {
@@ -291,8 +291,8 @@ func TestXEventViewerFilterNarrowsHeldAndArrivingEvents(t *testing.T) {
 	if got := shownNames(v); !slices.Equal(got, []string{"slow", "slow2"}) {
 		t.Errorf("arriving: %v", got)
 	}
-	if !strings.Contains(v.grid.Status(), "2 of 4 events match the filter") {
-		t.Errorf("status %q", v.grid.Status())
+	if !strings.Contains(v.Grid.Status(), "2 of 4 events match the filter") {
+		t.Errorf("status %q", v.Grid.Status())
 	}
 	v.setFilter(nil)
 	if len(v.shown) != 4 {
@@ -324,7 +324,7 @@ func TestXEventViewerColumnsGrowAndHiddenOnesPersist(t *testing.T) {
 	if got := v.headers(); !slices.Equal(got, []string{"name", "timestamp", "duration", "cpu_time"}) {
 		t.Fatalf("headers %v", got)
 	}
-	if row := v.grid.Row(1); !slices.Equal(row[2:], []string{"2", "3"}) {
+	if row := v.Grid.Row(1); !slices.Equal(row[2:], []string{"2", "3"}) {
 		t.Errorf("row 1 cells %v", row)
 	}
 	v.toggleColumn("field:duration")
@@ -357,7 +357,7 @@ func TestXEventViewerRenamedActionKeepsItsWidth(t *testing.T) {
 	if got := v.headers(); !slices.Equal(got, []string{"name", "timestamp", "database_id"}) {
 		t.Fatalf("headers %v", got)
 	}
-	v.grid.SetColumnWidth(2, 33)
+	v.Grid.SetColumnWidth(2, 33)
 	b := xeTestEvent("b", 2, "database_id", "6")
 	b.Actions = []xevent.Value{{Name: "database_id", Value: "6"}}
 	v.applyBatch(xeBatch{events: []xevent.Event{b}})
@@ -367,7 +367,7 @@ func TestXEventViewerRenamedActionKeepsItsWidth(t *testing.T) {
 	if act < 0 || field < 0 {
 		t.Fatalf("headers %v, want both database_id columns", headers)
 	}
-	w := v.grid.ColumnWidthOverrides()
+	w := v.Grid.ColumnWidthOverrides()
 	if w[act] != 33 {
 		t.Errorf("action override = %d, want 33 (headers %v, overrides %v)", w[act], headers, w)
 	}

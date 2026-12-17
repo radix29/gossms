@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,28 +30,46 @@ type xeDisplayRow struct {
 	event *xevent.Event
 }
 
+func xeDisplayKey(row xeDisplayRow) xeAnchor {
+	if row.group != nil {
+		return xeAnchor{group: row.group.Key}
+	}
+	return xeAnchor{event: row.event.ID}
+}
+
+func xeDisplayChildren(row xeDisplayRow) iter.Seq[xeDisplayRow] {
+	if row.group == nil {
+		return nil
+	}
+	return func(yield func(xeDisplayRow) bool) {
+		for _, group := range row.group.Children {
+			if !yield(xeDisplayRow{group: group}) {
+				return
+			}
+		}
+		for _, event := range row.group.Events {
+			if !yield(xeDisplayRow{event: event}) {
+				return
+			}
+		}
+	}
+}
+
 // grouped reports whether the grid shows groups.
 func (v *XEventViewer) grouped() bool { return len(v.groupBy) > 0 }
 
 // xeNoValue is how a group of the events lacking its column is labelled.
 const xeNoValue = "(no value)"
 
-// groupLabel is a group row's text: the indent of its depth, the expand glyph,
-// the column and value, the count, then each aggregate that has no cell of its
-// own (see aggColumn).
+// groupLabel supplies the column, value, count and aggregates without their
+// own cells (see aggColumn). The native group binding supplies disclosure UI.
 func (v *XEventViewer) groupLabel(g *xevent.Group) string {
-	glyph := "▸ "
-	if v.expanded[g.Key] {
-		glyph = "▾ "
-	}
 	all := v.allColumns()
 	value := g.Value
 	if g.Null {
 		value = xeNoValue
 	}
 	var b strings.Builder
-	b.WriteString(strings.Repeat("  ", g.Level))
-	b.WriteString(glyph)
 	b.WriteString(xevent.Header(g.Column, all))
 	b.WriteString(": ")
 	b.WriteString(xeCellText(value))
@@ -111,9 +130,8 @@ func aggText(val string) string {
 }
 
 // regroup rebuilds the groups from shown and the grid's rows from the groups,
-// keeping the selection on what it was on.
-func (v *XEventViewer) regroup() {
-	anchor := v.selectionAnchor()
+// restoring the anchor captured before the source's row meaning changed.
+func (v *XEventViewer) regroup(anchor xeAnchor) {
 	v.groups = xevent.GroupEvents(v.shown, v.groupBy, v.aggs)
 	v.rebuildDisplay()
 	v.restoreSelection(anchor)
@@ -122,23 +140,16 @@ func (v *XEventViewer) regroup() {
 // rebuildDisplay lays the groups out as rows: each group, and under an
 // expanded one its child groups or its events.
 func (v *XEventViewer) rebuildDisplay() {
-	v.display = v.display[:0:0]
-	var walk func(gs []*xevent.Group)
-	walk = func(gs []*xevent.Group) {
-		for _, g := range gs {
-			v.display = append(v.display, xeDisplayRow{group: g})
-			if !v.expanded[g.Key] {
-				continue
-			}
-			walk(g.Children)
-			for _, e := range g.Events {
-				v.display = append(v.display, xeDisplayRow{event: e})
+	v.hierarchy.Rebuild(func(yield func(xeDisplayRow) bool) {
+		for _, group := range v.groups {
+			if !yield(xeDisplayRow{group: group}) {
+				return
 			}
 		}
-	}
-	walk(v.groups)
-	v.invalidateDetailCache()
-	v.grid.SetSourcePreservingViewKeyed(v.headers(), v.columnKeys(), xeRowSource{v})
+	})
+	v.Details.Invalidate()
+	v.Grid.SetSourcePreservingViewKeyed(v.headers(), v.columnKeys(), xeRowSource{v})
+	v.updateStatus()
 }
 
 // xeAnchor is what the cursor is on, to find again after the rows moved: a
@@ -149,7 +160,7 @@ type xeAnchor struct {
 }
 
 func (v *XEventViewer) selectionAnchor() xeAnchor {
-	row := v.grid.SelectedRow()
+	row := v.Grid.SelectedRow()
 	if g, ok := v.groupAt(row); ok {
 		return xeAnchor{group: g.Key}
 	}
@@ -165,64 +176,37 @@ func (v *XEventViewer) selectionAnchor() xeAnchor {
 // Every path ends in SetSelectedCell, so a multi-row selection collapses: the
 // rows under it have moved.
 func (v *XEventViewer) restoreSelection(a xeAnchor) {
-	_, col := v.grid.SelectedCell()
-	for i, r := range v.display {
-		if (a.group != "" && r.group != nil && r.group.Key == a.group) ||
-			(a.event != 0 && r.event != nil && r.event.ID == a.event) {
-			v.grid.SetSelectedCell(i, col)
-			return
-		}
+	row, col := v.Grid.SelectedCell()
+	if resolved := v.hierarchy.Resolve(a); resolved >= 0 {
+		row = resolved
 	}
-	if a.event != 0 {
-		for _, g := range slices.Backward(v.groupPath(a.event)) {
-			for i, r := range v.display {
-				if r.group == g {
-					v.grid.SetSelectedCell(i, col)
-					return
-				}
-			}
-		}
-	}
-	row, _ := v.grid.SelectedCell()
-	v.grid.SetSelectedCell(row, col)
+	v.Grid.SetSelectedCell(row, col)
 }
 
 // groupPath is the chain of groups holding the event with id, outermost
 // first, or nil when no group holds it.
 func (v *XEventViewer) groupPath(id uint64) []*xevent.Group {
 	var path []*xevent.Group
-	var find func(gs []*xevent.Group) bool
-	find = func(gs []*xevent.Group) bool {
-		for _, g := range gs {
-			path = append(path, g)
-			if slices.ContainsFunc(g.Events, func(e *xevent.Event) bool { return e.ID == id }) || find(g.Children) {
-				return true
-			}
-			path = path[:len(path)-1]
+	for _, row := range v.hierarchy.Path(xeAnchor{event: id}) {
+		if row.group != nil {
+			path = append(path, row.group)
 		}
-		return false
 	}
-	if find(v.groups) {
-		return path
-	}
-	return nil
+	return path
 }
 
 // groupAt is the group whose header is grid row row.
 func (v *XEventViewer) groupAt(row int) (*xevent.Group, bool) {
-	if !v.grouped() || row < 0 || row >= len(v.display) || v.display[row].group == nil {
+	rows := v.hierarchy.Rows()
+	if !v.grouped() || row < 0 || row >= len(rows) || rows[row].group == nil {
 		return nil, false
 	}
-	return v.display[row].group, true
+	return rows[row].group, true
 }
 
 // setExpanded opens or closes g, leaving the cursor on it.
 func (v *XEventViewer) setExpanded(g *xevent.Group, open bool) {
-	if open {
-		v.expanded[g.Key] = true
-	} else {
-		delete(v.expanded, g.Key)
-	}
+	v.hierarchy.SetExpanded(xeAnchor{group: g.Key}, open)
 	v.rebuildDisplay()
 	v.restoreSelection(xeAnchor{group: g.Key})
 }
@@ -230,17 +214,7 @@ func (v *XEventViewer) setExpanded(g *xevent.Group, open bool) {
 // expandAll opens every group, or closes every one.
 func (v *XEventViewer) expandAll(open bool) {
 	anchor := v.selectionAnchor()
-	v.expanded = map[string]bool{}
-	if open {
-		var walk func(gs []*xevent.Group)
-		walk = func(gs []*xevent.Group) {
-			for _, g := range gs {
-				v.expanded[g.Key] = true
-				walk(g.Children)
-			}
-		}
-		walk(v.groups)
-	}
+	v.hierarchy.ExpandAll(open)
 	v.rebuildDisplay()
 	v.restoreSelection(anchor)
 }
@@ -251,15 +225,16 @@ func (v *XEventViewer) setGrouping(cols []xevent.Column) {
 	anchor := v.selectionAnchor()
 	v.groupBy = cols
 	if !v.grouped() {
-		v.groups, v.display = nil, nil
+		v.groups = nil
+		v.hierarchy.Rebuild(nil)
 	}
 	v.rebuild(anchor, false)
 	// Again after rebuild's followTail: the cursor stays on its event rather
 	// than jumping to the tail.
 	if !v.grouped() && anchor.event != 0 {
 		if i := slices.IndexFunc(v.shown, func(e *xevent.Event) bool { return e.ID == anchor.event }); i >= 0 {
-			_, col := v.grid.SelectedCell()
-			v.grid.SetSelectedCell(i, col)
+			_, col := v.Grid.SelectedCell()
+			v.Grid.SetSelectedCell(i, col)
 		}
 	}
 	v.refreshToolLabels()
@@ -359,11 +334,11 @@ func (v *XEventViewer) aggregateItem(a xevent.Aggregate, all []xevent.Column) co
 // groupMenuItems is the cell menu on a group row.
 func (v *XEventViewer) groupMenuItems(g *xevent.Group) []controls.MenuItem {
 	label := "Expand"
-	if v.expanded[g.Key] {
+	if v.hierarchy.Expanded(xeAnchor{group: g.Key}) {
 		label = "Collapse"
 	}
 	return []controls.MenuItem{
-		{Label: label, Shortcut: "Enter", Action: func() { v.setExpanded(g, !v.expanded[g.Key]) }},
+		{Label: label, Shortcut: "Enter", Action: func() { v.setExpanded(g, !v.hierarchy.Expanded(xeAnchor{group: g.Key})) }},
 		{Label: "Expand All", Action: func() { v.expandAll(true) }},
 		{Label: "Collapse All", Action: func() { v.expandAll(false) }},
 		{Divider: true},

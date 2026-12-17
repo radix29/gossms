@@ -170,6 +170,36 @@ func TestNewIndexMoveUpReordersTheKeyColumns(t *testing.T) {
 	}
 }
 
+func TestNewIndexMoveCommitsDirectionToTheMovedColumn(t *testing.T) {
+	d := nidxDialog(t, gosmo.IndexTypeNonClustered, nidxTestPrefetch())
+	f := d.page(t, "General")
+	addKeyColumn(t, f, "OrderID")
+	addKeyColumn(t, f, "Customer")
+	grid := plainGrid(t, f)
+	selectGridRow(t, grid, 1, "Customer")
+	grid.SetColumnWidth(1, 25)
+	editSelect(t, f, "Sort order", "Descending")
+	clickButton(t, f, "Move Up")
+
+	got := d.request().KeyColumns
+	if got[0].Name != "Customer" || !got[0].Descending || got[1].Descending {
+		t.Fatalf("moved columns lost their direction: %+v", got)
+	}
+	if grid.SelectedRow() != 0 || grid.Row(0)[1] != "Customer" || grid.ColumnWidth(1) != 25 {
+		t.Fatalf("moved selection/view: row %d, cells %v, width %d",
+			grid.SelectedRow(), grid.Row(0), grid.ColumnWidth(1))
+	}
+	editSelect(t, f, "Sort order", "Ascending")
+	clickButton(t, f, "Move Up")
+	if grid.SelectedRow() != 0 || grid.Row(0)[2] != "Ascending" || grid.ColumnWidth(1) != 25 {
+		t.Fatalf("boundary commit left stale direction or changed the view: row %d, cells %v, width %d",
+			grid.SelectedRow(), grid.Row(0), grid.ColumnWidth(1))
+	}
+	if got := d.request().KeyColumns; got[0].Name != "Customer" || got[0].Descending || got[1].Name != "OrderID" {
+		t.Fatalf("boundary commit changed typed key identity or lost its direction: %+v", got)
+	}
+}
+
 func TestNewIndexRemoveDropsTheSelectedKeyColumn(t *testing.T) {
 	d := nidxDialog(t, gosmo.IndexTypeNonClustered, nidxTestPrefetch())
 	general := d.page(t, "General")

@@ -46,7 +46,7 @@ func (lv *LogViewer) ShowLogs(logType gosmo.ErrorLogType, refs []logFileRef) {
 	// The selectors address exactly one family (Recycle and the single-file picker
 	// can only mean one): the selection's own, or what was on screen when mixed.
 	lv.logType = selectionFamily(lv.sel, logType)
-	lv.detail.Scroll = 0
+	lv.Details.Scroll = 0
 	lv.Load()
 }
 
@@ -64,7 +64,7 @@ func (lv *LogViewer) Refresh() {
 func (lv *LogViewer) Load() {
 	if !lv.app.isConnected(lv.conn) {
 		lv.entries, lv.shown, lv.readErrs = nil, nil, nil
-		lv.grid.SetData(lv.gridColumns(), nil)
+		lv.Grid.SetData(lv.gridColumns(), nil)
 		lv.setStatus("Not connected")
 		return
 	}
@@ -130,7 +130,7 @@ func (lv *LogViewer) Load() {
 			// landed.
 			if len(readErrs) == len(refs) && len(readErrs) > 0 {
 				lv.entries, lv.shown, lv.readErrs = nil, nil, nil
-				lv.grid.SetError(displayError(readErrs[0].err))
+				lv.Grid.SetError(displayError(readErrs[0].err))
 				return
 			}
 			lv.readErrs = readErrs
