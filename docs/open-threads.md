@@ -3,6 +3,21 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Catalog child recovery: intermittent race-suite assertions
+
+The post-event cycle-3 full TUI race run fails
+`TestReviewGenericChildTransientRecovery/16/permanent/replace=true` with
+`permanent failure was incorrectly retried`, without a data-race warning.
+The test and catalog child sources are unchanged from the pre-event baseline.
+A control restoring all 29 changed App/native Go files to
+`aaca319c`/`ed1b3ee` through an overlay fails the same test's
+`16/healthy/replace=false` case in 20 runs: `healthy child lost its warm cache`.
+The exact permanent case passes 100 baseline runs; that does not reproduce or
+resolve the original assertion. Distinguish a fixture timing dependency from
+a runtime cache defect before changing either. Clipboard/dashboard focused
+race checks and the native layout race suite pass, but the complete App TUI
+race lane is not green. No unrelated cache fix was included.
+
 ## Estimated Plan: comment-only SQL reports a parser error
 
 Read-only production verification on SqlServer/master with
