@@ -3,160 +3,120 @@
 Goal: move the remaining TUI, keyboard and mouse logic from goSSMS into tuikit
 so it is reusable by other hosts (pgms), and remove duplication. Written
 2026-12-16 from a review of `internal/tui`'s input, routing, layout, dialog
-and footer layers (not every one of its 771 files line by line).
+and footer layers; revised 2026-12-17 against gossms `3350943` and tuikit
+`7a9b813` (gokit and gosmo unchanged since).
+
+Companion: `todo/refactoring/datagrid-refactoring.md` (DG01–DG08) did much of
+this plan's ground work; where the two overlap it owns the grid contracts and
+this plan points at it rather than repeating them.
 
 ## Where things stand
 
-Most generic work has already moved: `internal/tui` has almost no raw cell
-drawing left, and drag-and-drop (`core.Drag`), gestures (`core.Gesture`,
-`PressLatch`), the clipboard (`clipboard.Dispatcher`), dialogs, grids, trees,
-toolbars and tab groups are tuikit's. What remains is composition glue,
-repeated across about ten panels, plus the App's event loop and key dispatch.
+Done since the first draft (tuikit owner → goSSMS adopter):
+
+- `containers.GridDetailView` + `InfoPane` → Log and XE (DG07). Removes
+  `viewerPanel`'s shell, both routers, zone enums, focus flags and the
+  hand-written details pane (old step 7 TextPane).
+- `controls.GridGroupBinding` + `HierarchyProjection` → XE grouping (DG08).
+  Glyph hit-testing uses the real gutter (old step 7 GroupLabelX).
+- `containers.ChecklistSelector` → Log Select Files, XE Columns/Grouping.
+- `core.FocusGroup[T]` + `core.TabDirection` → Plan Compare, Query Store,
+  Replication Monitor, AGDashboard, object Details (most of old step 4).
+- `ToolRow.LayoutCompact` + `ToolCell.Shorts` → footer (old step 5; ten-slot
+  placement and context stay goSSMS policy per `docs/ui-rules.md`).
+- `Gesture.ArmButton` → PlanView right-press capture (old step 7 PressLatch).
+- PlanView inner pages in one native `TabGroup`; `MenuBar.SetToolbar` owns
+  the shared menu/toolbar row; `DataGrid.CancelMouseDrag`, `ClipboardCopySource`,
+  `SetSortedViewPreservingView`; `propsheet.BindGridMove` (DG06).
+- The stranded-gesture bug is fixed in all five panels (release first,
+  `ReleaseNowhere` to non-overlay children); open-threads entry removed.
+- Prerequisite TabGroup hidden-chrome focus stop: fixed in tuikit.
 
 Settled calls this plan respects (`docs/decisions.md`): Connect, Back Up and
 Restore keep their own mouse handling; LogViewer and XEventViewer are not
-merged beyond `viewerPanel`; group-row expand/collapse stays the host's
-rebuild; the App-level `layout.Shell` router was declined.
+merged beyond their shared composition; group-row expand/collapse stays the
+host's rebuild; the App-level `layout.Shell` router was declined.
 
-## Prerequisites: known tuikit bugs (docs/open-threads.md)
+## Prerequisites (docs/open-threads.md)
 
-Fix before building more on these controls:
-
-- TabGroup with `Layout.Hidden` keeps an invisible focus stop on its tab strip
-  (§ tuikit TabGroup: hidden chrome retains an invisible focus stop).
 - A height-2 DataGrid answers clicks on a header it does not draw
-  (§ tuikit DataGrid: invisible header mouse target at H=2).
-
-## Bug found in this review
-
-**Panel routers: a release taken by a grid overlay strands the panel
-gesture** — recorded in `docs/open-threads.md` under that heading.
-
-LogViewer, XEventViewer, QueryStorePanel, ReplicationMonitorPanel and
-PlanComparePanel hand every event to an open grid popup *before* their
-`ButtonNone` branch, so `dragZone.Release()` never runs for a press armed on
-the grid. If the popup opened while Button1 was held, the next press anywhere
-in the panel (splitter bar, filter field, toolbar) is routed to the grid; the
-following release heals it. Reproduced with a throwaway probe on LogViewer.
-QueryPanel, AGDashboard and DetailBrowser release first and are unaffected.
-Low severity (needs a popup opened mid-press, e.g. by a key).
-
-- Quick fix: release `dragZone` and forward the release to splitters/fields
-  before the overlay early-return, as the three unaffected panels do.
-- Structural fix: step 1 below.
+  (§ tuikit DataGrid: invisible header mouse target at H=2). Still open.
+- § Event ownership: pending source findings, the tuikit-owned parts:
+  dialog `FieldRing` and `propsheet.Form` treat `Tab+Shift` as forward (switch
+  them to `core.TabDirection`); MenuBar's captured row does not forward held
+  motion to the Toolbar for hover. Fix before steps 1 and 3 build on them.
 
 ## Plan, by payoff
 
-### 1. Shared panel mouse router — new `layout.Composite` / `core.ZoneRouter`
+### 1. Multi-child panel composition (DG07's deferred multi-grid batch)
 
-Each of QueryPanel, LogViewer, XEventViewer, QueryStorePanel,
-ReplicationMonitorPanel, PlanComparePanel, DetailBrowser, AGDashboard,
-PicturePanel and PlanView hand-writes the same skeleton:
+Still hand-written: `routeDrag` + zone enum + `dragZone` in QueryStorePanel,
+ReplicationMonitorPanel, PlanComparePanel, QueryPanel, PicturePanel and
+PlanView's `operatorPage`; `overlayGrid()` in QueryStore, ReplMon, PlanCompare
+and AGDashboard; DetailBrowser's own routing. Their release ordering is now
+correct, so this is deduplication, not a bug fix.
 
-- an open child popup gets the event first (`overlayGrid()` per panel);
-- the release goes to every latch-bearing child;
-- `Gesture.Route` before hit-testing, `Arm` on every claiming branch;
-- its own zone enum and `routeDrag` switch;
-- `layoutChildren()` after a splitter moves; Ctrl+Up/Down offered to the
-  splitters before the focused child.
+- Generalize GridDetailView's routing core (release every child before
+  overlays, original-owner capture, retire on resize/source change/blur,
+  aggregate `OverlayActive`) into a composition over N actual children and
+  splitters, with `FocusGroup` for focus. No callbacks into the old host
+  router (DG07 § Proposed boundary); respect tuikit's package graph.
+- Absorbs the open-thread "multi-grid panel resize/blur paths do not retire
+  their outer capture": write that held-input regression first.
+- Batch: PlanCompare (two grids, one splitter) → QueryStore → ReplMon (four
+  grids; its DG03 keyed refresh stays deferred, no replication target) →
+  AGDashboard (owner takes the wheel mid-gesture). QueryPanel, DetailBrowser,
+  PicturePanel and `operatorPage` only if the first batch fits them unforced.
 
-Replace with a declarative zone list: `{hit rect/func, MouseHandler,
-overlay, onClaim (focus change), relayout}`. The router implements the
-ordering once (release first — fixes the bug above), aggregates
-`OverlayActive`, and has an option for "the owner also takes the wheel
-mid-gesture" (`Owner()` mode, used by DetailBrowser and AGDashboard).
-
-Not the declined `layout.Shell`: that is App-wide routing; this is inside one
-panel.
-
-Verify: existing `dialog_drag_test.go`/panel gesture tests, plus a regression
-test for the stranded-gesture bug in each migrated panel; drive each panel in
-the built binary (splitter drag, grid drag ending outside, popup open/close).
+Verify: `panel_overlay_routing_test.go`, `dialog_drag_test.go`, the new
+held-input regression per migrated panel; drive each panel in the built
+binary (splitter drag, grid drag ending outside, popup opened mid-press).
 
 ### 2. Event loop — `loop.EventLoop` / `loop.Run`
 
-`App.Run` / `handleEvent` (`app.go:197-300`) contains logic every tcell host
-needs:
-
-- motion coalescing (`frameNeed`, `frameUnlessQueued`, `lastButtons`, the
-  wheel mask) — a 400-event drag once drew 406 frames;
-- paste handling first (`clipboard.Dispatcher.HandleEvent`);
-- drain posts / sync dialogs ordering, relayout on resize;
-- dropping a mouse gesture while the screen is too small;
-- dropping repeated right-button events (`app_events.go:341`).
-
-Host supplies `HandleKey`, `HandleMouse`, `Draw`, `Layout`, `Before/AfterEvent`
-hooks. pgms would otherwise copy this verbatim.
+Unchanged: `App.Run`/`handleEvent` (`app.go:197`) still owns motion
+coalescing (`frameNeed`, `frameUnlessQueued`, `lastButtons`), paste first,
+post draining, resize relayout, dropping gestures on a too-small screen and
+repeated right-button events (`app_events.go:332`). Host supplies
+`HandleKey`, `HandleMouse`, `Draw`, `Layout`, before/after hooks.
 
 ### 3. One source for keyboard shortcuts
 
-`MenuItem.Shortcut` is display-only; `handleGlobalKey` (`app_events.go:102`)
-is a parallel switch of ~20 keys; F1 help is a third list. A test pins help to
-the menus (`TestHelpListsEveryMenuShortcut`) but nothing pins the switch.
+Unchanged: `MenuItem.Shortcut` is display-only; `handleGlobalKey`
+(`app_events.go:101`) is a parallel switch; F1 help is a third list.
 
-- Add `core.ParseChord("Ctrl+Shift+Up")` and `Chord.Matches(ev)` (handling
-  `NormalizeKey` and `IsCtrlEnter` forms).
-- Add `MenuBar.DispatchShortcut(ev) bool`: runs the enabled item whose
-  Shortcut matches, so a menu item's gate applies to its key automatically.
-- Keep in the host: Tab/Backtab routing, Alt+digits, Ctrl+digits, F5's
-  panel-first rule, anything with no menu item.
-- Test: every `Shortcut` in the menus parses.
+- `core.ParseChord`/`Chord.Matches(ev)` (handle `NormalizeKey`, `IsCtrlEnter`
+  and both reverse-Tab encodings as `TabDirection` does).
+- `MenuBar.DispatchShortcut(ev) bool` next to the new `MenuBar.HandleKey`
+  (F10), so an item's live gate applies to its key.
+- Host keeps Tab/Backtab, Alt/Ctrl+digits, F5's panel-first rule, keys with
+  no menu item. Test: every `Shortcut` in the menus parses.
 
-### 4. Panel focus ring and a formal Tab-entry interface
+### 4. Formal Tab-entry interface (remainder)
 
-Dialogs have `dialogs.FieldRing`; panels hand-roll focus (`setFilterFocused`,
-`setFocus(qsFocus)`, `focusedGrid()`). App detects Tab entry through an
-anonymous `interface{ focusTabEntry(bool) }` (`app_events.go:194`), which only
-AGDashboard and DetailBrowser implement.
+`FocusGroup.FocusEntry` exists, but App still finds it through the anonymous
+`interface{ focusTabEntry(bool) }` (`app_events.go:184`), implemented by
+AGDashboard and DetailBrowser only. Name the interface in tuikit (or have
+panels expose their `FocusGroup`), and implement it on the other FocusGroup
+panels. Also from open-threads: replace DetailBrowser's synthetic Up key for
+parent-chrome focus with the existing DataGrid focus mechanism.
 
-- Add `layout.TabEntry` (`FocusEntry(reverse bool)`) and a `core.FocusRing`
-  for panel children (Tab/Backtab stepping, "decline at the end" so App moves
-  focus out, skip hidden/disabled children).
-- Ties into the TabGroup hidden-chrome prerequisite.
+### 5. Two dialogs to `propsheet.FormDialog`
 
-### 5. Footer function-key bar — `controls.KeyBar` (or ToolRow options)
+Unchanged; both still embed `dialogs.ModalDialog`.
 
-`status_menu.go` has three generic pieces:
-
-- `MenuItem` → `ToolCell` adapter (Enabled/Checked/Note/NoteWhen →
-  Disabled/Selected/Reason);
-- fixed slots: Help in 1, Quit in 10, blanks between (`statusSlots`);
-- the second layout pass that shrinks all labels together
-  (`layoutStatusRow`).
-
-The context resolution (`statusContext`, which actions per focus) stays in
-goSSMS.
-
-### 6. Two dialogs to `propsheet.FormDialog`
-
-- **ProfileDialog** (text field + dropdown + status line): same shape as Log
-  Search, which already moved.
-- **FilterDialog**: needs one new propsheet row type — label, operator
-  DropDown, value InputField (e.g. `ChoiceFieldRow`). Gives pgms a filter
-  dialog for free.
-
-### 7. Small items
-
-- `controls.TextPane`: `core.LinePane` is scroll state only; the viewers'
-  details pane re-implements wrap + cache, draw, wheel, Alt+Up/Down, clamp and
-  reset-on-row-change. (Pane widget only; the viewers stay separate.)
-- `core.PressLatch` for any button (e.g. `FreshButton(ev, btn)`): PlanView's
-  `mouseDragging` is a hand-rolled right-button latch, needed when PlanView
-  runs outside App (plandemo).
-- `DataGrid.GroupLabelX(row)` or `OnGroupClick(row, onGlyph)`: XEventViewer
-  computes the ▸/▾ position itself (`gridRect.X+1+2*Level`,
-  `xevent_viewer_input.go`) and ignores the row-number gutter; correct only
-  while row numbers are off. The rebuild stays the host's.
+- ProfileDialog: text field + dropdown + status line.
+- FilterDialog: needs a label + operator DropDown + value InputField row
+  (no such row exists yet: e.g. `ChoiceFieldRow`).
 
 ## Previously declined — reopen only if wanted
 
-These were declined as "one consumer"; pgms would be the second.
+Declined as "one consumer"; pgms would be the second.
 
-- PlanView's Tree tab (`planview/tree.go`, ~400 lines of hand-written
-  select/expand/parent/scroll) → `TreeView` with guide lines.
-- PlanView's graph layout (`planview/graph_layout.go`) →
-  `controls.TreeDiagram`, generic over a node interface. A Postgres plan
-  viewer needs both.
+- PlanView's Tree tab (`planview/tree.go`, still ~400 lines hand-written) →
+  `TreeView` with guide lines. Now hosted in the native TabGroup, so the
+  swap is page-local.
+- PlanView's graph layout (`planview/graph_layout.go`) → `controls.TreeDiagram`.
 - `BarChart.Legend`.
 - App-wide `layout.Shell` router — only if pgms ends up copying
   `app_events.go`.
@@ -164,15 +124,15 @@ These were declined as "one consumer"; pgms would be the second.
 ## Stays in goSSMS
 
 Domain logic: completion, `sqlparse`, `gate`, dashboard data, menu and
-footer contents and wording, Object Explorer node kinds/filters/drag rules,
-status messages (see decisions.md § Shared mechanics live in tuikit — Stays
-in gossms).
+footer contents and wording, footer slot placement, Object Explorer node
+kinds/filters/drag rules, status messages, grid domain grouping/feeds (see
+decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
+`docs/ui-rules.md`'s ownership bullets).
 
 ## Order
 
-1. Quick fix for the stranded-gesture bug (or go straight to step 1).
-2. Prerequisite tuikit bugs.
-3. Steps 1 → 2 → 3 → 4 → 5 → 6 → 7.
+1. Prerequisites (H=2 header; FieldRing/Form reverse Tab; MenuBar hover).
+2. Steps 1 → 4 (4 benefits from 1's composition) → 3 → 2 → 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS
