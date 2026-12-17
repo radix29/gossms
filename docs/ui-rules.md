@@ -337,6 +337,10 @@ which owns them; the entries here say how goSSMS applies them.
   must not disappear. Expand a session's descendants once; every occurrence
   still carries its real SPID. Classify cycles using the complete session
   graph, including non-representative waits.
+  Native and Fabric Block share amProcTab and blockGridRows: wait explanations,
+  clipped-value previews, raw SPID/resource copy, wait-time formatting and SQL
+  Show Value use the same presentation. Keep platform-specific reads,
+  permissions and supported actions separate, not a second presenter.
 - **Unwrap only the Block report's native XML SQL envelope.** The monitoring
   procedure contains its own `?>`, so SQL Server can serialize the remaining
   text with an escaped final `--?&gt;`. Decode only that XML text tail, once;
@@ -376,10 +380,10 @@ which owns them; the entries here say how goSSMS applies them.
   visible bounds and preview limits (300 characters by default for this API);
   raw values, Copy and Show Value remain complete. Other pages are not migrated.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
-  themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
-  align under parent content with three-column levels and no root prefix.
-  Block's passive grid uses `TreePrefixLayout.Prefixes` to derive connected
-  branches from depths; only the SQL result's prefix decoding stays in goSSMS.
+  themes use `core.AppendTreePrefix`; Plan Tree and both native/Fabric Block
+  use `TreePrefixLayout.Prefixes` to derive connected branches from depths.
+  Keep each view's existing indentation. Native Block decodes report prefixes;
+  Fabric supplies visible traversal depths. Edge/cycle policy stays in goSSMS.
   Missing ancestors in a rooted partial report have no continuation bars;
   their appearance must not depend on a previously rendered subtree.
   OE hit areas follow `PrefixColumns`; Plan shares only rendering and keeps

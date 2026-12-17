@@ -13,9 +13,79 @@ import (
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/config"
+	fabricdata "github.com/radix29/gossms/internal/fabricdw"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
+	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 )
+
+func TestFabricBlockResultUsesSharedBlockPresentation(t *testing.T) {
+	const resource = "OBJECT: 27:532353111:0"
+	sqlText := "ALTER TABLE dbo.items ADD value int; -- SQL_PREVIEW_MARKER\n" + strings.Repeat("-- complete SQL\n", 80)
+	for _, engine := range []string{"native", "fabric"} {
+		t.Run(engine, func(t *testing.T) {
+			am := hostedProcMonitor(t, amTabBlock)
+			if engine == "fabric" {
+				am = newFabricActivityMonitor(t)
+				am.tab = amTabBlock
+				am.blk.grid = am.blk.newGrid()
+			}
+			am.app.cfg.MaxCellLength = 14
+			am.SetBounds(0, 0, 220, 35)
+			res := fabricui.BlockingResult(&fabricdata.BlockingSnapshot{Sessions: []*gosmo.ActiveSession{
+				{SessionID: 200, Status: "sleeping", RecentText: "idle holder SQL"},
+				{SessionID: 201, BlockingSessionID: 200, WaitType: "LCK_M_SCH_M",
+					WaitTimeMS: 83000, WaitResource: resource, Command: "ALTER TABLE", CommandText: sqlText},
+			}})
+			if engine == "native" {
+				res.Sets[0].Rows[1][0] = "|------  201"
+				res.Sets[0].ColumnTypes[slices.Index(res.Sets[0].Columns, "sql text")] = "xml"
+				res.Sets[0].Rows[1][slices.Index(res.Sets[0].Columns, "sql text")] = "<?query --\n" + sqlText + "\n--?>"
+			}
+			pt := am.blk
+			pt.applyResult(res)
+			frame := amRender(am, 220, 35)
+			if !amRowsContain(frame, "└─ 201") {
+				t.Fatal("shared grid lost the producer's tree")
+			}
+			for _, tc := range []struct {
+				column, want string
+			}{{"blktree", "201"}, {"wait time", "00:01:23"}, {"wait resource", resource}, {"sql text", sqlText}} {
+				pt.grid.SetSelectedCell(1, pt.grid.ColumnIndex(tc.column))
+				if got := pt.grid.SelectedCellsText(); got != tc.want {
+					t.Fatalf("%s copy = %q, want %q", tc.column, got, tc.want)
+				}
+			}
+			header := frame[pt.gridRect.Y]
+			for _, tc := range []struct {
+				column, marker string
+				want           bool
+			}{
+				{"type", "Session 200", true},
+				{"sql text", "SQL_PREVIEW_MARKER", true},
+				{"wait resource", "532353111", false},
+			} {
+				at := strings.Index(header, tc.column)
+				if at < 0 {
+					t.Fatalf("missing actual header %q: %s", tc.column, header)
+				}
+				x := core.DisplayWidth(header[:at]) + 1
+				am.HandleMouse(tcell.NewEventMouse(x, pt.gridRect.Y+3, tcell.ButtonNone, 0))
+				if got := amRowsContain(amRender(am, 220, 35), tc.marker); got != tc.want {
+					t.Fatalf("%s passive hint visible = %v, want %v", tc.column, got, tc.want)
+				}
+			}
+			pt.grid.SetSelectedCell(1, pt.grid.ColumnIndex("sql text"))
+			pt.grid.ShowValue()
+			panel, ok := am.app.panels.ActivePanel().(*QueryPanel)
+			if !ok || panel.conn != nil || panel.lang != format.LangSQL || panel.editor.Text() != sqlText {
+				t.Fatal("SQL Show Value did not preserve the complete text in an unconnected SQL editor")
+			}
+		})
+	}
+}
 
 func TestFabricBlockLoadsReadOnlyAndKeepsLastSnapshotOnFailure(t *testing.T) {
 	am := newFabricActivityMonitor(t)
