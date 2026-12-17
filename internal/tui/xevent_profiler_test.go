@@ -282,8 +282,8 @@ func TestXEventReaderLiveRepositionsAfterRollover(t *testing.T) {
 	v.applyBatch(xeBatch{rolledOver: true})
 	v.applyBatch(xeBatch{skipped: 2, events: []xevent.Event{xeTestEvent("a", 1)}})
 	for _, want := range []string{"rollover deleted a file", "2 older files not read"} {
-		if !strings.Contains(v.grid.Status(), want) {
-			t.Errorf("status %q lacks %q", v.grid.Status(), want)
+		if !strings.Contains(v.Grid.Status(), want) {
+			t.Errorf("status %q lacks %q", v.Grid.Status(), want)
 		}
 	}
 }
@@ -315,6 +315,66 @@ func TestWatchingASessionWithNoTargetOffersToAddOne(t *testing.T) {
 	v.feedEnded(seq, task, errXENoTarget)
 	if a.confirmDialog().Visible() || len(inst.Statements()) != 0 {
 		t.Error("offered to a login that may not add a target")
+	}
+}
+
+func TestXEventQueuedFeedResultsAfterStopAndClose(t *testing.T) {
+	for _, closePanel := range []bool{false, true} {
+		name := "stop"
+		if closePanel {
+			name = "close"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := newTestApp()
+			sc, inst := newGConn(t)
+			v := NewXEventViewer(a, sc, "zz_bare", "", true)
+			index := a.panels.AddPanel(v)
+			task, taskCtx := a.tasks.Start(sc.Server.Context(), "watch")
+			ctx, seq := v.feed.run.Begin(taskCtx)
+			v.feed.task, v.feed.running = task, true
+			a.postAndWake(func() {
+				if v.feed.run.Current(seq) {
+					v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("late", 1)}})
+				}
+			})
+			a.postAndWake(func() {
+				err := context.Canceled
+				if closePanel {
+					err = errXENoTarget
+				}
+				v.feedEnded(seq, task, err)
+			})
+			if a.wake.Pending() != 2 {
+				t.Fatal("feed results were not queued before retirement")
+			}
+			if closePanel {
+				a.closePanelAt(index)
+				replacement := NewXEventViewer(a, sc, "replacement", "", true)
+				a.panels.AddPanel(replacement)
+			} else {
+				v.stopFeed()
+			}
+			if ctx.Err() != context.Canceled {
+				t.Error("retiring the reader did not cancel its context")
+			}
+			a.drainPending()
+			if !task.Done || a.tasks.Running() != 0 {
+				t.Error("queued completion left its background task running")
+			}
+			if a.confirmDialog().Visible() {
+				t.Error("closed viewer's queued completion opened an Add Target dialog")
+			}
+			if closePanel {
+				if got := shownNames(v); len(got) != 0 {
+					t.Errorf("closed viewer accepted a queued batch: %q", got)
+				}
+			} else if got := shownNames(v); !slices.Equal(got, []string{"late"}) || v.feed.running {
+				t.Errorf("Stop lost its final batch or completion: %q, running=%v", got, v.feed.running)
+			}
+			if got := inst.Statements(); len(got) != 0 {
+				t.Errorf("retiring a reader issued SQL writes: %q", got)
+			}
+		})
 	}
 }
 

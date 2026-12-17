@@ -267,16 +267,10 @@ func orderedColumnRows(list *[]string, available []string, section, emptyNote st
 	sync := func() { current = grid.SelectedRow() }
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, noCommit, sync)
 
-	move := func(delta int) {
-		to := current + delta
-		if current < 0 || current >= len(*list) || to < 0 || to >= len(*list) {
-			return
-		}
-		(*list)[current], (*list)[to] = (*list)[to], (*list)[current]
-		reload()
-		grid.SetSelectedCell(to, 0)
-		sync()
-	}
+	move := propsheet.BindGridMove(grid, headers, rowsFor, noCommit, sync, func(from, to int) bool {
+		(*list)[from], (*list)[to] = (*list)[to], (*list)[from]
+		return true
+	})
 
 	addBtn := widgets.NewButton("Add", func() {
 		name := addRow.Value()

@@ -23,7 +23,7 @@ func (f appFocus) String() string {
 func (a *App) focusExplorer() {
 	a.focus = focusOnExplorer
 	a.explorer.Focus(true)
-	a.syncActivePanelFocus()
+	a.panels.Focus(false)
 	a.showExplorer()
 }
 
@@ -56,13 +56,7 @@ func (a *App) explorerHidden() bool {
 func (a *App) focusPanels() {
 	a.focus = focusOnPanels
 	a.explorer.Focus(false)
-	a.syncActivePanelFocus()
-}
-
-// syncActivePanelFocus supplies application focus to the native workspace,
-// which owns child activation and title styling.
-func (a *App) syncActivePanelFocus() {
-	a.panels.Focus(a.focus == focusOnPanels)
+	a.panels.Focus(true)
 }
 
 // cycleFocus advances keyboard focus one step (Ctrl+Tab): Object Explorer ->
@@ -116,8 +110,7 @@ func (a *App) cycleToExplorer(qp *QueryPanel, reverse bool) {
 }
 
 // nextPanel and prevPanel run the tab-bar's Next/Prev panel action
-// (Ctrl+Shift+Right/Left and the View menu). The native workspace preserves
-// focus while it changes the selected document.
+// (Ctrl+Shift+Right/Left and the View menu) without changing keyboard focus.
 func (a *App) nextPanel() {
 	a.panels.Next()
 }

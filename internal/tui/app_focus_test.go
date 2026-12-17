@@ -17,6 +17,46 @@ import (
 
 type reviewResizeScreen struct{ *tuikittest.Screen }
 
+type workspaceFocusProbe struct {
+	*QueryPanel
+	activations []bool
+}
+
+func (p *workspaceFocusProbe) SetActive(active bool) {
+	p.activations = append(p.activations, active)
+	p.QueryPanel.SetActive(active)
+}
+
+func TestWorkspaceFocusHasOneActivationOwner(t *testing.T) {
+	a, _ := newStatusTestApp(t, 120, 30)
+	first := &workspaceFocusProbe{QueryPanel: NewQueryPanel(a, "First")}
+	second := &workspaceFocusProbe{QueryPanel: NewQueryPanel(a, "Second")}
+	a.jumpToPanel(a.panels.AddPanel(first))
+	secondIndex := a.panels.AddPanel(second)
+	for _, step := range []struct {
+		name   string
+		run    func()
+		panel  *workspaceFocusProbe
+		active bool
+	}{
+		{"focus panels", a.focusPanels, first, true},
+		{"next panel", a.nextPanel, second, true},
+		{"focus explorer", a.focusExplorer, second, false},
+		{"previous panel", a.prevPanel, first, false},
+		{"jump from explorer", func() { a.jumpToPanel(secondIndex) }, second, false},
+		{"return to panels", a.focusPanels, second, true},
+	} {
+		first.activations, second.activations = nil, nil
+		step.run()
+		if a.panels.ActivePanel() != step.panel || step.panel.editor.Focused() != step.active {
+			t.Fatalf("%s: selected editor did not receive workspace focus", step.name)
+		}
+		if !slices.Equal(step.panel.activations, []bool{step.active}) {
+			t.Fatalf("%s: duplicated activation delivery: %v", step.name, step.panel.activations)
+		}
+	}
+}
+
 func TestEmbeddedPlanResizeRetainsOnlyVisibleFocusedCaret(t *testing.T) {
 	for _, hidden := range []bool{false, true} {
 		t.Run(fmt.Sprintf("hidden=%v", hidden), func(t *testing.T) {
@@ -1023,9 +1063,7 @@ func TestWorkspaceFocusActivatesSelectedChildOnce(t *testing.T) {
 	}
 }
 
-// Ctrl+Shift+Right/Left (nextPanel/prevPanel) re-sync the new panel's
-// Activatable state to a.focus: switching while Explorer has focus must not
-// make the new panel look focused (see syncActivePanelFocus).
+// Switching panels while Explorer has focus must not focus the selected child.
 func TestNextPrevPanelSyncActiveFocusFromExplorer(t *testing.T) {
 	a := newTestApp()
 	qp1 := NewQueryPanel(a, "Query 1")

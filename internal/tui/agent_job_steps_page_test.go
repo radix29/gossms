@@ -273,6 +273,54 @@ func TestJobStepsMoveUpReordersOnTheServer(t *testing.T) {
 	}
 }
 
+func TestJobStepsMoveSkipsPendingRemovalsAndRevertRestoresOrder(t *testing.T) {
+	inst, _, form, grid := loadJobStepsPage(t)
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	clickButton(t, form, "Delete")
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	editText(t, form, "Step name", "Updated stats")
+	clickButton(t, form, "Move Up")
+	if grid.Row(1)[stepNameCol] != "Updated stats" || grid.Row(2)[stepNameCol] != "Notify ops" ||
+		grid.SelectedRow() != 1 {
+		t.Fatalf("wrong visible reorder: %v / %v, selected %d",
+			grid.Row(1), grid.Row(2), grid.SelectedRow())
+	}
+	form.Revert()
+	for i, want := range []string{"Check integrity", "Rebuild indexes", "Notify ops", "Update stats"} {
+		if row := grid.Row(i); row == nil || row[stepNameCol] != want {
+			t.Fatalf("reverted row %d = %v, want %q", i, row, want)
+		}
+	}
+	if len(inst.Statements()) != 0 {
+		t.Fatal("editing/reverting wrote to the server")
+	}
+}
+
+func TestJobStepsMoveKeepsTheReadOnlySubsystemExplanation(t *testing.T) {
+	inst, _, form, grid := loadJobStepsPage(t)
+	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	want := hintText(t, form)
+	if !strings.Contains(want, "PowerShell") || !strings.Contains(want, "read-only") {
+		t.Fatal("setup did not explain the selected PowerShell step's restriction")
+	}
+	for _, button := range []string{"Move Up", "Move Down"} {
+		clickButton(t, form, button)
+		if row := grid.Row(grid.SelectedRow()); row == nil || row[stepNameCol] != "Notify ops" {
+			t.Fatalf("%s did not retain the moved step's selection", button)
+		}
+		if got := hintText(t, form); got != want {
+			t.Fatalf("%s changed the read-only explanation to %q", button, got)
+		}
+	}
+	selectGridRow(t, grid, stepNameCol, "Check integrity")
+	if got := hintText(t, form); got != "" {
+		t.Fatalf("the editable step retained the subsystem explanation: %q", got)
+	}
+	if len(inst.Statements()) != 0 {
+		t.Fatal("moving unsubmitted steps wrote to the server")
+	}
+}
+
 // Moving a step and back writes nothing; orders are compared, not clicks.
 func TestJobStepsMoveThereAndBackWritesNothing(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)

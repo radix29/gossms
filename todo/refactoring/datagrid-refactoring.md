@@ -2,8 +2,8 @@
 
 ## 1. Status, scope and source baseline
 
-**Status: DG01, DG02, DG04 and DG05 implemented and accepted; DG03 deferred locally;
-DG06/DG07 pending; DG08 conditional.**
+**Status: DG01, DG02, DG04, DG05 and DG06 accepted; DG07 Log/XE composition accepted;
+DG08 bounded hierarchy projection accepted; DG03 deferred locally.**
 
 This document records the remaining reusable grid behavior in goSSMS and its
 proposed ownership in tuikit. It does not propose a replacement DataGrid.
@@ -29,7 +29,8 @@ the inventory counts. Existing tests were inspected as regression starting point
 Sections 2-16 preserve the original audit, proposals and illustrative contracts,
 with DG02 implementation and verification in section 6 and DG04 in section 8.
 Section 17 records the DG01 implementation and offline verification; section
-18 records live acceptance and subsequent integration. Section 19 records DG05.
+18 records live acceptance and subsequent integration. Section 19 records DG05;
+section 20 records DG06, the Log/XE DG07 batch and the bounded DG08 decision.
 The original analysis
 included seven offline public-API characterization checks, listed in section 15.
 
@@ -732,9 +733,9 @@ depend on unrelated library changes.
 - [x] Implement and accept DG04.
 - [ ] Migrate and accept DG03 (deferred: no local replication target).
 - [x] Migrate and accept DG05.
-- [ ] Implement the bounded DG06 ordered-list slice.
-- [ ] Characterize and migrate one complete DG07 composition.
-- [ ] Decide whether DG08 merits implementation; record the decision.
+- [x] Implement the bounded DG06 ordered-list slice.
+- [x] Characterize and migrate one complete DG07 composition.
+- [x] Decide whether DG08 merits implementation; record the decision.
 
 For each batch, record the old symbols removed, actual library owner, retained
 application policy, intentional behavior changes and verification evidence.
@@ -1216,3 +1217,129 @@ both final matrices pass after that correction on the unchanged executable.
 DG03 remains deferred at the user's request because replication is unavailable
 locally. This record does not claim DG02 or DG04 acceptance in this checkout.
 No commit, staging or push ran.
+
+## 20. DG06-DG08: bounded ordered editing, real children and XE projection
+
+Implemented against goSSMS `5e9263f8` and tuikit `cc405bc`, using the active
+local replacement. This supersedes section 19's callback ownership, not its
+notification semantics. The original audit and historical evidence above remain.
+
+| Adopters | Removed host responsibility | Actual native owner | Application responsibility retained |
+|---|---|---|---|
+| Statistics, Index, Job Steps, Mail profile accounts | Repeated move bounds, commit/redraw/reselection sequence | `propsheet.BindGridMove` beside `BindGridDetail` | Typed reorder, validation, hints, unlike Add/New flows, SQL order meaning |
+| Log and XE | `viewerPanel` state/layout, duplicate toolbar/detail renderers, child routers, focus flags, gesture zones and text caches | `containers.GridDetailView` with actual DataGrid, ToolRow, Splitter, InfoPane and optional InputField | Commands, filter meaning, formatted text, clipboard menus, XE overlay catch-up and Profiler header |
+| XE grouped rows | `display`, `expanded`, flattening DFS, ancestry DFS and visible-ancestor search | `controls.HierarchyProjection[xeAnchor, xeDisplayRow]` | Grouping/aggregates, typed group/event IDs, labels, key/glyph meaning, source/feed/selection policy |
+
+### DG06 contract
+
+`BindGridMove` commits first, checks visible bounds, permits typed-model refusal,
+redraws with preserved view, selects the destination and shows its detail. It
+does not replace selection callbacks or perform an initial Show. Job Steps uses
+`PendingEdits.Swap` over visible edits, not a presentation-slice swap. Mail also
+redraws the owning profile and now commits pending profile detail before moving
+an account. Add/Remove/New and Revert policies remain distinct and unchanged.
+
+### DG07 ownership and lifetime
+
+`newViewerPanel` now only configures the native composition; there is no shared
+host shell type or parallel active/focus/geometry/capture authority. InfoPane
+owns cached wrapping results and the same line count for drawing and scrolling;
+domain formatting remains pure application code. A narrow present record stays
+blank rather than claiming no selection. Styles resolve from the live palette.
+
+The composition chains native selection/source callbacks, releases every child
+before an overlay can return, arms before external actions, guards synchronous
+replacement and discards retired held input until release. Resize/deactivation
+also cancel the actual Splitter and field. Log retains grid-to-filter-to-App Tab,
+hidden-field focus retirement, filter Escape semantics and explicit nil clipboard
+target outside the field. XE retains raw event actions and overlay-held catch-up.
+The known release-through-overlay defect is fixed for these two adopters only.
+
+Multi-grid reports remain a separate batch; DG07 does not claim their migration.
+
+### DG08 decision and generic contract
+
+Approve only a borrowed hierarchy projection, not a new all-purpose HierarchyGrid
+or a replacement mutable-source refresh API. TreeModel owns a different lazy
+TreeView lifecycle; constructing a hidden TreeView would be a workaround.
+
+The generic projection takes unique stable comparable keys, replayable roots and
+typed child iterators. It owns expansion, visible rows, Path and Resolve to the
+nearest visible ancestor. It retains neither an all-record identity index nor
+presentation copies of every hidden node. XE remains the sole interactive
+adopter; passive Activity Monitor and Plan Compare are not manufactured adopters.
+
+Capture the typed anchor before mutating rows. Existing keyed-column setters,
+same-row selection preservation versus changed-row collapse, DropLeadingRows,
+overlay-held catch-up and follow-tail eligibility remain in XE. Do not substitute
+SetView over an already-mutated binding. Intentional alignment: collapsing all
+also selects the correct visible ancestor of a hidden nested *group*, not only
+of an event.
+
+### Acceptance
+
+Native tests cover move refusal/bounds, commit/order/selection/width/focus,
+readout identity/width caching and live styles, real-child focus and clipboard,
+source/resize/hide/deactivation cancellation, reentrant callbacks, grid popups,
+held overlay transitions and clipped tiny-layout restoration. Generic hierarchy
+tests cover duplicate labels, fresh objects with stable keys, nested collapse,
+reorder, append, eviction and empty replacement. Adopter tests cover index sort
+direction, pending removals/Revert, Mail parent commit and nested-group fallback;
+existing XE column/selection/feed/overlay regressions remain green.
+
+Both complete module suites, vet and staticcheck pass; goSSMS deadcode passes.
+Seven compiled overlay mutations fail their intended behavioral assertions.
+No goroutine ownership changed, so no new race-verification claim is made.
+
+The exact production executable passes read-only graphical acceptance:
+Statistics 19 stages and Index 20 stages on `SqlServer / HealthClinic`,
+`dbo.Appointments`, plus Log 42 and XE 44 stages using existing server logs and
+the running `system_health` ring buffer. Ordered dialogs verify actual order,
+selection styling, dragged widths, first/last boundaries and Index direction,
+then Cancel without Apply/OK/Script Changes. Viewer lanes include native popups,
+the first splitter drag after dismissal and 110x30, 40x10, 240x45 restoration.
+The XE matrix also passes all 44 stages in the Light theme.
+Agent/Mail use populated offline fixtures; they are not claimed as live Agent
+or Mail acceptance on this Express instance. No SQL or clipboard writes ran.
+
+Session evidence: `dg060708-mutations.json`, the four
+`dg060708-*-dark-report.json` files and styled frame galleries. SHA256:
+`8e9b80173a1302e9ad343c3afb80313ad53657d4edef4391a3cb77f5b7e2d23d`.
+Original config/key hashes are unchanged; private processes/configs are removed.
+The ordered driver was corrected to select the exact database name and use
+cell boundaries rather than centered header text. A later catalog read briefly
+reported HealthClinic RECOVERING; the final lane passed without changing the
+database state. Earlier probe/failure captures are retained.
+
+DG03 remains deferred. No commit, staging, push or edits to the `-2` checkouts ran.
+
+### Subsequent fork integration and strict review fixes
+
+The primary `main` checkouts fast-forwarded to goSSMS `25a84f42` and tuikit
+`7d82d8e`, preserving local DG06-DG08 and unrelated edits. The only conflict was
+this document's status: incoming DG04 acceptance and local DG06-DG08 acceptance
+are both retained.
+
+Strict review then corrected two affected ownership contracts. In tuikit,
+GridDetailView routes an existing gesture before an overlay, after transition
+guarding: a wheel from an older grid/splitter press cannot scroll a new popup.
+Actual rendering tests fail before the correction for both owners, pass after,
+and reject the compiled old-order mutation. In goSSMS, grouped XE rebuilds
+consume the anchor captured before the grouping mode changes. Re-capturing it
+through the new mode lost surviving events. Collapsed-ancestor and retained-
+expansion cases fail before, pass after and reject the compiled old-anchor
+mutation. This app-policy defect predated the projection; the native resolver
+was not changed to conceal it.
+
+Both full uncached suites/builds and required checks pass. The actual production
+grouping oracle fails on the retained pre-fix executable and passes 13 stages on
+SHA256 `a567866beb042df4aa30f0872cc7ef1ad1ab4b788ac3defd5d179f8afe9be7cc`.
+XE Dark/Light pass 44 stages each; subsequent shuffled native/adopter stress and
+Log Dark/Light (42 each) also pass on that hash. Evidence uses
+`dg060708-fork-c01` through `c04` session prefixes. A failed Light navigation
+probe is retained: the driver saw system_health in Details while the tree was
+still loading; it now waits for the actual tree-scoped mouse target.
+
+These are read-only SqlServer checks with isolated configuration, not live
+Agent/Mail/race coverage. The user-requested immediate review/test/live loop
+continues; no commit/push or `-2` checkout changes were made.

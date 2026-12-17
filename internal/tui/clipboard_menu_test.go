@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -274,13 +275,12 @@ func TestLogViewerFilterIsAClipboardTarget(t *testing.T) {
 	lv := newTestLogViewer()
 	lv.app = a
 	a.panels.AddPanel(lv)
-	a.focus = focusOnPanels
-	a.syncActivePanelFocus()
+	a.focusPanels()
 	lv.SetBounds(0, 1, 140, 30)
-	if !lv.filterVisible() {
+	if !lv.FieldVisible() {
 		t.Fatal("setup: the filter box is not laid out")
 	}
-	lv.setFilterFocused(true)
+	lv.SetFieldFocused(true)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(lv.filter) {
 		t.Fatalf("target = %T, want the filter box", got)
 	}
@@ -288,9 +288,96 @@ func TestLogViewerFilterIsAClipboardTarget(t *testing.T) {
 	if lv.filter.Value() != "error" {
 		t.Errorf("filter = %q after a terminal paste, want %q", lv.filter.Value(), "error")
 	}
-	lv.setFilterFocused(false)
+	lv.SetFieldFocused(false)
 	if got := a.activeClipboardTarget(); got != nil {
 		t.Errorf("target = %T with the grid focused, want nil", got)
+	}
+}
+
+func TestLogViewerFocusLossDropsClipboardDelivery(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		t.Run(map[bool]string{false: "terminal paste", true: "late native paste"}[pending], func(t *testing.T) {
+			a := newClipboardTestApp()
+			lv := newTestLogViewer()
+			lv.app = a
+			a.panels.AddPanel(lv)
+			a.focusPanels()
+			lv.SetBounds(0, 1, 240, 30)
+			lv.SetFieldFocused(true)
+			lv.filter.SetValue("kept")
+			target := a.activeClipboardTarget()
+			if target != clipboardTarget(lv.filter) {
+				t.Fatal("setup did not focus the actual filter clipboard target")
+			}
+			a.focusExplorer()
+			if lv.filter.Focused() {
+				t.Fatal("setup did not transfer actual keyboard focus to Explorer")
+			}
+			if pending {
+				a.clip().Deliver(target, nil, "foreign")
+			} else {
+				bracketedPaste(a, "foreign")
+			}
+			if got := lv.filter.Value(); got != "kept" {
+				t.Fatalf("paste changed the inactive filter to %q", got)
+			}
+			a.focusPanels()
+			bracketedPaste(a, "fresh")
+			if !strings.Contains(lv.filter.Value(), "fresh") {
+				t.Fatal("returning focus did not restore the first fresh filter paste")
+			}
+		})
+	}
+}
+
+func TestClipboardMenuDetachedActionDoesNotTargetAReplacementLogPanel(t *testing.T) {
+	a := newClipboardTestApp()
+	old := newTestLogViewer()
+	old.app = a
+	oldIndex := a.panels.AddPanel(old)
+	a.focusPanels()
+	old.SetBounds(0, 1, 240, 30)
+	old.SetFieldFocused(true)
+	old.filter.SetValue("old filter")
+	a.showClipboardMenu(old.filter, 100, 2)
+	selectAllAction := func() func() {
+		for _, item := range a.contextMenu.Items() {
+			if item.Label == "Select All" {
+				return item.Action
+			}
+		}
+		t.Fatal("setup did not create the actual clipboard Select All action")
+		return nil
+	}
+	detached := selectAllAction()
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if a.contextMenu.OverlayActive() || a.clipboardMenuTarget != nil ||
+		len(a.clipboardMenuItems) != 0 || len(a.contextMenu.Items()) != 0 {
+		t.Fatal("dismissed clipboard menu retained its captured field or actions")
+	}
+	a.closePanelAt(oldIndex)
+
+	current := newTestLogViewer()
+	current.app = a
+	a.panels.AddPanel(current)
+	a.focusPanels()
+	current.SetBounds(0, 1, 240, 30)
+	current.SetFieldFocused(true)
+	current.filter.SetValue("replacement filter")
+	if a.activeClipboardTarget() != clipboardTarget(current.filter) {
+		t.Fatal("setup did not focus the replacement panel's actual native field")
+	}
+	detached()
+	if current.filter.HasSelection() {
+		t.Fatal("detached clipboard action selected text in a replacement panel")
+	}
+	if old.filter.HasSelection() {
+		t.Fatal("detached clipboard action selected text in the closed panel")
+	}
+	a.showClipboardMenu(current.filter, 100, 2)
+	selectAllAction()()
+	if !current.filter.HasSelection() {
+		t.Fatal("the current clipboard action did not select the replacement field")
 	}
 }
 

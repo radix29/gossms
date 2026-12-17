@@ -1247,7 +1247,7 @@ func TestStatusEveryReportRefreshAndClose(t *testing.T) {
 				case "log":
 					p := NewLogViewer(a, nil, gosmo.ErrorLogSQLServer, 0)
 					p.entries = testLogEntries()
-					panel, refreshed = p, func() bool { return len(p.entries) == 0 && p.grid.Status() == "Not connected" }
+					panel, refreshed = p, func() bool { return len(p.entries) == 0 && p.Grid.Status() == "Not connected" }
 				case "activity":
 					p := NewActivityMonitor(a, nil)
 					runner := &fabricRunnerTest{}

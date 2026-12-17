@@ -212,7 +212,7 @@ func pageMailProfiles(sc *db.ServerConn, model *mailModel) propPage {
 				nameRow, descRow,
 				propsheet.Section("SMTP accounts, in failover order"),
 			}
-			rows = append(rows, mailProfileAccountRows(list, acctGrid, addRow, syncAccounts)...)
+			rows = append(rows, mailProfileAccountRows(list, acctGrid, addRow, syncAccounts, acctHeaders, acctRows)...)
 			rows = append(rows, list.AddRemoveRows()...)
 			rows = append(rows,
 				propsheet.Note("A message goes through the first account; the next is tried only when one fails. Accounts added on the Accounts page are offered here at once; a profile added here is offered on Profile Security at once. A renamed profile or account keeps its old name on the other pages until Apply."),
@@ -230,23 +230,24 @@ func pageMailProfiles(sc *db.ServerConn, model *mailModel) propPage {
 // selected profile, and the buttons that reorder, remove and add accounts;
 // syncAccounts redraws it.
 func mailProfileAccountRows(list *propsheet.ListEditor[*mailProfileEdit], acctGrid *controls.DataGrid,
-	addRow *propsheet.SelectRow, syncAccounts func(p *mailProfileEdit, row int)) []propsheet.Row {
+	addRow *propsheet.SelectRow, syncAccounts func(p *mailProfileEdit, row int),
+	headers []string, rowsFor func(*mailProfileEdit) [][]string) []propsheet.Row {
 	hint := list.Hint()
-	// moveAccount moves the selected account by delta in the failover
-	// order.
+	move := propsheet.BindGridMove(acctGrid, headers,
+		func() [][]string { return rowsFor(list.Current()) }, list.Commit, list.Redraw,
+		func(from, to int) bool {
+			cur := list.Current()
+			if cur == nil {
+				return false
+			}
+			cur.accounts[from], cur.accounts[to] = cur.accounts[to], cur.accounts[from]
+			return true
+		})
 	moveAccount := func(delta int) {
-		cur := list.Current()
-		if cur == nil {
-			return
+		if !move(delta) {
+			// A refused move still commits the profile, which has its own grid.
+			list.Redraw()
 		}
-		i := acctGrid.SelectedRow()
-		j := i + delta
-		if i < 0 || i >= len(cur.accounts) || j < 0 || j >= len(cur.accounts) {
-			return
-		}
-		cur.accounts[i], cur.accounts[j] = cur.accounts[j], cur.accounts[i]
-		syncAccounts(cur, j)
-		list.Redraw()
 	}
 	upBtn := widgets.NewButton("Move Up", func() { moveAccount(-1) })
 	downBtn := widgets.NewButton("Move Down", func() { moveAccount(1) })

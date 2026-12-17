@@ -299,7 +299,8 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			}
 			// BindGridDetail redraws after the commit, so the step moved off shows
 			// what Apply will send rather than its loaded name, type and database.
-			propsheet.BindGridDetail(grid, cols, rowsFor, func() { panel.read(current) }, syncFieldsFromSelection)
+			commit := func() { panel.read(current) }
+			propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
 
 			var newBtn, deleteBtn *widgets.Button
 			newBtn = widgets.NewButton("New", func() {
@@ -318,25 +319,22 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				}
 				panel.addStep(grid, hint, cols, edits, rowsFor, syncFieldsFromSelection)
 			})
-			// moveSelected moves the selected step up (-1) or down (+1),
-			// swapping in edits rather than the visible slice, which skips
-			// pending removals.
+			move := propsheet.BindGridMove(grid, cols, rowsFor, commit, syncFieldsFromSelection,
+				func(from, to int) bool {
+					vis := visible()
+					// Swap in the model, not its projection without pending removals.
+					edits.Swap(vis[from], vis[to])
+					return true
+				})
 			moveSelected := func(delta int) {
-				panel.read(current)
-				vis := visible()
-				i := grid.SelectedRow()
-				if i < 0 || i >= len(vis) {
+				if move(delta) {
+					return
+				}
+				if e := selected(); e == nil {
 					hint.Set("Select a step in the grid above to move it.")
-					return
+				} else {
+					hint.Set("Step " + e.name + " is already " + map[int]string{-1: "first", 1: "last"}[delta] + ".")
 				}
-				if i+delta < 0 || i+delta >= len(vis) {
-					hint.Set("Step " + vis[i].name + " is already " + map[int]string{-1: "first", 1: "last"}[delta] + ".")
-					return
-				}
-				hint.Clear()
-				edits.Swap(vis[i], vis[i+delta])
-				resetGrid(grid, cols, rowsFor(), i+delta)
-				syncFieldsFromSelection()
 			}
 			moveUpBtn := widgets.NewButton("Move Up", func() { moveSelected(-1) })
 			moveDownBtn := widgets.NewButton("Move Down", func() { moveSelected(1) })

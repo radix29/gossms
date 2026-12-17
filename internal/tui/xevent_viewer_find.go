@@ -95,7 +95,7 @@ func (v *XEventViewer) stepFrom(order []*xevent.Event, dir int, match func(*xeve
 // the index of a group row's first event less a half, or -0.5 with nothing
 // selected: a forward search starts at the top, a backward one at the bottom.
 func (v *XEventViewer) orderPosition(order []*xevent.Event) float64 {
-	row := v.grid.SelectedRow()
+	row := v.Grid.SelectedRow()
 	if e, ok := v.eventAt(row); ok {
 		if i := slices.Index(order, e); i >= 0 {
 			return float64(i)
@@ -116,18 +116,18 @@ func (v *XEventViewer) orderPosition(order []*xevent.Event) float64 {
 
 // selectEvent puts the cursor on e, opening the groups holding it.
 func (v *XEventViewer) selectEvent(e *xevent.Event) {
-	_, col := v.grid.SelectedCell()
+	_, col := v.Grid.SelectedCell()
 	if !v.grouped() {
 		if i := slices.Index(v.shown, e); i >= 0 {
-			v.grid.SetSelectedCell(i, col)
+			v.Grid.SetSelectedCell(i, col)
 		}
-		v.detail.Scroll = 0
+		v.Details.Scroll = 0
 		return
 	}
 	opened := false
 	for _, g := range v.groupPath(e.ID) {
-		if !v.expanded[g.Key] {
-			v.expanded[g.Key] = true
+		if !v.hierarchy.Expanded(xeAnchor{group: g.Key}) {
+			v.hierarchy.SetExpanded(xeAnchor{group: g.Key}, true)
 			opened = true
 		}
 	}
@@ -135,7 +135,7 @@ func (v *XEventViewer) selectEvent(e *xevent.Event) {
 		v.rebuildDisplay()
 	}
 	v.restoreSelection(xeAnchor{event: e.ID})
-	v.detail.Scroll = 0
+	v.Details.Scroll = 0
 }
 
 // -- Bookmarks -------------------------------------------------------------------

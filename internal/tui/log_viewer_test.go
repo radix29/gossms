@@ -2,34 +2,21 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"github.com/radix29/gossms/internal/db"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
-	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/layout"
-	"github.com/radix29/tuikit/widgets"
 )
 
-// newTestLogViewer builds a LogViewer with no App and no connection — enough
-// for the filtering, labelling and keyboard behaviour, none of which reads
-// either.
+// newTestLogViewer uses the production composition without a live connection.
 func newTestLogViewer() *LogViewer {
-	lv := &LogViewer{
-		viewerPanel: viewerPanel{grid: controls.NewDataGrid(), splitter: layout.NewStackSplitter("")},
-		// Non-nil because a toolbar press hands Press app.contextMenu.
-		app:     &App{},
-		logType: gosmo.ErrorLogSQLServer,
-		sel:     []logFileRef{{Type: gosmo.ErrorLogSQLServer, Num: 0}},
-		files:   make(map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile),
-		filter:  widgets.NewInputField(logFilterLabel, logFilterWidth, false),
-	}
-	lv.buildTools()
-	return lv
+	return NewLogViewer(newTestApp(), nil, gosmo.ErrorLogSQLServer, 0)
 }
 
 // testLogEntries is the three entries the panel tests filter, export and wrap.
@@ -112,7 +99,7 @@ func TestLogViewerSelectedEntryTracksFilter(t *testing.T) {
 	if len(lv.shown) != 2 {
 		t.Fatalf("filter matched %d entries, want 2", len(lv.shown))
 	}
-	lv.grid.SetSelectedRow(1)
+	lv.Grid.SetSelectedRow(1)
 	got, ok := lv.selectedLogRow()
 	if !ok || got.entry.Text != "Login failed for user 'sa'." {
 		t.Errorf("selectedLogRow() = %v, want the second filtered row", got)
@@ -126,7 +113,7 @@ func TestLogViewerSelectedEntryTracksFilter(t *testing.T) {
 func TestLogViewerTabLeavesPanel(t *testing.T) {
 	lv := newTestLogViewer()
 	lv.SetBounds(0, 0, 200, 30) // wide enough for the filter field to fit
-	if !lv.filterVisible() {
+	if !lv.FieldVisible() {
 		t.Fatal("filter field didn't fit at width 200; the rest of this test is meaningless")
 	}
 	tab := tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone)
@@ -134,13 +121,13 @@ func TestLogViewerTabLeavesPanel(t *testing.T) {
 	if !lv.HandleKey(tab) {
 		t.Fatal("first Tab returned false, want true (grid → filter)")
 	}
-	if !lv.filterFocused {
+	if !lv.FieldFocused() {
 		t.Fatal("first Tab didn't move focus to the filter field")
 	}
 	if lv.HandleKey(tab) {
 		t.Error("second Tab returned true — the panel traps focus instead of handing Tab back to App")
 	}
-	if lv.filterFocused {
+	if lv.FieldFocused() {
 		t.Error("leaving the panel left focus on the filter; it should reset to the grid")
 	}
 }
@@ -151,7 +138,7 @@ func TestLogViewerTabLeavesPanel(t *testing.T) {
 func TestLogViewerTabLeavesPanelWhenFilterHidden(t *testing.T) {
 	lv := newTestLogViewer()
 	lv.SetBounds(0, 0, 40, 30)
-	if lv.filterVisible() {
+	if lv.FieldVisible() {
 		t.Fatal("filter field fit at width 40; the rest of this test is meaningless")
 	}
 	if lv.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone)) {
@@ -165,18 +152,18 @@ func TestLogViewerTabLeavesPanelWhenFilterHidden(t *testing.T) {
 // keystroke into something that wasn't drawn.
 func TestLogViewerNarrowingDropsFilterFocus(t *testing.T) {
 	lv := newTestLogViewer()
-	lv.active = true
+	lv.SetActive(true)
 	lv.SetBounds(0, 0, 200, 30)
-	lv.setFilterFocused(true)
-	if !lv.filterVisible() || !lv.filterFocused {
+	lv.SetFieldFocused(true)
+	if !lv.FieldVisible() || !lv.FieldFocused() {
 		t.Fatal("setup failed: the filter field must be visible and focused at width 200")
 	}
 
 	lv.SetBounds(0, 0, 40, 30)
-	if lv.filterVisible() {
+	if lv.FieldVisible() {
 		t.Fatal("filter field fit at width 40; the rest of this test is meaningless")
 	}
-	if lv.filterFocused {
+	if lv.FieldFocused() {
 		t.Error("narrowing left focus on the hidden filter field; keystrokes go nowhere visible")
 	}
 	// Focus must land back on the grid, not nowhere: typing has to reach
@@ -198,8 +185,8 @@ func TestLogViewerBusyToolbarIsInert(t *testing.T) {
 	lv.SetBounds(0, 0, 200, 30)
 
 	fired := 0
-	lv.tools.Cells[logToolRefresh].Action = func() { fired++ }
-	r := lv.tools.Cells[logToolRefresh].Rect
+	lv.Tools.Cells[logToolRefresh].Action = func() { fired++ }
+	r := lv.Tools.Cells[logToolRefresh].Rect
 	if r.IsZero() {
 		t.Fatal("Refresh cell didn't fit at width 200; the rest of this test is meaningless")
 	}
@@ -211,7 +198,7 @@ func TestLogViewerBusyToolbarIsInert(t *testing.T) {
 		t.Fatal("toolsEnabled() is true while busy — the toolbar draws dimmed on the same answer")
 	}
 	lv.HandleMouse(click)
-	lv.dragZone.Release() // the press armed the gesture; clear it for the idle click below
+	lv.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 	if !lv.HandleKey(f5) {
 		t.Error("F5 while busy returned false — the key belongs to the panel even when it does nothing")
 	}
@@ -221,7 +208,7 @@ func TestLogViewerBusyToolbarIsInert(t *testing.T) {
 
 	lv.busy = false
 	lv.HandleMouse(click)
-	lv.dragZone.Release()
+	lv.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 	lv.HandleKey(f5)
 	if fired != 2 {
 		t.Errorf("Refresh ran %d times when idle, want 2 (one click, one F5)", fired)
@@ -242,6 +229,61 @@ func TestLogViewerLoadCancelsSupersededRead(t *testing.T) {
 	}
 	if !lv.read.Idle() {
 		t.Error("Close() left the stale cancel func in place; the next call would cancel a finished read")
+	}
+}
+
+func TestLogViewerQueuedLoadAfterClose(t *testing.T) {
+	for _, result := range []string{"rows", "error"} {
+		for _, disposition := range []string{"hosted", "closed"} {
+			t.Run(result+"/"+disposition, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					a := newTestApp()
+					responses := recycleTestResponses()
+					if result == "error" {
+						responses[1].rows = nil
+						responses[1].err = errors.New("queued log failure")
+					}
+					sc, _ := newGLogConn(t, responses...)
+					a.connections = append(a.connections, sc)
+					lv := NewLogViewer(a, sc, gosmo.ErrorLogSQLServer, 0)
+					index := a.panels.AddPanel(lv)
+					t.Cleanup(lv.Close)
+					lv.entries = testLogEntries()
+					lv.applyFilter()
+					original := slices.Clone(lv.Grid.Row(0))
+					lv.Load()
+					synctest.Wait()
+					if a.wake.Pending() != 1 {
+						t.Fatal("the actual read completion was not queued before disposal")
+					}
+					var replacement *LogViewer
+					if disposition == "closed" {
+						a.closePanelAt(index)
+						replacement = NewLogViewer(a, sc, gosmo.ErrorLogSQLServer, 0)
+						replacement.entries = testLogEntries()
+						replacement.entries[0].entry.Text = "replacement log"
+						replacement.applyFilter()
+						a.panels.AddPanel(replacement)
+						synctest.Wait()
+					}
+					a.drainPending()
+					if disposition == "closed" {
+						if len(lv.entries) != 3 || !slices.Equal(lv.Grid.Row(0), original) {
+							t.Error("closed viewer applied its queued read to the retired model/grid")
+						}
+						if replacement.entries[0].entry.Text != "replacement log" {
+							t.Error("retired read changed the replacement viewer")
+						}
+					} else if result == "error" {
+						if lv.Grid.Status() != "Error" || !strings.Contains(lv.Grid.Row(0)[0], "queued log failure") {
+							t.Fatal("hosted viewer did not publish its actual read error")
+						}
+					} else if len(lv.entries) != 1 || lv.entries[0].entry.Text != "Recovery is complete." {
+						t.Fatal("hosted viewer did not publish its actual read rows")
+					}
+				})
+			})
+		}
 	}
 }
 
@@ -272,11 +314,7 @@ func TestLogViewerExportTextRendersShownEntries(t *testing.T) {
 	}
 }
 
-// TestLogViewerDetailLinesAreCached pins the per-frame wrap: drawDetails and
-// every scroll step ask for the whole wrapped entry, so the result is memoized
-// per (entry, width) — and must still re-wrap when either changes, or a resize
-// would leave the pane showing the old wrap.
-func TestLogViewerDetailLinesAreCached(t *testing.T) {
+func TestLogViewerDetailTextUsesTheCurrentEntry(t *testing.T) {
 	lv := newTestLogViewer()
 	lv.entries = testLogEntries()
 	lv.applyFilter()
@@ -286,21 +324,11 @@ func TestLogViewerDetailLinesAreCached(t *testing.T) {
 	if len(first) == 0 {
 		t.Fatal("detailLines returned nothing")
 	}
-	if again := lv.detailLines(e, 40); &again[0] != &first[0] {
-		t.Error("a repeat call at the same width re-wrapped instead of returning the cached lines")
-	}
-	if narrow := lv.detailLines(e, 20); &narrow[0] == &first[0] {
-		t.Error("a width change returned the cache; the pane would draw the old wrap")
+	if narrow := lv.detailLines(e, 20); len(narrow) <= len(first) {
+		t.Error("a width change did not rewrap the message")
 	}
 	if other := lv.detailLines(lv.entries[1], 40); other[2] == first[2] {
 		t.Errorf("a different entry returned the first entry's Source line (%q)", other[2])
-	}
-	// The header lines name the log file, not the entry, so a fresh
-	// enumeration has to drop the cache even though the entry is unchanged.
-	lv.detailLines(e, 40)
-	lv.invalidateDetailCache()
-	if after := lv.detailLines(e, 40); &after[0] == &first[0] {
-		t.Error("invalidateDetailCache didn't force a re-wrap")
 	}
 }
 
@@ -411,33 +439,33 @@ func TestNoLogViewerToolbarButtonIsUnreachableAtAnyWidth(t *testing.T) {
 		lv.files[gosmo.ErrorLogSQLServer] = lvOverflowFiles()
 		lv.SetBounds(0, 0, w, 40)
 		lv.refreshToolLabels()
-		lv.layoutTools()
+		lv.LayoutTools()
 
 		inMenu := map[int]bool{}
-		for _, i := range lv.tools.Hidden {
+		for _, i := range lv.Tools.Hidden {
 			inMenu[i] = true
 		}
-		for i, tb := range lv.tools.Cells {
+		for i, tb := range lv.Tools.Cells {
 			if tb.Rect.IsZero() != inMenu[i] {
 				t.Fatalf("width %d: cell %d (%q) is neither drawn nor in the More menu", w, i, tb.Label)
 			}
 		}
-		if len(lv.tools.Hidden) == 0 {
+		if len(lv.Tools.Hidden) == 0 {
 			continue
 		}
 		sawOverflow = true
-		if lv.tools.More.Rect.IsZero() && w > 12 {
-			t.Fatalf("width %d: the row hides %d cells with no More cell to reach them", w, len(lv.tools.Hidden))
+		if lv.Tools.More.Rect.IsZero() && w > 12 {
+			t.Fatalf("width %d: the row hides %d cells with no More cell to reach them", w, len(lv.Tools.Hidden))
 		}
-		if !lv.tools.More.Rect.IsZero() && lv.tools.More.Rect.Right() > lv.rect.Right() {
+		if !lv.Tools.More.Rect.IsZero() && lv.Tools.More.Rect.Right() > lv.Bounds().Right() {
 			t.Fatalf("width %d: the More cell runs past the pane", w)
 		}
 		// The hidden set has to be the row's tail, or the menu holds the
 		// middle of the toolbar and the row itself has a gap in it.
-		want := len(lv.tools.Cells) - len(lv.tools.Hidden)
-		for n, i := range lv.tools.Hidden {
+		want := len(lv.Tools.Cells) - len(lv.Tools.Hidden)
+		for n, i := range lv.Tools.Hidden {
 			if i != want+n {
-				t.Fatalf("width %d: hidden cells %v are not the row's tail starting at %d", w, lv.tools.Hidden, want)
+				t.Fatalf("width %d: hidden cells %v are not the row's tail starting at %d", w, lv.Tools.Hidden, want)
 			}
 		}
 	}
@@ -457,16 +485,16 @@ func TestTheLogViewerOverflowMenuRunsTheHiddenAction(t *testing.T) {
 
 	lv.SetBounds(0, 0, 60, 40)
 	lv.refreshToolLabels()
-	lv.layoutTools()
-	if !lv.tools.Cells[logToolSearch].Rect.IsZero() {
+	lv.LayoutTools()
+	if !lv.Tools.Cells[logToolSearch].Rect.IsZero() {
 		t.Fatal("Search still fits at 60 columns, so this proves nothing")
 	}
-	if lv.tools.More.Rect.IsZero() {
+	if lv.Tools.More.Rect.IsZero() {
 		t.Fatal("no More cell to reach it through")
 	}
 
 	// Press the More cell where the mouse would.
-	press := tcell.NewEventMouse(lv.tools.More.Rect.X+1, lv.tools.More.Rect.Y, tcell.Button1, 0)
+	press := tcell.NewEventMouse(lv.Tools.More.Rect.X+1, lv.Tools.More.Rect.Y, tcell.Button1, 0)
 	if !lv.HandleMouse(press) {
 		t.Fatal("the More cell did not take the press")
 	}
@@ -489,12 +517,12 @@ func TestTheLogViewerOverflowMenuKeepsTheGate(t *testing.T) {
 	lv.app, lv.conn = a, sc
 	lv.SetBounds(0, 0, 60, 40)
 	lv.refreshToolLabels()
-	lv.layoutTools()
-	if !lv.tools.Cells[logToolRecycle].Rect.IsZero() {
+	lv.LayoutTools()
+	if !lv.Tools.Cells[logToolRecycle].Rect.IsZero() {
 		t.Fatal("Recycle still fits at 60 columns, so this proves nothing")
 	}
 
-	lv.tools.OverflowMenu(lv.app.contextMenu, lv.rect)
+	lv.Tools.OverflowMenu(lv.app.contextMenu, lv.Bounds())
 	var found bool
 	for _, it := range a.contextMenu.Items() {
 		if !strings.Contains(it.Label, "Recycle") {
