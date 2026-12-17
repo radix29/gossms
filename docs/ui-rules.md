@@ -8,6 +8,10 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Follow-up fixes preserve component ownership.** Reusable UI mechanics are
+  fixed in tuikit, not patched around in App. SQL, permissions, loading and
+  application policy remain in goSSMS.
+
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are
   controlled live bindings. Do not retain another pending selection in the
@@ -44,6 +48,8 @@ which owns them; the entries here say how goSSMS applies them.
   empty text; empty grids cannot copy. Existing viewer-only selection methods
   and GridRow's row/cell fallback stay unchanged. Normal protected-text refusal
   still applies. goSSMS owns target selection, OS/OSC52 delivery and status.
+  Explorer focus must not expose an inactive panel's clipboard target; modal
+  fields and an owned panel popup retain their normal priority.
   An inactive GridDetailView must not expose its retained filter preference as
   a clipboard target. Its owned value popup takes clipboard priority without
   exposing the ordinary grid as a target after the popup closes.

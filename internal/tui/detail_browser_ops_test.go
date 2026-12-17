@@ -196,9 +196,10 @@ func TestReviewDefinitionCopyRejectsReplacedTarget(t *testing.T) {
 		a.panels.AddPanel(browser)
 		browser.prepareObjectPane(a, &explorerNode{data: nodeData{Type: NodeView}})
 		definition := browser.objectPane.definition
+		browser.SetBounds(0, 0, 80, 24)
+		a.focusPanels()
 		definition.SetText("SELECT 123")
 		definition.SelectAll()
-		definition.Focus(true)
 		if a.activeClipboardTarget() != clipboardTarget(definition) {
 			t.Fatal("definition is not the active clipboard target")
 		}

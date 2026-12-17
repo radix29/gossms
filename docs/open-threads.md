@@ -3,12 +3,6 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## PlanView: race verification
-
-The populated production TUI passes read-only SqlServer/master Estimated, Actual
-and sampled running-Live checks, including frozen Summary/Refresh and actual-plan
-handoff. Race verification remains blocked: CGO-enabled tests cannot find gcc.
-
 ## Estimated Plan: comment-only SQL reports a parser error
 
 Read-only production verification on SqlServer/master with
@@ -50,7 +44,7 @@ for all nineteen pages.
 Populated production-binary verification still needs an explicitly selected
 live target.
 The isolated production startup/Connect/resize/quit check does not cover that
-lane. Race verification is blocked by the missing C compiler.
+lane. The complete App TUI race suite now passes using a session-private compiler.
 
 ## Query Results: remaining verification
 
@@ -58,7 +52,7 @@ Native custom-sort binding and child-hosting TabGroup have populated offline App
 and authorized production TUI coverage on SqlServer / HealthClinic, including
 typed/NULL ordering, cached results and Estimated/Actual/running Live plans in
 Graph/Tree/XML with scrolling, operator Details and narrow/tiny restoration.
-Race verification remains blocked: enabling CGO fails without a C compiler.
+The complete App TUI and PlanView race suites now pass using a session-private compiler.
 The separate Stop/TDS finding below is not marked resolved.
 
 ## Live actual-plan Stop: session lost during capture cleanup
@@ -91,7 +85,8 @@ The fixture and direct Database Properties sources still match the review baseli
 The primary cycle-73 full UI race run reproduces this same unscripted
 `sys.database_files` query. The fixture still matches HEAD. A session-private
 compiler now runs race checks successfully for the affected viewer tests and
-native UI packages, but the complete App UI race suite is not green.
+native UI packages. The current complete App UI race suite passes without a
+fixture correction; that does not resolve this intermittent unscripted read.
 
 ## Concurrent config reads: intermittent Windows sharing violation
 
@@ -102,7 +97,7 @@ an empty configuration and refused to overwrite it. The assertion then saw
 The config source/tests are unchanged in the Query Results diff. Five isolated
 runs with the HEAD-runtime overlay passed, so the isolated control did not
 reproduce or resolve the full-suite failure. Investigate the read-side sharing
-window separately; do not report the full suite as green.
+window separately; a later passing suite does not resolve this failure.
 The primary-only ordered-grid review reproduced the same read-side failure with
 `GOMAXPROCS=2` and `go test -p 2 -count=1 ./...`: `inst1 round 5` read
 `"<missing>"`. Config sources/tests and `go.mod` still matched the review
@@ -113,22 +108,15 @@ It also hit the separate Database-owner fixture above. Both original failures
 remain preserved; the native full suite and both modules' static checks passed.
 The primary cycle-75 full run repeats the sharing violation at `inst0 round 51`.
 Config sources and tests still match HEAD. The complete ordinary UI package,
-full UI race suite and App static checks pass, but the complete App suite is not green.
+full UI race suite and App static checks passed at that checkpoint, but its
+complete App suite was not green. The current full App suite also passes;
+no config fix was made, so this intermittent failure remains open.
 
 ## DataGrid/TabGroup: deferred refactoring
 
 Keep further componentization outside the principal/Activity Monitor,
 source Details and Query Results changes unless separately requested.
 
-- Generic `TabGroup.cancelPageGesture` still sends an off-screen release.
-  A focused MC Retro parent-row probe shows that this retains the child's
-  interrupted double-click pairing. DG01's Plan Summary adopter explicitly
-  calls `DataGrid.CancelMouseDrag`; it has no parent-navigation row.
-  Do not replace generic release with a blanket `core.DragCanceller` dispatch:
-  that trial fails `TestFormBorrowedFieldCallbackDetachesItsGesture`, because
-  Form deliberately retains in-callback cancellation until physical release.
-  A shared change must reconcile both contracts. The trial was reversed;
-  no TabGroup/Form runtime change is included.
 - XE cursor restoration overlaps partly with DataGrid's keyed refresh, but its
   mutable source, keyed columns, collapsed-group fallback and follow-tail policy
   prevent a direct substitution. Defer until a concrete, behavior-preserving
@@ -148,23 +136,10 @@ Do not add artificial tabs to definition-only views just to remove conditionals.
   Establish a distinguishing regression and mutation before retaining, relocating or
   removing it; preserve release/discard behavior. This is not a confirmed bug fix.
 
-## tuikit TabGroup: hidden chrome retains an invisible focus stop
-
-With `Layout.Hidden = true`, forward focus entry still selects the invisible
-tab strip instead of the visible child. Ordinary keys and clipboard targeting
-do not reach the child until content focus is set explicitly. Shift+Tab from
-content also returns to that invisible stop instead of leaving the group.
-Reproduced with a public-API executable probe; visible chrome behaves correctly.
-Source and Table/Schema Details use `ContentFocusOnly` for their shared child,
-including size-hidden chrome, rather than relying on default focus entry.
-Fix the generic entry and traversal to skip hidden chrome, preserving normal
-visible-strip behavior.
-
 ## Login Details: remaining verification
 
 The five-tab Login view has offline regression coverage and a user-confirmed
-UI smoke check. Race verification remains blocked: CGO is disabled and enabling
-it fails because this environment has no C compiler. Comprehensive live SQL
+UI smoke check. The complete App TUI race suite now passes. Comprehensive live SQL
 acceptance for restricted metadata visibility, inaccessible databases and
 certificate/key-mapped logins has not been run.
 
@@ -173,8 +148,7 @@ certificate/key-mapped logins has not been run.
 The five-tab view has offline regression coverage for catalog data, direct and
 implicit membership, collation, failure/retry, refresh identity, Properties and
 tab navigation. Comprehensive live SQL acceptance with restricted metadata
-visibility has not been run. Race verification remains blocked by the missing
-C compiler in this environment.
+visibility has not been run. The complete App TUI race suite now passes.
 
 ## Object Explorer Details: remaining SDK/editor contracts
 
@@ -185,8 +159,7 @@ app check-then-write guards for an atomic SDK identity contract. B24 remains
 deferred by user decision: implement targeted temporal-history invalidation when
 the SDK exposes the relationship, not broad same-database cache eviction.
 The fixes have offline regression coverage and a Windows ConPTY startup/help/quit
-check, not live SQL/Entra verification. Race verification remains pending because
-this environment has no C compiler.
+check, not live SQL/Entra verification. The complete App TUI race suite now passes.
 
 ## Details fault injection: panic inside driver QueryContext
 
@@ -240,25 +213,6 @@ without the app wrapper. Fix rendering/hit-test consistency in tuikit, not
 with a goSSMS-specific mouse workaround. Original and repeated evidence is
 preserved in the externally archived resolution pass03 report.
 B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
-
-## Panel routers: a release taken by a grid overlay strands the panel gesture
-
-`QueryStorePanel`, `ReplicationMonitorPanel` and `PlanComparePanel`
-hand every event to an open grid overlay *before*
-their `ButtonNone` branch, so the release that ends a press armed on the
-grid never reaches `dragZone.Release()`. If the overlay opened while
-Button1 was held (`DataGrid.ShowValue`, or a cell menu opened by key
-mid-press), the gesture stays held after the overlay closes and the next
-press anywhere in the panel — splitter bar, filter field, toolbar — is
-routed to the grid instead (one click swallowed; the next release heals
-it). Originally reproduced with a throwaway probe on the old `LogViewer` (press grid row,
-`grid.ShowValue()`, release, Escape, press the splitter bar: the bar does
-not move). `QueryPanel`, `AGDashboard` and `DetailBrowser` handle the
-release first and are not affected. Fix: release `dragZone` (and forward
-the release to the splitters/fields) before the overlay early-return, as
-those three do — or structurally, by the shared panel router proposed in
-the tuikit extraction review. Log/XE now use that structural fix through
-`containers.GridDetailView`; the remaining three routers are outside this batch.
 
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 

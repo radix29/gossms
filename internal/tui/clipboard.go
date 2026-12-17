@@ -64,20 +64,10 @@ func (a *App) activeClipboardTarget() clipboardTarget {
 	if target, owned := a.modals.ClipboardTarget(); owned {
 		return target
 	}
-	switch p := a.panels.ActivePanel().(type) {
-	case *AGDashboard:
-		// The Always On dashboard is two grids and nothing else, so whichever has the
-		// keyboard is the target; the grid resolves its own native copy selection.
-		return gridClipboardTarget(p.grid())
-	case core.ClipboardHost:
-		// A panel names its focused copyable widget, or an explicit nil: the Log
-		// Viewer's filter box, Plan and Live Plan's PlanView, the focused grid of
-		// Plan Compare, Query Store and Replication Monitor, and the Detail
-		// Browser's grid while its viewer is open. Without this the panels'
-		// clipboard was never reached and Ctrl+C there did nothing.
-		return p.FocusedClipboardTarget()
+	if a.focus != focusOnPanels && !a.panels.OverlayActive() {
+		return nil
 	}
-	return nil
+	return a.panels.FocusedClipboardTarget()
 }
 
 // gridClipboardTarget is g as a clipboard target, nil for a nil grid. The

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,6 +14,34 @@ import (
 // hdr builds a backup header at a given device position.
 func hdr(pos int, db string) *gosmo.BackupHeader {
 	return &gosmo.BackupHeader{Position: pos, DatabaseName: db}
+}
+
+func TestRestoreInspectReverseTabPreservesHeaderNavigation(t *testing.T) {
+	for _, advanced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("advanced=%v", advanced), func(t *testing.T) {
+			d := NewRestoreDialog(nil)
+			d.headers = []*gosmo.BackupHeader{hdr(1, "AppDB"), hdr(2, "AppDB")}
+			d.mode = restoreModeInspect
+			d.ModalDialog.Show()
+			d.btnFocus = 1
+			ev := tcell.NewEventKey(tcell.KeyTab, "", tcell.ModShift)
+			if advanced {
+				ev = tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1)
+			}
+			d.HandleKey(ev)
+			if d.btnFocus != 0 {
+				t.Fatalf("reverse Tab selected button %d, want 0", d.btnFocus)
+			}
+			d.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
+			if d.headerIdx != 0 || d.btnFocus != 0 {
+				t.Fatal("Left at the first header moved button focus or escaped the boundary")
+			}
+			d.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
+			if d.headerIdx != 1 || d.btnFocus != 0 {
+				t.Fatal("Right must select the next backup header, not the next button")
+			}
+		})
+	}
 }
 
 // TestRestoreFileNumberSingleSet pins that a device holding one backup set

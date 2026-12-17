@@ -21,10 +21,11 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	if v.focus == focusFind && v.findRect.H > 0 {
-		switch ev.Key() {
-		case tcell.KeyTab, tcell.KeyBacktab:
+		if core.TabDirection(ev) != 0 {
 			v.setFocus(focusSurface)
 			return true
+		}
+		switch ev.Key() {
 		case tcell.KeyEnter:
 			if ev.Modifiers() == tcell.ModNone {
 				v.jumpToMatch(1)

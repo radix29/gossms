@@ -211,6 +211,7 @@ type RestoreDialog struct {
 func NewRestoreDialog(app *App) *RestoreDialog {
 	d := &RestoreDialog{app: app}
 	d.InitModal("Restore Database", restoreDialogW, restoreDialogH)
+	d.FieldGesture = &d.drag
 	return d
 }
 

@@ -22,19 +22,12 @@ func (d *RestoreDialog) HandleKey(ev *tcell.EventKey) bool {
 		return d.handleFilesKey(ev)
 	case restoreModeInspect:
 		switch ev.Key() {
-		case tcell.KeyEscape:
-			d.backToForm()
 		case tcell.KeyLeft:
 			d.selectHeader(d.headerIdx - 1)
 		case tcell.KeyRight:
 			d.selectHeader(d.headerIdx + 1)
-		case tcell.KeyEnter:
-			d.doInspectButton()
-		case tcell.KeyTab:
-			d.btnFocus = (d.btnFocus + 1) % len(restoreInspectButtons)
-		case tcell.KeyBacktab:
-			n := len(restoreInspectButtons)
-			d.btnFocus = (d.btnFocus - 1 + n) % n
+		default:
+			return dialogs.ButtonsKey(ev, &d.btnFocus, len(restoreInspectButtons), nil, d.doInspectButton, d.backToForm)
 		}
 		return true
 	}

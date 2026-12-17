@@ -41,6 +41,26 @@ func TestAGDashboardFocusChangesBeforeDraw(t *testing.T) {
 	}
 }
 
+func TestAGDashboardClipboardFollowsFocusedGrid(t *testing.T) {
+	a := newClipboardTestApp()
+	a.menuBar = controls.NewMenuBar()
+	d := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+	a.panels.AddPanel(d)
+	a.panels.SetBounds(0, 0, 100, 24)
+	d.topGrid.SetData([]string{"Name"}, [][]string{{"top"}})
+	d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom"}})
+	a.focusPanels()
+	for _, grid := range []*controls.DataGrid{d.topGrid, d.bottomGrid} {
+		if got := a.activeClipboardTarget(); got != clipboardTarget(grid) {
+			t.Fatalf("dashboard clipboard target = %T, want the focused grid", got)
+		}
+		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
+	}
+	if a.focus != focusOnExplorer || a.activeClipboardTarget() != nil {
+		t.Fatal("dashboard clipboard remained active after Tab returned to Explorer")
+	}
+}
+
 func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 	a := newTestApp()
 	a.menuBar = controls.NewMenuBar()
