@@ -756,3 +756,24 @@ work; close an item by deleting it when fixed.
   a case-sensitive server collation (2026-12-03 second review, C1). To run:
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
+
+## Event ownership: pending source findings
+
+The second event audit records follow-ups in `research-events.md` (items 4 and 9-12).
+These are source findings and ownership candidates, not newly reproduced live bugs.
+
+- Native dialog ring handlers and `propsheet.Form` treat `KeyTab + ModShift`
+  as forward navigation. `TabGroup` already recognizes both reverse encodings.
+  Reconcile the existing handlers and App adapters without changing modal boundaries.
+- Multi-grid panel resize/blur paths do not retire their outer capture.
+  Establish a held-input regression before changing native Splitter behavior.
+  Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
+- App owns the combined MenuBar/Toolbar row. Its captured menu-row path does
+  not forward held motion that the native Toolbar uses for hover updates.
+  Verify hover after keyboard overlay changes and preserve global layer priority.
+- DetailBrowser focuses native parent chrome through a synthetic Up key while
+  preserving its cursor. Extend the existing DataGrid focus mechanism instead.
+  SQL parent identity and navigation remain App responsibilities.
+
+The existing TabGroup/Form cancellation conflict and hidden-strip focus gap
+remain open above. No event refactor or new automatic test cycle ran in this audit.

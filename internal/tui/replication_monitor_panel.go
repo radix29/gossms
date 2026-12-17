@@ -132,7 +132,7 @@ type ReplicationMonitorPanel struct {
 	refreshTools controls.ToolRow
 	refreshRect  core.Rect
 
-	focus rmFocus
+	focusGroup core.FocusGroup[rmFocus]
 
 	// busy latches Refresh while a snapshot read is out; released by the callback the
 	// read posts, so every launch goes through safegoRepair. The session and action
@@ -221,6 +221,9 @@ func (p *ReplicationMonitorPanel) Title() string {
 
 // SetActive marks this panel focused (Activatable interface).
 func (p *ReplicationMonitorPanel) SetActive(v bool) {
+	if !v {
+		p.CancelMouseDrag()
+	}
 	p.active = v
 	p.applyFocus()
 	for _, s := range p.splits {
@@ -235,17 +238,32 @@ func (p *ReplicationMonitorPanel) grids() [rmFocusCount]*controls.DataGrid {
 
 // applyFocus keeps the grids' focus flags in step so only one draws a cursor.
 func (p *ReplicationMonitorPanel) applyFocus() {
+	stops := make([]core.FocusStop[rmFocus], 0, rmFocusCount)
 	for i, g := range p.grids() {
-		g.Focus(p.active && rmFocus(i) == p.focus)
+		stops = append(stops, core.FocusStop[rmFocus]{ID: rmFocus(i), Control: g})
+	}
+	p.focusGroup.SetStops(stops...)
+	p.focusGroup.Focus(p.active)
+}
+
+func (p *ReplicationMonitorPanel) CancelMouseDrag() {
+	p.dragZone.Cancel()
+	for _, g := range p.grids() {
+		g.CancelMouseDrag()
+	}
+	for _, s := range p.splits {
+		s.CancelMouseDrag()
 	}
 }
 
 func (p *ReplicationMonitorPanel) setFocus(f rmFocus) {
-	p.focus = f
 	p.applyFocus()
+	p.focusGroup.Select(f)
 }
 
-func (p *ReplicationMonitorPanel) focusedGrid() *controls.DataGrid { return p.grids()[p.focus] }
+func (p *ReplicationMonitorPanel) focusedGrid() *controls.DataGrid {
+	return p.grids()[p.focusGroup.Selected()]
+}
 
 // Close stops the timer and every read (layout.Disposable).
 func (p *ReplicationMonitorPanel) Close() {
@@ -258,7 +276,11 @@ func (p *ReplicationMonitorPanel) Close() {
 // SetBounds positions the panel: the connection header, toolbar, then the four grids either side
 // of the three splitters.
 func (p *ReplicationMonitorPanel) SetBounds(x, y, w, h int) {
-	p.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	r := core.Rect{X: x, Y: y, W: w, H: h}
+	if r != p.rect {
+		p.CancelMouseDrag()
+	}
+	p.rect = r
 	p.toolRect = core.Rect{}
 	if h >= 2 {
 		p.toolRect = core.Rect{X: x, Y: y + 1, W: w, H: 1}
@@ -280,6 +302,7 @@ func (p *ReplicationMonitorPanel) layoutChildren() {
 	place(p.agentsGrid, p.splits[1].FirstRect())
 	place(p.sessionsGrid, p.splits[2].FirstRect())
 	place(p.actionsGrid, p.splits[2].SecondRect())
+	p.applyFocus()
 }
 
 // rmKey folds a replication name for matching: replication stores one

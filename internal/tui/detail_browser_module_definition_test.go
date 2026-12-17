@@ -1302,7 +1302,7 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 					Type: typ, DBName: idxDatabase, Schema: idxSchema, Name: "Example", FuncType: "FN", conn: sc,
 				}}
 				for i, state := range []string{"empty", "populated", "empty", "failed", "empty", "unavailable", "empty"} {
-					collapsing := i > 0 && state == "empty" && browser.objectPane.childFocused
+					collapsing := i > 0 && state == "empty" && browser.objectPane.focusGroup.Selected() == objectChild
 					if collapsing {
 						browser.Draw(core.NewBuffer(110, 35))
 						r := browser.objectPane.child.grid.Bounds()
@@ -1346,7 +1346,7 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 					if state == "empty" {
 						if browser.grid.Bounds().W != 0 || pane.child.grid.Bounds().H != 0 ||
 							pane.definition.Bounds() != browser.bodyRect() || pane.detailTabsRect().H != 0 ||
-							pane.childFocused || !pane.definition.Focused() ||
+							pane.focusGroup.Selected() == objectChild || !pane.definition.Focused() ||
 							browser.FocusedClipboardTarget() != pane.definition {
 							t.Fatal("empty Used by did not collapse to the focused full-size definition")
 						}
@@ -1401,8 +1401,8 @@ func TestModuleDetailsEmptyUsedByRefreshAndCache(t *testing.T) {
 						t.Fatal("dependency failure was not displayed")
 					}
 					if state == "populated" {
-						for range len(pane.tabStops()) {
-							if pane.childFocused {
+						for range 3 {
+							if pane.focusGroup.Selected() == objectChild {
 								break
 							}
 							browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))

@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/propsheet"
@@ -566,8 +567,11 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	a.focusPanels()
 	pane.SetBounds(0, 0, 80, 20)
 	for _, childFocused := range []bool{false, true} {
-		pane.objectPane.childFocused = childFocused
-		pane.objectPane.summaryFocused = !childFocused
+		zone := objectSummary
+		if childFocused {
+			zone = objectChild
+		}
+		pane.objectPane.focusGroup.Select(zone)
 		want := owner
 		if childFocused {
 			want = column
@@ -580,7 +584,12 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 			t.Fatal("embedded Details offered a redundant More details action")
 		}
 	}
-	pane.objectPane.childFocused, pane.objectPane.definitionFocused = false, true
+	p := pane.objectPane
+	p.definition = editor.NewEditor(nil)
+	p.definition.SetText("CREATE VIEW dbo.example AS SELECT 1;")
+	p.definition.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
+	p.focus()
+	p.focusGroup.Select(objectDefinition)
 	if slices.Contains(statusLabels(a), "ObjectExplorerDetails") {
 		t.Fatal("definition focus offered a redundant More details action")
 	}
@@ -595,7 +604,7 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	if a.explorer.drill != nil {
 		t.Fatal("definition focus navigated a stale row")
 	}
-	pane.objectPane.definitionFocused, pane.objectPane.summaryFocused = false, true
+	pane.objectPane.focusGroup.Select(objectSummary)
 	if a.statusDetailsPropertyTarget(pane) != owner {
 		t.Fatal("summary focus targeted the neighboring selector instead of its owner")
 	}

@@ -313,7 +313,7 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 		statusCommand("enter", "Enter", func() {
 			d.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 		}, func() bool {
-			return live() && (d.objectPane == nil || !d.objectPane.definitionFocused && !d.objectPane.summaryFocused)
+			return live() && (d.objectPane == nil || d.objectPane.focusGroup.Selected() == objectChild)
 		}).abbreviated("Entr"),
 		statusCommand("new", "NewQuery", func() {
 			if live() {
@@ -345,11 +345,11 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 
 func statusDetailsSource(d *DetailBrowser) (*DetailBrowser, int) {
 	source := d
-	if p := d.objectPane; p != nil && p.childFocused {
+	if p := d.objectPane; p != nil && p.focusGroup.Selected() == objectChild {
 		source = p.child
 	}
 	row, _ := source.grid.SelectedCell()
-	if p := d.objectPane; p != nil && (p.definitionFocused || p.summaryFocused) {
+	if p := d.objectPane; p != nil && p.focusGroup.Selected() != objectChild {
 		row = -1
 	}
 	return source, row

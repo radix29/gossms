@@ -185,12 +185,6 @@ func (db *DetailBrowser) SetBounds(x, y, w, h int) {
 // own, so selected rows draw as a selection rather than in the alternating-row
 // grey an inactive grid falls back to — the selection is what Delete acts on.
 func (db *DetailBrowser) SetActive(v bool) {
-	if p := db.principalPane; p != nil && p.app.panels != nil && p.app.panels.ActivePanel() == db {
-		v = v && p.app.focus == focusOnPanels
-	}
-	if p := db.objectPane; p != nil && p.app != nil && p.app.panels != nil && p.app.panels.ActivePanel() == db {
-		v = v && p.app.focus == focusOnPanels
-	}
 	if !v && db.objectPane != nil && db.objectPane.summary != nil {
 		db.objectPane.summary.CancelMouseDrag()
 	}
@@ -754,24 +748,13 @@ func (db *DetailBrowser) HandleKey(ev *tcell.EventKey) bool {
 			if !db.grid.ParentRowAt(r.X, r.Y+1) {
 				return false
 			}
-			db.focusParentKeepingCursor()
+			db.grid.FocusParent()
 			if ev.Key() != tcell.KeyEnter || ev.Modifiers() != tcell.ModNone {
 				return false
 			}
 		}
 	}
 	return db.handleGridKey(ev)
-}
-
-func (db *DetailBrowser) focusParentKeepingCursor() {
-	if db.grid.SelectedRow() < 0 {
-		return
-	}
-	// Focus parent chrome without moving the remembered data cursor.
-	row, col := db.grid.CursorCell()
-	db.grid.SetSelectedRow(0)
-	db.grid.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
-	db.grid.SetCursorCell(row, col)
 }
 
 func (db *DetailBrowser) handleGridKey(ev *tcell.EventKey) bool {
@@ -887,7 +870,7 @@ func (db *DetailBrowser) FocusedClipboardTarget() core.ClipboardTarget {
 		return db.principalPane.group.FocusedClipboardTarget()
 	}
 	if p := db.objectPane; p != nil {
-		if p.tabs != nil && (p.childFocused || p.tabs.OverlayActive()) {
+		if p.tabs != nil && (p.focusGroup.Selected() == objectChild || p.tabs.OverlayActive()) {
 			return p.tabs.FocusedClipboardTarget()
 		}
 		if p.definition != nil && p.definition.Focused() {

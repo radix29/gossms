@@ -46,7 +46,7 @@ func TestFolderDetailsNativeTabsHostSharedBrowser(t *testing.T) {
 			if p.tabs.ActiveContent() != p.child || p.child.Bounds() != p.tabs.Rects().Content {
 				t.Fatal("native tabs do not place the actual persistent browser")
 			}
-			if len(p.child.base.rows) == 0 || !p.summaryFocused {
+			if len(p.child.base.rows) == 0 || p.focusGroup.Selected() != objectSummary {
 				t.Fatal("fixture did not populate both regions with initial summary focus")
 			}
 			screen := core.NewBuffer(110, 40)
@@ -58,7 +58,7 @@ func TestFolderDetailsNativeTabsHostSharedBrowser(t *testing.T) {
 			want := browser.rowObjs[1].key()
 			browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 			drainUntil(t, a, func() bool { return p.child.run.Idle() }, "second folder tab")
-			if p.tabs.ActiveIndex() != 1 || p.child.currentNode.data.key() != want || !p.summaryFocused {
+			if p.tabs.ActiveIndex() != 1 || p.child.currentNode.data.key() != want || p.focusGroup.Selected() != objectSummary {
 				t.Fatal("paging did not bind the typed folder while preserving summary focus")
 			}
 			child, folder := p.child, p.child.currentNode
@@ -71,7 +71,7 @@ func TestFolderDetailsNativeTabsHostSharedBrowser(t *testing.T) {
 			x := core.DisplayWidth(line[:pos])
 			browser.HandleMouse(tcell.NewEventMouse(x, r.Y, tcell.Button1, 0))
 			browser.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
-			if !p.childFocused || !child.active || p.summary.Focused() || p.tabs.ActiveIndex() != 1 {
+			if p.focusGroup.Selected() != objectChild || !child.active || p.summary.Focused() || p.tabs.ActiveIndex() != 1 {
 				t.Fatal("active strip click did not focus the hosted browser exclusively")
 			}
 			rows, objs := slices.Clone(browser.base.rows), slices.Clone(browser.rowObjs)

@@ -185,7 +185,7 @@ func (lp *LivePlanPanel) SetBounds(x, y, w, h int) {
 
 // SetActive marks this panel focused (affects title bar colour).
 func (lp *LivePlanPanel) SetActive(v bool) {
-	lp.active = v && lp.app.focus == focusOnPanels
+	lp.active = v
 	lp.planView.SetActive(lp.active)
 }
 

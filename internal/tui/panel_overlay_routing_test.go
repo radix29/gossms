@@ -14,6 +14,113 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestMultiGridPanelRetiresOriginalCapture(t *testing.T) {
+	type eventPanel interface {
+		SetBounds(int, int, int, int)
+		SetActive(bool)
+		HandleMouse(*tcell.EventMouse) bool
+		HandleKey(*tcell.EventKey) bool
+	}
+	type fixture struct {
+		panel eventPanel
+		grid  *controls.DataGrid
+		split *layout.Splitter
+	}
+	for _, kind := range []string{"compare", "query-store", "replication"} {
+		for _, action := range []string{"popup-release", "resize", "blur", "callback-resize"} {
+			t.Run(kind+"/"+action, func(t *testing.T) {
+				a := newTestApp()
+				var f fixture
+				switch kind {
+				case "compare":
+					plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
+					p := NewPlanComparePanel(a, "Compare", plan, plan)
+					f = fixture{p, p.props, p.split}
+				case "query-store":
+					p := NewQueryStorePanel(a, nil, "appdb", "")
+					f = fixture{p, p.grid, p.planSplit}
+				case "replication":
+					p := NewReplicationMonitorPanel(a, nil)
+					f = fixture{p, p.pubsGrid, p.splits[0]}
+				}
+				f.panel.SetBounds(0, 0, 120, 60)
+				f.panel.SetActive(true)
+				rows := make([][]string, 80)
+				for i := range rows {
+					rows[i] = []string{fmt.Sprintf("owned-row-%03d", i)}
+				}
+				f.grid.OnSelectRow = nil
+				f.grid.OnShowValue = nil
+				f.grid.SetMaxCellWidth(40)
+				f.grid.SetData([]string{"Value"}, rows)
+				screen := core.NewBuffer(120, 60)
+				f.grid.Draw(screen)
+				x, y := -1, -1
+				for row := range 60 {
+					if col := strings.Index(screen.Row(row), "owned-row-001"); col >= 0 {
+						x, y = col, row
+						break
+					}
+				}
+				if x < 0 {
+					t.Fatal("fixture did not render the second actual data row")
+				}
+				if action == "callback-resize" {
+					f.grid.OnSelectRow = func(int) { f.panel.SetBounds(1, 0, 119, 60) }
+				}
+				f.panel.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				if f.grid.SelectedRow() != 1 {
+					t.Fatal("fixture did not capture the actual grid press")
+				}
+				if action == "popup-release" {
+					f.grid.ShowValue()
+					if !f.grid.OverlayActive() {
+						t.Fatal("fixture did not open the actual value viewer")
+					}
+				} else {
+					switch action {
+					case "resize":
+						f.panel.SetBounds(1, 0, 119, 60)
+					case "blur":
+						f.panel.SetActive(false)
+						f.panel.SetActive(true)
+					}
+					snapshot := func() string {
+						screen := core.NewBuffer(120, 60)
+						f.grid.Draw(screen)
+						var text strings.Builder
+						for row := range 60 {
+							text.WriteString(screen.Row(row))
+						}
+						return text.String()
+					}
+					before, split := snapshot(), f.split.SplitPos()
+					f.panel.HandleMouse(tcell.NewEventMouse(x, y+1, tcell.Button1, 0))
+					f.panel.HandleMouse(tcell.NewEventMouse(x, f.split.SplitPos(), tcell.Button1, 0))
+					f.panel.HandleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, 0))
+					if snapshot() != before || f.split.SplitPos() != split {
+						t.Fatal("held motion or wheel reached the retired owner's layout")
+					}
+				}
+				f.panel.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+				if action == "popup-release" {
+					f.panel.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+					if f.grid.OverlayActive() {
+						t.Fatal("Escape did not dismiss the viewer")
+					}
+				}
+				x, y = f.split.Bounds().X+2, f.split.SplitPos()
+				f.panel.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+				f.panel.HandleMouse(tcell.NewEventMouse(x, y+2, tcell.Button1, 0))
+				f.panel.HandleMouse(tcell.NewEventMouse(x, y+2, tcell.ButtonNone, 0))
+				if f.split.SplitPos() != y+2 {
+					t.Fatal("the first fresh splitter drag was lost after physical release")
+				}
+			})
+		}
+	}
+}
+
 func TestPanelValuePopupComposesAfterWorkspaceFrames(t *testing.T) {
 	for _, kind := range []string{"details", "nested-details", "query"} {
 		for _, ratio := range []float64{0.2, 0.3} {

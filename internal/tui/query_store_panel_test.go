@@ -318,14 +318,14 @@ func TestQueryStorePanelTabLeavesOnTheSecondPress(t *testing.T) {
 	if !tab() {
 		t.Fatal("the first Tab was declined, want it to move to the plan pane")
 	}
-	if p.focus != qsFocusPlans {
-		t.Fatalf("focus = %v after one Tab, want the plan pane", p.focus)
+	if p.focusGroup.Selected() != qsFocusPlans {
+		t.Fatalf("focus = %v after one Tab, want the plan pane", p.focusGroup.Selected())
 	}
 	if tab() {
 		t.Error("the second Tab was consumed — the panel is a keyboard trap")
 	}
-	if p.focus != qsFocusReport {
-		t.Errorf("focus = %v after leaving, want it reset to the report grid", p.focus)
+	if p.focusGroup.Selected() != qsFocusReport {
+		t.Errorf("focus = %v after leaving, want it reset to the report grid", p.focusGroup.Selected())
 	}
 }
 

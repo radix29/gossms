@@ -14,6 +14,7 @@ import (
 // so App moves focus on), Ctrl+Up/Down resize the panes, and the rest goes to
 // the focused grid.
 func (p *ReplicationMonitorPanel) HandleKey(ev *tcell.EventKey) bool {
+	p.applyFocus()
 	if g := p.overlayGrid(); g != nil {
 		return g.HandleKey(ev)
 	}
@@ -21,27 +22,15 @@ func (p *ReplicationMonitorPanel) HandleKey(ev *tcell.EventKey) bool {
 	case tcell.KeyF5:
 		p.refreshTools.RunCell(0)
 		return true
-	case tcell.KeyTab:
-		if p.focus < rmFocusCount-1 {
-			p.setFocus(p.focus + 1)
-			return true
-		}
-		p.setFocus(rmFocusPubs)
-		return false
-	case tcell.KeyBacktab:
-		if p.focus > rmFocusPubs {
-			p.setFocus(p.focus - 1)
-			return true
-		}
-		return false
 	}
 	for _, sp := range p.splits {
 		if sp.HandleKey(ev) {
+			p.CancelMouseDrag()
 			p.layoutChildren()
 			return true
 		}
 	}
-	return p.focusedGrid().HandleKey(ev)
+	return p.focusGroup.HandleKey(ev)
 }
 
 // overlayGrid is the grid with a value popup or cell menu open, if any.
@@ -58,26 +47,38 @@ func (p *ReplicationMonitorPanel) OverlayActive() bool { return p.overlayGrid() 
 // claims the gesture until its release, and a release goes to every
 // latch-bearing child wherever the pointer ended.
 func (p *ReplicationMonitorPanel) HandleMouse(ev *tcell.EventMouse) bool {
-	if g := p.overlayGrid(); g != nil {
-		return g.HandleMouse(ev)
-	}
+	overlay := p.overlayGrid()
 	mx, my := ev.Position()
 	if ev.Buttons() == tcell.ButtonNone {
+		p.dragZone.Release()
+		base := ev
+		if overlay != nil {
+			base = core.ReleaseNowhere(ev)
+		}
 		handled := false
 		for _, sp := range p.splits {
-			if sp.HandleMouse(ev) {
+			if sp.HandleMouse(base) {
 				p.layoutChildren()
 				handled = true
 			}
 		}
 		for _, g := range p.grids() {
-			if g.HandleMouse(ev) {
+			childEv := base
+			if g == overlay {
+				childEv = ev
+			}
+			if g.HandleMouse(childEv) {
 				handled = true
 			}
 		}
-		p.dragZone.Release()
 		p.dragGrid = nil
 		return handled
+	}
+	if p.dragZone.Cancelled() {
+		return true
+	}
+	if overlay != nil {
+		return overlay.HandleMouse(ev)
 	}
 	if p.dragZone.Route(ev, p.routeDrag) {
 		return true
@@ -95,24 +96,24 @@ func (p *ReplicationMonitorPanel) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	for i, sp := range p.splits {
+		p.dragZone.Arm(ev, rmZoneSplit)
 		if sp.HandleMouse(ev) {
-			p.layoutChildren()
-			p.dragZone.Arm(ev, rmZoneSplit)
 			p.dragSplit = i
+			p.layoutChildren()
 			return true
 		}
 	}
+	p.dragZone.Arm(ev, rmZoneToolbar)
 	if ev.Buttons() == tcell.Button1 && p.tools.Press(p.toolRect, mx, my, p.app.contextMenu, p.rect) {
-		p.dragZone.Arm(ev, rmZoneToolbar)
 		return true
 	}
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
 		for i, g := range p.grids() {
-			if g.Bounds().Contains(mx, my) && g.HandleMouse(ev) {
-				p.dragZone.Arm(ev, rmZoneGrid)
+			if g.Bounds().Contains(mx, my) {
+				p.dragZone.ArmButton(ev, rmZoneGrid, ev.Buttons())
 				p.dragGrid = g
 				p.setFocus(rmFocus(i))
-				return true
+				return g.HandleMouse(ev)
 			}
 		}
 		p.dragZone.Arm(ev, rmZoneUnclaimed)

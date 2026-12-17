@@ -62,8 +62,7 @@ type PlanComparePanel struct {
 	ops   *controls.DataGrid
 	split *layout.Splitter
 
-	// focusOps names which grid has the keyboard, as QueryStorePanel's qsFocus does.
-	focusOps bool
+	focusGroup core.FocusGroup[bool]
 
 	// dragZone names the sub-region that claimed the in-progress gesture, as
 	// QueryStorePanel's qsDragZone does. A bool for "the ops grid or not" was one
@@ -83,6 +82,7 @@ const (
 	pcZoneOps
 	pcZoneProps
 	pcZoneToolbar
+	pcZoneUnclaimed
 )
 
 // The toolbar's picker cells, in layout order.
@@ -424,20 +424,37 @@ func (p *PlanComparePanel) Title() string { return p.title }
 
 // SetActive marks this panel focused (Activatable interface).
 func (p *PlanComparePanel) SetActive(v bool) {
+	if !v {
+		p.CancelMouseDrag()
+	}
 	p.active = v
 	p.split.Focus(v)
 	p.applyFocus()
 }
 
 func (p *PlanComparePanel) applyFocus() {
-	p.props.Focus(p.active && !p.focusOps)
-	p.ops.Focus(p.active && p.focusOps)
+	p.focusGroup.SetStops(
+		core.FocusStop[bool]{ID: false, Control: p.props},
+		core.FocusStop[bool]{ID: true, Control: p.ops},
+	)
+	p.focusGroup.Focus(p.active)
+}
+
+func (p *PlanComparePanel) CancelMouseDrag() {
+	p.dragZone.Cancel()
+	p.props.CancelMouseDrag()
+	p.ops.CancelMouseDrag()
+	p.split.CancelMouseDrag()
 }
 
 // SetBounds positions the title bar and the two grids either side of the
 // splitter.
 func (p *PlanComparePanel) SetBounds(x, y, w, h int) {
-	p.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	r := core.Rect{X: x, Y: y, W: w, H: h}
+	if r != p.rect {
+		p.CancelMouseDrag()
+	}
+	p.rect = r
 	top := y + 1
 	p.toolRect = core.Rect{}
 	if p.hasPicker() && h > 2 {
@@ -459,6 +476,7 @@ func (p *PlanComparePanel) layoutChildren() {
 	a, b := p.split.FirstRect(), p.split.SecondRect()
 	p.props.SetBounds(a.X, a.Y, a.W, a.H)
 	p.ops.SetBounds(b.X, b.Y, b.W, b.H)
+	p.applyFocus()
 }
 
 // Draw renders the title bar and both grids.
@@ -493,6 +511,7 @@ func (p *PlanComparePanel) drawPickers(s tcell.Screen) {
 // splitter's bindings. Tab leaves the panel on the second press, as
 // QueryStorePanel's does: App moves focus out only when the panel declines.
 func (p *PlanComparePanel) HandleKey(ev *tcell.EventKey) bool {
+	p.applyFocus()
 	if g := p.overlayGrid(); g != nil {
 		return g.HandleKey(ev)
 	}
@@ -508,73 +527,70 @@ func (p *PlanComparePanel) HandleKey(ev *tcell.EventKey) bool {
 			return p.stepStatement(pcPickB, 1)
 		}
 	}
-	if ev.Key() == tcell.KeyEnter && p.focusOps {
+	if ev.Key() == tcell.KeyEnter && p.focusGroup.Selected() {
 		if side, n := p.operatorSide(); n != nil {
 			p.openOperator(side, n)
 			return true
 		}
 	}
-	if ev.Key() == tcell.KeyTab {
-		if !p.focusOps {
-			p.setFocus(true)
-			return true
-		}
-		p.setFocus(false)
-		return false
-	}
 	if p.split.HandleKey(ev) {
+		p.CancelMouseDrag()
 		p.layoutChildren()
 		return true
 	}
-	return p.focusedGrid().HandleKey(ev)
+	return p.focusGroup.HandleKey(ev)
 }
 
 func (p *PlanComparePanel) overlayGrid() *controls.DataGrid {
-	switch {
-	case p.props.OverlayActive():
-		return p.props
-	case p.ops.OverlayActive():
-		return p.ops
-	}
-	return nil
+	g, _ := core.OpenOverlay(p.props, p.ops)
+	return g
 }
 
 // OverlayActive implements layout.OverlayPanel.
 func (p *PlanComparePanel) OverlayActive() bool { return p.overlayGrid() != nil }
 
 func (p *PlanComparePanel) focusedGrid() *controls.DataGrid {
-	if p.focusOps {
-		return p.ops
-	}
-	return p.props
+	g, _ := p.focusGroup.Child().(*controls.DataGrid)
+	return g
 }
 
 func (p *PlanComparePanel) setFocus(ops bool) {
-	p.focusOps = ops
 	p.applyFocus()
+	p.focusGroup.Select(ops)
 }
 
 // HandleMouse routes by sub-region, with the gesture rules in ARCHITECTURE.md §
 // The mouseDragging idiom: the press claims the gesture, and the release goes to
 // every latch-bearing child wherever the pointer ended up.
 func (p *PlanComparePanel) HandleMouse(ev *tcell.EventMouse) bool {
-	if g := p.overlayGrid(); g != nil {
-		return g.HandleMouse(ev)
-	}
+	overlay := p.overlayGrid()
 	if ev.Buttons() == tcell.ButtonNone {
+		p.dragZone.Release()
+		base := ev
+		if overlay != nil {
+			base = core.ReleaseNowhere(ev)
+		}
 		handled := false
-		if p.split.HandleMouse(ev) {
+		if p.split.HandleMouse(base) {
 			p.layoutChildren()
 			handled = true
 		}
-		if p.props.HandleMouse(ev) {
-			handled = true
+		for _, grid := range []*controls.DataGrid{p.props, p.ops} {
+			childEv := base
+			if grid == overlay {
+				childEv = ev
+			}
+			if grid.HandleMouse(childEv) {
+				handled = true
+			}
 		}
-		if p.ops.HandleMouse(ev) {
-			handled = true
-		}
-		p.dragZone.Release()
 		return handled
+	}
+	if p.dragZone.Cancelled() {
+		return true
+	}
+	if overlay != nil {
+		return overlay.HandleMouse(ev)
 	}
 	if p.dragZone.Route(ev, p.routeDrag) {
 		return true
@@ -584,27 +600,29 @@ func (p *PlanComparePanel) HandleMouse(ev *tcell.EventMouse) bool {
 		return false
 	}
 	if _, my := ev.Position(); ev.Buttons() == tcell.Button1 && p.toolRect.H == 1 && my == p.toolRect.Y {
+		p.dragZone.Arm(ev, pcZoneToolbar)
 		if i := p.pickers.CellAt(mx, my); i >= 0 {
 			p.runPicker(i)
 		}
-		p.dragZone.Arm(ev, pcZoneToolbar)
 		return true
 	}
+	p.dragZone.Arm(ev, pcZoneSplit)
 	if p.split.HandleMouse(ev) {
 		p.layoutChildren()
-		p.dragZone.Arm(ev, pcZoneSplit)
 		return true
 	}
-	if p.ops.HandleMouse(ev) {
-		p.dragZone.Arm(ev, pcZoneOps)
+	mx, my := ev.Position()
+	if p.ops.Bounds().Contains(mx, my) {
+		p.dragZone.ArmButton(ev, pcZoneOps, ev.Buttons())
 		p.setFocus(true)
-		return true
+		return p.ops.HandleMouse(ev)
 	}
-	if p.props.HandleMouse(ev) {
-		p.dragZone.Arm(ev, pcZoneProps)
+	if p.props.Bounds().Contains(mx, my) {
+		p.dragZone.ArmButton(ev, pcZoneProps, ev.Buttons())
 		p.setFocus(false)
-		return true
+		return p.props.HandleMouse(ev)
 	}
+	p.dragZone.Arm(ev, pcZoneUnclaimed)
 	return false
 }
 

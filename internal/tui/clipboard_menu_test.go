@@ -409,6 +409,8 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	p := NewPlanComparePanel(a, "Compare", plan, plan)
 	a.panels.AddPanel(p)
 	a.focus = focusOnPanels
+	p.SetBounds(0, 0, 100, 30)
+	p.SetActive(true)
 
 	p.setFocus(true)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(p.ops) {
@@ -430,6 +432,7 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	}
 
 	rm := NewReplicationMonitorPanel(newTestApp(), nil)
+	rm.SetBounds(0, 0, 100, 60)
 	if got := rm.FocusedClipboardTarget(); got == nil || got != clipboardTarget(rm.focusedGrid()) {
 		t.Errorf("Replication Monitor: target = %T, want its focused grid", got)
 	}
