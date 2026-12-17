@@ -744,5 +744,4 @@ These are source findings and ownership candidates, not newly reproduced live bu
   preserving its cursor. Extend the existing DataGrid focus mechanism instead.
   SQL parent identity and navigation remain App responsibilities.
 
-The existing TabGroup/Form cancellation conflict and hidden-strip focus gap
-remain open above. No event refactor or new automatic test cycle ran in this audit.
+No event refactor or new automatic test cycle ran in this audit.
