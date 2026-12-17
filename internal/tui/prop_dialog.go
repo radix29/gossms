@@ -411,32 +411,31 @@ func goPageActionOnce(app *App, what string, inFlight *bool, sessionCtx context.
 // successful or uncertain cancelled write, even if the showing ended.
 func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.StaticRow, busyText string, fn func(ctx context.Context) (string, error), afterWrite ...func()) *widgets.Button {
 	var inFlight bool
-	return widgets.NewButton(label, func() {
-		if inFlight {
-			return // statusRow already reads busyText, so this isn't a silent no-op.
-		}
-		statusRow.SetValue(busyText)
-		var result string
-		var mayHaveWritten bool
-		goPageActionOnce(d.app, "a properties page action", &inFlight, d.ctx, func() context.Context { return d.ctx }, func(ctx context.Context) error {
-			r, err := fn(ctx)
-			result = r
-			mayHaveWritten = !gosmo.Scripting(ctx) && (err == nil || ctx.Err() != nil)
-			return err
-		}, func(err error) {
-			if err != nil {
-				statusRow.SetValue("Error: " + err.Error())
-				return
-			}
-			statusRow.SetValue(result)
-		}, func() {
-			if mayHaveWritten {
-				for _, done := range afterWrite {
-					done()
+	var action *propsheet.StatusAction
+	action = propsheet.NewStatusAction(propsheet.StatusActionSpec{
+		Label: label, Status: statusRow, BusyText: busyText,
+		Busy: func() bool { return inFlight },
+		Run: func() bool {
+			var result string
+			var mayHaveWritten bool
+			goPageActionOnce(d.app, "a properties page action", &inFlight, d.ctx, func() context.Context { return d.ctx }, func(ctx context.Context) error {
+				r, err := fn(ctx)
+				result = r
+				mayHaveWritten = !gosmo.Scripting(ctx) && (err == nil || ctx.Err() != nil)
+				return err
+			}, func(err error) {
+				action.Complete(result, err)
+			}, func() {
+				if mayHaveWritten {
+					for _, done := range afterWrite {
+						done()
+					}
 				}
-			}
-		})
+			})
+			return inFlight
+		},
 	})
+	return action.Button
 }
 
 // onConfirmDiscard prompts before Refresh discards a dirty page's edits, via the
