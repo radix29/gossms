@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 )
 
@@ -231,8 +232,8 @@ func TestLogViewerChecklistReadsNothingUntilApplied(t *testing.T) {
 	if inst.QueryCount() != before {
 		t.Fatalf("ticking a file read from the server (%d queries, was %d)", inst.QueryCount(), before)
 	}
-	if len(lv.pending) != 2 {
-		t.Fatalf("pending = %v, want the seeded file plus the ticked one", lv.pending)
+	if draft := lv.filesChecklist.Draft(); len(draft) != 2 {
+		t.Fatalf("draft = %v, want the seeded file plus the ticked one", draft)
 	}
 
 	chooseMenuItem(t, a, "Read 2 files")
@@ -252,18 +253,63 @@ func TestLogViewerChecklistUntickIsReversible(t *testing.T) {
 	lv.showLogFileMenu()
 	chooseMenuItem(t, a, "Select Files...")
 	chooseMenuItem(t, a, "Current")
-	if len(lv.pending) != 0 {
-		t.Fatalf("unticking the only file left pending = %v", lv.pending)
+	if draft := lv.filesChecklist.Draft(); len(draft) != 0 {
+		t.Fatalf("unticking the only file left draft = %v", draft)
 	}
 	chooseMenuItem(t, a, "Current")
-	if len(lv.pending) != 1 {
-		t.Fatalf("re-ticking left pending = %v", lv.pending)
+	if draft := lv.filesChecklist.Draft(); len(draft) != 1 {
+		t.Fatalf("re-ticking left draft = %v", draft)
 	}
 
 	lv.ShowLogs(gosmo.ErrorLogSQLServer, nil)
 	waitAndDrain(t, a)
 	if len(lv.sel) != 1 || lv.sel[0].Num != 0 {
 		t.Errorf("an empty selection = %v, want the current log", lv.sel)
+	}
+}
+
+func TestLogViewerChecklistReopenAndBulkKeepTypedMissingRefs(t *testing.T) {
+	a, lv, inst := newRecycleTestViewer(t)
+	lv.files[gosmo.ErrorLogSQLServer] = []*gosmo.ErrorLogFile{{Number: 0}, {Number: 1}}
+	lv.files[gosmo.ErrorLogAgent] = []*gosmo.ErrorLogFile{{Number: 0}}
+	accepted := []logFileRef{
+		{Type: gosmo.ErrorLogSQLServer, Num: 0},
+		{Type: gosmo.ErrorLogAgent, Num: 7},
+	}
+	lv.sel = slices.Clone(accepted)
+	before := inst.QueryCount()
+	lv.showLogFileChecklist()
+	chooseMenuItem(t, a, "SQL Server — Archive #1")
+	a.contextMenu.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+	if !slices.Equal(lv.sel, accepted) {
+		t.Fatal("dismissal installed the unaccepted file request")
+	}
+	lv.showLogFileChecklist()
+	if !slices.Equal(lv.filesChecklist.Draft(), accepted) {
+		t.Fatalf("reopen did not retain the accepted missing Agent ref: %v", lv.filesChecklist.Draft())
+	}
+	if items := a.contextMenu.Items(); items[len(items)-1].Label != "Read 2 files" {
+		t.Fatal("Read count dropped the unlisted accepted ref")
+	}
+	chooseMenuItem(t, a, "Clear")
+	if len(lv.filesChecklist.Draft()) != 0 {
+		t.Fatal("Clear retained an unlisted ref")
+	}
+	read := a.contextMenu.Items()[len(a.contextMenu.Items())-1]
+	if read.Enabled() || read.Note != "tick at least one file" {
+		t.Fatal("empty Read lost its real menu gate/reason")
+	}
+	chooseMenuItem(t, a, "Select All")
+	want := []logFileRef{
+		{Type: gosmo.ErrorLogSQLServer, Num: 0},
+		{Type: gosmo.ErrorLogSQLServer, Num: 1},
+		{Type: gosmo.ErrorLogAgent, Num: 0},
+	}
+	if !slices.Equal(lv.filesChecklist.Draft(), want) {
+		t.Fatalf("Select All did not replace missing refs with the offered typed set: %v", lv.filesChecklist.Draft())
+	}
+	if inst.QueryCount() != before || !slices.Equal(lv.sel, accepted) {
+		t.Fatal("draft/bulk actions started a read or changed accepted files")
 	}
 }
 
@@ -414,8 +460,8 @@ func TestLogViewerChecklistOffersBothFamilies(t *testing.T) {
 	}
 
 	chooseMenuItem(t, a, "Agent — Current")
-	if len(lv.pending) != 2 {
-		t.Fatalf("pending = %v, want the seeded SQL Server file plus the ticked Agent one", lv.pending)
+	if draft := lv.filesChecklist.Draft(); len(draft) != 2 {
+		t.Fatalf("draft = %v, want the seeded SQL Server file plus the ticked Agent one", draft)
 	}
 	chooseMenuItem(t, a, "Read 2 files")
 	waitAndDrain(t, a)

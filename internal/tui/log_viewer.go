@@ -101,10 +101,7 @@ type LogViewer struct {
 	// deterministically (sortLogRowsDesc).
 	sel []logFileRef
 
-	// pending is the file checklist's working copy, applied as a set. Writing
-	// straight into sel would leave the grid describing unread files once the menu
-	// was dismissed with Escape.
-	pending []logFileRef
+	filesChecklist containers.ChecklistSelector[logFileRef]
 
 	// readErrs are the selected files the last read could not fetch, so the status
 	// line can say how much of the selection the grid shows.

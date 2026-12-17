@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/radix29/gossms/internal/xevent"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -195,12 +196,25 @@ func (v *XEventViewer) runToolByID(id xeTool) bool {
 // popMenu shows items under cell id, or at the panel's top-left when the cell
 // is folded into More or not on this row.
 func (v *XEventViewer) popMenu(id xeTool, items []controls.MenuItem) {
+	x, y := v.menuAnchor(id)
+	v.app.contextMenu.Show(x, y, items)
+}
+
+func (v *XEventViewer) menuAnchor(id xeTool) (int, int) {
 	i := v.toolIndex(id)
 	if i < 0 {
 		i = len(v.Tools.Cells) // not on the row: the fallback, not More (-1)
 	}
-	x, y := v.Tools.MenuAnchor(i, v.Bounds())
-	v.app.contextMenu.Show(x, y, items)
+	return v.Tools.MenuAnchor(i, v.Bounds())
+}
+
+func (v *XEventViewer) showChecklist(id xeTool, config containers.ChecklistConfig[xevent.Column]) {
+	var selector containers.ChecklistSelector[xevent.Column]
+	selector.SetConfig(config)
+	x, y := v.menuAnchor(id)
+	if err := selector.Show(v.app.contextMenu, x, y); err != nil {
+		v.app.setStatus(err.Error())
+	}
 }
 
 // toggleAutoScroll turns following the newest event on or off.
@@ -285,39 +299,46 @@ func (v *XEventViewer) filterByGroup(g *xevent.Group) {
 // events have carried, applied as it is ticked (hiding a column needs no
 // read), then Show All.
 func (v *XEventViewer) showColumnsMenu() {
-	v.popMenu(xeToolColumns, v.columnsItems())
-	v.app.contextMenu.SetRefresh(v.columnsItems)
-}
-
-// columnsItems builds showColumnsMenu's rows, rebuilt by each tick's refresh.
-func (v *XEventViewer) columnsItems() []controls.MenuItem {
-	all := v.allColumns()
-	items := controls.CheckItems(all,
-		func(c xevent.Column) bool { return !v.hiddenCols[xeColumnKey(c)] },
-		func(c xevent.Column) string { return xevent.Header(c, all) },
-		func(c xevent.Column) { v.toggleColumn(xeColumnKey(c)) })
-	return append(items,
-		controls.MenuItem{Divider: true},
-		controls.MenuItem{Label: "Show All", Enabled: func() bool { return len(v.hiddenCols) > 0 }, Note: "all shown",
-			Action: func() {
-				v.hiddenCols = map[string]bool{}
-				v.columnsChanged()
-			}})
+	var all, visible []xevent.Column
+	v.showChecklist(xeToolColumns, containers.ChecklistConfig[xevent.Column]{
+		Values: func() []xevent.Column {
+			all, visible = v.allColumns(), v.visibleColumns()
+			return all
+		},
+		Label:   func(c xevent.Column) string { return xevent.Header(c, all) },
+		Checked: func(c xevent.Column) bool { return slices.Contains(visible, c) },
+		Toggle: func(c xevent.Column) containers.ToggleResult {
+			accepted, reason := v.toggleColumn(xeColumnKey(c))
+			return containers.ToggleResult{Accepted: accepted, Reason: reason}
+		},
+		OnRefuse: func(_ xevent.Column, reason string) { v.app.setStatus(reason) },
+		Extra: func() []controls.MenuItem {
+			return []controls.MenuItem{
+				{Divider: true},
+				{Label: "Show All", Enabled: func() bool { return len(v.hiddenCols) > 0 }, Note: "all shown",
+					Action: func() {
+						v.hiddenCols = map[string]bool{}
+						v.columnsChanged()
+					}},
+			}
+		},
+	})
 }
 
 // toggleColumn hides or shows the column keyed key. The last visible column
 // can't be hidden: a grid of no columns shows nothing and offers no way back.
-func (v *XEventViewer) toggleColumn(key string) {
-	if v.hiddenCols[key] {
+func (v *XEventViewer) toggleColumn(key string) (bool, string) {
+	visible := v.visibleColumns()
+	if !slices.ContainsFunc(visible, func(c xevent.Column) bool { return xeColumnKey(c) == key }) {
 		delete(v.hiddenCols, key)
 	} else {
-		if len(v.columns) <= 1 {
-			v.app.setStatus("At least one column stays visible")
-			return
+		if len(visible) <= 1 {
+			return false, "At least one column stays visible"
 		}
 		v.hiddenCols[key] = true
 	}
 	v.columnsChanged()
+	return true, ""
 }
 
 // columnsChanged rebuilds the grid for the new column choice and saves it

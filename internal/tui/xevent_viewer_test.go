@@ -378,10 +378,82 @@ func TestXEventViewerRenamedActionKeepsItsWidth(t *testing.T) {
 
 func TestXEventViewerKeepsTheLastColumn(t *testing.T) {
 	v := newTestXEventViewer(t, 100)
-	v.toggleColumn("timestamp")
-	v.toggleColumn("name")
+	v.app.cfg = &config.Config{}
+	v.showColumnsMenu()
+	chooseMenuItem(t, v.app, "timestamp")
+	saved := slices.Clone(v.app.cfg.XEventHiddenColumns[v.columnsKey()])
+	chooseMenuItem(t, v.app, "name")
 	if len(v.columns) != 1 || v.columns[0] != xevent.NameColumn {
 		t.Errorf("columns %v, want name alone", v.columns)
+	}
+	if v.app.statusText != "At least one column stays visible" || !v.app.contextMenu.OverlayActive() {
+		t.Fatal("live refusal lost its status or closed the real checklist")
+	}
+	if !slices.Equal(saved, v.app.cfg.XEventHiddenColumns[v.columnsKey()]) {
+		t.Fatal("refused toggle changed persisted hidden columns")
+	}
+	chooseMenuItem(t, v.app, "timestamp")
+	if len(v.columns) != 2 {
+		t.Fatal("a refused toggle blocked the next accepted toggle")
+	}
+}
+
+func TestXEventViewerAllHiddenConfigKeepsEffectiveColumnChecked(t *testing.T) {
+	v := newTestXEventViewer(t, 100)
+	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("actual-event", 1)}})
+	saved := []string{"name", "timestamp"}
+	v.app.cfg = &config.Config{XEventHiddenColumns: map[string][]string{v.columnsKey(): saved}}
+	v.hiddenCols = loadXEHiddenColumns(v.app, v.columnsKey())
+	v.rebuildColumns()
+	if !slices.Equal(v.columns, []xevent.Column{xevent.NameColumn}) || len(v.shown) != 1 {
+		t.Fatal("all-hidden config did not retain the populated name-column fallback")
+	}
+
+	v.showColumnsMenu()
+	if got := v.app.contextMenu.Items()[0].Label; got != controls.CheckOn+"name" {
+		t.Errorf("visible fallback column is not checked: %q", got)
+	}
+	chooseMenuItem(t, v.app, "name")
+	if v.app.statusText != "At least one column stays visible" || !v.app.contextMenu.OverlayActive() {
+		t.Error("effective last-column toggle was not refused in the open checklist")
+	}
+	if !slices.Equal(saved, v.app.cfg.XEventHiddenColumns[v.columnsKey()]) || len(v.hiddenCols) != 2 {
+		t.Error("refused toggle rewrote the saved all-hidden preference")
+	}
+	if v.app.saves.job != nil {
+		t.Error("refused toggle started a config save")
+		drainUntil(t, v.app, func() bool { return v.app.saves.job == nil }, "unexpected column save")
+	}
+
+	chooseMenuItem(t, v.app, "Show All")
+	if !slices.Equal(v.columns, []xevent.Column{xevent.NameColumn, xevent.TimestampColumn}) ||
+		selectedName(v) != "actual-event" || v.app.contextMenu.OverlayActive() {
+		t.Error("first fresh Show All did not restore the populated grid and close the checklist")
+	}
+	drainUntil(t, v.app, func() bool { return v.app.saves.job == nil }, "Show All column save")
+}
+
+func TestXEventViewerPausedChecklistKeepsNewColumnPreference(t *testing.T) {
+	v := newTestXEventViewer(t, 100)
+	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("before", 1)}})
+	v.toggleColumn("timestamp")
+	v.togglePause()
+	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("pending", 2, "duration", "42")}})
+	if !v.feed.paused || len(v.columns) != 1 || len(v.allColumns()) != 3 {
+		t.Fatal("fixture did not keep the pending field behind a paused grid")
+	}
+	v.showColumnsMenu()
+	if got := v.app.contextMenu.Items()[2].Label; got != controls.CheckOn+"duration" {
+		t.Errorf("new field's default preference was lost behind the paused grid: %q", got)
+	}
+	chooseMenuItem(t, v.app, "name")
+	if !v.hiddenCols["name"] || len(v.columns) != 1 || v.columns[0].Key() != "field:duration" {
+		t.Fatal("pending selected field was not counted when hiding the former last shown column")
+	}
+	chooseMenuItem(t, v.app, "duration")
+	if v.hiddenCols["field:duration"] || v.app.statusText != "At least one column stays visible" ||
+		v.app.contextMenu.Items()[2].Label != controls.CheckOn+"duration" {
+		t.Error("the newly adopted last column was not refused and kept checked")
 	}
 }
 
