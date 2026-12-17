@@ -202,39 +202,58 @@ func TestTree_DefaultSelectionIsRoot(t *testing.T) {
 	}
 }
 
-func TestTreeRowText_PrefixesAlignUnderParentText(t *testing.T) {
-	for _, c := range []struct {
-		name         string
-		depth        int
-		last         bool
-		continuation []bool
-		branch       bool
-		collapsed    bool
-		prefix       string
-	}{
-		{"root leaf", 0, true, nil, false, false, "    "},
-		{"root collapsed", 0, true, nil, true, true, "[+] "},
-		{"root expanded", 0, true, nil, true, false, "[-] "},
-		{"child leaf", 1, false, nil, false, false, " ├─     "},
-		{"last child", 1, true, nil, false, false, " └─     "},
-		{"child collapsed", 1, false, nil, true, true, " ├─ [+] "},
-		{"child expanded", 1, true, nil, true, false, " └─ [-] "},
-		{"grandchild leaf", 2, true, []bool{true}, false, false, " │   └─     "},
-		{"grandchild expanded", 2, false, []bool{false}, true, false, "     ├─ [-] "},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			v := New()
-			n := &showplan.Node{ID: 9000, PhysicalOp: "Op"}
-			if c.branch {
-				n.Children = []*showplan.Node{{ID: 9001}}
+func TestTreePrefixesFollowVisibleRows(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 160, 35)
+	v.SetPlan(&showplan.Plan{Statements: []*showplan.Statement{{Root: &showplan.Node{
+		ID: 0, PhysicalOp: "Nested Loops",
+		Children: []*showplan.Node{
+			{ID: 1, PhysicalOp: "Sort", Children: []*showplan.Node{
+				{ID: 2, PhysicalOp: "Index Seek"},
+			}},
+			{ID: 3, PhysicalOp: "Table Scan"},
+		},
+	}}}})
+	v.setActiveTab(TabTree)
+	check := func(want ...string) {
+		t.Helper()
+		if len(v.treeSt.rows) != len(want) {
+			t.Fatalf("visible rows = %d, want %d", len(v.treeSt.rows), len(want))
+		}
+		s := tuikittest.NewScreen(160, 35)
+		v.Draw(s)
+		frame := strings.Split(s.Snapshot(), "\n")
+		for i, prefix := range want {
+			if got := v.treeRowText(v.treeSt.rows[i]); !strings.HasPrefix(got, prefix) {
+				t.Fatalf("row %d = %q, want prefix %q", i, got, prefix)
 			}
-			v.treeSt.collapsed[n.ID] = c.collapsed
-			row := treeRow{node: n, depth: c.depth, lastSib: c.last, continuation: c.continuation}
-			if got, want := v.treeRowText(row), c.prefix+"Op (0%)  ~0 rows"; got != want {
-				t.Fatalf("row = %q, want %q", got, want)
+			if !strings.Contains(frame[v.operators.surfaceRect.Y+i], prefix) {
+				t.Fatalf("row %d not drawn with prefix %q\n%s", i, prefix, s.Snapshot())
 			}
-		})
+		}
 	}
+	check("[-] Nested Loops", " ├─ [-] Sort", " │   └─     Index Seek", " └─     Table Scan")
+	v.selectNode(1)
+	if !v.collapseSelected() {
+		t.Fatal("Sort did not collapse")
+	}
+	check("[-] Nested Loops", " ├─ [+] Sort", " └─     Table Scan")
+	v.expandSelected()
+	check("[-] Nested Loops", " ├─ [-] Sort", " │   └─     Index Seek", " └─     Table Scan")
+	v.selectNode(0)
+	if !v.collapseSelected() {
+		t.Fatal("root did not collapse")
+	}
+	check("[+] Nested Loops")
+	v.expandSelected()
+	check("[-] Nested Loops", " ├─ [-] Sort", " │   └─     Index Seek", " └─     Table Scan")
+	v.SetPlan(&showplan.Plan{Statements: []*showplan.Statement{{
+		Root: &showplan.Node{ID: 9, PhysicalOp: "Table Scan"},
+	}}})
+	v.setActiveTab(TabTree)
+	check("    Table Scan")
+	v.SetPlan(nil)
+	check()
 }
 
 func TestLiveTreeInlineMetricsPanWithOperator(t *testing.T) {
@@ -246,7 +265,7 @@ func TestLiveTreeInlineMetricsPanWithOperator(t *testing.T) {
 	v.operators.surfaceRect = core.Rect{X: 3, Y: 2, W: 35, H: 3}
 	v.treeSt.rows = []treeRow{
 		{node: &showplan.Node{ID: 9002, PhysicalOp: "Shallow"}},
-		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 3},
+		{node: &showplan.Node{ID: 9000, PhysicalOp: "DeepScan"}, depth: 3, prefix: "         ├─ "},
 		{node: &showplan.Node{ID: 9001, PhysicalOp: "Other"}},
 	}
 	s := tuikittest.NewScreen(60, 10)
@@ -366,7 +385,7 @@ func TestTreeBadgePrecedesOperatorInNarrowPane(t *testing.T) {
 				if tt.warn {
 					n.Warnings = []string{"Missing Index"}
 				}
-				v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
+				v.treeSt.rows = []treeRow{{node: n, depth: 1, prefix: " └─ "}}
 				want := " └─     " + tt.badge + " Clustered"
 				if got := v.treeRowText(v.treeSt.rows[0]); !strings.HasPrefix(got, want) {
 					t.Fatalf("row = %q, want prefix %q", got, want)
@@ -398,7 +417,7 @@ func TestLiveTreeBadgeWidthKeepsOperatorVisible(t *testing.T) {
 	nameWidth := v.operators.surfaceRect.W - 8 - core.DisplayWidth("🟠 ")
 	name := strings.Repeat("X", nameWidth-2) + "界"
 	n := &showplan.Node{ID: 9001, PhysicalOp: name, EstSubtreeCost: 40}
-	v.treeSt.rows = []treeRow{{node: n, depth: 1, lastSib: true}}
+	v.treeSt.rows = []treeRow{{node: n, depth: 1, prefix: " └─ "}}
 	s := tuikittest.NewScreen(50, 2)
 	v.drawTreePane(s)
 	if _, _, ok := s.Find("🟠 " + name); !ok {

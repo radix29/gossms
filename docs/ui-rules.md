@@ -176,7 +176,12 @@ which owns them; the entries here say how goSSMS applies them.
   Form owns content clipping, wrapping, row focus, scrolling, copy and passive
   value previews. Use Form.CancelMouseDrag for child lifetime cancellation;
   keep operator gestures inside the shared child and common-header gestures
-  in PlanView. Tab/Backtab uses only native strip/content stops. Enter reveals
+  in PlanView. Tree supplies visible depths to core.TreePrefixLayout.Prefixes,
+  as Block does; tuikit owns sibling connectors and ancestor continuation.
+  Rebuild prefixes with visible rows, not drawing or live metric changes.
+  Keep plan traversal, collapse and selection here; PrefixColumns remains
+  the shared reveal and expander-hit geometry.
+  Tab/Backtab uses only native strip/content stops. Enter reveals
   Properties, including at narrow widths; Escape returns to the operator.
   Ctrl+PgUp/PgDn remains outer Query Results navigation.
   Visible tabs/toolbars expose commands without an Actions aggregation or legacy
