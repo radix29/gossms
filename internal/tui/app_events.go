@@ -59,8 +59,7 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	if a.modals.HandleKey(ev) {
 		return false
 	}
-	if a.menuBar.OverlayActive() {
-		a.menuBar.HandleKey(ev)
+	if a.menuBar.HandleKey(ev) {
 		return false
 	}
 
@@ -104,15 +103,6 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 	case tcell.KeyF1:
 		a.helpDialog().Show()
 		return true, false
-	case tcell.KeyF10:
-		// Plain F10 opens the menu bar (the OverlayActive check above handles
-		// closing). Shift+F10 is the context menu and falls through.
-		if ev.Modifiers()&tcell.ModShift == 0 {
-			if a.menuBar.Bounds().W > 0 {
-				a.menuBar.Open()
-			}
-			return true, false
-		}
 	case tcell.KeyCtrlQ:
 		// Returns true only if quitting went through; with unsaved panels
 		// requestQuit prompts and quits from its callback.
@@ -328,7 +318,8 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// ModalDialog.ButtonClicked and ContextMenu.HandleMouse treat the first Button1
 	// they see as a fresh press, so a resend could activate a button on a dialog a
 	// menu action just opened. Releases still pass so latches reset.
-	if a.gestureOverlay.Drop(ev, freshPress, a.overlaySnapshot) {
+	// Wheel ticks may omit Button1 while the router still owns the press.
+	if a.gestureOverlay.DropWithHeld(ev, freshPress, a.buttonPress.Held(), a.overlaySnapshot) {
 		a.drag.Cancel()
 		return
 	}
@@ -347,7 +338,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// closes it: any press outside. A right-click that closed it falls through
 	// (core.MouseHandler), so it opens the next menu where it landed instead of
 	// needing a second right-click.
-	if core.RouteOverlay(a.contextMenu, ev) {
+	if a.contextMenu.OverlayActive() && a.contextMenu.HandleMouseWithFresh(ev, freshPress, a.buttonPress.Held()) {
 		return
 	}
 	// A fresh right-click on a dialog's text field opens its Cut/Copy/Paste menu
@@ -360,7 +351,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	if a.modals.HandleMouse(ev) {
 		return
 	}
-	if core.RouteOverlay(a.menuBar, ev) {
+	// A closed bar observes outside presses without taking their owner. Its own
+	// row still routes below panel overlays.
+	if (a.menuBar.OverlayActive() || !a.menuBar.Bounds().Contains(mx, my)) && a.menuBar.HandleMouseWithFresh(ev, freshPress) {
 		return
 	}
 	// Then the active panel's overlay (a grid's cell menu or Show Value popup,
@@ -392,13 +385,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		return
 	}
 
-	if my == 0 {
-		// The toolbar sits at the right end of MenuBar's row. MenuBar still
-		// sees every event first, so its hover clears when moving onto the
-		// toolbar.
+	if a.menuBar.Bounds().Contains(mx, my) {
 		a.gestureOwner.Arm(ev, ownerMenuRow)
-		a.menuBar.HandleMouse(ev)
-		a.toolbar.HandleMouse(ev)
+		a.menuBar.HandleMouseWithFresh(ev, freshPress)
 		return
 	}
 
@@ -498,7 +487,7 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	// their latches without lighting hover under the menu.
 	modalEv := ev
 	if a.contextMenu.OverlayActive() {
-		a.contextMenu.HandleMouse(ev)
+		a.contextMenu.HandleMouseWithFresh(ev, false, false)
 		modalEv = core.ReleaseNowhere(ev)
 	}
 	a.modals.HandleMouse(modalEv)
@@ -523,7 +512,7 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	if a.panels.OverlayActive() && !a.menuBar.OverlayActive() {
 		menuEv = core.ReleaseNowhere(menuEv)
 	}
-	a.menuBar.HandleMouse(menuEv)
+	a.menuBar.HandleMouseWithFresh(menuEv, false)
 	if a.menuBar.OverlayActive() {
 		base = core.ReleaseNowhere(base)
 	}
@@ -531,7 +520,6 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	if a.panels.OverlayActive() {
 		base = core.ReleaseNowhere(base)
 	}
-	a.toolbar.HandleMouse(base)
 	a.explorerSplit.HandleMouse(base)
 	a.explorer.HandleMouse(base)
 	if a.panels.Bounds().W <= 0 {
@@ -540,11 +528,12 @@ func (a *App) routeRelease(ev *tcell.EventMouse) {
 	a.panels.HandleMouse(panelEv)
 }
 
-// routeGesture delivers a held-Button1 event to the arming region. ownerMenuRow
-// and ownerStatusRow swallow it: MenuBar and Toolbar acted on the press and
-// latch against repeats, and the status row acts only on fresh presses.
+// routeGesture delivers held input to its owning native control. The status
+// row acts only on fresh presses and consumes the rest of its gesture.
 func (a *App) routeGesture(ev *tcell.EventMouse, region appGestureOwner) {
 	switch region {
+	case ownerMenuRow:
+		a.menuBar.HandleMouseWithFresh(ev, false)
 	case ownerSplitter:
 		if a.explorerSplit.HandleMouse(ev) {
 			a.layoutAll()

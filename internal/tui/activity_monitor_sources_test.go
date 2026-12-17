@@ -86,6 +86,7 @@ func TestMonitorInitialLoadingClockStopsWithItsVisibleLoad(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				am := newTestActivityMonitor(130, 30)
 				am.app.panels.AddPanel(am)
+				am.app.focusPanels()
 				am.SetBounds(0, 0, 130, 30)
 				defer am.Close()
 				scr := &eventQScreen{Screen: tuikittest.NewScreen(130, 30), q: make(chan tcell.Event, 8)}
@@ -148,6 +149,7 @@ func newFabricActivityMonitor(t *testing.T) *ActivityMonitor {
 	sc.Opts.Database = "Warehouse A"
 	am := NewActivityMonitor(newTestApp(), sc)
 	am.app.panels.AddPanel(am)
+	am.app.focusPanels()
 	am.SetBounds(0, 0, 110, 30)
 	t.Cleanup(am.Close)
 	return am
@@ -2783,6 +2785,7 @@ func TestFabricHiddenLoadStopsOnlyAnimation(t *testing.T) {
 		a := newTestApp()
 		am := NewActivityMonitor(a, sc)
 		a.panels.AddPanel(am)
+		a.focusPanels()
 		am.SetBounds(0, 0, 110, 30)
 		defer am.Close()
 		scr := &eventQScreen{Screen: tuikittest.NewScreen(110, 30), q: make(chan tcell.Event, 128)}

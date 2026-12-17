@@ -102,7 +102,7 @@ func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
 			for _, bounds := range []struct {
 				height     int
 				wantBottom bool
-			}{{8, false}, {12, false}, {13, false}, {14, false}, {15, true}, {24, true}} {
+			}{{8, false}, {12, false}, {13, false}, {14, false}, {15, false}, {16, true}, {24, true}} {
 				t.Run(fmt.Sprint(bounds.height), func(t *testing.T) {
 					a := newTestApp()
 					a.menuBar = controls.NewMenuBar()
@@ -162,7 +162,7 @@ func TestAGDashboardWithoutDataSpaceHasNoDataTarget(t *testing.T) {
 				{group: &gosmo.AvailabilityGroup{Name: "two"}},
 			}}
 			a.panels.AddPanel(d)
-			a.panels.SetBounds(0, 0, 100, height+1)
+			a.panels.SetBounds(0, 0, 100, height+2)
 			a.focusPanels()
 			a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
 			a.handleKey(tcell.NewEventKey(tcell.KeyEnd, "", 0))
@@ -235,7 +235,7 @@ func TestAGDashboardMouseFocusSkipsGridsWithoutDataSpace(t *testing.T) {
 					d.topGrid.SetData([]string{"Name"}, [][]string{{"top one"}, {"top two"}})
 					d.bottomGrid.SetData([]string{"Name"}, [][]string{{"bottom one"}, {"bottom two"}})
 					a.panels.AddPanel(d)
-					a.panels.SetBounds(0, 0, 100, height+1)
+					a.panels.SetBounds(0, 0, 100, height+2)
 					a.focusPanels()
 					x, y := d.bottomRect.X+2, d.bottomRect.Y+1
 					d.HandleMouse(tcell.NewEventMouse(x, y, button, 0))

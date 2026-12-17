@@ -59,17 +59,10 @@ func (a *App) focusPanels() {
 	a.syncActivePanelFocus()
 }
 
-// syncActivePanelFocus keeps the visible panel's Activatable state (title bar
-// highlight, cursor visibility) in sync with a.focus. PanelManager knows
-// nothing about a.focus and calls SetActive only when its own active index
-// changes, so anything that changes the active panel while a.focus stays
-// focusOnExplorer (nextPanel/prevPanel) must call this, or the new panel shows as
-// focused while Object Explorer holds real keyboard focus.
+// syncActivePanelFocus supplies application focus to the native workspace,
+// which owns child activation and title styling.
 func (a *App) syncActivePanelFocus() {
 	a.panels.Focus(a.focus == focusOnPanels)
-	if p, ok := a.panels.ActivePanel().(layout.Activatable); ok {
-		p.SetActive(a.focus == focusOnPanels)
-	}
 }
 
 // cycleFocus advances keyboard focus one step (Ctrl+Tab): Object Explorer ->
@@ -123,22 +116,18 @@ func (a *App) cycleToExplorer(qp *QueryPanel, reverse bool) {
 }
 
 // nextPanel and prevPanel run the tab-bar's Next/Prev panel action
-// (Ctrl+Shift+Right/Left and the View menu), wrapping PanelManager.Next/Prev
-// and re-syncing focus visuals, since they can fire while a.focus ==
-// focusOnExplorer.
+// (Ctrl+Shift+Right/Left and the View menu). The native workspace preserves
+// focus while it changes the selected document.
 func (a *App) nextPanel() {
 	a.panels.Next()
-	a.syncActivePanelFocus()
 }
 
 func (a *App) prevPanel() {
 	a.panels.Prev()
-	a.syncActivePanelFocus()
 }
 
 // jumpToPanel switches to panel i, counted from the left (Ctrl+0..9; 0 is
 // always Object Explorer Details). Out-of-range i is a silent no-op.
 func (a *App) jumpToPanel(i int) {
 	a.panels.SetActiveIndex(i)
-	a.syncActivePanelFocus()
 }

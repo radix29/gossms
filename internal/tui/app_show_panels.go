@@ -29,7 +29,6 @@ func (a *App) activateObjectExplorerDetails() {
 		idx = a.panels.AddPanel(a.detailBrowser)
 	}
 	a.panels.SetActiveIndex(idx)
-	a.syncActivePanelFocus()
 }
 
 // showQueryList runs Tools > Query List.

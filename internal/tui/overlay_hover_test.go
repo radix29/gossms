@@ -99,6 +99,45 @@ func TestOverlayBlocksExplorerTitleHint(t *testing.T) {
 	}
 }
 
+func TestKeyboardOverlaySuppressesExistingHints(t *testing.T) {
+	for _, owner := range []string{"main menu", "dialog"} {
+		t.Run(owner, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 120, 50)
+			tip := "Group by Schema (Alt+G)"
+			key := tcell.KeyF10
+			if owner == "dialog" {
+				tip = "PREEXISTING TOOLBAR HINT"
+				a.toolbar.SetButtons([]controls.ToolbarButton{{Icon: "X", Tooltip: tip}})
+				a.modals.Register(a.connectDialog())
+				key = tcell.KeyF9
+			}
+			a.draw()
+			x, y, found := s.Find("⋮")
+			if owner == "dialog" {
+				x, y, found = a.toolbar.Bounds().X+1, 0, true
+			}
+			if !found {
+				t.Fatal("setup: Explorer title button is not visible")
+			}
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			a.draw()
+			if _, _, found := s.Find(tip); !found {
+				t.Fatal("setup: native hint is not actually drawn")
+			}
+			a.handleKey(tcell.NewEventKey(key, "", 0))
+			a.modals.Sync()
+			if owner == "main menu" && !a.menuBar.OverlayActive() ||
+				owner == "dialog" && a.modals.Top() == nil {
+				t.Fatal("setup: keyboard input did not open the requested overlay")
+			}
+			a.draw()
+			if _, _, found := s.Find(tip); found {
+				t.Fatal("a keyboard-opened overlay left the lower native hint visible")
+			}
+		})
+	}
+}
+
 func TestPanelOverlayBlocksClosedMenuHeaderHover(t *testing.T) {
 	for _, owner := range []string{"none", "main menu", "panel menu", "Show Value"} {
 		t.Run(owner, func(t *testing.T) {
