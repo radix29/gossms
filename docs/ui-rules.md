@@ -116,6 +116,10 @@ which owns them; the entries here say how goSSMS applies them.
   Close, NewQuery, ObjectExplorerDetails and Refresh at buttons 2 through 5,
   between Help and Quit. Unsupported actions stay visible but disabled,
   regardless of engine or Explorer visibility; other pane contexts stay separate.
+- **Footer fitting belongs to ToolRow.** Declare full labels and `Shorts`, then
+  use `LayoutCompact`; do not keep another display-width candidate search here.
+  Ten-slot placement, captured application context and live action eligibility
+  remain goSSMS policy. Overflow keeps the original row, not the next redraw.
 - **Table/Schema summaries use Form/StaticRow.** Build the
   small Form when accepted summary data arrives, not on Draw or resize. The
   host owns splitter placement and declares summary/content focus stops; Form owns row

@@ -759,7 +759,7 @@ work; close an item by deleting it when fixed.
 
 ## Event ownership: pending source findings
 
-The second event audit records follow-ups in `research-events.md` (items 4 and 9-12).
+The second event audit identified the follow-ups below.
 These are source findings and ownership candidates, not newly reproduced live bugs.
 
 - Native dialog ring handlers and `propsheet.Form` treat `KeyTab + ModShift`

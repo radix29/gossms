@@ -426,8 +426,10 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 							t.Fatalf("width %d: visible actions are not an ordered prefix: %v", width, statusLabels(a))
 						}
 						text := strings.TrimLeft(s.Row(cell.Rect.Y)[cell.Rect.X:cell.Rect.Right()], " ")
-						if !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Label) &&
-							(len(cell.Shorts) == 0 || !strings.HasPrefix(text, strconv.Itoa(i+1)+cell.Shorts[len(cell.Shorts)-1])) {
+						labels := append([]string{cell.Label}, cell.Shorts...)
+						if !slices.ContainsFunc(labels, func(label string) bool {
+							return strings.TrimSpace(text) == strconv.Itoa(i+1)+label
+						}) {
 							t.Fatalf("width %d: action %d has incorrect number or label: %q", width, n, text)
 						}
 						shown++
