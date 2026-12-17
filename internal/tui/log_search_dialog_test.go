@@ -307,7 +307,7 @@ func TestLogViewerLoadPassesTheSearchToTheServer(t *testing.T) {
 	if len(lv.entries) != 1 {
 		t.Fatalf("searched read returned %d entries, want the 1 the server was asked for", len(lv.entries))
 	}
-	if !strings.Contains(lv.grid.Status(), `"login failed"`) {
-		t.Errorf("grid status = %q, want it to name the search", lv.grid.Status())
+	if !strings.Contains(lv.Grid.Status(), `"login failed"`) {
+		t.Errorf("grid status = %q, want it to name the search", lv.Grid.Status())
 	}
 }

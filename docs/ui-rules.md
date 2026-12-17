@@ -8,6 +8,16 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Native group bindings own disclosure UI.** XE supplies group state and
+  expansion callbacks through `controls.GridGroupBinding`. Keep glyph labels,
+  group keys and press hit testing in tuikit, using the actual grid's gutter
+  and aggregate clipping. Domain grouping, aggregates and typed keys stay here.
+
+- **The framed workspace owns child activation.** App supplies region focus
+  through `PanelManager.Focus`; native tab selection propagates that focus to
+  the selected child. Do not follow either operation with a direct child
+  `SetActive`. Shared App fixtures must use the production framed manager.
+
 - **Tuikit resolves grid Copy, not the App dispatcher.** Use
   `core.ClipboardCopyText` for delivery and `core.ClipboardCanCopy` for menu
   availability. DataGrid's additive `ClipboardCopySource` gives viewer text
@@ -16,6 +26,9 @@ which owns them; the entries here say how goSSMS applies them.
   empty text; empty grids cannot copy. Existing viewer-only selection methods
   and GridRow's row/cell fallback stay unchanged. Normal protected-text refusal
   still applies. goSSMS owns target selection, OS/OSC52 delivery and status.
+  An inactive GridDetailView must not expose its retained filter preference as
+  a clipboard target. Its owned value popup takes clipboard priority without
+  exposing the ordinary grid as a target after the popup closes.
 
 - **User Details is read-only SQL catalog information.** Reuse gosmo's user,
   role, permission and schema results; do not infer effective access or expand
@@ -149,14 +162,27 @@ which owns them; the entries here say how goSSMS applies them.
   across page/panel changes so physical release restores the original child.
   Full-operator copy, source XML saving and host capabilities stay application
   policy. F1 owns the keyboard reference.
-- **Log/XE details follow native selection notifications.** Each actual viewer
-  constructor binds `DataGrid.OnSelectRow` to its details-scroll reset; do not
+- **Log/XE use real native child composition.** `containers.GridDetailView`
+  owns toolbar/grid/readout/splitter geometry, clipping, focus and captured
+  child routing, plus the optional Log filter field. `InfoPane` owns the
+  identity/width text cache and scroll bounds. The native composition binds
+  `DataGrid.OnSelectRow` to its details-scroll reset; do not
   infer selection changes around separate key/mouse calls. Held row-selection
   drags and same-row Ctrl marking reset details in both viewers. Ordinary
   same-row presses and horizontal navigation preserve scroll. Programmatic
   setters are silent: keep explicit Log filter and XE Find resets. XE retains
   its pre-click row only to distinguish group selection from label activation;
   group glyphs still toggle immediately.
+- **XE hierarchy is a borrowed typed projection.** `HierarchyProjection`
+  owns visible rows, expansion and nearest-visible-ancestor resolution.
+  Keep grouping/aggregates, row labels, input meaning, feed/overlay catch-up
+  and follow-tail eligibility in XE. Capture the typed anchor before changing
+  mutable rows or grouping mode, and pass it through regroup instead of
+  recapturing from the reinterpreted source. Preserve native keyed columns and
+  `DropLeadingRows`, and distinguish same-row refresh from a changed-row
+  selection collapse. Restore XE domain status after every grouped source
+  replacement, including expansion and Find/bookmark ancestry opening.
+  DataGrid deliberately resets a replacement source's status to its row count.
 - **Details property emphasis is semantic, not selection.** `detailRowSource`
   marks both cells of `Name`, `Size`, `Size (MB)` and `Size on disk` only in
   Property/Value records through `CellEmphasisSource`. `GridEmphasisText` owns
@@ -413,7 +439,10 @@ which owns them; the entries here say how goSSMS applies them.
   After Add/Remove/Revert use `resetGrid`, not `SetData` + `SetSelectedRow`
   (which silently drops widths). Packaged idioms: tuikit's
   `propsheet.BindGridDetail` for grid + detail editor (`ListEditor` when it
-  also has Add/Remove);
+  also has Add/Remove), plus `BindGridMove` for commit-before-move, visible
+  bounds, typed model refusal and preserving redraw/reselection. Job Steps
+  supplies `PendingEdits.Swap` over visible edits; Mail also redraws its parent
+  profile. Keep unlike Add/New flows and SQL order meaning outside the helper;
   `propsheet.BindCellToggle`/`NewCellToggleGrid` for "activate a cell to
   change the row"; `propsheet.StaticBlock` for a read-only detail block (build
   its rows with literal `propsheet.Static` labels, so

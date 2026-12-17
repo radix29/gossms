@@ -36,9 +36,7 @@ func newRecycleTestViewer(t *testing.T) (*App, *LogViewer, *gFake) {
 	sc.Opts.Server = "FAKE\\SQL"
 	a.connections = append(a.connections, sc)
 
-	lv := newTestLogViewer()
-	lv.app = a
-	lv.conn = sc
+	lv := NewLogViewer(a, sc, gosmo.ErrorLogSQLServer, 0)
 	return a, lv, inst
 }
 
@@ -61,18 +59,18 @@ func TestLogViewerToolbarConstantsMatchTheirCells(t *testing.T) {
 		logToolRecycle: "Recycle...",
 		logToolExport:  "Export...",
 	}
-	if len(lv.tools.Cells) != len(wantPrefix)+len(wantExact) {
+	if len(lv.Tools.Cells) != len(wantPrefix)+len(wantExact) {
 		t.Fatalf("buildTools laid out %d cells, the logTool* constants name %d",
-			len(lv.tools.Cells), len(wantPrefix)+len(wantExact))
+			len(lv.Tools.Cells), len(wantPrefix)+len(wantExact))
 	}
 	for i, want := range wantPrefix {
-		if !strings.HasPrefix(lv.tools.Cells[i].Label, want) {
-			t.Errorf("tools[%d].label = %q, want a %q selector", i, lv.tools.Cells[i].Label, want)
+		if !strings.HasPrefix(lv.Tools.Cells[i].Label, want) {
+			t.Errorf("tools[%d].label = %q, want a %q selector", i, lv.Tools.Cells[i].Label, want)
 		}
 	}
 	for i, want := range wantExact {
-		if lv.tools.Cells[i].Label != want {
-			t.Errorf("tools[%d].label = %q, want %q", i, lv.tools.Cells[i].Label, want)
+		if lv.Tools.Cells[i].Label != want {
+			t.Errorf("tools[%d].label = %q, want %q", i, lv.Tools.Cells[i].Label, want)
 		}
 	}
 }
@@ -96,7 +94,7 @@ func TestLogViewerRecycleIsWithheldFromALoginThatCannotCycle(t *testing.T) {
 	if !lv.toolDisabled(logToolRecycle) {
 		t.Error("the Recycle cell draws live for a CONTROL SERVER login outside sysadmin")
 	}
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if a.confirmDialog().Visible() {
 		t.Error("a withheld Recycle still asked for confirmation")
 	}
@@ -106,8 +104,8 @@ func TestLogViewerRecycleIsWithheldFromALoginThatCannotCycle(t *testing.T) {
 	// A cell that does nothing and says nothing is the thing the context-gating
 	// rule exists to prevent. The panel's own status line, where every other
 	// message it emits goes — "Recycle failed: ..." included.
-	if !strings.Contains(lv.grid.Status(), "sysadmin") {
-		t.Errorf("panel status = %q, want the missing right named", lv.grid.Status())
+	if !strings.Contains(lv.Grid.Status(), "sysadmin") {
+		t.Errorf("panel status = %q, want the missing right named", lv.Grid.Status())
 	}
 
 	// Every other cell is untouched — the gate is one action's, not the panel's.
@@ -144,12 +142,12 @@ func TestLogViewerRecycleStaysLiveForALoginThatMay(t *testing.T) {
 		t.Error("a read in flight left the toolbar live")
 	}
 	lv.setStatus("")
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if a.confirmDialog().Visible() {
 		t.Error("Recycle ran while a read was in flight")
 	}
-	if strings.Contains(lv.grid.Status(), "sysadmin") {
-		t.Errorf("panel status = %q: busy was reported as a missing permission", lv.grid.Status())
+	if strings.Contains(lv.Grid.Status(), "sysadmin") {
+		t.Errorf("panel status = %q: busy was reported as a missing permission", lv.Grid.Status())
 	}
 }
 
@@ -164,7 +162,7 @@ func TestLogViewerRecycleCyclesTheFamilyOnScreen(t *testing.T) {
 	a, lv, inst := newRecycleTestViewer(t)
 	lv.logType = gosmo.ErrorLogAgent
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if !a.confirmDialog().Visible() {
 		t.Fatal("Recycle did not ask for confirmation")
 	}
@@ -201,7 +199,7 @@ func TestLogViewerRecycleDropsTheStaleFileList(t *testing.T) {
 		{Number: 2, Date: "stale"},
 	}
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	drainUntil(t, a, func() bool {
 		return !lv.busy && len(lv.files[gosmo.ErrorLogSQLServer]) > 0
@@ -223,7 +221,7 @@ func TestLogViewerRecycleDropsTheStaleFileList(t *testing.T) {
 func TestLogViewerRecycleCancelledWritesNothing(t *testing.T) {
 	a, lv, inst := newRecycleTestViewer(t)
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone)) // No
 
 	for _, stmt := range inst.Statements() {
@@ -245,7 +243,7 @@ func TestLogViewerRecycleIsInertWhileBusy(t *testing.T) {
 	a, lv, inst := newRecycleTestViewer(t)
 	lv.busy = true
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	if a.confirmDialog().Visible() {
 		t.Error("Recycle asked for confirmation while busy")
 	}
@@ -267,7 +265,7 @@ func TestLogViewerRecyclePanicClearsTheLatch(t *testing.T) {
 	lv.app = a
 	lv.conn = &db.ServerConn{}
 
-	lv.tools.RunCell(logToolRecycle)
+	lv.Tools.RunCell(logToolRecycle)
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 
 	drainUntil(t, a, func() bool { return !lv.busy }, "the latch to clear after the panic")
@@ -277,8 +275,8 @@ func TestLogViewerRecyclePanicClearsTheLatch(t *testing.T) {
 		t.Fatal("toolsEnabled() is still false after the panic")
 	}
 	fired := 0
-	lv.tools.Cells[logToolRefresh].Action = func() { fired++ }
-	lv.tools.RunCell(logToolRefresh)
+	lv.Tools.Cells[logToolRefresh].Action = func() { fired++ }
+	lv.Tools.RunCell(logToolRefresh)
 	if fired != 1 {
 		t.Error("the next toolbar click was refused — the latch never really cleared")
 	}

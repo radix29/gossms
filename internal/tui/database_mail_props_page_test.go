@@ -358,6 +358,46 @@ func TestMailRenamesRunAfterWhatNamesTheOldName(t *testing.T) {
 	}
 }
 
+func TestMailAccountMoveCommitsProfileAndRetainsSelection(t *testing.T) {
+	sc, inst := newGConn(t, mailPageReads()...)
+	forms, _ := mailPages(t, sc, inst)
+	f := forms[mailPageProfiles]
+	selectGridRow(t, mailGrid(t, f, 0), 0, "ops")
+	accounts := mailGrid(t, f, 1)
+	selectGridRow(t, accounts, 1, "relay1")
+	accounts.SetColumnWidth(1, 25)
+	editText(t, f, "Description", "edited before moving")
+	clickButton(t, f, "Move Up")
+	if accounts.SelectedRow() != 0 || accounts.Row(0)[1] != "relay1" || accounts.ColumnWidth(1) != 25 {
+		t.Fatalf("moved account/view: row %d, cells %v, width %d",
+			accounts.SelectedRow(), accounts.Row(0), accounts.ColumnWidth(1))
+	}
+	profiles := mailGrid(t, f, 0)
+	if got := profiles.Row(profiles.SelectedRow())[2]; got != "edited before moving" {
+		t.Fatalf("profile detail was not committed/redrawn: %q", got)
+	}
+	editText(t, f, "Description", "edited at first boundary")
+	clickButton(t, f, "Move Up")
+	if got := profiles.Row(profiles.SelectedRow())[2]; got != "edited at first boundary" {
+		t.Fatalf("refused account move left the committed profile description stale: %q", got)
+	}
+	clickButton(t, f, "Move Down")
+	if accounts.SelectedRow() != 1 || accounts.Row(1)[1] != "relay1" || accounts.ColumnWidth(1) != 25 {
+		t.Fatal("account move down lost its identity or width")
+	}
+	editText(t, f, "Description", "edited at last boundary")
+	clickButton(t, f, "Move Down")
+	if profiles.Row(profiles.SelectedRow())[2] != "edited at last boundary" ||
+		accounts.SelectedRow() != 1 || accounts.Row(0)[1] != "relay2" || accounts.Row(1)[1] != "relay1" {
+		t.Fatal("refused last account move lost the committed profile edit, account order or selection")
+	}
+	f.Revert()
+	if accounts.Row(0)[1] != "relay2" || accounts.Row(1)[1] != "relay1" {
+		t.Fatalf("reverted account order: %v / %v", accounts.Row(0), accounts.Row(1))
+	}
+	assertNoMailWrites(t, inst)
+}
+
 // TestMailRemovedAccountLeavesTheProfilesPage: an account removed on the
 // Accounts page is marked on the Profiles page at once and left out of the
 // profile's account list, which the drop would empty anyway.

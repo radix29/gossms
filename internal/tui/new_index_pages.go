@@ -291,20 +291,10 @@ func (d *NewIndexDialog) keyColumnRows(pf *nidxPrefetch, ordered bool) []propshe
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
 	d.rows.commitKeyColumn = commit
 
-	// move slides the selected column one place and keeps the selection on it: the
-	// column being moved, not the starting position, is what the user still works
-	// with.
-	move := func(delta int) {
-		commit()
-		to := current + delta
-		if current < 0 || current >= len(d.keyColumns) || to < 0 || to >= len(d.keyColumns) {
-			return
-		}
-		d.keyColumns[current], d.keyColumns[to] = d.keyColumns[to], d.keyColumns[current]
-		reload()
-		grid.SetSelectedCell(to, 0)
-		sync()
-	}
+	move := propsheet.BindGridMove(grid, headers, rowsFor, commit, sync, func(from, to int) bool {
+		d.keyColumns[from], d.keyColumns[to] = d.keyColumns[to], d.keyColumns[from]
+		return true
+	})
 
 	addBtn := widgets.NewButton("Add", func() {
 		commit()

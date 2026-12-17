@@ -13,6 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // Phase F of the Extended Events viewer: grouping and aggregation as
@@ -62,6 +63,95 @@ func groupRow(v *XEventViewer, value string) int {
 		}
 	}
 	return -1
+}
+
+func TestXEventGroupedNavigationKeepsDomainStatus(t *testing.T) {
+	for _, action := range []string{"expand", "collapse all", "find", "bookmark"} {
+		t.Run(action, func(t *testing.T) {
+			v := groupedViewer(t)
+			v.SetBounds(0, 0, 300, 40)
+			v.Grid.SetSelectedRow(groupRow(v, "rpc"))
+			bookmarked := v.store.At(1)
+			v.bookmarks[bookmarked.ID] = true
+			v.feed.missing = 7
+			v.feed.truncated = true
+			v.updateStatus()
+			want := v.summary()
+			assertStatus := func() {
+				t.Helper()
+				s := tuikittest.NewScreen(300, 40)
+				v.Draw(s)
+				if _, _, found := s.Find(want); !found {
+					t.Fatalf("group navigation lost rendered XE status %q", want)
+				}
+			}
+			assertStatus()
+			switch action {
+			case "expand":
+				if !v.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0)) ||
+					(xeRowSource{v}).Len() != 5 {
+					t.Fatal("Right did not expand the selected populated group")
+				}
+			case "collapse all":
+				v.expandAll(true)
+				if (xeRowSource{v}).Len() != 7 {
+					t.Fatal("Expand All did not expose the five events")
+				}
+				v.expandAll(false)
+				if (xeRowSource{v}).Len() != 2 {
+					t.Fatal("Collapse All did not hide the five events")
+				}
+			case "find":
+				v.find = "batch"
+				v.findNext(1)
+				if selectedName(v) != "batch" {
+					t.Fatal("Find did not open the matching event's ancestry")
+				}
+			case "bookmark":
+				v.nextBookmark(1)
+				if event, ok := v.selectedEvent(); !ok || event != bookmarked {
+					t.Fatal("bookmark navigation did not restore the retained event")
+				}
+			}
+			assertStatus()
+		})
+	}
+}
+
+func TestXEventEnablingGroupingRetainsTheSelectedEventAnchor(t *testing.T) {
+	for _, expanded := range []bool{false, true} {
+		name := "collapsed ancestor"
+		if expanded {
+			name = "retained expansion"
+		}
+		t.Run(name, func(t *testing.T) {
+			v := newTestXEventViewer(t, 100)
+			v.feed.autoScroll = false
+			v.applyBatch(xeBatch{events: []xevent.Event{
+				xeTestEvent("rpc", 1), xeTestEvent("batch", 2),
+			}})
+			if expanded {
+				v.setGrouping([]xevent.Column{xevent.NameColumn})
+				v.expandAll(true)
+				v.setGrouping(nil)
+			}
+			for range 2 {
+				v.Grid.SetSelectedCell(0, 0)
+				if selectedName(v) != "rpc" {
+					t.Fatal("setup did not select the retained rpc event")
+				}
+				v.setGrouping([]xevent.Column{xevent.NameColumn})
+				if expanded {
+					if selectedName(v) != "rpc" {
+						t.Fatal("enabling grouping lost the visible selected event")
+					}
+				} else if g, ok := v.groupAt(v.Grid.SelectedRow()); !ok || g.Value != "rpc" {
+					t.Fatal("enabling grouping selected another event's ancestor")
+				}
+				v.setGrouping(nil)
+			}
+		})
+	}
 }
 
 func TestXEventGroupingShowsCollapsedGroupsWithCountsAndAggregates(t *testing.T) {
@@ -145,12 +235,12 @@ func TestXEventAggregateWithoutACellStaysInTheLabel(t *testing.T) {
 // A second level nests under the first.
 func TestXEventGroupExpandsAndNests(t *testing.T) {
 	v := groupedViewer(t)
-	v.grid.SetSelectedRow(groupRow(v, "rpc"))
+	v.Grid.SetSelectedRow(groupRow(v, "rpc"))
 	v.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 	if got := gridLabels(v); len(got) != 5 || got[1] != "▾ name: rpc  (3 events)" || got[2] != "rpc" {
 		t.Fatalf("after Enter on rpc: %q", got)
 	}
-	if g, ok := v.groupAt(v.grid.SelectedRow()); !ok || g.Value != "rpc" {
+	if g, ok := v.groupAt(v.Grid.SelectedRow()); !ok || g.Value != "rpc" {
 		t.Error("the cursor left the group it opened")
 	}
 	// Left closes it again, Right reopens it.
@@ -179,31 +269,177 @@ func TestXEventGroupMouseKeepsSelectionAndActivationDistinct(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			v := groupedViewer(t)
-			v.grid.SetColumnWidth(0, 40)
-			v.grid.SetSelectedRow(groupRow(v, "batch"))
+			v.Grid.SetColumnWidth(0, 40)
+			v.Grid.SetSelectedRow(groupRow(v, "batch"))
 			row := groupRow(v, "rpc")
 			g, ok := v.groupAt(row)
 			if !ok {
 				t.Fatal("setup: rpc group not found")
 			}
-			x := v.gridRect.X + 8
+			x := v.Grid.Bounds().X + 8
 			if glyph {
-				x = v.gridRect.X + 1
+				x = v.Grid.Bounds().X + 1
 			}
-			y := v.gridRect.Y + 2 + row
-			v.detail.Scroll = 5
+			y := v.Grid.Bounds().Y + 2 + row
+			v.Details.Scroll = 5
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
-			if v.grid.SelectedRow() != row || v.expanded[g.Key] != glyph || v.detail.Scroll != 0 {
+			if v.Grid.SelectedRow() != row || v.hierarchy.Expanded(xeAnchor{group: g.Key}) != glyph || v.Details.Scroll != 0 {
 				t.Fatalf("first click: row %d, expanded %v, scroll %d",
-					v.grid.SelectedRow(), v.expanded[g.Key], v.detail.Scroll)
+					v.Grid.SelectedRow(), v.hierarchy.Expanded(xeAnchor{group: g.Key}), v.Details.Scroll)
 			}
 			if !glyph {
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
-				if !v.expanded[g.Key] || v.grid.SelectedRow() != row {
+				if !v.hierarchy.Expanded(xeAnchor{group: g.Key}) || v.Grid.SelectedRow() != row {
 					t.Fatal("second click did not expand the selected group")
 				}
+			}
+		})
+	}
+}
+
+func TestXEventGroupFirstPressMustHitTheVisibleGlyphToExpand(t *testing.T) {
+	for _, scrolled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "row number gutter", true: "scrolled aggregate"}[scrolled], func(t *testing.T) {
+			v := groupedViewer(t)
+			v.SetBounds(0, 0, 35, 40)
+			v.toggleAggregate(xevent.Aggregate{Func: xevent.AggSum, Column: xeDuration})
+			if scrolled {
+				col := slices.Index(v.columns, xeDuration)
+				v.Grid.SetColumnWidth(0, 30)
+				v.Grid.SetColumnWidth(1, 40)
+				v.Grid.SetColumnWidth(col, 15)
+				v.Grid.SetSelectedCell(groupRow(v, "batch"), col)
+			} else {
+				v.Grid.SetRowNumbers(true)
+				v.Grid.SetSelectedRow(groupRow(v, "batch"))
+			}
+			screen := tuikittest.NewScreen(45, 45)
+			v.DrawContent(screen)
+			row := groupRow(v, "rpc")
+			group, ok := v.groupAt(row)
+			if !ok {
+				t.Fatal("setup did not retain the target group")
+			}
+			x, y := v.Grid.Bounds().X+1, v.Grid.Bounds().Y+2+row
+			line := screen.Row(y)
+			if scrolled {
+				if v.Grid.ScrollCol() != slices.Index(v.columns, xeDuration) ||
+					!strings.Contains(line, "SUM") || strings.Contains(line, "▸") {
+					t.Fatalf("setup did not expose only the actual aggregate cell: %q", line)
+				}
+			} else {
+				glyph := -1
+				for col := range 45 {
+					if screen.RuneAt(col, y) == '▸' {
+						glyph = col
+						break
+					}
+				}
+				if glyph <= x+1 {
+					t.Fatal("setup did not place the real glyph beyond the row-number gutter")
+				}
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if v.Grid.SelectedRow() != row || v.hierarchy.Expanded(xeAnchor{group: group.Key}) {
+				t.Fatal("first press outside the rendered glyph expanded the group instead of only selecting it")
+			}
+		})
+	}
+}
+
+func TestXEventGroupChromePressDoesNotActivateSelection(t *testing.T) {
+	for _, target := range []string{"header", "blank row", "status"} {
+		t.Run(target, func(t *testing.T) {
+			v := groupedViewer(t)
+			v.SetBounds(0, 0, 120, 40)
+			v.Grid.SetColumnWidth(0, 40)
+			v.Grid.SetSelectedRow(groupRow(v, "batch"))
+			screen := tuikittest.NewScreen(120, 40)
+			v.DrawContent(screen)
+			rect := v.Grid.Bounds()
+			x, y := rect.X+5, rect.Y
+			switch target {
+			case "blank row":
+				y += 2 + len(v.hierarchy.Rows())
+			case "status":
+				y = rect.Bottom() - 1
+			}
+			if target == "header" && !strings.Contains(strings.ToLower(screen.Row(y)), "name") {
+				t.Fatalf("setup did not render the actual grid header: %q", screen.Row(y))
+			}
+			group, ok := v.groupAt(v.Grid.SelectedRow())
+			if !ok {
+				t.Fatal("setup did not select a group")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if v.hierarchy.Expanded(xeAnchor{group: group.Key}) {
+				t.Fatal("grid chrome activated the retained selected group")
+			}
+		})
+	}
+}
+
+func TestXEventGroupReplacementDoesNotTransferAHeldDisclosurePress(t *testing.T) {
+	for _, replacement := range []string{"expansion", "incoming batch", "popup-owned release"} {
+		t.Run(replacement, func(t *testing.T) {
+			v := groupedViewer(t)
+			v.SetBounds(0, 0, 120, 40)
+			v.Grid.SetColumnWidth(0, 40)
+			v.setGrouping([]xevent.Column{xevent.NameColumn, xeDuration})
+			v.Grid.SetSelectedRow(groupRow(v, "rpc"))
+			disclosure := func(row int) (int, int) {
+				t.Helper()
+				s := tuikittest.NewScreen(120, 40)
+				v.DrawContent(s)
+				y := v.Grid.Bounds().Y + 2 + row
+				for x := range 120 {
+					if s.RuneAt(x, y) == '▸' || s.RuneAt(x, y) == '▾' {
+						return x, y
+					}
+				}
+				t.Fatalf("no rendered disclosure on row %d", row)
+				return 0, 0
+			}
+			x, y := disclosure(groupRow(v, "batch"))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			root, ok := v.groupAt(v.Grid.SelectedRow())
+			if !ok || root.Value != "batch" || !v.hierarchy.Expanded(xeAnchor{group: root.Key}) {
+				t.Fatal("setup did not expand the actual root on the original press")
+			}
+			if replacement == "incoming batch" {
+				v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("attention", 7, "duration", "70")}})
+			}
+			row := groupRow(v, "20")
+			child, ok := v.groupAt(row)
+			if !ok || child.Parent == nil || child.Parent.Value != "batch" {
+				t.Fatal("setup did not expose the current nested group")
+			}
+			x, y = disclosure(row)
+			if replacement == "popup-owned release" {
+				v.Grid.ShowText("Owned value", "actual replacement popup")
+				if !v.OverlayActive() {
+					t.Fatal("setup did not open the actual popup")
+				}
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			selected, ok := v.groupAt(v.Grid.SelectedRow())
+			if !ok || selected.Key != root.Key || v.hierarchy.Expanded(xeAnchor{group: child.Key}) {
+				t.Fatal("held disclosure input transferred to a replacement row")
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if replacement == "popup-owned release" {
+				v.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			}
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			event, eventOK := v.eventAt(row + 1)
+			if v.OverlayActive() || v.Grid.SelectedRow() != row ||
+				!v.hierarchy.Expanded(xeAnchor{group: child.Key}) || !eventOK || event.Seq != 2 {
+				t.Fatal("the first fresh nested disclosure press did not expose its actual event")
 			}
 		})
 	}
@@ -214,7 +450,7 @@ func TestXEventGroupMouseKeepsSelectionAndActivationDistinct(t *testing.T) {
 func TestXEventGroupedLiveUpdateKeepsTheSelectedEvent(t *testing.T) {
 	v := groupedViewer(t)
 	v.expandAll(true)
-	v.grid.SetSelectedRow(rowOf(v, "rpc", 3))
+	v.Grid.SetSelectedRow(rowOf(v, "rpc", 3))
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("batch", 6), xeTestEvent("attention", 7)}})
 	if e, ok := v.selectedEvent(); !ok || e.Seq != 3 {
 		t.Errorf("selected %+v after a read above it, want rpc 3", e)
@@ -227,17 +463,39 @@ func TestXEventGroupedLiveUpdateKeepsTheSelectedEvent(t *testing.T) {
 	}
 }
 
+func TestXEventCollapseAllSelectsTheVisibleAncestorOfANestedGroup(t *testing.T) {
+	v := groupedViewer(t)
+	v.toggleGroupBy(xeDuration)
+	v.expandAll(true)
+	selected := -1
+	for row := range (xeRowSource{v}).Len() {
+		if group, ok := v.groupAt(row); ok && group.Level == 1 && group.Value == "20" {
+			selected = row
+			break
+		}
+	}
+	if selected < 0 {
+		t.Fatal("populated nested duration group is missing")
+	}
+	v.Grid.SetSelectedCell(selected, 0)
+	v.expandAll(false)
+	group, ok := v.groupAt(v.Grid.SelectedRow())
+	if !ok || group.Level != 0 || group.Value != "batch" {
+		t.Fatalf("collapse selected %+v instead of the hidden group's visible parent", group)
+	}
+}
+
 // Find walks events in grid order, opens the collapsed group holding the
 // hit, wraps, and steps back with a negative direction.
 func TestXEventFindOpensTheGroupAndWraps(t *testing.T) {
 	v := groupedViewer(t)
-	v.grid.SetSelectedRow(0)
+	v.Grid.SetSelectedRow(0)
 	v.find = "30"
 	v.findNext(1)
 	if e, ok := v.selectedEvent(); !ok || e.Seq != 3 {
 		t.Fatalf("found %+v, want rpc 3 (duration 30)", e)
 	}
-	if !v.expanded[v.groupPath(3)[0].Key] {
+	if !v.hierarchy.Expanded(xeAnchor{group: v.groupPath(3)[0].Key}) {
 		t.Error("the group holding the hit was not opened")
 	}
 	v.find = "rpc"
@@ -253,7 +511,7 @@ func TestXEventFindOpensTheGroupAndWraps(t *testing.T) {
 
 	// From a group's own row, its first event is the next hit, not skipped.
 	v.expandAll(false)
-	v.grid.SetSelectedRow(groupRow(v, "rpc"))
+	v.Grid.SetSelectedRow(groupRow(v, "rpc"))
 	v.findNext(1)
 	if e, ok := v.selectedEvent(); !ok || e.Seq != 1 {
 		t.Errorf("Find from the rpc group row: %+v, want rpc 1", e)
@@ -265,7 +523,7 @@ func TestXEventFindUngroupedFromTheCursor(t *testing.T) {
 	v.applyBatch(xeBatch{events: []xevent.Event{
 		xeTestEvent("a", 1, "t", "x"), xeTestEvent("b", 2, "t", "needle"), xeTestEvent("c", 3, "t", "NEEDLE"),
 	}})
-	v.grid.SetSelectedRow(1)
+	v.Grid.SetSelectedRow(1)
 	v.find = "needle"
 	v.findNext(1)
 	if selectedName(v) != "c" {
@@ -276,14 +534,14 @@ func TestXEventFindUngroupedFromTheCursor(t *testing.T) {
 func TestXEventBookmarks(t *testing.T) {
 	v := newTestXEventViewer(t, 4)
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("a", 1), xeTestEvent("b", 2), xeTestEvent("c", 3)}})
-	v.grid.SetSelectedRow(0)
+	v.Grid.SetSelectedRow(0)
 	v.HandleKey(tcell.NewEventKey(tcell.KeyF2, "", tcell.ModCtrl))
-	v.grid.SetSelectedRow(2)
+	v.Grid.SetSelectedRow(2)
 	v.toggleBookmark()
 	if (xeRowSource{v}).RowKind(0) != controls.RowMarked || (xeRowSource{v}).RowKind(1) != controls.RowNormal {
 		t.Error("bookmarked rows not marked")
 	}
-	v.grid.SetSelectedRow(1)
+	v.Grid.SetSelectedRow(1)
 	v.HandleKey(tcell.NewEventKey(tcell.KeyF2, "", tcell.ModNone))
 	if selectedName(v) != "c" {
 		t.Errorf("F2 from b: %q, want c", selectedName(v))
@@ -508,9 +766,9 @@ func TestExtendedEventsFolderOffersMerge(t *testing.T) {
 // above it, not on the row index — which is now its neighbour.
 func TestXEventGroupedLiveUpdateKeepsTheSelectedGroup(t *testing.T) {
 	v := groupedViewer(t)
-	v.grid.SetSelectedRow(groupRow(v, "rpc"))
+	v.Grid.SetSelectedRow(groupRow(v, "rpc"))
 	v.applyBatch(xeBatch{events: []xevent.Event{xeTestEvent("attention", 7)}})
-	if g, ok := v.groupAt(v.grid.SelectedRow()); !ok || g.Value != "rpc" {
+	if g, ok := v.groupAt(v.Grid.SelectedRow()); !ok || g.Value != "rpc" {
 		t.Errorf("selected %+v after a group appeared above, want the rpc group", g)
 	}
 }
@@ -597,7 +855,7 @@ func TestXEventViewerGroupedBatchWaitsForAnOpenOverlay(t *testing.T) {
 	v.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
 	v.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone)) // Show Value
 	v.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
-	viewerOpen := func() bool { v.grid.SelectAll(); return v.grid.SelectedText() != "" }
+	viewerOpen := func() bool { v.Grid.SelectAll(); return v.Grid.SelectedText() != "" }
 	if !viewerOpen() {
 		t.Fatal("setup: the Show Value popup did not open")
 	}
@@ -610,7 +868,7 @@ func TestXEventViewerGroupedBatchWaitsForAnOpenOverlay(t *testing.T) {
 		t.Fatalf("grid rows changed under the open menu: %v, was %v", got, before)
 	}
 	v.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
-	if v.grid.OverlayActive() {
+	if v.Grid.OverlayActive() {
 		t.Fatal("setup: Escape left the popup open")
 	}
 	if groupRow(v, "sp") < 0 {

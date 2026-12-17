@@ -175,7 +175,7 @@ func (lv *LogViewer) checklistApplyLabel(named bool) string {
 // popMenu shows items under tool i, or at the panel's top-left if that cell
 // didn't fit.
 func (lv *LogViewer) popMenu(i int, items []controls.MenuItem) {
-	x, y := lv.tools.MenuAnchor(i, lv.rect)
+	x, y := lv.Tools.MenuAnchor(i, lv.Bounds())
 	lv.app.contextMenu.Show(x, y, items)
 }
 

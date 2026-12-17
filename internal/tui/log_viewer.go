@@ -5,7 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -85,7 +85,7 @@ type logFileError struct {
 // a one-shot query bounded by logReadTimeout, so no background traffic queues
 // behind the shared connection.
 type LogViewer struct {
-	viewerPanel
+	*containers.GridDetailView
 
 	app  *App
 	conn *db.ServerConn
@@ -133,68 +133,42 @@ type LogViewer struct {
 
 	filter *widgets.InputField
 
-	// filterFocused sends keys to the filter field instead of the grid. Tab
-	// toggles it, a click in either claims it (like QueryPanel's resultsFocused).
-	filterFocused bool
-
-	// The toolbar row's More cell (viewerPanel.tools) matters: the row wants 121
-	// columns once both selectors carry a real file label and the pane gets 70%
-	// of the terminal, so without it Export and Recycle (no key bindings) are
-	// unreachable.
-	//
-	// toolsEnd is the column just past the last laid-out cell, where the filter
-	// field starts.
-	toolsEnd int
-
-	// detailCache is the last detailLines result, valid for the entry and width it
-	// was built at. The wrap is the panel's only sizeable per-frame allocation (a
-	// stack dump wraps to hundreds of lines; draw and every scroll step want all
-	// of it). invalidateDetailCache clears it where the text changes without the
-	// entry pointer changing.
-	detailCache      []string
-	detailCacheEntry *gosmo.ErrorLogEntry
-	detailCacheWidth int
-
 	// read guards the in-flight file read: a superseded result applies only if
 	// still the most recent, and Close cancels it so a closed panel doesn't leave
 	// the query running. See latest.
 	read latest
 	busy bool
-
-	dragZone core.Gesture[logDragZone]
 }
-
-// logDragZone names the LogViewer sub-region that owns the in-progress mouse
-// gesture; see QueryPanel.dragZone.
-type logDragZone int
-
-const (
-	lZoneSplitter logDragZone = iota
-	lZoneGrid
-	lZoneFilter
-	lZoneToolbar
-	// lZoneUnclaimed is a press no sub-region wanted. It still owns the gesture,
-	// so tcell's repeats while the button is held are swallowed rather than landing
-	// wherever the pointer drifts.
-	lZoneUnclaimed
-)
 
 // NewLogViewer creates the panel for one server connection, pointed at the
 // given log file. Nothing is read until Load runs.
 func NewLogViewer(app *App, sc *db.ServerConn, logType gosmo.ErrorLogType, logNum int) *LogViewer {
 	lv := new(LogViewer{
-		viewerPanel: newViewerPanel(app, "─── Selected row details ─── "+layout.ResizeHint, 0.7),
-		app:         app,
-		conn:        sc,
-		logType:     logType,
-		sel:         []logFileRef{{Type: logType, Num: logNum}},
-		files:       make(map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile),
-		filter:      widgets.NewInputField(logFilterLabel, logFilterWidth, false),
+		GridDetailView: newViewerPanel(app, "─── Selected row details ─── "+layout.ResizeHint, 0.7),
+		app:            app,
+		conn:           sc,
+		logType:        logType,
+		sel:            []logFileRef{{Type: logType, Num: logNum}},
+		files:          make(map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile),
+		filter:         widgets.NewInputField(logFilterLabel, logFilterWidth, false),
 	})
-	lv.grid.OnSelectRow = func(int) { lv.detail.Scroll = 0 }
+	lv.Field = lv.filter
+	lv.ToolsDisabled = func() bool { return !lv.toolsEnabled() }
+	lv.OnFieldMenu = func(field *widgets.InputField, x, y int) { lv.app.showClipboardMenu(field, x, y) }
+	lv.Details.Empty = "No entry selected"
+	lv.Details.Key = func() any {
+		if row, ok := lv.selectedLogRow(); ok {
+			return row.entry
+		}
+		return nil
+	}
+	lv.Details.Lines = func(width int) []string {
+		row, _ := lv.selectedLogRow()
+		return lv.detailLines(row, width)
+	}
 	// Message takes whatever Date and Source leave rather than its own longest
 	// entry.
-	lv.grid.SetFillLastColumn(true)
+	lv.Grid.SetFillLastColumn(true)
 	lv.buildTools()
 	return lv
 }
@@ -204,45 +178,13 @@ func (lv *LogViewer) Title() string { return "Logs — " + lv.conn.Opts.Server }
 
 // SetActive marks this panel focused (Activatable interface).
 func (lv *LogViewer) SetActive(v bool) {
-	lv.active = v
-	lv.grid.Focus(v && !lv.filterFocused)
-	lv.filter.Focus(v && lv.filterFocused)
-	lv.splitter.Focus(v)
+	lv.Focus(v)
 }
 
-// Close cancels any in-flight read. Called from App.closePanelAt; the
-// connection belongs to App. Without the cancel the query runs on the shared
-// host connection until logReadTimeout.
-func (lv *LogViewer) Close() { lv.read.Cancel() }
-
-// SetBounds positions the panel: toolbar row, then grid and details pane
-// either side of the splitter.
-func (lv *LogViewer) SetBounds(x, y, w, h int) {
-	lv.setShellBounds(x, y, w, h)
-	lv.layoutTools()
+// Close cancels any in-flight read and rejects its queued result.
+// App.closePanelAt calls it. The connection belongs to App. Without cancellation
+// the query runs on the shared host connection until logReadTimeout.
+func (lv *LogViewer) Close() {
+	lv.CancelMouseDrag()
+	lv.read.Abandon()
 }
-
-// layoutTools places the toolbar cells, collapsing what does not fit into the
-// "More ▾" menu, then the filter field in what is left.
-func (lv *LogViewer) layoutTools() {
-	x := lv.tools.Layout(lv.toolRect, "")
-	lv.toolsEnd = x
-	// The field's width excludes its label and brackets, so the fit test adds them
-	// back (widgets.InputField.Draw).
-	need := core.DisplayWidth(logFilterLabel) + 1 + logFilterWidth + 2
-	if lv.toolRect.W > 0 && x+need <= lv.toolRect.Right() {
-		lv.filter.SetBounds(x, lv.toolRect.Y)
-		return
-	}
-	lv.filter.SetBounds(-1, -1)
-	// A field parked off-screen must not keep focus: HandleKey routes on
-	// filterFocused alone, so keystrokes would go into an undrawn field. Narrowing
-	// the terminal mid-typing hits it.
-	if lv.filterFocused {
-		lv.setFilterFocused(false)
-	}
-}
-
-// filterVisible reports whether the filter field found room on the toolbar. A
-// field laid out off-screen must not take focus or draw.
-func (lv *LogViewer) filterVisible() bool { return lv.filter.Bounds().X >= 0 }

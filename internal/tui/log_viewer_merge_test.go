@@ -103,10 +103,10 @@ func TestLogViewerMergedReadKeepsWhatItCouldRead(t *testing.T) {
 	if len(lv.readErrs) != 1 || lv.readErrs[0].ref.Num != 1 {
 		t.Fatalf("readErrs = %v, want the one archive that failed", lv.readErrs)
 	}
-	if got := lv.grid.Status(); !strings.Contains(got, "1 of 2 files read") {
+	if got := lv.Grid.Status(); !strings.Contains(got, "1 of 2 files read") {
 		t.Errorf("status = %q, want it to say how much of the selection is shown", got)
 	}
-	if got := lv.grid.Status(); !strings.Contains(got, "Archive #1") {
+	if got := lv.Grid.Status(); !strings.Contains(got, "Archive #1") {
 		t.Errorf("status = %q, want it to name the file that failed", got)
 	}
 }
@@ -129,10 +129,10 @@ func TestLogViewerMergedReadFailsOnlyWhenEverythingFails(t *testing.T) {
 	if len(lv.entries) != 0 {
 		t.Fatalf("entries = %v, want none", lv.entries)
 	}
-	if got := lv.grid.Status(); got != "Error" {
+	if got := lv.Grid.Status(); got != "Error" {
 		t.Errorf("status = %q, want the grid in its error state", got)
 	}
-	if got := lv.grid.Row(0); len(got) != 1 || !strings.Contains(got[0], "boom") {
+	if got := lv.Grid.Row(0); len(got) != 1 || !strings.Contains(got[0], "boom") {
 		t.Errorf("grid row = %v, want the read's error", got)
 	}
 }
@@ -186,7 +186,7 @@ func TestLogViewerSelectionLabelsCountFiles(t *testing.T) {
 	if got := lv.selectionLabel(); got != "2 files" {
 		t.Errorf("selectionLabel = %q, want %q", got, "2 files")
 	}
-	if got := lv.tools.Cells[logToolFile].Label; !strings.Contains(got, "2 files") {
+	if got := lv.Tools.Cells[logToolFile].Label; !strings.Contains(got, "2 files") {
 		t.Errorf("file selector label = %q, want it to say how many files are merged", got)
 	}
 	if got := lv.summary(); !strings.Contains(got, "2 files") {
@@ -358,7 +358,7 @@ func TestLogViewerMergesAcrossFamilies(t *testing.T) {
 	if got := lv.cells(lv.entries[1]); got[1] != "Agent Current" {
 		t.Errorf("File cell = %q, want the family in it", got[1])
 	}
-	if got := lv.grid.Status(); !strings.Contains(got, "SQL Server + Agent logs") {
+	if got := lv.Grid.Status(); !strings.Contains(got, "SQL Server + Agent logs") {
 		t.Errorf("status = %q, want it to name both families it is drawing from", got)
 	}
 	// The two selectors still mean exactly one family — Recycle and the

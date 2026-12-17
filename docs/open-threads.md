@@ -86,6 +86,12 @@ by waiting deterministically for that loader; an isolated 100-run pass does
 not resolve the timing dependency. Script the page's reads and await its
 lifecycle without removing the owner-save invalidation assertions.
 This fixture is outside the Query Results/DataGrid diff and remains unchanged.
+The primary cycle-20 full run reproduced the same unscripted General-page read.
+The fixture and direct Database Properties sources still match the review baseline.
+The primary cycle-73 full UI race run reproduces this same unscripted
+`sys.database_files` query. The fixture still matches HEAD. A session-private
+compiler now runs race checks successfully for the affected viewer tests and
+native UI packages, but the complete App UI race suite is not green.
 
 ## Concurrent config reads: intermittent Windows sharing violation
 
@@ -97,6 +103,17 @@ The config source/tests are unchanged in the Query Results diff. Five isolated
 runs with the HEAD-runtime overlay passed, so the isolated control did not
 reproduce or resolve the full-suite failure. Investigate the read-side sharing
 window separately; do not report the full suite as green.
+The primary-only ordered-grid review reproduced the same read-side failure with
+`GOMAXPROCS=2` and `go test -p 2 -count=1 ./...`: `inst1 round 5` read
+`"<missing>"`. Config sources/tests and `go.mod` still matched the review
+baseline. The complete TUI package, native suite and static checks passed;
+this does not resolve the full-app failure.
+The cycle-20 full run repeated the sharing violation at `inst0 round 123`.
+It also hit the separate Database-owner fixture above. Both original failures
+remain preserved; the native full suite and both modules' static checks passed.
+The primary cycle-75 full run repeats the sharing violation at `inst0 round 51`.
+Config sources and tests still match HEAD. The complete ordinary UI package,
+full UI race suite and App static checks pass, but the complete App suite is not green.
 
 ## DataGrid/TabGroup: deferred refactoring
 
@@ -226,21 +243,22 @@ B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
 ## Panel routers: a release taken by a grid overlay strands the panel gesture
 
-`LogViewer`, `XEventViewer`, `QueryStorePanel`, `ReplicationMonitorPanel`
-and `PlanComparePanel` hand every event to an open grid overlay *before*
+`QueryStorePanel`, `ReplicationMonitorPanel` and `PlanComparePanel`
+hand every event to an open grid overlay *before*
 their `ButtonNone` branch, so the release that ends a press armed on the
 grid never reaches `dragZone.Release()`. If the overlay opened while
 Button1 was held (`DataGrid.ShowValue`, or a cell menu opened by key
 mid-press), the gesture stays held after the overlay closes and the next
 press anywhere in the panel — splitter bar, filter field, toolbar — is
 routed to the grid instead (one click swallowed; the next release heals
-it). Reproduced with a throwaway probe on `LogViewer` (press grid row,
+it). Originally reproduced with a throwaway probe on the old `LogViewer` (press grid row,
 `grid.ShowValue()`, release, Escape, press the splitter bar: the bar does
 not move). `QueryPanel`, `AGDashboard` and `DetailBrowser` handle the
 release first and are not affected. Fix: release `dragZone` (and forward
 the release to the splitters/fields) before the overlay early-return, as
 those three do — or structurally, by the shared panel router proposed in
-the tuikit extraction review.
+the tuikit extraction review. Log/XE now use that structural fix through
+`containers.GridDetailView`; the remaining three routers are outside this batch.
 
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
@@ -262,6 +280,13 @@ The later all-package `livedb` run repeats the missing connection value at
 round 34. Complete config, fileutil and CLI audit suites subsequently pass
 three isolated runs each. The failed broad run remains evidence; these passes
 do not resolve the intermittency or establish its cause.
+
+The primary workspace-focus verification also hit `TestAppendParallelProcesses`
+lock timeouts while two module suites and compiled mutation checks overlapped.
+The audit/config/args sources and `go.mod` still matched HEAD. Three isolated
+audit repetitions and the subsequent complete `go test -p 2 -count=1 ./...`
+with `GOMAXPROCS=2` passed. This preserves the failure evidence; it does not
+resolve the known Windows lock intermittency or establish its cause.
 
 ## Live parallel-blocker test fixture does not obtain a parallel request
 

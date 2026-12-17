@@ -34,25 +34,25 @@ func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testi
 					t.Cleanup(v.Close)
 					idx := a.panels.AddPanel(v)
 					a.panels.SetBounds(3, 2, 140, 30)
-					v.grid.SetData([]string{"Event"}, [][]string{{"first"}, {"selected"}})
-					v.grid.SetSelectedCell(1, 0)
+					v.Grid.SetData([]string{"Event"}, [][]string{{"first"}, {"selected"}})
+					v.Grid.SetSelectedCell(1, 0)
 					before := len(inst.Queries())
 					a.openXEventViewer(sc, v.scope, kind.session, "", true, true)
 					if a.panels.PanelAt(idx) != v || a.panels.ActivePanel() != v ||
 						!v.profiler || v.Title() != "XEvent("+kind.label+")" {
 						t.Fatal("Profiler did not promote and reuse the existing viewer")
 					}
-					if v.toolRect.Y != v.rect.Y+1 || v.gridRect.Y <= v.toolRect.Y {
+					if v.Tools.Cells[0].Rect.Y != v.frame.Y+1 || v.Grid.Bounds().Y <= v.Tools.Cells[0].Rect.Y {
 						t.Fatal("Profiler promotion left commands or data under the new header")
 					}
-					if v.grid.SelectedRow() != 1 || v.grid.Row(1)[0] != "selected" ||
+					if v.Grid.SelectedRow() != 1 || v.Grid.Row(1)[0] != "selected" ||
 						len(inst.Queries()) != before {
 						t.Fatal("Profiler promotion reset the event selection or started another connection")
 					}
 					screen := core.NewBuffer(146, 36)
 					v.Draw(screen)
-					if !strings.Contains(screen.Row(v.rect.Y), "sql.example.com") ||
-						strings.Contains(screen.Row(v.rect.Y), v.tools.Cells[0].Label) {
+					if !strings.Contains(screen.Row(v.frame.Y), "sql.example.com") ||
+						strings.Contains(screen.Row(v.frame.Y), v.Tools.Cells[0].Label) {
 						t.Fatal("Profiler header was overpainted by the existing command row")
 					}
 				})
@@ -91,8 +91,8 @@ func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
 				tools *controls.ToolRow
 			}{
 				{"Replication Monitor", rm, &rm.tools},
-				{"XEvent(Standard)", standard, &standard.tools},
-				{"XEvent(TSQL)", tsql, &tsql.tools},
+				{"XEvent(Standard)", standard, &standard.Tools},
+				{"XEvent(TSQL)", tsql, &tsql.Tools},
 			} {
 				t.Run(tc.title, func(t *testing.T) {
 					panels := layout.NewPanelManager()

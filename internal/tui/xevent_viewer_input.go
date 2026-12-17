@@ -2,23 +2,15 @@ package tui
 
 import (
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/core"
 )
 
-// xevent_viewer_input.go is the Extended Events viewer's keyboard and mouse
-// handling, including the gesture routing described in ARCHITECTURE.md § The
-// mouseDragging idiom.
-
-// HandleKey gives the panel's own bindings a look, then the grid. It returns
-// false for anything not acted on, so App's Tab and Escape still work.
 func (v *XEventViewer) HandleKey(ev *tcell.EventKey) bool {
-	if v.grid.OverlayActive() {
+	if v.OverlayActive() {
 		defer v.catchUpAfterOverlay()
-		return v.grid.HandleKey(ev)
+		return v.GridDetailView.HandleKey(ev)
 	}
 	switch ev.Key() {
 	case tcell.KeyF5:
-		// Always claimed: App runs the active query on an unclaimed F5.
 		if v.live {
 			if !v.feed.running {
 				v.runToolByID(xeToolFeed)
@@ -36,7 +28,6 @@ func (v *XEventViewer) HandleKey(ev *tcell.EventKey) bool {
 		v.runToolByID(xeToolColumns)
 		return true
 	case tcell.KeyF2:
-		// SSMS's bookmark keys: Ctrl+F2 toggles, F2 and Shift+F2 move.
 		switch {
 		case ev.Modifiers()&tcell.ModCtrl != 0:
 			v.toggleBookmark()
@@ -47,145 +38,17 @@ func (v *XEventViewer) HandleKey(ev *tcell.EventKey) bool {
 		}
 		return true
 	}
-	if v.handleGroupKey(ev) {
+	if v.groupRows.HandleKey(ev) {
 		return true
 	}
-	// Alt+Up/Down scrolls the details pane, as in the Log File Viewer.
-	if ev.Modifiers()&tcell.ModAlt != 0 {
-		switch ev.Key() {
-		case tcell.KeyDown:
-			v.scrollDetails(1)
-			return true
-		case tcell.KeyUp:
-			v.scrollDetails(-1)
-			return true
-		}
-	}
-	if v.splitter.HandleKey(ev) {
-		v.layoutChildren()
-		return true
-	}
-	return v.grid.HandleKey(ev)
+	return v.GridDetailView.HandleKey(ev)
 }
 
-// scrollDetails moves the details pane by delta lines, clamped to its text.
-func (v *XEventViewer) scrollDetails(delta int) {
-	e, ok := v.selectedEvent()
-	if !ok || v.detailRect.H <= 0 {
-		return
-	}
-	v.scrollDetailLines(len(v.detailLines(e, v.detailRect.W-2)), delta)
-}
-
-// OverlayActive implements layout.OverlayPanel (the grid's menu or popup).
-func (v *XEventViewer) OverlayActive() bool { return v.grid.OverlayActive() }
-
-// HandleMouse routes a mouse event to the sub-region owning it: a press
-// claims the gesture until its release (dragZone), and a release reaches
-// every latch-bearing child wherever the pointer is.
 func (v *XEventViewer) HandleMouse(ev *tcell.EventMouse) bool {
-	if v.grid.OverlayActive() {
+	if v.OverlayActive() {
 		defer v.catchUpAfterOverlay()
-		return v.grid.HandleMouse(ev)
 	}
-	mx, my := ev.Position()
-
-	if ev.Buttons() == tcell.ButtonNone {
-		handled := false
-		if v.splitter.HandleMouse(ev) {
-			v.layoutChildren()
-			handled = true
-		}
-		if v.grid.HandleMouse(ev) {
-			handled = true
-		}
-		v.dragZone.Release()
-		return handled
-	}
-	if v.dragZone.Route(ev, v.routeDrag) {
-		return true
-	}
-	if !v.rect.Contains(mx, my) {
-		return false
-	}
-	if v.profiler && ev.Buttons() == tcell.Button1 && my == v.rect.Y {
-		v.dragZone.Arm(ev, xZoneToolbar)
-		return true
-	}
-	if d, ok := core.LineWheel(ev, v.detailRect); ok {
-		v.scrollDetails(d)
-		return true
-	}
-	if v.splitter.HandleMouse(ev) {
-		v.layoutChildren()
-		v.dragZone.Arm(ev, xZoneSplitter)
-		return true
-	}
-	// The action runs on the press; xZoneToolbar swallows the repeats.
-	if ev.Buttons() == tcell.Button1 && v.tools.Press(v.toolRect, mx, my, v.app.contextMenu, v.rect) {
-		v.dragZone.Arm(ev, xZoneToolbar)
-		return true
-	}
-	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-		beforeRow := v.grid.SelectedRow()
-		if v.grid.HandleMouse(ev) {
-			v.dragZone.Arm(ev, xZoneGrid)
-			if ev.Buttons() == tcell.Button1 {
-				v.clickGroup(mx, beforeRow)
-			}
-			return true
-		}
-		v.dragZone.Arm(ev, xZoneUnclaimed)
-		return false
-	}
-	return v.grid.HandleMouse(ev)
-}
-
-// routeDrag delivers a held-Button1 event to the zone that armed the gesture.
-func (v *XEventViewer) routeDrag(ev *tcell.EventMouse, zone xeDragZone) {
-	switch zone {
-	case xZoneSplitter:
-		if v.splitter.HandleMouse(ev) {
-			v.layoutChildren()
-		}
-	case xZoneGrid:
-		v.grid.HandleMouse(ev)
-	}
-}
-
-// handleGroupKey is the keyboard on a group row: Enter or Space toggles it,
-// Right opens and Left closes it, as on a tree node. Anywhere else, and for
-// every other key, it answers false and the grid has the key.
-func (v *XEventViewer) handleGroupKey(ev *tcell.EventKey) bool {
-	g, ok := v.groupAt(v.grid.SelectedRow())
-	if !ok || ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
-		return false
-	}
-	switch {
-	case ev.Key() == tcell.KeyEnter || core.EvRune(ev) == ' ':
-		v.setExpanded(g, !v.expanded[g.Key])
-	case ev.Key() == tcell.KeyRight && !v.expanded[g.Key]:
-		v.setExpanded(g, true)
-	case ev.Key() == tcell.KeyLeft && v.expanded[g.Key]:
-		v.setExpanded(g, false)
-	default:
-		return false
-	}
-	return true
-}
-
-// clickGroup toggles the group row a Button1 press landed on when it hit the
-// row's ▸/▾ glyph, or the row was already selected (a second click, which a
-// double-click is too). A first click elsewhere on the row only selects it,
-// as on a tree node.
-func (v *XEventViewer) clickGroup(x, beforeRow int) {
-	row := v.grid.SelectedRow()
-	g, ok := v.groupAt(row)
-	if !ok {
-		return
-	}
-	glyph := v.gridRect.X + 1 + 2*g.Level
-	if row == beforeRow || (x >= glyph && x < glyph+2) {
-		v.setExpanded(g, !v.expanded[g.Key])
-	}
+	handled := v.GridDetailView.HandleMouse(ev)
+	_, y := ev.Position()
+	return handled || (v.profiler && ev.Buttons() == tcell.Button1 && y == v.frame.Y && v.frame.Contains(ev.Position()))
 }
