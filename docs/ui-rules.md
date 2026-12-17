@@ -1015,3 +1015,9 @@ which owns them; the entries here say how goSSMS applies them.
   `loop.Runner.GoOnce`, which owns the release (a dialog page button:
   `runPageActionOnce`). Test like
   `TestPageActionLatchClearsWhenTheActionPanics`.
+- **Immediate page buttons use native `propsheet.StatusAction` feedback**
+  through `PropDialog.asyncStatusButton`. Tuikit owns busy/result/error text
+  and reads the existing `Runner.GoOnce` latch; it neither runs work nor owns
+  another latch. Keep showing-context acceptance, scripting/uncertain-write
+  classification and post-write invalidation in goSSMS. Invalidation precedes
+  the showing guard, so closing the dialog cannot hide a completed write.
