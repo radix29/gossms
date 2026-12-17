@@ -45,6 +45,7 @@ func newDragTestApp(t *testing.T, childCount int) *App {
 	a := newTestApp()
 	a.menuBar = controls.NewMenuBar()
 	a.toolbar = controls.NewToolbar()
+	a.menuBar.SetToolbar(a.toolbar)
 	a.contextMenu = &controls.ContextMenu{}
 	installDialog(a, dialogs.NewAlertDialog())
 	a.modals.Register(a.alertDialog())

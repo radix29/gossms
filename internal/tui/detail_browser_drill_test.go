@@ -1227,6 +1227,7 @@ func parentRouterTree(t *testing.T) *selectionTree {
 	a.setScreen(tuikittest.NewScreen(100, 30))
 	a.menuBar = controls.NewMenuBar()
 	a.toolbar = controls.NewToolbar()
+	a.menuBar.SetToolbar(a.toolbar)
 	a.explorerSplit = newVerticalSplitter()
 	a.explorerSplit.SetBounds(0, 1, 100, 28)
 	a.detailBrowser = a.newDetailBrowser()

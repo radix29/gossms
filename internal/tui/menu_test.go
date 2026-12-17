@@ -95,7 +95,6 @@ func TestToolsMenuAndToolbarRefreshForSelectedConnection(t *testing.T) {
 			a.menuBar.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
 		}
 		a.menuBar.Draw(s)
-		a.toolbar.Draw(s)
 		a.menuBar.DrawOverlay(s)
 		for _, label := range []string{"Activity Monitor", "XEvent Profiler", "Replication Monitor"} {
 			x, y, present := s.Find(label)

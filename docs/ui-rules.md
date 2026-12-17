@@ -830,11 +830,18 @@ which owns them; the entries here say how goSSMS applies them.
    a hand-rolled zone field.
 2. `App` snapshots the modal layer (`gestureOverlay`, a `core.OverlayGuard`
    over `overlaySnapshot`) and drops held events across a change.
+   `DropWithHeld` uses the existing router latch to include held wheel events;
+   the first independent wheel after release remains available to the overlay.
+   Pass those same fresh/held verdicts to `ContextMenu.HandleMouseWithFresh`;
+   the native menu owns source-generation rejection, including deferred
+   replacements that leave App's open/closed layer snapshot unchanged.
 3. A widget acting on `Button1` has a press latch (`core.PressLatch`), set on
    press, cleared on `ButtonNone`. A dialog routing anything ahead of
    `ConsumeOutsideClick` calls `ModalDialog.TrackPress` first.
-4. A latch never survives into the next showing — `ModalDialog.Show()` clears
-   both; `FieldGesture.Clear` also drops the field's own latch.
+4. A new showing after dismissal resets stale latches — `ModalDialog.Show()`
+   clears both; `FieldGesture.Clear` also drops the field's own latch.
+   Replacing a visible ContextMenu or showing one from its own input callback
+   instead retires the captured input until release, not as a fresh gesture.
 5. A host returning early from `HandleMouse` still forwards `ButtonNone` to
    latch-bearing children.
 
@@ -877,6 +884,15 @@ which owns them; the entries here say how goSSMS applies them.
   `App.handleMouse` offers `a.panels` every event before routing by position
   — without it a press on Object Explorer left the Details cell menu open.
   `panel_overlay_routing_test.go` lists the implementers; add a new panel there.
+- **The main row is a native MenuBar with a borrowed Toolbar.** Configure
+  menus, buttons and domain handlers in App; MenuBar owns their shared geometry,
+  drawing, F10, hover and child input. Forward captured row input to
+  `HandleMouseWithFresh(ev, false)`, including held motion outside the row.
+- **Passive hints follow App's input-overlay stack.** Suppress Explorer hints
+  behind any input overlay and the closed menu row's toolbar hint behind panel
+  overlays, dialogs or context menus. Opening an overlay by keyboard must not
+  require pointer motion to hide an existing hint. Native controls still own
+  hint rendering; App only supplies global layer priority.
 - **Report with `App.postAndWake(fn)`**, never `a.wake.Queue` + `wakeEventLoop` by
   hand (tree nodes stuck on "Loading..."). `ARCHITECTURE.md` § Async result delivery:
   postAndWake. The elapsed-timer tick is the one legit bare `wakeEventLoop()`.

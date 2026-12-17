@@ -1006,6 +1006,63 @@ func TestCycleFocusThenReverseReturnsToStart(t *testing.T) {
 	}
 }
 
+type activationCountPanel struct {
+	*QueryPanel
+	activations []bool
+}
+
+func (p *activationCountPanel) SetActive(active bool) {
+	p.activations = append(p.activations, active)
+	p.QueryPanel.SetActive(active)
+}
+
+func TestWorkspaceFocusActivatesSelectedChildOnce(t *testing.T) {
+	a, _ := newStatusTestApp(t, 100, 30)
+	first := &activationCountPanel{QueryPanel: NewQueryPanel(a, "First")}
+	second := &activationCountPanel{QueryPanel: NewQueryPanel(a, "Second")}
+	a.panels.AddPanel(first)
+	a.panels.AddPanel(second)
+	a.panels.SetActiveIndex(1)
+
+	if first.active || second.active {
+		t.Fatal("adding and selecting panels stole startup focus from Explorer")
+	}
+	for _, focused := range []bool{true, false, true} {
+		first.activations, second.activations = nil, nil
+		if focused {
+			a.focusPanels()
+		} else {
+			a.focusExplorer()
+		}
+		if !slices.Equal(first.activations, []bool{focused}) || len(second.activations) != 0 {
+			t.Fatalf("focused=%v: selected child notifications=%v, inactive child notifications=%v",
+				focused, first.activations, second.activations)
+		}
+		if first.active != focused || second.active {
+			t.Fatal("workspace focus did not reach only the selected real query panel")
+		}
+	}
+
+	a.focusExplorer()
+	first.activations, second.activations = nil, nil
+	a.nextPanel()
+	if first.active || second.active || a.panels.ActivePanel() != second {
+		t.Fatal("switching while Explorer has focus activated a query panel")
+	}
+	if !slices.Equal(first.activations, []bool{false}) || !slices.Equal(second.activations, []bool{false}) {
+		t.Fatalf("document switching duplicated activation: old=%v new=%v", first.activations, second.activations)
+	}
+	a.focusPanels()
+	a.panels.RemovePanel(2)
+	if !first.active || a.panels.ActivePanel() != first {
+		t.Fatal("closing the selected panel did not restore its focused neighbor")
+	}
+	a.focusExplorer()
+	if first.active {
+		t.Fatal("the restored panel retained focus after returning to Explorer")
+	}
+}
+
 // Switching panels while Explorer has focus must not focus the selected child.
 func TestNextPrevPanelSyncActiveFocusFromExplorer(t *testing.T) {
 	a := newTestApp()

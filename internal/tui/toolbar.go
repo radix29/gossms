@@ -5,7 +5,7 @@ import (
 )
 
 // buildToolbar assembles the icon-only toolbar embedded in the menu bar
-// row, right-aligned (see App.layoutAll/App.draw). Built once; availability
+// row. MenuBar owns its layout, drawing and input. Built once; availability
 // and toggle state are read live.
 //
 // On a terminal too narrow for every button beside the menu labels, the

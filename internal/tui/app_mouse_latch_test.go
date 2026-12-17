@@ -16,6 +16,7 @@ func newLatchTestApp() *App {
 	a.setScreen(tuikittest.NewScreen(100, 30))
 	a.menuBar = controls.NewMenuBar()
 	a.toolbar = controls.NewToolbar()
+	a.menuBar.SetToolbar(a.toolbar)
 	a.contextMenu = &controls.ContextMenu{}
 	installDialog(a, dialogs.NewAlertDialog())
 	a.modals.Register(a.alertDialog())
@@ -64,6 +65,209 @@ func TestToolbarClickWorksAfterDialogOpeningClick(t *testing.T) {
 	if fired != 2 {
 		t.Errorf("click after a dialog-opening one fired the action %d times, want 2 "+
 			"(Toolbar.mouseDragging left latched by the swallowed release)", fired)
+	}
+}
+
+func TestMenuRowRoutesHeldInputToNativeToolbar(t *testing.T) {
+	a, _ := newStatusTestApp(t, 100, 30)
+	const tip = "HELD TOOLBAR"
+	calls := 0
+	a.toolbar.SetButtons([]controls.ToolbarButton{{
+		Icon: "X", Tooltip: tip, Action: func() { calls++ },
+	}})
+	mouse := func(x, y int, buttons tcell.ButtonMask) {
+		a.handleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
+		a.modals.Sync()
+	}
+	hasHint := func() bool {
+		s := tuikittest.NewScreen(100, 30)
+		a.menuBar.DrawOverlay(s)
+		_, _, found := s.Find(tip)
+		return found
+	}
+	mouse(98, 0, tcell.Button1)
+	if calls != 1 || !hasHint() {
+		t.Fatal("toolbar press did not activate and show its real native hint")
+	}
+	mouse(80, 10, tcell.Button1)
+	if hasHint() {
+		t.Fatal("held pointer leaving the menu row did not reach the native toolbar")
+	}
+	mouse(98, 0, tcell.WheelDown)
+	mouse(2, 0, tcell.Button1)
+	if calls != 1 || a.menuBar.OverlayActive() {
+		t.Fatal("held toolbar input repeated its action or transferred into a menu")
+	}
+	mouse(80, 10, tcell.ButtonNone)
+	a.testClickAt(98, 0)
+	if calls != 2 {
+		t.Fatal("the first fresh toolbar click after the held gesture was lost")
+	}
+}
+
+func TestKeyboardMenuDoesNotTakeHeldWheelFromExplorer(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+	}{
+		{"wheel only", tcell.WheelDown},
+		{"wheel with held button", tcell.Button1 | tcell.WheelDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 100, 12)
+			const first = "EXTERNAL HELD FIRST"
+			items := make([]controls.MenuItem, 24)
+			for i := range items {
+				items[i] = controls.MenuItem{Label: "Filler", Action: func() {}}
+			}
+			items[0].Label = first
+			a.menuBar.OnBeforeOpen = nil
+			a.menuBar.SetMenus([]controls.Menu{{Label: "Edit", Items: items}})
+			a.handleMouse(tcell.NewEventMouse(2, 5, tcell.Button1, 0))
+			if owner, held := a.gestureOwner.Owner(); !held || owner != ownerExplorer {
+				t.Fatal("setup: the original press was not captured by Explorer")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", 0))
+			a.draw()
+			x, y, found := s.Find(first)
+			if !a.menuBar.OverlayActive() || !found {
+				t.Fatal("setup: keyboard did not open a populated, scrollable menu")
+			}
+			a.handleMouse(tcell.NewEventMouse(x+1, y+1, tc.buttons, 0))
+			a.draw()
+			if _, _, found := s.Find(first); !found {
+				t.Fatal("wheel from the old held gesture scrolled the new keyboard menu")
+			}
+			a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.ButtonNone, 0))
+			a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.WheelDown, 0))
+			a.draw()
+			if _, _, found := s.Find(first); found {
+				t.Fatal("first independent wheel after release did not scroll the menu")
+			}
+		})
+	}
+}
+
+func TestKeyboardMenuDoesNotTakeOutsideRightHeldWheel(t *testing.T) {
+	a, s := newStatusTestApp(t, 100, 12)
+	const first = "RIGHT EXTERNAL FIRST"
+	calls := 0
+	items := make([]controls.MenuItem, 24)
+	for i := range items {
+		items[i] = controls.MenuItem{Label: "Filler", Action: func() { calls++ }}
+	}
+	items[0].Label = first
+	a.menuBar.OnBeforeOpen = nil
+	a.menuBar.SetMenus([]controls.Menu{{Label: "Edit", Items: items}})
+	a.handleMouse(tcell.NewEventMouse(2, 5, tcell.Button2, 0))
+	if a.contextMenu.OverlayActive() || a.menuBar.OverlayActive() {
+		t.Fatal("setup: outside right press unexpectedly opened a menu")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", 0))
+	a.draw()
+	x, y, found := s.Find(first)
+	if !a.menuBar.OverlayActive() || !found {
+		t.Fatal("setup: F10 did not open a populated, scrollable menu")
+	}
+	a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.WheelDown, 0))
+	a.draw()
+	if _, _, found := s.Find(first); !found || !a.menuBar.OverlayActive() || calls != 0 {
+		t.Fatal("wheel from the old outside right press changed the keyboard menu")
+	}
+	a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.ButtonNone, 0))
+	a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.WheelDown, 0))
+	a.draw()
+	if _, _, found := s.Find(first); found {
+		t.Fatal("first independent wheel after release did not scroll")
+	}
+	a.handleMouse(tcell.NewEventMouse(x+1, y+1, tcell.WheelUp, 0))
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if calls != 1 || a.menuBar.OverlayActive() {
+		t.Fatal("first fresh action after right release did not work")
+	}
+}
+
+func TestClosedMenuRowKeepsPanelOverlayPriority(t *testing.T) {
+	a, s := newStatusTestApp(t, 100, 30)
+	a.menuBar.OnBeforeOpen = nil
+	a.menuBar.SetMenus([]controls.Menu{{Label: "File", Items: []controls.MenuItem{{Label: "Action"}}}})
+	a.detailBrowser.showRows([]string{"Value"}, [][]string{{"Original popup value"}}, nil)
+	a.focusPanels()
+	a.layoutAll()
+	a.draw()
+	a.detailBrowser.grid.ShowValue()
+	a.draw()
+	x, y, found := s.Find("File")
+	if !found || y != 0 || !a.panels.OverlayActive() {
+		t.Fatal("setup: real grid viewer or menu-row target is missing")
+	}
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	if a.menuBar.OverlayActive() {
+		t.Fatal("closed menu row stole the click from the active native panel overlay")
+	}
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+}
+
+func TestDeferredContextMenuUsesRouterPressVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buttons tcell.ButtonMask
+	}{
+		{"held button", tcell.Button1},
+		{"held wheel", tcell.WheelDown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 100, 14)
+			oldCalls, newCalls := 0, 0
+			items := make([]controls.MenuItem, 24)
+			for i := range items {
+				items[i] = controls.MenuItem{Label: "Deferred filler", Action: func() { newCalls++ }}
+			}
+			items[0].Label = "DEFERRED FIRST"
+			a.contextMenu.Show(10, 2, []controls.MenuItem{{
+				Label: "QUEUE REPLACEMENT", Action: func() {
+					oldCalls++
+					a.wake.Queue(func() { a.contextMenu.Show(50, 2, items) })
+				},
+			}})
+			a.draw()
+			x, y, found := s.Find("QUEUE REPLACEMENT")
+			if !found {
+				t.Fatal("setup: original menu action is not drawn")
+			}
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			if oldCalls != 1 || a.contextMenu.OverlayActive() || !a.buttonPress.Held() {
+				t.Fatal("setup: original action did not close with a held router press")
+			}
+			drainUntil(t, a, a.contextMenu.OverlayActive, "deferred replacement menu")
+			a.draw()
+			x, y, found = s.Find("DEFERRED FIRST")
+			if !found {
+				t.Fatal("setup: queued callback did not draw the replacement source")
+			}
+			a.handleMouse(tcell.NewEventMouse(x, y, tc.buttons, 0))
+			a.draw()
+			if _, _, found := s.Find("DEFERRED FIRST"); !found || !a.contextMenu.OverlayActive() || newCalls != 0 {
+				t.Fatal("held router input activated or scrolled the deferred replacement")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			if newCalls != 0 || !a.contextMenu.OverlayActive() {
+				t.Fatal("held router input selected a deferred replacement action")
+			}
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			if tc.buttons == tcell.WheelDown {
+				a.handleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, 0))
+				a.draw()
+				if _, _, found := s.Find("DEFERRED FIRST"); found {
+					t.Fatal("first independent wheel after release did not scroll")
+				}
+				a.handleMouse(tcell.NewEventMouse(x, y, tcell.WheelUp, 0))
+			}
+			a.testClickAt(x, y)
+			if newCalls != 1 || oldCalls != 1 || a.contextMenu.OverlayActive() {
+				t.Fatal("first fresh deferred replacement click did not work")
+			}
+		})
 	}
 }
 

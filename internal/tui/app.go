@@ -364,6 +364,7 @@ func (a *App) buildUI() {
 
 	a.toolbar = controls.NewToolbar()
 	a.toolbar.SetButtons(a.buildToolbar())
+	a.menuBar.SetToolbar(a.toolbar)
 
 	a.contextMenu = new(controls.ContextMenu{})
 
@@ -430,8 +431,6 @@ func (a *App) layoutAll() {
 	a.statusMenuRect = core.Rect{Y: h - 1, W: w, H: 1}
 
 	a.menuBar.SetBounds(0, 0, w)
-	labelsEnd := a.menuBar.LabelsEnd() + 1 // one blank column after Help
-	a.toolbar.SetBounds(labelsEnd, 0, w-labelsEnd)
 	a.explorerSplit.SetBounds(0, menuH, w, contentH)
 
 	// A hidden explorer is a collapsed first pane: an empty FirstRect, and
@@ -486,7 +485,6 @@ func (a *App) draw() {
 	}
 
 	a.menuBar.Draw(s)
-	a.toolbar.Draw(s)
 	if !a.explorerHidden() {
 		a.explorer.Draw(s)
 	}
@@ -514,9 +512,11 @@ func (a *App) draw() {
 
 	// Overlays last, so the panels and status bar don't paint over the rows the
 	// menu dropdown and context menu extend into.
-	a.menuBar.DrawOverlay(s)
-	a.toolbar.DrawOverlay(s)
-	if !a.explorerHidden() {
+	overlays := a.overlaySnapshot()
+	if overlays.menuBar || overlays == (overlayStack{}) {
+		a.menuBar.DrawOverlay(s)
+	}
+	if !a.explorerHidden() && overlays == (overlayStack{}) {
 		a.explorer.DrawOverlay(s)
 	}
 	a.drawDragGhost(s, w)
