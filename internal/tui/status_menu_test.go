@@ -820,7 +820,8 @@ func TestStatusPackedFooterKeepsQuitTenth(t *testing.T) {
 	a.focusExplorer()
 	a.draw()
 	row := s.Row(a.statusMenuRect.Y)
-	if a.statusMenu.Uniformed() || len(a.statusMenu.Hidden) != 0 || !strings.Contains(row, "10Quit") {
+	if a.statusMenu.Uniformed() || len(a.statusMenu.Hidden) != 0 ||
+		!strings.Contains(row, "4Discon ") || !strings.Contains(row, "10Quit") {
 		t.Fatalf("60-column Explorer footer should pack everything, Quit still 10: %q", row)
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "7", tcell.ModAlt))
@@ -849,7 +850,8 @@ func TestStatusLabelsHaveNoSpacesAndShrinkToFourColumns(t *testing.T) {
 				}
 			}
 			// Close keeps its five letters: "Clos" reads as a typo.
-			if w := core.DisplayWidth(action.labelWithin(4)); w > 4 && action.Label != "Close" {
+			labels := append([]string{action.Label}, action.shorts...)
+			if w := core.DisplayWidth(labels[len(labels)-1]); w > 4 && action.Label != "Close" {
 				t.Errorf("%s: %q shrinks only to %d columns", context, action.Label, w)
 			}
 		}
