@@ -28,10 +28,17 @@ func TestBlockingResultBuildsOnlyChainsAndBoundsCycles(t *testing.T) {
 			session(66, 0), session(87, 66), session(96, 66), session(97, 87),
 			session(98, 87), session(99, 96), session(100, 96)},
 			[]string{"66", "├─ 87", "│  ├─ 97", "│  └─ 98", "└─ 96", "   ├─ 99", "   └─ 100"}, 0},
+		{"independent nested trees", []*gosmo.ActiveSession{
+			session(20, 0), session(21, 20), session(22, 21), session(23, 20),
+			session(50, 0), session(51, 50), session(52, 51)},
+			[]string{"20", "├─ 21", "│  └─ 22", "└─ 23", "50", "└─ 51", "   └─ 52"}, 0},
 		{"missing head", []*gosmo.ActiveSession{session(30, 20)}, []string{"30"}, 0},
 		{"negative blocker", []*gosmo.ActiveSession{session(30, -2)}, []string{"30"}, 0},
 		{"cycle with lower-id child", []*gosmo.ActiveSession{session(40, 30), session(30, 40), session(10, 40)},
 			[]string{"30", "└─ 40", "   └─ 10"}, 2},
+		{"cycle with nested and sibling waits", []*gosmo.ActiveSession{
+			session(40, 30), session(30, 40), session(10, 40), session(50, 30)},
+			[]string{"30", "├─ 40", "│  └─ 10", "└─ 50"}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			set := BlockingResult(&fabricdata.BlockingSnapshot{Sessions: tc.sessions}).Sets[0]

@@ -12,12 +12,11 @@ import (
 )
 
 type treeRow struct {
-	node         *showplan.Node
-	depth        int
-	lastSib      bool
-	continuation []bool
-	widthKey     treeWidthKey
-	textWidth    int
+	node      *showplan.Node
+	depth     int
+	prefix    string
+	widthKey  treeWidthKey
+	textWidth int
 }
 
 type treeWidthKey struct {
@@ -83,21 +82,22 @@ func (v *PlanView) rebuildTreeRows() {
 	if st == nil || st.Root == nil {
 		return
 	}
-	var walk func(*showplan.Node, int, bool, []bool)
-	walk = func(n *showplan.Node, depth int, last bool, cont []bool) {
-		v.treeSt.rows = append(v.treeSt.rows, treeRow{node: n, depth: depth, lastSib: last, continuation: cont})
+	var depths []int
+	var walk func(*showplan.Node, int)
+	walk = func(n *showplan.Node, depth int) {
+		v.treeSt.rows = append(v.treeSt.rows, treeRow{node: n, depth: depth})
+		depths = append(depths, depth)
 		if v.treeSt.collapsed[n.ID] {
 			return
 		}
-		var childCont []bool
-		if depth > 0 {
-			childCont = append(append([]bool(nil), cont...), !last)
-		}
-		for i, child := range n.Children {
-			walk(child, depth+1, i == len(n.Children)-1, childCont)
+		for _, child := range n.Children {
+			walk(child, depth+1)
 		}
 	}
-	walk(st.Root, 0, true, nil)
+	walk(st.Root, 0)
+	for row, prefix := range treePrefixLayout.Prefixes(depths) {
+		v.treeSt.rows[row].prefix = prefix
+	}
 	v.treeView()
 }
 
@@ -215,8 +215,7 @@ func (v *PlanView) treeRowTitle(tr treeRow) string {
 
 func (v *PlanView) treeRowText(tr treeRow) string {
 	var sb strings.Builder
-	core.AppendTreePrefix(&sb, core.TreePrefixRow{Depth: tr.depth, LastSibling: tr.lastSib,
-		Continuation: tr.continuation}, treePrefixLayout)
+	sb.WriteString(tr.prefix)
 	if len(tr.node.Children) > 0 {
 		if v.treeSt.collapsed[tr.node.ID] {
 			sb.WriteString("[+] ")

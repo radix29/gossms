@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/radix29/gosmo"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
@@ -67,13 +66,12 @@ func BlockingResult(snapshot *fabricdata.BlockingSnapshot) *query.Result {
 	cycles := blockingRequestCycles(keys)
 	visited := make(map[blockingRequestKey]bool)
 	type entry struct {
-		key          blockingRequestKey
-		depth        int
-		last         bool
-		continuation []bool
+		key   blockingRequestKey
+		depth int
 	}
+	var depths []int
 	walk := func(root blockingRequestKey) {
-		stack := []entry{{key: root, last: true}}
+		stack := []entry{{key: root}}
 		for len(stack) > 0 {
 			e := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
@@ -90,31 +88,17 @@ func BlockingResult(snapshot *fabricdata.BlockingSnapshot) *query.Result {
 			if cycles[e.key] {
 				loop = "yes"
 			}
-			var tree strings.Builder
-			core.AppendTreePrefix(&tree, core.TreePrefixRow{
-				Depth: e.depth, LastSibling: e.last, Continuation: e.continuation,
-			}, core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3})
-			tree.WriteString(strconv.Itoa(s.SessionID))
+			depths = append(depths, e.depth)
 			set.Rows = append(set.Rows, []string{
-				tree.String(),
+				strconv.Itoa(s.SessionID),
 				s.WaitType, s.HostName, text, s.WaitResource, s.Command,
 				strconv.FormatInt(s.WaitTimeMS, 10), strconv.Itoa(s.BlockingSessionID),
 				s.Status, strconv.Itoa(s.OpenTransactionCount), loop,
 			})
-			var next []blockingRequestKey
-			for _, child := range children[e.key] {
-				if !visited[child] {
-					next = append(next, child)
-				}
-			}
-			continuation := e.continuation
-			if e.depth > 0 {
-				continuation = append(slices.Clone(continuation), !e.last)
-			}
+			next := children[e.key]
 			for i := len(next) - 1; i >= 0; i-- {
 				stack = append(stack, entry{
-					key: next[i], depth: e.depth + 1, last: i == len(next)-1,
-					continuation: continuation,
+					key: next[i], depth: e.depth + 1,
 				})
 			}
 		}
@@ -142,6 +126,9 @@ func BlockingResult(snapshot *fabricdata.BlockingSnapshot) *query.Result {
 			}
 		}
 		walk(root)
+	}
+	for row, prefix := range (core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}).Prefixes(depths) {
+		set.Rows[row][0] = prefix + set.Rows[row][0]
 	}
 	return &query.Result{Sets: []query.ResultSet{set}}
 }
