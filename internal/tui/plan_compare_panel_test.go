@@ -105,13 +105,13 @@ func TestComparePanelTabLeavesOnTheSecondPress(t *testing.T) {
 	if !tab() {
 		t.Fatal("the first Tab was declined, want it to move to the operator grid")
 	}
-	if !p.focusOps {
+	if !p.focusGroup.Selected() {
 		t.Fatal("focus did not move to the operator grid")
 	}
 	if tab() {
 		t.Error("the second Tab was consumed — the panel is a keyboard trap")
 	}
-	if p.focusOps {
+	if p.focusGroup.Selected() {
 		t.Error("leaving did not reset focus to the property grid")
 	}
 }

@@ -685,7 +685,7 @@ func TestStatusMorePropertiesRejectsAnAsynchronouslyReplacedInnerTarget(t *testi
 			child.embedded, child.currentNode = true, indexes
 			d.currentNode = table
 			d.objectPane = &objectDetailPane{
-				owner: d, child: child, childFocused: true,
+				owner: d, child: child,
 				summary: propsheet.NewForm(),
 				split:   layout.NewStackSplitter(""),
 				tabs:    controls.NewTabGroupWithPages([]controls.TabPage{{Label: "Indexes", Content: child}}, nil),
@@ -695,7 +695,7 @@ func TestStatusMorePropertiesRejectsAnAsynchronouslyReplacedInnerTarget(t *testi
 			// Lay the pane out: focus() refuses a child zone with no drawn rows.
 			d.objectPane.layout(d.bodyRect())
 			a.focusPanels()
-			if !d.objectPane.childFocused {
+			if d.objectPane.focusGroup.Selected() != objectChild {
 				t.Fatal("fixture did not focus the child grid")
 			}
 			calls := []NodeType{}

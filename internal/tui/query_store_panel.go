@@ -154,7 +154,7 @@ type QueryStorePanel struct {
 	actRect   core.Rect
 	chartRect core.Rect
 
-	focus qsFocus
+	focusGroup core.FocusGroup[qsFocus]
 
 	// busy latches the whole toolbar while a report read or a plan write is in
 	// flight. Released by the callback the goroutine posts, which is why every launch
@@ -305,6 +305,9 @@ func (p *QueryStorePanel) Title() string { return "Query Store — " + p.dbName 
 
 // SetActive marks this panel focused (Activatable interface).
 func (p *QueryStorePanel) SetActive(v bool) {
+	if !v {
+		p.CancelMouseDrag()
+	}
 	p.active = v
 	p.applyFocus()
 	p.chartSplit.Focus(v)
@@ -313,8 +316,19 @@ func (p *QueryStorePanel) SetActive(v bool) {
 
 // applyFocus keeps both grids' focus flags in step so only one draws a cursor.
 func (p *QueryStorePanel) applyFocus() {
-	p.grid.Focus(p.active && p.focus == qsFocusReport)
-	p.plansGrid.Focus(p.active && p.focus == qsFocusPlans)
+	p.focusGroup.SetStops(
+		core.FocusStop[qsFocus]{ID: qsFocusReport, Control: p.grid},
+		core.FocusStop[qsFocus]{ID: qsFocusPlans, Control: p.plansGrid},
+	)
+	p.focusGroup.Focus(p.active)
+}
+
+func (p *QueryStorePanel) CancelMouseDrag() {
+	p.dragZone.Cancel()
+	p.grid.CancelMouseDrag()
+	p.plansGrid.CancelMouseDrag()
+	p.chartSplit.CancelMouseDrag()
+	p.planSplit.CancelMouseDrag()
 }
 
 // Close cancels any in-flight read. Called from App.closePanelAt; the connection
@@ -328,7 +342,11 @@ func (p *QueryStorePanel) Close() {
 // SetBounds positions the panel: the two toolbar rows, then the chart and the two
 // grids either side of the splitters.
 func (p *QueryStorePanel) SetBounds(x, y, w, h int) {
-	p.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	r := core.Rect{X: x, Y: y, W: w, H: h}
+	if r != p.rect {
+		p.CancelMouseDrag()
+	}
+	p.rect = r
 	p.selRect, p.actRect = core.Rect{}, core.Rect{}
 	if h >= 1 {
 		p.selRect = core.Rect{X: x, Y: y, W: w, H: 1}
@@ -357,4 +375,5 @@ func (p *QueryStorePanel) layoutChildren() {
 	g, pl := p.planSplit.FirstRect(), p.planSplit.SecondRect()
 	p.grid.SetBounds(g.X, g.Y, g.W, g.H)
 	p.plansGrid.SetBounds(pl.X, pl.Y, pl.W, pl.H)
+	p.applyFocus()
 }

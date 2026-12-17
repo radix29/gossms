@@ -24,7 +24,11 @@ const agGridChrome = 3
 // grid is sized to its contents when possible (few, fixed rows); the databases
 // get the rest.
 func (d *AGDashboard) SetBounds(x, y, w, h int) {
-	d.rect = core.Rect{X: x, Y: y, W: w, H: h}
+	r := core.Rect{X: x, Y: y, W: w, H: h}
+	if r != d.rect {
+		d.CancelMouseDrag()
+	}
+	d.rect = r
 
 	body := h - agDashHeaderRows - 1 // less the hint row
 	if body < 4 {
@@ -50,7 +54,7 @@ func (d *AGDashboard) SetBounds(x, y, w, h int) {
 
 	d.topGrid.SetBounds(d.topRect.X, d.topRect.Y, d.topRect.W, d.topRect.H)
 	d.bottomGrid.SetBounds(d.bottomRect.X, d.bottomRect.Y, d.bottomRect.W, d.bottomRect.H)
-	d.focusTabEntry(d.focusBottom)
+	d.applyFocus()
 }
 
 func (d *AGDashboard) Draw(s tcell.Screen) {
@@ -68,12 +72,10 @@ func (d *AGDashboard) DrawContent(s tcell.Screen) {
 	}
 	if d.topRect.H > 0 {
 		d.drawSectionBar(s, d.topRect.Y-1, topTitle)
-		d.topGrid.Focus(d.active && !d.focusBottom)
 		d.topGrid.Draw(s)
 	}
 	if d.bottomRect.H > 0 {
 		d.drawSectionBar(s, d.bottomRect.Y-1, bottomTitle)
-		d.bottomGrid.Focus(d.active && d.focusBottom)
 		d.bottomGrid.Draw(s)
 	}
 	d.drawHint(s)

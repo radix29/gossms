@@ -15,6 +15,7 @@ import (
 // bindings (Tab out, Escape, the menu keys) only on a false, so the panel is
 // otherwise a keyboard trap.
 func (p *QueryStorePanel) HandleKey(ev *tcell.EventKey) bool {
+	p.applyFocus()
 	// A grid's value popup is drawn over everything the panel has, so it gets first
 	// refusal (as QueryPanel.HandleKey).
 	if g := p.overlayGrid(); g != nil {
@@ -29,7 +30,7 @@ func (p *QueryStorePanel) HandleKey(ev *tcell.EventKey) bool {
 	// Query Wait Statistics' two levels: Enter on a category row opens its queries,
 	// Escape or Backspace goes back. Only what the drill acts on is consumed, so
 	// Escape on the category list still reaches App.
-	if p.focus == qsFocusReport {
+	if p.focusGroup.Selected() == qsFocusReport {
 		switch ev.Key() {
 		case tcell.KeyEnter:
 			if p.drillIn() {
@@ -41,38 +42,22 @@ func (p *QueryStorePanel) HandleKey(ev *tcell.EventKey) bool {
 			}
 		}
 	}
-	// Tab walks the report grid -> the plan grid -> out of the panel. The last step
-	// must return false: App moves focus to Object Explorer only when the panel
-	// declines, so a panel that always consumes Tab can be left only with the mouse.
-	// Returning false also resets focus to the report grid.
-	if ev.Key() == tcell.KeyTab {
-		if p.focus == qsFocusReport {
-			p.setFocus(qsFocusPlans)
-			return true
-		}
-		p.setFocus(qsFocusReport)
-		return false
-	}
 	// Ctrl+Up/Down resizes the panes. Offered before the focused grid so its own
 	// Ctrl+Arrow handling doesn't swallow it. The chart splitter goes first: it is
 	// the one a user reaches for, and both answer the same key.
 	if p.chartSplit.HandleKey(ev) || p.planSplit.HandleKey(ev) {
+		p.CancelMouseDrag()
 		p.layoutChildren()
 		return true
 	}
-	return p.focusedGrid().HandleKey(ev)
+	return p.focusGroup.HandleKey(ev)
 }
 
 // overlayGrid is whichever grid has a value popup open, nil when neither. Only
 // one can: a popup opens on the focused grid and closes when focus leaves.
 func (p *QueryStorePanel) overlayGrid() *controls.DataGrid {
-	switch {
-	case p.grid.OverlayActive():
-		return p.grid
-	case p.plansGrid.OverlayActive():
-		return p.plansGrid
-	}
-	return nil
+	g, _ := core.OpenOverlay(p.grid, p.plansGrid)
+	return g
 }
 
 // OverlayActive implements layout.OverlayPanel.
@@ -80,16 +65,14 @@ func (p *QueryStorePanel) OverlayActive() bool { return p.overlayGrid() != nil }
 
 // focusedGrid is the grid the keyboard is on.
 func (p *QueryStorePanel) focusedGrid() *controls.DataGrid {
-	if p.focus == qsFocusPlans {
-		return p.plansGrid
-	}
-	return p.grid
+	g, _ := p.focusGroup.Child().(*controls.DataGrid)
+	return g
 }
 
 // setFocus moves the keyboard between the two grids.
 func (p *QueryStorePanel) setFocus(f qsFocus) {
-	p.focus = f
 	p.applyFocus()
+	p.focusGroup.Select(f)
 }
 
 // HandleMouse routes a mouse event to whichever sub-region owns it. The gesture
@@ -97,31 +80,41 @@ func (p *QueryStorePanel) setFocus(f qsFocus) {
 // the gesture until its release (dragZone), and a release is forwarded to every
 // latch-bearing child wherever the pointer ended up.
 func (p *QueryStorePanel) HandleMouse(ev *tcell.EventMouse) bool {
-	// A grid's value popup can be drawn over any part of the panel, so it gets every
-	// event, including the release ending a drag inside it, before any positional
-	// routing below.
-	if g := p.overlayGrid(); g != nil {
-		return g.HandleMouse(ev)
-	}
+	overlay := p.overlayGrid()
 	mx, my := ev.Position()
 
 	// Release: forwarded to both splitters and both grids wherever the pointer is, so
 	// a drag that ended outside the panel still clears their latches. Otherwise a
 	// grid treats the next click as a continuation of the last drag's anchor.
 	if ev.Buttons() == tcell.ButtonNone {
+		p.dragZone.Release()
+		base := ev
+		if overlay != nil {
+			base = core.ReleaseNowhere(ev)
+		}
 		handled := false
-		if p.chartSplit.HandleMouse(ev) || p.planSplit.HandleMouse(ev) {
+		chart := p.chartSplit.HandleMouse(base)
+		plan := p.planSplit.HandleMouse(base)
+		if chart || plan {
 			p.layoutChildren()
 			handled = true
 		}
-		if p.grid.HandleMouse(ev) {
-			handled = true
+		for _, grid := range []*controls.DataGrid{p.grid, p.plansGrid} {
+			childEv := base
+			if grid == overlay {
+				childEv = ev
+			}
+			if grid.HandleMouse(childEv) {
+				handled = true
+			}
 		}
-		if p.plansGrid.HandleMouse(ev) {
-			handled = true
-		}
-		p.dragZone.Release()
 		return handled
+	}
+	if p.dragZone.Cancelled() {
+		return true
+	}
+	if overlay != nil {
+		return overlay.HandleMouse(ev)
 	}
 	// Everything from the press that armed dragZone to its release belongs to the
 	// sub-region that claimed it, wherever the pointer drifted, hence this outranks
@@ -132,30 +125,30 @@ func (p *QueryStorePanel) HandleMouse(ev *tcell.EventMouse) bool {
 	if mx < p.rect.X || mx >= p.rect.X+p.rect.W {
 		return false
 	}
+	p.dragZone.Arm(ev, qsZoneChartSplit)
 	if p.chartSplit.HandleMouse(ev) {
 		p.layoutChildren()
-		p.dragZone.Arm(ev, qsZoneChartSplit)
 		return true
 	}
+	p.dragZone.Arm(ev, qsZonePlanSplit)
 	if p.planSplit.HandleMouse(ev) {
 		p.layoutChildren()
-		p.dragZone.Arm(ev, qsZonePlanSplit)
 		return true
 	}
+	p.dragZone.Arm(ev, qsZoneToolbar)
 	if ev.Buttons() == tcell.Button1 && p.handleToolbarPress(mx, my) {
-		p.dragZone.Arm(ev, qsZoneToolbar)
 		return true
 	}
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-		if p.plansGrid.HandleMouse(ev) {
-			p.dragZone.Arm(ev, qsZonePlans)
+		if p.plansGrid.Bounds().Contains(mx, my) {
+			p.dragZone.ArmButton(ev, qsZonePlans, ev.Buttons())
 			p.setFocus(qsFocusPlans)
-			return true
+			return p.plansGrid.HandleMouse(ev)
 		}
-		if p.grid.HandleMouse(ev) {
-			p.dragZone.Arm(ev, qsZoneGrid)
+		if p.grid.Bounds().Contains(mx, my) {
+			p.dragZone.ArmButton(ev, qsZoneGrid, ev.Buttons())
 			p.setFocus(qsFocusReport)
-			return true
+			return p.grid.HandleMouse(ev)
 		}
 		p.dragZone.Arm(ev, qsZoneUnclaimed)
 		return false

@@ -451,7 +451,7 @@ func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
 	browser.ShowNodeDetails(a, tablePaneNode(nodeData{conn: sc}))
 	drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Columns")
 	p := browser.objectPane
-	p.childFocused = true
+	p.focusGroup.Select(objectChild)
 	p.focus()
 	browser.SetBounds(0, 0, 80, 3)
 	childEnters := 0
@@ -463,13 +463,13 @@ func TestReviewHiddenChildRejectsRowCommands(t *testing.T) {
 	} {
 		browser.HandleKey(ev)
 	}
-	if childEnters != 0 || p.child.OverlayActive() || p.childFocused {
+	if childEnters != 0 || p.child.OverlayActive() || p.focusGroup.Selected() == objectChild {
 		t.Fatal("hidden child remains keyboard-actionable")
 	}
 	browser.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 	browser.SetBounds(0, 0, 80, 24)
 	tabThroughObjectSummary(t, browser)
-	if !p.childFocused {
+	if p.focusGroup.Selected() != objectChild {
 		t.Fatal("visible child did not rejoin the focus cycle")
 	}
 }
@@ -489,18 +489,18 @@ func TestReviewChildDataRowHeightBoundary(t *testing.T) {
 	for _, total := range []int{8, 7, 6, 5, 4, 3, 2, 8, 24} {
 		browser.SetBounds(0, 0, 80, total)
 		height := p.child.grid.Bounds().H
-		p.childFocused = true
+		p.focusGroup.Select(objectChild)
 		p.focus()
 		before := enters
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 		if got := enters - before; height > 3 {
 			visible = true
-			if got != 1 || !p.childFocused {
+			if got != 1 || p.focusGroup.Selected() != objectChild {
 				t.Fatalf("visible child H=%d did not accept Enter", height)
 			}
 		} else {
 			hidden = true
-			if got != 0 || p.childFocused {
+			if got != 0 || p.focusGroup.Selected() == objectChild {
 				t.Fatalf("invisible child H=%d accepted Enter or retained focus", height)
 			}
 		}
@@ -797,12 +797,12 @@ func TestReviewHeldRightButtonDoesNotRetargetChild(t *testing.T) {
 				mouse(summary.X+1, summary.Y, tcell.Button2|tc.chord)
 			}
 			mouse(child.X+2, child.Y+2, tcell.Button2)
-			if p.childFocused || p.child.OverlayActive() {
+			if p.focusGroup.Selected() == objectChild || p.child.OverlayActive() {
 				t.Fatal("held right-button motion retargeted the child")
 			}
 			mouse(child.X+2, child.Y+2, tcell.ButtonNone)
 			mouse(child.X+2, child.Y+2, tcell.Button2)
-			if !p.childFocused || !p.child.OverlayActive() {
+			if p.focusGroup.Selected() != objectChild || !p.child.OverlayActive() {
 				t.Fatal("fresh right-click stopped opening the child menu")
 			}
 			mouse(child.X+2, child.Y+2, tcell.ButtonNone)
@@ -853,13 +853,13 @@ func tabThroughObjectSummary(t *testing.T, browser *DetailBrowser) {
 	t.Helper()
 	p := browser.objectPane
 	browser.focusTabEntry(false)
-	if !p.summaryFocused {
+	if p.focusGroup.Selected() != objectSummary {
 		t.Fatal("Tab skipped the summary Form")
 	}
 	for range len(p.summary.Rows()) {
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 	}
-	if !p.childFocused {
+	if p.focusGroup.Selected() != objectChild {
 		t.Fatal("Tab did not leave the summary's last row for the child")
 	}
 }
@@ -1799,7 +1799,7 @@ func TestReviewObjectDetailsTinyFocusTargets(t *testing.T) {
 			if browser.grid.Bounds().H != 0 || p.tabs == nil || p.propsRect.H != wantSourceH {
 				t.Fatalf("unexpected layout/focus: selector=%+v definition=%+v", browser.grid.Bounds(), p.propsRect)
 			}
-			p.definitionFocused, p.childFocused = true, false
+			p.focusGroup.Select(objectDefinition)
 			p.focus()
 			a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
 			if h >= 3 {
@@ -2101,7 +2101,7 @@ func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
 	bottom := p.split.SecondRect()
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.Button1, 0))
 	if p.child.currentNode.data.Type != db.rowObjs[p.tabs.ActiveIndex()].Type ||
-		!p.childFocused || p.split.Ratio() != ratio {
+		p.focusGroup.Selected() != objectChild || p.split.Ratio() != ratio {
 		t.Fatal("tab-strip drag crossing into content changed its gesture owner")
 	}
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.ButtonNone, 0))
@@ -2116,7 +2116,7 @@ func TestTableDetailsMouseSelectionAndDragOwnership(t *testing.T) {
 	bottom = p.split.SecondRect()
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+1, tcell.Button1, 0))
 	db.HandleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+1, tcell.ButtonNone, 0))
-	if !p.childFocused || db.grid.Focused() || !p.child.grid.Focused() {
+	if p.focusGroup.Selected() != objectChild || db.grid.Focused() || !p.child.grid.Focused() {
 		t.Fatal("child grid mouse focus was not exclusive")
 	}
 }
@@ -3311,9 +3311,9 @@ func TestViewDetailsTabsUseFullWidthDefinition(t *testing.T) {
 		t.Fatal("hidden selector retained keyboard focus")
 	}
 	for _, key := range []tcell.Key{tcell.KeyTab, tcell.KeyBacktab} {
-		wasChild := pane.childFocused
+		wasChild := pane.child.grid.Focused()
 		browser.HandleKey(tcell.NewEventKey(key, "", 0))
-		if pane.childFocused == wasChild || pane.definitionFocused == pane.childFocused {
+		if pane.child.grid.Focused() == wasChild || pane.definition.Focused() == pane.child.grid.Focused() {
 			t.Fatal("Tab cycle included hidden selector")
 		}
 	}
@@ -3575,7 +3575,7 @@ func TestViewDefinitionUnchangedRefreshPreservesEditorState(t *testing.T) {
 				t.Fatal("fixture did not exercise editor normalization")
 			}
 			a.focusPanels()
-			browser.objectPane.definitionFocused = true
+			browser.objectPane.focusGroup.Select(objectDefinition)
 			browser.objectPane.focus()
 			gate := make(chan struct{})
 			released := false
@@ -3653,7 +3653,7 @@ func TestViewDetailsPanicClearsDefinition(t *testing.T) {
 					t.Fatal("initial definition did not load")
 				}
 				browser.SetActive(true)
-				pane.definitionFocused = true
+				pane.focusGroup.Select(objectDefinition)
 				pane.focus()
 				pane.definition.SelectAll()
 				fail = true
@@ -3832,9 +3832,12 @@ func TestObjectDetailsOverlayConsumesInputBeforeOtherGrid(t *testing.T) {
 			drainUntil(t, a, func() bool { return browser.run.Idle() && browser.objectPane.child.run.Idle() }, "Table details")
 			pane := browser.objectPane
 			browser.SetActive(true)
-			pane.childFocused = owner
-			pane.summaryFocused = !owner
 			pane.focus()
+			zone := objectSummary
+			if owner {
+				zone = objectChild
+			}
+			pane.focusGroup.Select(zone)
 			grid := pane.child.grid
 			grid.ShowValue()
 			if !grid.OverlayActive() {
@@ -3843,11 +3846,11 @@ func TestObjectDetailsOverlayConsumesInputBeforeOtherGrid(t *testing.T) {
 			browser.Draw(core.NewBuffer(100, 35))
 			selected := pane.tabs.ActiveIndex()
 			browser.HandleMouse(tcell.NewEventMouse(pane.propsRect.X, pane.propsRect.Y, tcell.WheelDown, 0))
-			if pane.childFocused != owner || pane.tabs.ActiveIndex() != selected {
+			if (pane.focusGroup.Selected() == objectChild) != owner || pane.tabs.ActiveIndex() != selected {
 				t.Fatal("child overlay mouse input reached the summary or another tab")
 			}
 			browser.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
-			if grid.OverlayActive() || pane.childFocused != owner {
+			if grid.OverlayActive() || (pane.focusGroup.Selected() == objectChild) != owner {
 				t.Fatal("Escape did not dismiss the overlay exclusively")
 			}
 		})
@@ -3887,7 +3890,7 @@ func TestViewDefinitionContextMenuAndHeldDragKeepEditorFocus(t *testing.T) {
 	a.handleMouse(tcell.NewEventMouse(b.X+5, b.Y, tcell.Button1, 0))
 	bottom := pane.split.SecondRect()
 	a.handleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.Button1, 0))
-	if !pane.definition.Focused() || pane.childFocused || pane.definition.Text() != body {
+	if !pane.definition.Focused() || pane.focusGroup.Selected() == objectChild || pane.definition.Text() != body {
 		t.Fatal("definition drag crossing into child changed focus or SQL")
 	}
 	a.handleMouse(tcell.NewEventMouse(bottom.X+2, bottom.Y+2, tcell.ButtonNone, 0))

@@ -48,12 +48,8 @@ func (d *ConnectDialog) HandleKey(ev *tcell.EventKey) bool {
 	// Tab and Backtab never reach an editor, which would indent with them:
 	// they are the only way out of it (propsheet.EditorRow's rule).
 	if _, ok := before.(*editor.Editor); ok {
-		switch ev.Key() {
-		case tcell.KeyTab:
-			d.moveFocus(+1)
-			return true
-		case tcell.KeyBacktab:
-			d.moveFocus(-1)
+		if dir := core.TabDirection(ev); dir != 0 {
+			d.moveFocus(dir)
 			return true
 		}
 	}

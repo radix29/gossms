@@ -71,8 +71,7 @@ type AGDashboard struct {
 	topRows    [][]string
 	bottomRows [][]string
 
-	// focusBottom picks the keyboard's grid; Tab leaves after the last grid.
-	focusBottom bool
+	focusGroup core.FocusGroup[bool]
 
 	// dragZone is the grid that claimed the current gesture's press: motion and
 	// the held button go to it until release, wherever the pointer drifts (the
@@ -185,7 +184,27 @@ func (d *AGDashboard) Title() string {
 	return "Dashboard: " + d.agName
 }
 
-func (d *AGDashboard) SetActive(v bool) { d.active = v }
+func (d *AGDashboard) SetActive(v bool) {
+	if !v {
+		d.CancelMouseDrag()
+	}
+	d.active = v
+	d.applyFocus()
+}
+
+func (d *AGDashboard) applyFocus() {
+	d.focusGroup.SetStops(
+		core.FocusStop[bool]{ID: false, Control: d.topGrid, Available: func() bool { return agGridHasDataSpace(d.topRect) }},
+		core.FocusStop[bool]{ID: true, Control: d.bottomGrid, Available: func() bool { return agGridHasDataSpace(d.bottomRect) }},
+	)
+	d.focusGroup.Focus(d.active)
+}
+
+func (d *AGDashboard) CancelMouseDrag() {
+	d.dragZone.Cancel()
+	d.topGrid.CancelMouseDrag()
+	d.bottomGrid.CancelMouseDrag()
+}
 
 // allGroups reports whether this is the all-groups view.
 func (d *AGDashboard) allGroups() bool { return d.agName == "" }
@@ -513,20 +532,13 @@ func agGridHasDataSpace(r core.Rect) bool {
 }
 
 func (d *AGDashboard) focusTabEntry(reverse bool) {
-	d.focusBottom = reverse && agGridHasDataSpace(d.bottomRect)
+	d.applyFocus()
+	d.focusGroup.FocusEntry(reverse)
 }
 
 func (d *AGDashboard) grid() *controls.DataGrid {
-	if d.focusBottom {
-		if !agGridHasDataSpace(d.bottomRect) {
-			return nil
-		}
-		return d.bottomGrid
-	}
-	if !agGridHasDataSpace(d.topRect) {
-		return nil
-	}
-	return d.topGrid
+	grid, _ := d.focusGroup.Child().(*controls.DataGrid)
+	return grid
 }
 
 // overlayGrid returns the grid whose cell menu or value popup is open, or nil.
@@ -552,6 +564,8 @@ func (d *AGDashboard) overlayRouted(handled bool) bool {
 // HandleKey handles panel keys and passes the rest to the focused grid,
 // returning its answer so app accelerators aren't swallowed.
 func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
+	d.applyFocus()
+	d.focusGroup.Wrap = d.app.explorerHidden()
 	// An open cell menu takes Enter for its item, not a drill-down.
 	if g := d.overlayGrid(); g != nil {
 		return d.overlayRouted(g.HandleKey(ev))
@@ -562,22 +576,12 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 		return true
 	case tcell.KeyEnter:
 		// Only from the group grid; Enter on the replica grid opens nothing.
-		if !d.focusBottom {
+		if !d.focusGroup.Selected() {
 			if name := d.selectedGroup(); name != "" {
 				d.app.showAGDashboardFor(d.conn, name)
 				return true
 			}
 		}
-	case tcell.KeyTab, tcell.KeyBacktab:
-		if ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0 {
-			if d.focusBottom || d.app.explorerHidden() {
-				d.focusTabEntry(!d.focusBottom)
-				return true
-			}
-			return false
-		}
-		d.focusTabEntry(!d.focusBottom)
-		return d.focusBottom
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0 {
 			return false
@@ -593,10 +597,7 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 			return d.setRate(int(d.rateIdx.Load()) + 1)
 		}
 	}
-	if g := d.grid(); g != nil {
-		return g.HandleKey(ev)
-	}
-	return false
+	return d.focusGroup.HandleKey(ev)
 }
 
 // forceRefresh requests an immediate reading, non-blocking.
@@ -614,10 +615,19 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		// The release ends the gesture wherever the pointer is, so both grids
 		// see it (ARCHITECTURE.md § The mouseDragging idiom, invariant 5).
-		d.topGrid.HandleMouse(ev)
-		d.bottomGrid.HandleMouse(ev)
+		overlay := d.overlayGrid()
+		for _, grid := range []*controls.DataGrid{d.topGrid, d.bottomGrid} {
+			childEv := ev
+			if overlay != nil && grid != overlay {
+				childEv = core.ReleaseNowhere(ev)
+			}
+			grid.HandleMouse(childEv)
+		}
 		d.dragZone.Release()
 		return d.overlayRouted(false)
+	}
+	if d.dragZone.Cancelled() {
+		return true
 	}
 	if g := d.overlayGrid(); g != nil {
 		return d.overlayRouted(g.HandleMouse(ev))
@@ -636,7 +646,8 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 	x, y := ev.Position()
 	switch {
 	case d.topRect.Contains(x, y):
-		d.focusBottom = false
+		d.applyFocus()
+		d.focusGroup.Select(false)
 		d.dragZone.Arm(ev, agZoneTop)
 		return d.topGrid.HandleMouse(ev)
 	case d.bottomRect.Contains(x, y):

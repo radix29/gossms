@@ -87,12 +87,12 @@ func TestUsedByHostsSharePaneAndNavigation(t *testing.T) {
 				!slices.EqualFunc(pane.child.base.rows, want, slices.Equal) {
 				t.Fatalf("shared Used by details = %v %v", pane.child.base.cols, pane.child.base.rows)
 			}
-			steps := len(pane.tabStops())
+			steps := 3
 			if pane.summary != nil {
 				steps += len(pane.summary.Rows())
 			}
 			for range steps {
-				if pane.childFocused {
+				if pane.focusGroup.Selected() == objectChild {
 					break
 				}
 				browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
@@ -175,8 +175,8 @@ func TestUsedByRefreshOpensNewReferenceFromLoadedEmptyFolder(t *testing.T) {
 	if pane.usedByHidden || len(pane.child.base.rows) != 1 || pane.child.base.rows[0][0] != "sales.report" {
 		t.Fatal("Details F5 did not reveal the new reference")
 	}
-	for range len(pane.tabStops()) {
-		if pane.childFocused {
+	for range 3 {
+		if pane.focusGroup.Selected() == objectChild {
 			break
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))

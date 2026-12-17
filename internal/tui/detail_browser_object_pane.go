@@ -225,27 +225,25 @@ func (p *objectDetailPane) seedTableColumns(sc *dbconn.ServerConn, folders []nod
 }
 
 type objectDetailPane struct {
-	app               *App
-	owner, child      *DetailBrowser
-	node              *explorerNode
-	key               nodeKey
-	folders           map[nodeKey]*explorerNode
-	tabFolders        []nodeData
-	split             *layout.Splitter
-	preferredRatio    float64
-	layoutRatio       float64
-	properties        [][]string
-	propsRect         core.Rect
-	summary           *propsheet.Form
-	summaryFocused    bool
-	childFocused      bool
-	definitionFocused bool
-	usedByHidden      bool
-	definition        *editor.Editor
-	definitionSource  string
-	gesture           core.Gesture[objectDetailZone]
-	config            objectDetailConfig
-	tabs              *controls.TabGroup
+	app              *App
+	owner, child     *DetailBrowser
+	node             *explorerNode
+	key              nodeKey
+	folders          map[nodeKey]*explorerNode
+	tabFolders       []nodeData
+	split            *layout.Splitter
+	preferredRatio   float64
+	layoutRatio      float64
+	properties       [][]string
+	propsRect        core.Rect
+	summary          *propsheet.Form
+	focusGroup       core.FocusGroup[objectDetailZone]
+	usedByHidden     bool
+	definition       *editor.Editor
+	definitionSource string
+	gesture          core.Gesture[objectDetailZone]
+	config           objectDetailConfig
+	tabs             *controls.TabGroup
 }
 
 func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
@@ -317,8 +315,7 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		p.tabs.ContentFocusOnly = true
 		if !config.sqlText {
 			p.tabs.OnFocus = func() {
-				p.childFocused, p.summaryFocused = true, false
-				p.focus()
+				p.focusGroup.Select(objectChild)
 			}
 		}
 		child.hostedTabs = p.tabs
@@ -376,69 +373,32 @@ func (db *DetailBrowser) focusTabEntry(reverse bool) {
 	if p == nil {
 		return
 	}
-	stops := p.tabStops()
-	if p.definitionOnly() || len(stops) == 0 {
-		p.childFocused, p.definitionFocused = false, p.definitionOnly()
-		p.focus()
-		return
-	}
-	stop := stops[0]
-	if reverse {
-		stop = stops[len(stops)-1]
-	}
-	p.definitionFocused, p.childFocused, p.summaryFocused = stop == objectDefinition, stop == objectChild, stop == objectSummary
-	if p.summaryFocused {
-		if reverse {
-			p.summary.FocusLast()
-		} else {
-			p.summary.FocusFirst()
-		}
-	}
 	p.focus()
-}
-
-// tabStops lists the zones Tab visits, in order, skipping any the current
-// size leaves undrawn.
-func (p *objectDetailPane) tabStops() []objectDetailZone {
-	stops := make([]objectDetailZone, 0, 2)
-	if p.definitionVisible() {
-		stops = append(stops, objectDefinition)
-	}
-	if p.summaryVisible() {
-		stops = append(stops, objectSummary)
-	}
-	if p.childVisible() {
-		stops = append(stops, objectChild)
-	}
-	return stops
+	p.focusGroup.FocusEntry(reverse)
 }
 
 func (p *objectDetailPane) focus() {
-	switch {
-	case p.childFocused && p.childVisible():
-		p.definitionFocused, p.summaryFocused = false, false
-	case p.definitionFocused && p.definitionVisible():
-		p.childFocused, p.summaryFocused = false, false
-	case p.summaryFocused && p.summaryVisible():
-		p.childFocused, p.definitionFocused = false, false
-	default:
-		p.childFocused, p.definitionFocused, p.summaryFocused = false, false, false
-		p.definitionFocused = p.definitionVisible()
-		p.summaryFocused = !p.definitionFocused && p.summaryVisible()
-		p.childFocused = !p.definitionFocused && !p.summaryFocused && p.childVisible()
-	}
 	p.owner.grid.Focus(false)
-	if p.tabs != nil {
-		p.tabs.Focus(p.owner.active && p.childFocused)
-	} else {
-		p.child.SetActive(p.owner.active && p.childFocused)
-	}
+	stops := make([]core.FocusStop[objectDetailZone], 0, 3)
 	if p.definition != nil {
-		p.definition.Focus(p.owner.active && p.definitionFocused)
+		stops = append(stops, core.FocusStop[objectDetailZone]{
+			ID: objectDefinition, Control: p.definition, Available: p.definitionVisible,
+		})
 	}
 	if p.summary != nil {
-		p.summary.Focus(p.owner.active && p.summaryFocused)
+		stops = append(stops, core.FocusStop[objectDetailZone]{
+			ID: objectSummary, Control: p.summary, Available: p.summaryVisible,
+		})
 	}
+	var child core.Focusable = p.child
+	if p.tabs != nil {
+		child = p.tabs
+	}
+	stops = append(stops, core.FocusStop[objectDetailZone]{
+		ID: objectChild, Control: child, Available: p.childVisible,
+	})
+	p.focusGroup.SetStops(stops...)
+	p.focusGroup.Focus(p.owner.active)
 	p.split.Focus(p.owner.active)
 }
 
@@ -574,50 +534,19 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.tabs.HandleNavigation(ev) {
 		return true
 	}
-	if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyBacktab {
-		if p.summaryFocused && p.summary.HandleKey(ev) {
+	if core.TabDirection(ev) != 0 {
+		if p.focusGroup.Selected() == objectSummary && p.summary.HandleKey(ev) {
 			return true
 		}
 		if p.definitionOnly() {
 			return false
 		}
-		stops := p.tabStops()
-		if len(stops) == 0 {
-			return false
-		}
-		focus := 0
-		for i, stop := range stops {
-			if stop == objectChild && p.childFocused ||
-				stop == objectDefinition && p.definitionFocused ||
-				stop == objectSummary && p.summaryFocused {
-				focus = i
-			}
-		}
-		// Tab past the last stop, or Shift+Tab before the first, hands focus
-		// back to Object Explorer (when it is shown); App re-enters through
-		// focusTabEntry.
-		reverse := ev.Key() == tcell.KeyBacktab || ev.Modifiers()&tcell.ModShift != 0
-		exit := !p.app.explorerHidden() &&
-			(reverse && focus == 0 || !reverse && focus == len(stops)-1)
-		if reverse {
-			focus = (focus + len(stops) - 1) % len(stops)
-		} else {
-			focus = (focus + 1) % len(stops)
-		}
-		p.definitionFocused, p.childFocused, p.summaryFocused = stops[focus] == objectDefinition, stops[focus] == objectChild, stops[focus] == objectSummary
-		if p.summaryFocused {
-			if reverse {
-				p.summary.FocusLast()
-			} else {
-				p.summary.FocusFirst()
-			}
-		}
-		p.focus()
-		return !exit
+		p.focusGroup.Wrap = p.app.explorerHidden()
+		return p.focusGroup.HandleNavigation(ev)
 	}
 	ratio := p.split.Ratio()
-	if !p.definitionFocused && p.split.HandleKey(ev) {
-		if p.childFocused {
+	if p.focusGroup.Selected() != objectDefinition && p.split.HandleKey(ev) {
+		if p.focusGroup.Selected() == objectChild {
 			if p.tabs.Layout.Split(p.split.SecondRect()).Content.H <= 3 {
 				p.split.SetRatio(ratio)
 			}
@@ -625,17 +554,8 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 		p.layout(p.owner.bodyRect())
 		return true
 	}
-	if p.childFocused {
-		if !p.childVisible() {
-			return false
-		}
-		return p.tabs.HandleKey(ev)
-	}
-	if p.definitionFocused {
-		return p.definition.HandleKey(ev)
-	}
-	if p.summaryFocused {
-		return p.summary.HandleKey(ev)
+	if child, ok := p.focusGroup.Child().(core.KeyHandler); ok {
+		return child.HandleKey(ev)
 	}
 	return false
 }
@@ -643,11 +563,11 @@ func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 type objectDetailZone int
 
 const (
-	objectChild objectDetailZone = iota
+	objectDefinition objectDetailZone = iota
+	objectSummary
+	objectChild
 	objectSplitter
 	objectActed
-	objectDefinition
-	objectSummary
 )
 
 func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZone) bool {
@@ -712,8 +632,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	if p.propsRect.Contains(x, y) {
 		if p.definition != nil {
 			if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-				p.definitionFocused, p.childFocused = true, false
-				p.focus()
+				p.focusGroup.Select(objectDefinition)
 			}
 			if ev.Buttons() == tcell.Button1 {
 				p.gesture.Arm(ev, objectDefinition)
@@ -721,8 +640,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 			return p.definition.HandleMouse(ev)
 		}
 		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-			p.summaryFocused, p.childFocused, p.definitionFocused = true, false, false
-			p.focus()
+			p.focusGroup.Select(objectSummary)
 		}
 		p.gesture.Arm(ev, objectSummary)
 		p.summary.HandleMouse(ev)
@@ -742,10 +660,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	}
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
 		if !p.tabs.Rects().Tabs.Contains(x, y) {
-			p.definitionFocused = false
-			p.summaryFocused = false
-			p.childFocused = true
-			p.focus()
+			p.focusGroup.Select(objectChild)
 		}
 	}
 	if ev.Buttons() == tcell.Button1 {

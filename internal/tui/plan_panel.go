@@ -68,7 +68,7 @@ func (pp *PlanPanel) SetBounds(x, y, w, h int) {
 
 // SetActive marks this panel focused (affects title bar colour).
 func (pp *PlanPanel) SetActive(v bool) {
-	pp.active = v && pp.app.focus == focusOnPanels
+	pp.active = v
 	pp.planView.SetActive(pp.active)
 }
 

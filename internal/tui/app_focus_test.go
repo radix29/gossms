@@ -342,7 +342,7 @@ func TestReviewCompactFolderTabsAcceptKeyboardNavigation(t *testing.T) {
 			}
 			a.handleEvent(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 			drainUntil(t, a, p.child.run.Idle, "compact Keys tab")
-			if p.child.currentNode.data.Type != NodeKeys || a.explorer.Selected() != owner || !p.summaryFocused {
+			if p.child.currentNode.data.Type != NodeKeys || a.explorer.Selected() != owner || p.focusGroup.Selected() != objectSummary {
 				t.Fatal("compact paging changed the owner or stole summary focus")
 			}
 			a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))

@@ -28,6 +28,14 @@ which owns them; the entries here say how goSSMS applies them.
   the selected child. Do not follow either operation with a direct child
   `SetActive`. Shared App fixtures must use the production framed manager.
 
+- **Nonmodal child focus belongs to `core.FocusGroup`.** Plan Compare, Query
+  Store, Replication Monitor, Always On and object Details bind actual children
+  and visibility predicates. Do not retain parallel focus flags or synchronize
+  focus in Draw. The host chooses boundary wrapping/Explorer handoff, not Tab
+  index arithmetic. Form keeps first refusal for row traversal; source editors
+  reserve plain Tab for outer traversal. Use `core.TabDirection` for both
+  reverse-Tab encodings without taking Ctrl/Alt chords.
+
 - **Tuikit resolves grid Copy, not the App dispatcher.** Use
   `core.ClipboardCopyText` for delivery and `core.ClipboardCanCopy` for menu
   availability. DataGrid's additive `ClipboardCopySource` gives viewer text
@@ -73,7 +81,7 @@ which owns them; the entries here say how goSSMS applies them.
   through TabGroup.SharedContent; active page identity comes from ActiveIndex,
   never a hidden selector grid. The group owns lower-child layout, rendering,
   input and overlays; the host retains the definition/splitter and its two-stop
-  focus ring.   Columns/Parameters/Used by reuse existing folder loaders and cache guards.
+  focus eligibility through FocusGroup. Columns/Parameters/Used by reuse existing folder loaders and cache guards.
   The existing sqlText/tabs configuration selects this composition for View,
   Procedure and all Function variants, including Fabric external functions;
   do not keep a parallel host or introduce object-type exclusions.
@@ -110,7 +118,7 @@ which owns them; the entries here say how goSSMS applies them.
   regardless of engine or Explorer visibility; other pane contexts stay separate.
 - **Table/Schema summaries use Form/StaticRow.** Build the
   small Form when accepted summary data arrives, not on Draw or resize. The
-  host owns splitter placement and summary/content traversal; Form owns row
+  host owns splitter placement and declares summary/content focus stops; Form owns row
   rendering, navigation, scrolling and clipping to the summary rectangle.
   Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
   Form's default hover preview shows up to 300 value characters only when some
