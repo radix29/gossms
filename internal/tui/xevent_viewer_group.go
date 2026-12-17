@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gossms/internal/xevent"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -264,28 +265,30 @@ func (v *XEventViewer) toggleAggregate(a xevent.Aggregate) {
 // with its nesting level when grouped by, then Expand All, Collapse All and
 // Remove Grouping.
 func (v *XEventViewer) showGroupingMenu() {
-	v.popMenu(xeToolGrouping, v.groupingItems())
-	v.app.contextMenu.SetRefresh(v.groupingItems)
-}
-
-// groupingItems builds showGroupingMenu's rows, rebuilt by each tick's refresh.
-func (v *XEventViewer) groupingItems() []controls.MenuItem {
-	all := v.allColumns()
-	items := controls.CheckItems(all,
-		func(c xevent.Column) bool { return slices.Contains(v.groupBy, c) },
-		func(c xevent.Column) string {
+	var all []xevent.Column
+	v.showChecklist(xeToolGrouping, containers.ChecklistConfig[xevent.Column]{
+		Values:  func() []xevent.Column { all = v.allColumns(); return all },
+		Checked: func(c xevent.Column) bool { return slices.Contains(v.groupBy, c) },
+		Label: func(c xevent.Column) string {
 			if i := slices.Index(v.groupBy, c); i >= 0 {
 				return strconv.Itoa(i+1) + " " + xevent.Header(c, all)
 			}
 			return xevent.Header(c, all)
 		},
-		v.toggleGroupBy)
-	grouped := func() bool { return v.grouped() }
-	return append(items,
-		controls.MenuItem{Divider: true},
-		controls.MenuItem{Label: "Expand All", Enabled: grouped, Note: "not grouped", Action: func() { v.expandAll(true) }},
-		controls.MenuItem{Label: "Collapse All", Enabled: grouped, Note: "not grouped", Action: func() { v.expandAll(false) }},
-		controls.MenuItem{Label: "Remove Grouping", Enabled: grouped, Note: "not grouped", Action: func() { v.setGrouping(nil) }})
+		Toggle: func(c xevent.Column) containers.ToggleResult {
+			v.toggleGroupBy(c)
+			return containers.ToggleResult{Accepted: true}
+		},
+		Extra: func() []controls.MenuItem {
+			grouped := func() bool { return v.grouped() }
+			return []controls.MenuItem{
+				{Divider: true},
+				{Label: "Expand All", Enabled: grouped, Note: "not grouped", Action: func() { v.expandAll(true) }},
+				{Label: "Collapse All", Enabled: grouped, Note: "not grouped", Action: func() { v.expandAll(false) }},
+				{Label: "Remove Grouping", Enabled: grouped, Note: "not grouped", Action: func() { v.setGrouping(nil) }},
+			}
+		},
+	})
 }
 
 // showAggregationMenu pops the Aggregation menu: each function over the

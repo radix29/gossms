@@ -37,6 +37,31 @@ func groupedViewer(t *testing.T) *XEventViewer {
 	return v
 }
 
+func TestXEventGroupingChecklistRefreshKeepsControlledOrder(t *testing.T) {
+	v := groupedViewer(t)
+	v.showGroupingMenu()
+	chooseMenuItem(t, v.app, "duration")
+	if !slices.Equal(v.groupBy, []xevent.Column{xevent.NameColumn, xeDuration}) {
+		t.Fatalf("live checklist changed grouping order: %v", v.groupBy)
+	}
+	hasLevel := func(want string) bool {
+		return slices.ContainsFunc(v.app.contextMenu.Items(), func(item controls.MenuItem) bool {
+			return item.Label == controls.CheckOn+want
+		})
+	}
+	if !hasLevel("1 name") || !hasLevel("2 duration") {
+		t.Fatal("keep-open labels did not reflect the accepted nesting order")
+	}
+	chooseMenuItem(t, v.app, "1 name")
+	if !slices.Equal(v.groupBy, []xevent.Column{xeDuration}) || !hasLevel("1 duration") {
+		t.Fatal("unticking a parent did not renumber the surviving level")
+	}
+	chooseMenuItem(t, v.app, "Remove Grouping")
+	if v.grouped() || v.app.contextMenu.OverlayActive() {
+		t.Fatal("ordinary Remove Grouping action did not close and apply")
+	}
+}
+
 // gridLabels are the grid's rows as text: a group's label, an event's name.
 func gridLabels(v *XEventViewer) []string {
 	src := xeRowSource{v}

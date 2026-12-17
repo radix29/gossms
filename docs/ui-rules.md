@@ -8,6 +8,16 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Native checklists own draft and refresh state.** Log Select Files uses
+  `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are
+  controlled live bindings. Do not retain another pending selection in the
+  viewer. Log keeps unlisted Type+Num refs until Clear/Select All/Read and
+  reseeds accepted refs on reopen. XE keeps nesting order, last-column refusal,
+  configuration saves and source identities in the application. Plain trailing
+  actions retain their closing/keep-open behavior through the existing menu.
+  XE checks and last-column refusal use `visibleColumns()`: raw saved flags
+  can hide everything, while a paused grid's `columns` can lag new field defaults.
+
 - **Native group bindings own disclosure UI.** XE supplies group state and
   expansion callbacks through `controls.GridGroupBinding`. Keep glyph labels,
   group keys and press hit testing in tuikit, using the actual grid's gutter
