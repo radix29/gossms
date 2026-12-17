@@ -150,6 +150,56 @@ func TestClipboardPanelOverlayKeepsPriorityOutsideWorkspace(t *testing.T) {
 	}
 }
 
+func TestClipboardTabDropdownDoesNotExposePanel(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "delayed native", true: "bracketed terminal"}[terminal], func(t *testing.T) {
+			a := newClipboardTestApp()
+			s := tuikittest.NewScreen(80, 30)
+			a.setScreen(s)
+			qp := focusedQueryPanel(t, a)
+			const before = "SELECT old"
+			qp.editor.SetText(before)
+			target, token := a.activeClipboardTarget(), clipboardTargetToken(a.modals.Top())
+			a.panels.SetFramed(true)
+			a.panels.SetBounds(25, 2, 55, 26)
+			a.panels.Draw(s)
+			x, y, ok := s.Find("[v]")
+			if !ok {
+				t.Fatal("setup: the actual panel-list arrow is not drawn")
+			}
+			a.panels.HandleMouse(tuikittest.Press(x+1, y))
+			a.panels.HandleMouse(tuikittest.Release(x+1, y))
+			a.panels.Draw(s)
+			if !a.panels.OverlayActive() || !strings.Contains(s.Row(y+1), "Query 1") {
+				t.Fatal("setup: the actual panel-list dropdown is not drawn")
+			}
+			if terminal {
+				a.handleEvent(tcell.NewEventPaste(true))
+				for _, r := range "STALE" {
+					a.handleEvent(tcell.NewEventKey(tcell.KeyRune, string(r), 0))
+				}
+				a.handleEvent(tcell.NewEventPaste(false))
+			} else {
+				a.clip().Deliver(target, token, "STALE")
+			}
+			if got := qp.editor.Text(); got != before {
+				t.Errorf("paste through the tab dropdown changed its background editor: %q", got)
+			}
+			if got := a.activeClipboardTarget(); got != nil {
+				t.Errorf("tab dropdown exposed clipboard target %T", got)
+			}
+			a.panels.HandleKey(tuikittest.Key(tcell.KeyEscape))
+			if a.panels.OverlayActive() {
+				t.Fatal("Escape did not dismiss the panel-list dropdown")
+			}
+			a.clip().Deliver(a.activeClipboardTarget(), clipboardTargetToken(a.modals.Top()), "FRESH")
+			if got := qp.editor.Text(); got != "FRESH"+before {
+				t.Errorf("first fresh paste after closing the tab dropdown = %q", got)
+			}
+		})
+	}
+}
+
 // TestBracketedPasteAppliesAsOneEdit confirms keys arriving between the two
 // EventPaste markers are buffered and applied through Paste rather than
 // replayed as typing: a pasted newline must stay a newline. Replaying it as

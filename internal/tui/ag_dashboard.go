@@ -192,6 +192,10 @@ func (d *AGDashboard) SetActive(v bool) {
 	d.applyFocus()
 }
 
+func (d *AGDashboard) FocusedClipboardTarget() core.ClipboardTarget {
+	return gridClipboardTarget(d.grid())
+}
+
 func (d *AGDashboard) applyFocus() {
 	d.focusGroup.SetStops(
 		core.FocusStop[bool]{ID: false, Control: d.topGrid, Available: func() bool { return agGridHasDataSpace(d.topRect) }},
