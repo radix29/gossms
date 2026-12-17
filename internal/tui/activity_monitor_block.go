@@ -121,40 +121,18 @@ func blockSQLText(raw string) (string, bool) {
 func compactBlockPrefixes(prefixes []string) {
 	depths := make([]int, len(prefixes))
 	legacy := make([]bool, len(prefixes))
-	maxDepth := 0
 	for row, prefix := range prefixes {
 		depths[row] = core.DisplayWidth(prefix) / 3
 		if stem, ok := strings.CutSuffix(prefix, "|------  "); ok &&
 			strings.ReplaceAll(stem, "|         ", "") == "" {
 			depths[row], legacy[row] = len(stem)/len("|         ")+1, true
 		}
-		maxDepth = max(maxDepth, depths[row])
 	}
-	last := make([]bool, len(prefixes))
-	var stack []int
-	for row := len(prefixes) - 1; row >= 0; row-- {
-		for len(stack) > 0 && depths[stack[len(stack)-1]] > depths[row] {
-			stack = stack[:len(stack)-1]
-		}
-		last[row] = len(stack) == 0 || depths[stack[len(stack)-1]] < depths[row]
-		stack = append(stack, row)
-	}
-	continuation := make([]bool, maxDepth)
-	for i := range continuation {
-		continuation[i] = true
-	}
-	for row, depth := range depths {
-		if depth == 0 {
-			continue
-		}
+	compact := (core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}).Prefixes(depths)
+	for row := range prefixes {
 		if legacy[row] {
-			var prefix strings.Builder
-			core.AppendTreePrefix(&prefix, core.TreePrefixRow{
-				Depth: depth, LastSibling: last[row], Continuation: continuation[:depth-1],
-			}, core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3})
-			prefixes[row] = prefix.String()
+			prefixes[row] = compact[row]
 		}
-		continuation[depth-1] = !last[row]
 	}
 }
 
@@ -165,6 +143,15 @@ func (s blockGridRows) CellPrefix(row, col int) string {
 	return ""
 }
 
+func (s blockGridRows) CellAltText(row, col int) (controls.CellAltText, bool) {
+	if col == s.resourceCol {
+		return controls.CellAltText{}, true
+	}
+	text := s.CellTooltip(row, col)
+	return controls.CellAltText{Text: text, IfClipped: text == ""}, true
+}
+
+// CellTooltip supplies SQL Server meaning; DataGrid owns hover and clipping.
 func (s blockGridRows) CellTooltip(row, col int) string {
 	if row < 0 || row >= len(s.Rows) ||
 		col < 0 || col >= len(s.Rows[row]) || s.IsNull(row, col) {
@@ -447,3 +434,4 @@ var blockLockTemplates = map[string]blockLockDescription{
 
 var _ controls.CellPrefixSource = blockGridRows{}
 var _ controls.CellTooltipSource = blockGridRows{}
+var _ controls.CellAltTextSource = blockGridRows{}

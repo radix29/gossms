@@ -53,7 +53,8 @@ type amProcTab struct {
 
 	// credit is drawn on its own row above the grid; empty for goSSMS's own
 	// procedure.
-	credit string
+	credit    string
+	creditBar controls.HeaderBar
 
 	conn   *db.ServerConn
 	grid   *controls.DataGrid
@@ -157,10 +158,6 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 	g.SetRowNumbers(true)
 	g.SetCellTooltips(pt.proc == activity.BlockProc || pt.proc == activity.WhoIsActiveProc)
 	switch pt.proc {
-	case activity.BlockProc:
-		g.CanShowCellTooltip = func(_, col int) bool {
-			return col != g.ColumnIndex("wait resource")
-		}
 	case activity.WhoIsActiveProc:
 		g.CanShowCellTooltip = func(_, col int) bool {
 			return col == g.ColumnIndex("sql_text")
@@ -716,8 +713,7 @@ func blockDisplaySet(set query.ResultSet) query.ResultSet {
 				display.MarkNull(row, col)
 			} else if source == wait {
 				if ms, err := strconv.ParseInt(value, 10, 64); err == nil && ms >= 0 {
-					seconds := ms / 1000
-					value = fmt.Sprintf("%02d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+					value = core.FormatClockSeconds(ms / 1000)
 				}
 			}
 			display.Rows[row][col] = value
@@ -807,10 +803,13 @@ func (pt *amProcTab) SetBounds(x, y, w, h int) {
 		pt.am.viewRect = core.Rect{}
 	}
 	r := pt.rect
+	creditRows := 0
 	if pt.credit != "" && r.H > 1 {
+		creditRows = 1
 		r.Y++
 		r.H--
 	}
+	pt.creditBar.SetBounds(x, y, w, creditRows)
 	pt.gridRect = r
 	if pt.grid != nil {
 		pt.grid.SetBounds(r.X, r.Y, r.W, r.H)
@@ -842,11 +841,10 @@ func (pt *amProcTab) DrawContent(s tcell.Screen) {
 	if pt.grid == nil {
 		return
 	}
-	if pt.credit != "" && pt.rect.W > 2 && pt.rect.H > 1 {
-		pal := theme.Active()
-		core.DrawTextClipped(s, pt.rect.X+1, pt.rect.Y, pt.rect.W-2,
-			theme.StylePanel().Foreground(pal.TextDim), pt.credit)
-	}
+	pt.creditBar.Left = pt.credit
+	pt.creditBar.Style = theme.StylePanel()
+	pt.creditBar.LeftStyle = theme.StylePanel().Foreground(theme.Active().TextDim)
+	pt.creditBar.Draw(s)
 	pt.grid.Draw(s)
 }
 

@@ -63,6 +63,8 @@ which owns them; the entries here say how goSSMS applies them.
   still applies. goSSMS owns target selection, OS/OSC52 delivery and status.
   Explorer focus must not expose an inactive panel's clipboard target; modal
   fields and an owned panel popup retain their normal priority.
+  Delegate panel ownership to `PanelManager.FocusedClipboardTarget`, not directly
+  to `ActivePanel`: its native tab dropdown owns input without a text target.
   An inactive GridDetailView must not expose its retained filter preference as
   a clipboard target. Its owned value popup takes clipboard priority without
   exposing the ordinary grid as a target after the popup closes.
@@ -364,9 +366,17 @@ which owns them; the entries here say how goSSMS applies them.
   Add a portable workload example in
   `todo/sql/workload-with-blocking.yml` for every specific template; physical waits can differ
   by engine and isolation.
+  Block declares per-cell `CellAltTextSource` metadata: explanations on hover,
+  ordinary values only if clipped, resources suppressed. DataGrid owns hover,
+  visible bounds and preview limits (300 characters by default for this API);
+  raw values, Copy and Show Value remain complete. Other pages are not migrated.
 - **Share tree-prefix rendering, not input policies.** Object Explorer's MC
   themes and Estimated Plan Tree use `core.AppendTreePrefix`; child connectors
   align under parent content with three-column levels and no root prefix.
+  Block's passive grid uses `TreePrefixLayout.Prefixes` to derive connected
+  branches from depths; only the SQL result's prefix decoding stays in goSSMS.
+  Missing ancestors in a rooted partial report have no continuation bars;
+  their appearance must not depend on a previously rendered subtree.
   OE hit areas follow `PrefixColumns`; Plan shares only rendering and keeps
   row-based hit-testing. Distinct click/Enter policies remain.
   OE's `/Name` decoration is projected in Row, never stored in explorerNode.label.
@@ -664,7 +674,7 @@ which owns them; the entries here say how goSSMS applies them.
   PlanView, Query Store's focused grid, or a hosted Details/Activity Monitor grid).
   Hosted panels delegate to `TabGroup.FocusedClipboardTarget`; page wrappers
   expose their actual grid. Strip/canvas focus and inactive pages return nil.
-  `activeClipboardTarget` asks the active panel, so
+  `activeClipboardTarget` asks PanelManager for the active keyboard owner, so
   Ctrl+C/X/V and a terminal paste reach it. A host answering a different
   widget per focus needs no `ClipboardTargetTokener` — `Dispatcher.Deliver`'s
   identity check sees the move; only a host answering with itself does. Return a grid
@@ -707,6 +717,9 @@ which owns them; the entries here say how goSSMS applies them.
   replacement and resize. Wheel over the strip is consumed without scrolling
   the dashboard. Do not force charts into `GridTabs` or restore a second
   application-level tab/content router.
+  Procedure pages use a persistent `HeaderBar` for their credit line. Keep SQL
+  column mapping and millisecond interpretation in the App; render clock values
+  with `core.FormatClockSeconds` without narrowing them to `time.Duration`.
 
 - **One line between frames, never two or three.** Object Explorer and the
   panels share the splitter bar as one border (`newVerticalSplitter`,

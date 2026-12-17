@@ -96,7 +96,7 @@ func TestBlockTreeShowAndCopyUseOnlySessionID(t *testing.T) {
 		tab                       amTab
 	}{
 		{"native root", "53", "53", "53", false, amTabBlock},
-		{"native descendant", "|         |------  0057", "│  └─ 0057", "0057", false, amTabBlock},
+		{"native descendant", "|         |------  0057", "   └─ 0057", "0057", false, amTabBlock},
 		{"Fabric root", "199", "199", "199", true, amTabBlock},
 		{"Fabric descendant", "│  └─ 203", "│  └─ 203", "203", true, amTabBlock},
 		{"Sessions unchanged", "|------  0057", "|------  0057", "|------  0057", false, amTabSessions},
