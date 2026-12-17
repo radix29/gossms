@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
@@ -127,6 +128,8 @@ type ReplicationMonitorPanel struct {
 	splits [3]*layout.Splitter
 
 	tools        controls.ToolRow
+	rateChoice   containers.ChoiceSelector[rmRate]
+	windowChoice containers.ChoiceSelector[rmWindow]
 	toolRect     core.Rect
 	toolEnd      int
 	refreshTools controls.ToolRow
@@ -221,6 +224,10 @@ func (p *ReplicationMonitorPanel) Title() string {
 
 // SetActive marks this panel focused (Activatable interface).
 func (p *ReplicationMonitorPanel) SetActive(v bool) {
+	if p.active && !v {
+		p.rateChoice.Invalidate()
+		p.windowChoice.Invalidate()
+	}
 	if !v {
 		p.CancelMouseDrag()
 	}
@@ -267,6 +274,8 @@ func (p *ReplicationMonitorPanel) focusedGrid() *controls.DataGrid {
 
 // Close stops the timer and every read (layout.Disposable).
 func (p *ReplicationMonitorPanel) Close() {
+	p.rateChoice.SetConfig(containers.ChoiceConfig[rmRate]{})
+	p.windowChoice.SetConfig(containers.ChoiceConfig[rmWindow]{})
 	p.ticker.Abandon()
 	p.snapRead.Abandon()
 	p.sessionRead.Abandon()

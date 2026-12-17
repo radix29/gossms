@@ -38,8 +38,9 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		if am.tab != amTabFabricPools {
 			return false
 		}
-		x, y := am.fabric.PoolTools.MenuAnchor(0, am.fabric.PoolRect)
-		am.fabric.ShowPoolMenu(x, y)
+		if err := am.fabric.PoolPicker.Show(); err != nil {
+			am.app.setStatus(err.Error())
+		}
 		return true
 	case 'd', 'D':
 		return am.showFabricPinDetails()

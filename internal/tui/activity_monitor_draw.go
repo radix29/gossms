@@ -20,6 +20,17 @@ func (am *ActivityMonitor) Draw(s tcell.Screen) {
 }
 
 func (am *ActivityMonitor) DrawContent(s tcell.Screen) {
+	if am.tab.canvasTab() {
+		if err := am.rateChoice.RefreshInline(); err != nil {
+			am.app.setStatus(err.Error())
+		}
+		if am.tab.fabricTab() {
+			history := len(am.tools.Cells) - 1
+			cell := am.fabric.HistoryChoice.Button(&am.tools, history, am.app.contextMenu, func() core.Rect { return am.toolRect })
+			cell.KeepVisible, cell.MinWidth = true, am.tools.Cells[history].MinWidth
+			am.tools.Cells[history] = cell
+		}
+	}
 	am.tabBar().DrawContent(s)
 }
 

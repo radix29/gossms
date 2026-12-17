@@ -147,8 +147,9 @@ type QueryStorePanel struct {
 	// terminal sizes (the action row alone wants 119 columns of a pane that gets 70%
 	// of the screen), so without it Track Query and Compare Plans were unreachable
 	// below a 170-column terminal.
-	sel  controls.ToolRow
-	acts controls.ToolRow
+	sel     controls.ToolRow
+	acts    controls.ToolRow
+	choices qsChoices
 
 	selRect   core.Rect
 	actRect   core.Rect
@@ -305,6 +306,9 @@ func (p *QueryStorePanel) Title() string { return "Query Store — " + p.dbName 
 
 // SetActive marks this panel focused (Activatable interface).
 func (p *QueryStorePanel) SetActive(v bool) {
+	if p.active && !v {
+		p.choices.invalidate()
+	}
 	if !v {
 		p.CancelMouseDrag()
 	}
@@ -334,6 +338,7 @@ func (p *QueryStorePanel) CancelMouseDrag() {
 // Close cancels any in-flight read. Called from App.closePanelAt; the connection
 // belongs to App.
 func (p *QueryStorePanel) Close() {
+	p.choices = qsChoices{}
 	p.reportRead.Cancel()
 	p.planRead.Cancel()
 	p.seriesRead.Cancel()

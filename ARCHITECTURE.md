@@ -445,6 +445,7 @@ gossms/
 │       ├── query_store_report_loaders.go # each view's loader (gosmo report → qsResult), the Query-Store-off rows, and the metric/statistic value formatting they share
 │       ├── query_store_panel.go       # QueryStorePanel state, construction and layout: the selectors' current values, the grids and the two splitters; implements layout.Panel
 │       ├── query_store_panel_toolbar.go # the two tool rows: each cell's label, its disabled reason, and the menu each selector pops
+│       ├── query_store_panel_choices.go # typed native choice bindings; Query Store values, eligibility and accepted-change handlers
 │       ├── query_store_panel_load.go  # the report read: the options the selections come to, the tracked-query set, the load, the plan pane's own read and the summary line
 │       ├── query_store_panel_plans.go # what the plan pane's selection can do: Force/Unforce, Show Plan, Compare Plans, Script the force
 │       ├── query_store_panel_draw.go  # the two toolbar rows, the bar chart, and the two grids either side of the splitters

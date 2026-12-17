@@ -12,6 +12,7 @@ import (
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -170,6 +171,7 @@ type ActivityMonitor struct {
 	// columns and the pane gets 70% of the terminal, so Pause (no key binding)
 	// would vanish below 68 columns.
 	tools        controls.ToolRow
+	rateChoice   containers.ChoiceSelector[time.Duration]
 	toolPrefix   string
 	refreshTools controls.ToolRow
 	refreshRect  core.Rect
@@ -341,6 +343,7 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 		Status:     app.setStatus,
 		Cells:      []controls.ToolCell{{Label: "Refresh", Action: am.refresh}},
 	}
+	am.bindRateChoices()
 	am.buildTools()
 	return am
 }
@@ -350,6 +353,9 @@ func (am *ActivityMonitor) Title() string { return "Activity Monitor" }
 
 // SetActive implements Activatable.
 func (am *ActivityMonitor) SetActive(v bool) {
+	if am.active && !v {
+		am.rateChoice.Invalidate()
+	}
 	if !v {
 		am.killLookup.Abandon()
 	}
@@ -366,6 +372,7 @@ func (am *ActivityMonitor) SetActive(v bool) {
 // Close releases the collector goroutines, per-tab connections and samples.
 func (am *ActivityMonitor) Close() {
 	am.SetActive(false)
+	am.rateChoice.SetConfig(containers.ChoiceConfig[time.Duration]{})
 	am.group.SetPages(nil)
 	if am.fabric.stopDial != nil {
 		am.fabric.stopDial()
@@ -758,6 +765,9 @@ func (am *ActivityMonitor) setTab(t amTab) {
 		pt.grid.ClearCellTooltip()
 	}
 	am.tab = t
+	am.rateChoice.Invalidate()
+	am.fabric.PoolPicker.Choice.Invalidate()
+	am.fabric.HistoryChoice.Invalidate()
 	am.tooltip = nil
 	am.SetBounds(am.rect.X, am.rect.Y, am.rect.W, am.rect.H)
 	if pt := am.procTab(); pt != nil {

@@ -2,19 +2,39 @@ package fabricdw
 
 import (
 	"slices"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
 const HistoryNote = "(latest 15 min excluded)"
 
-func (f *State) ShowPoolMenu(x, y int) {
-	items := controls.ChoiceItems(f.PoolNames(), f.Pool,
-		func(name string) string { return name }, f.SetPool)
-	f.host.ShowMenu(x, y, items)
+// BindControls binds the final State address, after assigning NewState's value.
+func (f *State) BindControls() {
+	if f.controlsBound {
+		return
+	}
+	f.controlsBound = true
+	f.PoolPicker.Menu = f.host.Menu
+	f.PoolPicker.Choice.SetConfig(containers.ChoiceConfig[string]{
+		Values:  f.PoolNames,
+		Current: func() (string, bool) { return f.Pool, true },
+		Label:   func(name string) string { return name },
+		Choose:  f.SetPool,
+		Context: f.host.Source,
+		Prefix:  "Pool:", Indicator: "[v]",
+	})
+	f.HistoryChoice.SetConfig(containers.ChoiceConfig[time.Duration]{
+		Values:  func() []time.Duration { return Histories },
+		Current: func() (time.Duration, bool) { return Histories[f.HistoryIndex], true },
+		Label:   func(period time.Duration) string { return HistoryLabels[slices.Index(Histories, period)] },
+		Choose:  func(period time.Duration) { f.host.SetHistory(slices.Index(Histories, period)) },
+		Context: f.host.Source,
+		Prefix:  "History:", Indicator: "[v]",
+	})
 }
 
 func (f *State) SetPool(name string) {
@@ -25,63 +45,40 @@ func (f *State) SetPool(name string) {
 	f.host.Changed()
 }
 
-func (f *State) ShowHistoryMenu(x, y int) {
-	items := controls.ChoiceItems(HistoryLabels, HistoryLabels[f.HistoryIndex],
-		func(label string) string { return label },
-		func(label string) { f.host.SetHistory(slices.Index(HistoryLabels, label)) })
-	f.host.ShowMenu(x, y, items)
-}
-
 type ToolbarLayout struct {
 	Extra, History core.Rect
 	PoolTab        bool
 }
 
 func (f *State) BuildControls(view ToolbarLayout) {
-	f.PoolRect = view.Extra
-	noteWidth := min(core.DisplayWidth(HistoryNote), max(f.PoolRect.W-2, 0))
+	f.BindControls()
+	poolRect := view.Extra
+	noteWidth := min(core.DisplayWidth(HistoryNote), max(poolRect.W-2, 0))
 	poolMinimum := 0
 	if view.PoolTab {
-		poolMinimum = core.DisplayWidth("Pool:") + core.DisplayWidth("[v]") + 4
-		noteWidth = min(noteWidth, max(f.PoolRect.W-poolMinimum-2, 0))
+		poolMinimum = f.PoolPicker.MinWidth()
+		noteWidth = min(noteWidth, max(poolRect.W-poolMinimum-2, 0))
 	}
-	x := f.PoolRect.Right() - 1 - noteWidth
+	x := poolRect.Right() - 1 - noteWidth
 	if !view.History.IsZero() {
 		x = view.History.X + 1
 	}
-	x = max(x, f.PoolRect.X+poolMinimum+1)
-	noteWidth = min(noteWidth, max(f.PoolRect.Right()-1-x, 0))
-	f.NoteRect = core.Rect{X: x, Y: view.Extra.Y, W: noteWidth, H: f.PoolRect.H}
+	x = max(x, poolRect.X+poolMinimum+1)
+	noteWidth = min(noteWidth, max(poolRect.Right()-1-x, 0))
+	f.NoteRect = core.Rect{X: x, Y: view.Extra.Y, W: noteWidth, H: poolRect.H}
 	if noteWidth > 0 {
-		f.PoolRect.W = max(f.NoteRect.X-f.PoolRect.X-1, 0)
+		poolRect.W = max(f.NoteRect.X-poolRect.X-1, 0)
 	}
-	f.PoolTools = controls.ToolRow{NoOverflow: true}
-	if view.PoolTab {
-		poolLabel := core.Truncate(f.Pool, max(f.PoolRect.W-3-core.DisplayWidth("Pool:")-1-core.DisplayWidth(" [v]"), 0))
-		if poolLabel != "" {
-			poolLabel += " "
-		}
-		poolLabel += "[v]"
-		f.PoolTools.Cells = []controls.ToolCell{{
-			Label: poolLabel,
-			Action: func() {
-				x, y := f.PoolTools.MenuAnchor(0, f.PoolRect)
-				f.ShowPoolMenu(x, y)
-			},
-		}}
-	} else {
-		f.PoolRect.H = 0
+	if !view.PoolTab {
+		poolRect.H = 0
 	}
-	f.PoolTools.Layout(f.PoolRect, "Pool:")
+	f.PoolPicker.SetBounds(poolRect.X, poolRect.Y, poolRect.W, poolRect.H)
 }
 
 func (f *State) DrawControls(s tcell.Screen) {
 	p := theme.Active()
 	style := theme.On(p.PanelBg, p.TextDim)
-	f.PoolTools.DrawWithStyle(s, f.PoolRect, theme.StylePanel(), nil, false)
-	if f.PoolRect.H == 1 && f.PoolTools.PrefixShown(f.PoolRect) {
-		core.DrawTextClipped(s, f.PoolRect.X+1, f.PoolRect.Y, max(f.PoolRect.W-2, 0), style, "Pool:")
-	}
+	f.PoolPicker.Draw(s)
 	if f.NoteRect.H == 1 {
 		core.DrawTextClipped(s, f.NoteRect.X, f.NoteRect.Y, f.NoteRect.W, style, HistoryNote)
 	}
