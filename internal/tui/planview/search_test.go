@@ -121,6 +121,41 @@ func TestFindInlineNavigation(t *testing.T) {
 	}
 }
 
+func TestFindTabPreservesOuterChords(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  tcell.Key
+		mod  tcell.ModMask
+		exit bool
+	}{
+		{"tab", tcell.KeyTab, 0, true},
+		{"backtab", tcell.KeyBacktab, 0, true},
+		{"advanced shift-tab", tcell.KeyTab, tcell.ModShift, true},
+		{"ctrl-tab", tcell.KeyTab, tcell.ModCtrl, false},
+		{"alt-tab", tcell.KeyTab, tcell.ModAlt, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.openFind()
+			v.Draw(tuikittest.NewScreen(v.rect.W, v.rect.H))
+			if v.focus != focusFind || v.findRect.H <= 0 {
+				t.Fatal("setup: visible Find must own focus")
+			}
+			ev := tcell.NewEventKeyEx(tc.key, "", tc.mod, true, 0, 1)
+			if got := v.HandleKey(ev); got != tc.exit {
+				t.Errorf("HandleKey consumed=%v, want %v", got, tc.exit)
+			}
+			want := focusFind
+			if tc.exit {
+				want = focusSurface
+			}
+			if v.focus != want {
+				t.Fatalf("focus=%v, want %v", v.focus, want)
+			}
+		})
+	}
+}
+
 // typeString feeds each rune of s through HandleKey, as if typed.
 func typeString(v *PlanView, s string) {
 	for _, r := range s {

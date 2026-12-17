@@ -64,6 +64,9 @@ func (a *App) activeClipboardTarget() clipboardTarget {
 	if target, owned := a.modals.ClipboardTarget(); owned {
 		return target
 	}
+	if a.focus != focusOnPanels && !a.panels.OverlayActive() {
+		return nil
+	}
 	switch p := a.panels.ActivePanel().(type) {
 	case *AGDashboard:
 		// The Always On dashboard is two grids and nothing else, so whichever has the

@@ -131,6 +131,13 @@ func TestBackupDialogDragOutOfDestKeepsExtending(t *testing.T) {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "abcde")
 	}
 
+	d.SetSize(d.Rect().W-10, d.Rect().H)
+	inner = d.InnerRect()
+	d.fDest.SetBounds(inner.X+1, inner.Y+2)
+	d.HandleMouse(tcell.NewEventMouse(d.fDest.InputX()+7, d.fDest.Bounds().Y, tcell.Button1, 0))
+	if got := d.fDest.SelectedText(); got != "abcde" {
+		t.Errorf("resize replayed the old destination drag: %q", got)
+	}
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
 	if d.drag.Field() != nil {
 		t.Fatal("a release outside the dialog left the gesture latched")
@@ -156,6 +163,13 @@ func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "abcde")
 	}
 
+	d.SetSize(d.Rect().W-10, d.Rect().H)
+	inner = d.InnerRect()
+	d.fTarget.SetBounds(inner.X+1, inner.Y+2)
+	d.HandleMouse(tcell.NewEventMouse(d.fTarget.InputX()+7, d.fTarget.Bounds().Y, tcell.Button1, 0))
+	if got := d.fTarget.SelectedText(); got != "abcde" {
+		t.Errorf("resize replayed the old target drag: %q", got)
+	}
 	// The release path this dialog gets wrong most easily: it runs ahead of
 	// both ConsumeOutsideClick and the mode switch, either of which returns
 	// early and would strand the latch.

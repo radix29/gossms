@@ -441,9 +441,7 @@ func (p *QueryPanel) showResultsPane() {
 
 // SetActive marks this panel as focused.
 func (p *QueryPanel) SetActive(v bool) {
-	// PanelManager selects the tab before relayout; selection alone must not
-	// briefly focus its editor while Explorer still owns the keyboard.
-	p.active = v && p.app.focus == focusOnPanels
+	p.active = v
 	p.syncFocusVisuals()
 }
 

@@ -147,6 +147,10 @@ func reaches(v reflect.Value, want reflect.Type, seen map[uintptr]bool) bool {
 		// declared type: a sub-struct the dialog builds lazily — every property
 		// dialog's pages, for one — still owns whatever is in it.
 		if v.IsNil() {
+			// ModalDialog's optional unbound capture is not an owned gesture.
+			if t.Elem() == reflect.TypeFor[dialogs.FieldGesture]() {
+				return false
+			}
 			return reachesType(t.Elem(), want, map[reflect.Type]bool{})
 		}
 		if seen[v.Pointer()] {
@@ -277,8 +281,9 @@ func TestFieldGestureCallsAreOrderedCorrectly(t *testing.T) {
 							continue
 						}
 						switch {
-						case pkg == "dialogs" && ts.Name.Name == "FieldRing":
-							// The mechanism, checked on its own below.
+						case pkg == "dialogs" && (ts.Name.Name == "FieldRing" || ts.Name.Name == "ModalDialog"):
+							// Shared mechanisms: FieldRing drives input below;
+							// ModalDialog only borrows capture for lifecycle cancellation.
 						case structHasField(st, "FieldGesture"):
 							owners[pkg+"."+ts.Name.Name] = true
 						case structHasField(st, "FieldRing"):

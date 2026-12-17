@@ -143,6 +143,7 @@ type BackupDialog struct {
 func NewBackupDialog(app *App) *BackupDialog {
 	d := &BackupDialog{app: app}
 	d.InitModal("Back Up Database", backupDialogW, backupDialogH)
+	d.FieldGesture = &d.drag
 	return d
 }
 
