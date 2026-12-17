@@ -7,6 +7,7 @@ import (
 	"time"
 
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
@@ -25,7 +26,8 @@ type Host struct {
 	Hosted     func() bool
 	Animate    func(string, time.Duration, <-chan struct{})
 	Changed    func()
-	ShowMenu   func(int, int, []controls.MenuItem)
+	Menu       controls.MenuShower
+	Source     func() any
 	SetHistory func(int)
 }
 
@@ -38,8 +40,10 @@ type State struct {
 	Buckets         map[string][]int
 	SourceErrors    *fabricdata.FabricSourceErrors
 
-	HeaderRect, PoolRect, NoteRect core.Rect
-	PoolTools                      controls.ToolRow
+	HeaderRect, NoteRect core.Rect
+	PoolPicker           containers.ChoicePicker[string]
+	HistoryChoice        containers.ChoiceSelector[time.Duration]
+	controlsBound        bool
 
 	Loading   <-chan struct{}
 	LoadingAt time.Time
@@ -63,12 +67,18 @@ func (f *State) PinNeedsRefresh(rebuilt bool, viewport core.Viewport) bool {
 
 func (f *State) SetActive(active bool) {
 	if f.active != active {
+		if !active {
+			f.PoolPicker.Choice.Invalidate()
+			f.HistoryChoice.Invalidate()
+		}
 		f.active = active
 		f.syncAnimation()
 	}
 }
 
 func (f *State) Close() {
+	f.PoolPicker.Choice.SetConfig(containers.ChoiceConfig[string]{})
+	f.HistoryChoice.SetConfig(containers.ChoiceConfig[time.Duration]{})
 	if f.stopLoading != nil {
 		f.stopLoading()
 		f.stopLoading = nil

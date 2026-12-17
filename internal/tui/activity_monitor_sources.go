@@ -75,11 +75,17 @@ type amFabricFeed struct {
 
 func (am *ActivityMonitor) initFabric() {
 	am.fabric.State = fabricui.NewState(fabricui.Host{
-		Post:       am.app.postAndWake,
-		Hosted:     func() bool { return am.app.panelHosted(am) },
-		Animate:    am.app.animateUntil,
-		Changed:    func() { am.tooltip = nil; am.invalidateView(); am.buildTools() },
-		ShowMenu:   am.app.contextMenu.Show,
+		Post:    am.app.postAndWake,
+		Hosted:  func() bool { return am.app.panelHosted(am) },
+		Animate: am.app.animateUntil,
+		Changed: func() { am.tooltip = nil; am.invalidateView(); am.buildTools() },
+		Menu:    am.app.contextMenu,
+		Source: func() any {
+			return struct {
+				warehouse string
+				tab       amTab
+			}{am.warehouse, am.tab}
+		},
 		SetHistory: am.setFabricHistory,
 	})
 	am.fabric.amFeed = amFeed{
@@ -89,6 +95,7 @@ func (am *ActivityMonitor) initFabric() {
 	am.tab = amTabFabricPools
 	am.fabric.HistoryIndex = slices.Index(amFabricHistories, 24*time.Hour)
 	am.warehouse = am.app.activityMonitorWarehouse(am.conn)
+	am.fabric.BindControls()
 }
 
 func (a *App) activityMonitorEnabled() bool {

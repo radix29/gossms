@@ -12,6 +12,19 @@ which owns them; the entries here say how goSSMS applies them.
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
   application policy remain in goSSMS.
 
+- **Native single choices own presentation and dispatch.** AM rates, Replication,
+  Query Store and Fabric bind `containers.ChoiceSelector` to accepted values.
+  Fabric hosts `ChoicePicker` for clipping, drawing and fresh presses.
+  Refresh inline spans before native row layout during Draw or explicit rebuilds.
+  Input uses painted geometry, not a relayout from unpainted status text.
+  Invalidate bindings when
+  leaving a source or owner, not on Draw or when a click first focuses a panel.
+  Query Store drill entry and exit both retire bindings: a nil/drill/nil round
+  trip otherwise revives old category-list actions despite context checks.
+  Recreate popup button bindings before painting after invalidation; retained
+  retired tickets leave controls disabled after an owner round trip.
+  Keep timers, SQL, eligibility, same-value policy and reloads in the host.
+
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are
   controlled live bindings. Do not retain another pending selection in the

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/tui/gate"
@@ -14,8 +13,8 @@ import (
 // when it is disabled and why, and the menu each selector pops. The panel is in
 // query_store_panel.go.
 
-// Selector-row cell indexes, in buildTools' layout order. popMenu anchors a
-// selector's list under its cell, and HandleKey runs the Refresh cell for F5.
+// Selector-row cell indexes, in buildTools' layout order.
+// HandleKey runs the Refresh cell for F5.
 const (
 	qsToolReport = iota
 	qsToolMetric
@@ -45,17 +44,18 @@ const (
 // constants name. refreshToolLabels rebuilds the selector labels every draw, since
 // each shows what it points at.
 func (p *QueryStorePanel) buildTools() {
+	p.bindChoices()
 	p.sel.Cells = []controls.ToolCell{
-		{Action: p.showReportMenu},
-		{Action: p.showMetricMenu},
-		{Action: p.showStatisticMenu},
-		{Action: p.showWindowMenu},
-		{Action: p.showTopMenu},
+		{},
+		{},
+		{},
+		{},
+		{},
 		{Label: "Refresh", Action: p.Refresh},
 	}
 	p.acts.Cells = []controls.ToolCell{
-		{Action: p.showMinExecMenu},
-		{Action: p.showRegressionMenu},
+		{},
+		{},
 		{Label: "Force Plan", Action: func() { p.setPlanForced(true) }},
 		{Label: "Unforce Plan", Action: func() { p.setPlanForced(false) }},
 		{Label: "Show Plan", Action: p.showPlan},
@@ -75,13 +75,15 @@ func (p *QueryStorePanel) buildTools() {
 
 // refreshToolLabels updates the five selectors from the current selection.
 func (p *QueryStorePanel) refreshToolLabels() {
-	p.sel.Cells[qsToolReport].Label = "Report: " + p.viewTitle() + " ▾"
-	p.sel.Cells[qsToolMetric].Label = "Metric: " + string(p.metric) + " ▾"
-	p.sel.Cells[qsToolStatistic].Label = "Statistic: " + string(p.stat) + " ▾"
-	p.sel.Cells[qsToolWindow].Label = "Window: " + qsWindows[p.windowIdx].label + " ▾"
-	p.sel.Cells[qsToolTop].Label = "Top: " + strconv.Itoa(qsTopCounts[p.topIdx]) + " ▾"
-	p.acts.Cells[qsActMinExec].Label = "Min execs: " + qsMinExecLabel(p.minExecIdx) + " ▾"
-	p.acts.Cells[qsActRegression].Label = "Regression: " + qsRegressionLabel(p.regressIdx) + " ▾"
+	bounds := func() core.Rect { return p.rect }
+	menu := p.app.contextMenu
+	p.sel.Cells[qsToolReport] = p.choices.report.Button(&p.sel, qsToolReport, menu, bounds)
+	p.sel.Cells[qsToolMetric] = p.choices.metric.Button(&p.sel, qsToolMetric, menu, bounds)
+	p.sel.Cells[qsToolStatistic] = p.choices.statistic.Button(&p.sel, qsToolStatistic, menu, bounds)
+	p.sel.Cells[qsToolWindow] = p.choices.window.Button(&p.sel, qsToolWindow, menu, bounds)
+	p.sel.Cells[qsToolTop] = p.choices.top.Button(&p.sel, qsToolTop, menu, bounds)
+	p.acts.Cells[qsActMinExec] = p.choices.minimum.Button(&p.acts, qsActMinExec, menu, bounds)
+	p.acts.Cells[qsActRegression] = p.choices.regression.Button(&p.acts, qsActRegression, menu, bounds)
 	// The action row's one stateful label. Refreshed every draw with the selectors
 	// because it follows the report grid's cursor rather than a click: a button
 	// reading "Track Query" over an already-tracked query would untrack it.
@@ -250,81 +252,6 @@ func (p *QueryStorePanel) actReason(i int) string {
 		return fmt.Sprintf("Query Store holds no plan XML for plan %d", p.selectedPlan().PlanID)
 	}
 	return ""
-}
-
-// popMenu shows items under selector cell i of the selector row.
-func (p *QueryStorePanel) popMenu(i int, items []controls.MenuItem) {
-	p.popMenuOn(&p.sel, i, items)
-}
-
-// popMenuOn shows items under cell i of row (i < 0: its More cell), or at the
-// panel's top-left if that cell didn't fit on its row.
-func (p *QueryStorePanel) popMenuOn(row *controls.ToolRow, i int, items []controls.MenuItem) {
-	x, y := row.MenuAnchor(i, p.rect)
-	p.app.contextMenu.Show(x, y, items)
-}
-
-func (p *QueryStorePanel) showReportMenu() {
-	p.popMenu(qsToolReport, controls.ChoiceItems(queryStoreReportTitles, p.report().Title,
-		func(s string) string { return s }, p.ShowReport))
-}
-
-func (p *QueryStorePanel) showMetricMenu() {
-	// The metric list comes from the connected instance, not the whole enum:
-	// log_bytes_used and tempdb_space_used arrived in 2017, and offering them on 2016
-	// would produce "Invalid column name" rather than rows.
-	p.popMenu(qsToolMetric, controls.ChoiceItems(p.availableMetrics(), p.metric,
-		func(m gosmo.QSMetric) string { return string(m) },
-		func(m gosmo.QSMetric) { p.metric = m; p.Load() }))
-}
-
-func (p *QueryStorePanel) showStatisticMenu() {
-	items := controls.ChoiceItems(gosmo.QSStatistics(), p.stat,
-		func(s gosmo.QSStatistic) string { return string(s) },
-		func(s gosmo.QSStatistic) { p.stat, p.statChosen = s, true; p.Load() })
-	// Across every wait category only Avg and Total are defined; the other three
-	// would come back as an error rather than rows.
-	if d := p.drill; d != nil {
-		for i, s := range gosmo.QSStatistics() {
-			if !qsStatValidForDrill(s, *d) {
-				items[i].Enabled = func() bool { return false }
-				items[i].Note = "per category only"
-			}
-		}
-	}
-	p.popMenu(qsToolStatistic, items)
-}
-
-func (p *QueryStorePanel) showWindowMenu() {
-	p.popMenu(qsToolWindow, controls.ChoiceItems(qsIndexes(len(qsWindows)), p.windowIdx,
-		func(i int) string { return qsWindows[i].label },
-		func(i int) { p.windowIdx = i; p.Load() }))
-}
-
-func (p *QueryStorePanel) showTopMenu() {
-	p.popMenu(qsToolTop, controls.ChoiceItems(qsIndexes(len(qsTopCounts)), p.topIdx,
-		func(i int) string { return strconv.Itoa(qsTopCounts[i]) },
-		func(i int) { p.topIdx = i; p.Load() }))
-}
-
-func (p *QueryStorePanel) showMinExecMenu() {
-	p.popMenuOn(&p.acts, qsActMinExec, controls.ChoiceItems(qsIndexes(len(qsMinExecCounts)), p.minExecIdx,
-		qsMinExecLabel, func(i int) { p.minExecIdx = i; p.Load() }))
-}
-
-func (p *QueryStorePanel) showRegressionMenu() {
-	p.popMenuOn(&p.acts, qsActRegression, controls.ChoiceItems(qsIndexes(len(qsRegressionPcts)), p.regressIdx,
-		qsRegressionLabel, func(i int) { p.regressIdx = i; p.Load() }))
-}
-
-// qsIndexes is 0..n-1, for a selector whose menu picks a position in a table
-// rather than a value; label and value then come from the same entry.
-func qsIndexes(n int) []int {
-	idxs := make([]int, n)
-	for i := range idxs {
-		idxs[i] = i
-	}
-	return idxs
 }
 
 // availableMetrics is what this instance's Query Store can rank by. The panel
