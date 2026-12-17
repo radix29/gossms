@@ -159,7 +159,8 @@ func TestAllCategoriesRanksOnlyByAvgOrTotal(t *testing.T) {
 	}
 
 	// In there, the Statistic menu greys the three it would refuse.
-	p.showStatisticMenu()
+	p.refreshToolLabels()
+	p.sel.RunCell(qsToolStatistic)
 	for _, it := range a.contextMenu.Items() {
 		enabled := it.Enabled == nil || it.Enabled()
 		label := strings.TrimPrefix(it.Label, "• ")
@@ -169,6 +170,43 @@ func TestAllCategoriesRanksOnlyByAvgOrTotal(t *testing.T) {
 		}
 	}
 	a.contextMenu.Hide()
+}
+
+func TestQueryStoreChoicesRetireAcrossDrillRoundTrip(t *testing.T) {
+	p, a, _ := newQSWaitPanel(t)
+	defer p.Close()
+	p.sel.RunCell(qsToolStatistic)
+	var old func()
+	for _, item := range a.contextMenu.Items() {
+		if strings.TrimPrefix(item.Label, "• ") == string(gosmo.QSStatMax) {
+			old = item.Action
+		}
+	}
+	if old == nil {
+		t.Fatal("Max was not offered before the drill")
+	}
+	a.contextMenu.Hide()
+	p.grid.SetSelectedRow(1)
+	if !p.drillIn() {
+		t.Fatal("Lock category did not open")
+	}
+	drainUntil(t, a, func() bool { return !p.busy }, "the drill-down to load")
+	if !p.drillOut() {
+		t.Fatal("Lock category did not close")
+	}
+	drainUntil(t, a, func() bool { return !p.busy }, "the category list to reload")
+	before := p.stat
+	old()
+	if p.stat != before || p.busy {
+		t.Fatal("a captured statistic action revived after the drill round trip")
+	}
+	p.refreshToolLabels()
+	p.sel.RunCell(qsToolStatistic)
+	chooseMenuItem(t, a, string(gosmo.QSStatMax))
+	if p.stat != gosmo.QSStatMax {
+		t.Fatal("fresh statistic selection failed after the drill round trip")
+	}
+	drainUntil(t, a, func() bool { return !p.busy }, "the fresh statistic to load")
 }
 
 func TestADoubleClickOnACategoryDrillsIn(t *testing.T) {

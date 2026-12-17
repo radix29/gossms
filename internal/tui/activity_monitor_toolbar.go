@@ -1,16 +1,40 @@
 package tui
 
 import (
+	"slices"
 	"time"
 
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
 	"github.com/radix29/gossms/internal/tui/gate"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/widgets"
 )
+
+func (am *ActivityMonitor) bindRateChoices() {
+	am.rateChoice.SetConfig(containers.ChoiceConfig[time.Duration]{
+		Values:  func() []time.Duration { return am.feed().rates },
+		Current: func() (time.Duration, bool) { return am.feed().rate(), true },
+		Label: func(rate time.Duration) string {
+			f := am.feed()
+			return f.rateLabels[slices.Index(f.rates, rate)]
+		},
+		Enabled: func(time.Duration) bool {
+			f := am.feed()
+			return !f.stopped() || am.tab.fabricTab() && f.paused
+		},
+		Choose: func(rate time.Duration) { am.setRate(slices.Index(am.feed().rates, rate)) },
+		Context: func() any {
+			return struct {
+				feed      *amFeed
+				warehouse string
+			}{am.feed(), am.warehouse}
+		},
+	})
+}
 
 // buildTools rebuilds the shared Refresh and the active tab's controls.
 func (am *ActivityMonitor) buildTools() {
@@ -37,13 +61,8 @@ func (am *ActivityMonitor) buildTools() {
 		if am.tab.fabricTab() && f.paused {
 			off = false
 		}
-		for i, label := range f.rateLabels {
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
-				Label:    label,
-				Selected: i == f.rateIdx,
-				Disabled: off,
-				Action:   func() { am.setRate(i) },
-			})
+		if err := am.rateChoice.AppendInline(&am.tools); err != nil {
+			am.app.setStatus(err.Error())
 		}
 		retry := off
 		if am.tab.fabricTab() {
@@ -74,15 +93,9 @@ func (am *ActivityMonitor) buildTools() {
 			pauseWidth := core.DisplayWidth(am.tools.Cells[history-1].Label) + 2 + controls.ToolRowGap
 			historyWidth := min(core.DisplayWidth(fabricui.HistoryNote)+2,
 				am.toolRect.W-core.DisplayWidth(controls.Strings.More)-2-controls.ToolRowGap-1-pauseWidth)
-			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
-				Label:       "History: " + amFabricHistoryLabels[am.fabric.HistoryIndex] + " [v]",
-				KeepVisible: true,
-				MinWidth:    historyWidth,
-				Action: func() {
-					x, y := am.tools.MenuAnchor(history, am.toolRect)
-					am.fabric.ShowHistoryMenu(x, y)
-				},
-			})
+			cell := am.fabric.HistoryChoice.Button(&am.tools, history, am.app.contextMenu, func() core.Rect { return am.toolRect })
+			cell.KeepVisible, cell.MinWidth = true, historyWidth
+			am.tools.Cells = append(am.tools.Cells, cell)
 		}
 	case am.conn.IsFabricDW() && am.tab == amTabBlock:
 		am.toolPrefix = ""

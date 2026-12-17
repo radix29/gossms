@@ -87,7 +87,7 @@ func (p *amCanvasPage) HandleMouse(ev *tcell.EventMouse) bool {
 		return false
 	}
 	if p.tab.fabricTab() && p.extra.Contains(mx, my) {
-		am.fabric.PoolTools.Press(am.fabric.PoolRect, mx, my, am.app.contextMenu, am.rect)
+		am.fabric.PoolPicker.Press(mx, my)
 		return true
 	}
 	if am.viewRect.Contains(mx, my) {

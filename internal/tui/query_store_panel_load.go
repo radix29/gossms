@@ -19,6 +19,7 @@ import (
 // from another tree node comes through here, so an open panel switches view
 // instead of a second being created.
 func (p *QueryStorePanel) ShowReport(title string) {
+	p.choices.invalidate()
 	p.reportIdx = queryStoreReportIndex(title)
 	// Any report pick leaves a drill-down, Query Wait Statistics' own included: the
 	// Report menu is the mouse's way back to the category list.
@@ -280,6 +281,7 @@ func (p *QueryStorePanel) drillIn() bool {
 			d.label, p.stat))
 		return true
 	}
+	p.choices.invalidate()
 	p.drill, p.drillFrom = &d, row
 	p.Load()
 	return true
@@ -294,6 +296,7 @@ func (p *QueryStorePanel) drillOut() bool {
 	if p.busy {
 		return true
 	}
+	p.choices.invalidate()
 	p.drill = nil
 	p.load(false)
 	return true

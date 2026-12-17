@@ -1570,6 +1570,46 @@ func TestTheActivityMonitorOverflowMenuRunsTheHiddenControl(t *testing.T) {
 	}
 }
 
+func TestActivityChoicesRefreshSilentlyAndRetireOnFeedRoundTrip(t *testing.T) {
+	am := newTestActivityMonitor(240, 30)
+	defer am.Close()
+	am.SetActive(true)
+	amRender(am, 240, 30)
+	before := am.tools.Cells[0].Action
+	am.act.rateIdx = 2
+	amRender(am, 240, 30)
+	if !am.tools.Cells[2].Selected || am.tools.Cells[0].Selected || am.act.rateIdx != 2 {
+		t.Fatal("accepted rate did not refresh silently")
+	}
+	before()
+	if am.act.rateIdx != 0 {
+		t.Fatal("an ordinary draw retired a same-source action")
+	}
+	am.setRate(2)
+	old := am.tools.Cells[0].Action
+	am.setTab(amTabTempDB)
+	am.setTab(amTabHistory)
+	old()
+	if am.act.rateIdx != 2 {
+		t.Fatal("an action survived leaving and returning to its feed")
+	}
+	amRender(am, 240, 30)
+	am.SetActive(false)
+	am.SetActive(true)
+	old = am.tools.Cells[0].Action
+	old()
+	if am.act.rateIdx != 2 {
+		t.Fatal("an action survived losing ownership")
+	}
+	amRender(am, 240, 30)
+	cell := am.tools.Cells[0].Rect
+	am.HandleMouse(tcell.NewEventMouse(cell.X+1, cell.Y, tcell.Button1, 0))
+	am.HandleMouse(tcell.NewEventMouse(cell.X+1, cell.Y, tcell.ButtonNone, 0))
+	if am.act.rateIdx != 0 {
+		t.Fatal("fresh rate click failed after source and owner replacement")
+	}
+}
+
 // The selected rate must stay marked inside the menu; it's the only indication
 // of which rate is in force.
 func TestTheActivityMonitorOverflowMenuMarksTheRateInForce(t *testing.T) {

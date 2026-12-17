@@ -305,10 +305,10 @@ func TestFabricSharedControlsFollowTabsAndPoolStaysLocal(t *testing.T) {
 		am.setTab(tab)
 		spacerY := am.tabRect.Y - 1
 		if am.tabRect.Y != am.fabric.HeaderRect.Bottom()+1 || am.toolRect.Y != am.tabRect.Y+1 ||
-			am.fabric.PoolRect.Y != am.toolRect.Y+1 || am.contentRect.Y != am.fabric.NoteRect.Bottom() {
+			am.fabric.PoolPicker.Bounds().Y != am.toolRect.Y+1 || am.contentRect.Y != am.fabric.NoteRect.Bottom() {
 			t.Fatal("want heading, dark spacer, tabs, shared controls, optional pool row, charts")
 		}
-		if (am.fabric.PoolRect.H == 1) != (tab == amTabFabricPools) {
+		if (am.fabric.PoolPicker.Bounds().H == 1) != (tab == amTabFabricPools) {
 			t.Fatal("pool control row must exist only on Pool Activity")
 		}
 		c := core.NewBuffer(246, 34)
@@ -396,7 +396,7 @@ func TestFabricHistoryNoteStaysBelowDropdownAndClearOfPoolPicker(t *testing.T) {
 				am.Draw(c)
 				note := am.fabric.NoteRect
 				if note.Y != am.toolRect.Bottom() || note.Bottom() > am.contentRect.Y ||
-					note.Right() >= am.rect.Right() || (am.fabric.PoolRect.H == 1 && am.fabric.PoolRect.Right() >= note.X) {
+					note.Right() >= am.rect.Right() || (am.fabric.PoolPicker.Bounds().H == 1 && am.fabric.PoolPicker.Bounds().Right() >= note.X) {
 					t.Fatal("history note is not directly below controls or overlaps the pool picker")
 				}
 				metadata := strings.Join(c.Rows()[am.rect.Y:am.fabric.HeaderRect.Bottom()], "\n")
@@ -421,7 +421,7 @@ func TestFabricHistoryNoteStaysBelowDropdownAndClearOfPoolPicker(t *testing.T) {
 					am.fabric.Pool = strings.Repeat("Long pool ", 20)
 					am.buildTools()
 					am.Draw(c)
-					if am.fabric.PoolTools.Cells[0].Rect.Right() > am.fabric.NoteRect.X {
+					if am.fabric.PoolPicker.Row.Cells[0].Rect.Right() > am.fabric.NoteRect.X {
 						t.Fatal("a long pool name overlaps the history note")
 					}
 					am.fabric.Pool = "SELECT"
@@ -490,15 +490,16 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 							t.Fatal("the title row must use its panel style; lower chrome must keep the shared background")
 						}
 					}
-					if am.fabric.PoolRect.H == 1 {
-						_, style, _ := c.Get(x, am.fabric.PoolRect.Y)
+					poolRect := am.fabric.PoolPicker.Bounds()
+					if poolRect.H == 1 {
+						_, style, _ := c.Get(x, poolRect.Y)
 						want := poolBarStyle
-						if am.fabric.PoolTools.CellAt(x, am.fabric.PoolRect.Y) >= 0 {
+						if am.fabric.PoolPicker.Row.CellAt(x, poolRect.Y) >= 0 {
 							want = cellStyle
-						} else if am.fabric.PoolTools.PrefixShown(am.fabric.PoolRect) &&
-							x > am.fabric.PoolRect.X && x <= am.fabric.PoolRect.X+core.DisplayWidth("Pool:") {
+						} else if am.fabric.PoolPicker.Row.PrefixShown(poolRect) &&
+							x > poolRect.X && x <= poolRect.X+core.DisplayWidth("Pool:") {
 							want = poolPrefixStyle
-						} else if am.fabric.NoteRect.Contains(x, am.fabric.PoolRect.Y) {
+						} else if am.fabric.NoteRect.Contains(x, poolRect.Y) {
 							want = poolPrefixStyle
 						}
 						if style != want {
@@ -767,6 +768,26 @@ func TestFabricHistoryRemainsReachableAndOpensBelowItsControlWhilePaused(t *test
 	}
 }
 
+func TestFabricHistoryRebindsAfterOwnerRoundTrip(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	am.SetBounds(0, 0, 240, 35)
+	am.SetActive(true)
+	amRender(am, 240, 35)
+	history := am.tools.Cells[len(am.tools.Cells)-1]
+	stale := history.Action
+	am.SetActive(false)
+	am.SetActive(true)
+	amRender(am, 240, 35)
+	stale()
+	if am.app.contextMenu.OverlayActive() {
+		t.Fatal("History revived an action captured before losing ownership")
+	}
+	clickFabricTool(t, am, history.Label)
+	if !am.app.contextMenu.OverlayActive() {
+		t.Fatal("fresh History click stayed disabled after owner return")
+	}
+}
+
 func TestFabricNarrowSharedControlsRemainReachableThroughOverflow(t *testing.T) {
 	for _, width := range []int{9, 12, 20, 29} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
@@ -941,7 +962,7 @@ func TestFabricNarrowPoolSelectorKeepsItsDropdownArrow(t *testing.T) {
 	am := newFabricActivityMonitor(t)
 	for _, width := range []int{12, 14, 20} {
 		am.SetBounds(0, 0, width, 30)
-		cell := am.fabric.PoolTools.Cells[0]
+		cell := am.fabric.PoolPicker.Row.Cells[0]
 		if cell.Rect.IsZero() || !strings.HasSuffix(cell.Label, "[v]") {
 			t.Fatalf("width %d: truncated pool selector lost its arrow: %q", width, cell.Label)
 		}
@@ -2541,7 +2562,7 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 			interval := am.fabricInterval()
 			open := func() {
 				t.Helper()
-				cell := am.fabric.PoolTools.Cells[0]
+				cell := am.fabric.PoolPicker.Row.Cells[0]
 				x, y := cell.Rect.X+1, cell.Rect.Y
 				if !am.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0)) {
 					t.Fatal("pool dropdown is not reachable")
@@ -2551,8 +2572,8 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 					t.Fatal("clicking the selected pool did not open its menu")
 				}
 			}
-			cell := am.fabric.PoolTools.Cells[0]
-			if cell.Label != "SELECT [v]" || cell.Rect.X <= am.fabric.PoolRect.X+core.DisplayWidth("Pool:") ||
+			cell := am.fabric.PoolPicker.Row.Cells[0]
+			if cell.Label != "SELECT [v]" || cell.Rect.X <= am.fabric.PoolPicker.Bounds().X+core.DisplayWidth("Pool:") ||
 				cell.Rect.Y <= am.tabRect.Y || cell.Rect.Y >= am.viewRect.Y {
 				t.Fatalf("want Pool: label before a separate selected-pool dropdown: %+v", cell)
 			}
@@ -2598,7 +2619,7 @@ func TestFabricPoolDropdownChangesOnlyTheDisplayedPool(t *testing.T) {
 			if am.tab != amTabFabricWarehouse || len(am.hits) != 3 {
 				t.Fatal("pool choice changed the warehouse charts")
 			}
-			if len(am.fabric.PoolTools.Cells) != 0 || amRune(am, 'v') {
+			if len(am.fabric.PoolPicker.Row.Cells) != 0 || amRune(am, 'v') {
 				t.Fatal("pool dropdown leaked into Warehouse Activity")
 			}
 			amKey(am, tcell.KeyBacktab)

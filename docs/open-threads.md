@@ -731,3 +731,16 @@ These are source findings and ownership candidates, not newly reproduced live bu
 
 The existing TabGroup/Form cancellation conflict and hidden-strip focus gap
 remain open above. No event refactor or new automatic test cycle ran in this audit.
+
+## Native ToolRow numbering: confirmed follow-up
+
+The P09 C05 probe reproduced a pre-existing tuikit numbering collision on the
+pre-P09 source and the current accepted implementation. With cells
+`["Help", "", "Action", "LongAction"]`, Numbered, Help.KeepVisible,
+KeepFirst false and width 20, More and Help both display 2.
+RunPosition(2) then runs Help instead of opening More.
+Native ToolRow.position combines spatial order with original blank-slot
+positions. The repair belongs in tuikit, with rendered-number/activation
+regressions for ordinary and compact layout, not an App workaround.
+The App footer uses KeepFirst and does not take this path.
+The repair remains pending. C05 has not completed executable UI or full checks.
