@@ -7,6 +7,7 @@ import (
 	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/propsheet"
 )
 
 type principalDetailLoader func(context.Context, *dbconn.ServerConn, *explorerNode) *detailResult
@@ -123,6 +124,8 @@ type principalDetailPage struct {
 	run         detailRuns
 	ready       bool
 	detached    bool
+	form        *propsheet.Form
+	note        *propsheet.NoteRow
 }
 
 func newPrincipalDetailPane(app *App, node *explorerNode, config principalDetailConfig, folders map[nodeKey]*explorerNode,
@@ -137,14 +140,24 @@ func newPrincipalDetailPane(app *App, node *explorerNode, config principalDetail
 			folder = &explorerNode{label: config.tabs[index], Parent: node, data: data}
 			folders[data.key()] = folder
 		}
-		p.pages = append(p.pages, &principalDetailPage{
+		page := &principalDetailPage{
 			currentNode: folder, run: detailRuns{pending: make(map[*explorerNode]int)},
-		})
+		}
 		order := sorts[sortKeyOf(folder)]
-		pages = append(pages, controls.GridTab{
+		tab := controls.GridTab{
 			Label: config.tabs[index], Text: config.info(node, index),
 			Sort: order,
-		})
+		}
+		if index == 0 || typ == NodeLoginStatus {
+			page.note = propsheet.DynamicNote("")
+			page.form = propsheet.NewForm(page.note)
+			page.form.SetAutoLabelWidth(true)
+			page.form.SetReadOnly(true)
+			page.form.SetFrameRight(true)
+			tab.Content = page.form
+		}
+		p.pages = append(p.pages, page)
+		pages = append(pages, tab)
 	}
 	p.group = controls.NewGridTabs(pages, controls.GridTabsOptions{
 		Header:    &controls.HeaderBar{Title: true, ActionLabel: refreshButtonLabel},
@@ -161,7 +174,7 @@ func (p *principalDetailPane) activate(index int) {
 	for i, page := range p.pages {
 		if i != index && !page.run.Idle() {
 			page.run.supersede()
-			p.group.Grid(i).SetStatus("Unavailable - load cancelled")
+			p.setPageStatus(i, "Unavailable - load cancelled")
 		}
 	}
 	page := p.pages[index]
@@ -174,13 +187,17 @@ func (p *principalDetailPane) activate(index int) {
 	}
 	sc := resolveConn(p.node)
 	if p.node.Retired() || p.node.Parent != nil && p.node.Parent.Retired() || !p.app.isConnected(sc) {
-		p.group.Grid(index).SetView(controls.GridData{
-			Columns: []string{"Property", "Value"}, Rows: controls.SliceRowSource{{"Status", "Not connected"}},
-			FillLastColumn: true,
-		})
+		if page.form != nil {
+			p.setPageStatus(index, "Not connected")
+		} else {
+			p.group.Grid(index).SetView(controls.GridData{
+				Columns: []string{"Property", "Value"}, Rows: controls.SliceRowSource{{"Status", "Not connected"}},
+				FillLastColumn: true,
+			})
+		}
 		return
 	}
-	p.group.Grid(index).SetStatus("Loading...")
+	p.setPageStatus(index, "Loading...")
 	ctx, seq := page.run.begin(sc.Server.Context(), page.currentNode)
 	snap := page.currentNode.snapshot()
 	p.app.safegoRepair("loading principal details", func() {
@@ -208,6 +225,28 @@ func (p *principalDetailPane) finish(index, seq int, result *detailResult) {
 func (p *principalDetailPane) install(index int, result *detailResult) {
 	page := p.pages[index]
 	page.ready = !result.uncacheable && !summaryRetryable(result.err)
+	if page.form != nil {
+		p.group.CancelPageInput(index)
+		rows := make([]propsheet.Row, 1, len(result.rows)+1)
+		rows[0] = page.note
+		page.note.SetText("")
+		if result.err != nil {
+			page.note.SetText(displayError(result.err).Error())
+		} else {
+			for _, row := range result.rows {
+				if len(row) >= 2 {
+					rows = append(rows, propsheet.Static(row[0], row[1]))
+				}
+			}
+			if !page.ready {
+				page.note.SetText("Unavailable - partial results; revisit to retry")
+			} else if len(rows) == 1 {
+				page.note.SetText("No properties")
+			}
+		}
+		page.form.SetRows(rows...)
+		return
+	}
 	if result.err != nil {
 		p.group.Grid(index).SetError(displayError(result.err))
 	} else {
@@ -219,6 +258,14 @@ func (p *principalDetailPane) install(index int, result *detailResult) {
 		if !page.ready {
 			p.group.Grid(index).SetStatus("Unavailable - partial results; revisit to retry")
 		}
+	}
+}
+
+func (p *principalDetailPane) setPageStatus(index int, status string) {
+	if page := p.pages[index]; page.form != nil {
+		page.note.SetText(status)
+	} else {
+		p.group.Grid(index).SetStatus(status)
 	}
 }
 
@@ -234,6 +281,9 @@ func (p *principalDetailPane) invalidate(match func(*explorerNode) bool) bool {
 		page.ready = false
 		delete(p.cache, page.currentNode)
 		p.group.InvalidatePage(index, "Stale - refresh required")
+		if page.form != nil {
+			p.setPageStatus(index, "Stale - refresh required")
+		}
 	}
 	return changed
 }

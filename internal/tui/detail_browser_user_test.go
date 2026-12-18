@@ -14,6 +14,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -115,10 +116,10 @@ func TestUserDetailsTabsNavigateAndRefresh(t *testing.T) {
 	}, "user General tab")
 	p := browser.principalPane
 	if browser.objectPane != nil || len(p.pages) != 4 || p.pages[0].currentNode.data.Type != NodeUser ||
-		p.group.ActiveContent() != p.group.Grid(0) || browser.grid.Bounds().W != 0 {
+		p.group.ActiveContent() != p.pages[0].form || p.group.Grid(0) != nil || browser.grid.Bounds().W != 0 {
 		t.Fatal("user tabs did not replace the generic details view")
 	}
-	if len(browser.selectedRowObjects()) != 0 || p.group.Grid(0).OnActivateCell != nil {
+	if len(browser.selectedRowObjects()) != 0 {
 		t.Fatal("read-only user views exposed a deletable object")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
@@ -527,6 +528,55 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 	}
 }
 
+func TestPrincipalPropertyRefreshPreservesNativeSelectionAndFullValueCopy(t *testing.T) {
+	_, browser := newUserDetailsReviewBrowser(t)
+	p := browser.principalPane
+	form := p.pages[0].form
+	browser.SetActive(true)
+	p.group.FocusContent(true)
+	value := strings.Repeat("wide \u754c e\u0301 ", 12)
+	p.install(0, &detailResult{cols: []string{"Property", "Value"}, rows: [][]string{
+		{"Identity", "first"}, {"Details", value},
+	}})
+	form.FocusRow(2)
+	screen := tuikittest.NewScreen(110, 30)
+	browser.SetBounds(0, 0, 110, 28)
+	browser.Draw(screen)
+	if text, ok := core.ClipboardCopyText(browser.FocusedClipboardTarget()); !ok || text != value {
+		t.Fatal("native form copy lost the full wrapped property value")
+	}
+	p.install(0, &detailResult{cols: []string{"Property", "Value"}, rows: [][]string{
+		{"Identity", "second"}, {"Details", "updated property"},
+	}})
+	browser.Draw(screen)
+	if p.pages[0].form != form || !form.Focused() ||
+		form.FocusedRow().(*propsheet.StaticRow).Label() != "Details" {
+		t.Fatal("accepted refresh replaced the form or lost the selected property")
+	}
+	if text, ok := core.ClipboardCopyText(browser.FocusedClipboardTarget()); !ok || text != "updated property" {
+		t.Fatal("accepted refresh retained the previous property value")
+	}
+	for _, width := range []int{25, 1, 110} {
+		browser.SetBounds(0, 0, width, 28)
+		browser.Draw(screen)
+	}
+	if _, _, visible := screen.Find("updated property"); !visible {
+		t.Fatal("growing the native readout did not restore its selected value")
+	}
+	p.install(0, &detailResult{err: errors.New("property read failed"), uncacheable: true})
+	browser.Draw(screen)
+	if !strings.Contains(screen.Snapshot(), "property read failed") ||
+		strings.Contains(screen.Snapshot(), "updated property") || p.pages[0].ready {
+		t.Fatal("a failed refresh retained retired properties or became non-retryable")
+	}
+	p.install(0, &detailResult{cols: []string{"Property", "Value"}, rows: [][]string{{"Identity", "recovered"}}})
+	browser.Draw(screen)
+	if !strings.Contains(screen.Snapshot(), "recovered") ||
+		strings.Contains(screen.Snapshot(), "property read failed") {
+		t.Fatal("successful recovery retained its old error")
+	}
+}
+
 func TestUserDetailsContainerPopulatesEveryPage(t *testing.T) {
 	a, browser := newUserDetailsReviewBrowser(t)
 	p := browser.principalPane
@@ -539,11 +589,15 @@ func TestUserDetailsContainerPopulatesEveryPage(t *testing.T) {
 		}
 		page := p.pages[index]
 		grid := p.group.Grid(index)
+		var child controls.TabContent = grid
+		if page.form != nil {
+			child = page.form
+		}
 		drainUntil(t, a, page.run.Idle, userDetailTabs[index])
 		screen.Fill(' ', tcell.Style{})
 		browser.Draw(screen)
 		if browser.objectPane != nil || len(browser.rowObjs) != 0 ||
-			p.group.ActiveIndex() != index || p.group.ActiveContent() != grid ||
+			p.group.ActiveIndex() != index || p.group.ActiveContent() != child ||
 			!strings.Contains(screen.Snapshot(), text) ||
 			!strings.Contains(screen.Row(p.group.Rects().Tabs.Y), userDetailTabs[index]) ||
 			!strings.Contains(screen.Row(p.group.Rects().Caption.Y), strings.Split(userDetailsInfo(p.node, index), "\n")[0]) {
@@ -556,7 +610,11 @@ func TestUserDetailsContainerPopulatesEveryPage(t *testing.T) {
 			}
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-		if browser.FocusedClipboardTarget() != grid || !grid.Focused() {
+		if page.form != nil {
+			if !page.form.Focused() || browser.FocusedClipboardTarget() != page.form.FocusedClipboardTarget() {
+				t.Fatal("actual form did not receive focus and property-copy ownership")
+			}
+		} else if browser.FocusedClipboardTarget() != grid || !grid.Focused() {
 			t.Fatal("actual grid did not receive focus and cell-copy ownership")
 		}
 		browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
@@ -579,6 +637,10 @@ func TestUserDetailsRetainsEachPageGridWithoutReload(t *testing.T) {
 		}
 		p.install(index, &detailResult{cols: []string{"Name", "Value"}, rows: rows})
 		p.group.SetActiveIndex(index)
+		if form := p.pages[index].form; form != nil {
+			form.FocusRow(16)
+			continue
+		}
 		grid := p.group.Grid(index)
 		grid.SetSelectedCell(15+index, 1)
 		grid.SetColumnWidth(0, 20+index)
@@ -588,6 +650,13 @@ func TestUserDetailsRetainsEachPageGridWithoutReload(t *testing.T) {
 		p.group.SetActiveIndex(index)
 		p.activate(index)
 		p.activate(index)
+		if form := page.form; form != nil {
+			if p.group.ActiveContent() != form || form.FocusedRow().(*propsheet.StaticRow).Label() != "15" ||
+				!page.run.Idle() {
+				t.Fatal("page switch rebuilt or reset the property form")
+			}
+			continue
+		}
 		grid := p.group.Grid(index)
 		if row, col := grid.SelectedCell(); row != 15+index || col != 1 {
 			t.Fatalf("page %d lost its own cursor", index)
@@ -614,13 +683,12 @@ func TestPrincipalPageCompletionGuards(t *testing.T) {
 				browser.principalPane = &principalDetailPane{}
 				defer func() { browser.principalPane = p }()
 			}
-			grid := p.group.Grid(0)
-			before := grid.Row(0)[0]
+			before := principalPageRows(p, 0)[0][0]
 			a.postAndWake(func() {
 				p.finish(0, seq, &detailResult{cols: []string{"Name"}, rows: [][]string{{"obsolete"}}})
 			})
 			waitAndDrain(t, a)
-			if grid.Row(0)[0] != before || p.cache[page.currentNode] != nil {
+			if principalPageRows(p, 0)[0][0] != before || p.cache[page.currentNode] != nil {
 				t.Fatal("an obsolete completion installed or cached its result")
 			}
 			page.run.supersede()
@@ -751,9 +819,12 @@ func TestUserDetailsOwnerReplacementDropsHeldInput(t *testing.T) {
 }
 
 func TestUserDetailsGridOverlayDrawsAfterWorkspaceFrames(t *testing.T) {
-	_, browser := newUserDetailsReviewBrowser(t)
+	a, browser := newUserDetailsReviewBrowser(t)
 	screen := tuikittest.NewScreen(100, 25)
-	grid := browser.principalPane.group.Grid(0)
+	p := browser.principalPane
+	p.group.SetActiveIndex(1)
+	drainUntil(t, a, p.pages[1].run.Idle, "Roles")
+	grid := p.group.Grid(1)
 	grid.ShowText("Value", "principal popup")
 	browser.DrawContent(screen)
 	expected := tuikittest.NewScreen(100, 25)
@@ -764,7 +835,7 @@ func TestUserDetailsGridOverlayDrawsAfterWorkspaceFrames(t *testing.T) {
 		t.Fatal("principal overlay rendering was missing or duplicated")
 	}
 	browser.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-	if browser.principalPane.group.ActiveIndex() != 0 {
+	if browser.principalPane.group.ActiveIndex() != 1 {
 		t.Fatal("popup navigation leaked to the tab selection")
 	}
 }
@@ -888,10 +959,10 @@ func TestPrincipalDetailsAppRendersHostedGridAndOwnerCommands(t *testing.T) {
 				}
 				drainUntil(t, a, p.pages[index].run.Idle, p.group.Labels[index])
 				a.draw()
-				rows := p.group.Grid(index).Data().Rows
+				rows := principalPageRows(p, index)
 				hasData := false
-				for row := range rows.Len() {
-					hasData = hasData || slices.Contains(rows.Row(row), text)
+				for _, row := range rows {
+					hasData = hasData || slices.Contains(row, text)
 				}
 				if !hasData || p.group.ActiveIndex() != index || !strings.Contains(screen.Snapshot(), text) ||
 					!strings.Contains(screen.Row(p.group.Rects().Tabs.Y), p.group.Labels[index]) ||
@@ -902,13 +973,13 @@ func TestPrincipalDetailsAppRendersHostedGridAndOwnerCommands(t *testing.T) {
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
 			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-			grid := p.group.Grid(0)
+			form := p.pages[0].form
 			a.draw()
 			bar := p.group.BarView()
 			x, y := bar.Segments()[0][0].X+1, bar.Bounds().Y
 			a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 			a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
-			if p.group.ContentFocused() || grid.Focused() || browser.FocusedClipboardTarget() != nil {
+			if p.group.ContentFocused() || form.Focused() || browser.FocusedClipboardTarget() != nil {
 				t.Fatal("App strip click retained grid focus or its clipboard target")
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
@@ -917,16 +988,19 @@ func TestPrincipalDetailsAppRendersHostedGridAndOwnerCommands(t *testing.T) {
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
 			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-			if p.group.ActiveIndex() != 0 || !grid.Focused() {
-				t.Fatal("App could not return from the strip to its original grid")
+			if p.group.ActiveIndex() != 0 || !form.Focused() {
+				t.Fatal("App could not return from the strip to its original form")
 			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
+			grid := p.group.Grid(1)
 			grid.ShowText("Hosted value", "App principal popup")
 			a.draw()
 			if !a.panels.OverlayActive() || !strings.Contains(screen.Snapshot(), "App principal popup") {
 				t.Fatal("workspace did not render the hosted grid's overlay")
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyPgDn, "", tcell.ModCtrl))
-			if p.group.ActiveIndex() != 0 {
+			if p.group.ActiveIndex() != 1 {
 				t.Fatal("App navigation escaped the hosted overlay")
 			}
 			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
@@ -950,6 +1024,9 @@ func TestUserDetailsLargePagesShareCachedRows(t *testing.T) {
 	drainUntil(t, a, p.pages[0].run.Idle, "General")
 	reads := len(inst.Reads(""))
 	for index, page := range p.pages {
+		if page.form != nil {
+			continue
+		}
 		result := &detailResult{cols: []string{"Name", "Value"}, rows: make([][]string, 10_000)}
 		for row := range result.rows {
 			result.rows[row] = []string{fmt.Sprintf("page-%d-row-%05d", index, row), "cached catalog value"}
@@ -971,5 +1048,5 @@ func TestUserDetailsLargePagesShareCachedRows(t *testing.T) {
 	if len(inst.Reads("")) != reads {
 		t.Fatal("revisiting large ready pages issued extra SQL reads")
 	}
-	t.Log("40,000 cache-owned rows shared without copied cells; ready-revisit reads: 0")
+	t.Log("30,000 grid rows shared without copied cells; ready-revisit reads: 0")
 }

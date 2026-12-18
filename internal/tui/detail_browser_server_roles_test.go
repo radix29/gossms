@@ -67,9 +67,9 @@ func TestServerRoleDetailsUsesSharedPrincipalTabs(t *testing.T) {
 		t.Fatal("Server Role Details must use the existing principal tab host")
 	}
 	for index, label := range tabs {
-		page, grid := p.pages[index], p.group.Grid(index)
+		page := p.pages[index]
 		drainUntil(t, a, page.run.Idle, label)
-		if grid.Data().Rows.Len() == 0 || p.cache[page.currentNode] == nil ||
+		if len(principalPageRows(p, index)) == 0 || p.cache[page.currentNode] == nil ||
 			len(browser.selectedRowObjects()) != 0 || len(a.detailMenuItems(browser)) != 0 {
 			t.Fatalf("%s: metadata missing, unavailable or exposed as writable objects", label)
 		}
