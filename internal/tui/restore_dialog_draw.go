@@ -8,6 +8,7 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // Draw renders whichever mode the dialog is in.
@@ -113,26 +114,28 @@ func (d *RestoreDialog) layoutForm() {
 // past the widest recovery option, "(o) WITH NORECOVERY", with a gap.
 const restoreOptionsColX = 22
 
-// drawStatus renders the status line, growing *upward* from the row above the
-// separator so a wrapped server error uses the rows the mode leaves free above it
-// (maxLines) instead of being cut off at one line.
+// drawStatus reserves the mode's available rows above the separator.
 func (d *RestoreDialog) drawStatus(s tcell.Screen, maxLines int) {
-	st := theme.StyleDialog()
+	frame := widgets.StateFrame{Text: "Status: " + d.status}
 	if d.statusErr {
-		st = theme.StyleDialogError()
+		frame.Severity = widgets.StateError
 	}
 	inner := d.InnerRect()
-	w := inner.W - 2
-	lines := wrapMessage("Status: "+d.status, w, maxLines)
-	y := d.ButtonRowY() - 1 - len(lines)
-	for i, ln := range lines {
-		core.DrawTextClipped(s, inner.X+1, y+i, w, st, ln)
+	region := widgets.StateRegion{
+		Rect: core.Rect{X: inner.X + 1, Y: d.ButtonRowY() - 1 - maxLines, W: inner.W - 2, H: maxLines},
+		StateOptions: widgets.StateOptions{
+			Frame: func() widgets.StateFrame { return frame },
+			Wrap:  true, Bottom: true,
+		},
 	}
+	region.Draw(s)
 }
 
 // drawInspect renders the Backup Information view: the selected backup set's
 // header fields plus the files it contains.
 func (d *RestoreDialog) drawInspect(s tcell.Screen) {
+	defer d.DrawButtonGroup(s)
+	defer d.DrawSeparator(s)
 	labelStyle := theme.StyleDialog()
 	dimStyle := theme.StyleDialogDim()
 	inner := d.InnerRect()
@@ -162,9 +165,14 @@ func (d *RestoreDialog) drawInspect(s tcell.Screen) {
 		"Compressed    : " + yesNo(h.Compressed),
 		"Checksum      : " + yesNo(h.HasChecksums),
 	}
-	for _, ln := range lines {
-		core.DrawTextClipped(s, lx, row, w, labelStyle, ln)
-		row++
+	var metadata core.LinePane
+	metadata.Draw(s, core.Rect{
+		X: inner.X, Y: row, W: inner.W,
+		H: min(len(lines), max(0, d.ButtonRowY()-2-row)),
+	}, labelStyle, lines, nil)
+	row += len(lines)
+	if row >= d.ButtonRowY()-2 {
+		return
 	}
 	if len(d.headers) > 1 {
 		core.DrawTextClipped(s, lx, row, w, dimStyle,
@@ -174,24 +182,18 @@ func (d *RestoreDialog) drawInspect(s tcell.Screen) {
 	row += 2
 
 	row = dialogs.DrawSectionHeading(s, lx, row, w, "Files Included")
-	maxFiles := d.ButtonRowY() - 2 - row
+	files := make([]string, len(d.files))
 	for i, f := range d.files {
-		if i >= maxFiles-1 && len(d.files) > maxFiles {
-			core.DrawTextClipped(s, lx, row, w, dimStyle,
-				fmt.Sprintf("... and %d more", len(d.files)-i))
-			break
-		}
 		group := f.FileGroupName
 		if f.Type == gosmo.BackupFileLog {
 			group = "LOG"
 		}
-		core.DrawTextClipped(s, lx, row, w, labelStyle,
-			core.PadRight(f.LogicalName, 28)+" "+core.PadRight(group, 12)+" "+core.PadLeft(core.FormatBytes(f.Size), 10))
-		row++
+		files[i] = core.PadRight(f.LogicalName, 28) + " " + core.PadRight(group, 12) + " " + core.PadLeft(core.FormatBytes(f.Size), 10)
 	}
-
-	d.DrawSeparator(s)
-	d.DrawButtonGroup(s)
+	pane := core.LinePane{Omitted: func(count int) (string, tcell.Style) {
+		return fmt.Sprintf("... and %d more", count), theme.StyleDialogDim()
+	}}
+	pane.Draw(s, core.Rect{X: inner.X, Y: row, W: inner.W, H: d.ButtonRowY() - 2 - row}, labelStyle, files, nil)
 }
 
 // drawProgress renders the progress view from the running/finished task.
