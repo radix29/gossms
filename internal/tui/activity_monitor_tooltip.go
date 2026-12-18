@@ -19,11 +19,13 @@ func (am *ActivityMonitor) pinTooltip(mx, my int) *charts.Pin {
 	if !am.chartTab() {
 		return nil
 	}
-	if am.tab.fabricTab() && am.canvasKey.gen != am.viewGen {
-		return nil
+	if am.tab.fabricTab() {
+		if key, ok := am.canvas().RenderedKey(); !ok || key.gen != am.viewGen {
+			return nil
+		}
 	}
 	index := -1
-	p := charts.PinAt(am.hits, am.viewport(), mx, my, func(i int) string {
+	p := charts.PinAt(am.canvas().PlotHits(), am.viewport(), mx, my, func(i int) string {
 		index = i
 		return am.bucketTime(i)
 	})
@@ -46,13 +48,13 @@ func (am *ActivityMonitor) pinTooltip(mx, my int) *charts.Pin {
 // refreshTooltip re-resolves the pin from its sample so the box tracks its
 // column as new samples push it left.
 //
-// Must run after the canvas render (which rebuilds am.hits) and before
+// Must run after the canvas render (which rebuilds am.canvas().PlotHits()) and before
 // drawTooltip, as drawDashboard does; earlier would use last frame's geometry.
 //
 // The pin drops when its chart is gone, its sample is pruned, or it has aged
 // past the plot's left edge.
 func (am *ActivityMonitor) refreshTooltip() {
-	if am.tooltip != nil && !am.tooltip.Refresh(am.hits, am.viewport(), am.bucketIndex, am.bucketTime) {
+	if am.tooltip != nil && !am.tooltip.Refresh(am.canvas().PlotHits(), am.viewport(), am.bucketIndex, am.bucketTime) {
 		am.tooltip = nil
 	}
 	am.fabricPinDetails(am.tooltip)
@@ -97,7 +99,7 @@ func (am *ActivityMonitor) bucketTime(idx int) string {
 func (am *ActivityMonitor) bucketIndex(at string) int {
 	times := am.bucketTimes()
 	if am.tab.fabricTab() && am.tooltip != nil && at == am.tooltip.Time && !am.fabric.PinTime.IsZero() {
-		return am.fabric.PinIndex(am.tooltip, am.hits, at, times)
+		return am.fabric.PinIndex(am.tooltip, am.canvas().PlotHits(), at, times)
 	}
 	for i, ts := range slices.Backward(times) {
 		if ts == at {
@@ -113,7 +115,7 @@ func (am *ActivityMonitor) bucketIndex(at string) int {
 func (am *ActivityMonitor) drawTooltip(s tcell.Screen, c *core.Buffer) {
 	if am.tooltip != nil {
 		if am.tab.fabricTab() {
-			am.fabric.DrawPin(s, c, am.tooltip, am.viewport(), am.hits)
+			am.fabric.DrawPin(s, c, am.tooltip, am.viewport(), am.canvas().PlotHits())
 			return
 		}
 		am.tooltip.Draw(s, c, am.viewport())

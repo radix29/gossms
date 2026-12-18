@@ -12,6 +12,16 @@ which owns them; the entries here say how goSSMS applies them.
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
   application policy remain in goSSMS.
 
+- **Properties selection bindings belong to tuikit.** Use `StaticBlock.BindGrid`
+  for selected-record readouts and `BindGridSelection` for composite readouts;
+  project source indices, and clear composite content on `-1`.
+  Permissions/Securables compose native `FilterGrid` rows, not parallel filtered
+  arrays or selected indices. Filtering selects the first visible item; source
+  updates retain a still-visible typed identity. Keep permission catalogs,
+  pending-edit caches, loaded column targets, write gates and Apply order here.
+  Files and Extended Properties have distinct Add-draft semantics; do not force
+  them through a list editor that commits the current draft before Add.
+
 - **Native single choices own presentation and dispatch.** AM rates, Replication,
   Query Store and Fabric bind `containers.ChoiceSelector` to accepted values.
   Fabric hosts `ChoicePicker` for clipping, drawing and fresh presses.
@@ -289,7 +299,9 @@ which owns them; the entries here say how goSSMS applies them.
   An empty source automatically selects visible parent chrome, so Enter needs
   no preceding Up; a newly shown populated view starts on its first data row.
   At selector H=3, visible parent chrome remains keyboard-reachable without
-  exposing the remembered hidden data cursor. Never send a focus-establishing
+  exposing the remembered hidden data cursor; DataGrid owns this focus/key
+  normalization. App only gates hidden grids without visible parent chrome.
+  Never send a focus-establishing
   key through an open grid overlay: defer it until dismissal, then normalize
   only if the same pane still owns the view.
 - **Undersize App input is gated centrally.** Below 20x5, draw the resize hint

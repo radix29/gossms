@@ -388,7 +388,7 @@ func TestActivityMonitorInitialRefreshIndicator(t *testing.T) {
 		if row := amRender(am, 130, 30)[0]; strings.Contains(row, "Refreshing") != tc.want {
 			t.Fatalf("collecting=%v status=%q at=%v: header %q", tc.collecting, tc.status, tc.at, row)
 		}
-		if amRowsContain(am.canvas.Rows(), "Refreshing") {
+		if amRowsContain(am.canvas().Buffer().Rows(), "Refreshing") {
 			t.Fatal("the header's loading animation leaked into chart time axes")
 		}
 	}
@@ -499,11 +499,11 @@ func TestActivityMonitorScrollingReportsWhatItDid(t *testing.T) {
 	if !amKey(am, tcell.KeyRight) {
 		t.Error("scrolling right inside a canvas wider than the viewport did nothing")
 	}
-	x := am.vp[amTabHistory].X
+	x := am.canvases[amTabHistory].Viewport().X
 	if !amKey(am, tcell.KeyEnd) {
 		t.Error("End didn't move the viewport to the bottom")
 	}
-	if vp := am.vp[amTabHistory]; vp.X != x || vp.Y != am.viewport().MaxY() {
+	if vp := am.canvases[amTabHistory].Viewport(); vp.X != x || vp.Y != am.viewport().MaxY() {
 		t.Errorf("End went to %d,%d, want the bottom row with the column kept (%d,%d)",
 			vp.X, vp.Y, x, am.viewport().MaxY())
 	}
@@ -527,17 +527,17 @@ func TestActivityMonitorScrollingReportsWhatItDid(t *testing.T) {
 func TestActivityMonitorScrollIsPerTab(t *testing.T) {
 	am := newTestActivityMonitor(100, 30)
 	amKey(am, tcell.KeyPgDn)
-	historyY := am.vp[amTabHistory].Y
+	historyY := am.canvases[amTabHistory].Viewport().Y
 	if historyY == 0 {
 		t.Fatal("PgDn on the History tab didn't scroll")
 	}
 
 	am.setTab(amTabSample)
-	if am.vp[amTabSample].Y != 0 {
+	if am.canvases[amTabSample].Viewport().Y != 0 {
 		t.Error("switching tabs carried the History scroll position over")
 	}
 	am.setTab(amTabHistory)
-	if am.vp[amTabHistory].Y != historyY {
+	if am.canvases[amTabHistory].Viewport().Y != historyY {
 		t.Error("returning to History lost its scroll position")
 	}
 }
@@ -691,23 +691,23 @@ func TestActivityMonitorRetiresCapturedCanvasOnSwitch(t *testing.T) {
 	am := newTestActivityMonitor(100, 25)
 	defer am.Close()
 	old := am.tabBar().ActiveContent()
-	am.HandleMouse(tcell.NewEventMouse(am.viewRect.Right(), am.viewRect.Bottom()-2, tcell.Button1, 0))
-	before := am.vp[amTabHistory].Y
+	am.HandleMouse(tcell.NewEventMouse(am.viewport().View.Right(), am.viewport().View.Bottom()-2, tcell.Button1, 0))
+	before := am.canvases[amTabHistory].Viewport().Y
 	if before == 0 {
 		t.Fatal("fixture did not start a canvas scrollbar drag")
 	}
 	am.setTab(amTabSample)
-	am.HandleMouse(tcell.NewEventMouse(am.viewRect.Right(), am.viewRect.Bottom()-2, tcell.Button1, 0))
-	if am.vp[amTabHistory].Y != before || am.vp[amTabSample].Y != 0 {
+	am.HandleMouse(tcell.NewEventMouse(am.viewport().View.Right(), am.viewport().View.Bottom()-2, tcell.Button1, 0))
+	if am.canvases[amTabHistory].Viewport().Y != before || am.canvases[amTabSample].Viewport().Y != 0 {
 		t.Fatal("the held scrollbar gesture transferred to another canvas")
 	}
 	am.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 	am.setTab(amTabHistory)
-	if am.tabBar().ActiveContent() != old || am.vp[amTabHistory].Y != before {
+	if am.tabBar().ActiveContent() != old || am.canvases[amTabHistory].Viewport().Y != before {
 		t.Fatal("returning did not preserve the original canvas and its viewport")
 	}
-	amClick(am, am.viewRect.Right(), am.viewRect.Y)
-	if am.vp[amTabHistory].Y >= before {
+	amClick(am, am.viewport().View.Right(), am.viewport().View.Y)
+	if am.canvases[amTabHistory].Viewport().Y >= before {
 		t.Fatal("cancellation left the original canvas's scrollbar latched")
 	}
 }
@@ -888,17 +888,17 @@ func TestActivityMonitorChromeDragDoesNotActivateControls(t *testing.T) {
 
 func TestActivityMonitorWheelScrolls(t *testing.T) {
 	am := newTestActivityMonitor(100, 30)
-	mx, my := am.viewRect.X+2, am.viewRect.Y+2
+	mx, my := am.viewport().View.X+2, am.viewport().View.Y+2
 
 	if !am.HandleMouse(tcell.NewEventMouse(mx, my, tcell.WheelDown, tcell.ModNone)) {
 		t.Fatal("the wheel didn't scroll the dashboard")
 	}
-	if am.vp[amTabHistory].Y == 0 {
+	if am.canvases[amTabHistory].Viewport().Y == 0 {
 		t.Error("the wheel claimed the event without scrolling")
 	}
-	before := am.vp[amTabHistory].Y
+	before := am.canvases[amTabHistory].Viewport().Y
 	if !am.HandleMouse(tcell.NewEventMouse(mx, am.tabRect.Y, tcell.WheelDown, tcell.ModNone)) ||
-		am.vp[amTabHistory].Y != before {
+		am.canvases[amTabHistory].Viewport().Y != before {
 		t.Error("the tab container must consume a strip wheel without scrolling its canvas")
 	}
 }
@@ -970,9 +970,9 @@ func TestActivityMonitorChartClickPinsATooltip(t *testing.T) {
 	amWithSamples(am, 30)
 	amRender(am, 150, 40) // the hit map comes from a draw
 
-	hit := am.hits[0]
-	x := am.viewRect.X + hit.Plot.Right() - 1 - am.vp[am.tab].X
-	y := am.viewRect.Y + hit.Plot.Y - am.vp[am.tab].Y
+	hit := am.canvas().PlotHits()[0]
+	x := am.viewport().View.X + hit.Plot.Right() - 1 - am.canvases[am.tab].Viewport().X
+	y := am.viewport().View.Y + hit.Plot.Y - am.canvases[am.tab].Viewport().Y
 	if !amClick(am, x, y) {
 		t.Fatal("a click on the plot area wasn't claimed")
 	}
@@ -1002,8 +1002,8 @@ func TestActivityMonitorScrollDismissesTheTooltip(t *testing.T) {
 	amWithSamples(am, 30)
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
-	amClick(am, am.viewRect.X+hit.Plot.Right()-1-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	amClick(am, am.viewport().View.X+hit.Plot.Right()-1-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1022,18 +1022,18 @@ func TestActivityMonitorScrollbarDragDismissesTheTooltip(t *testing.T) {
 	amWithSamples(am, 30)
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
-	amClick(am, am.viewRect.X+hit.Plot.Right()-1-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	amClick(am, am.viewport().View.X+hit.Plot.Right()-1-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
 
 	// Press at the bottom of the vertical bar so the offset changes noticeably.
-	bar := am.viewRect.Right()
-	am.HandleMouse(tcell.NewEventMouse(bar, am.viewRect.Bottom()-1, tcell.Button1, tcell.ModNone))
-	am.HandleMouse(tcell.NewEventMouse(bar, am.viewRect.Bottom()-1, tcell.ButtonNone, tcell.ModNone))
+	bar := am.viewport().View.Right()
+	am.HandleMouse(tcell.NewEventMouse(bar, am.viewport().View.Bottom()-1, tcell.Button1, tcell.ModNone))
+	am.HandleMouse(tcell.NewEventMouse(bar, am.viewport().View.Bottom()-1, tcell.ButtonNone, tcell.ModNone))
 
-	if am.vp[am.tab].Y == 0 {
+	if am.canvases[am.tab].Viewport().Y == 0 {
 		t.Fatal("the scrollbar drag didn't scroll")
 	}
 	if am.tooltip != nil {
@@ -1052,9 +1052,9 @@ func TestActivityMonitorTooltipTracksItsSampleAcrossASample(t *testing.T) {
 
 	// The rightmost column is newest; the next sample takes it and the box must
 	// move.
-	hit := am.hits[0]
-	x := am.viewRect.X + hit.Plot.Right() - 1 - am.vp[am.tab].X
-	amClick(am, x, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	x := am.viewport().View.X + hit.Plot.Right() - 1 - am.canvases[am.tab].Viewport().X
+	amClick(am, x, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1095,7 +1095,7 @@ func TestActivityMonitorTooltipClosesWhenItsSampleLeavesThePlot(t *testing.T) {
 	// Pinned on the oldest drawn bucket, which only leaves once the plot is
 	// full.
 	base := time.Date(2026, 8, 6, 16, 0, 0, 0, time.UTC)
-	n := am.hits[0].Plot.W
+	n := am.canvas().PlotHits()[0].Plot.W
 	for i := range n {
 		am.store.Append(activity.Sample{
 			At:         base.Add(time.Duration(i) * 2 * time.Second),
@@ -1105,8 +1105,8 @@ func TestActivityMonitorTooltipClosesWhenItsSampleLeavesThePlot(t *testing.T) {
 	am.rebuild()
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
-	amClick(am, am.viewRect.X+hit.Plot.X-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	amClick(am, am.viewport().View.X+hit.Plot.X-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1131,8 +1131,8 @@ func TestActivityMonitorATempDBTickLeavesAHistoryTooltipAlone(t *testing.T) {
 	amWithSamples(am, 30)
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
-	amClick(am, am.viewRect.X+hit.Plot.Right()-1-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	amClick(am, am.viewport().View.X+hit.Plot.Right()-1-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1158,11 +1158,11 @@ func TestActivityMonitorAnActivityTickLeavesATempDBTooltipAlone(t *testing.T) {
 	am.setTab(amTabTempDB)
 	amRender(am, 150, 40)
 
-	if len(am.hits) == 0 {
+	if len(am.canvas().PlotHits()) == 0 {
 		t.Fatal("the TempDB tab recorded no chart hits to click")
 	}
-	hit := am.hits[0]
-	amClick(am, am.viewRect.X+hit.Plot.Right()-1-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y-am.vp[am.tab].Y)
+	hit := am.canvas().PlotHits()[0]
+	amClick(am, am.viewport().View.X+hit.Plot.Right()-1-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y-am.canvases[am.tab].Viewport().Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1189,9 +1189,9 @@ func TestActivityMonitorTooltipNamesTheClickedSample(t *testing.T) {
 	amWithSamples(am, 30)
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
-	newest := am.pinTooltip(am.viewRect.X+hit.Plot.Right()-1-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
-	older := am.pinTooltip(am.viewRect.X+hit.Plot.Right()-6-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	hit := am.canvas().PlotHits()[0]
+	newest := am.pinTooltip(am.viewport().View.X+hit.Plot.Right()-1-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
+	older := am.pinTooltip(am.viewport().View.X+hit.Plot.Right()-6-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if newest == nil || older == nil {
 		t.Fatal("a column inside the plot produced no tooltip")
 	}
@@ -1207,12 +1207,12 @@ func TestActivityMonitorTooltipCallsOutItsTimeOnTheAxis(t *testing.T) {
 	amWithSamples(am, 200) // enough to fill the plot out to its left edge
 	amRender(am, 150, 40)
 
-	hit := am.hits[0]
+	hit := am.canvas().PlotHits()[0]
 	if hit.TimeRow.H == 0 {
 		t.Fatal("the chart recorded no time-axis row to call out on")
 	}
 	// Near the plot's left, where the box sits clear of the callout.
-	amClick(am, am.viewRect.X+hit.Plot.X+5-am.vp[am.tab].X, am.viewRect.Y+hit.Plot.Y)
+	amClick(am, am.viewport().View.X+hit.Plot.X+5-am.canvases[am.tab].Viewport().X, am.viewport().View.Y+hit.Plot.Y)
 	if am.tooltip == nil {
 		t.Fatal("no tooltip to test with")
 	}
@@ -1245,13 +1245,13 @@ func TestActivityMonitorMemoryCompositionClickPinsATooltip(t *testing.T) {
 	am.setTab(amTabSample)
 	amRender(am, 150, 40)
 
-	if len(am.hits) != 1 {
-		t.Fatalf("the Sample tab reported %d chart hits, want the composition bar", len(am.hits))
+	if len(am.canvas().PlotHits()) != 1 {
+		t.Fatalf("the Sample tab reported %d chart hits, want the composition bar", len(am.canvas().PlotHits()))
 	}
-	hit := am.hits[0]
-	y := am.viewRect.Y + hit.Plot.Y - am.vp[amTabSample].Y
+	hit := am.canvas().PlotHits()[0]
+	y := am.viewport().View.Y + hit.Plot.Y - am.canvases[amTabSample].Viewport().Y
 	for _, dx := range []int{0, hit.Plot.W / 2, hit.Plot.W - 1} {
-		tip := am.pinTooltip(am.viewRect.X+hit.Plot.X+dx-am.vp[amTabSample].X, y)
+		tip := am.pinTooltip(am.viewport().View.X+hit.Plot.X+dx-am.canvases[amTabSample].Viewport().X, y)
 		if tip == nil {
 			t.Fatalf("column %d of the composition bar produced no tooltip", dx)
 		}
@@ -1357,18 +1357,18 @@ func TestActivityMonitorTempDBScrollsAndPinsATooltip(t *testing.T) {
 	am.setTab(amTabTempDB)
 	amRender(am, 160, 45)
 
-	if !amKey(am, tcell.KeyDown) || am.vp[amTabTempDB].Y == 0 {
+	if !amKey(am, tcell.KeyDown) || am.canvases[amTabTempDB].Viewport().Y == 0 {
 		t.Fatal("the TempDB tab did not scroll")
 	}
 	am.panned(am.viewport().ScrollTo(0, 0))
 	amRender(am, 160, 45)
 
-	if len(am.hits) == 0 {
+	if len(am.canvas().PlotHits()) == 0 {
 		t.Fatal("the TempDB tab reported no chart hits")
 	}
-	hit := am.hits[0]
-	mx := hit.Plot.Right() - 1 + am.viewRect.X
-	my := hit.Plot.Y + 1 + am.viewRect.Y
+	hit := am.canvas().PlotHits()[0]
+	mx := hit.Plot.Right() - 1 + am.viewport().View.X
+	my := hit.Plot.Y + 1 + am.viewport().View.Y
 	amClick(am, mx, my)
 	if am.tooltip == nil {
 		t.Fatal("clicking a TempDB chart pinned no tooltip")

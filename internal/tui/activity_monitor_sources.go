@@ -229,14 +229,14 @@ func (am *ActivityMonitor) resizeFabric() {
 		return
 	}
 	v := am.buildFabricView()
-	columns := fabricui.FabricColumns(am.viewRect.W, v)
+	columns := fabricui.FabricColumns(am.viewport().View.W, v)
 	// Shared buckets must fit both chart sets before switching tabs.
 	v.WarehouseActivity = !v.WarehouseActivity
-	columns = min(columns, fabricui.FabricColumns(am.viewRect.W, v))
+	columns = min(columns, fabricui.FabricColumns(am.viewport().View.W, v))
 	if columns > 0 {
 		// Keep the largest observed gutter until the window changes, so numeric
 		// auto-scaling cannot make plots and scroll positions oscillate.
-		am.fabric.Gutter = max(am.fabric.Gutter, am.viewRect.W-2-columns)
+		am.fabric.Gutter = max(am.fabric.Gutter, am.viewport().View.W-2-columns)
 	}
 	if columns == am.fabric.Columns {
 		return
@@ -280,7 +280,7 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 		return false
 	}
 	p := am.tooltip
-	if am.canvasKey.gen != am.viewGen {
+	if key, ok := am.canvas().RenderedKey(); !ok || key.gen != am.viewGen {
 		return true
 	}
 	rows := []PropertyRow{
@@ -291,7 +291,7 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 	for _, row := range p.Rows {
 		rows = append(rows, PropertyRow{Key: row.Label, Value: row.Value})
 	}
-	for _, hit := range am.hits {
+	for _, hit := range am.canvas().PlotHits() {
 		if hit.Title != p.Chart {
 			continue
 		}
@@ -332,8 +332,8 @@ func (am *ActivityMonitor) fabricTimes() []string {
 	chart := ""
 	if am.tooltip != nil {
 		chart = am.tooltip.Chart
-	} else if len(am.hits) > 0 {
-		chart = am.hits[0].Title
+	} else if len(am.canvas().PlotHits()) > 0 {
+		chart = am.canvas().PlotHits()[0].Title
 	}
 	return am.fabric.Times(chart)
 }
