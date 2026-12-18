@@ -1324,6 +1324,62 @@ func TestTempDBFileBarsMarkTheLog(t *testing.T) {
 	}
 }
 
+func TestActivityMonitorTempDBManyFilesKeepTheLastSessionReachable(t *testing.T) {
+	am := newTestActivityMonitor(160, 45)
+	am.app.panels.AddPanel(am)
+	am.SetBounds(0, 0, 160, 45)
+	amWithTempDBSamples(am, 1)
+	sample, _ := am.tdStore.Latest()
+	sample.At = sample.At.Add(30 * time.Second)
+	sample.Files = make([]activity.TempDBFile, maxFileBars+1)
+	for i := range sample.Files {
+		sample.Files[i] = activity.TempDBFile{Name: fmt.Sprintf("file-%02d", i), Type: "ROWS", SizeMB: 64}
+	}
+	sample.Sessions = make([]activity.TempDBSession, maxSessionRows)
+	for i := range sample.Sessions {
+		sample.Sessions[i] = activity.TempDBSession{SessionID: 70 + i, Program: fmt.Sprintf("p21-row-%02d", i), UserMB: 1, TotalMB: 1}
+	}
+	am.applyTempDBSample(sample)
+	am.setTab(amTabTempDB)
+	amRender(am, 160, 45)
+	if !amRowsContain(am.canvas().Buffer().Rows(), "Showing 12 of 13 files.") {
+		t.Fatal("the bounded file projection silently omitted files")
+	}
+	amKey(am, tcell.KeyEnd)
+	if !amRowsContain(amRender(am, 160, 45), "p21-row-09") {
+		t.Fatal("expanded file content pushed the last session outside the scrollable canvas")
+	}
+	sample.At = sample.At.Add(30 * time.Second)
+	sample.Files = sample.Files[:2]
+	sample.Sessions = nil
+	am.applyTempDBSample(sample)
+	rows := amRender(am, 160, 45)
+	if amRowsContain(rows, "p21-row-") || !amRowsContain(rows, "No session is holding tempdb space.") {
+		t.Fatal("shrinking file content retained stale rows or lost the empty-session readout")
+	}
+}
+
+func TestTempDBFileAdviceReportsTheCapWithoutLosingConfigurationWarnings(t *testing.T) {
+	sample := activity.TempDBSample{Cores: 8}
+	for i := range maxFileBars + 1 {
+		sample.Files = append(sample.Files, activity.TempDBFile{Name: fmt.Sprint(i), Type: "LOG", SizeMB: 64})
+	}
+	if got := tempdbFileAdvice(sample); got != "Showing 12 of 13 files." {
+		t.Fatalf("omitted files without data-file advice = %q", got)
+	}
+	sample.Files[0].Type = "ROWS"
+	if got := tempdbFileAdvice(sample); !strings.Contains(got, "Showing 12 of 13") ||
+		!strings.Contains(got, "1 data files for 8 cores") {
+		t.Fatalf("cap hid the existing file-count warning: %q", got)
+	}
+	sample.Cores = 1
+	sample.Files[1].Type, sample.Files[1].SizeMB = "ROWS", 128
+	if got := tempdbFileAdvice(sample); !strings.Contains(got, "Showing 12 of 13") ||
+		!strings.Contains(got, "not all the same size") {
+		t.Fatalf("cap hid the existing size warning: %q", got)
+	}
+}
+
 // The TempDB tab's rate and Pause move only its own collector.
 func TestActivityMonitorTempDBHasItsOwnRateAndPause(t *testing.T) {
 	am := newTestActivityMonitor(160, 45)

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -15,8 +16,7 @@ import (
 // held.
 const maxSessionRows = 10
 
-// maxFileBars caps drawn tempdb files; more than this is a configuration
-// problem the advisory line names.
+// maxFileBars bounds the file readout; the advisory names any omitted files.
 const maxFileBars = 12
 
 // tempdbObjectColors give each object kind a fixed colour, indexed by
@@ -187,22 +187,28 @@ const maxRecommendedFiles = 8
 // Standard guidance: one data file per core up to eight, all the same size (an
 // oversized file takes more allocations, reintroducing the contention).
 func tempdbFileAdvice(s activity.TempDBSample) string {
+	var advice []string
+	if len(s.Files) > maxFileBars {
+		advice = append(advice, fmt.Sprintf("Showing %d of %d files.", maxFileBars, len(s.Files)))
+	}
 	data := s.DataFiles()
 	if len(data) == 0 {
-		return ""
+		return strings.Join(advice, " ")
 	}
 	want := min(s.Cores, maxRecommendedFiles)
 	if s.Cores > 0 && len(data) < want {
-		return fmt.Sprintf("%d data files for %d cores — one file per core up to %d is the usual recommendation.",
-			len(data), s.Cores, maxRecommendedFiles)
-	}
-	first := data[0].SizeMB
-	for _, f := range data[1:] {
-		if f.SizeMB != first {
-			return "Data files are not all the same size — the largest takes a disproportionate share of allocations."
+		advice = append(advice, fmt.Sprintf("%d data files for %d cores — one file per core up to %d is the usual recommendation.",
+			len(data), s.Cores, maxRecommendedFiles))
+	} else {
+		first := data[0].SizeMB
+		for _, f := range data[1:] {
+			if f.SizeMB != first {
+				advice = append(advice, "Data files are not all the same size — the largest takes a disproportionate share of allocations.")
+				break
+			}
 		}
 	}
-	return ""
+	return strings.Join(advice, " ")
 }
 
 // tempdbSessionRows formats the busiest sessions for the usage grid.

@@ -676,7 +676,7 @@ func (am *ActivityMonitor) canvasSizeFor(tab amTab, view core.Rect) (int, int) {
 	case amTabSample:
 		cw, ch = dashboard.SampleCanvasW, dashboard.SampleCanvasH-1
 	case amTabTempDB:
-		cw, ch = dashboard.TempDBCanvasW, dashboard.TempDBCanvasH
+		cw, ch = dashboard.TempDBCanvasW, dashboard.TempDBHeight(am.tempdb)
 	case amTabInstance:
 		cw, ch = dashboard.InstanceCanvasW, dashboard.InstanceCanvasH
 	case amTabHistory:

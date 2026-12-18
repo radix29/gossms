@@ -5,187 +5,108 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
-// TempDB canvas size. Same width as the other dashboards so horizontal
-// scrolling behaves identically; taller for five sections, the last a grid.
+// TempDB's minimum canvas dimensions and space assigned to its metric groups.
 const (
-	TempDBCanvasW = 150
-	TempDBCanvasH = 68
-)
-
-// TempDB section geometry.
-const (
+	TempDBCanvasW   = 150
+	TempDBCanvasH   = 68
 	tempdbBodyH     = 14
 	tempdbFilesH    = 8
 	tempdbSessionsH = 12
 	tempdbHeaderH   = 1
 )
 
-// DrawTempDB renders the TempDB dashboard into r, top to bottom: space,
-// activity, objects, files, session usage. The returned hits describe where
-// each chart plotted, in r's coordinates — see DrawHistory.
+// Fixed widths keep the session readout stable between samples.
+var sessionColumns = []widgets.PassiveColumn{
+	{Title: "Session", Width: 9, Right: true},
+	{Title: "Login", Width: 20},
+	{Title: "Host", Width: 20},
+	{Title: "Application", Width: 34},
+	{Title: "User MB", Width: 11, Right: true},
+	{Title: "Internal MB", Width: 13, Right: true},
+	{Title: "Total MB", Width: 11, Right: true},
+}
+
+// DrawTempDB declares metric groups over native section, chart and table
+// presentation. Returned hits are the actual native plots, in canvas coordinates.
 func DrawTempDB(s tcell.Screen, r core.Rect, v TempDBView) []charts.PlotHit {
-	if r.W <= 0 || r.H <= 0 {
-		return nil
-	}
-	DrawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: tempdbHeaderH}, v.Header)
-
-	hits := make([]charts.PlotHit, 0, 6)
-	y := r.Y + tempdbHeaderH
-	y = tempdbSpace(s, r, y, v, &hits)
-	y = tempdbActivity(s, r, y, v, &hits)
-	y = tempdbObjects(s, r, y, v, &hits)
-	y = tempdbFiles(s, r, y, v)
-	tempdbSessions(s, r, y, v)
-	return hits
+	return tempDBSections(v).Draw(s, r)
 }
 
-func tempdbSpace(s tcell.Screen, r core.Rect, y int, v TempDBView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, tempdbBodyH, "TEMPDB SPACE", v.SpaceKPIs)
-	// Stacked with Free a band: full height is the size tempdb has grown to,
-	// so a filling file and an already-grown one look different.
-	drawStackedChart(s, body, "TEMPDB SPACE (MB)", charts.StackedHistoryChart{
-		Series:     v.Space,
-		TimeLabel:  v.Header.SampleTime,
-		Interval:   v.Interval,
-		LegendRows: 1,
-	}, hits)
-	return next
+// TempDBHeight includes every displayed file, its advisory and session rows.
+func TempDBHeight(v TempDBView) int {
+	return tempDBSections(v).Height()
 }
 
-func tempdbActivity(s tcell.Screen, r core.Rect, y int, v TempDBView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, tempdbBodyH, "TEMPDB ACTIVITY", v.ActivityKPIs)
-	cols := splitColumns(body, 3)
-
-	drawChart(s, cols[0], "TEMP TABLES", charts.HistoryChart{
-		Series:    v.TempTables,
-		TimeLabel: v.Header.SampleTime,
-		Interval:  v.Interval,
-	}, hits)
-
-	if len(cols) > 1 {
-		drawChart(s, cols[1], "VERSION STORE TRANSACTIONS", charts.HistoryChart{
-			Series:    v.VersionTx,
-			TimeLabel: v.Header.SampleTime,
-			Interval:  v.Interval,
-		}, hits)
+func tempDBSections(v TempDBView) containers.ChartSections {
+	sessions := widgets.PassiveTable{
+		Columns: sessionColumns, Rows: len(v.Sessions), PaddingX: 1,
+		Empty: "No session is holding tempdb space.",
+		Row: func(index int) []string {
+			row := v.Sessions[index]
+			return []string{row.Session, row.Login, row.Host, row.Application, row.UserMB, row.InternalMB, row.TotalMB}
+		},
 	}
-	if len(cols) > 2 {
-		// Overlaid, not stacked: generation and cleanup are two readings of
-		// one flow, and the gap (cleanup falling behind) is the panel's point.
-		drawChart(s, cols[2], "VERSION GENERATION / CLEANUP KB/s", charts.HistoryChart{
-			Series:    v.VersionRates,
-			TimeLabel: v.Header.SampleTime,
-			Interval:  v.Interval,
-		}, hits)
-	}
-	return next
-}
-
-func tempdbObjects(s tcell.Screen, r core.Rect, y int, v TempDBView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, tempdbBodyH, "TEMPDB OBJECTS", v.ObjectKPIs)
-	cols := splitColumns(body, 2)
-
-	drawStackedChart(s, cols[0], "RESERVED SPACE BY OBJECT KIND (MB)", charts.StackedHistoryChart{
-		Series:     v.ObjectSpace,
-		TimeLabel:  v.Header.SampleTime,
-		Interval:   v.Interval,
-		LegendRows: 1,
-	}, hits)
-
-	if len(cols) > 1 {
-		drawBarPanel(s, cols[1], "OBJECT COUNT", v.ObjectCounts)
-	}
-	return next
-}
-
-func tempdbFiles(s tcell.Screen, r core.Rect, y int, v TempDBView) int {
-	body, next := section(s, r, y, tempdbFilesH, "TEMPDB FILES", v.FileKPIs)
-	inner := charts.DrawPanelTitle(s, body, "SIZE AND USED SPACE BY FILE (MB)")
-
-	// The advisory takes the last row when there is something to say: the one
-	// recommendation (not a reading) on this tab, worded and coloured as one.
-	if v.FileNote != "" && inner.H > 1 {
-		core.DrawTextClipped(s, inner.X, inner.Bottom()-1, inner.W,
-			theme.StylePanel().Foreground(theme.Active().Warning), v.FileNote)
-		inner.H--
-	}
-	charts.BarChart{Bars: v.Files.Bars, Scale: v.Files.Scale, ShowValues: true}.Draw(s, inner)
-	return next
-}
-
-// sessionColumns are the grid's headings and how many columns each gets.
-// Fixed widths, not measured: the grid redraws every tick and self-sizing
-// columns would make the table jump between readings.
-var sessionColumns = []struct {
-	title string
-	width int
-	right bool
-}{
-	{"Session", 9, true},
-	{"Login", 20, false},
-	{"Host", 20, false},
-	{"Application", 34, false},
-	{"User MB", 11, true},
-	{"Internal MB", 13, true},
-	{"Total MB", 11, true},
-}
-
-func tempdbSessions(s tcell.Screen, r core.Rect, y int, v TempDBView) int {
-	body, next := section(s, r, y, tempdbSessionsH, "TEMPDB SESSION USAGE", []charts.KPI{
-		kpi("Sessions", strconv.Itoa(len(v.Sessions))),
-	})
-	if body.W <= 0 || body.H <= 0 {
-		return next
-	}
-	pal := theme.Active()
-	core.FillRect(s, body, ' ', theme.StylePanel())
-
-	head := core.Rect{X: body.X + 1, Y: body.Y, W: body.W - 2, H: 1}
-	core.FillRect(s, head, ' ', theme.StyleGridHeader())
-	drawSessionRow(s, head, theme.StyleGridHeader(), sessionHeadings())
-
-	if len(v.Sessions) == 0 {
-		core.DrawTextClipped(s, body.X+1, body.Y+1, body.W-2,
-			theme.StylePanel().Foreground(pal.TextDim), "No session is holding tempdb space.")
-		return next
-	}
-	for i, row := range v.Sessions {
-		ry := body.Y + 1 + i
-		if ry >= body.Bottom() {
-			break
-		}
-		drawSessionRow(s, core.Rect{X: body.X + 1, Y: ry, W: body.W - 2, H: 1}, theme.StylePanel(),
-			[]string{row.Session, row.Login, row.Host, row.Application, row.UserMB, row.InternalMB, row.TotalMB})
-	}
-	return next
-}
-
-func sessionHeadings() []string {
-	out := make([]string, len(sessionColumns))
-	for i, c := range sessionColumns {
-		out[i] = c.title
-	}
-	return out
-}
-
-// drawSessionRow lays one row across the fixed columns, clipping each cell so a
-// long application name can't run into the numbers beside it.
-func drawSessionRow(s tcell.Screen, r core.Rect, style tcell.Style, cells []string) {
-	x := r.X
-	for i, col := range sessionColumns {
-		if i >= len(cells) || x >= r.Right() {
-			return
-		}
-		w := min(col.width, r.Right()-x)
-		if col.right {
-			core.DrawTextRight(s, x, r.Y, w-1, style, cells[i])
-		} else {
-			core.DrawTextClipped(s, x, r.Y, w-1, style, cells[i])
-		}
-		x += w
+	return containers.ChartSections{
+		Header: headerBar(v.Header), HeaderRows: tempdbHeaderH,
+		Sections: []containers.ChartSection{
+			{
+				Title: "TEMPDB SPACE", BodyRows: tempdbBodyH, KPIs: v.SpaceKPIs,
+				Panels: []charts.Panel{{
+					Title: "TEMPDB SPACE (MB)",
+					Plot: (charts.StackedHistoryChart{
+						Series: v.Space, TimeLabel: v.Header.SampleTime, Interval: v.Interval, LegendRows: 1,
+					}).DrawHit,
+				}},
+			},
+			{
+				Title: "TEMPDB ACTIVITY", BodyRows: tempdbBodyH, KPIs: v.ActivityKPIs,
+				Panels: []charts.Panel{
+					{Title: "TEMP TABLES", Plot: (charts.HistoryChart{
+						Series: v.TempTables, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
+					}).DrawHit},
+					{Title: "VERSION STORE TRANSACTIONS", Plot: (charts.HistoryChart{
+						Series: v.VersionTx, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
+					}).DrawHit},
+					{Title: "VERSION GENERATION / CLEANUP KB/s", Plot: (charts.HistoryChart{
+						Series: v.VersionRates, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
+					}).DrawHit},
+				},
+			},
+			{
+				Title: "TEMPDB OBJECTS", BodyRows: tempdbBodyH, KPIs: v.ObjectKPIs,
+				Panels: []charts.Panel{
+					{Title: "RESERVED SPACE BY OBJECT KIND (MB)", Plot: (charts.StackedHistoryChart{
+						Series: v.ObjectSpace, TimeLabel: v.Header.SampleTime, Interval: v.Interval, LegendRows: 1,
+					}).DrawHit},
+					{
+						Title: "OBJECT COUNT",
+						Content: (charts.BarChart{
+							Bars: v.ObjectCounts.Bars, Scale: v.ObjectCounts.Scale, ShowValues: true, LabelWidth: -1,
+						}).Draw,
+						Legend: charts.BarLegendItems(v.ObjectCounts.Bars),
+					},
+				},
+			},
+			{
+				Title: "TEMPDB FILES", BodyRows: tempdbFilesH, KPIs: v.FileKPIs,
+				Panels: []charts.Panel{{
+					Title: "SIZE AND USED SPACE BY FILE (MB)", Warning: v.FileNote, ContentRows: len(v.Files.Bars),
+					Content: (charts.BarChart{
+						Bars: v.Files.Bars, Scale: v.Files.Scale, ShowValues: true,
+					}).Draw,
+				}},
+			},
+			{
+				Title: "TEMPDB SESSION USAGE", BodyRows: tempdbSessionsH,
+				KPIs: []charts.KPI{kpi("Sessions", strconv.Itoa(len(v.Sessions)))},
+				// The passive table already has its own column heading.
+				Panels: []charts.Panel{{Content: sessions.Draw}},
+			},
+		},
 	}
 }

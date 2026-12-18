@@ -108,22 +108,6 @@ func headerBar(h Header, override ...tcell.Style) *controls.HeaderBar {
 	return bar
 }
 
-// splitColumns divides r into n equal-width columns separated by a gutter.
-// A rect too narrow for n usable columns returns r whole as one panel: fewer
-// readable panels beat n unreadable slivers.
-func splitColumns(r core.Rect, n int) []core.Rect {
-	cols := core.SplitColumns(r, n, panelGutter, minPanelW)
-	if len(cols) < n {
-		return []core.Rect{r}
-	}
-	return cols
-}
-
-// minPanelW is the narrowest a side-by-side chart panel may get before the
-// section collapses to a single full-width panel: an axis gutter, a legend
-// square, and enough plot to read a trend.
-const minPanelW = 24
-
 // kpi builds a section-bar readout; an empty value renders as a dash so a
 // missing metric doesn't read as zero.
 func kpi(label, value string) charts.KPI {
@@ -131,17 +115,4 @@ func kpi(label, value string) charts.KPI {
 		value = "—"
 	}
 	return charts.KPI{Label: label, Value: value}
-}
-
-// addHit records where one chart's plot landed so a click maps to a sample. A
-// zero-sized plot or a chart with no series is dropped: a hit over nothing
-// would pin a tooltip with no numbers.
-//
-// snapshot marks a current-sample chart (see charts.PlotHit.Snapshot). timeRow
-// is the time-scale row, zero for a chart that draws none.
-func addHit(hits *[]charts.PlotHit, title string, plot, timeRow core.Rect, series []charts.Series, snapshot bool) {
-	if hits == nil || plot.W <= 0 || plot.H <= 0 || len(series) == 0 {
-		return
-	}
-	*hits = append(*hits, charts.PlotHit{Title: title, Plot: plot, TimeRow: timeRow, Series: series, Snapshot: snapshot})
 }
