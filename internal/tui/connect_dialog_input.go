@@ -1,9 +1,7 @@
 package tui
 
 import (
-	"fmt"
 	"github.com/radix29/tuikit/dialogs"
-	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/controls/editor"
@@ -28,8 +26,7 @@ func (d *ConnectDialog) HandleKey(ev *tcell.EventKey) bool {
 	if d.connecting {
 		switch ev.Key() {
 		case tcell.KeyEscape, tcell.KeyEnter:
-			d.btnFocus = connectBtnCancel
-			d.doButton()
+			d.ButtonGroup().Run(connectBtnCancel)
 		}
 		return true
 	}
@@ -40,7 +37,7 @@ func (d *ConnectDialog) HandleKey(ev *tcell.EventKey) bool {
 	}
 
 	if d.onButtons() {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, connectButtonCount, d.buttonsDisabled(), d.doButton, d.Hide, d.moveFocus)
+		return d.ButtonGroup().HandleKey(ev)
 	}
 
 	before := d.focusedWidget()
@@ -58,51 +55,15 @@ func (d *ConnectDialog) HandleKey(ev *tcell.EventKey) bool {
 	// arrows, Enter and Escape, a closed dropdown Enter (opens it), a
 	// checkbox Enter, an editor Enter (a new line). What it declines is the
 	// ring's; Enter left over presses Connect.
-	dialogs.FieldRingKey(ev, focused, d.doButton, d.Hide, d.moveFocus)
+	dialogs.FieldRingKey(ev, focused, d.ButtonGroup().RunFocused, d.Hide, d.moveFocus)
 	// setFocus already refreshes when the outer scope changes.
 	if focused == d.focusedScope() && before != d.focusedWidget() {
 		if !d.onButtons() {
-			d.btnFocus = connectBtnConnect
+			d.ButtonGroup().SetFocusedID(connectBtnConnect)
 		}
 		d.refreshConnStrPreview()
 	}
 	return true
-}
-
-// doButton runs the focused button. Every button but Cancel refuses to act
-// while it is drawn gated, so a click or an Enter on a greyed button does
-// nothing rather than quietly working anyway.
-func (d *ConnectDialog) doButton() {
-	if gated := d.buttonsDisabled(); d.btnFocus >= 0 && d.btnFocus < len(gated) && gated[d.btnFocus] {
-		if d.btnFocus == connectBtnConnect && !d.connecting {
-			d.app.setStatus("Enter a server name to connect")
-		}
-		return
-	}
-	switch d.btnFocus {
-	case connectBtnConnect:
-		if _, _, ok := d.serverParts(); !ok {
-			d.app.alertDialog().ShowAlert("Connect",
-				fmt.Sprintf("The port in %q must be a number from 1 to 65535",
-					strings.TrimSpace(d.fServer.Value())))
-			return
-		}
-		d.startConnect(d.currentOptions())
-	case connectBtnNew:
-		d.resetForm()
-	case connectBtnDelete:
-		d.deleteSelectedHistory()
-	case connectBtnProfile:
-		d.profileSelectedHistory()
-	case connectBtnCancel:
-		d.Hide()
-	}
-}
-
-// buttonClicked is ModalDialog.SplitButtonClicked over both button groups,
-// answering an index into the whole row.
-func (d *ConnectDialog) buttonClicked(ev *tcell.EventMouse) int {
-	return d.SplitButtonClicked(ev, connectLeftButtons, connectRightButtons)
 }
 
 // HandleMouse routes mouse events; the embedded ModalDialog blocks clicks
@@ -120,10 +81,7 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if d.connecting {
-		if i := d.buttonClicked(ev); i == connectBtnCancel {
-			d.btnFocus = connectBtnCancel
-			d.doButton()
-		}
+		d.HandleButtonGroupMouse(ev)
 		return true
 	}
 	if d.gesture.Route(ev, d.routeMouse) {
@@ -150,10 +108,9 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	if ev.Buttons() == tcell.Button1 {
-		if i := d.buttonClicked(ev); i >= 0 {
+		if d.ButtonGroup().HitTest(ev.Position()) {
 			d.gesture.Arm(ev, nil)
-			d.btnFocus = i
-			d.doButton()
+			d.HandleButtonGroupMouse(ev)
 			return true
 		}
 	}

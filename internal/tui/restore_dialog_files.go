@@ -125,7 +125,7 @@ func (d *RestoreDialog) showFileLocations() {
 // enterFilesMode switches to the Files view with its own focus ring.
 func (d *RestoreDialog) enterFilesMode() {
 	d.mode = restoreModeFiles
-	d.btnFocus = 0
+	d.setModeButtons()
 	d.SetTitle("Restore File Locations")
 	d.syncRelocState()
 	d.setFilesFocus(0)
@@ -155,7 +155,7 @@ func (d *RestoreDialog) onFilesButtons() bool {
 func (d *RestoreDialog) moveFilesFocus(dir int) {
 	d.setFilesFocus(dialogs.RingStep(d.filesFocusable(), d.filesFocus, dir))
 	if !d.onFilesButtons() {
-		d.btnFocus = 0
+		d.ButtonGroup().SetFocusedID("restore")
 	}
 }
 
@@ -268,16 +268,16 @@ func (d *RestoreDialog) drawFiles(s tcell.Screen) {
 	// One line only: the file list above runs down to lastRow.
 	d.drawStatus(s, 1)
 	d.DrawSeparator(s)
-	d.DrawButtons(s, restoreFilesButtons, d.btnFocus)
+	d.DrawButtonGroup(s)
 }
 
 // handleFilesKey routes keys in the Files view: the form's ring, with Escape
 // going back to the form rather than closing the dialog.
 func (d *RestoreDialog) handleFilesKey(ev *tcell.EventKey) bool {
 	if d.onFilesButtons() {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(restoreFilesButtons), nil, d.doFilesButton, d.backToForm, d.moveFilesFocus)
+		return d.ButtonGroup().HandleKey(ev)
 	}
-	dialogs.FieldRingKey(ev, d.filesFocusable()[d.filesFocus], d.doFilesButton, d.backToForm, d.moveFilesFocus)
+	dialogs.FieldRingKey(ev, d.filesFocusable()[d.filesFocus], d.ButtonGroup().RunFocused, d.backToForm, d.moveFilesFocus)
 	d.syncRelocState()
 	return true
 }
@@ -293,9 +293,7 @@ func (d *RestoreDialog) handleFilesMouse(ev *tcell.EventMouse) bool {
 	if d.drag.Replay(ev) {
 		return true
 	}
-	if i := d.ButtonClicked(ev, restoreFilesButtons); i >= 0 {
-		d.btnFocus = i
-		d.doFilesButton()
+	if d.HandleButtonGroupMouse(ev) {
 		return true
 	}
 	if d.rbReloc.HandleMouse(ev) {

@@ -25,9 +25,6 @@ const (
 	backupDialogH = 23
 )
 
-// backupFormButtons is the form mode's button row.
-var backupFormButtons = []string{"Start Backup", "Script", "Validate", "Cancel"}
-
 // The Compression dropdown's entries, SSMS's three. One checkbox could not
 // say both "server default" (no clause) and "do not compress"
 // (NO_COMPRESSION): unchecked meant the default, so on a server whose
@@ -72,12 +69,9 @@ type BackupDialog struct {
 	cbCopyOnly *widgets.CheckBox
 
 	// focusIdx == len(focusable) is the button row, the stop after the last
-	// field (dialogs.RingStep, ButtonRowKey); every field is blurred while it
-	// holds focus. btnFocus is the button the row would press: Start Backup
-	// while focus is in a field, so Enter from one starts the backup.
+	// field; the native button group owns the selected action.
 	focusIdx  int
 	focusable []focusable
-	btnFocus  int
 
 	status    string
 	statusErr bool
@@ -144,6 +138,7 @@ func NewBackupDialog(app *App) *BackupDialog {
 	d := &BackupDialog{app: app}
 	d.InitModal("Back Up Database", backupDialogW, backupDialogH)
 	d.FieldGesture = &d.drag
+	d.setFormButtons()
 	return d
 }
 
@@ -153,7 +148,7 @@ func NewBackupDialog(app *App) *BackupDialog {
 func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	d.sc = sc
 	d.mode = backupModeForm
-	d.btnFocus = 0
+	d.setFormButtons()
 	d.task = nil
 	d.SetTitle("Back Up Database")
 	d.setStatusMsg("Ready", false)
@@ -242,7 +237,7 @@ func (d *BackupDialog) focused() focusable {
 func (d *BackupDialog) moveFocus(dir int) {
 	d.setFocus(dialogs.RingStep(d.focusable, d.focusIdx, dir))
 	if !d.onButtons() {
-		d.btnFocus = 0
+		d.ButtonGroup().SetFocusedID("start")
 	}
 }
 
@@ -614,7 +609,7 @@ func (d *BackupDialog) FocusClipboardTargetAt(x, y int) bool {
 
 // FocusedClipboardTarget implements core.ClipboardHost: the destination path
 // field while the option form is showing and has it focused. The progress view
-// is buttons and a log, and drives its own btnFocus rather than focusable, so
+// is buttons and a log rather than focusable fields, so
 // it answers nil.
 func (d *BackupDialog) FocusedClipboardTarget() core.ClipboardTarget {
 	if d.mode != backupModeForm || d.onButtons() {

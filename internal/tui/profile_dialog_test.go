@@ -20,8 +20,8 @@ func openProfile(t *testing.T, d *ConnectDialog, i int) *ProfileDialog {
 	t.Helper()
 	d.history.SetSelected(i)
 	d.applyHistory(i)
-	d.btnFocus = connectBtnProfile
-	d.doButton()
+	d.ButtonGroup().SetFocusedID(connectBtnProfile)
+	d.ButtonGroup().RunFocused()
 	pd := d.app.profileDialog()
 	if !pd.Visible() {
 		t.Fatal("Profile... did not open the Profile dialog")
@@ -182,11 +182,11 @@ func TestConnectProfileClears(t *testing.T) {
 
 func TestConnectProfileIsGatedWithoutASelection(t *testing.T) {
 	d := twoPaneConnectDialog(t)
-	if !d.buttonsDisabled()[connectBtnProfile] {
+	if d.ButtonGroup().Enabled(connectBtnProfile) {
 		t.Fatal("Profile... is live with no History row")
 	}
-	d.btnFocus = connectBtnProfile
-	d.doButton()
+	d.ButtonGroup().SetFocusedID(connectBtnProfile)
+	d.ButtonGroup().RunFocused()
 	if d.app.profileDialog().Visible() {
 		t.Error("a gated Profile... opened the dialog")
 	}

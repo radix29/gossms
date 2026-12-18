@@ -8,6 +8,15 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Editor, widgets and grids
 
+- **Modal actions use the retained native ButtonGroup.** Connect, Backup and
+  Restore declare stable action IDs, live gates and domain handlers; tuikit owns
+  selection, arrow navigation, draw/hit geometry and activation. Bind the actual
+  group with ModalDialog.SetButtonGroup, preserving modal FreshPress and popup
+  priority. Replace actions on mode/task transitions, not every Draw; completed
+  tasks cannot invoke an obsolete Cancel. FormDialog and existing form button
+  rows use the same group. SQL, validation, outer field focus and task lifetime
+  remain application policy.
+
 - **Follow-up fixes preserve component ownership.** Reusable UI mechanics are
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
   application policy remain in goSSMS.
@@ -62,6 +71,15 @@ which owns them; the entries here say how goSSMS applies them.
   index arithmetic. Form keeps first refusal for row traversal; source editors
   reserve plain Tab for outer traversal. Use `core.TabDirection` for both
   reverse-Tab encodings without taking Ctrl/Alt chords.
+  Multi-grid panels use those same registrations for overlays, clipboard
+  targets, cancellation and release delivery. Object Details also binds its
+  definition/summary/tab children to native overlay and release routing while
+  retaining its viewer-only clipboard policy. Do not keep parallel child lists
+  for those capabilities. An inactive panel exposes no retained clipboard
+  preference. Other flat compositions use `core.ReleaseMouse` in popup-priority
+  order, with hidden-child resets kept outside the visible composition.
+  Gesture ownership, wheel policy, SQL commands and deferred readings remain
+  with their existing owners.
 
 - **Tuikit resolves grid Copy, not the App dispatcher.** Use
   `core.ClipboardCopyText` for delivery and `core.ClipboardCanCopy` for menu

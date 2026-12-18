@@ -177,16 +177,19 @@ func TestBackupBlankDestinationYieldsNoDevice(t *testing.T) {
 // "Cancel Backup" on a finished task cancels a context nothing is listening
 // to and leaves the user thinking the backup was stopped.
 func TestBackupProgressButtonsFollowTheTask(t *testing.T) {
-	d := &BackupDialog{}
-	if got := d.progressButtons(); len(got) != 2 {
+	d := NewBackupDialog(nil)
+	syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
+	if got := d.ButtonGroup().Labels(); len(got) != 2 {
 		t.Errorf("with no task at all: %q, want the running pair", got)
 	}
 	d.task = &Task{}
-	if got, want := strings.Join(d.progressButtons(), ","), "Hide,Cancel Backup"; got != want {
+	d.SetButtonGroup(progressButtonGroup(d.task, "Cancel Backup", d.Hide))
+	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Hide,Cancel Backup"; got != want {
 		t.Errorf("running task buttons = %q, want %q", got, want)
 	}
 	d.task.Done = true
-	if got, want := strings.Join(d.progressButtons(), ","), "Close"; got != want {
+	syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
+	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Close"; got != want {
 		t.Errorf("finished task buttons = %q, want %q", got, want)
 	}
 }

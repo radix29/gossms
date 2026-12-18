@@ -63,7 +63,7 @@ func (d *RestoreDialog) Draw(s tcell.Screen) {
 	// separator.
 	d.drawStatus(s, 2)
 	d.DrawSeparator(s)
-	d.DrawButtons(s, restoreFormButtons, d.btnFocus)
+	d.DrawButtonGroup(s)
 
 	// Overlays drawn last, over the widgets positioned below them.
 	if d.rbSource.Selected() == 1 {
@@ -191,7 +191,7 @@ func (d *RestoreDialog) drawInspect(s tcell.Screen) {
 	}
 
 	d.DrawSeparator(s)
-	d.DrawButtons(s, restoreInspectButtons, d.btnFocus)
+	d.DrawButtonGroup(s)
 }
 
 // drawProgress renders the progress view from the running/finished task.
@@ -207,6 +207,6 @@ func (d *RestoreDialog) drawProgress(s tcell.Screen) {
 		return
 	}
 	d.DrawSeparator(s)
-	labels := d.progressButtons()
-	d.DrawButtons(s, labels, min(d.btnFocus, len(labels)-1))
+	syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
+	d.DrawButtonGroup(s)
 }

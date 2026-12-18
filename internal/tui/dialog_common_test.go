@@ -9,6 +9,7 @@ import (
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/tuikittest"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // A finished task leaves Close as the only outcome whichever button has focus.
@@ -22,11 +23,19 @@ func TestRunProgressButtonHidesOnAFinishedOrAbsentTask(t *testing.T) {
 		{"no task", nil},
 		{"finished task", &Task{Done: true}},
 	} {
-		for _, btn := range []int{0, 1} {
+		for _, btn := range []string{"progress-dismiss", "progress-cancel"} {
 			hidden := false
-			runProgressButton(tt.task, btn, func() { hidden = true })
+			task := tt.task
+			if task != nil {
+				task.Done = false
+			}
+			group := progressButtonGroup(task, "Cancel", func() { hidden = true })
+			if task != nil {
+				task.Done = true
+			}
+			group.Run(widgets.ButtonID(btn))
 			if !hidden {
-				t.Errorf("%s, button %d: did not hide", tt.name, btn)
+				t.Errorf("%s, button %s: did not hide", tt.name, btn)
 			}
 		}
 	}
@@ -37,7 +46,7 @@ func TestRunProgressButtonCancelsARunningTask(t *testing.T) {
 	task, ctx := reg.Start(context.Background(), "Backup")
 
 	hidden := false
-	runProgressButton(task, 1, func() { hidden = true })
+	progressButtonGroup(task, "Cancel", func() { hidden = true }).Run("progress-cancel")
 	if ctx.Err() == nil {
 		t.Error("button 1 on a running task did not cancel it")
 	}
@@ -49,7 +58,7 @@ func TestRunProgressButtonCancelsARunningTask(t *testing.T) {
 	// status bar and Tasks dialog keep tracking it.
 	task, ctx = reg.Start(context.Background(), "Backup")
 	hidden = false
-	runProgressButton(task, 0, func() { hidden = true })
+	progressButtonGroup(task, "Cancel", func() { hidden = true }).Run("progress-dismiss")
 	if ctx.Err() != nil {
 		t.Error("button 0 cancelled the task; Close must leave it running")
 	}
@@ -77,17 +86,17 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 	// Backtab from the first field: Tab past the last one would count the
 	// greyed controls RingStep passes over.
 	key(b, tcell.KeyBacktab)
-	if !b.onButtons() || b.btnFocus != 0 {
-		t.Fatalf("Backup: Backtab from the first field: onButtons=%v btnFocus=%d", b.onButtons(), b.btnFocus)
+	if !b.onButtons() || b.ButtonGroup().FocusedID() != "start" {
+		t.Fatalf("Backup: Backtab from the first field: onButtons=%v button=%s", b.onButtons(), b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyRight)
 	key(b, tcell.KeyRight)
-	if b.btnFocus != 2 {
-		t.Errorf("Backup: Right twice reached button %d, want Validate (2)", b.btnFocus)
+	if b.ButtonGroup().FocusedID() != "validate" {
+		t.Errorf("Backup: Right twice reached button %s, want Validate", b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyBacktab)
-	if want := dialogs.RingStep(b.focusable, len(b.focusable), -1); b.focusIdx != want || b.btnFocus != 0 {
-		t.Errorf("Backup: Backtab off the row: focusIdx=%d (want the last enabled field, %d) btnFocus=%d", b.focusIdx, want, b.btnFocus)
+	if want := dialogs.RingStep(b.focusable, len(b.focusable), -1); b.focusIdx != want || b.ButtonGroup().FocusedID() != "start" {
+		t.Errorf("Backup: Backtab off the row: focusIdx=%d (want %d) button=%s", b.focusIdx, want, b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyTab)
 	key(b, tcell.KeyRight)
@@ -124,5 +133,37 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 	key(r, tcell.KeyEnter)
 	if r.mode != restoreModeForm || r.onButtons() {
 		t.Errorf("Restore: Back from the Files row: mode=%d onButtons=%v", r.mode, r.onButtons())
+	}
+}
+
+func TestProgressCompletionRetiresTheSelectedCancelBeforeEnter(t *testing.T) {
+	for _, restore := range []bool{false, true} {
+		t.Run(map[bool]string{false: "backup", true: "restore"}[restore], func(t *testing.T) {
+			var tasks loop.Tasks
+			task, ctx := tasks.Start(context.Background(), "owned fixture")
+			var modal *dialogs.ModalDialog
+			var input interface{ HandleKey(*tcell.EventKey) bool }
+			if restore {
+				d := NewRestoreDialog(nil)
+				d.mode, d.task = restoreModeProgress, task
+				d.setModeButtons()
+				modal, input = &d.ModalDialog, d
+			} else {
+				d := NewBackupDialog(nil)
+				d.mode, d.task = backupModeProgress, task
+				d.SetButtonGroup(progressButtonGroup(task, "Cancel Backup", d.Hide))
+				modal, input = &d.ModalDialog, d
+			}
+			modal.Show()
+			input.HandleKey(key(tcell.KeyRight))
+			if modal.ButtonGroup().FocusedID() != "progress-cancel" {
+				t.Fatal("fixture did not select the running task's actual Cancel")
+			}
+			task.Done = true
+			input.HandleKey(key(tcell.KeyEnter))
+			if modal.Visible() || ctx.Err() != nil {
+				t.Fatal("completed task invoked its obsolete Cancel instead of Close")
+			}
+		})
 	}
 }

@@ -51,12 +51,6 @@ func (d *ConnectDialog) layoutFields() {
 	}
 }
 
-// drawButtonRow paints both button groups, laid out together so a clamped
-// dialog drops the left group to the row below rather than overlapping them.
-func (d *ConnectDialog) drawButtonRow(s tcell.Screen) {
-	d.DrawSplitButtons(s, connectLeftButtons, connectRightButtons, d.btnFocus, d.buttonsDisabled())
-}
-
 // Draw renders the dialog.
 func (d *ConnectDialog) Draw(s tcell.Screen) {
 	if !d.Visible() {
@@ -78,7 +72,7 @@ func (d *ConnectDialog) Draw(s tcell.Screen) {
 	d.fExtraProps.Draw(s)
 
 	d.DrawSeparator(s)
-	d.drawButtonRow(s)
+	d.DrawButtonGroup(s)
 	// After the buttons, never before: on a clamped rect DrawButtonsGated
 	// clears the whole button row, which would wipe the spinner.
 	d.drawConnecting(s, labelStyle)
@@ -121,7 +115,7 @@ func (d *ConnectDialog) drawConnecting(s tcell.Screen, style tcell.Style) {
 	}
 	// Between the two groups: Delete and Profile... hold the left end of the
 	// row, unless a narrow terminal dropped them to the row below.
-	l := d.SplitButtonLayout(connectLeftButtons, connectRightButtons)
+	l := d.ButtonGroup().Layout()
 	if l.GapW <= 0 {
 		return
 	}

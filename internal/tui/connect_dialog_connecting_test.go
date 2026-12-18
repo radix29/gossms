@@ -17,7 +17,7 @@ func connectingDialog(t *testing.T) *ConnectDialog {
 	d.Show()
 	d.fServer.SetValue("srv")
 	d.connecting = true
-	d.btnFocus = connectBtnCancel
+	d.ButtonGroup().SetFocusedID(connectBtnCancel)
 	return d
 }
 
@@ -39,9 +39,9 @@ func TestConnectingDisablesEveryControlButCancel(t *testing.T) {
 	if d.focusIdx != 0 {
 		t.Fatalf("focus moved to index %d on Tab during a connect attempt, want it pinned to 0", d.focusIdx)
 	}
-	if d.btnFocus != connectBtnCancel {
-		t.Fatalf("button focus = %d during a connect attempt, want %d (Cancel)",
-			d.btnFocus, connectBtnCancel)
+	if d.ButtonGroup().FocusedID() != connectBtnCancel {
+		t.Fatalf("button focus = %s during a connect attempt, want %s (Cancel)",
+			d.ButtonGroup().FocusedID(), connectBtnCancel)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestFailedAttemptLeavesTheDialogOpen(t *testing.T) {
 
 	// What connectServer's done callback does on a failure.
 	d.stopConnecting()
-	d.btnFocus = connectBtnConnect
+	d.ButtonGroup().SetFocusedID(connectBtnConnect)
 
 	if !d.Visible() {
 		t.Fatal("the dialog closed on a failed attempt, want it left open with the typed values")
@@ -105,8 +105,8 @@ func TestReopenedDialogEnterConnectsAgain(t *testing.T) {
 	d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
 
 	d.Show()
-	if d.btnFocus != connectBtnConnect {
-		t.Fatalf("button focus = %d on a reopened dialog, want %d (Connect)",
-			d.btnFocus, connectBtnConnect)
+	if d.ButtonGroup().FocusedID() != connectBtnConnect {
+		t.Fatalf("button focus = %s on a reopened dialog, want %s (Connect)",
+			d.ButtonGroup().FocusedID(), connectBtnConnect)
 	}
 }

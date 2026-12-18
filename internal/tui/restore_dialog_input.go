@@ -16,8 +16,9 @@ func (d *RestoreDialog) HandleKey(ev *tcell.EventKey) bool {
 	switch d.mode {
 	case restoreModeProgress:
 		// Modal over the form: a key falling through would edit a page
-		// the user cannot see, so ButtonsKey swallows every key.
-		return dialogs.ButtonsKey(ev, &d.btnFocus, len(d.progressButtons()), nil, d.doProgressButton, d.Hide)
+		// the user cannot see, so the progress group swallows every key.
+		syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
+		return d.ButtonGroup().HandleKey(ev)
 	case restoreModeFiles:
 		return d.handleFilesKey(ev)
 	case restoreModeInspect:
@@ -27,19 +28,19 @@ func (d *RestoreDialog) HandleKey(ev *tcell.EventKey) bool {
 		case tcell.KeyRight:
 			d.selectHeader(d.headerIdx + 1)
 		default:
-			return dialogs.ButtonsKey(ev, &d.btnFocus, len(restoreInspectButtons), nil, d.doInspectButton, d.backToForm)
+			return d.ButtonGroup().HandleKey(ev)
 		}
 		return true
 	}
 
 	if d.onButtons() {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(restoreFormButtons), nil, d.doFormButton, d.Hide, d.moveFocus)
+		return d.ButtonGroup().HandleKey(ev)
 	}
 	// The focused widget gets the key first (an open list its arrows, Enter and
 	// Escape; a checkbox Enter; Browse Enter); what it declines is the ring's.
 	// Any of them can change the source, the plan or the recovery option, so
 	// syncSourceState follows every key; it does nothing outside the form.
-	dialogs.FieldRingKey(ev, d.focused(), d.doFormButton, d.Hide, d.moveFocus)
+	dialogs.FieldRingKey(ev, d.focused(), d.ButtonGroup().RunFocused, d.Hide, d.moveFocus)
 	d.syncSourceState()
 	return true
 }
@@ -97,18 +98,13 @@ func (d *RestoreDialog) HandleMouse(ev *tcell.EventMouse) bool {
 
 	switch d.mode {
 	case restoreModeProgress:
-		if i := d.ButtonClicked(ev, d.progressButtons()); i >= 0 {
-			d.btnFocus = i
-			d.doProgressButton()
-		}
+		syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
+		d.HandleButtonGroupMouse(ev)
 		return true
 	case restoreModeFiles:
 		return d.handleFilesMouse(ev)
 	case restoreModeInspect:
-		if i := d.ButtonClicked(ev, restoreInspectButtons); i >= 0 {
-			d.btnFocus = i
-			d.doInspectButton()
-		}
+		d.HandleButtonGroupMouse(ev)
 		return true
 	}
 
@@ -128,9 +124,7 @@ func (d *RestoreDialog) HandleMouse(ev *tcell.EventMouse) bool {
 
 	histMode := d.rbSource.Selected() == 1
 
-	if i := d.ButtonClicked(ev, restoreFormButtons); i >= 0 {
-		d.btnFocus = i
-		d.doFormButton()
+	if d.HandleButtonGroupMouse(ev) {
 		return true
 	}
 
