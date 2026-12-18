@@ -158,8 +158,8 @@ type QueryStorePanel struct {
 	focusGroup core.FocusGroup[qsFocus]
 
 	// busy latches the whole toolbar while a report read or a plan write is in
-	// flight. Released by the callback the goroutine posts, which is why every launch
-	// here goes through safegoRepair.
+	// flight. Completion and panic repair release it: report reads use
+	// loop.RunLatest, and plan writes use runWithProgress.
 	busy bool
 	// reportRead and planRead each discard a superseded read that lands after a newer
 	// one and cancel the read it replaced. Two, not one: the report and plan panes
@@ -338,7 +338,8 @@ func (p *QueryStorePanel) CancelMouseDrag() {
 // belongs to App.
 func (p *QueryStorePanel) Close() {
 	p.choices = qsChoices{}
-	p.reportRead.Cancel()
+	p.reportRead.Abandon()
+	p.busy = false
 	p.planRead.Cancel()
 	p.seriesRead.Cancel()
 }

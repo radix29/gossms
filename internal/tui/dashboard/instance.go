@@ -7,7 +7,7 @@ import (
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // Instance canvas size. Same width as the other dashboards so horizontal
@@ -140,46 +140,16 @@ func instanceIO(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]char
 	return next
 }
 
-// instanceLimitColumnW is one label/value pair's share of the grid. Fixed, not
-// measured, like the tempdb session grid: self-sizing columns make the table
-// jump between readings.
-const instanceLimitColumnW = 48
-
 func instanceLimits(s tcell.Screen, r core.Rect, y int, v InstanceView) int {
 	body, next := containers.DrawChartSectionBody(s, r, y, instanceLimitsH, "INSTANCE LIMITS", nil)
-	if body.W <= 0 || body.H <= 0 {
-		return next
+	facts := widgets.FactList{
+		Rows: len(v.Limits),
+		Row: func(i int) (string, string) {
+			return v.Limits[i].Label, v.Limits[i].Value
+		},
+		ColumnWidth: 48, LabelWidth: 30, PaddingX: 1,
+		Empty: "No limits reported yet.",
 	}
-	pal := theme.Active()
-	core.FillRect(s, body, ' ', theme.StylePanel())
-	if len(v.Limits) == 0 {
-		core.DrawTextClipped(s, body.X+1, body.Y, body.W-2,
-			theme.StylePanel().Foreground(pal.TextDim), "No limits reported yet.")
-		return next
-	}
-
-	// Column-major: a grid one row short drops the tail of the *last* column,
-	// not the second half of every one.
-	cols := max((body.W-2)/instanceLimitColumnW, 1)
-	rows := (len(v.Limits) + cols - 1) / cols
-	rows = min(rows, body.H)
-	if rows == 0 {
-		return next
-	}
-	labelStyle := theme.StylePanel().Foreground(pal.TextDim)
-	valueStyle := theme.StylePanel()
-	for i, lim := range v.Limits {
-		col, row := i/rows, i%rows
-		x := body.X + 1 + col*instanceLimitColumnW
-		if row >= rows || x >= body.Right() {
-			continue
-		}
-		w := min(instanceLimitColumnW-1, body.Right()-x)
-		labelW := min(30, w)
-		core.DrawTextClipped(s, x, body.Y+row, labelW, labelStyle, lim.Label)
-		if w > labelW {
-			core.DrawTextClipped(s, x+labelW, body.Y+row, w-labelW, valueStyle, lim.Value)
-		}
-	}
+	facts.Draw(s, body)
 	return next
 }

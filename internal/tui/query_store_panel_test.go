@@ -7,15 +7,95 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/theme"
 )
+
+func TestQSQueuedReportCannotReplaceAClosedOrDisconnectedTarget(t *testing.T) {
+	for _, closePanel := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			p, a, _ := newQSPanel(t, "Top Resource Consuming Queries",
+				qsOptionsResponse("READ_WRITE", "READ_WRITE"), qsReportResponse())
+			p.Load()
+			synctest.Wait()
+			if a.wake.Pending() == 0 {
+				t.Fatal("report completion was not actually queued")
+			}
+			if closePanel {
+				p.Close()
+				p.setStatus("closed target")
+			} else {
+				p.conn = nil
+				p.Load()
+			}
+			want := p.grid.Status()
+			a.drainPending()
+			if p.busy || !p.reportRead.Idle() || p.grid.Status() != want {
+				t.Fatal("obsolete report updated the closed/declined target or retained busy state")
+			}
+		})
+	}
+}
+
+func TestQSActualReportPanicRepairsOnlyTheCurrentRead(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			p, a, inst := newQSPanel(t, "Top Resource Consuming Queries", qsOptionsResponse("READ_WRITE", "READ_WRITE"))
+			sc := p.conn
+			defer sc.Close()
+			panicking := true
+			inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "FROM   sys.query_store_query ") },
+				func(gosmotest.Query) gosmotest.Result {
+					if panicking {
+						panic("QS report fixture panic")
+					}
+					return gosmotest.Result{}
+				})
+			p.Load()
+			synctest.Wait()
+			if a.wake.Pending() < 2 {
+				t.Fatal("report panic did not queue repair and App reporting")
+			}
+			gate := make(chan struct{})
+			defer func() {
+				if gate != nil {
+					close(gate)
+				}
+			}()
+			if replace {
+				panicking = false
+				report := qsReportResponse()
+				report.block = gate
+				inst.Rescript([]fakeResponse{qsOptionsResponse("READ_WRITE", "READ_WRITE"), report})
+				p.Load()
+				synctest.Wait()
+			}
+			a.drainPending()
+			if replace {
+				if !p.busy || p.reportRead.Idle() {
+					t.Fatal("stale panic released the newer report")
+				}
+				close(gate)
+				gate = nil
+				synctest.Wait()
+				a.drainPending()
+			} else if !strings.Contains(p.grid.Status(), "stopped unexpectedly") {
+				t.Fatal("current report panic did not repair its actual UI")
+			}
+			if p.busy || !p.reportRead.Idle() || !strings.Contains(a.statusText, "QS report fixture panic") {
+				t.Fatal("report did not release its run or preserve App panic reporting")
+			}
+		})
+	}
+}
 
 // qsReportResponse answers the per-query reports. Matched on the query
 // table's own FROM rather than on "sys.query_store_runtime_stats", which the
@@ -540,7 +620,7 @@ func TestPlanPaneRecoversFromAPanickingRead(t *testing.T) {
 }
 
 // And the guard: a repair from a superseded read must not blank the pane a
-// newer one is filling — the same rule readPanicked follows.
+// newer one is filling — the same rule the report's RunLatest repair follows.
 func TestAStalePlanPanicLeavesTheCurrentPaneAlone(t *testing.T) {
 	p, _, _ := newQSPanel(t, "Regressed Queries", qsOptionsResponse("READ_WRITE", "READ_WRITE"),
 		qsReportResponse(), qsPlansResponse())

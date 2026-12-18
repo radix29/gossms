@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -21,6 +23,110 @@ func attachTestFiles() []*gosmo.DetachedFile {
 		{FileID: 3, Name: "AppDB_2", PhysicalName: `C:\Old\AppDB_2.ndf`},
 		{FileID: 2, Name: "AppDB_log", PhysicalName: `C:\Old\AppDB_log.ldf`, IsLog: true},
 		{FileID: 1, Name: "AppDB", PhysicalName: `C:\Old\AppDB.mdf`},
+	}
+}
+
+func TestAttachQueuedReadCannotOverwriteAnEmptyPathRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, _ := newGConn(t, fakeResponse{match: "CHECKPRIMARYFILE", err: errors.New("obsolete file failure")})
+		defer sc.Close()
+		a := newTestApp()
+		d := attachTestDialog(t, sc, nil)
+		d.app, d.ctx = a, context.Background()
+		f := d.forms[0]
+		editText(t, f, "Primary data file", `C:\Data\old.mdf`)
+		clickButton(t, f, "Read File List")
+		synctest.Wait()
+		if a.wake.Pending() == 0 {
+			t.Fatal("file read completion was not actually queued")
+		}
+		textRow(t, f, "Primary data file").SetValue("")
+		clickButton(t, f, "Read File List")
+		a.drainPending()
+		for _, row := range f.Rows() {
+			if hint, ok := row.(*propsheet.HintRow); ok {
+				if !strings.Contains(hint.Text(), "Type or browse") || !d.fileRead.Idle() {
+					t.Fatalf("obsolete file read replaced the refusal: %q", hint.Text())
+				}
+				return
+			}
+		}
+		t.Fatal("actual file-list hint missing")
+	})
+}
+
+func TestAttachActualReadPanicReleasesItsRunWithoutInventingAResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t)
+		defer sc.Close()
+		inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "CHECKPRIMARYFILE") },
+			func(gosmotest.Query) gosmotest.Result { panic("attach fixture panic") })
+		a := newTestApp()
+		d := attachTestDialog(t, sc, attachTestFiles())
+		d.app, d.ctx = a, context.Background()
+		f := d.forms[0]
+		editText(t, f, "Primary data file", `C:\Data\old.mdf`)
+		clickButton(t, f, "Read File List")
+		synctest.Wait()
+		a.drainPending()
+		if !d.fileRead.Idle() || len(d.files) != 3 ||
+			!strings.Contains(a.statusText, "attach fixture panic") {
+			t.Fatal("file-list panic leaked its run, replaced data or lost App reporting")
+		}
+	})
+}
+
+func TestAttachNewFileReadSupersedesQueuedSuccessOrPanic(t *testing.T) {
+	for _, panicFirst := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			responses := []fakeResponse{
+				{match: ", 2)", cols: 2, rows: [][]driver.Value{{"Database name", "OldDB"}}},
+				{match: ", 3)", cols: 4, rows: [][]driver.Value{{int64(2), int64(1), "OldDB", `C:\Old\old.mdf`}}},
+			}
+			if panicFirst {
+				responses = nil
+			}
+			sc, inst := newGConn(t, responses...)
+			defer sc.Close()
+			inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "CHECKPRIMARYFILE") },
+				func(gosmotest.Query) gosmotest.Result { panic("obsolete attach panic") })
+			a := newTestApp()
+			d := attachTestDialog(t, sc, nil)
+			d.app, d.ctx = a, context.Background()
+			f := d.forms[0]
+			editText(t, f, "Primary data file", `C:\Data\old.mdf`)
+			clickButton(t, f, "Read File List")
+			synctest.Wait()
+			if a.wake.Pending() == 0 {
+				t.Fatal("old file read did not queue its completion or repair")
+			}
+			inst.Rescript([]fakeResponse{
+				{match: ", 2)", cols: 2, rows: [][]driver.Value{{"Database name", "NewDB"}}},
+				{match: ", 3)", cols: 4, rows: [][]driver.Value{
+					{int64(2), int64(1), "NewDB", `C:\Old\new.mdf`},
+					{int64(66), int64(2), "NewDB_log", `C:\Old\new.ldf`},
+				}},
+			})
+			if panicFirst {
+				editText(t, f, "Attach as", "UserChoice")
+			}
+			editText(t, f, "Primary data file", `D:\Moved\new.mdf`)
+			clickButton(t, f, "Read File List")
+			synctest.Wait()
+			a.drainPending()
+			wantName := "NewDB"
+			if panicFirst {
+				wantName = "UserChoice"
+			}
+			if !d.fileRead.Idle() || len(d.files) != 2 || textRow(t, f, "Attach as").Value() != wantName {
+				t.Fatal("new file metadata/name suggestion was lost to the obsolete read")
+			}
+			if attachFileNamed(t, d.files, "NewDB").PhysicalName != `D:\Moved\new.mdf` ||
+				textRow(t, f, "Path of selected file").Value() != `D:\Moved\new.mdf` ||
+				!attachFileNamed(t, d.files, "NewDB_log").IsLog {
+				t.Fatal("accepted file metadata did not reload the actual grid/detail binding")
+			}
+		})
 	}
 }
 

@@ -952,6 +952,14 @@ cancelled fetches it moved past.
 
 All methods run on the UI goroutine; no locking.
 
+For a single-result read, `loop.RunLatest` composes Begin, Runner.GoRepair,
+Post and Done. Dependencies, Attach file-list reads and Query Store reports
+use it. The caller supplies a request snapshot, timeout, optional eligibility
+and panic repair, and result presentation. The helper releases the current
+context before eligibility and rejects obsolete completions and repairs.
+Cancel still permits a queued result; close or a superseding no-read request
+uses Abandon. Progressive reads and writes keep their existing orchestration.
+
 `PropDialog` is the one site keeping the halves apart: `propsheet.PropertySheet`
 already numbers page loads with its own `seq`, so a `latest` per page would
 shadow it. The cancel, which `tuikit` must not learn about, is `PropDialog`'s

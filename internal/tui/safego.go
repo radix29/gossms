@@ -12,8 +12,8 @@ import (
 // (its doc and loop/runner_test.go hold the rules). What stays here is the
 // reporting: where the stack goes and what the status bar says.
 //
-// Every background operation in this package goes through safego/safegoRepair
-// (or fanOut; fanOut's doc names the one bare goroutine). The UI goroutine
+// Every background operation in this package goes through safego/safegoRepair,
+// loop.RunLatest or fanOut (fanOut's doc names the one bare goroutine). The UI goroutine
 // cannot recover a panic on a background one, so it would take the process
 // down: Run's `defer screen.Fini()` never runs, the terminal is left in raw mode
 // on the alternate screen, and the user's unsaved query text and the trace are

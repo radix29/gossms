@@ -8,6 +8,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -137,18 +138,16 @@ func (d *AttachDatabaseDialog) buildPages(pf *attachPrefetch) {
 	readFiles := func() {
 		path := strings.TrimSpace(mdfRow.Value())
 		if path == "" {
+			d.fileRead.Abandon()
 			hint.SetError("Type or browse to the database's primary data file first.")
 			return
 		}
 		hint.Set("Reading the file list from " + gosmo.ServerPathBase(path) + "...")
 		// From d.ctx, so a disconnect stops it too.
-		ctx, seq := d.fileRead.BeginTimeout(d.ctx, propFetchTimeout)
-		d.app.safego("reading a detached database's file list", func() {
-			info, err := sc.Server.DetachedDatabaseInfo(ctx, path)
-			d.app.postAndWake(func() {
-				if !d.fileRead.Done(seq) {
-					return
-				}
+		loop.RunLatest(d.app.runner(), &d.fileRead, d.ctx, "reading a detached database's file list",
+			loop.LatestRunOptions{Timeout: propFetchTimeout}, func(ctx context.Context) (*gosmo.DetachedDatabase, error) {
+				return sc.Server.DetachedDatabaseInfo(ctx, path)
+			}, func(info *gosmo.DetachedDatabase, err error) {
 				if err != nil {
 					// Not fatal: CREATE DATABASE ... FOR ATTACH still works
 					// from the primary file alone as long as the other files
@@ -166,7 +165,6 @@ func (d *AttachDatabaseDialog) buildPages(pf *attachPrefetch) {
 				current = nil
 				reloadGrid()
 			})
-		})
 	}
 
 	browseBtn := widgets.NewButton("Browse...", func() {

@@ -21,6 +21,20 @@ which owns them; the entries here say how goSSMS applies them.
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
   application policy remain in goSSMS.
 
+- **Passive report readouts belong to tuikit.** TempDB uses `PassiveTable`;
+  Instance limits use `FactList` for column-major label/value packing.
+  Supply formatted rows, fixed widths and empty text; keep clipping, padding,
+  clearing and live palette styles native. Neither readout adds focus, copy
+  selection or an independent scrollbar to its parent chart canvas.
+
+- **Status presentation belongs to native StateRegion.** Connect supplies the
+  actual ButtonGroup gap; Backup/Restore supply their available form rows.
+  AG composes its refresh child through HeaderBar and keeps the note/error in
+  an independent StateRegion. Native code owns fitting, wrapping, clipping,
+  spinner/elapsed output and severity styles. The host owns messages, accepted
+  timestamps, pause/deferred state, cancellation and animation subscriptions.
+  Draw, measurement and animation queries never start work or infer success.
+
 - **Properties selection bindings belong to tuikit.** Use `StaticBlock.BindGrid`
   for selected-record readouts and `BindGridSelection` for composite readouts;
   project source indices, and clear composite content on `-1`.
