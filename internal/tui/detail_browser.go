@@ -738,14 +738,8 @@ func (db *DetailBrowser) HandleKey(ev *tcell.EventKey) bool {
 	}
 	if !db.grid.OverlayActive() {
 		r := db.grid.Bounds()
-		if r.W <= 0 || r.H <= 3 {
-			if !db.grid.ParentRowAt(r.X, r.Y+1) {
-				return false
-			}
-			db.grid.FocusParent()
-			if ev.Key() != tcell.KeyEnter || ev.Modifiers() != tcell.ModNone {
-				return false
-			}
+		if (r.W <= 0 || r.H <= 3) && !db.grid.ParentRowAt(r.X, r.Y+1) {
+			return false
 		}
 	}
 	return db.handleGridKey(ev)
