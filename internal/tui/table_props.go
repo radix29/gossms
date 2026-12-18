@@ -176,13 +176,8 @@ func pageTableColumns(sc *db.ServerConn, dbName, schema, name string) propPage {
 			detail := propsheet.NewStaticBlock(nameStatic, typeStatic, nullableStatic, identityStatic,
 				seedStatic, incrStatic, defaultStatic, collationStatic, computedStatic, rowGUIDStatic)
 
-			syncFromSelection := func() {
-				i := grid.SelectedRow()
-				if i < 0 || i >= len(cols) {
-					detail.Set()
-					return
-				}
-				c := cols[i]
+			detail.BindGrid(grid, func(row int) []string {
+				c := cols[row]
 				seed, incr := "n/a", "n/a"
 				if c.IsIdentity {
 					seed, incr = c.IdentitySeed, c.IdentityIncrement
@@ -191,13 +186,9 @@ func pageTableColumns(sc *db.ServerConn, dbName, schema, name string) propPage {
 				if c.DefaultValue != nil {
 					def = c.DefaultValue.Definition
 				}
-				detail.Set(c.Name, c.TypeString(), boolStr(c.IsNullable), boolStr(c.IsIdentity),
-					seed, incr, def, orDefault(c.Collation, "n/a"), boolStr(c.IsComputed), boolStr(c.IsRowGUID))
-			}
-			grid.OnSelectRow = func(row int) { syncFromSelection() }
-			if len(cols) > 0 {
-				syncFromSelection()
-			}
+				return []string{c.Name, c.TypeString(), boolStr(c.IsNullable), boolStr(c.IsIdentity),
+					seed, incr, def, orDefault(c.Collation, "n/a"), boolStr(c.IsComputed), boolStr(c.IsRowGUID)}
+			})
 
 			f := propsheet.NewForm(
 				propsheet.Section("Columns"),

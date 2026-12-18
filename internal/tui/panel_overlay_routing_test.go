@@ -300,10 +300,24 @@ func TestPlainDetailsParentOnlyKeysKeepVisibleParentReachable(t *testing.T) {
 	if r.H != 3 || !browser.grid.ParentRowAt(r.X, r.Y+1) {
 		t.Fatal("fixture does not show only parent chrome")
 	}
-	for _, key := range []tcell.Key{tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd} {
+	browser.grid.ShowValue()
+	if !browser.grid.OverlayActive() {
+		t.Fatal("fixture did not open the actual value viewer")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	if browser.grid.OverlayActive() || browser.grid.SelectedRow() != 1 {
+		t.Fatal("overlay dismissal normalized parent focus or failed to close the viewer")
+	}
+	for _, key := range []tcell.Key{
+		tcell.KeyDown, tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp,
+		tcell.KeyPgDn, tcell.KeyUp, tcell.KeyLeft, tcell.KeyRight,
+	} {
 		a.handleKey(tcell.NewEventKey(key, "", 0))
 		if row, col := browser.grid.CursorCell(); row != 1 || col != 0 {
 			t.Error("parent-only navigation changed the remembered hidden data cursor")
+		}
+		if browser.grid.SelectedRow() != -1 {
+			t.Error("parent-only navigation exposed the hidden data selection")
 		}
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))

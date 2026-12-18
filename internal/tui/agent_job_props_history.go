@@ -50,18 +50,10 @@ func pageJobHistory(d *PropDialog, sc *db.ServerConn, jobName *string) propPage 
 			durationStatic := propsheet.Static("Duration", "")
 			messageStatic := propsheet.Static("Message", "")
 			detail := propsheet.NewStaticBlock(dateStatic, outcomeStatic, durationStatic, messageStatic)
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(runs) {
-					detail.Set()
-					return
-				}
+			detail.BindGrid(grid, func(row int) []string {
 				r := runs[row]
-				detail.Set(r.date, r.outcome, r.duration, r.message)
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(runs) > 0 {
-				syncFromSelection(0)
-			}
+				return []string{r.date, r.outcome, r.duration, r.message}
+			})
 
 			viewFullBtn := widgets.NewButton("View Full History", func() {
 				d.app.showAgentJobHistory(sc, *jobName)

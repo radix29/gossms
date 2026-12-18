@@ -182,8 +182,8 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 			opts.SetData(optsHeaders, nil)
 			// The detail rows follow the selection only: a read-only page's grid browses, and
 			// nothing here writes (docs/ui-rules.md).
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(arts) {
+			propsheet.BindGridSelection(grid, func(row int) {
+				if row < 0 {
 					detail.Set()
 					resetGrid(opts, optsHeaders, nil, 0)
 					return
@@ -195,11 +195,7 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 					optRows = append(optRows, []string{o})
 				}
 				resetGrid(opts, optsHeaders, optRows, 0)
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(arts) > 0 {
-				syncFromSelection(0)
-			}
+			})
 			return propsheet.NewForm(
 				propsheet.Section("Published articles"),
 				propsheet.NewGridRow(grid, 8),
