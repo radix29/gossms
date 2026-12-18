@@ -3,6 +3,7 @@ package dashboard
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -29,24 +30,24 @@ func DrawSample(s tcell.Screen, r core.Rect, v SampleView) []charts.PlotHit {
 }
 
 func sampleActivity(s tcell.Screen, r core.Rect, y int, v SampleView) int {
-	body, next := section(s, r, y, sampleActivityBodyH, "SQL SERVER ACTIVITY", []charts.KPI{
+	body, next := containers.DrawChartSectionBody(s, r, y, sampleActivityBodyH, "SQL SERVER ACTIVITY", []charts.KPI{
 		kpi("User Connections", v.UserConnections),
 		kpi("Blocked Processes", v.BlockedProcesses),
 	})
-	cols := splitColumns(body, 3)
+	cols := containers.SplitChartPanels(body, 3)
 
-	drawBarPanel(s, cols[0], "SQL SERVER ACTIVITY", v.Activity)
+	(charts.Panel{Title: "SQL SERVER ACTIVITY", Content: (charts.BarChart{Bars: (v.Activity).Bars, Scale: (v.Activity).Scale, ShowValues: true, LabelWidth: -1}).Draw, Legend: charts.BarLegendItems((v.Activity).Bars)}).Draw(s, cols[0])
 	if len(cols) > 1 {
-		drawBarPanel(s, cols[1], "Index searches / Forwarded recs", v.Lookups)
+		(charts.Panel{Title: "Index searches / Forwarded recs", Content: (charts.BarChart{Bars: (v.Lookups).Bars, Scale: (v.Lookups).Scale, ShowValues: true, LabelWidth: -1}).Draw, Legend: charts.BarLegendItems((v.Lookups).Bars)}).Draw(s, cols[1])
 	}
 	if len(cols) > 2 {
-		drawBarPanel(s, cols[2], "BACKUP THROUGHPUT", v.Backup)
+		(charts.Panel{Title: "BACKUP THROUGHPUT", Content: (charts.BarChart{Bars: (v.Backup).Bars, Scale: (v.Backup).Scale, ShowValues: true, LabelWidth: -1}).Draw, Legend: charts.BarLegendItems((v.Backup).Bars)}).Draw(s, cols[2])
 	}
 	return next
 }
 
 func sampleWaits(s tcell.Screen, r core.Rect, y int, v SampleView) int {
-	body, next := section(s, r, y, sampleWaitsBodyH, "SQL SERVER WAITS", []charts.KPI{
+	body, next := containers.DrawChartSectionBody(s, r, y, sampleWaitsBodyH, "SQL SERVER WAITS", []charts.KPI{
 		kpi("CPU % of Total Waits", v.CPUPctOfWaits),
 	})
 	// The load factor panel takes only the width its cores need, so waits
@@ -97,28 +98,28 @@ func loadFactorWidth(cores, bodyW int) int {
 }
 
 func sampleMemory(s tcell.Screen, r core.Rect, y int, v SampleView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, sampleBodyH, "SQL SERVER MEMORY", []charts.KPI{
+	body, next := containers.DrawChartSectionBody(s, r, y, sampleBodyH, "SQL SERVER MEMORY", []charts.KPI{
 		kpi("Page Life Expectancy", v.PageLifeExpectancy),
 		kpi("Memory Grants Pending", v.MemoryGrantsPending),
 	})
-	cols := splitColumns(body, 3)
+	cols := containers.SplitChartPanels(body, 3)
 
 	// The composition bar is the centrepiece: several rows for legible
 	// segments, with its own legend beneath.
-	bar := charts.StackedBar{
+	panel := charts.Panel{Title: "MEMORY COMPOSITION", Plot: (charts.StackedBar{
 		Series:     v.Memory,
 		Rows:       max(cols[0].H/3, 1),
 		LegendRows: 2,
 		ShowTotal:  true,
-	}.Draw(s, charts.DrawPanelTitle(s, cols[0], "MEMORY COMPOSITION"))
-	addHit(hits, "MEMORY COMPOSITION", bar, core.Rect{}, v.Memory, true)
+	}).DrawHit}
+	*hits = append(*hits, panel.Draw(s, cols[0])...)
 
 	if len(cols) > 1 {
 		ratios := v.CacheRatios
 		if ratios.Scale.IsZero() {
 			ratios.Scale = cacheRatioScale
 		}
-		drawBarPanel(s, cols[1], "CACHE HIT RATIOS", ratios)
+		(charts.Panel{Title: "CACHE HIT RATIOS", Content: (charts.BarChart{Bars: (ratios).Bars, Scale: (ratios).Scale, ShowValues: true, LabelWidth: -1}).Draw, Legend: charts.BarLegendItems((ratios).Bars)}).Draw(s, cols[1])
 	}
 	if len(cols) > 2 {
 		charts.VBarChart{Bars: v.Pages.Bars, Scale: v.Pages.Scale, ShowLabels: true}.
@@ -128,7 +129,7 @@ func sampleMemory(s tcell.Screen, r core.Rect, y int, v SampleView, hits *[]char
 }
 
 func sampleDatabaseIO(s tcell.Screen, r core.Rect, y int, v SampleView) int {
-	body, next := section(s, r, y, sampleBodyH, "DATABASE IO", []charts.KPI{
+	body, next := containers.DrawChartSectionBody(s, r, y, sampleBodyH, "DATABASE IO", []charts.KPI{
 		kpi("Log Flushes", v.LogFlushes),
 		kpi("Checkpoint Pages", v.CheckpointPages),
 		kpi("Lazy Writes", v.LazyWrites),
@@ -136,22 +137,4 @@ func sampleDatabaseIO(s tcell.Screen, r core.Rect, y int, v SampleView) int {
 	charts.VBarChart{Bars: v.DatabaseIO.Bars, Scale: v.DatabaseIO.Scale, ShowLabels: true}.
 		Draw(s, charts.DrawPanelTitle(s, body, "ms/Read and ms/Write by file"))
 	return next
-}
-
-// drawBarPanel draws one titled horizontal-bar panel with its legend.
-func drawBarPanel(s tcell.Screen, panel core.Rect, title string, p BarPanel) {
-	charts.BarChart{Bars: p.Bars, Scale: p.Scale, ShowValues: true, LabelWidth: -1}.
-		Draw(s, withLegend(s, panel, title, p.Bars))
-}
-
-// withLegend draws the title, reserves the last row for a legend naming the
-// bars, and returns the rest for the chart. A bar chart with LabelWidth -1 has
-// no row labels, so this legend identifies its colours.
-func withLegend(s tcell.Screen, panel core.Rect, title string, bars []charts.Bar) core.Rect {
-	r := charts.DrawPanelTitle(s, panel, title)
-	if r.H <= 1 || len(bars) == 0 {
-		return r
-	}
-	charts.DrawLegend(s, core.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, charts.BarLegendItems(bars))
-	return core.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H - 1}
 }

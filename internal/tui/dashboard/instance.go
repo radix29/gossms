@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -99,42 +100,42 @@ func instanceCPU(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]cha
 	// The shape rides on the CPU section's bar, not a strip of its own: SKU,
 	// generation and cores are what the CPU percentage is read against, and three
 	// static things don't earn a line on a scrolling canvas.
-	body, next := section(s, r, y, instanceBodyH, "INSTANCE", append(append([]charts.KPI{}, v.Shape...), v.CPUKPIs...))
-	drawChart(s, body, "CPU %", charts.HistoryChart{
+	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE", append(append([]charts.KPI{}, v.Shape...), v.CPUKPIs...))
+	*hits = append(*hits, (charts.Panel{Title: "CPU %", Plot: (charts.HistoryChart{
 		Series:    v.CPU,
 		Scale:     charts.Scale{Min: 0, Max: 100},
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, body)...)
 	return next
 }
 
 func instanceStorage(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, instanceBodyH, "INSTANCE STORAGE", v.StorageKPIs)
-	drawChart(s, body, "STORAGE USED (MB) AGAINST THE RESERVED QUOTA", charts.HistoryChart{
+	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE STORAGE", v.StorageKPIs)
+	*hits = append(*hits, (charts.Panel{Title: "STORAGE USED (MB) AGAINST THE RESERVED QUOTA", Plot: (charts.HistoryChart{
 		Series:    v.Storage,
 		Scale:     v.StorageScale,
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, body)...)
 	return next
 }
 
 func instanceIO(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, instanceBodyH, "INSTANCE IO", v.IOKPIs)
-	cols := splitColumns(body, 2)
+	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE IO", v.IOKPIs)
+	cols := containers.SplitChartPanels(body, 2)
 
-	drawChart(s, cols[0], "IO REQUESTS/SEC", charts.HistoryChart{
+	*hits = append(*hits, (charts.Panel{Title: "IO REQUESTS/SEC", Plot: (charts.HistoryChart{
 		Series:    v.IORequests,
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, cols[0])...)
 	if len(cols) > 1 {
-		drawChart(s, cols[1], "IO BYTES/SEC", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "IO BYTES/SEC", Plot: (charts.HistoryChart{
 			Series:    v.IOBytes,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[1])...)
 	}
 	return next
 }
@@ -145,7 +146,7 @@ func instanceIO(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]char
 const instanceLimitColumnW = 48
 
 func instanceLimits(s tcell.Screen, r core.Rect, y int, v InstanceView) int {
-	body, next := section(s, r, y, instanceLimitsH, "INSTANCE LIMITS", nil)
+	body, next := containers.DrawChartSectionBody(s, r, y, instanceLimitsH, "INSTANCE LIMITS", nil)
 	if body.W <= 0 || body.H <= 0 {
 		return next
 	}

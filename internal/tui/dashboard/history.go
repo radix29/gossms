@@ -3,6 +3,7 @@ package dashboard
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -40,120 +41,88 @@ func DrawHistory(s tcell.Screen, r core.Rect, v HistoryView) []charts.PlotHit {
 	return hits
 }
 
-// drawChart draws one overlaid history panel and records where its plot
-// landed.
-func drawChart(s tcell.Screen, panel core.Rect, title string, c charts.HistoryChart, hits *[]charts.PlotHit) {
-	inner := charts.DrawPanelTitle(s, panel, title)
-	plot, timeRow := c.DrawFrame(s, inner)
-	addHit(hits, title, plot, timeRow, c.Series, false)
-}
-
-// drawStackedChart draws one stacked history panel and records where its
-// plot landed.
-func drawStackedChart(s tcell.Screen, panel core.Rect, title string, c charts.StackedHistoryChart, hits *[]charts.PlotHit) {
-	inner := charts.DrawPanelTitle(s, panel, title)
-	plot, timeRow := c.DrawFrame(s, inner)
-	addHit(hits, title, plot, timeRow, c.Series, false)
-}
-
-// section draws one section's bar and returns the body rect under it plus
-// the row the next section starts on. A body past the bottom of r comes back
-// zero-sized, so panels drawn into it clip to nothing.
-func section(s tcell.Screen, r core.Rect, y, bodyH int, title string, kpis []charts.KPI) (core.Rect, int) {
-	if y < r.Bottom() {
-		// Guarded, not left to the helpers' clipping: a section bar is a filled
-		// row, so one past the bottom of r would stripe whatever lies below.
-		charts.DrawSectionBar(s, core.Rect{X: r.X, Y: y, W: r.W, H: sectionBarH}, title, kpis)
-	}
-	body := core.Rect{X: r.X, Y: y + sectionBarH, W: r.W, H: bodyH}
-	if body.Bottom() > r.Bottom() {
-		body.H = max(r.Bottom()-body.Y, 0)
-	}
-	return body, y + sectionBarH + bodyH
-}
-
 func historyActivity(s tcell.Screen, r core.Rect, y int, v HistoryView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, historyBodyH, "SQL SERVER ACTIVITY", v.ActivityKPIs)
-	cols := splitColumns(body, 3)
+	body, next := containers.DrawChartSectionBody(s, r, y, historyBodyH, "SQL SERVER ACTIVITY", v.ActivityKPIs)
+	cols := containers.SplitChartPanels(body, 3)
 
-	drawStackedChart(s, cols[0], "SQL SERVER ACTIVITY", charts.StackedHistoryChart{
+	*hits = append(*hits, (charts.Panel{Title: "SQL SERVER ACTIVITY", Plot: (charts.StackedHistoryChart{
 		Series:    v.Activity,
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, cols[0])...)
 
 	if len(cols) > 1 {
-		drawStackedChart(s, cols[1], "Index searches / Forwarded recs", charts.StackedHistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "Index searches / Forwarded recs", Plot: (charts.StackedHistoryChart{
 			Series:    v.Lookups,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[1])...)
 	}
 	if len(cols) > 2 {
-		drawChart(s, cols[2], "BACKUP THROUGHPUT", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "BACKUP THROUGHPUT", Plot: (charts.HistoryChart{
 			Series:    v.Backup,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[2])...)
 	}
 	return next
 }
 
 func historyWaits(s tcell.Screen, r core.Rect, y int, v HistoryView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, historyBodyH, "SQL SERVER WAITS", v.WaitsKPIs)
-	cols := splitColumns(body, 2)
+	body, next := containers.DrawChartSectionBody(s, r, y, historyBodyH, "SQL SERVER WAITS", v.WaitsKPIs)
+	cols := containers.SplitChartPanels(body, 2)
 
 	// Stacked on a fixed 0-100: the parts are one machine's CPU split, so the
 	// column is always full height and only the mix moves. Dropped when the
 	// body is too narrow to split; waits is the section's namesake.
 	waits := cols[0]
 	if len(cols) > 1 {
-		drawStackedChart(s, cols[0], "CPU usage", charts.StackedHistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "CPU usage", Plot: (charts.StackedHistoryChart{
 			Series:     v.CPU,
 			Scale:      cpuPercentScale,
 			TimeLabel:  v.Header.SampleTime,
 			Interval:   v.Interval,
 			LegendRows: 1,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[0])...)
 		waits = cols[1]
 	}
-	drawStackedChart(s, waits, "SQL SERVER WAITS", charts.StackedHistoryChart{
+	*hits = append(*hits, (charts.Panel{Title: "SQL SERVER WAITS", Plot: (charts.StackedHistoryChart{
 		Series:     v.Waits,
 		TimeLabel:  v.Header.SampleTime,
 		Interval:   v.Interval,
 		LegendRows: 1,
-	}, hits)
+	}).DrawHit}).Draw(s, waits)...)
 	return next
 }
 
 func historyMemory(s tcell.Screen, r core.Rect, y int, v HistoryView, hits *[]charts.PlotHit) int {
-	body, next := section(s, r, y, historyBodyH, "SQL SERVER MEMORY", v.MemoryKPIs)
-	cols := splitColumns(body, 3)
+	body, next := containers.DrawChartSectionBody(s, r, y, historyBodyH, "SQL SERVER MEMORY", v.MemoryKPIs)
+	cols := containers.SplitChartPanels(body, 3)
 
 	// Overlaid, not stacked: total and target server memory, target being a
 	// ceiling the total sits under; a combined height would mean nothing.
-	drawChart(s, cols[0], "SQL SERVER MEMORY", charts.HistoryChart{
+	*hits = append(*hits, (charts.Panel{Title: "SQL SERVER MEMORY", Plot: (charts.HistoryChart{
 		Series:    v.Memory,
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, cols[0])...)
 
 	if len(cols) > 1 {
 		// Overlaid, not stacked: two readings of one 0-100 scale; stacking draws
 		// a 200% column pinned to the ceiling that hides both.
-		drawChart(s, cols[1], "CACHE HIT RATIOS / PLE", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "CACHE HIT RATIOS / PLE", Plot: (charts.HistoryChart{
 			Series:    v.CacheRatios,
 			Scale:     cacheRatioScale,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[1])...)
 	}
 	if len(cols) > 2 {
-		drawChart(s, cols[2], "PAGES READ / WRITE", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "PAGES READ / WRITE", Plot: (charts.HistoryChart{
 			Series:    v.Pages,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[2])...)
 	}
 	return next
 }
@@ -163,29 +132,29 @@ func historyDatabaseIO(s tcell.Screen, r core.Rect, y int, v HistoryView, hits *
 	if file == "" {
 		file = "Total"
 	}
-	body, next := section(s, r, y, historyBodyH, "DATABASE IO", []charts.KPI{kpi("File", file)})
-	cols := splitColumns(body, 3)
+	body, next := containers.DrawChartSectionBody(s, r, y, historyBodyH, "DATABASE IO", []charts.KPI{kpi("File", file)})
+	cols := containers.SplitChartPanels(body, 3)
 
-	drawChart(s, cols[0], "DATABASE IO", charts.HistoryChart{
+	*hits = append(*hits, (charts.Panel{Title: "DATABASE IO", Plot: (charts.HistoryChart{
 		Series:    v.DatabaseIO,
 		Scale:     latencyScale,
 		TimeLabel: v.Header.SampleTime,
 		Interval:  v.Interval,
-	}, hits)
+	}).DrawHit}).Draw(s, cols[0])...)
 
 	if len(cols) > 1 {
-		drawChart(s, cols[1], "LOG FLUSHES", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "LOG FLUSHES", Plot: (charts.HistoryChart{
 			Series:    v.LogFlushes,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[1])...)
 	}
 	if len(cols) > 2 {
-		drawChart(s, cols[2], "CHECKPOINTS / LAZY WRITES", charts.HistoryChart{
+		*hits = append(*hits, (charts.Panel{Title: "CHECKPOINTS / LAZY WRITES", Plot: (charts.HistoryChart{
 			Series:    v.Checkpoints,
 			TimeLabel: v.Header.SampleTime,
 			Interval:  v.Interval,
-		}, hits)
+		}).DrawHit}).Draw(s, cols[2])...)
 	}
 	return next
 }

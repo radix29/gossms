@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -328,7 +330,7 @@ func TestDrawSampleEmptyView(t *testing.T) {
 
 func TestSplitColumnsDividesAndCollapses(t *testing.T) {
 	r := core.Rect{X: 0, Y: 0, W: 150, H: 10}
-	cols := splitColumns(r, 3)
+	cols := containers.SplitChartPanels(r, 3)
 	if len(cols) != 3 {
 		t.Fatalf("splitColumns(150, 3) returned %d columns, want 3", len(cols))
 	}
@@ -343,7 +345,7 @@ func TestSplitColumnsDividesAndCollapses(t *testing.T) {
 
 	// Too narrow for three readable panels: one full-width panel instead of
 	// three unreadable slivers.
-	narrow := splitColumns(core.Rect{X: 0, Y: 0, W: 40, H: 10}, 3)
+	narrow := containers.SplitChartPanels(core.Rect{X: 0, Y: 0, W: 40, H: 10}, 3)
 	if len(narrow) != 1 || narrow[0].W != 40 {
 		t.Errorf("narrow split = %+v, want a single full-width panel", narrow)
 	}
@@ -450,6 +452,70 @@ func TestDrawTempDBSessionGrid(t *testing.T) {
 	}
 	if strings.Index(rows[row], "APP01") != strings.Index(rows[head], "Host") {
 		t.Errorf("the Host column and its heading are not in the same place:\n%q\n%q", rows[head], rows[row])
+	}
+	for _, field := range []struct {
+		start int
+		value string
+	}{{7, "57"}, {10, "sa"}, {30, "APP01"}, {50, "loadtest"}, {90, "3.00"}, {103, "1.00"}, {114, "4.00"}} {
+		if got := rows[row][field.start : field.start+len(field.value)]; got != field.value {
+			t.Errorf("session field at %d = %q, want %q", field.start, got, field.value)
+		}
+	}
+}
+
+func TestDrawTempDBNativeSectionsAndPlotsUseTheSameGeometry(t *testing.T) {
+	b := core.NewBuffer(160, 76)
+	hits := DrawTempDB(b, core.Rect{X: 3, Y: 2, W: 150, H: 68}, fullTempDB())
+	for y, title := range map[int]string{
+		3: "TEMPDB SPACE", 18: "TEMPDB ACTIVITY", 33: "TEMPDB OBJECTS",
+		48: "TEMPDB FILES", 57: "TEMPDB SESSION USAGE",
+	} {
+		if !strings.Contains(b.Row(y), title) {
+			t.Fatalf("section at %d = %q, want %q", y, b.Row(y), title)
+		}
+	}
+	if len(hits) != 5 {
+		t.Fatalf("got %d hits, want only the five time-series plots", len(hits))
+	}
+	for _, hit := range hits {
+		if hit.TimeRow.H != 1 || hit.TimeRow.Y != hit.Plot.Bottom() ||
+			hit.Snapshot || hit.Bucket(hit.Plot.Right()-1) != charts.BucketCount(hit.Series)-1 {
+			t.Fatalf("plot/readout geometry diverged for %q: %+v", hit.Title, hit)
+		}
+	}
+	b = core.NewBuffer(160, 76)
+	hits = DrawTempDB(b, core.Rect{X: 3, Y: 2, W: 40, H: 68}, fullTempDB())
+	if len(hits) != 3 || hits[1].Title != "TEMP TABLES" ||
+		rowsContain(b.Rows(), "VERSION GENERATION") {
+		t.Fatalf("narrow sections did not retain only their first readable panel: %+v", hits)
+	}
+}
+
+func TestDrawTempDBKeepsEveryDisplayedFileAndSession(t *testing.T) {
+	for _, fileCount := range []int{9, 12} {
+		for _, note := range []string{"", "file advisory"} {
+			v := fullTempDB()
+			v.FileNote = note
+			v.Files.Bars = make([]charts.Bar, fileCount)
+			for i := range v.Files.Bars {
+				v.Files.Bars[i] = charts.Bar{Label: fmt.Sprintf("temp-%02d", i), Value: 1}
+			}
+			v.Files.Bars[fileCount-1].Label = "templog (log)"
+			v.Sessions = make([]SessionRow, 10)
+			for i := range v.Sessions {
+				v.Sessions[i] = SessionRow{Session: strconv.Itoa(70 + i), Application: fmt.Sprintf("session-%02d", i)}
+			}
+			b := core.NewBuffer(150, TempDBHeight(v))
+			DrawTempDB(b, b.Rect(), v)
+			for _, text := range []string{"templog (log)", "TEMPDB SESSION USAGE", "session-09"} {
+				if !rowsContain(b.Rows(), text) {
+					t.Fatalf("%d files, advisory %q: lost %q", fileCount, note, text)
+				}
+			}
+			if note != "" && !rowsContain(b.Rows(), note) {
+				t.Fatal("the last file overwrote its advisory")
+			}
+		}
 	}
 }
 
