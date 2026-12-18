@@ -732,8 +732,11 @@ which owns them; the entries here say how goSSMS applies them.
 ## Panels, toolbars and grid hosts
 
 - **Activity Monitor hosts actual pages in one persistent `TabGroup`.**
-  Sessions/Block retain their procedure grid controls; dashboard leaves own
-  their viewport/pins and Fabric's extra controls row. The group owns page
+  Sessions/Block retain their procedure grid controls; each dashboard hosts a
+  persistent `charts.ChartCanvas` owning buffer/cache, viewport, scrollbars,
+  canvas input and render-hit-readout ordering. App callbacks retain metric
+  layout, native/Fabric source resolution and pin policy; Fabric keeps its extra
+  controls row. The group owns page
   geometry, focus, overlays and gesture cancellation, including source
   replacement and resize. Wheel over the strip is consumed without scrolling
   the dashboard. Do not force charts into `GridTabs` or restore a second

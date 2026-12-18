@@ -48,8 +48,8 @@ func (am *ActivityMonitor) pinTooltip(mx, my int) *charts.Pin {
 // refreshTooltip re-resolves the pin from its sample so the box tracks its
 // column as new samples push it left.
 //
-// Must run after the canvas render (which rebuilds am.canvas().PlotHits()) and before
-// drawTooltip, as drawDashboard does; earlier would use last frame's geometry.
+// ChartCanvas's Readout callback runs this after replacing its hits and before
+// drawTooltip; earlier would use last frame's geometry.
 //
 // The pin drops when its chart is gone, its sample is pruned, or it has aged
 // past the plot's left edge.

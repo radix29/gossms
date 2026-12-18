@@ -274,8 +274,7 @@ type amInstanceFeed struct {
 	sample amInstanceSample
 }
 
-// amCanvasKey is everything a rendered canvas depends on; any change forces a
-// redraw.
+// amCanvasKey supplies domain render inputs; ChartCanvas adds size and palette.
 type amCanvasKey struct {
 	tab      amTab
 	gen      uint64
@@ -667,7 +666,7 @@ func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
 	am.buildTools()
 }
 
-// canvasSize keeps Fabric's selected history independently of viewport width.
+// canvasSizeFor keeps Fabric's selected history independently of viewport width.
 // Native dashboards widen their time series when the viewport grows.
 func (am *ActivityMonitor) canvasSizeFor(tab amTab, view core.Rect) (int, int) {
 	var cw, ch int
