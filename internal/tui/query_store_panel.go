@@ -329,8 +329,7 @@ func (p *QueryStorePanel) applyFocus() {
 
 func (p *QueryStorePanel) CancelMouseDrag() {
 	p.dragZone.Cancel()
-	p.grid.CancelMouseDrag()
-	p.plansGrid.CancelMouseDrag()
+	p.focusGroup.CancelMouseDrag()
 	p.chartSplit.CancelMouseDrag()
 	p.planSplit.CancelMouseDrag()
 }

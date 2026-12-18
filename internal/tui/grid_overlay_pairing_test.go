@@ -40,8 +40,9 @@ import (
 //   - It cannot tell that a type's DrawOverlay is ever called. A host that
 //     exposes one and whose own host never calls it is invisible here.
 //   - It matches a grid by the text of the expression naming it, so
-//     `v.summarySt.grid.Draw` is paired only by `v.summarySt.grid.DrawOverlay`.
-//     A grid copied into a local first is not matched at all.
+//     `v.summarySt.grid.Draw` pairs with its direct DrawOverlay or with a
+//     FocusGroup binding whose DrawOverlay the host calls. A grid copied into
+//     a local first is not matched at all.
 
 // gridDrawPackages are the packages scanned, by import path — every package
 // that holds a controls.DataGrid. Named rather than discovered so a new
@@ -64,6 +65,7 @@ func TestEveryGridDrawIsPairedWithDrawOverlay(t *testing.T) {
 	// reached through a chain (v.summarySt.grid) is held by a struct whose own
 	// field is not a DataGrid, so keying by the outermost type cannot find it.
 	gridFieldNames := map[string]bool{}
+	groupFieldNames := map[string]bool{}
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			st, ok := n.(*ast.StructType)
@@ -71,6 +73,15 @@ func TestEveryGridDrawIsPairedWithDrawOverlay(t *testing.T) {
 				return true
 			}
 			for _, fld := range st.Fields.List {
+				if indexed, ok := fld.Type.(*ast.IndexExpr); ok {
+					if typ, ok := indexed.X.(*ast.SelectorExpr); ok && typ.Sel.Name == "FocusGroup" {
+						if pkg, ok := typ.X.(*ast.Ident); ok && pkg.Name == "core" {
+							for _, name := range fld.Names {
+								groupFieldNames[name.Name] = true
+							}
+						}
+					}
+				}
 				if !isDataGridPtr(fld.Type) {
 					continue
 				}
@@ -87,6 +98,8 @@ func TestEveryGridDrawIsPairedWithDrawOverlay(t *testing.T) {
 	// DrawOverlay in another on the same type.
 	draws := map[string]map[string]token.Pos{}
 	overlays := map[string]map[string]bool{}
+	groupOverlays := map[string]map[string]token.Pos{}
+	bindings := map[string]map[string][]string{}
 	for _, f := range files {
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -98,6 +111,53 @@ func TestEveryGridDrawIsPairedWithDrawOverlay(t *testing.T) {
 				continue
 			}
 			key := f.Name.Name + "." + recvType
+			if groupOverlays[key] == nil {
+				groupOverlays[key] = map[string]token.Pos{}
+				bindings[key] = map[string][]string{}
+			}
+			for group, pos := range gridMethodCalls(fset, fn.Body, groupFieldNames, "DrawOverlay") {
+				groupOverlays[key][group] = pos
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				method, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || method.Sel.Name != "SetStops" {
+					return true
+				}
+				group, ok := method.X.(*ast.SelectorExpr)
+				if !ok || !groupFieldNames[group.Sel.Name] {
+					return true
+				}
+				var groupText bytes.Buffer
+				if printer.Fprint(&groupText, fset, group) != nil {
+					return true
+				}
+				for _, arg := range call.Args {
+					stop, ok := arg.(*ast.CompositeLit)
+					if !ok {
+						continue
+					}
+					for _, elt := range stop.Elts {
+						field, ok := elt.(*ast.KeyValueExpr)
+						if !ok {
+							continue
+						}
+						name, ok := field.Key.(*ast.Ident)
+						if !ok || name.Name != "Control" {
+							continue
+						}
+						var childText bytes.Buffer
+						if printer.Fprint(&childText, fset, field.Value) == nil {
+							bindings[key][groupText.String()] = append(
+								bindings[key][groupText.String()], childText.String())
+						}
+					}
+				}
+				return true
+			})
 			for expr, pos := range gridMethodCalls(fset, fn.Body, gridFieldNames, "Draw") {
 				if draws[key] == nil {
 					draws[key] = map[string]token.Pos{}
@@ -115,6 +175,14 @@ func TestEveryGridDrawIsPairedWithDrawOverlay(t *testing.T) {
 
 	drawn := 0
 	for _, key := range sortedKeys(toSet(draws)) {
+		if overlays[key] == nil {
+			overlays[key] = map[string]bool{}
+		}
+		for group := range groupOverlays[key] {
+			for _, child := range bindings[key][group] {
+				overlays[key][child] = true
+			}
+		}
 		for _, expr := range sortedKeys(toSet(draws[key])) {
 			drawn++
 			if overlays[key][expr] {

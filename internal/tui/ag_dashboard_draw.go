@@ -84,8 +84,7 @@ func (d *AGDashboard) DrawContent(s tcell.Screen) {
 func (d *AGDashboard) DrawOverlay(s tcell.Screen) {
 	// Overlays after every grid so a "Show Value" popup isn't painted over by
 	// the next section bar.
-	d.topGrid.DrawOverlay(s)
-	d.bottomGrid.DrawOverlay(s)
+	d.focusGroup.DrawOverlay(s)
 }
 
 // drawSectionBar draws a section title strip, the one the Activity Monitor

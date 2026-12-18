@@ -433,6 +433,7 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 
 	rm := NewReplicationMonitorPanel(newTestApp(), nil)
 	rm.SetBounds(0, 0, 100, 60)
+	rm.SetActive(true)
 	if got := rm.FocusedClipboardTarget(); got == nil || got != clipboardTarget(rm.focusedGrid()) {
 		t.Errorf("Replication Monitor: target = %T, want its focused grid", got)
 	}
@@ -443,6 +444,26 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 func TestGridClipboardTargetOfANilGridIsNil(t *testing.T) {
 	if got := gridClipboardTarget(nil); got != nil {
 		t.Errorf("gridClipboardTarget(nil) = %#v, want a nil interface", got)
+	}
+}
+
+func TestGridPanelClipboardBindingIsInactiveAfterBlur(t *testing.T) {
+	a := newTestApp()
+	plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
+	p := NewPlanComparePanel(a, "Compare", plan, plan)
+	p.SetBounds(0, 0, 120, 40)
+	p.SetActive(true)
+	p.setFocus(true)
+	if p.FocusedClipboardTarget() != p.ops {
+		t.Fatal("the active group did not expose its focused operator grid")
+	}
+	p.SetActive(false)
+	if p.FocusedClipboardTarget() != nil {
+		t.Fatal("the inactive panel exposed its retained operator preference")
+	}
+	p.SetActive(true)
+	if p.FocusedClipboardTarget() != p.ops {
+		t.Fatal("reactivation did not restore the actual selected child")
 	}
 }
 

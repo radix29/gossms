@@ -522,8 +522,8 @@ func (p *objectDetailPane) draw(s tcell.Screen) {
 
 func (p *objectDetailPane) handleKey(ev *tcell.EventKey) bool {
 	p.child.grid.ResetParentClickPair()
-	if p.tabs != nil && p.tabs.OverlayActive() {
-		return p.tabs.HandleKey(ev)
+	if p.focusGroup.OverlayActive() {
+		return p.focusGroup.HandleKey(ev)
 	}
 	p.focus()
 	if ev.Key() == tcell.KeyF5 && p.owner.OnRefresh != nil {
@@ -588,20 +588,7 @@ func (p *objectDetailPane) routeMouse(ev *tcell.EventMouse, zone objectDetailZon
 func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		p.gesture.Release()
-		if p.tabs != nil {
-			p.tabs.HandleMouseWithFresh(ev, false)
-		}
-		p.split.HandleMouse(ev)
-		if p.definition != nil {
-			p.definition.HandleMouse(ev)
-		}
-		if p.summary != nil {
-			if p.owner.OverlayActive() {
-				p.summary.HandleMouse(core.ReleaseNowhere(ev))
-			} else {
-				p.summary.HandleMouse(ev)
-			}
-		}
+		p.focusGroup.ReleaseMouse(ev, p.split)
 		return true
 	}
 	if p.tabs != nil && p.tabs.OverlayActive() {

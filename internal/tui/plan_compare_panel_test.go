@@ -221,6 +221,32 @@ func TestAGestureStaysWithThePaneThatClaimedIt(t *testing.T) {
 	}
 }
 
+func TestComparePanelPopupReleaseLeavesBothBoundGridsUsable(t *testing.T) {
+	a := newTestApp()
+	plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
+	p := NewPlanComparePanel(a, "Compare", plan, plan)
+	p.SetBounds(0, 0, 120, 40)
+	p.SetActive(true)
+	p.props.ShowValue()
+	if !p.OverlayActive() {
+		t.Fatal("setup did not open the actual property-grid popup")
+	}
+	r := p.ops.Bounds()
+	p.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+3, tcell.ButtonNone, 0))
+	if !p.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0)) || p.OverlayActive() {
+		t.Fatal("the bound popup did not receive Escape after an off-grid release")
+	}
+	p.HandleMouse(tcell.NewEventMouse(r.X+5, r.Y+3, tcell.Button1, 0))
+	p.HandleMouse(tcell.NewEventMouse(200, 80, tcell.ButtonNone, 0))
+	if !p.focusGroup.Selected() || p.FocusedClipboardTarget() != p.ops {
+		t.Fatal("the first fresh operator click did not rebind focus and clipboard")
+	}
+	p.ops.ShowValue()
+	if !p.OverlayActive() || p.focusGroup.OverlayChild() != p.ops {
+		t.Fatal("the other registered grid could not open its own popup")
+	}
+}
+
 // twoStatementPlanXML is a batch of a SET, the seek query comparePlanXML builds
 // and a sort over a scan. Each SELECT numbers its operators from 0, as SQL
 // Server does, so the second can only be told from the first by statement.

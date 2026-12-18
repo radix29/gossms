@@ -255,9 +255,7 @@ func (p *ReplicationMonitorPanel) applyFocus() {
 
 func (p *ReplicationMonitorPanel) CancelMouseDrag() {
 	p.dragZone.Cancel()
-	for _, g := range p.grids() {
-		g.CancelMouseDrag()
-	}
+	p.focusGroup.CancelMouseDrag()
 	for _, s := range p.splits {
 		s.CancelMouseDrag()
 	}

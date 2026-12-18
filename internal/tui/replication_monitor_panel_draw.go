@@ -105,9 +105,7 @@ func (p *ReplicationMonitorPanel) DrawContent(s tcell.Screen) {
 func (p *ReplicationMonitorPanel) DrawOverlay(s tcell.Screen) {
 	// Last, over every grid: a cell's menu or value popup draws outside its grid, and
 	// undrawn it still eats every key until Escape.
-	for _, g := range p.grids() {
-		g.DrawOverlay(s)
-	}
+	p.focusGroup.DrawOverlay(s)
 }
 
 // drawToolRow paints the selectors below the connection header.
