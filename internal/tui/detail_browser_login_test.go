@@ -207,9 +207,9 @@ func TestLoginDetailsFailuresRemainVisibleAndRetryable(t *testing.T) {
 			a, browser := newLoginDetailsBrowserOn(t, sc)
 			p := browser.principalPane
 			p.group.SetActiveIndex(tc.tab)
-			page, grid := p.pages[tc.tab], p.group.Grid(tc.tab)
+			page := p.pages[tc.tab]
 			drainUntil(t, a, page.run.Idle, tc.name)
-			rows := principalGridRows(grid)
+			rows := principalPageRows(p, tc.tab)
 			if !slices.ContainsFunc(rows, func(row []string) bool {
 				return row[0] == "Unavailable" && strings.Contains(row[1], "metadata denied")
 			}) {
@@ -224,7 +224,7 @@ func TestLoginDetailsFailuresRemainVisibleAndRetryable(t *testing.T) {
 			inst.Rescript(loginDetailsResponses())
 			browser.RefreshCurrent(a)
 			drainUntil(t, a, page.run.Idle, "metadata recovery")
-			rows = principalGridRows(grid)
+			rows = principalPageRows(p, tc.tab)
 			if p.cache[page.currentNode] == nil || slices.ContainsFunc(rows, func(row []string) bool {
 				return row[0] == "Unavailable"
 			}) {
@@ -388,9 +388,9 @@ func TestLoginDetailsUsesSharedPrincipalTabs(t *testing.T) {
 		t.Fatal("Login Details must use the shared read-only principal tab host")
 	}
 	for index, label := range wantTabs {
-		page, grid := p.pages[index], p.group.Grid(index)
+		page := p.pages[index]
 		drainUntil(t, a, page.run.Idle, label)
-		if grid.Data().Rows.Len() == 0 || len(browser.selectedRowObjects()) != 0 || p.cache[page.currentNode] == nil {
+		if len(principalPageRows(p, index)) == 0 || len(browser.selectedRowObjects()) != 0 || p.cache[page.currentNode] == nil {
 			t.Fatalf("%s: missing metadata or exposed writable row objects", label)
 		}
 		if a.statusDetailsPropertyTarget(browser) != browser.currentNode {
@@ -418,7 +418,7 @@ func TestLoginDetailsUsesSharedPrincipalTabs(t *testing.T) {
 	}
 	browser.RefreshCurrent(a)
 	drainUntil(t, a, p.pages[4].run.Idle, "login refresh")
-	if p.group.ActiveIndex() != 4 || p.group.Grid(4).Data().Rows.Len() == 0 {
+	if p.group.ActiveIndex() != 4 || len(principalPageRows(p, 4)) == 0 {
 		t.Fatal("refresh lost the selected Login Details tab")
 	}
 }

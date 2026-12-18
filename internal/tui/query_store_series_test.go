@@ -2,12 +2,15 @@ package tui
 
 import (
 	"database/sql/driver"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 // qsSeriesResponse answers the per-query time-series read. Matched on the
@@ -186,4 +189,83 @@ func TestPlotHistoryReadsTheSelectedQuery(t *testing.T) {
 		t.Fatal("the report grid did not take Down")
 	}
 	drainUntil(t, a, func() bool { return p.series.queryID == 12 }, "the history of the second query")
+}
+
+func TestQueryStoreChartNativeCompositionRetiresContentAcrossModes(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	p := NewQueryStorePanel(newTestApp(), nil, "appdb", "Tracked Queries")
+	p.SetBounds(3, 2, 100, 36)
+	b := core.NewBuffer(110, 42)
+	b.Fill('!', theme.StylePanel())
+	p.res = qsResult{
+		chartLabel: "CPU ms",
+		rows: []qsResultRow{
+			{label: "low-first", value: 2},
+			{label: "high-second", value: 9},
+		},
+	}
+	p.drawChart(b)
+	r := p.chartRect
+	if !strings.Contains(b.Row(r.Y+1), "low-first") ||
+		!strings.Contains(b.Row(r.Y+2), "high-second") {
+		t.Fatal("native bars lost the report's supplied order")
+	}
+	_, titleStyle, _ := b.Get(r.X+1, r.Y)
+	if titleStyle != theme.StyleChartTitle() {
+		t.Fatal("Query Store still renders its own axis-styled heading")
+	}
+	p.seriesMode, p.seriesLabel = true, "Avg CPU ms"
+	p.series = buildQSSeries(77, []*gosmo.QSPlanIntervalStat{
+		{PlanID: 41, StartTime: qsHour(9), EndTime: qsHour(10), Value: 12},
+		{PlanID: 41, StartTime: qsHour(10), EndTime: qsHour(11), Value: 24},
+	}, qsSeriesColors())
+	p.drawChart(b)
+	text := strings.Join(b.Rows(), "\n")
+	if !strings.Contains(text, "Query 77") || !strings.Contains(text, "Plan 41") ||
+		strings.Contains(text, "low-first") || strings.Contains(text, "high-second") {
+		t.Fatal("series composition lost its chart or retained report bars")
+	}
+	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro} {
+		theme.SetPalette(palette)
+		p.drawChart(b)
+		if !strings.Contains(b.Row(r.Bottom()-1), "Plan 41") {
+			t.Fatal("the populated history lost its plan legend")
+		}
+		_, style, _ := b.Get(r.X+1, r.Bottom()-1)
+		if style.GetForeground() != theme.Active().ChartCyan {
+			t.Fatal("the populated history retained its previous palette's plan color")
+		}
+	}
+	p.series = qsSeriesData{}
+	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro} {
+		theme.SetPalette(palette)
+		for _, note := range []string{"Loading query history...", "History read failed", "No intervals"} {
+			p.seriesNote = note
+			p.drawChart(b)
+			text = strings.Join(b.Rows(), "\n")
+			if !strings.Contains(b.Row(r.Y), "Query history") ||
+				!strings.Contains(b.Row(r.Y+1), note) || strings.Contains(text, "Plan 41") {
+				t.Fatal("status presentation retained a retired chart or lost its note")
+			}
+			_, style, _ := b.Get(r.X+1, r.Y+1)
+			if style.GetForeground() != theme.Active().TextDim {
+				t.Fatal("the status message did not resolve the live palette")
+			}
+		}
+	}
+	p.seriesMode, p.res = false, qsResult{}
+	p.drawChart(b)
+	if !strings.Contains(b.Row(r.Y), "Tracked Queries") ||
+		!strings.Contains(b.Row(r.Y+1), "Nothing to plot") {
+		t.Fatal("empty report lost the native heading/message composition")
+	}
+	for y := range b.Rect().H {
+		for x := range b.Rect().W {
+			cell, _, _ := b.Get(x, y)
+			if !r.Contains(x, y) && cell != "!" {
+				t.Fatalf("chart wrote outside its allocated bounds at %d,%d", x, y)
+			}
+		}
+	}
 }

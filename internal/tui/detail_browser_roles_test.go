@@ -13,6 +13,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -206,7 +207,7 @@ func TestRoleDetailsFooterPropertiesAlwaysTargetsRole(t *testing.T) {
 				}
 				p := browser.principalPane
 				drainUntil(t, a, p.pages[tab].run.Idle, label)
-				if p.group.Grid(tab).Data().Rows.Len() == 0 {
+				if len(principalPageRows(p, tab)) == 0 {
 					t.Fatal("fixture did not populate the selected tab")
 				}
 				if focus == "table" {
@@ -287,13 +288,14 @@ func TestRoleDetailsTabsNavigateAndRefresh(t *testing.T) {
 
 func TestPrincipalDetailsRetainsHostedPages(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		new  func(*testing.T) (*App, *DetailBrowser)
+		name       string
+		new        func(*testing.T) (*App, *DetailBrowser)
+		properties []int
 	}{
-		{"user", newUserDetailsReviewBrowser},
-		{"login", newLoginDetailsBrowser},
-		{"database role", newRoleDetailsBrowser},
-		{"server role", newServerRoleDetailsBrowser},
+		{"user", newUserDetailsReviewBrowser, []int{0}},
+		{"login", newLoginDetailsBrowser, []int{0, 4}},
+		{"database role", newRoleDetailsBrowser, []int{0}},
+		{"server role", newServerRoleDetailsBrowser, []int{0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, browser := tc.new(t)
@@ -301,23 +303,33 @@ func TestPrincipalDetailsRetainsHostedPages(t *testing.T) {
 			if p == nil || browser.objectPane != nil {
 				t.Fatal("principal still uses a selector and embedded browser instead of hosted grids")
 			}
-			grids := make([]*controls.DataGrid, len(p.pages))
+			children := make([]controls.TabContent, len(p.pages))
 			for index, page := range p.pages {
 				p.group.SetActiveIndex(index)
 				drainUntil(t, a, page.run.Idle, p.group.Labels[index])
 				grid := p.group.Grid(index)
-				if grid != p.group.ActiveContent() || grid.Data().Rows == nil || grid.Data().Rows.Len() == 0 {
-					t.Fatal("selected page is not the populated, directly hosted grid")
+				if len(principalPageRows(p, index)) == 0 {
+					t.Fatal("selected page has no properties or table rows")
 				}
-				grids[index] = grid
-				grid.SetCursorCell(0, 0)
-				grid.SetColumnWidth(0, 31+index)
+				if slices.Contains(tc.properties, index) {
+					if page.form == nil || grid != nil || p.group.ActiveContent() != page.form {
+						t.Fatal("property page is not the actual form or retained a hidden grid")
+					}
+				} else {
+					if grid == nil || page.form != nil || grid != p.group.ActiveContent() {
+						t.Fatal("list page is not the directly hosted grid")
+					}
+					grid.SetCursorCell(0, 0)
+					grid.SetColumnWidth(0, 31+index)
+				}
+				children[index] = p.group.ActiveContent()
 			}
 			for index := range p.pages {
 				p.group.SetActiveIndex(index)
-				if p.group.ActiveContent() != grids[index] || !p.pages[index].ready ||
-					grids[index].ColumnWidthOverrides()[0] != 31+index {
-					t.Fatal("revisiting a ready page rebuilt its grid, lost state or restarted loading")
+				grid := p.group.Grid(index)
+				if p.group.ActiveContent() != children[index] || !p.pages[index].ready ||
+					grid != nil && grid.ColumnWidthOverrides()[0] != 31+index {
+					t.Fatal("revisiting a ready page rebuilt its child, lost state or restarted loading")
 				}
 			}
 		})
@@ -365,10 +377,23 @@ func principalGridRows(grid *controls.DataGrid) [][]string {
 	return rows
 }
 
-func principalChromeFixture(browser *DetailBrowser) (*controls.TabGroup, *controls.DataGrid, func(tcell.Screen), func() bool) {
+func principalPageRows(p *principalDetailPane, index int) [][]string {
+	if form := p.pages[index].form; form != nil {
+		var rows [][]string
+		for _, row := range form.Rows() {
+			if property, ok := row.(*propsheet.StaticRow); ok {
+				rows = append(rows, []string{property.Label(), property.CopyText()})
+			}
+		}
+		return rows
+	}
+	return principalGridRows(p.group.Grid(index))
+}
+
+func principalChromeFixture(browser *DetailBrowser) (*controls.TabGroup, controls.TabContent, func(tcell.Screen), func() bool) {
 	p := browser.principalPane
 	browser.syncPrincipalPane()
-	return p.group.TabGroup, p.group.Grid(p.group.ActiveIndex()), func(s tcell.Screen) {
+	return p.group.TabGroup, p.group.ActiveContent(), func(s tcell.Screen) {
 		clip := core.NewClipScreen(s)
 		clip.SetClip(browser.bodyRect())
 		p.group.DrawContent(clip)
@@ -481,7 +506,7 @@ func TestPrincipalDetailsHeaderAndTabsSharePanelFocus(t *testing.T) {
 						screen := core.NewBuffer(width+6, 32)
 						browser.DrawContent(screen)
 						group := browser.principalPane.group
-						if group.Grid(0).Data().Rows.Len() == 0 {
+						if len(principalPageRows(browser.principalPane, 0)) == 0 {
 							t.Fatal("principal focus fixture has no catalog data")
 						}
 						want := theme.StyleTitleInactive()
@@ -597,7 +622,7 @@ func TestPrincipalDetailsSummaryTruncatesOnResize(t *testing.T) {
 	} {
 		browser.SetBounds(3, 2, tc.width, tc.height)
 		body := browser.bodyRect()
-		if p.group.Grid(0).Bounds().Y != body.Y+2+len(tc.want) {
+		if p.group.ActiveContent().Bounds().Y != body.Y+2+len(tc.want) {
 			t.Fatalf("%dx%d: metadata overlaps or leaves unused summary rows", tc.width, tc.height)
 		}
 		c := core.NewBuffer(tc.width+6, tc.height+4)

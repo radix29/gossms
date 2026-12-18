@@ -110,6 +110,11 @@ func (d qsSeriesData) empty() bool { return len(d.series) == 0 }
 // themselves, so the time scale describes the intervals Query Store actually kept
 // rather than the range the Window selector asked for.
 func (d qsSeriesData) chart() charts.HistoryChart {
+	// Plan colours follow the live palette without another history read.
+	colors := qsSeriesColors()
+	for i := range d.series {
+		d.series[i].Color = colors[i%len(colors)]
+	}
 	label := ""
 	if !d.newest.IsZero() {
 		label = d.newest.Format("01-02 15:04")

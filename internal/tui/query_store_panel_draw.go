@@ -3,8 +3,6 @@ package tui
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
-	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -23,8 +21,8 @@ func (p *QueryStorePanel) DrawContent(s tcell.Screen) {
 	// overpaint its tail. Relaying out here is a few width measurements.
 	p.refreshToolLabels()
 	p.layoutToolRows()
-	p.drawToolRow(s, p.selRect, &p.sel)
-	p.drawToolRow(s, p.actRect, &p.acts)
+	p.sel.Draw(s, p.selRect, nil, p.busy)
+	p.acts.Draw(s, p.actRect, nil, p.busy)
 	p.drawChart(s)
 	p.chartSplit.Draw(s)
 	p.planSplit.Draw(s)
@@ -39,44 +37,31 @@ func (p *QueryStorePanel) DrawOverlay(s tcell.Screen) {
 	p.focusGroup.DrawOverlay(s)
 }
 
-// drawToolRow paints one toolbar row, dimming each cell the panel would refuse a
-// click on. The dimmed state and the refusal are the same predicate (the row's
-// Disabled), so a cell that looks inert is. More is dimmed only while the whole
-// row is; its items are gated one by one once the menu is open.
-func (p *QueryStorePanel) drawToolRow(s tcell.Screen, r core.Rect, row *controls.ToolRow) {
-	row.Draw(s, r, nil, p.busy)
-}
-
 // drawChart plots the report's rows in the order the loader produced them:
 // tallest first for the five that rank, chronologically for Overall Resource
 // Consumption, and most recently executed first for Tracked Queries, a pinned list
 // rather than a ranking, so its bars are deliberately unsorted. Bars beyond the
 // pane's height are dropped by BarChart itself.
 func (p *QueryStorePanel) drawChart(s tcell.Screen) {
-	r := p.chartRect
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	pal := theme.Active()
-	core.FillRect(s, r, ' ', theme.StylePanel())
+	panel := charts.Panel{Title: p.chartTitle(), Clear: true}
 	if p.seriesMode {
-		p.drawSeriesChart(s, r)
-		return
+		panel.Title = p.seriesTitle()
+		// Pending, failed and empty histories show their note rather than an
+		// empty axis that would imply the query did nothing.
+		if p.series.empty() {
+			panel.Message = p.seriesNote
+		} else {
+			panel.Plot = p.series.chart().DrawHit
+		}
+	} else {
+		p.barBuf = p.res.bars(p.barBuf, theme.Active().ChartCyan)
+		if len(p.barBuf) == 0 {
+			panel.Message = "Nothing to plot for " + p.viewTitle()
+		} else {
+			panel.Content = (charts.BarChart{Bars: p.barBuf, ShowValues: true}).Draw
+		}
 	}
-	p.barBuf = p.res.bars(p.barBuf, pal.ChartCyan)
-	bars := p.barBuf
-	if len(bars) == 0 {
-		core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, theme.StylePanel().Foreground(pal.TextDim),
-			"Nothing to plot for "+p.viewTitle())
-		return
-	}
-	// The value column is what the grid's own value column says, so a bar and its
-	// row can be read against each other without converting units.
-	core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, theme.StyleChartAxis(), p.chartTitle())
-	charts.BarChart{
-		Bars:       bars,
-		ShowValues: true,
-	}.Draw(s, core.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 1})
+	panel.Draw(s, p.chartRect)
 }
 
 // chartTitle names what the bars measure: the report, and the quantity the loader
@@ -87,19 +72,4 @@ func (p *QueryStorePanel) chartTitle() string {
 		return p.viewTitle()
 	}
 	return p.viewTitle() + " — " + p.res.chartLabel
-}
-
-// drawSeriesChart plots the selected query's per-plan history in place of the
-// report's bars (query_store_series.go). A read still out, one that failed, and a
-// query with no intervals in the window all draw their note here rather than an
-// empty plot: an axis with no lines reads as "this query did nothing", which is
-// one of the three.
-func (p *QueryStorePanel) drawSeriesChart(s tcell.Screen, r core.Rect) {
-	pal := theme.Active()
-	core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, theme.StyleChartAxis(), p.seriesTitle())
-	if p.series.empty() {
-		core.DrawTextClipped(s, r.X+1, r.Y+1, r.W-2, theme.StylePanel().Foreground(pal.TextDim), p.seriesNote)
-		return
-	}
-	p.series.chart().Draw(s, core.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 1})
 }
