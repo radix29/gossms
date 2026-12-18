@@ -519,6 +519,7 @@ gossms/
 │       │
 │       │  ── Standalone dialogs ──
 │       ├── connect_dialog.go     # Connect dialog — TabGroup/Form composition, outer focus, options/prefill, connect lifecycle
+│       ├── connect_dialog_buttons.go # Native split action group, live gates and connection-form validation
 │       ├── connect_dialog_history.go # Connect dialog — History pane: pre-fill, highlight sync, Delete/Profile, reload, row labels
 │       ├── connect_dialog_draw.go  # Connect dialog — responsive outer layout, hosted pages, History pane and shared section
 │       ├── connect_dialog_input.go # Connect dialog — modal keys/buttons and scope capture; children route their own input
@@ -693,9 +694,11 @@ gossms/
 │       ├── backup_dialog_draw.go # Back Up Database rendering
 │       ├── backup_dialog_input.go # Back Up Database HandleKey/HandleMouse
 │       ├── backup_dialog_actions.go # Back Up Database actions: browse destination, Validate, Script, Start Backup (destination check, run, verify), button dispatch
+│       ├── backup_dialog_buttons.go # Declarative native form actions; SQL handlers stay in the dialog
 │       ├── restore_dialog.go     # Restore Database dialog — options form, backup-set inspection
 │       ├── restore_dialog_draw.go  # Restore Database rendering
 │       ├── restore_dialog_input.go # Restore Database HandleKey/HandleMouse
+│       ├── restore_dialog_buttons.go # Native form, inspection, file-location and progress action groups
 │       ├── restore_dialog_ops.go # Restore Database's background-task execution + history/file-list lookups
 │       ├── restore_dialog_plan.go # Restore's plan from history: the plan entry, its preview, the optional tail-log backup, and running or scripting the full → differential → log sequence
 │       └── restore_dialog_files.go # Restore's File Locations view: the three relocation choices, the per-file preview and the MOVE clauses behind it

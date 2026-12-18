@@ -366,7 +366,7 @@ func (d *RestoreDialog) loadBackupInfo(next int) {
 				return
 			}
 			d.mode = restoreModeInspect
-			d.btnFocus = 0
+			d.setModeButtons()
 			d.SetTitle("Backup Information")
 		})
 	})
@@ -457,7 +457,7 @@ func (d *RestoreDialog) beginRestore(src restoreSource, target string) {
 		d.taskSource = "restore plan from " + req.plan.database + "'s backup history"
 	}
 	d.mode = restoreModeProgress
-	d.btnFocus = 0
+	d.setModeButtons()
 	d.SetTitle("Restore Database - Progress")
 
 	// safegoRepair for the same reason as startBackup's.

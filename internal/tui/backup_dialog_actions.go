@@ -146,7 +146,7 @@ func (d *BackupDialog) runBackup(opts gosmo.BackupOptions, verify bool) {
 	d.taskType = backupTypeLabel(opts.Action)
 	d.taskDest = dest.String()
 	d.mode = backupModeProgress
-	d.btnFocus = 0
+	d.SetButtonGroup(progressButtonGroup(d.task, "Cancel Backup", d.Hide))
 	d.SetTitle("Backup Database - Progress")
 
 	app, srv := d.app, d.sc.Server
@@ -164,30 +164,4 @@ func (d *BackupDialog) runBackup(opts gosmo.BackupOptions, verify bool) {
 		}
 		app.tasks.Done(task, err)
 	})
-}
-
-// progressButtons is the progress view's button row: Hide keeps the backup
-// running without the dialog; once the task finishes only Close remains.
-func (d *BackupDialog) progressButtons() []string {
-	if d.task != nil && d.task.Done {
-		return []string{"Close"}
-	}
-	return []string{"Hide", "Cancel Backup"}
-}
-
-func (d *BackupDialog) doFormButton() {
-	switch d.btnFocus {
-	case 0:
-		d.startBackup()
-	case 1:
-		d.script()
-	case 2:
-		d.validate()
-	case 3:
-		d.Hide()
-	}
-}
-
-func (d *BackupDialog) doProgressButton() {
-	runProgressButton(d.task, d.btnFocus, d.Hide)
 }

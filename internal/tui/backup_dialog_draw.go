@@ -37,7 +37,7 @@ func (d *BackupDialog) Draw(s tcell.Screen) {
 
 	d.drawStatus(s)
 	d.DrawSeparator(s)
-	d.DrawButtons(s, backupFormButtons, d.btnFocus)
+	d.DrawButtonGroup(s)
 
 	// Drawn last so an open list isn't painted over by the widgets
 	// positioned below it.
@@ -104,6 +104,6 @@ func (d *BackupDialog) drawProgress(s tcell.Screen) {
 		return
 	}
 	d.DrawSeparator(s)
-	labels := d.progressButtons()
-	d.DrawButtons(s, labels, min(d.btnFocus, len(labels)-1))
+	syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
+	d.DrawButtonGroup(s)
 }

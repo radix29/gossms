@@ -22,22 +22,23 @@ func TestRestoreInspectReverseTabPreservesHeaderNavigation(t *testing.T) {
 			d := NewRestoreDialog(nil)
 			d.headers = []*gosmo.BackupHeader{hdr(1, "AppDB"), hdr(2, "AppDB")}
 			d.mode = restoreModeInspect
+			d.setModeButtons()
 			d.ModalDialog.Show()
-			d.btnFocus = 1
+			d.ButtonGroup().SetFocusedID("restore")
 			ev := tcell.NewEventKey(tcell.KeyTab, "", tcell.ModShift)
 			if advanced {
 				ev = tcell.NewEventKeyEx(tcell.KeyTab, "", tcell.ModShift, true, 0, 1)
 			}
 			d.HandleKey(ev)
-			if d.btnFocus != 0 {
-				t.Fatalf("reverse Tab selected button %d, want 0", d.btnFocus)
+			if d.ButtonGroup().FocusedID() != "files" {
+				t.Fatalf("reverse Tab selected button %s, want files", d.ButtonGroup().FocusedID())
 			}
 			d.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", 0))
-			if d.headerIdx != 0 || d.btnFocus != 0 {
+			if d.headerIdx != 0 || d.ButtonGroup().FocusedID() != "files" {
 				t.Fatal("Left at the first header moved button focus or escaped the boundary")
 			}
 			d.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
-			if d.headerIdx != 1 || d.btnFocus != 0 {
+			if d.headerIdx != 1 || d.ButtonGroup().FocusedID() != "files" {
 				t.Fatal("Right must select the next backup header, not the next button")
 			}
 		})
@@ -160,7 +161,9 @@ func TestAnalyzeAndSelectionAgreeOnTheFirstSet(t *testing.T) {
 // focus ring — its four widgets, with the folder fields enabled to match
 // relocFolder.
 func filesDialog() *RestoreDialog {
-	d := &RestoreDialog{}
+	d := NewRestoreDialog(nil)
+	d.mode = restoreModeFiles
+	d.setModeButtons()
 	d.rbReloc = widgets.NewRadioBox("File Locations:", []string{"auto", "original", "folder"})
 	d.fDataDir = widgets.NewInputField("Data folder:", 40, false)
 	d.fLogDir = widgets.NewInputField("Log folder: ", 40, false)
@@ -382,12 +385,15 @@ func TestAutoFillTargetKeepsAUserTypedName(t *testing.T) {
 // finished one only closed. Offering Cancel on a finished task cancels a
 // context nothing is listening to.
 func TestRestoreProgressButtonsFollowTheTask(t *testing.T) {
-	d := &RestoreDialog{}
-	if got, want := strings.Join(d.progressButtons(), ","), "Hide,Cancel"; got != want {
+	d := NewRestoreDialog(nil)
+	d.mode = restoreModeProgress
+	d.setModeButtons()
+	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Hide,Cancel"; got != want {
 		t.Errorf("no task: %q, want %q", got, want)
 	}
 	d.task = &Task{Done: true}
-	if got, want := strings.Join(d.progressButtons(), ","), "Close"; got != want {
+	syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
+	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Close"; got != want {
 		t.Errorf("finished task: %q, want %q", got, want)
 	}
 }

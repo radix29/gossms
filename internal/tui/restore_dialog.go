@@ -66,16 +66,6 @@ const maxHistorySets = 10
 // thing clipped.
 const histSetWidth = 53
 
-// Button rows. The form's labels are kept short deliberately: five buttons at
-// "Analyze Backup" width don't fit inside restoreDialogW. The inspect row has room
-// to spell "File Locations" out but says "Files" like the form, because both open
-// the same view and two names read as two destinations.
-var (
-	restoreFormButtons    = []string{"Analyze", "Files", "Script", "Start Restore", "Cancel"}
-	restoreInspectButtons = []string{"Files", "Restore", "Back"}
-	restoreFilesButtons   = []string{"Restore", "Back"}
-)
-
 // RestoreDialog is the Restore Database dialog (Object Explorer, database node and
 // Databases folder). The source is either a backup file path or an entry picked
 // from msdb backup history; the restore runs as a background Task (tasks.go), so
@@ -122,11 +112,9 @@ type RestoreDialog struct {
 	// focusIdx == len(focusable) is the form's button row, the stop after the
 	// last field (dialogs.RingStep, ButtonRowKey), and filesFocus ==
 	// len(filesFocusable()) the Files view's; the view's fields are blurred
-	// while it holds focus. btnFocus is the button the row would press: the
-	// first while focus is in a field, so Enter from one presses it.
+	// while it holds focus. The native button group owns action selection.
 	focusIdx  int
 	focusable []focusable
-	btnFocus  int
 
 	status    string
 	statusErr bool
@@ -212,6 +200,7 @@ func NewRestoreDialog(app *App) *RestoreDialog {
 	d := &RestoreDialog{app: app}
 	d.InitModal("Restore Database", restoreDialogW, restoreDialogH)
 	d.FieldGesture = &d.drag
+	d.setModeButtons()
 	return d
 }
 
@@ -219,7 +208,7 @@ func NewRestoreDialog(app *App) *RestoreDialog {
 func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.sc = sc
 	d.mode = restoreModeForm
-	d.btnFocus = 0
+	d.setModeButtons()
 	d.task = nil
 	d.headers, d.files, d.inspectDevs = nil, nil, nil
 	d.headerIdx = 0
@@ -363,7 +352,7 @@ func (d *RestoreDialog) focused() focusable {
 func (d *RestoreDialog) moveFocus(dir int) {
 	d.setFocus(dialogs.RingStep(d.focusable, d.focusIdx, dir))
 	if !d.onButtons() {
-		d.btnFocus = 0
+		d.ButtonGroup().SetFocusedID("analyze")
 	}
 }
 
@@ -581,52 +570,10 @@ func (d *RestoreDialog) browseFile() {
 	})
 }
 
-func (d *RestoreDialog) progressButtons() []string {
-	if d.task != nil && d.task.Done {
-		return []string{"Close"}
-	}
-	return []string{"Hide", "Cancel"}
-}
-
-func (d *RestoreDialog) doFormButton() {
-	switch d.btnFocus {
-	case 0:
-		d.analyze()
-	case 1:
-		d.showFileLocations()
-	case 2:
-		d.script()
-	case 3:
-		d.startRestore()
-	case 4:
-		d.Hide()
-	}
-}
-
-func (d *RestoreDialog) doInspectButton() {
-	switch d.btnFocus {
-	case 0:
-		d.showFileLocations()
-	case 1:
-		d.startRestore()
-	case 2:
-		d.backToForm()
-	}
-}
-
-func (d *RestoreDialog) doFilesButton() {
-	switch d.btnFocus {
-	case 0:
-		d.startRestore()
-	case 1:
-		d.backToForm()
-	}
-}
-
 // backToForm returns from the inspect or files view to the option form.
 func (d *RestoreDialog) backToForm() {
 	d.mode = restoreModeForm
-	d.btnFocus = 0
+	d.setModeButtons()
 	d.SetTitle("Restore Database")
 	// Into the field the form was left from, even if the view being left had focus on
 	// its buttons. A form left from its own button row comes back on its first
@@ -637,10 +584,6 @@ func (d *RestoreDialog) backToForm() {
 	d.setFocus(d.focusIdx)
 	// The inspect view's ←/→ may have picked a set of another type.
 	d.applyDeviceRules()
-}
-
-func (d *RestoreDialog) doProgressButton() {
-	runProgressButton(d.task, d.btnFocus, d.Hide)
 }
 
 // FocusClipboardTargetAt implements core.ClipboardFocuser: a right-click on a

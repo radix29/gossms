@@ -2,6 +2,8 @@ package tui
 
 import (
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // dialog_common.go holds the goSSMS-specific behaviours shared by the
@@ -18,20 +20,38 @@ import (
 // interfaces (core.Enabler, core.KeyHandler), not a switch over widget types.
 type focusable = core.Focusable
 
-// runProgressButton is the Close/Cancel button pair on the Backup and Restore
-// progress views. A finished or absent task leaves Close as the only outcome
-// whichever button has focus, so a run that completed between the draw and the
-// keypress cannot cancel anything.
-func runProgressButton(task *Task, btnFocus int, hide func()) {
-	if task == nil || task.Done {
-		hide()
-		return
+func progressActions(task *Task, cancelLabel string, hide func()) []widgets.ButtonAction {
+	label := "Hide"
+	if task != nil && task.Done {
+		label = "Close"
 	}
-	switch btnFocus {
-	case 0:
-		hide()
-	case 1:
-		task.Cancel()
+	actions := []widgets.ButtonAction{{ID: "progress-dismiss", Label: label, Run: hide}}
+	if task == nil || !task.Done {
+		actions = append(actions, widgets.ButtonAction{
+			ID: "progress-cancel", Label: cancelLabel, Run: func() {
+				if task == nil || task.Done {
+					hide()
+				} else {
+					task.Cancel()
+				}
+			},
+		})
+	}
+	return actions
+}
+
+func progressButtonGroup(task *Task, cancelLabel string, hide func()) *widgets.ButtonGroup {
+	group := widgets.NewButtonGroup(progressActions(task, cancelLabel, hide))
+	group.SetOptions(dialogs.ModalButtonOptions("progress-dismiss", hide, nil))
+	return group
+}
+
+func syncProgressButtons(modal *dialogs.ModalDialog, task *Task, cancelLabel string, hide func()) {
+	group := modal.ButtonGroup()
+	if group.DefaultID() != "progress-dismiss" {
+		modal.SetButtonGroup(progressButtonGroup(task, cancelLabel, hide))
+	} else if task != nil && task.Done && group.Len() != 1 {
+		group.SetActions(progressActions(task, cancelLabel, hide))
 	}
 }
 

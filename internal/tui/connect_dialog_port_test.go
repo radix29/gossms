@@ -99,8 +99,8 @@ func TestConnectDialogConnectIsGatedOnAServerName(t *testing.T) {
 	if d.canConnect() {
 		t.Fatalf("canConnect() is true with a blank Server field")
 	}
-	d.btnFocus = connectBtnConnect
-	d.doButton()
+	d.ButtonGroup().SetFocusedID(connectBtnConnect)
+	d.ButtonGroup().RunFocused()
 	if !d.Visible() {
 		t.Errorf("Connect with a blank Server closed the dialog")
 	}

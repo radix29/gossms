@@ -110,7 +110,7 @@ func TestReviewClosedEntraQueryRejectsPhaseStatus(t *testing.T) {
 		}
 		d.PreFill(&opts)
 		d.ShowForQueryPanel(qp, nil)
-		d.doButton()
+		d.ButtonGroup().RunFocused()
 		d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 		a.requestClosePanel(index)
 		if d.Visible() || a.panelHosted(qp) {

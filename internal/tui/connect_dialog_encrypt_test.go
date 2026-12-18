@@ -45,8 +45,8 @@ func TestConnectCertificateValidationReachesTheDriver(t *testing.T) {
 		d.focusWidget(d.cbTrust)
 		d.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModNone))
 		check(t, d, true)
-		d.btnFocus = connectBtnNew
-		d.doButton()
+		d.ButtonGroup().SetFocusedID(connectBtnNew)
+		d.ButtonGroup().RunFocused()
 		check(t, d, false)
 	})
 	for _, trust := range []bool{false, true} {

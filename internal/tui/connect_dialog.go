@@ -45,25 +45,15 @@ const (
 
 var connectTabLabels = [...]string{"Connection Properties", "Connection String"}
 
-// Button row. Indices are what btnFocus holds, left to right as drawn;
-// drawing, gating and hit-testing all use the two label lists so a click
-// never lands one button off.
-//
 // Delete and Profile... act on the History row selected, so they sit at the
 // left end under it, away from Connect: Delete destroys a saved connection and
 // its password, and a misclick beside Connect cannot be undone.
 const (
-	connectBtnDelete = iota
-	connectBtnProfile
-	connectBtnNew
-	connectBtnConnect
-	connectBtnCancel
-	connectButtonCount
-)
-
-var (
-	connectLeftButtons  = []string{"Delete", "Profile..."}
-	connectRightButtons = []string{"New", "Connect", "Cancel"}
+	connectBtnDelete  widgets.ButtonID = "delete"
+	connectBtnProfile widgets.ButtonID = "profile"
+	connectBtnNew     widgets.ButtonID = "new"
+	connectBtnConnect widgets.ButtonID = "connect"
+	connectBtnCancel  widgets.ButtonID = "cancel"
 )
 
 // ConnectDialog is the "Connect to Server" modal dialog, embedding
@@ -130,7 +120,6 @@ type ConnectDialog struct {
 	// outer scope. Form owns focus among the properties fields.
 	focusIdx  int
 	focusable []focusable
-	btnFocus  int // an index into the button row; see connectBtnDelete
 
 	// connecting is set from Connect until the attempt resolves: the dialog
 	// stays open, every control but Cancel is inert, a spinner runs.
@@ -226,10 +215,10 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d.history.OnSelect = func(i int) { d.applyHistory(i) }
 	d.history.OnActivate = func(i int) {
 		d.applyHistory(i)
-		d.btnFocus = connectBtnConnect
-		d.doButton()
+		d.ButtonGroup().Run(connectBtnConnect)
 	}
 
+	d.setButtons()
 	d.applySize()
 	d.applyAuthFields()
 	return d
@@ -352,7 +341,7 @@ func (d *ConnectDialog) moveFocus(dir int) {
 		}
 	}
 	if !d.onButtons() {
-		d.btnFocus = connectBtnConnect
+		d.ButtonGroup().SetFocusedID(connectBtnConnect)
 	}
 }
 
@@ -431,18 +420,6 @@ func (d *ConnectDialog) PreFill(c *config.Connection) {
 	d.refreshConnStrPreview()
 }
 
-// buttonsDisabled is the gating DrawButtonsGated paints and doButton enforces.
-// Cancel is never gated — it is the only way out of an attempt in flight.
-func (d *ConnectDialog) buttonsDisabled() []bool {
-	gated := make([]bool, connectButtonCount)
-	gated[connectBtnDelete] = d.connecting || d.history.Selected() < 0
-	gated[connectBtnProfile] = gated[connectBtnDelete]
-	gated[connectBtnNew] = d.connecting
-	gated[connectBtnConnect] = !d.canConnect() || d.connecting
-	gated[connectBtnCancel] = false
-	return gated
-}
-
 // resetForm clears the right pane to its built state: empty fields, SQL
 // Server Authentication, Trust Server Certificate off, Encrypt Mandatory,
 // Remember Password off. History is left alone.
@@ -464,7 +441,7 @@ func (d *ConnectDialog) resetForm() {
 	d.ddAuth.SetSelected(0)
 	d.setEncryptMode(config.EncryptMandatory)
 	d.applyAuthFields()
-	d.btnFocus = connectBtnConnect
+	d.ButtonGroup().SetFocusedID(connectBtnConnect)
 	d.focusWidget(d.fServer)
 }
 
@@ -481,7 +458,7 @@ func (d *ConnectDialog) Show() {
 	// Back onto Connect: an attempt moves focus to Cancel, and one that
 	// succeeded or was cancelled closed the dialog with it still there, so Enter
 	// would close instead of connecting.
-	d.btnFocus = connectBtnConnect
+	d.ButtonGroup().SetFocusedID(connectBtnConnect)
 	d.reloadHistory()
 	// Open on the most recent connection (as SSMS does), but only into an empty
 	// form: fields persist across Show/Hide and a half-typed server name must
@@ -666,7 +643,7 @@ func (d *ConnectDialog) startConnect(opts config.Connection) {
 	d.connectCancel = cancel
 	d.connectLabel = "Connecting..."
 	// Cancel is the only live control from here, so focus is moved onto it.
-	d.btnFocus = connectBtnCancel
+	d.ButtonGroup().SetFocusedID(connectBtnCancel)
 
 	d.app.animateUntil("animating the connect dialog spinner", connectSpinner.Period, attempt)
 
@@ -688,7 +665,7 @@ func (d *ConnectDialog) startConnect(opts config.Connection) {
 		}
 		// Back onto Connect: startConnect moved focus to Cancel, and leaving it
 		// would let the Enter dismissing the error alert close the dialog.
-		d.btnFocus = connectBtnConnect
+		d.ButtonGroup().SetFocusedID(connectBtnConnect)
 		return true
 	}
 	if d.forPeer {

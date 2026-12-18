@@ -14,18 +14,19 @@ func (d *BackupDialog) HandleKey(ev *tcell.EventKey) bool {
 
 	if d.mode == backupModeProgress {
 		// Modal over the form: a key falling through would edit a page
-		// the user cannot see, so ButtonsKey swallows every key.
-		return dialogs.ButtonsKey(ev, &d.btnFocus, len(d.progressButtons()), nil, d.doProgressButton, d.Hide)
+		// the user cannot see, so the progress group swallows every key.
+		syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
+		return d.ButtonGroup().HandleKey(ev)
 	}
 
 	if d.onButtons() {
-		return dialogs.ButtonRowKey(ev, &d.btnFocus, len(backupFormButtons), nil, d.doFormButton, d.Hide, d.moveFocus)
+		return d.ButtonGroup().HandleKey(ev)
 	}
 	// The focused widget gets the key first (an open list its arrows, Enter and
 	// Escape; a checkbox Enter; Browse Enter); what it declines is the ring's.
 	// A pick or a type change can retarget the destination, so syncAutoDest
 	// follows every key — it does nothing once Enter has started the backup.
-	dialogs.FieldRingKey(ev, d.focused(), d.doFormButton, d.Hide, d.moveFocus)
+	dialogs.FieldRingKey(ev, d.focused(), d.ButtonGroup().RunFocused, d.Hide, d.moveFocus)
 	d.syncAutoDest()
 	return true
 }
@@ -71,10 +72,8 @@ func (d *BackupDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 
 	if d.mode == backupModeProgress {
-		if i := d.ButtonClicked(ev, d.progressButtons()); i >= 0 {
-			d.btnFocus = i
-			d.doProgressButton()
-		}
+		syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
+		d.HandleButtonGroupMouse(ev)
 		return true
 	}
 
@@ -106,9 +105,7 @@ func (d *BackupDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		}
 	}
 
-	if i := d.ButtonClicked(ev, backupFormButtons); i >= 0 {
-		d.btnFocus = i
-		d.doFormButton()
+	if d.HandleButtonGroupMouse(ev) {
 		return true
 	}
 
