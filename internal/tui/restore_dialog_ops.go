@@ -10,7 +10,6 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/loop"
-	"github.com/radix29/tuikit/widgets"
 )
 
 // loadHistoryDatabases fetches the server's database list for the history
@@ -32,16 +31,13 @@ func (d *RestoreDialog) loadHistoryDatabases() {
 				return
 			}
 			cur := d.ddHistDB.Value()
-			dd := widgets.NewDropDown("Database:   ", names, 40)
+			d.ddHistDB.SetItems(names)
 			for i, n := range names {
 				if n == cur {
-					dd.SetSelected(i)
+					d.ddHistDB.SetSelected(i)
 					break
 				}
 			}
-			d.ddHistDB = dd
-			d.rebuildFocusable()
-			d.setFocus(d.focusIdx)
 			d.prevHistDB = d.ddHistDB.Value()
 			d.loadHistory(d.prevHistDB)
 			d.autoFillTarget(d.prevHistDB)
@@ -53,8 +49,8 @@ func (d *RestoreDialog) loadHistoryDatabases() {
 // dropdown, most recent first, capped at maxHistorySets.
 func (d *RestoreDialog) loadHistory(dbName string) {
 	d.history, d.allHistory, d.planOffered = nil, nil, false
-	d.ddHistSet = widgets.NewDropDown("Backup Set: ", nil, histSetWidth)
-	d.rebuildFocusable()
+	d.ddHistSet.SetItems(nil)
+	d.setFormRows()
 	if dbName == "" {
 		return
 	}
@@ -86,9 +82,8 @@ func (d *RestoreDialog) loadHistory(dbName string) {
 				labels = append(labels, b.BackupFinish.Format("2006-01-02 15:04")+"  "+
 					core.PadRight(backupSetLabel(b.SetType), 15)+" "+historyDeviceLabel(historyDevices(b)))
 			}
-			d.ddHistSet = widgets.NewDropDown("Backup Set: ", labels, histSetWidth)
-			d.rebuildFocusable()
-			d.setFocus(d.focusIdx)
+			d.ddHistSet.SetItems(labels)
+			d.setFormRows()
 			if len(hist) == 0 && deviceless > 0 {
 				// Form mode wraps the status to two lines; keep it inside them.
 				d.setStatusMsg(fmt.Sprintf("No restorable backups for %s — its %d are automated (no device); "+

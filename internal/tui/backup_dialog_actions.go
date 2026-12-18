@@ -146,6 +146,8 @@ func (d *BackupDialog) runBackup(opts gosmo.BackupOptions, verify bool) {
 	d.taskType = backupTypeLabel(opts.Action)
 	d.taskDest = dest.String()
 	d.mode = backupModeProgress
+	d.CancelMouseDrag()
+	d.Form.Focus(false)
 	d.SetButtonGroup(progressButtonGroup(d.task, "Cancel Backup", d.Hide))
 	d.SetTitle("Backup Database - Progress")
 

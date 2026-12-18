@@ -12,7 +12,6 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
-	"github.com/radix29/tuikit/widgets"
 )
 
 func TestDialogStateRegionsKeepWrappedErrorsAboveButtons(t *testing.T) {
@@ -29,8 +28,7 @@ func TestDialogStateRegionsKeepWrappedErrorsAboveButtons(t *testing.T) {
 					if backup {
 						d := withScreen(NewBackupDialog(nil), s)
 						d.ModalDialog.Show()
-						d.cbCopyOnly = widgets.NewCheckBox("Copy-only")
-						d.cbCopyOnly.SetBounds(d.InnerRect().X+1, d.ButtonRowY()-2-budget)
+						d.FooterRows = budget
 						d.status, d.statusErr = strings.Repeat("server error details ", 30), true
 						d.drawStatus(s)
 						bottom, left, width = d.ButtonRowY()-1, d.InnerRect().X+1, d.InnerRect().W-2

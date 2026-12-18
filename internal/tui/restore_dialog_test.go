@@ -8,8 +8,72 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
+
+func TestRestoreNativeRecoveryRemainsVisibleOnShortScreen(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(100, 20)
+	d := withScreen(NewRestoreDialog(a), s)
+	d.show(nil, "AppDB")
+	d.FocusField(d.rbRecovery)
+	d.HandleKey(key(tcell.KeyDown))
+	d.Draw(s)
+	if _, _, ok := s.Find("(o) WITH NORECOVERY"); !ok || d.rbRecovery.Selected() != recoverNoRecovery {
+		t.Fatal("the native form did not reveal the selected recovery option")
+	}
+}
+
+func TestRestoreNativeFormRetainsConditionalChildrenAndFocus(t *testing.T) {
+	a := newTestApp()
+	s := tuikittest.NewScreen(100, 40)
+	d := withScreen(NewRestoreDialog(a), s)
+	d.show(nil, "AppDB")
+	d.histLoaded = true
+	d.fFile.SetValue("retained-native-backup")
+	d.Draw(s)
+	file, target := d.fFile, d.fTarget
+	wide := file.Width()
+	d.FocusField(target)
+	d.rbSource.SetSelected(1)
+	d.syncSourceState()
+	d.Draw(s)
+	if d.Form.FocusedField() != target || !target.Focused() ||
+		d.Form.FocusField(file) {
+		t.Fatal("history mode lost the retained target or exposed its hidden file input")
+	}
+	if _, _, ok := s.Find("Backup Set:"); !ok {
+		t.Fatal("the actual history controls were not rendered")
+	}
+	d.mode = restoreModeInspect
+	d.setModeButtons()
+	if target.Focused() || d.FocusedClipboardTarget() != nil {
+		t.Fatal("the hidden form retained an active input or clipboard target")
+	}
+	d.backToForm()
+	if !target.Focused() || d.ButtonGroup().Focused() || d.Form.FocusedField() != target {
+		t.Fatal("returning from inspection did not restore one actual focus owner")
+	}
+	s.SetSize(35, 18)
+	d.Relayout()
+	d.FocusField(d.rbSource)
+	d.rbSource.SetSelected(0)
+	d.syncSourceState()
+	d.Draw(s)
+	d.rbSource.SetSelected(1)
+	d.syncSourceState()
+	d.Draw(s)
+	d.rbSource.SetSelected(0)
+	d.syncSourceState()
+	d.Draw(s)
+	s.SetSize(100, 40)
+	d.Relayout()
+	d.Draw(s)
+	if d.fFile != file || file.Value() != "retained-native-backup" || file.Width() != wide {
+		t.Fatal("source changes during narrow layout lost the actual field or its preferred width")
+	}
+}
 
 // hdr builds a backup header at a given device position.
 func hdr(pos int, db string) *gosmo.BackupHeader {
@@ -215,7 +279,7 @@ func TestFilesTabSkipsTheGreyedFolderControls(t *testing.T) {
 // answers "", "" for a nil connection, which is what makes the whole preview
 // path reachable without one.
 func restoreForm() *RestoreDialog {
-	d := &RestoreDialog{}
+	d := NewRestoreDialog(nil)
 	d.rbSource = widgets.NewRadioBox("Restore From:", []string{"Backup File", "Backup History"})
 	d.fFile = widgets.NewInputField("", 40, false)
 	d.btnBrowse = widgets.NewButton("Browse", nil)

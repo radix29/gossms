@@ -4,7 +4,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
-	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -13,73 +12,26 @@ func (d *BackupDialog) Draw(s tcell.Screen) {
 	if !d.Visible() {
 		return
 	}
-	d.DrawBase(s)
 	if d.mode == backupModeProgress {
+		d.DrawBase(s)
 		d.drawProgress(s)
 		return
 	}
-	d.layoutForm()
-
-	labelStyle := theme.StyleDialog()
-	inner := d.InnerRect()
-	lx := inner.X + 1
-
-	server := d.sc.Opts.Server
-	core.DrawTextClipped(s, lx, d.serverRowY, inner.W-2, labelStyle, "Server:   "+server)
-	d.ddDatabase.Draw(s)
-	d.rbType.Draw(s)
-	core.DrawText(s, lx, d.destLabelY, labelStyle, "Destination:")
-	d.fDest.Draw(s)
-	d.btnBrowse.Draw(s)
-	d.ddCompress.Draw(s)
-	d.cbVerify.Draw(s)
-	d.cbChecksum.Draw(s)
-	d.cbCopyOnly.Draw(s)
-
+	d.FormDialog.DrawContent(s)
 	d.drawStatus(s)
-	d.DrawSeparator(s)
-	d.DrawButtonGroup(s)
-
-	// Drawn last so an open list isn't painted over by the widgets
-	// positioned below it.
-	d.ddDatabase.DrawOverlay(s)
-	d.ddCompress.DrawOverlay(s)
+	d.FormDialog.DrawOverlay(s)
 }
 
-func (d *BackupDialog) layoutForm() {
-	inner := d.InnerRect()
-	lx := inner.X + 1
-	row := inner.Y + 1
-	d.serverRowY = row
-	row++
-	d.ddDatabase.SetBounds(lx, row)
-	row += 2
-	d.rbType.SetBounds(lx, row)
-	row += d.rbType.Height() + 1
-	d.destLabelY = row
-	row++
-	d.fDest.SetBounds(lx, row)
-	d.btnBrowse.SetBounds(lx+d.fDest.Width()+3, row)
-	row += 2
-	d.ddCompress.SetBounds(lx, row)
-	row++
-	d.cbVerify.SetBounds(lx, row)
-	row++
-	d.cbChecksum.SetBounds(lx, row)
-	row++
-	d.cbCopyOnly.SetBounds(lx, row)
-}
-
-// drawStatus reserves the rows between the last field and the separator.
+// drawStatus uses the form's reserved footer rows above the separator.
 func (d *BackupDialog) drawStatus(s tcell.Screen) {
 	frame := widgets.StateFrame{Text: "Status: " + d.status}
 	if d.statusErr {
 		frame.Severity = widgets.StateError
 	}
 	inner := d.InnerRect()
-	top := d.cbCopyOnly.Bounds().Y + 1
+	height := min(max(0, d.FooterRows), max(0, d.ButtonRowY()-1-inner.Y))
 	region := widgets.StateRegion{
-		Rect: core.Rect{X: inner.X + 1, Y: top, W: inner.W - 2, H: d.ButtonRowY() - 1 - top},
+		Rect: core.Rect{X: inner.X + 1, Y: d.ButtonRowY() - 1 - height, W: inner.W - 2, H: height},
 		StateOptions: widgets.StateOptions{
 			Frame: func() widgets.StateFrame { return frame },
 			Wrap:  true, Bottom: true,

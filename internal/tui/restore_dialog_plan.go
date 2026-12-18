@@ -99,7 +99,7 @@ func (d *RestoreDialog) checkPlanFields(target string) bool {
 	}
 	if d.cbTail.Checked() && !gosmo.SameName(serverCollation(d.sc), d.ddHistDB.Value(), target) {
 		d.setStatusMsg("A tail-log backup leaves "+d.ddHistDB.Value()+" RESTORING: restore it over itself, or untick the tail log.", true)
-		d.focusTo(d.cbTail)
+		d.FocusField(d.cbTail)
 		return false
 	}
 	return true

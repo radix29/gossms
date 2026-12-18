@@ -86,8 +86,8 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 	// Backtab from the first field: Tab past the last one would count the
 	// greyed controls RingStep passes over.
 	key(b, tcell.KeyBacktab)
-	if !b.onButtons() || b.ButtonGroup().FocusedID() != "start" {
-		t.Fatalf("Backup: Backtab from the first field: onButtons=%v button=%s", b.onButtons(), b.ButtonGroup().FocusedID())
+	if !b.ButtonsFocused() || b.ButtonGroup().FocusedID() != "start" {
+		t.Fatalf("Backup: Backtab from the first field: onButtons=%v button=%s", b.ButtonsFocused(), b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyRight)
 	key(b, tcell.KeyRight)
@@ -95,8 +95,8 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 		t.Errorf("Backup: Right twice reached button %s, want Validate", b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyBacktab)
-	if want := dialogs.RingStep(b.focusable, len(b.focusable), -1); b.focusIdx != want || b.ButtonGroup().FocusedID() != "start" {
-		t.Errorf("Backup: Backtab off the row: focusIdx=%d (want %d) button=%s", b.focusIdx, want, b.ButtonGroup().FocusedID())
+	if b.ButtonsFocused() || !b.cbCopyOnly.Focused() || b.ButtonGroup().FocusedID() != "start" {
+		t.Errorf("Backup: Backtab off the row: field=%T button=%s", b.Form.FocusedField(), b.ButtonGroup().FocusedID())
 	}
 	key(b, tcell.KeyTab)
 	key(b, tcell.KeyRight)
@@ -113,7 +113,7 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 	a.setScreen(nil)
 	r.show(&db.ServerConn{}, "testdb")
 	key(r, tcell.KeyBacktab)
-	if !r.onButtons() {
+	if !r.ButtonsFocused() {
 		t.Fatal("Restore: Backtab from the first field did not reach the button row")
 	}
 	if r.FocusedClipboardTarget() != nil {
@@ -131,8 +131,8 @@ func TestBackupAndRestoreTabReachTheButtonRow(t *testing.T) {
 	}
 	key(r, tcell.KeyRight) // Back
 	key(r, tcell.KeyEnter)
-	if r.mode != restoreModeForm || r.onButtons() {
-		t.Errorf("Restore: Back from the Files row: mode=%d onButtons=%v", r.mode, r.onButtons())
+	if r.mode != restoreModeForm || r.ButtonsFocused() {
+		t.Errorf("Restore: Back from the Files row: mode=%d onButtons=%v", r.mode, r.ButtonsFocused())
 	}
 }
 

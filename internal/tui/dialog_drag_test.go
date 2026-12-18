@@ -108,7 +108,8 @@ func TestConnectDialogShowClearsTheDragLatch(t *testing.T) {
 
 func TestBackupDialogDragOutOfDestKeepsExtending(t *testing.T) {
 	a := newTestApp()
-	a.setScreen(tuikittest.NewScreen(100, 40))
+	s := tuikittest.NewScreen(100, 40)
+	a.setScreen(s)
 	d := withScreen(NewBackupDialog(a), a.screen)
 	// show builds the widgets, and also kicks off the async database-list
 	// fetch. Against a bare ServerConn that goroutine panics on the nil
@@ -120,11 +121,8 @@ func TestBackupDialogDragOutOfDestKeepsExtending(t *testing.T) {
 	quietLog(t)
 	a.setScreen(nil)
 	d.show(&db.ServerConn{}, "testdb")
-	// Mirrors backup_dialog_draw.go's fDest.SetBounds, which only runs under
-	// Draw. Placed inside the dialog but clear of the button row.
-	inner := d.InnerRect()
-	d.fDest.SetBounds(inner.X+1, inner.Y+2)
 	d.fDest.SetValue("abcdefgh")
+	d.Draw(s)
 
 	ix, y := d.fDest.InputX(), d.fDest.Bounds().Y
 	if got := dragOutOf(t, d, d.fDest, ix+6, y+2); got != "abcde" {
@@ -132,16 +130,12 @@ func TestBackupDialogDragOutOfDestKeepsExtending(t *testing.T) {
 	}
 
 	d.SetSize(d.Rect().W-10, d.Rect().H)
-	inner = d.InnerRect()
-	d.fDest.SetBounds(inner.X+1, inner.Y+2)
+	d.Draw(s)
 	d.HandleMouse(tcell.NewEventMouse(d.fDest.InputX()+7, d.fDest.Bounds().Y, tcell.Button1, 0))
 	if got := d.fDest.SelectedText(); got != "abcde" {
 		t.Errorf("resize replayed the old destination drag: %q", got)
 	}
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-	if d.drag.Field() != nil {
-		t.Fatal("a release outside the dialog left the gesture latched")
-	}
 	if d.fDest.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {
 		t.Error("the field is still latched — its next off-rect press was accepted")
 	}
@@ -149,14 +143,13 @@ func TestBackupDialogDragOutOfDestKeepsExtending(t *testing.T) {
 
 func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 	a := newTestApp()
-	a.setScreen(tuikittest.NewScreen(100, 40))
+	s := tuikittest.NewScreen(100, 40)
+	a.setScreen(s)
 	d := withScreen(NewRestoreDialog(a), a.screen)
 	a.setScreen(nil) // see the backup test above
 	d.show(&db.ServerConn{}, "testdb")
-	// Mirrors restore_dialog_draw.go's fTarget.SetBounds (Draw-only).
-	inner := d.InnerRect()
-	d.fTarget.SetBounds(inner.X+1, inner.Y+2)
 	d.fTarget.SetValue("abcdefgh")
+	d.Draw(s)
 
 	ix, y := d.fTarget.InputX(), d.fTarget.Bounds().Y
 	if got := dragOutOf(t, d, d.fTarget, ix+6, y+2); got != "abcde" {
@@ -164,8 +157,7 @@ func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 	}
 
 	d.SetSize(d.Rect().W-10, d.Rect().H)
-	inner = d.InnerRect()
-	d.fTarget.SetBounds(inner.X+1, inner.Y+2)
+	d.Draw(s)
 	d.HandleMouse(tcell.NewEventMouse(d.fTarget.InputX()+7, d.fTarget.Bounds().Y, tcell.Button1, 0))
 	if got := d.fTarget.SelectedText(); got != "abcde" {
 		t.Errorf("resize replayed the old target drag: %q", got)
@@ -179,6 +171,73 @@ func TestRestoreDialogDragOutOfTargetKeepsExtending(t *testing.T) {
 	}
 	if d.fTarget.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {
 		t.Error("the field is still latched — its next off-rect press was accepted")
+	}
+}
+
+func TestRestoreFilesDragRetiresOnReturnToForm(t *testing.T) {
+	for _, outside := range []bool{false, true} {
+		name := "release-on-form"
+		if outside {
+			name = "release-outside"
+		}
+		t.Run(name, func(t *testing.T) {
+			s := tuikittest.NewScreen(100, 40)
+			d := withScreen(NewRestoreDialog(newTestApp()), s)
+			d.show(nil, "AppDB")
+			d.enterFilesMode()
+			d.rbReloc.SetSelected(relocFolder)
+			d.syncRelocState()
+			d.fDataDir.SetValue("abcdefgh")
+			d.Draw(s)
+			x, y := d.fDataDir.InputX(), d.fDataDir.Bounds().Y
+			d.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			d.HandleMouse(tcell.NewEventMouse(x+4, y, tcell.Button1, 0))
+			if d.drag.Field() != d.fDataDir || d.fDataDir.SelectedText() != "abc" {
+				t.Fatal("the actual Files field did not capture a selection drag")
+			}
+			d.HandleKey(key(tcell.KeyEscape))
+			d.Draw(s)
+			if d.mode != restoreModeForm {
+				t.Fatal("Escape did not return from Files to the native form")
+			}
+			check := d.cbReplace
+			cx, cy := check.Bounds().X, check.Bounds().Y
+			before := check.Checked()
+			d.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.Button1, 0))
+			if check.Checked() != before {
+				t.Fatal("the retired Files drag toggled a native form checkbox")
+			}
+			d.enterFilesMode()
+			d.Draw(s)
+			d.HandleMouse(tcell.NewEventMouse(d.fDataDir.InputX()+7, d.fDataDir.Bounds().Y, tcell.Button1, 0))
+			if d.fDataDir.SelectedText() != "abc" {
+				t.Fatal("returning to Files revived its retired selection drag")
+			}
+			d.HandleKey(key(tcell.KeyEscape))
+			d.Draw(s)
+			rx, ry := cx, cy
+			if outside {
+				rx, ry = 0, 0
+			}
+			d.HandleMouse(tcell.NewEventMouse(rx, ry, tcell.ButtonNone, 0))
+			if d.drag.Field() != nil {
+				t.Fatal("release in form mode stranded the original Files capture")
+			}
+			d.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.Button1, 0))
+			d.HandleMouse(tcell.NewEventMouse(cx, cy, tcell.ButtonNone, 0))
+			if check.Checked() == before {
+				t.Fatal("the first fresh form click after Files retirement was lost")
+			}
+			d.enterFilesMode()
+			d.Draw(s)
+			x, y = d.fDataDir.InputX(), d.fDataDir.Bounds().Y
+			d.HandleMouse(tcell.NewEventMouse(x+1, y, tcell.Button1, 0))
+			d.HandleMouse(tcell.NewEventMouse(x+6, y, tcell.Button1, 0))
+			if d.drag.Field() != d.fDataDir || d.fDataDir.SelectedText() != "abcde" {
+				t.Fatal("the first fresh Files drag after reentry was lost")
+			}
+			d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, 0))
+		})
 	}
 }
 

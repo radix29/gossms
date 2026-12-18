@@ -16,6 +16,8 @@ which owns them; the entries here say how goSSMS applies them.
   tasks cannot invoke an obsolete Cancel. FormDialog and existing form button
   rows use the same group. SQL, validation, outer field focus and task lifetime
   remain application policy.
+  Restore retires its separate Files capture on mode changes and releases it
+  before native form dispatch.
 
 - **Follow-up fixes preserve component ownership.** Reusable UI mechanics are
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
@@ -116,13 +118,22 @@ which owns them; the entries here say how goSSMS applies them.
   space, so metadata starts at the same height on every tab. Full scope and
   keyboard guidance stays in F1; Ctrl+PgUp/PgDn changes inner Details tabs,
   while Ctrl+Shift+Left/Right changes panels.
-  All four principal families declare retained DataGrids through tuikit
+  All four principal families declare retained children through tuikit
   GridTabs over TabGroup: four User pages and five pages for each other family.
-  GridTabs constructs the grids and binds source-change cancellation to
+  General and Login Status borrow actual read-only Forms through GridTab.Content;
+  GridTabs constructs DataGrids for the other list pages. Form owns property
+  wrapping, measurement, navigation, scrolling, previews and full-value Copy.
+  Keep the Form instance on same-record refresh and use SetRows to retire old
+  input while retaining positional row focus and scroll. New principals get new
+  Forms. DynamicNote presents loading, empty, error and partial-read status;
+  accepted errors remove old fields. No hidden property grids remain.
+  GridTabs binds source-change cancellation to
   TabGroup; DataGrid owns optional native sorting/keyed refresh. Inject its
   HeaderBar through GridTabsOptions rather than setting header row flags.
-  Update the actual `Grid(index)` with DataGrid's data/status/error APIs;
-  GridTabs does not mirror them. Its source hook protects direct setters too.
+  Update actual list-page `Grid(index)` controls with DataGrid's data/status/error
+  APIs; borrowed-content pages return nil. GridTabs does not mirror child data.
+  Its source hook protects direct grid setters too; cancel page input before
+  replacing borrowed content data.
   The selected page never comes from a hidden grid. Keep data acquisition and
   generation/cache guards in the shared principal binding, not in the control.
   Embedded/root and standalone pseudo-folder loads retain their flat read-only
@@ -142,7 +153,7 @@ which owns them; the entries here say how goSSMS applies them.
   editor/results focus ring with ContentFocusOnly and offer HandleNavigation
   while the SQL editor has focus. SQL execution, typed sorting, exports, message
   activation and async result/cache guards remain application policy.
-- **Login Details reuses the User/Role tab host and grid.** General, Server
+- **Login Details reuses the User/Role tab host.** General, Server
   Roles, User Mapping, Permissions and Status are read-only; Properties still
   targets the owning login. Membership is direct, with implicit public; mappings
   are SID-based and may skip inaccessible/offline databases. Missing mapping
@@ -152,7 +163,7 @@ which owns them; the entries here say how goSSMS applies them.
   login history. Keep good rows when related reads fail, mark them unavailable
   and do not cache partial failures. Reload keys are permission/grantor and
   database/user, not mutable state, schema or role lists.
-- **Server Role Details reuses the User/Database Role tab host and grid.**
+- **Server Role Details reuses the User/Database Role tab host.**
   General, Members, Member of, Permissions and Ownership are read-only;
   Properties targets the owning server role. Membership is direct without
   nested-role or external-group expansion; public lists visible logins
@@ -614,8 +625,9 @@ which owns them; the entries here say how goSSMS applies them.
 - **A dialog's button row is reachable with Tab**, never only through a
   function key or the mouse. A propsheet dialog has `zoneButtons`; a dialog
   driving a flat `focusable` slice makes the row the stop past either end of
-  its ring and hands keys to tuikit's `dialogs.ButtonRowKey` while it is there (Connect, Back Up,
-  Restore). F1 is Help; it once cycled these rows, and was the only way to
+  its ring and hands keys to tuikit's `dialogs.ButtonRowKey` while it is there.
+  Backup and Restore use FormDialog with their actual ButtonGroups.
+  F1 is Help; it once cycled these rows, and was the only way to
   reach Restore's OK from the keyboard.
 - **A hand-rolled dialog's ring is `propsheet.Form`'s.** The row is one stop
   (Left/Right inside it, Up/Down leaving it), Tab/Backtab wrap at both ends, and on a field the
@@ -623,7 +635,7 @@ which owns them; the entries here say how goSSMS applies them.
   arrows, a checkbox's Enter); what it declines moves focus (Up/Down too) or
   fires the default button. Use `dialogs.FieldRingKey` + `ButtonRowKey` with
   `dialogs.RingStep` (Find/Replace, Filter, Profile,
-  Connect, Back Up, Restore's form and Files view) rather than a per-dialog
+  Connect and Restore's Files view) rather than a per-dialog
   switch: eight of them had drifted into two models and more semantics, one of
   which trapped Tab on OK/Cancel and another Tabbed onto greyed controls. The
   button row is `focusIdx == len(focusable)`, not a flag: re-applying focus
@@ -637,7 +649,7 @@ which owns them; the entries here say how goSSMS applies them.
   dropdown's first refusal, `ConsumeOutsideClick`, `Replay`, buttons, `Claim` —
   which the hand-rolled copies had in different variants, and leaves the wheel
   inside the box to the host. A dialog with tabs, a scrollable pane or a mode
-  (Connect, Back Up, Restore) keeps its own; don't stretch the helper to fit.
+  keeps its own or composes FormDialog; do not stretch the helper to fit.
 - **A dialog whose whole surface is that ring holds a `dialogs.FieldRing`**
   (Find/Replace, Filter, Profile): it owns `focusIdx`,
   `btnFocus` and the `FieldGesture` and wires `FieldRingKey`/`ButtonRowKey`,
@@ -658,6 +670,16 @@ which owns them; the entries here say how goSSMS applies them.
   the status line above Search/Clear/Cancel and all body/footer input, including
   overlay priority and cancellation across resize. Search parsing, delivery
   and callback cleanup stay in goSSMS. Reopening focuses Contains.
+- **Backup and Restore form bodies use actual native Forms.** FieldRow
+  hosts multiline radios. Columns owns adjacent inputs/buttons and recovery
+  options, including stacking, clipping, focus and captured input.
+  FormDialog retains the existing stable-ID action groups and default policies.
+  Retain input rows across source/recovery changes to preserve requested widths.
+  Refresh dropdown items on their actual widgets, without replacing focus owners.
+  Passive labels use native dimmed Note styling. Native Forms own scrolling.
+  SQL, validation, auto-fill, accepted loads, modes and tasks remain application policy.
+  Inspect, Files and Progress remain separate views. FooterRows reserves their
+  existing form status space; this does not migrate status policy.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by
@@ -762,6 +784,19 @@ which owns them; the entries here say how goSSMS applies them.
   Procedure pages use a persistent `HeaderBar` for their credit line. Keep SQL
   column mapping and millisecond interpretation in the App; render clock values
   with `core.FormatClockSeconds` without narrowing them to `time.Duration`.
+
+  TempDB declares native `ChartSections`, `charts.Panel` and `PassiveTable`.
+  Their owners handle section/panel geometry, titles, legends, advisory space,
+  table clipping and numeric alignment. Use the report's measured height for
+  the canvas: every displayed file and its advisory must fit before sessions.
+  SQL, metric formatting, file/session caps and configuration advice stay in
+  goSSMS; an explicit file cap must say how many files are omitted.
+
+  Query Store composes report bars and per-query history through native
+  `charts.Panel`. The panel owns clearing, title/message placement and body
+  insets. It uses the standard chart title style and retains its heading
+  above an empty report message. SQL, sparse intervals, report order, units
+  and status wording stay in goSSMS. This does not add chart pin interactions.
 
 - **One line between frames, never two or three.** Object Explorer and the
   panels share the splitter bar as one border (`newVerticalSplitter`,

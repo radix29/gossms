@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
-	"github.com/radix29/tuikit/dialogs"
 	"strings"
 	"testing"
 	"time"
@@ -57,10 +56,10 @@ func TestRecoveryOptionsMapByLabel(t *testing.T) {
 	}
 	d.Draw(s)
 	r := d.Rect()
-	firstOption := d.fStopAt.Bounds().Y - 5 // the label, three options, a blank, the standby row
+	firstOption := d.rbRecovery.Bounds().Y + 1
 	for i := range recoveryStates {
 		// The option's own text, before the checkbox column beside it.
-		row := screenRow(s, firstOption+i, r.X, d.InnerRect().X+1+restoreOptionsColX)
+		row := screenRow(s, firstOption+i, r.X, d.cbReplace.Bounds().X)
 		label := strings.TrimSpace(row[strings.Index(row, ")")+1:])
 		label = strings.TrimSuffix(label, "│")
 		label = strings.TrimSpace(label)
@@ -208,7 +207,7 @@ func TestCheckRecoveryFieldsRefusesOnTheForm(t *testing.T) {
 	if d.mode != restoreModeForm || !d.statusErr || !strings.Contains(d.status, "standby file") {
 		t.Errorf("mode %d, status %q (err %v), want the form showing the refusal", d.mode, d.status, d.statusErr)
 	}
-	if d.focusable[d.focusIdx] != d.fStandby {
+	if d.Form.FocusedField() != d.fStandby || !d.fStandby.Focused() {
 		t.Error("the standby file field is not focused")
 	}
 
@@ -217,8 +216,8 @@ func TestCheckRecoveryFieldsRefusesOnTheForm(t *testing.T) {
 	if d.checkRecoveryFields() {
 		t.Fatal("an unparsable point in time passed")
 	}
-	if !strings.HasPrefix(d.status, "Point in time:") || d.focusable[d.focusIdx] != d.fStopAt {
-		t.Errorf("status %q, focused %T, want the point-in-time refusal on its field", d.status, d.focusable[d.focusIdx])
+	if !strings.HasPrefix(d.status, "Point in time:") || d.Form.FocusedField() != d.fStopAt {
+		t.Errorf("status %q, focused %T, want the point-in-time refusal on its field", d.status, d.Form.FocusedField())
 	}
 
 	d.fStopAt.SetValue("")
@@ -231,26 +230,28 @@ func TestCheckRecoveryFieldsRefusesOnTheForm(t *testing.T) {
 // STANDBY is picked; a hidden field left in the ring takes invisible keys.
 func TestStandbyFieldFollowsTheRecoveryOption(t *testing.T) {
 	d, _ := restoreDialogOnScreen(t)
-	inRing := func() bool { return dialogs.IndexOfFocusable(d.focusable, d.fStandby) >= 0 }
-
-	if inRing() {
+	if d.Form.FocusField(d.fStandby) {
 		t.Fatal("the standby file is in the ring under WITH RECOVERY")
 	}
-	if dialogs.IndexOfFocusable(d.focusable, d.fStopAt) < 0 {
+	if !d.Form.FocusField(d.fStopAt) {
 		t.Fatal("the point in time is not in the ring")
 	}
-	d.focusTo(d.rbRecovery)
+	d.FocusField(d.rbRecovery)
 	for range recoverStandby {
 		d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 	}
-	if d.rbRecovery.Selected() != recoverStandby || !inRing() {
-		t.Fatalf("after arrowing to WITH STANDBY: selected %d, in ring %v", d.rbRecovery.Selected(), inRing())
+	if d.rbRecovery.Selected() != recoverStandby {
+		t.Fatalf("after arrowing to WITH STANDBY: selected %d", d.rbRecovery.Selected())
 	}
-	if d.focusable[d.focusIdx] != d.rbRecovery {
+	if d.Form.FocusedField() != d.rbRecovery {
 		t.Error("focus left the recovery options when the ring grew")
 	}
+	if !d.Form.FocusField(d.fStandby) {
+		t.Fatal("the standby field was not available under WITH STANDBY")
+	}
+	d.FocusField(d.rbRecovery)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
-	if inRing() {
+	if d.Form.FocusField(d.fStandby) {
 		t.Error("the standby file stayed in the ring after leaving WITH STANDBY")
 	}
 }
@@ -284,7 +285,7 @@ func TestRestoreRecoveryRowsFitTheForm(t *testing.T) {
 	if got := rowText(d.fStopAt.Bounds().Y); !strings.Contains(got, stopAtHint) {
 		t.Errorf("point-in-time row lacks its hint: %q", got)
 	}
-	if got := rowText(d.fStopAt.Bounds().Y - 5); !strings.Contains(got, "WITH RECOVERY") || !strings.Contains(got, "Replace existing") {
+	if got := rowText(d.rbRecovery.Bounds().Y + 1); !strings.Contains(got, "WITH RECOVERY") || !strings.Contains(got, "Replace existing") {
 		t.Errorf("RECOVERY row does not hold the Replace checkbox beside it: %q", got)
 	}
 }

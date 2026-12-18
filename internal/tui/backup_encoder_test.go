@@ -15,7 +15,7 @@ import (
 // selectedAction touch nothing else, which is what makes the whole encoder
 // reachable without a connection.
 func backupForm(dbName string) *BackupDialog {
-	d := &BackupDialog{}
+	d := NewBackupDialog(nil)
 	d.ddDatabase = widgets.NewDropDown("Database: ", []string{dbName}, 40)
 	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
 	d.fDest = widgets.NewInputField("", 40, false)

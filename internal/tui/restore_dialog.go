@@ -10,6 +10,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -76,7 +77,7 @@ const histSetWidth = 53
 // "<target>_<logical name>" name, so restoring a copy next to the original works
 // without the two databases fighting over the same files.
 type RestoreDialog struct {
-	dialogs.ModalDialog
+	*propsheet.FormDialog
 	app *App
 	sc  *db.ServerConn
 
@@ -109,22 +110,18 @@ type RestoreDialog struct {
 	// filesFocus is the Files view's focusIdx, over filesFocusable.
 	filesFocus int
 
-	// focusIdx == len(focusable) is the form's button row, the stop after the
-	// last field (dialogs.RingStep, ButtonRowKey), and filesFocus ==
-	// len(filesFocusable()) the Files view's; the view's fields are blurred
-	// while it holds focus. The native button group owns action selection.
-	focusIdx  int
-	focusable []focusable
+	formFile     propsheet.Row
+	formHistory  []propsheet.Row
+	formTarget   propsheet.Row
+	formRecovery [2]propsheet.Row
+	formStandby  propsheet.Row
+	formStopAt   propsheet.Row
 
 	status    string
 	statusErr bool
 	// statusResting marks status as restingStatus's, which applyDeviceRules may
 	// replace as the form changes; any other message stays until the next one.
 	statusResting bool
-
-	// Label rows computed by layoutForm, read by Draw.
-	sourceLabelY int
-	targetLabelY int
 
 	// Source-change detection (syncSourceState): prevSource tracks the Restore From
 	// radio, prevHistDB the history-database dropdown.
@@ -197,8 +194,13 @@ type RestoreDialog struct {
 
 // NewRestoreDialog creates the dialog. Widgets are built per show().
 func NewRestoreDialog(app *App) *RestoreDialog {
-	d := &RestoreDialog{app: app}
-	d.InitModal("Restore Database", restoreDialogW, restoreDialogH)
+	d := &RestoreDialog{
+		app: app,
+		FormDialog: propsheet.NewFormDialog("Restore Database", restoreDialogW, restoreDialogH,
+			propsheet.NewForm(), nil),
+	}
+	d.FooterRows = 2
+	d.OnCancel = d.Hide
 	d.FieldGesture = &d.drag
 	d.setModeButtons()
 	return d
@@ -223,7 +225,7 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 
 	d.rbSource = widgets.NewRadioBox("Restore From:", []string{"Backup File", "Backup History"})
 	d.btnBrowse = widgets.NewButton("Browse", d.browseFile)
-	d.fFile = widgets.NewInputField("", d.fileFieldWidth(), false)
+	d.fFile = widgets.NewInputField("", restoreDialogW, false)
 	var histItems []string
 	if dbName != "" {
 		histItems = []string{dbName}
@@ -231,7 +233,7 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.ddHistDB = widgets.NewDropDown("Database:   ", histItems, 40)
 	d.ddHistSet = widgets.NewDropDown("Backup Set: ", nil, histSetWidth)
 	// As wide as the Backup File row above it: its field, the gap and Browse.
-	d.fTarget = widgets.NewInputField("", d.fileFieldWidth()+1+d.btnBrowse.Width(), false)
+	d.fTarget = widgets.NewInputField("", restoreDialogW, false)
 	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", []string{"WITH RECOVERY", "WITH NORECOVERY", "WITH STANDBY"})
 	d.cbReplace = widgets.NewCheckBox("Replace existing database (WITH REPLACE)")
 	d.cbVerify = widgets.NewCheckBox("Verify backup before restore")
@@ -267,12 +269,11 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 
 	d.applyDeviceRules()
 
-	d.rebuildFocusable()
-	d.ModalDialog.Show()
+	d.buildForm()
+	d.FormDialog.Show()
 	// A latch must not survive into the next showing: a dialog dismissed mid-drag
 	// would reopen still routing every click to that field.
 	d.drag.Clear()
-	d.setFocus(0)
 }
 
 // Hide closes the dialog and abandons every load still out, so none keeps holding
@@ -280,19 +281,13 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 // a load, and carries on.
 func (d *RestoreDialog) Hide() {
 	d.abandonLoads()
-	d.ModalDialog.Hide()
+	d.FormDialog.Hide()
 }
 
 func (d *RestoreDialog) abandonLoads() {
 	for _, l := range []*latest{&d.dbListRun, &d.historyRun, &d.infoRun, &d.fileRun, &d.checkRun, &d.scriptRun, &d.defPaths} {
 		l.Abandon()
 	}
-}
-
-// fileFieldWidth computes the backup-file input's content width so the input box
-// plus the Browse button fill the dialog's inner width.
-func (d *RestoreDialog) fileFieldWidth() int {
-	return restoreDialogW - 2 /*border*/ - 2 /*margins*/ - 2 /*brackets*/ - 1 /*gap*/ - d.btnBrowse.Width()
 }
 
 // Content widths of the standby-file and point-in-time inputs. The standby file
@@ -303,64 +298,56 @@ const (
 	stopAtFieldWidth  = 19
 )
 
-// rebuildFocusable assembles the Tab cycle for the current source mode (the file
-// input + Browse button, or the two history dropdowns) and recovery option (the
-// standby file only for WITH STANDBY). Focus on the button row stays there: its
-// index moves with the cycle's length.
-func (d *RestoreDialog) rebuildFocusable() {
-	onButtons := d.focusable != nil && d.onButtons()
-	if d.rbSource.Selected() == 0 {
-		d.focusable = []focusable{d.rbSource, d.fFile, d.btnBrowse, d.fTarget}
-	} else {
-		d.focusable = []focusable{d.rbSource, d.ddHistDB, d.ddHistSet, d.fTarget}
+func (d *RestoreDialog) buildForm() {
+	d.formFile = propsheet.Columns(
+		propsheet.FormColumn{MinWidth: 20, Rows: []propsheet.Row{propsheet.NewFieldRow(d.fFile)}},
+		propsheet.FormColumn{Width: d.btnBrowse.Width(), Rows: []propsheet.Row{propsheet.NewFieldRow(d.btnBrowse)}},
+	)
+	d.formHistory = []propsheet.Row{propsheet.NewFieldRow(d.ddHistDB), propsheet.NewFieldRow(d.ddHistSet)}
+	d.formTarget = propsheet.NewFieldRow(d.fTarget)
+	for plan := range d.formRecovery {
+		checks := []propsheet.Row{
+			propsheet.Note(""), propsheet.NewFieldRow(d.cbReplace),
+			propsheet.NewFieldRow(d.cbVerify), propsheet.NewFieldRow(d.cbClose),
+		}
+		if plan == 1 {
+			checks = append(checks, propsheet.NewFieldRow(d.cbTail))
+		}
+		d.formRecovery[plan] = propsheet.Columns(
+			propsheet.FormColumn{Width: 21, Rows: []propsheet.Row{propsheet.NewFieldRow(d.rbRecovery)}},
+			propsheet.FormColumn{MinWidth: 30, Rows: checks},
+		)
 	}
-	d.focusable = append(d.focusable, d.rbRecovery, d.cbReplace, d.cbVerify, d.cbClose)
+	d.formStandby = propsheet.NewFieldRow(d.fStandby)
+	d.formStopAt = propsheet.Columns(
+		propsheet.FormColumn{Width: d.fStopAt.Bounds().W, Rows: []propsheet.Row{propsheet.NewFieldRow(d.fStopAt)}},
+		propsheet.FormColumn{MinWidth: 12, Rows: []propsheet.Row{propsheet.Note(stopAtHint)}},
+	)
+	d.setFormRows()
+}
+
+func (d *RestoreDialog) setFormRows() {
+	rows := []propsheet.Row{propsheet.NewFieldRow(d.rbSource), propsheet.Note("")}
+	if d.rbSource.Selected() == 0 {
+		rows = append(rows, propsheet.Note("Backup File:"), d.formFile)
+	} else {
+		rows = append(rows, d.formHistory...)
+	}
+	rows = append(rows, propsheet.Note(""), propsheet.Note("Target Database:"), d.formTarget, propsheet.Note(""))
+	plan := 0
 	if d.planPicked() {
-		d.focusable = append(d.focusable, d.cbTail)
+		plan = 1
+	}
+	rows = append(rows, d.formRecovery[plan])
+	if plan == 0 {
+		rows = append(rows, propsheet.Note(""))
 	}
 	if d.rbRecovery.Selected() == recoverStandby {
-		d.focusable = append(d.focusable, d.fStandby)
+		rows = append(rows, d.formStandby)
+	} else {
+		rows = append(rows, propsheet.Note(""))
 	}
-	d.focusable = append(d.focusable, d.fStopAt)
-	if onButtons || d.focusIdx > len(d.focusable) {
-		d.focusIdx = len(d.focusable)
-	}
-}
-
-// setFocus focuses the form's focusable[i], or its button row at
-// len(focusable). setFocus(d.focusIdx) re-applies focus after rebuildFocusable
-// swapped a widget, leaving it on the button row if it was there; see
-// BackupDialog.setFocus.
-func (d *RestoreDialog) setFocus(i int) {
-	d.focusIdx = dialogs.SetFocusIn(d.focusable, i, i)
-}
-
-// onButtons reports whether the form's button row has focus.
-func (d *RestoreDialog) onButtons() bool { return d.focusIdx == len(d.focusable) }
-
-// focused is the form's focused field, or nil on its button row.
-func (d *RestoreDialog) focused() focusable {
-	if d.focusIdx < 0 || d.focusIdx >= len(d.focusable) {
-		return nil
-	}
-	return d.focusable[d.focusIdx]
-}
-
-// moveFocus steps the form's ring by dir, past a greyed control
-// (dialogs.RingStep). Leaving the button row resets it to Analyze, the button
-// Enter presses from a field.
-func (d *RestoreDialog) moveFocus(dir int) {
-	d.setFocus(dialogs.RingStep(d.focusable, d.focusIdx, dir))
-	if !d.onButtons() {
-		d.ButtonGroup().SetFocusedID("analyze")
-	}
-}
-
-// focusTo moves focus to w, if it's in the focusable list.
-func (d *RestoreDialog) focusTo(w focusable) {
-	if i := dialogs.IndexOfFocusable(d.focusable, w); i >= 0 {
-		d.setFocus(i)
-	}
+	d.Form.SetRows(append(rows, d.formStopAt)...)
 }
 
 func (d *RestoreDialog) setStatusMsg(msg string, isErr bool) {
@@ -383,8 +370,7 @@ func (d *RestoreDialog) syncSourceState() {
 	}
 	if src := d.rbSource.Selected(); src != d.prevSource {
 		d.prevSource = src
-		d.rebuildFocusable()
-		d.setFocus(d.focusIdx)
+		d.setFormRows()
 		if src == 1 && !d.histLoaded {
 			d.histLoaded = true
 			d.loadHistoryDatabases()
@@ -399,13 +385,11 @@ func (d *RestoreDialog) syncSourceState() {
 	}
 	if plan := d.planPicked(); plan != d.prevPlan {
 		d.prevPlan = plan
-		d.rebuildFocusable()
-		d.setFocus(d.focusIdx)
+		d.setFormRows()
 	}
 	if rec := d.rbRecovery.Selected(); rec != d.prevRecovery {
 		d.prevRecovery = rec
-		d.rebuildFocusable()
-		d.setFocus(d.focusIdx)
+		d.setFormRows()
 		if rec == recoverStandby {
 			d.autoFillStandby()
 		}
@@ -466,12 +450,12 @@ func parseStopAt(s string) (*time.Time, error) {
 // that does not parse, before any read: it reports on the form, whichever view
 // Restore was pressed in, and focuses the field to fix.
 func (d *RestoreDialog) checkRecoveryFields() bool {
-	refuse := func(msg string, f focusable) bool {
+	refuse := func(msg string, f propsheet.Field) bool {
 		if d.mode != restoreModeForm {
 			d.backToForm()
 		}
 		d.setStatusMsg(msg, true)
-		d.focusTo(f)
+		d.FocusField(f)
 		return false
 	}
 	if d.rbRecovery.Selected() == recoverStandby && strings.TrimSpace(d.fStandby.Value()) == "" {
@@ -578,10 +562,11 @@ func (d *RestoreDialog) backToForm() {
 	// Into the field the form was left from, even if the view being left had focus on
 	// its buttons. A form left from its own button row comes back on its first
 	// field: the view was opened from there.
-	if d.onButtons() {
-		d.focusIdx = dialogs.RingStep(d.focusable, d.focusIdx, +1)
+	if d.ButtonsFocused() {
+		d.FocusForm(+1)
+	} else {
+		d.FocusField(d.Form.FocusedField())
 	}
-	d.setFocus(d.focusIdx)
 	// The inspect view's ←/→ may have picked a set of another type.
 	d.applyDeviceRules()
 }
@@ -592,10 +577,7 @@ func (d *RestoreDialog) backToForm() {
 func (d *RestoreDialog) FocusClipboardTargetAt(x, y int) bool {
 	switch d.mode {
 	case restoreModeForm:
-		if i := dialogs.ClipboardFieldAt(d.focusable, x, y); i >= 0 {
-			d.setFocus(i)
-			return true
-		}
+		return d.FormDialog.FocusClipboardTargetAt(x, y)
 	case restoreModeFiles:
 		if i := dialogs.ClipboardFieldAt(d.filesFocusable(), x, y); i >= 0 {
 			d.setFilesFocus(i)
@@ -611,7 +593,7 @@ func (d *RestoreDialog) FocusClipboardTargetAt(x, y int) bool {
 func (d *RestoreDialog) FocusedClipboardTarget() core.ClipboardTarget {
 	switch d.mode {
 	case restoreModeForm:
-		return dialogs.FocusedClipboardTarget(d.focusable, d.focusIdx)
+		return d.FormDialog.FocusedClipboardTarget()
 	case restoreModeFiles:
 		// The Files view's folder fields: without this arm Ctrl+C/V there did nothing.
 		return dialogs.FocusedClipboardTarget(d.filesFocusable(), d.filesFocus)
