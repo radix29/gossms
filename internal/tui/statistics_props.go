@@ -156,23 +156,14 @@ func pageStatisticColumns(sc *db.ServerConn, dbName, schema, table, name string)
 			computedStatic := propsheet.Static("Computed", "")
 			collationStatic := propsheet.Static("Collation", "")
 			detail := propsheet.NewStaticBlock(nameStatic, dataTypeStatic, nullableStatic, computedStatic, collationStatic)
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(statCols) {
-					detail.Set()
-					return
-				}
+			detail.BindGrid(grid, func(row int) []string {
 				c, ok := colByName[statCols[row]]
 				if !ok {
-					detail.Set(statCols[row])
-					return
+					return []string{statCols[row]}
 				}
-				detail.Set(statCols[row], c.TypeString(), boolStr(c.IsNullable),
-					boolStr(c.IsComputed), orDefault(c.Collation, "n/a"))
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(statCols) > 0 {
-				syncFromSelection(0)
-			}
+				return []string{statCols[row], c.TypeString(), boolStr(c.IsNullable),
+					boolStr(c.IsComputed), orDefault(c.Collation, "n/a")}
+			})
 
 			f := propsheet.NewForm(
 				propsheet.Section("Statistics columns"),
@@ -352,19 +343,11 @@ func pageStatisticHistogram(sc *db.ServerConn, dbName, schema, table, name strin
 			distinctStatic := propsheet.Static("Distinct range rows", "")
 			avgStatic := propsheet.Static("Average range rows", "")
 			detail := propsheet.NewStaticBlock(rangeHiStatic, eqStatic, rangeStatic, distinctStatic, avgStatic)
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(steps) {
-					detail.Set()
-					return
-				}
+			detail.BindGrid(grid, func(row int) []string {
 				s := steps[row]
-				detail.Set(s.RangeHighKey, fmt.Sprintf("%.0f", s.EqRows), fmt.Sprintf("%.0f", s.RangeRows),
-					strconv.FormatInt(s.DistinctRangeRows, 10), fmt.Sprintf("%.4f", s.AvgRangeRows))
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(steps) > 0 {
-				syncFromSelection(0)
-			}
+				return []string{s.RangeHighKey, fmt.Sprintf("%.0f", s.EqRows), fmt.Sprintf("%.0f", s.RangeRows),
+					strconv.FormatInt(s.DistinctRangeRows, 10), fmt.Sprintf("%.4f", s.AvgRangeRows)}
+			})
 
 			f := propsheet.NewForm(
 				propsheet.Section("Histogram on leading key column: "+leadCol),

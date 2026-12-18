@@ -58,8 +58,12 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 				return rows
 			}
 
+			var refreshDetail func()
 			grid := propsheet.NewCellToggleGrid(cols, 0, func() int { return len(edits) },
-				func(row int) { edits[row].linked = !edits[row].linked }, rowsFor)
+				func(row int) {
+					edits[row].linked = !edits[row].linked
+					refreshDetail()
+				}, rowsFor)
 
 			nameStatic := propsheet.Static("Name", "")
 			enabledStatic := propsheet.Static("Enabled", "")
@@ -70,11 +74,7 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 			responseStatic := propsheet.Static("Response", "")
 			detail := propsheet.NewStaticBlock(nameStatic, enabledStatic, sourceStatic, dbStatic,
 				errorStatic, severityStatic, responseStatic)
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(edits) {
-					detail.Set()
-					return
-				}
+			refreshDetail = detail.BindGrid(grid, func(row int) []string {
 				e := edits[row]
 				al := e.alert
 				dbScope := al.DatabaseName
@@ -92,16 +92,12 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 				response := "(none)"
 				if e.linked {
 					response = *jobName + " (this job)"
-				} else if al.JobName != "" {
+				} else if !e.origLinked && al.JobName != "" {
 					response = al.JobName
 				}
-				detail.Set(al.Name, boolStr(al.Enabled), al.EventSource, dbScope,
-					errorNum, severity, response)
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(edits) > 0 {
-				syncFromSelection(0)
-			}
+				return []string{al.Name, boolStr(al.Enabled), al.EventSource, dbScope,
+					errorNum, severity, response}
+			})
 
 			linkRow := propsheet.NewGridRow(grid, 10)
 			linkRow.DirtyFn = func() bool {
@@ -117,6 +113,7 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 					e.linked = e.origLinked
 				}
 				redrawGrid(grid, cols, rowsFor())
+				refreshDetail()
 			}
 
 			f := propsheet.NewForm(

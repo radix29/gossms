@@ -5,7 +5,31 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/gdamore/tcell/v3"
 )
+
+func TestTableColumnsReadoutFollowsNavigationAndClearsNoSelection(t *testing.T) {
+	sc, inst := newGConn(t, dbByNameResp(idxDatabase, 5), idxTableResp(), typedColumnResp())
+	form, _ := loadPageG(t, pageTableColumns(sc, idxDatabase, idxSchema, idxTable), inst)
+	grid := plainGrid(t, form)
+	if got := staticValue(t, form, "Name"); got != "PlacedAt" {
+		t.Fatalf("initial selected column = %q", got)
+	}
+	gridKey(t, grid, tcell.KeyDown)
+	if name, typ := staticValue(t, form, "Name"), staticValue(t, form, "Data type"); name != "ContactPhone" || typ != "[sales].[Phone]" {
+		t.Fatalf("selected column = %q, type = %q", name, typ)
+	}
+	grid.SetData([]string{"Column", "Type", "Null", "Key"}, nil)
+	grid.OnSelectRow(-1)
+	for _, label := range []string{"Name", "Data type", "Nullable", "Identity", "Identity seed",
+		"Identity increment", "Default", "Collation", "Computed", "RowGuidCol"} {
+		if got := staticValue(t, form, label); got != "" {
+			t.Errorf("%s retained %q without a selected column", label, got)
+		}
+	}
+	assertNoStatementsIn(t, inst, idxDatabase)
+}
 
 // The Object Explorer's column label and Table Properties' Columns grid show
 // the same column's type, and both have to go through gosmo's renderer. The

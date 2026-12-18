@@ -235,8 +235,8 @@ const noSecurableCandidates = "(no matches)"
 type securableEntryKey struct{ secKey, permission string }
 
 // securablesMatrix is one Securables page's state, shared by the three grids, the
-// Add picker and the apply. The top two grids' row indices address the *View
-// filter indexes; the full lists stay in securables and the edit maps.
+// Add picker and the apply. Native filtered grids own selection; the full
+// domain lists stay in securables and the edit maps.
 type securablesMatrix struct {
 	d        pageActionRunner
 	database *gosmo.Database
@@ -255,15 +255,9 @@ type securablesMatrix struct {
 	// looked at is absent.
 	colEdits map[string]*columnEdit
 
-	// securableView is the filtered view the top grid's row indices address;
-	// securables stays the full list.
-	securableView *propsheet.FilterIndex[securable]
-	securableGrid *controls.DataGrid
-
-	// permView is the middle grid's filtered view of selectedEdits.
-	permGrid    *controls.DataGrid
-	permView    *propsheet.FilterIndex[*securableEdit]
-	permSection *propsheet.SectionRow
+	securableList *propsheet.FilterGrid[securable]
+	permissions   *propsheet.FilterGrid[*securableEdit]
+	permSection   *propsheet.SectionRow
 
 	colSection    *propsheet.SectionRow
 	colPermSelect *propsheet.SelectRow
@@ -275,13 +269,6 @@ type securablesMatrix struct {
 	// click lands.
 	loadedCols   []*columnEdit
 	loadColsBusy bool
-
-	selected int
-	// selectedSec is the securable the middle grid is showing, held by value
-	// rather than as an index into securableView, which the filter rebuilds
-	// underneath it.
-	selectedSec   securable
-	selectedEdits []*securableEdit
 
 	addSelect *propsheet.SelectRow
 	hint      *propsheet.HintRow
@@ -317,13 +304,6 @@ func buildSecurablesMatrix(
 		securables:       append([]securable(nil), seed.initial...),
 		editsBySecurable: make(map[string][]*securableEdit),
 		colEdits:         make(map[string]*columnEdit),
-		selected:         -1,
-		securableView: propsheet.NewFilterIndex(func(s securable, term string) bool {
-			return core.MatchesAny(term, s.label(), string(s.Type))
-		}),
-		permView: propsheet.NewFilterIndex(func(e *securableEdit, term string) bool {
-			return core.MatchesAny(term, e.permission)
-		}),
 	}
 	for _, e := range entries {
 		k := securable{Type: e.SecurableType, Schema: e.Schema, Name: e.Name}
@@ -341,11 +321,15 @@ func buildSecurablesMatrix(
 		}
 	}
 
-	p.securableGrid = controls.NewDataGrid()
-	p.securableGrid.SetData(securableListColumns, p.securableRows())
-
-	p.permGrid = controls.NewDataGrid()
-	p.permGrid.SetCellCursor(true)
+	p.permissions = propsheet.NewFilterGrid(propsheet.FilterGridSpec[*securableEdit]{
+		Headers: permissionStateColumns, Height: securablesPermsHeight,
+		FilterLabel: "Filter permissions", FilterWidth: 28,
+		Match: func(e *securableEdit, term string) bool { return core.MatchesAny(term, e.permission) },
+		Cells: func(e *securableEdit) []string {
+			return []string{e.permission, displayPermState(e.current)}
+		},
+	})
+	p.permissions.BindCellToggle(1, func(e *securableEdit) { e.current = nextPermState(e.current) })
 
 	// -- column-permissions editor ------------------------------------
 	p.colSection = propsheet.Section("Column permissions")
@@ -358,16 +342,16 @@ func buildSecurablesMatrix(
 		func(row int) { p.loadedCols[row].current = nextPermState(p.loadedCols[row].current) }, p.colRows)
 
 	p.permSection = propsheet.Section("Permissions")
-	p.securableGrid.OnSelectRow = p.loadSecurable
-	p.loadSecurable(0)
-
-	propsheet.BindCellToggle(p.permGrid, permissionStateColumns, 1, p.permView.Len,
-		func(row int) {
-			if e, ok := p.permView.At(row); ok {
-				e.current = nextPermState(e.current)
-			}
+	p.securableList = propsheet.NewFilterGrid(propsheet.FilterGridSpec[securable]{
+		Headers: securableListColumns, Height: securablesGridHeight,
+		FilterLabel: "Filter securables", FilterWidth: 28,
+		Match: func(s securable, term string) bool {
+			return core.MatchesAny(term, s.label(), string(s.Type))
 		},
-		p.permRows)
+		Cells: func(s securable) []string { return []string{s.label(), string(s.Type)} },
+		Show:  p.loadSecurable,
+	})
+	p.securableList.SetItems(p.securables)
 
 	loadColsBtn := widgets.NewButton("Load Columns", p.loadColumns)
 
@@ -385,20 +369,7 @@ func buildSecurablesMatrix(
 		p.runSearch()
 	})
 
-	securableFilterRow := p.securableView.FilterRow("Filter securables", 28, func() {
-		p.selected = -1
-		resetGrid(p.securableGrid, securableListColumns, p.securableRows(), 0)
-		p.loadSecurable(0)
-	})
-
-	permFilterRow := p.permView.FilterRow("Filter permissions", 28, func() {
-		if p.selectedEdits != nil {
-			resetGrid(p.permGrid, permissionStateColumns, p.permRows(), 0)
-		}
-	})
-
-	securablesRow := propsheet.NewGridRow(p.securableGrid, securablesGridHeight)
-	permsRow := propsheet.NewGridRow(p.permGrid, securablesPermsHeight)
+	permsRow := p.permissions.Row
 	colsRow := propsheet.NewGridRow(p.colGrid, securablesColumnsHeight)
 
 	// Both grids report the page's whole dirty state: the sheet asks each row,
@@ -409,14 +380,14 @@ func buildSecurablesMatrix(
 
 	f := propsheet.NewForm(
 		propsheet.Section("Securables"),
-		securableFilterRow,
-		securablesRow,
+		p.securableList.Filter,
+		p.securableList.Row,
 		searchRow,
 		p.addSelect,
 		propsheet.Buttons(addBtn),
 		p.hint,
 		p.permSection,
-		permFilterRow,
+		p.permissions.Filter,
 		permsRow,
 		p.colSection,
 		p.colPermSelect,
@@ -444,20 +415,6 @@ func (p *securablesMatrix) editsFor(s securable) []*securableEdit {
 	return edits
 }
 
-// securableRows rebuilds securableView from securables (Add grows it) and
-// returns the top grid's rows.
-func (p *securablesMatrix) securableRows() [][]string {
-	p.securableView.SetItems(p.securables)
-	return p.securableView.Rows(func(s securable) []string { return []string{s.label(), string(s.Type)} })
-}
-
-// permRows returns the middle grid's rows: selectedEdits through the filter.
-func (p *securablesMatrix) permRows() [][]string {
-	return p.permView.Rows(func(e *securableEdit) []string {
-		return []string{e.permission, displayPermState(e.current)}
-	})
-}
-
 func (p *securablesMatrix) colRows() [][]string {
 	rows := make([][]string, len(p.loadedCols))
 	for i, c := range p.loadedCols {
@@ -471,11 +428,7 @@ func (p *securablesMatrix) colRows() [][]string {
 // cycling a State there edits, and Apply writes, permissions on a securable
 // the page no longer lists.
 func (p *securablesMatrix) clearSelection() {
-	p.selected = -1
-	p.selectedSec = securable{}
-	p.selectedEdits = nil
-	p.permView.SetItems(nil)
-	resetGrid(p.permGrid, permissionStateColumns, nil, 0)
+	p.permissions.SetItems(nil)
 	p.loadedCols = nil
 	resetGrid(p.colGrid, securableColumnColumns, nil, 0)
 	p.permSection.SetTitle("Permissions")
@@ -483,46 +436,38 @@ func (p *securablesMatrix) clearSelection() {
 	p.colHint.Set("No securable selected.")
 }
 
-// loadSecurable points the lower grids at the top grid's row.
-func (p *securablesMatrix) loadSecurable(row int) {
-	sec, ok := p.securableView.At(row)
-	if !ok {
+// loadSecurable binds the selected typed securable's permission catalog.
+func (p *securablesMatrix) loadSecurable(sec securable, present bool) {
+	if !present {
 		p.clearSelection()
 		return
 	}
-	if row == p.selected {
-		return
-	}
-	p.selected = row
-	p.selectedSec = sec
-	p.selectedEdits = p.editsFor(sec)
-	p.permView.SetItems(p.selectedEdits)
-	resetGrid(p.permGrid, permissionStateColumns, p.permRows(), 0)
-	p.permSection.SetTitle("Permissions for " + p.selectedSec.label())
-	if p.selectedSec.hasColumns() {
+	p.permissions.SetItems(p.editsFor(sec))
+	p.permSection.SetTitle("Permissions for " + sec.label())
+	if sec.hasColumns() {
 		// The column permissions offered are the securable's own: a
 		// multi-statement table function refuses UPDATE (col). The
 		// permission picked last stays picked when this one has it too.
-		names := p.selectedSec.columnCatalog()
+		names := sec.columnCatalog()
 		picked := p.colPermSelect.Value()
 		p.colPermSelect.SetItems(names)
 		if i := slices.Index(names, picked); i >= 0 {
 			p.colPermSelect.SetSelected(i)
 		}
-		p.colHint.Set("Click Load Columns to edit per-column grants on " + p.selectedSec.label() + ".")
+		p.colHint.Set("Click Load Columns to edit per-column grants on " + sec.label() + ".")
 	} else {
-		p.colHint.Set(string(p.selectedSec.Type) + " securables have no columns.")
+		p.colHint.Set(string(sec.Type) + " securables have no columns.")
 	}
 }
 
 // loadColumns is Load Columns: fetch the selected securable's columns and show
 // the picked column permission's state on each.
 func (p *securablesMatrix) loadColumns() {
-	if p.selected < 0 || !p.selectedSec.hasColumns() {
+	sec, present := p.securableList.Selected()
+	if !present || !sec.hasColumns() {
 		p.colHint.Set("Select a table, view or table-valued function above first — only those have columns.")
 		return
 	}
-	sec := p.selectedSec
 	perm := p.colPermSelect.Value()
 	p.colHint.Set("Loading columns for " + sec.label() + "...")
 
@@ -606,18 +551,13 @@ func (p *securablesMatrix) addSelected() {
 		p.hint.Clear()
 		p.securables = append(p.securables, s)
 	}
-	rows := p.securableRows()
-	row := slices.IndexFunc(p.securableView.Visible(), func(e securable) bool { return e.key() == s.key() })
-	if row < 0 {
+	p.securableList.SetItems(p.securables)
+	if !p.securableList.Select(s) {
 		// Present, but the filter box is hiding it — selecting row 0 would
 		// point the grids at a different securable.
-		redrawGrid(p.securableGrid, securableListColumns, rows)
 		p.hint.Set(s.label() + " is listed, but the filter above is hiding it.")
 		return
 	}
-	p.selected = -1
-	resetGrid(p.securableGrid, securableListColumns, rows, row)
-	p.loadSecurable(row)
 }
 
 // runSearch re-queries the server as the user types, coalescing rather than
@@ -674,9 +614,7 @@ func (p *securablesMatrix) revertAll() {
 	for _, e := range p.colEdits {
 		e.current = e.orig
 	}
-	if p.selectedEdits != nil {
-		resetGrid(p.permGrid, permissionStateColumns, p.permRows(), 0)
-	}
+	p.permissions.Refresh()
 	resetGrid(p.colGrid, securableColumnColumns, p.colRows(), 0)
 }
 

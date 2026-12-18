@@ -195,23 +195,15 @@ func pageJobSchedules(sc *db.ServerConn, jobName *string) propPage {
 			descStatic := propsheet.Static("Description", "")
 			detail := propsheet.NewStaticBlock(nameStatic, enabledStatic, ownerStatic,
 				startStatic, endStatic, descStatic)
-			syncFromSelection := func(row int) {
-				if row < 0 || row >= len(edits) {
-					detail.Set()
-					return
-				}
+			detail.BindGrid(grid, func(row int) []string {
 				sch := edits[row].sch
 				endDate := "No end date"
 				if !sch.ActiveEndDate.IsZero() {
 					endDate = formatAgentDate(sch.ActiveEndDate)
 				}
-				detail.Set(sch.Name, boolStr(sch.Enabled), sch.OwnerLoginName,
-					formatAgentDate(sch.ActiveStartDate), endDate, sch.Description())
-			}
-			grid.OnSelectRow = syncFromSelection
-			if len(edits) > 0 {
-				syncFromSelection(0)
-			}
+				return []string{sch.Name, boolStr(sch.Enabled), sch.OwnerLoginName,
+					formatAgentDate(sch.ActiveStartDate), endDate, sch.Description()}
+			})
 
 			gridRow := propsheet.NewGridRow(grid, 10)
 			gridRow.DirtyFn = func() bool {
