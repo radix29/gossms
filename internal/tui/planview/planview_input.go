@@ -104,12 +104,7 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			v.routeChrome(ev, chromeFind)
 		}
 		v.chromeDrag.Release()
-		groupEvent := ev
-		if v.menu.OverlayActive() {
-			groupEvent = core.ReleaseNowhere(ev)
-		}
-		handled := v.tabs.HandleMouse(groupEvent)
-		return v.menu.HandleMouse(ev) || handled || held
+		return core.ReleaseMouse(ev, &v.menu, v.tabs) || held
 	}
 	if v.chromeDrag.Route(ev, v.routeChrome) {
 		return true

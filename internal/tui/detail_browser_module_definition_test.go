@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 func moduleDetailsResponses(responses ...fakeResponse) []fakeResponse {
@@ -91,7 +92,18 @@ func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
 				if shown != 1 || a.explorer.drill != nil || !pane.child.grid.OverlayActive() {
 					t.Fatal("parameter double-click swallowed Show Value")
 				}
-				pane.child.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				screen := tuikittest.NewScreen(130, 45)
+				browser.DrawContent(screen)
+				browser.DrawOverlay(screen)
+				var frame strings.Builder
+				for y := range 45 {
+					frame.WriteString(screen.Row(y))
+				}
+				if !strings.Contains(frame.String(), "Esc or Close to dismiss") {
+					t.Fatal("the bound module child popup was not drawn through its owner")
+				}
+				browser.HandleMouse(tcell.NewEventMouse(5, 5, tcell.ButtonNone, 0))
+				browser.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 				if pane.child.grid.OverlayActive() {
 					t.Fatal("parameter Show Value did not close on Escape")
 				}

@@ -36,8 +36,7 @@ func (p *QueryStorePanel) DrawOverlay(s tcell.Screen) {
 	// Last, over both grids: a cell's context menu or value popup is drawn outside the
 	// grid's own rect, and without this a right-click's menu is invisible while still
 	// eating every key until Escape.
-	p.grid.DrawOverlay(s)
-	p.plansGrid.DrawOverlay(s)
+	p.focusGroup.DrawOverlay(s)
 }
 
 // drawToolRow paints one toolbar row, dimming each cell the panel would refuse a

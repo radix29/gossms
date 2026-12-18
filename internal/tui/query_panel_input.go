@@ -108,21 +108,11 @@ func (p *QueryPanel) OverlayActive() bool {
 func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		p.dragZone.Release()
-		editorEv, groupEv, splitterEv := ev, ev, ev
-		if p.resultsShown && p.tabs.OverlayActive() {
-			editorEv, splitterEv = core.ReleaseNowhere(ev), core.ReleaseNowhere(ev)
-		} else if p.editor.OverlayActive() {
-			groupEv, splitterEv = core.ReleaseNowhere(ev), core.ReleaseNowhere(ev)
-		}
 		if !p.resultsShown {
-			groupEv = core.ReleaseNowhere(ev)
+			p.tabs.HandleMouseWithFresh(core.ReleaseNowhere(ev), false)
+			return core.ReleaseMouse(ev, p.editor, p.splitter)
 		}
-		handled := p.splitter.HandleMouse(splitterEv)
-		if handled {
-			p.layoutChildren()
-		}
-		handled = p.editor.HandleMouse(editorEv) || handled
-		return p.tabs.HandleMouseWithFresh(groupEv, false) || handled
+		return core.ReleaseMouse(ev, p.tabs, p.editor, p.splitter)
 	}
 	_, held := p.dragZone.Owner()
 	// Same reasoning as the OverlayActive check at the top of HandleKey: the

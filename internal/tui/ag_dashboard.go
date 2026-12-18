@@ -193,7 +193,7 @@ func (d *AGDashboard) SetActive(v bool) {
 }
 
 func (d *AGDashboard) FocusedClipboardTarget() core.ClipboardTarget {
-	return gridClipboardTarget(d.grid())
+	return d.focusGroup.FocusedClipboardTarget()
 }
 
 func (d *AGDashboard) applyFocus() {
@@ -206,8 +206,7 @@ func (d *AGDashboard) applyFocus() {
 
 func (d *AGDashboard) CancelMouseDrag() {
 	d.dragZone.Cancel()
-	d.topGrid.CancelMouseDrag()
-	d.bottomGrid.CancelMouseDrag()
+	d.focusGroup.CancelMouseDrag()
 }
 
 // allGroups reports whether this is the all-groups view.
@@ -540,15 +539,10 @@ func (d *AGDashboard) focusTabEntry(reverse bool) {
 	d.focusGroup.FocusEntry(reverse)
 }
 
-func (d *AGDashboard) grid() *controls.DataGrid {
-	grid, _ := d.focusGroup.Child().(*controls.DataGrid)
-	return grid
-}
-
 // overlayGrid returns the grid whose cell menu or value popup is open, or nil.
 // The overlay is drawn last and gets first refusal of every event.
 func (d *AGDashboard) overlayGrid() *controls.DataGrid {
-	g, _ := core.OpenOverlay(d.topGrid, d.bottomGrid)
+	g, _ := d.focusGroup.OverlayChild().(*controls.DataGrid)
 	return g
 }
 
@@ -619,14 +613,7 @@ func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.ButtonNone {
 		// The release ends the gesture wherever the pointer is, so both grids
 		// see it (ARCHITECTURE.md § The mouseDragging idiom, invariant 5).
-		overlay := d.overlayGrid()
-		for _, grid := range []*controls.DataGrid{d.topGrid, d.bottomGrid} {
-			childEv := ev
-			if overlay != nil && grid != overlay {
-				childEv = core.ReleaseNowhere(ev)
-			}
-			grid.HandleMouse(childEv)
-		}
+		d.focusGroup.ReleaseMouse(ev)
 		d.dragZone.Release()
 		return d.overlayRouted(false)
 	}

@@ -707,13 +707,7 @@ func (db *DetailBrowser) DrawOverlay(s tcell.Screen) {
 		return
 	}
 	if db.objectPane != nil {
-		p := db.objectPane
-		if p.summaryVisible() && !db.OverlayActive() {
-			p.summary.DrawOverlay(s)
-		}
-		if p.tabs != nil {
-			p.tabs.DrawOverlay(s)
-		}
+		db.objectPane.focusGroup.DrawOverlay(s)
 	}
 	db.drawChartTooltip(s)
 	// After the strip: the grid's "Show Value" viewer and cell menu open over
@@ -784,7 +778,7 @@ func (db *DetailBrowser) OverlayActive() bool {
 		return db.principalPane.group.OverlayActive()
 	}
 	if p := db.objectPane; p != nil {
-		return p.tabs != nil && p.tabs.OverlayActive()
+		return p.focusGroup.OverlayActive()
 	}
 	return db.grid.OverlayActive()
 }
