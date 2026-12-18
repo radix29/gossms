@@ -46,31 +46,27 @@ host's rebuild; the App-level `layout.Shell` router was declined.
 
 ## Plan, by payoff
 
-### 1. Multi-child panel composition (DG07's deferred multi-grid batch)
+### 1. Multi-child panel composition — done 2026-12-19 (first batch)
 
-Still hand-written (re-verified 2026-12-18; `ui-rules.md` now says multi-grid
-panels share registrations for overlays, clipboard and release, but the
-per-panel `dragZone`/`routeDrag`/`overlayGrid` code is unchanged): `routeDrag` + zone enum + `dragZone` in QueryStorePanel,
-ReplicationMonitorPanel, PlanComparePanel, QueryPanel, PicturePanel and
-PlanView's `operatorPage`; `overlayGrid()` in QueryStore, ReplMon, PlanCompare
-and AGDashboard; DetailBrowser's own routing. Their release ordering is now
-correct, so this is deduplication, not a bug fix.
+tuikit `containers.Panes[T]` (embeds `core.FocusGroup[T]`; splitters,
+`OnLayout`, `Intercept`/`Claim`/`Dispatch`, `WheelToOwner`, `WheelFocus`;
+`FocusGroup.Stop`/`StopCount` added) generalizes GridDetailView's routing:
+release to every child and splitter, held gesture routed before overlays
+after `DropWithHeld`, original-owner capture, retire on blur/resize/splitter
+key. PlanCompare, QueryStore, ReplMon and AGDashboard migrated: their zone
+enums, `routeDrag`, `overlayGrid` and `dragGrid`/`dragSplit` are gone; hosts
+only `Claim` toolbar/title presses. The open-thread "multi-grid resize/blur
+paths do not retire their outer capture" was already pinned by
+`TestMultiGridPanelRetiresOriginalCapture` (green before and after) and is
+closed. `TestEveryGridDrawIsPairedWithDrawOverlay` now also reads Panes
+bindings made in constructors.
 
-- Generalize GridDetailView's routing core (release every child before
-  overlays, original-owner capture, retire on resize/source change/blur,
-  aggregate `OverlayActive`) into a composition over N actual children and
-  splitters, with `FocusGroup` for focus. No callbacks into the old host
-  router (DG07 § Proposed boundary); respect tuikit's package graph.
-- Absorbs the open-thread "multi-grid panel resize/blur paths do not retire
-  their outer capture": write that held-input regression first.
-- Batch: PlanCompare (two grids, one splitter) → QueryStore → ReplMon (four
-  grids; its DG03 keyed refresh stays deferred, no replication target) →
-  AGDashboard (owner takes the wheel mid-gesture). QueryPanel, DetailBrowser,
-  PicturePanel and `operatorPage` only if the first batch fits them unforced.
-
-Verify: `panel_overlay_routing_test.go`, `dialog_drag_test.go`, the new
-held-input regression per migrated panel; drive each panel in the built
-binary (splitter drag, grid drag ending outside, popup opened mid-press).
+Not migrated, would be forced: QueryPanel (the editor hit-tests itself, the
+results TabGroup takes a fresh/held verdict, `wentToLine` keeps a press from
+refocusing), PlanView's `operatorPage` (zones are scrollbars/tiles inside one
+view, not children), PicturePanel and DetailBrowser (own routing). GridDetailView
+itself keeps its router (its field/tool row is not a focus stop); rebasing it
+on Panes is optional cleanup.
 
 ### 2. Event loop — `loop.EventLoop` / `loop.Run`
 
