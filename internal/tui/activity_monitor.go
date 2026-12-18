@@ -15,7 +15,6 @@ import (
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 )
 
 // amTab identifies an Activity Monitor tab. Which tabs a connection offers is
@@ -115,9 +114,7 @@ type ActivityMonitor struct {
 	tabs  []amTab
 	group *controls.TabGroup
 
-	// vp is per tab, so returning to a tab restores its position; viewport
-	// sets the active one's geometry. Each holds its scrollbar drag latches.
-	vp [amTabCount]core.Viewport
+	canvases [amTabCount]charts.ChartCanvas[amCanvasKey]
 
 	// act, td and inst own the native dashboard feeds. Fabric reads Query
 	// Insights instead; feed() selects the active feed.
@@ -161,7 +158,6 @@ type ActivityMonitor struct {
 	tabRect     core.Rect
 	toolRect    core.Rect
 	contentRect core.Rect // everything below the toolbar, scrollbars included
-	viewRect    core.Rect // the dashboard viewport, scrollbars excluded
 
 	// tools is the panel's toolbar row (not App's icon strip). Rate controls
 	// disable only once their collector has started and stopped
@@ -177,16 +173,6 @@ type ActivityMonitor struct {
 	refreshRect  core.Rect
 	loadingDone  chan struct{}
 	loadingAt    time.Time
-
-	// hits records where each History chart's plot landed, in canvas
-	// coordinates, on the last draw.
-	hits []charts.PlotHit
-
-	// canvas is the last rendered dashboard and canvasKey its inputs. Draw runs
-	// every event and a full render costs milliseconds, while views change only per
-	// sample.
-	canvas    *core.Buffer
-	canvasKey amCanvasKey
 
 	// viewGen counts view-model rebuilds and marks the canvas stale: store Len
 	// stops changing once pruning starts, but contents keep moving.
@@ -288,17 +274,12 @@ type amInstanceFeed struct {
 	sample amInstanceSample
 }
 
-// amCanvasKey is everything a rendered canvas depends on; any change forces a
-// redraw.
+// amCanvasKey supplies domain render inputs; ChartCanvas adds size and palette.
 type amCanvasKey struct {
 	tab      amTab
-	w, h     int
 	gen      uint64
 	header   dashboard.Header
 	interval time.Duration
-	// palette re-renders on a theme switch; without it a paused monitor (no new
-	// gen) keeps the old theme's colours.
-	palette theme.Palette
 }
 
 // NewActivityMonitor creates the panel for one server connection.
@@ -413,7 +394,10 @@ func (am *ActivityMonitor) Close() {
 	am.invalidateView()
 	// The views are empty now, so drop it outright.
 	am.tooltip = nil
-	am.canvas = nil
+	for i := range am.canvases {
+		am.canvases[i].Invalidate()
+		am.canvases[i].CancelMouseDrag()
+	}
 }
 
 // startCollector takes ownership of the connection and starts its engine's
@@ -682,42 +666,30 @@ func (am *ActivityMonitor) SetBounds(x, y, w, h int) {
 	am.buildTools()
 }
 
-// canvasSize keeps Fabric's selected history independently of viewport width.
+// canvasSizeFor keeps Fabric's selected history independently of viewport width.
 // Native dashboards widen their time series when the viewport grows.
-func (am *ActivityMonitor) canvasSize() (int, int) {
+func (am *ActivityMonitor) canvasSizeFor(tab amTab, view core.Rect) (int, int) {
 	var cw, ch int
-	switch am.tab {
+	switch tab {
 	case amTabFabricPools, amTabFabricWarehouse:
-		cw = am.viewRect.W
-		return cw, fabricui.FabricCanvasHeight(1, am.tab == amTabFabricWarehouse)
+		return view.W, fabricui.FabricCanvasHeight(1, tab == amTabFabricWarehouse)
 	case amTabSample:
 		cw, ch = dashboard.SampleCanvasW, dashboard.SampleCanvasH-1
 	case amTabTempDB:
 		cw, ch = dashboard.TempDBCanvasW, dashboard.TempDBCanvasH
 	case amTabInstance:
 		cw, ch = dashboard.InstanceCanvasW, dashboard.InstanceCanvasH
-	default:
+	case amTabHistory:
 		cw, ch = dashboard.HistoryCanvasW, dashboard.HistoryCanvasH
+	default:
+		return 0, 0
 	}
-	return max(cw, am.viewRect.W), ch - 1
+	return max(cw, view.W), ch - 1
 }
 
-// viewport is the active tab's viewport, its geometry refreshed from viewRect
-// and the tab's canvas (none on non-canvas tabs, making scroll keys return
-// false). The offset is not clamped here: every scroll clamps and goes through
-// panned, and Draw's clamp after a resize does too, so it drops the tooltip
-// like any other pan.
+// viewport is the active native canvas's retained scroll model.
 func (am *ActivityMonitor) viewport() *core.Viewport {
-	vp := &am.vp[am.tab]
-	vp.View = am.viewRect
-	// The outside bars take contentRect's last column and row, against the
-	// panel frame's side and bottom (docs/ui-rules.md § Panels).
-	vp.FrameRight, vp.FrameBottom = true, true
-	vp.ContentW, vp.ContentH = 0, 0
-	if am.tab.canvasTab() {
-		vp.ContentW, vp.ContentH = am.canvasSize()
-	}
-	return vp
+	return am.canvas().Viewport()
 }
 
 // panned drops the pinned tooltip after a pan (it would cover what the user

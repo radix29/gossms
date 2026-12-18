@@ -7,9 +7,9 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	fabricui "github.com/radix29/gossms/internal/tui/fabricdw"
+	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -95,66 +95,40 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 	return b
 }
 
-// dashboardCanvas returns the active tab's canvas, re-rendering only when an
-// input changed. Draw runs on every event and a full render (eleven charts on
-// 150x61) costs milliseconds.
-//
-// Everything the render reads must be in the key, or the panel shows a stale
-// dashboard.
-func (am *ActivityMonitor) dashboardCanvas(cw, ch int) *core.Buffer {
-	key := amCanvasKey{
-		tab:      am.tab,
-		w:        cw,
-		h:        ch,
-		gen:      am.viewGen,
-		header:   am.header(),
-		interval: am.drawInterval(),
-		palette:  *theme.Active(),
-	}
-	if am.canvas != nil && am.canvasKey == key {
-		return am.canvas
-	}
-
-	c := core.NewBuffer(cw, ch)
-	// The panel ground first: the renders leave column gutters and the corner
-	// under each Y axis unpainted, and Blit copies those cells as they are. Left
-	// colourless they showed the screen's default ground (a strip of a different
-	// shade), and DimArea skips them, so they stayed bright behind a dialog.
-	c.Fill(' ', theme.StylePanel())
-	r := c.Rect()
-	if !am.tab.fabricTab() {
+func (am *ActivityMonitor) drawDashboard(s tcell.Screen, r core.Rect, key amCanvasKey) []charts.PlotHit {
+	if !key.tab.fabricTab() {
 		// The native identity row now lives above the tabs. Keep the existing
 		// renderers and chart clocks, placing that row just above the canvas.
 		r.Y--
 		r.H++
 	}
-	switch am.tab {
+	switch key.tab {
 	case amTabFabricPools, amTabFabricWarehouse:
-		am.hits, am.fabric.Buckets = fabricui.DrawFabric(c, c.Rect(), am.buildFabricView())
+		hits, buckets := fabricui.DrawFabric(s, r, am.buildFabricView())
+		am.fabric.Buckets = buckets
+		return hits
 	case amTabSample:
 		r.Y--
 		r.H++
 		v := am.sample
 		v.Header = key.header
-		am.hits = dashboard.DrawSample(c, r, v)
+		return dashboard.DrawSample(s, r, v)
 	case amTabTempDB:
 		v := am.tempdb
 		v.Header = key.header
 		v.Interval = key.interval
-		am.hits = dashboard.DrawTempDB(c, r, v)
+		return dashboard.DrawTempDB(s, r, v)
 	case amTabInstance:
 		v := am.instance
 		v.Header = key.header
 		v.Interval = key.interval
-		am.hits = dashboard.DrawInstance(c, r, v)
+		return dashboard.DrawInstance(s, r, v)
 	default:
 		v := am.history
 		v.Header = key.header
 		v.Interval = key.interval
-		am.hits = dashboard.DrawHistory(c, r, v)
+		return dashboard.DrawHistory(s, r, v)
 	}
-	am.canvas, am.canvasKey = c, key
-	return c
 }
 
 // drawInterval is the time one plotted column covers on the active tab, read at

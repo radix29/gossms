@@ -399,8 +399,8 @@ gossms/
 │       │
 │       │  ── Activity Monitor ──
 │       ├── activity_monitor.go        # ActivityMonitor state: tabs, toolbar, per-tab scroll, teardown; implements layout.Panel
-│       ├── activity_monitor_draw.go   # persistent TabGroup pages and header/toolbar data binding; domain dashboard canvas rendering/cache
-│       ├── activity_monitor_canvas.go # hosted dashboard leaf: canvas blit, viewport geometry, scrollbar/pin input and Fabric pool controls
+│       ├── activity_monitor_draw.go   # persistent TabGroup pages, header/toolbar data binding and domain dashboard render adapters
+│       ├── activity_monitor_canvas.go # per-tab native ChartCanvas bindings: render inputs, domain pin policy and Fabric extra-row controls
 │       ├── activity_monitor_input.go  # TabGroup event delegation and collector/option shortcuts
 │       ├── activity_monitor_history.go # activity.Store → HistoryView: one charts.Series per metric, colour roles
 │       ├── activity_monitor_sample.go  # activity.Store.Latest() → SampleView: bars, KPIs, memory composition
@@ -788,9 +788,11 @@ from a continuation, and records the claiming region in `App.gestureOwner`
 `DetailBrowser` and `AGDashboard` read `Owner()` instead of
 `Route`, because their grids take the wheel mid-gesture.
 Activity Monitor delegates chrome/page capture, cancellation and overlay routing
-to its persistent tuikit `TabGroup`. Its dashboard leaves retain only their
-`core.Viewport` scrollbar interaction and a local `core.PressLatch` for pin and
-Fabric pool actions; procedure leaves host the existing `DataGrid`.
+to its persistent tuikit `TabGroup`. Each dashboard hosts a persistent native
+`charts.ChartCanvas`, which owns the buffer/cache, viewport, scrollbar/input
+mechanics and render-hit-readout ordering. The leaf supplies existing domain
+renderers, pin policy and Fabric's extra controls, forwarding its fresh/held
+verdict to the native canvas; procedure leaves host the existing `DataGrid`.
 QueryPanel's outer gesture distinguishes editor, splitter and results group;
 the persistent `TabGroup` owns all capture and routing within the lower region.
 It hosts one shared Grid/Text control plus the actual Messages editor and

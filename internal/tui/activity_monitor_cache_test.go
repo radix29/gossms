@@ -19,15 +19,14 @@ func TestActivityMonitorCachedCanvasMatchesAFreshRender(t *testing.T) {
 	am := newTestActivityMonitor(amBenchWidth, 40)
 	amWithSamples(am, 900)
 
-	cw, ch := am.canvasSize()
-	cached := am.dashboardCanvas(cw, ch)
-	if am.dashboardCanvas(cw, ch) != cached {
+	cached := am.canvas().Render()
+	if am.canvas().Render() != cached {
 		t.Fatal("a second draw with nothing changed re-rendered the canvas")
 	}
 	want := cached.Rows()
 
-	am.canvas = nil
-	got := am.dashboardCanvas(cw, ch).Rows()
+	am.canvas().Invalidate()
+	got := am.canvas().Render().Rows()
 	if len(got) != len(want) {
 		t.Fatalf("fresh render has %d rows, cached one has %d", len(got), len(want))
 	}
@@ -42,30 +41,28 @@ func TestActivityMonitorCachedCanvasMatchesAFreshRender(t *testing.T) {
 func TestActivityMonitorCanvasCacheInvalidation(t *testing.T) {
 	am := newTestActivityMonitor(amBenchWidth, 40)
 	amWithSamples(am, 30)
-	cw, ch := am.canvasSize()
-	before := am.dashboardCanvas(cw, ch).Rows()
+	before := am.canvas().Render().Rows()
 
 	last, _ := am.store.Latest()
 	am.store.Append(activity.Sample{At: last.At.Add(2 * time.Second), BatchesSec: 4000})
 	am.rebuild()
-	after := am.dashboardCanvas(cw, ch).Rows()
+	after := am.canvas().Render().Rows()
 	if rowsEqual(before, after) {
 		t.Error("a new sample left the cached canvas in place")
 	}
 
 	// The header shows collector state, so pausing redraws without a new
 	// sample.
-	paused := am.dashboardCanvas(cw, ch)
+	paused := am.canvas().Render()
 	am.setPaused(true)
-	if am.dashboardCanvas(cw, ch) == paused {
+	if am.canvas().Render() == paused {
 		t.Error("pausing left the cached canvas in place")
 	}
 
 	// A tab change draws a different dashboard at a different size.
-	sample := am.dashboardCanvas(cw, ch)
+	sample := am.canvas().Render()
 	am.setTab(amTabSample)
-	cw, ch = am.canvasSize()
-	if am.dashboardCanvas(cw, ch) == sample {
+	if am.canvas().Render() == sample {
 		t.Error("switching tabs left the cached canvas in place")
 	}
 }
@@ -87,11 +84,9 @@ func rowsEqual(a, b []string) bool {
 func BenchmarkDashboardCanvas(b *testing.B) {
 	am := newTestActivityMonitor(amBenchWidth, 40)
 	amWithSamples(am, 900)
-	cw, ch := am.canvasSize()
-
 	for b.Loop() {
-		am.canvas = nil
-		am.dashboardCanvas(cw, ch)
+		am.canvas().Invalidate()
+		am.canvas().Render()
 	}
 }
 
@@ -115,8 +110,8 @@ func TestActivityMonitorCanvasLeavesNoCellColourless(t *testing.T) {
 		am := newTestActivityMonitor(amBenchWidth, 40)
 		amWithSamples(am, 30)
 		am.tab = tab
-		cw, ch := am.canvasSize()
-		c := am.dashboardCanvas(cw, ch)
+		cw, ch := am.canvas().CanvasSize()
+		c := am.canvas().Render()
 		for y := range ch {
 			for x := range cw {
 				if _, st, _ := c.Get(x, y); !st.GetBackground().Valid() {
@@ -135,10 +130,9 @@ func TestActivityMonitorCanvasFollowsAPaletteSwitch(t *testing.T) {
 	theme.SetPalette(theme.Default)
 	am := newTestActivityMonitor(amBenchWidth, 40)
 	amWithSamples(am, 30)
-	cw, ch := am.canvasSize()
-	before := am.dashboardCanvas(cw, ch)
+	before := am.canvas().Render()
 	theme.SetPalette(theme.Light)
-	if am.dashboardCanvas(cw, ch) == before {
+	if am.canvas().Render() == before {
 		t.Error("switching to Light left the cached canvas in place")
 	}
 }

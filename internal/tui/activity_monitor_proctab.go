@@ -800,7 +800,6 @@ func (pt *amProcTab) SetBounds(x, y, w, h int) {
 	pt.rect = core.Rect{X: x, Y: y, W: w, H: h}
 	if pt == pt.am.procTab() {
 		pt.am.contentRect = pt.rect
-		pt.am.viewRect = core.Rect{}
 	}
 	r := pt.rect
 	creditRows := 0

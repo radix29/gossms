@@ -100,7 +100,7 @@ func (d *demo) draw(s tcell.Screen) {
 		cw = w
 	}
 	c := core.NewBuffer(cw, ch)
-	c.Fill(' ', theme.StylePanel()) // see ActivityMonitor.dashboardCanvas
+	c.Fill(' ', theme.StylePanel())
 	if d.onSample {
 		dashboard.DrawSample(c, c.Rect(), d.sample)
 	} else {

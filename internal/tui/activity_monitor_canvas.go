@@ -2,6 +2,7 @@ package tui
 
 import (
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -27,9 +28,8 @@ func (p *amCanvasPage) SetBounds(x, y, w, h int) {
 	}
 	if p.tab == p.am.tab {
 		p.am.contentRect = body
-		// Always reserve both bars; overflow must not change the viewport size.
-		p.am.viewRect = core.Rect{X: body.X, Y: body.Y, W: max(body.W-1, 0), H: max(body.H-1, 0)}
 	}
+	p.am.canvasFor(p.tab).SetBounds(body.X, body.Y, body.W, body.H)
 }
 
 func (p *amCanvasPage) Draw(s tcell.Screen) {
@@ -39,65 +39,55 @@ func (p *amCanvasPage) Draw(s tcell.Screen) {
 		am.buildFabricControls(len(am.tools.Cells) - 1)
 		am.fabric.DrawControls(s)
 	}
-	if am.viewRect.W <= 0 || am.viewRect.H <= 0 {
-		return
-	}
-	cw, ch := am.canvasSize()
-	previous := am.canvas
-	c := am.dashboardCanvas(cw, ch)
-	vp := am.viewport()
-	am.panned(vp.Clamp())
-	c.Blit(s, core.Rect{X: vp.X, Y: vp.Y, W: am.viewRect.W, H: am.viewRect.H}, am.viewRect)
-	pal := theme.Active()
-	track := tcell.StyleDefault.Background(pal.GridHeader).Foreground(pal.Border)
-	vp.DrawScrollbars(s, track, theme.StyleScrollThumb())
-	if !p.tab.fabricTab() || am.fabric.PinNeedsRefresh(c != previous, *vp) {
-		am.refreshTooltip()
-	}
-	am.drawTooltip(s, c)
+	am.canvasFor(p.tab).Draw(s)
 }
 
 func (p *amCanvasPage) HandleKey(ev *tcell.EventKey) bool {
-	_, moved := p.am.viewport().ScrollKey(ev, hScrollStep)
-	return p.am.panned(moved)
+	return p.am.canvasFor(p.tab).HandleKey(ev)
 }
 
 func (p *amCanvasPage) HandleMouse(ev *tcell.EventMouse) bool {
-	am := p.am
-	if p.press.Release(ev) {
-		am.vp[p.tab].Release()
-		return false
-	}
-	vp := am.viewport()
-	mx, my := ev.Position()
-	if _, _, wheel := core.WheelDelta(ev, hScrollStep, 1); wheel {
-		if p.press.Held() || !am.viewRect.Contains(mx, my) {
-			return false
-		}
-		_, moved := vp.Wheel(ev, hScrollStep, 1)
-		return am.panned(moved)
-	}
+	p.press.Release(ev)
 	fresh := p.press.Fresh(ev)
-	x, y := vp.X, vp.Y
-	if vp.HandleScrollbars(ev, fresh) {
-		am.panned(vp.X != x || vp.Y != y)
+	if p.am.canvasFor(p.tab).HandleMouseWithFresh(ev, fresh, p.press.Held()) {
 		return true
 	}
-	if !fresh {
-		return false
-	}
-	if p.tab.fabricTab() && p.extra.Contains(mx, my) {
-		am.fabric.PoolPicker.Press(mx, my)
-		return true
-	}
-	if am.viewRect.Contains(mx, my) {
-		// Dismiss a pin without repinning another sample in the same click.
-		if am.tooltip != nil {
-			am.tooltip = nil
-		} else {
-			am.tooltip = am.pinTooltip(mx, my)
-		}
+	mx, my := ev.Position()
+	if fresh && p.tab.fabricTab() && p.extra.Contains(mx, my) {
+		p.am.fabric.PoolPicker.Press(mx, my)
 		return true
 	}
 	return false
+}
+
+func (am *ActivityMonitor) canvas() *charts.ChartCanvas[amCanvasKey] {
+	return am.canvasFor(am.tab)
+}
+
+func (am *ActivityMonitor) canvasFor(tab amTab) *charts.ChartCanvas[amCanvasKey] {
+	c := &am.canvases[tab]
+	if c.Size == nil {
+		c.Size = func(view core.Rect) (int, int) { return am.canvasSizeFor(tab, view) }
+		c.RenderKey = func() amCanvasKey {
+			return amCanvasKey{tab: tab, gen: am.viewGen, header: am.header(), interval: am.drawInterval()}
+		}
+		c.DrawChart = am.drawDashboard
+		c.ScrollStep = hScrollStep
+		c.Viewport().FrameRight, c.Viewport().FrameBottom = true, true
+		c.OnPan = func() { am.panned(true) }
+		c.OnClick = func(x, y int) {
+			if am.tooltip != nil {
+				am.tooltip = nil
+			} else {
+				am.tooltip = am.pinTooltip(x, y)
+			}
+		}
+		c.Readout = func(s tcell.Screen, b *core.Buffer, rebuilt bool) {
+			if !tab.fabricTab() || am.fabric.PinNeedsRefresh(rebuilt, *c.Viewport()) {
+				am.refreshTooltip()
+			}
+			am.drawTooltip(s, b)
+		}
+	}
+	return c
 }
