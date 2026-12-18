@@ -442,8 +442,7 @@ func (p *PlanComparePanel) applyFocus() {
 
 func (p *PlanComparePanel) CancelMouseDrag() {
 	p.dragZone.Cancel()
-	p.props.CancelMouseDrag()
-	p.ops.CancelMouseDrag()
+	p.focusGroup.CancelMouseDrag()
 	p.split.CancelMouseDrag()
 }
 
@@ -497,8 +496,7 @@ func (p *PlanComparePanel) DrawOverlay(s tcell.Screen) {
 	// Last, over both grids: a cell's context menu or value popup is drawn outside
 	// the grid's own rect, and without this a right-click's menu is invisible while
 	// still eating every key until Escape.
-	p.props.DrawOverlay(s)
-	p.ops.DrawOverlay(s)
+	p.focusGroup.DrawOverlay(s)
 }
 
 // drawPickers paints the statement-picker row, a one-statement side dimmed
@@ -542,17 +540,12 @@ func (p *PlanComparePanel) HandleKey(ev *tcell.EventKey) bool {
 }
 
 func (p *PlanComparePanel) overlayGrid() *controls.DataGrid {
-	g, _ := core.OpenOverlay(p.props, p.ops)
+	g, _ := p.focusGroup.OverlayChild().(*controls.DataGrid)
 	return g
 }
 
 // OverlayActive implements layout.OverlayPanel.
 func (p *PlanComparePanel) OverlayActive() bool { return p.overlayGrid() != nil }
-
-func (p *PlanComparePanel) focusedGrid() *controls.DataGrid {
-	g, _ := p.focusGroup.Child().(*controls.DataGrid)
-	return g
-}
 
 func (p *PlanComparePanel) setFocus(ops bool) {
 	p.applyFocus()
@@ -566,25 +559,7 @@ func (p *PlanComparePanel) HandleMouse(ev *tcell.EventMouse) bool {
 	overlay := p.overlayGrid()
 	if ev.Buttons() == tcell.ButtonNone {
 		p.dragZone.Release()
-		base := ev
-		if overlay != nil {
-			base = core.ReleaseNowhere(ev)
-		}
-		handled := false
-		if p.split.HandleMouse(base) {
-			p.layoutChildren()
-			handled = true
-		}
-		for _, grid := range []*controls.DataGrid{p.props, p.ops} {
-			childEv := base
-			if grid == overlay {
-				childEv = ev
-			}
-			if grid.HandleMouse(childEv) {
-				handled = true
-			}
-		}
-		return handled
+		return p.focusGroup.ReleaseMouse(ev, p.split)
 	}
 	if p.dragZone.Cancelled() {
 		return true
@@ -647,5 +622,5 @@ func (p *PlanComparePanel) routeDrag(ev *tcell.EventMouse, zone pcDragZone) {
 // FocusedClipboardTarget implements core.ClipboardHost: the grid with the
 // keyboard.
 func (p *PlanComparePanel) FocusedClipboardTarget() core.ClipboardTarget {
-	return gridClipboardTarget(p.focusedGrid())
+	return p.focusGroup.FocusedClipboardTarget()
 }

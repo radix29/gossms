@@ -35,8 +35,7 @@ func (p *ReplicationMonitorPanel) HandleKey(ev *tcell.EventKey) bool {
 
 // overlayGrid is the grid with a value popup or cell menu open, if any.
 func (p *ReplicationMonitorPanel) overlayGrid() *controls.DataGrid {
-	grids := p.grids()
-	g, _ := core.OpenOverlay(grids[:]...)
+	g, _ := p.focusGroup.OverlayChild().(*controls.DataGrid)
 	return g
 }
 
@@ -51,28 +50,12 @@ func (p *ReplicationMonitorPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	mx, my := ev.Position()
 	if ev.Buttons() == tcell.ButtonNone {
 		p.dragZone.Release()
-		base := ev
-		if overlay != nil {
-			base = core.ReleaseNowhere(ev)
-		}
-		handled := false
+		children := make([]core.MouseHandler, 0, len(p.splits))
 		for _, sp := range p.splits {
-			if sp.HandleMouse(base) {
-				p.layoutChildren()
-				handled = true
-			}
-		}
-		for _, g := range p.grids() {
-			childEv := base
-			if g == overlay {
-				childEv = ev
-			}
-			if g.HandleMouse(childEv) {
-				handled = true
-			}
+			children = append(children, sp)
 		}
 		p.dragGrid = nil
-		return handled
+		return p.focusGroup.ReleaseMouse(ev, children...)
 	}
 	if p.dragZone.Cancelled() {
 		return true
@@ -146,5 +129,5 @@ func (p *ReplicationMonitorPanel) routeDrag(ev *tcell.EventMouse, zone rmDragZon
 // FocusedClipboardTarget implements core.ClipboardHost: the grid with the
 // keyboard.
 func (p *ReplicationMonitorPanel) FocusedClipboardTarget() clipboardTarget {
-	return gridClipboardTarget(p.focusedGrid())
+	return p.focusGroup.FocusedClipboardTarget()
 }

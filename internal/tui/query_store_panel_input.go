@@ -56,18 +56,12 @@ func (p *QueryStorePanel) HandleKey(ev *tcell.EventKey) bool {
 // overlayGrid is whichever grid has a value popup open, nil when neither. Only
 // one can: a popup opens on the focused grid and closes when focus leaves.
 func (p *QueryStorePanel) overlayGrid() *controls.DataGrid {
-	g, _ := core.OpenOverlay(p.grid, p.plansGrid)
+	g, _ := p.focusGroup.OverlayChild().(*controls.DataGrid)
 	return g
 }
 
 // OverlayActive implements layout.OverlayPanel.
 func (p *QueryStorePanel) OverlayActive() bool { return p.overlayGrid() != nil }
-
-// focusedGrid is the grid the keyboard is on.
-func (p *QueryStorePanel) focusedGrid() *controls.DataGrid {
-	g, _ := p.focusGroup.Child().(*controls.DataGrid)
-	return g
-}
 
 // setFocus moves the keyboard between the two grids.
 func (p *QueryStorePanel) setFocus(f qsFocus) {
@@ -88,27 +82,7 @@ func (p *QueryStorePanel) HandleMouse(ev *tcell.EventMouse) bool {
 	// grid treats the next click as a continuation of the last drag's anchor.
 	if ev.Buttons() == tcell.ButtonNone {
 		p.dragZone.Release()
-		base := ev
-		if overlay != nil {
-			base = core.ReleaseNowhere(ev)
-		}
-		handled := false
-		chart := p.chartSplit.HandleMouse(base)
-		plan := p.planSplit.HandleMouse(base)
-		if chart || plan {
-			p.layoutChildren()
-			handled = true
-		}
-		for _, grid := range []*controls.DataGrid{p.grid, p.plansGrid} {
-			childEv := base
-			if grid == overlay {
-				childEv = ev
-			}
-			if grid.HandleMouse(childEv) {
-				handled = true
-			}
-		}
-		return handled
+		return p.focusGroup.ReleaseMouse(ev, p.chartSplit, p.planSplit)
 	}
 	if p.dragZone.Cancelled() {
 		return true
@@ -201,5 +175,5 @@ func (p *QueryStorePanel) routeDrag(ev *tcell.EventMouse, zone qsDragZone) {
 // FocusedClipboardTarget implements core.ClipboardHost: the grid with the
 // keyboard (the queries or the plans).
 func (p *QueryStorePanel) FocusedClipboardTarget() clipboardTarget {
-	return gridClipboardTarget(p.focusedGrid())
+	return p.focusGroup.FocusedClipboardTarget()
 }
