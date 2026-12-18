@@ -231,16 +231,6 @@ returned without the expected cancellation error. Its fixture/context hooks and
 separately from DataGrid/TabGroup, without treating retries as proof of resolution.
 No health implementation or fixture change was made.
 
-## tuikit DataGrid: invisible header mouse target at H=2
-
-Strict review T1 reproduces a standalone DataGrid at height 2 rendering no
-header but still dispatching its invisible header click callback; H=3/H=4
-controls pass. The defect predates these goSSMS changes and also reproduces
-without the app wrapper. Fix rendering/hit-test consistency in tuikit, not
-with a goSSMS-specific mouse workaround. Original and repeated evidence is
-preserved in the externally archived resolution pass03 report.
-B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
-
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
 `TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and
@@ -743,15 +733,9 @@ work; close an item by deleting it when fixed.
 The second event audit identified the follow-ups below.
 These are source findings and ownership candidates, not newly reproduced live bugs.
 
-- Native dialog ring handlers and `propsheet.Form` treat `KeyTab + ModShift`
-  as forward navigation. `TabGroup` already recognizes both reverse encodings.
-  Reconcile the existing handlers and App adapters without changing modal boundaries.
 - Multi-grid panel resize/blur paths do not retire their outer capture.
   Establish a held-input regression before changing native Splitter behavior.
   Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
-- App owns the combined MenuBar/Toolbar row. Its captured menu-row path does
-  not forward held motion that the native Toolbar uses for hover updates.
-  Verify hover after keyboard overlay changes and preserve global layer priority.
 - DetailBrowser focuses native parent chrome through a synthetic Up key while
   preserving its cursor. Extend the existing DataGrid focus mechanism instead.
   SQL parent identity and navigation remain App responsibilities.

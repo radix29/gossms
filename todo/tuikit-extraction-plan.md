@@ -3,34 +3,32 @@
 Goal: move the remaining TUI, keyboard and mouse logic from goSSMS into tuikit
 so it is reusable by other hosts (pgms), and remove duplication. Written
 2026-12-16 from a review of `internal/tui`'s input, routing, layout, dialog
-and footer layers; revised 2026-12-17 against gossms `3350943` and tuikit
-`7a9b813` (gokit and gosmo unchanged since).
+and footer layers; revised 2026-12-18 against gossms `8c294be` and tuikit
+`416e5d1` (branch `refactor/tuikit_ex_1`, not yet on main). gokit (`5b9cb18`)
+and gosmo (`e95ed44`) have no commits since 2026-12-15, before the plan was
+written; nothing here touches them.
 
 Companion: `todo/refactoring/datagrid-refactoring.md` (DG01–DG08) did much of
 this plan's ground work; where the two overlap it owns the grid contracts and
 this plan points at it rather than repeating them.
 
-## Where things stand
+## Already done (not repeated below)
 
-Done since the first draft (tuikit owner → goSSMS adopter):
-
-- `containers.GridDetailView` + `InfoPane` → Log and XE (DG07). Removes
-  `viewerPanel`'s shell, both routers, zone enums, focus flags and the
-  hand-written details pane (old step 7 TextPane).
-- `controls.GridGroupBinding` + `HierarchyProjection` → XE grouping (DG08).
-  Glyph hit-testing uses the real gutter (old step 7 GroupLabelX).
-- `containers.ChecklistSelector` → Log Select Files, XE Columns/Grouping.
-- `core.FocusGroup[T]` + `core.TabDirection` → Plan Compare, Query Store,
-  Replication Monitor, AGDashboard, object Details (most of old step 4).
-- `ToolRow.LayoutCompact` + `ToolCell.Shorts` → footer (old step 5; ten-slot
-  placement and context stay goSSMS policy per `docs/ui-rules.md`).
-- `Gesture.ArmButton` → PlanView right-press capture (old step 7 PressLatch).
-- PlanView inner pages in one native `TabGroup`; `MenuBar.SetToolbar` owns
-  the shared menu/toolbar row; `DataGrid.CancelMouseDrag`, `ClipboardCopySource`,
-  `SetSortedViewPreservingView`; `propsheet.BindGridMove` (DG06).
-- The stranded-gesture bug is fixed in all five panels (release first,
-  `ReleaseNowhere` to non-overlay children); open-threads entry removed.
-- Prerequisite TabGroup hidden-chrome focus stop: fixed in tuikit.
+Everything listed in the 2026-12-17 revision (GridDetailView/InfoPane,
+GridGroupBinding/HierarchyProjection, ChecklistSelector, FocusGroup/
+TabDirection, ToolRow compact layout, Gesture.ArmButton, PlanView TabGroup,
+MenuBar.SetToolbar, stranded-gesture fix, TabGroup hidden-chrome stop), plus
+since then: `ChoiceSelector`/`ChoicePicker` (AM rates, Replication, Query
+Store, Fabric), `ChartCanvas`/`ChartSections`/`PassiveTable` (Activity
+Monitor, TempDB, Query Store), `StaticBlock.BindGrid`/`BindGridSelection`/
+`FilterGrid` (Properties), `propsheet.StatusAction`, retained `ButtonGroup`
+for modal actions, `TreePrefixLayout.Prefixes` for Plan Tree and Block,
+DataGrid's own parent-only key handling (Details), `TabGroup` mixed pages,
+`PanelManager.FocusedClipboardTarget`, `core.TabDirection` in `FocusRing`,
+`ButtonRowKey` (so `ListDialog` too) and `propsheet.Form`; and in tuikit
+`416e5d1`: an undrawn (H<3) DataGrid claims presses inertly instead of hitting
+its invisible header, and MenuBar's retired press keeps feeding the hosted
+Toolbar's hover once a keyboard-opened menu closes.
 
 Settled calls this plan respects (`docs/decisions.md`): Connect, Back Up and
 Restore keep their own mouse handling; LogViewer and XEventViewer are not
@@ -39,18 +37,20 @@ host's rebuild; the App-level `layout.Shell` router was declined.
 
 ## Prerequisites (docs/open-threads.md)
 
-- A height-2 DataGrid answers clicks on a header it does not draw
-  (§ tuikit DataGrid: invisible header mouse target at H=2). Still open.
-- § Event ownership: pending source findings, the tuikit-owned parts:
-  dialog `FieldRing` and `propsheet.Form` treat `Tab+Shift` as forward (switch
-  them to `core.TabDirection`); MenuBar's captured row does not forward held
-  motion to the Toolbar for hover. Fix before steps 1 and 3 build on them.
+- Done 2026-12-18: H=2 header and MenuBar held hover (tuikit `416e5d1`)
+  driven in the built binary; both open-threads entries removed.
+- Done 2026-12-19: the remaining raw `KeyTab`/`KeyBacktab` sites (Confirm,
+  Prompt, TypedConfirm, File dialogs, PropertySheet zones, GridDetailView,
+  TabGroup cycling) use `core.TabDirection`; `EditorRow` already declined
+  every Tab. Open-threads bullet removed.
 
 ## Plan, by payoff
 
 ### 1. Multi-child panel composition (DG07's deferred multi-grid batch)
 
-Still hand-written: `routeDrag` + zone enum + `dragZone` in QueryStorePanel,
+Still hand-written (re-verified 2026-12-18; `ui-rules.md` now says multi-grid
+panels share registrations for overlays, clipboard and release, but the
+per-panel `dragZone`/`routeDrag`/`overlayGrid` code is unchanged): `routeDrag` + zone enum + `dragZone` in QueryStorePanel,
 ReplicationMonitorPanel, PlanComparePanel, QueryPanel, PicturePanel and
 PlanView's `operatorPage`; `overlayGrid()` in QueryStore, ReplMon, PlanCompare
 and AGDashboard; DetailBrowser's own routing. Their release ordering is now
@@ -94,12 +94,12 @@ Unchanged: `MenuItem.Shortcut` is display-only; `handleGlobalKey`
 
 ### 4. Formal Tab-entry interface (remainder)
 
-`FocusGroup.FocusEntry` exists, but App still finds it through the anonymous
+`FocusGroup.FocusEntry` and `TabGroup.FocusEntry` exist, but App still finds it through the anonymous
 `interface{ focusTabEntry(bool) }` (`app_events.go:184`), implemented by
 AGDashboard and DetailBrowser only. Name the interface in tuikit (or have
 panels expose their `FocusGroup`), and implement it on the other FocusGroup
-panels. Also from open-threads: replace DetailBrowser's synthetic Up key for
-parent-chrome focus with the existing DataGrid focus mechanism.
+panels. Also from open-threads: DetailBrowser's synthetic Up key for parent-chrome
+focus is partly delegated to DataGrid (845b3c9); finish or close the entry.
 
 ### 5. Two dialogs to `propsheet.FormDialog`
 
@@ -109,15 +109,24 @@ Unchanged; both still embed `dialogs.ModalDialog`.
 - FilterDialog: needs a label + operator DropDown + value InputField row
   (no such row exists yet: e.g. `ChoiceFieldRow`).
 
+### 6. New: child-input retirement on row replacement
+
+Found 2026-12-18 (open-threads § Source Details TabGroup): `DetailBrowser`'s
+child keeps a `hostedTabs` back-reference only to call
+`TabGroup.CancelPageInput(ActiveIndex())` before row replacement/reordering
+(`detail_browser_sort.go`). Probes pass without the call, so first write a
+distinguishing regression; if one exists, have DataGrid retire its own
+capture on `SetRows`/sorted-view replacement and drop the back-reference.
+Otherwise delete the call. Not a confirmed bug.
+
 ## Previously declined — reopen only if wanted
 
 Declined as "one consumer"; pgms would be the second.
 
-- PlanView's Tree tab (`planview/tree.go`, still ~400 lines hand-written) →
-  `TreeView` with guide lines. Now hosted in the native TabGroup, so the
+- PlanView's Tree tab (`planview/tree.go`, still ~400 lines hand-written; it
+  now takes prefixes from `TreePrefixLayout.Prefixes`) → `TreeView`. Now hosted in the native TabGroup, so the
   swap is page-local.
 - PlanView's graph layout (`planview/graph_layout.go`) → `controls.TreeDiagram`.
-- `BarChart.Legend`.
 - App-wide `layout.Shell` router — only if pgms ends up copying
   `app_events.go`.
 
@@ -131,8 +140,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Prerequisites (H=2 header; FieldRing/Form reverse Tab; MenuBar hover).
-2. Steps 1 → 4 (4 benefits from 1's composition) → 3 → 2 → 5.
+1. Steps 1 → 4 (4 benefits from 1's composition) → 6 → 3 → 2 → 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS
