@@ -5,7 +5,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // ---------------------------------------------------------------------------
@@ -68,14 +70,14 @@ func (d *ConnectDialog) Draw(s tcell.Screen) {
 	d.tabs.SeparatorStyle = theme.StyleDialogLine()
 	d.tabs.DrawContent(s)
 
-	d.drawSection(s, "Custom Properties", d.extraPropsLabelY)
+	dialogs.DrawSectionRule(s, d.rightX, d.extraPropsLabelY, d.fExtraProps.Bounds().W, "Custom Properties")
 	d.fExtraProps.Draw(s)
 
 	d.DrawSeparator(s)
 	d.DrawButtonGroup(s)
-	// After the buttons, never before: on a clamped rect DrawButtonsGated
+	// After the buttons, never before: on a clamped rect DrawButtonGroup
 	// clears the whole button row, which would wipe the spinner.
-	d.drawConnecting(s, labelStyle)
+	d.drawConnecting(s)
 
 	// Drawn last, so neither dropdown's open list is painted over by the
 	// fields and buttons below it.
@@ -88,39 +90,24 @@ func (d *ConnectDialog) drawHistoryPane(s tcell.Screen, labelStyle tcell.Style) 
 	core.DrawTextClipped(s, d.InnerRect().X, d.historyHeaderY, connectHistoryPane,
 		labelStyle.Bold(true), fmt.Sprintf("Recent Connections (%d)", len(d.historyConns)))
 	ruleStyle := theme.StyleDialogLine()
-	for y := d.InnerRect().Y; y <= d.ButtonRowY()-2; y++ {
-		core.DrawText(s, d.paneRuleX, y, ruleStyle, "│")
-	}
+	core.DrawVLine(s, d.paneRuleX, d.InnerRect().Y, max(0, d.ButtonRowY()-1-d.InnerRect().Y), ruleStyle)
 	d.history.Draw(s)
 }
 
-// drawSection draws a titled horizontal rule across the tabbed pane.
-func (d *ConnectDialog) drawSection(s tcell.Screen, title string, y int) {
-	ruleStyle := theme.StyleDialogLine()
-	titleStyle := theme.StyleDialogHighlight()
-	core.DrawHLine(s, d.rightX, y, d.fExtraProps.Bounds().W, ruleStyle)
-	core.DrawText(s, d.rightX+1, y, titleStyle, " "+title+" ")
-}
-
-// drawConnecting paints the spinner and its label in the gap between Profile...
-// and the right-hand button group.
-//
-// The label is clipped to what is left before that group. A one-pane dialog is
-// only just wide enough for the four buttons, and drawn last — after
-// DrawButtonsGated, so the spinner survives a clamped rect's row clear — an
-// unclipped "Connecting..." painted over the leading '[' of New.
-func (d *ConnectDialog) drawConnecting(s tcell.Screen, style tcell.Style) {
+// drawConnecting borrows the actual free gap after the button group is drawn.
+func (d *ConnectDialog) drawConnecting(s tcell.Screen) {
 	if !d.connecting {
 		return
 	}
-	// Between the two groups: Delete and Profile... hold the left end of the
-	// row, unless a narrow terminal dropped them to the row below.
 	l := d.ButtonGroup().Layout()
-	if l.GapW <= 0 {
-		return
+	region := widgets.StateRegion{
+		Rect: core.Rect{X: l.GapX, Y: l.RightY, W: l.GapW, H: 1},
+		StateOptions: widgets.StateOptions{
+			Frame: func() widgets.StateFrame {
+				return widgets.StateFrame{Text: d.connectLabel, BusySince: d.connectStarted, Animate: true}
+			},
+			Spinner: connectSpinner,
+		},
 	}
-	x, y := l.GapX, l.RightY
-	connectSpinner.DrawSince(s, x, y, style, d.connectStarted)
-	lx := x + connectSpinner.Width() + 1
-	core.DrawText(s, lx, y, style, core.Truncate(d.connectLabel, max(0, l.GapX+l.GapW-lx)))
+	region.Draw(s)
 }

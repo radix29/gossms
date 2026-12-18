@@ -5,6 +5,7 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // Draw renders whichever mode the dialog is in.
@@ -69,24 +70,22 @@ func (d *BackupDialog) layoutForm() {
 	d.cbCopyOnly.SetBounds(lx, row)
 }
 
-// drawStatus renders the "Status:" line, growing *upward* from the row above
-// the separator into whatever rows the form's last checkbox leaves free. A
-// failed BACKUP reports SQL Server's own message here ("Cannot open backup
-// device ... Operating system error 5(Access is denied.)"), which is several
-// times one line and is the only thing the user still needs — the same reason
-// the progress view wraps its own message.
+// drawStatus reserves the rows between the last field and the separator.
 func (d *BackupDialog) drawStatus(s tcell.Screen) {
-	st := theme.StyleDialog()
+	frame := widgets.StateFrame{Text: "Status: " + d.status}
 	if d.statusErr {
-		st = theme.StyleDialogError()
+		frame.Severity = widgets.StateError
 	}
 	inner := d.InnerRect()
-	w := inner.W - 2
-	lines := wrapMessage("Status: "+d.status, w, d.ButtonRowY()-1-(d.cbCopyOnly.Bounds().Y+1))
-	y := d.ButtonRowY() - 1 - len(lines)
-	for i, ln := range lines {
-		core.DrawTextClipped(s, inner.X+1, y+i, w, st, ln)
+	top := d.cbCopyOnly.Bounds().Y + 1
+	region := widgets.StateRegion{
+		Rect: core.Rect{X: inner.X + 1, Y: top, W: inner.W - 2, H: d.ButtonRowY() - 1 - top},
+		StateOptions: widgets.StateOptions{
+			Frame: func() widgets.StateFrame { return frame },
+			Wrap:  true, Bottom: true,
+		},
 	}
+	region.Draw(s)
 }
 
 // drawProgress renders the progress view from the running/finished task.

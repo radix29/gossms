@@ -7,8 +7,10 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // ag_dashboard_draw.go holds the Always On dashboard's layout: header block,
@@ -97,10 +99,8 @@ func (d *AGDashboard) drawSectionBar(s tcell.Screen, y int, title string) {
 }
 
 func (d *AGDashboard) drawHeader(s tcell.Screen) {
-	pal := theme.Active()
-	base := theme.StylePanel()
 	w := d.rect.W - 2
-	if w <= 0 {
+	if w <= 0 || d.rect.H <= 0 {
 		return
 	}
 	if d.rect.H < agDashHeaderRows {
@@ -108,13 +108,40 @@ func (d *AGDashboard) drawHeader(s tcell.Screen) {
 		clip.SetClip(d.rect)
 		s = clip
 	}
-	left, top := d.rect.X+1, d.rect.Y
-
-	if d.allGroups() {
-		d.drawAllGroupsHeader(s, left, top, w, base, pal)
-		return
+	title, summary := d.headerText()
+	frame := widgets.StateFrame{
+		Text: d.refreshState(), Severity: widgets.StateDim,
+		LastSuccess: d.snap.at, Paused: d.paused.Load(), Deferred: d.deferred != nil,
 	}
+	refresh := widgets.StateRegion{StateOptions: widgets.StateOptions{
+		Frame: func() widgets.StateFrame { return frame },
+		Style: widgets.PanelStateStyle,
+	}}
+	header := controls.HeaderBar{
+		Left: title, SecondLine: summary, RightContent: &refresh,
+		Style: theme.StylePanel(), LeftStyle: theme.StylePanel().Bold(true),
+	}
+	header.SetBounds(d.rect.X, d.rect.Y, d.rect.W, min(2, d.rect.H))
+	header.Draw(s)
 
+	noteFrame := widgets.StateFrame{Text: d.note(), Severity: widgets.StateDim, LastSuccess: d.snap.at}
+	if d.err != nil {
+		noteFrame.Severity = widgets.StateError
+	}
+	note := widgets.StateRegion{
+		Rect: core.Rect{X: d.rect.X + 1, Y: d.rect.Y + 2, W: w, H: 1},
+		StateOptions: widgets.StateOptions{
+			Frame: func() widgets.StateFrame { return noteFrame },
+			Style: widgets.PanelStateStyle,
+		},
+	}
+	note.Draw(s)
+}
+
+func (d *AGDashboard) headerText() (title, summary string) {
+	if d.allGroups() {
+		return "Always On — " + d.conn.Opts.Server, d.allGroupsSummary()
+	}
 	group, state := d.agName, "Loading..."
 	primary, cluster, backups := "—", "—", "—"
 	if d.snap.ok() {
@@ -125,56 +152,30 @@ func (d *AGDashboard) drawHeader(s tcell.Screen) {
 		backups = orDefault(string(g.AutomatedBackupPreference), "—")
 	}
 
-	core.DrawTextClipped(s, left, top, w, base.Bold(true),
-		fmt.Sprintf("Availability group %s — %s", group, state))
-	core.DrawTextRight(s, left, top, w, base.Foreground(pal.TextDim), d.refreshState())
-
-	core.DrawTextClipped(s, left, top+1, w, base.Foreground(pal.TextDim),
+	return fmt.Sprintf("Availability group %s — %s", group, state),
 		fmt.Sprintf("Primary: %s     Cluster type: %s     Automated backups: %s     Replicas: %d     Databases: %d",
-			primary, cluster, backups, len(d.snap.replicas), agDistinctDatabases(d.snap.dbs)))
-
-	core.DrawTextClipped(s, left, top+2, w, d.noteStyle(base, pal), d.note())
+			primary, cluster, backups, len(d.snap.replicas), agDistinctDatabases(d.snap.dbs))
 }
 
-// drawAllGroupsHeader counts what's shown and how many groups are unhealthy.
-func (d *AGDashboard) drawAllGroupsHeader(s tcell.Screen, left, top, w int, base tcell.Style, pal *theme.Palette) {
-	title := "Always On — " + d.conn.Opts.Server
-	core.DrawTextClipped(s, left, top, w, base.Bold(true), title)
-	core.DrawTextRight(s, left, top, w, base.Foreground(pal.TextDim), d.refreshState())
-
-	summary := "Reading..."
-	if d.snap.ok() {
-		unhealthy := 0
-		replicas, databases := 0, 0
-		for _, g := range d.snap.groups {
-			if g.issues() != "" {
-				unhealthy++
-			}
-			replicas += len(g.replicas)
-			databases += agDistinctDatabases(g.dbs)
-		}
-		health := "all healthy"
-		if unhealthy > 0 {
-			health = fmt.Sprintf("%d needing attention", unhealthy)
-		}
-		summary = fmt.Sprintf("Availability groups: %d (%s)     Replicas: %d     Databases: %d",
-			len(d.snap.groups), health, replicas, databases)
+func (d *AGDashboard) allGroupsSummary() string {
+	if !d.snap.ok() {
+		return "Reading..."
 	}
-	core.DrawTextClipped(s, left, top+1, w, base.Foreground(pal.TextDim), summary)
-
-	note := ""
-	switch {
-	case d.err != nil:
-		note = d.err.Error()
-		if d.snap.ok() {
-			note = "Last refresh failed, showing the previous reading: " + d.err.Error()
+	unhealthy := 0
+	replicas, databases := 0, 0
+	for _, g := range d.snap.groups {
+		if g.issues() != "" {
+			unhealthy++
 		}
-	case d.snap.ok() && len(d.snap.groups) == 0:
-		note = "This instance has no availability groups."
-	default:
-		note = "Enter opens the selected group's own dashboard."
+		replicas += len(g.replicas)
+		databases += agDistinctDatabases(g.dbs)
 	}
-	core.DrawTextClipped(s, left, top+2, w, d.noteStyle(base, pal), note)
+	health := "all healthy"
+	if unhealthy > 0 {
+		health = fmt.Sprintf("%d needing attention", unhealthy)
+	}
+	return fmt.Sprintf("Availability groups: %d (%s)     Replicas: %d     Databases: %d",
+		len(d.snap.groups), health, replicas, databases)
 }
 
 // refreshState is the header's right end: when the numbers were read and
@@ -208,18 +209,17 @@ func (d *AGDashboard) note() string {
 		}
 		return d.err.Error()
 	}
+	if d.allGroups() {
+		if d.snap.ok() && len(d.snap.groups) == 0 {
+			return "This instance has no availability groups."
+		}
+		return "Enter opens the selected group's own dashboard."
+	}
 	if d.snap.followed {
 		return "Read from the primary replica " + d.snap.group.PrimaryReplicaServerName +
 			" — send and redo queues for a secondary's databases are only reported there."
 	}
 	return ""
-}
-
-func (d *AGDashboard) noteStyle(base tcell.Style, pal *theme.Palette) tcell.Style {
-	if d.err != nil {
-		return base.Foreground(pal.Error)
-	}
-	return base.Foreground(pal.TextDim)
 }
 
 func (d *AGDashboard) drawHint(s tcell.Screen) {

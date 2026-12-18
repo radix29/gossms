@@ -5,25 +5,12 @@ import (
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
-	"github.com/radix29/tuikit/core"
 )
 
 // backup_common.go holds the small helpers the Backup and Restore dialogs
 // (backup_dialog.go, restore_dialog.go) share: server-side path handling,
 // the progress view's wording (the view is dialogs.DrawTaskProgress), and
 // display formatting for backup metadata.
-
-// wrapMessage lays text out over at most maxLines lines of w columns,
-// clipping the last one with "…" when even that isn't enough.
-//
-// SQL Server's own restore failures run to 200-plus characters ("The backup
-// set holds a backup of a database other than the existing 'x' database.
-// RESTORE DATABASE is terminating abnormally."), so a message drawn on one
-// clipped line stops right before the part that says what went wrong. Every
-// dialog that shows a server error has room for several lines; use them.
-func wrapMessage(text string, w, maxLines int) []string {
-	return core.WrapTextLimit(text, w, maxLines)
-}
 
 // taskProgressMessage is the Backup and Restore progress views' wording
 // (dialogs.TaskProgressView.Message): the operation's name in it, and a
