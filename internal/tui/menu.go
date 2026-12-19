@@ -19,22 +19,28 @@ import (
 // Help). It is the single place the structure is defined; MenuBar
 // (tuikit/controls) knows nothing about gossms and just renders and navigates
 // what it is given.
+//
+// An item marked Global owns its Shortcut app-wide (MenuBar.DispatchShortcut
+// from handleKey), gated by its Enabled; the rest are display-only, the key
+// belonging to the focused control (Copy, Undo) or to handleGlobalKey (F3,
+// F5, Ctrl+Q, Alt+P). Alt+Z and Alt+Shift+F follow VS Code; Alt+G and Alt+P
+// have no SSMS default (G for Group, P for Profiler).
 func (a *App) buildMenus() []controls.Menu {
 	return []controls.Menu{
 		{Label: "File", Items: []controls.MenuItem{
-			{Label: "Connect...", Shortcut: "F9", Action: func() { a.connectDialog().Show() }},
+			{Label: "Connect...", Shortcut: "F9", Global: true, Action: func() { a.connectDialog().Show() }},
 			{Label: "Disconnect", Action: func() { a.disconnectActive() },
 				Enabled: func() bool { return a.selectedServerConn() != nil }},
 			{Label: "Clear Microsoft Entra Sign-ins", Action: func() { a.clearEntraSignIns() },
 				Enabled: db.HasEntraSignIns},
 			{Divider: true},
-			{Label: "Open", Shortcut: "Ctrl+O", Action: func() { a.openQueryFile() }},
-			{Label: "Close", Shortcut: "Ctrl+W", Action: func() { a.closeActivePanel() },
+			{Label: "Open", Shortcut: "Ctrl+O", Global: true, Action: func() { a.openQueryFile() }},
+			{Label: "Close", Shortcut: "Ctrl+W", Global: true, Action: func() { a.closeActivePanel() },
 				Enabled: func() bool {
 					p := a.panels.ActivePanel()
 					return p != nil && layout.PanelClosable(p)
 				}},
-			{Label: "Save", Shortcut: "Ctrl+S", Action: func() { a.saveQuery(false) },
+			{Label: "Save", Shortcut: "Ctrl+S", Global: true, Action: func() { a.saveQuery(false) },
 				Enabled: a.canSaveActivePanel},
 			{Label: "Save As...", Action: func() { a.saveQuery(true) },
 				Enabled: a.canSaveActivePanel},
@@ -63,7 +69,7 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Select All", Shortcut: "Ctrl+A", Action: func() { a.selectAllInTarget() },
 				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
 			{Divider: true},
-			{Label: "Find...", Shortcut: "Ctrl+F", Action: func() { a.findDialog().ShowFind() },
+			{Label: "Find...", Shortcut: "Ctrl+F", Global: true, Action: func() { a.findDialog().ShowFind() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil || a.activeXEventViewer() != nil }},
 			{Label: "Replace...", Action: func() { a.findDialog().ShowReplace() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
@@ -89,18 +95,18 @@ func (a *App) buildMenus() []controls.Menu {
 			{Divider: true},
 			a.formatDocumentMenuItem(),
 			{Divider: true},
-			{Label: "Word Wrap", Shortcut: "Alt+Z", Action: func() { a.toggleWordWrap() },
+			{Label: "Word Wrap", Shortcut: "Alt+Z", Global: true, Action: func() { a.toggleWordWrap() },
 				Checked: func() bool { return a.wordWrap }},
 		}},
 		{Label: "View", Items: []controls.MenuItem{
 			{Label: "Object Explorer", Action: func() { a.focusExplorer() }},
 			{Label: "Object Explorer Details", Action: func() { a.showObjectExplorerDetails() }},
-			{Label: "Next Panel", Shortcut: "Ctrl+Shift+Right", Action: func() { a.nextPanel() },
+			{Label: "Next Panel", Shortcut: "Ctrl+Shift+Right", Global: true, Action: func() { a.nextPanel() },
 				Enabled: func() bool { return a.panels.Count() > 1 }},
-			{Label: "Prev Panel", Shortcut: "Ctrl+Shift+Left", Action: func() { a.prevPanel() },
+			{Label: "Prev Panel", Shortcut: "Ctrl+Shift+Left", Global: true, Action: func() { a.prevPanel() },
 				Enabled: func() bool { return a.panels.Count() > 1 }},
 			{Divider: true},
-			{Label: "Group by Schema", Shortcut: "Alt+G", Action: func() { a.toggleGroupBySchema() },
+			{Label: "Group by Schema", Shortcut: "Alt+G", Global: true, Action: func() { a.toggleGroupBySchema() },
 				Checked: func() bool { return a.groupBySchema }},
 			{Divider: true},
 			{Label: "Refresh", Shortcut: "F5", Action: func() { a.refreshSelected() },
@@ -109,7 +115,7 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: func() bool { return !a.explorerHidden() && a.explorer.Selected() != nil }},
 		}},
 		{Label: "Query", Items: []controls.MenuItem{
-			{Label: "New Query", Shortcut: "Ctrl+N", Action: func() { a.newQueryPanel() }},
+			{Label: "New Query", Shortcut: "Ctrl+N", Global: true, Action: func() { a.newQueryPanel() }},
 			{Divider: true},
 			{Label: "Execute", Shortcut: "F5", Action: func() { a.executeActiveQuery() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
@@ -169,13 +175,42 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Options", Action: func() { a.optionsDialog().Show() }},
 		}},
 		{Label: "Help", Items: []controls.MenuItem{
-			{Label: "Help", Shortcut: "F1", Action: func() { a.helpDialog().Show() }},
+			{Label: "Help", Shortcut: "F1", Global: true, Action: func() { a.helpDialog().Show() }},
 			{Label: "Key Diagnostics", Action: func() { a.keyDiagDialog().Show() }},
 			{Divider: true},
 			{Label: "Check for Updates", Action: func() { a.checkForUpdates() }},
 			{Label: "About goSSMS", Action: func() { a.showAbout() }},
 		}},
 	}
+}
+
+// newMenuBar builds the menu bar over buildMenus, wired as buildUI uses it.
+func (a *App) newMenuBar() *controls.MenuBar {
+	mb := controls.NewMenuBar()
+	mb.SetMenus(a.buildMenus())
+	// Rebuilt on every open, for Query > Compare with ▸: its submenu lists the
+	// plans open right now, which no toggle's rebuild would keep current. A
+	// Global shortcut rebuilds too, for Format Document's style cascade.
+	mb.OnBeforeOpen = func() { mb.SetMenus(a.buildMenus()) }
+	mb.OnShortcutDisabled = a.reportDisabledShortcut
+	return mb
+}
+
+// reportDisabledShortcut answers a Global item's key pressed while the item
+// is greyed (MenuBar.OnShortcutDisabled): the status line says what the grey
+// row would: "Save is not available", or the item's disabled note after its
+// label. path[0] is the menu header, left out.
+func (a *App) reportDisabledShortcut(path []string, note string) {
+	labels := make([]string, 0, len(path))
+	for _, l := range path[min(1, len(path)):] {
+		labels = append(labels, strings.TrimSuffix(l, "..."))
+	}
+	what := strings.Join(labels, " > ")
+	if note != "" {
+		a.setStatus(what + ": " + note)
+		return
+	}
+	a.setStatus(what + " is not available")
 }
 
 // editorAction runs fn against the active query panel's editor, if any. For

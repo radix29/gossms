@@ -638,6 +638,13 @@ which owns them; the entries here say how goSSMS applies them.
   folds it back, on modern protocols only — anything that must work everywhere
   also needs a function key or Ctrl+non-letter (Connect has F9). Verify by
   injecting encodings with `tmux send-keys -H` and reading Key Diagnostics.
+- **An app-wide key with a menu item is that item's `Global: true`**
+  (`menu.go`), not a `handleGlobalKey` case: `MenuBar.DispatchShortcut` runs
+  it from the `Shortcut` text under the item's own `Enabled`, and a greyed
+  item's key reports "<Label> is not available" (`reportDisabledShortcut`).
+  `handleGlobalKey` keeps keys with no item and keys that deliberately do
+  more than their item (F3, F5, Ctrl+Q, Alt+P — its comment says why). Add
+  the key to F1 help too (`TestEveryGlobalShortcutIsInHelp`).
 - **Every menu item and toolbar button is context-gated** — never a no-op,
   wrong action or crash on an unmet precondition. Use `Enabled func() bool`;
   the reactive fallback is a guard plus `setStatus(...)` in existing wording

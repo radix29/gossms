@@ -314,11 +314,7 @@ func (a *App) buildUI() {
 	a.panels.AddPanel(a.detailBrowser)
 	a.panels.OnCloseTab = a.requestClosePanel
 
-	a.menuBar = controls.NewMenuBar()
-	a.menuBar.SetMenus(a.buildMenus())
-	// Rebuilt on every open, for Query > Compare with ▸: its submenu lists the
-	// plans open right now, which no toggle's rebuild would keep current.
-	a.menuBar.OnBeforeOpen = func() { a.menuBar.SetMenus(a.buildMenus()) }
+	a.menuBar = a.newMenuBar()
 
 	a.toolbar = controls.NewToolbar()
 	a.toolbar.SetButtons(a.buildToolbar())
