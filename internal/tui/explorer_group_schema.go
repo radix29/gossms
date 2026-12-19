@@ -24,8 +24,8 @@ func isGroupedObject(c *explorerNode) bool {
 // listingParent is the node whose loader lists n: its parent, or the folder
 // above when that parent is a NodeSchemaGroup, which has no loader. The reload
 // after a write to n (create, rename, delete, enable) goes there; reloading the
-// group itself would drop its objects for good. Direct parent comparisons (the
-// Details invalidation in staleDetails) keep using parent.
+// group itself would drop its objects for good. Table Properties also invalidate
+// this listing owner, not just the object's direct parent.
 func (n *explorerNode) listingParent() *explorerNode {
 	p := n.Parent
 	if p != nil && p.data.Type == NodeSchemaGroup {
@@ -174,12 +174,15 @@ func (oe *ObjectExplorer) selectedOwner() *explorerNode {
 // the tree. Session only, never saved. No query: the loaded folders regroup in
 // place (regroupAll), so every expanded subtree and the selection survive.
 func (a *App) toggleGroupBySchema() {
-	a.groupBySchema = !a.groupBySchema
-	// Before regroupAll, whose reselection (off a retired group) fetches the
-	// folder: every cached grouped folder and group was built in the other mode.
-	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
-		return groupedFolderTypes[n.data.Type] || n.data.Type == NodeSchemaGroup
+	a.detailBrowser.batchInvalidations(a, func() {
+		a.detailBrowser.transferGroupListings(a)
+		a.groupBySchema = !a.groupBySchema
+		// Transfer before retiring synthetic groups; loaded object nodes and
+		// their subtrees remain the grouping transform's responsibility.
+		a.detailBrowser.invalidateProjection(a, func(n *explorerNode) bool {
+			return groupedFolderTypes[n.data.Type] || n.data.Type == NodeSchemaGroup
+		})
+		a.explorer.regroupAll()
 	})
-	a.explorer.regroupAll()
 	a.setStatus("Group by Schema: " + toggleStateWord(a.groupBySchema))
 }

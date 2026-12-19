@@ -88,7 +88,7 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 	shareColumns := config.shareTableColumns && sc.Server.Info().IsDatabaseScoped() && !sc.IsFabricDW()
 	if shareColumns {
 		for _, folder := range db.objectPane.folders {
-			if cached := db.childCache[folder]; folder.data.Type == NodeColumns && cached != nil {
+			if cached := db.childCache[folder]; folder.data.Type == NodeColumns && cached != nil && !cached.rawOnly {
 				known = cached.tableColumns
 			}
 		}
@@ -99,7 +99,7 @@ func (db *DetailBrowser) loadObjectDetails(fetchCtx context.Context, app *App, s
 		child := db.objectPane.child
 		rejoin := child.currentNode != nil && child.currentNode.Parent == node &&
 			child.currentNode.data.Type == NodeColumns &&
-			(!child.run.Idle() || child.cache[child.currentNode] == nil)
+			(!child.run.Idle() || child.cache[child.currentNode] == nil || child.cache[child.currentNode].rawOnly)
 		child.sharedColumns = shared
 		if rejoin {
 			// A summary-only restart replaces the producer without invalidating

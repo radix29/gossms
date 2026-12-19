@@ -15,6 +15,50 @@ or fix the cause. Preserve `p06-cycle006-gossms-full.log` and
 runs use JSON test events so a recurrence can identify its test. No
 speculative runtime or fixture change was made.
 
+## Object Explorer: independent tree and Details listing reads
+
+Investigate the reported Fabric Users folder showing completed Details while
+its tree children still show Loading. `usersFolderDetail` and
+`loadUsersChildren` independently call `DatabaseByName` and `Database.Users`;
+expansion does not consume the Details result. Details can already be cached
+or start on selection before expansion. A temporary offline probe on both
+native and Fabric fixtures reproduced cached Details remaining visible while
+the second Users read was gated, then children appearing on release: two
+database lookups and two user-list reads in total, without per-user queries.
+
+`TestTablesDetailsDisplaysBeforeSlowTreeListing` covers the first Tables
+expander mouse click with an empty Details cache, using the real app loaders
+and rendered panes on native and Fabric fixtures. With only the tree SQL read
+delayed by three simulated seconds, Details displays `dbo.Orders` at time zero
+while the tree displays Loading; the tree table appears at three seconds.
+Zero-delay controls complete both panes immediately. Each case makes two
+independent table-list reads. This models the symptom without cached Details,
+but the injected delay does not establish why the live tree query is slow.
+
+Further investigation reproduced an active child-read context surviving
+collapse, and re-expansion cancelling that context and starting a second
+database/user read, on both native and Fabric fixtures. Collapsed reads can
+therefore compete with the newly opened folder for pool connections; this
+existing behavior is not proof of the reported live delay. Mouse selection
+starts Details before expansion, so even a cold Details fetch can acquire a
+warm connection first. Parallel reads may require another physical login;
+the existing dialog measurements in `docs/decisions.md` show that cost, not
+a timing measurement of this Fabric folder.
+
+Users is a full metadata read, including login/SID joins and mapped-object
+fields, not a name-only list. Transient reads get up to three attempts; the
+SDK backoffs themselves are only 50 and 100 ms. Source inspection found no
+global tree-worker queue, I/O under the filter lock, or missing completion
+wake. Rebuild processes all projected rows, not just viewport rows, so large
+expanded trees remain a lower-priority CPU candidate. The capability probe
+is normally already cached after database expansion.
+
+This proves independent reads, not the source of the live delay. Measure pool
+acquisition/login, SQL execution and UI delivery on the affected connection
+before choosing a fix. Preserve the intentional Details cache/freshness rules
+and the measured-only `DatabaseRef` decision; no SDK or production change was
+made during the investigation.
+
 ## Catalog child recovery: intermittent race-suite assertions
 
 The post-event cycle-3 full TUI race run fails
@@ -138,6 +182,10 @@ Config sources and tests still match HEAD. The complete ordinary UI package,
 full UI race suite and App static checks passed at that checkpoint, but its
 complete App suite was not green. The current full App suite also passes;
 no config fix was made, so this intermittent failure remains open.
+P23 cycle 3 repeated the same sharing violation at `inst0 round 4`.
+Config sources/tests and module files match HEAD; the config dependency graph
+does not contain tuikit. The original full-suite failure remains recorded in
+`p23-c03-app-final.log`; an isolated passing control does not resolve it.
 
 ## DataGrid/TabGroup: deferred refactoring
 
@@ -222,7 +270,9 @@ cancellation, so the callback can observe an uncancelled context. Implementation
 and test are unchanged from the review base. An isolated 100-run repeat and full
 retry passed; the intermittent ordering issue still needs a separate tuikit fix.
 
-## Table health cancellation: intermittent offline fixture
+## Table health cancellation: corrected read acceptance
+
+Historical reports:
 
 An uncached TUI run failed
 `TestReviewHealthCancellationAfterScanIsNotSuccessful`: scanned metrics were
@@ -230,6 +280,22 @@ returned without the expected cancellation error. Its fixture/context hooks and
 `readTableHealthRows` match HEAD; 120 isolated repetitions then passed. Investigate
 separately from DataGrid/TabGroup, without treating retries as proof of resolution.
 No health implementation or fixture change was made.
+The same assertion recurred in P23 cycle 5's complete App race lane
+(`p23-c05-a02-app-final.log`); ordinary full and static checks passed.
+The original failure remains unresolved; scoped input/live passes do not fix it.
+
+Authorized follow-up confirmed a real read-acceptance defect, not only a fixture
+ordering problem. Explicit SQL Rows.Close can precede the watcher's cancellation
+record, leaving Rows.Err nil. Health reads now check the caller context directly
+after close/error checks. The regression uses a normal cancellable context and
+cancels while scanning the final column; the old Err-call-counting context was
+removed. This reproduces the original failure without watcher assumptions.
+Focused Health tests pass 100 repetitions; restoring the old reader fails.
+Complete App tests/build/static checks and whole TUI race now pass with the
+correction, as do the unchanged native module's required checks. The cancellation
+regression passes 100 race repetitions; reverting the reader detects the bug.
+Earlier failures remain historical evidence. SQL Server integration passes,
+but no real Fabric health-procedure live acceptance is claimed.
 
 ## tuikit DataGrid: invisible header mouse target at H=2
 
@@ -757,3 +823,29 @@ These are source findings and ownership candidates, not newly reproduced live bu
   SQL parent identity and navigation remain App responsibilities.
 
 No event refactor or new automatic test cycle ran in this audit.
+
+## MC input-selection visibility
+
+P23 cycle 4 exposed a separate palette limitation during production verification:
+MC uses the same cyan/black pair for `StyleInput` and generic `StyleSelected`.
+An actual input selection can therefore have no distinct highlight.
+The native palette, style and InputField sources match HEAD; P23 did not change them.
+The focused selection-text regression passes, and the same production interaction
+shows distinct selection colors under Default. The MC interaction checks remain separate.
+Native input selection needs a contrasting role without changing tree/grid skin behavior.
+Evidence: `p23-c04-fixed-operations.json` preserves the failed color observation;
+`p23-c04-fixed-operations-default.json` records actual before/after colors and verified SQL cleanup.
+
+## Live query poller: intermittent report-count assertion
+
+The P23 cycle 4 final full TUI race lane failed
+`TestPollLiveStatsMergesThreadsOfTheShownStatementOnly`: two reports, expected one.
+The poller, fixture and showplan sources match HEAD; this test calls the pure
+poller directly and does not construct the changed Backup/Restore UI.
+The fixture closes `done` during its last profile read and uses one-millisecond
+ticks. After that report, a delayed loop can select a ready timer instead of
+the already-closed channel and report the repeated fake answer.
+The original failure remains in `p23-c04-a02-app-final.log`.
+The isolated unchanged test passed 200 race-enabled repetitions; that is not a fix.
+The affected Files/form race regressions passed separately. The complete race
+lane remains failed for this cycle; do not replace its result with those scoped passes.

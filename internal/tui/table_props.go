@@ -21,18 +21,22 @@ import (
 // support.
 func tablePropPages(sc *db.ServerConn, dbName, schema, name string) []propPage {
 	w := gate.ObjectWriteRights()
+	changeTracking := withRequiresOn(pageTableChangeTracking(sc, dbName, schema, name), dbName, schema, name, w...)
+	changeTracking.keepsListings = true
+	extended := withRequiresOn(pageExtendedProperties(sc, dbName, func() gosmo.ExtendedPropertyLevel {
+		return gosmo.ExtendedPropertyLevel{
+			Level0Type: "SCHEMA", Level0Name: schema,
+			Level1Type: "TABLE", Level1Name: name,
+		}
+	}), dbName, schema, name, w...)
+	extended.keepsListings = true
 	return []propPage{
 		pageTableGeneral(sc, dbName, schema, name),
 		pageTableColumns(sc, dbName, schema, name),
 		pageTableStorage(sc, dbName, schema, name),
-		withRequiresOn(pageTableChangeTracking(sc, dbName, schema, name), dbName, schema, name, w...),
+		changeTracking,
 		withRequires(pageObjectPermissions(sc, dbName, gosmo.SecurableTable, schema, name), dbName, gate.ControlDB),
-		withRequiresOn(pageExtendedProperties(sc, dbName, func() gosmo.ExtendedPropertyLevel {
-			return gosmo.ExtendedPropertyLevel{
-				Level0Type: "SCHEMA", Level0Name: schema,
-				Level1Type: "TABLE", Level1Name: name,
-			}
-		}), dbName, schema, name, w...),
+		extended,
 	}
 }
 

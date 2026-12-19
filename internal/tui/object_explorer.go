@@ -123,12 +123,14 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 	// Retirement ends both the in-flight load and Details ownership before
 	// the tree rebuild. Release cancels again: a stale row could start a load.
 	oe.tree.OnRetire = func(n *explorerNode) {
+		oe.app.forgetListingOwner(n)
 		n.load.Abandon()
 		n.stateLoad.Abandon()
 		oe.app.detailBrowser.Forget([]*explorerNode{n})
 	}
 	oe.tree.OnRelease = func(ns []*explorerNode) {
 		for _, n := range ns {
+			oe.app.forgetListingOwner(n)
 			n.load.Abandon()
 			n.stateLoad.Abandon()
 		}
@@ -243,6 +245,14 @@ func (oe *ObjectExplorer) RemoveRootByConn(sc *db.ServerConn) {
 // Returns whether a real tree folder was reloaded. An embedded Details view
 // can exist before that folder does and needs its own invalidation on a miss.
 func (oe *ObjectExplorer) ReloadFolders(sc *db.ServerConn, match func(nodeData) bool) bool {
+	var found bool
+	oe.app.detailBrowser.batchInvalidations(oe.app, func() {
+		found = oe.reloadFolders(sc, match)
+	})
+	return found
+}
+
+func (oe *ObjectExplorer) reloadFolders(sc *db.ServerConn, match func(nodeData) bool) bool {
 	for _, r := range oe.tree.Roots() {
 		if r.data.conn != sc {
 			continue
@@ -361,11 +371,15 @@ func (oe *ObjectExplorer) RefreshSelected() {
 
 // Invalidation does not disturb tree expansion or retire visible children.
 // The next Details drill reloads the matching folder before trusting its nodes.
-func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool) {
+func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool, listingChanged bool) {
 	var walk func(*explorerNode)
 	walk = func(n *explorerNode) {
 		if n.Retired() {
 			return
+		}
+		if listingChanged && listingProviderFor(n.data.Type) != nil &&
+			(match(n) || slices.ContainsFunc(n.groups, match)) {
+			n.detailsStale = true
 		}
 		switch n.data.Type {
 		case NodeColumns, NodeViewColumns, NodeKeys, NodeIndexes, NodeStatistics, NodeChecks, NodeTriggers, NodeQueryInsights, NodeUsedBy:
@@ -415,6 +429,19 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 	if n == nil || n.Retired() {
 		return
 	}
+	oe.app.detailBrowser.batchInvalidations(oe.app, func() {
+		oe.app.retireListings(func(owner *explorerNode) bool {
+			return owner == n || resolveConn(owner) == resolveConn(n) && owner.data.key() == n.data.key()
+		})
+		oe.app.detailBrowser.Invalidate(oe.app, n)
+		if !slices.Contains(oe.app.listings.reloads, n) {
+			oe.app.listings.reloads = append(oe.app.listings.reloads, n)
+		}
+	})
+}
+
+// Called only after every invalidation in the outer write/refresh batch.
+func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 	sc := resolveConn(n)
 	if n.data.Type == NodeServer && sc != nil {
 		sc.ClearCapabilityCache()
@@ -436,7 +463,9 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 	// A collapsed reload starts no replacement fetch to supersede the old one.
 	n.load.Abandon()
 	oe.tree.Reload(n)
-	oe.app.detailBrowser.Invalidate(oe.app, n)
+	// Legacy loaders retain their lazy-drill retry marker. Shared providers
+	// already replace the listing through this explicit tree reload.
+	oe.staleDetailFolders(func(owner *explorerNode) bool { return owner == n }, false)
 	if n.data.Type == NodeUsedBy {
 		// The tree reload already replaces this exact dependency snapshot.
 		n.detailsStale = false
@@ -696,7 +725,16 @@ func (oe *ObjectExplorer) handleReselect(from, n *explorerNode) {
 	if f := oe.follow; f != nil && from == f.from {
 		f.parked = n
 	}
+	h := oe.drill
+	rebind := h != nil && h.source != nil && h.source == oe.app.detailBrowser &&
+		from.data.Type == NodeSchemaGroup && n.data.Type == NodeSchemaGroup &&
+		from.Parent == h.parent && n.Parent == h.parent && sameObject(from, n) &&
+		h.source.grid.SelectedRow() == h.sourceRow && h.source.rowRevision == h.sourceRevision
 	oe.app.onNodeReselected(from, n)
+	if rebind && oe.drill == h {
+		// The same schema's replacement is not a user change of drill source.
+		h.sourceRow, h.sourceRevision = h.source.grid.SelectedRow(), h.source.rowRevision
+	}
 }
 
 func (oe *ObjectExplorer) handleRightClick(id controls.TreeNodeID, x, y int) {

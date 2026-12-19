@@ -23,12 +23,22 @@ var roleFolderColumns = []string{"Name", "Type", "Owner", "Members", "Created", 
 // principalDetailDependents names cross-folder metadata changed by a principal
 // write. Its own listing is refreshed by the caller's existing tree reload.
 func principalDetailDependents(source nodeData) func(nodeData) bool {
+	// Principal membership, permissions and ownership affect catalog visibility,
+	// not just the rich security views. Retire shared raw before a tree can reuse it.
+	listings := func(n nodeData) bool {
+		kind := n.Type
+		if kind == NodeSchemaGroup {
+			kind = n.GroupOf
+		}
+		return n.DBName == source.DBName && listingProviderFor(kind) != nil
+	}
 	var folders func(nodeData) bool
 	switch source.Type {
 	case NodeDatabase:
 		// dbo's SID and login follow database ownership.
 		return func(n nodeData) bool {
-			return n.Type == NodeLoginUserMapping || n.DBName == source.DBName && n.Type == NodeUser && n.Name == "dbo"
+			return n.Type == NodeLoginUserMapping || listings(n) ||
+				n.DBName == source.DBName && n.Type == NodeUser && n.Name == "dbo"
 		}
 	case NodeLogin, NodeLogins:
 		return func(n nodeData) bool {
@@ -57,7 +67,7 @@ func principalDetailDependents(source nodeData) func(nodeData) bool {
 		return nil
 	}
 	return func(n nodeData) bool {
-		return n.Type == NodeLoginUserMapping || folders(n) || n.DBName == source.DBName &&
+		return n.Type == NodeLoginUserMapping || listings(n) || folders(n) || n.DBName == source.DBName &&
 			(n.Type == NodeUser || n.Type == NodeUserMembership || n.Type == NodeUserPermissions || n.Type == NodeUserOwnership ||
 				n.Type == NodeDatabaseRole || n.Type == NodeRoleMembers || n.Type == NodeRoleMembership ||
 				n.Type == NodeRolePermissions || n.Type == NodeRoleOwnership)

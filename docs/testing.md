@@ -27,6 +27,9 @@ caught by driving the built binary. For TUI or database changes, run it:
 
 Tests assert an outcome, not "nothing panicked". Mutate the covered code and
 confirm the new test fails.
+Cancel at an actual driver/read boundary and assert the caller's result.
+Never synchronize a fixture by counting `Context.Err` calls: pool prologues
+and SQL watcher goroutines can make those calls in a different order.
 
 Match fake catalog state to SDK invariants; impossible fixtures are not bug evidence.
 
