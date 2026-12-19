@@ -62,8 +62,11 @@ func TestBuildConnectionStringShowsTheDialledDefaults(t *testing.T) {
 	if got := u.Query().Get("app name"); got != "goSSMS" {
 		t.Errorf("app name = %q, want goSSMS", got)
 	}
-	if got := u.Query().Get("connection timeout"); got != "30" {
-		t.Errorf("connection timeout = %q, want 30", got)
+	if got := u.Query().Get("connection timeout"); got != "0" {
+		t.Errorf("connection timeout = %q, want no query I/O timeout", got)
+	}
+	if got := u.Query().Get("dial timeout"); got != "30" {
+		t.Errorf("dial timeout = %q, want 30", got)
 	}
 	if u.Host != "myserver" {
 		t.Errorf("host = %q, want myserver — no port is dialled, so none is shown", u.Host)
