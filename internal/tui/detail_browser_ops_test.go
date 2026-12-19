@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -754,30 +755,63 @@ func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
 // A delete has to make the folder read itself again, or the pane goes on
 // listing objects that are gone.
 func TestTheDetailPaneDeleteRefreshesTheFolder(t *testing.T) {
-	a := newTestApp()
-	sc, _ := opTestConn(t)
-	root := a.explorer.AddRoot("testsrv", sc) // selects the root: before the pane
-	pane := newOpsPane(a, sc, opsPaneObjects())
-	a.detailBrowser = pane
-	folder := pane.currentNode
-	// In the tree, as the pane's node always is: the refresh finds the folder
-	// by what it is, under sc's root.
-	a.explorer.SetChildren(root, []*explorerNode{folder})
-	folder.Loaded = true
-	pane.cache[folder] = &detailResult{cols: []string{"Name"}, rows: [][]string{{"stale"}}}
-	selectPaneRows(pane, 0, 0)
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		list := tablesListResp(tableRow(2, "sales", "Beta"), tableRow(3, "sales", "Gamma"))
+		list.block = gate
+		sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+			tablesPresenceResp(false, false, false, false), list,
+			fakeResponse{match: "SUM(p.rows)", cols: 2},
+			fakeResponse{match: "AS reserved_kb", cols: 7})
+		root := a.explorer.AddRoot("testsrv", sc) // selects the root: before the pane
+		pane := newOpsPane(a, sc, opsPaneObjects())
+		defer pane.Close()
+		a.detailBrowser = pane
+		folder := pane.currentNode
+		// In the tree, as the pane's node always is: the refresh finds the folder
+		// by what it is, under sc's root.
+		a.explorer.SetChildren(root, []*explorerNode{folder})
+		folder.Loaded = true
+		pane.cache[folder] = &detailResult{cols: []string{"Name"}, rows: [][]string{{"stale"}}}
+		selectPaneRows(pane, 0, 0)
 
-	_, _, _, run := paneDeleteItem(t, a, pane)
-	run()
-	answerConfirm(t, a, false)
-	waitAndDrain(t, a)
+		_, _, _, run := paneDeleteItem(t, a, pane)
+		run()
+		answerConfirm(t, a, false)
+		waitAndDrain(t, a)
+		synctest.Wait()
+		if len(inst.Reads(list.match)) != 1 || pane.run.Idle() {
+			t.Fatal("delete did not start the gated Details refresh")
+		}
 
-	if folder.Loaded {
-		t.Error("the folder still claims to be loaded after a delete from the pane")
-	}
-	if _, ok := pane.cache[folder]; ok {
-		t.Error("the folder's cached detail rows survived a delete from the pane")
-	}
+		if folder.Loaded {
+			t.Error("the folder still claims to be loaded after a delete from the pane")
+		}
+		if _, ok := pane.cache[folder]; ok {
+			t.Error("the folder's cached detail rows survived a delete from the pane")
+		}
+		release()
+		drainUntil(t, a, pane.run.Idle, "post-delete Details refresh")
+		result := pane.cache[folder]
+		if result != nil && result.err != nil {
+			t.Fatalf("post-delete Details refresh: %v", result.err)
+		}
+		if result == nil {
+			t.Fatal("post-delete Details refresh did not cache its completed result")
+		}
+		var tables []string
+		for i, obj := range result.objs {
+			if obj.Type == NodeTable {
+				tables = append(tables, result.rows[i][0])
+			}
+		}
+		if len(tables) != 2 || tables[0] != "sales.Beta" || tables[1] != "sales.Gamma" {
+			t.Fatalf("refreshed folder did not replace the deleted row: %v", tables)
+		}
+	})
 }
 
 // The label says what will go. A mixed selection cannot name one noun and must

@@ -599,7 +599,9 @@ func (pt *amProcTab) refresh() {
 		return
 	}
 	if pt.loc == activity.ProcNone {
-		pt.setStatus(pt.proc.MasterName + " is not available")
+		pt.setStatus("Locating " + pt.proc.MasterName + "...")
+		pt.resolveProc()
+		pt.am.buildTools()
 		return
 	}
 	pt.busy = true
