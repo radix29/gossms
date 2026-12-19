@@ -78,7 +78,8 @@ func tableChildDetailDependents(source nodeData, cascade bool) func(nodeData) bo
 			return false
 		}
 		if tableStorageDetailDependent(source, n) {
-			return true
+			// Child writes change aggregates, not the table listing.
+			return source.Type == NodeTable
 		}
 		sameOwner := n.Schema == source.Schema && n.Name == table
 		if sameOwner && n.Type == folder {
@@ -95,57 +96,61 @@ func tableChildDetailDependents(source nodeData, cascade bool) func(nodeData) bo
 }
 
 func (a *App) staleTableChildDetails(sc *dbconn.ServerConn, cascade bool, sources ...nodeData) {
-	var matches []func(nodeData) bool
-	for _, source := range sources {
-		if match := tableChildDetailDependents(source, cascade); match != nil {
-			matches = append(matches, match)
-		}
-	}
-	if len(matches) == 0 {
-		return
-	}
-	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
-		if resolveConn(n) != sc {
-			return false
-		}
-		for _, match := range matches {
-			if match(n.data) {
-				return true
+	a.detailBrowser.batchInvalidations(a, func() {
+		var matches []func(nodeData) bool
+		for _, source := range sources {
+			if match := tableChildDetailDependents(source, cascade); match != nil {
+				matches = append(matches, match)
+				if source.Type != NodeTable {
+					a.staleObjectSummary(sc, source)
+				}
 			}
 		}
-		return false
+		if len(matches) == 0 {
+			return
+		}
+		a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+			if resolveConn(n) != sc {
+				return false
+			}
+			for _, match := range matches {
+				if match(n.data) {
+					return true
+				}
+			}
+			return false
+		})
 	})
 }
 
 func (a *App) staleMaintenanceDetails(sc *dbconn.ServerConn, source nodeData, rebuild bool) {
-	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
-		data := n.data
-		if resolveConn(n) != sc || data.DBName != source.DBName {
+	a.detailBrowser.batchInvalidations(a, func() {
+		if rebuild {
+			a.staleObjectSummary(sc, source)
+		}
+		a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+			data := n.data
+			if resolveConn(n) != sc || data.DBName != source.DBName || data.Schema != source.Schema {
+				return false
+			}
+			if objectDetailEnabled(data.Type) {
+				return data.Name == source.TableName
+			}
+			switch data.Type {
+			case NodeStatistics:
+				return data.Name == source.TableName
+			case NodeStatistic:
+				return data.TableName == source.TableName && data.Name == source.Name
+			case NodeIndexes, NodeKeys:
+				return rebuild && data.Name == source.TableName
+			}
 			return false
-		}
-		if rebuild && tableStorageDetailDependent(source, data) {
-			return true
-		}
-		if data.Schema != source.Schema {
-			return false
-		}
-		if objectDetailEnabled(data.Type) {
-			return data.Name == source.TableName
-		}
-		switch data.Type {
-		case NodeStatistics:
-			return data.Name == source.TableName
-		case NodeStatistic:
-			return data.TableName == source.TableName && data.Name == source.Name
-		case NodeIndexes, NodeKeys:
-			return rebuild && data.Name == source.TableName
-		}
-		return false
+		})
 	})
 }
 
 func (a *App) staleObjectSummary(sc *dbconn.ServerConn, source nodeData) {
-	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+	a.detailBrowser.invalidateProjection(a, func(n *explorerNode) bool {
 		data := n.data
 		return resolveConn(n) == sc && (tableStorageDetailDependent(source, data) ||
 			objectDetailEnabled(data.Type) && data.DBName == source.DBName &&
@@ -372,6 +377,10 @@ func tableKindForNode(t NodeType) gosmo.TableKind {
 // groups (schemaGroupFolder), with schema keeping only that schema's tables; ""
 // keeps every one.
 func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, data nodeData, schema string, seq int) {
+	if listingProviderFor(data.Type) != nil && (node.data.Type != NodeSchemaGroup || node.Parent != nil) {
+		db.loadSharedFolderDetails(fetchCtx, app, sc, node, data, schema, false, seq)
+		return
+	}
 	// data, not node.data: this runs on a background goroutine and the UI
 	// goroutine writes node.data underneath it (see explorerNode.snapshot). node
 	// stays behind as the identity panicRepair and postFinal key off.

@@ -29,6 +29,9 @@ type propPage struct {
 	title string
 	load  func(ctx context.Context) (*propsheet.Form, propApply, error)
 
+	// keepsListings certifies that writes preserve listing data and visibility.
+	keepsListings bool
+
 	// renames marks the page whose apply can rename the object every other page is
 	// addressed by (always General, in dialogs that allow a rename). Its apply is
 	// sorted last (dirtyApplyFns), so the rename is the run's final write and earlier
@@ -87,6 +90,9 @@ type PropDialog struct {
 	// Details row. A saved change stales that node's cached view (staleDetails). Nil
 	// when there is no Details pane.
 	detailNode *explorerNode
+
+	// keepsListings is scoped to one apply completion, including partial writes.
+	keepsListings bool
 
 	ctx    context.Context
 	cancel context.CancelFunc

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1332,7 +1331,6 @@ type healthCompletionConnector struct {
 	err        error
 	useErr     error
 	scanCancel context.CancelFunc
-	scanDone   <-chan struct{}
 	scanned    bool
 }
 
@@ -1378,51 +1376,6 @@ type healthCompletionRows struct {
 	err error
 }
 
-// awaitDone reads Err twice, storing Rows' terminal error between those calls.
-// Wait for that store while Scan still holds the read lock, before Close races it.
-type healthScanContext struct {
-	context.Context
-	reads atomic.Int32
-	done  chan struct{}
-}
-
-func (c *healthScanContext) Value(any) any { return nil }
-
-// Schedule child cancellation after the Rows watcher has recorded its error,
-// so its alternate closectx select branch cannot win this test's interleaving.
-func (c *healthScanContext) AfterFunc(f func()) func() bool {
-	stop := make(chan struct{})
-	var claimed atomic.Bool
-	go func() {
-		select {
-		case <-c.Done():
-			select {
-			case <-c.done:
-				if !claimed.Swap(true) {
-					f()
-				}
-			case <-stop:
-			}
-		case <-stop:
-		}
-	}()
-	return func() bool {
-		if claimed.Swap(true) {
-			return false
-		}
-		close(stop)
-		return true
-	}
-}
-
-func (c *healthScanContext) Err() error {
-	err := c.Context.Err()
-	if err != nil && c.reads.Add(1) == 2 {
-		close(c.done)
-	}
-	return err
-}
-
 type healthCancelledScanRows struct {
 	driver.Rows
 	connector *healthCompletionConnector
@@ -1436,7 +1389,6 @@ func (r *healthCancelledScanRows) ScanColumn(_ driver.ScanContext, index int, de
 	if index == len(r.values)-1 {
 		r.connector.scanned = true
 		r.connector.scanCancel()
-		<-r.connector.scanDone
 	}
 	return nil
 }
@@ -1452,11 +1404,10 @@ func TestReviewHealthCancellationAfterScanIsNotSuccessful(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer lease.Close()
-		parent, cancel := context.WithCancel(t.Context())
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		ctx := &healthScanContext{Context: parent, done: make(chan struct{})}
 		connector := &healthCompletionConnector{
-			drv: base.Server.DB().Driver(), scanCancel: cancel, scanDone: ctx.done,
+			drv: base.Server.DB().Driver(), scanCancel: cancel,
 		}
 		if err := lease.Raw(func(conn any) error { connector.conn = conn.(driver.Conn); return nil }); err != nil {
 			t.Fatal(err)

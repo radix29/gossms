@@ -1640,7 +1640,9 @@ func TestFabricRetryControlsTrackConnectionLifecycle(t *testing.T) {
 		t.Fatal("Refresh blamed the warehouse or panel width during a connection attempt")
 	}
 	close(release)
-	drainUntil(t, am.app, func() bool { return !am.connecting }, "failed redial toolbar")
+	drainUntil(t, am.app, func() bool {
+		return !am.connecting && am.fabric.Loading == nil
+	}, "failed redial toolbar")
 	if !has("Retry") || has("Pause") || has("Continue") {
 		t.Fatal("failed redial did not restore Retry")
 	}

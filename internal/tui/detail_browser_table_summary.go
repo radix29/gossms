@@ -144,6 +144,10 @@ func readTableHealthRows(ctx context.Context, sc *dbconn.ServerConn, n nodeData)
 	if err := sqlRows.Err(); err != nil {
 		return nil, err
 	}
+	// Explicit Close can finish before database/sql records cancellation.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	fields := map[string]string{}
 	for i, name := range names {
 		value := unavailableValue

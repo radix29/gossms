@@ -44,7 +44,7 @@ func serverWriteContext(sc *db.ServerConn) (context.Context, context.CancelFunc)
 // A retired node (replaced by a Reload, expanded from its stale row) isn't
 // loaded; SetChildren would refuse it.
 func (a *App) loadChildren(node *explorerNode) {
-	if node.Retired() {
+	if !listingNodeLive(node) || a.listings.closed || a.wake.Closed() {
 		return
 	}
 	node.detailsStale = false
@@ -59,6 +59,7 @@ func (a *App) loadChildren(node *explorerNode) {
 	// the UI goroutine meanwhile. node itself is used only by the posted
 	// callback on the UI goroutine.
 	snap := node.snapshot()
+	snap.data = captureListingScope(sc, snap.data).query
 	keepFolders := false
 	if snap.data.Type == NodeDatabase {
 		accessible := sc.CachedDatabaseCapabilities(snap.data.DBName).Accessible
@@ -67,25 +68,7 @@ func (a *App) loadChildren(node *explorerNode) {
 		a.explorer.SetChildren(node, filterChildren(snap.data.Filter, children))
 		keepFolders = accessible && !snap.data.IsOffline
 	}
-	// safegoRepair, not safego: the node is latched at "Loading..." and only
-	// SetChildren below clears it. A panic skips the posted callback, so
-	// without repair the node spins silently until re-expanded.
-	a.safegoRepair("loading Object Explorer children", func() { a.childFetchPanicked(node, seq) }, func() {
-		children := a.fetchChildren(ctx, snap)
-		a.postAndWake(func() {
-			if !node.load.Done(seq) {
-				return // superseded by a newer fetch for this node
-			}
-			// A successful probe must not replace folders the user has
-			// already expanded. A real denial still replaces them with its leaf.
-			if !keepFolders || len(children) == 1 && children[0].data.Type == NodeError {
-				a.explorer.SetChildren(node, children)
-			}
-			if node.data.Type == NodeServer {
-				a.refreshAgentRootLabel(node)
-			}
-		})
-	})
+	a.loadListingChildren(node, snap, ctx, seq, keepFolders)
 }
 
 // errChildFetchPanicked is shown when a loader panicked; the stack is already

@@ -100,6 +100,8 @@ var readTimeoutSites = map[string]int{
 	"detail_browser_tables.go":      1,
 	"detail_browser_object_pane.go": 2,
 	"detail_browser_principal.go":   1,
+	"explorer_listings.go":          1,
+	"explorer_listings_details.go":  1,
 	"explorer_object_actions.go":    1,
 	// 3: the index read before each cascade action, the check for a
 	// population after one that may start it, and each read of a followed

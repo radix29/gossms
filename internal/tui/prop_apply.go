@@ -326,6 +326,10 @@ func (d *PropDialog) runPipeline(runCtx context.Context, noChanges func(), onSuc
 		noChanges()
 		return
 	}
+	keepsListings := len(pages) > 0
+	for _, page := range pages {
+		keepsListings = keepsListings && page < len(d.pages) && d.pages[page].keepsListings
+	}
 	if d.planned != nil {
 		// One step for every dirty page: it either reached the server or it did not, and
 		// a step that did reports itself committed, which reloads the whole sheet.
@@ -340,6 +344,8 @@ func (d *PropDialog) runPipeline(runCtx context.Context, noChanges func(), onSuc
 		work:     "applying property changes",
 		panicked: d.applyPanicked,
 	}, runCtx, fns, func(runCtx context.Context, progress applyProgress, runErr error, notes string) {
+		d.keepsListings = keepsListings
+		defer func() { d.keepsListings = false }()
 		if runErr != nil {
 			d.applyFailed(runCtx, runErr, progress, pages)
 			return
@@ -598,13 +604,15 @@ func (d *PropDialog) applyNow(hideOnSuccess bool) {
 // saved is what follows a write that reached the server: the Details pane's
 // stale view goes, and the dialog's onSaved hook runs.
 func (d *PropDialog) saved() {
-	d.staleDetails()
-	if d.headerName != nil {
-		d.SetHeader(d.headerPrefix+*d.headerName, d.headerRight)
-	}
-	if d.onSaved != nil {
-		d.onSaved()
-	}
+	d.app.detailBrowser.batchInvalidations(d.app, func() {
+		d.staleDetails()
+		if d.headerName != nil {
+			d.SetHeader(d.headerPrefix+*d.headerName, d.headerRight)
+		}
+		if d.onSaved != nil {
+			d.onSaved()
+		}
+	})
 }
 
 // staleDetails drops the Details pane's cached view of what this dialog wrote:
@@ -624,15 +632,35 @@ func (d *PropDialog) staleDetails() {
 		related = tableChildDetailDependents(node.data, false)
 		principal = principalDetailDependents(node.data)
 	}
-	d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
+	match := func(n *explorerNode) bool {
 		return d.sc != nil && resolveConn(n) == d.sc &&
 			(d.database != "" && (n.data.Type == NodeLoginUserMapping ||
 				n.data.DBName == d.database && (n.data.Type == NodeUserPermissions || n.data.Type == NodeRolePermissions)) ||
 				d.database == "" && (isLoginDetailType(n.data.Type) || isServerRoleDetailType(n.data.Type))) ||
 			node != nil && (n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
+				n == node.listingParent() ||
 				resolveConn(n) == resolveConn(node) &&
 					(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data) ||
 						principal != nil && isLoginDetailType(n.data.Type) && principal(n.data)))
+	}
+	d.app.detailBrowser.batchInvalidations(d.app, func() {
+		if related != nil && node.data.Type != NodeTable {
+			d.app.staleObjectSummary(resolveConn(node), node.data)
+		}
+		if d.keepsListings {
+			owner := func(n *explorerNode) bool {
+				return listingProviderFor(n.data.Type) != nil ||
+					n.data.Type == NodeSchemaGroup && listingProviderFor(n.data.GroupOf) != nil
+			}
+			d.app.detailBrowser.invalidateProjection(d.app, func(n *explorerNode) bool {
+				return match(n) && owner(n)
+			})
+			d.app.detailBrowser.InvalidateWhere(d.app, func(n *explorerNode) bool {
+				return match(n) && !owner(n)
+			})
+			return
+		}
+		d.app.detailBrowser.InvalidateWhere(d.app, match)
 	})
 }
 

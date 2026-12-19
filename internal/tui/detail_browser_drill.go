@@ -152,6 +152,15 @@ func (oe *ObjectExplorer) DrillInto(parent *explorerNode, match func(*explorerNo
 
 func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode)) {
 	oe.drill = nil
+	if parent.data.Type == NodeSchemaGroup && parent.Parent != nil && parent.Parent.detailsStale &&
+		listingProviderFor(parent.data.GroupOf) != nil {
+		schema, childMatch := parent.data.Schema, match
+		match = func(n *explorerNode) bool {
+			return n.data.Type != NodeSchemaGroup && n.data.Schema == schema && childMatch(n)
+		}
+		parent = parent.Parent
+		oe.app.detailBrowser.transferGroupListings(oe.app)
+	}
 	if parent.detailsStale {
 		parent.detailsStale = false
 		parent.load.Abandon()

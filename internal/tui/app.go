@@ -34,6 +34,7 @@ type App struct {
 	explorerSplit *layout.Splitter
 
 	explorer *ObjectExplorer
+	listings explorerListings
 	panels   *layout.PanelManager
 
 	// detailBrowser is the always-present Object Explorer Details panel (see
@@ -196,8 +197,7 @@ func (a *App) Run() error {
 		return fmt.Errorf("init screen: %w", err)
 	}
 	a.setScreen(s)
-	defer s.Fini()
-	defer func() { a.detailBrowser.Close() }()
+	defer a.quit()
 
 	applyColorTheme(s, a.cfg.Theme)
 	a.buildUI()
@@ -544,6 +544,7 @@ func (a *App) draw() {
 // Run, and quitting (a.wake.Closed) is what everything else keys off, so it
 // must be set either way. Same reasoning as setStatus's nil check.
 func (a *App) quit() {
+	a.closeListings(nil)
 	a.detailBrowser.Close()
 	a.wake.Close(func() {
 		if a.screen != nil {

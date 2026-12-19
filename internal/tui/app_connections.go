@@ -482,6 +482,7 @@ func (a *App) selectedServerConn() *db.ServerConn {
 // nodes it's keyed by) and the autocomplete inventories (keyed by
 // server/database name).
 func (a *App) disconnect(sc *db.ServerConn) {
+	a.closeListings(sc)
 	sc.Close()
 	if i := slices.Index(a.connections, sc); i >= 0 {
 		a.connections = slices.Delete(a.connections, i, i+1)
