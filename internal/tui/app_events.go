@@ -182,8 +182,10 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			return true, false
 		case a.focus == focusOnExplorer:
 			a.focusPanels()
-			if panel, ok := a.panels.ActivePanel().(interface{ focusTabEntry(bool) }); ok {
-				panel.focusTabEntry(reverse)
+			// The panel picks its entry stop by direction: Shift+Tab lands on
+			// its last stop, the one a Tab out of it would leave from.
+			if panel, ok := a.panels.ActivePanel().(core.FocusEntrant); ok {
+				panel.FocusEntry(reverse)
 			}
 			return true, false
 		}

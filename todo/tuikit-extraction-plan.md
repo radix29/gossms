@@ -103,14 +103,20 @@ Unchanged: `MenuItem.Shortcut` is display-only; `handleGlobalKey`
 - Host keeps Tab/Backtab, Alt/Ctrl+digits, F5's panel-first rule, keys with
   no menu item. Test: every `Shortcut` in the menus parses.
 
-### 4. Formal Tab-entry interface (remainder)
+### 4. Formal Tab-entry interface — done 2026-12-19
 
-`FocusGroup.FocusEntry` and `TabGroup.FocusEntry` exist, but App still finds it through the anonymous
-`interface{ focusTabEntry(bool) }` (`app_events.go:184`), implemented by
-AGDashboard and DetailBrowser only. Name the interface in tuikit (or have
-panels expose their `FocusGroup`), and implement it on the other FocusGroup
-panels. Also from open-threads: DetailBrowser's synthetic Up key for parent-chrome
-focus is partly delegated to DataGrid (845b3c9); finish or close the entry.
+tuikit `core.FocusEntrant` (`FocusEntry(reverse bool)`) names the contract
+`FocusGroup` (so `Panes`), `TabGroup` and `propsheet.Form` already met;
+`FocusGroup` forwards entry through it and the control tests pin it. App's
+Tab/Shift+Tab from Object Explorer asserts `core.FocusEntrant` instead of the
+anonymous `focusTabEntry`; AGDashboard and DetailBrowser renamed theirs, and
+PlanCompare, Query Store and ReplMon now implement it, so Shift+Tab from
+Explorer enters their last grid rather than wherever Tab last left them
+(`TestTabFromExplorerEntersPanelByDirection`, fails without the call). The
+DetailBrowser synthetic-Up open-thread was stale (DataGrid owns parent focus
+via `FocusParent` since `845b3c9`/`f47631a`) and is closed. Driven in the built binary on win10cli: Replication Monitor
+Tab walks the four grids to Explorer and Shift+Tab from Explorer enters the
+last grid; PlanCompare and Query Store covered by the unit test only.
 
 ### 5. Two dialogs to `propsheet.FormDialog`
 
@@ -151,7 +157,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Steps 1 and 2 done; remaining 4 (benefits from 1's composition) → 6 → 3 → 5.
+1. Steps 1, 2 and 4 done; remaining 6 → 3 → 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS

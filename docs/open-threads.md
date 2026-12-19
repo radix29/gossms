@@ -736,8 +736,5 @@ These are source findings and ownership candidates, not newly reproduced live bu
 - Multi-grid panel resize/blur paths do not retire their outer capture.
   Establish a held-input regression before changing native Splitter behavior.
   Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
-- DetailBrowser focuses native parent chrome through a synthetic Up key while
-  preserving its cursor. Extend the existing DataGrid focus mechanism instead.
-  SQL parent identity and navigation remain App responsibilities.
 
 No event refactor or new automatic test cycle ran in this audit.

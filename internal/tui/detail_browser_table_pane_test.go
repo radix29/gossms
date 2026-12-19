@@ -852,7 +852,7 @@ func selectTablePaneFolder(db *DetailBrowser, row int) {
 func tabThroughObjectSummary(t *testing.T, browser *DetailBrowser) {
 	t.Helper()
 	p := browser.objectPane
-	browser.focusTabEntry(false)
+	browser.FocusEntry(false)
 	if p.focusGroup.Selected() != objectSummary {
 		t.Fatal("Tab skipped the summary Form")
 	}
@@ -3320,7 +3320,7 @@ func TestViewDetailsTabsUseFullWidthDefinition(t *testing.T) {
 	if browser.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", 0)) {
 		t.Fatal("Shift+Tab from the first visible control did not hand off to Explorer")
 	}
-	browser.focusTabEntry(true)
+	browser.FocusEntry(true)
 	if !pane.child.grid.Focused() || browser.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0)) {
 		t.Fatal("Tab from the last visible control did not hand off to Explorer")
 	}
