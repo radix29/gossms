@@ -318,7 +318,6 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 				p.focusGroup.Select(objectChild)
 			}
 		}
-		child.hostedTabs = p.tabs
 	}
 	if config.hideEmptyUsedBy {
 		child.onRowsChanged = db.objectPane.usedByRowsChanged
@@ -362,9 +361,9 @@ func (p *objectDetailPane) layout(body core.Rect) {
 	p.layoutDetailTabs(body)
 }
 
-// focusTabEntry lands focus on the pane's first visible stop (Tab from
-// Object Explorer) or its last (Shift+Tab).
-func (db *DetailBrowser) focusTabEntry(reverse bool) {
+// FocusEntry implements core.FocusEntrant: it lands focus on the pane's first
+// visible stop (Tab from Object Explorer) or its last (Shift+Tab).
+func (db *DetailBrowser) FocusEntry(reverse bool) {
 	if db.principalPane != nil {
 		db.principalPane.group.FocusEntry(reverse)
 		return

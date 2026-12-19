@@ -172,7 +172,7 @@ func (a *App) formatStyleID(l format.Language) string {
 // active panel's language.
 func (a *App) formatDocumentMenuItem() controls.MenuItem {
 	const label, shortcut = "Format Document", "Alt+Shift+F"
-	item := controls.MenuItem{Label: label, Shortcut: shortcut,
+	item := controls.MenuItem{Label: label, Shortcut: shortcut, Global: true,
 		Action: func() { a.formatActiveDocument() }, Enabled: a.canFormatActiveDocument}
 	qp := a.activeQueryPanel()
 	if qp == nil {
@@ -187,11 +187,11 @@ func (a *App) formatDocumentMenuItem() controls.MenuItem {
 		sub := controls.MenuItem{Label: st.Name, Action: func() { a.formatActiveDocumentAs(st.ID) }}
 		if st.ID == def.ID {
 			sub.Label += " (default)"
-			sub.Shortcut = shortcut
+			sub.Shortcut, sub.Global = shortcut, true
 		}
 		item.Sub = append(item.Sub, sub)
 	}
-	item.Shortcut, item.Action = "", nil
+	item.Shortcut, item.Global, item.Action = "", false, nil
 	return item
 }
 

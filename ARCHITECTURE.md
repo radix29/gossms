@@ -523,10 +523,11 @@ gossms/
 │       ├── connect_dialog_history.go # Connect dialog — History pane: pre-fill, highlight sync, Delete/Profile, reload, row labels
 │       ├── connect_dialog_draw.go  # Connect dialog — responsive outer layout, hosted pages, History pane and shared section
 │       ├── connect_dialog_input.go # Connect dialog — modal keys/buttons and scope capture; children route their own input
-│       ├── profile_dialog.go     # Connection Profile dialog (Connect dialog's Profile... button): the name the command line addresses a saved connection by, and its operation ceiling
+│       ├── profile_dialog.go     # Connection Profile dialog (Connect dialog's Profile... button, a propsheet.FormDialog): the name the command line addresses a saved connection by, and its operation ceiling
 │       ├── device_code_dialog.go # Microsoft Entra Device Code sign-in: the code + URL, open for exactly as long as the sign-in
 │       ├── find_replace_dialog.go # Edit > Find/Replace — tuikit's dialogs.FindReplaceDialog aimed at the active query editor; F3/Shift+F3/Ctrl+F3 and the XEvent viewer redirect
-│       ├── filter_dialog.go      # Object Explorer > Filter Settings — one operator/value row per filterable property
+│       ├── filter_dialog.go      # Object Explorer > Filter Settings (a propsheet.FormDialog) — one propsheet.FieldsRow operator/value row per filterable property
+│       ├── styled_lines_row.go   # styledLinesRow: an unfocusable propsheet.Row of fixed styled text lines, the Filter Settings and Connection Profile headers
 │       ├── options_dialog.go     # Tools > Options — Form/FieldRow settings, saved to config.json
 │       ├── query_list_dialog.go  # Tools > Query List — switch between open query panels (a dialogs.ListDialog)
 │       ├── tasks_dialog.go       # Tools > Background Tasks — live task list + Cancel (a dialogs.ListDialog)
@@ -839,8 +840,8 @@ A background goroutine reports with `App.postAndWake(fn)` — never
 and `quit` are one-line forwards to its `Post`, `Drain`, `Wake` and `Close`,
 which hold the coalesced non-blocking wakeup and the gate ordering
 `screen.Fini()` against a wake in flight. The wakeup must be sent *outside* the posted
-closure, from the background goroutine: `Run()` drains callbacks only when it
-wakes for an `EventQ()` event, so a wakeup nested in the closure waiting to be
+closure, from the background goroutine: `Run()`'s `loop.EventLoop` (wired by
+`App.eventLoop`) drains callbacks only when it wakes for an `EventQ()` event, so a wakeup nested in the closure waiting to be
 drained never fires, and the result sits until an unrelated keypress. Shipped
 bug: Object Explorer nodes stuck on "Loading...", in every async path at the
 time.

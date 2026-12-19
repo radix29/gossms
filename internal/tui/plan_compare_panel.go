@@ -426,6 +426,10 @@ func (p *PlanComparePanel) CancelMouseDrag() {
 	p.regions.CancelMouseDrag()
 }
 
+// FocusEntry implements core.FocusEntrant: Tab from Object Explorer enters the
+// first grid, Shift+Tab the last.
+func (p *PlanComparePanel) FocusEntry(reverse bool) { p.regions.FocusEntry(reverse) }
+
 // SetBounds positions the title bar and the two grids either side of the
 // splitter.
 func (p *PlanComparePanel) SetBounds(x, y, w, h int) {

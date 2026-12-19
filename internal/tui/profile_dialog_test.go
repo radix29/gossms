@@ -71,7 +71,7 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 	pd.HandleKey(key(tcell.KeyBacktab))
 	pd.HandleKey(key(tcell.KeyEnter))
 	if pd.Visible() {
-		t.Fatalf("OK left the dialog open: %q", pd.status)
+		t.Fatalf("OK left the dialog open: %q", pd.Status)
 	}
 
 	got, err := d.app.cfg.ProfileByName("dev")
@@ -143,8 +143,8 @@ func TestConnectProfileRefusesBadAndDuplicateNames(t *testing.T) {
 	for _, name := range []string{"DEV", "-x", "a b"} {
 		pd.fName.SetValue(name)
 		pd.HandleKey(key(tcell.KeyEnter))
-		if !pd.Visible() || pd.status == "" {
-			t.Errorf("%q: closed %v, status %q — want it refused in place", name, !pd.Visible(), pd.status)
+		if !pd.Visible() || pd.Status == "" {
+			t.Errorf("%q: closed %v, status %q — want it refused in place", name, !pd.Visible(), pd.Status)
 		}
 	}
 	if p, _ := d.app.cfg.ProfileByName("dev"); p.Server != "a" {
@@ -200,8 +200,8 @@ func TestProfileDialogButtonRowByKeyboard(t *testing.T) {
 	typeProfileName(pd, "x")
 	pd.HandleKey(key(tcell.KeyTab))
 	pd.HandleKey(key(tcell.KeyTab))
-	if !pd.ring.OnButtons() || pd.ring.BtnFocus != 0 {
-		t.Fatalf("two Tabs: onButtons %v btn %d, want OK", pd.ring.OnButtons(), pd.ring.BtnFocus)
+	if pd.FocusedButton() != 0 {
+		t.Fatalf("two Tabs: focused button %d, want OK", pd.FocusedButton())
 	}
 	pd.HandleKey(key(tcell.KeyRight))
 	pd.HandleKey(key(tcell.KeyEnter)) // Cancel
@@ -255,7 +255,7 @@ func TestProfileDialogClickOpensTheAllowedOperationsList(t *testing.T) {
 	if !pd.ddAllow.OverlayActive() {
 		t.Fatal("a click on the drop-down did not leave its list open")
 	}
-	if pd.ring.Focused() != focusable(pd.ddAllow) {
+	if !pd.ddAllow.Focused() || pd.fName.Focused() {
 		t.Error("the click did not focus the drop-down")
 	}
 }
@@ -301,13 +301,13 @@ func TestProfileDialogDragOutOfTheNameFieldDoesNotPressOK(t *testing.T) {
 	}
 }
 
-// The wheel inside the box is left to the host (dialogs.RingMouse), and one
-// outside it is swallowed by the modal.
-func TestProfileDialogLeavesTheWheelToTheHost(t *testing.T) {
+// The wheel inside the box is the form's (it scrolls nothing here, the rows
+// fit), and one outside it is swallowed by the modal: neither leaks.
+func TestProfileDialogSwallowsTheWheel(t *testing.T) {
 	pd, _, _ := showProfileOnScreen(t)
 	b := pd.fName.Bounds()
-	if mouseAt(pd, b.X+1, b.Y, tcell.WheelDown) {
-		t.Error("a wheel tick inside the box was spoken for")
+	if !mouseAt(pd, b.X+1, b.Y, tcell.WheelDown) || !pd.fName.Focused() {
+		t.Error("a wheel tick inside the box leaked or moved focus")
 	}
 	if !mouseAt(pd, 0, 0, tcell.WheelDown) {
 		t.Error("a wheel tick outside the modal box leaked")
