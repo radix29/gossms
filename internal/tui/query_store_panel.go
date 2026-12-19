@@ -314,6 +314,10 @@ func (p *QueryStorePanel) CancelMouseDrag() {
 	p.regions.CancelMouseDrag()
 }
 
+// FocusEntry implements core.FocusEntrant: Tab from Object Explorer enters the
+// first visible grid, Shift+Tab the last.
+func (p *QueryStorePanel) FocusEntry(reverse bool) { p.regions.FocusEntry(reverse) }
+
 // Close cancels any in-flight read. Called from App.closePanelAt; the connection
 // belongs to App.
 func (p *QueryStorePanel) Close() {
