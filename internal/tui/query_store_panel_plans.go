@@ -37,8 +37,8 @@ func (p *QueryStorePanel) setPlanForced(force bool) {
 			return
 		}
 		p.setStatus(fmt.Sprintf("%s plan %d for query %d...", doing, planID, queryID))
-		// The job's repair for the same reason Load uses safegoRepair: busy is cleared in
-		// the completion, which a panic never reaches.
+		// The job needs panic repair just as Load does: busy is cleared in the
+		// completion, which a panic never reaches.
 		p.app.runWithProgress(progressJob{
 			title:   verb + " Plan",
 			message: fmt.Sprintf("%s plan %d for query %d in %q...", doing, planID, queryID, dbName),

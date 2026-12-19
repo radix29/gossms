@@ -7,6 +7,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/loop"
 )
 
 // PropertyRow re-exports the tuikit dialogs.PropertyRow type so application
@@ -66,6 +67,7 @@ func (d *PropertiesDialog) ShowGenericPropertiesSized(title string, rows []Prope
 // is superseded.
 func (d *PropertiesDialog) ShowDependencies(app *App, sc *db.ServerConn, dbName, schema, name string) {
 	if !app.isConnected(sc) {
+		d.run.Abandon()
 		d.ShowProperties("Object Dependencies", []PropertyRow{
 			{Key: "Status", Value: "Not connected"},
 		})
@@ -73,30 +75,23 @@ func (d *PropertiesDialog) ShowDependencies(app *App, sc *db.ServerConn, dbName,
 	}
 	title := fmt.Sprintf("Dependencies: %s.%s", schema, name)
 
-	ctx, seq := d.run.BeginTimeout(sc.Server.Context(), childFetchTimeout)
 	d.ShowProperties(title, []PropertyRow{{Key: "Status", Value: "Loading..."}})
-
-	// safegoRepair: the dialog was latched at a "Loading..." row above, and only the
-	// completion callback replaces it.
-	app.safegoRepair("loading dependencies", func() {
-		if !d.run.Done(seq) || !d.Visible() {
+	loop.RunLatest(app.runner(), &d.run, sc.Server.Context(), "loading dependencies", loop.LatestRunOptions{
+		Timeout: childFetchTimeout,
+		Accept:  d.Visible,
+		Repair: func() {
+			d.ShowProperties(title, []PropertyRow{
+				{Key: "Error", Value: "Loading stopped unexpectedly — see the log for details."},
+			})
+		},
+	}, func(ctx context.Context) ([]PropertyRow, error) {
+		return fetchDependencyRows(ctx, sc, dbName, schema, name)
+	}, func(rows []PropertyRow, err error) {
+		if err != nil {
+			d.ShowProperties(title, []PropertyRow{{Key: "Error", Value: err.Error()}})
 			return
 		}
-		d.ShowProperties(title, []PropertyRow{
-			{Key: "Error", Value: "Loading stopped unexpectedly — see the log for details."},
-		})
-	}, func() {
-		rows, err := fetchDependencyRows(ctx, sc, dbName, schema, name)
-		app.postAndWake(func() {
-			if !d.run.Done(seq) || !d.Visible() {
-				return
-			}
-			if err != nil {
-				d.ShowProperties(title, []PropertyRow{{Key: "Error", Value: err.Error()}})
-				return
-			}
-			d.ShowPropertiesFitted(title, rows)
-		})
+		d.ShowPropertiesFitted(title, rows)
 	})
 }
 
