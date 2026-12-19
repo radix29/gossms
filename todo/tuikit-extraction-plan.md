@@ -66,15 +66,30 @@ results TabGroup takes a fresh/held verdict, `wentToLine` keeps a press from
 refocusing), PlanView's `operatorPage` (zones are scrollbars/tiles inside one
 view, not children), PicturePanel and DetailBrowser (own routing). GridDetailView
 itself keeps its router (its field/tool row is not a focus stop); rebasing it
-on Panes is optional cleanup.
+on Panes is optional cleanup. Driven 2026-12-19 in the built binary on
+win10cli: ReplMon, Query Store and Plan Compare (splitter drags whose burst
+wanders over Object Explorer, row selection feeding child grids, wheel to the
+grid under the pointer, Tab); AGDashboard not driven (needs the AG cluster),
+covered by its unit tests only.
 
-### 2. Event loop — `loop.EventLoop` / `loop.Run`
+### 2. Event loop — done 2026-12-19
 
-Unchanged: `App.Run`/`handleEvent` (`app.go:197`) still owns motion
-coalescing (`frameNeed`, `frameUnlessQueued`, `lastButtons`), paste first,
-post draining, resize relayout, dropping gestures on a too-small screen and
-repeated right-button events (`app_events.go:332`). Host supplies
-`HandleKey`, `HandleMouse`, `Draw`, `Layout`, before/after hooks.
+tuikit `loop.EventLoop` (`loop/eventloop.go`): `Dispatch` drains the
+`Poster`, runs `Before`, offers `Filter` (the clipboard's paste/OSC 52 share)
+first, routes resize (`Screen.Sync` + `Resize`), keys (`Key` reports quit),
+mouse and other events, runs `After`, and returns a `loop.Frame`; `Run` draws,
+skipping a motion frame while more is queued. `LastButtons`/`SetLastButtons`
+replace gossms's `lastButtons`; `loop.WheelButtons` its `wheelButtons`.
+`App.Run` is now `a.eventLoop().Run()`; `handleEvent` forwards to `Dispatch`
+so tests keep counting frames. Driven in the binary: startup draw, connect
+and async results arriving with no keypress, 401-line bracketed paste as one
+edit, resize, Ctrl+Q through the save prompt.
+
+Left with the host, deliberately: dropping gestures on a too-small screen and
+the repeated right-button drop (`app_events.go`) — both sit inside the
+mouse router after the undersize check, `DropWithHeld` and release routing,
+and need `routeRelease`/`drag`; hoisting them into the loop would reorder
+those checks.
 
 ### 3. One source for keyboard shortcuts
 
@@ -136,7 +151,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Steps 1 → 4 (4 benefits from 1's composition) → 6 → 3 → 2 → 5.
+1. Steps 1 and 2 done; remaining 4 (benefits from 1's composition) → 6 → 3 → 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS

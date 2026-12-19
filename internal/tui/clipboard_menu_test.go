@@ -39,7 +39,7 @@ func connectDialogOnStack(t *testing.T) (*App, *ConnectDialog) {
 
 func rightPress(a *App, x, y int) {
 	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))
-	a.lastButtons = tcell.Button2
+	a.events.SetLastButtons(tcell.Button2)
 }
 
 // A right-click on any dialog text field is one route (App.openDialogClipboardMenu
@@ -77,7 +77,7 @@ func TestRightClickOnADialogFieldFocusesItAndOpensTheClipboardMenu(t *testing.T)
 
 	// A password field gives nothing to the clipboard, so Copy and Cut stay grey.
 	a.contextMenu.Hide()
-	a.lastButtons = tcell.ButtonNone
+	a.events.SetLastButtons(tcell.ButtonNone)
 	d.fPassword.SetValue("hunter2")
 	d.fPassword.SelectAll()
 	rightPress(a, d.fPassword.InputX()+1, d.fPassword.Bounds().Y)
@@ -119,7 +119,7 @@ func TestConnectHiddenFormDoesNotInterceptSharedEditorClipboardMenu(t *testing.T
 	}
 	a.contextMenu.Hide()
 	a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
-	a.lastButtons = tcell.ButtonNone
+	a.events.SetLastButtons(tcell.ButtonNone)
 	resize(24)
 	rightPress(a, d.fServer.InputX()+1, d.fServer.Bounds().Y)
 	if !a.contextMenu.OverlayActive() || a.activeClipboardTarget() != clipboardTarget(d.fServer) {

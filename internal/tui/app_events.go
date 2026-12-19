@@ -4,6 +4,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/loop"
 )
 
 // handleKey processes keyboard events; returns true to quit.
@@ -305,7 +306,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 			a.discardMouseGesture = false
 			a.drag.Release()
 			a.routeRelease(core.ReleaseNowhere(ev))
-		} else if ev.Buttons()&^wheelButtons != tcell.ButtonNone {
+		} else if ev.Buttons()&^loop.WheelButtons != tcell.ButtonNone {
 			a.discardMouseGesture = true
 		}
 		return
@@ -326,7 +327,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.routeRelease(ev)
 		return
 	}
-	if ev.Buttons() == tcell.Button2 && a.lastButtons&tcell.Button2 != 0 {
+	if ev.Buttons() == tcell.Button2 && a.events.LastButtons()&tcell.Button2 != 0 {
 		return
 	}
 
@@ -342,7 +343,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	// (openDialogClipboardMenu) ahead of the dialog's own routing, which mostly
 	// answers Button1 alone. Only the press: a held right button resends Button2
 	// on every motion, and the menu, once open, takes those above.
-	if ev.Buttons() == tcell.Button2 && a.lastButtons&tcell.Button2 == 0 && a.openDialogClipboardMenu(mx, my) {
+	if ev.Buttons() == tcell.Button2 && a.events.LastButtons()&tcell.Button2 == 0 && a.openDialogClipboardMenu(mx, my) {
 		return
 	}
 	if a.modals.HandleMouse(ev) {
