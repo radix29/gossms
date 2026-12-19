@@ -16,8 +16,8 @@ import (
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
-	"github.com/radix29/gotuipic"
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gotuipic"
 	"github.com/radix29/tuikit/dialogs"
 )
 
