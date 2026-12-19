@@ -440,7 +440,6 @@ func TestNewPlanPanelTitle(t *testing.T) {
 // goes to its actual focused child.
 func TestPlanPanelDelegatesToWrappedPlanView(t *testing.T) {
 	a := newTestApp()
-	a.focus = focusOnPanels
 	pp := NewPlanPanel(a, "Execution Plan — Query 1", loadTestPlan(t))
 	pp.SetBounds(0, 0, 80, 24)
 	pp.SetActive(true)

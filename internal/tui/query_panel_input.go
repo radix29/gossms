@@ -88,6 +88,23 @@ func (p *QueryPanel) setResultsFocused(v bool) {
 	p.syncFocusVisuals()
 }
 
+// enterCtrlCycle selects the stop App's Ctrl+Tab cycle enters the panel at:
+// the results in reverse when there is a result to show, otherwise the editor.
+func (p *QueryPanel) enterCtrlCycle(reverse bool) {
+	p.setResultsFocused(reverse && p.result != nil)
+}
+
+// stepCtrlCycle takes the cycle's inner step: results to editor in reverse,
+// even with no result, or editor to results forward when there is a result.
+// false, with the selection unchanged, means the cycle leaves the panel.
+func (p *QueryPanel) stepCtrlCycle(reverse bool) bool {
+	if reverse != p.resultsFocused || !reverse && p.result == nil {
+		return false
+	}
+	p.setResultsFocused(!reverse)
+	return true
+}
+
 // FocusedClipboardTarget preserves the editor/results ring and gives only the
 // visible page's overlay precedence over the SQL editor.
 func (p *QueryPanel) FocusedClipboardTarget() core.ClipboardTarget {

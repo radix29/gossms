@@ -87,7 +87,7 @@ func TestReviewEmbeddedRefreshCancelsLazyDrill(t *testing.T) {
 				a.panels.SetActiveIndex(a.panels.AddPanel(browser))
 				a.panels.SetBounds(0, 0, 100, 35)
 				a.menuBar = controls.NewMenuBar()
-				a.focus = focusOnPanels
+				a.focusPanels()
 				a.explorer.tree.Select(owner)
 				drainUntil(t, a, func() bool {
 					return browser.run.Idle() && browser.objectPane.child.run.Idle()
@@ -400,7 +400,7 @@ func TestDetailsQueryStoreReportsNavigateToTheirExistingTreeLeaves(t *testing.T)
 						t.Fatalf("%s on %q left the reduced Details view active", gesture, title)
 					}
 					if a.panels.Count() != 2 || p.report().Title != title ||
-						p.conn != sc || p.dbName != "appdb" || a.focus != focusOnPanels {
+						p.conn != sc || p.dbName != "appdb" || !a.panels.Focused() {
 						t.Fatal("report activation lost its view, connection, database, focus or existing panel")
 					}
 					drainUntil(t, a, func() bool { return !p.busy }, "the activated Query Store report")
@@ -1286,7 +1286,7 @@ func TestDetailsInertParentClickPreservesExplorerFocus(t *testing.T) {
 	a.testClickAt(b.X+1, b.Y+1)
 	pane.Draw(a.screen)
 	_, after, _ := a.screen.Get(b.X+1, b.Y-1)
-	if a.focus != focusOnExplorer || pane.grid.Focused() || before != after ||
+	if a.panels.Focused() || pane.grid.Focused() || before != after ||
 		a.explorer.Selected() != st.root || pane.currentNode != st.root ||
 		a.statusText != status || pane.run.node != run {
 		t.Fatal("inert root click changed focus, title, selection, status or fetch")

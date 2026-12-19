@@ -58,7 +58,7 @@ func TestAGDashboardClipboardFollowsFocusedGrid(t *testing.T) {
 		}
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
 	}
-	if a.focus != focusOnExplorer || a.activeClipboardTarget() != nil {
+	if a.panels.Focused() || a.activeClipboardTarget() != nil {
 		t.Fatal("dashboard clipboard remained active after Tab returned to Explorer")
 	}
 }
@@ -72,15 +72,15 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 	a.focusExplorer()
 	for range 3 {
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-		if a.focus != focusOnPanels || d.regions.Selected() {
+		if !a.panels.Focused() || d.regions.Selected() {
 			t.Fatal("Tab did not enter the top Always On grid")
 		}
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-		if a.focus != focusOnPanels || !d.regions.Selected() {
+		if !a.panels.Focused() || !d.regions.Selected() {
 			t.Fatal("Tab did not reach the bottom Always On grid")
 		}
 		a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-		if a.focus != focusOnExplorer || d.regions.Selected() {
+		if a.panels.Focused() || d.regions.Selected() {
 			t.Fatal("Always On trapped Tab instead of returning to Explorer")
 		}
 	}
@@ -96,15 +96,15 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 			a.focusExplorer()
 			for range 3 {
 				a.handleKey(tc.key)
-				if a.focus != focusOnPanels || !d.regions.Selected() {
+				if !a.panels.Focused() || !d.regions.Selected() {
 					t.Fatal("Shift+Tab did not enter the bottom Always On grid from Explorer")
 				}
 				a.handleKey(tc.key)
-				if a.focus != focusOnPanels || d.regions.Selected() {
+				if !a.panels.Focused() || d.regions.Selected() {
 					t.Fatal("Shift+Tab did not return to the top Always On grid")
 				}
 				a.handleKey(tc.key)
-				if a.focus != focusOnExplorer {
+				if a.panels.Focused() {
 					t.Fatal("Shift+Tab did not return from Always On to Explorer")
 				}
 			}
@@ -115,7 +115,7 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 				d.regions.Select(true)
 				a.focusExplorer()
 				a.handleKey(tc.key)
-				if a.focus != focusOnPanels || d.regions.Selected() {
+				if !a.panels.Focused() || d.regions.Selected() {
 					t.Fatal("Shift+Tab did not skip the bottom Always On grid without visible data rows")
 				}
 				a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
@@ -127,7 +127,7 @@ func TestAGDashboardTabReturnsToExplorerAfterBothGrids(t *testing.T) {
 					t.Fatal("Down did not navigate the top grid after compact reverse entry")
 				}
 				a.handleKey(tc.key)
-				if a.focus != focusOnExplorer {
+				if a.panels.Focused() {
 					t.Fatal("Shift+Tab did not return from Always On to Explorer")
 				}
 			}
@@ -160,11 +160,11 @@ func TestAGDashboardTabWrapsWhenExplorerHidden(t *testing.T) {
 					a.focusPanels()
 					for range 3 {
 						a.handleKey(tc.key)
-						if a.focus != focusOnPanels || d.regions.Selected() != bounds.wantBottom {
+						if !a.panels.Focused() || d.regions.Selected() != bounds.wantBottom {
 							t.Fatal("Tab did not select the next visible Always On grid")
 						}
 						a.handleKey(tc.key)
-						if a.focus != focusOnPanels || d.regions.Selected() {
+						if !a.panels.Focused() || d.regions.Selected() {
 							t.Fatal("Tab did not wrap from the bottom to the top Always On grid")
 						}
 					}
@@ -888,6 +888,53 @@ func TestAGDashboardDragFollowsTheGridThatClaimedThePress(t *testing.T) {
 }
 
 func TestAGDashboardRefreshWaitsForMouseRelease(t *testing.T) {
+	t.Run("held-resize", testAGDashboardRefreshWaitsForHeldResize)
+	t.Run("claimed-menu-press", testAGDashboardRefreshWaitsForClaimedMenuPress)
+}
+
+// A claimed menu press that closes the popup keeps the reading deferred
+// until the physical release, which installs it once no overlay remains.
+func testAGDashboardRefreshWaitsForClaimedMenuPress(t *testing.T) {
+	d := hostedTestAGDashboard(t)
+	d.topGrid.SetCellCursor(true)
+	actions := 0
+	d.topGrid.OnMenuItems = func() []controls.MenuItem {
+		return []controls.MenuItem{{Label: "Count Action", Action: func() { actions++ }}}
+	}
+	d.apply(agTestSnapshot(), nil)
+	r := d.topGrid.Bounds()
+	d.HandleMouse(tcell.NewEventMouse(r.X+3, r.Y+2, tcell.Button2, 0))
+	d.HandleMouse(tcell.NewEventMouse(r.X+3, r.Y+2, tcell.ButtonNone, 0))
+	screen := tuikittest.NewScreen(120, 40)
+	d.Draw(screen)
+	x, y, ok := screen.Find("Count Action")
+	if !d.topGrid.OverlayActive() || !ok {
+		t.Fatal("setup: the right-click did not open and paint the cell menu")
+	}
+	fewer := agTestSnapshot()
+	fewer.replicas = fewer.replicas[:2]
+	d.apply(fewer, nil)
+	if len(d.topRows) != 4 || d.deferred == nil {
+		t.Fatal("setup: the reading was not deferred under the open menu")
+	}
+	if !d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0)) {
+		t.Fatal("the press on the menu action was not handled")
+	}
+	if actions != 1 || d.topGrid.OverlayActive() {
+		t.Fatalf("after the press: actions=%d menu open=%t; want one action and a closed menu",
+			actions, d.topGrid.OverlayActive())
+	}
+	if len(d.topRows) != 4 || d.deferred == nil {
+		t.Fatal("the reading was installed before the physical release")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+	if len(d.topRows) != 2 || d.deferred != nil {
+		t.Fatalf("after release: %d rows, deferred=%t; want the deferred reading's 2",
+			len(d.topRows), d.deferred != nil)
+	}
+}
+
+func testAGDashboardRefreshWaitsForHeldResize(t *testing.T) {
 	d := hostedTestAGDashboard(t)
 	d.apply(agTestSnapshot(), nil)
 	top := d.topGrid.Bounds()

@@ -32,7 +32,7 @@ func (p *QueryPanel) executeGenerated(text string) {
 	if p.resultsMode == ResultsModeFile {
 		a := p.app
 		a.modals.Sync()
-		if a.focus != focusOnPanels || a.panels.ActivePanel() != p || a.overlaySnapshot() != (overlayStack{}) {
+		if !a.panels.Focused() || a.panels.ActivePanel() != p || a.overlaySnapshot() != (overlayStack{}) {
 			return // A deferred file prompt must not take over a newer UI context.
 		}
 	}

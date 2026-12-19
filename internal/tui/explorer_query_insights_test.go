@@ -256,7 +256,7 @@ func TestQueryInsightsPreviewActivationKeepsOwningTarget(t *testing.T) {
 				doubleClickRow(pane, 0)
 			}
 			qp, ok := a.panels.ActivePanel().(*QueryPanel)
-			if !ok || a.panels.Count() != before+1 || a.focus != focusOnPanels {
+			if !ok || a.panels.Count() != before+1 || !a.panels.Focused() {
 				t.Fatal("preview did not create and focus one query panel")
 			}
 			if qp.editor.Text() != queryInsightsPreviewSQL(data) || qp.connectingTo != "warehouse" ||
@@ -450,8 +450,8 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 				defer other.Close()
 				a.panels.SetActiveIndex(a.panels.AddPanel(other))
 			case "focus-explorer":
-				a.cycleFocus()
-				if a.focus != focusOnExplorer {
+				a.cycleFocus(false)
+				if a.panels.Focused() {
 					t.Fatal("test did not move keyboard focus to Object Explorer")
 				}
 			case "move-selection":
@@ -492,14 +492,14 @@ func TestQueryInsightsLazyActivationHonorsNewerUserIntent(t *testing.T) {
 					t.Fatal("test did not open Show Value")
 				}
 			}
-			before, active, focus := a.panels.Count(), a.panels.ActivePanel(), a.focus
+			before, active, focus := a.panels.Count(), a.panels.ActivePanel(), a.panels.Focused()
 			a.explorer.SetChildren(folder, drillChildren(objects))
 			if outcome != "activate" && outcome != "reactivate-details" {
 				if qp, ok := a.panels.ActivePanel().(*QueryPanel); ok && qp != active {
 					drainUntil(t, a, func() bool { return qp.connectingTo == "" }, "unexpected preview dial")
 					qp.Close()
 				}
-				if a.panels.Count() != before || a.panels.ActivePanel() != active || a.focus != focus {
+				if a.panels.Count() != before || a.panels.ActivePanel() != active || a.panels.Focused() != focus {
 					t.Fatal("late child listing executed a superseded preview or stole focus")
 				}
 				return

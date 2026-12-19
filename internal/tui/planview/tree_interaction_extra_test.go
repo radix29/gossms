@@ -562,7 +562,7 @@ func TestTreeHiddenSummaryCannotKeepOrAcquireFocus(t *testing.T) {
 		focusSummary(t, v)
 		v.SetBounds(0, 0, 120, height)
 		v.setActiveTab(TabTree)
-		if v.summarySt.grid.Focused() || v.focus != focusSurface {
+		if v.summarySt.grid.Focused() || focusOf(v) != "surface" {
 			t.Fatalf("height %d: inactive Summary kept focus", height)
 		}
 		v.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModShift))
@@ -821,12 +821,12 @@ func TestTreeZeroWidthSelectionRemainsVisibleWhenReopened(t *testing.T) {
 	v.SetPlan(v.Plan())
 	v.setActiveTab(TabTree)
 	v.SetBounds(0, 0, 40, 10)
-	v.setFocus(focusDetails)
+	focusSide(v, sideDetails)
 	if v.operators.surfaceRect.W != 0 {
 		t.Fatal("fixture did not close the Tree pane")
 	}
 	v.selectNode(5)
-	v.setFocus(focusSurface)
+	focusSide(v, sideSurface)
 	vp := v.treeView()
 	_, h := vp.Visible()
 	idx := v.selectedRowIndex()

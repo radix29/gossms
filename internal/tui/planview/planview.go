@@ -25,14 +25,6 @@ const (
 
 var tabLabels = [...]string{"Plan", "Tree", "XML", "Summary"}
 
-type planFocus int
-
-const (
-	focusSurface planFocus = iota
-	focusFind
-	focusDetails
-)
-
 // PlanView renders a parsed execution plan as a tabbed control: a
 // graphical plan, an expandable tree, raw XML and an operator Summary. See doc.go.
 type PlanView struct {
@@ -53,7 +45,7 @@ type PlanView struct {
 	operators       *operatorPage
 	frameBottom     bool
 	generation      uint64
-	focus           planFocus
+	findSelected    bool // Find versus Tabs; operatorPage owns Surface versus Details
 	menu            controls.ContextMenu
 	commandRow      controls.ToolRow
 	findToolRow     controls.ToolRow
@@ -205,7 +197,7 @@ func (v *PlanView) installPlan(p *showplan.Plan) {
 		text = showplan.Indent(p.XML)
 	}
 	v.xml.SetText(text)
-	v.focus = focusSurface
+	v.resetFocus()
 	v.selectFirstNode()
 	v.layout()
 	v.syncFocus()
@@ -396,8 +388,8 @@ func (v *PlanView) layout() {
 	if v.tabs.ActiveContent() == v.operators {
 		v.operators.layout()
 	}
-	if v.focus == focusFind && (v.findRect.H == 0 || v.findRect.W < 10) {
-		v.focus = focusSurface
+	if v.findSelected && !v.findEligible() {
+		v.findSelected = false
 	}
 	// Reveal a new plan/statement after its first usable layout, not when a
 	// hosted page is hidden and shown again after the user deliberately panned.
@@ -425,8 +417,15 @@ func (v *PlanView) Focus(active bool) { v.SetActive(active) }
 func (v *PlanView) Focused() bool     { return v.active }
 
 func (v *PlanView) syncFocus() {
-	v.tabs.Focus(v.active && v.focus != focusFind)
-	v.find.Focus(v.active && v.focus == focusFind && v.findRect.H > 0)
+	v.tabs.Focus(v.active && !v.findSelected)
+	v.find.Focus(v.active && v.findSelected && v.findRect.H > 0)
+}
+
+// resetFocus clears Find selection and returns the operator page to Surface:
+// plan install and clear, tab change and statement stepping.
+func (v *PlanView) resetFocus() {
+	v.findSelected = false
+	v.operators.side = sideSurface
 }
 
 // setActiveTab switches tabs, if t differs from the current one.
@@ -440,7 +439,7 @@ func (v *PlanView) setActiveTab(t Tab) {
 
 func (v *PlanView) onTabSelected(i int) {
 	v.retireInput()
-	v.focus = focusSurface
+	v.resetFocus()
 	if Tab(i) == TabSummary {
 		v.refreshSummary(true)
 	}
@@ -457,7 +456,7 @@ func (v *PlanView) stepStatement(delta int) {
 		return
 	}
 	v.retireInput()
-	v.focus = focusSurface
+	v.resetFocus()
 	n := len(v.plan.Statements)
 	v.stmtIdx = ((v.stmtIdx+delta)%n + n) % n
 	v.selectFirstNode()

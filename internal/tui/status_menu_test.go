@@ -365,7 +365,7 @@ func TestStatusTinyTerminalClicksDoNotReachHiddenPanels(t *testing.T) {
 				t.Fatal("hidden main-menu input activated Connect")
 			}
 			a.testClickAt(2, size.h-1)
-			if a.focus != focusOnExplorer || a.panels.ActivePanel() != qp {
+			if a.panels.Focused() || a.panels.ActivePanel() != qp {
 				t.Fatal("clicking the too-small terminal transferred focus to a hidden panel")
 			}
 			if a.statusHistoryDialog.Visible() || a.contextMenu.OverlayActive() {
@@ -800,7 +800,7 @@ func TestStatusFooterHasTenSlotsWithQuitTenthOnAltZero(t *testing.T) {
 		t.Fatalf("blank slot 9 shows %q", got)
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "9", tcell.ModAlt))
-	if a.confirmDialog().Visible() || a.contextMenu.OverlayActive() || a.focus != focusOnExplorer {
+	if a.confirmDialog().Visible() || a.contextMenu.OverlayActive() || a.panels.Focused() {
 		t.Fatal("blank slot 9 acted")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "0", tcell.ModAlt))

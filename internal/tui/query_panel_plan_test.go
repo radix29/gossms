@@ -268,7 +268,6 @@ func TestSetEstimatedPlanReusesPlanView(t *testing.T) {
 
 func TestHostedPlanHoverSurvivesEditorFocusedDraw(t *testing.T) {
 	a := newTestApp()
-	a.focus = focusOnPanels
 	qp := NewQueryPanel(a, "Query")
 	t.Cleanup(qp.Close)
 	qp.setEstimatedPlan(testPlanResult(), false)
@@ -332,7 +331,6 @@ func TestHostedPlanPreservesPanAcrossResultsTabs(t *testing.T) {
 	for _, tab := range []string{"Plan", "Tree"} {
 		t.Run(tab, func(t *testing.T) {
 			a := newTestApp()
-			a.focus = focusOnPanels
 			qp := NewQueryPanel(a, "Query")
 			t.Cleanup(qp.Close)
 			qp.setEstimatedPlan(testPlanResult(), false)
@@ -687,7 +685,6 @@ func TestHiddenPlanDoesNotTrackDetailHover(t *testing.T) {
 	for _, mode := range []string{"estimated/messages", "actual/messages", "actual/results"} {
 		t.Run(mode, func(t *testing.T) {
 			a := newTestApp()
-			a.focus = focusOnPanels
 			qp := NewQueryPanel(a, "Query 1")
 			planTab := 0
 			if strings.HasPrefix(mode, "actual/") {

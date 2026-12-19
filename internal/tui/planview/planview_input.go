@@ -20,16 +20,16 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 		v.closeFind()
 		return true
 	}
-	if v.focus == focusFind && v.findRect.H > 0 {
+	if v.findSelected && v.findRect.H > 0 {
 		if core.TabDirection(ev) != 0 {
-			v.setFocus(focusSurface)
+			v.leaveFind()
 			return true
 		}
 		switch ev.Key() {
 		case tcell.KeyEnter:
 			if ev.Modifiers() == tcell.ModNone {
 				v.jumpToMatch(1)
-				v.setFocus(focusSurface)
+				v.leaveFind()
 				return true
 			}
 		}
@@ -44,13 +44,24 @@ func (v *PlanView) HandleKey(ev *tcell.EventKey) bool {
 	return v.tabs.HandleKey(ev)
 }
 
-func (v *PlanView) setFocus(f planFocus) {
-	v.focus = f
-	if f == focusDetails {
-		v.propertiesShown = true
-	}
+// findEligible reports whether Find can take focus or clipboard ownership:
+// an allocated Find row (Plan or Tree) at least 10 columns wide.
+func (v *PlanView) findEligible() bool { return v.findRect.H > 0 && v.findRect.W >= 10 }
+
+// selectFind gives eligible Find the keyboard; the operator page returns to
+// Surface and tab content is prepared for the return from Find.
+func (v *PlanView) selectFind() {
+	v.operators.setSide(sideSurface)
 	v.tabs.FocusContent(true)
-	v.operators.layout()
+	v.findSelected = true
+	v.syncFocus()
+}
+
+// leaveFind returns the keyboard from Find to the Surface.
+func (v *PlanView) leaveFind() {
+	v.findSelected = false
+	v.tabs.FocusContent(true)
+	v.operators.setSide(sideSurface)
 	v.syncFocus()
 }
 
@@ -125,9 +136,9 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			v.chromeDrag.Arm(ev, chromeAction)
 			v.findTools().Press(v.findToolsRect, x, y, &v.menu, v.findToolsRect)
 			return true
-		case v.findRect.Contains(x, y) && v.findRect.W >= 10:
+		case v.findRect.Contains(x, y) && v.findEligible():
 			v.chromeDrag.Arm(ev, chromeFind)
-			v.setFocus(focusFind)
+			v.selectFind()
 			v.find.HandleMouse(ev)
 			return true
 		case v.bannerRect.Contains(x, y):
@@ -145,10 +156,10 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		}
 	}
-	if (ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2) && v.focus == focusFind {
+	if (ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2) && v.findSelected {
 		r := v.tabs.Rects()
 		if r.Tabs.Contains(x, y) || r.Tools.Contains(x, y) || r.Content.Contains(x, y) {
-			v.focus = focusSurface
+			v.findSelected = false
 			v.syncFocus()
 		}
 	}

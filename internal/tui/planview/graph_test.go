@@ -345,12 +345,12 @@ func TestGraph_EnterShowsAndFocusesProperties(t *testing.T) {
 	if !v.HandleKey(namedKey(tcell.KeyEnter)) {
 		t.Fatal("HandleKey(Enter) returned false")
 	}
-	if !v.propertiesShown || v.focus != focusDetails || v.operators.detailsContentRect.H == 0 {
+	if !v.propertiesShown || focusOf(v) != "details" || v.operators.detailsContentRect.H == 0 {
 		t.Error("Enter must show and focus Properties")
 	}
-	v.setFocus(focusSurface)
+	focusSide(v, sideSurface)
 	v.HandleKey(namedKey(tcell.KeyEnter))
-	if !v.propertiesShown || v.focus != focusDetails {
+	if !v.propertiesShown || focusOf(v) != "details" {
 		t.Error("Enter must not toggle Properties closed")
 	}
 }
@@ -446,13 +446,13 @@ func TestGraphSelectionWhileCollapsedIsVisibleWhenReopened(t *testing.T) {
 	v.SetPlan(v.Plan())
 	v.SetBounds(0, 0, 40, 20)
 	s := tuikittest.NewScreen(80, 20)
-	v.setFocus(focusDetails)
+	focusSide(v, sideDetails)
 	v.Draw(s)
 	if v.operators.graphRect.W != 0 {
 		t.Fatal("fixture did not collapse the graph canvas")
 	}
 	v.selectNode(2)
-	v.setFocus(focusSurface)
+	focusSide(v, sideSurface)
 	v.Draw(s)
 	tile := v.graphSt.layout.rects[2]
 	vp := v.graphView()
