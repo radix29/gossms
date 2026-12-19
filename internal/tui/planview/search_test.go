@@ -44,7 +44,7 @@ func TestFindCommandShowsAndTogglesExpandedState(t *testing.T) {
 					t.Fatalf("Find command %q is unreachable", label)
 				}
 				command(false, true)
-				if !v.searchSt.active || v.findRect.H != 1 || v.focus != focusFind {
+				if !v.searchSt.active || v.findRect.H != 1 || focusOf(v) != "find" {
 					t.Fatal("Find [+] did not open and focus the search field")
 				}
 				v.Paste("doctors")
@@ -138,19 +138,19 @@ func TestFindTabPreservesOuterChords(t *testing.T) {
 			v := newTreeTabView(t)
 			v.openFind()
 			v.Draw(tuikittest.NewScreen(v.rect.W, v.rect.H))
-			if v.focus != focusFind || v.findRect.H <= 0 {
+			if focusOf(v) != "find" || v.findRect.H <= 0 {
 				t.Fatal("setup: visible Find must own focus")
 			}
 			ev := tcell.NewEventKeyEx(tc.key, "", tc.mod, true, 0, 1)
 			if got := v.HandleKey(ev); got != tc.exit {
 				t.Errorf("HandleKey consumed=%v, want %v", got, tc.exit)
 			}
-			want := focusFind
+			want := "find"
 			if tc.exit {
-				want = focusSurface
+				want = "surface"
 			}
-			if v.focus != want {
-				t.Fatalf("focus=%v, want %v", v.focus, want)
+			if focusOf(v) != want {
+				t.Fatalf("focus=%v, want %v", focusOf(v), want)
 			}
 		})
 	}
@@ -176,7 +176,7 @@ func TestSearch_FindsAndJumpsToMatch(t *testing.T) {
 	if !v.HandleKey(namedKey(tcell.KeyEnter)) {
 		t.Fatal("HandleKey(Enter) returned false")
 	}
-	if v.focus != focusSurface || !v.searchSt.active {
+	if focusOf(v) != "surface" || !v.searchSt.active {
 		t.Error("confirming Find must retain the field and return to the surface")
 	}
 	if len(v.searchSt.matches) == 0 {

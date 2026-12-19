@@ -189,7 +189,7 @@ func TestMenuAndToolbarLinksActivateTheirOriginalTargets(t *testing.T) {
 				a.focusExplorer()
 				before := a.panels.Count()
 				clickActionLink(t, a, s, path, "Tools", "Activity Monitor")
-				if a.panels.ActivePanel() != target || a.panels.Count() != before || a.focus != focusOnPanels {
+				if a.panels.ActivePanel() != target || a.panels.Count() != before || !a.panels.Focused() {
 					t.Fatal("Monitor did not raise the selected server's existing monitor without duplicating it")
 				}
 			})
@@ -201,7 +201,7 @@ func TestMenuAndToolbarLinksActivateTheirOriginalTargets(t *testing.T) {
 					a.focusExplorer()
 					before := a.panels.Count()
 					clickActionLink(t, a, s, path, "View", "Object Explorer Details")
-					if a.panels.ActivePanel() != target || a.panels.Count() != before || a.focus != focusOnPanels {
+					if a.panels.ActivePanel() != target || a.panels.Count() != before || !a.panels.Focused() {
 						t.Fatal("OE Details did not raise the existing Details panel")
 					}
 				})

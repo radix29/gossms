@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -58,7 +59,7 @@ func TestDetailLines_NilNode(t *testing.T) {
 
 func focusDetailRow(t *testing.T, v *PlanView, label string) *propsheet.StaticRow {
 	t.Helper()
-	v.setFocus(focusDetails)
+	focusSide(v, sideDetails)
 	for ok := v.operators.details.FocusFirst(); ok; ok = v.operators.details.FocusNext() {
 		if row, ok := v.operators.details.FocusedRow().(*propsheet.StaticRow); ok && row.Label() == label {
 			return row
@@ -145,6 +146,32 @@ func TestPropertyCopyUsesTheSharedPlanContextMenu(t *testing.T) {
 	if copied != want {
 		t.Fatalf("property copy = %q, want %q", copied, want)
 	}
+
+	// A Surface context click keeps the operator and the property row.
+	if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.menu.OverlayActive() {
+		t.Fatal("Escape did not close the first menu")
+	}
+	row, selected := v.operators.details.FocusedRow(), v.selectedID
+	if !v.operators.details.Focused() || v.operators.split.Collapsed() != layout.CollapseNone {
+		t.Fatal("fixture needs focused Details in a wide split")
+	}
+	x, y := v.operators.surfaceRect.X+2, v.operators.surfaceRect.Y+1
+	if v.treeSt.rows[1].node.ID == selected {
+		t.Fatal("fixture needs a different operator under the pointer")
+	}
+	for _, buttons := range []tcell.ButtonMask{tcell.Button2, tcell.ButtonNone} {
+		v.HandleMouse(tcell.NewEventMouse(x, y, buttons, 0))
+	}
+	items = v.menu.Items()
+	if !v.menu.OverlayActive() || len(items) != 2 || !items[1].Enabled() ||
+		v.selectedID != selected || v.operators.details.FocusedRow() != row || !v.operators.details.Focused() {
+		t.Fatal("a Surface context click moved the operator, the property row or Details focus")
+	}
+	copied = ""
+	items[1].Action()
+	if copied != want {
+		t.Fatalf("property copy after Surface context click = %q, want %q", copied, want)
+	}
 	v.SetBounds(0, 0, 0, 0)
 	copied = ""
 	items[1].Action()
@@ -168,7 +195,7 @@ func TestOperatorFormKeyboardTraversal(t *testing.T) {
 	if !v.HandleKey(namedKey(tcell.KeyDown)) || v.operators.details.FocusedRow() == first || v.selectedID != id {
 		t.Fatal("native Properties row navigation changed the operator or stayed on its first row")
 	}
-	if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.focus != focusSurface || v.operators.details.Focused() {
+	if !v.HandleKey(namedKey(tcell.KeyEscape)) || focusOf(v) != "surface" || v.operators.details.Focused() {
 		t.Fatal("Escape did not return from Properties to the operator")
 	}
 	if !v.HandleKey(namedKey(tcell.KeyBacktab)) || v.tabs.ContentFocused() || v.FocusedClipboardTarget() != nil {
@@ -178,11 +205,37 @@ func TestOperatorFormKeyboardTraversal(t *testing.T) {
 		t.Fatal("Shift+Tab before the strip did not leave for the host")
 	}
 	v.openFind()
-	if !v.HandleKey(namedKey(tcell.KeyTab)) || v.focus != focusSurface || v.find.Focused() {
-		t.Fatal("Tab did not finish editing Find and return to content")
+	if !v.HandleKey(namedKey(tcell.KeyTab)) || focusOf(v) != "surface" || v.find.Focused() ||
+		!v.searchSt.active || v.findRect.H != 1 {
+		t.Fatal("Tab did not finish editing Find and return to content with Find open")
 	}
 	if v.HandleKey(namedKey(tcell.KeyTab)) {
 		t.Fatal("Tab after content did not leave for the host")
+	}
+
+	// With Find still allocated and Surface focused, Enter opens Properties.
+	if !v.HandleKey(namedKey(tcell.KeyEnter)) || focusOf(v) != "details" ||
+		!v.operators.details.Focused() || !v.searchSt.active || v.findRect.H != 1 {
+		t.Fatal("Enter did not move to Details with Find left open")
+	}
+	s := tuikittest.NewScreen(120, 40)
+	v.Draw(s)
+	fx, fy := v.find.Bounds().X+1, v.find.Bounds().Y
+	v.HandleMouse(tcell.NewEventMouse(fx, fy, tcell.Button1, 0))
+	v.HandleMouse(tcell.NewEventMouse(fx, fy, tcell.ButtonNone, 0))
+	if !v.find.Focused() || v.operators.details.Focused() || v.FocusedClipboardTarget() != v.find {
+		t.Fatal("a click on the painted Find field did not give it keyboard and clipboard ownership")
+	}
+	if !v.HandleKey(namedKey(tcell.KeyTab)) || !v.HandleKey(namedKey(tcell.KeyEnter)) ||
+		focusOf(v) != "details" || !v.operators.details.Focused() {
+		t.Fatal("Tab then Enter did not return to Details")
+	}
+	if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.searchSt.active || v.findRect.H != 0 ||
+		focusOf(v) != "details" || !v.operators.details.Focused() {
+		t.Fatal("the first Escape did not close Find and leave Details focused")
+	}
+	if !v.HandleKey(namedKey(tcell.KeyEscape)) || focusOf(v) != "surface" || v.operators.details.Focused() {
+		t.Fatal("the second Escape did not return to Surface")
 	}
 }
 
@@ -219,7 +272,7 @@ func TestKeyboardNavigationDismissesOperatorPropertyPreview(t *testing.T) {
 	v.rebuildDetails()
 	v.SetBounds(0, 0, 66, 12)
 	focusDetailRow(t, v, "Predicate")
-	v.setFocus(focusSurface)
+	focusSide(v, sideSurface)
 	s := tuikittest.NewScreen(66, 12)
 	v.Draw(s)
 	_, y, ok := s.Find("Predicate")
@@ -252,7 +305,7 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 			v.setActiveTab(tab)
 			v.SetBounds(0, 0, 66, 12)
 			focusDetailRow(t, v, "Predicate")
-			v.setFocus(focusSurface)
+			focusSide(v, sideSurface)
 			s := tuikittest.NewScreen(66, 12)
 			v.Draw(s)
 			x, y, ok := s.Find("Predicate")
@@ -410,7 +463,7 @@ func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	rightClickSummary(t, v)
 	v.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 	v.HandleKey(namedKey(tcell.KeyEscape))
-	if v.operators.details.Focused() || v.focus != focusSurface {
+	if v.operators.details.Focused() || focusOf(v) != "surface" {
 		t.Fatal("Summary right-click left the Form owning keyboard focus")
 	}
 	row := v.summarySt.grid.SelectedRow()
@@ -420,14 +473,14 @@ func TestOperatorFormAndSummaryRightClickTransferFocus(t *testing.T) {
 	}
 	want := v.summarySt.source.nodes[v.summarySt.grid.SourceRow(row+1)].ID
 	v.HandleKey(namedKey(tcell.KeyEnter))
-	if v.selectedID != want || v.activeTab() != TabPlan || v.focus != focusSurface {
+	if v.selectedID != want || v.activeTab() != TabPlan || focusOf(v) != "surface" {
 		t.Fatal("Summary Enter did not select its operator and return to Plan")
 	}
 	v.Draw(s)
 	r = v.operators.details.Bounds()
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.Button2, 0))
 	v.HandleMouse(tcell.NewEventMouse(r.X+18, r.Y, tcell.ButtonNone, 0))
-	if !v.operators.details.Focused() || v.focus != focusDetails {
+	if !v.operators.details.Focused() || focusOf(v) != "details" {
 		t.Fatal("Form right-click did not take focus back from Summary")
 	}
 }
@@ -439,7 +492,7 @@ func TestOperatorFormRetirementPreservesRowsAndScroll(t *testing.T) {
 				v := newTreeTabView(t)
 				v.setActiveTab(tab)
 				v.SetBounds(2, 1, 120, 12)
-				v.setFocus(focusDetails)
+				focusSide(v, sideDetails)
 				v.operators.details.FocusLast()
 				s := tuikittest.NewScreen(130, 20)
 				v.Draw(s)

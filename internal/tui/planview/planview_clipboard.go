@@ -17,7 +17,7 @@ func (v *PlanView) operatorText() string {
 }
 
 func (v *PlanView) findClipboard() bool {
-	return v.active && !v.OverlayActive() && v.focus == focusFind && v.findRect.H > 0 && v.findRect.W >= 10
+	return v.active && !v.OverlayActive() && v.findSelected && v.findEligible()
 }
 
 func (v *PlanView) SelectedText() string {

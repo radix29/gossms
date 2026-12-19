@@ -145,9 +145,6 @@ type App struct {
 	// completionCaches).
 	completion completionCaches
 
-	// focus is which half of the window has the keyboard.
-	focus appFocus
-
 	// lastButtons is the button state of the previous mouse event, which
 	// tells pointer motion (coalesced in Run) from a press or release.
 	lastButtons tcell.ButtonMask
@@ -177,7 +174,6 @@ type App struct {
 // NewApp constructs the application.
 func NewApp() *App {
 	a := new(App{
-		focus:      focusOnExplorer,
 		statusText: "Ready",
 		cfg:        config.Load(),
 	})

@@ -185,7 +185,7 @@ func TestSummaryDragIntoTreeSelectsNoRow(t *testing.T) {
 	if v.selectedID != sel {
 		t.Errorf("a summary drag entering the tree selected %d, want %d kept", v.selectedID, sel)
 	}
-	if v.focus != focusSurface || v.activeTab() != TabSummary {
+	if focusOf(v) != "surface" || v.activeTab() != TabSummary {
 		t.Error("a summary drag entering the tree moved focus to the tree")
 	}
 	v.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+3, tcell.ButtonNone, tcell.ModNone))
@@ -502,7 +502,7 @@ func TestSummary_SortAndJumpToTree(t *testing.T) {
 	if v.selectedID != want || v.activeTab() != TabTree {
 		t.Errorf("Show in Tree selected %d on %v, want %d Tree", v.selectedID, v.activeTab(), want)
 	}
-	if v.focus != focusSurface {
+	if focusOf(v) != "surface" {
 		t.Error("Show in Tree must focus operator surface")
 	}
 }
@@ -695,7 +695,7 @@ func TestSummaryEnterRevealsCollapsedAncestors(t *testing.T) {
 func focusSummary(t *testing.T, v *PlanView) {
 	t.Helper()
 	v.setActiveTab(TabSummary)
-	v.setFocus(focusSurface)
+	focusSide(v, sideSurface)
 	if !v.summaryVisible() {
 		t.Fatal("Summary page is not visible")
 	}

@@ -18,18 +18,18 @@ type statusAction struct {
 }
 
 type statusContext struct {
-	focus        appFocus
-	panel        layout.Panel
-	node         *explorerNode
-	propertyKey  nodeKey
-	propertyConn *db.ServerConn
-	detailSource *DetailBrowser
-	detailRow    int
+	panelsFocused bool
+	panel         layout.Panel
+	node          *explorerNode
+	propertyKey   nodeKey
+	propertyConn  *db.ServerConn
+	detailSource  *DetailBrowser
+	detailRow     int
 }
 
 func (a *App) currentStatusContext() statusContext {
-	c := statusContext{focus: a.focus}
-	if a.focus == focusOnExplorer {
+	c := statusContext{panelsFocused: a.panels.Focused()}
+	if !c.panelsFocused {
 		c.node = a.explorer.Selected()
 	} else {
 		c.panel = a.panels.ActivePanel()
@@ -144,7 +144,7 @@ func statusCommand(key, label string, action func(), enabled func() bool) status
 func (a *App) statusActions() []statusAction {
 	var actions []statusAction
 	report := false
-	if a.focus == focusOnExplorer {
+	if !a.panels.Focused() {
 		actions = a.explorerStatusActions()
 	} else {
 		switch p := a.panels.ActivePanel().(type) {

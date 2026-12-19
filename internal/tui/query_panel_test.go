@@ -235,7 +235,6 @@ func TestQueryResultsTextCompletionRetiresPlaceholderPress(t *testing.T) {
 		qp.SetBounds(0, 0, 80, 24)
 		qp.SetResultsMode(ResultsModeText)
 		qp.setResult(largeTextResult(1), false)
-		a.focus = focusOnPanels
 		qp.SetActive(true)
 		qp.setResultsFocused(true)
 		rect := qp.resultsText.Bounds()

@@ -29,15 +29,15 @@ func (v *PlanView) openFind() {
 	}
 	v.searchSt.active = true
 	v.layout()
-	v.setFocus(focusFind)
+	if v.findEligible() {
+		v.selectFind()
+	}
 }
 
 func (v *PlanView) clearSearch() {
 	v.searchSt = searchState{idx: -1}
 	v.find.SetValue("")
-	if v.focus == focusFind {
-		v.focus = focusSurface
-	}
+	v.findSelected = false
 }
 
 func (v *PlanView) closeFind() {

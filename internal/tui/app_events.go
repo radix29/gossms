@@ -81,12 +81,12 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 
 	// Explorer splitter resize (Ctrl+Left/Right), only with explorer focus so
 	// the editor keeps word jump.
-	if a.focus == focusOnExplorer && a.explorerSplit.HandleKey(ev) {
+	if !a.panels.Focused() && a.explorerSplit.HandleKey(ev) {
 		a.layoutAll()
 		return false
 	}
 
-	if a.focus == focusOnExplorer {
+	if !a.panels.Focused() {
 		a.explorer.HandleKey(ev)
 	} else {
 		a.panels.HandleKey(ev)
@@ -153,7 +153,7 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		switch {
 		case a.panels.OverlayActive():
 			a.panels.HandleKey(ev)
-		case a.focus == focusOnExplorer:
+		case !a.panels.Focused():
 			a.refreshSelected()
 		case !a.panels.HandleKey(ev):
 			a.executeActiveQuery()
@@ -173,13 +173,10 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		// Ctrl+Tab cycles focus forward through Object Explorer, the query editor and
 		// its results; Ctrl+Shift+Tab reverses.
 		switch {
-		case ev.Modifiers()&tcell.ModCtrl != 0 && reverse:
-			a.cycleFocusReverse()
-			return true, false
 		case ev.Modifiers()&tcell.ModCtrl != 0:
-			a.cycleFocus()
+			a.cycleFocus(reverse)
 			return true, false
-		case a.focus == focusOnExplorer:
+		case !a.panels.Focused():
 			a.focusPanels()
 			if panel, ok := a.panels.ActivePanel().(interface{ focusTabEntry(bool) }); ok {
 				panel.focusTabEntry(reverse)
@@ -256,7 +253,7 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		}
 		// Ctrl+0..9 jumps to panel N from the left (Object Explorer Details is
 		// 0), only while a panel has focus.
-		if a.focus == focusOnPanels && ev.Modifiers()&tcell.ModCtrl != 0 {
+		if a.panels.Focused() && ev.Modifiers()&tcell.ModCtrl != 0 {
 			if r := core.EvRune(ev); r >= '0' && r <= '9' {
 				a.jumpToPanel(int(r - '0'))
 				return true, false
@@ -418,7 +415,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	left := a.explorerSplit.FirstRect()
 	if mx < left.Right() {
 		a.gestureOwner.Arm(ev, ownerExplorer)
-		if a.focus != focusOnExplorer {
+		if a.panels.Focused() {
 			a.focusExplorer()
 		}
 		// Collapsing can scroll a different row under this coordinate.
@@ -443,7 +440,7 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	if db := a.detailBrowser; db != nil && a.panels.ActivePanel() == db && ev.Buttons() == tcell.Button1 {
 		inertParent = db.inertParentAt(mx, my)
 	}
-	if a.focus != focusOnPanels && !inertParent {
+	if !a.panels.Focused() && !inertParent {
 		a.focusPanels()
 	}
 	a.panels.HandleMouse(ev)

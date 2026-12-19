@@ -64,7 +64,7 @@ func (a *App) activeClipboardTarget() clipboardTarget {
 	if target, owned := a.modals.ClipboardTarget(); owned {
 		return target
 	}
-	if a.focus != focusOnPanels && !a.panels.OverlayActive() {
+	if !a.panels.Focused() && !a.panels.OverlayActive() {
 		return nil
 	}
 	return a.panels.FocusedClipboardTarget()

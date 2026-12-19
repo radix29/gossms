@@ -386,9 +386,8 @@ func TestAPanelThatIsAClipboardHostIsAsked(t *testing.T) {
 	a := newClipboardTestApp()
 	pp := NewPlanPanel(a, "Plan", loadTestPlan(t))
 	a.panels.AddPanel(pp)
-	a.focus = focusOnPanels
 	pp.SetBounds(0, 0, 100, 30)
-	pp.SetActive(true)
+	a.focusPanels()
 	pp.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 	want := pp.planView.FocusedClipboardTarget()
 	if got := a.activeClipboardTarget(); got == nil || got != want || !got.CanCopy() {
@@ -408,9 +407,8 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
 	p := NewPlanComparePanel(a, "Compare", plan, plan)
 	a.panels.AddPanel(p)
-	a.focus = focusOnPanels
 	p.SetBounds(0, 0, 100, 30)
-	p.SetActive(true)
+	a.focusPanels()
 
 	p.regions.Select(true)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(p.ops) {

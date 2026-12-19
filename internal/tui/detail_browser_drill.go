@@ -29,7 +29,7 @@ type drillHint struct {
 	sourceRow          int
 	sourceRevision     uint64
 	panel              layout.Panel
-	focus              appFocus
+	panelsFocused      bool
 	suppressActivation bool
 }
 
@@ -163,7 +163,7 @@ func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNo
 	}
 	oe.drill = &drillHint{
 		parent: parent, match: match, next: next,
-		panel: oe.app.panels.ActivePanel(), focus: oe.app.focus,
+		panel: oe.app.panels.ActivePanel(), panelsFocused: oe.app.panels.Focused(),
 		suppressActivation: oe.suppressDetailActivation,
 	}
 	if !parent.Expanded {
@@ -181,7 +181,7 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 	}
 	oe.drill = nil
 	oe.app.modals.Sync()
-	if oe.app.focus != h.focus || oe.app.overlaySnapshot() != (overlayStack{}) {
+	if oe.app.panels.Focused() != h.panelsFocused || oe.app.overlaySnapshot() != (overlayStack{}) {
 		return
 	}
 	if h.source != nil && (h.source.grid.SelectedRow() != h.sourceRow || h.source.rowRevision != h.sourceRevision) {

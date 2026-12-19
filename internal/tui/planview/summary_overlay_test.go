@@ -112,9 +112,9 @@ func TestSummaryRightClickSelectsCellAndOpensMenu(t *testing.T) {
 	v := newSummaryTabView(t)
 	rightClickSummary(t, v)
 
-	if v.focus != focusSurface || !v.summarySt.grid.Focused() {
+	if focusOf(v) != "surface" || !v.summarySt.grid.Focused() {
 		t.Errorf("Summary right-click lacks native focus: focus=%v grid.Focused()=%v active=%v",
-			v.focus, v.summarySt.grid.Focused(), v.active)
+			focusOf(v), v.summarySt.grid.Focused(), v.active)
 	}
 }
 

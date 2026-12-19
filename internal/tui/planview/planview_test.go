@@ -586,21 +586,21 @@ func TestFocusTraversalRevealsCollapsedProperties(t *testing.T) {
 			v.setActiveTab(tab)
 			for _, width := range []int{40, 60, 40} {
 				v.SetBounds(0, 0, width, 20)
-				v.setFocus(focusSurface)
+				focusSide(v, sideSurface)
 				visible := width == 60
 				r := v.operators.details.Bounds()
 				if got := r.W > 0 && r.H > 0; got != visible {
 					t.Fatalf("width %d: unexpected Properties bounds %+v", width, r)
 				}
 				if !v.HandleKey(namedKey(tcell.KeyEnter)) ||
-					v.focus != focusDetails || !v.operators.details.Focused() {
+					focusOf(v) != "details" || !v.operators.details.Focused() {
 					t.Fatal("Enter did not reveal and focus Properties")
 				}
 				r = v.operators.details.Bounds()
 				if r.W <= 0 || r.H <= 0 {
 					t.Fatal("focused Properties is not visible")
 				}
-				if !v.HandleKey(namedKey(tcell.KeyEscape)) || v.focus != focusSurface {
+				if !v.HandleKey(namedKey(tcell.KeyEscape)) || focusOf(v) != "surface" {
 					t.Fatal("Escape did not leave Properties")
 				}
 				if r := v.operators.details.Bounds(); (r.W > 0 && r.H > 0) != visible {
