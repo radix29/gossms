@@ -3,7 +3,9 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
@@ -837,6 +839,123 @@ func TestExplorerSelectionAfterRootRemoved(t *testing.T) {
 	st.a.explorer.RemoveRootByConn(other)
 	if got := st.a.explorer.Selected(); got != nil {
 		t.Errorf("Selected() with no roots left = %v, want nil", got)
+	}
+}
+
+func TestDatabaseExpansionShowsFoldersBeforeCapabilities(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fabric=%v", fabric), func(t *testing.T) {
+			release := make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(unblock)
+			responses := capabilityResponses(true, nil, nil, nil, nil)
+			responses[0].block = release
+			sc, inst := newGConnFabric(t, fabric, responses...)
+			a := newTestApp()
+			root := a.explorer.AddRoot("test-server", sc)
+			root.Expanded = true
+			node := &explorerNode{label: "appdb", data: nodeData{Type: NodeDatabase, DBName: "appdb", conn: sc}}
+			a.explorer.SetChildren(root, []*explorerNode{node})
+			a.primeDatabaseCapabilities(node)
+			drainUntil(t, a, func() bool { return len(inst.Reads("HAS_DBACCESS")) == 1 }, "blocked capability probe")
+
+			a.explorer.ExpandNode(node)
+
+			want := "Tables,Views,External Resources,Programmability,Query Store,Service Broker,Security,Storage"
+			if fabric {
+				want = "Tables,Views,External Data Sources,Programmability,Query Insights,Security"
+			}
+			if !node.Loaded || strings.Join(labelsOfNodes(node.Children), ",") != want {
+				t.Fatalf("folders before capability completion = %v (loaded=%v), want %s", labelsOfNodes(node.Children), node.Loaded, want)
+			}
+			if sc.HasDatabaseCapabilities("appdb") {
+				t.Fatal("capability probe completed despite its blocked response")
+			}
+			a.explorer.SetBounds(0, 0, 40, 24)
+			screen := tuikittest.NewScreen(80, 24)
+			a.explorer.Draw(screen)
+			for _, label := range strings.Split(want, ",") {
+				if _, _, found := screen.Find(label); !found {
+					t.Errorf("immediate tree does not render %q", label)
+				}
+			}
+			if _, _, found := screen.Find("Loading..."); found {
+				t.Error("static database folders still render a Loading placeholder")
+			}
+
+			tables := node.Children[0]
+			tables.Expanded = true
+			patient := &explorerNode{label: "dbo.Patient", data: nodeData{Type: NodeTable, Schema: "dbo", Name: "Patient", DBName: "appdb", conn: sc}}
+			a.explorer.SetChildren(tables, []*explorerNode{patient})
+			a.explorer.view.SelectID(patient.ID())
+			unblock()
+			waitAndDrain(t, a)
+			if node.Children[0] != tables || tables.Retired() || a.explorer.Selected() != patient {
+				t.Fatal("successful access probe replaced folders or disturbed the selected descendant")
+			}
+			if got := len(inst.Reads("HAS_DBACCESS")); got != 1 {
+				t.Fatalf("database access probed %d times, want one shared probe", got)
+			}
+		})
+	}
+}
+
+func TestDatabaseExpansionPreservesUnavailableStates(t *testing.T) {
+	for _, state := range []string{"offline", "cached denial", "late denial", "retired before denial"} {
+		t.Run(state, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				responses := capabilityResponses(false, nil, nil, nil, nil)
+				if state == "late denial" || state == "retired before denial" {
+					responses[0].block = release
+				}
+				sc, inst := newGConn(t, responses...)
+				if state == "cached denial" {
+					sc.DatabaseCapabilities(t.Context(), "appdb")
+				}
+				a := newTestApp()
+				root := a.explorer.AddRoot("test-server", sc)
+				root.Expanded = true
+				node := &explorerNode{label: "appdb", data: nodeData{Type: NodeDatabase, DBName: "appdb", conn: sc, IsOffline: state == "offline"}}
+				a.explorer.SetChildren(root, []*explorerNode{node})
+				a.explorer.ExpandNode(node)
+				if !node.Loaded {
+					t.Fatal("database expansion still waits for an asynchronous result")
+				}
+				if (state == "offline" || state == "cached denial") &&
+					(len(node.Children) != 1 || node.Children[0].data.Type != NodeError) {
+					t.Fatal("known unavailability was not shown immediately")
+				}
+				if state == "retired before denial" {
+					unblock()
+					synctest.Wait()
+					if a.wake.Pending() == 0 {
+						t.Fatal("access denial was not queued before retirement")
+					}
+					a.explorer.SetChildren(root, nil)
+					a.drainPending()
+					if !node.Retired() || a.explorer.tree.Len() != 1 {
+						t.Fatal("queued denial revived a retired database subtree")
+					}
+					return
+				}
+				unblock()
+				synctest.Wait()
+				a.drainPending()
+				want := accessDeniedLabel + "CONNECT permission on this database is required."
+				if state == "offline" {
+					want = "(Database is offline)"
+					if len(inst.Reads("HAS_DBACCESS")) != 0 {
+						t.Error("offline database triggered an access probe")
+					}
+				}
+				if len(node.Children) != 1 || node.Children[0].data.Type != NodeError || node.Children[0].label != want {
+					t.Fatalf("children = %v, want the single %q error leaf", labelsOfNodes(node.Children), want)
+				}
+			})
+		})
 	}
 }
 

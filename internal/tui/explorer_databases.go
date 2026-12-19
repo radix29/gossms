@@ -187,8 +187,18 @@ func loadDatabaseSnapshotChildren(l loaderCtx, node *explorerNode) ([]*explorerN
 // expand into the same "cannot open database" error; this short-circuits
 // to one clear leaf.
 func loadDatabaseChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
+	accessible := true
+	if !node.data.IsOffline {
+		accessible = l.sc.DatabaseCapabilities(l.ctx, node.data.DBName).Accessible
+	}
+	return databaseChildren(l, node, accessible), nil
+}
+
+// databaseChildren builds known folders without SQL; accessible comes from
+// either the UI's cached answer or the background loader's completed probe.
+func databaseChildren(l loaderCtx, node *explorerNode, accessible bool) []*explorerNode {
 	if node.data.IsOffline {
-		return []*explorerNode{l.node("(Database is offline)", NodeError, "", "", node.data.DBName)}, nil
+		return []*explorerNode{l.node("(Database is offline)", NodeError, "", "", node.data.DBName)}
 	}
 	dbName := node.data.DBName
 	// Same reasoning as the offline case one line up, for the same reason: SQL
@@ -196,9 +206,9 @@ func loadDatabaseChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, err
 	// opens with a USE that fails, and the user gets one copy of Msg 916 per
 	// folder instead of one answer. Accessible is only false when the server
 	// itself said so — a probe that could not run leaves the folders in place.
-	if !l.sc.DatabaseCapabilities(l.ctx, dbName).Accessible {
+	if !accessible {
 		return []*explorerNode{l.node(accessDeniedLabel+"CONNECT permission on this database is required.",
-			NodeError, "", "", dbName)}, nil
+			NodeError, "", "", dbName)}
 	}
 	features := explorerSupport(l.sc)
 	folders := l.folders(dbName,
@@ -221,7 +231,7 @@ func loadDatabaseChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, err
 		explorerFolder{"Security", NodeDatabaseSecurity, 0},
 		explorerFolder{"Storage", NodeStorage, oeStorage},
 		explorerFolder{"Extended Events", NodeExtendedEvents, oeDatabaseXEvents},
-	)...), nil
+	)...)
 }
 
 // loadProgrammabilityChildren returns the module families SSMS files under

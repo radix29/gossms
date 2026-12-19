@@ -378,7 +378,7 @@ func tableKindForNode(t NodeType) gosmo.TableKind {
 // keeps every one.
 func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, data nodeData, schema string, seq int) {
 	if listingProviderFor(data.Type) != nil && (node.data.Type != NodeSchemaGroup || node.Parent != nil) {
-		db.loadSharedTablesDetails(fetchCtx, app, sc, node, data, schema, false, seq)
+		db.loadSharedFolderDetails(fetchCtx, app, sc, node, data, schema, false, seq)
 		return
 	}
 	// data, not node.data: this runs on a background goroutine and the UI

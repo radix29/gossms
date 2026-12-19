@@ -294,7 +294,7 @@ gossms/
 │       ├── app_dialogs.go        # every dialog App owns, built and registered in App.modals on first use: dialogOf (one slot per type), builtDialog, one accessor per dialog
 │       ├── app_events.go         # key/mouse dispatch, resize/redraw, top-level event loop plumbing
 │       ├── status_menu.go        # contextual numbered footer actions, live gates and typed Details targets
-│       ├── app_focus.go          # which half has the keyboard (appFocus): Explorer/panels focus, Ctrl+Tab cycle, next/prev/jump panel with focus-visual resync
+│       ├── app_focus.go          # which half has the keyboard (PanelManager.Focused()): Explorer/panels focus, Ctrl+Tab cycle, next/prev/jump panel with focus-visual resync
 │       ├── app_connections.go    # connect/disconnect lifecycle, saved-connection bookkeeping, activeServerConn/selectedServerConn helpers
 │       ├── app_peer_creds.go     # App's db.PeerCredentials answer: which saved connection to reach a given instance with
 │       ├── app_explorer_data.go  # background fetch orchestration, context-menu assembly (nodeMenuItems + insertBeforeRefresh), Script object, View Dependencies, Take Offline/Bring Online/Restore With Recovery task consumer
@@ -316,6 +316,8 @@ gossms/
 │       ├── explorer_loaders.go   # childLoader and nodeMenus registries (NodeType → fetch func, NodeType → menu builder) + shared loader helpers
 │       ├── explorer_listings.go  # shared listing source/leases, tree gateway and write-refresh batching; completed data stays with Details owners
 │       ├── explorer_listings_tables.go # verified Tables-family records, full folder shape and independent rich aggregate projection
+│       ├── explorer_listings_modules.go # typed View/Procedure/Function records, dates, function types and fixed system folders
+│       ├── explorer_listings_details.go # shared Details consumer lifetime and typed folder projections; Tables retain independent aggregates
 │       ├── explorer_features.go  # local engine-support flags for Object Explorer folders, Details and menus; cached server metadata, separate from permissions and SQL syntax
 │       ├── explorer_databases.go # loaders: server root, Databases/System Databases, one database's folders
 │       ├── explorer_query_insights.go # Fabric-only Query Insights schema views and read-only TOP (100) previews through the query executor
@@ -980,8 +982,9 @@ loading, since the host was never told the first load was superseded.
 `pending` map; its `stop`/`supersede` shadow `Cancel`/`Abandon` so a caller
 can't stop a run and leave its pending entry behind.
 
-Tables and its four family folders share immutable typed records and one
-connection-bounded producer between tree and Details (`explorer_listings.go`).
+Tables and its four family folders, Views, Procedures and Functions (including
+their system folders and External Functions) share immutable typed records and
+one connection-bounded producer between tree and Details (`explorer_listings.go`).
 The tree keeps its original latest token/deadline and materializes fresh nodes
 in a worker; an unsuccessful primary uses the original loader at most once on
 the remaining budget. Other child loaders retain their legacy route.
@@ -1003,8 +1006,10 @@ retire raw; mixed writes batch both paths before refetch, with data taking prior
 Table Properties explicitly marks listing-neutral pages. Snapshot all dirty-page
 capabilities before Apply resets forms; Permissions and mixed saves remain data
 invalidations because they can change catalog visibility.
-Tree-Table Properties includes the canonical listing owner even when the
-Table's direct parent is an uncached schema group.
+Module folders preserve Created/Modified fields and function types without
+aggregate reads; flat and schema projections share the same source. Object
+Properties include the canonical listing owner even when the object's direct
+parent is an uncached schema group.
 
 ## Developing against local gosmo, tuikit and gokit checkouts
 

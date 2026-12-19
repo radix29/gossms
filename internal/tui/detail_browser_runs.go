@@ -139,6 +139,9 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		db.loadDatabaseDetails(fetchCtx, app, sc, node, seq)
 	case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables:
 		db.loadTablesFolderDetails(fetchCtx, app, sc, node, node.data, "", seq)
+	case NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
+		NodeFunctions, NodeSystemFunctions, NodeExternalFunctions:
+		db.loadSharedFolderDetails(fetchCtx, app, sc, node, node.data, "", false, seq)
 	default:
 		// The fetch reads a snapshot, never the live node (see explorerNode.snapshot).
 		// node stays as the identity postFinal and panicRepair key off, both on the UI
@@ -340,7 +343,8 @@ func nodeDetail(f func(context.Context, *dbconn.ServerConn, *explorerNode) ([]st
 // detailLoaders maps a NodeType to its purpose-built Details view. A type
 // with no entry falls to fetchNodeDetails' fallback: a folder lists its
 // children (fetchChildObjectsDetail), a leaf gets a Property/Value grid. The
-// progressive types fetch dispatches itself never reach this table
+// progressive-only types fetch dispatches itself never reach this table.
+// Shared folder entries still serve synchronous schema/group projections
 // (TestDetailLoadersCoverage).
 var detailLoaders = map[NodeType]detailLoader{
 	NodeAgentJobs:            serverDetail(agentServerDetail),
@@ -374,13 +378,13 @@ var detailLoaders = map[NodeType]detailLoader{
 	NodeAgentErrorLog: nodeDetail(errorLogFileDetail),
 
 	NodeSystemDatabases:   systemDatabasesDetail,
-	NodeViews:             viewsFolderDetail,
-	NodeSystemViews:       viewsFolderDetail,
-	NodeStoredProcedures:  storedProceduresFolderDetail,
-	NodeSystemProcedures:  storedProceduresFolderDetail,
-	NodeFunctions:         functionsFolderDetail,
-	NodeSystemFunctions:   functionsFolderDetail,
-	NodeExternalFunctions: functionsFolderDetail,
+	NodeViews:             moduleFolderDetail,
+	NodeSystemViews:       moduleFolderDetail,
+	NodeStoredProcedures:  moduleFolderDetail,
+	NodeSystemProcedures:  moduleFolderDetail,
+	NodeFunctions:         moduleFolderDetail,
+	NodeSystemFunctions:   moduleFolderDetail,
+	NodeExternalFunctions: moduleFolderDetail,
 	NodeColumns:           columnsFolderDetail,
 	NodeViewColumns:       columnsFolderDetail,
 	NodeKeys:              keysFolderDetail,
@@ -524,97 +528,13 @@ func systemDatabasesDetail(ctx context.Context, sc *dbconn.ServerConn, node *exp
 
 var moduleFolderColumns = []string{"Name", "Created", "Modified"}
 
-func viewsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	dbObj, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+func moduleFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
+	records, err := folderModules(ctx, sc, node.data)
 	if err != nil {
 		return nil, nil, err
 	}
-	list := dbObj.Views
-	system := node.data.Type == NodeSystemViews
-	if system {
-		list = dbObj.SystemViews
-	}
-	views, err := list(ctx, serverFilter(node.data.Filter))
-	if err != nil {
-		return nil, nil, err
-	}
-	views = filterObjects(node.data.Filter, views, func(v *gosmo.View) nodeData {
-		return nodeData{Name: v.Name, Schema: v.Schema, CreateDate: v.CreateDate}
-	})
-	rows := make([][]string, 0, len(views)+1)
-	if !system {
-		rows = append(rows, []string{"System Views", "", ""})
-		*objs = append(*objs, nodeData{Type: NodeSystemViews, DBName: node.data.DBName, conn: sc})
-	}
-	for _, v := range views {
-		rows = append(rows, []string{v.Schema + "." + v.Name, formatSQLDate(v.CreateDate), formatSQLDate(v.ModifyDate)})
-		*objs = append(*objs, nodeData{Type: NodeView, DBName: node.data.DBName, Schema: v.Schema, Name: v.Name, IsSystem: system})
-	}
-	return moduleFolderColumns, rows, nil
-}
-
-func storedProceduresFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	dbObj, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
-	if err != nil {
-		return nil, nil, err
-	}
-	list := dbObj.StoredProcedures
-	system := node.data.Type == NodeSystemProcedures
-	if system {
-		list = dbObj.SystemStoredProcedures
-	}
-	procs, err := list(ctx, serverFilter(node.data.Filter))
-	if err != nil {
-		return nil, nil, err
-	}
-	procs = filterObjects(node.data.Filter, procs, func(p *gosmo.StoredProcedure) nodeData {
-		return nodeData{Name: p.Name, Schema: p.Schema, CreateDate: p.CreateDate}
-	})
-	rows := make([][]string, 0, len(procs)+1)
-	if !system {
-		rows = append(rows, []string{"System Procedures", "", ""})
-		*objs = append(*objs, nodeData{Type: NodeSystemProcedures, DBName: node.data.DBName, conn: sc})
-	}
-	for _, p := range procs {
-		rows = append(rows, []string{p.Schema + "." + p.Name, formatSQLDate(p.CreateDate), formatSQLDate(p.ModifyDate)})
-		*objs = append(*objs, nodeData{Type: NodeStoredProcedure, DBName: node.data.DBName, Schema: p.Schema, Name: p.Name, IsSystem: system})
-	}
-	return moduleFolderColumns, rows, nil
-}
-
-func functionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	n := node.data
-	dbObj, err := sc.Server.DatabaseByName(ctx, n.DBName)
-	if err != nil {
-		return nil, nil, err
-	}
-	list := dbObj.UserDefinedFunctions
-	switch n.Type {
-	case NodeSystemFunctions:
-		list = dbObj.SystemFunctions
-	case NodeExternalFunctions:
-		list = dbObj.ExternalFunctions
-	}
-	functions, err := list(ctx, serverFilter(n.Filter))
-	if err != nil {
-		return nil, nil, err
-	}
-	object := func(f *gosmo.UserDefinedFunction) nodeData {
-		return nodeData{
-			Type: NodeFunction, DBName: n.DBName, Schema: f.Schema, Name: f.Name,
-			CreateDate: f.CreateDate, FuncType: f.FuncType, IsSystem: n.Type == NodeSystemFunctions, conn: sc,
-		}
-	}
-	functions = filterObjects(n.Filter, functions, object)
-	rows := make([][]string, 0, len(functions)+1)
-	if n.Type == NodeFunctions {
-		rows = append(rows, []string{"System Functions", "", ""})
-		*objs = append(*objs, nodeData{Type: NodeSystemFunctions, DBName: n.DBName, conn: sc})
-	}
-	for _, f := range functions {
-		rows = append(rows, []string{f.Schema + "." + f.Name, formatSQLDate(f.CreateDate), formatSQLDate(f.ModifyDate)})
-		*objs = append(*objs, object(f))
-	}
+	rows, objects := records.projection("")
+	*objs = append(*objs, objects...)
 	return moduleFolderColumns, rows, nil
 }
 

@@ -7,11 +7,21 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
+// operatorSide is the operator page's keyboard side: the domain canvas or its
+// Properties form.
+type operatorSide int
+
+const (
+	sideSurface operatorSide = iota
+	sideDetails
+)
+
 // operatorPage is the shared Plan/Tree child: a domain canvas and its Properties.
 type operatorPage struct {
 	view                                               *PlanView
 	rect                                               core.Rect
 	active                                             bool
+	side                                               operatorSide
 	split                                              *layout.Splitter
 	details                                            *propsheet.Form
 	surfaceRect, graphRect                             core.Rect
@@ -37,11 +47,16 @@ func (p *operatorPage) layout() {
 	p.surfaceRect, p.graphRect = core.Rect{}, core.Rect{}
 	p.detailsRect, p.detailsHeaderRect, p.detailsContentRect = core.Rect{}, core.Rect{}, core.Rect{}
 	p.split.SetBounds(r.X, r.Y, r.W, r.H)
+	// A one-row slot cannot fit the Properties header and a form row: settle
+	// the side first so the split is chosen once, for the side that paints.
+	if r.W > 0 && r.H == 1 {
+		p.side = sideSurface
+	}
 	collapse := layout.CollapseNone
 	switch {
 	case !v.propertiesShown:
 		collapse = layout.CollapseSecond
-	case r.W < 51 && v.focus == focusDetails:
+	case r.W < 51 && p.side == sideDetails:
 		collapse = layout.CollapseFirst
 	case r.W < 51:
 		collapse = layout.CollapseSecond
@@ -55,10 +70,20 @@ func (p *operatorPage) layout() {
 	}
 	v.treeView()
 	v.graphView()
-	if r.W > 0 && r.H > 0 && v.focus == focusDetails && p.detailsContentRect.H <= 0 {
-		v.focus = focusSurface
+	if r.W > 0 && r.H > 0 && p.side == sideDetails && p.detailsContentRect.H <= 0 {
+		p.side = sideSurface
 	}
 	p.layoutDetails()
+}
+
+// setSide is the page-local Surface/Details transition; Details also shows
+// Properties.
+func (p *operatorPage) setSide(side operatorSide) {
+	p.side = side
+	if side == sideDetails {
+		p.view.propertiesShown = true
+	}
+	p.layout()
 }
 
 func (p *operatorPage) layoutDetails() {
@@ -78,7 +103,7 @@ func (p *operatorPage) Focus(active bool) {
 
 func (p *operatorPage) syncFocus() {
 	r := p.details.Bounds()
-	p.details.Focus(p.active && p.view.focus == focusDetails && r.W > 0 && r.H > 0)
+	p.details.Focus(p.active && p.side == sideDetails && r.W > 0 && r.H > 0)
 	p.split.Focus(p.active)
 }
 
@@ -110,9 +135,9 @@ func (p *operatorPage) HandleKey(ev *tcell.EventKey) bool {
 		p.layout()
 		return true
 	}
-	if v.focus == focusDetails {
+	if p.side == sideDetails {
 		if ev.Key() == tcell.KeyEscape {
-			v.setFocus(focusSurface)
+			p.setSide(sideSurface)
 			return true
 		}
 		return p.details.HandleKey(ev)
@@ -129,8 +154,7 @@ func (p *operatorPage) HandleKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	if ev.Key() == tcell.KeyEnter {
-		v.propertiesShown = true
-		v.setFocus(focusDetails)
+		p.setSide(sideDetails)
 		return true
 	}
 	if v.activeTab() == TabTree {
@@ -206,7 +230,7 @@ func (p *operatorPage) HandleMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() == tcell.Button2 && v.contextMenuAt(x, y) {
 		p.drag.ArmButton(ev, pzChrome, tcell.Button2)
 		if p.details.Bounds().Contains(x, y) {
-			v.setFocus(focusDetails)
+			p.setSide(sideDetails)
 			p.details.FocusCopyableAt(x, y)
 		}
 		v.openOperatorMenu(x, y)
@@ -221,14 +245,14 @@ func (p *operatorPage) HandleMouse(ev *tcell.EventMouse) bool {
 	if p.details.Bounds().Contains(x, y) {
 		p.drag.Arm(ev, pzDetails)
 		if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-			v.setFocus(focusDetails)
+			p.setSide(sideDetails)
 		}
 		p.details.HandleMouse(ev)
 		return true
 	}
 	p.details.HandleMouse(core.ReleaseNowhere(ev))
 	if ev.Buttons() == tcell.Button1 || ev.Buttons() == tcell.Button2 {
-		v.setFocus(focusSurface)
+		p.setSide(sideSurface)
 	}
 	if v.activeTab() == TabTree {
 		return v.handleTreeTabMouse(ev)
@@ -240,7 +264,7 @@ func (p *operatorPage) SelectedText() string {
 	if !p.active || p.rect.W <= 0 || p.rect.H <= 0 {
 		return ""
 	}
-	if p.view.focus == focusDetails {
+	if p.side == sideDetails {
 		text, _ := p.details.CopyText()
 		return text
 	}

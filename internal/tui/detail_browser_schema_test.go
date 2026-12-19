@@ -435,12 +435,12 @@ func TestSchemaDetailsPrincipalWritesInvalidateOwnerAndPermissions(t *testing.T)
 					}}
 					browser.cache[owner] = &detailResult{}
 					want[owner] = conn == sc && database == "appdb"
-					for _, category := range []NodeType{NodeViews, NodeSchemaPermissions} {
+					for _, category := range []NodeType{NodeViews, NodeStoredProcedures, NodeFunctions, NodeSchemaPermissions} {
 						node := &explorerNode{Parent: owner, data: nodeData{
 							Type: category, DBName: database, Schema: "sales", conn: conn,
 						}}
 						browser.childCache[node] = &detailResult{}
-						want[node] = conn == sc && database == "appdb" && category == NodeSchemaPermissions
+						want[node] = conn == sc && database == "appdb"
 					}
 				}
 			}

@@ -37,9 +37,9 @@ func serverWriteContext(sc *db.ServerConn) (context.Context, context.CancelFunc)
 	return context.WithTimeout(sc.Server.Context(), serverWriteTimeout)
 }
 
-// loadChildren loads an explorer node's children in the background. A load
-// already in flight (double expand, Refresh during load) is cancelled by the
-// node's latest, which also discards its late result.
+// loadChildren shows known database folders immediately and reads metadata in
+// the background. A load already in flight (double expand, Refresh during load)
+// is cancelled by the node's latest, which also discards its late result.
 //
 // A retired node (replaced by a Reload, expanded from its stale row) isn't
 // loaded; SetChildren would refuse it.
@@ -60,7 +60,15 @@ func (a *App) loadChildren(node *explorerNode) {
 	// callback on the UI goroutine.
 	snap := node.snapshot()
 	snap.data = captureListingScope(sc, snap.data).query
-	a.loadListingChildren(node, snap, ctx, seq)
+	keepFolders := false
+	if snap.data.Type == NodeDatabase {
+		accessible := sc.CachedDatabaseCapabilities(snap.data.DBName).Accessible
+		children := databaseChildren(loaderCtx{ctx: ctx, sc: sc}, snap, accessible)
+		a.restoreFilters(sc, children)
+		a.explorer.SetChildren(node, filterChildren(snap.data.Filter, children))
+		keepFolders = accessible && !snap.data.IsOffline
+	}
+	a.loadListingChildren(node, snap, ctx, seq, keepFolders)
 }
 
 // errChildFetchPanicked is shown when a loader panicked; the stack is already

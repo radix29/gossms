@@ -472,9 +472,11 @@ func TestTablesSharedPresenceFailureNeverPublishesRaw(t *testing.T) {
 func TestTablesSharedActualGatewayLegacyDefault(t *testing.T) {
 	for kind := range childLoaders {
 		switch kind {
-		case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables:
+		case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables,
+			NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
+			NodeFunctions, NodeSystemFunctions, NodeExternalFunctions:
 			if listingProviderFor(kind) == nil {
-				t.Fatalf("missing Tables provider %v", kind)
+				t.Fatalf("missing listing provider %v", kind)
 			}
 		default:
 			if listingProviderFor(kind) != nil {

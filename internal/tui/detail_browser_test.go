@@ -974,8 +974,9 @@ func TestDetailMenuRefusesObjectsOfAnotherNode(t *testing.T) {
 }
 
 // TestDetailLoadersCoverage pins the detailLoaders table against the rest of
-// the dispatch: no entry for a type fetch handles itself (it would never run),
-// and none for a placeholder type (NodeLoading/NodeError have no details).
+// the dispatch: no entry for a type only fetch handles, and none for a placeholder
+// type (NodeLoading/NodeError have no details). Shared folder entries also serve
+// synchronous schema/group projections through fetchNodeDetails.
 // fetch's own cases are read out of its switch rather than listed, so a type
 // moved between the two is checked without anyone remembering this test.
 func TestDetailLoadersCoverage(t *testing.T) {
@@ -1009,7 +1010,7 @@ func TestDetailLoadersCoverage(t *testing.T) {
 			t.Errorf("detailLoaders has an entry for NodeType %d, outside the const block", nt)
 			continue
 		}
-		if slices.Contains(progressive, names[nt]) {
+		if slices.Contains(progressive, names[nt]) && listingProviderFor(nt) == nil {
 			t.Errorf("%s is in detailLoaders, but DetailBrowser.fetch handles it itself — the entry never runs", names[nt])
 		}
 		if nodeKinds[nt].class == kindPlaceholder {

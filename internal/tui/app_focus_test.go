@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +12,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
@@ -20,10 +24,14 @@ type reviewResizeScreen struct{ *tuikittest.Screen }
 type workspaceFocusProbe struct {
 	*QueryPanel
 	activations []bool
+	// explorerFocused is Explorer's focus at each SetActive delivery, which
+	// pins the order of App's root focus calls.
+	explorerFocused []bool
 }
 
 func (p *workspaceFocusProbe) SetActive(active bool) {
 	p.activations = append(p.activations, active)
+	p.explorerFocused = append(p.explorerFocused, p.app.explorer.view.Focused())
 	p.QueryPanel.SetActive(active)
 }
 
@@ -47,12 +55,22 @@ func TestWorkspaceFocusHasOneActivationOwner(t *testing.T) {
 		{"return to panels", a.focusPanels, second, true},
 	} {
 		first.activations, second.activations = nil, nil
+		first.explorerFocused, second.explorerFocused = nil, nil
 		step.run()
 		if a.panels.ActivePanel() != step.panel || step.panel.editor.Focused() != step.active {
 			t.Fatalf("%s: selected editor did not receive workspace focus", step.name)
 		}
 		if !slices.Equal(step.panel.activations, []bool{step.active}) {
 			t.Fatalf("%s: duplicated activation delivery: %v", step.name, step.panel.activations)
+		}
+		// Entering the panels blurs Explorer before the active panel's
+		// SetActive(true); entering Explorer focuses it before SetActive(false).
+		if !slices.Equal(step.panel.explorerFocused, []bool{!step.active}) {
+			t.Fatalf("%s: Explorer focus during SetActive(%v) = %v, want %v",
+				step.name, step.active, step.panel.explorerFocused, !step.active)
+		}
+		if a.panels.Focused() != step.active || a.explorer.view.Focused() == step.active {
+			t.Fatalf("%s: root selection out of step with the active panel", step.name)
 		}
 	}
 }
@@ -153,7 +171,7 @@ func TestSwitchingResizedReadOnlyEditorsFromExplorerPreservesViewport(t *testing
 				for y := range 24 {
 					visible = visible || strings.Contains(s.Row(y), marker)
 				}
-				if a.panels.ActivePanel() != panel || a.focus != focusOnExplorer || !visible {
+				if a.panels.ActivePanel() != panel || a.panels.Focused() || !visible {
 					t.Fatal("unfocused read-only editor relayout hid the original left edge")
 				}
 			})
@@ -172,7 +190,7 @@ func TestFocusingHiddenExplorerPreservesQueryViewport(t *testing.T) {
 		t.Fatal("control editor was not showing its left edge")
 	}
 	a.focusExplorer()
-	if a.focus != focusOnExplorer || qp.editor.Focused() || a.explorerHidden() {
+	if a.panels.Focused() || qp.editor.Focused() || a.explorerHidden() {
 		t.Fatal("Object Explorer did not take focus and become visible")
 	}
 	if _, col := qp.editor.ScrollPos(); col != 0 {
@@ -208,7 +226,7 @@ func TestSwitchingResizedQueryFromExplorerPreservesHorizontalViewport(t *testing
 			case "jump":
 				a.jumpToPanel(i)
 			}
-			if a.panels.ActivePanel() != qp || qp.editor.Focused() || a.focus != focusOnExplorer {
+			if a.panels.ActivePanel() != qp || qp.editor.Focused() || a.panels.Focused() {
 				t.Fatal("tab switch changed real keyboard focus")
 			}
 			if _, col := qp.editor.ScrollPos(); col != 0 {
@@ -346,7 +364,7 @@ func TestReviewCompactFolderTabsAcceptKeyboardNavigation(t *testing.T) {
 				t.Fatal("compact paging changed the owner or stole summary focus")
 			}
 			a.handleEvent(tcell.NewEventKey(tcell.KeyBacktab, "", 0))
-			if a.focus != focusOnExplorer {
+			if a.panels.Focused() {
 				t.Fatal("first summary row did not return focus to Explorer")
 			}
 		})
@@ -567,19 +585,32 @@ func TestReviewUndersizeMouseRequiresFreshPress(t *testing.T) {
 			if startedOutside {
 				a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y+2, tcell.Button1, 0))
 			}
+			// Resize neither changes the selected root region nor activates
+			// the other one: the panels stay selected and Explorer blurred.
+			rootUnchanged := func(when string) {
+				t.Helper()
+				if !a.panels.Focused() || a.explorer.view.Focused() || !browser.active {
+					t.Fatalf("%s: resize changed the selected root region", when)
+				}
+			}
+			rootUnchanged("before resize")
 			screen.SetSize(10, 4)
 			a.handleEvent(tcell.NewEventResize(10, 4))
+			rootUnchanged("after shrinking")
 			a.handleEvent(tcell.NewEventMouse(1, 2, tcell.Button1, 0))
 			if a.explorer.Selected() != owner || browser.currentNode != owner {
 				t.Fatal("undersize press activated hidden Explorer or Details content")
 			}
+			rootUnchanged("after an undersize press")
 			screen.SetSize(100, 30)
 			a.handleEvent(tcell.NewEventResize(100, 30))
+			rootUnchanged("after growth")
 			r = grid.Bounds()
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
 			if grid.Sort().Column != "" {
 				t.Fatal("held undersize press activated the newly visible header")
 			}
+			rootUnchanged("after the held press moved")
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
 			a.handleEvent(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
@@ -660,13 +691,13 @@ func TestDetailsTabCycleReturnsToExplorerAfterEveryDraw(t *testing.T) {
 			for range 3 {
 				a.handleKey(tcell.NewEventKey(tc.key, "", tc.mod))
 				a.draw()
-				if a.focus != focusOnPanels || a.explorer.view.Focused() ||
+				if !a.panels.Focused() || a.explorer.view.Focused() ||
 					!a.detailBrowser.grid.Focused() || !strings.Contains(s.Row(29), "2Enter") {
 					t.Fatal("Tab did not enter Details with exclusive focus")
 				}
 				a.handleKey(tcell.NewEventKey(tc.key, "", tc.mod))
 				a.draw()
-				if a.focus != focusOnExplorer || !a.explorer.view.Focused() ||
+				if a.panels.Focused() || !a.explorer.view.Focused() ||
 					a.detailBrowser.grid.Focused() || !strings.Contains(s.Row(29), "Connect") {
 					t.Fatal("Tab did not return to Explorer; focus or footer remained in Details")
 				}
@@ -684,15 +715,15 @@ func TestTabRoutingPreservesQueryIndentAndDedent(t *testing.T) {
 	qp.editor.SetText(sql)
 	qp.editor.SelectAll()
 	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-	if a.focus != focusOnPanels || qp.editor.Text() == sql {
+	if !a.panels.Focused() || qp.editor.Text() == sql {
 		t.Fatal("Tab left the editor instead of indenting SQL")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
-	if a.focus != focusOnPanels || qp.editor.Text() != sql {
+	if !a.panels.Focused() || qp.editor.Text() != sql {
 		t.Fatal("Shift+Tab left the editor instead of restoring SQL indentation")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
-	if a.focus != focusOnPanels || qp.editor.Text() != sql {
+	if !a.panels.Focused() || qp.editor.Text() != sql {
 		t.Fatal("Shift+Tab on unindented SQL moved focus out of the editor")
 	}
 }
@@ -726,7 +757,7 @@ func TestTabFocusShortcutsDoNotEscapePanelOverlays(t *testing.T) {
 			} {
 				a.handleKey(ev)
 				a.draw()
-				if a.focus != focusOnPanels || qp.resultsFocused != resultsFocused ||
+				if !a.panels.Focused() || qp.resultsFocused != resultsFocused ||
 					a.panels.ActivePanel() != qp || !a.panels.OverlayActive() {
 					t.Fatal("Tab escaped an open panel menu into the main focus ring")
 				}
@@ -776,7 +807,7 @@ func TestRestoredPanelViewerOwnsKeysAboveExplorerFocus(t *testing.T) {
 			a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModCtrl))
 			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModCtrl|tcell.ModShift))
 			a.draw()
-			if a.focus != focusOnExplorer || a.panels.ActivePanel() != browser ||
+			if a.panels.Focused() || a.panels.ActivePanel() != browser ||
 				a.explorer.Selected() != first || browser.currentNode != first {
 				t.Fatal("fixture did not restore Details above unchanged Explorer focus")
 			}
@@ -786,13 +817,13 @@ func TestRestoredPanelViewerOwnsKeysAboveExplorerFocus(t *testing.T) {
 			split := a.explorerSplit.SplitPos()
 			a.handleKey(tcell.NewEventKey(action.key, "", action.mod))
 			if action.name == "no popup" {
-				if a.focus != focusOnExplorer || a.explorer.Selected() != second ||
+				if a.panels.Focused() || a.explorer.Selected() != second ||
 					browser.currentNode != second {
 					t.Fatal("normal Explorer keyboard navigation stopped following background tab switches")
 				}
 				return
 			}
-			if a.focus != focusOnExplorer || a.explorer.Selected() != first ||
+			if a.panels.Focused() || a.explorer.Selected() != first ||
 				browser.currentNode != first || a.explorerSplit.SplitPos() != split ||
 				len(first.flat) != 1 {
 				t.Error("key reached Explorer behind its visible modal panel viewer")
@@ -804,31 +835,11 @@ func TestRestoredPanelViewerOwnsKeysAboveExplorerFocus(t *testing.T) {
 	}
 }
 
-// With the explorer hidden, Ctrl+Tab and Ctrl+Shift+Tab cycle editor ↔ results only.
-func TestHiddenExplorerIsSkippedByFocusCycles(t *testing.T) {
-	a := newDragTestApp(t, 0)
-	qp := NewQueryPanel(a, "Query 1")
-	a.panels.AddPanel(qp)
-	qp.setResult(newTestResult(1, false), false)
-	a.hideExplorer()
-	for _, cycle := range []func(){a.cycleFocus, a.cycleFocusReverse} {
-		qp.setResultsFocused(false)
-		cycle()
-		if !qp.resultsFocused || a.focus != focusOnPanels || !a.explorerHidden() {
-			t.Fatal("hidden-explorer focus cycle did not move from editor to results")
-		}
-		cycle()
-		if qp.resultsFocused || a.focus != focusOnPanels || !a.explorerHidden() {
-			t.Fatal("hidden-explorer focus cycle did not return to the editor")
-		}
-	}
-}
-
 func TestHiddenExplorerIsNotReopenedByTabFallback(t *testing.T) {
 	a := newDragTestApp(t, 0)
 	a.hideExplorer()
 	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
-	if !a.explorerHidden() || a.focus != focusOnPanels {
+	if !a.explorerHidden() || !a.panels.Focused() {
 		t.Fatal("Tab from an empty panel area reopened the hidden explorer")
 	}
 }
@@ -840,7 +851,7 @@ func TestConnectRevealsHiddenExplorer(t *testing.T) {
 	a.panels.AddPanel(NewQueryPanel(a, "Query 1"))
 	a.hideExplorer()
 	n := a.addServerRoot(&db.ServerConn{Opts: config.Connection{Server: "newsrv"}})
-	if a.explorerHidden() || a.focus != focusOnPanels || a.explorer.view.Focused() {
+	if a.explorerHidden() || !a.panels.Focused() || a.explorer.view.Focused() {
 		t.Fatal("connect did not reveal the explorer, or took focus from the panels")
 	}
 	if a.explorer.Selected() != n || a.explorer.view.Bounds().W == 0 {
@@ -860,6 +871,106 @@ func TestConnectRevealsHiddenExplorer(t *testing.T) {
 	}
 }
 
+// Hiding Explorer during an Explorer-origin drag cancels the payload and
+// focuses the panels; the held press still belongs to Explorer, so motion
+// resent over the now wider panels does not retarget it, the release drops
+// nothing, and the existing release route clears the latches for a fresh press.
+func TestHideExplorerCancelsExplorerDrag(t *testing.T) {
+	a := newDragTestApp(t, 3)
+	qp := NewQueryPanel(a, "Drop target")
+	t.Cleanup(qp.Close)
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.layoutAll()
+	const sql = "SELECT 1\nSELECT 2\nSELECT 3"
+	qp.editor.SetText(sql)
+	qp.editor.GoToLine(0)
+	row, col := qp.editor.CursorPos()
+	y := draggableChildRow(t, a)
+	target := qp.editor.Bounds()
+	a.handleMouse(tcell.NewEventMouse(dragTestLabelX, y, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(target.X+2, target.Y+1, tcell.Button1, 0))
+	if !a.drag.Active() || a.panels.Focused() {
+		t.Fatal("setup: pointer did not start an Explorer drag with Explorer focused")
+	}
+	a.hideExplorer()
+	if !a.explorerHidden() || a.drag.Armed() || a.drag.Active() {
+		t.Fatal("hiding Explorer did not cancel the drag payload")
+	}
+	if !a.panels.Focused() || a.explorer.view.Focused() || !qp.active {
+		t.Fatal("hiding Explorer did not focus the panels")
+	}
+	target = qp.editor.Bounds()
+	a.handleMouse(tcell.NewEventMouse(target.X+12, target.Y+2, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(target.X+12, target.Y+2, tcell.ButtonNone, 0))
+	if qp.editor.Text() != sql || qp.editor.HasSelection() {
+		t.Fatal("the cancelled drag dropped or the held press retargeted the editor")
+	}
+	if r, c := qp.editor.CursorPos(); r != row || c != col {
+		t.Fatalf("held press moved the editor caret to %d,%d", r, c)
+	}
+	if a.drag.Armed() || a.drag.Active() || !a.explorerHidden() {
+		t.Fatal("release re-armed the drag or revealed Explorer")
+	}
+	a.handleMouse(tcell.NewEventMouse(target.X+12, target.Y+2, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(target.X+12, target.Y+2, tcell.ButtonNone, 0))
+	if r, _ := qp.editor.CursorPos(); r == row {
+		t.Fatal("a fresh press after the release did not reach the editor")
+	}
+}
+
+// Run's startup order: buildUI, layoutAll, openStartupFile, then show and sync
+// Connect. Below the minimum size layoutAll skips Explorer and panel bounds,
+// and neither growth nor Connect's dismissal reapplies root focus: the startup
+// query stays the focused panel with Explorer blurred throughout.
+func TestUndersizeStartupFileKeepsPanelFocus(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "script.sql")
+	if err := os.WriteFile(path, []byte("select 1;\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: &config.Config{}}
+	a.wireTasks()
+	screen := tuikittest.NewScreen(19, 5)
+	a.setScreen(&reviewResizeScreen{screen})
+	a.OpenAtStartup(path)
+	a.buildUI()
+	a.layoutAll()
+	if !a.screenTooSmall() {
+		t.Fatal("setup: 19x5 is not below the minimum size")
+	}
+	a.openStartupFile()
+	qp := a.startupPanel
+	if qp == nil {
+		t.Fatal("setup: the startup file did not open a query panel")
+	}
+	t.Cleanup(qp.Close)
+	startupFocused := func(when string) {
+		t.Helper()
+		if a.panels.ActivePanel() != qp || !qp.active || !a.panels.Focused() || a.explorer.view.Focused() {
+			t.Fatalf("%s: startup query lost root focus (active=%v panels=%v explorer=%v)",
+				when, qp.active, a.panels.Focused(), a.explorer.view.Focused())
+		}
+	}
+	startupFocused("after openStartupFile")
+	connect := a.connectDialog()
+	connect.Show()
+	a.modals.Sync()
+	a.draw()
+	startupFocused("with Connect open below the minimum")
+	screen.SetSize(100, 30)
+	a.handleEvent(tcell.NewEventResize(100, 30))
+	a.draw()
+	if !connect.Visible() {
+		t.Fatal("setup: growth closed Connect")
+	}
+	startupFocused("after growth with Connect open")
+	a.handleEvent(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	a.modals.Sync()
+	if connect.Visible() {
+		t.Fatal("setup: Escape did not dismiss Connect")
+	}
+	startupFocused("after Connect dismissal")
+}
+
 // View > Refresh is greyed while the explorer is hidden; Group by Schema is not.
 func TestHiddenExplorerGreysViewRefresh(t *testing.T) {
 	a := newDragTestApp(t, 0)
@@ -877,133 +988,191 @@ func TestHiddenExplorerGreysViewRefresh(t *testing.T) {
 	}
 }
 
-// Ctrl+Tab (App.cycleFocus) steps Explorer → editor → results → Explorer when
-// the panel has results.
-func TestCycleFocusThreeWay(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	a.panels.AddPanel(qp)
-	qp.setResult(newTestResult(1, false), false)
-
-	a.focusExplorer()
-
-	a.cycleFocus() // explorer -> editor
-	if a.focus != focusOnPanels || qp.resultsFocused {
-		t.Fatalf("after 1st cycleFocus: focus=%q resultsFocused=%v, want panels/false (editor)", a.focus, qp.resultsFocused)
+// TestCtrlTabCycleDispatch characterizes Ctrl+Tab and Ctrl+Shift+Tab through
+// App.handleKey. The ring is Object Explorer, then the active Query editor, then
+// its results when qp.result != nil; a hidden Explorer is skipped and stays
+// hidden, and a non-Query or missing panel is one panels stop. Each subtest
+// walks the whole ring back to its start.
+func TestCtrlTabCycleDispatch(t *testing.T) {
+	const (
+		explorer = "explorer"
+		editor   = "editor"
+		results  = "results"
+		panels   = "panels"
+	)
+	type variant struct {
+		name  string
+		setup func(*App) *QueryPanel // nil: the active panel is not a Query
+		inner []string               // the panels-side stops, forward order
+	}
+	newQuery := func(install func(*QueryPanel)) func(*App) *QueryPanel {
+		return func(a *App) *QueryPanel {
+			qp := NewQueryPanel(a, "Query 1")
+			t.Cleanup(qp.Close)
+			a.jumpToPanel(a.panels.AddPanel(qp))
+			qp.editor.SetText("SELECT 1")
+			if install != nil {
+				install(qp)
+			}
+			return qp
+		}
+	}
+	variants := []variant{
+		{"row set", newQuery(func(qp *QueryPanel) { qp.setResult(newTestResult(1, false), false) }), []string{editor, results}},
+		{"messages only", newQuery(func(qp *QueryPanel) { qp.setResult(newTestResult(0, false), false) }), []string{editor, results}},
+		{"estimated plan", newQuery(func(qp *QueryPanel) { qp.setEstimatedPlan(testPlanResult(), false) }), []string{editor}},
+		{"failed estimated plan", newQuery(func(qp *QueryPanel) {
+			qp.setEstimatedPlan(&query.Result{Messages: query.ErrorMessages(errors.New("boom"))}, false)
+		}), []string{editor, results}},
+		{"no result", newQuery(nil), []string{editor}},
+		{"non-query panel", func(*App) *QueryPanel { return nil }, []string{panels}},
+		{"no active panel", func(a *App) *QueryPanel { a.panels.RemovePanel(0); return nil }, []string{panels}},
 	}
 
-	a.cycleFocus() // editor -> results
-	if a.focus != focusOnPanels || !qp.resultsFocused {
-		t.Fatalf("after 2nd cycleFocus: focus=%q resultsFocused=%v, want panels/true (results)", a.focus, qp.resultsFocused)
+	type press struct {
+		reverse bool
+		want    string
+	}
+	run := func(t *testing.T, w, h int, hidden bool, setup func(*App) *QueryPanel,
+		start func(*App, *QueryPanel), presses []press) (*App, *QueryPanel) {
+		t.Helper()
+		a, _ := newStatusTestApp(t, w, h)
+		qp := setup(a)
+		a.layoutAll()
+		if hidden {
+			a.hideExplorer()
+		} else {
+			a.focusExplorer()
+		}
+		if start != nil {
+			start(a, qp)
+		}
+		if qp != nil && qp.result != nil && !qp.resultsShown {
+			t.Fatal("fixture did not show the results pane")
+		}
+		for i, p := range presses {
+			mod := tcell.ModCtrl
+			if p.reverse {
+				mod |= tcell.ModShift
+			}
+			if a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", mod)) {
+				t.Fatalf("press %d quit the App", i+1)
+			}
+			got := panels
+			switch {
+			case !a.panels.Focused():
+				got = explorer
+			case qp != nil && qp.resultsFocused:
+				got = results
+			case qp != nil:
+				got = editor
+			}
+			if got != p.want {
+				t.Fatalf("press %d (reverse=%v): focus at %s, want %s", i+1, p.reverse, got, p.want)
+			}
+			onExplorer := !a.panels.Focused()
+			if a.explorer.view.Focused() != onExplorer || a.panels.Focused() == onExplorer {
+				t.Fatalf("press %d: root focus calls out of step with panels focused=%v", i+1, a.panels.Focused())
+			}
+			if qp != nil && (qp.resultsHasFocus() != (got == results) || qp.editor.Text() != "SELECT 1") {
+				t.Fatalf("press %d: Query focus visuals out of step, or the chord reached the editor", i+1)
+			}
+			if a.explorerHidden() != hidden {
+				t.Fatalf("press %d: Explorer hidden=%v, want %v", i+1, a.explorerHidden(), hidden)
+			}
+		}
+		return a, qp
+	}
+	// ring walks the full ring once from its first stop.
+	ring := func(stops []string, reverse bool) []press {
+		var out []press
+		for i := range stops {
+			next := (i + 1) % len(stops)
+			if reverse {
+				next = (len(stops) - 1 - i + len(stops)) % len(stops)
+			}
+			out = append(out, press{reverse, stops[next]})
+		}
+		return out
 	}
 
-	a.cycleFocus() // results -> explorer
-	if a.focus != focusOnExplorer {
-		t.Fatalf("after 3rd cycleFocus: focus=%q, want explorer", a.focus)
-	}
-}
-
-// Without results, it degrades to the Explorer/editor toggle.
-func TestCycleFocusTwoWayWithoutResults(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	a.panels.AddPanel(qp)
-
-	a.focusExplorer()
-
-	a.cycleFocus() // explorer -> editor
-	if a.focus != focusOnPanels {
-		t.Fatalf("focus = %q, want panels", a.focus)
-	}
-	a.cycleFocus() // editor -> explorer directly: no results pane to stop at
-	if a.focus != focusOnExplorer {
-		t.Fatalf("focus = %q, want explorer (no results pane to cycle through)", a.focus)
-	}
-}
-
-// A non-query panel (e.g. Object Explorer Details) degrades to the
-// Explorer/panel toggle.
-func TestCycleFocusTwoWayForNonQueryPanel(t *testing.T) {
-	a := newTestApp()
-	a.panels.AddPanel(NewDetailBrowser("Object Explorer Details"))
-
-	a.focusExplorer()
-
-	a.cycleFocus()
-	if a.focus != focusOnPanels {
-		t.Fatalf("focus = %q, want panels", a.focus)
-	}
-	a.cycleFocus()
-	if a.focus != focusOnExplorer {
-		t.Fatalf("focus = %q, want explorer", a.focus)
-	}
-}
-
-// Ctrl+Shift+Tab: Explorer → Results → Editor → Explorer.
-func TestCycleFocusReverseThreeWay(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	a.panels.AddPanel(qp)
-	qp.setResult(newTestResult(1, false), false)
-
-	a.focusExplorer()
-
-	a.cycleFocusReverse() // explorer -> results
-	if a.focus != focusOnPanels || !qp.resultsFocused {
-		t.Fatalf("after 1st cycleFocusReverse: focus=%q resultsFocused=%v, want panels/true (results)", a.focus, qp.resultsFocused)
+	// Anchors folded here: TestCycleFocusThreeWay, TestCycleFocusReverseThreeWay,
+	// TestCycleFocusTwoWayWithoutResults, TestCycleFocusReverseTwoWayWithoutResults,
+	// TestCycleFocusTwoWayForNonQueryPanel and TestHiddenExplorerIsSkippedByFocusCycles.
+	for _, hidden := range []bool{false, true} {
+		t.Run(map[bool]string{false: "visible explorer", true: "hidden explorer"}[hidden], func(t *testing.T) {
+			for _, v := range variants {
+				t.Run(v.name, func(t *testing.T) {
+					stops := v.inner
+					if !hidden {
+						stops = append([]string{explorer}, v.inner...)
+					}
+					for _, reverse := range []bool{false, true} {
+						t.Run(map[bool]string{false: "forward", true: "reverse"}[reverse], func(t *testing.T) {
+							run(t, 100, 30, hidden, v.setup, nil, ring(stops, reverse))
+						})
+					}
+				})
+			}
+		})
 	}
 
-	a.cycleFocusReverse() // results -> editor
-	if a.focus != focusOnPanels || qp.resultsFocused {
-		t.Fatalf("after 2nd cycleFocusReverse: focus=%q resultsFocused=%v, want panels/false (editor)", a.focus, qp.resultsFocused)
-	}
+	// Formerly TestCycleFocusThenReverseReturnsToStart: the two directions are
+	// inverses.
+	t.Run("forward then reverse returns to start", func(t *testing.T) {
+		run(t, 100, 30, false, variants[0].setup, nil,
+			[]press{{false, editor}, {true, explorer}, {true, results}, {false, explorer}})
+	})
 
-	a.cycleFocusReverse() // editor -> explorer
-	if a.focus != focusOnExplorer {
-		t.Fatalf("after 3rd cycleFocusReverse: focus=%q, want explorer", a.focus)
+	// Reverse leaves a focused results region for the editor even with a nil
+	// result (a successful Estimated Plan shows the pane without one); forward
+	// leaves it for Explorer, or wraps to the editor when Explorer is hidden.
+	estimated := variants[2].setup
+	focusResults := func(a *App, qp *QueryPanel) {
+		if qp.result != nil || !qp.resultsShown {
+			t.Fatal("fixture has a result, or no results pane")
+		}
+		a.focusPanels()
+		qp.setResultsFocused(true)
 	}
-}
+	t.Run("reverse from results with nil result", func(t *testing.T) {
+		t.Run("visible explorer", func(t *testing.T) {
+			run(t, 100, 30, false, estimated, focusResults, []press{{true, editor}, {true, explorer}})
+		})
+		t.Run("hidden explorer", func(t *testing.T) {
+			run(t, 100, 30, true, estimated, focusResults, []press{{true, editor}, {true, editor}})
+		})
+	})
+	t.Run("forward from results with nil result", func(t *testing.T) {
+		t.Run("visible explorer", func(t *testing.T) {
+			run(t, 100, 30, false, estimated, focusResults, []press{{false, explorer}, {false, editor}})
+		})
+		t.Run("hidden explorer", func(t *testing.T) {
+			run(t, 100, 30, true, estimated, focusResults, []press{{false, editor}, {false, editor}})
+		})
+	})
 
-// The reverse of TestCycleFocusTwoWayWithoutResults.
-func TestCycleFocusReverseTwoWayWithoutResults(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	a.panels.AddPanel(qp)
-
-	a.focusExplorer()
-
-	a.cycleFocusReverse() // explorer -> editor directly: no results to stop at
-	if a.focus != focusOnPanels || qp.resultsFocused {
-		t.Fatalf("focus=%q resultsFocused=%v, want panels/false (editor)", a.focus, qp.resultsFocused)
-	}
-	a.cycleFocusReverse() // editor -> explorer
-	if a.focus != focusOnExplorer {
-		t.Fatalf("focus = %q, want explorer", a.focus)
-	}
-}
-
-// Forward then reverse the same number of times returns to the start, so the
-// two are true inverses.
-func TestCycleFocusThenReverseReturnsToStart(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	qp.SetBounds(0, 0, 80, 24)
-	a.panels.AddPanel(qp)
-	qp.setResult(newTestResult(1, false), false)
-	a.focusExplorer()
-
-	a.cycleFocus() // explorer -> editor
-	if a.focus != focusOnPanels || qp.resultsFocused {
-		t.Fatalf("after cycleFocus: focus=%q resultsFocused=%v, want panels/false", a.focus, qp.resultsFocused)
-	}
-	a.cycleFocusReverse() // editor -> explorer
-	if a.focus != focusOnExplorer {
-		t.Fatalf("after cycleFocusReverse: focus=%q, want explorer", a.focus)
-	}
+	// Entry depends on qp.result, not geometry: at the 20x5 minimum a row set
+	// leaves no usable Results row, and the cycle still enters it.
+	t.Run("constrained layout", func(t *testing.T) {
+		for _, hidden := range []bool{false, true} {
+			t.Run(map[bool]string{false: "visible explorer", true: "hidden explorer"}[hidden], func(t *testing.T) {
+				stops := []string{editor, results}
+				if !hidden {
+					stops = append([]string{explorer}, stops...)
+				}
+				for _, reverse := range []bool{false, true} {
+					a, qp := run(t, 20, 5, hidden, variants[0].setup, nil, ring(stops, reverse))
+					if a.screenTooSmall() || qp.result == nil {
+						t.Fatal("fixture is not a constrained layout with a result")
+					}
+					if r := qp.results.Bounds(); r.W > 0 && r.H > 0 {
+						t.Fatalf("results grid has a usable row: %+v", r)
+					}
+				}
+			})
+		}
+	})
 }
 
 type activationCountPanel struct {
@@ -1083,8 +1252,8 @@ func TestNextPrevPanelSyncActiveFocusFromExplorer(t *testing.T) {
 	if qp2.active {
 		t.Fatalf("qp2.active = true after nextPanel while explorer has focus, want false")
 	}
-	if a.focus != focusOnExplorer {
-		t.Fatalf("focus = %q after nextPanel, want explorer (unchanged)", a.focus)
+	if a.panels.Focused() {
+		t.Fatal("panels took root focus after nextPanel, want explorer (unchanged)")
 	}
 
 	a.prevPanel()
@@ -1109,8 +1278,8 @@ func TestNextPanelKeepsActiveFocusFromPanels(t *testing.T) {
 	if !qp2.active {
 		t.Fatalf("qp2.active = false after nextPanel while panels have focus, want true")
 	}
-	if a.focus != focusOnPanels {
-		t.Fatalf("focus = %q after nextPanel, want panels", a.focus)
+	if !a.panels.Focused() {
+		t.Fatal("Explorer took root focus after nextPanel, want panels")
 	}
 }
 

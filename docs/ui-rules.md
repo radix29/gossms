@@ -79,6 +79,12 @@ which owns them; the entries here say how goSSMS applies them.
   through `PanelManager.Focus`; native tab selection propagates that focus to
   the selected child. Do not follow either operation with a direct child
   `SetActive`. Shared App fixtures must use the production framed manager.
+  The framed manager's `Focused()` is the only root selection bit (true: the
+  panels, false: Explorer); App keeps no mirror field and no root FocusGroup.
+  Production changes it only through `focusPanels` (`explorer.Focus(false)`,
+  then `panels.Focus(true)`) and `focusExplorer` (`explorer.Focus(true)`,
+  `panels.Focus(false)`, then `showExplorer`). Layout, draw, modal changes and
+  an undersized start never reapply it; deferred checks snapshot it as a bool.
 
 - **Nonmodal child focus belongs to `core.FocusGroup`.** Plan Compare, Query
   Store, Replication Monitor, Always On and object Details bind actual children
@@ -237,6 +243,15 @@ which owns them; the entries here say how goSSMS applies them.
   Tab/Backtab uses only native strip/content stops. Enter reveals
   Properties, including at narrow widths; Escape returns to the operator.
   Ctrl+PgUp/PgDn remains outer Query Results navigation.
+  Inner focus is one `findSelected` bit plus the operator page's own side
+  (Surface/Details); there is no PlanView selector or FocusGroup. Find is
+  selectable and owns the clipboard only when its row is allocated and at
+  least 10 columns wide; otherwise the prior side keeps focus. A positive-width
+  one-row operator slot normalizes Details to Surface before choosing the
+  splitter state. Properties' header and Form are allocated together only with
+  positive width and at least two rows. Plan install, inner tab change and
+  statement stepping return to Surface; SelectNode and same-plan live
+  snapshots keep the side. Properties/Summary captions are `controls.HeaderBar`.
   Visible tabs/toolbars expose commands without an Actions aggregation or legacy
   letter/digit aliases. Persistent native ToolRows own button geometry, gates
   and overflow. Commands, statement arrows and the missing-index banner use

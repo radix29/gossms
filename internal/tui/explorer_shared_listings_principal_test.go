@@ -190,7 +190,9 @@ func TestTablesSharedDatabasePrincipalDependencyScope(t *testing.T) {
 		NodeApplicationRole, NodeApplicationRoles, NodeSchema, NodeSchemas} {
 		t.Run(nodeTypeName(source), func(t *testing.T) {
 			match := principalDetailDependents(nodeData{Type: source, DBName: "appdb"})
-			for _, kind := range []NodeType{NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables} {
+			for _, kind := range []NodeType{NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables,
+				NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
+				NodeFunctions, NodeSystemFunctions, NodeExternalFunctions} {
 				for _, db := range []string{"appdb", "otherdb"} {
 					for _, grouped := range []bool{false, true} {
 						data := nodeData{Type: kind, DBName: db}
@@ -203,7 +205,7 @@ func TestTablesSharedDatabasePrincipalDependencyScope(t *testing.T) {
 					}
 				}
 			}
-			if match(nodeData{Type: NodeViews, DBName: "appdb"}) {
+			if match(nodeData{Type: NodeSequences, DBName: "appdb"}) {
 				t.Fatal("expanded shared-listing policy into an unrelated family")
 			}
 		})

@@ -82,12 +82,13 @@ type listingLease struct {
 }
 
 type listingTree struct {
-	node  *explorerNode
-	snap  *explorerNode
-	ctx   context.Context
-	seq   int
-	lease *listingLease
-	stop  func() bool
+	node         *explorerNode
+	snap         *explorerNode
+	ctx          context.Context
+	seq          int
+	lease        *listingLease
+	stop         func() bool
+	keepChildren bool
 }
 
 type listingRefetch struct {
@@ -276,9 +277,9 @@ func (a *App) acceptListing(l *listingLease, raw *listingRaw) bool {
 
 // One gateway for all real childLoaders, preserving the caller's single
 // BeginTimeout/Done boundary even for a cached materialization or fallback.
-func (a *App) loadListingChildren(node, snap *explorerNode, ctx context.Context, seq int) {
+func (a *App) loadListingChildren(node, snap *explorerNode, ctx context.Context, seq int, keepChildren bool) {
 	old := a.listings.trees[node]
-	attempt := &listingTree{node: node, snap: snap, ctx: ctx, seq: seq}
+	attempt := &listingTree{node: node, snap: snap, ctx: ctx, seq: seq, keepChildren: keepChildren}
 	if provider := listingProviderFor(snap.data.Type); provider != nil && a.isConnected(snap.data.conn) {
 		attempt.lease = a.acquireListing(node, node, snap.data.conn, snap.data, provider)
 	}
@@ -375,7 +376,10 @@ func (a *App) finishListingTree(t *listingTree, children []*explorerNode) {
 	if !t.node.load.Done(t.seq) {
 		return
 	}
-	a.explorer.SetChildren(t.node, children)
+	// A successful access probe must not retire already-expanded static folders.
+	if !t.keepChildren || len(children) == 1 && children[0].data.Type == NodeError {
+		a.explorer.SetChildren(t.node, children)
+	}
 	if t.node.data.Type == NodeServer {
 		a.refreshAgentRootLabel(t.node)
 	}

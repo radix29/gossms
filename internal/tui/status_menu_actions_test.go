@@ -174,7 +174,7 @@ func TestStatusAltNineUsesTheDisplayedNavigationAfterReconnect(t *testing.T) {
 		t.Fatal("wide footer hid fitting Details and Quit actions")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "9", tcell.ModAlt))
-	if a.panels.ActivePanel() != details || a.focus != focusOnPanels {
+	if a.panels.ActivePanel() != details || !a.panels.Focused() {
 		t.Fatal("Alt+9 did not open the displayed ObjectExplorerDetails action")
 	}
 	a.panels.SetActiveIndex(idx)
@@ -185,7 +185,7 @@ func TestStatusAltNineUsesTheDisplayedNavigationAfterReconnect(t *testing.T) {
 		t.Fatal("wide footer hid a fitting Explorer action")
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, "9", tcell.ModAlt))
-	if a.explorerHidden() || a.focus != focusOnExplorer || a.panels.ActivePanel() != qp {
+	if a.explorerHidden() || a.panels.Focused() || a.panels.ActivePanel() != qp {
 		t.Fatal("Alt+9 did not reveal Explorer while preserving the active query")
 	}
 }
@@ -396,7 +396,7 @@ func TestStatusOverflowIsAlwaysLastAndContainsOnlyTheRemainingSuffix(t *testing.
 					a.hideExplorer()
 				}
 				if contextName == "explorer" {
-					a.focus = focusOnExplorer
+					a.panels.Focus(false)
 				}
 				for width := 40; width <= 180; width++ {
 					s.SetSize(width, 30)
@@ -575,10 +575,10 @@ func TestStatusMissingAltNumbersDoNothingInEveryContext(t *testing.T) {
 			if len(absent) == 0 {
 				t.Fatalf("fixture has no absent shortcut to test: %v", statusLabels(a))
 			}
-			count, active, focus, hidden := a.panels.Count(), a.panels.ActivePanel(), a.focus, a.explorerHidden()
+			count, active, focus, hidden := a.panels.Count(), a.panels.ActivePanel(), a.panels.Focused(), a.explorerHidden()
 			for _, n := range absent {
 				a.handleKey(tcell.NewEventKey(tcell.KeyRune, strconv.Itoa(n%10), tcell.ModAlt))
-				if a.panels.Count() != count || a.panels.ActivePanel() != active || a.focus != focus ||
+				if a.panels.Count() != count || a.panels.ActivePanel() != active || a.panels.Focused() != focus ||
 					a.explorerHidden() != hidden || a.contextMenu.OverlayActive() || a.actualPlanEnabled ||
 					a.connectDialog().Visible() || a.confirmDialog().Visible() || a.fileDialog().Visible() {
 					t.Fatalf("absent Alt+%d changed the current context", n)
@@ -787,7 +787,7 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 					if panel != "details" {
 						count := a.panels.Count()
 						runStatusTestAction(t, a, "details")
-						if a.panels.ActivePanel() != details || a.focus != focusOnPanels || a.panels.Count() != count {
+						if a.panels.ActivePanel() != details || !a.panels.Focused() || a.panels.Count() != count {
 							t.Fatal("More details did not focus the existing OED panel")
 						}
 						a.panels.SetActiveIndex(a.panels.FindIndex(func(candidate layout.Panel) bool { return candidate == p }))
@@ -799,7 +799,7 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 							t.Fatalf("hiding Explorer changed the report footer: %v", labels)
 						}
 						runStatusTestAction(t, a, "details")
-						if a.panels.ActivePanel() != details || a.focus != focusOnPanels ||
+						if a.panels.ActivePanel() != details || !a.panels.Focused() ||
 							details.currentNode != a.explorer.Selected() {
 							t.Fatal("report OEDetails did not focus the same selected node")
 						}
@@ -810,7 +810,7 @@ func TestStatusNavigationShortcutsFollowVisiblePanes(t *testing.T) {
 						t.Fatalf("hidden Explorer actions = %v", labels)
 					}
 					runStatusTestAction(t, a, "explorer")
-					if a.explorerHidden() || a.focus != focusOnExplorer || a.explorer.Selected() != details.currentNode {
+					if a.explorerHidden() || a.panels.Focused() || a.explorer.Selected() != details.currentNode {
 						t.Fatal("Object Explorer did not reveal/focus the same selected node")
 					}
 				})
@@ -990,7 +990,7 @@ func TestStatusNewQueryInEveryApplicableContext(t *testing.T) {
 				}
 				runStatusTestAction(t, a, "new")
 				qp, ok := a.panels.ActivePanel().(*QueryPanel)
-				if !ok || a.panels.Count() != before+1 || a.focus != focusOnPanels {
+				if !ok || a.panels.Count() != before+1 || !a.panels.Focused() {
 					t.Fatal("New Query did not create and focus one query panel")
 				}
 				if qp.editor.Text() != "" {
@@ -1228,7 +1228,7 @@ func TestStatusExplorerActivityMonitorRaisesCorrectExistingMonitor(t *testing.T)
 		a.focusExplorer()
 		before := a.panels.Count()
 		runStatusTestAction(t, a, "activity")
-		if a.panels.ActivePanel() != monitor || a.panels.Count() != before || a.focus != focusOnPanels {
+		if a.panels.ActivePanel() != monitor || a.panels.Count() != before || !a.panels.Focused() {
 			t.Fatal("Activity Monitor did not raise the owning server's existing monitor")
 		}
 	})

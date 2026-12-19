@@ -326,7 +326,7 @@ func TestNodeDragInterruptedByKeyboardOverlayDoesNotDrop(t *testing.T) {
 				t.Fatalf("drop after %s inserted %q, want %q", overlay, got, want)
 			}
 			if overlay != "none" {
-				if r, c := qp.editor.CursorPos(); r != row || c != col || a.focus != focusOnExplorer {
+				if r, c := qp.editor.CursorPos(); r != row || c != col || a.panels.Focused() {
 					t.Fatal("interrupted drop changed the editor cursor or application focus")
 				}
 			}

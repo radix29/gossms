@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
@@ -14,13 +15,11 @@ import (
 
 const additionalAttributes = "XML attributes"
 
-func drawDetailsHeader(s tcell.Screen, rect core.Rect, title string) {
-	if rect.H <= 0 || rect.W <= 0 {
-		return
-	}
-	hs := theme.StyleMenuBar()
-	core.FillRect(s, rect, ' ', hs)
-	core.DrawTextClipped(s, rect.X+1, rect.Y, max(0, rect.W-2), hs, title)
+// drawPaneHeader paints a Properties or Summary caption row.
+func drawPaneHeader(s tcell.Screen, rect core.Rect, title string) {
+	header := controls.HeaderBar{Left: title, LeftStyle: theme.StyleMenuBar()}
+	header.SetBounds(rect.X, rect.Y, rect.W, rect.H)
+	header.Draw(s)
 }
 
 func (v *PlanView) releaseDetailsMouse() {
@@ -75,7 +74,7 @@ func (v *PlanView) refreshDetails() {
 
 func (v *PlanView) drawDetails(s tcell.Screen) {
 	v.operators.details.Draw(s)
-	drawDetailsHeader(s, v.operators.detailsHeaderRect, "Operator Properties")
+	drawPaneHeader(s, v.operators.detailsHeaderRect, "Operator Properties")
 	v.operators.split.Draw(s)
 }
 

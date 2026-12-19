@@ -1290,7 +1290,7 @@ func TestModuleDefinitionAppClipboardAndRefresh(t *testing.T) {
 	}
 	a.setScreen(screen)
 	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
-	if a.focus != focusOnExplorer || definition.Focused() {
+	if a.panels.Focused() || definition.Focused() {
 		t.Fatal("Tab did not return focus from the full definition to Explorer")
 	}
 }

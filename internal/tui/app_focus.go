@@ -4,24 +4,13 @@ import (
 	"github.com/radix29/tuikit/layout"
 )
 
-// appFocus names which half of the window has the keyboard: Object Explorer or
-// the panel area.
-type appFocus int
-
-const (
-	focusOnExplorer appFocus = iota
-	focusOnPanels
-)
-
-func (f appFocus) String() string {
-	if f == focusOnPanels {
-		return "panels"
-	}
-	return "explorer"
-}
-
+// The framed PanelManager's Focused() is the only root selection bit: true
+// means the panel area has the keyboard, false means Object Explorer. Only
+// focusExplorer and focusPanels change it.
+//
+// focusExplorer focuses Explorer before blurring the panels, so the active
+// panel's SetActive(false) already sees Explorer focused, then reveals it.
 func (a *App) focusExplorer() {
-	a.focus = focusOnExplorer
 	a.explorer.Focus(true)
 	a.panels.Focus(false)
 	a.showExplorer()
@@ -53,59 +42,33 @@ func (a *App) explorerHidden() bool {
 	return a.explorerSplit != nil && a.explorerSplit.Collapsed() == layout.CollapseFirst
 }
 
+// focusPanels blurs Explorer before focusing the panels, so the active panel's
+// SetActive(true) already sees Explorer blurred. It never reveals Explorer.
 func (a *App) focusPanels() {
-	a.focus = focusOnPanels
 	a.explorer.Focus(false)
 	a.panels.Focus(true)
 }
 
 // cycleFocus advances keyboard focus one step (Ctrl+Tab): Object Explorer ->
-// the active query panel's editor -> its results pane -> Object Explorer. A
-// non-query panel, or a query panel with no results yet, offers no middle stop
-// and degrades to a two-way explorer/panels toggle.
-func (a *App) cycleFocus() {
+// the active query panel's editor -> its results pane -> Object Explorer, or
+// backwards (Ctrl+Shift+Tab). The query panel owns its inner stops
+// (enterCtrlCycle, stepCtrlCycle); a non-query panel has none and degrades to
+// a two-way explorer/panels toggle. A hidden explorer is skipped: the cycle
+// wraps to the panels' entry stop.
+func (a *App) cycleFocus(reverse bool) {
 	qp := a.activeQueryPanel()
-	switch {
-	case a.focus == focusOnExplorer:
-		a.focusPanels()
-		if qp != nil {
-			qp.setResultsFocused(false)
+	if a.panels.Focused() {
+		if qp != nil && qp.stepCtrlCycle(reverse) {
+			return
 		}
-	case qp != nil && !qp.resultsFocused && qp.result != nil:
-		qp.setResultsFocused(true)
-	default:
-		a.cycleToExplorer(qp, false)
-	}
-}
-
-// cycleFocusReverse is cycleFocus backwards (Ctrl+Shift+Tab): Object Explorer
-// -> results pane -> editor -> Object Explorer. Degrades the same way.
-func (a *App) cycleFocusReverse() {
-	qp := a.activeQueryPanel()
-	switch {
-	case a.focus == focusOnExplorer:
-		a.focusPanels()
-		if qp != nil {
-			qp.setResultsFocused(qp.result != nil)
+		if !a.explorerHidden() {
+			a.focusExplorer()
+			return
 		}
-	case qp != nil && qp.resultsFocused:
-		qp.setResultsFocused(false)
-	default:
-		a.cycleToExplorer(qp, true)
-	}
-}
-
-// cycleToExplorer is the focus cycles' step onto Object Explorer. A hidden
-// explorer is skipped: the cycle wraps to the panels' first stop, the editor
-// going forward, the results pane (when there are any) in reverse.
-func (a *App) cycleToExplorer(qp *QueryPanel, reverse bool) {
-	if !a.explorerHidden() {
-		a.focusExplorer()
-		return
 	}
 	a.focusPanels()
 	if qp != nil {
-		qp.setResultsFocused(reverse && qp.result != nil)
+		qp.enterCtrlCycle(reverse)
 	}
 }
 

@@ -225,7 +225,6 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 			a := newTestApp()
 			browser := a.newDetailBrowser()
 			defer browser.Close()
-			a.focus = focusOnPanels
 			a.panels.SetBounds(0, 0, 60, 14)
 			details := a.panels.AddPanel(browser)
 			other := a.panels.AddPanel(NewDetailBrowser("Other"))
@@ -253,15 +252,15 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 			if !strings.Contains(overlay(), end) || p.summary.Focused() != focused || browser.OverlayActive() {
 				t.Fatal("clipped value did not get a passive default Form tooltip")
 			}
-			for _, focus := range []appFocus{focusOnPanels, focusOnExplorer} {
-				if focus == focusOnPanels {
+			for _, panelsFocused := range []bool{true, false} {
+				if panelsFocused {
 					a.focusPanels()
 				} else {
 					a.focusExplorer()
 				}
 				hover()
 				if !strings.Contains(overlay(), end) {
-					t.Fatalf("visible unfocused summary lost its tooltip with focus on %v", focus)
+					t.Fatalf("visible unfocused summary lost its tooltip with panels focused=%v", panelsFocused)
 				}
 				bounds := browser.Bounds()
 				a.jumpToPanel(other)
@@ -272,11 +271,11 @@ func TestObjectSummaryDefaultTooltip(t *testing.T) {
 					t.Fatal("panel switch changed fixture geometry")
 				}
 				if strings.Contains(overlay(), end) {
-					t.Fatalf("panel return resurrected tooltip with focus on %v", focus)
+					t.Fatalf("panel return resurrected tooltip with panels focused=%v", panelsFocused)
 				}
 				hover()
 				if !strings.Contains(overlay(), end) {
-					t.Fatalf("fresh passive hover stopped working with focus on %v", focus)
+					t.Fatalf("fresh passive hover stopped working with panels focused=%v", panelsFocused)
 				}
 			}
 			lower := p.split.SecondRect()
@@ -1620,7 +1619,7 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 			key := func(k tcell.Key) { a.handleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
 			firstStop := func() {
 				t.Helper()
-				if a.focus != focusOnPanels || p.child.grid.Focused() ||
+				if !a.panels.Focused() || p.child.grid.Focused() ||
 					browser.grid.Focused() ||
 					(tc.view && !p.definition.Focused()) || (!tc.view && !p.summary.Focused()) {
 					t.Fatal("Tab did not focus the first visible Details control")
@@ -1663,7 +1662,7 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 						t.Fatal("embedded Columns menu did not open")
 					}
 					key(tcell.KeyTab)
-					if a.focus != focusOnPanels || !p.child.OverlayActive() || !p.child.grid.Focused() {
+					if !a.panels.Focused() || !p.child.OverlayActive() || !p.child.grid.Focused() {
 						t.Fatal("Tab escaped an open embedded menu")
 					}
 					key(tcell.KeyEscape)
@@ -1677,7 +1676,7 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 						t.Fatal("Tab revealed the hidden Explorer")
 					}
 				} else {
-					if a.focus != focusOnExplorer || browser.active ||
+					if a.panels.Focused() || browser.active ||
 						browser.grid.Focused() || p.child.grid.Focused() ||
 						(p.definition != nil && p.definition.Focused()) {
 						t.Fatal("last Details Tab did not return exclusive focus to Explorer")
@@ -1689,7 +1688,7 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 			a.focusExplorer()
 			for range 2 {
 				key(tcell.KeyBacktab)
-				if a.focus != focusOnPanels || !p.child.grid.Focused() {
+				if !a.panels.Focused() || !p.child.grid.Focused() {
 					t.Fatal("Shift+Tab from Explorer did not enter the last Details control")
 				}
 				key(tcell.KeyBacktab)
@@ -1703,7 +1702,7 @@ func TestObjectDetailsAppTabReturnsToExplorer(t *testing.T) {
 				}
 				firstStop()
 				key(tcell.KeyBacktab)
-				if a.focus != focusOnExplorer || browser.active ||
+				if a.panels.Focused() || browser.active ||
 					browser.grid.Focused() || p.child.grid.Focused() ||
 					(p.definition != nil && p.definition.Focused()) {
 					t.Fatal("Shift+Tab did not return from the first Details control to Explorer")

@@ -24,7 +24,7 @@ func isGroupedObject(c *explorerNode) bool {
 // listingParent is the node whose loader lists n: its parent, or the folder
 // above when that parent is a NodeSchemaGroup, which has no loader. The reload
 // after a write to n (create, rename, delete, enable) goes there; reloading the
-// group itself would drop its objects for good. Table Properties also invalidate
+// group itself would drop its objects for good. Object Properties also invalidate
 // this listing owner, not just the object's direct parent.
 func (n *explorerNode) listingParent() *explorerNode {
 	p := n.Parent

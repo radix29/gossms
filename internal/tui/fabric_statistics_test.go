@@ -329,7 +329,7 @@ func TestFabricDWStatisticSelectionShowsHeaderInDetails(t *testing.T) {
 			if a.panels.Count() != 2 || a.queryPanelCnt != 0 || a.panels.ActivePanel() != a.detailBrowser {
 				t.Fatal("selection must show Explorer Details without adding a query tab")
 			}
-			if a.focus != focusOnExplorer || a.detailBrowser.active {
+			if a.panels.Focused() || a.detailBrowser.active {
 				t.Fatal("showing the header stole keyboard focus from Object Explorer")
 			}
 			if original.editor.Text() != "SELECT 42;" {

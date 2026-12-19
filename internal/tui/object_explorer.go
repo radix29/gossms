@@ -472,8 +472,8 @@ func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 	}
 }
 
-// SetChildren installs the loaded children for a node, from the background-load
-// callback on the UI goroutine, and rebuilds the flat view. IDs are allocated
+// SetChildren installs a node's children on the UI goroutine and rebuilds
+// the flat view. IDs are allocated
 // there (controls.TreeModel.SetChildren), not during the fetch, since the
 // allocation mutates shared state. A retired node takes nothing.
 func (oe *ObjectExplorer) SetChildren(n *explorerNode, children []*explorerNode) {

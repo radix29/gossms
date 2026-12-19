@@ -638,7 +638,7 @@ func (d *PropDialog) staleDetails() {
 				n.data.DBName == d.database && (n.data.Type == NodeUserPermissions || n.data.Type == NodeRolePermissions)) ||
 				d.database == "" && (isLoginDetailType(n.data.Type) || isServerRoleDetailType(n.data.Type))) ||
 			node != nil && (n == node || (node.Parent != nil && n == node.Parent) || n.Parent == node ||
-				node.data.Type == NodeTable && n == node.listingParent() ||
+				n == node.listingParent() ||
 				resolveConn(n) == resolveConn(node) &&
 					(schemaDetailDependsOn(n, node.data) || related != nil && related(n.data) ||
 						principal != nil && isLoginDetailType(n.data.Type) && principal(n.data)))

@@ -34,8 +34,8 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 			controls.ToolCell{Label: propertiesCommand, Shorts: []string{"Props"}, Selected: v.propertiesShown, Action: func() {
 				v.releaseHeldMouse()
 				v.propertiesShown = !v.propertiesShown
-				if !v.propertiesShown && v.focus == focusDetails {
-					v.focus = focusSurface
+				if !v.propertiesShown && v.operators.side == sideDetails {
+					v.operators.side = sideSurface
 				}
 				v.operators.layout()
 			}},
@@ -112,7 +112,7 @@ func (v *PlanView) openOperatorMenu(x, y int) {
 		})})
 		value, copyable := v.operators.details.CopyText()
 		r := v.operators.details.Bounds()
-		canCopy := copyable && v.focus == focusDetails && r.W > 0 && r.H > 0
+		canCopy := copyable && v.operators.side == sideDetails && r.W > 0 && r.H > 0
 		items = append(items, controls.MenuItem{Label: "Copy Property Value", Enabled: func() bool { return canCopy }, Action: v.guardAction(func() {
 			r := v.operators.details.Bounds()
 			if canCopy && v.OnCopyRequest != nil && r.W > 0 && r.H > 0 {
