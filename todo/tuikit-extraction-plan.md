@@ -126,15 +126,17 @@ Unchanged; both still embed `dialogs.ModalDialog`.
 - FilterDialog: needs a label + operator DropDown + value InputField row
   (no such row exists yet: e.g. `ChoiceFieldRow`).
 
-### 6. New: child-input retirement on row replacement
+### 6. Child-input retirement on row replacement — done 2026-12-19
 
-Found 2026-12-18 (open-threads § Source Details TabGroup): `DetailBrowser`'s
-child keeps a `hostedTabs` back-reference only to call
-`TabGroup.CancelPageInput(ActiveIndex())` before row replacement/reordering
-(`detail_browser_sort.go`). Probes pass without the call, so first write a
-distinguishing regression; if one exists, have DataGrid retire its own
-capture on `SetRows`/sorted-view replacement and drop the back-reference.
-Otherwise delete the call. Not a confirmed bug.
+No distinguishing regression exists: 16 held-input sequences through the
+object pane (row/header/divider motion, wheel, right-button menu and chord,
+overlay-origin presses, async re-sort, Ctrl+PgDn mid-press) gave identical
+selection, sort, overlay, capture and post-release state with and without
+`hostedTabs.CancelPageInput`; only which layer discards differed (the child's
+`discardMouseGesture` vs the TabGroup's cancelled gesture). The call, the
+`hostedTabs` field and its open-thread are gone; the rule is in
+`docs/decisions.md` § Explorer, Details pane and dialogs. No tuikit change
+(DataGrid already retires its own gesture in `resetView`).
 
 ## Previously declined — reopen only if wanted
 
@@ -157,7 +159,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Steps 1, 2 and 4 done; remaining 6 → 3 → 5.
+1. Steps 1, 2, 4 and 6 done; remaining 3 → 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS

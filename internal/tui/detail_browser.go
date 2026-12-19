@@ -28,7 +28,6 @@ type DetailBrowser struct {
 	embedded      bool
 	objectPane    *objectDetailPane
 	principalPane *principalDetailPane
-	hostedTabs    *controls.TabGroup
 	onRowsChanged func()
 
 	// OnRefresh runs on a click of the title bar's refresh button — the same

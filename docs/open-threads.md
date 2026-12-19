@@ -149,20 +149,6 @@ source Details and Query Results changes unless separately requested.
   prevent a direct substitution. Defer until a concrete, behavior-preserving
   shared mechanism is established; do not add another grid or presenter.
 
-## Source Details TabGroup: deferred integration cleanup
-
-Table/Schema now shares the native lower-page composition with source Details.
-Do not add artificial tabs to definition-only views just to remove conditionals.
-
-- Reassess the child's `hostedTabs` back-reference and the
-  `CancelPageInput(ActiveIndex())` call in `detail_browser_sort.go`. Their purpose is
-  to retire captured input before row replacement/reordering, but the necessity of
-  this exact call has not been established by an isolated reproduction.
-  Focused ordinary-grid and overlay-origin row-replacement probes also pass with
-  this call removed; that does not establish redundancy for every input sequence.
-  Establish a distinguishing regression and mutation before retaining, relocating or
-  removing it; preserve release/discard behavior. This is not a confirmed bug fix.
-
 ## Login Details: remaining verification
 
 The five-tab Login view has offline regression coverage and a user-confirmed

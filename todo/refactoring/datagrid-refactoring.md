@@ -704,8 +704,6 @@ and stable chronological ordering.
 
 Read `docs\open-threads.md` before reporting either issue as new:
 
-- Source Details' `hostedTabs` cancellation back-reference needs a distinguishing
-  reproduction before removal or relocation.
 - DataGrid's invisible header mouse target at height two is an existing library
   rendering/hit-test issue, not a reason for a goSSMS mouse workaround.
 
