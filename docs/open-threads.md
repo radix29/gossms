@@ -336,18 +336,6 @@ sensitivity, not additional covered statements. Both test-preservation
 follow-ups are resolved; production code was not changed. The separate live
 parallel fixture and Windows concurrent-save issues above remain open.
 
-## Object Explorer Details: staged Server row ownership
-
-The Server Details worker posts partial rows, then writes the Available Memory
-and NUMA cells through the same inner slices retained by the UI/sorted view
-(`internal\tui\detail_browser_server.go`, `detail_browser_runs.go`,
-`detail_browser_sort.go`). Source review establishes shared mutable ownership;
-this has not yet been exercised under the race detector. The Retro folder-flag
-plan includes the directly coupled correction: independent worker/UI row
-storage, guarded UI backfill, and separate final disk rows/immutable flags.
-Preserve Loading -> memory/NUMA -> disk staging and the user's view. Verify with
-the real staged loader under `-race`, not only prebuilt callback payloads.
-
 ## Details delete-refresh test: incomplete async fixture
 
 `TestTheDetailPaneDeleteRefreshesTheFolder` can fail with an unanswered
