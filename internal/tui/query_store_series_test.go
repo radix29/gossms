@@ -206,7 +206,7 @@ func TestQueryStoreChartNativeCompositionRetiresContentAcrossModes(t *testing.T)
 		},
 	}
 	p.drawChart(b)
-	r := p.chartRect
+	r := p.chartRegion.Bounds()
 	if !strings.Contains(b.Row(r.Y+1), "low-first") ||
 		!strings.Contains(b.Row(r.Y+2), "high-second") {
 		t.Fatal("native bars lost the report's supplied order")

@@ -182,7 +182,7 @@ func TestCompareEnterOpensThePlanAtTheOperator(t *testing.T) {
 		p := NewPlanComparePanel(a, "Compare", left, right)
 		a.panels.SetActiveIndex(a.panels.AddPanel(p))
 		p.SetBounds(0, 0, 160, 40)
-		p.setFocus(true)
+		p.regions.Select(true)
 		row := -1
 		for i, d := range p.diffs {
 			if d.Node().PhysicalOp == "Index Seek" {

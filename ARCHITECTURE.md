@@ -443,13 +443,13 @@ gossms/
 │       │  ── Query Store ──
 │       ├── query_store_reports.go     # the seven SSMS views: one table of title/description/default statistic/loader, and the typed rows (qsResult) both surfaces render — the Detail Browser's grid and the panel's chart
 │       ├── query_store_report_loaders.go # each view's loader (gosmo report → qsResult), the Query-Store-off rows, and the metric/statistic value formatting they share
-│       ├── query_store_panel.go       # QueryStorePanel state, construction and layout: the selectors' current values, the grids and the two splitters; implements layout.Panel
+│       ├── query_store_panel.go       # QueryStorePanel state and native ReportRegions tree: selectors, chart, grids and two retained splitters; implements layout.Panel
 │       ├── query_store_panel_toolbar.go # the two tool rows: each cell's label, its disabled reason, and the menu each selector pops
 │       ├── query_store_panel_choices.go # typed native choice bindings; Query Store values, eligibility and accepted-change handlers
 │       ├── query_store_panel_load.go  # the report read: the options the selections come to, the tracked-query set, the load, the plan pane's own read and the summary line
 │       ├── query_store_panel_plans.go # what the plan pane's selection can do: Force/Unforce, Show Plan, Compare Plans, Script the force
-│       ├── query_store_panel_draw.go  # the two toolbar rows, the bar chart, and the two grids either side of the splitters
-│       ├── query_store_panel_input.go # HandleKey/HandleMouse: grid focus, splitter keys, gesture zones
+│       ├── query_store_panel_draw.go  # domain toolbar/chart bindings; ReportRegions draws actual children
+│       ├── query_store_panel_input.go # native event delegation and report refresh/drill commands
 │       ├── query_store_series.go      # the panel's second chart mode: the cursor's query plotted per plan, interval by interval — a mode of the chart, not an eighth report
 │       ├── plan_compare_panel.go     # Compare Showplan: two plans of one query as two grids (operators, statement properties); implements layout.Panel
 │       ├── plan_compare_open.go      # Compare Showplan's entry points: the open plans, Compare Showplan... (a .sqlplan), Compare with ▸, the plan right-click menu
@@ -784,12 +784,17 @@ This section is how goSSMS's routers follow it.
 `App.handleMouse` keeps a gesture-wide `core.PressLatch` (`App.buttonPress`,
 set and cleared from the raw event before positional branching) to tell a fresh press
 from a continuation, and records the claiming region in `App.gestureOwner`
-(`app_events.go`). Every other router holds its own `core.Gesture[Z]` as
+(`app_events.go`). Other application routers hold `core.Gesture[Z]` as
 `dragZone`: `propsheet.PropertySheet` (inside tuikit), and `QueryPanel`,
-`LogViewer`, `XEventViewer`, `QueryStorePanel`, `ReplicationMonitorPanel`,
-`PlanComparePanel`, `DetailBrowser` and `AGDashboard`.
-`DetailBrowser` and `AGDashboard` read `Owner()` instead of
-`Route`, because their grids take the wheel mid-gesture.
+`LogViewer`, `XEventViewer` and `DetailBrowser`.
+`DetailBrowser` reads `Owner()` instead of `Route`, because its grid takes
+the wheel mid-gesture.
+Query Store, Replication Monitor, PlanCompare and Always On declare persistent
+native `containers.ReportRegions` trees. The composition owns real child
+placement, clipping, splitters, focus, overlays, release and capture. Always On
+retains content-sized sections, data-space focus eligibility and local
+held-wheel forwarding; the outer App wheel policy is unchanged. SQL, collection,
+commands and borrowed-resource lifetime remain in the application.
 Activity Monitor delegates chrome/page capture, cancellation and overlay routing
 to its persistent tuikit `TabGroup`. Each dashboard hosts a persistent native
 `charts.ChartCanvas`, which owns the buffer/cache, viewport, scrollbar/input

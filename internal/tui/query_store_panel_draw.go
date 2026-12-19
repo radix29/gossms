@@ -20,21 +20,14 @@ func (p *QueryStorePanel) DrawContent(s tcell.Screen) {
 	// resize, and a rect laid out for the old label would let the next button
 	// overpaint its tail. Relaying out here is a few width measurements.
 	p.refreshToolLabels()
-	p.layoutToolRows()
-	p.sel.Draw(s, p.selRect, nil, p.busy)
-	p.acts.Draw(s, p.actRect, nil, p.busy)
-	p.drawChart(s)
-	p.chartSplit.Draw(s)
-	p.planSplit.Draw(s)
-	p.grid.Draw(s)
-	p.plansGrid.Draw(s)
+	p.regions.DrawContent(s)
 }
 
 func (p *QueryStorePanel) DrawOverlay(s tcell.Screen) {
 	// Last, over both grids: a cell's context menu or value popup is drawn outside the
 	// grid's own rect, and without this a right-click's menu is invisible while still
 	// eating every key until Escape.
-	p.focusGroup.DrawOverlay(s)
+	p.regions.DrawOverlay(s)
 }
 
 // drawChart plots the report's rows in the order the loader produced them:
@@ -61,7 +54,7 @@ func (p *QueryStorePanel) drawChart(s tcell.Screen) {
 			panel.Content = (charts.BarChart{Bars: p.barBuf, ShowValues: true}).Draw
 		}
 	}
-	panel.Draw(s, p.chartRect)
+	panel.Draw(s, p.chartRegion.Bounds())
 }
 
 // chartTitle names what the bars measure: the report, and the quantity the loader

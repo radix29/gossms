@@ -121,6 +121,79 @@ func TestMultiGridPanelRetiresOriginalCapture(t *testing.T) {
 	}
 }
 
+func TestReportRegionsActualAppRouteKeepsHeldWheelAndPopupOwnership(t *testing.T) {
+	for _, kind := range []string{"query-store", "replication", "compare", "always-on"} {
+		t.Run(kind, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 150, 60)
+			var panel layout.Panel
+			var first, second *controls.DataGrid
+			switch kind {
+			case "query-store":
+				p := NewQueryStorePanel(a, nil, "appdb", "")
+				panel, first, second = p, p.grid, p.plansGrid
+			case "replication":
+				p := NewReplicationMonitorPanel(a, nil)
+				panel, first, second = p, p.pubsGrid, p.agentsGrid
+			case "compare":
+				plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
+				p := NewPlanComparePanel(a, "Compare", plan, plan)
+				panel, first, second = p, p.props, p.ops
+			case "always-on":
+				p := &AGDashboard{app: a, topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+				panel, first, second = p, p.topGrid, p.bottomGrid
+			}
+			a.panels.SetActiveIndex(a.panels.AddPanel(panel))
+			a.focusPanels()
+			a.layoutAll()
+			for _, grid := range []*controls.DataGrid{first, second} {
+				grid.OnSelectRow, grid.OnShowValue = nil, nil
+				grid.SetMaxCellWidth(40)
+				rows := make([][]string, 100)
+				for i := range rows {
+					rows[i] = []string{fmt.Sprintf("record-%03d", i)}
+				}
+				grid.SetData([]string{"Value"}, rows)
+			}
+			snapshot := func(grid *controls.DataGrid) string {
+				buffer := core.NewBuffer(150, 60)
+				grid.Draw(buffer)
+				var text strings.Builder
+				for y := range 60 {
+					text.WriteString(buffer.Row(y))
+				}
+				return text.String()
+			}
+			if first.Bounds().H < 4 || second.Bounds().H < 4 ||
+				!strings.Contains(snapshot(second), "record-000") {
+				t.Fatal("fixture did not expose both actual populated report grids")
+			}
+			x, y := first.Bounds().X+2, first.Bounds().Y+2
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			before := snapshot(second)
+			x, y = second.Bounds().X+2, second.Bounds().Y+2
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, 0))
+			if snapshot(second) != before || a.activeClipboardTarget() != clipboardTarget(first) {
+				t.Fatal("App-level held wheel escaped the original report child")
+			}
+			a.handleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.WheelDown, 0))
+			if snapshot(second) == before {
+				t.Fatal("first independent wheel after physical release did not scroll the second grid")
+			}
+			a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+			a.handleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
+			second.ShowValue()
+			if !a.panels.OverlayActive() {
+				t.Fatal("the actual replacement focus child could not open its popup")
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if a.panels.OverlayActive() {
+				t.Fatal("App Escape did not reach the native report overlay")
+			}
+		})
+	}
+}
+
 func TestPanelValuePopupComposesAfterWorkspaceFrames(t *testing.T) {
 	for _, kind := range []string{"details", "nested-details", "query"} {
 		for _, ratio := range []float64{0.2, 0.3} {

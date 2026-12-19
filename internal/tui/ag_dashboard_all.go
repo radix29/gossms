@@ -178,7 +178,7 @@ func agAllReplicaRows(groups []agGroupRollup) [][]string {
 // selectedGroup is the top grid's cursor group, for Enter to drill in; empty if
 // none.
 func (d *AGDashboard) selectedGroup() string {
-	if !d.allGroups() || !agGridHasDataSpace(d.topRect) {
+	if !d.allGroups() || !agGridHasDataSpace(d.topGrid.Bounds()) {
 		return ""
 	}
 	i := d.topGrid.SelectedRow()

@@ -785,6 +785,15 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Panels, toolbars and grid hosts
 
+- **Sectional reports delegate actual children to `ReportRegions`.**
+  Query Store, Replication Monitor, PlanCompare and Always On supply their
+  retained controls, section tree, focus eligibility and domain commands;
+  native code owns layout, clipping, focus, splitters, overlays and capture.
+  Do not restore host gesture zones or grid-routing loops. Always On reserves
+  disjoint header/hint rows and omits the first section title when it cannot
+  coexist with four grid rows; an eight-row report keeps its first data row.
+  Its deferred reading and polling policy remain application-owned.
+
 - **Activity Monitor hosts actual pages in one persistent `TabGroup`.**
   Sessions/Block retain their procedure grid controls; each dashboard hosts a
   persistent `charts.ChartCanvas` owning buffer/cache, viewport, scrollbars,
@@ -1041,6 +1050,8 @@ which owns them; the entries here say how goSSMS applies them.
 - **Report with `App.postAndWake(fn)`**, never `a.wake.Queue` + `wakeEventLoop` by
   hand (tree nodes stuck on "Loading..."). `ARCHITECTURE.md` § Async result delivery:
   postAndWake. The elapsed-timer tick is the one legit bare `wakeEventLoop()`.
+  Queued panic repairs use the same hosted-panel or latest-token guard as
+  successful results; dropping a closed panel's repair must retain App panic reporting.
 - **An apply closure never writes page state.** `propApply` runs on the
   pipeline goroutine while page callbacks read the same variables on the UI
   goroutine, and it also runs under Script Changes. It only issues statements;
@@ -1094,6 +1105,10 @@ which owns them; the entries here say how goSSMS applies them.
   `Done` checks and releases; `Cancel` stops without superseding; `Abandon`
   does both. Token-only copies were bugs. Wrap for extra bookkeeping
   (`detailRuns`). `ARCHITECTURE.md` § Latest-only loads: latest.
+  Reloading a parent retires queued descendant reads too; do not combine a new
+  parent with an old child's identity while the replacement is still pending.
+  A disconnected fallback also abandons the pending read and clears its busy
+  latch before showing the fallback; a queued success must not restore old data.
 - **No file save on the UI goroutine — config goes through `App.saveConfig`,
   tracked queries through `App.saveTracked` (`app_saves.go`).** `Config.Save`
   waits up to two seconds on another instance's lock, reads the key file and
