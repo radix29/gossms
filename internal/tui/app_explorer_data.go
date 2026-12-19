@@ -37,9 +37,9 @@ func serverWriteContext(sc *db.ServerConn) (context.Context, context.CancelFunc)
 	return context.WithTimeout(sc.Server.Context(), serverWriteTimeout)
 }
 
-// loadChildren loads an explorer node's children in the background. A load
-// already in flight (double expand, Refresh during load) is cancelled by the
-// node's latest, which also discards its late result.
+// loadChildren shows known database folders immediately and reads metadata in
+// the background. A load already in flight (double expand, Refresh during load)
+// is cancelled by the node's latest, which also discards its late result.
 //
 // A retired node (replaced by a Reload, expanded from its stale row) isn't
 // loaded; SetChildren would refuse it.
@@ -59,6 +59,14 @@ func (a *App) loadChildren(node *explorerNode) {
 	// the UI goroutine meanwhile. node itself is used only by the posted
 	// callback on the UI goroutine.
 	snap := node.snapshot()
+	keepFolders := false
+	if snap.data.Type == NodeDatabase {
+		accessible := sc.CachedDatabaseCapabilities(snap.data.DBName).Accessible
+		children := databaseChildren(loaderCtx{ctx: ctx, sc: sc}, snap, accessible)
+		a.restoreFilters(sc, children)
+		a.explorer.SetChildren(node, filterChildren(snap.data.Filter, children))
+		keepFolders = accessible && !snap.data.IsOffline
+	}
 	// safegoRepair, not safego: the node is latched at "Loading..." and only
 	// SetChildren below clears it. A panic skips the posted callback, so
 	// without repair the node spins silently until re-expanded.
@@ -68,7 +76,11 @@ func (a *App) loadChildren(node *explorerNode) {
 			if !node.load.Done(seq) {
 				return // superseded by a newer fetch for this node
 			}
-			a.explorer.SetChildren(node, children)
+			// A successful probe must not replace folders the user has
+			// already expanded. A real denial still replaces them with its leaf.
+			if !keepFolders || len(children) == 1 && children[0].data.Type == NodeError {
+				a.explorer.SetChildren(node, children)
+			}
 			if node.data.Type == NodeServer {
 				a.refreshAgentRootLabel(node)
 			}
