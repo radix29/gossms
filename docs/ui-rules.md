@@ -785,6 +785,15 @@ which owns them; the entries here say how goSSMS applies them.
 
 ## Panels, toolbars and grid hosts
 
+- **Sectional reports delegate actual children to `ReportRegions`.**
+  Query Store, Replication Monitor, PlanCompare and Always On supply their
+  retained controls, section tree, focus eligibility and domain commands;
+  native code owns layout, clipping, focus, splitters, overlays and capture.
+  Do not restore host gesture zones or grid-routing loops. Always On reserves
+  disjoint header/hint rows and omits the first section title when it cannot
+  coexist with four grid rows; an eight-row report keeps its first data row.
+  Its deferred reading and polling policy remain application-owned.
+
 - **Activity Monitor hosts actual pages in one persistent `TabGroup`.**
   Sessions/Block retain their procedure grid controls; each dashboard hosts a
   persistent `charts.ChartCanvas` owning buffer/cache, viewport, scrollbars,

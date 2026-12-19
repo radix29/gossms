@@ -69,12 +69,6 @@ func (p *ReplicationMonitorPanel) refreshToolLabels() {
 	p.tools.Cells[rmToolErrors].Selected = p.errorsOnly
 }
 
-func (p *ReplicationMonitorPanel) layoutTools() {
-	p.toolEnd = p.tools.Layout(p.toolRect, "")
-	p.refreshRect = panelRefreshRect(p.rect, true)
-	p.refreshTools.Cells[0].Rect = p.refreshRect
-}
-
 func (p *ReplicationMonitorPanel) toggleErrorsOnly() {
 	p.errorsOnly = !p.errorsOnly
 	p.loadSessions(false)
@@ -88,27 +82,11 @@ func (p *ReplicationMonitorPanel) Draw(s tcell.Screen) {
 
 func (p *ReplicationMonitorPanel) DrawContent(s tcell.Screen) {
 	p.refreshToolLabels()
-	p.layoutTools()
-	h := connectionHeader(p.app, p.conn)
-	h.SampleAt = p.updated
-	drawPanelTitle(s, p.rect, h, p.active, !p.refreshRect.IsZero(), p.busy)
-	p.drawToolRow(s)
-	for _, sp := range p.splits {
-		sp.Draw(s)
-	}
-	grids := p.grids()
-	for _, g := range grids {
-		g.Draw(s)
-	}
+	p.regions.DrawContent(s)
 }
 
 func (p *ReplicationMonitorPanel) DrawOverlay(s tcell.Screen) {
 	// Last, over every grid: a cell's menu or value popup draws outside its grid, and
 	// undrawn it still eats every key until Escape.
-	p.focusGroup.DrawOverlay(s)
-}
-
-// drawToolRow paints the selectors below the connection header.
-func (p *ReplicationMonitorPanel) drawToolRow(s tcell.Screen) {
-	p.tools.Draw(s, p.toolRect, nil, false)
+	p.regions.DrawOverlay(s)
 }

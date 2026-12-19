@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -22,41 +21,11 @@ const agDashHeaderRows = 3
 // agGridChrome is a DataGrid's non-data lines (header, separator, status bar).
 const agGridChrome = 3
 
-// SetBounds splits header, replica section, database section, hint. The replica
-// grid is sized to its contents when possible (few, fixed rows); the databases
-// get the rest.
+// SetBounds delegates the content-sized sections and child placement.
 func (d *AGDashboard) SetBounds(x, y, w, h int) {
-	r := core.Rect{X: x, Y: y, W: w, H: h}
-	if r != d.rect {
-		d.CancelMouseDrag()
-	}
-	d.rect = r
-
-	body := h - agDashHeaderRows - 1 // less the hint row
-	if body < 4 {
-		// Too short to split; the replica grid is the more useful half (it
-		// names the primary).
-		d.topRect = core.Rect{X: x, Y: y + agDashHeaderRows, W: w, H: max(0, body)}
-		d.bottomRect = core.Rect{X: x, Y: y + h, W: w, H: 0}
-		d.topGrid.SetBounds(d.topRect.X, d.topRect.Y, d.topRect.W, d.topRect.H)
-		d.bottomGrid.SetBounds(d.bottomRect.X, d.bottomRect.Y, d.bottomRect.W, 0)
-		d.focusTabEntry(false)
-		return
-	}
-
-	// Each section spends a line on its bar.
-	want := max(len(d.topRows)+agGridChrome, agGridChrome+1)
-	replicaH := min(want, (body-2)/2)
-	replicaH = max(replicaH, 4)
-
-	replicaY := y + agDashHeaderRows + 1 // below the "Availability replicas" bar
-	d.topRect = core.Rect{X: x, Y: replicaY, W: w, H: replicaH}
-	dbY := replicaY + replicaH + 1 // below the "Availability databases" bar
-	d.bottomRect = core.Rect{X: x, Y: dbY, W: w, H: max(0, y+h-1-dbY)}
-
-	d.topGrid.SetBounds(d.topRect.X, d.topRect.Y, d.topRect.W, d.topRect.H)
-	d.bottomGrid.SetBounds(d.bottomRect.X, d.bottomRect.Y, d.bottomRect.W, d.bottomRect.H)
-	d.applyFocus()
+	d.initRegions()
+	d.regions.SetBounds(x, y, w, h)
+	d.rect = d.regions.Bounds()
 }
 
 func (d *AGDashboard) Draw(s tcell.Screen) {
@@ -66,36 +35,13 @@ func (d *AGDashboard) Draw(s tcell.Screen) {
 
 func (d *AGDashboard) DrawContent(s tcell.Screen) {
 	core.FillRect(s, d.rect, ' ', theme.StylePanel())
-	d.drawHeader(s)
-
-	topTitle, bottomTitle := "Availability replicas", "Availability databases"
-	if d.allGroups() {
-		topTitle, bottomTitle = "Availability groups", "Availability replicas"
-	}
-	if d.topRect.H > 0 {
-		d.drawSectionBar(s, d.topRect.Y-1, topTitle)
-		d.topGrid.Draw(s)
-	}
-	if d.bottomRect.H > 0 {
-		d.drawSectionBar(s, d.bottomRect.Y-1, bottomTitle)
-		d.bottomGrid.Draw(s)
-	}
-	d.drawHint(s)
+	d.regions.DrawContent(s)
 }
 
 func (d *AGDashboard) DrawOverlay(s tcell.Screen) {
 	// Overlays after every grid so a "Show Value" popup isn't painted over by
 	// the next section bar.
-	d.focusGroup.DrawOverlay(s)
-}
-
-// drawSectionBar draws a section title strip, the one the Activity Monitor
-// draws.
-func (d *AGDashboard) drawSectionBar(s tcell.Screen, y int, title string) {
-	if y < d.rect.Y || y >= d.rect.Bottom() {
-		return
-	}
-	charts.DrawSectionBar(s, core.Rect{X: d.rect.X, Y: y, W: d.rect.W, H: charts.SectionBarHeight}, title, nil)
+	d.regions.DrawOverlay(s)
 }
 
 func (d *AGDashboard) drawHeader(s tcell.Screen) {
@@ -222,14 +168,13 @@ func (d *AGDashboard) note() string {
 	return ""
 }
 
-func (d *AGDashboard) drawHint(s tcell.Screen) {
-	y := d.rect.Bottom() - 1
-	if y <= d.rect.Y || d.rect.W <= 2 {
+func (d *AGDashboard) drawHint(s tcell.Screen, r core.Rect) {
+	if r.H <= 0 || r.W <= 2 {
 		return
 	}
 	pal := theme.Active()
 	style := theme.StyleMenuBar()
-	core.FillRect(s, core.Rect{X: d.rect.X, Y: y, W: d.rect.W, H: 1}, ' ', style)
+	core.FillRect(s, r, ' ', style)
 	resume := "P Pause"
 	if d.paused.Load() {
 		resume = "P Resume"
@@ -239,7 +184,7 @@ func (d *AGDashboard) drawHint(s tcell.Screen) {
 		items = append([]string{"Enter Open group"}, items...)
 	}
 	hint := strings.Join(items, "   ")
-	core.DrawTextClipped(s, d.rect.X+1, y, d.rect.W-2, style.Foreground(pal.TextDim), hint)
+	core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, style.Foreground(pal.TextDim), hint)
 }
 
 // agDistinctDatabases counts databases, not (database, replica) rows.

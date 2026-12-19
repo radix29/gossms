@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
@@ -62,23 +63,12 @@ type AGDashboard struct {
 	// databases or replicas.
 	topGrid    *controls.DataGrid
 	bottomGrid *controls.DataGrid
-	// topRect/bottomRect are the grids' bounds, for mouse routing (DataGrid has
-	// no bounds accessor).
-	topRect    core.Rect
-	bottomRect core.Rect
 	// topRows/bottomRows back the grids. Same-shape refreshes rewrite them in
 	// place instead of SetData, which resets scroll and selection every poll.
 	topRows    [][]string
 	bottomRows [][]string
 
-	focusGroup core.FocusGroup[bool]
-
-	// dragZone is the grid that claimed the current gesture's press: motion and
-	// the held button go to it until release, wherever the pointer drifts (the
-	// mouseDragging idiom; Activity Monitor's dragZone). Positional routing left
-	// the top grid latched in column-resize mode when the release landed over
-	// the bottom one.
-	dragZone core.Gesture[agDragZone]
+	regions *containers.ReportRegions[bool]
 
 	// deferred holds a reading that arrived during a grid gesture or overlay:
 	// rebuilding would cancel its owner and turn held motion into a fresh press,
@@ -133,15 +123,6 @@ type agReading struct {
 	err  error
 }
 
-// agDragZone names the region owning the current mouse gesture.
-type agDragZone int
-
-const (
-	agZoneTop agDragZone = iota
-	agZoneBottom
-	agZoneChrome
-)
-
 // ok reports whether the snapshot holds a reading.
 func (s agSnapshot) ok() bool { return s.group != nil || s.allGroup }
 
@@ -161,6 +142,7 @@ func NewAGDashboard(app *App, conn *db.ServerConn, agName string) *AGDashboard {
 	d.topGrid.SetStatus("Loading...")
 	d.bottomGrid.SetData(d.bottomColumns(), nil)
 	d.bottomGrid.SetStatus("Loading...")
+	d.initRegions()
 
 	ctx, cancel := context.WithCancel(conn.Server.Context())
 	d.cancel = cancel
@@ -185,28 +167,52 @@ func (d *AGDashboard) Title() string {
 }
 
 func (d *AGDashboard) SetActive(v bool) {
-	if !v {
-		d.CancelMouseDrag()
-	}
+	d.initRegions()
 	d.active = v
-	d.applyFocus()
+	d.regions.Focus(v)
 }
 
 func (d *AGDashboard) FocusedClipboardTarget() core.ClipboardTarget {
-	return d.focusGroup.FocusedClipboardTarget()
+	d.initRegions()
+	return d.regions.FocusedClipboardTarget()
 }
 
-func (d *AGDashboard) applyFocus() {
-	d.focusGroup.SetStops(
-		core.FocusStop[bool]{ID: false, Control: d.topGrid, Available: func() bool { return agGridHasDataSpace(d.topRect) }},
-		core.FocusStop[bool]{ID: true, Control: d.bottomGrid, Available: func() bool { return agGridHasDataSpace(d.bottomRect) }},
-	)
-	d.focusGroup.Focus(d.active)
+func (d *AGDashboard) initRegions() {
+	if d.regions != nil {
+		return
+	}
+	top := &containers.ReportNode{Child: d.topGrid, Compact: true, TitleMinRows: agGridChrome + 2,
+		Title: func() string {
+			if d.allGroups() {
+				return "Availability groups"
+			}
+			return "Availability replicas"
+		}}
+	bottom := &containers.ReportNode{Child: d.bottomGrid, Title: func() string {
+		if d.allGroups() {
+			return "Availability replicas"
+		}
+		return "Availability databases"
+	}}
+	d.regions = containers.NewReportRegions(&containers.ReportNode{Rows: agDashHeaderRows,
+		First: &containers.ReportNode{Paint: func(s tcell.Screen, _ core.Rect) { d.drawHeader(s) }},
+		Second: &containers.ReportNode{Rows: 1, FromEnd: true,
+			First: &containers.ReportNode{First: top, Second: bottom,
+				Measure: func(int) int { return max(len(d.topRows)+agGridChrome, agGridChrome+1) + 1 },
+				MinRows: agGridChrome + 2, MaxShare: 0.5},
+			Second: &containers.ReportNode{Paint: d.drawHint}},
+	}, containers.ReportStop[bool]{Node: top, Available: agGridHasDataSpace},
+		containers.ReportStop[bool]{ID: true, Node: bottom, Available: agGridHasDataSpace})
+	d.regions.FocusOnWheel = true
+	d.regions.ForwardHeldWheel = true
+	d.regions.BeforeKey = d.handleDashboardKey
+	d.regions.Wrap = func() bool { return d.app != nil && d.app.explorerHidden() }
 }
 
 func (d *AGDashboard) CancelMouseDrag() {
-	d.dragZone.Cancel()
-	d.focusGroup.CancelMouseDrag()
+	if d.regions != nil {
+		d.regions.CancelMouseDrag()
+	}
 }
 
 // allGroups reports whether this is the all-groups view.
@@ -295,7 +301,8 @@ func (d *AGDashboard) apply(snap agSnapshot, err error) {
 	if !d.app.panelHosted(d) {
 		return // closed while the read was in flight
 	}
-	if _, held := d.dragZone.Owner(); held || d.overlayGrid() != nil {
+	d.initRegions()
+	if d.regions.InteractionBusy() {
 		d.deferred = &agReading{snap, err}
 		return
 	}
@@ -535,14 +542,15 @@ func agGridHasDataSpace(r core.Rect) bool {
 }
 
 func (d *AGDashboard) focusTabEntry(reverse bool) {
-	d.applyFocus()
-	d.focusGroup.FocusEntry(reverse)
+	d.initRegions()
+	d.regions.FocusEntry(reverse)
 }
 
 // overlayGrid returns the grid whose cell menu or value popup is open, or nil.
 // The overlay is drawn last and gets first refusal of every event.
 func (d *AGDashboard) overlayGrid() *controls.DataGrid {
-	g, _ := d.focusGroup.OverlayChild().(*controls.DataGrid)
+	d.initRegions()
+	g, _ := d.regions.OverlayChild().(*controls.DataGrid)
 	return g
 }
 
@@ -562,19 +570,18 @@ func (d *AGDashboard) overlayRouted(handled bool) bool {
 // HandleKey handles panel keys and passes the rest to the focused grid,
 // returning its answer so app accelerators aren't swallowed.
 func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
-	d.applyFocus()
-	d.focusGroup.Wrap = d.app.explorerHidden()
-	// An open cell menu takes Enter for its item, not a drill-down.
-	if g := d.overlayGrid(); g != nil {
-		return d.overlayRouted(g.HandleKey(ev))
-	}
+	d.initRegions()
+	return d.overlayRouted(d.regions.HandleKey(ev))
+}
+
+func (d *AGDashboard) handleDashboardKey(ev *tcell.EventKey) bool {
 	switch ev.Key() {
 	case tcell.KeyF5:
 		d.forceRefresh()
 		return true
 	case tcell.KeyEnter:
 		// Only from the group grid; Enter on the replica grid opens nothing.
-		if !d.focusGroup.Selected() {
+		if !d.regions.Selected() {
 			if name := d.selectedGroup(); name != "" {
 				d.app.showAGDashboardFor(d.conn, name)
 				return true
@@ -595,7 +602,7 @@ func (d *AGDashboard) HandleKey(ev *tcell.EventKey) bool {
 			return d.setRate(int(d.rateIdx.Load()) + 1)
 		}
 	}
-	return d.focusGroup.HandleKey(ev)
+	return false
 }
 
 // forceRefresh requests an immediate reading, non-blocking.
@@ -608,46 +615,12 @@ func (d *AGDashboard) forceRefresh() {
 
 // HandleMouse routes a press to the grid under it and moves focus with it, so
 // wheel and keys act on the same grid; the rest of the gesture follows the
-// press (dragZone).
+// press through the native report composition.
 func (d *AGDashboard) HandleMouse(ev *tcell.EventMouse) bool {
+	d.initRegions()
+	handled := d.regions.HandleMouse(ev)
 	if ev.Buttons() == tcell.ButtonNone {
-		// The release ends the gesture wherever the pointer is, so both grids
-		// see it (ARCHITECTURE.md § The mouseDragging idiom, invariant 5).
-		d.focusGroup.ReleaseMouse(ev)
-		d.dragZone.Release()
-		return d.overlayRouted(false)
+		handled = false
 	}
-	if d.dragZone.Cancelled() {
-		return true
-	}
-	if g := d.overlayGrid(); g != nil {
-		return d.overlayRouted(g.HandleMouse(ev))
-	}
-	// The owning grid takes every button mid-gesture, the wheel included.
-	if zone, held := d.dragZone.Owner(); held {
-		switch zone {
-		case agZoneTop:
-			return d.topGrid.HandleMouse(ev)
-		case agZoneBottom:
-			return d.bottomGrid.HandleMouse(ev)
-		default:
-			return true
-		}
-	}
-	x, y := ev.Position()
-	switch {
-	case d.topRect.Contains(x, y):
-		d.applyFocus()
-		d.focusGroup.Select(false)
-		d.dragZone.Arm(ev, agZoneTop)
-		return d.topGrid.HandleMouse(ev)
-	case d.bottomRect.Contains(x, y):
-		d.focusTabEntry(true)
-		d.dragZone.Arm(ev, agZoneBottom)
-		return d.bottomGrid.HandleMouse(ev)
-	}
-	if d.rect.Contains(x, y) {
-		d.dragZone.Arm(ev, agZoneChrome)
-	}
-	return false
+	return d.overlayRouted(handled)
 }

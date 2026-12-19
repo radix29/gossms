@@ -3,6 +3,18 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Unattributed TUI full-suite failure after fork synchronization
+
+P06 follow-up cycle 6 on goSSMS `8c294be8` / tuikit `d5bdab0` returned
+`FAIL github.com/radix29/gossms/internal/tui` without a named failed test or
+assertion in the preserved package output. Do not attribute this to the
+separate Windows config-sharing failure or call it pre-existing without
+evidence. The fresh whole-TUI JSON diagnostic passed; that does not identify
+or fix the cause. Preserve `p06-cycle006-gossms-full.log` and
+`p06-cycle006-tui-diagnostic.jsonl` in the session artifacts. Subsequent full
+runs use JSON test events so a recurrence can identify its test. No
+speculative runtime or fixture change was made.
+
 ## Catalog child recovery: intermittent race-suite assertions
 
 The post-event cycle-3 full TUI race run fails

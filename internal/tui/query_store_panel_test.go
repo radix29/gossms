@@ -297,7 +297,7 @@ func TestForcePlanWritesTheSelectedPlan(t *testing.T) {
 
 	// The second plan, not the first: a panel that ignored the plan cursor
 	// would force plan 41 and pass with the cursor left at the top.
-	p.setFocus(qsFocusPlans)
+	p.regions.Select(qsFocusPlans)
 	if !p.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone)) {
 		t.Fatal("the plan grid did not take Down")
 	}
@@ -398,14 +398,14 @@ func TestQueryStorePanelTabLeavesOnTheSecondPress(t *testing.T) {
 	if !tab() {
 		t.Fatal("the first Tab was declined, want it to move to the plan pane")
 	}
-	if p.focusGroup.Selected() != qsFocusPlans {
-		t.Fatalf("focus = %v after one Tab, want the plan pane", p.focusGroup.Selected())
+	if p.regions.Selected() != qsFocusPlans {
+		t.Fatalf("focus = %v after one Tab, want the plan pane", p.regions.Selected())
 	}
 	if tab() {
 		t.Error("the second Tab was consumed — the panel is a keyboard trap")
 	}
-	if p.focusGroup.Selected() != qsFocusReport {
-		t.Errorf("focus = %v after leaving, want it reset to the report grid", p.focusGroup.Selected())
+	if p.regions.Selected() != qsFocusReport {
+		t.Errorf("focus = %v after leaving, want it reset to the report grid", p.regions.Selected())
 	}
 }
 
@@ -1792,7 +1792,7 @@ func TestNoToolbarButtonIsUnreachableAtAnyWidth(t *testing.T) {
 		p := NewQueryStorePanel(a, nil, "appdb", "Regressed Queries")
 		p.SetBounds(0, 0, panelW, 40)
 		p.refreshToolLabels()
-		p.layoutToolRows()
+		p.regions.Relayout()
 
 		for _, row := range []struct {
 			name string
@@ -1840,7 +1840,7 @@ func TestTheHiddenButtonsAreTheRowsTail(t *testing.T) {
 		p := NewQueryStorePanel(a, nil, "appdb", "Regressed Queries")
 		p.SetBounds(0, 0, panelW, 40)
 		p.refreshToolLabels()
-		p.layoutToolRows()
+		p.regions.Relayout()
 
 		for _, row := range []struct {
 			name string
@@ -1881,7 +1881,7 @@ func TestTheOverflowMenuRunsTheHiddenAction(t *testing.T) {
 	// Narrow enough that Track Query is off the row.
 	p.SetBounds(0, 0, 92, 40)
 	p.refreshToolLabels()
-	p.layoutToolRows()
+	p.regions.Relayout()
 	if !p.acts.Cells[qsActTrack].Rect.IsZero() {
 		t.Fatal("Track Query still fits at 92 columns, so this proves nothing")
 	}
@@ -1890,7 +1890,7 @@ func TestTheOverflowMenuRunsTheHiddenAction(t *testing.T) {
 	}
 
 	// Press the More cell where the mouse would, then choose the entry.
-	if !p.handleToolbarPress(p.acts.More.Rect.X+1, p.acts.More.Rect.Y) {
+	if !p.HandleMouse(tcell.NewEventMouse(p.acts.More.Rect.X+1, p.acts.More.Rect.Y, tcell.Button1, 0)) {
 		t.Fatal("the More cell did not take the press")
 	}
 	chooseMenuItem(t, a, "Track Query")
@@ -1914,9 +1914,9 @@ func TestTheOverflowMenuKeepsTheGateAndSaysWhy(t *testing.T) {
 	drainUntil(t, a, func() bool { return !p.busy }, "the report to load")
 	p.SetBounds(0, 0, 92, 40)
 	p.refreshToolLabels()
-	p.layoutToolRows()
+	p.regions.Relayout()
 
-	p.handleToolbarPress(p.acts.More.Rect.X+1, p.acts.More.Rect.Y)
+	p.HandleMouse(tcell.NewEventMouse(p.acts.More.Rect.X+1, p.acts.More.Rect.Y, tcell.Button1, 0))
 	var found bool
 	for _, it := range a.contextMenu.Items() {
 		if !strings.Contains(it.Label, "Compare Plans") {

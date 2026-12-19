@@ -412,21 +412,21 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	p.SetBounds(0, 0, 100, 30)
 	p.SetActive(true)
 
-	p.setFocus(true)
+	p.regions.Select(true)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(p.ops) {
 		t.Errorf("operators focused: target = %T, want the operators grid", got)
 	}
-	p.setFocus(false)
+	p.regions.Select(false)
 	if got := a.activeClipboardTarget(); got != clipboardTarget(p.props) {
 		t.Errorf("properties focused: target = %T, want the properties grid", got)
 	}
 
 	qs, _, _ := newQSPanel(t, "Top Resource Consuming Queries")
-	qs.setFocus(qsFocusPlans)
+	qs.regions.Select(qsFocusPlans)
 	if got := qs.FocusedClipboardTarget(); got != clipboardTarget(qs.plansGrid) {
 		t.Errorf("Query Store plans focused: target = %T, want the plans grid", got)
 	}
-	qs.setFocus(qsFocusReport)
+	qs.regions.Select(qsFocusReport)
 	if got := qs.FocusedClipboardTarget(); got != clipboardTarget(qs.grid) {
 		t.Errorf("Query Store report focused: target = %T, want the report grid", got)
 	}
@@ -434,7 +434,7 @@ func TestAGridPanelNamesItsFocusedGrid(t *testing.T) {
 	rm := NewReplicationMonitorPanel(newTestApp(), nil)
 	rm.SetBounds(0, 0, 100, 60)
 	rm.SetActive(true)
-	if got := rm.FocusedClipboardTarget(); got == nil || got != clipboardTarget(rm.focusedGrid()) {
+	if got := rm.FocusedClipboardTarget(); got == nil || got != clipboardTarget(rm.pubsGrid) {
 		t.Errorf("Replication Monitor: target = %T, want its focused grid", got)
 	}
 }
@@ -453,7 +453,7 @@ func TestGridPanelClipboardBindingIsInactiveAfterBlur(t *testing.T) {
 	p := NewPlanComparePanel(a, "Compare", plan, plan)
 	p.SetBounds(0, 0, 120, 40)
 	p.SetActive(true)
-	p.setFocus(true)
+	p.regions.Select(true)
 	if p.FocusedClipboardTarget() != p.ops {
 		t.Fatal("the active group did not expose its focused operator grid")
 	}
