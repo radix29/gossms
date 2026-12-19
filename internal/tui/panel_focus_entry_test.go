@@ -55,28 +55,28 @@ func TestTabFromExplorerEntersPanelByDirection(t *testing.T) {
 				// Out forward through the last stop, back in reversed: the last stop.
 				a.focusExplorer()
 				a.handleKey(tab)
-				if a.focus != focusOnPanels || !first() {
+				if !a.panels.Focused() || !first() {
 					t.Fatal("Tab from Explorer did not enter the first stop")
 				}
 				for range stops {
 					a.handleKey(tab)
 				}
-				if a.focus != focusOnExplorer {
+				if a.panels.Focused() {
 					t.Fatal("Tab past the last stop did not return to Explorer")
 				}
 				a.handleKey(backtab)
-				if a.focus != focusOnPanels || !last() {
+				if !a.panels.Focused() || !last() {
 					t.Fatal("Shift+Tab from Explorer did not enter the last stop")
 				}
 				// Out reversed through the first stop, back in forward: the first.
 				for range stops {
 					a.handleKey(backtab)
 				}
-				if a.focus != focusOnExplorer {
+				if a.panels.Focused() {
 					t.Fatal("Shift+Tab past the first stop did not return to Explorer")
 				}
 				a.handleKey(tab)
-				if a.focus != focusOnPanels || !first() {
+				if !a.panels.Focused() || !first() {
 					t.Fatal("Tab from Explorer re-entered at the stop Shift+Tab left from")
 				}
 			}
