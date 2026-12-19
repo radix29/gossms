@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
@@ -260,34 +262,56 @@ func TestUserDetailsPermissionsInvalidatedAfterPropertiesSave(t *testing.T) {
 }
 
 func TestUserDetailsDatabaseOwnerSaveInvalidatesDbo(t *testing.T) {
-	a := newTestApp()
-	a.detailBrowser = NewDetailBrowser("Details")
-	sc, _ := newGConn(t, dbByNameResp(principalDatabase, 5))
-	otherConn := &dbconn.ServerConn{}
-	a.detailBrowser.currentNode = &explorerNode{
-		data: nodeData{Type: NodeDatabase, DBName: principalDatabase, Name: principalDatabase, conn: sc},
-	}
-	nodes := []*explorerNode{
-		{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: "dbo", conn: sc}},
-		{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: principalUser, conn: sc}},
-		{data: nodeData{Type: NodeUser, DBName: "another_db", Name: "dbo", conn: sc}},
-		{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: "dbo", conn: otherConn}},
-	}
-	for _, n := range nodes {
-		a.detailBrowser.cache[n] = &detailResult{}
-		a.detailBrowser.childCache[n] = &detailResult{}
-	}
-	a.showDatabasePropertiesFor(sc, principalDatabase)
-	d := a.propDialog()
-	t.Cleanup(d.Hide)
-	d.saved()
-	for i, n := range nodes {
-		_, cached := a.detailBrowser.cache[n]
-		_, childCached := a.detailBrowser.childCache[n]
-		if wantCached := i != 0; cached != wantCached || childCached != wantCached {
-			t.Errorf("node %d cached=%v childCached=%v, want %v", i, cached, childCached, wantCached)
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		a.detailBrowser = NewDetailBrowser("Details")
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		responses := append(capabilityResponses(true, nil, nil, nil, nil), databaseGeneralResponses(principalUser)...)
+		for i := range responses {
+			if responses[i].match == "AS total_mb" {
+				responses[i].block = gate
+			}
 		}
-	}
+		responses = append(responses, fakeResponse{match: "a.unused_mb", cols: 7,
+			rows: [][]driver.Value{{12.0, 8.0, 4.0, 3.0, 2.0, 1.0, 1.0}}})
+		sc, inst := newGConn(t, responses...)
+		otherConn := &dbconn.ServerConn{}
+		a.detailBrowser.currentNode = &explorerNode{
+			data: nodeData{Type: NodeDatabase, DBName: principalDatabase, Name: principalDatabase, conn: sc},
+		}
+		nodes := []*explorerNode{
+			{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: "dbo", conn: sc}},
+			{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: principalUser, conn: sc}},
+			{data: nodeData{Type: NodeUser, DBName: "another_db", Name: "dbo", conn: sc}},
+			{data: nodeData{Type: NodeUser, DBName: principalDatabase, Name: "dbo", conn: otherConn}},
+		}
+		for _, n := range nodes {
+			a.detailBrowser.cache[n] = &detailResult{}
+			a.detailBrowser.childCache[n] = &detailResult{}
+		}
+		a.showDatabasePropertiesFor(sc, principalDatabase)
+		d := a.propDialog()
+		t.Cleanup(d.Hide)
+		synctest.Wait()
+		if len(inst.Reads("AS total_mb")) != 1 || len(d.pageRuns) == 0 {
+			t.Fatal("General page did not reach the gated storage read")
+		}
+		d.saved()
+		for i, n := range nodes {
+			_, cached := a.detailBrowser.cache[n]
+			_, childCached := a.detailBrowser.childCache[n]
+			if wantCached := i != 0; cached != wantCached || childCached != wantCached {
+				t.Errorf("node %d cached=%v childCached=%v, want %v", i, cached, childCached, wantCached)
+			}
+		}
+		release()
+		drainUntil(t, a, func() bool { return len(d.pageRuns) == 0 }, "Database General page")
+		if d.PageForm(0) == nil {
+			t.Fatal("General page did not finish with its scripted catalog data")
+		}
+	})
 }
 
 func TestUserDetailsRefreshKeepsDistinctRows(t *testing.T) {

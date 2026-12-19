@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,7 +48,13 @@ func (db *DetailBrowser) loadServerDetails(fetchCtx context.Context, app *App, s
 		numaRow := mustPropertyRowIndex(rows, "NUMA Nodes")
 
 		cols := propertyValueColumns
-		db.postPartial(app, seq, cols, rows)
+		// The worker keeps the final rows; only UI callbacks may change the
+		// independent partial rows retained by the grid.
+		partialRows := make([][]string, len(rows))
+		for i, row := range rows {
+			partialRows[i] = slices.Clone(row)
+		}
+		db.postPartial(app, seq, cols, partialRows)
 
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 		defer cancel()
@@ -62,8 +69,11 @@ func (db *DetailBrowser) loadServerDetails(fetchCtx context.Context, app *App, s
 		} else {
 			rows[numaRow][1] = "N/A"
 		}
+		availableMemory, numaNodes := rows[availMemRow][1], rows[numaRow][1]
 		app.postAndWake(func() {
 			if db.run.Current(seq) {
+				partialRows[availMemRow][1] = availableMemory
+				partialRows[numaRow][1] = numaNodes
 				db.grid.RefreshColumnWidths()
 			}
 		})

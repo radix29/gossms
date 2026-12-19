@@ -2,9 +2,11 @@ package tui
 
 import (
 	"database/sql/driver"
+	"errors"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -210,6 +212,68 @@ var procTabs = []struct {
 }{
 	{"Block", amTabBlock},
 	{"Sessions", amTabSessions},
+}
+
+func TestActivityMonitorProcRefreshRetriesPreparation(t *testing.T) {
+	for _, tab := range procTabs {
+		for _, installFailure := range []bool{false, true} {
+			name := tab.name + "/lookup"
+			if installFailure {
+				name = tab.name + "/install"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					am := hostedProcMonitor(t, tab.tab)
+					pt := am.procTab()
+					lookup := "object_id('master.dbo." + pt.proc.MasterName + "', 'P')"
+					failed := []fakeResponse{{match: lookup, err: errors.New("preparation denied")}}
+					if installFailure {
+						failed = []fakeResponse{
+							{match: lookup, cols: 2, rows: [][]driver.Value{{false, false}}},
+							{match: "exec tempdb.sys.sp_executesql @stmt", err: errors.New("installation denied")},
+						}
+					}
+					conn, inst := newGConn(t, failed...)
+					pt.conn = conn
+					pt.resolveProc()
+					drainUntil(t, am.app, func() bool { return !pt.busy }, "failed preparation")
+					if pt.loc != activity.ProcNone || len(inst.Reads(lookup)) != 1 {
+						t.Fatal("fixture did not fail one preparation attempt")
+					}
+					amRune(am, 'r')
+					drainUntil(t, am.app, func() bool { return !pt.busy }, "explicit preparation retry")
+					if len(inst.Reads(lookup)) != 2 {
+						t.Fatal("Refresh did not retry preparation on the retained connection")
+					}
+					synctest.Wait()
+					am.app.drainPending()
+					if len(inst.Reads(lookup)) != 2 {
+						t.Fatal("failed preparation retried without an explicit Refresh")
+					}
+					gate := make(chan struct{})
+					release := sync.OnceFunc(func() { close(gate) })
+					defer release()
+					inst.Rescript([]fakeResponse{
+						{match: lookup, cols: 2, rows: [][]driver.Value{{true, false}}, block: gate},
+						{match: "from master.sys.sql_modules", cols: 1, rows: [][]driver.Value{{pt.proc.Script(activity.ProcMaster)}}},
+						{match: pt.proc.Exec(activity.ProcMaster, pt.optionsOn()...), cols: 1, rows: [][]driver.Value{{"recovered"}}},
+					})
+					amRune(am, 'r')
+					synctest.Wait()
+					amRune(am, 'r')
+					if !pt.busy || len(inst.Reads(lookup)) != 3 {
+						t.Fatal("busy preparation accepted a duplicate Refresh")
+					}
+					release()
+					drainUntil(t, am.app, func() bool { return !pt.busy && !pt.sampleAt.IsZero() }, "recovered procedure result")
+					if pt.loc != activity.ProcMaster || pt.conn != conn || pt.result == nil ||
+						len(pt.result.Sets) != 1 || pt.result.Sets[0].Rows[0][0] != "recovered" {
+						t.Fatal("Refresh did not recover and execute using the existing connection")
+					}
+				})
+			})
+		}
+	}
 }
 
 // A run's rows and row count reach the screen.

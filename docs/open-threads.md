@@ -173,24 +173,6 @@ sessions and reconnect also passed. A live one-second SDK connect timeout
 allowed a two-second quiet query and actual-plan Stop at three seconds, with
 capture OFF/ON and the original session verified afterwards.
 
-## Database-owner save: intermittent Properties test fixture
-
-`TestUserDetailsDatabaseOwnerSaveInvalidatesDbo` opens Database Properties but
-scripts only the database lookup, not the General page's background
-`sys.database_files` reads. If the loader runs before Hide cancels it, the full
-suite fails on an unscripted query. Reproduced from the unchanged HEAD fixture
-by waiting deterministically for that loader; an isolated 100-run pass does
-not resolve the timing dependency. Script the page's reads and await its
-lifecycle without removing the owner-save invalidation assertions.
-This fixture is outside the Query Results/DataGrid diff and remains unchanged.
-The primary cycle-20 full run reproduced the same unscripted General-page read.
-The fixture and direct Database Properties sources still match the review baseline.
-The primary cycle-73 full UI race run reproduces this same unscripted
-`sys.database_files` query. The fixture still matches HEAD. A session-private
-compiler now runs race checks successfully for the affected viewer tests and
-native UI packages. The current complete App UI race suite passes without a
-fixture correction; that does not resolve this intermittent unscripted read.
-
 ## Concurrent config reads: intermittent Windows sharing violation
 
 The post-review full suite failed `TestConcurrentSavesDoNotLoseEachOther`:
@@ -207,8 +189,8 @@ The primary-only ordered-grid review reproduced the same read-side failure with
 baseline. The complete TUI package, native suite and static checks passed;
 this does not resolve the full-app failure.
 The cycle-20 full run repeated the sharing violation at `inst0 round 123`.
-It also hit the separate Database-owner fixture above. Both original failures
-remain preserved; the native full suite and both modules' static checks passed.
+The original failure remains preserved; the native full suite and both modules'
+static checks passed.
 The primary cycle-75 full run repeats the sharing violation at `inst0 round 51`.
 Config sources and tests still match HEAD. The complete ordinary UI package,
 full UI race suite and App static checks passed at that checkpoint, but its
@@ -280,20 +262,6 @@ bounded workers recover, fill N/A, continue later rows and finish caching.
 Do not claim that result covers panics originating inside driver query entry.
 No SDK/standard-library change or app-specific connection workaround was made.
 
-## gosmo storage aggregates: allocation-unit container identity
-
-Strict review G1 confirms that both `Table.SpaceUsed` and
-`Database.TableSpaceUsedAll` join every allocation-unit type on
-`partitions.partition_id`. Rowstore types 1/3 require the HoBT identity; type 2
-requires the partition identity, with the columnstore delta-store contract
-handled separately. Distinct IDs can silently omit allocated storage.
-Correct both SDK queries and add type-specific distinct-ID regressions there;
-do not duplicate catalog SQL or compensate arithmetically in goSSMS.
-Evidence: actual SDK source via `go doc -src`, Microsoft Learn's container_id
-contract, and the local pass05 exact-query relational fixture/equal-ID control.
-Original review artifacts are archived outside the repository, not part of the PR.
-This is not live SQL acceptance; no library change was made.
-
 ## tuikit progress completion: cancellation ordering
 
 `TestProgressRunUninterruptibleIgnoresCancel` failed once during OE validation:
@@ -328,16 +296,6 @@ correction, as do the unchanged native module's required checks. The cancellatio
 regression passes 100 race repetitions; reverting the reader detects the bug.
 Earlier failures remain historical evidence. SQL Server integration passes,
 but no real Fabric health-procedure live acceptance is claimed.
-
-## tuikit DataGrid: invisible header mouse target at H=2
-
-Strict review T1 reproduces a standalone DataGrid at height 2 rendering no
-header but still dispatching its invisible header click callback; H=3/H=4
-controls pass. The defect predates these goSSMS changes and also reproduces
-without the app wrapper. Fix rendering/hit-test consistency in tuikit, not
-with a goSSMS-specific mouse workaround. Original and repeated evidence is
-preserved in the externally archived resolution pass03 report.
-B02/B06 remain separate tuikit contracts; this does not add a gosmo finding.
 
 ## Config/fileutil concurrency: Windows sharing and lock timeouts
 
@@ -411,28 +369,6 @@ profiles are identical before and after: the correction restores assertion
 sensitivity, not additional covered statements. Both test-preservation
 follow-ups are resolved; production code was not changed. The separate live
 parallel fixture and Windows concurrent-save issues above remain open.
-
-## Object Explorer Details: staged Server row ownership
-
-The Server Details worker posts partial rows, then writes the Available Memory
-and NUMA cells through the same inner slices retained by the UI/sorted view
-(`internal\tui\detail_browser_server.go`, `detail_browser_runs.go`,
-`detail_browser_sort.go`). Source review establishes shared mutable ownership;
-this has not yet been exercised under the race detector. The Retro folder-flag
-plan includes the directly coupled correction: independent worker/UI row
-storage, guarded UI backfill, and separate final disk rows/immutable flags.
-Preserve Loading -> memory/NUMA -> disk staging and the user's view. Verify with
-the real staged loader under `-race`, not only prebuilt callback payloads.
-
-## Details delete-refresh test: incomplete async fixture
-
-`TestTheDetailPaneDeleteRefreshesTheFolder` can fail with an unanswered
-`sys.tables` query. `opTestConn` supplies only the database lookup, while
-`waitAndDrain` returns when the delete progress completes, before the newly
-started Details fetch finishes. The fixture and immediate-refetch behavior
-predate the MC diff. A follow-up should supply the refresh response, observe
-invalidation while that response is gated, and drain the final fetch before
-cleanup. Observed once in the integrated suite; ten isolated repetitions passed.
 
 ## Built-in completion: service prerequisites
 
@@ -515,15 +451,6 @@ The Instance mismatch alone does not explain those tabs. Inactivity is not an
 explanation for a missing successful-read time: an empty successful Instance
 read still sets its timestamp. Investigate separately from the Refresh refactor,
 including the error-display gap above.
-
-## Activity Monitor: retry after failed procedure preparation
-
-Sessions/Block keep their connection when procedure discovery or installation
-fails, but leave the location as `ProcNone`. `amProcTab.refresh` then reports
-"is not available" instead of retrying preparation. A transient preparation
-failure therefore needs closing and reopening the monitor after its cause is
-resolved. This predates the shared Refresh changes (`activity_monitor_proctab.go`).
-Consider a separate retry path for preparation; do not loop permission failures.
 
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
