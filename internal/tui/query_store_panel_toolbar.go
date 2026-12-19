@@ -240,7 +240,7 @@ func (p *QueryStorePanel) actReason(i int) string {
 		return "Select a query in the report above first — this row is not a query, so it has no history to plot"
 	case p.selectedPlan() == nil:
 		return "Select a plan in the plan pane first"
-	case p.forceDenied():
+	case (i == qsActForce || i == qsActUnforce) && p.forceDenied():
 		return gate.RequiresText(gate.DatabaseWriteRights()...)
 	}
 	switch i {

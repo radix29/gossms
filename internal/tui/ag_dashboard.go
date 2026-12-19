@@ -154,6 +154,9 @@ func NewAGDashboard(app *App, conn *db.ServerConn, agName string) *AGDashboard {
 
 // refreshPanicked replaces the placeholders after a refresh-loop panic.
 func (d *AGDashboard) refreshPanicked() {
+	if !d.app.panelHosted(d) {
+		return
+	}
 	const msg = "Refresh stopped unexpectedly — see the log for details."
 	d.topGrid.SetStatus(msg)
 	d.bottomGrid.SetStatus(msg)

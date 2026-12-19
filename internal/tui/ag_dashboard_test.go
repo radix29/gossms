@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
@@ -972,6 +974,49 @@ func TestAGDashboardApplyIgnoresAClosedPanel(t *testing.T) {
 	d.apply(agTestSnapshot(), nil)
 	if d.snap.ok() || len(d.topRows) != 0 {
 		t.Fatal("apply installed a reading on a panel that is not hosted")
+	}
+}
+
+func TestAGDashboardQueuedRefreshPanicOnlyRepairsAHostedPanel(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprint(closed), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newTestApp()
+				sc, inst := newGConnWith(t, func(info *gosmotest.Info) {
+					info.EngineEdition = gosmo.EngineEnterprise
+				})
+				inst.OnFunc(func(q gosmotest.Query) bool {
+					return strings.Contains(q.Text, "sys.availability_groups")
+				}, func(gosmotest.Query) gosmotest.Result {
+					panic("AG refresh fixture panic")
+				})
+				d := NewAGDashboard(a, sc, "")
+				idx := a.panels.AddPanel(d)
+				defer d.Close()
+				synctest.Wait()
+				if a.wake.Pending() < 2 {
+					t.Fatal("refresh panic did not actually queue repair and App reporting")
+				}
+				if closed {
+					d.Close()
+					a.panels.RemovePanel(idx)
+					d.topGrid.SetStatus("closed target")
+					d.bottomGrid.SetStatus("closed target")
+				}
+				a.drainPending()
+				for _, g := range []*controls.DataGrid{d.topGrid, d.bottomGrid} {
+					if closed && g.Status() != "closed target" {
+						t.Fatal("queued panic repair updated a closed dashboard")
+					}
+					if !closed && !strings.Contains(g.Status(), "stopped unexpectedly") {
+						t.Fatal("hosted dashboard kept its loading placeholder after a panic")
+					}
+				}
+				if !strings.Contains(a.statusText, "AG refresh fixture panic") {
+					t.Fatal("dropping closed-panel repair also dropped App panic reporting")
+				}
+			})
+		})
 	}
 }
 

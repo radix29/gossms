@@ -360,6 +360,8 @@ func rmErrorText(errs []gosmo.ReplicationError) string {
 // selection.
 func (p *ReplicationMonitorPanel) Refresh() {
 	if !p.app.isConnected(p.conn) {
+		p.snapRead.Abandon()
+		p.busy = false
 		p.applySnapshot(rmSnapshot{note: "Not connected"}, nil)
 		return
 	}
@@ -560,6 +562,13 @@ func (p *ReplicationMonitorPanel) loadSessions(keep bool) {
 		p.loadActions(false)
 		return
 	}
+	p.actionRead.Abandon()
+	if !keep {
+		p.sessions = nil
+		p.sessionsGrid.SetData(rmSessionColumns, nil)
+		p.actions = nil
+		p.actionsGrid.SetData(rmActionColumns, nil)
+	}
 	agent := row.agent
 	hours, filter := rmWindows[p.windowIdx].hours, gosmo.AllReplSessions
 	if p.errorsOnly {
@@ -641,7 +650,7 @@ func (p *ReplicationMonitorPanel) selectedSession() *rmSessionRow {
 // behind each one that names an error.
 func (p *ReplicationMonitorPanel) loadActions(keep bool) {
 	row, sess := p.selectedAgentRow(), p.selectedSession()
-	if row == nil || row.agent == nil || sess == nil || !p.app.isConnected(p.conn) {
+	if row == nil || row.agent == nil || sess == nil || !p.sessionRead.Idle() || !p.app.isConnected(p.conn) {
 		p.actionRead.Abandon()
 		p.actions = nil
 		p.actionsGrid.SetData(rmActionColumns, nil)

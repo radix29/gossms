@@ -391,6 +391,136 @@ func TestReplicationMonitorRefreshTimeRequiresSuccessfulRead(t *testing.T) {
 	}
 }
 
+func TestReplicationMonitorSessionReloadRetiresOldActions(t *testing.T) {
+	for _, changeAgent := range []bool{false, true} {
+		name := "refresh"
+		if changeAgent {
+			name = "agent change"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				actionGate := make(chan struct{})
+				defer func() {
+					if gate != nil {
+						close(gate)
+					}
+					if actionGate != nil {
+						close(actionGate)
+					}
+				}()
+				sessions := fakeResponse{match: "sp_MSenum_distribution_s ", cols: 3,
+					colNames: []string{"runstatus", "start_time", "time"}, rows: [][]driver.Value{
+						{int64(6), "20261007 20:45:56.920", "20261007 20:47:12.140"},
+						{int64(2), "20261006 20:45:56.920", "20261006 20:47:12.140"},
+					}}
+				actions := fakeResponse{match: "sp_MSenum_distribution_sd ", cols: 3, block: actionGate,
+					colNames: []string{"runstatus", "time", "comments"},
+					rows:     [][]driver.Value{{int64(6), "20261007 20:47:12.140", "obsolete action"}}}
+				responses := slices.Concat(rmInfo(), []fakeResponse{rmCanMonitor(), sessions, actions}, rmMonitorResponses())
+				sc, inst := newGConn(t, responses...)
+				a := newTestApp()
+				p := NewReplicationMonitorPanel(a, sc)
+				defer p.Close()
+				p.SetBounds(0, 0, 160, 48)
+				p.wantPubDB, p.wantPub = "salesdb", "zeta_pub"
+				snap, err := readReplicationSnapshot(sc.Server.Context(), sc.Server)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.applySnapshot(snap, nil)
+				synctest.Wait()
+				a.drainPending()
+				synctest.Wait()
+				close(actionGate)
+				actionGate = nil
+				synctest.Wait()
+				if len(p.sessions) != 2 || a.wake.Pending() == 0 || p.actionRead.Idle() {
+					t.Fatal("setup did not queue the old agent's actual action read")
+				}
+				secondStart := p.sessions[1].s.Start
+
+				sessions.block = gate
+				actions.block = nil
+				actions.rows = [][]driver.Value{{int64(2), "20261007 20:47:12.140", "current action"}}
+				if changeAgent {
+					sessions.match = "sp_MSenum_snapshot_s "
+					actions.match = "sp_MSenum_snapshot_sd "
+				}
+				inst.Rescript([]fakeResponse{sessions, actions})
+				if changeAgent {
+					p.regions.Select(rmFocusAgents)
+					p.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+					if row := p.selectedAgentRow(); row == nil || row.kind != gosmo.ReplSnapshotAgent {
+						t.Fatal("the actual agent-grid key did not select the new agent")
+					}
+				} else {
+					p.loadSessions(true)
+				}
+				synctest.Wait()
+				if p.sessionRead.Idle() {
+					t.Fatal("replacement session read was not held in flight")
+				}
+				a.drainPending()
+				if len(p.actions) != 0 {
+					t.Error("queued obsolete actions populated a reloading session target")
+				}
+				if changeAgent && len(p.sessions) != 0 {
+					t.Error("another agent's sessions remained selectable")
+				}
+				before := len(inst.Reads("_sd "))
+				p.regions.Select(rmFocusSessions)
+				p.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+				synctest.Wait()
+				if len(inst.Reads("_sd ")) != before {
+					t.Error("a pending session reload allowed an action query with obsolete session identity")
+				}
+				close(gate)
+				gate = nil
+				synctest.Wait()
+				a.drainPending()
+				synctest.Wait()
+				a.drainPending()
+				if len(p.actions) != 1 || p.actions[0].a.Message != "current action" {
+					t.Fatal("the accepted replacement sessions did not load fresh actions")
+				}
+				if !changeAgent && (p.selectedSession() == nil || !p.selectedSession().s.Start.Equal(secondStart)) {
+					t.Fatal("a same-agent refresh lost the session selected while it was pending")
+				}
+			})
+		})
+	}
+}
+
+func TestReplicationMonitorDisconnectedRefreshDropsQueuedSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		sc, inst := newGConn(t, slices.Concat(rmInfo(), []fakeResponse{rmCanMonitor()}, rmMonitorResponses())...)
+		p := NewReplicationMonitorPanel(a, sc)
+		defer p.Close()
+		p.SetBounds(0, 0, 160, 48)
+		previous := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		p.updated = previous
+		p.Refresh()
+		synctest.Wait()
+		if a.wake.Pending() == 0 || !p.busy || p.snapRead.Idle() {
+			t.Fatal("setup did not queue the actual snapshot completion")
+		}
+		reads := inst.QueryCount()
+		sc.Close()
+		p.Refresh()
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		if p.busy || !p.snapRead.Idle() || p.snap.note != "Not connected" ||
+			!p.updated.Equal(previous) || len(p.snap.pubs) != 0 ||
+			len(p.sessions) != 0 || len(p.actions) != 0 || inst.QueryCount() != reads {
+			t.Fatalf("queued snapshot replaced disconnected target: busy=%v note=%q publications=%d updated=%v",
+				p.busy, p.snap.note, len(p.snap.pubs), p.updated)
+		}
+	})
+}
+
 func TestReplicationMonitorCloseDropsQueuedRefresh(t *testing.T) {
 	for phase, name := range []string{"snapshot", "sessions", "actions"} {
 		t.Run(name, func(t *testing.T) {

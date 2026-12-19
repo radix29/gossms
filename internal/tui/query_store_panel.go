@@ -320,8 +320,8 @@ func (p *QueryStorePanel) Close() {
 	p.choices = qsChoices{}
 	p.reportRead.Abandon()
 	p.busy = false
-	p.planRead.Cancel()
-	p.seriesRead.Cancel()
+	p.planRead.Abandon()
+	p.seriesRead.Abandon()
 }
 
 // SetBounds positions the panel: the two toolbar rows, then the chart and the two
