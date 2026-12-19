@@ -32,7 +32,7 @@ func TestDetailLines_AlignedAndCurated(t *testing.T) {
 	}
 
 	joined := strings.Join(lines, "\n")
-	for _, want := range []string{"Physical Operator", "Estimated Rows", "Warnings"} {
+	for _, want := range []string{"Physical Operator", "Est. Rows", "Warnings"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("detailLines missing expected label %q; got:\n%s", want, joined)
 		}
@@ -268,7 +268,7 @@ func TestDetailsPane_WheelScrolls(t *testing.T) {
 
 func TestKeyboardNavigationDismissesOperatorPropertyPreview(t *testing.T) {
 	v := newTreeTabView(t)
-	v.selectedNode().Predicate = strings.Repeat("long value ", 6) + "PREVIEW_END"
+	v.selectedNode().Predicate = strings.Repeat("long value ", 12) + "PREVIEW_END"
 	v.rebuildDetails()
 	v.SetBounds(0, 0, 66, 12)
 	focusDetailRow(t, v, "Predicate")
@@ -300,7 +300,7 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 	for _, tab := range []Tab{TabTree, TabPlan} {
 		t.Run(tabLabels[tab], func(t *testing.T) {
 			v := newTreeTabView(t)
-			v.selectedNode().Predicate = strings.Repeat("long value ", 6) + "PREVIEW_END"
+			v.selectedNode().Predicate = strings.Repeat("long value ", 12) + "PREVIEW_END"
 			v.rebuildDetails()
 			v.setActiveTab(tab)
 			v.SetBounds(0, 0, 66, 12)
@@ -432,8 +432,8 @@ func TestCanonicalPropertiesExactAliasesAndRepeatedUnknownAttributes(t *testing.
 		values[kv.Key] = kv.Value
 	}
 	for label, want := range map[string]string{
-		"Node ID": "42", "Physical Operator": "Index Seek", "Estimated Rows": "2810.43",
-		"EstimateRows": "nested literal", "Unknown": "same",
+		"Node ID": "42", "Physical Operator": "Index Seek", "Est. Rows": "2810.43",
+		"Est.Rows": "nested literal", "Unknown": "same",
 		"Unknown #2": "same", "Unknown #3": "different",
 	} {
 		if counts[label] != 1 || values[label] != want {

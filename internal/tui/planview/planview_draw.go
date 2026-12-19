@@ -46,7 +46,7 @@ func (v *PlanView) Draw(s tcell.Screen) {
 		}
 	}
 	if v.summaryHeaderRect.H > 0 {
-		drawPaneHeader(s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan")
+		drawPaneHeader(s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan", "")
 	}
 	switch {
 	case v.err != nil:
