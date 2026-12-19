@@ -71,6 +71,11 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 		return false
 	}
 
+	// Menu items marked Global own their Shortcut app-wide, gated as the
+	// menu row is (menu.go); handleGlobalKey has the rest.
+	if a.menuBar.DispatchShortcut(ev) {
+		return false
+	}
 	if handled, quit := a.handleGlobalKey(ev); handled {
 		return quit
 	}
@@ -95,44 +100,27 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	return false
 }
 
-// handleGlobalKey runs the app-wide shortcuts that apply whatever has focus,
-// once no overlay or dialog has taken the key. handled is false for a key that
-// is not one, or a modifier variant that falls through to the focused half
-// (Shift+F10, plain Ctrl+Left).
+// handleGlobalKey runs the app-wide shortcuts no Global menu item owns
+// (MenuBar.DispatchShortcut runs those first): keys with no menu item, keys
+// that do more than their item (Ctrl+Q reports the quit; F3 opens Find with
+// nothing to repeat, where Find Next is greyed; Alt+P says why the profiler
+// refuses; F5 asks the panel first), and
+// focus traversal. handled is false for a key that is not one, or a modifier
+// variant that falls through to the focused half (Shift+F10, plain Ctrl+Left).
 func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 	switch ev.Key() {
-	case tcell.KeyF1:
-		a.helpDialog().Show()
-		return true, false
 	case tcell.KeyCtrlQ:
 		// Returns true only if quitting went through; with unsaved panels
 		// requestQuit prompts and quits from its callback.
 		return true, a.requestQuit()
-	case tcell.KeyCtrlN:
-		a.newQueryPanel()
-		return true, false
-	case tcell.KeyCtrlW:
-		a.closeActivePanel()
-		return true, false
-	case tcell.KeyF9:
-		a.connectDialog().Show()
-		return true, false
 	case tcell.KeyCtrlO:
-		// Ctrl+Shift+O arrives as KeyCtrlO+ModShift only via core.NormalizeKey
-		// on modern-protocol terminals; elsewhere it's plain Ctrl+O (open
-		// file). F9 works everywhere.
+		// File > Open owns plain Ctrl+O. Ctrl+Shift+O arrives as
+		// KeyCtrlO+ModShift only via core.NormalizeKey on modern-protocol
+		// terminals; elsewhere it's plain Ctrl+O. F9 works everywhere.
 		if ev.Modifiers()&tcell.ModShift != 0 {
 			a.connectDialog().Show()
-		} else {
-			a.openQueryFile()
+			return true, false
 		}
-		return true, false
-	case tcell.KeyCtrlS:
-		a.saveQuery(false)
-		return true, false
-	case tcell.KeyCtrlF:
-		a.findDialog().ShowFind()
-		return true, false
 	case tcell.KeyF3:
 		// Ctrl+F3 finds the word under the caret, Shift+F3 steps back; both
 		// decorate plain F3.
@@ -198,19 +186,6 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 			a.focusExplorer()
 		}
 		return true, false
-	case tcell.KeyLeft:
-		// Ctrl+Shift+Left: previous panel. Plain Ctrl+Left falls through
-		// (explorer resize, word jump).
-		if ev.Modifiers()&tcell.ModCtrl != 0 && ev.Modifiers()&tcell.ModShift != 0 {
-			a.prevPanel()
-			return true, false
-		}
-	case tcell.KeyRight:
-		// Ctrl+Shift+Right switches to the next panel/tab.
-		if ev.Modifiers()&tcell.ModCtrl != 0 && ev.Modifiers()&tcell.ModShift != 0 {
-			a.nextPanel()
-			return true, false
-		}
 	case tcell.KeyRune:
 		if ev.Modifiers() == tcell.ModAlt {
 			// Alt+1..9 and Alt+0 (the tenth, as F10 follows F9) press the
@@ -228,32 +203,12 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 				return true, false
 			}
 		}
-		// Alt+Z toggles Word Wrap, as in VS Code. App-wide, so it works
-		// whatever has focus; Alt+Shift+Z arrives as 'Z' and counts too.
+		// Alt+P is the XEvent Profiler's Standard session, on the connection
+		// Object Explorer has selected. Not its menu item's (Global) key: the
+		// launch says why it refuses, where the greyed item cannot.
 		if ev.Modifiers()&^tcell.ModShift == tcell.ModAlt {
-			if r := core.EvRune(ev); r == 'z' || r == 'Z' {
-				a.toggleWordWrap()
-				return true, false
-			}
-			// Alt+Shift+F is Edit > Format Document, as in VS Code; plain
-			// Alt+F counts too. A no-op without a query panel.
-			if r := core.EvRune(ev); r == 'f' || r == 'F' {
-				if a.activeQueryPanel() != nil {
-					a.formatActiveDocument()
-				}
-				return true, false
-			}
-			// Alt+P is the XEvent Profiler's Standard session, on the
-			// connection Object Explorer has selected — SSMS has no default
-			// key for it; P for Profiler.
 			if r := core.EvRune(ev); r == 'p' || r == 'P' {
 				a.launchXEventProfilerActive(xeProfilerKinds[0])
-				return true, false
-			}
-			// Alt+G is View > Group by Schema, whatever has focus — SSMS
-			// has no key for it; G for Group.
-			if r := core.EvRune(ev); r == 'g' || r == 'G' {
-				a.toggleGroupBySchema()
 				return true, false
 			}
 		}

@@ -91,17 +91,35 @@ mouse router after the undersize check, `DropWithHeld` and release routing,
 and need `routeRelease`/`drag`; hoisting them into the loop would reorder
 those checks.
 
-### 3. One source for keyboard shortcuts
+### 3. One source for keyboard shortcuts — done 2026-12-19
 
-Unchanged: `MenuItem.Shortcut` is display-only; `handleGlobalKey`
-(`app_events.go:101`) is a parallel switch; F1 help is a third list.
+tuikit `core.Chord` (`core/chord.go`): `ParseChord`/`MustParseChord`,
+`String`, `Matches` (folds `NormalizeKey`, `IsCtrlEnter`, both reverse-Tab
+encodings, Ctrl+/ as a C0 code; a printable letter without Ctrl ignores case
+and Shift, so Alt+Z = Alt+Shift+Z as before). `MenuItem.Global` opts an item
+in; `MenuBar.DispatchShortcut(ev)` runs it gated by `Enabled` (a cascade
+parent's gate included), re-running `OnBeforeOpen` on a match so Format
+Document's style cascade is fresh; a disabled match is consumed and reported
+through `OnShortcutDisabled(path, note)`. Parsed chords are indexed in
+`SetMenus`, so a non-matching key calls no gate.
 
-- `core.ParseChord`/`Chord.Matches(ev)` (handle `NormalizeKey`, `IsCtrlEnter`
-  and both reverse-Tab encodings as `TabDirection` does).
-- `MenuBar.DispatchShortcut(ev) bool` next to the new `MenuBar.HandleKey`
-  (F10), so an item's live gate applies to its key.
-- Host keeps Tab/Backtab, Alt/Ctrl+digits, F5's panel-first rule, keys with
-  no menu item. Test: every `Shortcut` in the menus parses.
+goSSMS: F1, F9, Ctrl+N/O/W/S/F, Ctrl+Shift+Left/Right, Alt+Z, Alt+G and
+Alt+Shift+F (Alt+F too) are now Global menu items, dispatched from
+`handleKey` before `handleGlobalKey`; `App.newMenuBar` wires the bar for
+buildUI and `newKeyTestApp`. A greyed item's key now says "<Label> is not
+available" (or its note) instead of the action's own message ("No active
+query to save"), and Ctrl+Shift+Left/Right with one panel says so instead of
+nothing. Kept in `handleGlobalKey` because the key does more than the item:
+Ctrl+Q (reports the quit; also the small-screen path), F3/Shift+F3 (opens
+Find with nothing to repeat, where Find Next is greyed), Alt+P (says why the
+profiler refuses, `TestXEventProfilerShortcutRefusesFabricDW`), F5
+(panel-first), plus Ctrl+Shift+O, Ctrl+F3, Tab, Alt/Ctrl+digits. Tests:
+`TestEveryMenuShortcutParses`, `TestEveryGlobalShortcutIsInHelp`,
+`TestGlobalShortcutFollowsItsGate`; tuikit `TestChordMatchesEveryEncoding`,
+`TestMenuBarDispatchShortcutRunsGlobalItemsOnly`. Driven in the built binary
+(tmux, no connection): every Global key, the greyed-key status, Format
+Document through the cascade, F3 opening Find, Ctrl+Q through the save
+prompt.
 
 ### 4. Formal Tab-entry interface — done 2026-12-19
 
@@ -159,7 +177,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Steps 1, 2, 4 and 6 done; remaining 3 → 5.
+1. Steps 1, 2, 3, 4 and 6 done; remaining 5.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS
