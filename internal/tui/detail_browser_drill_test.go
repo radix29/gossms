@@ -1607,7 +1607,7 @@ func TestEmbeddedDetailsDoubleClickUsesRealFolders(t *testing.T) {
 					a.explorer.SetChildren(folder, []*explorerNode{leaf})
 				}
 				child := a.newDetailBrowser()
-				child.embedded = true
+				child.setEmbedded(true)
 				child.currentNode = &explorerNode{label: "Folder", Parent: owner, data: data}
 				child.showRows([]string{"Name"}, [][]string{{"Selected"}}, []nodeData{object})
 				doubleClickRow(child, 0)

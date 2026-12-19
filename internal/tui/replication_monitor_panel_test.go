@@ -333,7 +333,7 @@ func TestReplicationMonitorRefreshRereadsProceduresAndAdvancesTime(t *testing.T)
 		previous, started := p.updated, time.Now()
 		switch trigger {
 		case "mouse":
-			r := p.refreshRect
+			r := p.refreshButton()
 			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
 			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
 			p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
@@ -346,7 +346,7 @@ func TestReplicationMonitorRefreshRereadsProceduresAndAdvancesTime(t *testing.T)
 		if !p.busy || !p.updated.Equal(previous) {
 			t.Fatalf("%s: Refresh must start a read without advancing time before its result", trigger)
 		}
-		r := p.refreshRect
+		r := p.refreshButton()
 		p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
 		p.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.ButtonNone, 0))
 		p.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0)) // refused while busy

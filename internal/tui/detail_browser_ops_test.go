@@ -927,7 +927,7 @@ func TestTheMultiDeleteConfirmationReadsAsOneSentence(t *testing.T) {
 func ctrlClickPaneRow(pane *DetailBrowser, row int) {
 	// The grid sits one row below the pane's own rect (the title bar), and its
 	// data rows two below its top (header plus separator).
-	x, y := pane.rect.X+1, pane.rect.Y+1+2+row
+	x, y := pane.frame.Bounds().X+1, pane.frame.Bounds().Y+1+2+row
 	pane.grid.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModCtrl))
 	pane.grid.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModCtrl))
 }

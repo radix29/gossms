@@ -92,7 +92,9 @@ func TestSetLiveKeepsTheViewAcrossPolls(t *testing.T) {
 	}
 
 	v.setActiveTab(TabTree)
-	v.moveTreeSelection(2)
+	for range 2 {
+		v.handleTreeTabKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	}
 	sel := v.selectedID
 	v.SetLive(p, liveCountersFor(p))
 	if v.activeTab() != TabTree || v.selectedID != sel {
@@ -356,6 +358,39 @@ func TestSetLiveWithoutAPlanWaits(t *testing.T) {
 	}
 	if x, _ := findOnScreen(s, "waiting for operator counters"); x < 0 {
 		t.Error("progress row should say it has no counters yet")
+	}
+}
+
+// C11-1: the progress row draws its bar with tuikit's DrawProgressBarStyled:
+// done cells in the success colour, the rest in the border colour, then the
+// percentage.
+func TestLiveRowDrawsTheTuikitProgressBar(t *testing.T) {
+	s := liveScreen(t, 160, 40)
+	v := New()
+	v.SetBounds(0, 0, 160, 40)
+	p := loadTestPlan(t)
+	v.SetLive(p, liveCountersFor(p))
+	v.Draw(s)
+	pal := theme.Active()
+	var done, rest bool
+	for x := range 60 {
+		str, st, _ := s.Get(x, v.liveRect.Y)
+		switch str {
+		case "█":
+			done = true
+			if st.GetForeground() != pal.Success {
+				t.Errorf("done cell %d fg = %v, want success", x, st.GetForeground())
+			}
+		case "░":
+			rest = true
+			if st.GetForeground() != pal.Border {
+				t.Errorf("rest cell %d fg = %v, want border", x, st.GetForeground())
+			}
+		}
+	}
+	line := screenLine(s, v.liveRect.Y)
+	if !done || !rest || !strings.Contains(line, "% ") || !strings.Contains(line, "running") {
+		t.Errorf("progress row = %q, want done and rest cells, a percentage and the counts", line)
 	}
 }
 

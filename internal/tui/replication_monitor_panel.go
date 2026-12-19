@@ -119,7 +119,9 @@ type ReplicationMonitorPanel struct {
 	rateChoice   containers.ChoiceSelector[rmRate]
 	windowChoice containers.ChoiceSelector[rmWindow]
 	refreshTools controls.ToolRow
-	refreshRect  core.Rect
+	// header is the connection title with the refresh button; it owns the
+	// button's geometry and click.
+	header *controls.HeaderBar
 
 	regions *containers.ReportRegions[rmFocus]
 
@@ -227,22 +229,21 @@ func (p *ReplicationMonitorPanel) initRegions() {
 		nodes[i] = &containers.ReportNode{Child: g}
 		stops = append(stops, containers.ReportStop[rmFocus]{ID: rmFocus(i), Node: nodes[i]})
 	}
+	p.header = newRefreshHeader(func() { p.refreshTools.RunCell(0) })
 	header := &containers.ReportNode{
 		Place: func(r core.Rect) {
-			p.refreshRect = panelRefreshRect(r, r.H > 0)
-			p.refreshTools.Cells[0].Rect = p.refreshRect
+			p.header.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
+			p.refreshTools.Cells[0].Rect = p.header.ActionRect()
 		},
-		Paint: func(s tcell.Screen, r core.Rect) {
+		Paint: func(s tcell.Screen, _ core.Rect) {
 			h := connectionHeader(p.app, p.conn)
 			h.SampleAt = p.updated
-			drawPanelTitle(s, r, h, p.active, !p.refreshRect.IsZero(), p.busy)
+			setRefreshHeader(p.header, h, p.active, p.busy)
+			p.header.Draw(s)
 		},
 		Mouse: func(ev *tcell.EventMouse, _ core.Rect) bool {
-			x, y := ev.Position()
-			if ev.Buttons() == tcell.Button1 && p.refreshRect.Contains(x, y) {
-				p.refreshTools.RunCell(0)
-			}
-			return ev.Buttons() == tcell.Button1
+			// ReportRegions gives this node fresh presses only.
+			return p.header.HandleMouseWithFresh(ev, true) || ev.Buttons() == tcell.Button1
 		},
 	}
 	p.regions = containers.NewReportRegions(&containers.ReportNode{Rows: 1, First: header,
@@ -259,6 +260,9 @@ func (p *ReplicationMonitorPanel) initRegions() {
 		return true
 	}
 }
+
+// refreshButton is the header's refresh button as last placed.
+func (p *ReplicationMonitorPanel) refreshButton() core.Rect { return p.header.ActionRect() }
 
 func (p *ReplicationMonitorPanel) CancelMouseDrag() {
 	p.regions.CancelMouseDrag()

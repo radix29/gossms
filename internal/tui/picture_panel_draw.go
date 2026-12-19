@@ -6,7 +6,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -16,23 +15,8 @@ import (
 
 // Draw renders the panel.
 func (pp *PicturePanel) Draw(s tcell.Screen) {
-	layout.DrawTitleBar(s, pp.rect, pp.title, pp.active, "")
-	pp.drawToolbar(s)
-	pp.drawView(s)
-}
-
-// drawToolbar paints the toolbar cells (More never dimmed), then the picture's
-// facts in the room left over.
-func (pp *PicturePanel) drawToolbar(s tcell.Screen) {
-	if pp.toolRect.H != 1 {
-		return
-	}
-	pp.refreshToolLabels()
-	next := pp.tools.Layout(pp.toolRect, "")
-	pp.tools.Draw(s, pp.toolRect, nil, false)
-	if w := pp.toolRect.Right() - next; w > 0 {
-		core.DrawTextClipped(s, next, pp.toolRect.Y, w, theme.StyleMenuBar(), pp.infoText())
-	}
+	pp.frame.DrawContent(s, pp.title)
+	pp.frame.DrawOverlay(s)
 }
 
 // infoText is the toolbar's summary: format, pixel size, byte size, zoom and,

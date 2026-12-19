@@ -50,5 +50,6 @@ func (v *XEventViewer) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	handled := v.GridDetailView.HandleMouse(ev)
 	_, y := ev.Position()
-	return handled || (v.profiler && ev.Buttons() == tcell.Button1 && y == v.frame.Y && v.frame.Contains(ev.Position()))
+	r := v.frame.Bounds()
+	return handled || (v.profiler && ev.Buttons() == tcell.Button1 && y == r.Y && r.Contains(ev.Position()))
 }

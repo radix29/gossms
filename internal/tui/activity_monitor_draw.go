@@ -56,7 +56,7 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 			case amTabBlock:
 				content = am.blk
 			default:
-				content = &amCanvasPage{am: am, tab: tab}
+				content = newAMCanvasPage(am, tab)
 			}
 			pages[i] = controls.TabPage{Label: amTabLabels[tab], Content: content}
 		}

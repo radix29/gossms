@@ -61,15 +61,10 @@ func sampleWaits(s tcell.Screen, r core.Rect, y int, v SampleView) int {
 			W: body.Right() - lf.Right() - panelGutter, H: body.H}
 	}
 
-	// One bar per wait category, split into resource and signal parts.
-	plot := waitsBody
-	if len(v.WaitLegend) > 0 && plot.H > 1 {
-		plot.H--
-		charts.DrawLegend(s, core.Rect{X: waitsBody.X + 1, Y: plot.Bottom(), W: waitsBody.W - 2, H: 1}, v.WaitLegend)
-	}
-	charts.VBarChart{Bars: v.Waits.Bars, Scale: v.Waits.Scale, ShowLabels: true}.Draw(s, core.Rect{
-		X: plot.X + 1, Y: plot.Y, W: plot.W - 2, H: plot.H,
-	})
+	// One bar per wait category, split into resource and signal parts that the
+	// legend names.
+	charts.VBarChart{Bars: v.Waits.Bars, Scale: v.Waits.Scale, ShowLabels: true, Legend: v.WaitLegend}.
+		Draw(s, core.Rect{X: waitsBody.X + 1, Y: waitsBody.Y, W: waitsBody.W - 2, H: waitsBody.H})
 	return next
 }
 

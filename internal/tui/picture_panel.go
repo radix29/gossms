@@ -12,8 +12,11 @@ import (
 	"github.com/radix29/gotuipic"
 	_ "github.com/radix29/gotuipic/formats" // bmp, tiff, webp beside the core's png, jpeg, gif
 
+	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
 )
 
 // PicturePanel shows one binary cell that holds a picture, rendered as
@@ -30,13 +33,14 @@ import (
 //
 // Like a value panel it has no connection: it shows bytes already fetched.
 type PicturePanel struct {
-	app    *App
-	title  string
-	rect   core.Rect
-	active bool
+	app   *App
+	title string
+	frame *layout.TitleFrame
 
-	// toolRect is the toolbar row and viewRect the picture's area below it,
-	// scrollbars included while zoomed (layout).
+	// regions lays out the toolbar row and the view below it and routes their
+	// mouse gestures. toolRect and viewRect are where it last placed them,
+	// scrollbars included in the view while zoomed.
+	regions            *containers.ReportRegions[int]
 	toolRect, viewRect core.Rect
 
 	// Filled by the decode: data is the original bytes, kept for Save;
@@ -64,8 +68,7 @@ type PicturePanel struct {
 	glyphs []string // art.Cells' runes as strings, built once per rendering
 	artKey pictureKey
 
-	tools    controls.ToolRow
-	dragZone core.Gesture[pictureZone]
+	tools controls.ToolRow
 	// dragFrom is the last pointer position of a pan drag, the mouseDragging
 	// latch for the view: set on the press, cleared on release.
 	dragging bool
@@ -90,16 +93,6 @@ type pictureKey struct {
 	bright     int
 	contrast   int
 }
-
-// pictureZone is what claimed a Button1 gesture in the panel.
-type pictureZone int
-
-const (
-	pzNone pictureZone = iota
-	pzToolbar
-	pzView
-	pzBar
-)
 
 // pictureToneStep is one brightness / contrast step; pictureToneMax bounds the
 // steps either way (brightness +-1 is the library's whole range, contrast
@@ -165,16 +158,47 @@ func NewPicturePanelBytes(app *App, title string, data []byte) *PicturePanel {
 
 // newPicturePanel creates the panel and runs decode off the UI goroutine.
 func newPicturePanel(app *App, title string, decode func() (decodedPicture, error)) *PicturePanel {
-	pp := new(PicturePanel{app: app, title: title, loading: true})
-	if app.cfg != nil {
-		pp.ascii = app.cfg.PictureASCII
-	}
-	pp.buildTools()
+	pp := newPicturePanelShell(app, title)
 	app.safego("decode picture", func() {
 		pic, err := decode()
 		app.postAndWake(func() { pp.setDecoded(pic, err) })
 	})
 	return pp
+}
+
+// newPicturePanelShell is the panel before its picture is decoded.
+func newPicturePanelShell(app *App, title string) *PicturePanel {
+	pp := new(PicturePanel{app: app, title: title, loading: true})
+	pp.frame = layout.NewTitleFrame(pictureBody{pp})
+	if app.cfg != nil {
+		pp.ascii = app.cfg.PictureASCII
+	}
+	pp.buildTools()
+	pp.initRegions()
+	return pp
+}
+
+// initRegions composes the toolbar row over the view. ReportRegions owns the
+// split, the toolbar's presses and which region keeps a held gesture.
+func (pp *PicturePanel) initRegions() {
+	tools := &containers.ReportNode{
+		Tools: &pp.tools, Menu: pp.app.contextMenu,
+		Place: func(r core.Rect) { pp.toolRect = r },
+		// The picture's facts in the room the cells leave.
+		Paint: func(s tcell.Screen, r core.Rect) {
+			next := pp.tools.Layout(r, "")
+			if w := r.Right() - next; w > 0 {
+				core.DrawTextClipped(s, next, r.Y, w, theme.StyleMenuBar(), pp.infoText())
+			}
+		},
+		// The wheel scrolls the picture over the toolbar too.
+		Mouse: func(ev *tcell.EventMouse, _ core.Rect) bool {
+			wheel, _ := pp.viewport().Wheel(ev, 6, 3)
+			return wheel
+		},
+	}
+	view := &containers.ReportNode{Child: pictureView{pp}}
+	pp.regions = containers.NewReportRegions[int](&containers.ReportNode{Rows: 1, First: tools, Second: view})
 }
 
 // decodedPicture is decodePicture's result.
@@ -224,15 +248,34 @@ func (pp *PicturePanel) setDecoded(pic decodedPicture, err error) {
 func (pp *PicturePanel) Title() string { return pp.title }
 
 // SetActive marks the panel focused (title bar colour).
-func (pp *PicturePanel) SetActive(v bool) { pp.active = v }
+func (pp *PicturePanel) SetActive(v bool) { pp.frame.SetActive(v) }
 
-// SetBounds positions the panel: title row, toolbar row, then the picture.
-func (pp *PicturePanel) SetBounds(x, y, w, h int) {
-	pp.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	pp.toolRect = core.Rect{X: x, Y: y + 1, W: w, H: min(1, max(h-1, 0))}
-	pp.viewRect = core.Rect{X: x, Y: y + 2, W: w, H: max(h-2, 0)}
-	pp.viewport()
+// SetBounds positions the panel: title row, then the toolbar and picture.
+func (pp *PicturePanel) SetBounds(x, y, w, h int) { pp.frame.SetBounds(x, y, w, h) }
+
+// pictureBody is the panel below its title row: the toolbar, then the picture.
+type pictureBody struct{ pp *PicturePanel }
+
+func (b pictureBody) SetBounds(x, y, w, h int) { b.pp.regions.SetBounds(x, y, w, h) }
+
+func (b pictureBody) Draw(s tcell.Screen) {
+	b.pp.refreshToolLabels()
+	b.pp.regions.DrawContent(s)
 }
+
+func (b pictureBody) DrawOverlay(s tcell.Screen) { b.pp.regions.DrawOverlay(s) }
+
+// pictureView is the picture's region below the toolbar.
+type pictureView struct{ pp *PicturePanel }
+
+func (v pictureView) SetBounds(x, y, w, h int) {
+	v.pp.viewRect = core.Rect{X: x, Y: y, W: w, H: h}
+	v.pp.viewport()
+}
+
+func (v pictureView) Draw(s tcell.Screen) { v.pp.drawView(s) }
+
+func (v pictureView) HandleMouse(ev *tcell.EventMouse) bool { return v.pp.handleViewMouse(ev) }
 
 // ready reports whether there is a picture to render.
 func (pp *PicturePanel) ready() bool { return pp.flat != nil }

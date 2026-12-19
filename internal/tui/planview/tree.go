@@ -249,19 +249,6 @@ func (v *PlanView) selectedRowIndex() int {
 	return -1
 }
 
-func (v *PlanView) moveTreeSelection(delta int) {
-	if len(v.treeSt.rows) == 0 {
-		return
-	}
-	idx := v.selectedRowIndex()
-	if idx < 0 {
-		idx = 0
-	} else {
-		idx = core.Clamp(idx+delta, 0, len(v.treeSt.rows)-1)
-	}
-	v.selectNode(v.treeSt.rows[idx].node.ID)
-}
-
 func (v *PlanView) ensureTreeRowVisible() {
 	if idx := v.selectedRowIndex(); idx >= 0 && v.operators.surfaceRect.H > 0 {
 		v.treeView().EnsureVisible(v.treeRowTitleRect(idx))
@@ -292,19 +279,6 @@ func (v *PlanView) collapseSelected() bool {
 	return true
 }
 
-func (v *PlanView) selectParent() {
-	idx := v.selectedRowIndex()
-	if idx < 0 {
-		return
-	}
-	for i := idx - 1; i >= 0; i-- {
-		if v.treeSt.rows[i].depth < v.treeSt.rows[idx].depth {
-			v.selectNode(v.treeSt.rows[i].node.ID)
-			return
-		}
-	}
-}
-
 func (v *PlanView) toggleSelectedExpand() {
 	if n := v.selectedNode(); n != nil && len(n.Children) > 0 {
 		if !v.collapseSelected() {
@@ -329,36 +303,25 @@ func (v *PlanView) expandAncestorsOf(n *showplan.Node, id int) bool {
 	return false
 }
 
+// handleTreeTabKey moves through the tree with the navigation keys tuikit
+// defines for every tree (core.TreeNav). A navigation key is always consumed.
 func (v *PlanView) handleTreeTabKey(ev *tcell.EventKey) bool {
-	switch ev.Key() {
-	case tcell.KeyUp:
-		v.moveTreeSelection(-1)
-	case tcell.KeyDown:
-		v.moveTreeSelection(1)
-	case tcell.KeyPgUp:
-		_, h := v.treeView().Visible()
-		v.moveTreeSelection(-max(1, h))
-	case tcell.KeyPgDn:
-		_, h := v.treeView().Visible()
-		v.moveTreeSelection(max(1, h))
-	case tcell.KeyHome:
-		if len(v.treeSt.rows) > 0 {
-			v.selectNode(v.treeSt.rows[0].node.ID)
-		}
-	case tcell.KeyEnd:
-		if len(v.treeSt.rows) > 0 {
-			v.selectNode(v.treeSt.rows[len(v.treeSt.rows)-1].node.ID)
-		}
-	case tcell.KeyRight:
+	rows := v.treeSt.rows
+	_, h := v.treeView().Visible()
+	op, i, nav := core.TreeNav(ev, len(rows), func(i int) core.TreeNavRow {
+		n := rows[i].node
+		kids := len(n.Children) > 0
+		return core.TreeNavRow{Depth: rows[i].depth, HasKids: kids, Expanded: kids && !v.treeSt.collapsed[n.ID]}
+	}, v.selectedRowIndex(), h)
+	switch op {
+	case core.TreeNavSelect:
+		v.selectNode(rows[i].node.ID)
+	case core.TreeNavExpand:
 		v.expandSelected()
-	case tcell.KeyLeft, tcell.KeyBackspace, tcell.KeyBackspace2:
-		if !v.collapseSelected() {
-			v.selectParent()
-		}
-	default:
-		return false
+	case core.TreeNavCollapse:
+		v.collapseSelected()
 	}
-	return true
+	return nav
 }
 
 func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {

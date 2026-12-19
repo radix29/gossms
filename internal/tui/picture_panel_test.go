@@ -17,6 +17,7 @@ import (
 	"golang.org/x/image/tiff"
 
 	"github.com/radix29/gotuipic"
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/dialogs"
 )
 
@@ -140,11 +141,51 @@ func readyPicturePanel(t *testing.T, a *App, w, h int) *PicturePanel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pp := new(PicturePanel{app: a, title: "Data.png"})
-	pp.buildTools()
+	pp := newPicturePanelShell(a, "Data.png")
 	pp.setDecoded(pic, nil)
 	pp.SetBounds(0, 0, w, h)
 	return pp
+}
+
+// The toolbar and the view are regions (ReportRegions): a held press on a tool
+// runs it once, a pan drag keeps panning over the toolbar, and the wheel
+// scrolls the picture over the toolbar too.
+func TestPicturePanelMouseFollowsItsRegions(t *testing.T) {
+	pp := readyPicturePanel(t, newTestApp(), 30, 12)
+	mouse := func(x, y int, b tcell.ButtonMask) bool { return pp.HandleMouse(tcell.NewEventMouse(x, y, b, 0)) }
+	zooms := 0
+	pp.tools.Cells[picToolZoomIn].Action = func() { zooms++; pp.zoomActual() }
+	tool := pp.tools.Cells[picToolZoomIn].Rect
+	if tool.IsZero() || tool.Y != pp.toolRect.Y {
+		t.Fatalf("zoom tool at %+v, toolbar %+v", tool, pp.toolRect)
+	}
+	mouse(tool.X, tool.Y, tcell.Button1)
+	mouse(tool.X, tool.Y, tcell.Button1)
+	mouse(tool.X, tool.Y, tcell.ButtonNone)
+	if zooms != 1 || !pp.zoomed() {
+		t.Fatalf("a held tool press ran %d times", zooms)
+	}
+	pp.render()
+	pp.scrollBy(-1000, -1000)
+	v := pp.viewRect
+	mouse(v.X+10, v.Y+6, tcell.Button1)
+	mouse(v.X+7, v.Y+4, tcell.Button1)
+	if pp.vp.X != 3 || pp.vp.Y != 2 {
+		t.Fatalf("pan drag scrolled to %d,%d, want 3,2", pp.vp.X, pp.vp.Y)
+	}
+	mouse(tool.X, tool.Y, tcell.Button1)
+	mouse(tool.X, tool.Y, tcell.ButtonNone)
+	if zooms != 1 || pp.vp.Y <= 2 {
+		t.Fatalf("a pan dragged onto the toolbar pressed a tool (%d) or stopped (%d)", zooms, pp.vp.Y)
+	}
+	y := pp.vp.Y
+	if !mouse(tool.X, tool.Y, tcell.WheelUp) || pp.vp.Y >= y {
+		t.Fatalf("the wheel over the toolbar left the picture at row %d", pp.vp.Y)
+	}
+	if !mouse(2, 0, tcell.Button1) {
+		t.Fatal("a title-row press escaped the panel")
+	}
+	mouse(2, 0, tcell.ButtonNone)
 }
 
 func TestPicturePanelFitsTheView(t *testing.T) {

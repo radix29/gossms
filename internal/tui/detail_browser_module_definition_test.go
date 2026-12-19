@@ -1164,7 +1164,7 @@ func TestModuleDetailsWithoutDependentsShowsOnlyDefinition(t *testing.T) {
 				browser.Draw(screen)
 				for y := range 35 {
 					for x := range 100 {
-						if !browser.rect.Contains(x, y) {
+						if !browser.frame.Bounds().Contains(x, y) {
 							text, _, _ := screen.Get(x, y)
 							if text != "#" {
 								t.Fatalf("small definition panel drew outside bounds at (%d,%d)", x, y)

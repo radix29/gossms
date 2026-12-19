@@ -102,7 +102,7 @@ func (p *operatorPage) HandleKey(ev *tcell.EventKey) bool {
 	if v.plan == nil {
 		return false
 	}
-	if ev.Key() == tcell.KeyF10 && ev.Modifiers() == tcell.ModShift {
+	if core.IsContextMenuKey(ev) {
 		v.openOperatorMenu(p.surfaceRect.X, p.surfaceRect.Y)
 		return true
 	}

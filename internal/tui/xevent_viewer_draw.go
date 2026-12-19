@@ -36,10 +36,12 @@ func (v *XEventViewer) DrawContent(s tcell.Screen) {
 	// next cell overpainting this one's tail.
 	v.refreshToolLabels()
 	if v.profiler {
-		drawPanelTitle(s, v.frame, connectionHeader(v.app, v.host), v.Focused(), false, false)
+		v.frame.SetHeader(panelHeader(connectionHeader(v.app, v.host), v.Focused(), false, false))
 	}
-	v.GridDetailView.DrawContent(s)
+	v.frame.DrawContent(s, "")
 }
+
+func (v *XEventViewer) DrawOverlay(s tcell.Screen) { v.frame.DrawOverlay(s) }
 
 // detailLines supplies domain text; InfoPane caches it by event and width.
 func (v *XEventViewer) detailLines(e *xevent.Event, w int) []string {

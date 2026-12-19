@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // ============================================================
@@ -226,12 +227,12 @@ func summarizeLive(m map[int]showplan.LiveCounters) liveSummary {
 	return s
 }
 
-// liveBarW is the progress bar's width in cells.
+// liveBarW is the progress bar's width in cells, without its percentage.
 const liveBarW = 20
 
 // drawLiveRow renders live mode's progress row:
 //
-//	Live  ████████░░░░░░░░░░░░  42%   3.166s   2 running · 3 done · 2 not started
+//	Live  ████████░░░░░░░░░░░░ 42%   3.166s   2 running · 3 done · 2 not started
 //
 // or a waiting note before the first counters arrive.
 func (v *PlanView) drawLiveRow(s tcell.Screen) {
@@ -266,10 +267,12 @@ func (v *PlanView) drawLiveRow(s tcell.Screen) {
 		return
 	}
 	sum := summarizeLive(v.live)
-	filled := int(sum.progress * liveBarW)
-	put(st.Foreground(pal.Success), strings.Repeat("█", filled))
-	put(st.Foreground(pal.Border), strings.Repeat("░", liveBarW-filled))
-	put(st, fmt.Sprintf("  %d%%   ", floorPct(sum.progress)))
+	if w := min(liveBarW+widgets.ProgressBarLabelWidth, right-x); w > 0 {
+		widgets.DrawProgressBarStyled(s, x, r.Y, w, floorPct(sum.progress),
+			st.Foreground(pal.Success), st.Foreground(pal.Border), st)
+		x += w
+	}
+	put(st, "  ")
 	if sum.timed {
 		put(st, liveElapsedText(sum.elapsedMS)+"   ")
 	}

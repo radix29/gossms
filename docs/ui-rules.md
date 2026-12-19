@@ -793,6 +793,21 @@ which owns them; the entries here say how goSSMS applies them.
   disjoint header/hint rows and omits the first section title when it cannot
   coexist with four grid rows; an eight-row report keeps its first data row.
   Its deferred reading and polling policy remain application-owned.
+- **A panel's title row comes from tuikit `layout.TitleFrame`.** The frame
+  reserves the row, gives the body the rect below it (never a negative height)
+  and clips the body's content draw. Overlays draw after it, unclipped. A
+  plain title uses the frame's title bar and `SetActive`; a connection title
+  with data or the ⟳ action passes a `controls.HeaderBar` (`panelHeader`) to
+  `SetHeader`. The header owns the ⟳ click: route presses through
+  `TitleFrame.HandleHeaderMouse` (or `HeaderBar.HandleMouseWithFresh` inside a
+  `ReportRegions` node) and keep the bar persistent (`newRefreshHeader`,
+  `setRefreshHeader`); never hit-test the button yourself. A panel that
+  sometimes has no title row (an embedded Details
+  browser, a viewer the XEvent Profiler did not open) calls `SetTitleRow`. Do
+  not hand-roll the title with `DrawTitleBar`, a `rect` field and `y+1`/`h-1`
+  in `SetBounds`. A sectional report (above) puts its title row in its
+  `ReportRegions` tree instead, and a connection title there still draws
+  through `panelHeader`.
 
 - **Activity Monitor hosts actual pages in one persistent `TabGroup`.**
   Sessions/Block retain their procedure grid controls; each dashboard hosts a

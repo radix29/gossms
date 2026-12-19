@@ -18,7 +18,7 @@ func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
 	for _, embedded := range []bool{false, true} {
 		for _, cols := range [][]string{{"Name"}, {"Name", "Value"}} {
 			db := NewDetailBrowser("Details")
-			db.embedded = embedded
+			db.setEmbedded(embedded)
 			db.SetBounds(2, 1, 80, 10)
 			row := []string{"one", "first"}
 			db.grid.SetData(cols, [][]string{row[:len(cols)]})

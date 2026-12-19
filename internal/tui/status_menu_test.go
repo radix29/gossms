@@ -553,7 +553,7 @@ func TestStatusDetailsSourceFollowsItsInnerFocus(t *testing.T) {
 	pane.currentNode = owner
 	pane.showRows([]string{"Property", "Value"}, [][]string{{"Columns", detailFolderValue}}, nil)
 	child := a.newDetailBrowser()
-	child.embedded = true
+	child.setEmbedded(true)
 	child.currentNode = columns
 	child.SetBounds(0, 0, 80, 20)
 	child.showRows([]string{"Name"}, [][]string{{"ID"}}, []nodeData{column.data})

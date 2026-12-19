@@ -735,3 +735,17 @@ func TestRightClickRemainsRetiredAcrossPlanTransitions(t *testing.T) {
 		})
 	}
 }
+
+func TestOperatorMenuOpensOnEveryContextMenuKey(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift),
+		tcell.NewEventKey(tcell.KeyMenu, "", tcell.ModNone),
+		tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl),
+	} {
+		v := newTreeTabView(t)
+		v.OnCopyRequest = func(string) {}
+		if !v.HandleKey(ev) || !v.menu.OverlayActive() {
+			t.Fatalf("%s did not open the operator menu", ev.Name())
+		}
+	}
+}

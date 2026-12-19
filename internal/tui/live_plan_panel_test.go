@@ -1,15 +1,144 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestLivePlanPanelBodyBounds(t *testing.T) {
+	a := newTestApp()
+	p := newLivePlanPanel(a, nil, 57)
+	p.planView.SetPlan(loadTestPlan(t))
+	checkTitledBodyBounds(t, p, p.planView.Bounds)
+}
+
+func TestLivePlanPanelWakesOnVisibleContentOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		p := newLivePlanPanel(a, nil, 57)
+		s := tuikittest.NewScreen(100, 30)
+		const age = liveBackgroundAfter + time.Second
+		check := func(name string, draw func(), age time.Duration, fill bool, wantDraw bool, wantWake int) {
+			t.Helper()
+			start := time.Now().Add(-age).UnixNano()
+			p.drawnAt.Store(start)
+			if fill {
+				p.wake <- struct{}{}
+			}
+			draw()
+			wantTime := start
+			if wantDraw {
+				wantTime = time.Now().UnixNano()
+			}
+			if got, n := p.drawnAt.Load(), len(p.wake); got != wantTime || n != wantWake {
+				t.Fatalf("%s: last draw=%d and %d wakes, want %d and %d", name, got, n, wantTime, wantWake)
+			}
+			if wantWake != 0 {
+				<-p.wake
+			}
+		}
+		p.SetBounds(2, 4, 80, 1)
+		draw := func() { p.Draw(s) }
+		check("recent", draw, time.Second, false, true, 0)
+		check("at threshold", draw, liveBackgroundAfter, false, true, 0)
+		check("title-only standalone", draw, age, false, true, 1)
+		check("already pending", draw, age, true, true, 1)
+		check("standalone overlay", func() { p.DrawOverlay(s) }, age, false, false, 0)
+
+		a.panels.SetActiveIndex(a.panels.AddPanel(p))
+		a.panels.SetBounds(2, 4, 80, 3)
+		if r := p.planView.Bounds(); r.Y != 6 || r.H != 0 {
+			t.Fatalf("manager fixture did not leave one title row and an empty body: %+v", r)
+		}
+		check("manager title-only content", func() { a.panels.DrawContent(s) }, age, false, true, 1)
+		check("manager overlay", func() { a.panels.DrawOverlay(s) }, age, false, false, 0)
+		a.panels.SetBounds(2, 4, 80, 2)
+		check("manager has no content", func() { a.panels.Draw(s) }, age, false, false, 0)
+	})
+}
+
+func TestAppReusesAndClosesTheLivePlanPoller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const loginRead = "SELECT login_time FROM sys.dm_exec_sessions"
+		const profileRead = "sys.dm_exec_query_profiles AS p"
+		block := make(chan struct{})
+		sc, fake := newGConn(t,
+			fakeResponse{match: loginRead, rows: [][]driver.Value{{time.Now()}}, cols: 1},
+			fakeResponse{match: profileRead, block: block})
+		a, s := newStatusTestApp(t, 140, 30)
+		a.openLivePlanPanel(sc, 57)
+		lp, ok := a.panels.ActivePanel().(*LivePlanPanel)
+		if !ok {
+			t.Fatal("App did not host a LivePlanPanel")
+		}
+		t.Cleanup(lp.Close)
+		synctest.Wait()
+		time.Sleep(livePollTiming.first)
+		synctest.Wait()
+		readCtx, read := fake.ReadContext(profileRead)
+		if !read || readCtx.Err() != nil {
+			t.Fatal("fixture did not start a live poller with a pending read")
+		}
+
+		before := a.panels.Count()
+		a.prevPanel()
+		if a.panels.ActivePanel() == lp {
+			t.Fatal("fixture did not leave the live plan tab")
+		}
+		a.openLivePlanPanel(sc, 57)
+		synctest.Wait()
+		if a.panels.ActivePanel() != lp || a.panels.Count() != before || len(fake.Reads(loginRead)) != 1 {
+			t.Fatal("reopening the same session did not reactivate the existing panel and poller")
+		}
+		checkTitle := func(state string) {
+			t.Helper()
+			a.draw()
+			if !strings.Contains(s.Row(2), lp.Title()+" · "+state) || strings.Contains(s.Row(1), state) {
+				t.Fatalf("title state %q is missing from the frame or leaked into the tab:\n%s", state, s.Snapshot())
+			}
+		}
+		checkTitle("waiting")
+		firstToken := -1
+		for token := range 100 {
+			if lp.run.Current(token) {
+				firstToken = token
+			}
+		}
+		if firstToken < 0 {
+			t.Fatal("the started poller holds no current token")
+		}
+		plan := loadTestPlan(t)
+		lp.apply(firstToken, liveUpdate{plan: plan})
+		checkTitle("running")
+		lp.apply(firstToken, liveUpdate{idle: true})
+		checkTitle("no query running")
+		if lp.planView.Plan() != plan {
+			t.Fatal("idle live panel lost its last plan")
+		}
+
+		a.closePanelByPointer(lp)
+		synctest.Wait()
+		if a.panelHosted(lp) || readCtx.Err() == nil || lp.run.Current(firstToken) {
+			t.Fatal("App close did not unhost the panel, cancel its read and invalidate its token")
+		}
+		status := a.statusText
+		lp.apply(firstToken, liveUpdate{plan: nil})
+		lp.apply(firstToken, liveUpdate{note: "Late update"})
+		if lp.planView.Plan() != plan || a.statusText != status {
+			t.Fatal("a retired poller changed the plan or App status")
+		}
+	})
+}
 
 // A session id is read past Block's tree drawing and sp_WhoIsActive's padding.
 func TestSessionIDIn(t *testing.T) {

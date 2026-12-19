@@ -153,12 +153,12 @@ func (a *App) openXEventViewer(sc *db.ServerConn, scope xeScope, session, target
 	if idx < 0 {
 		v := NewXEventViewer(a, sc, session, target, live)
 		v.scope = scope
-		v.profiler = profiler
+		v.setProfiler(profiler)
 		idx = a.panels.AddPanel(v)
 		// After AddPanel: the connect callback checks panelHosted.
 		a.connectXEventViewer(v)
 	} else if profiler {
-		a.panels.PanelAt(idx).(*XEventViewer).profiler = true
+		a.panels.PanelAt(idx).(*XEventViewer).setProfiler(true)
 	}
 	a.panels.SetActiveIndex(idx)
 	a.focusPanels()
