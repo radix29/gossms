@@ -181,7 +181,7 @@ func (p *principalDetailPane) activate(index int) {
 	if page.ready || !page.run.Idle() || page.detached || !p.attached() {
 		return
 	}
-	if cached := p.cache[page.currentNode]; cached != nil {
+	if cached := p.cache[page.currentNode]; cached != nil && !cached.rawOnly {
 		p.install(index, cached)
 		return
 	}

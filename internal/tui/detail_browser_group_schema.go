@@ -33,6 +33,7 @@ var groupedFolderColumns = []string{"Name", "Objects"}
 func schemaGroupFolder(group *explorerNode) *explorerNode {
 	snap := group.snapshot()
 	snap.data.Type = group.data.GroupOf
+	snap.data.GroupOf = 0 // projection identity is not part of the parent query
 	snap.data.Schema = ""
 	snap.data.Filter = nil
 	if group.Parent != nil {
@@ -88,6 +89,10 @@ func rowsInSchema(rows [][]string, objs []nodeData, schema string) ([][]string, 
 // object count, after its fixed subfolders in the tree's order. Schema-group
 // identities offer no Delete (Security > Schemas owns the schema itself).
 func (db *DetailBrowser) loadGroupedFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
+	if isTablesFolder(node.data.Type) && listingProviderFor(node.data.Type) != nil {
+		db.loadSharedTablesDetails(fetchCtx, app, sc, node, node.data, "", true, seq)
+		return
+	}
 	snap := node.snapshot()
 	app.safegoRepair("loading Object Explorer details", db.panicRepair(node, seq), func() {
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)

@@ -396,27 +396,27 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 	}, func(ctx context.Context, _ progressReport) error {
 		return op.rename(ctx, sc, data, newName)
 	}, func(err error, cancelled bool) {
-		// The parent, not the node: the node's label is built by the folder's loader,
-		// so only a reload of the folder shows the new name. After a cancel too, since
-		// it may have reached the server after the rename did.
-		switch {
-		case cancelled:
-			a.setStatus(fmt.Sprintf("Rename of %s %q cancelled", strings.ToLower(op.noun), oldName))
-			a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
-		case err != nil:
-			a.setStatus(fmt.Sprintf("Rename failed: %v", withPermissionAdvice(err)))
-		default:
-			a.setStatus(fmt.Sprintf("%s %q renamed to %q", op.noun, oldName, newName))
-			a.explorer.Follow(node, renamedKey(data, newName))
-			a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
-		}
-		if err == nil || cancelled {
-			a.detailBrowser.batchInvalidations(a, func() {
+		a.detailBrowser.batchInvalidations(a, func() {
+			// The parent, not the node: the node's label is built by the folder's loader,
+			// so only a reload of the folder shows the new name. After a cancel too, since
+			// it may have reached the server after the rename did.
+			switch {
+			case cancelled:
+				a.setStatus(fmt.Sprintf("Rename of %s %q cancelled", strings.ToLower(op.noun), oldName))
+				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+			case err != nil:
+				a.setStatus(fmt.Sprintf("Rename failed: %v", withPermissionAdvice(err)))
+			default:
+				a.setStatus(fmt.Sprintf("%s %q renamed to %q", op.noun, oldName, newName))
+				a.explorer.Follow(node, renamedKey(data, newName))
+				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+			}
+			if err == nil || cancelled {
 				a.stalePrincipalDetails(sc, data)
 				a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 				a.stalePrincipalPermissionDetails(sc, data)
-			})
-		}
+			}
+		})
 	})
 }
 
@@ -538,27 +538,27 @@ func (a *App) confirmMoveToSchemaWhen(sc *db.ServerConn, node *explorerNode, op 
 			}, func(ctx context.Context, _ progressReport) error {
 				return op.transfer(ctx, sc, data, target)
 			}, func(err error, cancelled bool) {
-				// The parent folder, not the node: its label is built by the folder's loader
-				// from the schema the object was in.
-				switch {
-				case cancelled:
-					a.setStatus(fmt.Sprintf("Move of %s %q cancelled", strings.ToLower(op.noun), name))
-					a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
-				case err != nil:
-					a.setStatus(fmt.Sprintf("Move failed: %v", withPermissionAdvice(err)))
-				default:
-					a.setStatus(fmt.Sprintf("%s %q moved to schema %q", op.noun, name, target))
-					to := data.key()
-					to.Schema = target
-					a.explorer.Follow(node, to)
-					a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
-				}
-				if err == nil || cancelled {
-					a.detailBrowser.batchInvalidations(a, func() {
+				a.detailBrowser.batchInvalidations(a, func() {
+					// The parent folder, not the node: its label is built by the folder's loader
+					// from the schema the object was in.
+					switch {
+					case cancelled:
+						a.setStatus(fmt.Sprintf("Move of %s %q cancelled", strings.ToLower(op.noun), name))
+						a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+					case err != nil:
+						a.setStatus(fmt.Sprintf("Move failed: %v", withPermissionAdvice(err)))
+					default:
+						a.setStatus(fmt.Sprintf("%s %q moved to schema %q", op.noun, name, target))
+						to := data.key()
+						to.Schema = target
+						a.explorer.Follow(node, to)
+						a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+					}
+					if err == nil || cancelled {
 						a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 						a.stalePrincipalPermissionDetails(sc, data)
-					})
-				}
+					}
+				})
 			})
 		})
 }

@@ -314,6 +314,8 @@ gossms/
 │       ├── tree_node_icons.go    # style-aware icon lookup (Emoji/Symbols/Portable/None): nodeIcon and its state substitutions (stopped session, publication kind) and dimmed
 │       ├── object_explorer.go    # explorerNode (SQL Server data + loaders) over controls.TreeModel, which drives controls.TreeView
 │       ├── explorer_loaders.go   # childLoader and nodeMenus registries (NodeType → fetch func, NodeType → menu builder) + shared loader helpers
+│       ├── explorer_listings.go  # shared listing source/leases, tree gateway and write-refresh batching; completed data stays with Details owners
+│       ├── explorer_listings_tables.go # verified Tables-family records, full folder shape and independent rich aggregate projection
 │       ├── explorer_features.go  # local engine-support flags for Object Explorer folders, Details and menus; cached server metadata, separate from permissions and SQL syntax
 │       ├── explorer_databases.go # loaders: server root, Databases/System Databases, one database's folders
 │       ├── explorer_query_insights.go # Fabric-only Query Insights schema views and read-only TOP (100) previews through the query executor
@@ -836,7 +838,8 @@ takes any `core.MouseHandler`, but every `Claim` here is a text field).
 A background goroutine reports with `App.postAndWake(fn)` — never
 `a.wake.Queue` then `wakeEventLoop` by hand. The mechanism is tuikit's
 `loop.Poster` (`App.wake`): `postAndWake`, `drainPending`, `wakeEventLoop`
-and `quit` are one-line forwards to its `Post`, `Drain`, `Wake` and `Close`,
+are forwards to its `Post`, `Drain` and `Wake`; `quit` first cancels listing
+registries and closes Details, then calls `Close`,
 which hold the coalesced non-blocking wakeup and the gate ordering
 `screen.Fini()` against a wake in flight. The wakeup must be sent *outside* the posted
 closure, from the background goroutine: `Run()` drains callbacks only when it
@@ -976,6 +979,32 @@ loading, since the host was never told the first load was superseded.
 (`detail_browser_runs.go`) embeds one and adds the run's node and the per-node
 `pending` map; its `stop`/`supersede` shadow `Cancel`/`Abandon` so a caller
 can't stop a run and leave its pending entry behind.
+
+Tables and its four family folders share immutable typed records and one
+connection-bounded producer between tree and Details (`explorer_listings.go`).
+The tree keeps its original latest token/deadline and materializes fresh nodes
+in a worker; an unsuccessful primary uses the original loader at most once on
+the remaining budget. Other child loaders retain their legacy route.
+Completed raw data is an optional Details result/current sidecar, not a second
+cache. Refresh and catalog writes retire sources before the outer batch starts
+replacement tree/Details reads; grouping only replaces projections and keeps
+loaded object identities. A schema group's data refresh marks its canonical
+listing owner stale. Its drill transfers fresh raw before retiring synthetic
+groups; same-group reselection preserves only an unchanged row/revision request.
+Worker outcomes close independently of UI delivery, and shutdown synchronously
+cancels registrations before closing the poster.
+Tree-token and Details-run ownership are separate from listing eligibility:
+a closed peer with a still-visible folder ends its current load with an
+uncached error, never stale data.
+Provider panics end Details without caching an error, so reselect can retry.
+Table-child writes refresh the Tables aggregates as projections, while their
+changed child catalogs still receive data invalidation. Actual table changes
+retire raw; mixed writes batch both paths before refetch, with data taking priority.
+Table Properties explicitly marks listing-neutral pages. Snapshot all dirty-page
+capabilities before Apply resets forms; Permissions and mixed saves remain data
+invalidations because they can change catalog visibility.
+Tree-Table Properties includes the canonical listing owner even when the
+Table's direct parent is an uncached schema group.
 
 ## Developing against local gosmo, tuikit and gokit checkouts
 

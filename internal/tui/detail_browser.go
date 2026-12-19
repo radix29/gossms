@@ -112,7 +112,9 @@ type DetailBrowser struct {
 
 	// run is the fetch lifecycle: which run's result is still wanted, and the
 	// cancel that stops a superseded one's reads.
-	run detailRuns
+	run     detailRuns
+	listing *listingLease
+	closed  bool
 }
 
 // detailResult is a cached or in-flight-result payload for one node.
@@ -131,6 +133,8 @@ type detailResult struct {
 	err          error
 	uncacheable  bool
 	tableColumns *tableColumnsResult
+	raw          *listingRaw
+	rawOnly      bool
 }
 
 // NewDetailBrowser creates a detail browser.
@@ -231,6 +235,9 @@ func (db *DetailBrowser) Close() {
 		return
 	}
 	db.invalidatedNode = nil
+	db.closed = true
+	releaseListing(db.listing)
+	db.listing = nil
 	db.run.supersede()
 	db.sharedColumns = nil
 	if db.principalPane != nil {
@@ -241,6 +248,7 @@ func (db *DetailBrowser) Close() {
 		db.objectPane.child.Close()
 	}
 	if !db.embedded {
+		clear(db.cache)
 		clear(db.childCache)
 		clear(db.embeddedFolders)
 	} else {
@@ -264,6 +272,15 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	if db == nil || app.wake.Closed() {
 		return
 	}
+	oldListing := db.listing
+	// fetch acquires the replacement before this exact old handle is released.
+	defer func() {
+		if db.listing == oldListing {
+			db.listing = nil
+		}
+		releaseListing(oldListing)
+	}()
+	db.closed = false
 	db.run.supersede()
 	db.invalidatedNode = nil
 	prev := db.currentNode
@@ -318,7 +335,8 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 		return
 	}
 
-	if cached, ok := db.cache[node]; ok {
+	if cached, ok := db.cache[node]; ok && !cached.rawOnly &&
+		(cached.raw == nil || app.listingSourceLive(cached.raw.source)) {
 		db.applyResult(cached)
 		return
 	}
@@ -477,7 +495,7 @@ func detailTitle(app *App, node *explorerNode) string {
 // reaches the Detail Browser and not just the tree. A node on screen is
 // refetched at once rather than on reselect. Nil-safe.
 func (db *DetailBrowser) Invalidate(app *App, node *explorerNode) {
-	if db == nil || node == nil {
+	if node == nil {
 		return
 	}
 	sc := resolveConn(node)
@@ -505,7 +523,7 @@ func (db *DetailBrowser) Invalidate(app *App, node *explorerNode) {
 		}
 		return ownerRefresh && n.Parent != nil && n.Parent.data.key() == owner.data.key()
 	}
-	if db.objectPane != nil {
+	if db != nil && db.objectPane != nil {
 		if node == db.currentNode || db.objectPane.matches(matches) {
 			db.objectPane.cancelDrill()
 		}
@@ -521,32 +539,50 @@ func (db *DetailBrowser) Invalidate(app *App, node *explorerNode) {
 // whose fetch failed or is in flight has no cache entry and is still the one on
 // screen.
 func (db *DetailBrowser) InvalidateWhere(app *App, match func(*explorerNode) bool) {
+	db.batchInvalidations(app, func() {
+		app.retireListings(match)
+		if db != nil {
+			db.invalidateWhere(app, match, false)
+		}
+	})
+}
+
+// A projection/summary refresh keeps certified listing data, but never treats
+// its old rich rows as a cache hit. Wrappers are replaced, not mutated.
+func (db *DetailBrowser) invalidateProjection(app *App, match func(*explorerNode) bool) {
 	if db == nil {
 		return
 	}
-	db.batchInvalidations(app, func() { db.invalidateWhere(app, match) })
+	db.batchInvalidations(app, func() { db.invalidateWhere(app, match, true) })
 }
 
-func (db *DetailBrowser) invalidateWhere(app *App, match func(*explorerNode) bool) {
+func (db *DetailBrowser) invalidateWhere(app *App, match func(*explorerNode) bool, projection bool) {
 	if !db.embedded {
-		app.explorer.staleDetailFolders(match)
+		app.explorer.staleDetailFolders(match, !projection)
 	}
 	tableChanged := db.objectPane != nil && db.objectPane.matches(match)
 	if db.principalPane != nil {
 		tableChanged = db.principalPane.invalidate(match) || tableChanged
 	}
 	if db.objectPane != nil {
-		db.objectPane.child.InvalidateWhere(app, match)
+		db.objectPane.child.invalidateWhere(app, match, projection)
+	}
+	drop := func(cache map[*explorerNode]*detailResult, node *explorerNode) {
+		if r := cache[node]; projection && r != nil && r.raw != nil && app.listingSourceLive(r.raw.source) {
+			cache[node] = &detailResult{raw: r.raw, rawOnly: true}
+		} else {
+			delete(cache, node)
+		}
 	}
 	for node := range db.cache {
 		if match(node) {
-			delete(db.cache, node)
+			drop(db.cache, node)
 			db.run.forget(node)
 		}
 	}
 	for node := range db.childCache {
 		if match(node) {
-			delete(db.childCache, node)
+			drop(db.childCache, node)
 		}
 	}
 	for node := range db.run.pending {
@@ -559,7 +595,7 @@ func (db *DetailBrowser) invalidateWhere(app *App, match func(*explorerNode) boo
 			app.explorer.drill = nil
 		}
 		db.sharedColumns = nil
-		delete(db.cache, db.currentNode)
+		drop(db.cache, db.currentNode)
 		db.run.forget(db.currentNode)
 		db.refetchInvalidated(app, db.currentNode)
 	}
@@ -570,10 +606,24 @@ func (db *DetailBrowser) refetchInvalidated(app *App, node *explorerNode) {
 		db.invalidatedNode = node
 		return
 	}
+	if app.listings.batchDepth > 0 {
+		for _, request := range app.listings.refetches {
+			if request.browser == db && request.node == node {
+				return
+			}
+		}
+		app.listings.refetches = append(app.listings.refetches, listingRefetch{db, node})
+		return
+	}
 	db.ShowNodeDetails(app, node)
 }
 
 func (db *DetailBrowser) batchInvalidations(app *App, action func()) {
+	app.listings.batchDepth++
+	defer func() {
+		app.listings.batchDepth--
+		app.flushListingInvalidations()
+	}()
 	if db == nil {
 		action()
 		return
@@ -602,7 +652,7 @@ func (db *DetailBrowser) endInvalidations(app *App) {
 	node := db.invalidatedNode
 	db.invalidatedNode = nil
 	if node != nil && db.currentNode == node {
-		db.ShowNodeDetails(app, node)
+		db.refetchInvalidated(app, node)
 	}
 }
 
@@ -617,6 +667,10 @@ func (db *DetailBrowser) Forget(nodes []*explorerNode) {
 		return
 	}
 	for _, n := range nodes {
+		if db.listing != nil && (db.listing.owner == n || db.listing.source.owner == n) {
+			releaseListing(db.listing)
+			db.listing = nil
+		}
 		if db.run.node == n {
 			db.run.stop()
 		}
@@ -649,6 +703,10 @@ func (db *DetailBrowser) RefreshCurrent(app *App) {
 func (db *DetailBrowser) PurgeConn(sc *dbconn.ServerConn) {
 	if db == nil {
 		return
+	}
+	if db.listing != nil && db.listing.source.scope.conn == sc {
+		releaseListing(db.listing)
+		db.listing = nil
 	}
 	if db.objectPane != nil {
 		db.objectPane.child.PurgeConn(sc)

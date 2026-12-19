@@ -11,10 +11,107 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/gdamore/tcell/v3"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
+	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/tuikittest"
 )
+
+func TestTablesDetailsDisplaysBeforeSlowTreeListing(t *testing.T) {
+	primary := listingProviders[NodeTables]
+	listingProviders[NodeTables] = nil
+	t.Cleanup(func() { listingProviders[NodeTables] = primary })
+	for _, fabric := range []bool{false, true} {
+		for _, delay := range []time.Duration{0, 3 * time.Second} {
+			t.Run(fmt.Sprintf("fabric=%v/delay=%v", fabric, delay), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					const listing = "ORDER  BY SCHEMA_NAME(t.schema_id)"
+					responses := append(capabilityResponses(true, nil, nil, nil, nil),
+						treeFamilyDatabaseRow(), tablesPresenceResp(false, false, false, false),
+						fakeResponse{match: "SUM(p.rows)", cols: 2, rows: [][]driver.Value{{int64(1), int64(123)}}},
+						fakeResponse{match: "AS reserved_kb", cols: 7, rows: [][]driver.Value{
+							{int64(1), int64(6144), int64(1024), int64(2048), int64(0), int64(3072), "PRIMARY"},
+						}})
+					sc, inst := newGConnFabric(t, fabric, responses...)
+					if !sc.DatabaseCapabilities(t.Context(), "appdb").Accessible {
+						t.Fatal("fixture database is inaccessible")
+					}
+					treeRead := new(int)
+					load := childLoaders[NodeTables]
+					childLoaders[NodeTables] = func(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
+						l.ctx = context.WithValue(l.ctx, treeRead, true)
+						return load(l, node)
+					}
+					defer func() { childLoaders[NodeTables] = load }()
+					respond := gResponder(tablesListResp(tableRow(1, "dbo", "Orders")))
+					inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, listing) },
+						func(q gosmotest.Query) gosmotest.Result {
+							if q.Ctx.Value(treeRead) == true {
+								time.Sleep(delay)
+							}
+							return respond(q)
+						})
+					a := newTestApp()
+					a.cfg.Theme, a.cfg.IconStyle = config.ThemeMCRetro, config.IconStyleNone
+					a.connections = append(a.connections, sc)
+					root := a.explorer.AddRoot("server", sc)
+					root.Expanded = true
+					node := &explorerNode{label: "Tables", data: nodeData{Type: NodeTables, DBName: "appdb", conn: sc}}
+					a.explorer.SetChildren(root, []*explorerNode{node})
+					browser := a.newDetailBrowser()
+					a.detailBrowser = browser
+					defer browser.Close()
+					a.explorer.SetBounds(0, 0, 40, 20)
+					browser.SetBounds(40, 0, 80, 20)
+					screen := tuikittest.NewScreen(120, 20)
+					detailsScreen := tuikittest.NewScreen(120, 20)
+					a.explorer.Draw(screen)
+					if len(browser.cache) != 0 || len(inst.Reads(listing)) != 0 {
+						t.Fatal("first click must not use previously loaded table details")
+					}
+					start := time.Now()
+					if !a.explorer.HandleMouse(tcell.NewEventMouse(2, 2, tcell.Button1, tcell.ModNone)) {
+						t.Fatal("Tables expander click was not handled")
+					}
+					a.explorer.HandleMouse(tcell.NewEventMouse(2, 2, tcell.ButtonNone, tcell.ModNone))
+					synctest.Wait()
+					a.drainPending()
+					synctest.Wait()
+					a.drainPending()
+					a.explorer.Draw(screen)
+					browser.Draw(detailsScreen)
+					if x, _, found := detailsScreen.Find("dbo.Orders"); !found || x < 40 ||
+						browser.cache[node] == nil || a.explorer.Selected() != node || !node.Expanded ||
+						time.Since(start) != 0 {
+						t.Fatalf("cold click did not immediately show Details:\n%s", detailsScreen.Snapshot())
+					}
+					if _, _, loading := screen.Find("Loading..."); loading != (delay != 0) ||
+						node.Loaded != (delay == 0) {
+						t.Fatalf("unexpected tree before delayed read:\n%s", screen.Snapshot())
+					}
+					if delay != 0 {
+						t.Log("t=0: Details displays dbo.Orders; tree displays Loading...; no prewarmed Details cache")
+						time.Sleep(delay)
+						synctest.Wait()
+						a.drainPending()
+					}
+					a.explorer.Draw(screen)
+					if x, _, found := screen.Find("dbo.Orders"); !found || x >= 40 ||
+						!node.Loaded || len(inst.Reads(listing)) != 2 {
+						t.Fatalf("tree did not finish its independent listing:\n%s", screen.Snapshot())
+					}
+					if _, _, loading := screen.Find("Loading..."); loading {
+						t.Fatalf("completed tree retained Loading:\n%s", screen.Snapshot())
+					}
+					t.Logf("t=%v: tree displays dbo.Orders; exactly two independent table-list reads", time.Since(start))
+				})
+			})
+		}
+	}
+}
 
 func TestReviewTableAggregateFailuresRetryOnRevisit(t *testing.T) {
 	for _, metric := range []string{"counts", "space"} {
