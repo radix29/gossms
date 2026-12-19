@@ -164,23 +164,23 @@ func TestRightClickOnADisabledFieldOpensNoClipboardMenu(t *testing.T) {
 	}
 }
 
-// FilterDialog's hit test (dialogs.ClipboardFieldAt, through its FieldRing)
-// skips a disabled value field.
+// FilterDialog's hit test (propsheet.FieldsRow.FocusClipboardTargetAt) skips
+// a disabled value field.
 func TestFilterDialogRightClickSkipsADisabledValueField(t *testing.T) {
 	d := showTestFilterDialogOnScreen(t, 120, 30)
 	v := d.rows[1].value
 	v.SetEnabled(false)
-	before := d.ring.FocusIdx
+	before := filterFocusStop(d)
 	r := v.Bounds()
 	if d.FocusClipboardTargetAt(v.InputX()+1, r.Y) {
 		t.Error("a right-click on a disabled value field was taken for the clipboard")
 	}
-	if d.ring.FocusIdx != before {
-		t.Errorf("focusIdx = %d, want %d unchanged", d.ring.FocusIdx, before)
+	if filterFocusStop(d) != before {
+		t.Errorf("focus stop = %d, want %d unchanged", filterFocusStop(d), before)
 	}
 	v.SetEnabled(true)
-	if !d.FocusClipboardTargetAt(v.InputX()+1, r.Y) || d.ring.FocusIdx != 3 {
-		t.Errorf("an enabled value field: focusIdx = %d, want 3", d.ring.FocusIdx)
+	if !d.FocusClipboardTargetAt(v.InputX()+1, r.Y) || filterFocusStop(d) != 3 {
+		t.Errorf("an enabled value field: focus stop = %d, want 3", filterFocusStop(d))
 	}
 }
 
@@ -205,11 +205,11 @@ func TestRightClickOnAnOpenDropdownListOpensNoClipboardMenu(t *testing.T) {
 	}
 }
 
-// FilterDialog's hit test (its FieldRing's) refuses too while an operator list
-// is open over the value fields of the rows below.
+// FilterDialog's hit test (propsheet.Form.FocusCopyableAt) refuses too while
+// an operator list is open over the value fields of the rows below.
 func TestFilterDialogRightClickIgnoredWhileAnOperatorListIsOpen(t *testing.T) {
 	d := showTestFilterDialogOnScreen(t, 120, 30)
-	d.ring.SetFocus(0)
+	focusFilterStop(d, 0)
 	d.rows[0].op.HandleKey(tcell.NewEventKey(tcell.KeyF4, "", tcell.ModNone))
 	if !d.rows[0].op.OverlayActive() {
 		t.Fatal("setup: F4 did not open the operator list")
@@ -218,8 +218,8 @@ func TestFilterDialogRightClickIgnoredWhileAnOperatorListIsOpen(t *testing.T) {
 	if d.FocusClipboardTargetAt(v.InputX()+1, v.Bounds().Y) {
 		t.Error("a right-click through the open operator list focused a value field")
 	}
-	if d.ring.FocusIdx != 0 {
-		t.Errorf("focusIdx = %d, want 0 unchanged", d.ring.FocusIdx)
+	if filterFocusStop(d) != 0 {
+		t.Errorf("focus stop = %d, want 0 unchanged", filterFocusStop(d))
 	}
 }
 

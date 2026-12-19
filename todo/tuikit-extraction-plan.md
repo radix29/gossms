@@ -136,13 +136,32 @@ via `FocusParent` since `845b3c9`/`f47631a`) and is closed. Driven in the built 
 Tab walks the four grids to Explorer and Shift+Tab from Explorer enters the
 last grid; PlanCompare and Query Store covered by the unit test only.
 
-### 5. Two dialogs to `propsheet.FormDialog`
+### 5. Two dialogs to `propsheet.FormDialog` — done 2026-12-19
 
-Unchanged; both still embed `dialogs.ModalDialog`.
+tuikit `propsheet.FieldsRow` (`fieldsrow.go`): a label column then several
+borrowed fields on one line, one Form stop with its own field index; keys a
+field declines walk the row, then fall to the Form, which now enters a
+`core.FocusEntrant` row at its first/last field by direction (`Form.enter`).
+A press focuses the field under it first and stays with it until release;
+`Form.FocusCopyableAt` defers to a row's `core.ClipboardFocuser`.
+`FormDialog.DefaultButton` (Enter on a field, footer entry) and
+`FormDialog.FocusRow` (validation back to a field) added. Tests:
+`fieldsrow_test.go`.
 
-- ProfileDialog: text field + dropdown + status line.
-- FilterDialog: needs a label + operator DropDown + value InputField row
-  (no such row exists yet: e.g. `ChoiceFieldRow`).
+goSSMS: ProfileDialog is FieldRow name + dropdown, Notes, the FormDialog
+status line (H 14 -> 15 so the second note keeps its row); FilterDialog is a
+FieldsRow per property rebuilt with `Form.SetRows`, `DefaultButton` = OK, a
+bad value refocused through `FocusRow`. Their headers are a small
+`styledLinesRow`. Their FieldRings, layout and Draw/HandleKey/HandleMouse are
+gone; `dialogs.FieldRing` stays for Find/Replace. Behaviour change taken: the
+wheel inside either dialog is the Form's, no longer left to the host. Driven
+in the built binary on win10cli: Filter Settings on HealthClinic Tables (Tab
+ring, Enter opening an operator list, a bad date refocusing its field with
+the status, OK applying, click-open and click-pick of an operator, a value
+drag crossing other rows, right-click menu on a value field and none on an
+operator, Cancel); Connection Profile (refusal shown and cleared by an edit,
+Enter = OK saving the name, click-open/pick of Allowed Operations, OK by
+click saving `max_allow`).
 
 ### 6. Child-input retirement on row replacement — done 2026-12-19
 
@@ -177,7 +196,7 @@ decisions.md § Shared mechanics live in tuikit — Stays in gossms, and
 
 ## Order
 
-1. Steps 1, 2, 3, 4 and 6 done; remaining 5.
+1. All six steps done.
 
 Each step: tuikit change through the `replace` directive
 (`dev-with-local-gosmo` skill), tuikit `go test`/`staticcheck`, goSSMS

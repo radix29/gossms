@@ -2,11 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -19,7 +18,7 @@ import (
 // Applying is the folder's business: OK hands the assembled filter to
 // App.applyNodeFilter, which reloads the folder.
 type FilterDialog struct {
-	dialogs.ModalDialog
+	*propsheet.FormDialog
 	app *App
 
 	// node is captured at Show time; background refreshes may retire it while
@@ -37,26 +36,18 @@ type FilterDialog struct {
 
 	serverName string
 	dbName     string
-
-	// ring walks each row's operator dropdown then its value field (fields),
-	// then the button row. Its default button is OK, so Enter from a value
-	// field applies the filter.
-	ring dialogs.FieldRing
-
-	// message is the validation readout above the button row; messageY is
-	// the row it's drawn on, recorded by layout for Draw.
-	message  string
-	messageY int
 }
 
 // filterDialogRow is one property's widgets plus the operators its kind offers:
 // the dropdown shows their names, so the selected index maps back through this
-// slice to the operator.
+// slice to the operator. row is the form's stop over the pair: Tab walks the
+// operator dropdown, then the value field, then the next row's.
 type filterDialogRow struct {
 	prop  filterProp
 	ops   []filterOp
 	op    *widgets.DropDown
 	value *widgets.InputField
+	row   *propsheet.FieldsRow
 }
 
 // Column geometry, in columns from the dialog's left text margin: property
@@ -80,20 +71,21 @@ const (
 	filterValueMinW = 8
 )
 
-// filterRowFixedW is what layout puts around the three columns on a row: the
-// dropdown's two brackets, the value field's two, and the gap between them.
+// filterRowFixedW is what a FieldsRow puts around the three columns on a row:
+// the dropdown's two brackets, the value field's two, and the gap between them.
 const filterRowFixedW = 5
+
+// filterButtons are the dialog's buttons; filterButtonsOK indexes OK.
+var filterButtons = []string{"Clear Filter", "OK", "Cancel"}
 
 func NewFilterDialog(app *App) *FilterDialog {
 	d := &FilterDialog{app: app}
-	d.InitModal("Filter Settings", filterDialogW, 16)
-	d.ring = dialogs.FieldRing{
-		Fields:     d.fields,
-		Buttons:    d.buttons,
-		DefaultBtn: filterButtonsOK,
-		Press:      d.pressButton,
-		Dismiss:    d.Hide,
-	}
+	// No top padding: the Server line sits on the box's first inner row.
+	d.FormDialog = propsheet.NewFormDialog("Filter Settings", filterDialogW, 16, propsheet.NewForm(), filterButtons)
+	d.PaddingTop = 0
+	d.StatusLine = true
+	d.DefaultButton = filterButtonsOK
+	d.OnButton = d.pressButton
 	return d
 }
 
@@ -116,7 +108,7 @@ func (d *FilterDialog) show(node *explorerNode, props []filterProp, server strin
 	d.node = node
 	d.serverName = server
 	d.dbName = node.data.DBName
-	d.message = ""
+	d.setMessage("")
 
 	// Sized before the widgets are built: recentre clamps the dialog to the
 	// terminal and a widget's width is fixed at construction, so rows built at full
@@ -125,24 +117,52 @@ func (d *FilterDialog) show(node *explorerNode, props []filterProp, server strin
 	d.propColW, d.opW, d.valueW = d.columnWidths()
 
 	d.rows = make([]filterDialogRow, 0, len(props))
+	formRows := []propsheet.Row{d.headerRow()}
 	for _, p := range props {
 		ops := filterOps(p.kind)
 		names := make([]string, 0, len(ops))
 		for _, op := range ops {
 			names = append(names, op.String())
 		}
-		d.rows = append(d.rows, filterDialogRow{
+		r := filterDialogRow{
 			prop:  p,
 			ops:   ops,
 			op:    widgets.NewDropDown("", names, d.opW),
 			value: widgets.NewInputField("", d.valueW, false),
-		})
+		}
+		r.row = propsheet.NewFieldsRow(p.name, d.propColW, r.op, r.value)
+		d.rows = append(d.rows, r)
+		formRows = append(formRows, r.row)
 	}
 	d.seedFrom(node.data.Filter)
 
-	d.ring.Reset()
+	d.Form.Reset()
+	d.Form.SetRows(formRows...)
 	d.Show()
 }
+
+// headerRow is the lines above the criteria: Server (and Database inside one),
+// a blank, the "Filter Criteria:" caption and the column captions, which line
+// up with the FieldsRow columns.
+func (d *FilterDialog) headerRow() *styledLinesRow {
+	dim := theme.StyleDialogDim
+	h := &styledLinesRow{lines: [][]textSpan{{
+		{style: dim, text: "Server:"}, {x: 11, w: max(0, d.InnerRect().W-12), style: theme.StyleDialog, text: d.serverName},
+	}}}
+	if d.dbName != "" {
+		h.lines = append(h.lines, []textSpan{
+			{style: dim, text: "Database:"}, {x: 11, w: max(0, d.InnerRect().W-12), style: theme.StyleDialog, text: d.dbName},
+		})
+	}
+	h.lines = append(h.lines, nil, []textSpan{{style: dim, text: "Filter Criteria:"}}, []textSpan{
+		{style: dim, text: "Property"},
+		{x: d.propColW, w: d.opW + 2, style: dim, text: "Operator"},
+		{x: d.propColW + d.opW + 3, w: d.valueW + 2, style: dim, text: "Value"},
+	})
+	return h
+}
+
+func (d *FilterDialog) setMessage(msg string) { d.Status, d.StatusError = msg, msg != "" }
 
 // columnWidths divides the row's usable width between the three columns: the
 // full constants when they fit, otherwise shrinking in the order a narrow dialog
@@ -151,8 +171,8 @@ func (d *FilterDialog) show(node *explorerNode, props []filterProp, server strin
 // terminal too narrow even for those overflows; that is ModalDialog's limit.
 func (d *FilterDialog) columnWidths() (propColW, opW, valueW int) {
 	propColW, opW, valueW = filterPropColW, filterOpW, filterValueW
-	// -1 for the left text margin (layout's lx = inner.X+1).
-	short := propColW + opW + valueW + filterRowFixedW - (d.InnerRect().W - 1)
+	// -2 for the text margins either side (FormDialog's PaddingX).
+	short := propColW + opW + valueW + filterRowFixedW - (d.InnerRect().W - 2)
 	for _, c := range []struct {
 		w   *int
 		min int
@@ -202,39 +222,11 @@ func (d *FilterDialog) headerLines() int {
 
 // heightFor sizes the dialog to a row count: the header, a blank row, the
 // "Filter Criteria:" caption and its column header, one row per property, a
-// blank row and the message line, plus the 5 rows ModalDialog reserves below.
-// Takes the count rather than len(d.rows) since show sizes the dialog before
-// building the rows.
+// blank row, the status line and the blank under it, plus the 5 rows
+// ModalDialog reserves below. Takes the count rather than len(d.rows) since
+// show sizes the dialog before building the rows.
 func (d *FilterDialog) heightFor(rows int) int {
-	return d.headerLines() + 4 + rows + 1 + 5
-}
-
-func (d *FilterDialog) buttons() []string { return []string{"Clear Filter", "OK", "Cancel"} }
-
-// widgetCount is the number of Tab stops before the buttons: an operator
-// dropdown and a value field per row.
-func (d *FilterDialog) widgetCount() int { return len(d.rows) * 2 }
-
-// fields is the ring's widgets in Tab order, widgetAt over every row.
-func (d *FilterDialog) fields() []focusable {
-	out := make([]focusable, d.widgetCount())
-	for i := range out {
-		out[i] = d.widgetAt(i)
-	}
-	return out
-}
-
-// widgetAt maps a focus index onto its widget: even indexes are operator
-// dropdowns, odd ones value fields. nil once the index is past the rows.
-func (d *FilterDialog) widgetAt(i int) focusable {
-	if i < 0 || i >= d.widgetCount() {
-		return nil
-	}
-	r := &d.rows[i/2]
-	if i%2 == 0 {
-		return r.op
-	}
-	return r.value
+	return d.headerLines() + 4 + rows + 2 + 5
 }
 
 // openDropDown returns the row's dropdown whose list is open, or nil. An open
@@ -290,8 +282,8 @@ func (d *FilterDialog) buildFilter() (*nodeFilter, int, error) {
 func (d *FilterDialog) applyAndClose() {
 	f, badRow, err := d.buildFilter()
 	if err != nil {
-		d.message = err.Error()
-		d.ring.SetFocus(badRow*2 + 1) // the offending value field
+		d.setMessage(err.Error())
+		d.focusValue(badRow)
 		return
 	}
 	d.app.applyNodeFilter(d.node, f)
@@ -305,7 +297,14 @@ func (d *FilterDialog) clearRows() {
 		d.rows[i].value.SetValue("")
 		d.rows[i].op.SetSelected(0)
 	}
-	d.message = ""
+	d.setMessage("")
+}
+
+// focusValue moves focus to row i's value field, off the button row too.
+func (d *FilterDialog) focusValue(i int) {
+	r := d.rows[i].row
+	r.FocusField(1)
+	d.FocusRow(slices.Index(d.Form.Rows(), propsheet.Row(r)))
 }
 
 func (d *FilterDialog) pressButton(i int) {
@@ -317,109 +316,4 @@ func (d *FilterDialog) pressButton(i int) {
 	default:
 		d.Hide()
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Drawing
-// ---------------------------------------------------------------------------
-
-func (d *FilterDialog) Draw(s tcell.Screen) {
-	if !d.Visible() {
-		return
-	}
-	d.DrawBase(s)
-	d.layout()
-
-	label := theme.StyleDialog()
-	dim := theme.StyleDialogDim()
-
-	inner := d.InnerRect()
-	lx := inner.X + 1
-	y := inner.Y
-
-	core.DrawText(s, lx, y, dim, "Server:")
-	core.DrawTextClipped(s, lx+11, y, inner.W-12, label, d.serverName)
-	y++
-	if d.dbName != "" {
-		core.DrawText(s, lx, y, dim, "Database:")
-		core.DrawTextClipped(s, lx+11, y, inner.W-12, label, d.dbName)
-		y++
-	}
-	y++
-	core.DrawText(s, lx, y, dim, "Filter Criteria:")
-	y++
-	core.DrawText(s, lx, y, dim, "Property")
-	core.DrawTextClipped(s, lx+d.propColW, y, d.opW+2, dim, "Operator")
-	core.DrawTextClipped(s, lx+d.propColW+d.opW+3, y, d.valueW+2, dim, "Value")
-	y++
-
-	for i := range d.rows {
-		r := &d.rows[i]
-		core.DrawTextClipped(s, lx, y+i, d.propColW-1, label, r.prop.name)
-		r.op.Draw(s)
-		r.value.Draw(s)
-	}
-
-	msgStyle := theme.StyleDialogWarning()
-	core.DrawTextClipped(s, lx, d.messageY, inner.W-2, msgStyle, d.message)
-
-	d.DrawSeparator(s)
-	d.DrawButtons(s, d.buttons(), d.ring.BtnFocus)
-
-	// Last, over everything else — an open list belongs on top of the rows and
-	// buttons below it.
-	if dd := d.openDropDown(); dd != nil {
-		dd.DrawOverlay(s)
-	}
-}
-
-// layout positions the row widgets and records messageY for Draw.
-func (d *FilterDialog) layout() {
-	inner := d.InnerRect()
-	lx := inner.X + 1
-	opX := lx + d.propColW
-	valX := opX + d.opW + 3
-	rowY := inner.Y + d.headerLines() + 3
-
-	for i := range d.rows {
-		d.rows[i].op.SetBounds(opX, rowY+i)
-		d.rows[i].value.SetBounds(valX, rowY+i)
-	}
-	d.messageY = rowY + len(d.rows) + 1
-}
-
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
-
-func (d *FilterDialog) HandleKey(ev *tcell.EventKey) bool {
-	if !d.Visible() {
-		return false
-	}
-	// An open dropdown list is the focused widget (DropDown.Focus(false) closes
-	// it), so the ring's widget-first order hands it Up/Down/Enter/Escape.
-	return d.ring.Key(ev)
-}
-
-// HandleMouse is the focus ring's (dialogs.RingMouse): an operator dropdown
-// and a value field per row, then the button row.
-func (d *FilterDialog) HandleMouse(ev *tcell.EventMouse) bool {
-	if !d.Visible() {
-		return false
-	}
-	return d.ring.Mouse(ev, &d.ModalDialog)
-}
-
-// FocusClipboardTargetAt implements core.ClipboardFocuser: a right-click on a
-// row's value field focuses it. dialogs.ClipboardFieldAt skips an operator
-// dropdown (not a text field) and a disabled value field, and hits nothing
-// while a row's list is open — it covers the value fields of the rows below.
-func (d *FilterDialog) FocusClipboardTargetAt(x, y int) bool {
-	return d.ring.FocusClipboardTargetAt(x, y)
-}
-
-// FocusedClipboardTarget implements core.ClipboardHost: the focused row's value
-// field; an operator dropdown and the button row answer nil.
-func (d *FilterDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	return d.ring.FocusedClipboardTarget()
 }
