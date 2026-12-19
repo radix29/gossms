@@ -839,8 +839,8 @@ A background goroutine reports with `App.postAndWake(fn)` — never
 and `quit` are one-line forwards to its `Post`, `Drain`, `Wake` and `Close`,
 which hold the coalesced non-blocking wakeup and the gate ordering
 `screen.Fini()` against a wake in flight. The wakeup must be sent *outside* the posted
-closure, from the background goroutine: `Run()` drains callbacks only when it
-wakes for an `EventQ()` event, so a wakeup nested in the closure waiting to be
+closure, from the background goroutine: `Run()`'s `loop.EventLoop` (wired by
+`App.eventLoop`) drains callbacks only when it wakes for an `EventQ()` event, so a wakeup nested in the closure waiting to be
 drained never fires, and the result sits until an unrelated keypress. Shipped
 bug: Object Explorer nodes stuck on "Loading...", in every async path at the
 time.

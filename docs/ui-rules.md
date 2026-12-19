@@ -1040,8 +1040,8 @@ which owns them; the entries here say how goSSMS applies them.
   Button1` early return stays at the call site — Connect reads the wheel in
   between. `TestFieldGestureCallsAreOrderedCorrectly` fails a gesture-owning
   dialog whose `HandleMouse` type-asserts to `InputField` or `Editor`.
-- **Not every mouse event draws.** `App.Run` skips the frame after motion-only
-  events while more are queued (a grid drag fell 2.2 s behind). State a motion
+- **Not every mouse event draws.** `App.Run`'s `loop.EventLoop` (tuikit) skips
+  the frame after motion-only events while more are queued (a grid drag fell 2.2 s behind). State a motion
   handler depends on is set in the handler, never in `Draw`.
 - **An overlay drawn last gets first refusal** of every event while open —
   `DataGrid.OverlayActive()` atop `QueryPanel.HandleKey`/`HandleMouse`; the
