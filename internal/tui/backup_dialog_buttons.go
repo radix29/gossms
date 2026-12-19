@@ -12,6 +12,6 @@ func (d *BackupDialog) setFormButtons() {
 		{ID: "validate", Label: "Validate", Run: d.validate},
 		{ID: "cancel", Label: "Cancel", Run: d.Hide},
 	})
-	group.SetOptions(dialogs.ModalButtonOptions("start", d.Hide, d.moveFocus))
+	group.SetOptions(dialogs.ModalButtonOptions("start", d.Hide, d.FocusForm))
 	d.SetButtonGroup(group)
 }

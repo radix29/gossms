@@ -9,7 +9,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -53,7 +53,7 @@ func compressItems(serverDefault string) []string {
 // dialog while the backup keeps running — the status bar and Background
 // Tasks dialog still track it.
 type BackupDialog struct {
-	dialogs.ModalDialog
+	*propsheet.FormDialog
 	app *App
 	sc  *db.ServerConn
 
@@ -68,17 +68,8 @@ type BackupDialog struct {
 	cbChecksum *widgets.CheckBox
 	cbCopyOnly *widgets.CheckBox
 
-	// focusIdx == len(focusable) is the button row, the stop after the last
-	// field; the native button group owns the selected action.
-	focusIdx  int
-	focusable []focusable
-
 	status    string
 	statusErr bool
-
-	// destLabelY/serverRowY are rows computed by layoutForm, read by Draw.
-	destLabelY int
-	serverRowY int
 
 	// lastAutoDest is the destination the dialog last generated itself;
 	// database/type changes only regenerate the field while its content
@@ -120,11 +111,6 @@ type BackupDialog struct {
 	// a test can pin two showings to different seconds.
 	now func() time.Time
 
-	// drag is the text-selection gesture a click in one of the dialog's text
-	// fields starts — see dialogs.FieldGesture for the ordering its three calls
-	// depend on.
-	drag dialogs.FieldGesture
-
 	// task is the running (or finished) backup the progress view renders,
 	// with its display strings frozen at start time.
 	task     *Task
@@ -135,9 +121,13 @@ type BackupDialog struct {
 
 // NewBackupDialog creates the dialog. Widgets are built per show().
 func NewBackupDialog(app *App) *BackupDialog {
-	d := &BackupDialog{app: app}
-	d.InitModal("Back Up Database", backupDialogW, backupDialogH)
-	d.FieldGesture = &d.drag
+	d := &BackupDialog{
+		app: app,
+		FormDialog: propsheet.NewFormDialog("Back Up Database", backupDialogW, backupDialogH,
+			propsheet.NewForm(), nil),
+	}
+	d.FooterRows = 2
+	d.OnCancel = d.Hide
 	d.setFormButtons()
 	return d
 }
@@ -160,7 +150,7 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	d.ddDatabase = widgets.NewDropDown("Database: ", items, 40)
 	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
 	d.btnBrowse = widgets.NewButton("Browse", d.browseDest)
-	d.fDest = widgets.NewInputField("", d.destFieldWidth(), false)
+	d.fDest = widgets.NewInputField("", backupDialogW, false)
 	d.ddCompress = widgets.NewDropDown("Compression: ", compressItems(""), 38)
 	d.cbVerify = widgets.NewCheckBox("Verify backup after completion")
 	d.cbVerify.SetChecked(true)
@@ -177,12 +167,8 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	d.applyDeviceRules()
 	d.applyEditionRules()
 
-	d.rebuildFocusable()
-	d.ModalDialog.Show()
-	// A latch must not survive into the next showing: a dialog dismissed
-	// mid-drag would otherwise reopen still routing every click to that field.
-	d.drag.Clear()
-	d.setFocus(0)
+	d.setFormRows()
+	d.FormDialog.Show()
 	d.loadDatabases()
 	d.loadDefaultPaths()
 	d.loadCompressionDefault()
@@ -195,57 +181,27 @@ func (d *BackupDialog) Hide() {
 	d.defPaths.Abandon()
 	d.compressDef.Abandon()
 	d.destCheck.Abandon()
-	d.ModalDialog.Hide()
+	d.FormDialog.Hide()
 }
 
-// destFieldWidth computes the destination input's content width so the
-// input box plus the Browse button fill the dialog's inner width.
-func (d *BackupDialog) destFieldWidth() int {
-	return backupDialogW - 2 /*border*/ - 2 /*margins*/ - 2 /*brackets*/ - 1 /*gap*/ - d.btnBrowse.Width()
-}
-
-func (d *BackupDialog) rebuildFocusable() {
-	d.focusable = []focusable{
-		d.ddDatabase, d.rbType, d.fDest, d.btnBrowse,
-		d.ddCompress, d.cbVerify, d.cbChecksum, d.cbCopyOnly,
-	}
-}
-
-// setFocus focuses focusable[i], or the button row at len(focusable). It
-// also re-applies focus after rebuildFocusable swapped a widget
-// (setFocus(d.focusIdx)), which leaves the button row where it was: a database
-// list landing while the user is on the buttons must not pull them back into
-// the form.
-func (d *BackupDialog) setFocus(i int) {
-	d.focusIdx = dialogs.SetFocusIn(d.focusable, i, i)
-}
-
-// onButtons reports whether the button row has focus.
-func (d *BackupDialog) onButtons() bool { return d.focusIdx == len(d.focusable) }
-
-// focused is the focused field, or nil on the button row.
-func (d *BackupDialog) focused() focusable {
-	if d.focusIdx < 0 || d.focusIdx >= len(d.focusable) {
-		return nil
-	}
-	return d.focusable[d.focusIdx]
-}
-
-// moveFocus steps the ring by dir, past a greyed control (dialogs.RingStep).
-// Leaving the button row resets it to Start Backup, the button Enter presses
-// from a field.
-func (d *BackupDialog) moveFocus(dir int) {
-	d.setFocus(dialogs.RingStep(d.focusable, d.focusIdx, dir))
-	if !d.onButtons() {
-		d.ButtonGroup().SetFocusedID("start")
-	}
-}
-
-// focusTo moves focus to w, if it's in the focusable list.
-func (d *BackupDialog) focusTo(w focusable) {
-	if i := dialogs.IndexOfFocusable(d.focusable, w); i >= 0 {
-		d.setFocus(i)
-	}
+func (d *BackupDialog) setFormRows() {
+	d.Form.SetRows(
+		propsheet.Note("Server:   "+d.sc.Opts.Server),
+		propsheet.NewFieldRow(d.ddDatabase),
+		propsheet.Note(""),
+		propsheet.NewFieldRow(d.rbType),
+		propsheet.Note(""),
+		propsheet.Note("Destination:"),
+		propsheet.Columns(
+			propsheet.FormColumn{MinWidth: 20, Rows: []propsheet.Row{propsheet.NewFieldRow(d.fDest)}},
+			propsheet.FormColumn{Width: d.btnBrowse.Width(), Rows: []propsheet.Row{propsheet.NewFieldRow(d.btnBrowse)}},
+		),
+		propsheet.Note(""),
+		propsheet.NewFieldRow(d.ddCompress),
+		propsheet.NewFieldRow(d.cbVerify),
+		propsheet.NewFieldRow(d.cbChecksum),
+		propsheet.NewFieldRow(d.cbCopyOnly),
+	)
 }
 
 func (d *BackupDialog) setStatusMsg(msg string, isErr bool) {
@@ -519,13 +475,6 @@ func (d *BackupDialog) loadCompressionDefault() {
 	})
 }
 
-// openDropDown is whichever dropdown has its list open, or nil. An open list
-// is an overlay that gets first refusal of every event.
-func (d *BackupDialog) openDropDown() *widgets.DropDown {
-	dd, _ := core.OpenOverlay(d.ddDatabase, d.ddCompress)
-	return dd
-}
-
 // loadDatabases fetches the server's database list in the background and
 // swaps it into the Database dropdown, keeping the current selection. What
 // the list may contain is backupDatabases' rule, not this dialog's.
@@ -565,8 +514,7 @@ func (d *BackupDialog) loadDatabases() {
 	})
 }
 
-// setDatabaseItems replaces the Database dropdown (DropDown items are fixed at
-// construction), preserving the current selection and focus.
+// setDatabaseItems refreshes the retained dropdown, preserving selection and focus.
 //
 // A selection missing from the incoming list is kept, at the front, not dropped.
 // show() seeds the dropdown with the database the dialog opened on, and
@@ -579,16 +527,13 @@ func (d *BackupDialog) setDatabaseItems(names []string) {
 	if cur != "" && !slices.Contains(names, cur) {
 		names = append([]string{cur}, names...)
 	}
-	dd := widgets.NewDropDown("Database: ", names, 40)
+	d.ddDatabase.SetItems(names)
 	for i, n := range names {
 		if n == cur {
-			dd.SetSelected(i)
+			d.ddDatabase.SetSelected(i)
 			break
 		}
 	}
-	d.ddDatabase = dd
-	d.rebuildFocusable()
-	d.setFocus(d.focusIdx)
 	d.prevDB = d.ddDatabase.Value()
 	d.syncAutoDest()
 }
@@ -599,12 +544,7 @@ func (d *BackupDialog) FocusClipboardTargetAt(x, y int) bool {
 	if d.mode != backupModeForm {
 		return false
 	}
-	i := dialogs.ClipboardFieldAt(d.focusable, x, y)
-	if i < 0 {
-		return false
-	}
-	d.setFocus(i)
-	return true
+	return d.FormDialog.FocusClipboardTargetAt(x, y)
 }
 
 // FocusedClipboardTarget implements core.ClipboardHost: the destination path
@@ -612,8 +552,8 @@ func (d *BackupDialog) FocusClipboardTargetAt(x, y int) bool {
 // is buttons and a log rather than focusable fields, so
 // it answers nil.
 func (d *BackupDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	if d.mode != backupModeForm || d.onButtons() {
+	if d.mode != backupModeForm {
 		return nil
 	}
-	return dialogs.FocusedClipboardTarget(d.focusable, d.focusIdx)
+	return d.FormDialog.FocusedClipboardTarget()
 }

@@ -14,6 +14,39 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+func TestBackupNativeFormRetainsFieldsAndFooterDuringDatabaseRefresh(t *testing.T) {
+	_, d := backupDestDialog(t)
+	s := tuikittest.NewScreen(100, 40)
+	d.SetScreen(s)
+	d.Draw(s)
+	for _, text := range []string{"Transaction Log", "Destination:", "Browse", "Copy-only backup"} {
+		if _, _, ok := s.Find(text); !ok {
+			t.Fatalf("actual form child %q was not rendered", text)
+		}
+	}
+	d.HandleKey(key(tcell.KeyBacktab))
+	d.HandleKey(key(tcell.KeyRight))
+	database, field := d.ddDatabase, d.fDest
+	d.setDatabaseItems([]string{"AppDB", "OtherDB"})
+	if d.ddDatabase != database || !d.ButtonsFocused() ||
+		d.ButtonGroup().FocusedID() != "script" || field.Focused() {
+		t.Fatal("an accepted database list replaced a child or stole footer focus")
+	}
+	d.FocusField(field)
+	field.SetValue("retained-native-destination")
+	wide := field.Width()
+	s.SetSize(35, 18)
+	d.Relayout()
+	d.Draw(s)
+	s.SetSize(100, 40)
+	d.Relayout()
+	d.Draw(s)
+	if d.Form.FocusedField() != field || d.FocusedClipboardTarget() != field ||
+		field.Value() != "retained-native-destination" || field.Width() != wide {
+		t.Fatal("native resize lost the actual destination, clipboard owner or preferred width")
+	}
+}
+
 // Every backup goes out WITH INIT, so a generated name reused across backups
 // destroyed the one before it: the second log backup from the dialog replaced
 // "<db>_log.trn" on disk while msdb still listed the first, and the restore

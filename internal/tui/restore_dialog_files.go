@@ -288,11 +288,6 @@ func (d *RestoreDialog) handleFilesMouse(ev *tcell.EventMouse) bool {
 	if ev.Buttons() != tcell.Button1 {
 		return true
 	}
-	// The gesture belongs to whichever field claimed its press; see HandleMouse's
-	// d.drag.
-	if d.drag.Replay(ev) {
-		return true
-	}
 	if d.HandleButtonGroupMouse(ev) {
 		return true
 	}

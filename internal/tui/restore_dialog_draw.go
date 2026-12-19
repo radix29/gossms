@@ -16,103 +16,24 @@ func (d *RestoreDialog) Draw(s tcell.Screen) {
 	if !d.Visible() {
 		return
 	}
-	d.DrawBase(s)
 	switch d.mode {
 	case restoreModeInspect:
+		d.DrawBase(s)
 		d.drawInspect(s)
 		return
 	case restoreModeFiles:
+		d.DrawBase(s)
 		d.drawFiles(s)
 		return
 	case restoreModeProgress:
+		d.DrawBase(s)
 		d.drawProgress(s)
 		return
 	}
-	d.layoutForm()
-
-	labelStyle := theme.StyleDialog()
-	inner := d.InnerRect()
-	lx := inner.X + 1
-
-	d.rbSource.Draw(s)
-	if d.rbSource.Selected() == 0 {
-		core.DrawText(s, lx, d.sourceLabelY, labelStyle, "Backup File:")
-		d.fFile.Draw(s)
-		d.btnBrowse.Draw(s)
-	} else {
-		d.ddHistDB.Draw(s)
-		d.ddHistSet.Draw(s)
-	}
-	core.DrawText(s, lx, d.targetLabelY, labelStyle, "Target Database:")
-	d.fTarget.Draw(s)
-	d.rbRecovery.Draw(s)
-	d.cbReplace.Draw(s)
-	d.cbVerify.Draw(s)
-	d.cbClose.Draw(s)
-	if d.planPicked() {
-		d.cbTail.Draw(s)
-	}
-	if d.rbRecovery.Selected() == recoverStandby {
-		d.fStandby.Draw(s)
-	}
-	d.fStopAt.Draw(s)
-	hx := d.fStopAt.InputX() + d.fStopAt.Width() + 3 // past both brackets and a gap
-	core.DrawTextClipped(s, hx, d.fStopAt.Bounds().Y, inner.X+inner.W-1-hx,
-		theme.StyleDialogDim(), stopAtHint)
-
-	// Two lines: the form's last row (fStopAt) leaves that much room above the
-	// separator.
+	d.FormDialog.DrawContent(s)
 	d.drawStatus(s, 2)
-	d.DrawSeparator(s)
-	d.DrawButtonGroup(s)
-
-	// Overlays drawn last, over the widgets positioned below them.
-	if d.rbSource.Selected() == 1 {
-		d.ddHistDB.DrawOverlay(s)
-		d.ddHistSet.DrawOverlay(s)
-	}
+	d.FormDialog.DrawOverlay(s)
 }
-
-func (d *RestoreDialog) layoutForm() {
-	inner := d.InnerRect()
-	lx := inner.X + 1
-	row := inner.Y + 1
-	d.rbSource.SetBounds(lx, row)
-	row += d.rbSource.Height() + 1
-
-	d.sourceLabelY = row
-	if d.rbSource.Selected() == 0 {
-		row++
-		d.fFile.SetBounds(lx, row)
-		d.btnBrowse.SetBounds(lx+d.fFile.Width()+3, row)
-		row += 2
-	} else {
-		d.ddHistDB.SetBounds(lx, row)
-		row++
-		d.ddHistSet.SetBounds(lx, row)
-		row += 2
-	}
-
-	d.targetLabelY = row
-	row++
-	d.fTarget.SetBounds(lx, row)
-	row += 2
-	// The checkboxes stand beside the recovery options, a row each, so the third
-	// option and the two fields below fit without growing the dialog.
-	d.rbRecovery.SetBounds(lx, row)
-	// The tail-log box, a plan's only, takes the row under the radio's last option.
-	for i, cb := range []interface{ SetBounds(x, y int) }{d.cbReplace, d.cbVerify, d.cbClose, d.cbTail} {
-		cb.SetBounds(lx+restoreOptionsColX, row+1+i)
-	}
-	row += d.rbRecovery.Height() + 1
-	d.fStandby.SetBounds(lx, row)
-	row++
-	d.fStopAt.SetBounds(lx, row)
-}
-
-// restoreOptionsColX is the checkbox column's offset from the form's left edge:
-// past the widest recovery option, "(o) WITH NORECOVERY", with a gap.
-const restoreOptionsColX = 22
 
 // drawStatus reserves the mode's available rows above the separator.
 func (d *RestoreDialog) drawStatus(s tcell.Screen, maxLines int) {
@@ -121,8 +42,9 @@ func (d *RestoreDialog) drawStatus(s tcell.Screen, maxLines int) {
 		frame.Severity = widgets.StateError
 	}
 	inner := d.InnerRect()
+	height := min(max(0, maxLines), max(0, d.ButtonRowY()-1-inner.Y))
 	region := widgets.StateRegion{
-		Rect: core.Rect{X: inner.X + 1, Y: d.ButtonRowY() - 1 - maxLines, W: inner.W - 2, H: maxLines},
+		Rect: core.Rect{X: inner.X + 1, Y: d.ButtonRowY() - 1 - height, W: inner.W - 2, H: height},
 		StateOptions: widgets.StateOptions{
 			Frame: func() widgets.StateFrame { return frame },
 			Wrap:  true, Bottom: true,

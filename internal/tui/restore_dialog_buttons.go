@@ -6,9 +6,14 @@ import (
 )
 
 func (d *RestoreDialog) setModeButtons() {
+	d.drag.Cancel()
+	if d.mode != restoreModeForm {
+		d.CancelMouseDrag()
+		d.Form.Focus(false)
+	}
 	var actions []widgets.ButtonAction
 	defaultID := widgets.ButtonID("analyze")
-	cancel, leave := d.Hide, d.moveFocus
+	cancel, leave := d.Hide, d.FocusForm
 	switch d.mode {
 	case restoreModeInspect:
 		actions = []widgets.ButtonAction{

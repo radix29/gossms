@@ -57,6 +57,7 @@ func planForm(t *testing.T) *RestoreDialog {
 	pickHistory(d, d.allHistory, 0)
 	d.ddHistSet = widgets.NewDropDown("Backup Set: ", []string{planEntryLabel, "a", "b", "c", "d"}, 48)
 	d.ddHistSet.SetSelected(0)
+	d.buildForm()
 	return d
 }
 

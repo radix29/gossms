@@ -73,6 +73,7 @@ opens the selected item. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**. Tables, views, procedures and functions have a
 read-only **Used by** folder listing referencing objects.
 Table and Schema Details show full-width Properties above folder tabs ([layout](docs/ui-rules.md)).
+Principal General and Login Status tabs use property readouts; list tabs retain grids ([UI rules](docs/ui-rules.md)).
 View, procedure and function Details show full-width SQL above lower results
 tabs: **Columns** or Fabric external-function **Parameters**, then **Used by**.
 Fabric external-function headings include **RETURNING** and the return type.
