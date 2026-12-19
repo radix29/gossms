@@ -318,7 +318,6 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 				p.focusGroup.Select(objectChild)
 			}
 		}
-		child.hostedTabs = p.tabs
 	}
 	if config.hideEmptyUsedBy {
 		child.onRowsChanged = db.objectPane.usedByRowsChanged

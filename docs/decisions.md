@@ -1501,6 +1501,17 @@ Query Store metric across views) each state their reason.
 
 ### Explorer, Details pane and dialogs
 
+- **Definition-only Details views get no artificial tabs.** Table/Schema shares
+  source Details' native lower-page TabGroup; a view with nothing to page
+  keeps its conditionals rather than gaining a tab to remove them.
+- **An embedded Details child does not cancel its host TabGroup's press on row
+  replacement.** Its own `discardMouseGesture` (`dismissRowMenu`,
+  `detail_browser_sort.go`) swallows the held press the TabGroup keeps routing
+  to it. The former `hostedTabs.CancelPageInput` call was removed 2026-12-19
+  after 16 held-input sequences (Button1 row/header/divider motion, wheel,
+  right-button menu and chord, overlay-origin presses, async re-sort, tab
+  switch mid-press) showed identical selection, sort, overlay, capture and
+  post-release behaviour with and without it.
 - **The Details pane caches every node it has shown, for the connection's
   life, with no cap or age limit.** `db.cache[node]`
   (`internal/tui/detail_browser_runs.go`) makes reselecting a node instant, as
