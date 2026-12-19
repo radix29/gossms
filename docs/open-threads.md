@@ -80,9 +80,9 @@ and authorized production TUI coverage on SqlServer / HealthClinic, including
 typed/NULL ordering, cached results and Estimated/Actual/running Live plans in
 Graph/Tree/XML with scrolling, operator Details and narrow/tiny restoration.
 The complete App TUI and PlanView race suites now pass using a session-private compiler.
-The separate Stop/TDS finding below is not marked resolved.
+The separate Stop/TDS finding and its verified resolution are recorded below.
 
-## Live actual-plan Stop: session lost during capture cleanup
+## Live actual-plan Stop: session lost during capture cleanup (fixed)
 
 After the populated running-Live interaction matrix on SqlServer / HealthClinic,
 Stop cancelled the read-only computation and retired Live to Messages, but
@@ -94,8 +94,30 @@ the twelve changed goSSMS runtime files from HEAD through a Go overlay, with
 the same local libraries. It does not require the Results refactor.
 An early-Stop comparison preserves the session in both builds, as does a short
 CLI actual-plan timeout; those controls do not resolve the late failure.
-Investigate the driver/capture cleanup path separately. Successful reconnect
-after this failure has not been verified.
+Investigate the driver/capture cleanup path separately.
+
+Post-pull Windows verification reproduced this with a read-only cross-join
+aggregate on SqlServer / HealthClinic. Unlike the earlier fixture, these
+requests remained active in `sys.dm_exec_requests` after Stop and client exit:
+a disconnected window does not prove the server stopped the query. Ordinary
+cancellation and early actual-plan Stop preserved the session. After late Stop,
+**Query > Reconnect** and a fresh query in HealthClinic were verified. Cleanup
+explicitly matched only this run's request IDs, start times, database and SQL
+marker before killing them; a final DMV read confirmed no fixture requests
+remained. At that stage the late-Stop defect was still open; successful
+reconnect was recovery, not a fix.
+
+Fixed in the local gosmo dependency: its 30-second connection timeout armed
+socket deadlines during later queries, not just login. The connector now
+bounds login I/O separately and clears that deadline before returning the
+connection; the Entra sign-in probe retains the same login bound.
+The kept old binary still loses the session after forty seconds. Two complete
+fixed-binary runs on SqlServer / HealthClinic cancelled after forty seconds,
+independently confirmed zero active fixture requests before cleanup, and ran
+the next query on the same SPID. Early Stop, close while running, replacement
+sessions and reconnect also passed. A live one-second SDK connect timeout
+allowed a two-second quiet query and actual-plan Stop at three seconds, with
+capture OFF/ON and the original session verified afterwards.
 
 ## Database-owner save: intermittent Properties test fixture
 
@@ -568,6 +590,10 @@ support); this section covers only the environment.
   A later full run also hit "Access is denied" opening `config.json.lock` in
   `TestWaitersOnAStaleLockTakeTurns`. Three isolated repetitions passed; fileutil
   still matched HEAD. Preserve failing-run logs even when a full retry passes.
+  Late-Stop verification reproduced the audit lock timeout and config sharing
+  violation again; both passed three isolated repetitions afterwards.
+  Config/audit sources and gokit remained unchanged. This is not a resolution
+  of either intermittent failure.
 
 ## Format Document: what is left
 

@@ -20,14 +20,31 @@ import (
 )
 
 var liveServer = flag.String("live-server", "", "instance for the TestLiveConnect tests")
+var liveProfile = flag.String("live-profile", "", "saved profile for the TestLiveConnect tests (read-only)")
+var liveDatabase = flag.String("live-database", "", "database for the TestLiveConnect tests")
 
 func liveConnectOpts(t *testing.T) config.Connection {
 	t.Helper()
+	if *liveProfile != "" {
+		cfg, err := config.LoadReadOnly()
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts, err := cfg.ProfileByName(*liveProfile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *liveDatabase != "" {
+			opts.Database = *liveDatabase
+		}
+		return opts
+	}
 	if *liveServer == "" || *liveUser == "" {
 		t.Skip("no -live-server/-live-user given")
 	}
 	return config.Connection{
 		Server: *liveServer, User: *liveUser, Password: *livePassword,
+		Database:               *liveDatabase,
 		TrustServerCertificate: true, Encrypt: config.EncryptMandatory,
 	}
 }
