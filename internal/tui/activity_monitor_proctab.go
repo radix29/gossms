@@ -21,6 +21,7 @@ import (
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -52,9 +53,10 @@ type amProcTab struct {
 	proc *activity.Proc
 
 	// credit is drawn on its own row above the grid; empty for goSSMS's own
-	// procedure.
+	// procedure. frame owns that row (creditBar) and the grid's body below it.
 	credit    string
 	creditBar controls.HeaderBar
+	frame     *layout.TitleFrame
 
 	conn   *db.ServerConn
 	grid   *controls.DataGrid
@@ -82,7 +84,10 @@ type amProcTab struct {
 // newProcTab creates a tab over proc; nothing connects or runs until first
 // shown.
 func (am *ActivityMonitor) newProcTab(proc *activity.Proc, credit string) *amProcTab {
-	return &amProcTab{am: am, proc: proc, credit: credit, on: make([]bool, len(proc.Options))}
+	pt := &amProcTab{am: am, proc: proc, credit: credit, on: make([]bool, len(proc.Options))}
+	pt.frame = layout.NewTitleFrame(procTabGrid{pt})
+	pt.frame.SetHeader(&pt.creditBar)
+	return pt
 }
 
 // optionsOn is the procedure's switched-on options, in toolbar order.
@@ -794,24 +799,37 @@ func (pt *amProcTab) masterInstalled(err error, cancelled bool) {
 	pt.refresh()
 }
 
-// SetBounds gives the grid the content area, minus the credit row. The grid draws
-// its own status bar.
+// SetBounds gives the grid the content area, minus the credit row while there
+// is a credit and room for a grid row under it. The grid draws its own status
+// bar.
 func (pt *amProcTab) SetBounds(x, y, w, h int) {
 	pt.rect = core.Rect{X: x, Y: y, W: w, H: h}
 	if pt == pt.am.procTab() {
 		pt.am.contentRect = pt.rect
 	}
-	r := pt.rect
-	creditRows := 0
-	if pt.credit != "" && r.H > 1 {
-		creditRows = 1
-		r.Y++
-		r.H--
+	pt.frame.SetTitleRow(pt.credit != "" && h > 1)
+	pt.frame.SetBounds(x, y, w, h)
+	pt.gridRect = pt.frame.Body()
+}
+
+// procTabGrid is the frame's body: the grid, once the tab has one.
+type procTabGrid struct{ pt *amProcTab }
+
+func (g procTabGrid) SetBounds(x, y, w, h int) {
+	if g.pt.grid != nil {
+		g.pt.grid.SetBounds(x, y, w, h)
 	}
-	pt.creditBar.SetBounds(x, y, w, creditRows)
-	pt.gridRect = r
-	if pt.grid != nil {
-		pt.grid.SetBounds(r.X, r.Y, r.W, r.H)
+}
+
+func (g procTabGrid) Draw(s tcell.Screen) {
+	if g.pt.grid != nil {
+		g.pt.grid.Draw(s)
+	}
+}
+
+func (g procTabGrid) DrawOverlay(s tcell.Screen) {
+	if g.pt.grid != nil {
+		g.pt.grid.DrawOverlay(s)
 	}
 }
 
@@ -843,16 +861,10 @@ func (pt *amProcTab) DrawContent(s tcell.Screen) {
 	pt.creditBar.Left = pt.credit
 	pt.creditBar.Style = theme.StylePanel()
 	pt.creditBar.LeftStyle = theme.StylePanel().Foreground(theme.Active().TextDim)
-	pt.creditBar.Draw(s)
-	pt.grid.Draw(s)
+	pt.frame.DrawContent(s, "")
 }
 
-func (pt *amProcTab) DrawOverlay(s tcell.Screen) {
-	if pt.grid == nil {
-		return
-	}
-	pt.grid.DrawOverlay(s)
-}
+func (pt *amProcTab) DrawOverlay(s tcell.Screen) { pt.frame.DrawOverlay(s) }
 
 func (pt *amProcTab) OverlayActive() bool {
 	return pt.grid != nil && pt.grid.OverlayActive()

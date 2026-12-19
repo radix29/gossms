@@ -10,7 +10,6 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -21,27 +20,13 @@ func (p *QueryPanel) Draw(s tcell.Screen) {
 }
 
 func (p *QueryPanel) DrawContent(s tcell.Screen) {
-	layout.DrawTitleBar(s, p.rect, p.connInfoText(), p.editorHasFocus(), "")
-
-	p.editor.Draw(s)
-	if !p.resultsShown {
-		return
-	}
-	p.splitter.Focus(p.resultsHasFocus())
-	p.splitter.Draw(s)
-	p.updateResultsStatus()
-	p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
-	p.tabs.DrawContent(s)
+	// The connection bar marks where keys go: lit only while the editor, not the
+	// results, holds the panel's focus.
+	p.frame.SetActive(p.editorHasFocus())
+	p.frame.DrawContent(s, p.connInfoText())
 }
 
-func (p *QueryPanel) DrawOverlay(s tcell.Screen) {
-	if p.resultsShown {
-		p.tabs.DrawOverlay(s)
-	}
-	// Drawn last, after the results grid's own overlay; see the "overlays drawn last"
-	// rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
-	p.editor.DrawOverlay(s)
-}
+func (p *QueryPanel) DrawOverlay(s tcell.Screen) { p.frame.DrawOverlay(s) }
 
 // connInfoText builds the bar above the editor: "server | user (spid) | db"
 // (server is the profile name when the connection is saved under one), as

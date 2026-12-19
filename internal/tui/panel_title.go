@@ -4,32 +4,40 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/tui/dashboard"
-	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/controls"
 )
 
 const refreshButtonLabel = "[ ⟳ ]"
 
-func panelRefreshRect(r core.Rect, visible bool) core.Rect {
-	if !visible {
-		return core.Rect{}
-	}
-	return layout.TitleBarRightRect(r, refreshButtonLabel)
+// newRefreshHeader is a connection title whose ⟳ action runs onAction. The
+// header owns the action's geometry and its click (controls.HeaderBar), so a
+// host gives it presses and never hit-tests the button itself.
+func newRefreshHeader(onAction func()) *controls.HeaderBar {
+	return &controls.HeaderBar{Title: true, ActionLabel: refreshButtonLabel, OnAction: onAction}
 }
 
-func drawPanelTitle(s tcell.Screen, r core.Rect, h dashboard.Header, active, refresh, disabled bool) {
+// setRefreshHeader refreshes bar's data from h, keeping its bounds and action.
+func setRefreshHeader(bar *controls.HeaderBar, h dashboard.Header, active, disabled bool) {
+	next := panelHeader(h, active, true, disabled)
+	next.OnAction = bar.OnAction
+	r := bar.Bounds()
+	*bar = *next
+	bar.SetBounds(r.X, r.Y, r.W, r.H)
+}
+
+// panelHeader is the data of a panel's connection title: lit while active, with
+// the refresh action when refresh is set.
+func panelHeader(h dashboard.Header, active, refresh, disabled bool) *controls.HeaderBar {
 	bar := dashboard.MonitorHeader(h)
 	bar.Title, bar.Active, bar.ActionDisabled = true, active, disabled
 	if refresh {
 		bar.ActionLabel = refreshButtonLabel
 	}
-	bar.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
-	bar.Draw(s)
+	return bar
 }
 
 func connectionHeader(app *App, sc *dbconn.ServerConn) dashboard.Header {

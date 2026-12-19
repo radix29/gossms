@@ -29,15 +29,14 @@ type LivePlanPanel struct {
 	sc        *db.ServerConn
 	sessionID int
 	info      *gosmo.ServerInfo // what the idle note's advice depends on
-	rect      core.Rect
 	planView  *planview.PlanView
-	active    bool
+	frame     *layout.TitleFrame
 
 	// run is the poller, cancelled by Close or by disconnecting.
 	run latest
-	// drawnAt is when Draw last ran (UnixNano), read by the poller's goroutine: a
+	// drawnAt is when DrawContent last ran (UnixNano), read by the poller's goroutine: a
 	// panel not drawn for liveBackgroundAfter is in a background tab and polled
-	// slowly (liveWatch). wake is signalled by Draw so a panel brought back to the
+	// slowly (liveWatch). DrawContent signals wake so a panel brought back to the
 	// front reads at once.
 	drawnAt atomic.Int64
 	wake    chan struct{}
@@ -98,7 +97,7 @@ func newLivePlanPanel(app *App, sc *db.ServerConn, spid int) *LivePlanPanel {
 	v.OnCopyRequest = app.copyWithStatus
 	v.OnTextContextMenu = app.showClipboardMenu
 	v.SetLive(nil, nil)
-	lp := new(LivePlanPanel{app: app, sc: sc, sessionID: spid, planView: v, state: "waiting",
+	lp := new(LivePlanPanel{app: app, sc: sc, sessionID: spid, planView: v, frame: layout.NewTitleFrame(v), state: "waiting",
 		wake: make(chan struct{}, 1)})
 	lp.drawnAt.Store(time.Now().UnixNano())
 	if sc != nil && sc.Server != nil {
@@ -177,17 +176,13 @@ func (lp *LivePlanPanel) Title() string {
 	return fmt.Sprintf("Live Execution Plan — session %d", lp.sessionID)
 }
 
-// SetBounds positions the panel, reserving the first row for the title bar.
+// SetBounds positions the panel.
 func (lp *LivePlanPanel) SetBounds(x, y, w, h int) {
-	lp.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	lp.planView.SetBounds(x, y+1, w, h-1)
+	lp.frame.SetBounds(x, y, w, h)
 }
 
-// SetActive marks this panel focused (affects title bar colour).
-func (lp *LivePlanPanel) SetActive(v bool) {
-	lp.active = v
-	lp.planView.SetActive(lp.active)
-}
+// SetActive applies the workspace focus to the panel.
+func (lp *LivePlanPanel) SetActive(v bool) { lp.frame.SetActive(v) }
 
 // Draw renders the title bar (with the view's state) and the wrapped PlanView.
 func (lp *LivePlanPanel) Draw(s tcell.Screen) {
@@ -203,14 +198,10 @@ func (lp *LivePlanPanel) DrawContent(s tcell.Screen) {
 		default:
 		}
 	}
-	layout.DrawTitleBar(s, lp.rect, lp.Title()+" · "+lp.state, lp.active, "")
-	lp.planView.Draw(s)
+	lp.frame.DrawContent(s, lp.Title()+" · "+lp.state)
 }
 
-func (lp *LivePlanPanel) DrawOverlay(s tcell.Screen) {
-	// Drawn last — see the "overlays drawn last" rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
-	lp.planView.DrawOverlay(s)
-}
+func (lp *LivePlanPanel) DrawOverlay(s tcell.Screen) { lp.frame.DrawOverlay(s) }
 
 // HandleKey delegates to the wrapped PlanView.
 func (lp *LivePlanPanel) HandleKey(ev *tcell.EventKey) bool { return lp.planView.HandleKey(ev) }

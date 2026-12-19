@@ -334,6 +334,7 @@ func (db *DetailBrowser) syncPrincipalPane() {
 	g.Header.Left = db.title
 	g.Header.ActionDisabled = db.OnRefresh == nil
 	g.Header.OnAction = db.OnRefresh
-	g.SetBounds(db.rect.X, db.rect.Y, db.rect.W, db.rect.H)
+	r := db.frame.Bounds()
+	g.SetBounds(r.X, r.Y, r.W, r.H)
 	g.Focus(db.active)
 }

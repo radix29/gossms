@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
@@ -35,7 +36,7 @@ const (
 // one tab per result set plus a Messages tab (PRINT output, rows-affected
 // counts, errors). It implements layout.Panel.
 type QueryPanel struct {
-	rect        core.Rect
+	frame       *layout.TitleFrame
 	title       string
 	editor      *editor.Editor
 	results     *controls.DataGrid
@@ -262,6 +263,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 		splitter: layout.NewStackSplitter("─── Results ─── " + layout.ResizeHint),
 	})
 	results.SetStatusStyle(p.resultsStatusStyle)
+	p.frame = layout.NewTitleFrame(queryPanelBody{p})
 	// Before anything sets text: SetText expands tabs at the editor's current width,
 	// and savedText is seeded from Text() afterwards; see controls.SetIndentWidth.
 	p.editor.SetIndentWidth(app.cfg.IndentWidth)
@@ -410,17 +412,45 @@ func (p *QueryPanel) SetResultsMode(m ResultsMode) {
 	p.app.setStatus(label + " selected for " + p.title)
 }
 
-// SetBounds positions the panel and lays out the editor/splitter/results.
-func (p *QueryPanel) SetBounds(x, y, w, h int) {
-	p.rect = core.Rect{X: x, Y: y, W: w, H: h}
-	// Row 0 is the title bar; the splitter manages everything below it.
-	p.splitter.SetBounds(x, y+1, w, h-1)
-	p.layoutChildren()
+// SetBounds positions the panel: the title row, then the editor/splitter/results.
+func (p *QueryPanel) SetBounds(x, y, w, h int) { p.frame.SetBounds(x, y, w, h) }
+
+// queryPanelBody is the panel below its connection bar: the editor and, once
+// shown, the splitter and results.
+type queryPanelBody struct{ p *QueryPanel }
+
+func (b queryPanelBody) SetBounds(x, y, w, h int) {
+	b.p.splitter.SetBounds(x, y, w, h)
+	b.p.layoutChildren()
+}
+
+func (b queryPanelBody) Draw(s tcell.Screen) {
+	p := b.p
+	p.editor.Draw(s)
+	if !p.resultsShown {
+		return
+	}
+	p.splitter.Focus(p.resultsHasFocus())
+	p.splitter.Draw(s)
+	p.updateResultsStatus()
+	p.results.SetTrailingSeparator(theme.Active().ShowGridTrailingSeparator)
+	p.tabs.DrawContent(s)
+}
+
+func (b queryPanelBody) DrawOverlay(s tcell.Screen) {
+	p := b.p
+	if p.resultsShown {
+		p.tabs.DrawOverlay(s)
+	}
+	// Drawn last, after the results grid's own overlay; see the "overlays drawn last"
+	// rule in ~/go/tuikit/ARCHITECTURE.md § Overlays.
+	p.editor.DrawOverlay(s)
 }
 
 func (p *QueryPanel) layoutChildren() {
 	if !p.resultsShown {
-		p.editor.SetBounds(p.rect.X, p.rect.Y+1, p.rect.W, p.rect.H-1)
+		r := p.splitter.Bounds()
+		p.editor.SetBounds(r.X, r.Y, r.W, r.H)
 		p.tabs.SetBounds(0, 0, 0, 0)
 		return
 	}

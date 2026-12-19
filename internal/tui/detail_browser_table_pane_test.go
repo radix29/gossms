@@ -1195,7 +1195,7 @@ func TestTableDetailsRefreshBothRegionsAndPreservesSelection(t *testing.T) {
 	keys := slices.IndexFunc(db.rowObjs, func(n nodeData) bool { return n.Type == NodeKeys })
 	selectTablePaneFolder(db, keys)
 	drainUntil(t, a, func() bool { return p.child.currentNode.data.Type == NodeKeys && p.child.run.Idle() }, "Keys details")
-	x, y := db.refreshRect.X, db.refreshRect.Y
+	x, y := db.refreshButton().X, db.refreshButton().Y
 	db.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 	db.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
 	db.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
@@ -2054,7 +2054,7 @@ func TestObjectDetailsTitleDragDoesNotActivateRefresh(t *testing.T) {
 	}, "Table details")
 	refreshes := 0
 	browser.OnRefresh = func() { refreshes++ }
-	r := browser.refreshRect
+	r := browser.refreshButton()
 	browser.HandleMouse(tcell.NewEventMouse(2, r.Y, tcell.Button1, 0))
 	browser.HandleMouse(tcell.NewEventMouse(r.X, r.Y, tcell.Button1, 0))
 	if refreshes != 0 {
@@ -2378,7 +2378,7 @@ func TestDetailsLayoutChangeRetainsHeldMouseOwnership(t *testing.T) {
 			if !changed {
 				t.Fatal("real grid double-click did not replace the layout")
 			}
-			button := db.refreshRect
+			button := db.refreshButton()
 			press(button.X, button.Y)
 			if refreshes != 0 {
 				t.Fatal("held double-click motion was mistaken for a Refresh press")
@@ -2561,7 +2561,7 @@ func TestObjectDetailsLoadedNarrowPanelDoesNotDrawOutside(t *testing.T) {
 		browser.Draw(screen)
 		for y := 0; y < 30; y++ {
 			for x := 0; x < 50; x++ {
-				if browser.rect.Contains(x, y) {
+				if browser.frame.Bounds().Contains(x, y) {
 					continue
 				}
 				text, style, _ := screen.Get(x, y)
@@ -2590,7 +2590,7 @@ func TestViewDetailsNarrowPanelDoesNotDrawOutside(t *testing.T) {
 		browser.Draw(screen)
 		for y := range 30 {
 			for x := range 50 {
-				if browser.rect.Contains(x, y) {
+				if browser.frame.Bounds().Contains(x, y) {
 					continue
 				}
 				text, style, _ := screen.Get(x, y)
@@ -2670,7 +2670,7 @@ func TestObjectDetailsEmptyBodyDoesNotDrawOutsidePanel(t *testing.T) {
 		browser.Draw(screen)
 		for y := 0; y < 15; y++ {
 			for x := 0; x < 50; x++ {
-				if browser.rect.Contains(x, y) {
+				if browser.frame.Bounds().Contains(x, y) {
 					continue
 				}
 				text, style, _ := screen.Get(x, y)
@@ -3296,7 +3296,7 @@ func TestViewDetailsTabsUseFullWidthDefinition(t *testing.T) {
 		browser.Draw(screen)
 		for y := range 45 {
 			for x := range 110 {
-				if browser.rect.Contains(x, y) {
+				if browser.frame.Bounds().Contains(x, y) {
 					continue
 				}
 				text, style, _ := screen.Get(x, y)

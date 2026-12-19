@@ -144,7 +144,7 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	if p.dragZone.Route(ev, p.routeDrag) {
 		return true
 	}
-	if mx < p.rect.X || mx >= p.rect.X+p.rect.W {
+	if r := p.frame.Bounds(); mx < r.X || mx >= r.X+r.W {
 		return false
 	}
 	if p.resultsShown && p.splitter.HandleMouse(ev) {

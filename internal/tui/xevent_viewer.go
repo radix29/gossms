@@ -7,7 +7,6 @@ import (
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
 )
@@ -33,7 +32,9 @@ import (
 // Object Explorer on the host connection.
 type XEventViewer struct {
 	*containers.GridDetailView
-	frame core.Rect // includes the optional application-owned Profiler header
+	// frame places the optional application-owned Profiler header above the
+	// shared viewer shell.
+	frame *layout.TitleFrame
 
 	app *App
 	// host is the Object Explorer connection the panel was opened from: the
@@ -144,6 +145,8 @@ func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live
 	v.feed.autoScroll = live
 	v.Grid.OnShowValue = v.showValue
 	v.Grid.OnMenuItems = v.cellMenuItems
+	v.frame = layout.NewTitleFrame(xeBody{v})
+	v.frame.SetTitleRow(false)
 	v.buildTools()
 	v.rebuildRows()
 	return v
@@ -188,12 +191,19 @@ func (v *XEventViewer) Close() {
 	}
 }
 
-// SetBounds places the optional Profiler header above the shared viewer shell.
-func (v *XEventViewer) SetBounds(x, y, w, h int) {
-	v.frame = core.Rect{X: x, Y: y, W: max(0, w), H: max(0, h)}
-	if v.profiler {
-		v.GridDetailView.SetBounds(x, y+min(max(h, 0), 1), w, max(0, h-1))
-	} else {
-		v.GridDetailView.SetBounds(x, y, w, h)
-	}
+// setProfiler marks a viewer the XEvent Profiler opened and shows or hides its
+// connection header at once.
+func (v *XEventViewer) setProfiler(on bool) {
+	v.profiler = on
+	v.frame.SetTitleRow(on)
 }
+
+// SetBounds places the optional Profiler header above the shared viewer shell.
+func (v *XEventViewer) SetBounds(x, y, w, h int) { v.frame.SetBounds(x, y, w, h) }
+
+// xeBody is the shared viewer shell below the optional Profiler header.
+type xeBody struct{ v *XEventViewer }
+
+func (b xeBody) SetBounds(x, y, w, h int)   { b.v.GridDetailView.SetBounds(x, y, w, h) }
+func (b xeBody) Draw(s tcell.Screen)        { b.v.GridDetailView.DrawContent(s) }
+func (b xeBody) DrawOverlay(s tcell.Screen) { b.v.GridDetailView.DrawOverlay(s) }

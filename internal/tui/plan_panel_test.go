@@ -8,7 +8,184 @@ import (
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
 )
+
+func TestDetachedPlanPanelBodyBounds(t *testing.T) {
+	a := newTestApp()
+	p := NewPlanPanel(a, "Plan", loadTestPlan(t))
+	checkTitledBodyBounds(t, p, p.planView.Bounds)
+}
+
+type planPopupScreen struct {
+	presentingScreen
+	popupFills int
+}
+
+func (s *planPopupScreen) FillArea(x, y, w, h int, ch rune, style tcell.Style) {
+	if w == 60 && h == 12 && style == theme.StyleDialog() {
+		s.popupFills++
+	}
+	s.Screen.FillArea(x, y, w, h, ch, style)
+}
+
+func TestDetachedPlanHostsComposeSummaryViewerOnce(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		name := "saved plan"
+		if live {
+			name = "live plan"
+		}
+		t.Run(name, func(t *testing.T) {
+			a, s := newStatusTestApp(t, 100, 30)
+			counted := &planPopupScreen{presentingScreen: presentingScreen{s}}
+			a.setScreen(counted)
+			a.explorerSplit.SetRatio(0.25)
+
+			var p layout.Panel
+			var view *planview.PlanView
+			if live {
+				lp := newLivePlanPanel(a, nil, 57)
+				lp.planView.SetLive(loadTestPlan(t), nil)
+				p, view = lp, lp.planView
+			} else {
+				pp := NewPlanPanel(a, "Saved plan", loadTestPlan(t))
+				p, view = pp, pp.planView
+			}
+			a.jumpToPanel(a.panels.AddPanel(p))
+			a.focusPanels()
+			a.layoutAll()
+			mouse := func(ev *tcell.EventMouse) bool {
+				a.handleEvent(ev)
+				a.modals.Sync()
+				return true
+			}
+			click := func(x, y int, button tcell.ButtonMask) {
+				mouse(tcell.NewEventMouse(x, y, button, 0))
+				mouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+			}
+			clickPlanViewTab(t, view, "Summary", mouse)
+			a.draw()
+			x := view.Bounds().X + 2
+			y := s.RowOf("Statement 1 · 2 operators") + 3
+			if y < 3 {
+				t.Fatalf("fixture did not open the Summary page:\n%s", s.Snapshot())
+			}
+			openMenu := func() {
+				t.Helper()
+				click(x, y, tcell.Button2)
+				if !a.panels.OverlayActive() || a.contextMenu.OverlayActive() {
+					t.Fatal("right press did not open the native Summary menu")
+				}
+			}
+			openMenu()
+			click(2, 7, tcell.Button1)
+			if a.panels.OverlayActive() || a.panels.ActivePanel() != p || !view.Focused() {
+				t.Fatal("outside press did not dismiss the menu without switching focus")
+			}
+
+			openMenu()
+			a.draw()
+			mx, my, ok := s.Find("Show Value")
+			if !ok {
+				t.Fatal("fixture has no Show Value command")
+			}
+			click(mx, my, tcell.Button1)
+			if !a.panels.OverlayActive() {
+				t.Fatal("fixture did not open the native value viewer")
+			}
+			counted.popupFills = 0
+			a.panels.DrawContent(counted)
+			if counted.popupFills != 0 {
+				t.Fatalf("manager content painted the popup %d times", counted.popupFills)
+			}
+
+			a.draw()
+			divX := a.explorerSplit.SplitPos()
+			if counted.popupFills != 1 || s.StyleAt(divX, 9) != theme.On(theme.Active().DialogBg, theme.Active().DialogBorder) {
+				t.Fatalf("App drew %d popup fills or the viewer did not cover the Explorer splitter", counted.popupFills)
+			}
+			counted.popupFills = 0
+			p.Draw(counted)
+			if counted.popupFills != 1 {
+				t.Fatalf("standalone draw painted the popup %d times", counted.popupFills)
+			}
+
+			mouse(tcell.NewEventMouse(50, 12, tcell.Button1, 0))
+			s.SetSize(98, 29)
+			a.layoutAll()
+			if a.panels.OverlayActive() {
+				t.Fatal("changed bounds did not cancel the viewer")
+			}
+			mouse(tcell.NewEventMouse(50, 12, tcell.ButtonNone, 0))
+			s.SetSize(100, 30)
+			a.layoutAll()
+			openMenu()
+			a.focusExplorer()
+			if a.panels.OverlayActive() {
+				t.Fatal("leaving the workspace did not cancel the Summary menu")
+			}
+		})
+	}
+}
+
+func TestDetachedPlanKeepsInputAcrossExplorerFocusAndResize(t *testing.T) {
+	a, s := newStatusTestApp(t, 140, 35)
+	plan := loadTestPlan(t)
+	p := NewPlanPanel(a, "Detached plan", plan)
+	a.jumpToPanel(a.panels.AddPanel(p))
+	a.focusPanels()
+	a.layoutAll()
+	clickPlanViewTab(t, p.planView, "XML", func(ev *tcell.EventMouse) bool {
+		a.handleEvent(ev)
+		return true
+	})
+	target := a.activeClipboardTarget()
+	if target == nil || target == p.planView {
+		t.Fatal("fixture did not focus the XML editor")
+	}
+
+	r := p.planView.Bounds()
+	a.draw()
+	x, y, found := s.Find("<ShowPlanXML")
+	if !found {
+		t.Fatalf("fixture did not render the XML source:\n%s", s.Snapshot())
+	}
+	send := func(x, y int, button tcell.ButtonMask) {
+		a.handleEvent(tcell.NewEventMouse(x, y, button, 0))
+	}
+	send(x+2, y, tcell.Button1)
+	send(x+7, y, tcell.Button1)
+	if !target.HasSelection() {
+		t.Fatal("fixture did not drag an XML selection")
+	}
+	send(2, y, tcell.ButtonNone)
+	send(x+12, y, tcell.Button1)
+	if target.HasSelection() || a.panels.ActivePanel() != p || !p.planView.Focused() {
+		t.Fatal("the first XML press after an off-body release continued the old drag or lost panel focus")
+	}
+	send(x+12, y, tcell.ButtonNone)
+
+	a.focusExplorer()
+	a.draw()
+	if p.planView.Focused() || s.StyleAt(r.X+1, r.Y-1) != theme.StyleTitleInactive() {
+		t.Fatal("Explorer focus did not deactivate the PlanView and its title")
+	}
+	s.SetSize(18, 4)
+	a.layoutAll()
+	a.draw()
+	if !strings.Contains(s.Snapshot(), "Resize terminal") {
+		t.Fatal("App did not draw the minimum-size hint")
+	}
+	s.SetSize(140, 35)
+	a.layoutAll()
+	a.focusPanels()
+	a.draw()
+	if a.panels.ActivePanel() != p || p.planView.Plan() != plan || a.activeClipboardTarget() != target ||
+		s.StyleAt(r.X+1, r.Y-1) != theme.StyleTitleActive() || !strings.Contains(s.Snapshot(), "<ShowPlanXML") {
+		t.Fatal("restoring the terminal did not recover the same plan, XML editor and active title")
+	}
+}
 
 func TestPlanRightReleaseWhileAnotherPanelOwnsInput(t *testing.T) {
 	a, _ := newStatusTestApp(t, 150, 40)

@@ -284,7 +284,7 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		return
 	}
 	child := app.newDetailBrowser()
-	child.embedded = true
+	child.setEmbedded(true)
 	child.cache = db.childCache
 	// A nil callback disables parent chrome for this grid, regardless of palette.
 	child.grid.OnParentClick = nil
@@ -609,11 +609,8 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 			p.child.grid.ResetParentClickPair()
 		}
 	}
-	if ev.Buttons() == tcell.Button1 && p.owner.refreshRect.Contains(x, y) {
+	if ev.Buttons() == tcell.Button1 && p.owner.frame.HandleHeaderMouse(ev, true) {
 		p.gesture.Arm(ev, objectActed)
-		if p.owner.OnRefresh != nil {
-			p.owner.OnRefresh()
-		}
 		return true
 	}
 	if p.propsRect.Contains(x, y) {
@@ -635,7 +632,7 @@ func (p *objectDetailPane) handleMouse(ev *tcell.EventMouse) bool {
 	}
 	if p.definitionOnly() || !p.split.SecondRect().Contains(x, y) {
 		if !p.split.HandleMouse(ev) {
-			if ev.Buttons() == tcell.Button1 && p.owner.rect.Contains(x, y) {
+			if ev.Buttons() == tcell.Button1 && p.owner.frame.Bounds().Contains(x, y) {
 				p.gesture.Arm(ev, objectActed)
 				return true
 			}

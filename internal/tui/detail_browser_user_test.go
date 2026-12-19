@@ -500,12 +500,12 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				if origin == "info" {
 					startY = body.Y + 2
 				} else if origin == "title" {
-					startY = browser.rect.Y
+					startY = browser.frame.Bounds().Y
 				}
 				bar := p.group.BarView()
 				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y
 				if refresh {
-					destX, destY = browser.refreshRect.X+1, browser.refreshRect.Y
+					destX, destY = browser.refreshButton().X+1, browser.refreshButton().Y
 				}
 				mouse := func(x, y int, button tcell.ButtonMask) {
 					browser.HandleMouse(tcell.NewEventMouse(x, y, button, 0))

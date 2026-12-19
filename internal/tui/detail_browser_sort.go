@@ -181,7 +181,8 @@ func (db *DetailBrowser) dismissRowMenu() {
 		db.discardMouseGesture = true
 	}
 	if db.grid.OverlayActive() {
-		db.grid.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+		db.grid.DismissOverlay()
+		db.grid.ResetParentClickPair()
 	}
 }
 

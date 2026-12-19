@@ -42,7 +42,7 @@ func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testi
 						!v.profiler || v.Title() != "XEvent("+kind.label+")" {
 						t.Fatal("Profiler did not promote and reuse the existing viewer")
 					}
-					if v.Tools.Cells[0].Rect.Y != v.frame.Y+1 || v.Grid.Bounds().Y <= v.Tools.Cells[0].Rect.Y {
+					if v.Tools.Cells[0].Rect.Y != v.frame.Bounds().Y+1 || v.Grid.Bounds().Y <= v.Tools.Cells[0].Rect.Y {
 						t.Fatal("Profiler promotion left commands or data under the new header")
 					}
 					if v.Grid.SelectedRow() != 1 || v.Grid.Row(1)[0] != "selected" ||
@@ -51,8 +51,8 @@ func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testi
 					}
 					screen := core.NewBuffer(146, 36)
 					v.Draw(screen)
-					if !strings.Contains(screen.Row(v.frame.Y), "sql.example.com") ||
-						strings.Contains(screen.Row(v.frame.Y), v.Tools.Cells[0].Label) {
+					if !strings.Contains(screen.Row(v.frame.Bounds().Y), "sql.example.com") ||
+						strings.Contains(screen.Row(v.frame.Bounds().Y), v.Tools.Cells[0].Label) {
 						t.Fatal("Profiler header was overpainted by the existing command row")
 					}
 				})
@@ -81,7 +81,8 @@ func TestMonitorConnectionHeadersKeepCommandsBelow(t *testing.T) {
 			defer rm.Close()
 			standard := NewXEventViewer(a, sc, xeProfilerKinds[0].session, "", true)
 			tsql := NewXEventViewer(a, sc, xeProfilerKinds[1].session, "", true)
-			standard.profiler, tsql.profiler = true, true
+			standard.setProfiler(true)
+			tsql.setProfiler(true)
 			for _, tc := range []struct {
 				title string
 				panel interface {
@@ -170,7 +171,7 @@ func TestReplicationMonitorRefreshTitleMatchesActivityMonitor(t *testing.T) {
 	replication, activity := core.NewBuffer(146, 34), core.NewBuffer(146, 34)
 	rm.Draw(replication)
 	am.Draw(activity)
-	if replication.Row(2) != activity.Row(2) || rm.refreshRect != am.refreshRect {
+	if replication.Row(2) != activity.Row(2) || rm.refreshButton() != am.refreshRect {
 		t.Fatalf("headers differ:\nreplication: %s\nactivity:    %s", replication.Row(2), activity.Row(2))
 	}
 	if !strings.Contains(replication.Row(2), "Refresh time:") ||
@@ -180,7 +181,7 @@ func TestReplicationMonitorRefreshTitleMatchesActivityMonitor(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		rm.busy = busy
 		rm.Draw(replication)
-		r := rm.refreshRect
+		r := rm.refreshButton()
 		_, style, _ := replication.Get(r.X, r.Y)
 		if style.HasDim() != busy {
 			t.Fatal("Refresh must be dimmed exactly when its action is gated")
@@ -213,7 +214,7 @@ func TestPanelRefreshRenderingHasVisibleThemeHighlight(t *testing.T) {
 					a, b := core.NewBuffer(w+6, 10), core.NewBuffer(w+6, 10)
 					am.Draw(a)
 					db.Draw(b)
-					if am.refreshRect != db.refreshRect {
+					if am.refreshRect != db.refreshButton() {
 						t.Fatalf("size %v: drawing and hit areas differ between panels", size)
 					}
 					if w < 9 || h == 0 {
@@ -223,7 +224,7 @@ func TestPanelRefreshRenderingHasVisibleThemeHighlight(t *testing.T) {
 						continue
 					}
 					if w == 80 && (!strings.Contains(a.Row(am.rect.Y), "SQLDEMO01") ||
-						!strings.Contains(b.Row(db.rect.Y), db.title)) {
+						!strings.Contains(b.Row(db.frame.Bounds().Y), db.title)) {
 						t.Fatal("shared rendering must preserve both panels' title labels")
 					}
 					r := am.refreshRect

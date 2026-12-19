@@ -335,7 +335,7 @@ func TestUsedByDetailsShowsObjectMetadata(t *testing.T) {
 			a.connections = append(a.connections, sc)
 			browser := a.newDetailBrowser()
 			t.Cleanup(browser.Close)
-			browser.embedded = true
+			browser.setEmbedded(true)
 			browser.SetBounds(0, 0, 110, 30)
 			owner := &explorerNode{data: nodeData{
 				Type: NodeTable, DBName: "appdb", Schema: "sales", Name: "Orders", conn: sc,

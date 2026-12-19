@@ -353,7 +353,7 @@ func TestPrincipalDetailsKeepsEmbeddedLoadsFlat(t *testing.T) {
 				index    int
 			}{{true, 0}, {true, 1}, {false, 1}} {
 				child := a.newDetailBrowser()
-				child.embedded = mode.embedded
+				child.setEmbedded(mode.embedded)
 				t.Cleanup(child.Close)
 				child.SetBounds(0, 0, 100, 24)
 				node := browser.principalPane.pages[mode.index].currentNode
@@ -653,7 +653,7 @@ func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 				} else if origin == "info" {
 					startY = body.Y + 2
 				} else if origin == "title" {
-					startY = browser.rect.Y
+					startY = browser.frame.Bounds().Y
 				}
 				bar := p.group.BarView()
 				destX, destY := bar.Segments()[1][0].X+1, bar.Bounds().Y

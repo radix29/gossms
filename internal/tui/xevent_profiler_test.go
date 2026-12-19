@@ -142,7 +142,8 @@ func TestClosingTheProfilersViewerAsksToStopDefaultingToNo(t *testing.T) {
 	a := newTestApp()
 	sc, inst := newGConn(t)
 	v := NewXEventViewer(a, sc, "gossms_QuickSessionStandard", "", true)
-	v.profiler, v.conn = true, ownConn(t)
+	v.setProfiler(true)
+	v.conn = ownConn(t)
 	a.panels.AddPanel(v)
 	a.requestClosePanel(a.panels.FindIndex(func(p layout.Panel) bool { return p == v }))
 	if !a.confirmDialog().Visible() {
@@ -157,7 +158,8 @@ func TestClosingTheProfilersViewerAsksToStopDefaultingToNo(t *testing.T) {
 	}
 
 	v = NewXEventViewer(a, sc, "gossms_QuickSessionStandard", "", true)
-	v.profiler, v.conn = true, ownConn(t)
+	v.setProfiler(true)
+	v.conn = ownConn(t)
 	a.panels.AddPanel(v)
 	a.requestClosePanel(a.panels.FindIndex(func(p layout.Panel) bool { return p == v }))
 	// Yes has to be chosen: Tab from No wraps round to it.
