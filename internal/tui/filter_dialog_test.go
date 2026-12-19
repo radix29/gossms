@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -57,8 +59,32 @@ func showTestFilterDialogOnScreen(t *testing.T, w, h int) *FilterDialog {
 	installDialog(a, withScreen(NewFilterDialog(a), a.screen))
 	node := &explorerNode{label: "Tables", data: nodeData{Type: NodeTables, DBName: "HealthClinic", conn: sc}}
 	a.filterDialog().show(node, filterProps(NodeTables), "server-one")
-	a.filterDialog().layout() // Draw's job; the test isn't drawing
+	a.filterDialog().Draw(a.screen) // lays the rows out
 	return a.filterDialog()
+}
+
+// filterFocusStop is the flat Tab stop holding focus: row i's operator is 2i,
+// its value 2i+1, the button row 2*len(rows); -1 for none.
+func filterFocusStop(d *FilterDialog) int {
+	if d.FocusedButton() >= 0 {
+		return 2 * len(d.rows)
+	}
+	for i, r := range d.rows {
+		switch {
+		case r.op.Focused():
+			return 2 * i
+		case r.value.Focused():
+			return 2*i + 1
+		}
+	}
+	return -1
+}
+
+// focusFilterStop focuses flat stop i of a row (filterFocusStop's numbering).
+func focusFilterStop(d *FilterDialog, i int) {
+	r := d.rows[i/2].row
+	r.FocusField(i % 2)
+	d.FocusRow(slices.Index(d.Form.Rows(), propsheet.Row(r)))
 }
 
 // Every row's widgets must stay inside the dialog's borders at any terminal
@@ -225,21 +251,24 @@ func TestFilterDialogTabCyclesEveryStop(t *testing.T) {
 	key := func(k tcell.Key) { d.HandleKey(tcell.NewEventKey(k, "", tcell.ModNone)) }
 	seen := make(map[int]bool)
 	for range want {
-		seen[d.ring.FocusIdx] = true
-		if d.ring.OnButtons() {
+		seen[filterFocusStop(d)] = true
+		if d.FocusedButton() >= 0 {
+			if d.FocusedButton() != filterButtonsOK {
+				t.Errorf("the button row was entered on %d, want OK", d.FocusedButton())
+			}
 			key(tcell.KeyRight) // onto Cancel; Tab off must reset it
 		}
 		key(tcell.KeyTab)
 	}
-	if len(seen) != want {
-		t.Errorf("Tab visited %d of %d stops", len(seen), want)
+	if len(seen) != want || seen[-1] {
+		t.Errorf("Tab visited %d of %d stops: %v", len(seen), want, seen)
 	}
-	if d.ring.FocusIdx != 0 || d.ring.BtnFocus != filterButtonsOK {
-		t.Errorf("after a full cycle focusIdx=%d btnFocus=%d, want 0 and OK", d.ring.FocusIdx, d.ring.BtnFocus)
+	if filterFocusStop(d) != 0 {
+		t.Errorf("after a full cycle stop=%d, want 0", filterFocusStop(d))
 	}
 	key(tcell.KeyBacktab)
-	if !d.ring.OnButtons() {
-		t.Errorf("Backtab from the first stop = %d, want the button row", d.ring.FocusIdx)
+	if d.FocusedButton() != filterButtonsOK {
+		t.Errorf("Backtab from the first stop = %d, want the button row on OK", filterFocusStop(d))
 	}
 }
 

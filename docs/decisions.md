@@ -1584,9 +1584,9 @@ Query Store metric across views) each state their reason.
   checkbox in Find/Replace toggles it rather than pressing Find Next, and
   Up/Down leave a button row as Backtab/Tab do in every `ButtonRowKey` dialog
   (`ListDialog` keeps them for its list). Rule: `docs/ui-rules.md` § Dialogs and
-  the clipboard. Options, Log Search and Connection Profile delegate this
-  body/footer composition to `propsheet.FormDialog`, including its focus and
-  mouse ownership.
+  the clipboard. Options, Log Search, Filter Settings and Connection Profile
+  delegate this body/footer composition to `propsheet.FormDialog`, including
+  its focus and mouse ownership.
 - **A combining mark does not shift a row; a tmux capture only looks like
   it.** Arabic stopwords ending in a shadda (`إنّ`, U+0651) seem to push the
   grid's and dialog's right border one column, but tcell emits base and mark in
