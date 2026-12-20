@@ -163,11 +163,9 @@ func (lv *LogViewer) checklistApplyLabel(refs []logFileRef, named bool) string {
 	return fmt.Sprintf("Read %d files", len(refs))
 }
 
-// popMenu shows items under tool i, or at the panel's top-left if that cell
-// didn't fit.
+// popMenu shows items as tool i's menu (ToolRow.ShowMenu).
 func (lv *LogViewer) popMenu(i int, items []controls.MenuItem) {
-	x, y := lv.Tools.MenuAnchor(i, lv.Bounds())
-	lv.app.contextMenu.Show(x, y, items)
+	lv.Tools.ShowMenu(lv.app.contextMenu, i, lv.Bounds(), items)
 }
 
 // export writes the entries currently shown (the filtered set, not the whole

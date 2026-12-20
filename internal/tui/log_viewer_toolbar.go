@@ -33,7 +33,8 @@ func (lv *LogViewer) buildTools() {
 		{Action: lv.showLogFileMenu},
 		{Label: "Refresh", Action: lv.Refresh},
 		{Label: "Search...", Action: lv.showSearch},
-		{Label: "Recycle...", Action: lv.recycleOrDelete},
+		// The ID lets an open More item name the live refusal (ToolCell.ID).
+		{ID: "recycle", Label: "Recycle...", Action: lv.recycleOrDelete},
 		{Label: "Export...", Action: lv.export},
 	}
 	lv.Tools.Disabled, lv.Tools.Reason, lv.Tools.Status = lv.toolDisabled, lv.toolReason, lv.setStatus

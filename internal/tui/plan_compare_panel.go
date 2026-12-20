@@ -220,8 +220,7 @@ func (p *PlanComparePanel) pickerDisabled(i int) bool {
 // showStatementMenu pops picker i's statement list under its cell.
 func (p *PlanComparePanel) showStatementMenu(i int) {
 	plan, idx := p.side(i)
-	x, y := p.pickers.MenuAnchor(i, p.rect)
-	p.app.contextMenu.Show(x, y, statementMenuItems(plan, *idx, func(s int) { p.chooseStatement(i, s) }))
+	p.pickers.ShowMenu(p.app.contextMenu, i, p.rect, statementMenuItems(plan, *idx, func(s int) { p.chooseStatement(i, s) }))
 }
 
 // chooseStatement compares statement s on side i.
