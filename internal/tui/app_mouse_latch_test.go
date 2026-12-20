@@ -69,38 +69,61 @@ func TestToolbarClickWorksAfterDialogOpeningClick(t *testing.T) {
 }
 
 func TestMenuRowRoutesHeldInputToNativeToolbar(t *testing.T) {
-	a, _ := newStatusTestApp(t, 100, 30)
-	const tip = "HELD TOOLBAR"
-	calls := 0
-	a.toolbar.SetButtons([]controls.ToolbarButton{{
-		Icon: "X", Tooltip: tip, Action: func() { calls++ },
-	}})
+	a, screen := newStatusTestApp(t, 100, 30)
+	const firstTip, secondTip = "FIRST HELD TOOLBAR", "SECOND HELD TOOLBAR"
+	var calls [2]int
+	a.toolbar.SetButtons([]controls.ToolbarButton{
+		{Icon: "X", Tooltip: firstTip, Action: func() { calls[0]++ }},
+		{Icon: "Y", Tooltip: secondTip, Action: func() { calls[1]++ }},
+	})
+	a.menuBar.Draw(screen)
+	firstX, firstY, firstFound := screen.Find("X")
+	secondX, secondY, secondFound := screen.Find("Y")
+	if !firstFound || !secondFound {
+		t.Fatal("setup did not draw both native toolbar buttons")
+	}
 	mouse := func(x, y int, buttons tcell.ButtonMask) {
 		a.handleMouse(tcell.NewEventMouse(x, y, buttons, tcell.ModNone))
 		a.modals.Sync()
 	}
-	hasHint := func() bool {
+	hasHint := func(tip string) bool {
 		s := tuikittest.NewScreen(100, 30)
 		a.menuBar.DrawOverlay(s)
 		_, _, found := s.Find(tip)
 		return found
 	}
-	mouse(98, 0, tcell.Button1)
-	if calls != 1 || !hasHint() {
+	mouse(firstX, firstY, tcell.Button1)
+	if calls != [2]int{1, 0} || !hasHint(firstTip) {
 		t.Fatal("toolbar press did not activate and show its real native hint")
 	}
+	mouse(secondX, secondY, tcell.Button1)
+	if calls != [2]int{1, 0} || !hasHint(secondTip) || hasHint(firstTip) {
+		t.Fatal("held motion within the toolbar failed to move its native hint or repeated an action")
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyF10, "", 0))
+	a.modals.Sync()
+	if !a.menuBar.OverlayActive() || hasHint(firstTip) || hasHint(secondTip) {
+		t.Fatal("keyboard menu did not replace the held toolbar hint")
+	}
+	mouse(secondX, secondY, tcell.Button1)
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	a.modals.Sync()
+	mouse(secondX, secondY, tcell.Button1)
+	if calls != [2]int{1, 0} || hasHint(secondTip) {
+		t.Fatal("keyboard overlay changes revived the retired toolbar gesture")
+	}
 	mouse(80, 10, tcell.Button1)
-	if hasHint() {
+	if hasHint(firstTip) || hasHint(secondTip) {
 		t.Fatal("held pointer leaving the menu row did not reach the native toolbar")
 	}
-	mouse(98, 0, tcell.WheelDown)
+	mouse(secondX, secondY, tcell.WheelDown)
 	mouse(2, 0, tcell.Button1)
-	if calls != 1 || a.menuBar.OverlayActive() {
+	if calls != [2]int{1, 0} || a.menuBar.OverlayActive() {
 		t.Fatal("held toolbar input repeated its action or transferred into a menu")
 	}
 	mouse(80, 10, tcell.ButtonNone)
-	a.testClickAt(98, 0)
-	if calls != 2 {
+	a.testClickAt(secondX, secondY)
+	if calls != [2]int{1, 1} {
 		t.Fatal("the first fresh toolbar click after the held gesture was lost")
 	}
 }

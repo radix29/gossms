@@ -71,7 +71,11 @@ func Open(ctx context.Context, db *sql.DB, database string) (*Session, SessionSt
 	// Never pc.Release: a session's connection is always discarded (Close).
 	s := &Session{conn: pc.Conn}
 	var st SessionState
-	if err := s.conn.QueryRowContext(ctx, openQuery).Scan(&s.spid, &st.Database, &st.TranCount); err != nil {
+	err = s.conn.QueryRowContext(ctx, openQuery).Scan(&s.spid, &st.Database, &st.TranCount)
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
 		s.Close()
 		return nil, SessionState{}, err
 	}
@@ -185,6 +189,9 @@ func (s *Session) readState(ctx context.Context) (SessionState, error) {
 	var spid int
 	var st SessionState
 	err := s.conn.QueryRowContext(ctx, stateQuery).Scan(&spid, &st.Database, &st.TranCount)
+	if err == nil {
+		err = ctx.Err()
+	}
 	return st, err
 }
 

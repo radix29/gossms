@@ -918,6 +918,10 @@ selects on — is released by `defer` *inside* `fn`, not by `repair`.
 on entry, else the elapsed-time redraw (`App.animateUntil`) wakes the loop
 every second forever.
 
+The live DMV poller checks completion again after its wait, before starting
+another read. A sample already in flight when the query finishes remains
+eligible for reporting.
+
 When the latch is a plain busy flag guarding a single-flight button, let
 tuikit's **`loop.Runner.GoOnce`** own it instead (`a.runner().GoOnce`): it
 sets the flag, and releases it in the posted result callback or, on a panic,

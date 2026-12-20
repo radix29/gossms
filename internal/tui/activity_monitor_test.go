@@ -283,6 +283,39 @@ func TestActivityMonitorToolbarFollowsTheActiveTab(t *testing.T) {
 	}
 }
 
+func TestActivityMonitorCollectorErrorHasFixedNote(t *testing.T) {
+	for _, width := range []int{32, 80} {
+		for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB} {
+			t.Run(fmt.Sprintf("%s/width=%d", amTabLabels[tab], width), func(t *testing.T) {
+				a, _ := newStatusTestApp(t, width, 24)
+				am := NewActivityMonitor(a, &db.ServerConn{Opts: config.Connection{Server: "SQLDEMO01"}})
+				t.Cleanup(am.Close)
+				a.jumpToPanel(a.panels.AddPanel(am))
+				am.tab = tab
+				am.SetBounds(0, 0, width, 24)
+				message := "Permission denied: " + strings.Repeat("collector details ", 30) + "ERROR_DETAIL_END"
+				am.feedError(am.feed(), errors.New(message))
+				rows := amRender(am, width, 24)
+				if !strings.Contains(rows[am.rect.Y+1], "Permission denied:") {
+					t.Fatal("a long collector failure disappeared beside the controls")
+				}
+				am.panned(am.viewport().ScrollBy(0, 5))
+				if amRender(am, width, 24)[am.rect.Y+1] != rows[am.rect.Y+1] {
+					t.Fatal("scrolling the charts moved the collector error")
+				}
+				if amRune(am, 'e') || amRune(am, 'E') {
+					t.Fatal("collector status must not introduce a keyboard shortcut")
+				}
+				am.feed().status = ""
+				am.buildTools()
+				if strings.TrimSpace(amRender(am, width, 24)[am.rect.Y+1]) != "" {
+					t.Fatal("recovery retained an old collector error")
+				}
+			})
+		}
+	}
+}
+
 func TestActivityMonitorPauseAndRate(t *testing.T) {
 	am := newTestActivityMonitor(100, 30)
 

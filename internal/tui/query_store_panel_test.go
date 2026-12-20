@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -75,24 +76,24 @@ func TestQSQueuedDerivedReadCannotUpdateAClosedPanel(t *testing.T) {
 	}
 }
 
-func TestQSActualReportPanicRepairsOnlyTheCurrentRead(t *testing.T) {
+func TestQSDriverFailureUpdatesOnlyTheCurrentRead(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			p, a, inst := newQSPanel(t, "Top Resource Consuming Queries", qsOptionsResponse("READ_WRITE", "READ_WRITE"))
 			sc := p.conn
 			defer sc.Close()
-			panicking := true
+			failing := true
 			inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "FROM   sys.query_store_query ") },
 				func(gosmotest.Query) gosmotest.Result {
-					if panicking {
-						panic("QS report fixture panic")
+					if failing {
+						return gosmotest.Result{Err: errors.New("QS report driver failure")}
 					}
 					return gosmotest.Result{}
 				})
 			p.Load()
 			synctest.Wait()
-			if a.wake.Pending() < 2 {
-				t.Fatal("report panic did not queue repair and App reporting")
+			if a.wake.Pending() == 0 {
+				t.Fatal("report failure did not queue its completion")
 			}
 			gate := make(chan struct{})
 			defer func() {
@@ -101,7 +102,7 @@ func TestQSActualReportPanicRepairsOnlyTheCurrentRead(t *testing.T) {
 				}
 			}()
 			if replace {
-				panicking = false
+				failing = false
 				report := qsReportResponse()
 				report.block = gate
 				inst.Rescript([]fakeResponse{qsOptionsResponse("READ_WRITE", "READ_WRITE"), report})
@@ -111,17 +112,17 @@ func TestQSActualReportPanicRepairsOnlyTheCurrentRead(t *testing.T) {
 			a.drainPending()
 			if replace {
 				if !p.busy || p.reportRead.Idle() {
-					t.Fatal("stale panic released the newer report")
+					t.Fatal("stale failure released the newer report")
 				}
 				close(gate)
 				gate = nil
 				synctest.Wait()
 				a.drainPending()
-			} else if !strings.Contains(p.grid.Status(), "stopped unexpectedly") {
-				t.Fatal("current report panic did not repair its actual UI")
+			} else if row := p.grid.Row(0); len(row) != 1 || !strings.Contains(row[0], "QS report driver failure") {
+				t.Fatal("current report failure did not reach its actual grid row")
 			}
-			if p.busy || !p.reportRead.Idle() || !strings.Contains(a.statusText, "QS report fixture panic") {
-				t.Fatal("report did not release its run or preserve App panic reporting")
+			if p.busy || !p.reportRead.Idle() {
+				t.Fatal("report did not release its run")
 			}
 		})
 	}

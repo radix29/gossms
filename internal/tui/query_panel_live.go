@@ -190,6 +190,14 @@ func pollLiveStats(ctx context.Context, src liveSource, spid int, done <-chan st
 			t.Stop()
 		case <-t.C:
 		}
+		// Completion takes priority when it becomes ready alongside the timer.
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+			return
+		default:
+		}
 		rows, err := src.QueryProfiles(ctx, spid)
 		if err != nil {
 			if ctx.Err() != nil {

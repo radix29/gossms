@@ -13,6 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/tuikit/loop"
 )
 
 // ---- Connection management ----
@@ -299,7 +300,15 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 	qp.connectingTo, qp.connectingDB = cmp.Or(profile, opts.Server), opts.Database
 	a.setStatus(fmt.Sprintf("Connecting to %s...", opts.Server))
 
-	a.safego("connecting the query panel", func() {
+	a.safegoRepair("connecting the query panel", func() {
+		if !qp.connectRun.Done(seq) {
+			return
+		}
+		qp.connectingTo, qp.connectingDB = "", ""
+		if done != nil {
+			done(loop.ErrTaskPanicked)
+		}
+	}, func() {
 		var err error
 		if phase != nil {
 			err = a.signInPhase(ctx, opts, phase)
@@ -312,6 +321,7 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 		var state query.SessionState
 		if err == nil {
 			ctx, cancel := context.WithTimeout(ctx, childFetchTimeout)
+			defer cancel()
 			sess, state, err = query.Open(ctx, newConn.Server.DB(), opts.Database)
 			cancel()
 			if err != nil {

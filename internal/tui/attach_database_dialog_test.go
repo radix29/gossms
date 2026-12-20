@@ -55,12 +55,12 @@ func TestAttachQueuedReadCannotOverwriteAnEmptyPathRefusal(t *testing.T) {
 	})
 }
 
-func TestAttachActualReadPanicReleasesItsRunWithoutInventingAResult(t *testing.T) {
+func TestAttachDriverFailureReleasesItsRunWithoutInventingAResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sc, inst := newGConn(t)
 		defer sc.Close()
 		inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "CHECKPRIMARYFILE") },
-			func(gosmotest.Query) gosmotest.Result { panic("attach fixture panic") })
+			gosmotest.Fail(errors.New("attach driver failure")))
 		a := newTestApp()
 		d := attachTestDialog(t, sc, attachTestFiles())
 		d.app, d.ctx = a, context.Background()
@@ -69,27 +69,35 @@ func TestAttachActualReadPanicReleasesItsRunWithoutInventingAResult(t *testing.T
 		clickButton(t, f, "Read File List")
 		synctest.Wait()
 		a.drainPending()
-		if !d.fileRead.Idle() || len(d.files) != 3 ||
-			!strings.Contains(a.statusText, "attach fixture panic") {
-			t.Fatal("file-list panic leaked its run, replaced data or lost App reporting")
+		if !d.fileRead.Idle() || len(d.files) != 0 {
+			t.Fatal("failed file-list read leaked its run or retained obsolete files")
 		}
+		for _, row := range f.Rows() {
+			if hint, ok := row.(*propsheet.HintRow); ok {
+				if !strings.Contains(hint.Text(), "attach driver failure") {
+					t.Fatalf("file-list failure lost its diagnostic: %q", hint.Text())
+				}
+				return
+			}
+		}
+		t.Fatal("actual file-list hint missing")
 	})
 }
 
-func TestAttachNewFileReadSupersedesQueuedSuccessOrPanic(t *testing.T) {
-	for _, panicFirst := range []bool{false, true} {
+func TestAttachNewFileReadSupersedesQueuedSuccessOrFailure(t *testing.T) {
+	for _, failureFirst := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			responses := []fakeResponse{
 				{match: ", 2)", cols: 2, rows: [][]driver.Value{{"Database name", "OldDB"}}},
 				{match: ", 3)", cols: 4, rows: [][]driver.Value{{int64(2), int64(1), "OldDB", `C:\Old\old.mdf`}}},
 			}
-			if panicFirst {
+			if failureFirst {
 				responses = nil
 			}
 			sc, inst := newGConn(t, responses...)
 			defer sc.Close()
 			inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "CHECKPRIMARYFILE") },
-				func(gosmotest.Query) gosmotest.Result { panic("obsolete attach panic") })
+				gosmotest.Fail(errors.New("obsolete attach failure")))
 			a := newTestApp()
 			d := attachTestDialog(t, sc, nil)
 			d.app, d.ctx = a, context.Background()
@@ -107,7 +115,7 @@ func TestAttachNewFileReadSupersedesQueuedSuccessOrPanic(t *testing.T) {
 					{int64(66), int64(2), "NewDB_log", `C:\Old\new.ldf`},
 				}},
 			})
-			if panicFirst {
+			if failureFirst {
 				editText(t, f, "Attach as", "UserChoice")
 			}
 			editText(t, f, "Primary data file", `D:\Moved\new.mdf`)
@@ -115,7 +123,7 @@ func TestAttachNewFileReadSupersedesQueuedSuccessOrPanic(t *testing.T) {
 			synctest.Wait()
 			a.drainPending()
 			wantName := "NewDB"
-			if panicFirst {
+			if failureFirst {
 				wantName = "UserChoice"
 			}
 			if !d.fileRead.Idle() || len(d.files) != 2 || textRow(t, f, "Attach as").Value() != wantName {

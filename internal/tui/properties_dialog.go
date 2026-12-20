@@ -113,15 +113,25 @@ func fetchDependencyRows(ctx context.Context, sc *db.ServerConn, dbName, schema,
 		return nil, err
 	}
 
+	empty := "(none)"
+	if len(deps) == 0 || len(dependents) == 0 {
+		visible, err := dbObj.HasPermission(ctx, "VIEW DEFINITION")
+		if err != nil {
+			return nil, err
+		}
+		if !visible {
+			empty = "N/A (database VIEW DEFINITION required)"
+		}
+	}
 	var rows []PropertyRow
 	if len(deps) == 0 {
-		rows = append(rows, PropertyRow{Key: "Depends On", Value: "(none)"})
+		rows = append(rows, PropertyRow{Key: "Depends On", Value: empty})
 	}
 	for _, dep := range deps {
 		rows = append(rows, PropertyRow{Key: "Depends On", Value: dependencyLabel(dep)})
 	}
 	if len(dependents) == 0 {
-		rows = append(rows, PropertyRow{Key: "Used By", Value: "(none)"})
+		rows = append(rows, PropertyRow{Key: "Used By", Value: empty})
 	}
 	for _, dep := range dependents {
 		rows = append(rows, PropertyRow{Key: "Used By", Value: dependencyLabel(dep)})

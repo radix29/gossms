@@ -79,30 +79,30 @@ func TestDependenciesQueuedReadCannotReplaceADeclinedOrRepurposedShowing(t *test
 	}
 }
 
-func TestDependenciesActualReadPanicReleasesLoadingAndRespectsRetarget(t *testing.T) {
+func TestDependenciesDriverFailureReleasesLoadingAndRespectsRetarget(t *testing.T) {
 	for _, retarget := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			a := newTestApp()
 			sc, inst := newGConn(t)
 			defer sc.Close()
 			inst.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "FROM sys.databases") },
-				func(gosmotest.Query) gosmotest.Result { panic("dependency fixture panic") })
+				gosmotest.Fail(errors.New("dependency driver failure")))
 			d := NewPropertiesDialog(a)
 			d.ShowDependencies(a, sc, "appdb", "dbo", "old")
 			synctest.Wait()
-			if a.wake.Pending() < 2 {
-				t.Fatal("actual read did not queue panic repair before reporting")
+			if a.wake.Pending() == 0 {
+				t.Fatal("actual read did not queue its failed completion")
 			}
 			if retarget {
 				d.ShowDependencies(a, nil, "appdb", "dbo", "new")
 			}
 			a.drainPending()
-			want := "stopped unexpectedly"
+			want := "dependency driver failure"
 			if retarget {
 				want = "Not connected"
 			}
 			if !strings.Contains(d.SelectedText(), want) || !d.run.Idle() {
-				t.Fatalf("dependency panic left %q, want %q and an idle run", d.SelectedText(), want)
+				t.Fatalf("dependency failure left %q, want %q and an idle run", d.SelectedText(), want)
 			}
 		})
 	}
@@ -114,7 +114,9 @@ func TestDependenciesReopenAppliesOnlyTheNewObjectsActualRows(t *testing.T) {
 		sc, inst := newGConn(t, dbByNameResp("appdb", 5),
 			fakeResponse{match: "WHERE  sed.referencing_id = OBJECT_ID(@p1)", cols: 5,
 				rows: [][]driver.Value{{"dbo", "old_table", "USER_TABLE", false, false}}},
-			fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5})
+			fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5},
+			fakeResponse{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)", arg: "VIEW DEFINITION",
+				cols: 1, rows: [][]driver.Value{{true}}})
 		defer sc.Close()
 		d := NewPropertiesDialog(a)
 		d.ShowDependencies(a, sc, "appdb", "dbo", "old")
@@ -140,6 +142,108 @@ func TestDependenciesReopenAppliesOnlyTheNewObjectsActualRows(t *testing.T) {
 			t.Fatalf("Used By did not retain the actual new result: %q", d.SelectedText())
 		}
 	})
+}
+
+func TestDependenciesEmptyListsRequireDatabaseVisibility(t *testing.T) {
+	const unavailable = "N/A (database VIEW DEFINITION required)"
+	probeErr := errors.New("visibility read failed")
+	for _, tc := range []struct {
+		name                   string
+		depends, used, visible bool
+		probeErr               error
+		want                   []string
+	}{
+		{"visible empty", false, false, true, nil, []string{"(none)", "(none)"}},
+		{"hidden empty", false, false, false, nil, []string{unavailable, unavailable}},
+		{"hidden depends", false, true, false, nil, []string{unavailable, "dbo.consumer (VIEW)"}},
+		{"hidden used by", true, false, false, nil, []string{"dbo.parent (USER_TABLE)", unavailable}},
+		{"populated", true, true, false, nil, []string{"dbo.parent (USER_TABLE)", "dbo.consumer (VIEW)"}},
+		{"probe error", false, false, false, probeErr, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				deps := fakeResponse{match: "WHERE  sed.referencing_id = OBJECT_ID(@p1)", cols: 5}
+				used := fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5}
+				if tc.depends {
+					deps.rows = [][]driver.Value{{"dbo", "parent", "USER_TABLE", false, false}}
+				}
+				if tc.used {
+					used.rows = [][]driver.Value{{"dbo", "consumer", "VIEW", false, false}}
+				}
+				sc, inst := newGConn(t, dbByNameResp("appdb", 5), deps, used,
+					fakeResponse{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)", arg: "VIEW DEFINITION",
+						cols: 1, rows: [][]driver.Value{{tc.visible}}, err: tc.probeErr})
+				defer sc.Close()
+				a := newTestApp()
+				d := NewPropertiesDialog(a)
+				d.ShowDependencies(a, sc, "appdb", "dbo", "target")
+				synctest.Wait()
+				a.drainPending()
+				if !d.run.Idle() {
+					t.Fatal("dependency visibility read retained its loading state")
+				}
+				if tc.probeErr != nil {
+					if !strings.Contains(d.SelectedText(), probeErr.Error()) {
+						t.Fatalf("visibility error was hidden as an empty list: %q", d.SelectedText())
+					}
+					return
+				}
+				for i, want := range tc.want {
+					if i != 0 {
+						d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+					}
+					if got := d.SelectedText(); got != want {
+						t.Fatalf("dependency row %d = %q, want %q", i, got, want)
+					}
+				}
+				wantProbes := 1
+				if tc.depends && tc.used {
+					wantProbes = 0
+				}
+				if got := len(inst.Reads("HAS_PERMS_BY_NAME")); got != wantProbes {
+					t.Fatalf("visibility probes = %d, want %d", got, wantProbes)
+				}
+			})
+		})
+	}
+}
+
+func TestDependenciesVisibilityReadCancelsOnRetarget(t *testing.T) {
+	for _, action := range []string{"about", "close"} {
+		t.Run(action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				defer close(gate)
+				sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+					fakeResponse{match: "WHERE  sed.referencing_id = OBJECT_ID(@p1)", cols: 5},
+					fakeResponse{match: "sys.dm_sql_referencing_entities", cols: 5},
+					fakeResponse{match: "HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @p1)",
+						arg: "VIEW DEFINITION", cols: 1, block: gate})
+				defer sc.Close()
+				a := newTestApp()
+				d := NewPropertiesDialog(a)
+				d.ShowDependencies(a, sc, "appdb", "dbo", "target")
+				synctest.Wait()
+				contexts := readContexts(inst, "HAS_PERMS_BY_NAME")
+				if len(contexts) != 1 || contexts[0].Err() != nil {
+					t.Fatal("fixture did not block the actual visibility read")
+				}
+				if action == "about" {
+					d.ShowGenericProperties("About", []PropertyRow{{Key: "Version", Value: "current"}})
+				} else {
+					d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+				}
+				synctest.Wait()
+				a.drainPending()
+				if contexts[0].Err() == nil || !d.run.Idle() {
+					t.Fatal("obsolete visibility read kept its context or loading state")
+				}
+				if action == "about" && d.SelectedText() != "current" || action == "close" && d.Visible() {
+					t.Fatal("obsolete visibility completion changed the replacement showing")
+				}
+			})
+		})
+	}
 }
 
 // An unqualified EXEC target is matched by name, not by the catalog, so its row

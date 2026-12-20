@@ -221,6 +221,46 @@ func TestAGestureStaysWithThePaneThatClaimedIt(t *testing.T) {
 	}
 }
 
+func TestComparePanelRetiresSplitDragOnResizeAndBlur(t *testing.T) {
+	for _, blur := range []bool{false, true} {
+		t.Run(map[bool]string{false: "resize", true: "blur"}[blur], func(t *testing.T) {
+			plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))
+			p := NewPlanComparePanel(newTestApp(), "Compare", plan, plan)
+			p.SetBounds(0, 0, 80, 24)
+			p.SetActive(true)
+			mouse := func(y int, buttons tcell.ButtonMask) {
+				p.HandleMouse(tcell.NewEventMouse(5, y, buttons, 0))
+			}
+			mouse(p.split.SplitPos(), tcell.Button1)
+			if !p.split.Dragging() || !p.regions.InteractionBusy() {
+				t.Fatal("setup did not capture the native splitter")
+			}
+			if blur {
+				p.SetActive(false)
+				p.SetActive(true)
+			} else {
+				p.SetBounds(0, 0, 100, 26)
+			}
+			ratio := p.split.Ratio()
+			mouse(p.split.SplitPos()+2, tcell.Button1)
+			mouse(p.split.SplitPos()+2, tcell.WheelDown)
+			if p.split.Dragging() || p.split.Ratio() != ratio {
+				t.Fatal("resize or blur revived the held splitter drag")
+			}
+			mouse(-1, tcell.ButtonNone)
+			if p.regions.InteractionBusy() {
+				t.Fatal("outside release left the report capture busy")
+			}
+			mouse(p.split.SplitPos(), tcell.Button1)
+			mouse(p.split.SplitPos()+2, tcell.Button1)
+			if !p.split.Dragging() || p.split.Ratio() == ratio {
+				t.Fatal("first fresh splitter drag after release did not work")
+			}
+			mouse(-1, tcell.ButtonNone)
+		})
+	}
+}
+
 func TestComparePanelPopupReleaseLeavesBothBoundGridsUsable(t *testing.T) {
 	a := newTestApp()
 	plan := mustParsePlan(t, comparePlanXML("IX_date", 10, 1))

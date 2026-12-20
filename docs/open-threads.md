@@ -82,17 +82,8 @@ The exact permanent case passes 100 baseline runs; that does not reproduce or
 resolve the original assertion. Distinguish a fixture timing dependency from
 a runtime cache defect before changing either. Clipboard/dashboard focused
 race checks and the native layout race suite pass, but the complete App TUI
-race lane is not green. No unrelated cache fix was included.
-
-## Estimated Plan: comment-only SQL reports a parser error
-
-Read-only production verification on SqlServer/master with
-`-- edge case: no executable statements` reports
-`showplan: parse statement 1: showplan: document contains no statements`
-and `Could not parse execution plan` instead of an empty-plan explanation.
-The previous plan and its tabs are correctly removed. This is deferred
-empty-result handling in the estimated-plan/parser path, not a TabGroup
-navigation or child-hosting failure. No parser change was made.
+race lane is not green. Passing complete TUI race runs at other checkpoints
+do not resolve these intermittent assertions. No unrelated cache fix was included.
 
 ## Standalone LivePlan: read-only verification boundary
 
@@ -125,53 +116,7 @@ for all nineteen pages.
 Populated production-binary verification still needs an explicitly selected
 live target.
 The isolated production startup/Connect/resize/quit check does not cover that
-lane. The complete App TUI race suite now passes using a session-private compiler.
-
-## Query Results: remaining verification
-
-Native custom-sort binding and child-hosting TabGroup have populated offline App
-and authorized production TUI coverage on SqlServer / HealthClinic, including
-typed/NULL ordering, cached results and Estimated/Actual/running Live plans in
-Graph/Tree/XML with scrolling, operator Details and narrow/tiny restoration.
-The complete App TUI and PlanView race suites now pass using a session-private compiler.
-The separate Stop/TDS finding and its verified resolution are recorded below.
-
-## Live actual-plan Stop: session lost during capture cleanup (fixed)
-
-After the populated running-Live interaction matrix on SqlServer / HealthClinic,
-Stop cancelled the read-only computation and retired Live to Messages, but
-actual-plan cleanup reported `Invalid TDS stream: did not get cancellation
-confirmation` and the session became disconnected. No database objects or data
-were modified; an independent DMV read confirmed the fixture request ended.
-The same late-Stop failure reproduces after forty seconds on a build restoring
-the twelve changed goSSMS runtime files from HEAD through a Go overlay, with
-the same local libraries. It does not require the Results refactor.
-An early-Stop comparison preserves the session in both builds, as does a short
-CLI actual-plan timeout; those controls do not resolve the late failure.
-Investigate the driver/capture cleanup path separately.
-
-Post-pull Windows verification reproduced this with a read-only cross-join
-aggregate on SqlServer / HealthClinic. Unlike the earlier fixture, these
-requests remained active in `sys.dm_exec_requests` after Stop and client exit:
-a disconnected window does not prove the server stopped the query. Ordinary
-cancellation and early actual-plan Stop preserved the session. After late Stop,
-**Query > Reconnect** and a fresh query in HealthClinic were verified. Cleanup
-explicitly matched only this run's request IDs, start times, database and SQL
-marker before killing them; a final DMV read confirmed no fixture requests
-remained. At that stage the late-Stop defect was still open; successful
-reconnect was recovery, not a fix.
-
-Fixed in the local gosmo dependency: its 30-second connection timeout armed
-socket deadlines during later queries, not just login. The connector now
-bounds login I/O separately and clears that deadline before returning the
-connection; the Entra sign-in probe retains the same login bound.
-The kept old binary still loses the session after forty seconds. Two complete
-fixed-binary runs on SqlServer / HealthClinic cancelled after forty seconds,
-independently confirmed zero active fixture requests before cleanup, and ran
-the next query on the same SPID. Early Stop, close while running, replacement
-sessions and reconnect also passed. A live one-second SDK connect timeout
-allowed a two-second quiet query and actual-plan Stop at three seconds, with
-capture OFF/ON and the original session verified afterwards.
+lane.
 
 ## Concurrent config reads: intermittent Windows sharing violation
 
@@ -228,16 +173,15 @@ Do not add artificial tabs to definition-only views just to remove conditionals.
 ## Login Details: remaining verification
 
 The five-tab Login view has offline regression coverage and a user-confirmed
-UI smoke check. The complete App TUI race suite now passes. Comprehensive live SQL
-acceptance for restricted metadata visibility, inaccessible databases and
-certificate/key-mapped logins has not been run.
+UI smoke check. Comprehensive live SQL acceptance for restricted metadata
+visibility, inaccessible databases and certificate/key-mapped logins has not been run.
 
 ## Server Role Details: remaining verification
 
 The five-tab view has offline regression coverage for catalog data, direct and
 implicit membership, collation, failure/retry, refresh identity, Properties and
 tab navigation. Comprehensive live SQL acceptance with restricted metadata
-visibility has not been run. The complete App TUI race suite now passes.
+visibility has not been run.
 
 ## Object Explorer Details: remaining SDK/editor contracts
 
@@ -248,27 +192,7 @@ app check-then-write guards for an atomic SDK identity contract. B24 remains
 deferred by user decision: implement targeted temporal-history invalidation when
 the SDK exposes the relationship, not broad same-database cache eviction.
 The fixes have offline regression coverage and a Windows ConPTY startup/help/quit
-check, not live SQL/Entra verification. The complete App TUI race suite now passes.
-
-## Details fault injection: panic inside driver QueryContext
-
-A Used by metadata probe that panics inside a gosmotest `QueryContext`
-responder blocks before the app's worker recovery: gosmo's deferred
-`sql.Conn.Close` waits on `database/sql`'s connection closing mutex while the
-panicking query still owns its read lock. The synctest probe reports deadlock.
-This is a synthetic deep-driver fault, not a reproduced live SQL failure.
-An independent fault injected after `ObjectByName` returns verifies the app's
-bounded workers recover, fill N/A, continue later rows and finish caching.
-Do not claim that result covers panics originating inside driver query entry.
-No SDK/standard-library change or app-specific connection workaround was made.
-
-## tuikit progress completion: cancellation ordering
-
-`TestProgressRunUninterruptibleIgnoresCancel` failed once during OE validation:
-`ProgressDialog.Run` queues its done callback before the worker's deferred
-cancellation, so the callback can observe an uncancelled context. Implementation
-and test are unchanged from the review base. An isolated 100-run repeat and full
-retry passed; the intermittent ordering issue still needs a separate tuikit fix.
+check, not live SQL/Entra verification.
 
 ## Table health cancellation: corrected read acceptance
 
@@ -340,36 +264,6 @@ coverage. This is a reproduced verification gap, not evidence that the shipped
 Block procedure loses a parallel blocker: that assertion has not been reached.
 Production code and server-wide settings were not changed.
 
-## Test preservation: unlimited sink errors and conditional focus assertions
-
-The test-preservation audit found one lost regression scenario.
-`TestStreamResultSetIsNotExhaustedWhenASinkRowFailed` in
-`internal/query/executor_drain_test.go` changed `maxRows` from 0 to 2 while
-adapting the new return signature. A mutation reporting an unlimited stream
-as exhausted after a sink row error passes the entire default query suite
-(77 top-level tests, 112 passing events). Restoring the original unlimited
-fixture rejects it. Keep both limits, 0 and 2, rather than replacing the old
-scenario. The current production return is correct; this finding concerns
-test protection against a regression, not a reproduced production defect.
-
-`TestObjectDetailsAppTabReturnsToExplorer` in
-`internal/tui/detail_browser_table_pane_test.go` now conditions child
-focus/menu assertions on production `childVisible()`. Hiding View children
-incorrectly passes this test but fails its original body. Two unchanged View
-tests still reject the same mutation in the complete TUI suite, so this is a
-weakened individual oracle, not demonstrated suite-wide loss. Assert expected
-visibility from the fixture before branching. Neither test was changed during
-the initial audit; both follow-ups were left open then.
-
-The targeted follow-up now covers both limits, 0 and 2, and makes expected
-child visibility independent of the production predicate. Only these two
-tests were rerun, ten times each, with no failures or skips. Both previously
-accepted mutations now fail the intended assertions. Their statement coverage
-profiles are identical before and after: the correction restores assertion
-sensitivity, not additional covered statements. Both test-preservation
-follow-ups are resolved; production code was not changed. The separate live
-parallel fixture and Windows concurrent-save issues above remain open.
-
 ## Built-in completion: service prerequisites
 
 - **AI completion does not probe Managed Instance update policy.** The catalog
@@ -426,11 +320,6 @@ pool names visible rather than guessing that they are aliases.
 
 ## Activity Monitor: deferred structural cleanup
 
-Native collector error text can disappear when it does not fit beside the
-toolbar controls; the fixed native heading also omits status. This predates
-the Fabric control refinements. Retry/Pause and the PAUSED marker remain,
-but full failure details need a separate fallback-display UX change.
-
 A standalone Fabric panel, a redesigned common feed/controller API, and broad
 renaming/comment/style cleanup belong in a separate PR if justified. This
 change keeps Fabric's physical separation and required integration; the
@@ -449,8 +338,8 @@ Empty charts and missing timestamps were also reported on History and other
 Azure SQL Database tabs; the actual collector errors have not been captured.
 The Instance mismatch alone does not explain those tabs. Inactivity is not an
 explanation for a missing successful-read time: an empty successful Instance
-read still sets its timestamp. Investigate separately from the Refresh refactor,
-including the error-display gap above.
+read still sets its timestamp. Investigate separately from the Refresh refactor.
+Capture the collector error from the monitor's fixed header note.
 
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
@@ -781,43 +670,8 @@ work; close an item by deleting it when fixed.
 The second event audit identified the follow-ups below.
 These are source findings and ownership candidates, not newly reproduced live bugs.
 
-- Native dialog ring handlers and `propsheet.Form` treat `KeyTab + ModShift`
-  as forward navigation. `TabGroup` already recognizes both reverse encodings.
-  Reconcile the existing handlers and App adapters without changing modal boundaries.
-- Multi-grid panel resize/blur paths do not retire their outer capture.
-  Establish a held-input regression before changing native Splitter behavior.
-  Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
-- App owns the combined MenuBar/Toolbar row. Its captured menu-row path does
-  not forward held motion that the native Toolbar uses for hover updates.
-  Verify hover after keyboard overlay changes and preserve global layer priority.
 - DetailBrowser focuses native parent chrome through a synthetic Up key while
   preserving its cursor. Extend the existing DataGrid focus mechanism instead.
   SQL parent identity and navigation remain App responsibilities.
 
 No event refactor or new automatic test cycle ran in this audit.
-
-## MC input-selection visibility
-
-P23 cycle 4 exposed a separate palette limitation during production verification:
-MC uses the same cyan/black pair for `StyleInput` and generic `StyleSelected`.
-An actual input selection can therefore have no distinct highlight.
-The native palette, style and InputField sources match HEAD; P23 did not change them.
-The focused selection-text regression passes, and the same production interaction
-shows distinct selection colors under Default. The MC interaction checks remain separate.
-Native input selection needs a contrasting role without changing tree/grid skin behavior.
-Evidence: `p23-c04-fixed-operations.json` preserves the failed color observation;
-`p23-c04-fixed-operations-default.json` records actual before/after colors and verified SQL cleanup.
-
-## Live query poller: intermittent report-count assertion
-
-The P23 cycle 4 final full TUI race lane failed
-`TestPollLiveStatsMergesThreadsOfTheShownStatementOnly`: two reports, expected one.
-The poller, fixture and showplan sources match HEAD; this test calls the pure
-poller directly and does not construct the changed Backup/Restore UI.
-The fixture closes `done` during its last profile read and uses one-millisecond
-ticks. After that report, a delayed loop can select a ready timer instead of
-the already-closed channel and report the repeated fake answer.
-The original failure remains in `p23-c04-a02-app-final.log`.
-The isolated unchanged test passed 200 race-enabled repetitions; that is not a fix.
-The affected Files/form race regressions passed separately. The complete race
-lane remains failed for this cycle; do not replace its result with those scoped passes.

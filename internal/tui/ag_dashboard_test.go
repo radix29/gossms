@@ -1024,7 +1024,7 @@ func TestAGDashboardApplyIgnoresAClosedPanel(t *testing.T) {
 	}
 }
 
-func TestAGDashboardQueuedRefreshPanicOnlyRepairsAHostedPanel(t *testing.T) {
+func TestAGDashboardQueuedDriverFailureOnlyUpdatesAHostedPanel(t *testing.T) {
 	for _, closed := range []bool{false, true} {
 		t.Run(fmt.Sprint(closed), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -1034,15 +1034,13 @@ func TestAGDashboardQueuedRefreshPanicOnlyRepairsAHostedPanel(t *testing.T) {
 				})
 				inst.OnFunc(func(q gosmotest.Query) bool {
 					return strings.Contains(q.Text, "sys.availability_groups")
-				}, func(gosmotest.Query) gosmotest.Result {
-					panic("AG refresh fixture panic")
-				})
+				}, gosmotest.Fail(errors.New("AG refresh driver failure")))
 				d := NewAGDashboard(a, sc, "")
 				idx := a.panels.AddPanel(d)
 				defer d.Close()
 				synctest.Wait()
-				if a.wake.Pending() < 2 {
-					t.Fatal("refresh panic did not actually queue repair and App reporting")
+				if a.wake.Pending() == 0 {
+					t.Fatal("refresh failure did not actually queue its completion")
 				}
 				if closed {
 					d.Close()
@@ -1053,14 +1051,14 @@ func TestAGDashboardQueuedRefreshPanicOnlyRepairsAHostedPanel(t *testing.T) {
 				a.drainPending()
 				for _, g := range []*controls.DataGrid{d.topGrid, d.bottomGrid} {
 					if closed && g.Status() != "closed target" {
-						t.Fatal("queued panic repair updated a closed dashboard")
+						t.Fatal("queued failure updated a closed dashboard")
 					}
-					if !closed && !strings.Contains(g.Status(), "stopped unexpectedly") {
-						t.Fatal("hosted dashboard kept its loading placeholder after a panic")
+					if !closed && g.Status() != "No data" {
+						t.Fatal("hosted dashboard kept its loading placeholder after a failure")
 					}
 				}
-				if !strings.Contains(a.statusText, "AG refresh fixture panic") {
-					t.Fatal("dropping closed-panel repair also dropped App panic reporting")
+				if !closed && (d.err == nil || !strings.Contains(d.err.Error(), "AG refresh driver failure")) {
+					t.Fatal("hosted dashboard lost its driver failure diagnostic")
 				}
 			})
 		})

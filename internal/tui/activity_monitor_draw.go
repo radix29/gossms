@@ -83,6 +83,15 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 	}
 	b.Header = dashboard.MonitorHeader(h)
 	b.Header.Title = true
+	b.HeaderNote = nil
+	if !am.tab.fabricTab() && am.tab.canvasTab() {
+		text := am.collectionStatus()
+		if text == noSamplesStatus {
+			text = ""
+		}
+		am.collectorNote.State = widgets.StateFrame{Text: text, Severity: widgets.StateError}
+		b.HeaderNote = &am.collectorNote
+	}
 	if refresh {
 		b.Header.ActionLabel = refreshButtonLabel
 		b.Header.ActionDisabled = am.refreshTools.Cells[0].Disabled
