@@ -59,8 +59,9 @@ func (d *BackupDialog) script() {
 
 // currentOptions assembles gosmo.BackupOptions from the form fields.
 func (d *BackupDialog) currentOptions() gosmo.BackupOptions {
+	database, _ := d.databaseChoice.Selected()
 	opts := gosmo.BackupOptions{
-		Database: d.ddDatabase.Value(),
+		Database: database,
 		Action:   d.selectedAction(),
 		Checksum: d.cbChecksum.Checked(),
 		CopyOnly: d.cbCopyOnly.Checked(),
@@ -69,7 +70,8 @@ func (d *BackupDialog) currentOptions() gosmo.BackupOptions {
 	if dest := strings.TrimSpace(d.fDest.Value()); dest != "" {
 		opts.Devices = []gosmo.BackupTarget{gosmo.DiskTarget(dest)}
 	}
-	switch d.ddCompress.Selected() {
+	compression, _ := d.compressionChoice.Selected()
+	switch compression {
 	case compressOn:
 		opts.Compression = new(true) // Go 1.26: new(expr)
 	case compressOff:

@@ -18,20 +18,18 @@ const planEntryLabel = "Restore plan: newest full, differential and logs"
 // planPicked reports whether the form restores a plan: the Backup History source
 // with the plan entry picked.
 func (d *RestoreDialog) planPicked() bool {
-	return d.rbSource.Selected() == 1 && d.planOffered && d.ddHistSet.Selected() == 0
+	if d.rbSource.Selected() != 1 {
+		return false
+	}
+	backup, present := d.historyChoice.Selected()
+	return present && backup == nil
 }
 
 // historyPick is the history entry the Backup Set dropdown has picked, nil for
 // none or for the plan entry.
 func (d *RestoreDialog) historyPick() *gosmo.BackupInfo {
-	i := d.ddHistSet.Selected()
-	if d.planOffered {
-		i--
-	}
-	if i < 0 || i >= len(d.history) {
-		return nil
-	}
-	return d.history[i]
+	backup, _ := d.historyChoice.Selected()
+	return backup
 }
 
 // previewPlan plans the restore from the history loaded when the database was

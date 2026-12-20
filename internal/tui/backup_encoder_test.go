@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/tuikit/widgets"
@@ -17,10 +18,13 @@ import (
 func backupForm(dbName string) *BackupDialog {
 	d := NewBackupDialog(nil)
 	d.ddDatabase = widgets.NewDropDown("Database: ", []string{dbName}, 40)
+	d.databaseChoice = widgets.BindDropDown(d.ddDatabase, []string{dbName}, nil)
 	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
 	d.fDest = widgets.NewInputField("", 40, false)
 	d.btnBrowse = widgets.NewButton("Browse", nil)
-	d.ddCompress = widgets.NewDropDown("Compression: ", compressItems(""), 38)
+	d.ddCompress = widgets.NewDropDown("Compression: ", nil, 38)
+	d.compressionChoice = widgets.BindDropDown(d.ddCompress,
+		[]int{compressServerDefault, compressOn, compressOff}, d.compressionLabel)
 	d.cbVerify = widgets.NewCheckBox("Verify backup after completion")
 	d.cbChecksum = widgets.NewCheckBox("Use backup checksum")
 	d.cbCopyOnly = widgets.NewCheckBox("Copy-only backup")
@@ -338,6 +342,7 @@ func TestBackupCompressionPinnedOnExpressAndWeb(t *testing.T) {
 			if d.ddCompress.Enabled() {
 				t.Error("the Compression dropdown is enabled on an edition that refuses it")
 			}
+
 			if d.ddCompress.Selected() != compressServerDefault {
 				t.Errorf("selected %d, want the server default", d.ddCompress.Selected())
 			}
@@ -349,5 +354,30 @@ func TestBackupCompressionPinnedOnExpressAndWeb(t *testing.T) {
 				t.Errorf("statement carries a compression clause on %s:\n%s", tc.name, stmt)
 			}
 		})
+	}
+}
+
+func TestBackupCompressionBindingUsesOfferedIdentityAcrossRelabel(t *testing.T) {
+	d := backupForm("AppDB")
+	d.fDest.SetValue(`C:\backups\AppDB.bak`)
+	d.compressionChoice.SetValues([]int{compressOn, compressOff, compressServerDefault})
+	d.ddCompress.Focus(true)
+	d.ddCompress.HandleKey(key(tcell.KeyF4))
+	d.ddCompress.HandleKey(key(tcell.KeyDown))
+	d.compressionDefault = "on"
+	d.compressionChoice.RefreshLabels()
+	stmt, err := (&gosmo.Server{}).BuildBackupStatement(d.currentOptions())
+	if err != nil || !strings.Contains(stmt, "NO_COMPRESSION") {
+		t.Fatalf("relabel or reordered options changed the offered compression: %s, %v", stmt, err)
+	}
+	d.compressionChoice.Select(compressServerDefault)
+	if d.ddCompress.Value() != compressDefaultLabel+" (on)" || d.currentOptions().Compression != nil {
+		t.Fatal("updated server default label changed its no-clause meaning")
+	}
+	d.databaseChoice.SetValues([]string{"OtherDB", "AppDB"})
+	d.databaseChoice.Select("AppDB")
+	d.setDatabaseItems([]string{"FirstDB", "OtherDB"})
+	if d.currentOptions().Database != "AppDB" {
+		t.Fatal("a missing offered database silently retargeted the backup")
 	}
 }
