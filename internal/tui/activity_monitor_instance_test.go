@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +15,8 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// The Instance tab reads Azure-only views, so these tests ask which connections
-// see it. The tab bar is a filtered slice, scroll arrays stay amTabCount-sized,
+// The Instance tab reads MI views, so these tests ask which connections see it.
+// The tab bar is a filtered slice, scroll arrays stay amTabCount-sized,
 // and setTab is the gate (docs/decisions.md § Azure SQL Managed Instance).
 
 // newAzureActivityMonitor is newTestActivityMonitor against a Managed Instance;
@@ -36,9 +38,7 @@ func tabLabels(am *ActivityMonitor) []string {
 	return out
 }
 
-// The tab exists only on Azure; elsewhere gosmo refuses all its reads, so it
-// could only show an error.
-func TestInstanceTabIsOfferedOnlyOnAzure(t *testing.T) {
+func TestInstanceTabIsOfferedOnlyOnManagedInstance(t *testing.T) {
 	onPrem := newTestActivityMonitor(100, 40)
 	want := []string{"History", "Sample", "TempDB", "Sessions", "Block"}
 	if got := tabLabels(onPrem); strings.Join(got, ",") != strings.Join(want, ",") {
@@ -51,6 +51,29 @@ func TestInstanceTabIsOfferedOnlyOnAzure(t *testing.T) {
 	azure := newAzureActivityMonitor(t, 100, 40)
 	if got := tabLabels(azure); strings.Join(got, ",") != strings.Join(append(want, "Instance"), ",") {
 		t.Errorf("Managed Instance tabs = %v, want the on-premises five plus Instance", got)
+	}
+	rows := amRender(azure, 100, 40)
+	if !strings.Contains(rows[azure.tabBar().Bounds().Y], "Instance") {
+		t.Fatal("Instance tab was not painted on Managed Instance")
+	}
+	for _, edition := range []int{5, 6, 12} {
+		t.Run(fmt.Sprint(edition), func(t *testing.T) {
+			sc, _ := newGConnOnAzure(t, edition)
+			am := NewActivityMonitor(newTestApp(), sc)
+			t.Cleanup(am.Close)
+			am.SetBounds(0, 0, 120, 40)
+			if got := tabLabels(am); !slices.Equal(got, want) {
+				t.Fatalf("tabs = %v, want %v", got, want)
+			}
+			rows := amRender(am, 120, 40)
+			if strings.Contains(rows[am.tabBar().Bounds().Y], "Instance") {
+				t.Fatal("Instance tab was painted on a non-MI Azure connection")
+			}
+			am.setTab(amTabInstance)
+			if am.tab != amTabHistory {
+				t.Fatal("setTab accepted a withheld Instance tab")
+			}
+		})
 	}
 }
 
@@ -252,8 +275,7 @@ func TestInstanceLimitRowsNameBothLayers(t *testing.T) {
 	}
 }
 
-// The poller never starts off Azure, where every read is refused.
-func TestInstancePollerDoesNotStartOffAzure(t *testing.T) {
+func TestInstancePollerDoesNotStartWithoutManagedInstance(t *testing.T) {
 	am := newTestActivityMonitor(100, 40)
 	am.feedConn = &db.ServerConn{}
 	am.startInstancePoller()
@@ -262,6 +284,18 @@ func TestInstancePollerDoesNotStartOffAzure(t *testing.T) {
 	}
 	if am.inst.started {
 		t.Error("the Instance feed reports a started collector")
+	}
+	for _, edition := range []int{3, 5, 6, 12} {
+		t.Run(fmt.Sprint(edition), func(t *testing.T) {
+			sc, _ := newGConnOnAzure(t, edition)
+			am := NewActivityMonitor(newTestApp(), sc)
+			t.Cleanup(am.Close)
+			am.feedConn = sc
+			am.startInstancePoller()
+			if am.inst.runner != nil || am.inst.started || am.inst.done != nil {
+				t.Fatal("Instance poller started on a non-MI connection")
+			}
+		})
 	}
 }
 

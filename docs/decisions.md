@@ -71,6 +71,8 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   refresh rate, and `internal/activity.Poller` keeps pre-aggregated sources out
   of `rates.go` (see `drawInterval`'s and `Poller`'s doc comments). IO ceilings
   are section-bar KPIs, not axes — MI reports a fixed limit, not a series.
+  The tab and its poller are offered only on Managed Instance, not Azure SQL
+  Database: their history source, `sys.server_resource_stats`, is MI-only.
 - **`WITH INIT` is hardcoded on a URL device** — no "append to media set"
   (`TestBackupOptionsBuildTheExpectedStatement`, "init is always set"). Changing
   it for URL alone would change every on-prem backup.

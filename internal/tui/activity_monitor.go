@@ -55,11 +55,6 @@ func (t amTab) canvasTab() bool {
 	return t.dashboardTab() || t == amTabTempDB || t == amTabInstance || t.fabricTab()
 }
 
-// azureOnly reports whether t needs an Azure engine edition. Instance reads
-// sys.server_resource_stats, sys.dm_instance_resource_governance and
-// sys.dm_os_job_object, which exist only there (gosmo refuses them elsewhere).
-func (t amTab) azureOnly() bool { return t == amTabInstance }
-
 // amRates are the refresh intervals the rate selector offers.
 var amRates = []time.Duration{
 	2 * time.Second,
@@ -456,10 +451,10 @@ func (am *ActivityMonitor) startTempDBCollector() {
 // Poller, not a Collector, because the reading is already a history (see
 // activity_monitor_instance.go).
 //
-// No-op off Azure: the views don't exist and visibleTabs withholds the tab.
+// No-op off Managed Instance: visibleTabs withholds the unsupported tab.
 func (am *ActivityMonitor) startInstancePoller() {
 	conn := am.feedConn
-	if conn == nil || conn.Server == nil || !serverIsAzure(conn) {
+	if conn == nil || conn.Server == nil || !conn.Server.Info().IsManagedInstance() {
 		return
 	}
 	// Captured outside the probe, which runs on the poller's goroutine and
@@ -705,19 +700,19 @@ func (am *ActivityMonitor) panned(moved bool) bool {
 }
 
 // visibleTabs is this connection's tab bar, in order: every tab minus those the
-// engine edition has no data for (Instance is Azure-only). Per-tab arrays stay
+// engine edition has no data for (Instance is MI-only). Per-tab arrays stay
 // indexed by amTab.
 func (am *ActivityMonitor) visibleTabs() []amTab {
 	if am.conn.IsFabricDW() {
 		return []amTab{amTabFabricPools, amTabFabricWarehouse, amTabBlock}
 	}
-	azure := serverIsAzure(am.conn)
+	managedInstance := am.conn != nil && am.conn.Server != nil && am.conn.Server.Info().IsManagedInstance()
 	out := make([]amTab, 0, len(amAllTabs))
 	for _, t := range amAllTabs {
 		if t.fabricTab() {
 			continue
 		}
-		if t.azureOnly() && !azure {
+		if t == amTabInstance && !managedInstance {
 			continue
 		}
 		out = append(out, t)
