@@ -39,6 +39,27 @@ func selectAuth(t *testing.T, d *ConnectDialog, m config.AuthMethod) {
 }
 
 // A new connection encrypts the whole session and authenticates the server.
+func TestConnectAuthBindingUsesOfferedIdentityBeforeEnter(t *testing.T) {
+	d := withScreen(NewConnectDialog(newTestApp()), tuikittest.NewScreen(120, 40))
+	d.Show()
+	d.authChoice.SetValues([]config.AuthMethod{config.AuthSQLServer, config.AuthEntraMSI})
+	d.focusWidget(d.ddAuth)
+	d.HandleKey(key(tcell.KeyF4))
+	d.HandleKey(key(tcell.KeyDown))
+	if !d.ddAuth.OverlayActive() || d.authMethod() != config.AuthEntraMSI ||
+		d.fUser.Enabled() || d.fPassword.Enabled() || !d.fClientID.Enabled() {
+		t.Fatal("arrow browsing used an AllAuthMethods index or deferred credential gates until Enter")
+	}
+	d.HandleKey(key(tcell.KeyEscape))
+	if d.authMethod() != config.AuthEntraMSI {
+		t.Fatal("closing the popup rolled back immediate auth browsing")
+	}
+	d.PreFill(&config.Connection{Server: "s", AuthMethod: config.AuthSQLServer})
+	if d.authMethod() != config.AuthSQLServer || !d.fPassword.Enabled() {
+		t.Fatal("programmatic prefill did not restore typed auth and its host gates")
+	}
+}
+
 func TestConnectDialogDefaultsToMandatoryEncryption(t *testing.T) {
 	d := NewConnectDialog(newTestApp())
 	opts := d.currentOptions()

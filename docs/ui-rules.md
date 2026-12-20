@@ -29,6 +29,13 @@ which owns them; the entries here say how goSSMS applies them.
   clearing and live palette styles native. Neither readout adds focus, copy
   selection or an independent scrollbar to its parent chart canvas.
 
+- **History/Sample sections are native chart compositions.** Declare their groups
+  through `ChartSections`, with History Waits choosing its wait panel at narrow widths.
+  Sample uses `ChartSidePanel` for the optional Load Factor allocation and
+  `StackedBar.Panel` for its proportionally sized snapshot; padding stays native.
+  Keep metric ordering, percentage/latency scales and sample timestamps here;
+  never rebuild section offsets, panel rectangles or plot hits in the host.
+
 - **Status presentation belongs to native StateRegion.** Connect supplies the
   actual ButtonGroup gap; Backup/Restore supply their available form rows.
   AG composes its refresh child through HeaderBar and keeps the note/error in
@@ -59,6 +66,12 @@ which owns them; the entries here say how goSSMS applies them.
   Recreate popup button bindings before painting after invalidation; retained
   retired tickets leave controls disabled after an owner round trip.
   Keep timers, SQL, eligibility, same-value policy and reloads in the host.
+  Connect Authentication/Encrypt and Profile Allowed Operations use
+  `widgets.BindDropDown` on their actual persistent fields. Native binding owns
+  option labels and typed index/event mapping; the child owns the only selected
+  index and immediate browsing. Keep auth gates, unknown encryption/default
+  policy, ceiling validation and persistence here. Do not overwrite a bound
+  child's items or callback independently, or mirror its draft selection.
 
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are

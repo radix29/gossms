@@ -598,6 +598,15 @@ support); this section covers only the environment.
   Config/audit sources and gokit remained unchanged. This is not a resolution
   of either intermittent failure.
 
+  The typed Connect/Profile dropdown pass repeats the ordinary-suite lock
+  timeouts in `TestAppendRotationLosesNothing` and
+  `TestConcurrentSavesDoNotLoseEachOther`. Neither package depends on the
+  changed UI. A retained-baseline overlay reproduces audit starvation in two
+  of three repetitions; three isolated baseline config repetitions pass.
+  Original full-run and baseline JSON remain in the session evidence.
+  No config, audit or gokit implementation was changed; the lock issue is
+  still open, not fixed by the dropdown extraction.
+
 ## Format Document: what is left
 
 Settled design: `docs/decisions.md` § Format Document.

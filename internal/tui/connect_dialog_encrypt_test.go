@@ -83,6 +83,22 @@ func TestSetEncryptModeFallsBackWithoutRecursing(t *testing.T) {
 	}
 }
 
+func TestConnectEncryptBindingUsesOfferedIdentityAndRefreshesPreview(t *testing.T) {
+	d := withScreen(NewConnectDialog(newTestApp()), tuikittest.NewScreen(120, 40))
+	d.Show()
+	d.fServer.SetValue("sql.example.com")
+	d.encryptChoice.SetValues([]config.EncryptMode{config.EncryptStrict, config.EncryptMandatory})
+	d.focusWidget(d.ddEncrypt)
+	d.HandleKey(key(tcell.KeyF4))
+	d.HandleKey(key(tcell.KeyDown))
+	if !d.ddEncrypt.OverlayActive() || d.currentOptions().Encrypt != config.EncryptMandatory {
+		t.Fatal("Encrypt resolved the offered index through a different mode list")
+	}
+	if preview := d.fConnStrPreview.Text(); !strings.Contains(preview, "encrypt=mandatory") {
+		t.Fatalf("Encrypt browsing did not update the actual preview: %q", preview)
+	}
+}
+
 // A hand-edited encrypt_mode gossms never writes is shown as it is and
 // refused, not shown and dialled as Mandatory (docs/decisions.md § Always On,
 // peer credentials). Picking a listed mode is the repair, and drops nothing

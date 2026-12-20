@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/theme"
 )
 
 func TestMonitorHeaderParenthesizesServerDescription(t *testing.T) {
@@ -197,6 +198,65 @@ func TestDrawHistoryTinyRect(t *testing.T) {
 	}
 }
 
+func TestDrawHistoryNarrowKeepsWaitsAndRestoresCPUOnGrow(t *testing.T) {
+	v := fullHistory()
+	c := core.NewBuffer(HistoryCanvasW, HistoryCanvasH)
+	for _, width := range []int{40, 49, 150, 40} {
+		c.Clear()
+		hits := DrawHistory(c, core.Rect{W: width, H: HistoryCanvasH}, v)
+		var waits, cpu *charts.PlotHit
+		for i := range hits {
+			switch hits[i].Title {
+			case "SQL SERVER WAITS":
+				waits = &hits[i]
+			case "CPU usage":
+				cpu = &hits[i]
+			}
+		}
+		if waits == nil || &waits.Series[0] != &v.Waits[0] || waits.Plot.W <= 0 || waits.Plot.H <= 0 ||
+			!strings.Contains(c.Row(waits.TimeRow.Y+1), "Network") {
+			t.Fatalf("width %d lost the actual wait chart or its source: %+v", width, waits)
+		}
+		if width == 40 {
+			if cpu != nil || waits.Plot.Right() >= width {
+				t.Fatalf("narrow section retained CPU or escaped its bounds: %+v, %+v", cpu, waits)
+			}
+		} else if cpu == nil || cpu.Plot.X >= waits.Plot.X || &cpu.Series[0] != &v.CPU[0] {
+			t.Fatalf("wide section lost original CPU/wait ordering or source: %+v, %+v", cpu, waits)
+		}
+	}
+}
+
+func TestDrawHistoryReplacedWaitsRetiresOldHitWithoutHidingHeading(t *testing.T) {
+	v := fullHistory()
+	c := core.NewBuffer(40, HistoryCanvasH)
+	if hits := DrawHistory(c, c.Rect(), v); len(hits) != 4 {
+		t.Fatalf("populated narrow report has %d hits, want one per section", len(hits))
+	}
+	v.Waits = nil
+	c.Clear()
+	hits := DrawHistory(c, c.Rect(), v)
+	for _, hit := range hits {
+		if hit.Title == "SQL SERVER WAITS" || hit.Title == "CPU usage" {
+			t.Fatalf("empty wait source retained a hit or substituted CPU: %+v", hit)
+		}
+	}
+	if !strings.Contains(c.Row(16), "SQL SERVER WAITS") {
+		t.Fatal("empty wait source hid the section heading")
+	}
+	v.Waits = testSeries("New wait", 8, 9)
+	c.Clear()
+	for _, hit := range DrawHistory(c, c.Rect(), v) {
+		if hit.Title == "SQL SERVER WAITS" {
+			if &hit.Series[0] != &v.Waits[0] || !rowsContain(c.Rows(), "New wait") {
+				t.Fatal("recovered wait chart does not show its replacement source")
+			}
+			return
+		}
+	}
+	t.Fatal("wait chart did not recover after source replacement")
+}
+
 func fullSample() SampleView {
 	bars := []charts.Bar{{Label: "Batches", Short: "Btch", Value: 10, Color: tcell.NewRGBColor(9, 9, 9)}}
 	return SampleView{
@@ -233,17 +293,78 @@ func loadFactorBars(cores int) []charts.Bar {
 // The Load Factor panel is sized by the core count, not by the section: a
 // four-core box must not give half the waits chart away, and a 64-core box
 // must not push the waits chart off the canvas.
-func TestLoadFactorWidthFollowsTheCoreCount(t *testing.T) {
-	if got := loadFactorWidth(0, 148); got != 0 {
-		t.Errorf("no cores = width %d, want 0 so waits keeps the whole section", got)
+func TestDrawSampleCoreCountPreservesBothPlots(t *testing.T) {
+	for _, tc := range []struct{ width, cores, sideWidth int }{
+		{150, 0, 0}, {150, 4, 23}, {150, 8, 39}, {150, 64, 75},
+		{21, 4, 0}, {22, 4, 11},
+	} {
+		t.Run(fmt.Sprintf("%d/%d", tc.width, tc.cores), func(t *testing.T) {
+			v := fullSample()
+			v.LoadFactor.Bars = loadFactorBars(tc.cores)
+			actual, expected := core.NewBuffer(160, 55), core.NewBuffer(160, 55)
+			DrawSample(actual, core.Rect{X: 2, Y: 1, W: tc.width, H: 50}, v)
+			waits := core.Rect{X: 2, Y: 14, W: tc.width, H: 13}
+			if tc.sideWidth > 0 {
+				r := core.Rect{X: 2, Y: 14, W: tc.sideWidth, H: 13}
+				(charts.VBarChart{Bars: v.LoadFactor.Bars, ShowLabels: true}).Draw(expected, charts.DrawPanelTitle(expected, r, "Load Factor"))
+				waits.X += tc.sideWidth + 1
+				waits.W -= tc.sideWidth + 1
+			}
+			waits.X++
+			waits.W -= 2
+			(charts.VBarChart{Bars: v.Waits.Bars, ShowLabels: true, Legend: v.WaitLegend}).Draw(expected, waits)
+			for y := 14; y < 27; y++ {
+				for x := 2; x < tc.width+2; x++ {
+					text, style, w := actual.Get(x, y)
+					want, wantStyle, wantW := expected.Get(x, y)
+					if text != want || style != wantStyle || w != wantW {
+						t.Fatalf("core-sized plot differs at %d,%d: %q, want %q", x, y, text, want)
+					}
+				}
+			}
+		})
 	}
-	four := loadFactorWidth(4, 148)
-	eight := loadFactorWidth(8, 148)
-	if eight-four != 4*loadFactorSlotW {
-		t.Errorf("4 cores = %d, 8 cores = %d: each core should add %d columns", four, eight, loadFactorSlotW)
+}
+
+func TestDrawSampleSnapshotFollowsSourceClippingAndResize(t *testing.T) {
+	v := fullSample()
+	v.Memory = testSeries("Replacement memory", 321)
+	c := core.NewBuffer(160, 55)
+	for _, tc := range []struct{ width, height, rows int }{
+		{150, 50, 3}, {40, 50, 3}, {150, 33, 2}, {40, 30, 1},
+		{150, 28, 0}, {1, 50, 0}, {150, 50, 3},
+	} {
+		c.Clear()
+		hits := DrawSample(c, core.Rect{W: tc.width, H: tc.height}, v)
+		if tc.rows == 0 {
+			if len(hits) != 0 {
+				t.Fatalf("hidden snapshot retained a hit: %+v", hits)
+			}
+			continue
+		}
+		if len(hits) != 1 {
+			t.Fatalf("snapshot returned %d hits", len(hits))
+		}
+		hit := hits[0]
+		if hit.Title != "MEMORY COMPOSITION" || !hit.Snapshot || hit.Plot.H != tc.rows ||
+			hit.Plot.Y != 28 || hit.Plot.Right() > tc.width || hit.Plot.Bottom() > tc.height ||
+			&hit.Series[0] != &v.Memory[0] {
+			t.Fatalf("%+v: snapshot geometry/source drifted: %+v", tc, hit)
+		}
+		for _, x := range []int{hit.Plot.X, hit.Plot.Right() - 1} {
+			if hit.Bucket(x) != 0 || hit.Value(hit.Series[0], hit.Bucket(x)) != 321 {
+				t.Fatal("snapshot pin no longer maps the visible replacement data")
+			}
+		}
 	}
-	if got := loadFactorWidth(64, 148); got != 74 {
-		t.Errorf("64 cores = width %d, want it capped at half the 148-column body", got)
+	v.Memory = nil
+	if hits := DrawSample(c, c.Rect(), v); len(hits) != 0 {
+		t.Fatalf("empty memory source retained hits: %+v", hits)
+	}
+	v.Memory = testSeries("Recovered", 123)
+	hits := DrawSample(c, c.Rect(), v)
+	if len(hits) != 1 || &hits[0].Series[0] != &v.Memory[0] || hits[0].Value(hits[0].Series[0], 0) != 123 {
+		t.Fatal("snapshot did not recover its actual source")
 	}
 }
 
@@ -325,6 +446,24 @@ func TestDrawSampleEmptyView(t *testing.T) {
 	// An absent KPI reads as absent, not as zero.
 	if !rowsContain(c.Rows(), "—") {
 		t.Error("missing KPI values should render as a dash")
+	}
+}
+
+func TestDrawSampleTinyHeaderDoesNotPaintOutsideCanvas(t *testing.T) {
+	c := core.NewBuffer(35, 10)
+	c.Fill('!', theme.StylePanel())
+	v := fullSample()
+	v.Header.Host = "host must be clipped"
+	r := core.Rect{X: 3, Y: 2, W: 25, H: 1}
+	if hits := DrawSample(c, r, v); len(hits) != 0 || !strings.Contains(c.Row(2), "SQLDEMO01") {
+		t.Fatal("one-row Sample lost its header or retained hidden plot hits")
+	}
+	for y := range 10 {
+		for x := range 35 {
+			if cell, _, _ := c.Get(x, y); !r.Contains(x, y) && cell != "!" {
+				t.Fatalf("Sample painted outside its clipped header at %d,%d", x, y)
+			}
+		}
 	}
 }
 
