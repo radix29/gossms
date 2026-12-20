@@ -31,13 +31,8 @@ func (d *RestoreDialog) loadHistoryDatabases() {
 				return
 			}
 			cur := d.ddHistDB.Value()
-			d.ddHistDB.SetItems(names)
-			for i, n := range names {
-				if n == cur {
-					d.ddHistDB.SetSelected(i)
-					break
-				}
-			}
+			d.historyDBChoice.SetValues(names)
+			d.historyDBChoice.Select(cur)
 			d.prevHistDB = d.ddHistDB.Value()
 			d.loadHistory(d.prevHistDB)
 			d.autoFillTarget(d.prevHistDB)
@@ -48,8 +43,8 @@ func (d *RestoreDialog) loadHistoryDatabases() {
 // loadHistory fetches dbName's msdb backup history into the Backup Set
 // dropdown, most recent first, capped at maxHistorySets.
 func (d *RestoreDialog) loadHistory(dbName string) {
-	d.history, d.allHistory, d.planOffered = nil, nil, false
-	d.ddHistSet.SetItems(nil)
+	d.allHistory = nil
+	d.historyChoice.SetValues(nil)
 	d.setFormRows()
 	if dbName == "" {
 		return
@@ -69,20 +64,14 @@ func (d *RestoreDialog) loadHistory(dbName string) {
 			}
 			hist, deviceless := restorableHistory(hist)
 			d.allHistory = hist
-			d.planOffered = slices.ContainsFunc(hist, func(b *gosmo.BackupInfo) bool { return b.SetType == gosmo.BackupSetDatabase })
 			if len(hist) > maxHistorySets {
 				hist = hist[:maxHistorySets]
 			}
-			d.history = hist
-			var labels []string
-			if d.planOffered {
-				labels = append(labels, planEntryLabel)
+			choices := hist
+			if slices.ContainsFunc(d.allHistory, func(b *gosmo.BackupInfo) bool { return b.SetType == gosmo.BackupSetDatabase }) {
+				choices = append([]*gosmo.BackupInfo{nil}, choices...)
 			}
-			for _, b := range hist {
-				labels = append(labels, b.BackupFinish.Format("2006-01-02 15:04")+"  "+
-					core.PadRight(backupSetLabel(b.SetType), 15)+" "+historyDeviceLabel(historyDevices(b)))
-			}
-			d.ddHistSet.SetItems(labels)
+			d.historyChoice.SetValues(choices)
 			d.setFormRows()
 			if len(hist) == 0 && deviceless > 0 {
 				// Form mode wraps the status to two lines; keep it inside them.
@@ -95,6 +84,14 @@ func (d *RestoreDialog) loadHistory(dbName string) {
 			}
 		})
 	})
+}
+
+func restoreHistoryLabel(backup *gosmo.BackupInfo) string {
+	if backup == nil {
+		return planEntryLabel
+	}
+	return backup.BackupFinish.Format("2006-01-02 15:04") + "  " +
+		core.PadRight(backupSetLabel(backup.SetType), 15) + " " + historyDeviceLabel(historyDevices(backup))
 }
 
 // restorableHistory drops the history entries no RESTORE can name

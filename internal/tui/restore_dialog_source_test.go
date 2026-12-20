@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -28,14 +29,40 @@ func restoreFormWithOptions() *RestoreDialog {
 
 // pickHistory puts hist behind the Backup History source and selects entry i.
 func pickHistory(d *RestoreDialog, hist []*gosmo.BackupInfo, i int) {
-	d.history = hist
-	labels := make([]string, len(hist))
-	for j := range hist {
-		labels[j] = "set"
-	}
-	d.ddHistSet = widgets.NewDropDown("Backup Set: ", labels, 48)
+	d.historyChoice.SetValues(hist)
 	d.rbSource.SetSelected(1)
 	d.ddHistSet.SetSelected(i)
+}
+
+func TestRestoreHistoryBindingSeparatesPlanAndDuplicateLabels(t *testing.T) {
+	d := restoreFormWithOptions()
+	first := &gosmo.BackupInfo{BackupSetID: 7, DeviceName: `E:\first\same.bak`, Position: 2}
+	second := &gosmo.BackupInfo{BackupSetID: 42, DeviceName: `E:\second\same.bak`, Position: 5}
+	if restoreHistoryLabel(first) != restoreHistoryLabel(second) {
+		t.Fatal("setup: expected duplicate display labels")
+	}
+	d.rbSource.SetSelected(1)
+	d.historyChoice.SetValues([]*gosmo.BackupInfo{second, nil, first})
+	d.ddHistSet.Focus(true)
+	d.ddHistSet.HandleKey(key(tcell.KeyF4))
+	d.ddHistSet.HandleKey(key(tcell.KeyDown))
+	if !d.planPicked() || d.historyPick() != nil {
+		t.Fatal("a present plan choice was confused with the first backup or absence")
+	}
+	d.ddHistSet.HandleKey(key(tcell.KeyDown))
+	src := d.sourceForRestore()
+	if d.planPicked() || d.historyPick() != first || src.setNumber != 2 ||
+		!slices.Equal(src.devices, []string{first.DeviceName}) {
+		t.Fatal("duplicate labels or reordered plan retargeted the restore")
+	}
+	d.historyChoice.SetValues([]*gosmo.BackupInfo{second})
+	if d.planPicked() || d.historyPick() != second || d.sourceForRestore().setNumber != 5 {
+		t.Fatal("source replacement retained a stale plan/backup")
+	}
+	d.historyChoice.SetValues(nil)
+	if d.planPicked() || d.historyPick() != nil || len(d.sourceForRestore().devices) != 0 {
+		t.Fatal("an empty history became a plan or retained an old device")
+	}
 }
 
 // A backup striped over two files is one history entry, and the restore has

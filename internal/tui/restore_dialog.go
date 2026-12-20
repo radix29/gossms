@@ -83,16 +83,18 @@ type RestoreDialog struct {
 
 	mode int
 
-	rbSource   *widgets.RadioBox
-	fFile      *widgets.InputField
-	btnBrowse  *widgets.Button
-	ddHistDB   *widgets.DropDown
-	ddHistSet  *widgets.DropDown
-	fTarget    *widgets.InputField
-	rbRecovery *widgets.RadioBox
-	cbReplace  *widgets.CheckBox
-	cbVerify   *widgets.CheckBox
-	cbClose    *widgets.CheckBox
+	rbSource        *widgets.RadioBox
+	fFile           *widgets.InputField
+	btnBrowse       *widgets.Button
+	ddHistDB        *widgets.DropDown
+	ddHistSet       *widgets.DropDown
+	historyDBChoice *widgets.DropDownBinding[string]
+	historyChoice   *widgets.DropDownBinding[*gosmo.BackupInfo]
+	fTarget         *widgets.InputField
+	rbRecovery      *widgets.RadioBox
+	cbReplace       *widgets.CheckBox
+	cbVerify        *widgets.CheckBox
+	cbClose         *widgets.CheckBox
 	// cbTail backs up the tail of the log before a plan's restore, in the form
 	// only while the plan entry is picked (planPicked).
 	cbTail *widgets.CheckBox
@@ -138,16 +140,10 @@ type RestoreDialog struct {
 	lastAutoStandby string
 
 	// histLoaded records that the history-database list fetch has been kicked off for
-	// this show(); history holds the selected database's backup sets, in the Backup
-	// Set dropdown's order.
+	// this show(). historyChoice holds the offered records; a present nil is a plan.
 	histLoaded bool
-	history    []*gosmo.BackupInfo
-	// allHistory is the selected database's restorable history uncapped, what a
-	// plan is previewed from; planOffered puts the plan entry (planEntryLabel)
-	// first in the Backup Set dropdown, ahead of history, when it holds a full
-	// backup to start one.
-	allHistory  []*gosmo.BackupInfo
-	planOffered bool
+	// allHistory is the selected database's uncapped restorable plan history.
+	allHistory []*gosmo.BackupInfo
 
 	// One latest per kind of load, so a newer load supersedes and cancels only its own
 	// kind: a single shared token let a history load started during "Checking target
@@ -214,7 +210,7 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.task = nil
 	d.headers, d.files, d.inspectDevs = nil, nil, nil
 	d.headerIdx = 0
-	d.history, d.allHistory, d.planOffered = nil, nil, false
+	d.allHistory = nil
 	d.histLoaded = false
 	d.abandonLoads()
 	d.SetTitle("Restore Database")
@@ -230,8 +226,10 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	if dbName != "" {
 		histItems = []string{dbName}
 	}
-	d.ddHistDB = widgets.NewDropDown("Database:   ", histItems, 40)
+	d.ddHistDB = widgets.NewDropDown("Database:   ", nil, 40)
+	d.historyDBChoice = widgets.BindDropDown(d.ddHistDB, histItems, nil)
 	d.ddHistSet = widgets.NewDropDown("Backup Set: ", nil, histSetWidth)
+	d.historyChoice = widgets.BindDropDown(d.ddHistSet, nil, restoreHistoryLabel)
 	// As wide as the Backup File row above it: its field, the gap and Browse.
 	d.fTarget = widgets.NewInputField("", restoreDialogW, false)
 	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", []string{"WITH RECOVERY", "WITH NORECOVERY", "WITH STANDBY"})

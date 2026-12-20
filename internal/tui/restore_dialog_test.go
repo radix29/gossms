@@ -284,6 +284,7 @@ func restoreForm() *RestoreDialog {
 	d.fFile = widgets.NewInputField("", 40, false)
 	d.btnBrowse = widgets.NewButton("Browse", nil)
 	d.ddHistSet = widgets.NewDropDown("Backup Set: ", nil, 48)
+	d.historyChoice = widgets.BindDropDown(d.ddHistSet, nil, restoreHistoryLabel)
 	d.fTarget = widgets.NewInputField("", 40, false)
 	d.rbReloc = widgets.NewRadioBox("File Locations:", []string{"Auto", "Original", "Folder"})
 	d.fDataDir = widgets.NewInputField("Data folder:", 30, false)
@@ -298,7 +299,7 @@ func restoreForm() *RestoreDialog {
 func TestDeviceForRestoreFollowsTheSourceRadio(t *testing.T) {
 	d := restoreForm()
 	d.fFile.SetValue(`  C:\backups\AppDB.bak  `)
-	d.history = []*gosmo.BackupInfo{
+	history := []*gosmo.BackupInfo{
 		{DeviceName: `E:\hist\one.bak`},
 		{DeviceName: `E:\hist\two.bak`},
 	}
@@ -310,7 +311,7 @@ func TestDeviceForRestoreFollowsTheSourceRadio(t *testing.T) {
 
 	// The dropdown has to carry items for a selection to stick — it is
 	// populated from the same history slice in loadHistory.
-	d.ddHistSet = widgets.NewDropDown("Backup Set: ", []string{"set 1", "set 2"}, 48)
+	d.historyChoice.SetValues(history)
 	d.rbSource.SetSelected(1)
 	d.ddHistSet.SetSelected(1)
 	if got := d.deviceForRestore(); got != `E:\hist\two.bak` {
@@ -319,7 +320,7 @@ func TestDeviceForRestoreFollowsTheSourceRadio(t *testing.T) {
 
 	// An empty history with the radio on it must yield nothing rather than
 	// index into it — the callers gate on "" to refuse the restore.
-	d.history = nil
+	d.historyChoice.SetValues(nil)
 	if got := d.deviceForRestore(); got != "" {
 		t.Errorf("empty history gave %q, want empty", got)
 	}
