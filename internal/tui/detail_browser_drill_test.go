@@ -93,7 +93,7 @@ func TestReviewEmbeddedRefreshCancelsLazyDrill(t *testing.T) {
 					return browser.run.Idle() && browser.objectPane.child.run.Idle()
 				}, "Table Details")
 				pane := browser.objectPane
-				browser.focusTabEntry(true)
+				browser.FocusEntry(true)
 				a.handleEvent(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 				if a.explorer.drill == nil || a.explorer.drill.source != pane.child {
 					t.Fatal("embedded Enter did not create a child-sourced lazy drill")

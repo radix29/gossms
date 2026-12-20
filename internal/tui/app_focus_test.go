@@ -410,7 +410,7 @@ func TestReviewCompactResizePreservesHostedChildOverlay(t *testing.T) {
 			t.Run(fmt.Sprintf("resize=%v/value=%v", resize, showValue), func(t *testing.T) {
 				a, owner, _, screen := reviewSizedTableApp(t)
 				browser := a.detailBrowser
-				browser.focusTabEntry(true)
+				browser.FocusEntry(true)
 				a.handleEvent(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
 				if !browser.OverlayActive() {
 					t.Fatal("hosted child cell menu did not open")

@@ -191,18 +191,26 @@ func TestTabChangeFromDetailsReturnsToSurface(t *testing.T) {
 }
 
 // Pins the Properties and Summary header paint: menu-bar fill, text from the
-// second column, clipped one column before the right edge.
+// second column, clipped one column before the right edge or, on Properties,
+// before its [x], which ends one column before the right edge.
 func TestDetailsHeadersPaintTextFillAndClip(t *testing.T) {
 	style := theme.StyleMenuBar()
-	check := func(t *testing.T, s *tuikittest.Screen, r core.Rect, title string) {
+	check := func(t *testing.T, s *tuikittest.Screen, r core.Rect, title string, action core.Rect) {
 		t.Helper()
 		if r.H != 1 || r.W <= 0 {
 			t.Fatalf("header rect = %+v", r)
 		}
+		textEnd := r.Right()
+		if !action.IsZero() {
+			if action.Right() != r.Right()-1 || rectText(s, action) != closeButtonLabel+"\n" {
+				t.Fatalf("close button %+v = %q\nrow: %q", action, rectText(s, action), rectText(s, r))
+			}
+			textEnd = action.X
+		}
 		runes := []rune(title)
-		for x := r.X; x < r.Right(); x++ {
+		for x := r.X; x < textEnd; x++ {
 			want := ' '
-			if i := x - r.X - 1; i >= 0 && x < r.Right()-1 && i < len(runes) {
+			if i := x - r.X - 1; i >= 0 && x < textEnd-1 && i < len(runes) {
 				want = runes[i]
 			}
 			got, st, _ := s.Get(x, r.Y)
@@ -220,7 +228,11 @@ func TestDetailsHeadersPaintTextFillAndClip(t *testing.T) {
 			}
 			s := tuikittest.NewScreen(width, 20)
 			v.Draw(s)
-			check(t, s, v.operators.detailsHeaderRect, "Operator Properties")
+			closeRect := v.operators.detailsCloseRect()
+			if closeRect.IsZero() {
+				t.Fatal("Operator Properties header has no [x]")
+			}
+			check(t, s, v.operators.detailsHeaderRect, "Operator Properties", closeRect)
 		})
 		t.Run("Summary", func(t *testing.T) {
 			v := newTreeTabView(t)
@@ -228,7 +240,46 @@ func TestDetailsHeadersPaintTextFillAndClip(t *testing.T) {
 			v.setActiveTab(TabSummary)
 			s := tuikittest.NewScreen(width, 20)
 			v.Draw(s)
-			check(t, s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan")
+			check(t, s, v.summaryHeaderRect, v.summaryCaption()+"  |  Enter: Show in Plan", core.Rect{})
+		})
+	}
+}
+
+// The Operator Properties header's [x] hides the pane like the Properties
+// tool, returns focus to the surface, and a held drag after the press
+// reaches nothing underneath.
+func TestDetailsCloseButtonHidesProperties(t *testing.T) {
+	for _, tab := range []Tab{TabTree, TabPlan} {
+		t.Run(tabLabels[tab], func(t *testing.T) {
+			v := newTreeTabView(t)
+			v.setActiveTab(tab)
+			v.SetBounds(0, 0, 120, 20)
+			v.HandleKey(namedKey(tcell.KeyEnter))
+			if !v.operators.details.Focused() {
+				t.Fatal("Enter did not focus Details")
+			}
+			r := v.operators.detailsCloseRect()
+			if r.IsZero() {
+				t.Fatal("no [x] on the Operator Properties header")
+			}
+			selected := v.selectedID
+			if !v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0)) {
+				t.Fatal("[x] press not consumed")
+			}
+			if v.propertiesShown || v.operators.detailsRect.W > 0 {
+				t.Fatalf("[x] left Properties shown: %+v", v.operators.detailsRect)
+			}
+			v.HandleMouse(tcell.NewEventMouse(r.X-10, r.Y+3, tcell.Button1, 0))
+			v.HandleMouse(tcell.NewEventMouse(r.X-10, r.Y+3, tcell.ButtonNone, 0))
+			if v.selectedID != selected {
+				t.Fatal("the drag after [x] reached the surface")
+			}
+			if focusOf(v) != "surface" || v.operators.details.Focused() {
+				t.Fatal("[x] did not return focus to the surface")
+			}
+			if !v.operators.detailsCloseRect().IsZero() {
+				t.Fatal("hidden Properties still has a hit-testable [x]")
+			}
 		})
 	}
 }

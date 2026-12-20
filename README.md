@@ -24,10 +24,15 @@ separate database drivers.
 ```bash
 brew install radix29/tap/gossms          # macOS, Linux
 winget install 9N8KB271SVXK --source msstore   # Windows (Microsoft Store)
-```
 
-**APT (Debian/Ubuntu, amd64/arm64):** see
-[radix29.github.io/apt](https://radix29.github.io/apt) for the repository setup.
+# Debian/Ubuntu (amd64, arm64): add the signed APT repository once, then install
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://radix29.github.io/apt/gossms.asc \
+  | sudo tee /etc/apt/keyrings/gossms.asc > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/gossms.asc] https://radix29.github.io/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/gossms.list > /dev/null
+sudo apt-get update && sudo apt-get install gossms
+```
 
 **Direct download:** Windows, Linux and macOS archives (amd64 and arm64) at
 **https://github.com/radix29/gossms/releases/latest**. Extract and run
