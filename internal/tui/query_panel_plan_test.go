@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -207,6 +208,28 @@ func TestSetEstimatedPlanCancelledShowsFriendlyMessage(t *testing.T) {
 	}
 	if a.statusText != "Query cancelled" {
 		t.Errorf("status = %q, want %q", a.statusText, "Query cancelled")
+	}
+}
+
+func TestSetEstimatedPlanEmptyResultIsInformational(t *testing.T) {
+	for _, docs := range [][]string{
+		nil,
+		{`<ShowPlanXML Version="1.599"><BatchSequence><Batch><Statements /></Batch></BatchSequence></ShowPlanXML>`},
+	} {
+		t.Run(fmt.Sprintf("documents=%d", len(docs)), func(t *testing.T) {
+			a := newTestApp()
+			qp := NewQueryPanel(a, "Query")
+			t.Cleanup(qp.Close)
+			qp.setEstimatedPlan(testPlanResult(), false)
+			res := &query.Result{PlanXML: docs}
+			qp.setEstimatedPlan(res, false)
+			if res.HasErrors() || qp.planView != nil || !qp.onMessagesTab() ||
+				len(qp.resultTabs()) != 1 || qp.messages.Text() != "No execution plan was returned." ||
+				a.statusText != "No estimated execution plan was returned" {
+				t.Fatalf("empty estimated plan was not explained normally: errors=%v tabs=%v messages=%q status=%q",
+					res.HasErrors(), qp.resultTabs(), qp.messages.Text(), a.statusText)
+			}
+		})
 	}
 }
 

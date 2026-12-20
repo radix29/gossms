@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
@@ -42,7 +43,7 @@ func (p *QueryPanel) runEstimatedPlan(queryText string, firstLine int) {
 // plan that did come back is installed and shown even if cancelled is true: the
 // fetch can race a cancel signal and still succeed.
 //
-// On any failure (a SQL error, an empty or unparseable plan, or a genuine
+// On any failure (a SQL error, an unparseable plan, or a genuine
 // cancellation), res itself becomes p.result instead, with a Messages entry
 // explaining why, which resultTabs reduces to a single "Messages" tab, the same
 // fallback setResult gives a normal Execute failure. It also clears p.planView, so
@@ -53,16 +54,15 @@ func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
 	p.showResultsPane()
 
 	fetchFailed := res.HasErrors()
-	if !fetchFailed && len(res.PlanXML) == 0 {
-		res.Messages = append(res.Messages, query.Message{Text: "No execution plan was returned.", IsError: true})
-		fetchFailed = true
-	}
+	noPlan := !fetchFailed && len(res.PlanXML) == 0
 
 	// showMessages installs res as the Messages-only fallback described above,
 	// shared by the fetchFailed case and a parse failure below.
 	showMessages := func() {
 		if cancelled {
 			res.Messages = []query.Message{{Text: "Query was cancelled by user.", IsError: true}}
+		} else if noPlan {
+			res.Messages = append(res.Messages, query.Message{Text: "No execution plan was returned."})
 		}
 		p.planView = nil
 		p.result = res
@@ -71,11 +71,14 @@ func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
 
 	var parseErr error
 	switch {
-	case fetchFailed:
+	case fetchFailed || noPlan:
 		showMessages()
 	default:
 		plan, err := showplan.ParseAll(res.PlanXML)
-		if err != nil {
+		if errors.Is(err, showplan.ErrNoStatements) {
+			noPlan = true
+			showMessages()
+		} else if err != nil {
 			parseErr = err
 			res.Messages = append(res.Messages, query.ErrorMessages(err)...)
 			showMessages()
@@ -94,6 +97,8 @@ func (p *QueryPanel) setEstimatedPlan(res *query.Result, cancelled bool) {
 		p.app.setStatus("Query cancelled")
 	case fetchFailed:
 		p.app.setStatus("Could not display estimated execution plan — see Messages")
+	case noPlan:
+		p.app.setStatus("No estimated execution plan was returned")
 	case parseErr != nil:
 		p.app.setStatus("Could not parse execution plan — see Messages")
 	default:

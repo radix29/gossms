@@ -43,6 +43,10 @@ which owns them; the entries here say how goSSMS applies them.
   spinner/elapsed output and severity styles. The host owns messages, accepted
   timestamps, pause/deferred state, cancellation and animation subscriptions.
   Draw, measurement and animation queries never start work or infer success.
+  Supply `StateOptions.State` for an available snapshot; use `Frame` for a pure
+  read of current UI-memory state. A supplied `Frame` overrides `State`.
+  Activity Monitor supplies a StateFrame snapshot through TabGroup.HeaderNote.
+  Native controls own the reserved row and clipping; collector state stays here.
 
 - **Properties selection bindings belong to tuikit.** Use `StaticBlock.BindGrid`
   for selected-record readouts and `BindGridSelection` for composite readouts;

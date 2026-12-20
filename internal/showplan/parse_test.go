@@ -183,6 +183,34 @@ func TestParseEstimatedPlan(t *testing.T) {
 	}
 }
 
+func TestParseAllSkipsEmptyShowPlanDocuments(t *testing.T) {
+	const empty = `<ShowPlanXML Version="1.599"><BatchSequence><Batch><Statements /></Batch></BatchSequence></ShowPlanXML>`
+	const statement = `<ShowPlanXML Version="1.599"><BatchSequence><Batch><Statements><StmtSimple StatementText="SELECT 1" /></Statements></Batch></BatchSequence></ShowPlanXML>`
+	for _, tc := range []struct {
+		name string
+		docs []string
+		fail bool
+	}{
+		{"empty_then_statement", []string{empty, statement}, false},
+		{"statement_then_empty", []string{statement, empty}, false},
+		{"only_empty", []string{empty}, true},
+		{"malformed_then_statement", []string{`<ShowPlanXML>`, statement}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := ParseAll(tc.docs)
+			if tc.fail {
+				if err == nil {
+					t.Fatal("invalid or entirely empty input was accepted")
+				}
+				return
+			}
+			if err != nil || len(plan.Statements) != 1 || plan.Statements[0].Text != "SELECT 1" {
+				t.Fatalf("comment-only batch hid the executable statement: plan=%+v err=%v", plan, err)
+			}
+		})
+	}
+}
+
 // Boolean attributes accept "1"/"0": SQL Server 17.0.4055.5 emits
 // NoJoinPredicate="1" and Parallel="0", and rejecting "1" loses a CROSS JOIN's
 // warning silently.

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -15,6 +16,93 @@ import (
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/layout"
 )
+
+func TestQueryDialPanicRepairsOnlyCurrentAttempt(t *testing.T) {
+	for _, outcome := range []string{"current", "superseded", "closed"} {
+		t.Run(outcome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newTestApp()
+				qp := NewQueryPanel(a, "Script")
+				a.panels.AddPanel(qp)
+				defer qp.Close()
+				qp.database, qp.profile = "previous-db", "previous-profile"
+				previous := &db.ServerConn{Opts: config.Connection{Server: "previous-server"}}
+				qp.conn = previous
+				doneCalls, connectedCalls := 0, 0
+				var attemptCtx context.Context
+				a.dialQueryPanelUsing(t.Context(), qp,
+					config.Connection{Server: "panicking-dial", Database: "attempt-db"}, "", nil,
+					func(err error) bool {
+						doneCalls++
+						if err == nil {
+							t.Error("panic completed without an error")
+						}
+						return true
+					}, func() { connectedCalls++ },
+					func(ctx context.Context, _ config.Connection, _ db.Role) (*db.ServerConn, error) {
+						attemptCtx = ctx
+						panic("query-dial-panic")
+					})
+				synctest.Wait()
+				var newerCtx context.Context
+				var newerSeq int
+				switch outcome {
+				case "superseded":
+					newerCtx, newerSeq = qp.connectRun.Begin(t.Context())
+					qp.connectingTo, qp.connectingDB = "newer-dial", "newer-db"
+				case "closed":
+					qp.Close()
+				}
+				a.drainPending()
+				if !strings.Contains(a.statusText, "query-dial-panic") {
+					t.Fatal("panic was not reported globally")
+				}
+				if connectedCalls != 0 || qp.conn != previous || qp.session != nil ||
+					qp.database != "previous-db" || qp.profile != "previous-profile" {
+					t.Fatal("panic changed the previous connection identity or attached resources")
+				}
+				if outcome == "superseded" {
+					if doneCalls != 0 || newerCtx.Err() != nil ||
+						qp.connectingTo != "newer-dial" || qp.connectingDB != "newer-db" {
+						t.Fatal("obsolete panic repaired the newer attempt")
+					}
+					if !qp.connectRun.Done(newerSeq) {
+						t.Fatal("obsolete panic consumed the newer token")
+					}
+					return
+				}
+				wantDone := 0
+				if outcome == "current" {
+					wantDone = 1
+				}
+				if doneCalls != wantDone || attemptCtx.Err() == nil ||
+					qp.connectingTo != "" || qp.connectingDB != "" {
+					t.Fatalf("panic left its connection attempt latched: done=%d, ctx=%v, target=%q, db=%q",
+						doneCalls, attemptCtx.Err(), qp.connectingTo, qp.connectingDB)
+				}
+				if outcome == "current" {
+					retried := false
+					a.dialQueryPanelUsing(t.Context(), qp, config.Connection{Server: "retry"}, "", nil,
+						func(err error) bool {
+							retried = err != nil
+							return true
+						}, nil,
+						func(context.Context, config.Connection, db.Role) (*db.ServerConn, error) {
+							return nil, errors.New("retry failed normally")
+						})
+					synctest.Wait()
+					a.drainPending()
+					if !retried || qp.connectingTo != "" {
+						t.Fatal("next connection attempt did not complete normally")
+					}
+					if !previous.IsOpen() || qp.conn != previous || qp.database != "previous-db" {
+						t.Fatal("failed retry discarded the previous connection")
+					}
+				}
+			})
+		})
+	}
+}
 
 func TestReviewClosedQueryDropsPendingConnectDelivery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

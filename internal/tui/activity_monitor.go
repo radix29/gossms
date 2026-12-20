@@ -15,6 +15,7 @@ import (
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // amTab identifies an Activity Monitor tab. Which tabs a connection offers is
@@ -110,9 +111,10 @@ type ActivityMonitor struct {
 	rect   core.Rect
 	active bool
 
-	tab   amTab
-	tabs  []amTab
-	group *controls.TabGroup
+	tab           amTab
+	tabs          []amTab
+	group         *controls.TabGroup
+	collectorNote widgets.StateRegion
 
 	canvases [amTabCount]charts.ChartCanvas[amCanvasKey]
 
@@ -306,6 +308,7 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 			status:     noSamplesStatus,
 		}},
 	})
+	am.collectorNote.Style = widgets.PanelStateStyle
 	am.act.restart = am.startActivityCollector
 	am.td.restart = am.startTempDBCollector
 	am.inst.restart = am.startInstancePoller

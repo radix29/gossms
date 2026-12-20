@@ -12,6 +12,9 @@ import (
 	"github.com/radix29/gosmo/tsql"
 )
 
+// ErrNoStatements identifies a valid ShowPlanXML document with no statements.
+var ErrNoStatements = errors.New("showplan: document contains no statements")
+
 // Parse decodes a ShowPlanXML document, UTF-8 or UTF-16 with BOM.
 func Parse(data []byte) (*Plan, error) {
 	text, _, _ := textenc.Decode(data)
@@ -59,15 +62,15 @@ func Parse(data []byte) (*Plan, error) {
 		return nil, errors.New("showplan: not a ShowPlanXML document")
 	}
 	if len(plan.Statements) == 0 {
-		return nil, errors.New("showplan: document contains no statements")
+		return nil, ErrNoStatements
 	}
 	return plan, nil
 }
 
 // ParseAll combines several ShowPlanXML documents into one Plan, statements in
 // order. SET STATISTICS XML ON produces one document per statement
-// (SHOWPLAN_XML one per batch). Version/Build come from the first document; XML
-// is the documents joined for display, never reparsed.
+// (SHOWPLAN_XML one per batch). Empty documents are skipped. Version/Build come
+// from the first nonempty document; XML is joined for display, never reparsed.
 func ParseAll(docs []string) (*Plan, error) {
 	if len(docs) == 0 {
 		return nil, errors.New("showplan: no documents to parse")
@@ -76,15 +79,21 @@ func ParseAll(docs []string) (*Plan, error) {
 	texts := make([]string, 0, len(docs))
 	for i, doc := range docs {
 		p, err := Parse([]byte(doc))
+		if errors.Is(err, ErrNoStatements) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("showplan: parse statement %d: %w", i+1, err)
 		}
-		if i == 0 {
+		if len(combined.Statements) == 0 {
 			combined.Version = p.Version
 			combined.Build = p.Build
 		}
 		combined.Statements = append(combined.Statements, p.Statements...)
 		texts = append(texts, p.XML)
+	}
+	if len(combined.Statements) == 0 {
+		return nil, ErrNoStatements
 	}
 	combined.XML = strings.Join(texts, "\n")
 	return combined, nil
