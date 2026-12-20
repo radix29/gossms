@@ -661,28 +661,8 @@ work; close an item by deleting it when fixed.
 The second event audit identified the follow-ups below.
 These are source findings and ownership candidates, not newly reproduced live bugs.
 
-- Multi-grid panel resize/blur paths do not retire their outer capture.
-  Establish a held-input regression before changing native Splitter behavior.
-  Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
-- App owns the combined MenuBar/Toolbar row. Its captured menu-row path does
-  not forward held motion that the native Toolbar uses for hover updates.
-  Verify hover after keyboard overlay changes and preserve global layer priority.
 - DetailBrowser focuses native parent chrome through a synthetic Up key while
   preserving its cursor. Extend the existing DataGrid focus mechanism instead.
   SQL parent identity and navigation remain App responsibilities.
 
 No event refactor or new automatic test cycle ran in this audit.
-
-## Live query poller: intermittent report-count assertion
-
-The P23 cycle 4 final full TUI race lane failed
-`TestPollLiveStatsMergesThreadsOfTheShownStatementOnly`: two reports, expected one.
-The poller, fixture and showplan sources match HEAD; this test calls the pure
-poller directly and does not construct the changed Backup/Restore UI.
-The fixture closes `done` during its last profile read and uses one-millisecond
-ticks. After that report, a delayed loop can select a ready timer instead of
-the already-closed channel and report the repeated fake answer.
-The original failure remains in `p23-c04-a02-app-final.log`.
-The isolated unchanged test passed 200 race-enabled repetitions; that is not a fix.
-The affected Files/form race regressions passed separately. The complete race
-lane remains failed for this cycle; do not replace its result with those scoped passes.

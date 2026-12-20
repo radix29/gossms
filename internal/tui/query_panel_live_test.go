@@ -100,6 +100,30 @@ func runPoller(t *testing.T, src *fakeLiveSource) []liveUpdate {
 	return got
 }
 
+func TestPollLiveStatsDoesNotReadAfterCompletion(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "query-completed", true: "poller-cancelled"}[cancelled], func(t *testing.T) {
+			for range 32 {
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+				if cancelled {
+					cancel()
+				} else {
+					close(done)
+				}
+				src := &fakeLiveSource{profiles: []fakeProfileAnswer{{}}}
+				reports := 0
+				// A zero-delay tick and completion are both ready.
+				pollLiveStats(ctx, src, 1, done, liveTiming{}, nil, func(liveUpdate) { reports++ })
+				cancel()
+				if src.calls != 0 || reports != 0 {
+					t.Fatalf("completed poller made %d profile reads and %d reports", src.calls, reports)
+				}
+			}
+		})
+	}
+}
+
 // The in-flight plan is tens of kilobytes and a plan serialisation on the
 // server: the poller reads it for the first statement, keeps it while the
 // counters name the same statement, and reads it again only when the batch
