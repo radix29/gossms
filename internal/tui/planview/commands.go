@@ -22,6 +22,17 @@ func (v *PlanView) notify(text string) {
 	}
 }
 
+// setPropertiesShown shows or hides the Plan/Tree Operator Properties pane:
+// the Properties tool toggles it and the pane header's [x] hides it.
+func (v *PlanView) setPropertiesShown(shown bool) {
+	v.releaseHeldMouse()
+	v.propertiesShown = shown
+	if !shown && v.operators.side == sideDetails {
+		v.operators.side = sideSurface
+	}
+	v.operators.layout()
+}
+
 func (v *PlanView) commandTools() *controls.ToolRow {
 	row := &v.commandRow
 	row.Cells = nil
@@ -32,12 +43,7 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 		}
 		row.Cells = append(row.Cells,
 			controls.ToolCell{Label: propertiesCommand, Shorts: []string{"Props"}, Selected: v.propertiesShown, Action: func() {
-				v.releaseHeldMouse()
-				v.propertiesShown = !v.propertiesShown
-				if !v.propertiesShown && v.operators.side == sideDetails {
-					v.operators.side = sideSurface
-				}
-				v.operators.layout()
+				v.setPropertiesShown(!v.propertiesShown)
 			}},
 			controls.ToolCell{Label: findLabel, Shorts: []string{findShort},
 				Disabled: v.plan == nil, Action: func() {

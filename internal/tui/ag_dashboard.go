@@ -544,7 +544,9 @@ func agGridHasDataSpace(r core.Rect) bool {
 	return r.W > 0 && r.H > agGridChrome
 }
 
-func (d *AGDashboard) focusTabEntry(reverse bool) {
+// FocusEntry implements core.FocusEntrant: Tab from Object Explorer enters the
+// first grid with data space, Shift+Tab the last.
+func (d *AGDashboard) FocusEntry(reverse bool) {
 	d.initRegions()
 	d.regions.FocusEntry(reverse)
 }

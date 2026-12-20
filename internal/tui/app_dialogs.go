@@ -35,6 +35,7 @@ func dialogOf[T Dialog](a *App, mk func(*App) T) T {
 func (a *App) setScreen(s tcell.Screen) {
 	a.screen = s
 	a.wake.SetScreen(s)
+	a.events.Screen = s
 	a.modals.SetScreen(s)
 }
 

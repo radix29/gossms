@@ -264,6 +264,10 @@ func (p *ReplicationMonitorPanel) initRegions() {
 // refreshButton is the header's refresh button as last placed.
 func (p *ReplicationMonitorPanel) refreshButton() core.Rect { return p.header.ActionRect() }
 
+// FocusEntry implements core.FocusEntrant: Tab from Object Explorer enters the
+// publications grid, Shift+Tab the last visible grid.
+func (p *ReplicationMonitorPanel) FocusEntry(reverse bool) { p.regions.FocusEntry(reverse) }
+
 func (p *ReplicationMonitorPanel) CancelMouseDrag() {
 	p.regions.CancelMouseDrag()
 }

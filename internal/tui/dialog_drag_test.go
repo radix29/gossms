@@ -368,7 +368,7 @@ func TestOptionsDialogReleaseOutsideClearsTheFieldLatch(t *testing.T) {
 	}
 }
 
-// Search Log delegates field capture to Form; Filter uses FieldGesture.
+// Search Log and Filter Settings delegate field capture to Form.
 func TestLogSearchDialogDragOutOfAFieldKeepsExtending(t *testing.T) {
 	a := newTestApp()
 	a.setScreen(tuikittest.NewScreen(100, 40)) // before the dialog: withScreen hands it on
@@ -404,14 +404,11 @@ func TestFilterDialogDragOutOfAValueFieldKeepsExtending(t *testing.T) {
 	if got := dragOutOf(t, d, f, ix+6, y+2); got != "abcde" {
 		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "abcde")
 	}
-	if d.ring.FocusIdx != 1 {
-		t.Errorf("focusIdx = %d, want 1 (row 0's value field) — a widget below stole the gesture", d.ring.FocusIdx)
+	if filterFocusStop(d) != 1 {
+		t.Errorf("focus stop = %d, want 1 (row 0's value field) — a widget below stole the gesture", filterFocusStop(d))
 	}
 
 	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-	if d.ring.Drag.Field() != nil {
-		t.Fatal("a release outside the dialog left the gesture latched")
-	}
 	if f.HandleMouse(tcell.NewEventMouse(ix+6, y+2, tcell.Button1, tcell.ModNone)) {
 		t.Error("the field is still latched — its next off-rect press was accepted")
 	}

@@ -15,11 +15,29 @@ import (
 
 const additionalAttributes = "XML attributes"
 
-// drawPaneHeader paints a Properties or Summary caption row.
-func drawPaneHeader(s tcell.Screen, rect core.Rect, title string) {
-	header := controls.HeaderBar{Left: title, LeftStyle: theme.StyleMenuBar()}
+// closeButtonLabel is the Operator Properties header's close action, the
+// pane-local counterpart of Object Explorer's [x].
+const closeButtonLabel = "[x]"
+
+// paneHeader is a Properties or Summary caption row; action, when non-empty,
+// is the right-aligned button label.
+func paneHeader(rect core.Rect, title, action string) controls.HeaderBar {
+	header := controls.HeaderBar{Left: title, LeftStyle: theme.StyleMenuBar(), ActionLabel: action}
 	header.SetBounds(rect.X, rect.Y, rect.W, rect.H)
+	return header
+}
+
+// drawPaneHeader paints a Properties or Summary caption row.
+func drawPaneHeader(s tcell.Screen, rect core.Rect, title, action string) {
+	header := paneHeader(rect, title, action)
 	header.Draw(s)
+}
+
+// detailsCloseRect is the Operator Properties header's [x]; zero when the
+// pane is hidden or too narrow for it.
+func (p *operatorPage) detailsCloseRect() core.Rect {
+	header := paneHeader(p.detailsHeaderRect, "", closeButtonLabel)
+	return header.ActionRect()
 }
 
 func (v *PlanView) releaseDetailsMouse() {
@@ -74,7 +92,7 @@ func (v *PlanView) refreshDetails() {
 
 func (v *PlanView) drawDetails(s tcell.Screen) {
 	v.operators.details.Draw(s)
-	drawPaneHeader(s, v.operators.detailsHeaderRect, "Operator Properties")
+	drawPaneHeader(s, v.operators.detailsHeaderRect, "Operator Properties", closeButtonLabel)
 	v.operators.split.Draw(s)
 }
 
@@ -93,17 +111,17 @@ func metricText(value int64, presence showplan.MetricPresence, unit string) stri
 // operator/Object elements must not disappear behind a friendly field.
 var relOpAliases = map[string]string{
 	"NodeId": "Node ID", "PhysicalOp": "Physical Operator", "LogicalOp": "Logical Operator",
-	"EstimateRows": "Estimated Rows", "EstimateIO": "Estimated I/O", "EstimateCPU": "Estimated CPU",
-	"EstimatedTotalSubtreeCost": "Est. Subtree Cost", "AvgRowSize": "Estimated Row Size",
-	"EstimateRebinds": "Estimated Rebinds", "EstimateRewinds": "Estimated Rewinds",
-	"EstimatedRowsRead": "Estimated Rows Read", "Parallel": "Parallel",
+	"EstimateRows": "Est. Rows", "EstimateIO": "Est. I/O", "EstimateCPU": "Est. CPU",
+	"EstimatedTotalSubtreeCost": "Est. Subtree Cost", "AvgRowSize": "Est. Row Size",
+	"EstimateRebinds": "Est. Rebinds", "EstimateRewinds": "Est. Rewinds",
+	"EstimatedRowsRead": "Est. Rows Read", "Parallel": "Parallel",
 }
 
 // shortAttr abbreviates the long camel-case XML attribute names shown under
-// the XML attributes heading (EstimatedRowsWithoutRowGoal -> Est.RowsWithoutRowGoal)
+// the XML attributes heading (EstimateRowsWithoutRowGoal -> Est.RowsW/oRowGoal)
 // so they don't widen the label column.
 var shortAttr = strings.NewReplacer(
-	"Estimated", "Est.", "Execution", "Exec.", "Optimization", "Opt.",
+	"Estimated", "Est.", "Estimate", "Est.", "Without", "W/o", "Execution", "Exec.", "Optimization", "Opt.",
 	"Cardinality", "Card.", "Parameter", "Param.", "Statistics", "Stats",
 	"Memory", "Mem.", "Maximum", "Max", "Minimum", "Min",
 )
@@ -134,9 +152,9 @@ func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCoun
 	if n.SeekPredicate != "" {
 		add("Seek Predicate", n.SeekPredicate)
 	}
-	add("Estimated Rows", strconv.FormatFloat(n.EstRows, 'g', -1, 64))
-	add("Estimated I/O", strconv.FormatFloat(n.EstIO, 'g', -1, 64))
-	add("Estimated CPU", strconv.FormatFloat(n.EstCPU, 'g', -1, 64))
+	add("Est. Rows", strconv.FormatFloat(n.EstRows, 'g', -1, 64))
+	add("Est. I/O", strconv.FormatFloat(n.EstIO, 'g', -1, 64))
+	add("Est. CPU", strconv.FormatFloat(n.EstCPU, 'g', -1, 64))
 	rt := n.Runtime
 	if liveOn {
 		rt = nil
@@ -164,7 +182,7 @@ func detailKVs(n *showplan.Node, st *showplan.Statement, live *showplan.LiveCoun
 	}
 	add("Warnings", warn)
 	if st != nil && st.Root == n {
-		add("Stmt Estimated Cost", strconv.FormatFloat(st.SubTreeCost, 'g', -1, 64))
+		add("Stmt Est. Cost", strconv.FormatFloat(st.SubTreeCost, 'g', -1, 64))
 		add("Stmt DOP", strconv.Itoa(st.DOP))
 		add("Stmt Query Hash", orDash(st.QueryHash))
 		if st.TimeStats != nil && !liveOn {
