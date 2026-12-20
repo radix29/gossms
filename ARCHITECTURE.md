@@ -282,7 +282,7 @@ gossms/
 │   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; kind.go's ExportKind, a SQL Server type's gokit export.Kind (Export Results, the command line's json/jsonl/csv/tsv); standard library + gokit only
 │   │
 │   └── tui/                  # goSSMS application layer (built on tuikit)
-│       ├── dashboard/            # Activity Monitor metric views; History/TempDB declare native ChartSections, Sample/Instance retain specialized arrangements; no App, no connection
+│       ├── dashboard/            # Activity Monitor metric views; History/Sample/TempDB declare native ChartSections, Instance retains its specialized arrangement; no App, no connection
 │       ├── fabricdw/             # Fabric monitor UI: view/state, blocking-chain result rows, pool and refresh controls, source-bucket pin resolution, peak-preserving fitting and visibility-bound load animation; imports internal/fabricdw and dashboard, never App or internal/db
 │       ├── gate/                 # the permission gate: gate.RightsAllow — the right(s) each action needs (server-, database-, schema- or object-scoped), the object/column/schema DENY asked first, and the fail-open rule that withholds a menu/toolbar/context item only on a measured "no". The banner's check and the menus' gate are this one function
 │       ├── planview/             # parsed-plan UI: native TabGroup hosts shared Plan/Tree operators, XML editor and Summary grid
@@ -809,6 +809,10 @@ History declares its four sections through native `ChartSections`; tuikit owns
 stacking, clipping, panel fallback and hit aggregation. The Waits section binds
 `NarrowPanel: 1` so its wait chart, not CPU, survives the single-panel layout.
 Metric groups, fixed scales, sample time and SQL/collector policy remain here.
+Sample also declares its four groups: native `ChartSidePanel` bounds Load Factor
+beside Waits using the vertical chart's preferred width, and native
+`StackedBar.Panel` sizes the memory snapshot from its clipped allocation.
+Section placement, plot insets and hit aggregation are not host callbacks.
 QueryPanel's outer gesture distinguishes editor, splitter and results group;
 the persistent `TabGroup` owns all capture and routing within the lower region.
 It hosts one shared Grid/Text control plus the actual Messages editor and

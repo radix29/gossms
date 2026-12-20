@@ -29,8 +29,10 @@ which owns them; the entries here say how goSSMS applies them.
   clearing and live palette styles native. Neither readout adds focus, copy
   selection or an independent scrollbar to its parent chart canvas.
 
-- **History sections are native chart compositions.** Declare all four groups
-  through `ChartSections`, with Waits choosing its wait panel at narrow widths.
+- **History/Sample sections are native chart compositions.** Declare their groups
+  through `ChartSections`, with History Waits choosing its wait panel at narrow widths.
+  Sample uses `ChartSidePanel` for the optional Load Factor allocation and
+  `StackedBar.Panel` for its proportionally sized snapshot; padding stays native.
   Keep metric ordering, percentage/latency scales and sample timestamps here;
   never rebuild section offsets, panel rectangles or plot hits in the host.
 
