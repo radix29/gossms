@@ -17,6 +17,64 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
+func TestQueryStoreReportHeaderMatchesTabFocusAndKeepsMenusBelow(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro)
+
+	a := newTestApp()
+	p := NewQueryStorePanel(a, nil, "HealthClinic", "Queries With High Variation")
+	a.panels.SetActiveIndex(a.panels.AddPanel(p))
+	a.panels.SetBounds(2, 1, 100, 30)
+	screen := core.NewBuffer(104, 33)
+
+	for _, report := range []string{"Queries With High Variation", "Top Resource Consuming Queries"} {
+		p.ShowReport(report)
+		for _, focused := range []bool{true, false} {
+			a.panels.Focus(focused)
+			a.panels.Draw(screen)
+			if got := strings.Trim(screen.Row(2), " │"); got != "Query Store — "+report {
+				t.Fatalf("report header = %q, want Query Store — %s", got, report)
+			}
+			want := theme.StyleTitleInactive()
+			if focused {
+				want = theme.StyleTitleActive()
+			}
+			_, tabStyle, _ := screen.Get(4, 1)
+			_, headerStyle, _ := screen.Get(4, 2)
+			if tabStyle != want || headerStyle != want {
+				t.Fatalf("focused=%v: tab style %v and header style %v, want %v", focused, tabStyle, headerStyle, want)
+			}
+			if !strings.Contains(screen.Row(3), "Report: "+report) ||
+				!strings.Contains(screen.Row(4), "Force Plan") ||
+				p.sel.Cells[qsToolReport].Rect.Y != 3 || p.acts.Cells[qsActForce].Rect.Y != 4 {
+				t.Fatalf("menu rows below %q missing or out of sync with hits", report)
+			}
+			for _, y := range []int{3, 4} {
+				_, style, _ := screen.Get(4, y)
+				if style.GetBackground() != theme.StyleMenuBar().GetBackground() {
+					t.Fatalf("menu row %d lost its toolbar background", y)
+				}
+			}
+		}
+	}
+
+	a.panels.Focus(true)
+	a.panels.Draw(screen)
+	cell := p.sel.Cells[qsToolReport].Rect
+	a.panels.HandleMouse(tcell.NewEventMouse(cell.X, 2, tcell.Button1, 0))
+	a.panels.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.Button1, 0))
+	a.panels.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.ButtonNone, 0))
+	if a.contextMenu.OverlayActive() {
+		t.Fatal("a drag from the report header opened the Report menu")
+	}
+	a.panels.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.Button1, 0))
+	a.panels.HandleMouse(tcell.NewEventMouse(cell.X, cell.Y, tcell.ButtonNone, 0))
+	if !a.contextMenu.OverlayActive() {
+		t.Fatal("a fresh click below the header did not open the Report menu")
+	}
+}
+
 func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })

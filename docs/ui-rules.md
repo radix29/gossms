@@ -67,6 +67,8 @@ which owns them; the entries here say how goSSMS applies them.
   leaving a source or owner, not on Draw or when a click first focuses a panel.
   Query Store drill entry and exit both retire bindings: a nil/drill/nil round
   trip otherwise revives old category-list actions despite context checks.
+  Query Store's native HeaderBar names the current report above the two
+  ToolRows and uses the same focus style as the workspace tab.
   Recreate popup button bindings before painting after invalidation; retained
   retired tickets leave controls disabled after an owner round trip.
   Keep timers, SQL, eligibility, same-value policy and reloads in the host.
