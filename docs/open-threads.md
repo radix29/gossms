@@ -25,7 +25,14 @@ ordinary/race control passed; it did not identify or fix this timeout's cause.
 Keep the original named failure unclassified rather than calling it pre-existing
 or resolved by that passing control.
 
-## Object Explorer: independent tree and Details listing reads
+## Object Explorer: independent Users tree and Details listing reads
+
+Tables (including special table folders), Views, Procedures and Functions now
+share a listing producer and reusable raw result between tree and Details.
+Cold/concurrent and cached-Details-first regressions assert one catalog listing
+read. The earlier Tables slow-tree/double-read finding is superseded by this
+refactor; it is not an outstanding issue for those families. Users is not a
+shared-listing provider and still follows the independent paths below.
 
 Investigate the reported Fabric Users folder showing completed Details while
 its tree children still show Loading. `usersFolderDetail` and
@@ -35,15 +42,6 @@ or start on selection before expansion. A temporary offline probe on both
 native and Fabric fixtures reproduced cached Details remaining visible while
 the second Users read was gated, then children appearing on release: two
 database lookups and two user-list reads in total, without per-user queries.
-
-`TestTablesDetailsDisplaysBeforeSlowTreeListing` covers the first Tables
-expander mouse click with an empty Details cache, using the real app loaders
-and rendered panes on native and Fabric fixtures. With only the tree SQL read
-delayed by three simulated seconds, Details displays `dbo.Orders` at time zero
-while the tree displays Loading; the tree table appears at three seconds.
-Zero-delay controls complete both panes immediately. Each case makes two
-independent table-list reads. This models the symptom without cached Details,
-but the injected delay does not establish why the live tree query is slow.
 
 Further investigation reproduced an active child-read context surviving
 collapse, and re-expansion cancelling that context and starting a second
@@ -327,19 +325,17 @@ explicitly requested native heading move is presentation-only.
 
 ## Activity Monitor: Azure SQL Database empty feeds
 
-The Instance tab and poller use `serverIsAzure`, and gosmo's
-`ServerResourceStats` likewise accepts any `IsAzure()` edition before querying
-`sys.server_resource_stats`. That view is Managed-Instance-only;
-`ServerInfo.IsManagedInstance()` already exists. Decide separately whether to
-restrict the tab to MI or provide a database-scoped source, with edition tests.
-This capability mismatch is not fixed by adding a common Refresh button.
-
 Empty charts and missing timestamps were also reported on History and other
 Azure SQL Database tabs; the actual collector errors have not been captured.
-The Instance mismatch alone does not explain those tabs. Inactivity is not an
+Those feeds are independent of the MI-only Instance tab. Inactivity is not an
 explanation for a missing successful-read time: an empty successful Instance
 read still sets its timestamp. Investigate separately from the Refresh refactor.
 Capture the collector error from the monitor's fixed header note.
+
+Separately, gosmo's `ServerResourceStats` still accepts every `IsAzure()`
+edition before querying the MI-only `sys.server_resource_stats`. The App's
+MI-only tab/poller guard avoids that call on Azure SQL Database, but the SDK's
+own capability gate remains to be corrected.
 
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
@@ -664,14 +660,3 @@ work; close an item by deleting it when fixed.
   a case-sensitive server collation (2026-12-03 second review, C1). To run:
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
-
-## Event ownership: pending source findings
-
-The second event audit identified the follow-ups below.
-These are source findings and ownership candidates, not newly reproduced live bugs.
-
-- DetailBrowser focuses native parent chrome through a synthetic Up key while
-  preserving its cursor. Extend the existing DataGrid focus mechanism instead.
-  SQL parent identity and navigation remain App responsibilities.
-
-No event refactor or new automatic test cycle ran in this audit.
