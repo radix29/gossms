@@ -43,9 +43,7 @@ func TestTriggersFolderLabelsTheDisabledOne(t *testing.T) {
 	}
 }
 
-// The toggle names the trigger and the object it is on; the node's TriggerRef
-// handle looks the parent up first, so the fake answers that lookup. Only a
-// disable asks.
+// The toggle names the trigger and its original parent without a second lookup.
 func TestTriggerToggleIssuesItsStatement(t *testing.T) {
 	for _, c := range []struct {
 		wasEnabled bool
@@ -68,9 +66,12 @@ func TestTriggerToggleIssuesItsStatement(t *testing.T) {
 			if c.wasEnabled {
 				answerConfirm(t, a, false)
 			}
-			waitAndDrain(t, a)
+			drainUntil(t, a, func() bool { return a.statusText == c.wantStatus }, "trigger toggle completion")
 
 			stmts := inst.StatementsIn("appdb")
+			if len(inst.Reads("JOIN   sys.objects p")) != 0 {
+				t.Error("toggle looked up a replacement trigger's parent")
+			}
 			if !slices.ContainsFunc(stmts, func(s string) bool { return strings.Contains(s, c.wantStmt) }) {
 				t.Errorf("statements = %q, want one containing %q", stmts, c.wantStmt)
 			}
@@ -81,6 +82,32 @@ func TestTriggerToggleIssuesItsStatement(t *testing.T) {
 				t.Error("the node's cached state did not flip")
 			}
 		})
+	}
+}
+
+func TestTriggerToggleKeepsExpectedParentAndRejectsReplacement(t *testing.T) {
+	a := newTestApp()
+	sc, inst := newGConn(t,
+		fakeResponse{match: "JOIN   sys.objects p", cols: 1, rows: [][]driver.Value{{"Replacement"}}},
+		fakeResponse{match: "DISABLE TRIGGER [Sales].[trg_guard] ON [Sales].[Orders]", err: errRefused})
+	node := opTestNode(sc, NodeTrigger, "Sales", "trg_guard", "Orders")
+	node.data.IsEnabled = true
+	a.toggleTrigger(sc, node)
+	// A pending confirmation must keep the original expected parent.
+	node.data.TableName = "Replacement"
+	answerConfirm(t, a, false)
+	drainUntil(t, a, func() bool {
+		return strings.HasPrefix(a.statusText, "Failed to disable")
+	}, "server refusal of replacement trigger")
+	if !node.data.IsEnabled {
+		t.Fatal("failed toggle changed the cached enabled state")
+	}
+	if len(inst.Reads("JOIN   sys.objects p")) != 0 {
+		t.Fatal("toggle resolved a replacement parent")
+	}
+	if writes := inst.StatementsIn("appdb"); len(writes) != 1 ||
+		!strings.Contains(writes[0], "DISABLE TRIGGER [Sales].[trg_guard] ON [Sales].[Orders]") {
+		t.Fatalf("toggle did not preserve the expected parent: %q", writes)
 	}
 }
 
