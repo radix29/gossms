@@ -185,7 +185,7 @@ func TestRestoreFilesDragRetiresOnReturnToForm(t *testing.T) {
 			d := withScreen(NewRestoreDialog(newTestApp()), s)
 			d.show(nil, "AppDB")
 			d.enterFilesMode()
-			d.rbReloc.SetSelected(relocFolder)
+			d.relocationChoice.Select(gosmo.RelocateToFolders)
 			d.syncRelocState()
 			d.fDataDir.SetValue("abcdefgh")
 			d.Draw(s)

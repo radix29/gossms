@@ -77,6 +77,7 @@ type BackupDialog struct {
 	databaseChoice     *widgets.DropDownBinding[string]
 	compressionChoice  *widgets.DropDownBinding[int]
 	compressionDefault string
+	typeChoice         *widgets.RadioBoxBinding[gosmo.BackupAction]
 
 	status    string
 	statusErr bool
@@ -87,7 +88,7 @@ type BackupDialog struct {
 	// detect those changes.
 	lastAutoDest string
 	prevDB       string
-	prevType     int
+	prevType     gosmo.BackupAction
 
 	// dbListRun is the Database dropdown's fetch, superseded by each showing
 	// and abandoned by Hide along with defPaths.
@@ -159,7 +160,9 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	}
 	d.ddDatabase = widgets.NewDropDown("Database: ", nil, 40)
 	d.databaseChoice = widgets.BindDropDown(d.ddDatabase, items, nil)
-	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
+	d.rbType = widgets.NewRadioBox("Backup Type:", nil)
+	d.typeChoice = widgets.BindRadioBox(d.rbType,
+		[]gosmo.BackupAction{gosmo.BackupActionDatabase, gosmo.BackupActionDifferential, gosmo.BackupActionLog}, backupTypeLabel)
 	d.btnBrowse = widgets.NewButton("Browse", d.browseDest)
 	d.fDest = widgets.NewInputField("", backupDialogW, false)
 	d.compressionDefault = ""
@@ -173,7 +176,7 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	d.cbCopyOnly = widgets.NewCheckBox("Copy-only backup")
 
 	d.prevDB = d.ddDatabase.Value()
-	d.prevType = 0
+	d.prevType = d.selectedAction()
 	d.dbFacts, d.typeHint = nil, ""
 	d.backupDir = nil
 	d.lastAutoDest = d.autoDest()
@@ -222,16 +225,12 @@ func (d *BackupDialog) setStatusMsg(msg string, isErr bool) {
 	d.status, d.statusErr = msg, isErr
 }
 
-// selectedAction maps the Backup Type radio to a gosmo.BackupAction.
+// selectedAction reads the offered backup action, defaulting to Full when empty.
 func (d *BackupDialog) selectedAction() gosmo.BackupAction {
-	switch d.rbType.Selected() {
-	case 1:
-		return gosmo.BackupActionDifferential
-	case 2:
-		return gosmo.BackupActionLog
-	default:
-		return gosmo.BackupActionDatabase
+	if action, ok := d.typeChoice.Selected(); ok {
+		return action
 	}
+	return gosmo.BackupActionDatabase
 }
 
 // autoDest generates the default destination path for the current
@@ -247,10 +246,10 @@ func (d *BackupDialog) autoDest() string {
 		return ""
 	}
 	kind, ext := "FULL", ".bak"
-	switch d.rbType.Selected() {
-	case 1:
+	switch d.selectedAction() {
+	case gosmo.BackupActionDifferential:
 		kind = "DIFF"
-	case 2:
+	case gosmo.BackupActionLog:
 		kind, ext = "LOG", ".trn"
 	}
 	now := time.Now
@@ -302,7 +301,7 @@ func (d *BackupDialog) syncAutoDest() {
 		return
 	}
 	d.applyTypeRules()
-	sel, typ := d.ddDatabase.Value(), d.rbType.Selected()
+	sel, typ := d.ddDatabase.Value(), d.selectedAction()
 	if sel != d.prevDB || typ != d.prevType {
 		d.prevDB, d.prevType = sel, typ
 		if strings.TrimSpace(d.fDest.Value()) == "" || d.fDest.Value() == d.lastAutoDest {
@@ -401,8 +400,8 @@ func backupTypeBlocks(f backupDBFacts) (diff, log string) {
 // database dropdown.
 func (d *BackupDialog) applyTypeRules() {
 	diff, log := backupTypeBlocks(d.dbFacts[d.ddDatabase.Value()])
-	d.rbType.SetOptionEnabled(1, diff == "")
-	d.rbType.SetOptionEnabled(2, log == "")
+	d.typeChoice.SetOptionEnabled(gosmo.BackupActionDifferential, diff == "")
+	d.typeChoice.SetOptionEnabled(gosmo.BackupActionLog, log == "")
 	hint := diff
 	if log != "" && log != diff {
 		hint = strings.TrimSpace(hint + " " + log)
@@ -410,8 +409,8 @@ func (d *BackupDialog) applyTypeRules() {
 	resting := d.isRestingStatus()
 	d.typeHint = hint
 	switch {
-	case !d.rbType.OptionEnabled(d.rbType.Selected()):
-		d.rbType.SetSelected(0)
+	case !d.typeChoice.OptionEnabled(d.selectedAction()):
+		d.typeChoice.Select(gosmo.BackupActionDatabase)
 		d.setStatusMsg(hint, false)
 	case resting:
 		d.setStatusMsg(d.restingStatus(), false)
@@ -438,7 +437,7 @@ func (d *BackupDialog) applyDeviceRules() {
 	azure := serverIsAzure(d.sc)
 	d.btnBrowse.SetEnabled(!azure && !gosmo.IsBackupURL(d.fDest.Value()))
 	if azure {
-		d.rbType.SetSelected(0)
+		d.typeChoice.Select(gosmo.BackupActionDatabase)
 		d.rbType.SetEnabled(false)
 		d.cbCopyOnly.SetChecked(true)
 		d.cbCopyOnly.SetEnabled(false)

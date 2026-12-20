@@ -19,7 +19,9 @@ func backupForm(dbName string) *BackupDialog {
 	d := NewBackupDialog(nil)
 	d.ddDatabase = widgets.NewDropDown("Database: ", []string{dbName}, 40)
 	d.databaseChoice = widgets.BindDropDown(d.ddDatabase, []string{dbName}, nil)
-	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
+	d.rbType = widgets.NewRadioBox("Backup Type:", nil)
+	d.typeChoice = widgets.BindRadioBox(d.rbType,
+		[]gosmo.BackupAction{gosmo.BackupActionDatabase, gosmo.BackupActionDifferential, gosmo.BackupActionLog}, backupTypeLabel)
 	d.fDest = widgets.NewInputField("", 40, false)
 	d.btnBrowse = widgets.NewButton("Browse", nil)
 	d.ddCompress = widgets.NewDropDown("Compression: ", nil, 38)
@@ -31,10 +33,8 @@ func backupForm(dbName string) *BackupDialog {
 	return d
 }
 
-// The Backup Type radio's index is the only record of which gosmo action it
-// means, and nothing else states the mapping — so a reordered radio would
-// keep working in every round-trip while the user picks "Differential" and
-// gets a full backup. Naming the pairs is what catches it.
+// The visible option and the emitted action must agree, not just round-trip
+// through the same mapping. Naming the pairs catches swapped labels.
 func TestBackupTypeRadioMatchesItsAction(t *testing.T) {
 	want := []struct {
 		label  string
@@ -61,6 +61,41 @@ func TestBackupTypeRadioMatchesItsAction(t *testing.T) {
 		if got := backupTypeLabel(w.action); got != w.label {
 			t.Errorf("backupTypeLabel(%v) = %q, want %q", w.action, got, w.label)
 		}
+	}
+}
+
+func TestBackupRadioBindingUsesOfferedActionsForSQLAndEligibility(t *testing.T) {
+	d := backupForm("AppDB")
+	d.typeChoice.SetValues([]gosmo.BackupAction{
+		gosmo.BackupActionLog, gosmo.BackupActionDatabase, gosmo.BackupActionDifferential,
+	})
+	d.fDest.SetValue(`E:\backups\AppDB.trn`)
+	stmt, err := (&gosmo.Server{}).BuildBackupStatement(d.currentOptions())
+	if err != nil || !strings.Contains(stmt, "BACKUP LOG [AppDB]") {
+		t.Fatalf("first offered log action built %q, %v", stmt, err)
+	}
+	if dest := d.autoDest(); !strings.Contains(dest, "_LOG_") || !strings.HasSuffix(dest, ".trn") {
+		t.Fatalf("log action generated destination %q", dest)
+	}
+	d.dbFacts = map[string]backupDBFacts{
+		"AppDB": {db: &gosmo.Database{Name: "AppDB", RecoveryModel: gosmo.RecoveryModelSimple}},
+	}
+	d.applyTypeRules()
+	if d.selectedAction() != gosmo.BackupActionDatabase || d.rbType.Selected() != 1 ||
+		d.typeChoice.OptionEnabled(gosmo.BackupActionLog) || !d.typeChoice.OptionEnabled(gosmo.BackupActionDatabase) ||
+		d.status != typeHintSimple {
+		t.Fatal("SIMPLE recovery gated or pinned by radio position instead of backup action")
+	}
+	d.rbType.Focus(true)
+	if !d.rbType.HandleKey(key(tcell.KeyDown)) || d.selectedAction() != gosmo.BackupActionDifferential {
+		t.Fatal("actual radio navigation did not choose the offered differential action")
+	}
+	d.rbType.HandleKey(key(tcell.KeyUp))
+	if d.rbType.HandleKey(key(tcell.KeyUp)) {
+		t.Fatal("disabled log option consumed the upper boundary")
+	}
+	if dest := d.autoDest(); !strings.Contains(dest, "_FULL_") || !strings.HasSuffix(dest, ".bak") {
+		t.Fatalf("fallback Full generated destination %q", dest)
 	}
 }
 

@@ -18,7 +18,9 @@ import (
 // request snapshots.
 func restoreFormWithOptions() *RestoreDialog {
 	d := restoreForm()
-	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", []string{"WITH RECOVERY", "WITH NORECOVERY", "WITH STANDBY"})
+	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", nil)
+	d.recoveryChoice = widgets.BindRadioBox(d.rbRecovery,
+		[]gosmo.RestoreRecovery{gosmo.RestoreWithRecovery, gosmo.RestoreWithNoRecovery, gosmo.RestoreWithStandBy}, restoreRecoveryLabel)
 	d.cbReplace = widgets.NewCheckBox("Replace")
 	d.cbVerify = widgets.NewCheckBox("Verify")
 	d.cbClose = widgets.NewCheckBox("Close")
@@ -173,12 +175,12 @@ func TestBuildRestoreOptionsForAStripedHistoryEntry(t *testing.T) {
 		),
 	)
 	d := restoreFormWithOptions()
-	// The dialog's connection, so relocAuto's default directories are the
+	// The dialog's connection, so automatic relocation's default directories are the
 	// server's (restoreRequest snapshots them through defaultDirs).
 	d.sc = sc
 	entry := &gosmo.BackupInfo{DeviceName: `E:\b\s1.bak`, Devices: []string{`E:\b\s1.bak`, `E:\b\s2.bak`}, Position: 3}
 	pickHistory(d, []*gosmo.BackupInfo{entry}, 0)
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
 	req := d.restoreRequest(d.sourceForRestore(), "AppDB_Copy")
 	ropts, err := buildRestoreOptions(context.Background(), sc.Server, req)
@@ -226,7 +228,7 @@ func TestRestoreKeepsTheServerItStartedOn(t *testing.T) {
 	d.app, d.sc = app, sc1
 	d.fFile.SetValue(`E:\b\app.bak`)
 	d.cbVerify.SetChecked(true)
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
 	d.beginRestore(d.sourceForRestore(), "AppDB_Copy")
 	deadline := time.Now().Add(5 * time.Second)
@@ -286,7 +288,7 @@ func TestRestoreVerifiesTheSetBeingRestored(t *testing.T) {
 			d.app, d.sc = app, sc
 			pickHistory(d, []*gosmo.BackupInfo{{DeviceName: `E:\b\app.bak`, Position: 2}}, 0)
 			d.cbVerify.SetChecked(true)
-			d.rbReloc.SetSelected(relocAuto)
+			d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
 			d.beginRestore(d.sourceForRestore(), "AppDB_Copy")
 			deadline := time.Now().Add(5 * time.Second)
@@ -329,7 +331,7 @@ func TestBuildRestoreOptionsForALogSet(t *testing.T) {
 	full := &gosmo.BackupInfo{DeviceName: `E:\b\app.bak`, Position: 1, SetType: gosmo.BackupSetDatabase}
 	log := &gosmo.BackupInfo{DeviceName: `E:\b\app.bak`, Position: 2, SetType: gosmo.BackupSetLog}
 	pickHistory(d, []*gosmo.BackupInfo{full, log}, 1)
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
 	req := d.restoreRequest(d.sourceForRestore(), "AppDB_Copy")
 	ropts, err := buildRestoreOptions(context.Background(), sc.Server, req)

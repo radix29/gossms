@@ -24,33 +24,26 @@ const (
 	restoreModeProgress
 )
 
-// File-relocation modes, in the order the Files view's radio lists them.
-// relocation maps each onto gosmo.RelocationMode, which owns the rules.
-const (
-	// relocAuto relocates every file to the server's default data/log folders, but
-	// only when the target name differs from the backup's: restoring a copy next to
-	// the original would otherwise have the two databases fighting over the same
-	// physical files. The dialog's default.
-	relocAuto = iota
-	// relocOriginal restores every file to the path recorded in the backup.
-	relocOriginal
-	// relocFolder relocates every file into the folders named in the Files view,
-	// whether or not the database is being renamed.
-	relocFolder
-)
+func restoreSourceLabel(history bool) string {
+	if history {
+		return "Backup History"
+	}
+	return "Backup File"
+}
 
-// Recovery Options radio entries, in the order it lists them; recoveryStates maps
-// each onto gosmo's recovery state.
-const (
-	recoverOnline = iota
-	recoverNoRecovery
-	recoverStandby
-)
+func restoreRecoveryLabel(recovery gosmo.RestoreRecovery) string {
+	return "WITH " + string(recovery)
+}
 
-var recoveryStates = []gosmo.RestoreRecovery{
-	recoverOnline:     gosmo.RestoreWithRecovery,
-	recoverNoRecovery: gosmo.RestoreWithNoRecovery,
-	recoverStandby:    gosmo.RestoreWithStandBy,
+func restoreRelocationLabel(mode gosmo.RelocationMode) string {
+	switch mode {
+	case gosmo.RelocateNone:
+		return "Keep the locations recorded in the backup"
+	case gosmo.RelocateToFolders:
+		return "Relocate all files to the folders below"
+	default:
+		return "Relocate to the default folders when renaming the database"
+	}
 }
 
 const (
@@ -84,6 +77,7 @@ type RestoreDialog struct {
 	mode int
 
 	rbSource        *widgets.RadioBox
+	sourceChoice    *widgets.RadioBoxBinding[bool]
 	fFile           *widgets.InputField
 	btnBrowse       *widgets.Button
 	ddHistDB        *widgets.DropDown
@@ -92,6 +86,7 @@ type RestoreDialog struct {
 	historyChoice   *widgets.DropDownBinding[*gosmo.BackupInfo]
 	fTarget         *widgets.InputField
 	rbRecovery      *widgets.RadioBox
+	recoveryChoice  *widgets.RadioBoxBinding[gosmo.RestoreRecovery]
 	cbReplace       *widgets.CheckBox
 	cbVerify        *widgets.CheckBox
 	cbClose         *widgets.CheckBox
@@ -104,11 +99,12 @@ type RestoreDialog struct {
 	fStopAt  *widgets.InputField
 
 	// Files view (restoreModeFiles): where the restored database's files land, and
-	// the folders relocFolder puts them in.
-	rbReloc   *widgets.RadioBox
-	fDataDir  *widgets.InputField
-	fLogDir   *widgets.InputField
-	btnDefLoc *widgets.Button
+	// the folders the custom-location option puts them in.
+	rbReloc          *widgets.RadioBox
+	relocationChoice *widgets.RadioBoxBinding[gosmo.RelocationMode]
+	fDataDir         *widgets.InputField
+	fLogDir          *widgets.InputField
+	btnDefLoc        *widgets.Button
 	// filesFocus is the Files view's focusIdx, over filesFocusable.
 	filesFocus int
 
@@ -127,9 +123,9 @@ type RestoreDialog struct {
 
 	// Source-change detection (syncSourceState): prevSource tracks the Restore From
 	// radio, prevHistDB the history-database dropdown.
-	prevSource   int
+	prevSource   bool
 	prevHistDB   string
-	prevRecovery int
+	prevRecovery gosmo.RestoreRecovery
 	prevPlan     bool
 
 	// lastAutoTarget mirrors BackupDialog.lastAutoDest: the target name the dialog
@@ -219,7 +215,8 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	// they exist.
 	d.setStatusMsg("Ready", false)
 
-	d.rbSource = widgets.NewRadioBox("Restore From:", []string{"Backup File", "Backup History"})
+	d.rbSource = widgets.NewRadioBox("Restore From:", nil)
+	d.sourceChoice = widgets.BindRadioBox(d.rbSource, []bool{false, true}, restoreSourceLabel)
 	d.btnBrowse = widgets.NewButton("Browse", d.browseFile)
 	d.fFile = widgets.NewInputField("", restoreDialogW, false)
 	var histItems []string
@@ -232,7 +229,9 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.historyChoice = widgets.BindDropDown(d.ddHistSet, nil, restoreHistoryLabel)
 	// As wide as the Backup File row above it: its field, the gap and Browse.
 	d.fTarget = widgets.NewInputField("", restoreDialogW, false)
-	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", []string{"WITH RECOVERY", "WITH NORECOVERY", "WITH STANDBY"})
+	d.rbRecovery = widgets.NewRadioBox("Recovery Options:", nil)
+	d.recoveryChoice = widgets.BindRadioBox(d.rbRecovery,
+		[]gosmo.RestoreRecovery{gosmo.RestoreWithRecovery, gosmo.RestoreWithNoRecovery, gosmo.RestoreWithStandBy}, restoreRecoveryLabel)
 	d.cbReplace = widgets.NewCheckBox("Replace existing database (WITH REPLACE)")
 	d.cbVerify = widgets.NewCheckBox("Verify backup before restore")
 	d.cbVerify.SetChecked(true)
@@ -241,15 +240,13 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.cbTail = widgets.NewCheckBox("Tail-log backup first")
 	d.fStandby = widgets.NewInputField("Standby file: ", standbyFieldWidth, false)
 	d.fStopAt = widgets.NewInputField("Point in time:", stopAtFieldWidth, false)
-	d.prevRecovery = recoverOnline
+	d.prevRecovery = gosmo.RestoreWithRecovery
 	d.prevPlan = false
 	d.lastAutoStandby = ""
 
-	d.rbReloc = widgets.NewRadioBox("File Locations:", []string{
-		"Relocate to the default folders when renaming the database",
-		"Keep the locations recorded in the backup",
-		"Relocate all files to the folders below",
-	})
+	d.rbReloc = widgets.NewRadioBox("File Locations:", nil)
+	d.relocationChoice = widgets.BindRadioBox(d.rbReloc,
+		[]gosmo.RelocationMode{gosmo.RelocateIfRenamed, gosmo.RelocateNone, gosmo.RelocateToFolders}, restoreRelocationLabel)
 	d.btnDefLoc = widgets.NewButton("Default Location", d.fillDefaultLocation)
 	d.fDataDir = widgets.NewInputField("Data folder:", d.dirFieldWidth(), false)
 	d.fLogDir = widgets.NewInputField("Log folder: ", d.dirFieldWidth(), false)
@@ -260,7 +257,7 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.fillDefaultLocation()
 	d.loadDefaultPaths()
 
-	d.prevSource = 0
+	d.prevSource = false
 	d.prevHistDB = d.ddHistDB.Value()
 	d.lastAutoTarget = dbName
 	d.fTarget.SetValue(dbName)
@@ -326,7 +323,7 @@ func (d *RestoreDialog) buildForm() {
 
 func (d *RestoreDialog) setFormRows() {
 	rows := []propsheet.Row{propsheet.NewFieldRow(d.rbSource), propsheet.Note("")}
-	if d.rbSource.Selected() == 0 {
+	if !d.fromHistory() {
 		rows = append(rows, propsheet.Note("Backup File:"), d.formFile)
 	} else {
 		rows = append(rows, d.formHistory...)
@@ -340,12 +337,24 @@ func (d *RestoreDialog) setFormRows() {
 	if plan == 0 {
 		rows = append(rows, propsheet.Note(""))
 	}
-	if d.rbRecovery.Selected() == recoverStandby {
+	if d.selectedRecovery() == gosmo.RestoreWithStandBy {
 		rows = append(rows, d.formStandby)
 	} else {
 		rows = append(rows, propsheet.Note(""))
 	}
 	d.Form.SetRows(append(rows, d.formStopAt)...)
+}
+
+func (d *RestoreDialog) fromHistory() bool {
+	history, _ := d.sourceChoice.Selected()
+	return history
+}
+
+func (d *RestoreDialog) selectedRecovery() gosmo.RestoreRecovery {
+	if recovery, ok := d.recoveryChoice.Selected(); ok {
+		return recovery
+	}
+	return gosmo.RestoreWithRecovery
 }
 
 func (d *RestoreDialog) setStatusMsg(msg string, isErr bool) {
@@ -366,15 +375,15 @@ func (d *RestoreDialog) syncSourceState() {
 	if d.mode != restoreModeForm {
 		return
 	}
-	if src := d.rbSource.Selected(); src != d.prevSource {
+	if src := d.fromHistory(); src != d.prevSource {
 		d.prevSource = src
 		d.setFormRows()
-		if src == 1 && !d.histLoaded {
+		if src && !d.histLoaded {
 			d.histLoaded = true
 			d.loadHistoryDatabases()
 		}
 	}
-	if d.rbSource.Selected() == 1 {
+	if d.fromHistory() {
 		if dbName := d.ddHistDB.Value(); dbName != d.prevHistDB {
 			d.prevHistDB = dbName
 			d.loadHistory(dbName)
@@ -385,10 +394,10 @@ func (d *RestoreDialog) syncSourceState() {
 		d.prevPlan = plan
 		d.setFormRows()
 	}
-	if rec := d.rbRecovery.Selected(); rec != d.prevRecovery {
+	if rec := d.selectedRecovery(); rec != d.prevRecovery {
 		d.prevRecovery = rec
 		d.setFormRows()
-		if rec == recoverStandby {
+		if rec == gosmo.RestoreWithStandBy {
 			d.autoFillStandby()
 		}
 	}
@@ -456,7 +465,7 @@ func (d *RestoreDialog) checkRecoveryFields() bool {
 		d.FocusField(f)
 		return false
 	}
-	if d.rbRecovery.Selected() == recoverStandby && strings.TrimSpace(d.fStandby.Value()) == "" {
+	if d.selectedRecovery() == gosmo.RestoreWithStandBy && strings.TrimSpace(d.fStandby.Value()) == "" {
 		return refuse("WITH STANDBY needs a standby file.", d.fStandby)
 	}
 	if _, err := parseStopAt(d.fStopAt.Value()); err != nil {
@@ -497,7 +506,7 @@ func (d *RestoreDialog) selectedSetType() (gosmo.BackupSetType, bool) {
 	if h := d.selectedHeader(); h != nil && slices.Equal(d.inspectDevs, src.devices) {
 		return h.SetType, true
 	}
-	if d.rbSource.Selected() == 1 {
+	if d.fromHistory() {
 		if b := d.historyPick(); b != nil {
 			return b.SetType, true
 		}
