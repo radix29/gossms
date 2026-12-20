@@ -660,3 +660,70 @@ work; close an item by deleting it when fixed.
   a case-sensitive server collation (2026-12-03 second review, C1). To run:
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
+
+## Toolbar and menu stale-command safety (deferred from P05)
+
+Basic P05 (2026-12-20) added `ToolRow.ShowMenu`, `ToolRow.RunID` and an
+optional `ToolCell.ID` that an open More item resolves live. It fixed D1 (an
+open More's AM Pause ran after Retry replaced it), D2 (More disabled-reason
+notes are live for a cell with an ID; Log Recycle has one), C1-2 (a narrow
+menu keeps the label, clips a note and draws a shortcut whole or not at all),
+C4-1 (AM `p` and `+`/`-` follow the toolbar's Pause and rate rule) and C2-3
+for an open More (XE feed and pause cells carry state IDs). The items below
+were found by the larger P05 designs and are not fixed. Line numbers are at
+goSSMS `b1a86097` / tuikit `3161c00` (the cited files are unchanged at the P05
+bases `164b1e07` / `af64287`). Earlier work is on local branches
+`p05-toolbar-menus-verbose` (A1/A2/A3: goSSMS `d243e0b8`, tuikit `e2cbe5f`)
+and `p05-toolbar-menus-aprime` (option (a′) slice 1 and part of slice 2:
+goSSMS `edd1d0c1`, tuikit `ea701e3`). Analysis is in the plan repository
+(gossm-refactorig-plan, folder specs/05-toolbar-menus): the diff analysis, the
+(a′) ledger §8-§9 (baseline proofs in §1.1), the verification cycles and
+architecture reviews A1-A3.
+
+- Unkeyed More items remain positional (inherited): an in-place replacement
+  can lend its Disabled state. Give the cell an ID for live safety.
+- Keyboard routes bypass toolbar gates. AM F5 does nothing (C4-2). AM proc
+  digits and Pool `v`/`V` (`activity_monitor_input.go:30-37`) skip
+  their cell gates. Detail Browser F5 has two branches
+  (`detail_browser.go:815-821`, `detail_browser_object_pane.go:523-531`).
+  XE F5/F7 (`xevent_viewer_input.go:13-29`), Log F5 and QS F5 call cells by
+  index. Picture has 10 `RunCell(index)` keys
+  (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
+- Painted versus live dispatch. Header Refresh acts on the live target, not
+  the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
+  C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
+  resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
+  §8.1 B4). A ToolRow press or Enter after a relayout with no paint runs
+  another cell (C2-1, C3-1, C3-4, C6-4). An open More rebuilt after a
+  relayout can show commands that were never painted (§8.1 B1).
+- Async and identity latent defects (proofs in ledger §1.1): C2-2, a Log
+  Recycle/File item survives a family switch. C2-3, an XE Stop item runs
+  Start after a stop or a feed end, and toggles restart the feed (fixed only
+  for an open More item). C3-2, a QS
+  Track item pins another query after report completion (`applyResult`).
+  C6-3, external log rotation renumbers archives, so staged File and Select
+  Files refs name other files. QS has no per-command identity
+  (`{conn, db, report}` plus target; §9.1 item 2). PlanView Find arrows,
+  Properties and Open Source rely only on `guardAction`
+  (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
+- Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
+  refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
+  item 9). A successor popup (for example Select Files from a File popup
+  opened through More) reads the anchor again after a resize (§9.1 item 6).
+- Selectors. `ChoiceSelector` open reads `Values` 2,001 times for 2,000
+  options and 4,001 times after one `Enabled` pass (C2-4). A per-show cache
+  must not show a withdrawn value as enabled (C3-3; §8.1 B9).
+  `ChoicePicker.SetBounds` invalidates on zero bounds, so an open Pool popup
+  shows only disabled items after a shrink (C5-5, `choice_picker.go:22-27`;
+  §8.1 B6).
+- Plan Compare caption keeps a leading `;` (`A: statement 2/3 ; SELECT…`;
+  C1-4, cosmetic). The verbose branch has
+  `TestComparePanelStatementCaptionsDropLeadingSeparators`.
+- Ownership moves to tuikit, only if justified: Fabric note and picker
+  layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
+  forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
+  (`plan_compare_panel.go:172-181`), Log checklist Select All/Clear rows
+  (`log_viewer_files.go:113-120`). §8.1 N13.
+
+Fix one item at a time, each with a regression that fails on the current
+base first. Do not restore the A1/A2/A3 publication APIs as a whole.

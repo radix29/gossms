@@ -93,19 +93,21 @@ func (v *XEventViewer) toolAction(id xeTool) func() {
 
 // refreshToolLabels writes each cell's label from the panel's state: the feed
 // cell says what pressing it will do, the auto-scroll cell whether it is on.
+// The feed and pause cells' IDs name that command too, so an open More item
+// for the other one is inert.
 func (v *XEventViewer) refreshToolLabels() {
 	for i, id := range v.toolIDs {
 		var label string
 		switch id {
 		case xeToolFeed:
-			label = "Stop Data Feed"
+			label, v.Tools.Cells[i].ID = "Stop Data Feed", "feed:stop"
 			if !v.feed.running {
-				label = "Start Data Feed"
+				label, v.Tools.Cells[i].ID = "Start Data Feed", "feed:start"
 			}
 		case xeToolPause:
-			label = "Pause"
+			label, v.Tools.Cells[i].ID = "Pause", "pause"
 			if v.feed.paused {
-				label = "Resume"
+				label, v.Tools.Cells[i].ID = "Resume", "resume"
 			}
 		case xeToolClear:
 			label = "Clear Data"
@@ -193,25 +195,24 @@ func (v *XEventViewer) runToolByID(id xeTool) bool {
 	return true
 }
 
-// popMenu shows items under cell id, or at the panel's top-left when the cell
-// is folded into More or not on this row.
+// popMenu shows items as tool id's menu (ToolRow.ShowMenu).
 func (v *XEventViewer) popMenu(id xeTool, items []controls.MenuItem) {
-	x, y := v.menuAnchor(id)
-	v.app.contextMenu.Show(x, y, items)
+	v.Tools.ShowMenu(v.app.contextMenu, v.menuCell(id), v.Bounds(), items)
 }
 
-func (v *XEventViewer) menuAnchor(id xeTool) (int, int) {
-	i := v.toolIndex(id)
-	if i < 0 {
-		i = len(v.Tools.Cells) // not on the row: the fallback, not More (-1)
+// menuCell is the cell a menu for id anchors at: a tool not on this row maps
+// to the fallback, not More (-1).
+func (v *XEventViewer) menuCell(id xeTool) int {
+	if i := v.toolIndex(id); i >= 0 {
+		return i
 	}
-	return v.Tools.MenuAnchor(i, v.Bounds())
+	return len(v.Tools.Cells)
 }
 
 func (v *XEventViewer) showChecklist(id xeTool, config containers.ChecklistConfig[xevent.Column]) {
 	var selector containers.ChecklistSelector[xevent.Column]
 	selector.SetConfig(config)
-	x, y := v.menuAnchor(id)
+	x, y := v.Tools.MenuAnchor(v.menuCell(id), v.Bounds())
 	if err := selector.Show(v.app.contextMenu, x, y); err != nil {
 		v.app.setStatus(err.Error())
 	}

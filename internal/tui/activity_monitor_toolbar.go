@@ -22,11 +22,8 @@ func (am *ActivityMonitor) bindRateChoices() {
 			f := am.feed()
 			return f.rateLabels[slices.Index(f.rates, rate)]
 		},
-		Enabled: func(time.Duration) bool {
-			f := am.feed()
-			return !f.stopped() || am.tab.fabricTab() && f.paused
-		},
-		Choose: func(rate time.Duration) { am.setRate(slices.Index(am.feed().rates, rate)) },
+		Enabled: func(time.Duration) bool { return am.rateEnabled() },
+		Choose:  func(rate time.Duration) { am.setRate(slices.Index(am.feed().rates, rate)) },
 		Context: func() any {
 			return struct {
 				feed      *amFeed
@@ -34,6 +31,13 @@ func (am *ActivityMonitor) bindRateChoices() {
 			}{am.feed(), am.warehouse}
 		},
 	})
+}
+
+// rateEnabled reports whether the active feed's rate may change: the toolbar's
+// rate choice and the +/- keys share it.
+func (am *ActivityMonitor) rateEnabled() bool {
+	f := am.feed()
+	return !f.stopped() || am.tab.fabricTab() && f.paused
 }
 
 // buildTools rebuilds the shared Refresh and the active tab's controls.
@@ -70,8 +74,9 @@ func (am *ActivityMonitor) buildTools() {
 		}
 		if retry {
 			// A stopped collector leaves nothing to pause; Retry is the one
-			// control that can act.
-			cell := controls.ToolCell{Label: "Retry", Action: am.restartCollector}
+			// control that can act. The distinct IDs keep an open More menu's
+			// Pause from running Retry's slot, or the reverse.
+			cell := controls.ToolCell{ID: "retry", Label: "Retry", Action: am.restartCollector}
 			if am.tab.fabricTab() {
 				cell.Action = am.refreshFabric
 				cell.Disabled = am.warehouse == "" || am.fabric.Columns <= 0
@@ -85,7 +90,7 @@ func (am *ActivityMonitor) buildTools() {
 				label = "Continue"
 			}
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
-				Label: label, KeepVisible: am.tab.fabricTab(), Action: func() { am.setPaused(!f.paused) },
+				ID: "pause", Label: label, KeepVisible: am.tab.fabricTab(), Action: func() { am.setPaused(!f.paused) },
 			})
 		}
 		if am.tab.fabricTab() {

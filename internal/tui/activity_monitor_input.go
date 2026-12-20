@@ -48,16 +48,18 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		if !am.tab.canvasTab() {
 			return false
 		}
-		am.setPaused(!am.feed().paused)
+		// Through the toolbar's Pause, so a stopped collector's Retry-only
+		// toolbar leaves the key nothing to pause.
+		am.tools.RunID("pause")
 		return true
 	case 'r', 'R':
 		am.refreshTools.RunCell(0)
 		return true
 	case '+', '=':
 		// Faster: a shorter interval, earlier in the list.
-		return am.tab.canvasTab() && am.setRate(am.feed().rateIdx-1)
+		return am.tab.canvasTab() && am.rateEnabled() && am.setRate(am.feed().rateIdx-1)
 	case '-', '_':
-		return am.tab.canvasTab() && am.setRate(am.feed().rateIdx+1)
+		return am.tab.canvasTab() && am.rateEnabled() && am.setRate(am.feed().rateIdx+1)
 	}
 	return false
 }
