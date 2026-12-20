@@ -53,9 +53,8 @@ func planForm(t *testing.T) *RestoreDialog {
 		{BackupSetID: 2, SetType: gosmo.BackupSetLog, BackupFinish: at(2), DeviceName: `E:\b\log1.trn`, Devices: []string{`E:\b\log1.trn`}, FirstLSN: "90", LastLSN: "200"},
 		{BackupSetID: 1, SetType: gosmo.BackupSetDatabase, BackupFinish: at(1), DeviceName: `E:\b\full.bak`, Devices: []string{`E:\b\full.bak`}, FirstLSN: "100", LastLSN: "120", BackupSetGUID: "g1"},
 	}
-	d.planOffered = true
 	pickHistory(d, d.allHistory, 0)
-	d.ddHistSet = widgets.NewDropDown("Backup Set: ", []string{planEntryLabel, "a", "b", "c", "d"}, 48)
+	d.historyChoice.SetValues(append([]*gosmo.BackupInfo{nil}, d.allHistory...))
 	d.ddHistSet.SetSelected(0)
 	d.buildForm()
 	return d

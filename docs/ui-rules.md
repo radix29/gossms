@@ -70,12 +70,18 @@ which owns them; the entries here say how goSSMS applies them.
   Recreate popup button bindings before painting after invalidation; retained
   retired tickets leave controls disabled after an owner round trip.
   Keep timers, SQL, eligibility, same-value policy and reloads in the host.
-  Connect Authentication/Encrypt and Profile Allowed Operations use
+  Connect Authentication/Encrypt, Profile Allowed Operations and Backup/Restore
+  database/compression/history choices use
   `widgets.BindDropDown` on their actual persistent fields. Native binding owns
   option labels and typed index/event mapping; the child owns the only selected
   index and immediate browsing. Keep auth gates, unknown encryption/default
   policy, ceiling validation and persistence here. Do not overwrite a bound
   child's items or callback independently, or mirror its draft selection.
+  Compression's server-default annotation uses native `RefreshLabels`, not
+  save-index/relabel/restore-index. Restore offers actual backup records; a
+  present nil means the restore plan, while absence means no offered source.
+  Keep uncapped plan history, restorable filtering, caps and restore SQL here;
+  do not keep a parallel history projection or infer the plan from row zero.
 
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are

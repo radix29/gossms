@@ -39,12 +39,18 @@ const (
 // appends the server's setting once read.
 const compressDefaultLabel = "Use the default server setting"
 
-func compressItems(serverDefault string) []string {
-	first := compressDefaultLabel
-	if serverDefault != "" {
-		first += " (" + serverDefault + ")"
+func (d *BackupDialog) compressionLabel(value int) string {
+	switch value {
+	case compressOn:
+		return "Compress backup"
+	case compressOff:
+		return "Do not compress backup"
+	default:
+		if d.compressionDefault != "" {
+			return compressDefaultLabel + " (" + d.compressionDefault + ")"
+		}
+		return compressDefaultLabel
 	}
-	return []string{first, "Compress backup", "Do not compress backup"}
 }
 
 // BackupDialog is the Back Up Database dialog (Object Explorer, database
@@ -67,6 +73,10 @@ type BackupDialog struct {
 	cbVerify   *widgets.CheckBox
 	cbChecksum *widgets.CheckBox
 	cbCopyOnly *widgets.CheckBox
+
+	databaseChoice     *widgets.DropDownBinding[string]
+	compressionChoice  *widgets.DropDownBinding[int]
+	compressionDefault string
 
 	status    string
 	statusErr bool
@@ -147,11 +157,15 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	if dbName != "" {
 		items = []string{dbName}
 	}
-	d.ddDatabase = widgets.NewDropDown("Database: ", items, 40)
+	d.ddDatabase = widgets.NewDropDown("Database: ", nil, 40)
+	d.databaseChoice = widgets.BindDropDown(d.ddDatabase, items, nil)
 	d.rbType = widgets.NewRadioBox("Backup Type:", []string{"Full", "Differential", "Transaction Log"})
 	d.btnBrowse = widgets.NewButton("Browse", d.browseDest)
 	d.fDest = widgets.NewInputField("", backupDialogW, false)
-	d.ddCompress = widgets.NewDropDown("Compression: ", compressItems(""), 38)
+	d.compressionDefault = ""
+	d.ddCompress = widgets.NewDropDown("Compression: ", nil, 38)
+	d.compressionChoice = widgets.BindDropDown(d.ddCompress,
+		[]int{compressServerDefault, compressOn, compressOff}, d.compressionLabel)
 	d.cbVerify = widgets.NewCheckBox("Verify backup after completion")
 	d.cbVerify.SetChecked(true)
 	d.cbChecksum = widgets.NewCheckBox("Use backup checksum")
@@ -443,7 +457,7 @@ func (d *BackupDialog) applyEditionRules() {
 		info = d.sc.Server.Info()
 	}
 	if !info.SupportsBackupCompression() {
-		d.ddCompress.SetSelected(compressServerDefault)
+		d.compressionChoice.Select(compressServerDefault)
 		d.ddCompress.SetEnabled(false)
 	}
 }
@@ -468,9 +482,8 @@ func (d *BackupDialog) loadCompressionDefault() {
 			if c.ValueInUse != 0 {
 				label = "on"
 			}
-			sel := d.ddCompress.Selected()
-			d.ddCompress.SetItems(compressItems(label))
-			d.ddCompress.SetSelected(sel)
+			d.compressionDefault = label
+			d.compressionChoice.RefreshLabels()
 		})
 	})
 }
@@ -527,13 +540,8 @@ func (d *BackupDialog) setDatabaseItems(names []string) {
 	if cur != "" && !slices.Contains(names, cur) {
 		names = append([]string{cur}, names...)
 	}
-	d.ddDatabase.SetItems(names)
-	for i, n := range names {
-		if n == cur {
-			d.ddDatabase.SetSelected(i)
-			break
-		}
-	}
+	d.databaseChoice.SetValues(names)
+	d.databaseChoice.Select(cur)
 	d.prevDB = d.ddDatabase.Value()
 	d.syncAutoDest()
 }
