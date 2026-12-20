@@ -85,9 +85,8 @@ type ConnectDialog struct {
 	ddEncrypt  *widgets.DropDown
 	fHostCert  *widgets.InputField
 
-	// encryptModes are the modes behind ddEncrypt's rows: AllEncryptModes,
-	// plus a saved mode gossms does not know as a last row (setEncryptMode).
-	encryptModes []config.EncryptMode
+	authChoice    *widgets.DropDownBinding[config.AuthMethod]
+	encryptChoice *widgets.DropDownBinding[config.EncryptMode]
 
 	// fExtraProps holds extra "key=value" driver parameters separated by ';',
 	// '&' or line breaks (db.ParseExtraProperties). A key a dialog field
@@ -156,15 +155,10 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d := &ConnectDialog{app: app}
 	d.InitModal(connectDialogTitle, connectOnePaneWidth, connectDialogHeight)
 
-	methods := config.AllAuthMethods()
-	authItems := make([]string, len(methods))
-	for i, m := range methods {
-		authItems[i] = config.AuthMethodName(m)
-	}
-
 	label := func(s string) string { return core.PadRight(s, connectLabelWidth) }
 	d.fServer = widgets.NewInputField(label("Server Name"), connectValueWidth, false)
-	d.ddAuth = widgets.NewDropDown(label("Authentication"), authItems, connectValueWidth)
+	d.ddAuth = widgets.NewDropDown(label("Authentication"), nil, connectValueWidth)
+	d.authChoice = widgets.BindDropDown(d.ddAuth, config.AllAuthMethods(), config.AuthMethodName)
 	d.fUser = widgets.NewInputField(label("User Name"), connectValueWidth, false)
 	d.fPassword = widgets.NewInputField(label("Password"), connectValueWidth, true)
 	d.cbRemember = widgets.NewCheckBox("Remember Password")
@@ -173,6 +167,7 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d.fDatabase = widgets.NewInputField(label("Database Name"), connectValueWidth, false)
 
 	d.ddEncrypt = widgets.NewDropDown(label("Encrypt"), nil, connectValueWidth)
+	d.encryptChoice = widgets.BindDropDown(d.ddEncrypt, nil, config.EncryptModeName)
 	d.setEncryptMode(config.EncryptMandatory)
 	d.cbTrust = widgets.NewCheckBox("Trust Server Certificate (skip validation)")
 	d.fHostCert = widgets.NewInputField(label("Host Name In Certificate"), connectValueWidth, false)
@@ -203,11 +198,11 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d.tabs.ContentFocusOnly = true
 	d.tabs.Navigation = controls.TabNavigation{Paging: true, ConsumeBoundary: true}
 
-	d.ddAuth.OnChange = func(int) {
+	d.authChoice.OnChange = func(config.AuthMethod) {
 		d.applyAuthFields()
 		d.refreshConnStrPreview()
 	}
-	d.ddEncrypt.OnChange = func(int) { d.refreshConnStrPreview() }
+	d.encryptChoice.OnChange = func(config.EncryptMode) { d.refreshConnStrPreview() }
 	d.cbRemember.OnChange = func(bool) { d.refreshConnStrPreview() }
 	d.cbTrust.OnChange = func(bool) { d.refreshConnStrPreview() }
 
@@ -305,7 +300,8 @@ func (d *ConnectDialog) focusWidget(w focusable) {
 
 // authMethod is the method selected in ddAuth.
 func (d *ConnectDialog) authMethod() config.AuthMethod {
-	return config.AllAuthMethods()[d.ddAuth.Selected()]
+	method, _ := d.authChoice.Selected()
+	return method
 }
 
 // applyAuthFields enables the credential fields the selected method reads
@@ -354,26 +350,18 @@ func (d *ConnectDialog) moveFocus(dir int) {
 // repair. Showing it as Mandatory instead would let Connect quietly dial a mode
 // the file does not say. config.json is never rewritten for it.
 //
-// The "" fallback resolves an index rather than recursing with Mandatory:
-// recursion relies on AllEncryptModes containing Mandatory, and dropping a mode
-// would turn into a stack overflow. The final 0 keeps that local.
+// The "" fallback is nonrecursive. If Mandatory is ever removed, the fresh
+// binding retains its first offered mode rather than retrying indefinitely.
 func (d *ConnectDialog) setEncryptMode(m config.EncryptMode) {
 	modes := config.AllEncryptModes()
-	i := slices.Index(modes, m)
-	switch {
-	case m == "":
-		i = max(slices.Index(modes, config.EncryptMandatory), 0)
-	case i < 0:
-		i = len(modes)
+	if m != "" && !slices.Contains(modes, m) {
 		modes = append(modes, m)
 	}
-	items := make([]string, len(modes))
-	for j, mode := range modes {
-		items[j] = config.EncryptModeName(mode)
+	d.encryptChoice.SetValues(modes)
+	if m == "" {
+		m = config.EncryptMandatory
 	}
-	d.encryptModes = modes
-	d.ddEncrypt.SetItems(items)
-	d.ddEncrypt.SetSelected(i)
+	d.encryptChoice.Select(m)
 }
 
 // PreFill pre-fills the dialog from an existing connection (the History
@@ -395,12 +383,7 @@ func (d *ConnectDialog) PreFill(c *config.Connection) {
 	d.setEncryptMode(c.Encrypt)
 	d.fHostCert.SetValue(c.HostNameInCertificate)
 	d.fExtraProps.SetText(c.ExtraProperties)
-	for i, m := range config.AllAuthMethods() {
-		if m == c.AuthMethod {
-			d.ddAuth.SetSelected(i)
-			break
-		}
-	}
+	d.authChoice.Select(c.AuthMethod)
 	// A service principal saved before the dialog greyed User for it carries
 	// its application id there; db.toGosmoOptions falls back to it, and the
 	// field it now belongs in shows it.
@@ -438,7 +421,7 @@ func (d *ConnectDialog) resetForm() {
 	d.fExtraProps.SetText("")
 	d.cbRemember.SetChecked(false)
 	d.cbTrust.SetChecked(false)
-	d.ddAuth.SetSelected(0)
+	d.authChoice.Select(config.AuthSQLServer)
 	d.setEncryptMode(config.EncryptMandatory)
 	d.applyAuthFields()
 	d.ButtonGroup().SetFocusedID(connectBtnConnect)
@@ -591,6 +574,7 @@ func (d *ConnectDialog) currentOptions() config.Connection {
 		port = 0
 	}
 	authMethod := d.authMethod()
+	encrypt, _ := d.encryptChoice.Selected()
 	f := config.FieldsFor(authMethod)
 	only := func(on bool, v string) string {
 		if on {
@@ -609,7 +593,7 @@ func (d *ConnectDialog) currentOptions() config.Connection {
 		TenantID:               only(f.Tenant, d.fTenantID.Value()),
 		ClientID:               only(f.Client, d.fClientID.Value()),
 		TrustServerCertificate: d.cbTrust.Checked(),
-		Encrypt:                d.encryptModes[d.ddEncrypt.Selected()],
+		Encrypt:                encrypt,
 		HostNameInCertificate:  d.fHostCert.Value(),
 		ExtraProperties:        d.fExtraProps.Text(),
 	}

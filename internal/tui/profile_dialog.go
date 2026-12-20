@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -33,9 +32,10 @@ var profileButtons = []string{"OK", "Cancel"}
 type ProfileDialog struct {
 	dialogs.ModalDialog
 
-	conn    string // the connection's generated name, shown at the top
-	fName   *widgets.InputField
-	ddAllow *widgets.DropDown
+	conn        string // the connection's generated name, shown at the top
+	fName       *widgets.InputField
+	ddAllow     *widgets.DropDown
+	allowChoice *widgets.DropDownBinding[config.AllowClass]
 
 	// ring is the focus ring over focusable and profileButtons; its default
 	// button is OK, so Enter from a field accepts.
@@ -54,12 +54,8 @@ func NewProfileDialog() *ProfileDialog {
 	d.InitModal("Connection Profile", profileDialogW, profileDialogH)
 	label := func(s string) string { return core.PadRight(s, profileLabelWidth) }
 	d.fName = widgets.NewInputField(label("Profile Name"), profileValueWidth, false)
-	classes := config.AllAllowClasses()
-	items := make([]string, len(classes))
-	for i, c := range classes {
-		items[i] = config.AllowClassLabel(c)
-	}
-	d.ddAllow = widgets.NewDropDown(label("Allowed Operations"), items, profileValueWidth)
+	d.ddAllow = widgets.NewDropDown(label("Allowed Operations"), nil, profileValueWidth)
+	d.allowChoice = widgets.BindDropDown(d.ddAllow, config.AllAllowClasses(), config.AllowClassLabel)
 	d.focusable = []focusable{d.fName, d.ddAllow}
 	d.ring = dialogs.FieldRing{
 		Fields:  func() []focusable { return d.focusable },
@@ -78,13 +74,15 @@ func (d *ProfileDialog) ShowProfile(conn config.Connection, onAccept func(string
 	d.status = ""
 	d.fName.SetValue(conn.Profile)
 	d.fName.SelectAll()
-	d.ddAllow.SetSelected(max(slices.Index(config.AllAllowClasses(), conn.Ceiling()), 0))
+	d.ddAllow.SetSelected(0)
+	d.allowChoice.Select(conn.Ceiling())
 	d.ModalDialog.Show()
 	d.ring.Reset()
 }
 
 func (d *ProfileDialog) allow() config.AllowClass {
-	return config.AllAllowClasses()[d.ddAllow.Selected()]
+	allow, _ := d.allowChoice.Selected()
+	return allow
 }
 
 // accept validates and applies. A refusal stays open with the reason.

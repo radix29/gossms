@@ -66,6 +66,12 @@ which owns them; the entries here say how goSSMS applies them.
   Recreate popup button bindings before painting after invalidation; retained
   retired tickets leave controls disabled after an owner round trip.
   Keep timers, SQL, eligibility, same-value policy and reloads in the host.
+  Connect Authentication/Encrypt and Profile Allowed Operations use
+  `widgets.BindDropDown` on their actual persistent fields. Native binding owns
+  option labels and typed index/event mapping; the child owns the only selected
+  index and immediate browsing. Keep auth gates, unknown encryption/default
+  policy, ceiling validation and persistence here. Do not overwrite a bound
+  child's items or callback independently, or mirror its draft selection.
 
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are

@@ -15,6 +15,40 @@ func typeProfileName(d *ProfileDialog, s string) {
 	}
 }
 
+func TestProfileAllowBindingAppliesOfferedIdentityAndCancelsDraft(t *testing.T) {
+	d := withScreen(NewProfileDialog(), tuikittest.NewScreen(100, 30))
+	var accepted []config.AllowClass
+	show := func() {
+		d.ShowProfile(config.Connection{Server: "s", Profile: "dev", MaxAllow: config.AllowRead},
+			func(_ string, allow config.AllowClass) error {
+				accepted = append(accepted, allow)
+				return nil
+			})
+	}
+	d.allowChoice.SetValues([]config.AllowClass{config.AllowAdmin, config.AllowRead})
+	show()
+	if d.allow() != config.AllowRead {
+		t.Fatal("profile prefill selected an index from AllAllowClasses rather than the offered value")
+	}
+	d.HandleKey(key(tcell.KeyTab))
+	d.HandleKey(key(tcell.KeyF4))
+	d.HandleKey(key(tcell.KeyUp))
+	if !d.ddAllow.OverlayActive() || d.allow() != config.AllowAdmin || len(accepted) != 0 {
+		t.Fatal("allow browsing committed the draft or used the wrong option identity")
+	}
+	d.HandleKey(key(tcell.KeyEscape))
+	d.HandleKey(key(tcell.KeyEscape))
+	show()
+	if d.allow() != config.AllowRead || len(accepted) != 0 {
+		t.Fatal("cancelled allow draft leaked into the next showing")
+	}
+	d.allowChoice.Select(config.AllowAdmin)
+	d.HandleKey(key(tcell.KeyEnter))
+	if len(accepted) != 1 || accepted[0] != config.AllowAdmin || d.Visible() {
+		t.Fatal("OK did not deliver the typed draft ceiling")
+	}
+}
+
 // openProfile selects History row i and presses Profile....
 func openProfile(t *testing.T, d *ConnectDialog, i int) *ProfileDialog {
 	t.Helper()
