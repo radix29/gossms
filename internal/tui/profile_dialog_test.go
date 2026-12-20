@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -80,8 +82,8 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 	// Row 1 is "older" (History is most recent first): not the first row, so a
 	// dialog ignoring the selection fails.
 	pd := openProfile(t, d, 1)
-	if pd.conn != "older,1433,,sa" || pd.fName.Value() != "" || pd.allow() != config.AllowAdmin {
-		t.Fatalf("dialog opened on %q, name %q, allow %q", pd.conn, pd.fName.Value(), pd.allow())
+	if pd.connection.Text() != "older,1433,,sa" || pd.fName.Value() != "" || pd.allow() != config.AllowAdmin {
+		t.Fatalf("dialog opened on %q, name %q, allow %q", pd.connection.Text(), pd.fName.Value(), pd.allow())
 	}
 	typeProfileName(pd, "dev")
 	// F4 opens the list, as in the Connect dialog; Enter there picks the item
@@ -105,7 +107,7 @@ func TestConnectProfileNamesTheSelectedConnection(t *testing.T) {
 	pd.HandleKey(key(tcell.KeyBacktab))
 	pd.HandleKey(key(tcell.KeyEnter))
 	if pd.Visible() {
-		t.Fatalf("OK left the dialog open: %q", pd.status)
+		t.Fatalf("OK left the dialog open: %q", pd.status.Text())
 	}
 
 	got, err := d.app.cfg.ProfileByName("dev")
@@ -177,8 +179,8 @@ func TestConnectProfileRefusesBadAndDuplicateNames(t *testing.T) {
 	for _, name := range []string{"DEV", "-x", "a b"} {
 		pd.fName.SetValue(name)
 		pd.HandleKey(key(tcell.KeyEnter))
-		if !pd.Visible() || pd.status == "" {
-			t.Errorf("%q: closed %v, status %q — want it refused in place", name, !pd.Visible(), pd.status)
+		if !pd.Visible() || pd.status.Text() == "" {
+			t.Errorf("%q: closed %v, status %q — want it refused in place", name, !pd.Visible(), pd.status.Text())
 		}
 	}
 	if p, _ := d.app.cfg.ProfileByName("dev"); p.Server != "a" {
@@ -234,8 +236,8 @@ func TestProfileDialogButtonRowByKeyboard(t *testing.T) {
 	typeProfileName(pd, "x")
 	pd.HandleKey(key(tcell.KeyTab))
 	pd.HandleKey(key(tcell.KeyTab))
-	if !pd.ring.OnButtons() || pd.ring.BtnFocus != 0 {
-		t.Fatalf("two Tabs: onButtons %v btn %d, want OK", pd.ring.OnButtons(), pd.ring.BtnFocus)
+	if !pd.ButtonsFocused() || pd.FocusedButton() != 0 {
+		t.Fatalf("two Tabs: onButtons %v btn %d, want OK", pd.ButtonsFocused(), pd.FocusedButton())
 	}
 	pd.HandleKey(key(tcell.KeyRight))
 	pd.HandleKey(key(tcell.KeyEnter)) // Cancel
@@ -289,14 +291,12 @@ func TestProfileDialogClickOpensTheAllowedOperationsList(t *testing.T) {
 	if !pd.ddAllow.OverlayActive() {
 		t.Fatal("a click on the drop-down did not leave its list open")
 	}
-	if pd.ring.Focused() != focusable(pd.ddAllow) {
+	if !pd.ddAllow.Focused() || pd.fName.Focused() {
 		t.Error("the click did not focus the drop-down")
 	}
 }
 
-// The list overlays the button row, so a pick's held button dragged onto OK
-// must not accept: the list sees the press before ConsumeOutsideClick, and
-// RingMouse calls TrackPress ahead of it so the button row knows the press.
+// The list owns its press through release, even when dragged onto OK.
 func TestProfileDialogDragFromAListPickDoesNotPressOK(t *testing.T) {
 	pd, scr, accepts := showProfileOnScreen(t)
 	b := pd.ddAllow.Bounds()
@@ -335,15 +335,96 @@ func TestProfileDialogDragOutOfTheNameFieldDoesNotPressOK(t *testing.T) {
 	}
 }
 
-// The wheel inside the box is left to the host (dialogs.RingMouse), and one
-// outside it is swallowed by the modal.
-func TestProfileDialogLeavesTheWheelToTheHost(t *testing.T) {
+func TestProfileDialogKeepsTheWheelInsideTheModal(t *testing.T) {
 	pd, _, _ := showProfileOnScreen(t)
 	b := pd.fName.Bounds()
-	if mouseAt(pd, b.X+1, b.Y, tcell.WheelDown) {
-		t.Error("a wheel tick inside the box was spoken for")
+	if !mouseAt(pd, b.X+1, b.Y, tcell.WheelDown) {
+		t.Error("a wheel tick inside the form leaked to the host")
 	}
 	if !mouseAt(pd, 0, 0, tcell.WheelDown) {
 		t.Error("a wheel tick outside the modal box leaked")
+	}
+}
+
+func TestProfileDialogClearsRefusalOnEveryNameEdit(t *testing.T) {
+	for _, edit := range []string{"key", "cut", "paste"} {
+		t.Run(edit, func(t *testing.T) {
+			pd := withScreen(NewProfileDialog(), tuikittest.NewScreen(100, 40))
+			pd.ShowProfile(config.Connection{Server: "a", Profile: "dev"}, func(string, config.AllowClass) error {
+				return errRefused
+			})
+			pd.HandleKey(key(tcell.KeyEnter))
+			if !pd.Visible() || pd.status.Text() == "" {
+				t.Fatal("fixture did not refuse the name")
+			}
+			target := pd.FocusedClipboardTarget()
+			if target != pd.fName {
+				t.Fatal("name field lost focus on refusal")
+			}
+			target.SelectAll()
+			switch edit {
+			case "key":
+				typeProfileName(pd, "new")
+			case "cut":
+				target.Cut()
+			case "paste":
+				target.Paste("new")
+			}
+			if pd.status.Text() != "" || pd.fName.Value() == "dev" {
+				t.Fatal("editing the name left a stale refusal")
+			}
+		})
+	}
+}
+
+func TestProfileDialogNativeRowsRetainLayoutAndLiveErrorStyle(t *testing.T) {
+	pd, scr, _ := showProfileOnScreen(t)
+	inner := pd.InnerRect()
+	if name, allow := pd.fName.Bounds(), pd.ddAllow.Bounds(); name.X != inner.X+1 ||
+		name.Y != inner.Y+3 || allow.X != name.X || allow.Y != name.Y+1 {
+		t.Fatalf("field positions changed: name=%+v allow=%+v", name, allow)
+	}
+	if !strings.Contains(scr.Row(inner.Y+6), "gossms profile test <name>") ||
+		!strings.Contains(scr.Row(inner.Y+7), "An empty name") {
+		t.Fatal("native form lost the profile guidance")
+	}
+	pd.fName.SetValue("-invalid")
+	pd.HandleKey(key(tcell.KeyEnter))
+	palette := *theme.Active()
+	defer theme.SetPalette(palette)
+	for _, p := range []theme.Palette{theme.Default, theme.MCRetro, theme.Light} {
+		theme.SetPalette(p)
+		pd.Draw(scr)
+		x, y, ok := scr.Find(pd.status.Text())
+		if !ok || y != pd.ButtonRowY()-2 {
+			t.Fatal("native form lost or moved the validation error")
+		}
+		if scr.StyleAt(x, y).GetForeground() != theme.Active().DialogError {
+			t.Fatal("validation error did not follow the live palette")
+		}
+	}
+}
+
+func TestProfileDialogRetiresNameDragOnResizeAndHidesClipboard(t *testing.T) {
+	pd, scr, accepts := showProfileOnScreen(t)
+	typeProfileName(pd, "prod")
+	b := pd.fName.Bounds()
+	mouseAt(pd, pd.fName.InputX()+1, b.Y, tcell.Button1)
+	scr.SetSize(60, 18)
+	pd.Relayout()
+	pd.Draw(scr)
+	x, y := pd.ButtonRowStartX(profileButtons)+2, pd.ButtonRowY()
+	mouseAt(pd, x, y, tcell.Button1)
+	if *accepts != 0 || !pd.Visible() {
+		t.Fatal("resized field drag activated OK")
+	}
+	mouseAt(pd, x, y, tcell.ButtonNone)
+	mouseAt(pd, x, y, tcell.Button1)
+	if *accepts != 1 || pd.Visible() {
+		t.Fatal("fresh press after resize did not accept")
+	}
+	if pd.FocusedClipboardTarget() != nil ||
+		pd.FocusClipboardTargetAt(pd.fName.InputX()+1, pd.fName.Bounds().Y) {
+		t.Fatal("hidden profile retained a clipboard target")
 	}
 }

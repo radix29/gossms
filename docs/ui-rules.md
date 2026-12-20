@@ -686,7 +686,7 @@ which owns them; the entries here say how goSSMS applies them.
   focused widget gets every key first (an open dropdown's list, a radio box's
   arrows, a checkbox's Enter); what it declines moves focus (Up/Down too) or
   fires the default button. Use `dialogs.FieldRingKey` + `ButtonRowKey` with
-  `dialogs.RingStep` (Find/Replace, Filter, Profile,
+  `dialogs.RingStep` (Find/Replace, Filter,
   Connect and Restore's Files view) rather than a per-dialog
   switch: eight of them had drifted into two models and more semantics, one of
   which trapped Tab on OK/Cancel and another Tabbed onto greyed controls. The
@@ -696,14 +696,14 @@ which owns them; the entries here say how goSSMS applies them.
   the one key the dialog takes first: Tab/Backtab, which it would indent with
   (`propsheet.EditorRow`'s rule); Enter still goes to it.
 - **Its mouse is `dialogs.RingMouse`**, the whole `HandleMouse` over the same
-  ring (Find/Replace, Filter, Profile). It fixes the order
+  ring (Find/Replace, Filter). It fixes the order
   of § Mouse's calls — `TrackPress`, the release to every latch, an open
   dropdown's first refusal, `ConsumeOutsideClick`, `Replay`, buttons, `Claim` —
   which the hand-rolled copies had in different variants, and leaves the wheel
   inside the box to the host. A dialog with tabs, a scrollable pane or a mode
   keeps its own or composes FormDialog; do not stretch the helper to fit.
 - **A dialog whose whole surface is that ring holds a `dialogs.FieldRing`**
-  (Find/Replace, Filter, Profile): it owns `focusIdx`,
+  (Find/Replace, Filter): it owns `focusIdx`,
   `btnFocus` and the `FieldGesture` and wires `FieldRingKey`/`ButtonRowKey`,
   `RingMouse` and the clipboard pair over them. Set its callbacks once in the
   constructor, call `ring.Reset()` on the opening path (the gesture latch's
@@ -722,6 +722,13 @@ which owns them; the entries here say how goSSMS applies them.
   the status line above Search/Clear/Cancel and all body/footer input, including
   overlay priority and cancellation across resize. Search parsing, delivery
   and callback cleanup stay in goSSMS. Reopening focuses Contains.
+- **Connection Profile uses the same native FormDialog.** Its retained name
+  and typed Allowed Operations fields are actual FieldRows; Note and Hint rows
+  own the connection heading, guidance and validation readout. FormDialog owns
+  layout, focus, overlays, captured input and clipboard routing. Native notes
+  wrap instead of truncating the heading, and the form consumes its wheel.
+  Keep name validation, ceiling defaults and accept/save policy here. Clear
+  refusals through the name field's OnChange so typing, Cut and Paste agree.
 - **Backup and Restore form bodies use actual native Forms.** FieldRow
   hosts multiline radios. Columns owns adjacent inputs/buttons and recovery
   options, including stacking, clipping, focus and captured input.
