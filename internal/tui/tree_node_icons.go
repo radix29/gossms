@@ -50,6 +50,9 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 		}
 		return '⌂'
 	}
+	if d.Type == NodeFunction && d.FuncType == gosmo.FunctionTypeExternal && style == config.IconStyleEmoji {
+		return '🐍'
+	}
 	if d.Type == NodeFunction && style != config.IconStyleEmoji {
 		switch d.FuncType {
 		case gosmo.FunctionTypeExternal:
