@@ -638,6 +638,13 @@ which owns them; the entries here say how goSSMS applies them.
   folds it back, on modern protocols only — anything that must work everywhere
   also needs a function key or Ctrl+non-letter (Connect has F9). Verify by
   injecting encodings with `tmux send-keys -H` and reading Key Diagnostics.
+- **An app-wide key with a menu item is that item's `Global: true`**
+  (`menu.go`), not a `handleGlobalKey` case: `MenuBar.DispatchShortcut` runs
+  it from the `Shortcut` text under the item's own `Enabled`, and a greyed
+  item's key reports "<Label> is not available" (`reportDisabledShortcut`).
+  `handleGlobalKey` keeps keys with no item and keys that deliberately do
+  more than their item (F3, F5, Ctrl+Q, Alt+P — its comment says why). Add
+  the key to F1 help too (`TestEveryGlobalShortcutIsInHelp`).
 - **Every menu item and toolbar button is context-gated** — never a no-op,
   wrong action or crash on an unmet precondition. Use `Enabled func() bool`;
   the reactive fallback is a guard plus `setStatus(...)` in existing wording
@@ -693,8 +700,8 @@ which owns them; the entries here say how goSSMS applies them.
   focused widget gets every key first (an open dropdown's list, a radio box's
   arrows, a checkbox's Enter); what it declines moves focus (Up/Down too) or
   fires the default button. Use `dialogs.FieldRingKey` + `ButtonRowKey` with
-  `dialogs.RingStep` (Find/Replace, Filter,
-  Connect and Restore's Files view) rather than a per-dialog
+  `dialogs.RingStep` (Find/Replace, Connect and Restore's Files view) rather
+  than a per-dialog
   switch: eight of them had drifted into two models and more semantics, one of
   which trapped Tab on OK/Cancel and another Tabbed onto greyed controls. The
   button row is `focusIdx == len(focusable)`, not a flag: re-applying focus
@@ -703,20 +710,20 @@ which owns them; the entries here say how goSSMS applies them.
   the one key the dialog takes first: Tab/Backtab, which it would indent with
   (`propsheet.EditorRow`'s rule); Enter still goes to it.
 - **Its mouse is `dialogs.RingMouse`**, the whole `HandleMouse` over the same
-  ring (Find/Replace, Filter). It fixes the order
+  ring (Find/Replace). It fixes the order
   of § Mouse's calls — `TrackPress`, the release to every latch, an open
   dropdown's first refusal, `ConsumeOutsideClick`, `Replay`, buttons, `Claim` —
   which the hand-rolled copies had in different variants, and leaves the wheel
   inside the box to the host. A dialog with tabs, a scrollable pane or a mode
   keeps its own or composes FormDialog; do not stretch the helper to fit.
 - **A dialog whose whole surface is that ring holds a `dialogs.FieldRing`**
-  (Find/Replace, Filter): it owns `focusIdx`,
+  (Find/Replace): it owns `focusIdx`,
   `btnFocus` and the `FieldGesture` and wires `FieldRingKey`/`ButtonRowKey`,
   `RingMouse` and the clipboard pair over them. Set its callbacks once in the
   constructor, call `ring.Reset()` on the opening path (the gesture latch's
   `Clear` — `TestFieldGestureCallsAreOrderedCorrectly` checks it) and forward
-  `HandleKey`/`HandleMouse`/the clipboard methods; a new flat-ring dialog
-  starts here, not from the free functions.
+  `HandleKey`/`HandleMouse`/the clipboard methods. A new flat-ring dialog
+  starts from `propsheet.FormDialog` (below), not from either.
 - **Options uses a Form of borrowed native fields.** Section and FieldRow
   rows declare grouping and order once. Form owns row layout, scrolling,
   navigation, overlays and clipboard hit-testing. Its FormDialog owns the
@@ -746,6 +753,14 @@ which owns them; the entries here say how goSSMS applies them.
   SQL, validation, auto-fill, accepted loads, modes and tasks remain application policy.
   Inspect, Files and Progress remain separate views. FooterRows reserves their
   existing form status space; this does not migrate status policy.
+- **Filter Settings and Connection Profile are FormDialogs too.** Profile is
+  two FieldRows; Filter is one `propsheet.FieldsRow` per property (label, then
+  operator DropDown and value InputField, one Form stop whose fields Tab walks
+  in turn), rebuilt with `Form.SetRows` on every showing, with
+  `DefaultButton` = OK so Enter from a field applies. Their headers are
+  `styledLinesRow`s; validation text is the FormDialog status line, and a bad
+  value goes back to its field through `FormDialog.FocusRow`. The wheel inside
+  them is the Form's, no longer left to the host.
 - **A dialog-level scrollbar uses `ModalDialog.DrawContentScrollbar`, not
   `core.DrawScrollbar` at `Rect().Right()-1`.** On a too-small terminal content
   is clipped to `InnerRect` (`dialogs.Stack.Draw`'s `core.ClipScreen`, narrowed by
@@ -1092,8 +1107,8 @@ which owns them; the entries here say how goSSMS applies them.
   Button1` early return stays at the call site — Connect reads the wheel in
   between. `TestFieldGestureCallsAreOrderedCorrectly` fails a gesture-owning
   dialog whose `HandleMouse` type-asserts to `InputField` or `Editor`.
-- **Not every mouse event draws.** `App.Run` skips the frame after motion-only
-  events while more are queued (a grid drag fell 2.2 s behind). State a motion
+- **Not every mouse event draws.** `App.Run`'s `loop.EventLoop` (tuikit) skips
+  the frame after motion-only events while more are queued (a grid drag fell 2.2 s behind). State a motion
   handler depends on is set in the handler, never in `Draw`.
 - **An overlay drawn last gets first refusal** of every event while open —
   `DataGrid.OverlayActive()` atop `QueryPanel.HandleKey`/`HandleMouse`; the

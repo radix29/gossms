@@ -135,6 +135,7 @@ var helpLines = []string{
 	"  Enter       Plan/Tree: show and focus the right Operator Properties",
 	"              Summary: show the selected operator in Plan",
 	"  Escape      From Operator Properties: return to the operator",
+	"  [x]         Operator Properties header: hide it (Properties reopens)",
 	"  Left/Bksp   Operator tree: collapse; if already collapsed, go to parent",
 	"  Shift+Left/Right  Operator tree: scroll horizontally",
 	"  Shift+wheel / horizontal scrollbar  Scroll the operator tree sideways",

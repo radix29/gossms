@@ -236,6 +236,11 @@ func (p *operatorPage) HandleMouse(ev *tcell.EventMouse) bool {
 		v.openOperatorMenu(x, y)
 		return true
 	}
+	if ev.Buttons() == tcell.Button1 && p.detailsCloseRect().Contains(x, y) {
+		v.setPropertiesShown(false) // releases held mouse: arm after it
+		p.drag.Arm(ev, pzChrome)
+		return true
+	}
 	if ev.Buttons() == tcell.Button1 {
 		p.drag.Arm(ev, pzSplit)
 		if p.split.HandleMouse(ev) {
