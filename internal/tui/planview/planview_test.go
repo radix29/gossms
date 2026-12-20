@@ -616,7 +616,7 @@ func TestDistributedToolbarAndNativeOverflow(t *testing.T) {
 	v.OnExpand = func() {}
 	v.currentStatement().Root.Warnings = []string{"Review warning"}
 	tools := v.commandTools()
-	want := []string{propertiesCommand, findCommand, "Next Warning (1)", openSourceCommand}
+	want := []string{propertiesOpenCommand, findCommand, "Next Warning (1)", openSourceCommand}
 	if len(tools.Cells) != len(want) {
 		t.Fatalf("toolbar has %d cells, want %d", len(tools.Cells), len(want))
 	}

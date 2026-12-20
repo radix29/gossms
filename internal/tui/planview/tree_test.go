@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
@@ -472,13 +473,54 @@ func TestTreePropertiesCommandTogglesOnlyProperties(t *testing.T) {
 	for _, shown := range []bool{false, true, false} {
 		tools := v.commandTools()
 		for i, item := range tools.Cells {
-			if item.Label == propertiesCommand {
+			if item.Label == propertiesCommand || item.Label == propertiesOpenCommand {
 				tools.RunCell(i)
 			}
 		}
 		if v.propertiesShown != shown || v.activeTab() != TabTree {
 			t.Fatalf("Properties command: shown=%v tab=%v, want shown=%v Tree", v.propertiesShown, v.activeTab(), shown)
 		}
+	}
+}
+
+// A statement without a plan tree (WHILE 1=1 in a batch) has nothing for
+// Properties or Find to show: both tools are disabled there, not toggles that
+// only change their own color.
+func TestNoTreeStatementDisablesPropertiesAndFind(t *testing.T) {
+	plan, err := showplan.Parse([]byte(`<ShowPlanXML Version="1.599" Build="17.0.1125.2">
+<BatchSequence><Batch><Statements>
+<StmtCond StatementText="WHILE 1=1" StatementType="COND"/>
+<StmtSimple StatementText="SELECT 1" StatementSubTreeCost="1">
+<QueryPlan><RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan"/></QueryPlan>
+</StmtSimple>
+</Statements></Batch></BatchSequence></ShowPlanXML>`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	v := New()
+	v.SetPlan(plan)
+	v.SetBounds(0, 0, 100, 24)
+	if st := v.currentStatement(); st == nil || st.Root != nil {
+		t.Fatalf("first statement must have no plan tree: %+v", st)
+	}
+	tools := func() map[string]controls.ToolCell {
+		cells := map[string]controls.ToolCell{}
+		for _, c := range v.commandTools().Cells {
+			cells[c.Label] = c
+		}
+		return cells
+	}
+	cells := tools()
+	if p := cells[propertiesCommand]; !p.Disabled || p.Selected {
+		t.Errorf("no-tree Properties: disabled=%v selected=%v, want disabled and unselected", p.Disabled, p.Selected)
+	}
+	if !cells[findCommand].Disabled {
+		t.Error("no-tree Find is enabled")
+	}
+	v.stepStatement(1)
+	cells = tools()
+	if p := cells[propertiesOpenCommand]; p.Disabled || !p.Selected || cells[findCommand].Disabled {
+		t.Errorf("plan statement: Properties %+v Find disabled=%v", p, cells[findCommand].Disabled)
 	}
 }
 
