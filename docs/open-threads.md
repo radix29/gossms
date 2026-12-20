@@ -661,9 +661,6 @@ work; close an item by deleting it when fixed.
 The second event audit identified the follow-ups below.
 These are source findings and ownership candidates, not newly reproduced live bugs.
 
-- Native dialog ring handlers and `propsheet.Form` treat `KeyTab + ModShift`
-  as forward navigation. `TabGroup` already recognizes both reverse encodings.
-  Reconcile the existing handlers and App adapters without changing modal boundaries.
 - Multi-grid panel resize/blur paths do not retire their outer capture.
   Establish a held-input regression before changing native Splitter behavior.
   Existing `Gesture.Cancel` and child cancellation APIs already supply the parts.
@@ -675,18 +672,6 @@ These are source findings and ownership candidates, not newly reproduced live bu
   SQL parent identity and navigation remain App responsibilities.
 
 No event refactor or new automatic test cycle ran in this audit.
-
-## MC input-selection visibility
-
-P23 cycle 4 exposed a separate palette limitation during production verification:
-MC uses the same cyan/black pair for `StyleInput` and generic `StyleSelected`.
-An actual input selection can therefore have no distinct highlight.
-The native palette, style and InputField sources match HEAD; P23 did not change them.
-The focused selection-text regression passes, and the same production interaction
-shows distinct selection colors under Default. The MC interaction checks remain separate.
-Native input selection needs a contrasting role without changing tree/grid skin behavior.
-Evidence: `p23-c04-fixed-operations.json` preserves the failed color observation;
-`p23-c04-fixed-operations-default.json` records actual before/after colors and verified SQL cleanup.
 
 ## Live query poller: intermittent report-count assertion
 
