@@ -197,6 +197,65 @@ func TestDrawHistoryTinyRect(t *testing.T) {
 	}
 }
 
+func TestDrawHistoryNarrowKeepsWaitsAndRestoresCPUOnGrow(t *testing.T) {
+	v := fullHistory()
+	c := core.NewBuffer(HistoryCanvasW, HistoryCanvasH)
+	for _, width := range []int{40, 49, 150, 40} {
+		c.Clear()
+		hits := DrawHistory(c, core.Rect{W: width, H: HistoryCanvasH}, v)
+		var waits, cpu *charts.PlotHit
+		for i := range hits {
+			switch hits[i].Title {
+			case "SQL SERVER WAITS":
+				waits = &hits[i]
+			case "CPU usage":
+				cpu = &hits[i]
+			}
+		}
+		if waits == nil || &waits.Series[0] != &v.Waits[0] || waits.Plot.W <= 0 || waits.Plot.H <= 0 ||
+			!strings.Contains(c.Row(waits.TimeRow.Y+1), "Network") {
+			t.Fatalf("width %d lost the actual wait chart or its source: %+v", width, waits)
+		}
+		if width == 40 {
+			if cpu != nil || waits.Plot.Right() >= width {
+				t.Fatalf("narrow section retained CPU or escaped its bounds: %+v, %+v", cpu, waits)
+			}
+		} else if cpu == nil || cpu.Plot.X >= waits.Plot.X || &cpu.Series[0] != &v.CPU[0] {
+			t.Fatalf("wide section lost original CPU/wait ordering or source: %+v, %+v", cpu, waits)
+		}
+	}
+}
+
+func TestDrawHistoryReplacedWaitsRetiresOldHitWithoutHidingHeading(t *testing.T) {
+	v := fullHistory()
+	c := core.NewBuffer(40, HistoryCanvasH)
+	if hits := DrawHistory(c, c.Rect(), v); len(hits) != 4 {
+		t.Fatalf("populated narrow report has %d hits, want one per section", len(hits))
+	}
+	v.Waits = nil
+	c.Clear()
+	hits := DrawHistory(c, c.Rect(), v)
+	for _, hit := range hits {
+		if hit.Title == "SQL SERVER WAITS" || hit.Title == "CPU usage" {
+			t.Fatalf("empty wait source retained a hit or substituted CPU: %+v", hit)
+		}
+	}
+	if !strings.Contains(c.Row(16), "SQL SERVER WAITS") {
+		t.Fatal("empty wait source hid the section heading")
+	}
+	v.Waits = testSeries("New wait", 8, 9)
+	c.Clear()
+	for _, hit := range DrawHistory(c, c.Rect(), v) {
+		if hit.Title == "SQL SERVER WAITS" {
+			if &hit.Series[0] != &v.Waits[0] || !rowsContain(c.Rows(), "New wait") {
+				t.Fatal("recovered wait chart does not show its replacement source")
+			}
+			return
+		}
+	}
+	t.Fatal("wait chart did not recover after source replacement")
+}
+
 func fullSample() SampleView {
 	bars := []charts.Bar{{Label: "Batches", Short: "Btch", Value: 10, Color: tcell.NewRGBColor(9, 9, 9)}}
 	return SampleView{

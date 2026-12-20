@@ -29,6 +29,11 @@ which owns them; the entries here say how goSSMS applies them.
   clearing and live palette styles native. Neither readout adds focus, copy
   selection or an independent scrollbar to its parent chart canvas.
 
+- **History sections are native chart compositions.** Declare all four groups
+  through `ChartSections`, with Waits choosing its wait panel at narrow widths.
+  Keep metric ordering, percentage/latency scales and sample timestamps here;
+  never rebuild section offsets, panel rectangles or plot hits in the host.
+
 - **Status presentation belongs to native StateRegion.** Connect supplies the
   actual ButtonGroup gap; Backup/Restore supply their available form rows.
   AG composes its refresh child through HeaderBar and keeps the note/error in
