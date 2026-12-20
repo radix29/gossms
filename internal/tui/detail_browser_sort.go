@@ -171,11 +171,9 @@ func (db *DetailBrowser) clearRows() {
 
 // dismissRowMenu invalidates actions captured against the rows on screen before
 // they are replaced or reordered: it bumps rowRevision, discards a held press,
-// and closes the grid's overlay.
+// and closes the grid's overlay. An embedded child's own discard is enough: the
+// hosting TabGroup keeps routing the held press here, where it is swallowed.
 func (db *DetailBrowser) dismissRowMenu() {
-	if db.hostedTabs != nil {
-		db.hostedTabs.CancelPageInput(db.hostedTabs.ActiveIndex())
-	}
 	db.rowRevision++
 	if _, held := db.dragZone.Owner(); held {
 		db.discardMouseGesture = true

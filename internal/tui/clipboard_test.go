@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -397,7 +398,7 @@ func TestBracketedPasteDrawsOnceAtTheEnd(t *testing.T) {
 		if quit {
 			t.Fatalf("%T quit the event loop", ev)
 		}
-		if need != skipFrame {
+		if need != loop.SkipFrame {
 			frames++
 		}
 	}

@@ -16,7 +16,8 @@ func newKeyTestApp(t testing.TB) *App {
 	installDialog(a, NewConnectDialog(a))
 	installDialog(a, dialogs.NewFileDialog())
 	installDialog(a, NewHelpDialog(a))
-	a.menuBar = controls.NewMenuBar()
+	// The real menus: their Global items own most app-wide keys.
+	a.menuBar = a.newMenuBar()
 	a.contextMenu = new(controls.ContextMenu{})
 	return a
 }
