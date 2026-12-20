@@ -130,6 +130,82 @@ var sqlKeywords = map[string]bool{
 	"ROW_NUMBER": true,
 
 	"STGEOMFROMTEXT": true,
+
+	// Built-ins completion offers (builtinDefinitions); kept in step by
+	// TestEveryCompletionBuiltinIsHighlighted in package tui.
+	"APPROX_COUNT_DISTINCT": true, "APPROX_PERCENTILE_CONT": true, "APPROX_PERCENTILE_DISC": true,
+	"JSON_ARRAYAGG": true, "JSON_OBJECTAGG": true, "ANY_VALUE": true, "PRODUCT": true,
+	"UNISTR": true, "JSON_CONTAINS": true, "DATE_BUCKET": true, "DATETRUNC": true,
+	"HOST_ID": true, "ORIGINAL_LOGIN": true, "CURRENT_TIMEZONE": true, "CURRENT_TIMEZONE_ID": true,
+	"IS_SRVROLEMEMBER": true, "GREATEST": true, "LEAST": true,
+	"BIT_COUNT": true, "GET_BIT": true, "SET_BIT": true, "LEFT_SHIFT": true, "RIGHT_SHIFT": true,
+	"REGEXP_COUNT": true, "REGEXP_INSTR": true, "REGEXP_LIKE": true, "REGEXP_REPLACE": true,
+	"REGEXP_SUBSTR": true, "REGEXP_MATCHES": true, "REGEXP_SPLIT_TO_TABLE": true,
+	"EDIT_DISTANCE": true, "EDIT_DISTANCE_SIMILARITY": true,
+	"JARO_WINKLER_DISTANCE": true, "JARO_WINKLER_SIMILARITY": true,
+	"BASE64_ENCODE": true, "BASE64_DECODE": true,
+	"VECTOR_DISTANCE": true, "VECTOR_NORM": true, "VECTOR_NORMALIZE": true,
+	"VECTORPROPERTY": true, "VECTOR_SEARCH": true,
+	"AI_ANALYZE_SENTIMENT": true, "AI_CLASSIFY": true, "AI_EXTRACT": true, "AI_FIX_GRAMMAR": true,
+	"AI_GENERATE_RESPONSE": true, "AI_SUMMARIZE": true, "AI_TRANSLATE": true,
+	"AI_GENERATE_EMBEDDINGS": true, "AI_GENERATE_CHUNKS": true,
+	"ERROR_LINE": true, "ERROR_MESSAGE": true, "ERROR_NUMBER": true, "ERROR_PROCEDURE": true,
+	"ERROR_SEVERITY": true, "ERROR_STATE": true, "XACT_STATE": true,
+	"CONTEXT_INFO": true, "CURRENT_TRANSACTION_ID": true, "ROWCOUNT_BIG": true,
+	"GENERATE_SERIES": true, "DATALENGTH": true, "STR": true, "DATETIMEOFFSETFROMPARTS": true,
+	"ISDATE": true, "ISNUMERIC": true, "SWITCHOFFSET": true, "TODATETIMEOFFSET": true,
+	"SCHEMA_ID": true, "SCHEMA_NAME": true, "OBJECT_SCHEMA_NAME": true, "OBJECT_DEFINITION": true,
+	"OBJECTPROPERTY": true, "OBJECTPROPERTYEX": true, "COLUMNPROPERTY": true,
+	"COL_LENGTH": true, "COL_NAME": true, "TYPE_ID": true, "TYPE_NAME": true, "TYPEPROPERTY": true,
+	"DATABASEPROPERTYEX": true, "SERVERPROPERTY": true, "CONNECTIONPROPERTY": true,
+	"SUSER_SID": true, "IS_MEMBER": true, "IS_ROLEMEMBER": true, "HAS_PERMS_BY_NAME": true,
+	"COLLATIONPROPERTY": true, "PARSENAME": true, "STATS_DATE": true, "INDEX_COL": true,
+	"INDEXKEY_PROPERTY": true, "INDEXPROPERTY": true, "COMPRESS": true, "DECOMPRESS": true,
+	"IDENT_CURRENT": true, "IDENT_INCR": true, "IDENT_SEED": true, "SQL_VARIANT_PROPERTY": true,
+	"FORMATMESSAGE": true, "DATABASE_PRINCIPAL_ID": true, "SESSIONPROPERTY": true,
+	"LOGINPROPERTY": true, "CRYPT_GEN_RANDOM": true,
+
+	// Further documented built-ins (learn.microsoft.com, Transact-SQL
+	// functions). Synapse-only SESSION_ID is left out: session_id is a
+	// column in nearly every DMV query.
+	"APPLOCK_MODE": true, "APPLOCK_TEST": true, "ASSEMBLYPROPERTY": true,
+	"ASYMKEY_ID": true, "ASYMKEYPROPERTY": true, "CERT_ID": true, "CERTENCODED": true,
+	"CERTPRIVATEKEY": true, "CERTPROPERTY": true, "COLUMNS_UPDATED": true,
+	"CURRENT_REQUEST_ID": true, "CURSOR_STATUS": true,
+	"DECRYPTBYASYMKEY": true, "DECRYPTBYCERT": true, "DECRYPTBYKEY": true,
+	"DECRYPTBYKEYAUTOASYMKEY": true, "DECRYPTBYKEYAUTOCERT": true, "DECRYPTBYPASSPHRASE": true,
+	"ENCRYPTBYASYMKEY": true, "ENCRYPTBYCERT": true, "ENCRYPTBYKEY": true, "ENCRYPTBYPASSPHRASE": true,
+	"EDGE_ID_FROM_PARTS": true, "GRAPH_ID_FROM_EDGE_ID": true, "GRAPH_ID_FROM_NODE_ID": true,
+	"NODE_ID_FROM_PARTS": true, "OBJECT_ID_FROM_EDGE_ID": true, "OBJECT_ID_FROM_NODE_ID": true,
+	"EVENTDATA": true, "FILE_ID": true, "FILE_IDEX": true, "FILE_NAME": true,
+	"FILEGROUP_ID": true, "FILEGROUP_NAME": true, "FILEGROUPPROPERTY": true,
+	"FILEPROPERTY": true, "FILEPROPERTYEX": true,
+	"FULLTEXTCATALOGPROPERTY": true, "FULLTEXTSERVICEPROPERTY": true,
+	"GET_FILESTREAM_TRANSACTION_CONTEXT": true, "GETANSINULL": true, "HAS_DBACCESS": true,
+	"IS_OBJECTSIGNED": true, "KEY_GUID": true, "KEY_ID": true, "KEY_NAME": true,
+	"MIN_ACTIVE_ROWVERSION": true, "ORIGINAL_DB_NAME": true, "PERMISSIONS": true,
+	"PWDCOMPARE": true, "PWDENCRYPT": true, "SIGNBYASYMKEY": true, "SIGNBYCERT": true,
+	"SYMKEYPROPERTY": true, "TERTIARY_WEIGHTS": true, "TEXTPTR": true, "TEXTVALID": true,
+	"TRIGGER_NESTLEVEL": true, "VERIFYSIGNEDBYASYMKEY": true, "VERIFYSIGNEDBYCERT": true,
+
+	// Documented @@ configuration and statistical functions.
+	"@@CONNECTIONS": true, "@@CPU_BUSY": true, "@@CURSOR_ROWS": true, "@@DATEFIRST": true,
+	"@@DBTS": true, "@@FETCH_STATUS": true, "@@IDLE": true, "@@IO_BUSY": true,
+	"@@LANGID": true, "@@LANGUAGE": true, "@@LOCK_TIMEOUT": true, "@@MAX_CONNECTIONS": true,
+	"@@MAX_PRECISION": true, "@@NESTLEVEL": true, "@@OPTIONS": true, "@@PACK_RECEIVED": true,
+	"@@PACK_SENT": true, "@@PACKET_ERRORS": true, "@@PROCID": true, "@@REMSERVER": true,
+	"@@SERVERNAME": true, "@@SERVICENAME": true, "@@SPID": true, "@@TEXTSIZE": true,
+	"@@TIMETICKS": true, "@@TOTAL_ERRORS": true, "@@TOTAL_READ": true, "@@TOTAL_WRITE": true,
+
+	// Non-reserved clause keywords: APPLY, OUTPUT, window frames, grouping
+	// sets, sequences, MERGE, AT TIME ZONE, index INCLUDE.
+	"APPLY": true, "OUTPUT": true, "PARTITION": true, "ROWS": true, "RANGE": true,
+	"PRECEDING": true, "FOLLOWING": true, "UNBOUNDED": true, "WINDOW": true,
+	"ROLLUP": true, "CUBE": true, "SETS": true, "RETURNS": true, "NEXT": true,
+	"ONLY": true, "NOCOUNT": true, "XACT_ABORT": true, "MATCHED": true,
+	"INCLUDE": true, "AT": true, "ZONE": true, "SYSNAME": true,
+	// OPTION (LABEL = '...'): reserved in Synapse, accepted by Fabric Warehouse.
+	"LABEL": true,
 }
 
 // Highlighter is the T-SQL syntax highlighter for a editor.Editor.
@@ -194,7 +270,7 @@ func LineState(doc *editor.Document, row int) sqltext.State {
 
 // maxSQLKeywordLen bounds isSQLKeyword's stack buffer, so it must be a
 // constant. TestSQLKeywordsFitTheFoldBuffer fails if a keyword outgrows it.
-const maxSQLKeywordLen = 32
+const maxSQLKeywordLen = 40
 
 // isSQLKeyword reports whether word is in sqlKeywords, ignoring case, without
 // allocating: it runs per word per visible line on every Draw. The word is

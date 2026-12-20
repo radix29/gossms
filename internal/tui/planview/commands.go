@@ -8,11 +8,12 @@ import (
 )
 
 const (
-	propertiesCommand = "Properties"
-	findCommand       = "Find Operators [+]"
-	findOpenCommand   = "Find Operators [-]"
-	refreshCommand    = "Refresh Snapshot"
-	openSourceCommand = "Open Source Plan in New Panel"
+	propertiesCommand     = "Properties [+]"
+	propertiesOpenCommand = "Properties [-]"
+	findCommand           = "Find Operators [+]"
+	findOpenCommand       = "Find Operators [-]"
+	refreshCommand        = "Refresh Snapshot"
+	openSourceCommand     = "Open Source Plan in New Panel ↗"
 )
 
 func (v *PlanView) notify(text string) {
@@ -41,12 +42,22 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 		if v.searchSt.active {
 			findLabel, findShort = findOpenCommand, "Find [-]"
 		}
+		// A statement without a plan tree (WHILE, IF, …) has no operator to
+		// show or find: an enabled toggle there only flips its own color.
+		st := v.currentStatement()
+		noTree := st == nil || st.Root == nil
+		propsShown := v.propertiesShown && !noTree
+		propsLabel, propsShort := propertiesCommand, "Props [+]"
+		if propsShown {
+			propsLabel, propsShort = propertiesOpenCommand, "Props [-]"
+		}
 		row.Cells = append(row.Cells,
-			controls.ToolCell{Label: propertiesCommand, Shorts: []string{"Props"}, Selected: v.propertiesShown, Action: func() {
-				v.setPropertiesShown(!v.propertiesShown)
-			}},
-			controls.ToolCell{Label: findLabel, Shorts: []string{findShort},
-				Disabled: v.plan == nil, Action: func() {
+			controls.ToolCell{Label: propsLabel, Shorts: []string{propsShort},
+				Selected: propsShown, Disabled: noTree, Action: func() {
+					v.setPropertiesShown(!v.propertiesShown)
+				}},
+			controls.ToolCell{Label: findLabel, Shorts: []string{findShort}, Selected: v.searchSt.active,
+				Disabled: v.plan == nil || noTree && !v.searchSt.active, Action: func() {
 					if v.searchSt.active {
 						v.closeFind()
 					} else {
@@ -74,7 +85,8 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 			Action: func() { v.refreshSummary(true) }})
 	}
 	if v.OnExpand != nil {
-		row.Cells = append(row.Cells, controls.ToolCell{Label: openSourceCommand, Shorts: []string{"Open Source"},
+		row.Cells = append(row.Cells, controls.ToolCell{Label: openSourceCommand, Shorts: []string{"Open Source ↗"},
+			AlignRight: true, Link: true,
 			Disabled: v.plan == nil, Action: v.OnExpand})
 	}
 	v.layoutTools(row, v.tabs.Rects().Tools)

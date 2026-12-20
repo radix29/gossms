@@ -33,16 +33,20 @@ func (v *PlanView) Draw(s tcell.Screen) {
 		v.drawStatementMetrics(s, st)
 	}
 	if v.findRect.H > 0 {
-		core.FillRect(s, v.findRect, ' ', theme.StyleMenuBar())
+		// The Find row hangs off the selected Find Operators cell: one ground,
+		// read at draw time so a theme switch repaints it.
+		ground := theme.StyleToolCellSelected()
+		core.FillRect(s, v.findRect, ' ', ground)
 		if v.findRect.W >= 10 {
+			v.find.SetToolbarGround(ground)
 			v.find.Draw(s)
 			x := v.find.Bounds().Right() + 1
 			if v.findToolsRect.W > 0 {
 				findTools := v.findTools()
-				findTools.Draw(s, v.findToolsRect, nil, false)
+				findTools.DrawOnGround(s, v.findToolsRect, ground, nil, false)
 				x = v.findToolsRect.Right() + 1
 			}
-			core.DrawTextClipped(s, x, v.findRect.Y, max(0, v.findRect.Right()-x), theme.StyleMenuDim(), v.searchIndicatorText())
+			core.DrawTextClipped(s, x, v.findRect.Y, max(0, v.findRect.Right()-x), ground.Bold(false), v.searchIndicatorText())
 		}
 	}
 	if v.summaryHeaderRect.H > 0 {
