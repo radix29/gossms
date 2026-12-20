@@ -88,8 +88,9 @@ func (d *RestoreDialog) fillDefaultLocation() {
 // with the source database's files.
 func (d *RestoreDialog) relocation() gosmo.RestoreRelocation {
 	dataDir, logDir := d.defaultDirs()
+	mode, _ := d.relocationChoice.Selected()
 	return gosmo.RestoreRelocation{
-		Mode:    relocationModes[d.rbReloc.Selected()],
+		Mode:    mode,
 		DataDir: strings.TrimSpace(d.fDataDir.Value()),
 		LogDir:  strings.TrimSpace(d.fLogDir.Value()),
 
@@ -97,13 +98,6 @@ func (d *RestoreDialog) relocation() gosmo.RestoreRelocation {
 		DefaultLogDir:  logDir,
 		Collation:      serverCollation(d.sc),
 	}
-}
-
-// relocationModes is the Files view's radio, by index, as gosmo's modes.
-var relocationModes = map[int]gosmo.RelocationMode{
-	relocAuto:     gosmo.RelocateIfRenamed,
-	relocOriginal: gosmo.RelocateNone,
-	relocFolder:   gosmo.RelocateToFolders,
 }
 
 // showFileLocations opens the Files view. The view lists the backup set's files,
@@ -132,7 +126,7 @@ func (d *RestoreDialog) enterFilesMode() {
 }
 
 // filesFocusable is the view's Tab order. The folder fields and Default
-// Location are disabled unless relocFolder is selected, and dialogs.RingStep
+// Location are disabled unless custom folders are selected, and dialogs.RingStep
 // passes over them then: a disabled field that can still be focused is a hole
 // the cursor vanishes into.
 func (d *RestoreDialog) filesFocusable() []focusable {
@@ -163,7 +157,8 @@ func (d *RestoreDialog) moveFilesFocus(dir int) {
 // the button that fills them, are only usable when the restore is actually
 // going to use them.
 func (d *RestoreDialog) syncRelocState() {
-	on := d.rbReloc.Selected() == relocFolder
+	mode, _ := d.relocationChoice.Selected()
+	on := mode == gosmo.RelocateToFolders
 	d.fDataDir.SetEnabled(on)
 	d.fLogDir.SetEnabled(on)
 	d.btnDefLoc.SetEnabled(on)

@@ -185,7 +185,7 @@ func historyDevices(b *gosmo.BackupInfo) []string {
 // is the previewed plan's full backup, the set Analyze and Files show — the only
 // one that places the database's files — and nothing when there is no plan.
 func (d *RestoreDialog) sourceForRestore() restoreSource {
-	if d.rbSource.Selected() == 0 {
+	if !d.fromHistory() {
 		if dev := strings.TrimSpace(d.fFile.Value()); dev != "" {
 			return restoreSource{devices: []string{dev}}
 		}
@@ -495,7 +495,7 @@ func (d *RestoreDialog) restoreRequest(src restoreSource, target string) restore
 	req := restoreRequest{
 		src:        src,
 		target:     target,
-		recovery:   recoveryStates[d.rbRecovery.Selected()],
+		recovery:   d.selectedRecovery(),
 		replace:    d.cbReplace.Checked(),
 		closeConns: d.cbClose.Checked(),
 		fileNumber: d.fileNumberFor(src),

@@ -45,7 +45,7 @@ func planForm(t *testing.T) *RestoreDialog {
 	d.ddHistDB = widgets.NewDropDown("Database:   ", []string{"AppDB"}, 40)
 	d.cbTail = widgets.NewCheckBox("Tail-log backup first")
 	d.cbClose.SetChecked(true)
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 	at := func(h int) time.Time { return time.Date(2026, 10, 27, h, 0, 0, 0, time.UTC) }
 	d.allHistory = []*gosmo.BackupInfo{
 		{BackupSetID: 4, SetType: gosmo.BackupSetLog, BackupFinish: at(4), DeviceName: `E:\b\log2.trn`, Devices: []string{`E:\b\log2.trn`}, FirstLSN: "200", LastLSN: "400"},

@@ -18,7 +18,7 @@ const planEntryLabel = "Restore plan: newest full, differential and logs"
 // planPicked reports whether the form restores a plan: the Backup History source
 // with the plan entry picked.
 func (d *RestoreDialog) planPicked() bool {
-	if d.rbSource.Selected() != 1 {
+	if !d.fromHistory() {
 		return false
 	}
 	backup, present := d.historyChoice.Selected()

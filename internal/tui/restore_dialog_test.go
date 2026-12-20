@@ -20,7 +20,7 @@ func TestRestoreNativeRecoveryRemainsVisibleOnShortScreen(t *testing.T) {
 	d.FocusField(d.rbRecovery)
 	d.HandleKey(key(tcell.KeyDown))
 	d.Draw(s)
-	if _, _, ok := s.Find("(o) WITH NORECOVERY"); !ok || d.rbRecovery.Selected() != recoverNoRecovery {
+	if _, _, ok := s.Find("(o) WITH NORECOVERY"); !ok || d.selectedRecovery() != gosmo.RestoreWithNoRecovery {
 		t.Fatal("the native form did not reveal the selected recovery option")
 	}
 }
@@ -223,21 +223,23 @@ func TestAnalyzeAndSelectionAgreeOnTheFirstSet(t *testing.T) {
 
 // filesDialog builds just enough of a RestoreDialog for the Files view's
 // focus ring — its four widgets, with the folder fields enabled to match
-// relocFolder.
+// the custom-folder choice.
 func filesDialog() *RestoreDialog {
 	d := NewRestoreDialog(nil)
 	d.mode = restoreModeFiles
 	d.setModeButtons()
-	d.rbReloc = widgets.NewRadioBox("File Locations:", []string{"auto", "original", "folder"})
+	d.rbReloc = widgets.NewRadioBox("File Locations:", nil)
+	d.relocationChoice = widgets.BindRadioBox(d.rbReloc,
+		[]gosmo.RelocationMode{gosmo.RelocateIfRenamed, gosmo.RelocateNone, gosmo.RelocateToFolders}, restoreRelocationLabel)
 	d.fDataDir = widgets.NewInputField("Data folder:", 40, false)
 	d.fLogDir = widgets.NewInputField("Log folder: ", 40, false)
 	d.btnDefLoc = widgets.NewButton("Default Location", func() {})
-	d.rbReloc.SetSelected(relocFolder)
+	d.relocationChoice.Select(gosmo.RelocateToFolders)
 	d.syncRelocState()
 	return d
 }
 
-// TestFilesFocusLeavesAControlGreyedUnderIt pins that leaving relocFolder
+// TestFilesFocusLeavesAControlGreyedUnderIt pins that leaving custom folders
 // while focus sits on Default Location lands back on the radio: the folder
 // fields and the button grey out the moment the mode changes, and focus left
 // on one would sit on a control that refuses every key.
@@ -248,7 +250,7 @@ func TestFilesFocusLeavesAControlGreyedUnderIt(t *testing.T) {
 		t.Fatalf("setFilesFocus(3) = %d, want 3", got)
 	}
 
-	d.rbReloc.SetSelected(relocOriginal)
+	d.relocationChoice.Select(gosmo.RelocateNone)
 	d.syncRelocState()
 
 	if d.filesFocus != 0 || !d.rbReloc.Focused() {
@@ -256,11 +258,11 @@ func TestFilesFocusLeavesAControlGreyedUnderIt(t *testing.T) {
 	}
 }
 
-// Outside relocFolder Tab passes over the greyed folder fields and Default
+// Outside custom-folder mode Tab passes over the greyed folder fields and Default
 // Location (dialogs.RingStep): the radio and the button row are the only stops.
 func TestFilesTabSkipsTheGreyedFolderControls(t *testing.T) {
 	d := filesDialog()
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 	d.syncRelocState()
 	d.setFilesFocus(0)
 	tab := tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone)
@@ -280,13 +282,16 @@ func TestFilesTabSkipsTheGreyedFolderControls(t *testing.T) {
 // path reachable without one.
 func restoreForm() *RestoreDialog {
 	d := NewRestoreDialog(nil)
-	d.rbSource = widgets.NewRadioBox("Restore From:", []string{"Backup File", "Backup History"})
+	d.rbSource = widgets.NewRadioBox("Restore From:", nil)
+	d.sourceChoice = widgets.BindRadioBox(d.rbSource, []bool{false, true}, restoreSourceLabel)
 	d.fFile = widgets.NewInputField("", 40, false)
 	d.btnBrowse = widgets.NewButton("Browse", nil)
 	d.ddHistSet = widgets.NewDropDown("Backup Set: ", nil, 48)
 	d.historyChoice = widgets.BindDropDown(d.ddHistSet, nil, restoreHistoryLabel)
 	d.fTarget = widgets.NewInputField("", 40, false)
-	d.rbReloc = widgets.NewRadioBox("File Locations:", []string{"Auto", "Original", "Folder"})
+	d.rbReloc = widgets.NewRadioBox("File Locations:", nil)
+	d.relocationChoice = widgets.BindRadioBox(d.rbReloc,
+		[]gosmo.RelocationMode{gosmo.RelocateIfRenamed, gosmo.RelocateNone, gosmo.RelocateToFolders}, restoreRelocationLabel)
 	d.fDataDir = widgets.NewInputField("Data folder:", 30, false)
 	d.fLogDir = widgets.NewInputField("Log folder: ", 30, false)
 	return d
@@ -361,7 +366,7 @@ func TestRestorableHistoryDropsDevicelessEntries(t *testing.T) {
 // ignores a folder the user typed.
 func TestRelocationSnapshotsTheFilesView(t *testing.T) {
 	d := restoreForm()
-	d.rbReloc.SetSelected(relocFolder)
+	d.relocationChoice.Select(gosmo.RelocateToFolders)
 	d.fDataDir.SetValue(`  F:\NewData  `)
 	d.fLogDir.SetValue(`  G:\NewLog  `)
 
@@ -378,12 +383,12 @@ func TestRelocationSnapshotsTheFilesView(t *testing.T) {
 // paths, so a change to the relocation rules updates both sides at once and
 // only a genuine divergence fails.
 func TestPlannedPathsAgreeWithTheRelocationTheRestoreWillUse(t *testing.T) {
-	for _, mode := range []int{relocAuto, relocOriginal, relocFolder} {
+	for _, mode := range []gosmo.RelocationMode{gosmo.RelocateIfRenamed, gosmo.RelocateNone, gosmo.RelocateToFolders} {
 		d := restoreForm()
 		d.files = backupSetFiles()
 		d.headers = []*gosmo.BackupHeader{hdr(1, "AppDB")}
 		d.fTarget.SetValue("  AppDB_Copy  ")
-		d.rbReloc.SetSelected(mode)
+		d.relocationChoice.Select(mode)
 		d.fDataDir.SetValue(`F:\NewData`)
 		d.fLogDir.SetValue(`G:\NewLog`)
 
@@ -410,7 +415,7 @@ func TestPlannedPathsTrimsTheTargetName(t *testing.T) {
 	d := restoreForm()
 	d.files = backupSetFiles()
 	d.headers = []*gosmo.BackupHeader{hdr(1, "AppDB")}
-	d.rbReloc.SetSelected(relocAuto)
+	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 	d.fTarget.SetValue("   AppDB_Copy   ")
 
 	for logical, path := range d.plannedPaths() {

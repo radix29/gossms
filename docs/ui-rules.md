@@ -82,6 +82,13 @@ which owns them; the entries here say how goSSMS applies them.
   present nil means the restore plan, while absence means no offered source.
   Keep uncapped plan history, restorable filtering, caps and restore SQL here;
   do not keep a parallel history projection or infer the plan from row zero.
+  Backup/Restore radio fields use `widgets.BindRadioBox` on the same actual
+  children. Offer backup actions, recovery states and relocation modes directly;
+  select and gate by value, not row number. Native binding owns option snapshots,
+  labels and index/event/eligibility mapping, not a second selection. Source
+  replacement silently resets option gates without releasing the original held
+  press. Keep refusal reasons, Full fallback, file/history meaning, standby
+  validation, paths, plan policy and SQL here; no parallel recovery/relocation map.
 
 - **Native checklists own draft and refresh state.** Log Select Files uses
   `containers.ChecklistSelector` in staged mode; XE Columns and Grouping are
