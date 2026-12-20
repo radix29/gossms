@@ -140,6 +140,8 @@ func TestFunctionIconsDistinguishFunctionTypes(t *testing.T) {
 			want := 'ƒ'
 			if style == config.IconStyleNone {
 				want = 0
+			} else if style == config.IconStyleEmoji && kind == gosmo.FunctionTypeExternal {
+				want = '🐍'
 			} else if style != config.IconStyleEmoji {
 				switch kind {
 				case gosmo.FunctionTypeExternal:

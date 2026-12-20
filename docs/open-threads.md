@@ -175,8 +175,14 @@ owner kind) and I12 (trigger mutation-parent identity) open. Do not substitute
 app check-then-write guards for an atomic SDK identity contract. B24 remains
 deferred by user decision: implement targeted temporal-history invalidation when
 the SDK exposes the relationship, not broad same-database cache eviction.
-The fixes have offline regression coverage and a Windows ConPTY startup/help/quit
-check, not live SQL/Entra verification.
+I12 Enable/Disable now uses `Trigger.SetEnabledOn` with the parent captured
+before confirmation: SQL Server checks that parent in the write, without a
+second lookup. Drop/Rename and replacement on the same parent remain outside
+that guarantee; I12 is not closed as a whole.
+The expected-parent toggle has live `SqlServer` table/view coverage, including
+script replay, rejection after recreation on a different parent and verified
+disposable-database cleanup. The other fixes have offline regression coverage
+and a Windows ConPTY startup/help/quit check, not live SQL/Entra verification.
 
 ## Table health cancellation: corrected read acceptance
 
@@ -460,7 +466,7 @@ support); this section covers only the environment.
   No config or file-lock implementation changed in the footer work; root cause
   remains unconfirmed. `TestAppendRotationLosesNothing` also timed out on a lock
   under full-suite load; isolated audit and fileutil package runs passed three
-  repetitions. Do not describe the current full Windows suite as fully green.
+  repetitions. Do not describe those failing full Windows runs as green.
   A later full run also hit "Access is denied" opening `config.json.lock` in
   `TestWaitersOnAStaleLockTakeTurns`. Three isolated repetitions passed; fileutil
   still matched HEAD. Preserve failing-run logs even when a full retry passes.
@@ -477,6 +483,20 @@ support); this section covers only the environment.
   Original full-run and baseline JSON remain in the session evidence.
   No config, audit or gokit implementation was changed; the lock issue is
   still open, not fixed by the dropdown extraction.
+
+  The Connection Profile FormDialog pass repeats the ordinary-suite lock
+  timeouts in `TestAppendParallelProcesses` and `TestAppendRotationLosesNothing`.
+  The complete TUI package, scoped Profile race and static checks pass. Three
+  isolated audit repetitions with the retained pre-Profile overlay pass;
+  that control neither reproduces nor resolves the full-suite failure.
+  Original full-run and control JSON remain in the session evidence.
+
+  The separately requested Profile live follow-up passes fresh complete App
+  and tuikit ordinary/race suites (12,122 and 3,478 tests respectively), with
+  serial package execution (`-p 1`, `GOMAXPROCS=2`). The exact binary also
+  passes detailed private-config Profile flows and real read-only SQL on
+  SqlServer. No config, audit or lock implementation changed. The earlier
+  failures remain preserved; this passing run does not resolve intermittency.
 
 ## Format Document: what is left
 

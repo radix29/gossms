@@ -33,7 +33,7 @@ func (v *PlanView) Draw(s tcell.Screen) {
 		v.drawStatementMetrics(s, st)
 	}
 	if v.findRect.H > 0 {
-		core.FillRect(s, v.findRect, ' ', theme.StylePanel())
+		core.FillRect(s, v.findRect, ' ', theme.StyleMenuBar())
 		if v.findRect.W >= 10 {
 			v.find.Draw(s)
 			x := v.find.Bounds().Right() + 1

@@ -20,6 +20,7 @@ func (v *PlanView) searchEligibleTab() bool {
 
 func (v *PlanView) initFind() {
 	v.find = widgets.NewInputField("Find: ", 20, false)
+	v.find.SetOnToolbar(true)
 	v.find.OnChange = func(string) { v.updateSearch() }
 }
 
