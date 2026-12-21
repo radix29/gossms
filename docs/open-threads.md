@@ -67,6 +67,58 @@ before choosing a fix. Preserve the intentional Details cache/freshness rules
 and the measured-only `DatabaseRef` decision; no SDK or production change was
 made during the investigation.
 
+## Object Explorer Databases: deferred work and unverified lanes
+
+The Databases folder shares one `sys.databases` listing between tree and
+Details. Database state is synchronized by node Refresh and by a database's
+Details read. The items below are knowingly left open.
+
+Deferred:
+
+- **Duplicated capability-cache evictions.** One state change can evict the
+  same database's answer twice. Examples: Refresh forgets the answer and the
+  state adoption forgets it again; Details forgets a denial on its worker and
+  `syncDatabaseState` then forgets it again. Each eviction can start a new
+  `HAS_DBACCESS` probe or discard a healthy probe that just completed. A
+  selected database's Refresh also reads `DatabaseByName` twice: once for the
+  state, once for its Details. Evict once per accepted state change, and pass
+  the Refresh row to the Details load it starts.
+- **A finished tree-only listing is not reused.** Expanding Databases and then
+  selecting it later reads `sys.databases` again (2 reads). This matches
+  Tables and was accepted.
+- **System Databases and Database Snapshots are not shared listings.** Their
+  tree and Details still read independently.
+- **Snapshot Details does not reconcile tree state.** Only regular database
+  nodes adopt the state that their Details reads. A snapshot follows a new
+  state only after its own Refresh.
+- **RECOVERING is not retried.** A selected database that stays RECOVERING
+  shows that state until it is reselected or refreshed. The answer is not
+  cached, but nothing polls.
+- **Remaining per-row reads.** The Always On labels read members once per
+  availability group. The dependency-list `backfillRows` reads per row. Both
+  predate this work.
+- **FILESTREAM size undercount.** The size columns come from
+  `sys.master_files`, which does not report FILESTREAM container data the way
+  per-database Disk Usage does. Not changed.
+
+Verified live after the state-sync changes and the merge of the fork's main:
+SqlServer, Fabric DW (Daily) and Azure SQL Database (AzureSQL). Not verified
+live:
+
+- Managed Instance and Fabric SQL Database. No profile exists for them.
+- Synapse dedicated and serverless have never run live. The unit-test fixture
+  treats edition 11 without a Synapse host as Fabric DW, so Synapse serverless
+  has no unit case either.
+- Bring Online and Take Offline from the app menu. The live harness changes
+  state with `ALTER DATABASE`.
+- Snapshot-node Refresh, databases under System Databases, and a real
+  permission denial (a login without CONNECT).
+- The race detector. cgo is disabled on this machine.
+
+Harness note: listing-read counts come from `sys.dm_exec_query_stats`, which
+other sessions' processes also touch. Negative or inflated deltas are noise.
+Only repeated `1/1` runs count as evidence.
+
 ## Catalog child recovery: intermittent race-suite assertions
 
 The post-event cycle-3 full TUI race run fails

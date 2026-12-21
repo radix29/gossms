@@ -2,8 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -13,12 +13,19 @@ import (
 )
 
 // databasesFolderColumns are the Databases folder's detail-grid columns:
-// identity fields first, then size figures backfilled progressively (see
-// loadDatabasesFolderDetails) since each database's size needs its own
-// round trip via gosmo's SpaceUsed.
+// identity fields from the listing, then the allocated sizes one server-wide
+// sys.master_files read answers for every database (gosmo's DatabaseSizes).
+// Free space is not shown: it needs FILEPROPERTY, a query per database.
 var databasesFolderColumns = []string{
-	"Name", "State", "Recovery",
-	"Total (MB)", "Data (MB)", "Log (MB)", "Avail. Data (MB)", "Avail. Log (MB)",
+	"Name", "State", "Recovery", "Total (MB)", "Data (MB)", "Log (MB)",
+}
+
+// fabricDatabasesFolderColumns replace the size columns on Fabric DW, where a
+// warehouse has no database files: SpaceUsed and DiskUsage only fail there.
+// Every value comes from the listing's own sys.databases row. State, Recovery
+// and Read Only are left out: they are the same for every warehouse.
+var fabricDatabasesFolderColumns = []string{
+	"Name", "Created", "Collation", "Compatibility",
 }
 
 // formatMB renders a database size in MB, rounded to the nearest whole MB
@@ -42,101 +49,81 @@ func formatSizeShort(mb float64) string {
 	return formatMB(mb)
 }
 
-// loadDatabasesFolderDetails shows the Databases folder's Name/State/
-// Recovery columns as soon as the single, fast database-list query
-// returns, then backfills each row's size columns — up to
-// maxRowFetchConcurrency databases at a time — as its own
-// SpaceUsed round trip completes. Sizes can't be answered from that
-// first query — each database needs its own USE-scoped query — and running
-// them concurrently (bounded by maxRowFetchConcurrency) means one slow
-// database doesn't hold up the rest.
+// loadDatabasesFolderDetails shows the Databases folder's rows as soon as the
+// database listing returns, then fills every row's sizes from one server-wide
+// sys.master_files read: never a query per database. An engine without that
+// catalog shows N/A sizes, and Fabric DW shows catalog columns instead.
+//
+// The listing is the shared one the folder's tree children project (see
+// explorer_listings_databases.go): selecting and expanding Databases together,
+// or Details first, issue one sys.databases read between them, and the tree
+// never waits for the sizes. A tree load that finished earlier keeps no
+// records, so a later selection reads again.
 func (db *DetailBrowser) loadDatabasesFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
-	// data, not node: this runs on a background goroutine and the UI goroutine
-	// writes node.data underneath it (see explorerNode.snapshot). node stays
-	// behind as the identity panicRepair and postFinal key off.
+	// data, not node: the worker must not read node.data, which the UI
+	// goroutine writes (see explorerNode.snapshot).
 	data := node.data
+	data.conn = sc
+	lease := app.acquireListing(node, node, sc, data, listingProviderFor(NodeDatabases))
+	db.listing = lease
+	ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 	app.safegoRepair("loading database details", db.panicRepair(node, seq), func() {
-		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 		defer cancel()
-
-		all, err := sc.Server.Databases(ctx)
-		if err != nil {
-			db.postFinal(app, node, seq, nil, nil, err)
+		out := lease.wait(ctx)
+		if out.raw == nil {
+			db.failSharedListing(app, node, seq, lease, out.err)
+			return
+		}
+		raw := out.raw
+		records := raw.records.(*databaseListing)
+		cols, rows, objs, sized := records.projection()
+		current := func() bool {
+			return db.sharedListingCurrent(app, node, seq, lease) && app.acceptListing(lease, raw)
+		}
+		app.postAndWake(func() {
+			if current() {
+				db.setCharts(nil)
+				db.showRows(cols, rows, objs)
+			}
+		})
+		if !sized {
+			app.postAndWake(func() {
+				if current() {
+					db.cacheIfCurrent(node, seq, &detailResult{cols: cols, rows: rows, objs: objs, raw: raw})
+				}
+			})
 			return
 		}
 
-		hasSystem := slices.ContainsFunc(all, inSystemDatabases)
-		all = filterObjects(data.Filter, all, func(d *gosmo.Database) nodeData {
-			return nodeData{Name: d.Name, CreateDate: d.CreateDate}
-		})
-
-		dbs := make([]*gosmo.Database, 0, len(all))
-		rows := make([][]string, 0, len(all))
-		objs := make([]nodeData, 0, len(all))
-		for _, folder := range databasesSubfolders(loaderCtx{ctx: ctx, sc: sc}, hasSystem) {
-			row := make([]string, len(databasesFolderColumns))
-			row[0] = folder.label
-			rows = append(rows, row)
-			objs = append(objs, folder.data)
-		}
-		rowOffset := len(rows)
-		for _, d := range all {
-			// Both exclusions are the tree's — see loadDatabasesChildren. A
-			// snapshot has a folder of its own, and listing it here as well
-			// would have the two panes disagree about the same folder.
-			if inSystemDatabases(d) || d.IsSnapshot() {
-				continue
-			}
-			dbs = append(dbs, d)
-			rows = append(rows, []string{d.Name, string(d.State), string(d.RecoveryModel), "…", "…", "…", "…", "…"})
-			objs = append(objs, nodeData{Type: NodeDatabase, DBName: d.Name, Name: d.Name})
-		}
-		db.postPartialObjects(app, seq, databasesFolderColumns, rows, objs)
-
-		// Unlike the Tables folder, these sizes genuinely need one round trip
-		// per database: every figure but the total comes from FILEPROPERTY,
-		// which reports on the current database only, so there is no
-		// server-wide query to replace the fan-out with.
-		markFailed := func(i int) {
-			for c := 3; c <= 7; c++ {
-				rows[rowOffset+i][c] = "N/A"
-			}
-		}
-		// A row's error still shows as N/A, but it also decides whether the
-		// folder is cached: a deadline or an exhausted deadlock retry cached
-		// here would keep its N/A on every revisit until an explicit Refresh.
-		// Each slot is written by its own row's worker only, and read after
-		// backfillRows returns, which waits for every worker.
-		rowErrs := make([]error, len(dbs))
-		db.backfillRows(app, fetchCtx, seq, len(dbs), "loading database size",
-			func(ctx context.Context, i int) func() {
-				space, err := dbs[i].SpaceUsed(ctx)
-				rowErrs[i] = err
-				return func() {
-					if err != nil {
-						markFailed(i)
-						return
-					}
-					rows[rowOffset+i][3] = formatMB(space.TotalMB)
-					rows[rowOffset+i][4] = formatMB(space.DataMB)
-					rows[rowOffset+i][5] = formatMB(space.LogMB)
-					rows[rowOffset+i][6] = formatMB(space.UnallocatedMB)
-					rows[rowOffset+i][7] = formatMB(space.AvailLogMB)
-				}
-			}, markFailed)
-
-		// Only a retryable failure is passed on: it keeps the result out of the
-		// cache (cacheIfCurrent) while the rows, already on screen, stay. A
-		// permanent one — an offline or restoring database — is the answer,
-		// and its N/A row is cached like a healthy one.
+		sizes, sizeErr := sc.Server.DatabaseSizes(ctx)
+		// Only a retryable failure keeps the result out of the cache; the rows,
+		// already on screen, stay. A refused read (no permission) is the answer.
 		var cacheErr error
-		for _, err := range append([]error{fetchCtx.Err()}, rowErrs...) {
-			if summaryRetryable(err) {
-				cacheErr = err
-				break
-			}
+		if summaryRetryable(sizeErr) || ctx.Err() != nil {
+			cacheErr = errors.Join(sizeErr, ctx.Err())
 		}
-		db.cacheOnlyObjects(app, node, seq, databasesFolderColumns, rows, objs, cacheErr)
+		app.postAndWake(func() {
+			if !current() {
+				return
+			}
+			offset := len(records.folders)
+			for i, record := range records.databases {
+				row := rows[offset+i]
+				size, ok := sizes[record.database.ID]
+				if sizeErr != nil || !ok {
+					row[3], row[4], row[5] = "N/A", "N/A", "N/A"
+					continue
+				}
+				row[3] = formatMB(float64(size.DataKB+size.LogKB) / 1024)
+				row[4] = formatMB(float64(size.DataKB) / 1024)
+				row[5] = formatMB(float64(size.LogKB) / 1024)
+			}
+			db.grid.RefreshColumnWidths()
+			db.cacheIfCurrent(node, seq, &detailResult{cols: cols, rows: rows, objs: objs, raw: raw, err: cacheErr})
+			if db.base.cols != nil && db.grid.Sort().Column != "" {
+				db.grid.SetSort(db.grid.Sort())
+			}
+		})
 	})
 }
 
@@ -161,11 +148,48 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			db.postFinal(app, node, seq, nil, nil, err)
 			return
 		}
+		// The fresh row decides, not the tree's: a database gone offline since
+		// its listing offers no folders to drill, and the tree adopts the
+		// state so the folders it does offer can be drilled there. RECOVERING
+		// is transient (adoptDatabaseState): the tree's state stands.
+		reasked := false
+		if d.State != gosmo.DatabaseRecovering {
+			// ONLINE: a denial may have been probed while the database was
+			// offline or recovering (HAS_DBACCESS reads 0 then), and the folder
+			// rows below would ask it. It is asked once more, unless this load
+			// was superseded (its context is cancelled then).
+			if caps := sc.CachedDatabaseCapabilities(name); ctx.Err() == nil && d.State == gosmo.DatabaseOnline &&
+				(snap.data.IsOffline || caps != nil && !caps.Accessible) {
+				sc.ForgetDatabaseCapabilities(name)
+				reasked = true
+			}
+			snap.data.IsOffline = d.State != gosmo.DatabaseOnline
+		}
+		app.postAndWake(func() {
+			// Only the current load: a superseded one (a Refresh restarted
+			// it) read a state the Refresh has since replaced.
+			if db.run.Current(seq) {
+				app.syncDatabaseState(node, sc, d, reasked)
+			}
+		})
+		// A Fabric DW warehouse has no database files: DiskUsage only fails
+		// there, so it is not asked and the size rows are left out.
+		if sc.IsFabricDW() {
+			rows := childFolderRows(ctx, sc, snap)
+			db.postFinalResult(app, node, seq, &detailResult{uncacheable: ctx.Err() != nil,
+				cols: []string{"Property", "Value"}, rows: append(rows, fabricDatabaseIdentityRows(d)...)})
+			return
+		}
 		// A database that is offline, restoring or otherwise unreadable
 		// answers its sys.databases metadata and nothing else, so the space
 		// figures are reported as N/A and the strip is left off rather than
-		// drawn empty — the properties are still worth showing.
-		usage, usageErr := d.DiskUsage(ctx)
+		// drawn empty — the properties are still worth showing. One not ONLINE
+		// is not asked: DiskUsage could only fail there.
+		var usage gosmo.DiskUsage
+		usageErr := errDatabaseNotOnline
+		if d.State == gosmo.DatabaseOnline {
+			usage, usageErr = d.DiskUsage(ctx)
+		}
 
 		sizeStr, dataStr, logStr, availDataStr, availLogStr := "N/A", "N/A", "N/A", "N/A", "N/A"
 		var cs []detailChart
@@ -176,6 +200,11 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			cs = diskUsageCharts(usage)
 		}
 		rows := childFolderRows(ctx, sc, snap)
+		if d.State == gosmo.DatabaseRecovering && ctx.Err() == nil {
+			// An access probe made while the database recovers reads
+			// HAS_DBACCESS 0: not an answer to keep.
+			sc.ForgetDatabaseCapabilities(name)
+		}
 		// The rows are shown whatever DiskUsage answered, but a retryable
 		// failure (a deadline, an exhausted deadlock retry) keeps them out of
 		// the cache, or every reselect shows N/A and no strip until an
@@ -183,15 +212,11 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		// database — is the answer, cached like a healthy one. ctx.Err()
 		// covers a deadline that cut the folder rows short, which
 		// childFolderRows reports as no rows rather than an error.
-		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr)
+		// RECOVERING is transient, notably an AUTO_CLOSE database waking on
+		// selection: reselecting it reads again instead of keeping no folders.
+		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr) || d.State == gosmo.DatabaseRecovering
+		rows = append(rows, databaseIdentityRows(d)...)
 		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
-			{"Name", d.Name},
-			{"State", string(d.State)},
-			{"Recovery Model", string(d.RecoveryModel)},
-			{"Compatibility Level", fmt.Sprintf("%d", d.CompatibilityLevel)},
-			{"Collation", d.Collation},
-			{"Create Date", formatSQLDate(d.CreateDate)},
-			{"Read Only", boolStr(d.IsReadOnly)},
 			{"Size (MB)", sizeStr},
 			{"Data (MB)", dataStr},
 			{"Log (MB)", logStr},
@@ -199,6 +224,35 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			{"Avail. Log (MB)", availLogStr},
 		}...), charts: cs})
 	})
+}
+
+// errDatabaseNotOnline stands for the DiskUsage read a database that is not
+// ONLINE is not asked: a permanent answer, cached like a refused read.
+var errDatabaseNotOnline = errors.New("database is not online")
+
+// databaseIdentityRows are a database's sys.databases facts, the part of its
+// Property/Value view every engine answers.
+func databaseIdentityRows(d *gosmo.Database) [][]string {
+	return [][]string{
+		{"Name", d.Name},
+		{"State", string(d.State)},
+		{"Recovery Model", string(d.RecoveryModel)},
+		{"Compatibility Level", fmt.Sprintf("%d", d.CompatibilityLevel)},
+		{"Collation", d.Collation},
+		{"Create Date", formatSQLDate(d.CreateDate)},
+		{"Read Only", boolStr(d.IsReadOnly)},
+	}
+}
+
+// fabricDatabaseIdentityRows are a Fabric DW warehouse's Property/Value facts:
+// the ones that tell warehouses apart.
+func fabricDatabaseIdentityRows(d *gosmo.Database) [][]string {
+	return [][]string{
+		{"Name", d.Name},
+		{"Create Date", formatSQLDate(d.CreateDate)},
+		{"Collation", d.Collation},
+		{"Compatibility Level", fmt.Sprintf("%d", d.CompatibilityLevel)},
+	}
 }
 
 // diskUsageCharts are the two composition bars of the Disk Usage strip, in SSMS's

@@ -474,7 +474,7 @@ func TestTablesSharedActualGatewayLegacyDefault(t *testing.T) {
 		switch kind {
 		case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables,
 			NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
-			NodeFunctions, NodeSystemFunctions, NodeExternalFunctions:
+			NodeFunctions, NodeSystemFunctions, NodeExternalFunctions, NodeDatabases:
 			if listingProviderFor(kind) == nil {
 				t.Fatalf("missing listing provider %v", kind)
 			}
