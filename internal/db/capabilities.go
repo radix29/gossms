@@ -50,9 +50,8 @@ func (sc *ServerConn) Capabilities() *gosmo.Capabilities {
 	return &gosmo.Capabilities{}
 }
 
-// DatabaseCapabilities reports what the login may do in one database. It probes
-// on first use and caches the answer until ClearCapabilityCache or
-// ForgetDatabaseCapabilities evicts it.
+// DatabaseCapabilities reports what the login may do in one database, probing on
+// first use and caching for the connection's life.
 //
 // Never nil or an error. A failed probe returns Accessible with no rights known,
 // which reads like an unrestricted login through Allows. Only a real server
@@ -102,16 +101,13 @@ func (sc *ServerConn) probeDatabase(ctx context.Context, name string, gen uint64
 	var err error
 	defer func() {
 		sc.mu.Lock()
-		// A forget of this database (ForgetDatabaseCapabilities) since the
-		// probe started took it out of dbProbes.
-		owned := sc.dbProbes[name] == p
 		sc.dbProbes.forget(name, p)
 		if err == nil && c != nil {
 			p.val = c
 			// A clear since the probe started makes this answer possibly stale:
 			// return it, but do not cache it past the Refresh that asked for a
 			// re-read.
-			if sc.dbGen == gen && owned {
+			if sc.dbGen == gen {
 				if sc.dbCaps == nil {
 					sc.dbCaps = map[string]*gosmo.DatabaseCapabilities{}
 				}
@@ -182,20 +178,6 @@ func (sc *ServerConn) ClearCapabilityCache() {
 	// not join it.
 	sc.dbProbes = nil
 	sc.dbGen++
-	sc.mu.Unlock()
-}
-
-// ForgetDatabaseCapabilities drops name's cached answer, so the next call
-// probes again: a database that changed state since (OFFLINE to ONLINE)
-// answers differently. An in-flight probe of it keeps answering its waiters
-// but no longer caches; other databases' probes are untouched.
-func (sc *ServerConn) ForgetDatabaseCapabilities(name string) {
-	if sc == nil {
-		return
-	}
-	sc.mu.Lock()
-	delete(sc.dbCaps, name)
-	delete(sc.dbProbes, name)
 	sc.mu.Unlock()
 }
 

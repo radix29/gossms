@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"strings"
-
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/tui/gate"
@@ -65,18 +63,30 @@ const agentRootLabel = "SQL Server Agent"
 // unlike System Databases: it is where New Snapshot lives, so a server with no
 // snapshots is exactly the server that needs to reach it. An Azure engine edition
 // is the exception — see below.
-//
-// The read is readDatabaseListing's, which the Detail Browser's Databases list
-// shares (see explorer_listings_databases.go); this loader is the fallback the
-// shared gateway uses when no shared listing is available.
 func loadDatabasesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
-	records, err := databasesListing(l.ctx, l.sc, node.data)
+	dbs, err := l.sc.Server.Databases(l.ctx)
 	if err != nil {
 		return nil, err
 	}
-	children := records.children()
-	records.decorateChildren(l.ctx, children)
-	return children, nil
+	agStates := agLocalDatabaseStates(l)
+	var userDBs []*explorerNode
+	hasSystem := false
+	for _, d := range dbs {
+		if inSystemDatabases(d) {
+			hasSystem = true
+			continue
+		}
+		if d.IsSnapshot() {
+			continue
+		}
+		n := l.node(agLabelForDatabase(d.Name, agStates), NodeDatabase, "", d.Name, d.Name)
+		n.data.IsOffline = d.State != gosmo.DatabaseOnline
+		n.data.DBState = d.State
+		n.data.DBReadOnly = d.IsReadOnly
+		n.data.CreateDate = d.CreateDate
+		userDBs = append(userDBs, n)
+	}
+	return append(databasesSubfolders(l, hasSystem), userDBs...), nil
 }
 
 func databasesSubfolders(l loaderCtx, hasSystem bool) []*explorerNode {
@@ -168,117 +178,6 @@ func loadDatabaseSnapshotChildren(l loaderCtx, node *explorerNode) ([]*explorerN
 		l.node("Views", NodeViews, "", "", dbName),
 		l.node("Programmability", NodeProgrammability, "", "", dbName),
 	}, nil
-}
-
-// refreshDatabaseState is a database node's Refresh (ObjectExplorer.Reload):
-// it re-reads the database's state, then reloads the node once. The node keeps
-// the state its parent's listing read, so a database brought back ONLINE would
-// otherwise keep its "(Database is offline)" leaf until the Databases folder
-// is refreshed. A failed read reloads from the state the node had. A newer
-// Refresh supersedes this one. Every Refresh drops the database's cached
-// access answer, changed state or not: the tree's state can be as stale as
-// the answer (a listing read just before the database went offline).
-func (a *App) refreshDatabaseState(n *explorerNode) {
-	sc := resolveConn(n)
-	if sc == nil || sc.Server == nil || n.data.DBName == "" {
-		a.explorer.reload(n, nil)
-		return
-	}
-	name := n.data.DBName
-	ctx, seq := n.stateLoad.BeginTimeout(sc.Server.Context(), childFetchTimeout)
-	a.safegoRepair("refreshing the database state", func() { n.stateLoad.Done(seq) }, func() {
-		d, err := sc.Server.DatabaseByName(ctx, name)
-		a.postAndWake(func() {
-			if !n.stateLoad.Done(seq) || n.Retired() {
-				return
-			}
-			changed := err == nil && adoptDatabaseState(n, sc, d)
-			sc.ForgetDatabaseCapabilities(name)
-			// The menu of a selected node reads the answer; a collapsed one
-			// loads no children to ask it again.
-			if a.explorer.Selected() == n {
-				a.primeDatabaseCapabilities(n)
-			}
-			a.explorer.reload(n, func() {
-				if changed {
-					a.invalidateDatabaseParent(n)
-				}
-			})
-			if changed && !n.Expanded {
-				// A collapsed node loads no children, whose arrival would
-				// redraw its dimming.
-				a.explorer.rebuild()
-			}
-		})
-	})
-}
-
-// adoptDatabaseState writes a fresh sys.databases row's state onto a database
-// or snapshot node and reports whether the state changed: ONLINE or not, or
-// one known state for another (a node built without DBState has none to
-// compare). A change drops the database's cached access answer, which was
-// probed in the old state. The read-only flag is written but changes neither
-// the children nor the dimming. RECOVERING is not adopted: it is transient,
-// notably an AUTO_CLOSE database (the default on Express) waking because it
-// was selected, and taking it would leave "(Database is offline)" behind.
-func adoptDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database) bool {
-	if d.State == gosmo.DatabaseRecovering {
-		return false
-	}
-	offline := d.State != gosmo.DatabaseOnline
-	changed := offline != n.data.IsOffline
-	n.data.IsOffline = offline
-	// A snapshot node carries only IsOffline (loadDatabaseSnapshotsChildren).
-	if n.data.Type == NodeDatabase {
-		changed = changed || n.data.DBState != "" && n.data.DBState != d.State
-		n.data.DBState, n.data.DBReadOnly = d.State, d.IsReadOnly
-	}
-	if changed {
-		sc.ForgetDatabaseCapabilities(n.data.DBName)
-	}
-	return changed
-}
-
-// invalidateDatabaseParent drops the parent folder's Details rows and shared
-// listing, which carry a database's old state (and the Delete warning's
-// offline flag).
-func (a *App) invalidateDatabaseParent(n *explorerNode) {
-	if p := n.Parent; p != nil {
-		a.detailBrowser.Invalidate(a, p)
-	}
-}
-
-// syncDatabaseState is the Details side of the same rule: a database's own
-// Details read its fresh row, and a state that differs from the tree's is
-// adopted there too, so both panes offer the same folders and the menu the
-// same Bring Online or Take Offline. RECOVERING is not adopted
-// (adoptDatabaseState). reasked reports that Details dropped a cached access
-// denial, and an ONLINE row under an access-denied leaf (probed while the
-// database recovered) is no longer evidence either: the tree's children load
-// again too. A pending Refresh of the node wins: its state read reloads both
-// panes when it lands.
-func (a *App) syncDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database, reasked bool) {
-	if n.Retired() || n.Parent == nil || n.data.Type != NodeDatabase || !n.stateLoad.Idle() {
-		return
-	}
-	changed := adoptDatabaseState(n, sc, d)
-	if !changed && !reasked && (d.State != gosmo.DatabaseOnline || !showsAccessDenied(n)) {
-		return
-	}
-	if changed {
-		a.detailBrowser.batchInvalidations(a, func() { a.invalidateDatabaseParent(n) })
-	}
-	a.explorer.resetChildren(n)
-	if !n.Expanded {
-		a.explorer.rebuild()
-	}
-}
-
-// showsAccessDenied reports a database node whose only child is the
-// access-denied leaf databaseChildren installs.
-func showsAccessDenied(n *explorerNode) bool {
-	return len(n.Children) == 1 && n.Children[0].data.Type == NodeError &&
-		strings.HasPrefix(n.Children[0].label, accessDeniedLabel)
 }
 
 // loadDatabaseChildren returns one database's object-family folders, or a

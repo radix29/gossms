@@ -284,9 +284,9 @@ func TestMovingOnCancelsTheSupersededDetailFetch(t *testing.T) {
 	}
 }
 
-// A folder whose sizes are still loading is cancelled when the selection moves
-// on, and its part-filled rows are not cached — cached, a reselect would be a
-// hit that never refetches.
+// A backfilling folder is the expensive case: every row in flight is its own
+// read. All of them are cancelled, and the part-filled rows are not cached —
+// cached, a reselect would be a hit that never refetches.
 func TestMovingOnCancelsAFoldersBackfill(t *testing.T) {
 	const n = 20
 	rows := make([][]driver.Value, n)
@@ -295,12 +295,12 @@ func TestMovingOnCancelsAFoldersBackfill(t *testing.T) {
 			"SQL_Latin1_General_CP1_CI_AS", "SQL_Latin1_General_CP1_CI_AS", false, time.Time{}, int64(0), false}
 	}
 	gate := make(chan struct{})
-	const spaceMatch = "SUM(CASE WHEN mf.type = 1 THEN 0"
+	const spaceMatch = "AS avail_log_mb\nFROM sys.database_files"
 
 	a := newTestApp()
 	sc, inst := newGConn(t,
 		fakeResponse{match: "FROM sys.databases", cols: 11, rows: rows},
-		fakeResponse{match: spaceMatch, cols: 3, rows: [][]driver.Value{{int64(5), int64(1024), int64(0)}}, block: gate})
+		fakeResponse{match: spaceMatch, cols: 5, rows: [][]driver.Value{{1.0, 1.0, 0.0, 0.0, 0.0}}, block: gate})
 	a.detailBrowser = a.newDetailBrowser()
 	db := a.detailBrowser
 
@@ -308,20 +308,20 @@ func TestMovingOnCancelsAFoldersBackfill(t *testing.T) {
 	other := &explorerNode{label: "my_col", data: nodeData{Type: NodeColumn, Name: "my_col", conn: sc}}
 
 	db.ShowNodeDetails(a, folder)
-	drainUntil(t, a, func() bool { return len(readContexts(inst, spaceMatch)) == 1 },
-		"the single size read to reach the server")
+	drainUntil(t, a, func() bool { return len(readContexts(inst, spaceMatch)) == maxRowFetchConcurrency },
+		"the backfill's first wave to reach the server")
 
 	db.ShowNodeDetails(a, other)
 	for i, ctx := range readContexts(inst, spaceMatch) {
 		if ctx.Err() == nil {
-			t.Errorf("size read %d is still running after the selection moved on", i)
+			t.Errorf("backfill read %d is still running after the selection moved on", i)
 		}
 	}
 	if _, ok := db.run.pending[folder]; ok {
 		t.Error("the cancelled fetch kept its pending entry, so its final stage can still cache")
 	}
 
-	// The size read now answers, and the loader runs on to its final stage.
+	// The first wave now answers, and the loader runs on to its cacheOnlyObjects.
 	close(gate)
 	settleDetails(a)
 	if _, ok := db.cache[folder]; ok {

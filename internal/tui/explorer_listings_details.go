@@ -23,7 +23,19 @@ func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *
 		defer cancel()
 		out := lease.wait(ctx)
 		if out.raw == nil {
-			db.failSharedListing(app, node, seq, lease, out.err)
+			err := out.err
+			if err == nil {
+				err = errListingUnavailable
+			}
+			app.postAndWake(func() {
+				if db.sharedListingCurrent(app, node, seq, lease) {
+					releaseListing(lease)
+					db.listing = nil
+					result := &detailResult{err: err, uncacheable: errors.Is(err, errChildFetchPanicked)}
+					db.cacheIfCurrent(node, seq, result)
+					db.applyResult(result)
+				}
+			})
 			return
 		}
 		raw := out.raw
@@ -63,15 +75,8 @@ func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *
 			})
 			return
 		}
-		// Fabric DW keeps no row counts or allocation in sys.partitions: the
-		// reads fail or answer zero there, so they are not sent.
-		var counts map[int]int64
-		var space map[int]*gosmo.TableSpaceInfo
-		countsErr, spaceErr := errFabricTableAggregates, errFabricTableAggregates
-		if !sc.IsFabricDW() {
-			counts, countsErr = records.database.TableRowCounts(ctx)
-			space, spaceErr = records.database.TableSpaceUsedAll(ctx)
-		}
+		counts, countsErr := records.database.TableRowCounts(ctx)
+		space, spaceErr := records.database.TableSpaceUsedAll(ctx)
 		// Rows already handed to the UI are never written by this worker.
 		// Backfill and cache happen in one guarded UI callback.
 		expired := ctx.Err()
@@ -114,26 +119,6 @@ func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *
 		})
 	})
 }
-
-// failSharedListing ends a shared Details load whose listing produced nothing.
-func (db *DetailBrowser) failSharedListing(app *App, node *explorerNode, seq int, lease *listingLease, err error) {
-	if err == nil {
-		err = errListingUnavailable
-	}
-	app.postAndWake(func() {
-		if db.sharedListingCurrent(app, node, seq, lease) {
-			releaseListing(lease)
-			db.listing = nil
-			result := &detailResult{err: err, uncacheable: errors.Is(err, errChildFetchPanicked)}
-			db.cacheIfCurrent(node, seq, result)
-			db.applyResult(result)
-		}
-	})
-}
-
-// errFabricTableAggregates stands in for the Tables aggregates Fabric DW
-// cannot answer; it is permanent, so the N/A rows are cached.
-var errFabricTableAggregates = errors.New("table row counts and sizes are not available on Fabric DW")
 
 func (db *DetailBrowser) sharedListingCurrent(app *App, node *explorerNode, seq int, lease *listingLease) bool {
 	if db.closed || app.wake.Closed() || db.currentNode != node || db.listing != lease ||
