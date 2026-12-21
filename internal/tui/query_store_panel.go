@@ -153,6 +153,7 @@ type QueryStorePanel struct {
 	acts    controls.ToolRow
 	choices qsChoices
 
+	header      controls.HeaderBar
 	regions     *containers.ReportRegions[qsFocus]
 	chartRegion *containers.ReportNode
 
@@ -298,12 +299,16 @@ func (p *QueryStorePanel) SetActive(v bool) {
 func (p *QueryStorePanel) initRegions() {
 	report, plans := &containers.ReportNode{Child: p.grid}, &containers.ReportNode{Child: p.plansGrid}
 	p.chartRegion = &containers.ReportNode{Paint: func(s tcell.Screen, _ core.Rect) { p.drawChart(s) }}
+	p.header.Title = true
 	p.regions = containers.NewReportRegions(&containers.ReportNode{
-		Rows: 1, First: &containers.ReportNode{Tools: &p.sel, Menu: p.app.contextMenu, Disabled: func() bool { return p.busy }},
+		Rows: 1, First: &containers.ReportNode{Child: &p.header},
 		Second: &containers.ReportNode{
-			Rows: 1, First: &containers.ReportNode{Tools: &p.acts, Menu: p.app.contextMenu, Disabled: func() bool { return p.busy }},
-			Second: &containers.ReportNode{Splitter: p.chartSplit, First: p.chartRegion,
-				Second: &containers.ReportNode{Splitter: p.planSplit, First: report, Second: plans}},
+			Rows: 1, First: &containers.ReportNode{Tools: &p.sel, Menu: p.app.contextMenu, Disabled: func() bool { return p.busy }},
+			Second: &containers.ReportNode{
+				Rows: 1, First: &containers.ReportNode{Tools: &p.acts, Menu: p.app.contextMenu, Disabled: func() bool { return p.busy }},
+				Second: &containers.ReportNode{Splitter: p.chartSplit, First: p.chartRegion,
+					Second: &containers.ReportNode{Splitter: p.planSplit, First: report, Second: plans}},
+			},
 		},
 	}, containers.ReportStop[qsFocus]{ID: qsFocusReport, Node: report},
 		containers.ReportStop[qsFocus]{ID: qsFocusPlans, Node: plans})
@@ -328,7 +333,7 @@ func (p *QueryStorePanel) Close() {
 	p.seriesRead.Abandon()
 }
 
-// SetBounds positions the panel: the two toolbar rows, then the chart and the two
+// SetBounds positions the header and two toolbar rows, then the chart and the two
 // grids either side of the splitters.
 func (p *QueryStorePanel) SetBounds(x, y, w, h int) {
 	p.regions.SetBounds(x, y, w, h)

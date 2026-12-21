@@ -6,7 +6,7 @@ import (
 	"github.com/radix29/tuikit/theme"
 )
 
-// query_store_panel_draw.go renders the Query Store panel: the two toolbar
+// query_store_panel_draw.go renders the Query Store panel: the header, two toolbar
 // rows, the chart, and the two grids on either side of the splitters.
 
 // Draw renders the panel (Panel interface).
@@ -16,6 +16,8 @@ func (p *QueryStorePanel) Draw(s tcell.Screen) {
 }
 
 func (p *QueryStorePanel) DrawContent(s tcell.Screen) {
+	p.header.Left = "Query Store — " + p.viewTitle()
+	p.header.Active = p.active
 	// Every selector is labelled with what it points at, so labels change without a
 	// resize, and a rect laid out for the old label would let the next button
 	// overpaint its tail. Relaying out here is a few width measurements.
