@@ -3,9 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	mssql "github.com/microsoft/go-mssqldb"
@@ -13,36 +11,59 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 )
 
-func TestDatabasesDetailsKeepsFoldersAndBackfillsOnlyUserDatabases(t *testing.T) {
+// databaseSizesResp answers Server.DatabaseSizes, the one sys.master_files
+// read behind the Databases list's size columns.
+func databaseSizesResp(rows ...[]driver.Value) fakeResponse {
+	return fakeResponse{match: "SUM(CASE WHEN mf.type = 1 THEN 0", cols: 3, rows: rows}
+}
+
+func databaseSizeRow(id int, dataMB, logMB int64) []driver.Value {
+	return []driver.Value{int64(id), dataMB * 1024, logMB * 1024}
+}
+
+func TestDatabasesDetailsKeepsFoldersAndFillsSizesFromOneRead(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		azure  bool
 		filter bool
 		dbs    [][]driver.Value
 		want   []string
+		// edition is the Azure engine; zero is Azure SQL Database.
+		edition gosmo.EngineEdition
 	}{
 		{"filtered", false, true, [][]driver.Value{
 			databaseRow(1, "master", 0), databaseRow(7, "app_a", 0),
 			databaseRow(8, "app_b", 0), databaseRow(9, "app_snapshot", 7),
-		}, []string{"System Databases", "Database Snapshots", "app_a", "app_b"}},
+		}, []string{"System Databases", "Database Snapshots", "app_a", "app_b"}, 0},
 		{"no_system", false, false, [][]driver.Value{databaseRow(7, "app_a", 0)},
-			[]string{"Database Snapshots", "app_a"}},
+			[]string{"Database Snapshots", "app_a"}, 0},
 		{"azure", true, false, [][]driver.Value{databaseRow(1, "master", 0), databaseRow(7, "app_a", 0)},
-			[]string{"System Databases", "app_a"}},
-		{"empty", false, false, nil, []string{"Database Snapshots"}},
-		{"azure_no_system", true, false, [][]driver.Value{databaseRow(7, "app_a", 0)}, []string{"app_a"}},
+			[]string{"System Databases", "app_a"}, 0},
+		{"empty", false, false, nil, []string{"Database Snapshots"}, 0},
+		{"azure_no_system", true, false, [][]driver.Value{databaseRow(7, "app_a", 0)}, []string{"app_a"}, 0},
+		{"synapse_dedicated", true, false, [][]driver.Value{databaseRow(1, "master", 0), databaseRow(7, "app_a", 0)},
+			[]string{"System Databases", "app_a"}, gosmo.EngineAzureSynapse},
+		{"fabric_sql_database", true, false, [][]driver.Value{databaseRow(7, "app_a", 0)},
+			[]string{"app_a"}, gosmo.EngineFabricSQLDatabase},
+		{"managed_instance", true, false, [][]driver.Value{databaseRow(1, "master", 0), databaseRow(7, "app_a", 0)},
+			[]string{"System Databases", "app_a"}, gosmo.EngineAzureManagedInst},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// Only SQL Server and Managed Instance have sys.master_files.
+			sized := !c.azure || c.edition == gosmo.EngineAzureManagedInst
+			// app_b has no sys.master_files row (not visible to the login).
 			responses := []fakeResponse{
 				databasesListResp(c.dbs...),
-				{match: "FROM sys.database_files", db: "app_a", cols: 5,
-					rows: [][]driver.Value{{float64(100), float64(80), float64(20), float64(5), float64(2)}}},
-				{match: "FROM sys.database_files", db: "app_b", err: errors.New("size unavailable")},
+				databaseSizesResp(databaseSizeRow(7, 80, 20), databaseSizeRow(1, 8, 2)),
 			}
 			var sc *dbconn.ServerConn
 			var inst *gFake
 			if c.azure {
-				sc, inst = newGConnOnAzure(t, int(gosmo.EngineAzureSQLDatabase), responses...)
+				edition := c.edition
+				if edition == 0 {
+					edition = gosmo.EngineAzureSQLDatabase
+				}
+				sc, inst = newGConnOnAzure(t, int(edition), responses...)
 			} else {
 				sc, inst = newGConn(t, responses...)
 			}
@@ -61,7 +82,6 @@ func TestDatabasesDetailsKeepsFoldersAndBackfillsOnlyUserDatabases(t *testing.T)
 				t.Fatal(result.err)
 			}
 			var names []string
-			userCount := 0
 			for i, row := range result.rows {
 				names = append(names, row[0])
 				switch row[0] {
@@ -79,28 +99,32 @@ func TestDatabasesDetailsKeepsFoldersAndBackfillsOnlyUserDatabases(t *testing.T)
 						t.Errorf("folder %q has type %v, want %v", row[0], result.objs[i].Type, want)
 					}
 				case "app_a":
-					userCount++
-					if !slices.Equal(row[3:], []string{"100 MB", "80 MB", "20 MB", "5 MB", "2 MB"}) {
-						t.Errorf("successful size backfill landed on wrong row: %v", row)
+					want := []string{"100 MB", "80 MB", "20 MB"}
+					if !sized {
+						want = []string{"N/A", "N/A", "N/A"}
+					}
+					if !slices.Equal(row[3:], want) {
+						t.Errorf("app_a sizes = %v, want %v", row[3:], want)
 					}
 				case "app_b":
-					userCount++
-					if !slices.Equal(row[3:], []string{"N/A", "N/A", "N/A", "N/A", "N/A"}) {
-						t.Errorf("failed size backfill landed on wrong row: %v", row)
+					if !slices.Equal(row[3:], []string{"N/A", "N/A", "N/A"}) {
+						t.Errorf("app_b without a master_files row = %v, want N/A", row[3:])
 					}
 				}
 			}
 			if !slices.Equal(names, c.want) {
 				t.Fatalf("Details rows = %v, want %v", names, c.want)
 			}
-			sizeReads := 0
-			for _, q := range inst.Queries() {
-				if strings.Contains(q.Text, "FROM sys.database_files") {
-					sizeReads++
-				}
+			wantReads := 1
+			// No database row: nothing to size, so no server-wide read.
+			if !sized || len(c.dbs) == 0 {
+				wantReads = 0
 			}
-			if sizeReads != userCount {
-				t.Errorf("size reads = %d, want %d user databases only", sizeReads, userCount)
+			if got := len(inst.Reads("SUM(CASE WHEN mf.type = 1 THEN 0")); got != wantReads {
+				t.Errorf("size reads = %d, want %d", got, wantReads)
+			}
+			if got := len(inst.Reads("FROM sys.database_files")); got != 0 {
+				t.Errorf("per-database size reads = %d, want none", got)
 			}
 		})
 	}
@@ -173,8 +197,7 @@ func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
 	healthy := func() []fakeResponse {
 		return []fakeResponse{
 			databasesListResp(databaseRow(7, "app_a", 0), databaseRow(8, "app_b", 0)),
-			{match: "FROM sys.database_files", cols: 5,
-				rows: [][]driver.Value{{float64(100), float64(80), float64(20), float64(5), float64(2)}}},
+			databaseSizesResp(databaseSizeRow(7, 80, 20), databaseSizeRow(8, 80, 20)),
 		}
 	}
 	for _, c := range []struct {
@@ -190,7 +213,9 @@ func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			responses := healthy()
 			if c.err != nil {
-				responses = append([]fakeResponse{{match: "FROM sys.database_files", db: "app_b", err: c.err}}, responses...)
+				failed := databaseSizesResp()
+				failed.err = c.err
+				responses = append([]fakeResponse{failed}, responses...)
 			}
 			sc, inst := newGConn(t, responses...)
 			a := newTestApp()
@@ -214,25 +239,22 @@ func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
 			}
 
 			show(node)
-			wantB := []string{"100 MB", "80 MB", "20 MB", "5 MB", "2 MB"}
+			wantB := []string{"100 MB", "80 MB", "20 MB"}
 			if c.err != nil {
-				wantB = []string{"N/A", "N/A", "N/A", "N/A", "N/A"}
+				wantB = []string{"N/A", "N/A", "N/A"}
 			}
 			if got := sizeOf("app_b"); !slices.Equal(got, wantB) {
 				t.Fatalf("first load app_b = %v, want %v", got, wantB)
-			}
-			if got := sizeOf("app_a"); got[0] != "100 MB" {
-				t.Fatalf("first load lost the healthy row: %v", got)
 			}
 			if _, cached := pane.cache[node]; cached == c.refetch {
 				t.Fatalf("cached = %v, want %v", cached, !c.refetch)
 			}
 
-			before := len(inst.Reads("FROM sys.database_files"))
+			before := len(inst.Reads("SUM(CASE WHEN mf.type = 1 THEN 0"))
 			inst.Rescript(healthy())
 			show(other)
 			show(node)
-			reads := len(inst.Reads("FROM sys.database_files")) - before
+			reads := len(inst.Reads("SUM(CASE WHEN mf.type = 1 THEN 0")) - before
 			if c.refetch {
 				if reads == 0 {
 					t.Fatal("revisit served the cached N/A instead of reading sizes again")
