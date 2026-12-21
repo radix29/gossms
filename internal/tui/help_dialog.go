@@ -106,6 +106,8 @@ var helpLines = []string{
 	"  F5          Execute (runs only the selection, if any)",
 	"  Ctrl+Enter  Execute at Cursor: select the statement at the cursor,",
 	"              for F5 to run",
+	"  Triple-click Select the statement under the mouse, as Ctrl+Enter",
+	"               does; so does a click on a line number",
 	"  Shift+Arrow Select text with the keyboard",
 	"  Click+drag  Select text with the mouse",
 	"  Ctrl+A      Select all",

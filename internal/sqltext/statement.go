@@ -198,6 +198,12 @@ type stmtSplitter struct {
 	pend     pendKind
 	pendTok  stmtToken
 	pendCont bool // the pending WITH continues the statement (CREATE VIEW v AS WITH ...)
+
+	// blockEnd makes a top-level END that closes no CASE a statement of its
+	// own: ClickedStatementAt's rule only. caseDepth counts the open top-level
+	// CASEs.
+	blockEnd  bool
+	caseDepth int
 }
 
 func (s *stmtSplitter) feed(t stmtToken) {
@@ -222,6 +228,7 @@ func (s *stmtSplitter) start(t stmtToken) {
 	s.pendingFromSelect = false
 	s.pendingCTEMain = false
 	s.fromSeen, s.brokerFrom = false, false
+	s.caseDepth = 0
 	s.querySource = t.text == "SELECT" || t.text == "INSERT" || t.text == "FROM" || t.text == "WITH"
 	s.permission = t.text == "GRANT" || t.text == "DENY" || t.text == "REVOKE"
 }
@@ -286,6 +293,18 @@ func (s *stmtSplitter) advance(t stmtToken) {
 	if s.permission {
 		s.permission = w != "TO" && w != "FROM"
 		return
+	}
+	if s.blockEnd {
+		switch {
+		case w == "CASE":
+			s.caseDepth++
+		case w == "END" && s.caseDepth > 0:
+			s.caseDepth--
+			return
+		case w == "END":
+			s.start(t)
+			return
+		}
 	}
 	switch w {
 	case "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER":
@@ -465,6 +484,37 @@ func (c *StatementCutter) Reset() {
 // and INSERT ... VALUES followed by a separate SELECT with no ';' is (rarely)
 // missed.
 func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endCol int, ok bool) {
+	return statementAt(lines, row, col, false)
+}
+
+// ClickedStatementAt is StatementAt for a mouse pick of the statement on a
+// line (a triple-click or a line-number click), where the user points at a row
+// rather than at a caret position between statements:
+//   - ok is false on a row of only white space, so the click picks nothing;
+//   - a column in the row's indentation is the row's first non-blank, so the
+//     statement on that row is picked, not the one above whose trailing gap
+//     the indentation is;
+//   - a top-level END that closes no CASE (a BEGIN block's, TRY's, CATCH's) is
+//     a statement of its own, so a block's last statement does not take it.
+//
+// Ctrl+Enter keeps StatementAt, which selects the statement a caret on a blank
+// line or in an indentation trails.
+func ClickedStatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endCol int, ok bool) {
+	if row < 0 || row >= len(lines) {
+		return 0, 0, 0, 0, false
+	}
+	lead := 0
+	for lead < len(lines[row]) && unicode.IsSpace(lines[row][lead]) {
+		lead++
+	}
+	if lead == len(lines[row]) {
+		return 0, 0, 0, 0, false
+	}
+	return statementAt(lines, row, max(col, lead), true)
+}
+
+// statementAt is StatementAt; blockEnd adds ClickedStatementAt's END boundary.
+func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCol, endRow, endCol int, ok bool) {
 	type span struct{ sr, sc, er, ec int }
 	var segments []span
 	curRow, curCol := 0, 0
@@ -478,7 +528,7 @@ func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endC
 			curRow, curCol = r, c
 		}
 	}
-	reset := func() { sp = stmtSplitter{cut: cut} }
+	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: blockEnd} }
 	reset()
 
 	var st State
