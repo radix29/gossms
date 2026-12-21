@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"sync"
 	"testing"
 
 	mssql "github.com/microsoft/go-mssqldb"
@@ -266,6 +267,59 @@ func TestDatabasesDetailsRetryableSizeFailureIsNotCached(t *testing.T) {
 				t.Fatalf("revisit re-read sizes %d times, want a warm cache", reads)
 			}
 		})
+	}
+}
+
+// DiskUsage reads the allocation of every object, the slowest read of a
+// database's Details on a database with many tables and indexes. The folders
+// and properties are shown before it answers; the sizes and the strip follow.
+func TestDatabaseDetailsShowsPropertiesBeforeDiskUsage(t *testing.T) {
+	const usageQuery = "a.unused_mb"
+	usageGate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(usageGate) })
+	defer release()
+	sc, _ := newGConn(t,
+		databasesListResp(databaseRow(7, "app_a", 0)),
+		fakeResponse{match: usageQuery, cols: 7, block: usageGate, rows: [][]driver.Value{{
+			float64(100), float64(20), float64(30), float64(5), float64(40), float64(20), float64(10),
+		}}},
+	)
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	pane := NewDetailBrowser("Details")
+	a.detailBrowser = pane
+	node := &explorerNode{label: "app_a", data: nodeData{Type: NodeDatabase, DBName: "app_a", Name: "app_a", conn: sc}}
+	property := func(name string) string {
+		for _, row := range pane.base.rows {
+			if row[0] == name {
+				return row[1]
+			}
+		}
+		return ""
+	}
+
+	pane.ShowNodeDetails(a, node)
+	drainUntil(t, a, func() bool { return property("Recovery Model") != "" }, "the properties before DiskUsage")
+	if got := property("Size (MB)"); got != "…" {
+		t.Fatalf("Size before DiskUsage = %q, want the placeholder", got)
+	}
+	if pane.run.Idle() || len(pane.charts) != 0 {
+		t.Fatalf("partial Details finished the load or drew the strip: idle=%v charts=%d", pane.run.Idle(), len(pane.charts))
+	}
+	if _, cached := pane.cache[node]; cached {
+		t.Fatal("the partial rows were cached")
+	}
+
+	release()
+	drainUntil(t, a, func() bool { return pane.run.Idle() }, "Details to finish")
+	if got := property("Size (MB)"); got != "120 MB" {
+		t.Fatalf("Size after DiskUsage = %q, want 120 MB", got)
+	}
+	if got := property("Recovery Model"); got != "FULL" || len(pane.charts) != 2 {
+		t.Fatalf("final Details: Recovery Model = %q, charts = %d", got, len(pane.charts))
+	}
+	if _, cached := pane.cache[node]; !cached {
+		t.Fatal("the complete Details were not cached")
 	}
 }
 
