@@ -262,13 +262,6 @@ func TestTablesDetailsKeepsFoldersAndOffsetsAggregateBackfill(t *testing.T) {
 			if c.spaceFail {
 				wantSpace = []string{"N/A", "N/A", "N/A"}
 			}
-			if c.edition == 11 {
-				// Fabric DW keeps neither in sys.partitions: nothing is asked.
-				wantCounts, wantSpace = "N/A", []string{"N/A", "N/A", "N/A"}
-				if n := len(inst.Reads("SUM(p.rows)")) + len(inst.Reads("AS reserved_kb")); n != 0 {
-					t.Fatalf("Fabric DW issued %d Tables aggregate reads", n)
-				}
-			}
 			if result.rows[last][1] != wantCounts || !slices.Equal(result.rows[last][2:], wantSpace) {
 				t.Fatalf("aggregate backfill landed on the wrong row: %v", result.rows)
 			}

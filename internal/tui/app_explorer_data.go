@@ -204,11 +204,8 @@ func (a *App) primeDatabaseCapabilities(node *explorerNode) {
 	if isAgentNode(node.data.Type) || node.data.Type == NodeDatabaseMail {
 		dbName = "msdb"
 	}
-	// Already cached (the common case): no goroutine. An offline database is
-	// not probed: HAS_DBACCESS says 0 there, which would be cached as a
-	// denial that outlives Bring Online.
-	if sc == nil || dbName == "" || node.data.IsOffline && (node.data.Type == NodeDatabase ||
-		node.data.Type == NodeDatabaseSnapshot) || sc.HasDatabaseCapabilities(dbName) {
+	// Already cached (the common case): no goroutine.
+	if sc == nil || dbName == "" || sc.HasDatabaseCapabilities(dbName) {
 		return
 	}
 	a.safego("priming database capabilities", func() {

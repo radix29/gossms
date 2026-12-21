@@ -6,7 +6,8 @@ import (
 
 // backfillRows runs fetch for each of n rows on App.fanOut's bounded pool and
 // returns once every row has queued its cell writes on the UI goroutine. It is the
-// shared body of the progressive detail loaders (the dependencies list): show the fast identity columns at once, then fill the
+// shared body of the progressive detail loaders (loadDatabasesFolderDetails,
+// loadTablesFolderDetails): show the fast identity columns at once, then fill the
 // slow per-row ones as they land, so one slow row doesn't hold up the rest.
 //
 // fetch runs on a background goroutine with its own per-row context and must not
