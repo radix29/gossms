@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -180,6 +181,22 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 				cols: []string{"Property", "Value"}, rows: append(rows, fabricDatabaseIdentityRows(d)...)})
 			return
 		}
+		rows := childFolderRows(ctx, sc, snap)
+		if d.State == gosmo.DatabaseRecovering && ctx.Err() == nil {
+			// An access probe made while the database recovers reads
+			// HAS_DBACCESS 0: not an answer to keep.
+			sc.ForgetDatabaseCapabilities(name)
+		}
+		rows = append(rows, databaseIdentityRows(d)...)
+		sizeRows := func(size, data, log, availData, availLog string) [][]string {
+			return [][]string{
+				{"Size (MB)", size},
+				{"Data (MB)", data},
+				{"Log (MB)", log},
+				{"Avail. Data (MB)", availData},
+				{"Avail. Log (MB)", availLog},
+			}
+		}
 		// A database that is offline, restoring or otherwise unreadable
 		// answers its sys.databases metadata and nothing else, so the space
 		// figures are reported as N/A and the strip is left off rather than
@@ -188,6 +205,11 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		var usage gosmo.DiskUsage
 		usageErr := errDatabaseNotOnline
 		if d.State == gosmo.DatabaseOnline {
+			// The folders and properties are shown before DiskUsage reads the
+			// allocation of every object, which takes longest on a database
+			// with many tables and indexes.
+			db.postPartial(app, seq, []string{"Property", "Value"},
+				append(slices.Clone(rows), sizeRows("…", "…", "…", "…", "…")...))
 			usage, usageErr = d.DiskUsage(ctx)
 		}
 
@@ -199,12 +221,6 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			availDataStr, availLogStr = formatMB(usage.UnallocatedMB), formatMB(usage.LogUnusedMB)
 			cs = diskUsageCharts(usage)
 		}
-		rows := childFolderRows(ctx, sc, snap)
-		if d.State == gosmo.DatabaseRecovering && ctx.Err() == nil {
-			// An access probe made while the database recovers reads
-			// HAS_DBACCESS 0: not an answer to keep.
-			sc.ForgetDatabaseCapabilities(name)
-		}
 		// The rows are shown whatever DiskUsage answered, but a retryable
 		// failure (a deadline, an exhausted deadlock retry) keeps them out of
 		// the cache, or every reselect shows N/A and no strip until an
@@ -215,14 +231,8 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		// RECOVERING is transient, notably an AUTO_CLOSE database waking on
 		// selection: reselecting it reads again instead of keeping no folders.
 		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr) || d.State == gosmo.DatabaseRecovering
-		rows = append(rows, databaseIdentityRows(d)...)
-		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"}, rows: append(rows, [][]string{
-			{"Size (MB)", sizeStr},
-			{"Data (MB)", dataStr},
-			{"Log (MB)", logStr},
-			{"Avail. Data (MB)", availDataStr},
-			{"Avail. Log (MB)", availLogStr},
-		}...), charts: cs})
+		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"},
+			rows: append(rows, sizeRows(sizeStr, dataStr, logStr, availDataStr, availLogStr)...), charts: cs})
 	})
 }
 

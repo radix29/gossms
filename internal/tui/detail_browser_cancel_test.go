@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -206,8 +207,12 @@ func TestImmediateDatabaseAccessDenialRetiresFolderDetails(t *testing.T) {
 				releaseFolder()
 				synctest.Wait()
 				a.drainPending()
-				if browser.run.Idle() || len(browser.base.rows) != 0 || len(browser.charts) != 0 ||
-					browser.grid.Status() != "Loading..." {
+				// The database's folders and properties are already shown; its
+				// sizes wait for DiskUsage.
+				if browser.run.Idle() || len(browser.charts) != 0 ||
+					!slices.ContainsFunc(browser.base.rows, func(row []string) bool {
+						return len(row) == 2 && row[0] == "Size (MB)" && row[1] == "…"
+					}) {
 					t.Fatal("retired folder completion overwrote the replacement database's loading state")
 				}
 				releaseDatabase()
