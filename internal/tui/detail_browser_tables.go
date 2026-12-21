@@ -370,8 +370,7 @@ func tableKindForNode(t NodeType) gosmo.TableKind {
 // Table.SpaceUsed out per row costs 2N round trips, each on its own pooled
 // connection, so a database with a few hundred tables visibly trickles in.
 // gosmo's TableRowCounts and TableSpaceUsedAll answer the same question for every
-// table at once. loadDatabasesFolderDetails still fans out — see the note there
-// for why the same collapse isn't available for database sizes.
+// table at once, as DatabaseSizes does for loadDatabasesFolderDetails.
 //
 // data is the folder's: node's own, or for a NodeSchemaGroup the folder it
 // groups (schemaGroupFolder), with schema keeping only that schema's tables; ""

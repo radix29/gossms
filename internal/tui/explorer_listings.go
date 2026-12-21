@@ -12,6 +12,12 @@ import (
 // gateway's original fetchChildren route.
 type listingProvider func(context.Context, *dbconn.ServerConn, nodeData) (listingRecords, error)
 
+// listingTreeDecorator is a listing whose tree children carry decoration the
+// Details projection never shows; the tree adds it after the shared read.
+type listingTreeDecorator interface {
+	decorateChildren(ctx context.Context, children []*explorerNode)
+}
+
 type listingRecords interface {
 	children() []*explorerNode
 }
@@ -346,6 +352,9 @@ func (a *App) runListingTree(t *listingTree, raw *listingRaw) {
 				children = listingLegacyChildren(a, t.ctx, t.snap)
 			} else {
 				children = raw.records.children()
+				if d, ok := raw.records.(listingTreeDecorator); ok {
+					d.decorateChildren(t.ctx, children)
+				}
 				a.restoreFilters(t.snap.data.conn, children)
 				children = filterChildren(t.snap.data.Filter, children)
 			}

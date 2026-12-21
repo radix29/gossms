@@ -282,6 +282,41 @@ func TestProbeInFlightAcrossAClearIsNotCached(t *testing.T) {
 	}
 }
 
+// Forgetting one database drops only its answer: its in-flight probe must not
+// cache, another database's must.
+func TestForgetDatabaseCapabilitiesIsPerDatabase(t *testing.T) {
+	for _, c := range []struct {
+		forget     string
+		wantProbes int
+	}{{"HealthClinic", 2}, {"Other", 1}} {
+		t.Run(c.forget, func(t *testing.T) {
+			script := &capTestScript{access: 1, started: make(chan struct{}), release: make(chan struct{})}
+			sc := capTestConnection(t, script)
+			ctx := context.Background()
+
+			done := make(chan struct{})
+			go func() {
+				sc.DatabaseCapabilities(ctx, "HealthClinic")
+				close(done)
+			}()
+			<-script.started
+			sc.ForgetDatabaseCapabilities(c.forget)
+			close(script.release)
+			<-done
+
+			script.mu.Lock()
+			script.started = nil
+			script.mu.Unlock()
+			sc.DatabaseCapabilities(ctx, "HealthClinic")
+			script.mu.Lock()
+			defer script.mu.Unlock()
+			if script.dbProbes != c.wantProbes {
+				t.Errorf("HAS_DBACCESS read %d times, want %d", script.dbProbes, c.wantProbes)
+			}
+		})
+	}
+}
+
 // A failed server re-probe keeps the previous answer instead of failing every
 // gate open.
 func TestFailedReprobeKeepsPreviousServerCapabilities(t *testing.T) {

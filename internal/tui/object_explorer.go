@@ -429,7 +429,23 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 	if n == nil || n.Retired() {
 		return
 	}
+	// A database node keeps the state its parent's listing read: its Refresh
+	// reads that state first and then reloads once, from the fresh state
+	// (refreshDatabaseState), so neither pane shows the stale one meanwhile.
+	if n.data.Type == NodeDatabase || n.data.Type == NodeDatabaseSnapshot {
+		oe.app.refreshDatabaseState(n)
+		return
+	}
+	oe.reload(n, nil)
+}
+
+// reload is Reload past a database node's state read. also runs inside the
+// same invalidation batch, before n's own invalidation.
+func (oe *ObjectExplorer) reload(n *explorerNode, also func()) {
 	oe.app.detailBrowser.batchInvalidations(oe.app, func() {
+		if also != nil {
+			also()
+		}
 		oe.app.retireListings(func(owner *explorerNode) bool {
 			return owner == n || resolveConn(owner) == resolveConn(n) && owner.data.key() == n.data.key()
 		})
@@ -438,6 +454,15 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 			oe.app.listings.reloads = append(oe.app.listings.reloads, n)
 		}
 	})
+}
+
+// resetChildren drops n's children for the tree to load again, now if n is
+// expanded, else on its next expansion.
+func (oe *ObjectExplorer) resetChildren(n *explorerNode) {
+	n.flat = nil
+	// A collapsed reload starts no replacement fetch to supersede the old one.
+	n.load.Abandon()
+	oe.tree.Reload(n)
 }
 
 // Called only after every invalidation in the outer write/refresh batch.
@@ -453,16 +478,23 @@ func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 		}
 	}
 	forgetPeerFailuresForRefresh(sc, n)
+	// A refreshed database folder re-lists its databases' states, so each
+	// one's access answer, probed in the old state, is asked again.
+	if sc != nil && (n.data.Type == NodeDatabases || n.data.Type == NodeSystemDatabases ||
+		n.data.Type == NodeDatabaseSnapshots) {
+		for _, c := range n.Children {
+			if c.data.Type == NodeDatabase || c.data.Type == NodeDatabaseSnapshot {
+				sc.ForgetDatabaseCapabilities(c.data.DBName)
+			}
+		}
+	}
 	if n.data.Type == NodeResourceGovernor && sc != nil {
 		oe.app.refreshResourceGovernorLabel(sc)
 	}
 	if n.data.Type == NodeDatabaseMail && sc != nil {
 		oe.app.refreshDatabaseMailLabel(sc)
 	}
-	n.flat = nil
-	// A collapsed reload starts no replacement fetch to supersede the old one.
-	n.load.Abandon()
-	oe.tree.Reload(n)
+	oe.resetChildren(n)
 	// Legacy loaders retain their lazy-drill retry marker. Shared providers
 	// already replace the listing through this explicit tree reload.
 	oe.staleDetailFolders(func(owner *explorerNode) bool { return owner == n }, false)

@@ -351,8 +351,9 @@ declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
   Login, User, Role and Server Role Properties pass the name the dialog opened
   with to `withRequiresOn`, not the `namePtr` box a rename updates. The gate
   reads the capability probe, which is keyed by name and re-run only by a
-  server-node Refresh — unreachable while the modal dialog is open — so the
-  old name is the one it can answer for. For a login or user, the DENY that
+  server-node Refresh (or, for databases, a Refresh or state change of the
+  database or its folder, or a Details state recheck) — none of which the
+  user can start while the modal dialog is open — so the old name is the one it can answer for. For a login or user, the DENY that
   would make the page read-only also refuses the rename (Msg 15151), so the
   new name can never carry one the old didn't. For a role or server role, the
   DENY on the role withholds ADD/DROP MEMBER but not the rename, and reading
@@ -1520,12 +1521,14 @@ Query Store metric across views) each state their reason.
   `Invalidate`/`InvalidateWhere`, a Reload (`Forget`) or disconnect
   (`PurgeConn`). Arrowing through a large server holds every grid seen; that
   memory is accepted.
-- **The Databases folder's per-database round trip is intended** —
-  `FILEPROPERTY` reports only on the current database. One dynamic batch is
-  faster (11-12 ms vs 20-21 ms over four databases) but one unreachable database
-  fails every row, whereas the fan-out (8-wide, `ceil(N/8) × RTT`) degrades to
-  `N/A` in one row. If ever slow, add the batch as a fast path with the fan-out
-  as fallback — never as a replacement.
+- **The Databases folder reads sizes once, never per database.** Allocated
+  Total/Data/Log come from one server-wide `sys.master_files` read
+  (`Server.DatabaseSizes`), made only when a user database is listed; a
+  database it misses, or a failed read, shows `N/A`. Free space is not
+  shown: `FILEPROPERTY` reports only on the current database, so it needs a
+  query per database. Azure SQL Database, Fabric SQL Database and Synapse
+  have no documented `sys.master_files` and show `N/A` without a read; Fabric DW shows Name,
+  Created, Collation and Compatibility instead of sizes.
 - **Dialog prefetches read serially; parallelising was measured and
   declined.** On SQL2017 (~0.05 s login), the 2025 instance (~0.6 s) and
   ubusql1, parallel reads cost more than serial (e.g. 14/30 ms serial vs

@@ -357,8 +357,30 @@ which owns them; the entries here say how goSSMS applies them.
   `databasesSubfolders`: System Databases requires a visible system/distributor
   database; Database Snapshots is omitted on Azure engines. Determine folder
   presence before filtering user databases. Folder rows have blank non-name
-  cells; size backfill queries only user databases and offsets every success,
-  failure and panic write past the folder rows.
+  cells. Sizes come from one server-wide `sys.master_files` read
+  (`DatabaseSizes`), never a query per database, written past the folder rows;
+  a database it does not cover, or an engine without it (Azure SQL Database,
+  Fabric SQL Database, Synapse), shows N/A. On Fabric DW the folder columns
+  are Name, Created, Collation and Compatibility. A warehouse's Details keeps
+  its navigation folder rows, then only Name, Create Date, Collation and
+  Compatibility Level. Always On labels are tree-only, within a budget.
+- **Fabric DW Tables Details skips aggregates.** The shared Tables listing
+  skips the row-count and space reads and shows N/A.
+- **Database state and Refresh.** Object Explorer Refresh (the tree's F5 or
+  menu, not the Details title-bar Refresh) on a database or snapshot node reads
+  its state first, then reloads once (from the old state if the read failed),
+  and always asks that database's access again. A database's Details reads its
+  fresh state too; only the current Details run, with no Refresh of the node
+  pending, makes the tree take a changed state, in either direction. An ONLINE
+  Details read asks a cached access denial again and reloads the tree's
+  children. RECOVERING is transient (an AUTO_CLOSE database waking): Details
+  shows it as the State but keeps the tree's folders, the tree keeps its state,
+  that Details answer is not cached, and an access denial probed meanwhile is
+  dropped. An ONLINE Details read reloads a tree node showing an access-denied
+  leaf. An offline node is not probed for
+  access on selection (HAS_DBACCESS reads 0 there). Refreshing Databases,
+  System Databases or Database Snapshots asks the listed databases' access
+  again. Details skips DiskUsage unless the row is ONLINE.
 - **Details folder prefixes are display-only and palette-owned.**
   `GridFolderPrefix` is `/` in MC Retro and empty in other built-ins; never
   gate on the theme name. `detailRowSource` implements `CellPrefixSource` for
