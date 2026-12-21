@@ -181,16 +181,12 @@ func constraintsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 }
 
 func indexesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	owner, err := indexedFor(loaderCtx{ctx: ctx, sc: sc}, node)
-	if err != nil {
-		return nil, nil, err
-	}
-	indexes, err := owner.Indexes(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
 	n := node.data
-	object := func(idx *gosmo.Index) nodeData {
+	indexes, err := sc.Server.DatabaseRef(n.DBName).IndexSummaries(ctx, n.Schema, n.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	object := func(idx *gosmo.IndexSummary) nodeData {
 		return nodeData{
 			Type: NodeIndex, DBName: n.DBName, Schema: n.Schema, Name: idx.Name, TableName: n.Name,
 			OnView: n.OnView, IsEnabled: !idx.IsDisabled, IndexType: idx.Type, IsHypothetical: idx.IsHypothetical, conn: sc,
@@ -205,19 +201,11 @@ func indexesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 		}
 		rows = append(rows, []string{
 			idx.Name, indexTypeName(idx.Type), boolStr(idx.IsUnique), boolStr(!idx.IsDisabled),
-			detailIndexColumnNames(idx.KeyColumns), detailIndexColumnNames(idx.IncludedColumns), filter,
+			strings.Join(idx.KeyColumns, ", "), strings.Join(idx.IncludedColumns, ", "), filter,
 		})
 		*objs = append(*objs, object(idx))
 	}
 	return []string{"Name", "Type", "Unique", "Enabled", "Key Columns", "Included Columns", "Filter"}, rows, nil
-}
-
-func detailIndexColumnNames(columns []gosmo.IndexColumn) string {
-	names := make([]string, len(columns))
-	for i, c := range columns {
-		names[i] = c.Name
-	}
-	return strings.Join(names, ", ")
 }
 
 func triggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
@@ -246,51 +234,28 @@ func triggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 }
 
 func keysFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	table, err := tableFor(loaderCtx{ctx: ctx, sc: sc}, node)
-	if err != nil {
-		return nil, nil, err
-	}
-	indexes, err := table.Indexes(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	foreignKeys, err := table.ForeignKeys(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
 	n := node.data
-	indexes = filterObjects(n.Filter, indexes, func(idx *gosmo.Index) nodeData {
-		return nodeData{Name: idx.Name}
-	})
-	foreignKeys = filterObjects(n.Filter, foreignKeys, func(fk *gosmo.ForeignKey) nodeData {
-		return nodeData{Name: fk.Name}
-	})
-	rows := make([][]string, 0, len(indexes)+len(foreignKeys))
-	for _, idx := range indexes {
-		if !idx.IsPrimaryKey && !idx.IsUniqueConstraint {
-			continue
-		}
-		kind := "Unique"
-		if idx.IsPrimaryKey {
-			kind = "Primary Key"
-		}
-		names := make([]string, len(idx.KeyColumns))
-		for i, c := range idx.KeyColumns {
-			names[i] = c.Name
-		}
-		rows = append(rows, []string{idx.Name, kind, boolStr(!idx.IsDisabled), strings.Join(names, ", "), ""})
-		*objs = append(*objs, nodeData{
-			Type: NodeKey, DBName: n.DBName, Schema: n.Schema, Name: idx.Name,
-			TableName: n.Name, IsPrimaryKey: idx.IsPrimaryKey, conn: sc,
-		})
+	keys, err := sc.Server.DatabaseRef(n.DBName).KeySummaries(ctx, n.Schema, n.Name)
+	if err != nil {
+		return nil, nil, err
 	}
-	for _, fk := range foreignKeys {
-		rows = append(rows, []string{
-			fk.Name, "Foreign Key", boolStr(!fk.IsDisabled), strings.Join(fk.Columns, ", "),
-			orDefault(dottedName(fk.ReferencedSchema, fk.ReferencedTable), "N/A"),
-		})
+	keys = filterObjects(n.Filter, keys, func(key *gosmo.KeySummary) nodeData {
+		return nodeData{Name: key.Name}
+	})
+	rows := make([][]string, 0, len(keys))
+	for _, key := range keys {
+		kind, ref, typ := "Unique", "", NodeKey
+		switch key.Kind {
+		case gosmo.KeyKindPrimaryKey:
+			kind = "Primary Key"
+		case gosmo.KeyKindForeignKey:
+			kind, typ = "Foreign Key", NodeForeignKey
+			ref = orDefault(dottedName(key.ReferencedSchema, key.ReferencedTable), "N/A")
+		}
+		rows = append(rows, []string{key.Name, kind, boolStr(!key.IsDisabled), strings.Join(key.Columns, ", "), ref})
 		*objs = append(*objs, nodeData{
-			Type: NodeForeignKey, DBName: n.DBName, Schema: n.Schema, Name: fk.Name, TableName: n.Name, conn: sc,
+			Type: typ, DBName: n.DBName, Schema: n.Schema, Name: key.Name,
+			TableName: n.Name, IsPrimaryKey: key.Kind == gosmo.KeyKindPrimaryKey, conn: sc,
 		})
 	}
 	return []string{"Name", "Type", "Enabled", "Columns", "Referenced Table"}, rows, nil
