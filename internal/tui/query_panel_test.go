@@ -487,6 +487,59 @@ func TestQueryPanelEscapeReturnsFocusToEditor(t *testing.T) {
 	}
 }
 
+// TestQueryPanelBlockClickSelectsStatement: a gutter press or a triple-click in
+// the query editor selects the statement there, as Ctrl+Enter does; single and
+// double clicks keep caret and word.
+func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
+	qp := NewQueryPanel(newTestApp(), "Query 1")
+	qp.SetBounds(0, 0, 80, 24)
+	qp.editor.SetText("SELECT 1;\nSELECT name\nFROM sys.objects;")
+	r := qp.editor.Bounds()
+	click := func(x, y int) {
+		qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+		qp.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	}
+	const want = "SELECT name\nFROM sys.objects;"
+
+	click(r.X, r.Y+2) // gutter
+	if got := qp.editor.SelectedText(); got != want {
+		t.Fatalf("gutter click selected %q, want %q", got, want)
+	}
+	x := r.X + 10 // inside "sys" on row 2
+	click(x, r.Y+2)
+	if qp.editor.HasSelection() {
+		t.Fatalf("single click selected %q", qp.editor.SelectedText())
+	}
+	click(x, r.Y+2)
+	if got := qp.editor.SelectedText(); got != "sys" {
+		t.Fatalf("double-click selected %q, want the word", got)
+	}
+	click(x, r.Y+2)
+	if got := qp.editor.SelectedText(); got != want {
+		t.Fatalf("triple-click selected %q, want %q", got, want)
+	}
+
+	// An indented statement with no ';' before it: its line number, not the
+	// statement above.
+	qp.editor.SetText("SELECT 1\n    SELECT 2")
+	click(r.X, r.Y+1)
+	if got := qp.editor.SelectedText(); got != "SELECT 2" {
+		t.Fatalf("gutter click on an indented line selected %q, want %q", got, "SELECT 2")
+	}
+
+	// No statement on the line: the triple-click stays a plain press, whose
+	// drag selects as usual.
+	qp.editor.SetText("SELECT 1\nGO\n\nGO\nSELECT 2")
+	click(x, r.Y+2)
+	click(x, r.Y+2)
+	qp.HandleMouse(tcell.NewEventMouse(x, r.Y+2, tcell.Button1, tcell.ModNone))
+	qp.HandleMouse(tcell.NewEventMouse(x, r.Y+4, tcell.Button1, tcell.ModNone))
+	qp.HandleMouse(tcell.NewEventMouse(x, r.Y+4, tcell.ButtonNone, tcell.ModNone))
+	if !qp.editor.HasSelection() {
+		t.Fatal("a triple-click with no statement under it swallowed the press's drag")
+	}
+}
+
 // TestQueryPanelClickRoutesFocusBetweenEditorAndResults confirms a click is
 // what actually moves focus between the two sub-regions — the only way in,
 // besides the default, to reach the results grid.

@@ -494,3 +494,66 @@ func TestSelectStatementAtCursorLeaderBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// A mouse pick (triple-click, line-number click) takes the statement on the
+// clicked row; Ctrl+Enter's caret rules stay as they were.
+func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
+	const script = "SELECT 1 AS a\n    SELECT 2 AS b\n\nBEGIN\n    SELECT COUNT(*) AS tables FROM sys.tables\n    SELECT COUNT(*) AS views FROM sys.views\nEND\nGO"
+	views := "SELECT COUNT(*) AS views FROM sys.views"
+	cases := []struct {
+		name          string
+		row, col      int
+		click, ctrlEn string // "" = nothing selected
+	}{
+		{"block's last statement leaves END", 5, 10, views, views + "\nEND"},
+		{"indentation picks the row's statement", 1, 2, "SELECT 2 AS b", "SELECT 1 AS a"},
+		{"indentation col 0", 1, 0, "SELECT 2 AS b", "SELECT 1 AS a"},
+		{"blank row picks nothing", 2, 0, "", "SELECT 2 AS b"},
+		{"END alone", 6, 1, "END", views + "\nEND"},
+		{"text of a row", 0, 3, "SELECT 1 AS a", "SELECT 1 AS a"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEditor(script)
+			got := ""
+			if SelectStatementAt(e, c.row, c.col) {
+				got = e.SelectedText()
+			}
+			if got != c.click {
+				t.Errorf("click at (%d,%d) = %q, want %q", c.row, c.col, got, c.click)
+			}
+			e = newTestEditor(script)
+			setCursor(e, c.row, c.col)
+			got = ""
+			if SelectStatementAtCursor(e) {
+				got = e.SelectedText()
+			}
+			if got != c.ctrlEn {
+				t.Errorf("Ctrl+Enter at (%d,%d) = %q, want %q (unchanged)", c.row, c.col, got, c.ctrlEn)
+			}
+		})
+	}
+}
+
+func TestSelectStatementAtClickCaseEndIsNoBoundary(t *testing.T) {
+	cases := []struct{ name, script, want string }{
+		{"CASE in a SELECT", "SELECT CASE WHEN 1 = 1 THEN 1 END AS a FROM t", "SELECT CASE WHEN 1 = 1 THEN 1 END AS a FROM t"},
+		{"nested CASE", "SELECT CASE WHEN 1 = 1 THEN CASE WHEN 2 = 2 THEN 1 END END AS a FROM t",
+			"SELECT CASE WHEN 1 = 1 THEN CASE WHEN 2 = 2 THEN 1 END END AS a FROM t"},
+		{"CASE inside a block", "BEGIN\nSELECT CASE x WHEN 1 THEN 2 END FROM t\nEND",
+			"SELECT CASE x WHEN 1 THEN 2 END FROM t"},
+		{"TRY block", "BEGIN TRY\nDELETE FROM t\nEND TRY", "DELETE FROM t"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			row := strings.Count(c.script, "\n") / 2
+			e := newTestEditor(c.script)
+			if !SelectStatementAt(e, row, 0) {
+				t.Fatal("nothing selected")
+			}
+			if got := e.SelectedText(); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
