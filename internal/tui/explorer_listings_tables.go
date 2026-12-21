@@ -15,6 +15,7 @@ var listingProviders = map[NodeType]listingProvider{
 	NodeStoredProcedures: readModuleListing, NodeSystemProcedures: readModuleListing,
 	NodeFunctions: readModuleListing, NodeSystemFunctions: readModuleListing,
 	NodeExternalFunctions: readModuleListing,
+	NodeDatabases:         readDatabaseListing,
 }
 
 func listingProviderFor(kind NodeType) listingProvider {

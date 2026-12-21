@@ -213,7 +213,7 @@ gossms/
 │   ├── config/              # saved connections (JSON, in $XDG_CONFIG_HOME/gossms/); profile.go: a profile is a saved connection named in the TUI (Profile, MaxAllow; SetProfile, ProfileByName) and LoadReadOnly, the command line's load that writes nothing; tracked.go is the Query Store panel's pinned-query sets, its own file beside config.json; address.go is the one address fold (DialPort, ResolveServer, InstanceKey, ConnectionAddress, Connection.IdentityKey) that peers, saved credentials, tracked queries and the per-identity IntelliSense and OE-filter caches key by
 │   ├── db/                  # gosmo connection wrapper: config.Connection → gosmo.ConnectionOptions (toGosmoOptions), per-role application name, masked preview
 │   │                        #   peer.go: cached connections to other instances (Always On: read the group from its primary), reached with that instance's own saved credentials
-│   │                        #   capabilities.go: the connect-time capability probe (what this login may do) + the lazy per-database one, cached on ServerConn
+│   │                        #   capabilities.go: the connect-time capability probe (what this login may do) + the lazy per-database one, cached on ServerConn (a server Refresh clears all database answers; a database or database-folder Refresh, or a Details state/access recheck, evicts single answers)
 │   │                        #   flight.go: the keyed single-flight both share (a probe or dial in progress; later callers wait on it)
 │   │                        #   entra.go: the process-wide gosmo.EntraCache every Entra connection shares, the device-code prompt hook, and the sign-in phase (SignIn) run before the dial
 │   ├── fabricdw/            # Fabric Warehouse Query Insights and read-only blocking: UTC windows, snapshots, numeric formatting, warehouse-scoped SQL reads and source aggregation; sql/ embeds the Fabric blocking batches; gosmo + stdlib, no db wrapper or TUI dependency
@@ -318,6 +318,7 @@ gossms/
 │       ├── explorer_listings_tables.go # verified Tables-family records, full folder shape and independent rich aggregate projection
 │       ├── explorer_listings_modules.go # typed View/Procedure/Function records, dates, function types and fixed system folders
 │       ├── explorer_listings_details.go # shared Details consumer lifetime and typed folder projections; Tables retain independent aggregates
+│       ├── explorer_listings_databases.go # Databases folder records: subfolders, user databases (AG labels added to tree children only, within a budget); Details projections per engine (one sys.master_files size read, Fabric DW catalog columns)
 │       ├── explorer_features.go  # local engine-support flags for Object Explorer folders, Details and menus; cached server metadata, separate from permissions and SQL syntax
 │       ├── explorer_databases.go # loaders: server root, Databases/System Databases, one database's folders
 │       ├── explorer_query_insights.go # Fabric-only Query Insights schema views and read-only TOP (100) previews through the query executor
@@ -462,9 +463,9 @@ gossms/
 │       ├── panel_title.go               # shared title labels and padded, theme-highlighted Refresh button for Detail Browser and Activity Monitor
 │       ├── detail_browser.go            # Detail Browser, implements layout.Panel
 │       ├── detail_browser_runs.go       # the fetch lifecycle (detailRuns over latest, per-node pending tokens), the per-node-type dispatch and fetchNodeDetails
-│       ├── detail_browser_backfill.go   # bounded per-row backfill fan-out shared by the folder loaders below
+│       ├── detail_browser_backfill.go   # bounded per-row backfill fan-out, used by the dependencies list
 │       ├── detail_browser_server.go     # Server node: version/edition/paths/CPU/memory, then NUMA + disk volumes
-│       ├── detail_browser_databases.go  # Databases folder: name/state/recovery, then per-database size backfill
+│       ├── detail_browser_databases.go  # Databases folder: name/state/recovery, then one sys.master_files size read; Fabric DW catalog columns
 │       ├── detail_browser_logins.go     # Logins folder
 │       ├── detail_browser_login.go      # Login Details data/captions: identity, direct server roles, SID-based mappings, explicit server permissions and SQL-login status
 │       ├── detail_browser_tables.go     # Tables folder count/space backfill; Columns, Keys, Constraints, Indexes and Triggers metadata
@@ -996,8 +997,10 @@ loading, since the host was never told the first load was superseded.
 can't stop a run and leave its pending entry behind.
 
 Tables and its four family folders, Views, Procedures and Functions (including
-their system folders and External Functions) share immutable typed records and
+their system folders and External Functions) and the server's Databases folder share immutable typed records and
 one connection-bounded producer between tree and Details (`explorer_listings.go`).
+Consumers share a live read, or raw records Details retains; a tree-only load
+that already finished keeps none for a later Details selection.
 The tree keeps its original latest token/deadline and materializes fresh nodes
 in a worker; an unsuccessful primary uses the original loader at most once on
 the remaining budget. Other child loaders retain their legacy route.
