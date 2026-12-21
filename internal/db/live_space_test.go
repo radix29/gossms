@@ -66,6 +66,7 @@ func TestLiveTableSpaceAllocationContainers(t *testing.T) {
 					t.Errorf("fixture cleanup: exists=%d error=%v", exists, err)
 				}
 			})
+			var deltaReserved, deltaUsed int64
 			if kind == "rowstore" {
 				exec("INSERT " + qualified + " SELECT TOP (256) ROW_NUMBER() OVER (ORDER BY object_id), object_id, REPLICATE('a', 5000), REPLICATE('b', 5000), REPLICATE(CAST('c' AS varchar(max)), 12000) FROM sys.all_objects")
 				exec("CREATE INDEX ix_k ON " + qualified + " (k)")
@@ -90,6 +91,17 @@ WHERE rg.object_id = OBJECT_ID(@p1) AND a.used_pages > 0
 				if deltaUnits == 0 {
 					t.Fatal("fixture has no populated distinct-ID delta-store allocation")
 				}
+				// gosmo does not count delta-store pages (gosmo OPEN-THREADS.md
+				// § Columnstore delta stores): the expected figures are the DMV's
+				// without them.
+				if err := conn.QueryRowContext(ctx, `
+SELECT ISNULL(SUM(a.total_pages), 0)*8, ISNULL(SUM(a.used_pages), 0)*8
+FROM (SELECT DISTINCT delta_store_hobt_id FROM sys.column_store_row_groups
+      WHERE object_id = OBJECT_ID(@p1) AND delta_store_hobt_id IS NOT NULL) rg
+JOIN sys.allocation_units a ON a.container_id = rg.delta_store_hobt_id AND a.type IN (1,3)`, qualified).
+					Scan(&deltaReserved, &deltaUsed); err != nil {
+					t.Fatal(err)
+				}
 			}
 			table, err := db.TableByName(ctx, "dbo", name)
 			if err != nil {
@@ -108,6 +120,8 @@ FROM sys.dm_db_partition_stats WHERE object_id = @p1`, table.ObjectID).
 				(kind == "compressed_and_delta" && lob == 0) {
 				t.Fatalf("fixture lacks allocated storage: reserved=%d used=%d lob=%d overflow=%d", reserved, used, lob, overflow)
 			}
+			dmvReserved, dmvUsed := reserved, used
+			reserved, used = reserved-deltaReserved, used-deltaUsed
 			one, err := table.SpaceUsed(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -155,6 +169,7 @@ WHERE p.object_id = @p1 AND i.name = @p2`, table.ObjectID, index).
 				Scan(&indexReserved, &indexUsed); err != nil {
 				t.Fatal(err)
 			}
+			indexReserved, indexUsed = indexReserved-deltaReserved, indexUsed-deltaUsed
 			var allocationUsed int64
 			for _, unit := range storage.Allocations {
 				allocationUsed += unit.UsedKB
@@ -163,7 +178,8 @@ WHERE p.object_id = @p1 AND i.name = @p2`, table.ObjectID, index).
 				t.Errorf("Index.StorageInfo: %+v allocationUsed=%d, DMV reserved=%d used=%d",
 					storage, allocationUsed, indexReserved, indexUsed)
 			}
-			t.Logf("%s: reserved=%d used=%d lob=%d overflow=%d KB", kind, reserved, used, lob, overflow)
+			t.Logf("%s: DMV reserved=%d used=%d, delta store reserved=%d used=%d, lob=%d overflow=%d KB",
+				kind, dmvReserved, dmvUsed, deltaReserved, deltaUsed, lob, overflow)
 		})
 	}
 }
