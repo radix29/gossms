@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"strings"
 	"sync"
 	"testing"
@@ -706,10 +707,12 @@ func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
 	a := newTestApp()
 	responses := tablePaneResponses()
 	for i := range responses {
-		if responses[i].match == "FROM   sys.indexes i" || responses[i].match == "FROM   sys.foreign_keys fk" {
+		if responses[i].match == detailsKeysRead {
 			responses[i].rows = nil
 		}
 	}
+	// The table stays after its keys are dropped, so the empty refresh is not ErrNotFound.
+	responses = append(responses, fakeResponse{match: "OBJECT_ID(@p1) IS NULL THEN 0", db: idxDatabase, cols: 1, rows: [][]driver.Value{{true}}})
 	sc, inst := newGConn(t, responses...)
 	objs := []nodeData{
 		{Type: NodeKey, DBName: "appdb", Schema: "sales", TableName: "Orders", Name: "PK_Orders"},

@@ -34,6 +34,10 @@ func tablePaneResponses() []fakeResponse {
 			responses[i] = idxListResp("PK_Orders", 1, opts)
 		}
 	}
+	responses = append([]fakeResponse{
+		detailsIndexResponse([]driver.Value{"PK_Orders", "NONCLUSTERED", true, false, false, "", `[{"v":"ID"}]`, nil}),
+		detailsKeyResponse([]driver.Value{"PK_Orders", string(gosmo.KeyKindPrimaryKey), false, `[{"v":"ID"}]`, nil, nil}),
+	}, responses...)
 	return append(responses, columns,
 		idxColumnsResp([]driver.Value{int64(1), "ID", false, false}),
 		fakeResponse{match: "FROM   sys.check_constraints cc", db: idxDatabase, cols: 6,
@@ -2938,7 +2942,7 @@ func TestReviewGenericChildTransientRecovery(t *testing.T) {
 	for _, target := range []struct {
 		typ   NodeType
 		query string
-	}{{NodeColumns, "FROM   sys.all_columns c"}, {NodeKeys, "FROM   sys.indexes i"}, {NodeIndexes, "FROM   sys.indexes i"}} {
+	}{{NodeColumns, "FROM   sys.all_columns c"}, {NodeKeys, detailsKeysRead}, {NodeIndexes, detailsIndexesRead}} {
 		for _, mode := range []string{"transient", "permanent", "healthy"} {
 			for _, replaceOwner := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%v/%s/replace=%v", target.typ, mode, replaceOwner), func(t *testing.T) {

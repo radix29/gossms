@@ -140,6 +140,9 @@ func TestReviewMaintenanceCancelsOnlyInvalidatedDrill(t *testing.T) {
 					if responses[i].match == "FROM   sys.indexes i" {
 						responses[i].rows[0][6] = true
 					}
+					if responses[i].match == detailsIndexesRead {
+						responses[i].rows[0][3] = true
+					}
 				}
 				responses = append([]fakeResponse{{
 					match: "sys.dm_db_index_physical_stats", db: idxDatabase, cols: 6,
