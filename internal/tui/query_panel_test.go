@@ -487,9 +487,10 @@ func TestQueryPanelEscapeReturnsFocusToEditor(t *testing.T) {
 	}
 }
 
-// TestQueryPanelBlockClickSelectsStatement: a gutter press or a triple-click in
-// the query editor selects the statement there, as Ctrl+Enter does; single and
-// double clicks keep caret and word.
+// TestQueryPanelBlockClickSelectsStatement: a gutter double-click or a
+// triple-click in the query editor selects the statement there, as Ctrl+Enter
+// does; a single gutter click selects the line, and single and double clicks on
+// the text keep caret and word.
 func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	qp := NewQueryPanel(newTestApp(), "Query 1")
 	qp.SetBounds(0, 0, 80, 24)
@@ -501,9 +502,13 @@ func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	}
 	const want = "SELECT name\nFROM sys.objects;"
 
-	click(r.X, r.Y+2) // gutter
+	click(r.X, r.Y+1) // gutter
+	if got := qp.editor.SelectedText(); got != "SELECT name\n" {
+		t.Fatalf("gutter click selected %q, want the line", got)
+	}
+	click(r.X, r.Y+1)
 	if got := qp.editor.SelectedText(); got != want {
-		t.Fatalf("gutter click selected %q, want %q", got, want)
+		t.Fatalf("gutter double-click selected %q, want %q", got, want)
 	}
 	x := r.X + 10 // inside "sys" on row 2
 	click(x, r.Y+2)
@@ -523,8 +528,9 @@ func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	// statement above.
 	qp.editor.SetText("SELECT 1\n    SELECT 2")
 	click(r.X, r.Y+1)
+	click(r.X, r.Y+1)
 	if got := qp.editor.SelectedText(); got != "SELECT 2" {
-		t.Fatalf("gutter click on an indented line selected %q, want %q", got, "SELECT 2")
+		t.Fatalf("gutter double-click on an indented line selected %q, want %q", got, "SELECT 2")
 	}
 
 	// No statement on the line: the triple-click stays a plain press, whose

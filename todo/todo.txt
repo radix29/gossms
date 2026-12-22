@@ -1,4 +1,4 @@
-- editor: single click on row number select the line, double click select the whole statement (like triple click)
+- sql editor: single click on row number select the line, double click select the whole statement (like triple click)
 
 - Policy Management
     -Policies

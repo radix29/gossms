@@ -86,7 +86,7 @@ func SelectStatementAtCursor(e *editor.Editor) bool {
 
 // SelectStatementAt selects the statement on row picked by a mouse click at
 // (row, col), by sqltext.ClickedStatementAt's rules: the query editor's gutter
-// click and triple-click. It returns false, selection untouched, on a blank row.
+// double-click and triple-click. It returns false, selection untouched, on a blank row.
 func SelectStatementAt(e *editor.Editor, row, col int) bool {
 	return selectStatement(e, sqltext.ClickedStatementAt, row, col)
 }
