@@ -21,11 +21,11 @@ func jobSchedulesResponses(failFor string, withSchedule ...string) []fakeRespons
 		out = append(out, fakeResponse{match: match, arg: failFor, err: errors.New("msdb unavailable")})
 	}
 	for _, id := range withSchedule {
-		out = append(out, fakeResponse{match: match, arg: id, cols: 16,
+		out = append(out, fakeResponse{match: match, arg: id, cols: 17,
 			rows: [][]driver.Value{scheduleRow(3, "Daily 01:00", 4, 1, 0, "appuser")}})
 	}
 	// Remaining jobs have no schedule.
-	out = append(out, fakeResponse{match: match, cols: 16})
+	out = append(out, fakeResponse{match: match, cols: 17})
 	return out
 }
 

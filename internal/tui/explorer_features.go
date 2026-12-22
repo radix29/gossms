@@ -23,6 +23,7 @@ const (
 	oeDatabaseXEvents
 	oeServerLogs
 	oeDatabaseMail
+	oePolicyManagement
 	oeServerCredentials
 	oeCryptographicProviders
 	oeServerAudits
@@ -76,8 +77,9 @@ const (
 
 const (
 	oeServerObjectFeatures = oeBackupDevices | oeEndpoints | oeLinkedServers | oeServerTriggers
-	oeManagementFeatures   = oeResourceGovernor | oeServerXEvents | oeServerLogs | oeDatabaseMail
-	oeExternalResources    = oeExternalFileFormats | oeExternalLibraries
+	oeManagementFeatures   = oeResourceGovernor | oeServerXEvents | oeServerLogs | oeDatabaseMail |
+		oePolicyManagement
+	oeExternalResources = oeExternalFileFormats | oeExternalLibraries
 
 	oeInstanceFeatures = oeServerObjectFeatures | oeManagementFeatures | oeAgent |
 		oeReplication | oeAlwaysOn | oeServerCredentials | oeCryptographicProviders |
@@ -108,8 +110,12 @@ func explorerSupport(sc *db.ServerConn) explorerFeatures {
 		f |= oeExternalFunctions
 	}
 	if info.IsDatabaseScoped() {
-		f &^= oeResourceGovernor | oeDatabaseMail | oeReplication | oeServerXEvents
+		f &^= oeResourceGovernor | oeDatabaseMail | oePolicyManagement | oeReplication | oeServerXEvents
 		f |= oeDatabaseXEvents
+	}
+	if info.IsManagedInstance() {
+		// Microsoft lists Policy-Based Management as unsupported there.
+		f &^= oePolicyManagement
 	}
 	if info != nil && info.EngineEdition == gosmo.EngineAzureSQLDatabase {
 		// Azure SQL retains ordinary database objects (including CHECK/DML/DDL

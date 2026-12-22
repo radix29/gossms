@@ -174,7 +174,7 @@ func TestManagementListsDatabaseMailExceptOnAzureSQLDatabase(t *testing.T) {
 		}
 		return nil
 	}
-	if n := mailNode(newGConnEdition(t, 3, "16.0.4085.2", mailStatus("STOPPED"), rgConfig(true), rgStatus(false))); n == nil {
+	if n := mailNode(newGConnEdition(t, 3, "16.0.4085.2", mailStatus("STOPPED"), rgConfig(true), rgStatus(false), policyConfig(true))); n == nil {
 		t.Error("Developer: Management has no Database Mail node")
 	} else if n.label != "Database Mail (Stopped)" {
 		t.Errorf("Developer: label = %q, want the state the loader read", n.label)

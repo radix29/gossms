@@ -1,8 +1,4 @@
 
-- Policy Management
-    -Policies
-    -Conditions
-    -Facets
 
 - check bugs related to 
     - replication

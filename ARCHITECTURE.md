@@ -49,6 +49,7 @@ a sentence and link.
 | `docs/db-rules.md` | Permission gating, emitted T-SQL, Object Explorer filters, query execution |
 | `docs/testing.md` | What counts as verification: tmux and live-server harnesses, `gosmotest_fixtures_test.go` rules |
 | `docs/cli.md` | The command-line contract: syntax, output formats, exit codes, safety classes |
+| `docs/policy-management.md` | Policy Management: what SSMS 22 shows and emits, where goSSMS departs from it, and the server and policy-file rules behind it |
 | `ARCHITECTURE.md` | Package map, layering, data flow, threading, and the long-form *why* behind each idiom |
 | tuikit's `README.md` / `ARCHITECTURE.md` (`~/go/tuikit`) | Everything inside the library: package map, design principles, the gesture protocol, library-level widget and dialog rules |
 | `docs/open-threads.md` | Work knowingly left undone: bugs, deferred scope, release blockers |
@@ -328,6 +329,7 @@ gossms/
 │       ├── explorer_security.go  # loaders: server Security folder — Logins, Server Roles, Credentials, Audits, Server Audit Specifications
 │       ├── explorer_storage.go   # loaders: a database's Storage folder — Partition Functions, Partition Schemes
 │       ├── explorer_management.go # loaders: Server Objects folder (Backup Devices, Endpoints, Linked Servers, Server Triggers), Management folder, SQL Server Logs / Agent Error Logs file lists
+│       ├── explorer_policy_management.go # Management > Policy Management (state in the label): Policies and Conditions with their System folders, Facets from gosmo's catalogue; Enable/Disable of a policy and of the whole feature; hidden on Azure
 │       ├── explorer_resource_governor.go # loaders: Management > Resource Governor (state in the label), Resource Pools > pool > Workload Groups, External Resource Pools; the unsupported-edition and not-visible rows
 │       ├── explorer_database_mail.go # Management > Database Mail: the leaf (state in the label, re-read in place on Refresh), its menu and Start/Stop; hidden on Azure SQL Database
 │       ├── explorer_fulltext.go  # database > Storage: Full Text Catalogs, Full Text Stoplists, Search Property Lists (one "not installed" row in their place without the component); read-only menus, and the table menu's Full-Text index cascade
@@ -425,7 +427,11 @@ gossms/
 │       ├── log_viewer_files.go        # choosing files: the family menu, the file menu, the multi-file checklist, Export, and the App-level recycle/refresh entry points
 │       ├── log_viewer_draw.go         # toolbar row, entry grid, splitter, selected-entry details pane
 │       ├── log_viewer_input.go        # HandleKey/HandleMouse: filter/grid focus, details scroll, gesture zones
-│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer and XEventViewer embed: toolbar row over grid + splitter + details pane, its layout, toolbar-cell paint, details scroll clamp
+│       ├── policy_history.go          # PolicyHistoryPanel (Policy Management ▸ View History): the policy and result selectors, the read, filter, export; one panel per server, re-pointed at another policy
+│       ├── policy_history_rows.go     # its rows, no widgets: a row per target joined with its evaluation, and the details pane's clauses with their values
+│       ├── policy_evaluate.go         # PolicyEvaluationPanel (Policy Management ▸ Evaluate): the policy checklist, the run (one policy after another, rows as they come, Stop), filter, export; one panel per server. The evaluator is gosmo's Policy.Evaluate
+│       ├── policy_evaluate_rows.go    # its rows, no widgets: a row per target, or one saying why a policy has none, and the details pane's text
+│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer, PolicyHistoryPanel, PolicyEvaluationPanel and XEventViewer embed: toolbar row over grid + splitter + details pane; the F5/Escape keys and Export all but the last share
 │       ├── xevent_session_dialog.go   # New Session / Session Properties: what the four pages share (catalog, edited events and targets, async column reads, alterXESession), the page set, New Session's create
 │       ├── xevent_session_general.go  # their General page: name, New Session's template (gosmo.XESessionTemplates), startup, start/watch after create, causality
 │       ├── xevent_session_events.go   # their Events page: event library (search, category, channel), selected events, Configure — global fields, filter text + clause builder, event fields
@@ -492,6 +498,7 @@ gossms/
 │       ├── detail_browser_service_broker.go # the seven Service Broker families: each folder and its leaves, each leaf reusing its Properties page's finder
 │       ├── detail_browser_resource_governor.go # Resource Governor: stored vs in-force configuration, pool and group grids with live DMV counters (blank without VIEW SERVER STATE), one pool / group / external pool
 │       ├── detail_browser_database_mail.go # Database Mail: status, queues, profiles, accounts, latest failed items — each section "not visible" alone when its right is missing
+│       ├── detail_browser_policy_management.go # Policy Management: the Policies, Conditions (and System) and Facets grids, one facet with its dependent conditions and policies
 │       ├── detail_browser_xevents.go    # Extended Events: the Sessions folder (state, startup, events, targets, dropped), one session's events + targets, one target's settings + runtime counters
 │       ├── detail_browser_charts.go     # composition bars under the grid (a database's disk usage) and their pinned readout (charts.DrawReadout)
 │       ├── detail_browser_ops.go        # the pane's write path: Delete over the grid's block/Ctrl+click selection (SelectedRows, never SelectionBounds)
@@ -619,6 +626,16 @@ gossms/
 │       ├── key_props.go          # Primary/Unique Key Properties, reusing most of Index Properties' pages
 │       ├── fk_props.go           # Foreign Key Properties: single read-only General page
 │       ├── partition_props.go    # read-only Properties for a partition function and a partition scheme
+│       ├── policy_management_props.go  # Policy Management Properties — Enabled (sysadmin only, not on Express), history retention, log on success
+│       ├── policy_category_props.go    # Manage Policy Categories — add, rename, remove, mandate for every database; one transaction, read-only without the right
+│       ├── policy_props.go             # Policy Properties — General and Description; read-only for a system policy
+│       ├── policy_export.go            # Export Policy — a policy as the XML file SSMS writes (the format is gosmo's)
+│       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
+│       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
+│       ├── policy_condition_props.go   # Condition Properties — expression, description, dependent policies; read-only for a system condition
+│       ├── policy_facet_props.go       # Facet Properties, read-only — the facet and its properties from gosmo's catalogue, dependent policies and conditions from the server
+│       ├── policy_condition_editor.go  # the Expression editor New Condition and Condition Properties share: clause grid, Add/Insert/Remove/Group/Ungroup, the selected clause's fields
+│       ├── policy_condition_clauses.go # its model, no widgets: an expression tree as clauses and groups and back, typed values by property type
 │       ├── security_policy_props.go # read-only Properties for a row-level security policy (state is the context menu's Enable/Disable)
 │       ├── column_key_props.go   # Properties for the two Always Encrypted keys — the master key read-only, the column encryption key rotating its master key via ADD/DROP VALUE
 │       ├── credential_props.go   # Credential Properties: identity and the secret (write-only)
@@ -687,6 +704,9 @@ gossms/
 │       ├── new_database_audit_specification_dialog.go # New Database Audit Specification — the audit to bind to, its action groups and its per-securable actions
 │       ├── new_database_scoped_credential_dialog.go   # New Database Scoped Credential
 │       ├── new_fulltext_catalog_dialog.go       # New Full-Text Catalog — owner, default, accent sensitivity
+│       ├── new_policy_dialog.go                 # New Policy (Policy Management) — name, the shared policy editor and texts; one write creates it with its targets
+│       ├── import_policy_dialog.go              # Import Policy (Policy Management ▸ Policies) — reads a policy file, shows what each object in it meets on the server, asks before replacing; one transaction
+│       ├── new_policy_condition_dialog.go       # New Condition (Policy Management) — name, facet, the shared expression editor, description; one statement
 │       ├── new_fulltext_stoplist_dialog.go      # New Full-Text Stoplist — empty, from the system stoplist or a copy of one (this database or another)
 │       ├── new_fulltext_property_list_dialog.go # New Search Property List — empty or a copy of one, in this database or another
 │       ├── new_fulltext_copy_source.go          # the two dialogs' "Copy from database" picker: another database's lists read once when chosen, latest-only, CONNECT asked first

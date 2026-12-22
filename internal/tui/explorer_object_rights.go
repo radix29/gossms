@@ -289,6 +289,9 @@ var serverScopedOpRights = map[NodeType][]gate.Right{
 	NodeResourcePool:         {gate.ControlServer},
 	NodeWorkloadGroup:        {gate.ControlServer},
 	NodeExternalResourcePool: {gate.ControlServer},
+	// Not msdb db_owner nor CONTROL SERVER; see gate.PolicyWriteRights.
+	NodePolicy:          gate.PolicyWriteRights(),
+	NodePolicyCondition: gate.PolicyWriteRights(),
 	// The Agent objects live in msdb, and msdb role memberships permit them, the
 	// same set the Agent menus use.
 	NodeAgentJob:      gate.AgentWriteRights(),

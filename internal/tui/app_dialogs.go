@@ -137,6 +137,11 @@ func (a *App) newFullTextCatalogDialog() *NewFullTextCatalogDialog {
 func (a *App) newFullTextStoplistDialog() *NewFullTextStoplistDialog {
 	return dialogOf(a, NewNewFullTextStoplistDialog)
 }
+func (a *App) newPolicyDialog() *NewPolicyDialog       { return dialogOf(a, NewNewPolicyDialog) }
+func (a *App) importPolicyDialog() *ImportPolicyDialog { return dialogOf(a, NewImportPolicyDialog) }
+func (a *App) newPolicyConditionDialog() *NewPolicyConditionDialog {
+	return dialogOf(a, NewNewPolicyConditionDialog)
+}
 func (a *App) newSearchPropListDialog() *NewSearchPropertyListDialog {
 	return dialogOf(a, NewNewSearchPropertyListDialog)
 }

@@ -128,6 +128,9 @@ var scriptFamilies = map[NodeType]scriptFamily{
 	NodeExternalResourcePool: {scripting.ExternalResourcePool, "External Resource Pool"},
 
 	NodeDatabaseMail: {scripting.DatabaseMail, "Database Mail"},
+
+	NodePolicy:          {scripting.Policy, "Policy"},
+	NodePolicyCondition: {scripting.PolicyCondition, "Condition"},
 }
 
 // scriptVerbLabels is each verb's submenu label, as SSMS words it.
@@ -198,7 +201,7 @@ func (a *App) scriptMenuItems(node *explorerNode) []controls.MenuItem {
 	if !ok {
 		return nil
 	}
-	// A system object is not offered, a system database excepted; see
+	// A system object is not offered, with a few exceptions; see
 	// scripting.Offered.
 	if !scripting.Offered(scriptFamilies[node.data.Type].family, node.data.IsSystem) {
 		return nil

@@ -122,7 +122,8 @@ func (a *App) refreshAgentRootLabel(serverNode *explorerNode) {
 }
 
 // stateApplier is a node state read off the server — the Resource Governor
-// node's rgState, the Database Mail node's mailNodeState — that writes its
+// node's rgState, the Database Mail node's mailNodeState, the Policy Management
+// node's policyNodeState — that writes its
 // label and menu flags onto the node.
 type stateApplier interface {
 	applyTo(n *explorerNode)
@@ -199,9 +200,10 @@ func (a *App) primeDatabaseCapabilities(node *explorerNode) {
 	sc, dbName := resolveConn(node), node.data.DBName
 	// Agent nodes have no DBName, but their New-X actions need msdb roles, so
 	// their menu asks about msdb; otherwise the Agent gates read an unprobed
-	// msdb and fail open. Database Mail's rights are msdb roles too (W8), and
-	// the Log Viewer's mail log Delete reads the same cache.
-	if isAgentNode(node.data.Type) || node.data.Type == NodeDatabaseMail {
+	// msdb and fail open. Policy Management's and Database Mail's rights are
+	// msdb roles too (W8), and the Log Viewer's mail log Delete reads the same
+	// cache.
+	if isAgentNode(node.data.Type) || isPolicyNode(node.data.Type) || node.data.Type == NodeDatabaseMail {
 		dbName = "msdb"
 	}
 	// Already cached (the common case): no goroutine. An offline database is
@@ -415,7 +417,7 @@ func (a *App) toggleDatabaseAuditSpecification(sc *db.ServerConn, node *explorer
 		})
 }
 
-// toggleEnabledState is the shared Enable/Disable toggle for security policies,
+// toggleEnabledState is the shared Enable/Disable toggle for policies, security policies,
 // triggers (all three scopes), audits, audit specifications and plan guides, which
 // differ only in wording and gosmo call. display is the name as shown
 // (schema-qualified for policies); prompt is the formatted confirmation.
@@ -452,11 +454,13 @@ func (a *App) toggleEnabledState(sc *db.ServerConn, node *explorerNode, noun, di
 				// after the commit.
 				a.setStatus(fmt.Sprintf("%s %q cancelled", doing, display))
 				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				a.stalePolicyDetails(sc, node.data)
 			case err != nil:
 				a.setStatus(fmt.Sprintf("Failed to %s %q: %v", word, display, err))
 			default:
 				node.data.IsEnabled = enable
 				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				a.stalePolicyDetails(sc, node.data)
 				a.detailBrowser.Invalidate(a, node)
 				a.setStatus(fmt.Sprintf("%s %q is now %sd", strings.ToUpper(noun[:1])+noun[1:], display, word))
 			}

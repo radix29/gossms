@@ -109,6 +109,7 @@ var readTimeoutSites = map[string]int{
 	// population after one that may start it, and each read of a followed
 	// population.
 	"fulltext_index_ops.go": 3,
+	"policy_export.go":      1, // reads the policy to export; the file write has none
 	"properties_dialog.go":  1,
 	// The default data and log directories — RestoreDialog.loadDefaultPaths.
 	"restore_dialog_files.go": 1,

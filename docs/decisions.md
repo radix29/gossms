@@ -696,6 +696,29 @@ Peer credentials, easy to undo:
   Devices and Endpoints: Name only (no creation date; a zero
   `nodeData.CreateDate` rejects every row). Cryptographic Providers: no filter.
 
+## Policy Management: what the design settled — do not re-raise
+
+What SSMS does, each departure and the server's rules: `docs/policy-management.md`.
+
+- **Evaluate is gosmo's own evaluator and only reads** (2026-12-22). The server
+  has no T-SQL call for it. It covers a list of facets
+  (`docs/policy-management.md` § Evaluate) and says "Not supported" for any
+  other, never "Passed"; "No targets" and "Does not apply" are not "Passed"
+  either, as they are in SSMS. Nothing is written to the policy history.
+- **Out for good: applying a policy to fix its targets, and evaluating
+  `ExecuteSql()`/`ExecuteWql()` conditions.**
+- **Database subscriptions to a category are counted, not edited.**
+- **The facets come from a catalogue embedded in gosmo**, not from the server,
+  which stores their names only and refuses even those to a policy
+  administrator (Msg 229).
+- **An expression gossms does not fully know is shown and stored back unchanged**,
+  never dropped or rewritten.
+- **System policies and conditions are read-only in gossms**, although the
+  server would change or delete them.
+- **Import leaves policies disabled unless told otherwise** (SSMS preserves the
+  file's state): an imported "On change: prevent" policy acts server-wide the
+  moment it is enabled.
+
 ## Full-Text Search: what the writes leave out — settled, do not re-raise
 
 - **No population schedules** SSMS's per-index and per-catalog

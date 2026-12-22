@@ -84,7 +84,11 @@ Principal General and Login Status tabs use property readouts; list tabs retain 
 View, procedure and function Details show full-width SQL above lower results
 tabs: **Columns** or Fabric external-function **Parameters**, then **Used by**.
 Fabric external-function headings include **RETURNING** and the return type.
-**Ctrl+PgUp/PgDn** switches tabs. Other procedures and functions initially
+**Ctrl+PgUp/PgDn** switches tabs. **Management > Policy Management** covers
+policies, conditions, facets, categories, history, and SSMS's policy files;
+Evaluate covers the database, login, server and naming facets and changes
+nothing ([details](docs/policy-management.md)).
+Other procedures and functions initially
 show only SQL and add **Used by** when dependencies are found.
 
 ## Supported SQL Server versions

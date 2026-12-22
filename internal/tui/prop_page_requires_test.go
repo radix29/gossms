@@ -83,6 +83,11 @@ func propPageSets(sc *db.ServerConn, d *PropDialog) map[string][]propPage {
 		"Publication":                  publicationPropPages(sc, "HealthClinic", "claims_pub"),
 		"Subscription":                 localSubscriptionPropPages(sc, "HealthClinic", "PUB1", "claims", "claims_pub"),
 		"Full-Text Catalog":            fullTextCatalogPropPages(sc, "HealthClinic", "ftc"),
+		"Policy Management":            policyManagementPropPages(sc),
+		"Policy Categories":            policyCategoryPropPages(sc),
+		"Policy":                       policyPropPages(sc, "no_autoclose"),
+		"Policy Condition":             policyConditionPropPages(sc, "autoclose_off"),
+		"Policy Facet":                 policyFacetPropPages(sc, "IDatabaseOptions"),
 		"Full-Text Stoplist":           fullTextStoplistPropPages(sc, "HealthClinic", "sl"),
 		"Search Property List":         searchPropertyListPropPages(sc, "HealthClinic", "spl"),
 		"Full-Text Index":              fullTextIndexPropPages(sc, "HealthClinic", "dbo", "Notes"),
@@ -162,6 +167,10 @@ var pagesThatOnlyRead = []string{
 	"Full-Text Catalog/Tables/Views",
 	"Full-Text Stoplist/General",
 	"Search Property List/General",
+	"Policy Condition/Dependent Policies",
+	"Policy Facet/General",
+	"Policy Facet/Dependent Policies",
+	"Policy Facet/Dependent Conditions",
 }
 
 // allPropPageKeys is every page in every dialog, as "<dialog>/<page>".
@@ -257,6 +266,7 @@ var propPageConstructors = []string{
 	"databaseAuditSpecificationPropPages", "databaseTriggerPropPages",
 	"databaseScopedCredentialPropPages",
 	"schedulePropPages", "schemaPropPages", "securityPolicyPropPages",
+	"policyManagementPropPages", "policyCategoryPropPages",
 	"serverPropPages", "serverRolePropPages", "statisticPropPages",
 	"tablePropPages", "userPropPages",
 	"userDefinedDataTypePropPages", "userDefinedTableTypePropPages",
@@ -273,6 +283,7 @@ var propPageConstructors = []string{
 	"eventSessionPropPages",
 	"publicationPropPages", "localSubscriptionPropPages",
 	"fullTextCatalogPropPages", "fullTextStoplistPropPages", "searchPropertyListPropPages", "fullTextIndexPropPages",
+	"policyConditionPropPages", "policyPropPages", "policyFacetPropPages",
 }
 
 func TestEveryPropPagesConstructorIsListed(t *testing.T) {

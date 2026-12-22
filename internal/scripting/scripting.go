@@ -86,6 +86,8 @@ const (
 	WorkloadGroup
 	ExternalResourcePool
 	DatabaseMail
+	Policy
+	PolicyCondition
 )
 
 // Verb is what a script does with its object: one of gosmo's DDL verbs, a
@@ -178,9 +180,10 @@ func Script(ctx context.Context, srv *gosmo.Server, f Family, v Verb, t Target) 
 // sys.sp_executesql can only fail. A system database is the exception: its
 // CREATE script is assembled from metadata gossms can read, as a user
 // database's is. The built-in resource pools and workload groups, which gosmo
-// scripts as an ALTER and refuses to DROP, are system objects too.
+// scripts as an ALTER and refuses to DROP, are system objects too. A system
+// policy or condition is an ordinary msdb row, scripted as in SSMS.
 func Offered(f Family, isSystem bool) bool {
-	return families[f] != nil && (!isSystem || f == Database)
+	return families[f] != nil && (!isSystem || f == Database || f == Policy || f == PolicyCondition)
 }
 
 // azureRefused lists the verbs whose script an Azure engine edition refuses.
@@ -456,6 +459,12 @@ var (
 	scriptDatabaseMail serverScriptFn = func(s *gosmo.ServerScripter, ctx context.Context, t Target) (string, error) {
 		return s.ScriptDatabaseMail(ctx)
 	}
+	scriptPolicy serverScriptFn = func(s *gosmo.ServerScripter, ctx context.Context, t Target) (string, error) {
+		return s.ScriptPolicy(ctx, t.Name)
+	}
+	scriptPolicyCondition serverScriptFn = func(s *gosmo.ServerScripter, ctx context.Context, t Target) (string, error) {
+		return s.ScriptPolicyCondition(ctx, t.Name)
+	}
 )
 
 // families is the per-family table. Verb order follows SSMS: CREATE, ALTER,
@@ -597,6 +606,11 @@ var families = map[Family][]verbGen{
 	// one statement removes a configuration. Passwords are placeholders.
 	// 'Database Mail XPs' is a server option, not part of it.
 	DatabaseMail: {{Create, serverDDL(gosmo.ScriptCreate, scriptDatabaseMail)}},
+
+	// msdb.dbo.sp_syspolicy_* calls. A policy's script does not include its
+	// conditions, category or schedule. No ALTER, as in SSMS.
+	Policy:          serverDDLVerbs(scriptPolicy),
+	PolicyCondition: serverDDLVerbs(scriptPolicyCondition),
 }
 
 // indexMaintenanceVerbs are the three maintenance statements an index offers

@@ -164,6 +164,13 @@ var childLoaders = map[NodeType]childLoader{
 	NodeWorkloadGroups:        loadWorkloadGroupsChildren,
 	NodeExternalResourcePools: loadExternalResourcePoolsChildren,
 
+	NodePolicyManagement:       loadPolicyManagementChildren,
+	NodePolicies:               loadPoliciesChildren,
+	NodeSystemPolicies:         loadSystemPoliciesChildren,
+	NodePolicyConditions:       loadPolicyConditionsChildren,
+	NodeSystemPolicyConditions: loadSystemPolicyConditionsChildren,
+	NodePolicyFacets:           loadPolicyFacetsChildren,
+
 	NodeReplication:        loadReplicationChildren,
 	NodeLocalPublications:  loadLocalPublicationsChildren,
 	NodeLocalSubscriptions: loadLocalSubscriptionsChildren,
@@ -322,6 +329,12 @@ func init() {
 		NodeExternalResourcePools: externalResourcePoolsMenuItems,
 		NodeExternalResourcePool:  externalResourcePoolMenuItems,
 		NodeDatabaseMail:          databaseMailMenuItems,
+		NodePolicyManagement:      policyManagementMenuItems,
+		NodePolicies:              policiesMenuItems,
+		NodePolicy:                policyMenuItems,
+		NodePolicyConditions:      policyConditionsMenuItems,
+		NodePolicyCondition:       policyConditionMenuItems,
+		NodePolicyFacet:           policyFacetMenuItems,
 
 		NodeReplication:       replicationMenuItems,
 		NodeLocalPublications: localPublicationsMenuItems,

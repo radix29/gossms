@@ -1236,7 +1236,7 @@ func TestStatusExplorerActivityMonitorRaisesCorrectExistingMonitor(t *testing.T)
 
 func TestStatusEveryReportRefreshAndClose(t *testing.T) {
 	testStatusActionPaths(t, func(t *testing.T, runStatusTestAction func(*testing.T, *App, string)) {
-		for _, kind := range []string{"query store", "log", "activity", "replication", "availability", "target", "live"} {
+		for _, kind := range []string{"query store", "log", "policy history", "policy evaluation", "activity", "replication", "availability", "target", "live"} {
 			t.Run(kind, func(t *testing.T) {
 				a := newTestApp()
 				var panel layout.Panel
@@ -1249,6 +1249,14 @@ func TestStatusEveryReportRefreshAndClose(t *testing.T) {
 				case "log":
 					p := NewLogViewer(a, nil, gosmo.ErrorLogSQLServer, 0)
 					p.entries = testLogEntries()
+					panel, refreshed = p, func() bool { return len(p.entries) == 0 && p.Grid.Status() == "Not connected" }
+				case "policy history":
+					p := NewPolicyHistoryPanel(a, nil, "")
+					p.entries = policyHistoryRows(testPolicyHistory(), nil, false)
+					panel, refreshed = p, func() bool { return len(p.entries) == 0 && p.Grid.Status() == "Not connected" }
+				case "policy evaluation":
+					p := NewPolicyEvaluationPanel(a, nil)
+					p.chosen, p.entries = []string{"p"}, []*policyEvaluationRow{{name: "p", outcome: policyNoTargets}}
 					panel, refreshed = p, func() bool { return len(p.entries) == 0 && p.Grid.Status() == "Not connected" }
 				case "activity":
 					p := NewActivityMonitor(a, nil)

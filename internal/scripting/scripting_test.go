@@ -9,10 +9,10 @@ import (
 	"github.com/radix29/gosmo"
 )
 
-// Every family from Database to DatabaseMail has a row: a constant without one
+// Every family from Database to PolicyCondition has a row: a constant without one
 // would be a family the command line names and then cannot script.
 func TestEveryFamilyHasVerbs(t *testing.T) {
-	for f := Database; f <= DatabaseMail; f++ {
+	for f := Database; f <= PolicyCondition; f++ {
 		vs := Verbs(f)
 		if len(vs) == 0 {
 			t.Errorf("family %d has no verbs", f)
@@ -23,7 +23,7 @@ func TestEveryFamilyHasVerbs(t *testing.T) {
 			}
 		}
 	}
-	if Verbs(0) != nil || Verbs(DatabaseMail+1) != nil {
+	if Verbs(0) != nil || Verbs(PolicyCondition+1) != nil {
 		t.Error("a value outside the families has verbs")
 	}
 }
@@ -45,6 +45,8 @@ func TestVerbOrder(t *testing.T) {
 		{Login, []Verb{Create, Drop, DropAndCreate}},
 		{ResourceGovernor, []Verb{Alter}},
 		{DatabaseMail, []Verb{Create}},
+		{Policy, []Verb{Create, Drop, DropAndCreate}},
+		{PolicyCondition, []Verb{Create, Drop, DropAndCreate}},
 	} {
 		if got := Verbs(c.f); !slices.Equal(got, c.want) {
 			t.Errorf("Verbs(%d) = %v, want %v", c.f, got, c.want)
@@ -71,6 +73,8 @@ func TestOffered(t *testing.T) {
 		{View, true, false},
 		{ResourcePool, true, false},
 		{Database, true, true},
+		{Policy, true, true},
+		{PolicyCondition, true, true},
 		{0, false, false},
 	} {
 		if got := Offered(c.f, c.isSystem); got != c.want {
@@ -80,7 +84,7 @@ func TestOffered(t *testing.T) {
 }
 
 func TestAzureRefusesOnlyTheBindingsCreate(t *testing.T) {
-	for f := Database; f <= DatabaseMail; f++ {
+	for f := Database; f <= PolicyCondition; f++ {
 		for _, v := range Verbs(f) {
 			want := f == RemoteServiceBinding && (v == Create || v == DropAndCreate)
 			if got := AzureRefuses(f, v); got != want {

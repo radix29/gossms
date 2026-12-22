@@ -199,7 +199,7 @@ func (d nodeData) dimmed() bool {
 		NodeDatabaseTrigger, NodeDatabaseAuditSpecification, NodeSecurityPolicy,
 		NodeIndex, NodeTrigger, NodeCryptographicProvider, NodeAudit,
 		NodeServerAuditSpecification, NodeAgentJob, NodeAgentSchedule,
-		NodeAgentAlert, NodeAgentOperator:
+		NodeAgentAlert, NodeAgentOperator, NodePolicy:
 		return !d.IsEnabled
 	}
 	return false

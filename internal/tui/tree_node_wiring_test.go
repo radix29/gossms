@@ -92,6 +92,10 @@ var filterableFolderSet = map[NodeType]bool{
 	NodeFullTextCatalogs:            true,
 	NodeFullTextStoplists:           true,
 	NodeSearchPropertyLists:         true,
+	NodePolicies:                    true,
+	NodeSystemPolicies:              true,
+	NodePolicyConditions:            true,
+	NodeSystemPolicyConditions:      true,
 }
 
 // portableBullet is the types whose Portable glyph deliberately stays the

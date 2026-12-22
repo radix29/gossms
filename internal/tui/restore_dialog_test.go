@@ -19,6 +19,7 @@ func TestRestoreNativeRecoveryRemainsVisibleOnShortScreen(t *testing.T) {
 	d.show(nil, "AppDB")
 	d.FocusField(d.rbRecovery)
 	d.HandleKey(key(tcell.KeyDown))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	d.Draw(s)
 	if _, _, ok := s.Find("(o) WITH NORECOVERY"); !ok || d.selectedRecovery() != gosmo.RestoreWithNoRecovery {
 		t.Fatal("the native form did not reveal the selected recovery option")

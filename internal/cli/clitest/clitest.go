@@ -573,7 +573,7 @@ func ScheduleRow(s *gosmo.Schedule) []any {
 	}
 	return []any{s.ID, s.Name, s.Enabled, int(s.FreqType), s.FreqInterval, int(s.FreqSubdayType),
 		s.FreqSubdayInterval, s.FreqRelativeInterval, s.FreqRecurrenceFactor, start, end,
-		s.ActiveStartTime, s.ActiveEndTime, s.CreateDate, s.ModifyDate, s.OwnerLoginName}
+		s.ActiveStartTime, s.ActiveEndTime, s.CreateDate, s.ModifyDate, s.OwnerLoginName, s.UID}
 }
 
 // JobHistoryRow is one row of SearchJobHistory's read.

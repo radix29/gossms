@@ -170,6 +170,13 @@ The old custom Alt+Up/Down shortcut and artificial malformed-row slots are gone.
 Review the concrete display before deciding whether any library extension is
 worth adding. Populated live acceptance needs an explicitly selected target.
 
+## Policy conditions: no Advanced Edit
+
+The condition editor compares a facet property with a typed or listed value.
+SSMS's "..." also takes free text with functions on either side (`Len(@Name)`,
+`ExecuteSql(...)`, `DateAdd(...)`). gossms shows such a clause and stores it back,
+but cannot write one: gosmo parses the XML, not the text form.
+
 ## Principal Details containers: remaining acceptance
 
 User, Login, Database Role and Server Role have populated offline App coverage
@@ -811,6 +818,15 @@ work; close an item by deleting it when fixed.
   a case-sensitive server collation (2026-12-03 second review, C1). To run:
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
+
+- **V12 — Policy Management never met an evaluation by the server.** The three test
+  instances refuse to evaluate on change or schedule (Windows locale, Msg 3991:
+  `docs/policy-management.md` § Recorded history), so no enabled policy has
+  prevented, logged or run on schedule there. View History has shown only
+  rows written through the server's log procedures, in a test. To run, on an
+  instance with an ordinary locale: a log-only and a scheduled policy with one
+  compliant and one violating database, then View History and SSMS's Log File
+  Viewer side by side; and a prevent policy on a throwaway database.
 
 ## Toolbar and menu stale-command safety (deferred from P05)
 

@@ -610,6 +610,80 @@ func (a *App) showFullTextIndexPropertiesFor(sc *db.ServerConn, dbName, schema, 
 		func() []propPage { return fullTextIndexPropPages(sc, dbName, schema, table) })
 }
 
+// showPolicyConditionPropertiesFor opens Condition Properties
+// (policy_condition_props.go). The Conditions folder is reloaded for its Details
+// grid, which shows the expression.
+func (a *App) showPolicyConditionPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().showReloading(sc, "", "Condition Properties", "Condition: "+name, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyConditionPropPages(sc, name) }, folderOf("", NodePolicyConditions))
+}
+
+// showPolicyManagementPropertiesFor opens Policy Management Properties
+// (policy_management_props.go). The node's label says whether it is on.
+func (a *App) showPolicyManagementPropertiesFor(sc *db.ServerConn) {
+	d := a.propDialog()
+	if d.showWith(sc, "", "Policy Management Properties", policyManagementRootLabel, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyManagementPropPages(sc) }, nil) {
+		d.onSaved = func() { a.refreshPolicyManagementLabel(sc) }
+	}
+}
+
+// showPolicyCategoriesFor opens Manage Policy Categories
+// (policy_category_props.go). A rename shows in the Policies grids' Category
+// column, nowhere in the tree.
+func (a *App) showPolicyCategoriesFor(sc *db.ServerConn) {
+	d := a.propDialog()
+	if d.showWith(sc, "", "Manage Policy Categories", policyManagementRootLabel, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyCategoryPropPages(sc) }, nil) {
+		d.onSaved = func() {
+			a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+				return resolveConn(n) == sc && (n.data.Type == NodePolicies || n.data.Type == NodeSystemPolicies)
+			})
+		}
+	}
+}
+
+// showPolicyPropertiesFor opens Policy Properties (policy_props.go). The
+// Policies folder is reloaded for the label, which says when a policy is
+// disabled, and the facets' Details for their dependent policies.
+func (a *App) showPolicyPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().showReloading(sc, "", "Policy Properties", "Policy: "+name, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyPropPages(sc, name) }, folderOf("", NodePolicies), folderOf("", NodePolicyFacet))
+}
+
+// showPolicyFacetPropertiesFor opens the read-only Facet Properties
+// (policy_facet_props.go) for a facet's internal name.
+func (a *App) showPolicyFacetPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().show(sc, "", "Facet Properties", "Facet: "+policyFacetName(name), "Server: "+sc.Opts.Server,
+		func() []propPage { return policyFacetPropPages(sc, name) })
+}
+
+// showNewPolicyDialog opens New Policy, from a facet's menu with that facet's
+// internal name.
+func (a *App) showNewPolicyDialog(sc *db.ServerConn, facet string) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.newPolicyDialog().show(sc, facet)
+}
+
+// showImportPolicyDialog opens Import Policy (import_policy_dialog.go).
+func (a *App) showImportPolicyDialog(sc *db.ServerConn) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.importPolicyDialog().show(sc)
+}
+
+// showNewPolicyConditionDialog opens New Condition, from a facet's menu with
+// that facet's internal name.
+func (a *App) showNewPolicyConditionDialog(sc *db.ServerConn, facet string) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.newPolicyConditionDialog().show(sc, facet)
+}
+
 // showNewFullTextCatalogDialog opens New Full-Text Catalog for one database's
 // Full Text Catalogs folder.
 func (a *App) showNewFullTextCatalogDialog(sc *db.ServerConn, node *explorerNode) {

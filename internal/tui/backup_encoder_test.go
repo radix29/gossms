@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"github.com/radix29/tuikit/tuikittest"
 	"strings"
 	"testing"
 
@@ -87,10 +88,11 @@ func TestBackupRadioBindingUsesOfferedActionsForSQLAndEligibility(t *testing.T) 
 		t.Fatal("SIMPLE recovery gated or pinned by radio position instead of backup action")
 	}
 	d.rbType.Focus(true)
-	if !d.rbType.HandleKey(key(tcell.KeyDown)) || d.selectedAction() != gosmo.BackupActionDifferential {
+	if !d.rbType.HandleKey(key(tcell.KeyDown)) || !d.rbType.HandleKey(tuikittest.Rune(' ')) || d.selectedAction() != gosmo.BackupActionDifferential {
 		t.Fatal("actual radio navigation did not choose the offered differential action")
 	}
 	d.rbType.HandleKey(key(tcell.KeyUp))
+	d.rbType.HandleKey(tuikittest.Rune(' '))
 	if d.rbType.HandleKey(key(tcell.KeyUp)) {
 		t.Fatal("disabled log option consumed the upper boundary")
 	}

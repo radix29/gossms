@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/radix29/gokit/fileutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/containers"
@@ -185,26 +184,7 @@ func (lv *LogViewer) export() {
 	case lv.multiFile():
 		name = fmt.Sprintf("%s-log-%dfiles.txt", family, len(lv.sel))
 	}
-	lv.app.fileDialog().ShowSave("Export Log", name, func(path string) {
-		// Rendered on the UI goroutine, with only the write off it: applyFilter reuses
-		// shown's backing array, so a slice snapshot would be rewritten under the
-		// goroutine by the next filter keystroke.
-		text := lv.exportText()
-		n := len(lv.shown)
-		lv.app.safego("exporting a log", func() {
-			// On the UI goroutine this would freeze the app: a big log to a network path
-			// takes seconds.
-			err := fileutil.WriteAtomic(path, []byte(text), 0o644)
-			lv.app.postAndWake(func() {
-				if err != nil {
-					lv.app.setStatus(fmt.Sprintf("Export failed: %v", err))
-					return
-				}
-				lv.app.setStatus(fmt.Sprintf("Exported %d entries to %s", n, path))
-			})
-		})
-		lv.app.setStatus(fmt.Sprintf("Exporting %d entries to %s...", n, path))
-	})
+	lv.app.exportRows("Export Log", name, func() (string, int) { return lv.exportText(), len(lv.shown) })
 }
 
 // exportText renders the shown entries as the tab-separated file's contents.
