@@ -9,10 +9,10 @@ require (
 	github.com/golang-sql/sqlexp v0.1.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
-	github.com/radix29/gokit v0.0.3
-	github.com/radix29/gosmo v0.6.2
+	github.com/radix29/gokit v0.0.2
+	github.com/radix29/gosmo v0.6.1
 	github.com/radix29/gotuipic v0.0.4
-	github.com/radix29/tuikit v0.3.0
+	github.com/radix29/tuikit v0.2.2
 	golang.org/x/image v0.49.0
 	golang.org/x/term v0.49.0
 )
@@ -30,9 +30,9 @@ require (
 	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
-	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
+	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
-	golang.org/x/crypto v0.62.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

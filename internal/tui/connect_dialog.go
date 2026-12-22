@@ -540,6 +540,7 @@ func (d *ConnectDialog) showConnStrMenu(x, y int) {
 		{Label: "Select All", Shortcut: "Ctrl+A", Action: a.selectAllInTarget,
 			Enabled: func() bool { return ed.Text() != "" }},
 	})
+	a.contextMenu.MarkContext()
 }
 
 // serverParts splits the Server Name field into the server (host plus named

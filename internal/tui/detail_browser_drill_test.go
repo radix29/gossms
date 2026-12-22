@@ -15,6 +15,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
+	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -573,6 +574,7 @@ func TestDetailsImportantPropertiesUseLiveEmphasisForLabelsAndValues(t *testing.
 	}{
 		{theme.Default, theme.Default.Text}, {theme.Light, theme.Light.Text},
 		{theme.MC, theme.MC.Text}, {theme.MCRetro, tcell.NewRGBColor(255, 180, 64)},
+		{theme.Classic, theme.Classic.GridEmphasisText},
 		{custom, custom.GridEmphasisText}, {unset, unset.GridText},
 	} {
 		p, want := tc.p, tc.want
@@ -641,6 +643,7 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 		{theme.Default, ""},
 		{theme.Light, ""},
 		{theme.MC, ""},
+		{theme.Classic, ""},
 		{theme.MCRetro, "/"},
 	} {
 		theme.SetPalette(c.p)
@@ -748,6 +751,80 @@ func TestDetailsFolderPrefixKeepsSortedAndReloadedObjectIdentity(t *testing.T) {
 		}
 		pane.reload = pane.currentNode
 		pane.showRows([]string{"Name"}, rows, objs)
+	}
+}
+
+// SSMS 2012's Details list draws each object's Object Explorer icon before
+// its name: wherever the palette sets ShowGridItemIcons (Classic), in the Object
+// Explorer icon style, and never in the cell data. A palette switch reaches
+// rows on screen.
+func TestDetailsItemIconsFollowShowGridItemIcons(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.MCRetro) // its "/" folder prefix gives way to the folder icon
+	a := newTestApp()
+	pane := a.newDetailBrowser()
+	pane.SetBounds(0, 0, 100, 20)
+	pane.currentNode = &explorerNode{data: nodeData{Type: NodeDatabase}}
+	rows := [][]string{{"Views"}, {"v1"}, {"t1"}}
+	objs := []nodeData{{Type: NodeViews}, {Type: NodeView, Name: "v1"}, {Type: NodeTable, Name: "t1"}}
+	pane.showRows([]string{"Name"}, rows, objs)
+	s := tuikittest.NewMockScreen(t, 100, 20)
+	line := func(i int) string {
+		b := pane.grid.Bounds()
+		var l strings.Builder
+		for x := b.X + 1; x < b.Right(); x++ {
+			text, _, _ := s.Get(x, b.Y+2+i)
+			l.WriteString(text)
+		}
+		return l.String()
+	}
+	sym := func(d nodeData) string { return string(nodeIcon(d, config.IconStyleSymbols, false)) + " " }
+	retroIcons := theme.MCRetro
+	retroIcons.ShowGridItemIcons = true
+	for _, c := range []struct {
+		name  string
+		setup func()
+		want  []string
+	}{
+		{"Classic", func() { theme.SetPalette(theme.Classic); a.cfg.IconStyle = config.IconStyleSymbols },
+			[]string{sym(objs[0]) + "Views", sym(objs[1]) + "v1", sym(objs[2]) + "t1"}},
+		{"MCRetro", func() { theme.SetPalette(theme.MCRetro) }, []string{"/Views", "v1", "t1"}},
+		{"palette with item icons", func() { theme.SetPalette(retroIcons) },
+			[]string{sym(objs[0]) + "Views", sym(objs[1]) + "v1", sym(objs[2]) + "t1"}},
+		{"icon style None", func() { a.cfg.IconStyle = config.IconStyleNone }, []string{"/Views", "v1", "t1"}},
+	} {
+		c.setup()
+		pane.Draw(s)
+		for i, want := range c.want {
+			if got := line(i); !strings.HasPrefix(got, want) {
+				t.Errorf("%s: row %d = %q, want prefix %q", c.name, i, got, want)
+			}
+		}
+		pane.grid.SetSelectedCell(1, 0)
+		if pane.grid.Row(1)[0] != "v1" || pane.grid.SelectedCellsText() != "v1" {
+			t.Errorf("%s: the icon leaked into the raw row or copy text", c.name)
+		}
+	}
+
+	// Emoji icons are two cells wide: the Name column grows to fit them.
+	theme.SetPalette(theme.Classic)
+	a.cfg.IconStyle = config.IconStyleEmoji
+	pane.Draw(s)
+	prefix := string(nodeIcon(objs[1], config.IconStyleEmoji, false)) + " "
+	if w := pane.grid.ColumnWidth(0); w < core.DisplayWidth(prefix+"Views") {
+		t.Errorf("Name column %d wide, narrower than an emoji-prefixed name", w)
+	}
+	if got := line(1); !strings.Contains(got, "v1") {
+		t.Errorf("emoji row = %q, lost its name", got)
+	}
+
+	// Rows standing for no object (a Property/Value list) get no icon.
+	a.cfg.IconStyle = config.IconStyleSymbols
+	pane.showRows(propertyValueColumns, [][]string{{"Name", "demo"}, {"Collation", "Latin1"}}, nil)
+	pane.Draw(s)
+	if got := line(0); !strings.HasPrefix(got, "Name") {
+		t.Errorf("property row = %q, want no icon", got)
 	}
 }
 
@@ -1039,7 +1116,7 @@ func TestDetailsEnterOpensSelectedFolderWithoutChangingSingleClick(t *testing.T)
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	for name, p := range map[string]theme.Palette{
-		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro,
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
@@ -1358,7 +1435,7 @@ func TestDetailsParentRowSelectsParentAndStopsAtServer(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	for name, p := range map[string]theme.Palette{
-		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro,
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
@@ -1396,13 +1473,13 @@ func TestDetailsParentRowSelectsParentAndStopsAtServer(t *testing.T) {
 			click(tcell.Button1)
 			click(tcell.ButtonNone)
 			want := st.alice
-			if name == "Retro" {
+			if name == "Retro" || name == "Norton" {
 				want = st.logins
 			}
 			if a.explorer.Selected() != want || pane.currentNode != want {
 				t.Fatalf("tree/details = %v/%v, want %v", a.explorer.Selected(), pane.currentNode, want)
 			}
-			if name != "Retro" {
+			if name != "Retro" && name != "Norton" {
 				return
 			}
 			// This is now a one-column view; the next double-click goes up once.
@@ -1500,7 +1577,7 @@ func TestDetailsEmptyParentEnterReturnsWithoutUp(t *testing.T) {
 	custom.GridShowParentRow = true
 	for name, p := range map[string]theme.Palette{
 		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC,
-		"Retro": theme.MCRetro, "Custom": custom,
+		"Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton, "Custom": custom,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)
@@ -1536,7 +1613,7 @@ func TestDetailsParentKeyboardFollowsSettingAndStopsAtServer(t *testing.T) {
 	custom.GridShowParentRow = true
 	for name, p := range map[string]theme.Palette{
 		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC,
-		"Retro": theme.MCRetro, "Custom": custom,
+		"Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton, "Custom": custom,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(p)

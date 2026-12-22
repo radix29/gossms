@@ -102,8 +102,7 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 		v.drawTile(edges, t, pal)
 	}
 	sbStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Border)
-	sbThumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
-	vp.DrawScrollbars(s, sbStyle, sbThumb)
+	vp.DrawScrollbars(s, sbStyle, theme.StyleScrollThumb())
 }
 
 // drawTile renders one operator's card. s clips to the canvas
@@ -125,7 +124,8 @@ func (v *PlanView) drawTile(s tcell.Screen, t tile, pal *theme.Palette) {
 	textStyle := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Text)
 	switch {
 	case selected:
-		borderStyle = theme.StyleActiveBorder()
+		// The active frame's line on the canvas ground, not the window frame's.
+		borderStyle = borderStyle.Foreground(theme.StyleActiveBorder().GetForeground())
 	case v.liveOn:
 		// In live mode the border shows the operator's run state; the badge
 		// below still marks the rest.

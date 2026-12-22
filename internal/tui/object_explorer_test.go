@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +25,7 @@ func TestExplorerConnectedBranchesAppearance(t *testing.T) {
 				st := newSelectionTree(t)
 				a := st.a
 				a.cfg.Theme, a.cfg.IconStyle = color, style
-				mc := color == config.ThemeMC || color == config.ThemeMCRetro
+				mc := color == config.ThemeMC || color == config.ThemeMCRetro || color == config.ThemeNorton
 				wantRoot := "testsrv"
 				if mc {
 					wantRoot = "/ testsrv"
@@ -155,7 +156,7 @@ func TestExplorerStoppedEventSessionProjection(t *testing.T) {
 				n.data.IsEnabled = false
 				stopped := a.explorer.row(n, 1)
 				wantRunning, wantStopped := "capture", "capture"
-				if (color == config.ThemeMC || color == config.ThemeMCRetro) && style == config.IconStylePortable {
+				if (color == config.ThemeMC || color == config.ThemeMCRetro || color == config.ThemeNorton) && style == config.IconStylePortable {
 					wantRunning, wantStopped = "/capture", "/capture (Stopped)"
 				}
 				if running.Label != wantRunning || stopped.Label != wantStopped {
@@ -166,7 +167,7 @@ func TestExplorerStoppedEventSessionProjection(t *testing.T) {
 					n.label != "capture" || n.data.Name != "capture" {
 					t.Fatal("status projection changed dimming, structure or source names")
 				}
-				if (color == config.ThemeMC || color == config.ThemeMCRetro) && style == config.IconStyleSymbols &&
+				if (color == config.ThemeMC || color == config.ThemeMCRetro || color == config.ThemeNorton) && style == config.IconStyleSymbols &&
 					(running.Icon != '✦' || stopped.Icon != '✧') {
 					t.Fatal("Symbols lost the running/stopped session glyphs")
 				}
@@ -292,7 +293,13 @@ func TestExplorerSelectionColorsAllModes(t *testing.T) {
 						t.Fatalf("selected node %q is missing or changed", n.label)
 					}
 					fg, bg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
-					if current {
+					if color == config.ThemeClassic || color == config.ThemeNorton {
+						p := theme.Active()
+						fg, bg = p.TreeSelectedText, p.TreeSelectedBg
+						if current {
+							fg, bg = p.TreeCurrentSelectedText, p.TreeCurrentSelectedBg
+						}
+					} else if current {
 						fg, bg = tcell.NewRGBColor(255, 255, 0), tcell.NewRGBColor(0, 114, 191)
 					} else if color == config.ThemeMCRetro {
 						fg, bg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
@@ -305,10 +312,22 @@ func TestExplorerSelectionColorsAllModes(t *testing.T) {
 						} else if n.data.LoginDisabled {
 							fg = theme.StyleDisabled().GetForeground()
 						}
+						if st, ok := theme.StyleTreeInactiveSelected(); ok {
+							fg, bg = st.GetForeground(), st.GetBackground()
+						}
 					}
 					for _, col := range []int{x, 52} {
 						st := s.StyleAt(col, y)
-						if st.GetForeground() != fg || st.GetBackground() != bg || st.HasBold() != current {
+						// Classic selects the label only: past it the row keeps the panel.
+						if col != x && theme.Active().TreeSelectionLabelOnly {
+							if st != theme.StylePanel() {
+								t.Fatalf("%s at column %d: %v, want the panel ground past the label", n.label, col, st)
+							}
+							continue
+						}
+						// The selected database (as last synced) adds bold to its label.
+						bold := current || col == x && n == a.explorer.selectedDB
+						if st.GetForeground() != fg || st.GetBackground() != bg || st.HasBold() != bold {
 							t.Fatalf("%s at column %d: unexpected selected style %v", n.label, col, st)
 						}
 					}
@@ -423,6 +442,112 @@ func TestExplorerActiveDatabaseMarker(t *testing.T) {
 	if marked("Sales") || marked("master") {
 		t.Fatal("a different connection identity was marked")
 	}
+}
+
+// The database the Object Explorer selection is on or inside is drawn bold —
+// colours untouched — and so is the active query tab's database (in its
+// current style), each on its own server only, following the selection, the
+// tab's database and the tab closing. Unfocused with the inactive selection
+// hidden (Norton), the bold row is the only sign of the selected database.
+func TestExplorerSelectedDatabaseIsBold(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	a := newTestApp()
+	qp, _ := hostedSessionPanel(t, a, 0) // in master
+	sc1 := addTestConnOf(a, &db.ServerConn{Opts: qp.conn.Opts})
+	root1 := a.explorer.Selected()
+	sc2 := addTestConn(a, "other")
+	root2 := a.explorer.Selected()
+	dbNode := func(sc *db.ServerConn, name string) *explorerNode {
+		return &explorerNode{label: name, data: nodeData{Type: NodeDatabase, DBName: name, conn: sc}}
+	}
+	master1, sales1, master2, sales2 := dbNode(sc1, "master"), dbNode(sc1, "Sales"), dbNode(sc2, "master"), dbNode(sc2, "Sales")
+	tables1 := &explorerNode{label: "Tables", data: nodeData{Type: NodeTables, DBName: "Sales", conn: sc1}}
+	root1.Expanded, root2.Expanded, sales1.Expanded = true, true, true
+	a.explorer.SetChildren(root1, []*explorerNode{master1, sales1})
+	a.explorer.SetChildren(sales1, []*explorerNode{tables1})
+	a.explorer.SetChildren(root2, []*explorerNode{master2, sales2})
+	a.explorer.tree.OnSelect = nil
+	a.explorer.SetBounds(0, 0, 50, 12)
+	s := tuikittest.NewScreen(50, 12)
+	// Row order: root1, master1, Sales1, Tables, root2, master2, Sales2.
+	rows := []*explorerNode{root1, master1, sales1, tables1, root2, master2, sales2}
+	labelAt := func(n *explorerNode) (x, y int) {
+		y = 1 + slices.Index(rows, n)
+		var line []rune
+		for cx := range 50 {
+			line = append(line, s.RuneAt(cx, y))
+		}
+		i := strings.Index(string(line), n.label)
+		if i < 0 {
+			t.Fatalf("%s not on row %d:\n%s", n.label, y, s.Snapshot())
+		}
+		return len([]rune(string(line)[:i])), y
+	}
+	bold := func(n *explorerNode) bool {
+		x, y := labelAt(n)
+		return s.StyleAt(x, y).HasBold()
+	}
+	settle := func() {
+		a.handleEvent(tcell.NewEventInterrupt(nil))
+		a.explorer.Draw(s)
+	}
+	want := func(step string, marked ...*explorerNode) {
+		t.Helper()
+		for _, n := range []*explorerNode{master1, sales1, tables1, master2, sales2} {
+			if got := bold(n); got != slices.Contains(marked, n) {
+				t.Fatalf("%s: %s (%s) bold = %t\n%s", step, n.label, n.data.conn.Opts.Server, got, s.Snapshot())
+			}
+		}
+	}
+
+	for _, color := range config.AllColorThemes() {
+		t.Run(config.ColorThemeName(color), func(t *testing.T) {
+			a.cfg.Theme = color
+			applyColorTheme(nil, color)
+			for _, focused := range []bool{false, true} {
+				for _, target := range []*explorerNode{sales1, tables1} {
+					a.explorer.Focus(focused)
+					a.explorer.tree.Select(root2)
+					settle()
+					// Before the post-event sync the tree is drawn as it was;
+					// after it, the selected database's label gains bold and
+					// nothing else changes, in any theme.
+					a.explorer.tree.Select(target)
+					before := tuikittest.NewScreen(50, 12)
+					a.explorer.Draw(before)
+					settle()
+					x, y := labelAt(sales1)
+					for cy := range 12 {
+						for cx := range 50 {
+							b, got := before.StyleAt(cx, cy), s.StyleAt(cx, cy)
+							// The label and its icon (two cells and a space) gain bold.
+							inLabel := cy == y && cx >= x-3 && cx < x+len("Sales")
+							if before.RuneAt(cx, cy) != s.RuneAt(cx, cy) ||
+								(inLabel && got != b.Bold(true)) || (!inLabel && got != b) {
+								t.Fatalf("focused=%t on %s: cell %d,%d = %v, was %v\n%s",
+									focused, target.label, cx, cy, got, b, s.Snapshot())
+							}
+						}
+					}
+					want("selection in Sales", master1, sales1)
+				}
+			}
+		})
+	}
+
+	a.explorer.tree.Select(sales2)
+	settle()
+	want("selection on the other server's Sales", master1, sales2)
+	a.explorer.tree.Select(root2)
+	settle()
+	want("selection outside every database", master1)
+	qp.setResult(&query.Result{Database: "Sales"}, false)
+	settle()
+	want("USE Sales in the query tab", sales1)
+	a.panels.RemovePanel(a.panels.ActiveIndex())
+	settle()
+	want("query tab closed")
 }
 
 // selectionTree is a connected server with its Databases folder and a

@@ -2470,7 +2470,7 @@ func TestIndexMaintenanceRefreshesInactiveTableStorage(t *testing.T) {
 func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		a := newTestApp()
 		db := a.newDetailBrowser()
@@ -2484,11 +2484,11 @@ func TestTablePropertyLabelsUseBodyBackground(t *testing.T) {
 		for y := r.Y; y < r.Y+r.H; y++ {
 			for x := r.X; x < r.X+r.W; x++ {
 				text, style, _ := screen.Get(x, y)
-				want := theme.StyleDialog()
+				want := theme.StylePropertyPane()
 				if i := y - r.Y; i < len(db.objectPane.properties) {
 					row := db.objectPane.properties[i]
 					if x >= r.X && x < r.X+core.DisplayWidth(row[0]) {
-						want = theme.StyleDialogDim()
+						want = theme.StylePropertyPaneLabel()
 					}
 				}
 				if style != want {

@@ -49,7 +49,7 @@ func (pp *PicturePanel) drawView(s tcell.Screen) {
 		return
 	}
 	pal := theme.Active()
-	ground := theme.StyleDefault()
+	ground := theme.StyleContent()
 	core.FillRect(s, r, ' ', ground)
 	msg := ""
 	switch {
@@ -93,7 +93,6 @@ func (pp *PicturePanel) drawView(s tcell.Screen) {
 	}
 	if pp.zoomed() {
 		track := tcell.StyleDefault.Background(pal.GridHeader).Foreground(pal.Border)
-		thumb := tcell.StyleDefault.Background(pal.BorderActive).Foreground(pal.BorderActive)
-		pp.viewport().DrawScrollbars(s, track, thumb)
+		pp.viewport().DrawScrollbars(s, track, theme.StyleScrollThumb())
 	}
 }

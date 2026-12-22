@@ -75,6 +75,9 @@ type ObjectExplorer struct {
 	// pointer, and a reconnect under the same identity costs one spare rebuild.
 	contextConn *db.ServerConn
 	contextDB   string
+	// selectedDB is the database node the selection is on or inside, as of the
+	// last syncActiveDatabase (nil outside every database); row draws it Bold.
+	selectedDB *explorerNode
 
 	// follow is a rename's or Move to Schema's forwarding address (see Follow),
 	// pending until the reload of the folder it names lands.
@@ -158,10 +161,11 @@ func (oe *ObjectExplorer) HandleMouse(ev *tcell.EventMouse) bool { return oe.vie
 func (oe *ObjectExplorer) Draw(s tcell.Screen) { oe.view.Draw(s) }
 
 // syncActiveDatabase rebuilds the tree when the active query panel's
-// connection or database differs from the last call's, so row's emphasis on
-// the active database follows it. App.handleEvent runs it after every event
-// and every drained post — every way that pair changes (tab switch, connect,
-// close, setResult, changeDatabase) — rather than Draw: state is set in the
+// connection or database, or the database the selection is in, differs from
+// the last call's, so row's marks on those databases follow them. App.handleEvent
+// runs it after every event and every drained post — every way they change
+// (tab switch, connect, close, setResult, changeDatabase, a selection move or
+// a reload re-creating the node) — rather than Draw: state is set in the
 // handler, never in Draw (docs/ui-rules.md § Mouse).
 func (oe *ObjectExplorer) syncActiveDatabase() {
 	var conn *db.ServerConn
@@ -171,10 +175,25 @@ func (oe *ObjectExplorer) syncActiveDatabase() {
 			conn, database = qp.conn, qp.database
 		}
 	}
-	if conn != oe.contextConn || database != oe.contextDB {
-		oe.contextConn, oe.contextDB = conn, database
+	var selectedDB *explorerNode
+	if sel, ok := oe.tree.SelectedOwner(); ok {
+		selectedDB = databaseNodeOf(sel)
+	}
+	if conn != oe.contextConn || database != oe.contextDB || selectedDB != oe.selectedDB {
+		oe.contextConn, oe.contextDB, oe.selectedDB = conn, database, selectedDB
 		oe.rebuild()
 	}
+}
+
+// databaseNodeOf is n itself or its nearest ancestor that is a database node,
+// or nil when n is not inside one.
+func databaseNodeOf(n *explorerNode) *explorerNode {
+	for ; n != nil; n = n.Parent {
+		if n.data.Type == NodeDatabase {
+			return n
+		}
+	}
+	return nil
 }
 
 // AddRoot adds a new server root node and selects it, so Object Explorer Details
@@ -679,6 +698,7 @@ func (oe *ObjectExplorer) row(n *explorerNode, depth int) controls.TreeNode {
 		IconText: nodeIconText(icon, style),
 		Dim:      n.data.dimmed(),
 		Emphasis: current,
+		Bold:     n == oe.selectedDB,
 		HasKids:  hasKids,
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/tui/dashboard"
@@ -104,6 +105,10 @@ type DetailBrowser struct {
 	// base borrows the loader's rows and objects; DataGrid owns their presentation.
 	base         detailRows
 	folderPrefix string
+	// icons is the glyph set Details draws before object names, IconStyleNone
+	// for none; detailIcons, when set, recomputes it at each draw.
+	icons       config.IconStyle
+	detailIcons func() config.IconStyle
 
 	// reload marks a same-node refetch whose first rows preserve the retained
 	// grid's view. Its old RowKey binding remains readable while loading.
@@ -155,6 +160,7 @@ func NewDetailBrowser(title string) *DetailBrowser {
 		embeddedFolders: make(map[*explorerNode]map[nodeKey]*explorerNode),
 		sorts:           make(map[nodeSortKey]controls.GridSort),
 		run:             detailRuns{pending: make(map[*explorerNode]int)},
+		icons:           config.IconStyleNone,
 	})
 	db.frame = layout.NewTitleFrame(detailBody{db})
 	db.header = newRefreshHeader(func() {
@@ -773,8 +779,13 @@ func (db *DetailBrowser) DrawContent(s tcell.Screen) {
 }
 
 func (db *DetailBrowser) drawBody(s tcell.Screen) {
-	if prefix := theme.Active().GridFolderPrefix; prefix != db.folderPrefix {
-		db.folderPrefix = prefix
+	prefix := theme.Active().GridFolderPrefix
+	icons := config.IconStyleNone
+	if db.detailIcons != nil {
+		icons = db.detailIcons()
+	}
+	if prefix != db.folderPrefix || icons != db.icons {
+		db.folderPrefix, db.icons = prefix, icons
 		db.grid.RefreshColumnWidths()
 	}
 	if r := db.grid.Bounds(); r.W > 0 && r.H > 0 {
@@ -968,6 +979,7 @@ func (db *DetailBrowser) FocusedClipboardTarget() core.ClipboardTarget {
 // (detail_browser_sort.go).
 func (a *App) newDetailBrowser() *DetailBrowser {
 	db := NewDetailBrowser("Object Explorer Details")
+	db.detailIcons = a.detailIconStyle
 	db.OnRefresh = func() { db.RefreshCurrent(a) }
 	db.OnRowEnter = func(row int) bool { return a.enterDetailRow(db, row) }
 	db.grid.CanNavigateParent = func() bool { return a.detailParent(db) != nil }
@@ -990,6 +1002,17 @@ func (a *App) newDetailBrowser() *DetailBrowser {
 		return a.detailMenuItems(db)
 	}
 	return db
+}
+
+// detailIconStyle is the glyph set Object Explorer Details draws before
+// object names: the Object Explorer icon style when the active palette asks
+// for item icons in catalog grids (ShowGridItemIcons, Classic's SSMS 2012 look),
+// IconStyleNone otherwise.
+func (a *App) detailIconStyle() config.IconStyle {
+	if !theme.Active().ShowGridItemIcons {
+		return config.IconStyleNone
+	}
+	return a.cfg.IconStyle
 }
 
 // showQueryStoreValue is the grid's "Show Value" hook. On a Query Store report's

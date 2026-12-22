@@ -44,13 +44,19 @@ func TestTreeSelectedNodeColors(t *testing.T) {
 			v.SetLive(v.Plan(), counters)
 		}
 		for name, p := range map[string]theme.Palette{
-			"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+			"Default": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 		} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				theme.SetPalette(p)
 				wantText, wantBg := tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(0, 122, 204)
 				if name == "MCRetro" {
 					wantText, wantBg = tcell.NewRGBColor(12, 12, 12), tcell.NewRGBColor(58, 150, 221)
+				}
+				if name == "Classic" {
+					wantText, wantBg = tcell.NewRGBColor(255, 255, 255), tcell.NewRGBColor(51, 153, 255)
+				}
+				if name == "Norton" {
+					wantText, wantBg = theme.Norton.SelectedRowText, theme.Norton.GridSelected
 				}
 				for _, focused := range []bool{false, true} {
 					v.SetActive(focused)

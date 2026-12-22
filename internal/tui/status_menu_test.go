@@ -152,7 +152,7 @@ func TestStatusFooterGeometryAndLivePalette(t *testing.T) {
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	a.layoutAll()
-	for _, p := range []theme.Palette{theme.MCRetro, theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, p := range []theme.Palette{theme.MCRetro, theme.Default, theme.Light, theme.MC, theme.Classic, theme.MCRetro, theme.Norton} {
 		theme.SetPalette(p)
 		a.draw()
 		if a.statusRect.Y != 23 || a.statusMenuRect.Y != 24 ||

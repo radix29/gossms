@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestOptionsApplyReprojectsLoadedExplorerBothWays(t *testing.T) {
 
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	d.ddTheme.SetSelected(2) // MC
+	d.ddTheme.SetSelected(slices.Index(config.AllColorThemes(), config.ThemeMC))
 	d.apply()
 	got := draw()
 	if strings.Contains(got, "[-]") || !strings.Contains(got, "├") || !strings.Contains(got, "/ testsrv") ||

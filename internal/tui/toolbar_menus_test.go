@@ -9,6 +9,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -277,5 +278,21 @@ func TestP05XEventOpenMoreStaleFeedItemIsInert(t *testing.T) {
 	if v.feed.running {
 		v.stopFeed()
 		t.Error("the open menu's stale Stop Data Feed started the feed")
+	}
+}
+
+// Object Explorer's right-click menu is a context menu (SSMS 2012 draws it as
+// a flat WinForms menu), not a menu-bar pull-down: it must draw in the
+// ContextMenu roles, which Classic gives their own colours.
+func TestExplorerRightClickMenuDrawsAsAContextMenu(t *testing.T) {
+	saved := *theme.Active()
+	defer theme.SetPalette(saved)
+	theme.SetPalette(theme.Classic)
+	a := newTestApp()
+	a.showContextMenu(opNode(NodeServer, "", "srv", ""), 2, 2)
+	s := tuikittest.NewScreen(120, 60)
+	a.contextMenu.DrawOverlay(s)
+	if got := s.StyleAt(2, 2); got != theme.StyleContextMenuBorder() {
+		t.Errorf("menu frame = %v, want the context-menu frame %v", got, theme.StyleContextMenuBorder())
 	}
 }

@@ -614,6 +614,88 @@ microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
 release carries it, bump the dependency: CLR columns then render as hex and
 the recover never fires (keep it as a fallback).
 
+## Norton theme: unfocused grid selection text (deferred)
+
+Norton Commander draws the unfocused panel's cursor-bar text BrightCyan
+(#55FFFF); goSSMS Norton draws it White. tuikit `StyleGridInactiveSelected`
+takes its text from the shared `TextHighlight`, which the plan view also uses,
+so a value change alone would recolour it. The fix is a new colour-only field
+(e.g. `GridInactiveSelectionText`, `or()` fallback to `TextHighlight`) pinned
+to today's value in every built-in palette, BrightCyan in Norton. Its ground
+already matches Norton Commander (#0000AA, no bar).
+
+## Classic/Norton themes: deferred cleanups (from the pre-commit audit)
+
+Behaviour is correct; these are simplifications left out to keep the change
+small.
+
+- `ButtonDisabledText` and `DialogButtonDisabledText` hold the same colour in
+  Classic and Norton and differ only in fallback (`TextDim` vs
+  `TextDisabled`); consider one role. tuikit `widgets/button_group.go` inlines
+  that fallback instead of calling the `Style*Disabled` helper.
+- tuikit `theme/contrast_test.go` `styleFuncs` omits `StyleSplitter` and
+  `StylePanelTitle` (new), and also `StyleTitleActive`, `StyleDialogWarning`,
+  `StyleDialogHighlight`, `StyleToolCellSelected` and `StyleInputSelected`
+  (already missing on HEAD); ARCHITECTURE.md says every helper must be in.
+- goSSMS-only flags live in tuikit's palette "Host hints" block
+  (`EditorKeywordPlain`, `EditorOperatorWordsAsOperators`,
+  `ShowGridItemIcons`, `HideOutputLineNumbers`); a host-side theme extension
+  would keep goSSMS policy out of the library.
+- `activity_monitor_history.go` `otherWaitColor`/`abs32` work around Classic's
+  chart grid colour in code; pinning `ChartGrid` in Classic could replace it.
+- `sqledit/highlighter.go`: `isDBCC` repeats `foldedIn`; `orColor` copies
+  tuikit's unexported `theme.or`.
+- Classic deferred drawing work: hotkey letters, shadows, double frames,
+  gradients, menu icon gutter, hovered-item border, completion-popup border,
+  red `N` prefix of `N'…'`. Norton: hotkey letters, shadows, double frames.
+- Norton drop-down lists draw no frame, so the field's brackets show beside
+  the open list (clicks there still close it correctly).
+- Classic drop-down list frame (`DropDownListBorder`) is decoration only: a
+  click on it closes the list and also reaches the widget drawn underneath
+  (the overlay convention). Treating the frame as part of the popup would
+  swallow it; low severity, Classic only.
+- Classic highlighter: `DBCC`/`sys.` colouring does not carry across a line
+  break, and one colour run is emitted per punctuation token (linear, but
+  adjacent same-style runs could be merged).
+- Details icons: scrolled right in a Details grid whose columns overflow only
+  because of icons, switching the icon style to None makes every column fit,
+  so `DataGrid` drops the horizontal scrollbar but keeps `scrollCol`; the
+  leading columns stay hidden (Left with the grid focused, or Shift+wheel,
+  recovers; Home and clicks do not). The same happens on HEAD when the
+  terminal or the Details splitter is widened; the grid should clamp
+  `scrollCol` to 0 when all columns fit.
+- Bold current database: every selection move into another database rebuilds
+  the tree (~7 ms at 33k rows); restyling only the two rows would avoid it.
+  Database snapshots are not bolded (same as the existing "current" emphasis).
+- `QueryPanel.DrawContent` sets the Messages gutter visibility while drawing
+  (`HideOutputLineNumbers`), which ui-rules forbids; correct today because the
+  gutter width is recomputed every draw.
+
+## Pre-existing bugs found by the theme regression pass (also on HEAD)
+
+- **Batch with a result set then `DBCC CHECKDB` never completes.**
+  `SELECT 1; DBCC CHECKDB;` finishes on the server in ~2 s, but the query tab
+  stays running until Cancel; `gossms query run` hangs the same way, so the
+  cause is below the UI (gosmo result-set loop or the driver's handling of the
+  DBCC informational messages). Worth fixing: common admin script.
+- Connect dialog at 80x15: the Authentication drop-down list is clipped at the
+  bottom; clicking the last visible row (drawn as the dialog border) selects
+  the hidden 9th item.
+- Connect dialog at 80x12 shows no form fields (not checked on HEAD).
+- F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
+  those keys go to the editor (tests require that); fix the help text.
+- 100k-row grid: the id column is sized from the first rows, so after Ctrl+End
+  it shows `999…`.
+- The Delete Table confirmation opens with focus on [Yes]
+  (`explorer_object_actions.go`); a destructive default worth reconsidering.
+- Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
+- Database Properties → Script Changes omits a QUOTED_IDENTIFIER change when
+  another option changes too (OK applies it correctly).
+- Plan Operator Properties at minimum width shrinks the value column to 0–1
+  characters.
+- Expanding an Object Explorer database that another session dropped shows
+  "Access denied — CONNECT…" instead of saying the database no longer exists.
+
 ## Fix order
 
 Outstanding work by priority. Each item points to where

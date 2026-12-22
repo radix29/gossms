@@ -154,6 +154,7 @@ func newPrincipalDetailPane(app *App, node *explorerNode, config principalDetail
 			page.form.SetAutoLabelWidth(true)
 			page.form.SetReadOnly(true)
 			page.form.SetFrameRight(true)
+			page.form.SetPane(true)
 			tab.Content = page.form
 		}
 		p.pages = append(p.pages, page)

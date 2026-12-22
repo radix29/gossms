@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/theme"
@@ -27,6 +28,9 @@ type detailRowSource struct {
 	cols       []string
 	objs       []nodeData
 	queryStore bool
+	// icons points at the owning browser's DetailBrowser.icons, read at draw
+	// time so an Options change reaches rows already on screen; nil is none.
+	icons *config.IconStyle
 }
 
 func (s detailRowSource) CellEmphasis(row, col int) bool {
@@ -52,11 +56,43 @@ func (s detailRowSource) CellEmphasis(row, col int) bool {
 	}
 }
 
+// CellPrefix decorates the Name column: when the palette shows item icons, an object row
+// takes its Object Explorer glyph and a fixed folder the folder glyph, as SSMS
+// 2012's list does; otherwise a fixed folder takes the palette's folder prefix.
+// Rows that stand for no object (property lists, Query Store reports) get no
+// icon.
 func (s detailRowSource) CellPrefix(row, col int) string {
-	if col == 0 && s.isFixedFolder(row) {
+	if col != 0 {
+		return ""
+	}
+	folder := s.isFixedFolder(row)
+	if style := s.iconStyle(); style != config.IconStyleNone && !s.queryStore {
+		var icon rune
+		switch {
+		case len(s.objs) == s.Len():
+			icon = nodeIcon(s.objs[row], style, false)
+		case folder:
+			icon = folderIcon(style, false)
+		}
+		if icon != 0 {
+			text := nodeIconText(icon, style)
+			if text == "" {
+				text = string(icon)
+			}
+			return text + " "
+		}
+	}
+	if folder {
 		return theme.Active().GridFolderPrefix
 	}
 	return ""
+}
+
+func (s detailRowSource) iconStyle() config.IconStyle {
+	if s.icons == nil {
+		return config.IconStyleNone
+	}
+	return *s.icons
 }
 
 func (s detailRowSource) CellForeground(row, col int) tcell.Color {
@@ -115,7 +151,7 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	node := db.currentNode
 	db.grid.SetView(controls.GridData{
 		Columns: cols, Rows: detailRowSource{SliceRowSource: rows, cols: cols, objs: objs,
-			queryStore: node != nil && node.data.Type == NodeQueryStore},
+			queryStore: node != nil && node.data.Type == NodeQueryStore, icons: &db.icons},
 		RowKey:   func(row int) any { return detailRowIDOf(node, rows, objs, row) },
 		Sortable: !isPropertyValueColumns(cols), FillLastColumn: isPropertyValueColumns(cols),
 	})

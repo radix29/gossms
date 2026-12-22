@@ -1982,7 +1982,12 @@ Query Store metric across views) each state their reason.
   tuikit `theme.active` and `editor.defaultIndentWidth` (UI goroutine, read
   per frame/construction). Moving them into an owning struct would thread a
   handle through every caller for no fix.
-- **Contrast floor holds in every palette with no exemption list**. Default: DialogAccent
+- **Contrast floor holds in every palette, exemptions only for fidelity** (MC Retro's
+  menu pairs at 3.18; Classic's white-on-#3399FF selection (tree, grid, dialog
+  lists, the open combo list) at 2.9, its #5F6673 dim menu text at 3.3 and its
+  chart plot, all measured from SSMS 2012; Norton's VGA pairs (white/yellow on
+  light grey and cyan) at 2.17–3.3 — both copy the original over WCAG,
+  `paletteStyleFloor` in tuikit). Default: DialogAccent
   is the editor keyword blue 86,156,214, DialogError VS Code dark's
   244,135,113. Light: DialogAccent 0,106,177, both dim greys 105. mc skins:
   MenuTextDim is Black, as mc's own `menuinactive = black;cyan`;

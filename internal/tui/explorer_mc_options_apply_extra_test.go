@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/radix29/gossms/internal/config"
@@ -26,7 +27,7 @@ func TestOptionsCancelKeepsClassicExplorerAndConfig(t *testing.T) {
 
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
-	d.ddTheme.SetSelected(2) // MC
+	d.ddTheme.SetSelected(slices.Index(config.AllColorThemes(), config.ThemeMC))
 	d.ddIconStyle.SetSelected(1)
 	d.doButton(1)
 
@@ -70,7 +71,7 @@ func TestOptionsApplyMCKeepsSelectionAndAnchorAcrossIconStyles(t *testing.T) {
 
 		d := withScreen(NewOptionsDialog(a), a.screen)
 		d.Show()
-		d.ddTheme.SetSelected(3) // MC - retro
+		d.ddTheme.SetSelected(slices.Index(config.AllColorThemes(), config.ThemeMCRetro))
 		d.ddIconStyle.SetSelected(i)
 		d.apply()
 
