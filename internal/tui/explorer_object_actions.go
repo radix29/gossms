@@ -488,6 +488,7 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 			}
 			a.setStatus("")
 			a.contextMenu.Show(x, y+1, items)
+			a.contextMenu.MarkContext()
 		})
 	})
 }

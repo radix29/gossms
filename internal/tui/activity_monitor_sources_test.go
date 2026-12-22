@@ -314,20 +314,20 @@ func TestFabricSharedControlsFollowTabsAndPoolStaysLocal(t *testing.T) {
 		c := core.NewBuffer(246, 34)
 		c.Fill('!', theme.StylePanel())
 		am.Draw(c)
-		p, bar := theme.Active(), am.tabBar()
+		bar := am.tabBar()
 		for i, segments := range bar.Segments() {
 			if i == bar.Active {
 				continue
 			}
 			_, style, _ := c.Get(segments[0].X, am.tabRect.Y)
 			_, above, _ := c.Get(segments[0].X, spacerY)
-			if style.GetBackground() != above.GetBackground() || style.GetBackground() != p.ChartSectionBg {
+			if style.GetBackground() != above.GetBackground() || style.GetBackground() != theme.StyleTabGroupBar().GetBackground() {
 				t.Fatal("inactive tab and spacer must match the shared toolbar's background")
 			}
 		}
 		for x := am.rect.X; x < am.rect.Right(); x++ {
 			text, style, _ := c.Get(x, spacerY)
-			if text != " " || style != theme.StyleChartSectionText() {
+			if text != " " || style != theme.StyleTabGroupBar() {
 				t.Fatal("shared controls and tabs must be separated by one empty toolbar-background row")
 			}
 		}
@@ -385,7 +385,7 @@ func TestFabricHistoryNoteStaysBelowDropdownAndClearOfPoolPicker(t *testing.T) {
 	defer theme.SetPalette(saved)
 	am := newFabricActivityMonitor(t)
 	am.fabric.sampleTime = "12:34:56 +01:00"
-	for _, p := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, p := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(p)
 		for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
 			am.setTab(tab)
@@ -438,20 +438,30 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 	am := newFabricActivityMonitor(t)
 	native := newTestActivityMonitor(160, 30)
 	defer native.Close()
-	for _, p := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, p := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(p)
 		sql := core.NewBuffer(160, 30)
 		native.Draw(sql)
 		poolBarStyle := theme.StylePanel()
 		poolPrefixStyle := theme.On(p.PanelBg, p.TextDim)
-		barStyle := theme.StyleChartSectionText()
+		barStyle := theme.StyleTabGroupBar()
 		toolbarStyle := theme.StyleMenuBar()
 		prefixStyle := theme.StyleMenuDim()
+		activeTab := theme.StyleTitleActive()
+		if p.TabGroupAsTabBar {
+			toolbarStyle, prefixStyle, activeTab = theme.StyleTabBar(), theme.StyleTabBar(), theme.StyleTabBarActive()
+		}
 		if barStyle.GetBackground() != native.tabBar().BarView().BarStyle.GetBackground() {
 			t.Fatal("Fabric chrome must reuse the native tab background")
 		}
 		_, selectedStyle, _ := sql.Get(native.tools.Cells[native.act.rateIdx].Rect.X+1, native.toolRect.Y)
 		_, cellStyle, _ := sql.Get(native.tools.Cells[len(native.tools.Cells)-1].Rect.X+1, native.toolRect.Y)
+		// The pool row is not tab chrome: under TabGroupAsTabBar its cells keep
+		// ToolRow.Draw's own chip.
+		poolCellStyle := cellStyle
+		if p.TabGroupAsTabBar && p.ToolCellsAsTabs {
+			poolCellStyle = theme.StyleMenuBar()
+		}
 		for _, tab := range []amTab{amTabFabricPools, amTabFabricWarehouse} {
 			am.setTab(tab)
 			for _, width := range []int{32, 110} {
@@ -459,10 +469,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				c := core.NewBuffer(width+6, 34)
 				c.Fill('!', theme.StylePanel())
 				am.Draw(c)
-				titleStyle := theme.StyleTitleInactive()
-				if am.active {
-					titleStyle = theme.StyleTitleActive()
-				}
+				titleStyle := theme.StylePanelTitle(am.active)
 				if _, style, _ := c.Get(am.fabric.HeaderRect.X+1, am.fabric.HeaderRect.Y); style != titleStyle {
 					t.Fatal("Fabric server name does not use emphasis matched to its shared background")
 				}
@@ -470,7 +477,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 				for i, segments := range bar.Segments() {
 					want := barStyle
 					if i == bar.Active {
-						want = theme.StyleTitleActive()
+						want = activeTab
 					}
 					_, style, _ := c.Get(segments[0].X, am.tabRect.Y)
 					if style.GetBackground() != want.GetBackground() || style.GetForeground() != want.GetForeground() {
@@ -495,7 +502,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 						_, style, _ := c.Get(x, poolRect.Y)
 						want := poolBarStyle
 						if am.fabric.PoolPicker.Row.CellAt(x, poolRect.Y) >= 0 {
-							want = cellStyle
+							want = poolCellStyle
 						} else if am.fabric.PoolPicker.Row.PrefixShown(poolRect) &&
 							x > poolRect.X && x <= poolRect.X+core.DisplayWidth("Pool:") {
 							want = poolPrefixStyle
@@ -519,7 +526,7 @@ func TestFabricControlRowsUseConsistentBackgrounds(t *testing.T) {
 						want = prefixStyle
 					}
 					if _, style, _ := c.Get(x, am.toolRect.Y); style != want &&
-						!(x >= am.tools.TextEnd() && style == theme.StyleMenuDim()) {
+						!(x >= am.tools.TextEnd() && style == prefixStyle) {
 						t.Fatalf("shared toolbar text/background differs at %s width %d column %d: got %v, want %v",
 							amTabLabels[tab], width, x, style, want)
 					}

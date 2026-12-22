@@ -20,7 +20,7 @@ func TestStatusAndToolbarToggleRenderingStaysInSyncAfterActions(t *testing.T) {
 		for _, palette := range []struct {
 			name  string
 			value theme.Palette
-		}{{"Dark", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"Retro", theme.MCRetro}} {
+		}{{"Dark", theme.Default}, {"Light", theme.Light}, {"MC", theme.MC}, {"Retro", theme.MCRetro}, {"Classic", theme.Classic}, {"Norton", theme.Norton}} {
 			t.Run(path+"/"+palette.name, func(t *testing.T) {
 				theme.SetPalette(palette.value)
 				a, s := newStatusTestApp(t, 240, 35)

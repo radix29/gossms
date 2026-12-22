@@ -517,6 +517,28 @@ func TestSaveCarriesUnnamedFields(t *testing.T) {
 	}
 }
 
+// Classic is persisted as 4, after the themes that predate it.
+func TestThemeClassicRoundTrip(t *testing.T) {
+	scratchConfigDir(t)
+	if err := (&Config{Theme: ThemeClassic}).Save(); err != nil {
+		t.Fatalf("Save() = %v", err)
+	}
+	if got := Load().Theme; got != ThemeClassic || int(got) != 4 || ColorThemeName(got) != "Classic" {
+		t.Errorf("Theme after round trip = %d (%s), want 4 (Classic)", got, ColorThemeName(got))
+	}
+}
+
+// Norton is persisted as 5, after Classic.
+func TestThemeNortonRoundTrip(t *testing.T) {
+	scratchConfigDir(t)
+	if err := (&Config{Theme: ThemeNorton}).Save(); err != nil {
+		t.Fatalf("Save() = %v", err)
+	}
+	if got := Load().Theme; got != ThemeNorton || int(got) != 5 || ColorThemeName(got) != "Norton" {
+		t.Errorf("Theme after round trip = %d (%s), want 5 (Norton)", got, ColorThemeName(got))
+	}
+}
+
 // Load clamps an out-of-range or absent indent width to the default, in every
 // branch: no file, a parsed file, and an unparseable one.
 func TestLoadClampsIndentWidth(t *testing.T) {
@@ -1437,13 +1459,14 @@ func TestEndSaveOfAFailedJobKeepsTheChangesPending(t *testing.T) {
 	}
 }
 
-// Each theme has its own tree style: the mc themes default to lines, the rest
-// to [+]; a default is stored as no entry, and a saved one survives JSON.
+// Each theme has its own tree style: the mc themes and Norton default to
+// lines, the rest to [+]; a default is stored as no entry, and a saved one
+// survives JSON.
 func TestTreeStylePerTheme(t *testing.T) {
 	c := new(Config)
 	for _, th := range AllColorThemes() {
 		want := TreeStylePlus
-		if th == ThemeMC || th == ThemeMCRetro {
+		if th == ThemeMC || th == ThemeMCRetro || th == ThemeNorton {
 			want = TreeStyleLines
 		}
 		if got := c.TreeStyleFor(th); got != want {

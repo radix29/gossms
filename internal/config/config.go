@@ -162,6 +162,10 @@ const (
 	// ThemeMCRetro keeps the original "Midnight Commander" theme's saved value.
 	ThemeMCRetro
 	ThemeMC
+	// ThemeClassic is SSMS 2012/2014's look (the Visual Studio 2010 shell).
+	ThemeClassic
+	// ThemeNorton is Norton Commander 5's colour mode.
+	ThemeNorton
 )
 
 // ColorThemeName returns the Options dialog label for t.
@@ -169,17 +173,21 @@ func ColorThemeName(t ColorTheme) string {
 	switch t {
 	case ThemeLight:
 		return "Light"
+	case ThemeClassic:
+		return "Classic"
 	case ThemeMC:
-		return "mc"
+		return "Midnight"
 	case ThemeMCRetro:
-		return "mc - retro"
+		return "Midnight Blue"
+	case ThemeNorton:
+		return "Norton"
 	}
 	return "Dark"
 }
 
 // AllColorThemes returns the color themes in Options-dialog order.
 func AllColorThemes() []ColorTheme {
-	return []ColorTheme{ThemeDark, ThemeLight, ThemeMC, ThemeMCRetro}
+	return []ColorTheme{ThemeDark, ThemeLight, ThemeClassic, ThemeMC, ThemeMCRetro, ThemeNorton}
 }
 
 // TreeStyle is how Object Explorer draws its hierarchy.
@@ -206,9 +214,9 @@ func AllTreeStyles() []TreeStyle {
 }
 
 // DefaultTreeStyle is t's tree style when none is saved for it: lines for the
-// mc themes, [+] for the rest.
+// mc themes and Norton (NC's tree panel), [+] for the rest.
 func DefaultTreeStyle(t ColorTheme) TreeStyle {
-	if t == ThemeMC || t == ThemeMCRetro {
+	if t == ThemeMC || t == ThemeMCRetro || t == ThemeNorton {
 		return TreeStyleLines
 	}
 	return TreeStylePlus

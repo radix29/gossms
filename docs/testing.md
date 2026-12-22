@@ -69,6 +69,9 @@ statements over persistent database connections.
 - On an explicit stop request, cancel and drain pending commands, ROLLBACK
   every session, then run only the applicable cleanup for tables successfully
   created by this run. Verify cleanup without disturbing other workloads.
+  Run cleanup on a fresh connection, not a long-idle setup one: Fabric
+  Warehouse closed idle sessions (holders included, rolling them back) after
+  about 15 minutes, so a long-lived run must keep idle sessions alive.
 
 ## Verification rules
 
@@ -114,7 +117,8 @@ incremental: stripping escapes can omit unchanged letters or match an old frame.
 Use a terminal emulator and assert page content, not a tab label present on both pages.
 
 **Verify the actual palette, not its test label.** Private config files use numeric
-`theme` values, not display names. Assert rendered colors before theme-specific
+`theme` values (0 Dark, 1 Light, 2 Midnight Blue, 3 Midnight, 4 Classic,
+5 Norton), not display names. Assert rendered colors before theme-specific
 interactions. Also change the palette through Options while a populated readout
 keeps its selected record. Verify its text and semantic styles after both changes.
 

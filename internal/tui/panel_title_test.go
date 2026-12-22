@@ -79,7 +79,7 @@ func TestProfilerPromotionRelayoutsExistingViewerWithoutLosingSelection(t *testi
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	for name, palette := range map[string]theme.Palette{
-		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro,
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(palette)
@@ -254,7 +254,7 @@ func TestPanelRefreshRenderingHasVisibleThemeHighlight(t *testing.T) {
 	defer am.Close()
 	am.act.sampleAt = time.Now()
 	db := NewDetailBrowser("Object Explorer Details")
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, active := range []bool{false, true} {
 			am.SetActive(active)
@@ -289,15 +289,19 @@ func TestPanelRefreshRenderingHasVisibleThemeHighlight(t *testing.T) {
 					if r.W != 5 || r.Right() != am.rect.Right()-1 {
 						t.Fatal("refresh must have symmetric padding and a one-column right inset")
 					}
-					titleStyle := theme.StyleTitleInactive()
-					if active {
-						titleStyle = theme.StyleTitleActive()
-					}
+					titleStyle := theme.StylePanelTitle(active)
 					for i, want := range []string{"[", " ", "⟳", " ", "]"} {
 						ac, as, _ := a.Get(r.X+i, r.Y)
 						bc, bs, _ := b.Get(r.X+i, r.Y)
 						if ac != want || bc != want || as != bs {
 							t.Fatalf("active %v disabled %v: column %d differs between refresh buttons", active, disabled, i)
+						}
+						// On a static info bar (Classic) the button sits plain on the bar.
+						if theme.PanelTitleIsStatic() {
+							if as.GetBackground() != titleStyle.GetBackground() || as.GetForeground() != titleStyle.GetForeground() {
+								t.Fatal("refresh on an info bar must sit plain on the bar")
+							}
+							continue
 						}
 						br, bg, bb := as.GetBackground().RGB()
 						tr, tg, tb := titleStyle.GetBackground().RGB()

@@ -303,6 +303,9 @@ func (db *DetailBrowser) prepareObjectPane(app *App, node *explorerNode) {
 		properties:   basicDetailRows(node),
 	}
 	p := db.objectPane
+	// The document's own bar, like the query/results splitter (SSMS 2012
+	// draws a light strip here, not the tool-window gap).
+	p.split.SetInner(true)
 	if !config.definitionOnly {
 		pages := make([]controls.TabPage, len(config.tabs))
 		for i, label := range config.tabs {
@@ -439,6 +442,7 @@ func (p *objectDetailPane) setProperties(rows [][]string) {
 		}
 		p.summary = propsheet.NewForm(fields...)
 		p.summary.SetAutoLabelWidth(true)
+		p.summary.SetPane(true)
 		p.summary.SetBounds(p.propsRect.X, p.propsRect.Y, p.propsRect.W, p.propsRect.H)
 		p.focus()
 	}

@@ -418,7 +418,7 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 			for _, am := range monitors {
 				t.Cleanup(am.Close)
 			}
-			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 				theme.SetPalette(palette)
 				for _, width := range []int{25, 110} {
 					for _, height := range []int{2, 3, 7, 9, 10, 28} {
@@ -442,6 +442,9 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 								want := am.tabBar().BarView().BarStyle
 								if i == bar.Active {
 									want = theme.StyleTitleActive()
+									if palette.TabGroupAsTabBar {
+										want = theme.StyleTabBarActive()
+									}
 								}
 								if got != want {
 									t.Fatalf("%dx%d tab %d Fabric=%v: style %v, want monitor style %v",
@@ -459,7 +462,7 @@ func TestPrincipalDetailsTabsShareMonitorChrome(t *testing.T) {
 						if body.H > 1 {
 							for x := body.X; x < body.Right(); x++ {
 								text, style, _ := c.Get(x, body.Y)
-								if text != " " || style != theme.StyleChartSectionText() {
+								if text != " " || style != theme.StyleTabGroupBar() {
 									t.Fatalf("%dx%d: separator at %d must be blank and match inactive tabs", width, height, x)
 								}
 							}
@@ -497,7 +500,7 @@ func TestPrincipalDetailsHeaderAndTabsSharePanelFocus(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, browser := create(t)
-			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+			for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 				theme.SetPalette(palette)
 				for _, focused := range []bool{false, true, false} {
 					browser.SetActive(focused)
@@ -509,13 +512,16 @@ func TestPrincipalDetailsHeaderAndTabsSharePanelFocus(t *testing.T) {
 						if len(principalPageRows(browser.principalPane, 0)) == 0 {
 							t.Fatal("principal focus fixture has no catalog data")
 						}
+						_, headerStyle, _ := screen.Get(4, 2)
+						if headerStyle != theme.StylePanelTitle(focused) {
+							t.Fatal("principal header does not follow panel focus")
+						}
 						want := theme.StyleTitleInactive()
 						if focused {
 							want = theme.StyleTitleActive()
 						}
-						_, headerStyle, _ := screen.Get(4, 2)
-						if headerStyle != want {
-							t.Fatal("principal header does not follow panel focus")
+						if palette.TabGroupAsTabBar {
+							want = theme.StyleTabBarActive()
 						}
 						bar := group.BarView()
 						drawn := 0

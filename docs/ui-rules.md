@@ -366,6 +366,10 @@ which owns them; the entries here say how goSSMS applies them.
   Compatibility Level. Always On labels are tree-only, within a budget.
 - **Fabric DW Tables Details skips aggregates.** The shared Tables listing
   skips the row-count and space reads and shows N/A.
+- **Object Explorer database marks.** The active query tab's database is drawn
+  current (`TreeNode.Emphasis`); the database the selection is on or inside is
+  bold (`TreeNode.Bold`, colours kept), visible while the tree is unfocused.
+  Both are synced after each event (`syncActiveDatabase`), never in Draw.
 - **Database state and Refresh.** Object Explorer Refresh (the tree's F5 or
   menu, not the Details title-bar Refresh) on a database or snapshot node reads
   its state first, then reloads once (from the old state if the read failed),
@@ -521,7 +525,7 @@ which owns them; the entries here say how goSSMS applies them.
   groups; Portable keeps `/` on expandable rows without icons.
 - **Read colours from `theme.Active()` (or a `theme.Style*()` call) at draw
   time, never once at construction** — Options switches the palette live
-  (Dark/Light/mc/mc - retro), and a style captured earlier keeps the old theme. The editor
+  (Dark/Light/Classic/Midnight/Midnight Blue/Norton), and a style captured earlier keeps the old theme. The editor
   highlighters did exactly that until they built their styles per call. A
   palette switch must also go through `applyColorTheme`
   (`options_dialog.go`), which resets the screen's default style and `Sync`s:
@@ -531,7 +535,7 @@ which owns them; the entries here say how goSSMS applies them.
   Query result grids and Details read `ShowGridTrailingSeparator` at draw time;
   Details also reads `ShowGridLeadingSeparator`, though it draws nothing there
   while the grid is flush against the panel frame (`SetFrameEdges`, § Panels),
-  nor does a trailing bar its width puts on the frame. MC Retro sets both false;
+  nor does a trailing bar its width puts on the frame. MC Retro and Norton set both false;
   the other built-ins keep both true. Query results retain their row-number
   gutter's bar. `GridHeaderJunctionRune` joins column bars to the horizontal
   line below headings: all built-ins use `┼`; zero or invalid glyphs keep the
@@ -549,16 +553,28 @@ which owns them; the entries here say how goSSMS applies them.
   tree selection has its own pair, `StyleTreeSelected` or
   `StyleTreeCurrentSelected`), and a ground with its own text role uses it
   (`StatusBarText`, `ButtonActiveText`, `MenuSelectedText`, `EditorMatchText`,
-  `GridStatusText`, `AlertText`). Open-menu labels use `StyleMenuBarOpen`;
+  `GridStatusText`, `AlertText`). An `AlertDialog`, a `TextDialog`, a dialog
+  section heading, a tree's title, an editor's completion popup and a
+  property form inside a panel (`Form.SetPane(true)`) have their own roles
+  (`StyleAlertDialog*`, `StyleTextDialog*`, `StyleDialogSection`,
+  `StyleTreeCaption`, `StyleCompletion*`, `StylePropertyPane*`) that fall
+  back to the dialog/panel ones. Open-menu labels use `StyleMenuBarOpen`;
   plain popup labels/shortcuts use `StylePopupMenu`/`StylePopupMenuShortcut`,
-  which inherit legacy menu roles when unset. Selected/disabled menu rows retain
-  their existing helpers. White on the mc themes' cyan status bar, grid selection
-  and focused button read 2.9:1. A new `theme.Style*` function goes in `styleFuncs`
+  which inherit legacy menu roles when unset. Selected/disabled popup rows use
+  `StylePopupMenuSelected`/`StylePopupMenuDisabled`. A right-click menu calls
+  `ContextMenu.MarkContext()` after `Show` and draws (with its submenus) in
+  `StyleContextMenu*`, which fall back to the popup roles; drop-downs, choice
+  lists and menu-bar pull-downs stay unmarked. White on the mc themes' cyan status bar, grid selection
+  and focused button read 2.9:1, as does Classic's white-on-#3399FF selection
+  (SSMS 2012's own); Norton keeps Norton Commander's measured pairs (white on
+  light grey dialogs, white on cyan menus) under documented contrast floors. A new `theme.Style*` function goes in `styleFuncs`
   (`contrast_test.go`) so `TestEveryStyleMeetsTheContrastFloor` checks it in every
   palette; a list highlight on a `MenuBar` ground is `StyleMenuSelected()`, not
   `StyleSelected()`. Dark and
-  Light set each pair equal, so a mismatch only shows in the mc themes,
-  where panels are blue, dialogs light grey and menus/selection cyan:
+  Light set each pair equal, so a mismatch only shows in the mc themes
+  (panels blue, dialogs light grey, menus/selection cyan), Norton (likewise)
+  and Classic (navy
+  status bar, blue-grey menu bar, #F0F0F0 dialogs on white panels):
   `p.Text` on `DialogBg` is grey on grey, `StyleSelected` in a menu vanishes.
 - **Build a style with a `theme.Style*()` helper, or `theme.On(bg, fg)` for a
   pair no helper names** — never `tcell.StyleDefault.Background(…).Foreground(…)`
@@ -679,7 +695,8 @@ which owns them; the entries here say how goSSMS applies them.
 - **A disabled control keeps its place in the focus ring.** `Button`,
   `CheckBox`, `RadioBox`, `InputField`, `DropDown` share `SetEnabled`/`Enabled`:
   still drawn greyed (`theme.StyleControlDisabled`; `StyleButtonDisabled` for
-  buttons), refusing input, but not removed — removal renumbers focus indexes.
+  buttons, `StyleDialogButtonDisabled` in a `ModalDialog`'s own button row),
+  refusing input, but not removed — removal renumbers focus indexes.
   In a property sheet, a control another row switches off uses the row's
   `SetEnabled` (`TextRow`, `SelectRow`, `CheckRow`: greyed, out of the focus
   cycle); `SetReadOnly` draws a row flat and is for a page or panel that cannot

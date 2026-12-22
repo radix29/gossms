@@ -231,5 +231,8 @@ func (a *App) openDialogClipboardMenu(x, y int) bool {
 	}
 	target, _ := a.modals.ClipboardTarget()
 	a.showClipboardMenu(target, x, y)
+	if target != nil {
+		a.contextMenu.MarkContext()
+	}
 	return true
 }

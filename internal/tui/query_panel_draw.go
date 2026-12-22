@@ -23,6 +23,8 @@ func (p *QueryPanel) DrawContent(s tcell.Screen) {
 	// The connection bar marks where keys go: lit only while the editor, not the
 	// results, holds the panel's focus.
 	p.frame.SetActive(p.editorHasFocus())
+	// Per draw: the palette can change at run time.
+	p.messages.SetGutterVisible(!theme.Active().HideOutputLineNumbers)
 	p.frame.DrawContent(s, p.connInfoText())
 }
 

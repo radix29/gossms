@@ -142,5 +142,6 @@ func (v *PlanView) openOperatorMenu(x, y int) {
 		v.OnContextMenu(x, y, items)
 	} else if len(items) > 0 {
 		v.menu.Show(x, y, items)
+		v.menu.MarkContext()
 	}
 }

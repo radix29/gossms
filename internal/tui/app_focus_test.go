@@ -277,18 +277,20 @@ func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
 			}
 		}
 		if r.W > 10 && r.H > 3 && a.panels.ActivePanel() != nil {
-			titleStyle := theme.StyleTitleInactive()
+			// Without focus the selected tab is the last-active tab.
+			titleStyle := theme.StyleTabLastActive()
 			if focused {
 				titleStyle = theme.StyleTitleActive()
 			}
+			// The panel header is a static info bar where the palette has one.
 			if s.StyleAt(r.X+2, r.Y) != titleStyle ||
-				s.StyleAt(r.X+2, r.Y+1) != titleStyle {
+				s.StyleAt(r.X+2, r.Y+1) != theme.StylePanelTitle(focused) {
 				t.Fatal("selected workspace tab and panel header must share the real focus style")
 			}
 		}
 	}
 	check(false)
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, size := range []core.Rect{{W: 100, H: 30}, {W: 60, H: 18}, {W: 20, H: 5}} {
 			s.SetSize(size.W, size.H)
@@ -625,7 +627,7 @@ func TestTabRemovesInactiveExplorerSelectionHighlight(t *testing.T) {
 	saved := *theme.Active()
 	t.Cleanup(func() { theme.SetPalette(saved) })
 	for name, palette := range map[string]theme.Palette{
-		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro,
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MCRetro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, s := newStatusTestApp(t, 180, 30)
@@ -653,6 +655,9 @@ func TestTabRemovesInactiveExplorerSelectionHighlight(t *testing.T) {
 				}
 				explorerFocused := step%2 == 0
 				want := theme.StylePanel()
+				if st, ok := theme.StyleTreeInactiveSelected(); ok {
+					want = st
+				}
 				if explorerFocused {
 					want = theme.StyleTreeSelected()
 				}
