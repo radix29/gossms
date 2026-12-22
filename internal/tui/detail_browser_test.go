@@ -645,6 +645,31 @@ func TestRefreshButtonFiresOnceOnPress(t *testing.T) {
 	}
 }
 
+// TestRefreshKeyRefreshesPlainDetails: F5 over a server, database or folder
+// listing re-reads it, as the footer's "5Refresh" promises and as the object
+// and principal panes already do; unclaimed, App fell back to executing a
+// query ("No active query panel") and a pinned chart readout outlived it. An
+// open Show Value viewer keeps the key.
+func TestRefreshKeyRefreshesPlainDetails(t *testing.T) {
+	db := NewDetailBrowser("test")
+	db.SetBounds(0, 0, 80, 20)
+	fired := 0
+	db.OnRefresh = func() { fired++ }
+	db.grid.SetData([]string{"Property", "Value"}, [][]string{{"Name", "a"}, {"Type", "b"}})
+
+	if !db.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0)) || fired != 1 {
+		t.Fatalf("F5 handled/refreshed %d times, want claimed and 1", fired)
+	}
+	db.grid.ShowValue()
+	if !db.grid.OverlayActive() {
+		t.Fatal("Show Value did not open")
+	}
+	db.HandleKey(tcell.NewEventKey(tcell.KeyF5, "", 0))
+	if fired != 1 {
+		t.Fatal("F5 refreshed under an open Show Value viewer")
+	}
+}
+
 // TestRefreshButtonMissDelegatesToGrid checks a press below the title bar
 // still reaches the data grid.
 func TestRefreshButtonMissDelegatesToGrid(t *testing.T) {
