@@ -103,6 +103,17 @@ func (v *PlanView) findTools() *controls.ToolRow {
 	return row
 }
 
+// statementTools is the multi-statement selector's previous/next pair, laid out
+// on stmtRect; the statement text follows at the column it returns.
+func (v *PlanView) statementTools() (*controls.ToolRow, int) {
+	row := &v.stmtToolRow
+	row.Cells = []controls.ToolCell{
+		{Label: "◀", Action: func() { v.stepStatement(-1) }},
+		{Label: "▶", Action: func() { v.stepStatement(1) }},
+	}
+	return row, v.layoutTools(row, v.stmtRect)
+}
+
 func (v *PlanView) guardAction(action func()) func() {
 	generation, statement, tab := v.generation, v.stmtIdx, v.activeTab()
 	return func() {
@@ -112,11 +123,11 @@ func (v *PlanView) guardAction(action func()) func() {
 	}
 }
 
-func (v *PlanView) layoutTools(row *controls.ToolRow, r core.Rect) {
+func (v *PlanView) layoutTools(row *controls.ToolRow, r core.Rect) int {
 	for i := range row.Cells {
 		row.Cells[i].Action = v.guardAction(row.Cells[i].Action)
 	}
-	row.Layout(r, "")
+	return row.Layout(r, "")
 }
 
 func (v *PlanView) openOperatorMenu(x, y int) {

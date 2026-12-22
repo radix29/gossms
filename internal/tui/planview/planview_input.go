@@ -147,12 +147,8 @@ func (v *PlanView) HandleMouse(ev *tcell.EventMouse) bool {
 			return true
 		case v.stmtRect.Contains(x, y):
 			v.chromeDrag.Arm(ev, chromeAction)
-			prev, next := v.arrowRects()
-			if prev.Contains(x, y) {
-				v.stepStatement(-1)
-			} else if next.Contains(x, y) {
-				v.stepStatement(1)
-			}
+			row, _ := v.statementTools()
+			row.Press(v.stmtRect, x, y, &v.menu, v.stmtRect)
 			return true
 		}
 	}
