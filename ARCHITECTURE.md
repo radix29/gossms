@@ -429,7 +429,9 @@ gossms/
 │       ├── log_viewer_input.go        # HandleKey/HandleMouse: filter/grid focus, details scroll, gesture zones
 │       ├── policy_history.go          # PolicyHistoryPanel (Policy Management ▸ View History): the policy and result selectors, the read, filter, export; one panel per server, re-pointed at another policy
 │       ├── policy_history_rows.go     # its rows, no widgets: a row per target joined with its evaluation, and the details pane's clauses with their values
-│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer, PolicyHistoryPanel and XEventViewer embed: toolbar row over grid + splitter + details pane; the F5/Escape keys and Export the first two share
+│       ├── policy_evaluate.go         # PolicyEvaluationPanel (Policy Management ▸ Evaluate): the policy checklist, the run (one policy after another, rows as they come, Stop), filter, export; one panel per server. The evaluator is gosmo's Policy.Evaluate
+│       ├── policy_evaluate_rows.go    # its rows, no widgets: a row per target, or one saying why a policy has none, and the details pane's text
+│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer, PolicyHistoryPanel, PolicyEvaluationPanel and XEventViewer embed: toolbar row over grid + splitter + details pane; the F5/Escape keys and Export all but the last share
 │       ├── xevent_session_dialog.go   # New Session / Session Properties: what the four pages share (catalog, edited events and targets, async column reads, alterXESession), the page set, New Session's create
 │       ├── xevent_session_general.go  # their General page: name, New Session's template (gosmo.XESessionTemplates), startup, start/watch after create, causality
 │       ├── xevent_session_events.go   # their Events page: event library (search, category, channel), selected events, Configure — global fields, filter text + clause builder, event fields

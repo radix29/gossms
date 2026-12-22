@@ -128,11 +128,7 @@ func (r policyHistoryRow) gridCells() []string {
 		target = policyTargetText(r.target.Target)
 	}
 	if r.result != nil && !r.target.Succeeded {
-		for _, c := range r.result.Clauses {
-			if c.Evaluated && !c.Passed {
-				failed = append(failed, c.Expr.Text()+": is "+policyValueText(c.Actual))
-			}
-		}
+		failed = policyFailedClauses(r.result)
 	}
 	message, _ := r.errorText()
 	return []string{formatSQLDate(r.date()), r.outcome(), r.policy(), flattenLogText(target),
@@ -180,39 +176,58 @@ func (r policyHistoryRow) lines(w int) []string {
 		}
 		out = append(out, "Run      "+run)
 	}
-	section := func(title, text string) {
-		if strings.TrimSpace(text) == "" {
-			return
-		}
-		out = append(out, title)
-		for _, para := range splitLogLines(text) {
-			for _, line := range core.WrapText(para, w-2) {
-				out = append(out, "  "+line)
-			}
-		}
-	}
+	section := func(title, text string) { out = append(out, policyDetailSection(title, text, w)...) }
 	message, exception := r.errorText()
 	section("Message", message)
 	switch {
 	case r.result != nil:
 		section("Condition", r.result.Expr.Text())
-		if len(r.result.Clauses) > 0 {
-			var b strings.Builder
-			for _, c := range r.result.Clauses {
-				if !c.Evaluated {
-					b.WriteString("Not evaluated: " + c.Expr.Text() + "\n")
-					continue
-				}
-				b.WriteString(passedText(c.Passed) + ": " + c.Expr.Text() + " — actual " +
-					policyValueText(c.Actual) + ", compared with " + policyValueText(c.Expected) + "\n")
-			}
-			section("Clauses", b.String())
-		}
+		section("Clauses", policyClausesText(r.result))
 	case r.target != nil:
 		section("Recorded result", r.target.ResultDetail)
 	}
 	if exception != message {
 		section("Exception", exception)
+	}
+	return out
+}
+
+// policyFailedClauses is each clause that failed, with its actual value.
+func policyFailedClauses(r *gosmo.PolicyResult) []string {
+	var failed []string
+	for _, c := range r.Clauses {
+		if c.Evaluated && !c.Passed {
+			failed = append(failed, c.Expr.Text()+": is "+policyValueText(c.Actual))
+		}
+	}
+	return failed
+}
+
+// policyClausesText is a line per clause, with the values it compared.
+func policyClausesText(r *gosmo.PolicyResult) string {
+	var b strings.Builder
+	for _, c := range r.Clauses {
+		if !c.Evaluated {
+			b.WriteString("Not evaluated: " + c.Expr.Text() + "\n")
+			continue
+		}
+		b.WriteString(passedText(c.Passed) + ": " + c.Expr.Text() + " — actual " +
+			policyValueText(c.Actual) + ", compared with " + policyValueText(c.Expected) + "\n")
+	}
+	return b.String()
+}
+
+// policyDetailSection is a title over text indented and wrapped to w, or
+// nothing for a blank text.
+func policyDetailSection(title, text string, w int) []string {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	out := []string{title}
+	for _, para := range splitLogLines(text) {
+		for _, line := range core.WrapText(para, w-2) {
+			out = append(out, "  "+line)
+		}
 	}
 	return out
 }

@@ -700,10 +700,11 @@ Peer credentials, easy to undo:
 
 What SSMS does, each departure and the server's rules: `docs/policy-management.md`.
 
-- **Evaluate is a separate, later delivery** (decided 2026-12-22). The server
-  has no T-SQL call for it: SSMS evaluates in .NET, so it needs an evaluator in
-  Go, facet by facet. Until then no menu offers it. When built, a facet it does
-  not cover says "not supported", never "passed".
+- **Evaluate is gosmo's own evaluator and only reads** (2026-12-22). The server
+  has no T-SQL call for it. It covers a list of facets
+  (`docs/policy-management.md` § Evaluate) and says "Not supported" for any
+  other, never "Passed"; "No targets" and "Does not apply" are not "Passed"
+  either, as they are in SSMS. Nothing is written to the policy history.
 - **Out for good: applying a policy to fix its targets, and evaluating
   `ExecuteSql()`/`ExecuteWql()` conditions.**
 - **Database subscriptions to a category are counted, not edited.**

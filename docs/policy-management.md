@@ -107,6 +107,10 @@ only in Facet Properties.
   system policy or condition is never changed. § Policy files has the rest.
 - **Evaluate**: Policy Selection and Evaluation Results pages; per-target View
   shows each clause with expected and actual value.
+  gossms departs from this: it is one panel per server, with a checklist of the
+  policies. From the folder the user policies are ticked and nothing runs until
+  asked; from a policy, that one runs. A row per target, what did not pass first,
+  with the clauses in the pane below. There is no Apply. § Evaluate has the rest.
 
 ## Facets and evaluation modes
 
@@ -146,6 +150,38 @@ properties, types and targets. It departs from SSMS in two places:
   stored schedule shows by its id. `PolicyAdministratorRole` is a member of
   `SQLAgentOperatorRole` (13, 14, 17), so a policy administrator can.
 
+## Evaluate
+
+gosmo's `Policy.Evaluate`, a Go version of Microsoft's policy library: SSMS
+evaluates in .NET, and the server has no statement for it.
+
+- Covered facets: Database, Database Options, Login, Login Options, Server,
+  Server Information, Server Settings, Server Security, Surface Area, Multipart
+  Name. Not covered in them: `RemoteDataArchive…` and `DataRetentionEnabled`,
+  and for the server `HardwareGeneration`, `ServiceTier`,
+  `CmdExecRightsForSystemAdminsOnly` and a few more. Every function is covered
+  but `ExecuteSql()` and `ExecuteWql()`.
+- Only a target that complies says Passed. A policy says instead Not supported
+  (facet, property or function), Does not apply (its server restriction does not
+  hold), No targets, or Error; SSMS passes the second and third. A target whose
+  values could not be read is an Error, not a violation.
+- Targets are the library's: system objects only when the target condition names
+  an object or tests `IsSystemObject`, except that Multipart Name with Every
+  Database includes the system databases; databases the login cannot enter are
+  left out unless named; a category that is not mandated reaches its subscribers
+  only.
+- It reads and records nothing. SSMS writes what it finds to the history.
+- It departs from the library where that is wrong or stops early: a target that
+  fails does not stop the others, `GetDate()` is the server's clock, a property
+  the login may not read is an error where SMO takes some as false,
+  `DefaultFullTextCatalog` is the database's own (the library reads master's).
+- Comparing text without regard to accents is refused when it holds letters
+  outside ASCII: the server's collation rules are not in Go.
+- Checked against the 17.0 library on 13, 14 and 17: 201 expressions, every
+  covered property of every database and login, and 28 policies' targets
+  (gosmo's `TestPolicyEvaluationMatchesLibrary`, `TestLivePolicyFacetValues`,
+  `TestLivePolicyEvaluate`).
+
 ## Recorded history
 
 - `result_detail` is the condition's XML with `ResultObjType` and `ResultValue`
@@ -156,7 +192,7 @@ properties, types and targets. It departs from SSMS in two places:
   job the configuration names, does, and skips system policies' history.
 - The history can be written without an evaluation, through the
   `sp_syspolicy_log_policy_execution_*` procedures. The live test does, since the
-  test instances cannot evaluate (their Windows locale, Msg 3991).
+  test instances' server cannot evaluate (their Windows locale, Msg 3991).
 
 ## Permissions
 

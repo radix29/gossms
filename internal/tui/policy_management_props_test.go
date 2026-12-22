@@ -58,11 +58,13 @@ func TestPolicyManagementNodeMenu(t *testing.T) {
 	}
 }
 
-func TestPolicyMenusOfferHistory(t *testing.T) {
+func TestPolicyMenusOfferEvaluateAndHistory(t *testing.T) {
 	sc, _ := newGConn(t)
 	for _, n := range []*explorerNode{policyLeaf(sc, NodePolicies, "", false), policyLeaf(sc, NodePolicy, "p", false), policyLeaf(sc, NodePolicy, "p", true)} {
-		if !itemEnabled(itemNamed(t, n, "View History")) {
-			t.Errorf("%s: View History is withheld", nodeTypeName(n.data.Type))
+		for _, label := range []string{"Evaluate", "View History"} {
+			if !itemEnabled(itemNamed(t, n, label)) {
+				t.Errorf("%s: %s is withheld", nodeTypeName(n.data.Type), label)
+			}
 		}
 	}
 }

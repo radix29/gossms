@@ -808,8 +808,8 @@ work; close an item by deleting it when fixed.
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
 
-- **V12 — Policy Management never met a real evaluation.** The three test
-  instances refuse to evaluate (Windows locale, Msg 3991:
+- **V12 — Policy Management never met an evaluation by the server.** The three test
+  instances refuse to evaluate on change or schedule (Windows locale, Msg 3991:
   `docs/policy-management.md` § Recorded history), so no enabled policy has
   prevented, logged or run on schedule there. View History has shown only
   rows written through the server's log procedures, in a test. To run, on an

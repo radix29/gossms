@@ -357,6 +357,8 @@ func (a *App) reportStatusActions(panel layout.Panel) []statusAction {
 		addRefresh(func() { p.Tools.RunCell(logToolRefresh) }, func() bool { return !p.toolDisabled(logToolRefresh) })
 	case *PolicyHistoryPanel:
 		addRefresh(p.Load, func() bool { return !p.busy })
+	case *PolicyEvaluationPanel:
+		addRefresh(p.Evaluate, func() bool { return !p.toolDisabled(peToolEvaluate) })
 	case *ActivityMonitor:
 		addRefresh(func() { p.refreshTools.RunCell(0) }, func() bool {
 			return len(p.refreshTools.Cells) > 0 && !p.refreshTools.Cells[0].Disabled

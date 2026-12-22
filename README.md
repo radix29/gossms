@@ -86,7 +86,8 @@ tabs: **Columns** or Fabric external-function **Parameters**, then **Used by**.
 Fabric external-function headings include **RETURNING** and the return type.
 **Ctrl+PgUp/PgDn** switches tabs. **Management > Policy Management** covers
 policies, conditions, facets, categories, history, and SSMS's policy files;
-policies are not evaluated on request ([details](docs/policy-management.md)).
+Evaluate covers the database, login, server and naming facets and changes
+nothing ([details](docs/policy-management.md)).
 Other procedures and functions initially
 show only SQL and add **Used by** when dependencies are found.
 
