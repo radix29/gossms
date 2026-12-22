@@ -10,6 +10,7 @@ import (
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/tui/dashboard"
+	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
@@ -92,7 +93,7 @@ type DetailBrowser struct {
 
 	// tooltip is the chart readout pinned by the last click on the strip,
 	// nil when none shows — see detail_browser_charts.go.
-	tooltip *detailTooltip
+	tooltip *charts.Pin
 
 	// sorts remembers the order picked
 	// for every node, so reselecting one (a cache hit or a refetch) and a Refresh

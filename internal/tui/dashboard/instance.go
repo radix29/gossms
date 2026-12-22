@@ -11,7 +11,8 @@ import (
 )
 
 // Instance canvas size. Same width as the other dashboards so horizontal
-// scrolling behaves identically; the height is its four sections' sum.
+// scrolling behaves identically; the height is the header row plus its four
+// sections (instanceSections' Height).
 const (
 	InstanceCanvasW = 150
 	InstanceCanvasH = 59
@@ -82,67 +83,16 @@ type LimitRow struct {
 // storage, IO, limits. The returned hits describe where each chart plotted, in
 // r's coordinates — see DrawHistory.
 func DrawInstance(s tcell.Screen, r core.Rect, v InstanceView) []charts.PlotHit {
-	if r.W <= 0 || r.H <= 0 {
-		return nil
+	return instanceSections(v).Draw(s, r)
+}
+
+func instanceSections(v InstanceView) containers.ChartSections {
+	history := func(series []charts.Series, scale charts.Scale) func(tcell.Screen, core.Rect) charts.PlotHit {
+		return charts.HistoryChart{
+			Series: series, Scale: scale, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
+		}.DrawHit
 	}
-	DrawHeader(s, core.Rect{X: r.X, Y: r.Y, W: r.W, H: instanceHeaderH}, v.Header)
-
-	hits := make([]charts.PlotHit, 0, 4)
-	y := r.Y + instanceHeaderH
-	y = instanceCPU(s, r, y, v, &hits)
-	y = instanceStorage(s, r, y, v, &hits)
-	y = instanceIO(s, r, y, v, &hits)
-	instanceLimits(s, r, y, v)
-	return hits
-}
-
-func instanceCPU(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]charts.PlotHit) int {
-	// The shape rides on the CPU section's bar, not a strip of its own: SKU,
-	// generation and cores are what the CPU percentage is read against, and three
-	// static things don't earn a line on a scrolling canvas.
-	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE", append(append([]charts.KPI{}, v.Shape...), v.CPUKPIs...))
-	*hits = append(*hits, (charts.Panel{Title: "CPU %", Plot: (charts.HistoryChart{
-		Series:    v.CPU,
-		Scale:     charts.Scale{Min: 0, Max: 100},
-		TimeLabel: v.Header.SampleTime,
-		Interval:  v.Interval,
-	}).DrawHit}).Draw(s, body)...)
-	return next
-}
-
-func instanceStorage(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]charts.PlotHit) int {
-	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE STORAGE", v.StorageKPIs)
-	*hits = append(*hits, (charts.Panel{Title: "STORAGE USED (MB) AGAINST THE RESERVED QUOTA", Plot: (charts.HistoryChart{
-		Series:    v.Storage,
-		Scale:     v.StorageScale,
-		TimeLabel: v.Header.SampleTime,
-		Interval:  v.Interval,
-	}).DrawHit}).Draw(s, body)...)
-	return next
-}
-
-func instanceIO(s tcell.Screen, r core.Rect, y int, v InstanceView, hits *[]charts.PlotHit) int {
-	body, next := containers.DrawChartSectionBody(s, r, y, instanceBodyH, "INSTANCE IO", v.IOKPIs)
-	cols := containers.SplitChartPanels(body, 2)
-
-	*hits = append(*hits, (charts.Panel{Title: "IO REQUESTS/SEC", Plot: (charts.HistoryChart{
-		Series:    v.IORequests,
-		TimeLabel: v.Header.SampleTime,
-		Interval:  v.Interval,
-	}).DrawHit}).Draw(s, cols[0])...)
-	if len(cols) > 1 {
-		*hits = append(*hits, (charts.Panel{Title: "IO BYTES/SEC", Plot: (charts.HistoryChart{
-			Series:    v.IOBytes,
-			TimeLabel: v.Header.SampleTime,
-			Interval:  v.Interval,
-		}).DrawHit}).Draw(s, cols[1])...)
-	}
-	return next
-}
-
-func instanceLimits(s tcell.Screen, r core.Rect, y int, v InstanceView) int {
-	body, next := containers.DrawChartSectionBody(s, r, y, instanceLimitsH, "INSTANCE LIMITS", nil)
-	facts := widgets.FactList{
+	limits := widgets.FactList{
 		Rows: len(v.Limits),
 		Row: func(i int) (string, string) {
 			return v.Limits[i].Label, v.Limits[i].Value
@@ -150,6 +100,33 @@ func instanceLimits(s tcell.Screen, r core.Rect, y int, v InstanceView) int {
 		ColumnWidth: 48, LabelWidth: 30, PaddingX: 1,
 		Empty: "No limits reported yet.",
 	}
-	facts.Draw(s, body)
-	return next
+	return containers.ChartSections{
+		Header: headerBar(v.Header), HeaderRows: instanceHeaderH,
+		Sections: []containers.ChartSection{
+			{
+				// The shape rides on the CPU section's bar, not a strip of its own:
+				// SKU, generation and cores are what the CPU percentage is read
+				// against, and three static things don't earn a line on a
+				// scrolling canvas.
+				Title: "INSTANCE", BodyRows: instanceBodyH,
+				KPIs:   append(append([]charts.KPI{}, v.Shape...), v.CPUKPIs...),
+				Panels: []charts.Panel{{Title: "CPU %", Plot: history(v.CPU, charts.Scale{Min: 0, Max: 100})}},
+			},
+			{
+				Title: "INSTANCE STORAGE", BodyRows: instanceBodyH, KPIs: v.StorageKPIs,
+				Panels: []charts.Panel{{Title: "STORAGE USED (MB) AGAINST THE RESERVED QUOTA", Plot: history(v.Storage, v.StorageScale)}},
+			},
+			{
+				Title: "INSTANCE IO", BodyRows: instanceBodyH, KPIs: v.IOKPIs,
+				Panels: []charts.Panel{
+					{Title: "IO REQUESTS/SEC", Plot: history(v.IORequests, charts.Scale{})},
+					{Title: "IO BYTES/SEC", Plot: history(v.IOBytes, charts.Scale{})},
+				},
+			},
+			{
+				Title: "INSTANCE LIMITS", BodyRows: instanceLimitsH,
+				Panels: []charts.Panel{{Content: limits.Draw}},
+			},
+		},
+	}
 }

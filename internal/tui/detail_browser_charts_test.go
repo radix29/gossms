@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -10,6 +11,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // stripCharts is a two-panel strip like the disk-usage one, without needing
@@ -178,16 +180,16 @@ func TestDetailChartClickPinsTheSegmentValues(t *testing.T) {
 	if tip == nil {
 		t.Fatal("no tooltip pinned by a click on the data-files bar")
 	}
-	if tip.title != "DATA FILES SPACE USAGE" {
-		t.Errorf("tooltip title = %q, want the panel clicked", tip.title)
+	if tip.Caption != "DATA FILES SPACE USAGE" {
+		t.Errorf("tooltip title = %q, want the panel clicked", tip.Caption)
 	}
-	if len(tip.rows) != 4 {
-		t.Fatalf("tooltip rows = %d, want one per segment (4)", len(tip.rows))
+	if len(tip.Rows) != 4 {
+		t.Fatalf("tooltip rows = %d, want one per segment (4)", len(tip.Rows))
 	}
 	// Unallocated is 53.25 of 71.95 MB — the megabytes the bar cannot show
 	// and the share it can, so the box and the bar can be read against
 	// each other.
-	last := tip.rows[3]
+	last := tip.Rows[3]
 	if last.Label != "Unallocated" {
 		t.Errorf("last row = %q, want Unallocated", last.Label)
 	}
@@ -211,8 +213,8 @@ func TestDetailChartClickPinsThePanelClicked(t *testing.T) {
 	if db.tooltip == nil {
 		t.Fatal("no tooltip pinned by a click on the log bar")
 	}
-	if db.tooltip.title != "TRANSACTION LOG SPACE USAGE" {
-		t.Errorf("tooltip title = %q, want the log panel", db.tooltip.title)
+	if db.tooltip.Caption != "TRANSACTION LOG SPACE USAGE" {
+		t.Errorf("tooltip title = %q, want the log panel", db.tooltip.Caption)
 	}
 }
 
@@ -414,5 +416,43 @@ func TestDetailChartStripPaintsEveryCell(t *testing.T) {
 				t.Fatalf("cell (%d,%d) of the chart strip was left unpainted", x, y)
 			}
 		}
+	}
+}
+
+// A click pins a readout that is actually drawn: the chart's title as its
+// caption and every segment's MB and share, placed against the click inside
+// the panel. A panel too small for the box draws none rather than a clipped one.
+func TestDetailChartPinnedReadoutIsDrawn(t *testing.T) {
+	db := NewDetailBrowser("test")
+	db.SetBounds(4, 2, 100, 30)
+	db.setCharts(stripCharts())
+	x, y := chartPoint(db)
+	clickAt(db, x, y)
+	if db.tooltip == nil {
+		t.Fatal("no readout pinned")
+	}
+	s := tuikittest.NewScreen(110, 34)
+	db.drawBodyOverlay(s)
+	screen := strings.Join(s.Rows(), "\n")
+	for _, want := range []string{"DATA FILES SPACE USAGE", "Unallocated", "53 MB  74.0%"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("drawn readout is missing %q", want)
+		}
+	}
+	w, h := charts.ReadoutSize(db.tooltip.Caption, db.tooltip.Rows)
+	frame := db.frame.Bounds()
+	for row, line := range s.Rows() {
+		if trimmed := strings.TrimSpace(line); trimmed != "" && (row < frame.Y || row >= frame.Bottom()) {
+			t.Fatalf("readout drew outside the panel on row %d: %q", row, line)
+		}
+	}
+
+	small := NewDetailBrowser("test")
+	small.SetBounds(0, 0, w-1, 30)
+	small.tooltip = db.tooltip
+	s = tuikittest.NewScreen(w+10, 34)
+	small.drawChartTooltip(s)
+	if strings.Contains(strings.Join(s.Rows(), "\n"), "Unallocated") {
+		t.Errorf("a %d-wide panel drew a %dx%d readout, want none", w-1, w, h)
 	}
 }

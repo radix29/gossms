@@ -236,8 +236,8 @@ func (p *operatorPage) HandleMouse(ev *tcell.EventMouse) bool {
 		v.openOperatorMenu(x, y)
 		return true
 	}
-	if ev.Buttons() == tcell.Button1 && p.detailsCloseRect().Contains(x, y) {
-		v.setPropertiesShown(false) // releases held mouse: arm after it
+	if header := p.detailsHeader(); header.HandleMouseWithFresh(ev, true) {
+		// The action hid the pane and released held mouse: arm after it.
 		p.drag.Arm(ev, pzChrome)
 		return true
 	}
