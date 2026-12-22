@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -70,6 +71,12 @@ func policyDescriptionRow(text string) *propsheet.EditorRow {
 	return row
 }
 
+// policyDescriptionValue is its text as a write takes it. The editor's line
+// ends are LF; SSMS's text box shows a lone LF as nothing, the lines joined.
+func policyDescriptionValue(row *propsheet.EditorRow) string {
+	return strings.ReplaceAll(row.Value(), "\n", "\r\n")
+}
+
 func pagePolicyConditionDescription(sc *db.ServerConn, name string, find func(context.Context) (*gosmo.PolicyCondition, error)) propPage {
 	return propPage{
 		title: "Description",
@@ -91,7 +98,7 @@ func pagePolicyConditionDescription(sc *db.ServerConn, name string, find func(co
 				if !text.Dirty() {
 					return nil
 				}
-				return sc.Server.Policies().ConditionRef(name).Alter(ctx, gosmo.PolicyConditionChanges{Description: new(text.Value())})
+				return sc.Server.Policies().ConditionRef(name).Alter(ctx, gosmo.PolicyConditionChanges{Description: new(policyDescriptionValue(text))})
 			})
 		},
 	}

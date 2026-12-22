@@ -243,6 +243,14 @@ func TestConditionDescriptionPage(t *testing.T) {
 	if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, "@description = N''") || strings.Contains(got, "@expression") {
 		t.Errorf("wrote %q", got)
 	}
+
+	editEditor(t, f, "Description", "one\ntwo")
+	if err := apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, "@description = N'one\r\ntwo'") {
+		t.Errorf("wrote %q, want SSMS's line ends", got)
+	}
 }
 
 func TestSystemConditionIsReadOnly(t *testing.T) {
@@ -298,7 +306,7 @@ func TestNewConditionCreatesInOneStatement(t *testing.T) {
 	refused("at least one clause")
 	chooseSelect(t, f, "Facet", "Database Options")
 
-	editEditor(t, d.forms[1], "Description", "why")
+	editEditor(t, d.forms[1], "Description", "why\nnot")
 	if err := d.preflight(); err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +318,7 @@ func TestNewConditionCreatesInOneStatement(t *testing.T) {
 	if len(stmts) != 1 {
 		t.Fatalf("%d statements: %q", len(stmts), stmts)
 	}
-	for _, want := range []string{"sp_syspolicy_add_condition @name = N'c1', @description = N'why', @facet = N'IDatabaseOptions'",
+	for _, want := range []string{"sp_syspolicy_add_condition @name = N'c1', @description = N'why\r\nnot', @facet = N'IDatabaseOptions'",
 		"<OpType>LIKE</OpType>", "@is_name_condition = 2, @obj_name = N'sales%'"} {
 		if !strings.Contains(stmts[0], want) {
 			t.Errorf("no %q in %s", want, stmts[0])

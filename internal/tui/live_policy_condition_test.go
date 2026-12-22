@@ -92,6 +92,9 @@ func TestLivePolicyCondition(t *testing.T) {
 			}
 		}
 		read("@Name LIKE 'it''s%' AND @ID NOT IN (1, 2) AND @CreateDate > DateTime('2020-01-02')")
+		if c, err := pm.ConditionByName(ctx, name); err != nil || c.Description != "line 1\r\nline 2" {
+			t.Errorf("stored description: %+v, %v", c, err)
+		}
 
 		pages := policyConditionPropPages(sc, name)
 		f, apply, err := pages[0].load(ctx)

@@ -95,7 +95,7 @@ func (d *NewPolicyDialog) buildPages(pf *policyPrefetch) {
 		req = ed.request()
 		req.Name = name
 		req.Category = texts.category.value()
-		req.Description = texts.description.Value()
+		req.Description = policyDescriptionValue(texts.description)
 		req.HelpText, req.HelpLink = texts.helpText.Value(), texts.helpLink.Value()
 		return nil
 	}

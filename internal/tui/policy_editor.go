@@ -597,7 +597,7 @@ func (t *policyTexts) changes() gosmo.PolicyChanges {
 		o.Category = new(t.category.value())
 	}
 	if t.description.Dirty() {
-		o.Description = new(t.description.Value())
+		o.Description = new(policyDescriptionValue(t.description))
 	}
 	if t.helpText.Dirty() {
 		o.HelpText = new(t.helpText.Value())

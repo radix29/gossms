@@ -83,6 +83,8 @@ only in Facet Properties.
   schedule or a category, no New condition and no Test Link: each list offers
   what exists. A server restriction is withheld on change, where the server
   refuses it. A policy with nothing ticked can be saved, and the page says so.
+  A description's line ends are stored as CRLF, as SSMS writes them: its text box
+  shows a lone LF as nothing, with the lines joined.
 - **Facet Properties** (read-only): Description, Applicable target types,
   Properties with descriptions; pages Dependent Policies and Dependent Conditions.
   gossms adds the internal name, the evaluation modes and, for the selected
@@ -180,7 +182,9 @@ Probed on 13, 14 and 17, identical (`TestLivePolicyRightsMatchTheServer`).
 
 Export and Import use one XML format, version 3. gosmo reads and writes it
 (`ParsePolicyFile`, `FormatPolicyFile`); its output was compared byte for byte
-with the 17.0 library's. Probed with that library, 2026-12-22:
+with the 17.0 library's. Probed with that library, 2026-12-22, then checked in
+the SSMS 22 window on 17: a gossms file imports, and SSMS's export of the result
+is byte for byte the same file, which gossms imports on 17 and 13:
 
 - A file holds one policy, its object set, conditions, category name and Agent
   schedule. It does not say whether the category mandates subscriptions, nor

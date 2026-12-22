@@ -808,6 +808,15 @@ work; close an item by deleting it when fixed.
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
 
+- **V12 — Policy Management never met a real evaluation.** The three test
+  instances refuse to evaluate (Windows locale, Msg 3991:
+  `docs/policy-management.md` § Recorded history), so no enabled policy has
+  prevented, logged or run on schedule there. View History has shown only
+  rows written through the server's log procedures, in a test. To run, on an
+  instance with an ordinary locale: a log-only and a scheduled policy with one
+  compliant and one violating database, then View History and SSMS's Log File
+  Viewer side by side; and a prevent policy on a throwaway database.
+
 ## Toolbar and menu stale-command safety (deferred from P05)
 
 Basic P05 (2026-12-20) added `ToolRow.ShowMenu`, `ToolRow.RunID` and an

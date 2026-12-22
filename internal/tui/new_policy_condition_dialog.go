@@ -103,7 +103,7 @@ func (d *NewPolicyConditionDialog) buildPages(pf *policyConditionPrefetch) {
 		if err != nil {
 			return err
 		}
-		req = gosmo.CreatePolicyConditionRequest{Name: name, Facet: ed.facet.Name, Expression: e, Description: description.Value()}
+		req = gosmo.CreatePolicyConditionRequest{Name: name, Facet: ed.facet.Name, Expression: e, Description: policyDescriptionValue(description)}
 		return nil
 	}
 	d.applyFns[0] = func(ctx context.Context) error {

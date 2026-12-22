@@ -283,9 +283,10 @@ func TestPolicyDescriptionPage(t *testing.T) {
 		t.Errorf("Validate = %v", err)
 	}
 	editText(t, f, "Address", "")
+	editEditor(t, f, "Description", "one\ntwo")
 	got := applied(t, apply, inst)
 	if !strings.Contains(got, "@policy_category = N''") || !strings.Contains(got, "@help_link = N''") ||
-		strings.Contains(got, "@help_text") || strings.Contains(got, "@description") {
+		strings.Contains(got, "@help_text") || !strings.Contains(got, "@description = N'one\r\ntwo'") {
 		t.Errorf("wrote %s", got)
 	}
 }
@@ -350,10 +351,10 @@ func TestNewPolicyCreatesWithTargets(t *testing.T) {
 	chooseSelect(t, f, "Evaluation mode", "On change: log only")
 	checkRow(t, f, "Enabled").Edit(true)
 	editSelect(t, d.forms[1], "Category", "Safety")
-	editEditor(t, d.forms[1], "Description", "why")
+	editEditor(t, d.forms[1], "Description", "why\nnot")
 	d.applyFns = d.applyFns[:1] // Description has no write of its own; the pipeline skips it
 	got := strings.Join(scriptRun(t, &d.newObjectDialog), "\n")
-	for _, want := range []string{"sp_syspolicy_add_policy @name = N'p1', @condition_name = N'autoclose_off', @policy_category = N'Safety', @description = N'why'",
+	for _, want := range []string{"sp_syspolicy_add_policy @name = N'p1', @condition_name = N'autoclose_off', @policy_category = N'Safety', @description = N'why\r\nnot'",
 		"@execution_mode = 2", "@facet = N'IDatabaseOptions'", "@type = N'DATABASE', @enabled = 1", "@is_enabled = 1"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
