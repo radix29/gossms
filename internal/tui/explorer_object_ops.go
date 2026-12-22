@@ -672,6 +672,30 @@ var objectOps = map[NodeType]objectOp{
 		"The drop is refused while a workload group uses it. "+rgDropApplied,
 		func(s *gosmo.Server, name string) rgDroppable { return s.ExternalResourcePoolRef(name) }),
 
+	// Policy Management. The server deletes and renames a system policy or
+	// condition like any other; IsSystem alone withholds both here. SSMS has no
+	// Rename on either, but the procedures exist and dependents follow by id.
+	NodePolicy: {
+		noun:    "Policy",
+		warning: "It stops being evaluated, and its evaluation history and health state are deleted with it. Its conditions stay.",
+		drop: func(ctx context.Context, sc *db.ServerConn, n nodeData) error {
+			return sc.Server.Policies().PolicyRef(n.Name).Drop(ctx)
+		},
+		rename: func(ctx context.Context, sc *db.ServerConn, n nodeData, newName string) error {
+			return sc.Server.Policies().PolicyRef(n.Name).Rename(ctx, newName)
+		},
+	},
+	NodePolicyCondition: {
+		noun:    "Condition",
+		warning: "The delete is refused while a policy uses the condition.",
+		drop: func(ctx context.Context, sc *db.ServerConn, n nodeData) error {
+			return sc.Server.Policies().ConditionRef(n.Name).Drop(ctx)
+		},
+		rename: func(ctx context.Context, sc *db.ServerConn, n nodeData, newName string) error {
+			return sc.Server.Policies().ConditionRef(n.Name).Rename(ctx, newName)
+		},
+	},
+
 	NodeServerRole: {
 		noun: "Server Role",
 		solo: true,

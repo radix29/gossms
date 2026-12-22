@@ -152,6 +152,9 @@ func filterProps(t NodeType) []filterProp {
 		return []filterProp{name}
 	case NodeSecurityPolicies:
 		return []filterProp{name, schema}
+	// Facets offers none, as in SSMS; its labels are display names, not Name.
+	case NodePolicies, NodeSystemPolicies, NodePolicyConditions, NodeSystemPolicyConditions:
+		return []filterProp{name, created}
 	case NodeCredentials, NodeAudits, NodeServerAuditSpecifications,
 		NodeDatabaseAuditSpecifications, NodeDatabaseScopedCredentials,
 		NodeServerTriggers, NodeDatabaseTriggers:

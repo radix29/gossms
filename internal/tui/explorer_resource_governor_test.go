@@ -108,7 +108,7 @@ func TestManagementListsResourceGovernorExceptOnAzureSQLDatabase(t *testing.T) {
 		}
 		return slices.ContainsFunc(children, func(n *explorerNode) bool { return n.data.Type == NodeResourceGovernor })
 	}
-	if !has(newGConnEdition(t, 3, "16.0.4085.2", rgConfig(true), rgStatus(false), mailStatus("STARTED"))) {
+	if !has(newGConnEdition(t, 3, "16.0.4085.2", rgConfig(true), rgStatus(false), mailStatus("STARTED"), policyConfig(true))) {
 		t.Error("Developer: Management has no Resource Governor node")
 	}
 	if !has(newGConnEdition(t, 8, "12.0.2000.8", rgConfig(true), rgStatus(false), mailStatus("STARTED"))) {
@@ -118,7 +118,7 @@ func TestManagementListsResourceGovernorExceptOnAzureSQLDatabase(t *testing.T) {
 		t.Error("Azure SQL Database: Management lists Resource Governor, which the platform owns")
 	}
 	// Standard before 2025 keeps the node: its expansion says why it is empty.
-	if !has(newGConnEdition(t, 2, "16.0.4085.2", mailStatus("STARTED"))) {
+	if !has(newGConnEdition(t, 2, "16.0.4085.2", mailStatus("STARTED"), policyConfig(true))) {
 		t.Error("Standard 2022: Management has no Resource Governor node to explain the edition on")
 	}
 }

@@ -27,6 +27,12 @@ There is no Rename on any menu, and Name is read-only in Condition Properties.
 F2 was not tested. The rename procedures exist (`dmf_variants.sql`).
 Filter on Policies offers Name (Contains) and Creation Date (Equals).
 
+gossms departs from this in the tree: user policies and conditions do have
+Rename, Conditions can also be filtered on Creation Date, the two System folders
+have the filter too, and Enable is withheld from a policy evaluated on demand,
+which the server refuses to enable. System objects are protected in gossms, as
+in SSMS, and not by the server: it deletes and renames one like any other.
+
 Details columns: Policies has Name, Category, Created, State (`True`/`False`).
 System Policies, Conditions and Facets have Name only.
 

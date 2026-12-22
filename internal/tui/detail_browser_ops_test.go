@@ -911,6 +911,8 @@ func TestEveryObjectOpNounPluralises(t *testing.T) {
 		"Full-Text Stoplist":           "Full-Text Stoplists",
 		"Search Property List":         "Search Property Lists",
 		"Application Role":             "Application Roles",
+		"Policy":                       "Policies",
+		"Condition":                    "Conditions",
 	}
 	for _, op := range objectOps {
 		w, ok := want[op.noun]

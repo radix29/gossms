@@ -211,6 +211,16 @@ const (
 	NodeExternalResourcePools
 	NodeExternalResourcePool
 	NodeDatabaseMail
+	// The Policy Management block is contiguous: isPolicyNode tests its range.
+	NodePolicyManagement
+	NodePolicies
+	NodeSystemPolicies
+	NodePolicy
+	NodePolicyConditions
+	NodeSystemPolicyConditions
+	NodePolicyCondition
+	NodePolicyFacets
+	NodePolicyFacet
 	NodeReplication
 	NodeLocalPublications
 	NodePublication
@@ -311,12 +321,15 @@ type nodeData struct {
 	IsDistributor bool
 	// IsEnabled mirrors the object's own enabled flag: an Agent job, schedule,
 	// alert or operator, a server trigger, a server audit or audit specification,
-	// a security policy, an endpoint (STARTED), and an event session (running;
+	// a security policy, a Policy Management policy, an endpoint (STARTED), and an event session (running;
 	// nodeIcon draws a stopped one hollow). Set at load time so the context menu
 	// can offer a single "Enable"/"Disable" toggle (IsOffline is the same
 	// one-flag idiom for a database). A NodeIndex sets it when the index is not
 	// disabled.
 	IsEnabled bool
+	// PolicyMode is a NodePolicy's evaluation mode: one evaluated on demand
+	// cannot be enabled, so its menu withholds Enable.
+	PolicyMode gosmo.PolicyEvaluationMode
 	// LoginDisabled is a NodeLogin's ALTER LOGIN … DISABLE state (gosmo
 	// Login.IsDisabled); see dimmed.
 	LoginDisabled bool

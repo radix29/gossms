@@ -434,10 +434,10 @@ func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool, lis
 //   - in the Always On subtree, the cached peer connect failures are dropped
 //     (forgetPeerFailuresForRefresh).
 //
-// And two node-level ones: the Resource Governor and Database Mail nodes' labels
-// carry their state, which Management's loader reads, so a Refresh of the node
-// itself re-reads it in place (refreshResourceGovernorLabel,
-// refreshDatabaseMailLabel), or a change from a query window would show only
+// And the node-level ones: the Policy Management, Resource Governor and Database
+// Mail nodes' labels carry their state, which Management's loader reads, so a
+// Refresh of the node itself re-reads it in place (refreshPolicyManagementLabel,
+// refreshResourceGovernorLabel, refreshDatabaseMailLabel), or a change from a query window would show only
 // after a Refresh of Management.
 func (oe *ObjectExplorer) Reload(n *explorerNode) {
 	if n != nil && n.data.Type == NodeSchemaGroup {
@@ -509,6 +509,9 @@ func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 	}
 	if n.data.Type == NodeResourceGovernor && sc != nil {
 		oe.app.refreshResourceGovernorLabel(sc)
+	}
+	if n.data.Type == NodePolicyManagement && sc != nil {
+		oe.app.refreshPolicyManagementLabel(sc)
 	}
 	if n.data.Type == NodeDatabaseMail && sc != nil {
 		oe.app.refreshDatabaseMailLabel(sc)
