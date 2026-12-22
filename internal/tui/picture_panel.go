@@ -16,7 +16,6 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
-	"github.com/radix29/tuikit/theme"
 )
 
 // PicturePanel shows one binary cell that holds a picture, rendered as
@@ -185,12 +184,7 @@ func (pp *PicturePanel) initRegions() {
 		Tools: &pp.tools, Menu: pp.app.contextMenu,
 		Place: func(r core.Rect) { pp.toolRect = r },
 		// The picture's facts in the room the cells leave.
-		Paint: func(s tcell.Screen, r core.Rect) {
-			next := pp.tools.Layout(r, "")
-			if w := r.Right() - next; w > 0 {
-				core.DrawTextClipped(s, next, r.Y, w, theme.StyleMenuBar(), pp.infoText())
-			}
-		},
+		ToolsText: pp.infoText,
 		// The wheel scrolls the picture over the toolbar too.
 		Mouse: func(ev *tcell.EventMouse, _ core.Rect) bool {
 			wheel, _ := pp.viewport().Wheel(ev, 6, 3)
