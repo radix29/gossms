@@ -1,14 +1,11 @@
 # Catch up gossms with pgms and tuikit
 
-Compared: pgms `89b3cef`, tuikit `e452335`, gossms `4e771b6`. Six changes, most valuable first. No tuikit change is needed.
+Compared: pgms `89b3cef`, tuikit `e452335`, gossms `4e771b6`. Five changes, most valuable first. No tuikit change is needed.
 
 - **W1** **Autoscale the latency chart** (pgms `d2b3782`)
   - Activity Monitor > History > DATABASE IO is fixed at 0–250 ms, so sub-millisecond latency looks flat and spikes are clipped.
   - Drop `latencyScale` in `dashboard/history.go`. Percentage charts stay 0–100; Sample bars keep 0–50 ms, as pgms.
   - Port the axis, outlier and gap tests. Known cost: one spike compresses the rest until it leaves history.
-- **W2** **Show no latency when there was no I/O** (pgms `d17de52`)
-  - An interval without reads or writes plots as 0 ms, which reads as very fast. Use NaN: a gap in History, `n/a` in Sample.
-  - Change `activity/fileio.go`; its idle test now expects 0. Check every `MsPer*` reader.
 - **W3** **Lock role rows the login may not change** (tuikit `SetRowReadOnly`, pgms `lockUngrantable`)
   - Login > Server Roles and User > Membership: draw ✓/✗ plus a note instead of a checkbox the server will refuse.
   - This revises `docs/decisions.md` § Where the per-row answers are deliberately not stated: a banner could not say it, a row can.

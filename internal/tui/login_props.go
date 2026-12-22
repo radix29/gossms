@@ -38,9 +38,9 @@ func loginPropPages(d *PropDialog, sc *db.ServerConn, loginName string) []propPa
 		withRequiresOn(pageLoginGeneral(sc, namePtr), "", "", loginName, gate.AlterAnyLogin),
 		// Server Roles declares the plain right, deliberately. Its write is ALTER
 		// SERVER ROLE r ADD/DROP MEMBER, which a DENY on *this login* does not withhold
-		// (verified live on majors 13 and 17, unlike the database scope). What
-		// withholds it is a DENY on the role, a different answer per list row that one
-		// page-level banner cannot state. See gate.AlterAnyServerRoleMembers.
+		// (verified live on majors 13 and 17). What withholds it depends on the role,
+		// a different answer per list row, so the page locks those rows itself. See
+		// gate.MayChangeServerRoleMembers.
 		withRequires(pageLoginServerRoles(sc, namePtr), "", gate.AlterAnyServerRole),
 		// User Mapping deliberately declares nothing. Its writes create and drop
 		// *database* users, permitted by ALTER ANY USER in each mapped database: a
@@ -311,12 +311,23 @@ func pageLoginServerRoles(sc *db.ServerConn, loginName *string) propPage {
 			ratings := serverRoleRatings(roles, serverPermissionsForRating(ctx, sc))
 			text := make([][]string, len(roles))
 			values := make([][]bool, len(roles))
+			// Every login is in public, which lists no members.
+			isMember := func(r *gosmo.ServerRole) bool {
+				return r.Name == "public" || slices.Contains(r.Members, *loginName)
+			}
 			for i, r := range roles {
 				text[i] = []string{r.Name, ratings[r.Name].impact}
-				values[i] = []bool{slices.Contains(r.Members, *loginName)}
+				values[i] = []bool{isMember(r)}
 			}
 			rolesGrid := propsheet.NewToggleGrid([]string{"Member", "Role", "Impact"}, []int{0}, 10)
 			rolesGrid.SetRows(text, values)
+			caps := sc.Capabilities()
+			locked := lockRoleRows(rolesGrid, len(roles), func(i int) bool {
+				return gate.MayChangeServerRoleMembers(caps, roles[i])
+			})
+			// public is locked for everyone and says so in its description; the note
+			// is about what this connection lacks.
+			locked = slices.DeleteFunc(locked, func(i int) bool { return roles[i].Name == "public" })
 
 			roleNameStatic := propsheet.Static("Role name", "")
 			descStatic := propsheet.Static("Description", "")
@@ -327,13 +338,16 @@ func pageLoginServerRoles(sc *db.ServerConn, loginName *string) propPage {
 				return []string{r.Name, ratings[r.Name].description, strconv.Itoa(len(r.Members))}
 			})
 
-			f := propsheet.NewForm(
-				propsheet.Section("Server role membership"),
-				rolesGrid,
+			rows := []propsheet.Row{propsheet.Section("Server role membership"), rolesGrid}
+			if len(locked) > 0 {
+				rows = append(rows, propsheet.Note(serverRolesLockedNote))
+			}
+			rows = append(rows,
 				propsheet.Section("Selected role"),
 				roleNameStatic, descStatic, membersStatic,
 				propsheet.Note("Membership in sysadmin grants unrestricted control over the SQL Server instance."),
 			)
+			f := propsheet.NewForm(rows...)
 
 			apply := func(ctx context.Context) error {
 				l, err := findLogin(ctx, sc, *loginName)
@@ -342,8 +356,7 @@ func pageLoginServerRoles(sc *db.ServerConn, loginName *string) propPage {
 				}
 				for i, v := range rolesGrid.Values() {
 					member := v[0]
-					wasMember := slices.Contains(roles[i].Members, *loginName)
-					if member == wasMember {
+					if member == isMember(roles[i]) {
 						continue
 					}
 					if member {

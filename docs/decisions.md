@@ -238,7 +238,7 @@ difference is a behaviour change.
 
 | DENY ALTER on | withholds | does **not** withhold |
 |---|---|---|
-| `USER::u` (4) | `ALTER USER ... WITH NAME`, `DROP USER`, `ALTER ROLE ... ADD MEMBER u` | — |
+| `USER::u` (4) | `ALTER USER ... WITH NAME`, `DROP USER` | `ALTER ROLE ... ADD/DROP MEMBER u` |
 | `ROLE::r` (4) | `ALTER ROLE r ADD/DROP MEMBER` | rename (`WITH NAME`), `DROP ROLE` |
 | `LOGIN::x` (101) | `ALTER LOGIN` (rename, password), `DROP LOGIN` | being *added* to a server role |
 | `SERVER ROLE::r` (101) | `ALTER SERVER ROLE ... ADD/DROP MEMBER` | rename (`WITH NAME`), `DROP SERVER ROLE` |
@@ -251,10 +251,14 @@ reads 0 for the denied ALTER in every row, including actions the server allows
 `gate.AlterAnyDBRole`/`gate.AlterAnyDBRoleMembers`,
 `gate.AlterAnyServerRole`/`gate.AlterAnyServerRoleMembers`).
 
-- **Membership checks the member at database scope, not server scope.** A
-  class-4-denied user can't be added to an undenied role; a class-101-denied
-  login can. So Database User > Membership carries the arm, Login > Server Roles
-  deliberately doesn't (`TestLoginServerRolesDeclaresNoServerDenialArm`).
+- **Membership checks the role, never the member, at both scopes** (corrected
+  2026-12-22). With ALTER ANY ROLE, a user carrying DENY ALTER or DENY CONTROL
+  (to the principal or to public) is added to and dropped from an undenied
+  user-defined role on 13, 14 and 17; a class-101-denied login likewise. The
+  2026-09-04 answer came from `db_datareader`, which refuses everyone but
+  db_owner with or without the DENY. So neither Database User > Membership nor
+  Login > Server Roles carries the arm (`TestUserMembershipDeclaresNoUserDenialArm`,
+  `TestLoginServerRolesDeclaresNoServerDenialArm`).
 - **There is no class 110.** Logins and server roles are both class **101**,
   told apart by the principal's `type_desc` (as class 4 splits users from
   roles).
@@ -264,6 +268,21 @@ reads 0 for the denied ALTER in every row, including actions the server allows
   are few). A 0 counts as a *denial* only while `ALTER ANY AVAILABILITY GROUP`
   is held; otherwise it means "holds nothing"
   (`TestAGroupIsNotDeniedWhenTheWideRightIsMissing`).
+- **Who may change a role's members is answered per role, not by one right.**
+  Probed 2026-12-22 on 13, 14 and 17, identical, ADD and DROP alike, every
+  refusal Msg 15151:
+
+  | Role | takes | does **not** suffice |
+  |---|---|---|
+  | fixed server role | membership in that same role, or sysadmin | ALTER ANY SERVER ROLE, CONTROL SERVER |
+  | user-defined server role | ALTER on the role | securityadmin |
+  | fixed database role | db_owner | ALTER ANY ROLE, db_securityadmin, ALTER or CONTROL on the database, CONTROL SERVER, membership in the role |
+  | user-defined database role | ALTER on the role, or db_owner even past a DENY on it | db_accessadmin |
+
+  `HAS_PERMS_BY_NAME(role, …, 'ALTER')` reads 1 for the fixed roles the server
+  refuses, so it can't be the gate. The server's `public` refuses everyone
+  (Msg 15081) and has `is_fixed_role` 0. The gate is
+  `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`.
 - `ALTER AUTHORIZATION` proves nothing: it's refused on an *undenied* role at
   both scopes (needs CONTROL on the role plus IMPERSONATE on the new owner).
 
@@ -295,10 +314,12 @@ reading ALTER 0 — ALTER is the wrong question here.
 
 ### Where the per-row answers are deliberately not stated
 
-Pages whose rows differ in permissibility declare nothing rather than a banner
-wrong for some rows: Login > **User Mapping** (`ALTER ANY USER` per mapped
-database), Login > **Server Roles** (a DENY on the role, not the login), and
-Database User > Membership's per-role half. Server Role > **Owned Roles** also
+A banner wrong for some rows is never shown. Login > **User Mapping**
+(`ALTER ANY USER` per mapped database) declares nothing. Login > **Server
+Roles** and Database User > **Membership** say it on the row instead (revised
+2026-12-22): a role the login may not change draws ✓/✗ in place of the checkbox,
+with a note under the grid (`role_row_locks.go`); an unknown answer stays
+editable. Server Role > **Owned Roles** also
 declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest

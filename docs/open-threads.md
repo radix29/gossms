@@ -3,6 +3,19 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## Role membership gates that disagree with the server
+
+Found by the 2026-12-22 probe (majors 13, 14, 17) behind the role-row locks,
+and left as they were:
+
+- **A login holding only a fixed server role sees Login > Server Roles
+  read-only**, though it may add members to that role; likewise the owner of one
+  role, or a holder of ALTER on it alone, at both scopes.
+- **The banner says securityadmin confers ALTER ANY SERVER ROLE; it does not**
+  (`Role` on `gate.AlterAnyServerRole` and `AlterAnyServerRoleMembers`).
+- **New Login > Server Roles and New User > Membership still offer every role**,
+  so a refused one fails after the principal was created.
+
 ## CLI and catalog fixture failures with local gosmo
 
 Failures from the Back Up / Restore refactor's broad run reproduced on
