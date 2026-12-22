@@ -464,7 +464,8 @@ func (c *StatementCutter) Reset() {
 // StatementAt returns the trimmed [startRow,startCol]-[endRow,endCol] span of the
 // T-SQL statement containing (row, col): what Ctrl+Enter selects, and so what
 // the next F5 runs. ok is false when that statement is only white space, e.g. a
-// blank line between two GO separators.
+// blank line between two GO separators. In the blank gap between a ';' and the
+// next statement, a cursor on the ';''s own row is still at the statement it closes.
 //
 // Boundaries are ';', a "GO" batch separator line (IsGoSeparatorLine, the rule
 // SplitBatches executes by), and a top-level (paren-depth zero) statementLeaders
@@ -594,7 +595,15 @@ func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCo
 		return 0, 0, 0, 0, false
 	}
 	sg := segments[found]
-	return trimStatementRange(lines, sg.sr, sg.sc, sg.er, sg.ec)
+	startRow, startCol, endRow, endCol, ok = trimStatementRange(lines, sg.sr, sg.sc, sg.er, sg.ec)
+	if !ok && found > 0 {
+		// The blank gap after a ';': on the ';''s own row the cursor is at the end of
+		// the statement it closes, where typing it leaves the caret.
+		if pr := segments[found-1]; pr.er == row && pr.er == sg.sr && pr.ec == sg.sc {
+			return trimStatementRange(lines, pr.sr, pr.sc, pr.er, pr.ec)
+		}
+	}
+	return startRow, startCol, endRow, endCol, ok
 }
 
 // trimStatementRange trims leading and trailing whitespace (blank lines

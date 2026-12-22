@@ -40,6 +40,31 @@ func TestSelectStatementAtCursorSemicolonSeparated(t *testing.T) {
 	}
 }
 
+// Typing a statement and its ';' leaves the caret in the blank gap before the
+// next one, which is no statement of its own.
+func TestSelectStatementAtCursorAfterSemicolon(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		row, col int
+		want     string // "" for a no-op
+	}{
+		{"SELECT 1;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;\nSELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;  \n\nSELECT 2;", 0, 11, "SELECT 1;"},
+		{"SELECT 1; SELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1; SELECT 2;", 0, 10, "SELECT 2;"},
+		{"SELECT 1;SELECT 2;", 0, 9, "SELECT 2;"},
+		{"SELECT 1;\n\nSELECT 2;", 1, 0, ""},
+		{"SELECT 1;\nGO\n", 1, 0, ""},
+	} {
+		e := newTestEditor(tc.text)
+		setCursor(e, tc.row, tc.col)
+		if ok := SelectStatementAtCursor(e); ok != (tc.want != "") || e.SelectedText() != tc.want {
+			t.Errorf("%q at %d,%d: selected %q (%v), want %q", tc.text, tc.row, tc.col, e.SelectedText(), ok, tc.want)
+		}
+	}
+}
+
 func TestSelectStatementAtCursorGoSeparated(t *testing.T) {
 	e := newTestEditor("SELECT 1\nGO\nSELECT 2\nGO\n")
 
