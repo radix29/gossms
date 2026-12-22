@@ -626,20 +626,29 @@ func (a *App) showPolicyPropertiesFor(sc *db.ServerConn, name string) {
 		func() []propPage { return policyPropPages(sc, name) }, folderOf("", NodePolicies), folderOf("", NodePolicyFacet))
 }
 
-// showNewPolicyDialog opens New Policy.
-func (a *App) showNewPolicyDialog(sc *db.ServerConn) {
-	if !a.requireConn(sc) {
-		return
-	}
-	a.newPolicyDialog().show(sc)
+// showPolicyFacetPropertiesFor opens the read-only Facet Properties
+// (policy_facet_props.go) for a facet's internal name.
+func (a *App) showPolicyFacetPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().show(sc, "", "Facet Properties", "Facet: "+policyFacetName(name), "Server: "+sc.Opts.Server,
+		func() []propPage { return policyFacetPropPages(sc, name) })
 }
 
-// showNewPolicyConditionDialog opens New Condition.
-func (a *App) showNewPolicyConditionDialog(sc *db.ServerConn) {
+// showNewPolicyDialog opens New Policy, from a facet's menu with that facet's
+// internal name.
+func (a *App) showNewPolicyDialog(sc *db.ServerConn, facet string) {
 	if !a.requireConn(sc) {
 		return
 	}
-	a.newPolicyConditionDialog().show(sc)
+	a.newPolicyDialog().show(sc, facet)
+}
+
+// showNewPolicyConditionDialog opens New Condition, from a facet's menu with
+// that facet's internal name.
+func (a *App) showNewPolicyConditionDialog(sc *db.ServerConn, facet string) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.newPolicyConditionDialog().show(sc, facet)
 }
 
 // showNewFullTextCatalogDialog opens New Full-Text Catalog for one database's

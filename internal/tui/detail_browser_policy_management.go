@@ -116,15 +116,9 @@ func policyFacetDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	}
 	pairs := []string{"Name", policyFacetName(name), "Internal name", name}
 	if f, ok := gosmo.PolicyFacetInfoByName(name); ok {
-		modes := []string{gosmo.PolicyOnDemand.String()}
-		for _, m := range []gosmo.PolicyEvaluationMode{gosmo.PolicyOnSchedule, gosmo.PolicyOnChangeLogOnly, gosmo.PolicyOnChangePrevent} {
-			if f.Supports(m) {
-				modes = append(modes, m.String())
-			}
-		}
 		pairs = append(pairs,
 			"Description", flattenLogText(f.Description),
-			"Evaluation modes", strings.Join(modes, ", "),
+			"Evaluation modes", policyFacetModesText(f),
 			"Applies to", policyFacetTargetsText(f),
 			"Server restriction", yesNo(f.CanRestrictServer),
 			"Properties", strconv.Itoa(len(f.Properties)))

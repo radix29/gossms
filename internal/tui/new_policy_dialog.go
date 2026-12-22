@@ -41,6 +41,13 @@ func fetchPolicyPrefetch(ctx context.Context, sc *db.ServerConn) (*policyPrefetc
 // NewPolicyDialog is the New Policy dialog.
 type NewPolicyDialog struct {
 	newObjectDialog[policyPrefetch]
+	facet string // the facet it was opened from, "" for none
+}
+
+// show opens the dialog, facet's conditions listed first.
+func (d *NewPolicyDialog) show(sc *db.ServerConn, facet string) {
+	d.facet = facet
+	d.newObjectDialog.show(sc)
 }
 
 // NewNewPolicyDialog creates the dialog and wires its callbacks.
@@ -63,6 +70,7 @@ func NewNewPolicyDialog(app *App) *NewPolicyDialog {
 func (d *NewPolicyDialog) buildPages(pf *policyPrefetch) {
 	sc := d.sc
 	nameField := propsheet.Text("Policy name", "", 40)
+	pf.choices.facet = d.facet
 	ed := newPolicyEditor(pf.choices, policySettings{}, nil)
 	d.forms[0] = propsheet.NewForm(append([]propsheet.Row{
 		propsheet.Section("Policy"),

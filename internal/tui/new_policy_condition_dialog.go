@@ -36,6 +36,13 @@ func fetchPolicyConditionPrefetch(ctx context.Context, sc *db.ServerConn) (*poli
 // NewPolicyConditionDialog is the New Condition dialog.
 type NewPolicyConditionDialog struct {
 	newObjectDialog[policyConditionPrefetch]
+	facet string // the facet it was opened from, "" for none
+}
+
+// show opens the dialog with facet, an internal name, selected.
+func (d *NewPolicyConditionDialog) show(sc *db.ServerConn, facet string) {
+	d.facet = facet
+	d.newObjectDialog.show(sc)
 }
 
 // NewNewPolicyConditionDialog creates the dialog and wires its callbacks.
@@ -64,9 +71,10 @@ func (d *NewPolicyConditionDialog) buildPages(pf *policyConditionPrefetch) {
 	}
 
 	nameField := propsheet.Text("Condition name", "", 40)
-	facetField := propsheet.Select("Facet", names, 0)
+	first := max(0, slices.IndexFunc(facets, func(f *gosmo.PolicyFacetInfo) bool { return f.Name == d.facet }))
+	facetField := propsheet.Select("Facet", names, first)
 	facetField.SetFitItems(true)
-	ed := newPolicyConditionEditor(facets[0], nil)
+	ed := newPolicyConditionEditor(facets[first], nil)
 	facetField.SetOnChange(func(v string) {
 		if i := slices.Index(names, v); i >= 0 {
 			ed.setFacet(facets[i])

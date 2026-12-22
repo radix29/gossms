@@ -333,6 +333,7 @@ func init() {
 		NodePolicy:                policyMenuItems,
 		NodePolicyConditions:      policyConditionsMenuItems,
 		NodePolicyCondition:       policyConditionMenuItems,
+		NodePolicyFacet:           policyFacetMenuItems,
 
 		NodeReplication:       replicationMenuItems,
 		NodeLocalPublications: localPublicationsMenuItems,

@@ -76,6 +76,9 @@ only in Facet Properties.
   refuses it. A policy with nothing ticked can be saved, and the page says so.
 - **Facet Properties** (read-only): Description, Applicable target types,
   Properties with descriptions; pages Dependent Policies and Dependent Conditions.
+  gossms adds the internal name, the evaluation modes and, for the selected
+  property, its operators and values. On a facet, New Condition opens with the
+  facet selected; New Policy lists the facet's conditions first and chooses none.
 - **View History**: the Log File Viewer with Policy History ticked. Columns: Date,
   Policy Name, Target, Details, Message, and more to the right.
 - **Import**: Files to import, Replace duplicates with items imported (off),

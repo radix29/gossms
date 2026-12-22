@@ -626,6 +626,7 @@ gossms/
 │       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
 │       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
 │       ├── policy_condition_props.go   # Condition Properties — expression, description, dependent policies; read-only for a system condition
+│       ├── policy_facet_props.go       # Facet Properties, read-only — the facet and its properties from gosmo's catalogue, dependent policies and conditions from the server
 │       ├── policy_condition_editor.go  # the Expression editor New Condition and Condition Properties share: clause grid, Add/Insert/Remove/Group/Ungroup, the selected clause's fields
 │       ├── policy_condition_clauses.go # its model, no widgets: an expression tree as clauses and groups and back, typed values by property type
 │       ├── security_policy_props.go # read-only Properties for a row-level security policy (state is the context menu's Enable/Disable)

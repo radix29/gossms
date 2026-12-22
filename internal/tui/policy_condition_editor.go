@@ -314,7 +314,7 @@ func policyClauseAbout(p *gosmo.PolicyFacetProperty, op string, editable bool) s
 	case p.Type.Class == "DateTime":
 		how = "Type a date as 2026-12-31 or 2026-12-31 23:59:59."
 	}
-	about := p.DisplayName + " (" + p.Type.Name[strings.LastIndexByte(p.Type.Name, '.')+1:] + ")."
+	about := p.DisplayName + " (" + policyTypeName(p.Type) + ")."
 	if d := strings.TrimSpace(flattenLogText(p.Description)); d != "" {
 		about += " " + d
 	}

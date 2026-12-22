@@ -33,6 +33,9 @@ type policyChoices struct {
 	// scheduleErr says why schedules is empty: a policy administrator need not
 	// have an Agent role, and only On schedule needs the list.
 	scheduleErr error
+	// facet is the one New Policy was opened from, "" otherwise: checks lists
+	// its conditions first.
+	facet string
 }
 
 type policyChoiceCondition struct {
@@ -65,8 +68,8 @@ func (ch *policyChoices) condition(name string) (policyChoiceCondition, bool) {
 	return ch.conditions[i], true
 }
 
-// checks are the conditions a policy can check, by facet as in SSMS's tree. It
-// leaves out SQL Server's own, except keep, and those on a facet with no known
+// checks are the conditions a policy can check, by facet as in SSMS's tree,
+// ch.facet's first. It leaves out SQL Server's own, except keep, and those on a facet with no known
 // targets, which cannot be given an object set.
 func (ch *policyChoices) checks(keep string) []string {
 	var out []policyChoiceCondition
@@ -76,8 +79,15 @@ func (ch *policyChoices) checks(keep string) []string {
 			out = append(out, c)
 		}
 	}
+	rank := func(c policyChoiceCondition) int {
+		if c.Facet == ch.facet {
+			return 0
+		}
+		return 1
+	}
 	slices.SortStableFunc(out, func(a, b policyChoiceCondition) int {
-		return cmp.Compare(strings.ToLower(policyFacetName(a.Facet)), strings.ToLower(policyFacetName(b.Facet)))
+		return cmp.Or(cmp.Compare(rank(a), rank(b)),
+			cmp.Compare(strings.ToLower(policyFacetName(a.Facet)), strings.ToLower(policyFacetName(b.Facet))))
 	})
 	return conditionNames(out)
 }
@@ -104,6 +114,18 @@ func conditionNames(cs []policyChoiceCondition) []string {
 		names[i] = c.Name
 	}
 	return names
+}
+
+// facetAbout says where ch.facet's conditions are in the list.
+func (ch *policyChoices) facetAbout() string {
+	name := policyFacetName(ch.facet)
+	if !slices.ContainsFunc(ch.checks(""), func(n string) bool {
+		c, _ := ch.condition(n)
+		return c.Facet == ch.facet
+	}) {
+		return "There is none on " + name + " yet: New Condition on the facet creates one."
+	}
+	return "Those on " + name + " are listed first."
 }
 
 func (ch *policyChoices) schedule(uid string) *gosmo.Schedule {
@@ -296,17 +318,6 @@ func (ed *policyEditor) facet() *gosmo.PolicyFacetInfo {
 	return f
 }
 
-// modes are the ones the facet supports, in SSMS's order.
-func (ed *policyEditor) modes() []gosmo.PolicyEvaluationMode {
-	out := []gosmo.PolicyEvaluationMode{gosmo.PolicyOnDemand}
-	for _, m := range []gosmo.PolicyEvaluationMode{gosmo.PolicyOnSchedule, gosmo.PolicyOnChangeLogOnly, gosmo.PolicyOnChangePrevent} {
-		if f := ed.facet(); f != nil && f.Supports(m) {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 // effective is s without what its facet and mode rule out, which the server
 // would refuse: a mode the facet does not support, an enabled policy on demand,
 // a schedule on any mode but On schedule, a server restriction on change.
@@ -359,7 +370,7 @@ func (ed *policyEditor) showFacet() {
 	resetGrid(ed.grid, policyTargetColumns, ed.targets.cells(), 0)
 	ed.showWhich()
 	ed.showTargetsAbout()
-	ed.mode.set(ed.modes(), gosmo.PolicyEvaluationMode.String, ed.effective(ed.cur).mode)
+	ed.mode.set(policyFacetModes(ed.facet()), gosmo.PolicyEvaluationMode.String, ed.effective(ed.cur).mode)
 	ed.mode.SetEnabled(ed.cur.condition != "")
 	ed.showMode()
 }
@@ -371,6 +382,9 @@ func (ed *policyEditor) showTargetsAbout() {
 		text = "There is no condition to check yet. Create one first: Conditions, New Condition."
 	case ed.cur.condition == "":
 		text = "Choose a check condition: its facet decides the targets."
+		if ed.choices.facet != "" {
+			text += " " + ed.choices.facetAbout()
+		}
 	case len(ed.targets) == 0:
 		text = "This policy is stored without targets."
 	case !ed.targets.anyOn():

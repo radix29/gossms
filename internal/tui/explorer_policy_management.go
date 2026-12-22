@@ -158,14 +158,14 @@ func listedPolicyFacets() []*gosmo.PolicyFacetInfo {
 }
 
 // newPolicyItem is New Policy, on the Policies folder and, as in SSMS, on a user
-// policy.
-func newPolicyItem(a *App, sc *db.ServerConn) controls.MenuItem {
-	return gate.Item(controls.MenuItem{Label: "New Policy...", Action: func() { a.showNewPolicyDialog(sc) }},
+// policy and on a facet, whose internal name it passes on.
+func newPolicyItem(a *App, sc *db.ServerConn, facet string) controls.MenuItem {
+	return gate.Item(controls.MenuItem{Label: "New Policy...", Action: func() { a.showNewPolicyDialog(sc, facet) }},
 		sc, "", gate.PolicyWriteRights()...)
 }
 
 func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
-	return folderMenu(newQuery, refresh, newPolicyItem(a, sc))
+	return folderMenu(newQuery, refresh, newPolicyItem(a, sc, ""))
 }
 
 // policyMenuItems is a policy's context menu, looked up through nodeMenus
@@ -190,19 +190,19 @@ func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 		toggle.Note = "on demand"
 		toggle.NoteWhen = func() bool { return true }
 	}
-	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc), {Divider: true}, toggle, {Divider: true}, refresh,
+	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc, ""), {Divider: true}, toggle, {Divider: true}, refresh,
 		{Label: "Properties...", Action: show}}
 }
 
 // newPolicyConditionItem is New Condition, on the Conditions folder and, as in
-// SSMS, on a user condition.
-func newPolicyConditionItem(a *App, sc *db.ServerConn) controls.MenuItem {
-	return gate.Item(controls.MenuItem{Label: "New Condition...", Action: func() { a.showNewPolicyConditionDialog(sc) }},
+// SSMS, on a user condition and on a facet, whose internal name it passes on.
+func newPolicyConditionItem(a *App, sc *db.ServerConn, facet string) controls.MenuItem {
+	return gate.Item(controls.MenuItem{Label: "New Condition...", Action: func() { a.showNewPolicyConditionDialog(sc, facet) }},
 		sc, "", gate.PolicyWriteRights()...)
 }
 
 func policyConditionsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
-	return folderMenu(newQuery, refresh, newPolicyConditionItem(a, sc))
+	return folderMenu(newQuery, refresh, newPolicyConditionItem(a, sc, ""))
 }
 
 // policyConditionMenuItems is a condition's menu. Properties is not gated: its
@@ -212,7 +212,15 @@ func policyConditionMenuItems(a *App, sc *db.ServerConn, node *explorerNode, new
 	if node.data.IsSystem {
 		return propertiesOnlyMenu(newQuery, refresh, show)
 	}
-	return toggleMenu(newQuery, refresh, newPolicyConditionItem(a, sc), show)
+	return toggleMenu(newQuery, refresh, newPolicyConditionItem(a, sc, ""), show)
+}
+
+// policyFacetMenuItems is a facet's menu. Properties is not gated: it only
+// reads.
+func policyFacetMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	facet := node.data.Name
+	return append(folderMenu(newQuery, refresh, newPolicyItem(a, sc, facet), newPolicyConditionItem(a, sc, facet)),
+		controls.MenuItem{Label: "Properties...", Action: func() { a.showPolicyFacetPropertiesFor(sc, facet) }})
 }
 
 // togglePolicy enables or disables a policy. Disabling (confirmed) stops its

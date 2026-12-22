@@ -113,17 +113,22 @@ func pagePolicyConditionDependents(find func(context.Context) (*gosmo.PolicyCond
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(policies))
-			for i, p := range policies {
-				rows[i] = []string{p.Name, enabledText(p.IsEnabled), p.EvaluationMode.String(), formatSQLDate(p.CreateDate)}
-			}
-			grid := controls.NewDataGrid()
-			grid.SetData(policyDependentColumns, rows)
-			f := propsheet.NewForm(propsheet.Section("Policies using this condition"), propsheet.NewGridRow(grid, 14))
-			if len(rows) == 0 {
-				f.Add(propsheet.Note("No policy uses this condition."))
-			}
-			return f, nil, nil
+			return policyDependentsForm("Policies using this condition", "No policy uses this condition.", policies), nil, nil
 		},
 	}
+}
+
+// policyDependentsForm lists policies under title, or says none.
+func policyDependentsForm(title, none string, policies []*gosmo.Policy) *propsheet.Form {
+	rows := make([][]string, len(policies))
+	for i, p := range policies {
+		rows[i] = []string{p.Name, enabledText(p.IsEnabled), p.EvaluationMode.String(), formatSQLDate(p.CreateDate)}
+	}
+	grid := controls.NewDataGrid()
+	grid.SetData(policyDependentColumns, rows)
+	f := propsheet.NewForm(propsheet.Section(title), propsheet.NewGridRow(grid, 14))
+	if len(rows) == 0 {
+		f.Add(propsheet.Note(none))
+	}
+	return f
 }
