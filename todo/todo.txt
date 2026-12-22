@@ -1,4 +1,6 @@
-- editor: single click on row number select the line, double click select the whole statement- Policy Management
+- editor: single click on row number select the line, double click select the whole statement (like triple click)
+
+- Policy Management
     -Policies
     -Conditions
     -Facets
@@ -73,6 +75,8 @@ prepare gossms for release v1.0.3. Update readme.md, release.md, changelog.md, a
 do not commit or tag anything to git. 
 make the text in the RELEASE.md shorter and conciser. the long explanation is in CHANGELOG.md
 update the docs/dicord.md file for this release. it should be below 2000 characters.
+
+prepare gossms for the windows store release.in the dist folder put also the what's new document for the store.
 
 update open-threads and decisions, delete what it is done and the history. keep only what is actual.
 update the fix lists at the bottom of open threads if something was already fixed.
