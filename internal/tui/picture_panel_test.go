@@ -18,7 +18,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gotuipic"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // testPicture is a 120x80 gradient: wider than tall, so fit and zoom
@@ -186,6 +188,39 @@ func TestPicturePanelMouseFollowsItsRegions(t *testing.T) {
 		t.Fatal("a title-row press escaped the panel")
 	}
 	mouse(2, 0, tcell.ButtonNone)
+}
+
+// The picture's facts sit right-aligned in the room the tool cells leave, and
+// a toolbar too narrow for them drops them whole rather than a clipped stub.
+func TestPicturePanelInfoFollowsTheTools(t *testing.T) {
+	for _, tc := range []struct {
+		w     int
+		shown bool
+	}{{160, true}, {100, false}} {
+		pp := readyPicturePanel(t, newTestApp(), tc.w, 20)
+		s := tuikittest.NewScreen(tc.w, 20)
+		pp.Draw(s)
+		info := pp.infoText()
+		r := pp.toolRect
+		row := strings.TrimRight(screenRow(s, r.Y, r.X, r.Right()), " ")
+		var last core.Rect
+		for _, c := range pp.tools.Cells {
+			if !c.Rect.IsZero() && c.Rect.Right() > last.Right() {
+				last = c.Rect
+			}
+		}
+		if last.IsZero() {
+			t.Fatalf("width %d: no tool cell was laid out", tc.w)
+		}
+		after := screenRow(s, r.Y, last.Right(), r.Right())
+		if tc.shown {
+			if !strings.HasSuffix(row, info) || !strings.Contains(after, info) {
+				t.Errorf("width %d: toolbar %q does not end with the info %q after the cells", tc.w, row, info)
+			}
+		} else if strings.Contains(row, "PNG") {
+			t.Errorf("width %d: toolbar %q shows a clipped info", tc.w, row)
+		}
+	}
 }
 
 func TestPicturePanelFitsTheView(t *testing.T) {
