@@ -56,6 +56,12 @@ func TestSelectStatementAtCursorAfterSemicolon(t *testing.T) {
 		{"SELECT 1;SELECT 2;", 0, 9, "SELECT 2;"},
 		{"SELECT 1;\n\nSELECT 2;", 1, 0, ""},
 		{"SELECT 1;\nGO\n", 1, 0, ""},
+		{"SELECT 1; -- note", 0, 17, "SELECT 1;"},
+		{"SELECT 1; -- note\nDELETE t;", 0, 12, "SELECT 1;"},
+		{"SELECT 1; /* a */ -- b\nEXEC p", 0, 22, "SELECT 1;"},
+		{"SELECT 1;\n-- head\nSELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;\n-- head\nSELECT 2;", 1, 3, "-- head"},
+		{"SELECT 1; /* a */ SELECT 2;", 0, 20, "SELECT 2;"},
 	} {
 		e := newTestEditor(tc.text)
 		setCursor(e, tc.row, tc.col)
