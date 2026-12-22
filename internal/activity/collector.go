@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// ErrNoPermission is returned before collecting when the connection lacks VIEW
-// SERVER STATE. The DMVs return empty sets rather than errors, so otherwise
+// ErrNoPermission is returned before collecting when the connection may not read
+// the activity DMVs (Source.CanReadServerActivity). The DMVs return empty sets rather than errors, so otherwise
 // no-permission looks like an idle server.
-var ErrNoPermission = errors.New("VIEW SERVER STATE permission is required to read activity")
+var ErrNoPermission = errors.New("VIEW SERVER STATE (VIEW SERVER PERFORMANCE STATE from SQL Server 2022) is required to read activity")
 
 // collectorState is touched only by the collector's goroutine; rate and pause
 // changes arrive through pending (see collector.pending).
@@ -105,8 +105,8 @@ func newCollector[S, Snap any](src Source,
 // Run collects until ctx is cancelled or Stop is called; it blocks. A
 // non-positive rate falls back to defaultRate.
 //
-// For a native source, the permission check runs once, first: without VIEW
-// SERVER STATE it reports ErrNoPermission rather than draw an idle-looking server.
+// For a native source, the permission check runs once, first: without the
+// activity permission it reports ErrNoPermission rather than draw an idle-looking server.
 // SetRate/SetPaused never block (see pending). Exits are silent except the error
 // one. Failed probes back off the interval (see backoff); the first success
 // resets it.
@@ -126,7 +126,7 @@ func (c *collector[S, Snap]) Run(ctx context.Context, rate time.Duration) {
 	default:
 	}
 	if c.src != nil {
-		ok, err := c.src.HasViewServerState(ctx)
+		ok, err := c.src.CanReadServerActivity(ctx)
 		if ctx.Err() != nil {
 			return
 		}

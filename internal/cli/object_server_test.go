@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +48,9 @@ type objectServer struct {
 	heap bool
 	// usageHidden answers the usage read as without VIEW SERVER STATE.
 	usageHidden bool
+	// untrackedIDs are the index ids the usage read reports Untracked, as
+	// for a spatial or memory-optimized index.
+	untrackedIDs []int
 	// depErr fails the dependents read.
 	depErr error
 	// statsColumns is each statistic's columns, by name.
@@ -189,21 +194,63 @@ func likes(s, pattern string) bool {
 // -- object list and search ------------------------------------------------
 
 var (
-	filterName   = regexp.MustCompile(`LOWER\([a-z]\.name\) LIKE LOWER\(@p(\d)\)`)
-	filterSchema = regexp.MustCompile(`LOWER\(SCHEMA_NAME\([a-z]\.schema_id\) COLLATE DATABASE_DEFAULT\) = LOWER\(@p(\d)\)`)
+	// filterText is one text criterion an ObjectFilter clause pushes down: the
+	// column (the name, or the schema), RTRIM for Equals and Not Equals, NOT
+	// for the negative operators, and the pattern's parameter.
+	filterText = regexp.MustCompile(`(RTRIM\()?\(?(SCHEMA_NAME\([a-z]\.schema_id\) COLLATE DATABASE_DEFAULT|[a-z]\.name)\)? ` +
+		`COLLATE Latin1_General_100_BIN2 (NOT )?LIKE @p(\d+) ESCAPE`)
 )
 
 // keeps is the WHERE an ObjectFilter clause adds, applied as the server
-// would: the name LIKE '%x%' and the schema equal, case-insensitively.
+// would: each pattern LIKE under the binary collation, on the column trimmed
+// of trailing spaces for Equals and Not Equals.
 func keeps(q gosmotest.Query, schema, name string) bool {
-	arg := func(m []string) string { return str(q.Arg(int(m[1][0] - '1'))) }
-	if m := filterName.FindStringSubmatch(q.Text); m != nil && !likes(name, strings.Trim(arg(m), "%")) {
-		return false
-	}
-	if m := filterSchema.FindStringSubmatch(q.Text); m != nil && !strings.EqualFold(schema, arg(m)) {
-		return false
+	for _, m := range filterText.FindAllStringSubmatch(q.Text, -1) {
+		v := name
+		if strings.HasPrefix(m[2], "SCHEMA_NAME") {
+			v = schema
+		}
+		if m[1] != "" {
+			v = strings.TrimRight(v, " ")
+		}
+		n, _ := strconv.Atoi(m[4])
+		if likeBinary(v, str(q.Arg(n-1))) == (m[3] != "") {
+			return false
+		}
 	}
 	return true
+}
+
+// likeBinary is v LIKE pattern ESCAPE '\' under a binary collation: %, _,
+// bracket classes and \ escapes, every other character compared exactly.
+func likeBinary(v, pattern string) bool {
+	var re strings.Builder
+	re.WriteString(`(?s)^`)
+	rs := []rune(pattern)
+	for i := 0; i < len(rs); i++ {
+		switch r := rs[i]; r {
+		case '%':
+			re.WriteString(`.*`)
+		case '_':
+			re.WriteString(`.`)
+		case '\\':
+			i++
+			re.WriteString(regexp.QuoteMeta(string(rs[i])))
+		case '[':
+			re.WriteString(`[`)
+			for i++; rs[i] != ']'; i++ {
+				if rs[i] == '\\' {
+					i++
+				}
+				fmt.Fprintf(&re, `\x{%x}`, rs[i])
+			}
+			re.WriteString(`]`)
+		default:
+			re.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	re.WriteString(`$`)
+	return regexp.MustCompile(re.String()).MatchString(v)
 }
 
 // modules is the rows of s's objects of types the listing keeps, each
@@ -524,10 +571,14 @@ func (s *objectServer) storageRules() {
 					name = ix.Name
 				}
 			}
-			if s.usageHidden {
-				rows = append(rows, []any{name, id, false, 0, 0, 0, 0, nil, nil, nil, nil})
-			} else {
-				rows = append(rows, []any{name, id, true, 10 * id, id, 0, 7, usageAt, nil, nil, usageAt})
+			untracked := slices.Contains(s.untrackedIDs, id)
+			switch {
+			case untracked:
+				rows = append(rows, []any{name, id, true, !s.usageHidden, 0, 0, 0, 0, nil, nil, nil, nil})
+			case s.usageHidden:
+				rows = append(rows, []any{name, id, false, false, 0, 0, 0, 0, nil, nil, nil, nil})
+			default:
+				rows = append(rows, []any{name, id, false, true, 10 * id, id, 0, 7, usageAt, nil, nil, usageAt})
 			}
 		}
 		return rows

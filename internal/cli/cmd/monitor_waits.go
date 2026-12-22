@@ -102,7 +102,7 @@ func (d Deps) monitorWaits(ctx context.Context, inv *spec.Invocation) (*output.R
 	all := inv.Values[optAllWaits].(bool)
 
 	res := &output.Result{}
-	sc, err := d.connectServerState(ctx, inv, res, "monitor waits")
+	sc, err := d.connectWaitStats(ctx, inv, res, "monitor waits")
 	if err != nil {
 		return res, err
 	}

@@ -13,7 +13,9 @@ import (
 // Every reading is raw — cumulative counters and current levels. Turning two
 // of them into rates is this package's work (Derive, deriveTempDB).
 type Source interface {
-	HasViewServerState(ctx context.Context) (bool, error)
+	// CanReadServerActivity is the permission preflight: VIEW SERVER STATE,
+	// or from SQL Server 2022 VIEW SERVER PERFORMANCE STATE alone.
+	CanReadServerActivity(ctx context.Context) (bool, error)
 	PerformanceCounters(ctx context.Context, counters, instances []string) ([]gosmo.PerformanceCounter, error)
 	WaitStats(ctx context.Context) ([]gosmo.WaitStat, error)
 	FileIOStats(ctx context.Context) ([]gosmo.FileIOStat, error)

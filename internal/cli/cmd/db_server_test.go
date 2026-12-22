@@ -248,14 +248,26 @@ func (s *dbServer) rules() {
 		return rows
 	}, "SELECT name, recovery_model_desc", "source_database_id IS NULL")
 	s.on(func(gosmotest.Query) [][]any {
+		// DB_ID resolves each recorded name by the instance collation; history
+		// no database answers to is left out, and the row carries the
+		// database's own name.
 		var rows [][]any
 		for i, name := range slices.Sorted(maps.Keys(s.fullBackups)) {
-			b := &gosmo.BackupInfo{DatabaseName: name, SetType: gosmo.BackupSetDatabase, BackupFinish: s.fullBackups[name],
+			var db *gosmo.Database
+			for _, d := range s.byName() {
+				if d.Name == name || !strings.Contains(s.Info.Collation, "_CS_") && strings.EqualFold(d.Name, name) {
+					db = d
+				}
+			}
+			if db == nil {
+				continue
+			}
+			b := &gosmo.BackupInfo{DatabaseName: db.Name, SetType: gosmo.BackupSetDatabase, BackupFinish: s.fullBackups[name],
 				Devices: []string{"/backup/" + name + ".bak"}}
 			rows = append(rows, clitest.BackupInfoRows(b, int64(i+1))...)
 		}
 		return rows
-	}, "FROM   msdb.dbo.backupset bs", "ROW_NUMBER() OVER (PARTITION BY database_name, type")
+	}, "FROM   msdb.dbo.backupset bs", "ROW_NUMBER() OVER (PARTITION BY DB_ID(database_name), type")
 
 	// A database's options, Query Store and scoped configurations.
 	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "FROM   sys.databases d", "WHERE  d.name = @p1") },

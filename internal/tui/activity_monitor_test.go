@@ -1575,7 +1575,7 @@ func amToolLabelled(am *ActivityMonitor, label string) *controls.ToolCell {
 // the nil embedded Source, which is the point: none must be attempted.
 type deadSource struct{ activity.Source }
 
-func (deadSource) HasViewServerState(context.Context) (bool, error) {
+func (deadSource) CanReadServerActivity(context.Context) (bool, error) {
 	return false, errors.New("tui_test: no connection")
 }
 
