@@ -243,6 +243,9 @@ is byte for byte the same file, which gossms imports on 17 and 13:
   transaction.
 - A schedule with the same uid is reused by SSMS only when its name and state
   match too, or another is added. gosmo compares only when it runs.
+- A policy not evaluated on schedule can keep the uid of a deleted schedule, and
+  its file then has the uid alone. Import leaves it out. A policy evaluated on
+  schedule is refused instead.
 - "Enable all" fails in SSMS for a policy evaluated on demand. gossms imports it
   disabled.
 - The `sp_syspolicy_*` procedures cut a name over 128 characters short without an
