@@ -38,7 +38,7 @@ type graphLayout struct {
 	rects   map[int]core.Rect // NodeID -> placed rect, for hit-testing/navigation
 	canvasW int
 	canvasH int
-	lines   map[graphPoint]uint8
+	lines   map[graphPoint]core.BoxArms
 	arrows  []graphPoint
 }
 
@@ -98,27 +98,20 @@ func layoutGraph(root *showplan.Node, tileH int) *graphLayout {
 
 type graphPoint struct{ x, y int }
 
-const (
-	lineLeft uint8 = 1 << iota
-	lineRight
-	lineUp
-	lineDown
-)
-
 func (g *graphLayout) buildConnectors() {
-	g.lines = make(map[graphPoint]uint8)
+	g.lines = make(map[graphPoint]core.BoxArms)
 	link := func(x, y, endX, endY int) {
 		dx, dy := 0, 0
-		forward, back := lineRight, lineLeft
+		forward, back := core.ArmRight, core.ArmLeft
 		switch {
 		case x < endX:
 			dx = 1
 		case x > endX:
-			dx, forward, back = -1, lineLeft, lineRight
+			dx, forward, back = -1, core.ArmLeft, core.ArmRight
 		case y < endY:
-			dy, forward, back = 1, lineDown, lineUp
+			dy, forward, back = 1, core.ArmDown, core.ArmUp
 		case y > endY:
-			dy, forward, back = -1, lineUp, lineDown
+			dy, forward, back = -1, core.ArmUp, core.ArmDown
 		}
 		for x != endX || y != endY {
 			g.lines[graphPoint{x, y}] |= forward
@@ -142,32 +135,5 @@ func (g *graphLayout) buildConnectors() {
 			link(child.midX, child.y2, child.x2-1, child.y2)
 		}
 		i = j
-	}
-}
-
-func connectorRune(bits uint8) rune {
-	switch bits {
-	case lineUp, lineDown, lineUp | lineDown:
-		return '│'
-	case lineRight | lineDown:
-		return '┌'
-	case lineLeft | lineDown:
-		return '┐'
-	case lineRight | lineUp:
-		return '└'
-	case lineLeft | lineUp:
-		return '┘'
-	case lineUp | lineDown | lineRight:
-		return '├'
-	case lineUp | lineDown | lineLeft:
-		return '┤'
-	case lineLeft | lineRight | lineDown:
-		return '┬'
-	case lineLeft | lineRight | lineUp:
-		return '┴'
-	case lineLeft | lineRight | lineUp | lineDown:
-		return '┼'
-	default:
-		return '─'
 	}
 }

@@ -33,13 +33,11 @@ func userPropPages(d *PropDialog, sc *db.ServerConn, dbName, userName string) []
 		// (TestAnObjectScopedPageNamesItsSecurable).
 		withRequiresOn(pageUserGeneral(sc, dbName, namePtr), dbName, "", userName, gate.AlterAnyUser),
 		withRequires(pagePrincipalOwnedSchemas(sc, dbName, namePtr, "user"), dbName, gate.AlterAnySchema, gate.ControlDB),
-		// Gated on the user, not on the roles it lists: membership checks ALTER on
-		// the member as well as on the role, so a user carrying a class-4 DENY cannot
-		// be added to any role (verified live 2026-09-04: ALTER ROLE db_datareader
-		// ADD MEMBER u refused under DENY ALTER ON USER::u). The per-role half is not
-		// expressible in one page-level banner, the same reason Login Properties'
-		// User Mapping declares nothing.
-		withRequiresOn(pageUserMembership(sc, dbName, namePtr), dbName, "", userName, gate.AlterAnyDBRoleMembers),
+		// The plain right, deliberately: a DENY on this *user* does not withhold ALTER
+		// ROLE r ADD/DROP MEMBER u (probed on majors 13, 14 and 17). What withholds it
+		// depends on the role, so the page locks those rows itself. See
+		// gate.MayChangeDatabaseRoleMembers.
+		withRequires(pageUserMembership(sc, dbName, namePtr), dbName, gate.AlterAnyDBRole),
 		withRequires(pageDatabasePrincipalSecurables(d, sc, dbName, namePtr), dbName, gate.ControlDB),
 		pagePrincipalEffectivePermissions(d, sc, dbName, namePtr),
 		// Named for the same reason General is: sp_addextendedproperty at
@@ -282,6 +280,10 @@ func pageUserMembership(sc *db.ServerConn, dbName string, userName *string) prop
 			}
 			rolesGrid := propsheet.NewToggleGrid([]string{"Member", "Role", "Description"}, []int{0}, 10)
 			rolesGrid.SetRows(text, values)
+			caps := sc.DatabaseCapabilities(ctx, dbName)
+			locked := lockRoleRows(rolesGrid, len(roles), func(i int) bool {
+				return gate.MayChangeDatabaseRoleMembers(sc.Capabilities(), caps, dbName, roles[i])
+			})
 
 			roleTypeStatic := propsheet.Static("Role type", "")
 			ownerStatic := propsheet.Static("Owner", "")
@@ -296,13 +298,16 @@ func pageUserMembership(sc *db.ServerConn, dbName string, userName *string) prop
 				return []string{roleType, r.Owner, strconv.Itoa(len(r.Members))}
 			})
 
-			f := propsheet.NewForm(
-				propsheet.Section("Database role membership"),
-				rolesGrid,
+			rows := []propsheet.Row{propsheet.Section("Database role membership"), rolesGrid}
+			if len(locked) > 0 {
+				rows = append(rows, propsheet.Note(databaseRolesLockedNote))
+			}
+			rows = append(rows,
 				propsheet.Section("Selected role"),
 				roleTypeStatic, ownerStatic, membersStatic,
 				propsheet.Note("Space/Enter (or click) on Member toggles this user's membership in the selected role."),
 			)
+			f := propsheet.NewForm(rows...)
 
 			apply := func(ctx context.Context) error {
 				d, err := sc.Server.DatabaseByName(ctx, dbName)

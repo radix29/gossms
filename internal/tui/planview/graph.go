@@ -91,7 +91,7 @@ func (v *PlanView) drawGraphCanvas(s tcell.Screen) {
 	edges.SetClip(core.Rect{X: r.X, Y: r.Y, W: w, H: h})
 	style := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.TextDim)
 	for p, bits := range v.graphSt.layout.lines {
-		core.PutRune(edges, r.X+p.x-vp.X, r.Y+p.y-vp.Y, connectorRune(bits), style)
+		core.PutRune(edges, r.X+p.x-vp.X, r.Y+p.y-vp.Y, core.BoxRune(bits), style)
 	}
 	for _, p := range v.graphSt.layout.arrows {
 		core.PutRune(edges, r.X+p.x-vp.X, r.Y+p.y-vp.Y, '◄', style)

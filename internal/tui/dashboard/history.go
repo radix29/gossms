@@ -7,14 +7,14 @@ import (
 	"github.com/radix29/tuikit/core"
 )
 
-// Fixed scales for the History panels. Most panels auto-scale since data varies
-// by orders of magnitude between servers; these are meaningful only against a
-// known range (a hit ratio is a percentage; a latency chart rescaling to its
-// worst sample hides the difference between fast and slow servers).
+// Fixed scales for the History panels with a known range: percentages. Every
+// other panel auto-scales, since data varies by orders of magnitude between
+// servers. That includes I/O latency: a fixed range drew sub-millisecond storage
+// flat and clipped spikes. The cost is that one spike compresses the rest until
+// it leaves history; the Sample latency bars keep a fixed reference scale.
 var (
 	cacheRatioScale = charts.Scale{Min: 0, Max: 100}
 	cpuPercentScale = charts.Scale{Min: 0, Max: 100}
-	latencyScale    = charts.Scale{Min: 0, Max: 250} // milliseconds
 )
 
 // DrawHistory renders the History dashboard into r, top to bottom: activity,
@@ -82,8 +82,7 @@ func historySections(v HistoryView) containers.ChartSections {
 				Title: "DATABASE IO", BodyRows: historyBodyH, KPIs: []charts.KPI{kpi("File", file)},
 				Panels: []charts.Panel{
 					{Title: "DATABASE IO", Plot: (charts.HistoryChart{
-						Series: v.DatabaseIO, Scale: latencyScale,
-						TimeLabel: v.Header.SampleTime, Interval: v.Interval,
+						Series: v.DatabaseIO, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
 					}).DrawHit},
 					{Title: "LOG FLUSHES", Plot: (charts.HistoryChart{
 						Series: v.LogFlushes, TimeLabel: v.Header.SampleTime, Interval: v.Interval,

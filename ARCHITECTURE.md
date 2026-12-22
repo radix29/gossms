@@ -561,6 +561,7 @@ gossms/
 │       ├── perm_state.go        # the Grant/Grant With Grant/Deny/(none) cell state, the orig→current transition each one needs, and the per-scope gosmo adapters — shared by every permissions grid below
 │       ├── securables_matrix.go  # generic database-securable Grant/Deny/Revoke grid + the shared Securables page for a user or database role
 │       ├── membership_page.go    # shared Members page (add/remove principals) for Database Role and Server Role Properties
+│       ├── role_row_locks.go     # locks the role-grid rows the connected login may not change (Login > Server Roles, User > Membership)
 │       ├── owner_transfer_page.go # shared owner-transfer page behind Schema Ownership and Owned Roles
 │       ├── server_permissions_matrix.go # server-scope securables grid, used by Server/Login/Server Role Properties
 │       ├── effective_perms_page.go # read-only Effective Permissions page for a database principal (database/schema/object scope) and for a login
