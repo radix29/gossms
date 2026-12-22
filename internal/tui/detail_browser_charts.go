@@ -36,7 +36,8 @@ const (
 	detailChartTitleH   = charts.PanelTitleHeight
 	detailChartBarH     = 2
 	detailChartLegendH  = 2
-	detailChartsH       = detailChartSectionH + detailChartTitleH + detailChartBarH + detailChartLegendH
+	detailChartBodyH    = detailChartTitleH + detailChartBarH + detailChartLegendH
+	detailChartsH       = detailChartSectionH + detailChartBodyH
 
 	// detailChartMinGridH is how many rows the grid keeps for itself — a
 	// header and a few rows. Below that the strip is dropped entirely: the
@@ -45,9 +46,8 @@ const (
 	detailChartMinGridH = 6
 
 	// detailChartMinPanelW is the narrowest a single chart panel is worth
-	// drawing at: the width containers.SplitChartPanels keeps per panel. The
-	// strip is dropped below it.
-	detailChartMinPanelW = 24
+	// drawing at: tuikit's own panel minimum. The strip is dropped below it.
+	detailChartMinPanelW = containers.ChartPanelMinWidth
 )
 
 // chartsRect is the bottom strip of the panel the charts occupy, or the zero
@@ -112,15 +112,14 @@ func (db *DetailBrowser) pinChartTooltip(mx, my int) *charts.Pin {
 	if r.IsZero() {
 		return nil
 	}
-	_, panels := detailChartPanels(r, len(db.charts))
-	for i, panel := range panels {
-		if !panel.Contains(mx, my) {
-			continue
-		}
-		c := db.charts[i]
-		return &charts.Pin{Chart: c.Title, Caption: c.Title, Rows: c.tooltipRows(), Snapshot: true, Col: mx, Row: my}
+	// Only the one section's own Panels index the charts; a side panel, were
+	// one added, answers -1.
+	section, i, ok := db.chartSections().PanelAt(r, mx, my)
+	if !ok || section != 0 || i < 0 || i >= len(db.charts) {
+		return nil
 	}
-	return nil
+	c := db.charts[i]
+	return &charts.Pin{Chart: c.Title, Caption: c.Title, Rows: c.tooltipRows(), Snapshot: true, Col: mx, Row: my}
 }
 
 // tooltipRows is one row per segment, in the order the bar stacks them, each
@@ -195,6 +194,14 @@ func (db *DetailBrowser) drawCharts(s tcell.Screen) {
 	// drawn, and would otherwise show the screen's ground. The section bar
 	// paints over its own row.
 	core.FillRect(s, r, ' ', theme.StylePanel())
+	db.chartSections().Draw(s, r)
+}
+
+// chartSections is the strip as tuikit lays it out: drawCharts draws it and
+// pinChartTooltip asks it which panel a press landed on, so the click target
+// is always the panel drawn there. Two panels share the width; a strip too
+// narrow for both keeps the first, the data files.
+func (db *DetailBrowser) chartSections() containers.ChartSections {
 	panels := make([]charts.Panel, len(db.charts))
 	for i, c := range db.charts {
 		panels[i] = charts.Panel{Title: c.Title, Plot: charts.StackedBar{
@@ -205,17 +212,7 @@ func (db *DetailBrowser) drawCharts(s tcell.Screen) {
 			Format:     c.TotalFormat,
 		}.DrawHit}
 	}
-	containers.ChartSections{Sections: []containers.ChartSection{{
-		Title: "DISK USAGE", BodyRows: r.H - detailChartSectionH, Panels: panels,
-	}}}.Draw(s, r)
-}
-
-// detailChartPanels is the chart strip r's panels below its section bar, as
-// tuikit's chart sections place them (containers.DrawChartSectionBody,
-// SplitChartPanels): one full-width panel when both do not fit. The click
-// hit-test (pinChartTooltip) takes it from here, so a click lands on the panel
-// drawn under it.
-func detailChartPanels(r core.Rect, n int) (body core.Rect, panels []core.Rect) {
-	body = core.Rect{X: r.X, Y: r.Y + detailChartSectionH, W: r.W, H: max(0, r.H-detailChartSectionH)}
-	return body, containers.SplitChartPanels(body, n)
+	return containers.ChartSections{Sections: []containers.ChartSection{{
+		Title: "DISK USAGE", BodyRows: detailChartBodyH, Panels: panels,
+	}}}
 }
