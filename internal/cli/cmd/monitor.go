@@ -80,6 +80,27 @@ func requireServerState(ctx context.Context, s *gosmo.Server, what string) error
 	return nil
 }
 
+// connectWaitStats is connectServer for a sys.dm_os_wait_stats read: exit 9
+// before the read when the login may not read it. Unlike connectServerState
+// it lets through a login that holds only VIEW SERVER PERFORMANCE STATE on
+// SQL Server 2022 and later, which that DMV needs. The caller closes sc.
+func (d Deps) connectWaitStats(ctx context.Context, inv *spec.Invocation, res *output.Result, what string) (*db.ServerConn, error) {
+	sc, err := d.connectServer(ctx, inv, res)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := sc.Server.CanReadWaitStats(ctx)
+	if err == nil && !ok {
+		err = output.NewError(output.CodePermissionDenied, what+": the login may not read the server's wait statistics",
+			"sys.dm_os_wait_stats needs "+serverStateHint+". Use a login that has it, or have it granted.")
+	}
+	if err != nil {
+		sc.Close()
+		return nil, readError(err)
+	}
+	return sc, nil
+}
+
 // sessionText is the text a session row shows: the running request's batch,
 // or for an idle session the connection's most recent one, as sp_block shows
 // it — an idle head blocker's open transaction began there.

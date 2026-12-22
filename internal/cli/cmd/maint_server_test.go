@@ -310,25 +310,48 @@ func (s *maintServer) rules() {
 		return rows
 	}, "SELECT name, recovery_model_desc", "source_database_id IS NULL")
 	s.on(func(gosmotest.Query) [][]any {
-		var rows [][]any
+		// DB_ID resolves each recorded name by the instance collation to the
+		// database it names now; the row carries that database's own name.
+		resolve := func(name string) *gosmo.Database {
+			for _, d := range s.byName() {
+				if d.Name == name || !strings.Contains(s.Info.Collation, "_CS_") && strings.EqualFold(d.Name, name) {
+					return d
+				}
+			}
+			return nil
+		}
+		newest := map[int]map[gosmo.BackupSetType]*gosmo.BackupInfo{}
+		var order []*gosmo.Database
 		for _, name := range slices.Sorted(maps.Keys(s.history)) {
-			newest := map[gosmo.BackupSetType]*gosmo.BackupInfo{}
+			d := resolve(name)
+			if d == nil {
+				continue
+			}
+			if newest[d.ID] == nil {
+				newest[d.ID] = map[gosmo.BackupSetType]*gosmo.BackupInfo{}
+				order = append(order, d)
+			}
 			for _, b := range s.history[name] {
 				switch b.SetType {
 				case gosmo.BackupSetDatabase, gosmo.BackupSetDifferential, gosmo.BackupSetLog:
-					if n := newest[b.SetType]; n == nil || b.BackupFinish.After(n.BackupFinish) {
-						newest[b.SetType] = b
+					if n := newest[d.ID][b.SetType]; n == nil || b.BackupFinish.After(n.BackupFinish) {
+						newest[d.ID][b.SetType] = b
 					}
 				}
 			}
+		}
+		var rows [][]any
+		for _, d := range order {
 			for _, typ := range []gosmo.BackupSetType{gosmo.BackupSetDatabase, gosmo.BackupSetDifferential, gosmo.BackupSetLog} {
-				if b := newest[typ]; b != nil {
-					rows = append(rows, clitest.BackupInfoRows(b, s.setID(b))...)
+				if b := newest[d.ID][typ]; b != nil {
+					named := *b
+					named.DatabaseName = d.Name
+					rows = append(rows, clitest.BackupInfoRows(&named, s.setID(b))...)
 				}
 			}
 		}
 		return rows
-	}, "FROM   msdb.dbo.backupset bs", "ROW_NUMBER() OVER (PARTITION BY database_name, type")
+	}, "FROM   msdb.dbo.backupset bs", "ROW_NUMBER() OVER (PARTITION BY DB_ID(database_name), type")
 
 	// Database.RecoveryStatus: one database's row.
 	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "sys.database_recovery_status", "WHERE  d.name = @p1") },

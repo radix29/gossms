@@ -265,6 +265,22 @@ func TestMonitorNeedsViewServerState(t *testing.T) {
 	}
 }
 
+// On SQL Server 2022 VIEW SERVER PERFORMANCE STATE alone is what
+// sys.dm_os_wait_stats needs: waits reads with it, while sessions, whose
+// gate stays VIEW SERVER STATE, is still refused.
+func TestMonitorWaitsAcceptsViewServerPerformanceState(t *testing.T) {
+	srv := waitServer(t, dlNow, []time.Duration{time.Hour}, [][]gosmo.WaitStat{nil})
+	srv.noVSS, srv.perfOnly = true, true
+	if _, err := runMonitor(t, srv, "waits"); err != nil || srv.waitReads == 0 {
+		t.Errorf("waits with VIEW SERVER PERFORMANCE STATE: err = %v, %d reads", err, srv.waitReads)
+	}
+	srv.sessions = []*gosmo.ActiveSession{sess(51, 0)}
+	_, err := runMonitor(t, srv, "sessions")
+	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Code != output.CodePermissionDenied || srv.reads(sessionsRead) != 0 {
+		t.Errorf("sessions with VIEW SERVER PERFORMANCE STATE only: err = %v", err)
+	}
+}
+
 // cells is a set's rows as space-joined cells, NULL for a null one.
 func cells(set output.Set) []string {
 	var out []string

@@ -52,7 +52,7 @@ func (f *fakeSource) err(method string) error {
 	return f.fail[method]
 }
 
-func (f *fakeSource) HasViewServerState(context.Context) (bool, error) {
+func (f *fakeSource) CanReadServerActivity(context.Context) (bool, error) {
 	if f.permErr != nil {
 		return false, f.permErr
 	}

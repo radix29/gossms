@@ -15,8 +15,8 @@ func databaseSecurityReads(dbName string) []fakeResponse {
 		{match: "SUSER_SNAME(owner_sid)", cols: 2, rows: [][]driver.Value{{"sa", []byte{1}}}},
 		dbByNameResp(dbName, 7),
 		{match: "WHERE  type = 'A'", cols: 2},
-		{match: "OUTER  APPLY", cols: 10, rows: [][]driver.Value{
-			{"app", "G", "SELECT", int64(3), "SCHEMA", int64(5), nil, nil, "sales", nil}}},
+		{match: "OUTER  APPLY", cols: 11, rows: [][]driver.Value{
+			{"app", "G", "SELECT", int64(3), "SCHEMA", int64(5), nil, nil, "sales", nil, ""}}},
 		{match: "r.is_fixed_role", cols: 5, rows: [][]driver.Value{{"readers", int64(5), false, "dbo", `[{"v":"app"}]`}}},
 		{match: "authentication_type_desc", cols: 11, rows: [][]driver.Value{
 			{"app", int64(6), "SQL_USER", "dbo", time.Time{}, time.Time{}, "INSTANCE", []byte{2}, "app_login", false, nil}}},

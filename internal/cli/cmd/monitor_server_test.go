@@ -26,8 +26,9 @@ import (
 // that runs more than once (waits, start) answers the next of its list.
 type monitorServer struct {
 	*catalogServer
-	noVSS  bool  // HAS_PERMS_BY_NAME answers 0
-	vssErr error // fails the permission check
+	noVSS    bool  // HAS_PERMS_BY_NAME answers 0
+	perfOnly bool  // the login holds VIEW SERVER PERFORMANCE STATE (2022+) without VIEW SERVER STATE
+	vssErr   error // fails the permission check
 
 	// sessions is sys.dm_exec_sessions; the reads answer them in
 	// session_id order, as the server's ORDER BY does, keeping the user
@@ -181,11 +182,12 @@ func (s *monitorServer) dbID(name string) any {
 func (s *monitorServer) rules() {
 	s.OnFunc(func(q gosmotest.Query) bool { return q.Exec }, s.applyWrite)
 	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW SERVER STATE')") },
-		func(gosmotest.Query) gosmotest.Result {
+		func(q gosmotest.Query) gosmotest.Result {
 			if s.vssErr != nil {
 				return gosmotest.Result{Err: s.vssErr}
 			}
-			return gosmotest.Result{Sets: []gosmotest.Set{{Rows: [][]any{{map[bool]int{true: 0, false: 1}[s.noVSS]}}}}}
+			ok := !s.noVSS || s.perfOnly && has(q, "'VIEW SERVER PERFORMANCE STATE'")
+			return gosmotest.Result{Sets: []gosmotest.Set{{Rows: [][]any{{map[bool]int{true: 1, false: 0}[ok]}}}}}
 		})
 	s.on(func(q gosmotest.Query) [][]any {
 		sessions := slices.Clone(s.sessions)
@@ -367,7 +369,7 @@ func (s *monitorServer) qsRules() {
 	s.reportRule("waiting", value, "COALESCE(MAX(rs.last_execution_time), MAX(rsi.end_time))")
 	s.reportRule("regressed", func(st *gosmo.QSQueryStat) float64 { return st.Regression }, "WITH recent AS (", "ORDER BY regression DESC")
 	s.reportRule("variation", func(st *gosmo.QSQueryStat) float64 { return st.Variation }, "ORDER BY variation DESC")
-	s.reportRule("forced", value, "MAX(CAST(p.is_forced_plan AS int)) = 1", "ORDER BY value DESC")
+	s.reportRule("forced", value, "WHERE  is_forced_plan = 1", "ORDER BY value DESC")
 	s.reportRule("top", value, "FROM   sys.query_store_query ", "ORDER BY value DESC")
 }
 
