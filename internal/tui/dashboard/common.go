@@ -47,13 +47,6 @@ func ConnectionTitle(h Header) string {
 	return h.Instance
 }
 
-// DrawMonitorHeader draws the shared, fixed server/refresh-time row.
-func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
-	bar := MonitorHeader(h, override...)
-	bar.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
-	bar.Draw(s)
-}
-
 // MonitorHeader formats domain identification and refresh data for tuikit.
 func MonitorHeader(h Header, override ...tcell.Style) *controls.HeaderBar {
 	h.Instance, h.Version = ConnectionTitle(h), ""

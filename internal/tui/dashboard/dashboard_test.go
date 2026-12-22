@@ -18,9 +18,11 @@ func TestMonitorHeaderParenthesizesServerDescription(t *testing.T) {
 	for _, description := range []string{"SQL Server 17.0", "Fabric DW", ""} {
 		t.Run(description, func(t *testing.T) {
 			c := core.NewBuffer(130, 1)
-			DrawMonitorHeader(c, c.Rect(), Header{
+			header := MonitorHeader(Header{
 				Instance: "SQLDEMO01", Version: description, SampleTime: "12:34:56 +01:00", Resolution: "15 min",
 			})
+			header.SetBounds(0, 0, 130, 1)
+			header.Draw(c)
 			want := "SQLDEMO01"
 			if description != "" {
 				want += " (" + description + ")"

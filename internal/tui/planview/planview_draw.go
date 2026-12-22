@@ -90,24 +90,20 @@ func (v *PlanView) OverlayActive() bool {
 
 // drawMessage fills the content area with one line of placeholder or error text.
 func (v *PlanView) drawMessage(s tcell.Screen, msg string) {
-	st := theme.StylePanel()
-	core.FillRect(s, v.tabs.Rects().Content, ' ', st)
-	if v.tabs.Rects().Content.H > 0 && v.tabs.Rects().Content.W > 2 {
-		core.DrawTextClipped(s, v.tabs.Rects().Content.X+1, v.tabs.Rects().Content.Y, v.tabs.Rects().Content.W-2, st, msg)
-	}
+	var pane core.LinePane
+	pane.Draw(s, v.tabs.Rects().Content, theme.StylePanel(), []string{msg}, nil)
 }
 
 // drawWrappedMessage is drawMessage for a note longer than a line, wrapped
 // to the content width (SetLiveNote's explanations).
 func (v *PlanView) drawWrappedMessage(s tcell.Screen, msg string) {
-	st := theme.StylePanel()
-	core.FillRect(s, v.tabs.Rects().Content, ' ', st)
-	if v.tabs.Rects().Content.W <= 2 {
-		return
+	r := v.tabs.Rects().Content
+	var lines []string
+	if r.W > 2 {
+		lines = core.WrapTextLimit(msg, r.W-2, r.H)
 	}
-	for i, line := range core.WrapTextLimit(msg, v.tabs.Rects().Content.W-2, v.tabs.Rects().Content.H) {
-		core.DrawTextClipped(s, v.tabs.Rects().Content.X+1, v.tabs.Rects().Content.Y+i, v.tabs.Rects().Content.W-2, st, line)
-	}
+	var pane core.LinePane
+	pane.Draw(s, r, theme.StylePanel(), lines, nil)
 }
 
 // arrowRects returns the ◀ and ▶ hit-test rectangles for the statement

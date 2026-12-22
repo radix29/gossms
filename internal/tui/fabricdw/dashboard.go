@@ -1,25 +1,21 @@
 package fabricdw
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
 const fabricChartHeight = 9
-const FabricHeaderHeight = 2
 
 // FabricView supplies Query Insights history to the shared charts.
 type FabricView struct {
-	Header                    dashboard.Header
-	HeaderRight               int // second-row space reserved by the host's controls
 	Database, Capacity        string
 	PoolStatus, RequestStatus string
 	Interval                  time.Duration
@@ -133,43 +129,6 @@ func FabricColumnTime(from, to time.Time, column, columns int) time.Time {
 	return from.Add(offset)
 }
 
-func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView, headerStyle ...tcell.Style) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	clip := core.NewClipScreen(s)
-	clip.SetClip(r)
-	s = clip
-	header := v.Header
-	status := header.Status
-	style := theme.StyleTabGroupBar()
-	valueStyle := style.Foreground(theme.StyleChartSection().GetForeground()).Bold(true)
-	core.FillRect(s, r, ' ', style)
-	dashboard.DrawMonitorHeader(s, r, header, headerStyle...)
-	textWidth := max(r.W-2-v.HeaderRight, 0)
-	if status != "" {
-		row := core.Rect{X: r.X, Y: r.Y + min(r.H-1, FabricHeaderHeight-1), W: r.W, H: 1}
-		statusStyle := style.Bold(true)
-		if row.Y == r.Y && len(headerStyle) > 0 {
-			style = headerStyle[0]
-			statusStyle = style
-		}
-		core.FillRect(s, row, ' ', style)
-		core.DrawTextClipped(s, row.X+1, row.Y, textWidth, statusStyle, status)
-	} else {
-		period := "N/A"
-		if len(v.Times) > 0 {
-			from := v.Times[0]
-			to := v.Times[len(v.Times)-1].Add(v.Interval)
-			period = fmt.Sprintf("%s - %s", from.Format("02 Jan 15:04 -07:00"), to.Format("02 Jan 15:04 -07:00"))
-		}
-		const periodLabel = "Period: "
-		core.DrawTextClipped(s, r.X+1, r.Y+1, textWidth, style, periodLabel)
-		core.DrawTextClipped(s, r.X+1+core.DisplayWidth(periodLabel), r.Y+1,
-			max(textWidth-core.DisplayWidth(periodLabel), 0), valueStyle, period)
-	}
-}
-
 func DrawFabric(s tcell.Screen, r core.Rect, v FabricView) ([]charts.PlotHit, map[string][]int) {
 	if r.W <= 0 || r.H <= 0 {
 		return nil, nil
@@ -189,7 +148,9 @@ func DrawFabric(s tcell.Screen, r core.Rect, v FabricView) ([]charts.PlotHit, ma
 		status = v.RequestStatus
 	}
 	if status != "" {
-		core.DrawTextClipped(s, r.X+1, y, max(r.W-2, 0), style, status)
+		bar := controls.HeaderBar{Left: status, Style: style, LeftStyle: style}
+		bar.SetBounds(r.X, y, r.W, 1)
+		bar.Draw(s)
 		y++
 	}
 	title := "Pool capacity: " + v.Capacity

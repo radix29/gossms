@@ -50,7 +50,6 @@ func (pp *PicturePanel) drawView(s tcell.Screen) {
 	}
 	pal := theme.Active()
 	ground := theme.StyleContent()
-	core.FillRect(s, r, ' ', ground)
 	msg := ""
 	switch {
 	case pp.loading:
@@ -63,9 +62,11 @@ func (pp *PicturePanel) drawView(s tcell.Screen) {
 		msg = pp.renderFail
 	}
 	if art == nil {
-		core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, ground.Foreground(pal.TextDim), msg)
+		var pane core.LinePane
+		pane.DrawEmpty(s, r, ground, msg)
 		return
 	}
+	core.FillRect(s, r, ' ', ground)
 	area := pp.artArea()
 	// Centred on whichever axis the art is narrower than the view.
 	offX, offY := area.X, area.Y
