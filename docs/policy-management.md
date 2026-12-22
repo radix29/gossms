@@ -98,6 +98,11 @@ only in Facet Properties.
   own. A read takes the newest 1,000 evaluations and 1,000 target results.
 - **Import**: Files to import, Replace duplicates with items imported (off),
   Policy state: Preserve (default), Enable all, Disable all.
+  gossms departs from this: one file at a time, read and compared before
+  anything is imported, with a line for each object in it. There is no Replace
+  box: the import asks when it would replace something, and names the other
+  policies a changed condition is used by. Policy state starts at Disabled. A
+  system policy or condition is never changed. § Policy files has the rest.
 - **Evaluate**: Policy Selection and Evaluation Results pages; per-target View
   shows each clause with expected and actual value.
 
@@ -135,8 +140,9 @@ properties, types and targets. It departs from SSMS in two places:
   unticked targets included). The server checks this when a level is written, not
   when the mode changes, so gossms sends the levels again with a change to such a
   mode. gosmo: `AcceptsOnChange`.
-- A policy administrator with no Agent role cannot list the schedules. The page
-  still works; a stored schedule shows by its id.
+- A login with no Agent role cannot list the schedules. The page still works; a
+  stored schedule shows by its id. `PolicyAdministratorRole` is a member of
+  `SQLAgentOperatorRole` (13, 14, 17), so a policy administrator can.
 
 ## Recorded history
 
@@ -170,6 +176,38 @@ Probed on 13, 14 and 17, identical (`TestLivePolicyRightsMatchTheServer`).
   Managed Instance, where Microsoft lists it as unsupported (not checked live):
   `oePolicyManagement`.
 
+## Policy files
+
+Export and Import use one XML format, version 3. gosmo reads and writes it
+(`ParsePolicyFile`, `FormatPolicyFile`); its output was compared byte for byte
+with the 17.0 library's. Probed with that library, 2026-12-22:
+
+- A file holds one policy, its object set, conditions, category name and Agent
+  schedule. It does not say whether the category mandates subscriptions, nor
+  whether the schedule is enabled. A new category mandates them, a new schedule
+  is enabled.
+- Names in URIs: `_` is `__`, `/` is `_/`, `.` is `_.`, `#` is `_a`, `:` is
+  `_b`, `?` is `_c`, `@` is `_d`. Texts have control characters as
+  `<?char 13?>`.
+- The library exports a text of blanks only in a form it cannot import. gosmo
+  writes its first character as a code, which it can.
+- A condition of the same name is the same when its expression is; another
+  description does not count.
+- Import refuses a property the facet does not have, an evaluation mode it does
+  not support, a condition on the wrong kind of facet, and enabled with on
+  demand. It accepts a level condition that the policy dialog does not offer
+  (§ Which conditions a policy can use); Microsoft's sample policies have some.
+- A failed import in SSMS leaves the schedule it created. gosmo's is one
+  transaction.
+- A schedule with the same uid is reused by SSMS only when its name and state
+  match too, or another is added. gosmo compares only when it runs.
+- "Enable all" fails in SSMS for a policy evaluated on demand. gossms imports it
+  disabled.
+- The `sp_syspolicy_*` procedures cut a name over 128 characters short without an
+  error, so gosmo refuses one in a file.
+- Exporting a policy evaluated on schedule reads the schedule, so a login that
+  only reads policies, with no Agent role, is refused it (Msg 229).
+
 ## Scripts
 
 - `execution_mode`: 0 on demand, 2 on change: log only (both seen in scripts).
@@ -180,9 +218,6 @@ Probed on 13, 14 and 17, identical (`TestLivePolicyRightsMatchTheServer`).
   set, then `sp_syspolicy_update_policy` with the changed fields.
 - An enum value is `Function/Enum` with two string constants: the .NET type name
   and the member name.
-- Export is SML-IF XML. It includes the condition, object set, target sets and
-  levels. In its URIs `_` is written `__` and `/` is `_/`; carriage returns in
-  the expression are `<?char 13?>`.
 
 `condition_*.sql`, `policy_*` came from SSMS itself. `dmf_variants.sql` (rename,
 categories, configuration, multi-target object sets) and `facet_modes.txt` came

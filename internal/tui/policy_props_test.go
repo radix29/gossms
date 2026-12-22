@@ -404,5 +404,13 @@ func TestPolicyMenus(t *testing.T) {
 		if tc.create && itemEnabled(itemNamed(t, tc.node(denied), create)) {
 			t.Errorf("%s: New Policy is offered to a login without the role", tc.name)
 		}
+		// Import writes and is the folder's; Export only reads, system or not.
+		if folder := tc.name == "folder"; slices.Contains(labels, "Import Policy...") != folder ||
+			folder && itemEnabled(itemNamed(t, tc.node(denied), "Import Policy...")) {
+			t.Errorf("%s: Import Policy is wrongly offered, missing or not gated: %q", tc.name, labels)
+		}
+		if slices.Contains(labels, "Export Policy...") != tc.props || tc.props && !itemEnabled(itemNamed(t, tc.node(denied), "Export Policy...")) {
+			t.Errorf("%s: Export Policy is wrongly offered, missing or withheld: %q", tc.name, labels)
+		}
 	}
 }

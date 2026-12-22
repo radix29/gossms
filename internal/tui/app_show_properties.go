@@ -667,6 +667,14 @@ func (a *App) showNewPolicyDialog(sc *db.ServerConn, facet string) {
 	a.newPolicyDialog().show(sc, facet)
 }
 
+// showImportPolicyDialog opens Import Policy (import_policy_dialog.go).
+func (a *App) showImportPolicyDialog(sc *db.ServerConn) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.importPolicyDialog().show(sc)
+}
+
 // showNewPolicyConditionDialog opens New Condition, from a facet's menu with
 // that facet's internal name.
 func (a *App) showNewPolicyConditionDialog(sc *db.ServerConn, facet string) {

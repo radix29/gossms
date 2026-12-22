@@ -627,6 +627,7 @@ gossms/
 │       ├── policy_management_props.go  # Policy Management Properties — Enabled (sysadmin only, not on Express), history retention, log on success
 │       ├── policy_category_props.go    # Manage Policy Categories — add, rename, remove, mandate for every database; one transaction, read-only without the right
 │       ├── policy_props.go             # Policy Properties — General and Description; read-only for a system policy
+│       ├── policy_export.go            # Export Policy — a policy as the XML file SSMS writes (the format is gosmo's)
 │       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
 │       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
 │       ├── policy_condition_props.go   # Condition Properties — expression, description, dependent policies; read-only for a system condition
@@ -702,6 +703,7 @@ gossms/
 │       ├── new_database_scoped_credential_dialog.go   # New Database Scoped Credential
 │       ├── new_fulltext_catalog_dialog.go       # New Full-Text Catalog — owner, default, accent sensitivity
 │       ├── new_policy_dialog.go                 # New Policy (Policy Management) — name, the shared policy editor and texts; one write creates it with its targets
+│       ├── import_policy_dialog.go              # Import Policy (Policy Management ▸ Policies) — reads a policy file, shows what each object in it meets on the server, asks before replacing; one transaction
 │       ├── new_policy_condition_dialog.go       # New Condition (Policy Management) — name, facet, the shared expression editor, description; one statement
 │       ├── new_fulltext_stoplist_dialog.go      # New Full-Text Stoplist — empty, from the system stoplist or a copy of one (this database or another)
 │       ├── new_fulltext_property_list_dialog.go # New Search Property List — empty or a copy of one, in this database or another

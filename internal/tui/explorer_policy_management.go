@@ -240,7 +240,7 @@ func newPolicyItem(a *App, sc *db.ServerConn, facet string) controls.MenuItem {
 }
 
 func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
-	return folderMenu(newQuery, refresh, newPolicyItem(a, sc, ""), policyHistoryItem(a, sc, ""))
+	return folderMenu(newQuery, refresh, newPolicyItem(a, sc, ""), importPolicyItem(a, sc), policyHistoryItem(a, sc, ""))
 }
 
 // policyMenuItems is a policy's context menu, looked up through nodeMenus
@@ -249,9 +249,9 @@ func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, 
 // its pages come up read-only.
 func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	show := func() { a.showPolicyPropertiesFor(sc, node.data.Name) }
-	history := policyHistoryItem(a, sc, node.data.Name)
+	history, export := policyHistoryItem(a, sc, node.data.Name), exportPolicyItem(a, sc, node.data.Name)
 	if node.data.IsSystem {
-		return toggleMenu(newQuery, refresh, history, show)
+		return append(folderMenu(newQuery, refresh, history, export), controls.MenuItem{Label: "Properties...", Action: show})
 	}
 	label := "Enable"
 	if node.data.IsEnabled {
@@ -266,7 +266,7 @@ func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 		toggle.Note = "on demand"
 		toggle.NoteWhen = func() bool { return true }
 	}
-	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc, ""), history, {Divider: true}, toggle, {Divider: true}, refresh,
+	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc, ""), history, {Divider: true}, toggle, export, {Divider: true}, refresh,
 		{Label: "Properties...", Action: show}}
 }
 
