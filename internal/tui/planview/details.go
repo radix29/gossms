@@ -33,11 +33,13 @@ func drawPaneHeader(s tcell.Screen, rect core.Rect, title, action string) {
 	header.Draw(s)
 }
 
-// detailsCloseRect is the Operator Properties header's [x]; zero when the
-// pane is hidden or too narrow for it.
-func (p *operatorPage) detailsCloseRect() core.Rect {
-	header := paneHeader(p.detailsHeaderRect, "", closeButtonLabel)
-	return header.ActionRect()
+// detailsHeader is the Operator Properties caption row; its [x] action hides
+// the pane. Draw and the mouse route share it, so the press lands on the
+// button that was drawn.
+func (p *operatorPage) detailsHeader() *controls.HeaderBar {
+	header := paneHeader(p.detailsHeaderRect, "Operator Properties", closeButtonLabel)
+	header.OnAction = func() { p.view.setPropertiesShown(false) }
+	return &header
 }
 
 func (v *PlanView) releaseDetailsMouse() {
@@ -93,7 +95,7 @@ func (v *PlanView) refreshDetails() {
 
 func (v *PlanView) drawDetails(s tcell.Screen) {
 	v.operators.details.Draw(s)
-	drawPaneHeader(s, v.operators.detailsHeaderRect, "Operator Properties", closeButtonLabel)
+	v.operators.detailsHeader().Draw(s)
 	v.operators.split.Draw(s)
 }
 

@@ -749,6 +749,14 @@ func TestDrawInstanceStorageAxisIsTheQuota(t *testing.T) {
 	}
 }
 
+// The canvas is sized from the section spec it draws: a section added or
+// resized without its canvas would be scrolled off or leave a blank tail.
+func TestInstanceCanvasHeightIsItsSections(t *testing.T) {
+	if got := instanceSections(fullInstance()).Height(); got != InstanceCanvasH {
+		t.Errorf("Instance sections are %d rows tall, InstanceCanvasH is %d", got, InstanceCanvasH)
+	}
+}
+
 // A grid with nothing in it says so, rather than leaving an empty box the
 // reader cannot tell from one that failed to load.
 func TestDrawInstanceEmptyViewDrawsChrome(t *testing.T) {

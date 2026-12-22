@@ -228,7 +228,7 @@ func TestDetailsHeadersPaintTextFillAndClip(t *testing.T) {
 			}
 			s := tuikittest.NewScreen(width, 20)
 			v.Draw(s)
-			closeRect := v.operators.detailsCloseRect()
+			closeRect := v.operators.detailsHeader().ActionRect()
 			if closeRect.IsZero() {
 				t.Fatal("Operator Properties header has no [x]")
 			}
@@ -258,7 +258,7 @@ func TestDetailsCloseButtonHidesProperties(t *testing.T) {
 			if !v.operators.details.Focused() {
 				t.Fatal("Enter did not focus Details")
 			}
-			r := v.operators.detailsCloseRect()
+			r := v.operators.detailsHeader().ActionRect()
 			if r.IsZero() {
 				t.Fatal("no [x] on the Operator Properties header")
 			}
@@ -277,7 +277,7 @@ func TestDetailsCloseButtonHidesProperties(t *testing.T) {
 			if focusOf(v) != "surface" || v.operators.details.Focused() {
 				t.Fatal("[x] did not return focus to the surface")
 			}
-			if !v.operators.detailsCloseRect().IsZero() {
+			if !v.operators.detailsHeader().ActionRect().IsZero() {
 				t.Fatal("hidden Properties still has a hit-testable [x]")
 			}
 		})

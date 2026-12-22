@@ -406,6 +406,14 @@ func TestFabricHistoryNoteStaysBelowDropdownAndClearOfPoolPicker(t *testing.T) {
 				if width >= 60 && !strings.Contains(c.Rows()[note.Y], fabricui.HistoryNote) {
 					t.Fatal("history note is missing below the toolbar")
 				}
+				// A note squeezed narrower than its text says it was cut ("…")
+				// instead of ending mid-word as if that were the whole note.
+				if full := core.DisplayWidth(fabricui.HistoryNote); note.W > 1 && note.W < full {
+					want := core.Truncate(fabricui.HistoryNote, note.W)
+					if got := string([]rune(c.Rows()[note.Y])[note.X:note.Right()]); got != want {
+						t.Fatalf("width %d: narrow history note = %q, want %q", width, got, want)
+					}
+				}
 				for _, cell := range am.tools.Cells {
 					if strings.HasPrefix(cell.Label, "History:") && !cell.Rect.IsZero() &&
 						note.W == core.DisplayWidth(fabricui.HistoryNote) && note.X != cell.Rect.X+1 {

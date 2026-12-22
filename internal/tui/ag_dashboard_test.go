@@ -15,7 +15,9 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -1122,5 +1124,46 @@ func TestAGDashboardOffersPeerConnectOncePerShowing(t *testing.T) {
 	d.apply(agSnapshot{}, refusal)
 	if !cd.Visible() {
 		t.Error("a refusal after a good reading did not prompt again")
+	}
+}
+
+// The hint row is a passive menu-bar strip: the whole row on the bar's ground,
+// the key legend one column in and dimmed, nothing outside the row touched, and
+// the legend following the panel's mode and pause state.
+func TestAGDashboardHintRowIsADimLegendOnTheMenuBar(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		d := &AGDashboard{topGrid: controls.NewDataGrid(), bottomGrid: controls.NewDataGrid()}
+		if !all {
+			d.agName = "ag1"
+		}
+		d.paused.Store(true)
+		s := tuikittest.NewScreen(80, 3)
+		r := core.Rect{X: 2, Y: 1, W: 70, H: 1}
+		d.drawHint(s, r)
+
+		bar := theme.StyleMenuBar()
+		dim := bar.Foreground(theme.Active().TextDim)
+		row := []rune(s.Rows()[r.Y])
+		legend := string(row[r.X+1 : r.Right()-1])
+		first := "F5 Refresh"
+		if all {
+			first = "Enter Open group"
+		}
+		if !strings.HasPrefix(legend, first) || !strings.Contains(legend, "P Resume") {
+			t.Errorf("all=%v: legend %q, want it to start with %q and offer P Resume", all, legend, first)
+		}
+		for _, x := range []int{r.X, r.Right() - 1} {
+			if str, st, _ := s.Get(x, r.Y); str != " " || st != bar {
+				t.Errorf("all=%v: edge cell %d = %q %v, want the bar's blank ground", all, x, str, st)
+			}
+		}
+		if _, st, _ := s.Get(r.X+1, r.Y); st != dim {
+			t.Errorf("all=%v: legend style %v, want dim on the menu bar", all, st)
+		}
+		for _, x := range []int{r.X - 1, r.Right()} {
+			if _, st, _ := s.Get(x, r.Y); st == bar {
+				t.Errorf("all=%v: cell %d outside the row was painted", all, x)
+			}
+		}
 	}
 }

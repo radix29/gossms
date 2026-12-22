@@ -172,9 +172,6 @@ func (d *AGDashboard) drawHint(s tcell.Screen, r core.Rect) {
 	if r.H <= 0 || r.W <= 2 {
 		return
 	}
-	pal := theme.Active()
-	style := theme.StyleMenuBar()
-	core.FillRect(s, r, ' ', style)
 	resume := "P Pause"
 	if d.paused.Load() {
 		resume = "P Resume"
@@ -183,8 +180,11 @@ func (d *AGDashboard) drawHint(s tcell.Screen, r core.Rect) {
 	if d.allGroups() {
 		items = append([]string{"Enter Open group"}, items...)
 	}
-	hint := strings.Join(items, "   ")
-	core.DrawTextClipped(s, r.X+1, r.Y, r.W-2, style.Foreground(pal.TextDim), hint)
+	style := theme.StyleMenuBar()
+	bar := controls.HeaderBar{Left: strings.Join(items, "   "), Style: style,
+		LeftStyle: style.Foreground(theme.Active().TextDim)}
+	bar.SetBounds(r.X, r.Y, r.W, r.H)
+	bar.Draw(s)
 }
 
 // agDistinctDatabases counts databases, not (database, replica) rows.
