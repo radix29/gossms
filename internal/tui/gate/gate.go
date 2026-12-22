@@ -136,9 +136,9 @@ var (
 	// The split is per action, not per object; see AlterAnyDBRole/
 	// AlterAnyDBRoleMembers one scope up.
 	//
-	// Unlike the database scope, the *member* is not asked about: adding a login
-	// carrying a class-101 DENY to an undenied server role succeeds, so Login
-	// Properties > Server Roles declares the plain right.
+	// The *member* is not asked about, at either scope: adding a login carrying a
+	// class-101 DENY to an undenied server role succeeds, so Login Properties >
+	// Server Roles declares the plain right.
 	AlterAnyServerRoleMembers = Right{Name: "ALTER ANY SERVER ROLE", Role: "securityadmin",
 		DeniedOnServer: "ALTER", ServerSecurable: gosmo.ServerSecurableServerRole}
 	// What CREATE SERVER ROLE checks. Probed with SQL logins on majors 13 and 17
@@ -230,7 +230,8 @@ var (
 	//
 	// The split is per action, not per object: naming this one on the General page
 	// would withhold a rename the server allows, and naming the plain one on
-	// Members offers an edit it refuses.
+	// Members offers an edit it refuses. The DENY on the *member* withholds nothing,
+	// so User Properties > Membership declares the plain one.
 	AlterAnyDBRoleMembers = Right{Name: "ALTER ANY ROLE", Role: "db_securityadmin", DB: true,
 		DeniedOnPrincipal: "ALTER"}
 	// Held for a feature that does not exist yet (no New Table), for the reason

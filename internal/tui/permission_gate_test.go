@@ -1746,7 +1746,7 @@ func TestATableSharingAUsersNameIsNotDenied(t *testing.T) {
 // while the right asked about is the database-wide ALTER ANY USER.
 //
 // "principal", not "user": class 4 records database roles as well, and the
-// membership pages ask this same question about a role (see
+// Members page asks this same question about a role (see
 // gate.AlterAnyDBRoleMembers). The gate is handed a name and cannot tell which
 // it is, so the sentence must be true of both.
 func TestTheMenuNoteNamesTheDeniedPrincipal(t *testing.T) {
@@ -1791,20 +1791,33 @@ func TestARoleDenialWithholdsMembershipButNotTheRename(t *testing.T) {
 	}
 }
 
-// TestAUserDenialWithholdsBeingAddedToARole. Membership checks ALTER on the
-// member as well as on the role — ALTER ROLE db_datareader ADD MEMBER u is
-// refused under DENY ALTER ON USER::u alone (live, 2026-09-04) — which is why
-// User Properties' Membership page is gated on the user it is about rather
-// than on the roles it lists.
-func TestAUserDenialWithholdsBeingAddedToARole(t *testing.T) {
+// TestUserMembershipDeclaresNoUserDenialArm pins a deliberate absence. With
+// ALTER ANY ROLE, ALTER ROLE <user-defined> ADD/DROP MEMBER u succeeds under DENY
+// ALTER or DENY CONTROL ON USER::u (probed on majors 13, 14 and 17, 2026-12-22).
+// An earlier probe read a refusal off db_datareader, which only db_owner may
+// change, DENY or no DENY.
+func TestUserMembershipDeclaresNoUserDenialArm(t *testing.T) {
 	sc := principalDeniedConn(t, "bob")
-	if gate.AllowsOn(sc, "appdb", "", "bob", gate.AlterAnyDBRoleMembers) {
-		t.Error("Membership offered for a user carrying a class-4 DENY")
+	pages := userPropPages(nil, sc, "appdb", "bob")
+	page := func(title string) propPage {
+		i := slices.IndexFunc(pages, func(p propPage) bool { return p.title == title })
+		if i < 0 {
+			t.Fatalf("Database User Properties has no %q page", title)
+		}
+		return pages[i]
+	}
+	if got := pageReadOnlyReason(t.Context(), sc, page("Membership")); got != "" {
+		t.Errorf("Membership is read-only for a user carrying a class-4 DENY: %q", got)
+	}
+	// The same DENY does withhold the rename: the fixture's denial is live.
+	if pageReadOnlyReason(t.Context(), sc, page("General")) == "" {
+		t.Error("General is editable for a user carrying a class-4 DENY")
 	}
 }
 
-// TestMembershipPagesAreGatedOnThePrincipalTheyEdit pins the wiring the two
-// tests above cannot see. They ask gate.AllowsOn directly; what actually
+// TestMembershipPagesAreGatedOnThePrincipalTheyEdit pins the wiring
+// TestARoleDenialWithholdsMembershipButNotTheRename cannot see. It asks
+// gate.AllowsOn directly; what actually
 // reaches it on a Properties dialog is the page's own requires/requiresObject,
 // and a page left on withRequires — no object — asks the class-4 question about
 // nothing and withholds nothing, silently.
@@ -1818,7 +1831,6 @@ func TestMembershipPagesAreGatedOnThePrincipalTheyEdit(t *testing.T) {
 		object string
 	}{
 		{"Database Role Properties", rolePropPages(nil, sc, "appdb", "sales_role"), "Members", "sales_role"},
-		{"Database User Properties", userPropPages(nil, sc, "appdb", "bob"), "Membership", "bob"},
 	} {
 		i := slices.IndexFunc(tc.pages, func(p propPage) bool { return p.title == tc.title })
 		if i < 0 {
@@ -2036,7 +2048,7 @@ func TestServerScopedPagesAreGatedOnTheSecurableTheyEdit(t *testing.T) {
 // TestLoginServerRolesDeclaresNoServerDenialArm pins a deliberate absence, the
 // way TestARoleDenialWithholdsNoRenameOrDrop does one scope down. Login
 // Properties > Server Roles writes ALTER SERVER ROLE r ADD/DROP MEMBER, and at
-// server scope — unlike at database scope — a DENY on the *login* being added
+// server scope, as at database scope, a DENY on the *login* being added
 // does not refuse it: measured on majors 13 and 17, 2026-09-05. A login-kind
 // arm here would grey a page the server writes.
 func TestLoginServerRolesDeclaresNoServerDenialArm(t *testing.T) {
