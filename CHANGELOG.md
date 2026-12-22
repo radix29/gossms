@@ -4,6 +4,76 @@ All notable changes to goSSMS are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); detailed
 entries start with v0.0.2 onward.
 
+## [1.0.3] - 2026-12-22
+
+Execution plans are rebuilt as **Plan**, **Tree**, **XML** and **Summary** views
+with a shared Operator Properties pane and a toolbar. Table and Schema Details
+move to folder tabs under their properties, the Databases folder and database
+Details load faster, and most screen plumbing moved from goSSMS into tuikit.
+Built on gosmo v0.6.2, tuikit v0.3.0 and gokit v0.0.3.
+
+### Added
+
+- **Plan Summary view**: the current statement's operators in a sortable grid;
+  Enter shows the selected operator in Plan. In Live Query Statistics the rows
+  are a snapshot, updated by Refresh.
+- **Operator Properties** pane beside Plan and Tree, with value previews, copy
+  and an **[x]** button to hide it.
+- **Plan toolbar**: commands with a More overflow, statement arrows, operator
+  Find with previous/next, and Next Warning. Right-click (Shift+F10) also
+  copies the selected operator.
+- **SQL editor**: triple-click, or a click on a line number, selects the
+  statement as Ctrl+Enter does.
+- **Activity Monitor**: Ctrl+C copies selected cells or viewer text on
+  Sessions and Block.
+- **Query Store**: a header names the current report.
+
+### Changed
+
+- **Plan keys**: the single-key shortcuts (`1`/`2`/`3`, `[`/`]`, `m`, `/`,
+  `n`/`N`) are gone. Use the view strip and toolbar; F1 lists the keys.
+- **Table and Schema Details**: full-width Properties above folder tabs
+  (Ctrl+PgUp/PgDn switches), replacing the side selector and Alt+Up/Down.
+- **Principal Details**: the General and Login Status tabs are property
+  readouts instead of grids.
+- **Databases folder**: tree and Details share one listing, sizes come from a
+  single `sys.master_files` read, and the *Avail. Data/Log* columns are gone.
+  Azure SQL Database, Fabric SQL Database and Synapse show `N/A` for sizes;
+  Fabric Warehouse lists Name, Created, Collation and Compatibility.
+- **Database Details** shows properties at once and fills the disk usage
+  figures when they arrive.
+- **Indexes** and **Keys** tabs load much faster on wide tables (510 indexes:
+  about 500 ms to under 40 ms).
+- **Activity Monitor**: the Instance tab is offered on Managed Instance only,
+  not Azure SQL Database, where its source view does not exist.
+- Dialogs, panels, menus, toolbars and dashboards are composed from tuikit
+  components; focus, Tab order and popup handling are now consistent.
+- Built on `gosmo` v0.6.2, `tuikit` v0.3.0 and `gokit` v0.0.3; Go
+  dependencies are bumped.
+
+### Fixed
+
+- Database state stays in step between Object Explorer and Details, including
+  Refresh, offline and recovering databases.
+- A connection timeout no longer limits queries: it bounds login only.
+- A query or read cancelled as it finished no longer returns a partial result
+  as success.
+- Slow column, table space and disk usage reads on large or wide databases.
+- A held mouse button no longer acts on a popup, menu, panel or grid that
+  replaced its target.
+- Enabling or disabling a trigger checks that it is still on the selected
+  table or view.
+- A wrongly typed setting in `config.json` no longer discards the others.
+- Command line: a three-part name's database is matched under the server
+  collation; a `datetime`/`smalldatetime` `--param` with more than three
+  fraction digits is refused before connecting.
+- The EXECUTE script of a procedure with a `@return_value` parameter no longer
+  declares the variable twice.
+- Table health reads report cancellation.
+- Shift+Tab, file dialog drive and rooted paths, and a combo click after a
+  resize that could panic.
+- Decoding of UTF-16LE and UTF-32LE text.
+
 ## [1.0.2] - 2026-12-15
 
 Object Explorer Details gains read-only Login, Server Role, Database Role,
