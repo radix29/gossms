@@ -68,6 +68,12 @@ func (v *PlanView) treeView() *core.Viewport {
 	}
 	vp.Clamp()
 	w, h := vp.Visible()
+	if h <= 0 {
+		// A collapsed pane shows nothing to keep; scrolling here would move
+		// the offset the pane reopens at. A zero-width pane still keeps the
+		// row: that reveal is vertical and leaves X alone.
+		return vp
+	}
 	if wasVisible && h < oldH {
 		vp.EnsureVisible(core.Rect{X: vp.X, Y: idx, W: 1, H: 1})
 	}
