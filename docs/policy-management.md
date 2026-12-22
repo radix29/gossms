@@ -73,6 +73,14 @@ The server lists 96. The other four have no entry in the library:
 `ISurfaceAreaConfigurationForReportingServices`.
 `IServerSelectionFacet` (Server Selection) has mode None.
 
+gosmo's embedded catalogue (`PolicyFacetCatalog`) holds each facet's
+properties, types and targets. It departs from SSMS in two places:
+
+- Data File Performance and Log File Performance offer no On change: log only.
+  The server allows only On schedule and has no events for them.
+- Enum properties have only `=` and `!=`. SSMS 22 adds `>=` and the like for
+  CompatibilityLevel, which the 17.0 library cannot evaluate.
+
 ## Scripts
 
 - `execution_mode`: 0 on demand, 2 on change: log only (both seen in scripts).
