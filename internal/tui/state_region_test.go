@@ -10,6 +10,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -23,24 +24,24 @@ func TestDialogStateRegionsKeepWrappedErrorsAboveButtons(t *testing.T) {
 			t.Run(fmt.Sprintf("palette=%d/rows=%d", paletteIndex, budget), func(t *testing.T) {
 				for _, backup := range []bool{false, true} {
 					s := tuikittest.NewScreen(100, 40)
-					s.Fill('~', tcell.StyleDefault)
-					var bottom, left, width int
+					var form *propsheet.FormDialog
+					var draw func(tcell.Screen)
+					msg := strings.Repeat("server error details ", 30)
 					if backup {
 						d := withScreen(NewBackupDialog(nil), s)
-						d.ModalDialog.Show()
-						d.FooterRows = budget
-						d.status, d.statusErr = strings.Repeat("server error details ", 30), true
-						d.drawStatus(s)
-						bottom, left, width = d.ButtonRowY()-1, d.InnerRect().X+1, d.InnerRect().W-2
+						form, draw = d.FormDialog, d.Draw
+						d.setStatusMsg(msg, true)
 					} else {
 						d := withScreen(NewRestoreDialog(nil), s)
-						d.ModalDialog.Show()
-						d.status, d.statusErr = strings.Repeat("server error details ", 30), true
-						d.drawStatus(s, budget)
-						bottom, left, width = d.ButtonRowY()-1, d.InnerRect().X+1, d.InnerRect().W-2
+						form, draw = d.FormDialog, d.Draw
+						d.setStatusMsg(msg, true)
 					}
+					form.StatusRows = budget
+					form.Show()
+					draw(s)
+					bottom, left, width := form.ButtonRowY()-1, form.InnerRect().X+1, form.InnerRect().W-2
 					if budget == 0 {
-						if strings.Trim(s.Snapshot(), "~\n") != "" {
+						if s.RowOf("Status:") >= 0 {
 							t.Fatal("zero-row status overwrote the form")
 						}
 						continue
@@ -50,12 +51,30 @@ func TestDialogStateRegionsKeepWrappedErrorsAboveButtons(t *testing.T) {
 						t.Fatalf("wrapped error was lost or truncated without a marker:\n%s", s.Snapshot())
 					}
 					if s.StyleAt(left, bottom-1) != theme.StyleDialogError() ||
-						s.RuneAt(left, bottom) != '~' || s.RuneAt(left, bottom-budget-1) != '~' {
+						s.StyleAt(left, bottom) == theme.StyleDialogError() ||
+						form.Form.Bounds().Bottom() != bottom-budget {
 						t.Fatal("status escaped its budget or lost its live error style")
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestRestoreFilesStatusKeepsOneRow(t *testing.T) {
+	s := tuikittest.NewScreen(100, 40)
+	d := withScreen(NewRestoreDialog(newTestApp()), s)
+	d.show(nil, "AppDB")
+	d.enterFilesMode()
+	d.setStatusMsg(strings.Repeat("Invalid location ", 20), true)
+	d.Draw(s)
+	y := d.ButtonRowY() - 2
+	left := d.InnerRect().X + 1
+	if s.RowOf("Status: Invalid location") != y ||
+		!strings.Contains(s.Text(left, y, d.InnerRect().W-2), "\u2026") ||
+		s.StyleAt(left, y-1) == theme.StyleDialogError() ||
+		s.RowOf("[ Back ]") != d.ButtonRowY() {
+		t.Fatalf("Files status did not fit above its own action row:\n%s", s.Snapshot())
 	}
 }
 

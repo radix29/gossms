@@ -228,7 +228,8 @@ func (d *RestoreDialog) drawFiles(s tcell.Screen) {
 		core.DrawTextClipped(s, lx, row, w, dimStyle, "No file list for this backup set.")
 	}
 	planned := d.plannedPaths()
-	lastRow := d.ButtonRowY() - 3 // drawStatus owns ButtonRowY()-2
+	const statusRows = 1
+	lastRow := d.StatusFooterBounds(statusRows).Y - 1
 	for i, f := range d.files {
 		// Each file takes two rows, so it only goes in when both fit; the row left over
 		// carries the "... and N more" line.
@@ -261,7 +262,7 @@ func (d *RestoreDialog) drawFiles(s tcell.Screen) {
 	}
 
 	// One line only: the file list above runs down to lastRow.
-	d.drawStatus(s, 1)
+	d.DrawStatusFooter(s, statusRows)
 	d.DrawSeparator(s)
 	d.DrawButtonGroup(s)
 }

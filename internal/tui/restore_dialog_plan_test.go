@@ -199,17 +199,18 @@ func TestRestorePlanReadsHistoryBeforeTheTailLog(t *testing.T) {
 	d.app, d.sc = app, sc
 	d.cbTail.SetChecked(true)
 
-	d.beginRestore(d.sourceForRestore(), "AppDB")
+	d.beginRestore(d.restoreRequest(d.sourceForRestore(), "AppDB"))
+	task := app.tasks.All()[0]
 	deadline := time.Now().Add(5 * time.Second)
-	for !d.task.Done {
+	for !task.Done {
 		if time.Now().After(deadline) {
 			t.Fatal("the restore task never finished")
 		}
 		app.drainPending()
 		time.Sleep(time.Millisecond)
 	}
-	if !errors.Is(d.task.Err, broken) {
-		t.Errorf("task error = %v, want the history failure", d.task.Err)
+	if !errors.Is(task.Err, broken) {
+		t.Errorf("task error = %v, want the history failure", task.Err)
 	}
 	for _, q := range append(inst.Statements(), inst.Reads("BACKUP")...) {
 		if strings.Contains(q, "BACKUP LOG") {
@@ -220,19 +221,21 @@ func TestRestorePlanReadsHistoryBeforeTheTailLog(t *testing.T) {
 
 // runPlanTask runs d's plan as the Restore button does, into AppDB, and waits
 // for the task to finish.
-func runPlanTask(t *testing.T, d *RestoreDialog) {
+func runPlanTask(t *testing.T, d *RestoreDialog) *Task {
 	t.Helper()
 	app := newTestApp()
 	d.app = app
-	d.beginRestore(d.sourceForRestore(), "AppDB")
+	d.beginRestore(d.restoreRequest(d.sourceForRestore(), "AppDB"))
+	task := app.tasks.All()[0]
 	deadline := time.Now().Add(5 * time.Second)
-	for !d.task.Done {
+	for !task.Done {
 		if time.Now().After(deadline) {
 			t.Fatal("the restore task never finished")
 		}
 		app.drainPending()
 		time.Sleep(time.Millisecond)
 	}
+	return task
 }
 
 // assertNoTailLog fails the test when inst saw the tail-log backup.
@@ -259,9 +262,9 @@ func TestRestorePlanReadsEverySetBeforeTheTailLog(t *testing.T) {
 	d := planForm(t)
 	d.sc = sc
 	d.cbTail.SetChecked(true)
-	runPlanTask(t, d)
-	if d.task.Err == nil || !strings.Contains(d.task.Err.Error(), "Cannot open backup device") {
-		t.Errorf("task error = %v, want the header failure", d.task.Err)
+	task := runPlanTask(t, d)
+	if task.Err == nil || !strings.Contains(task.Err.Error(), "Cannot open backup device") {
+		t.Errorf("task error = %v, want the header failure", task.Err)
 	}
 	assertNoTailLog(t, inst)
 }
@@ -283,9 +286,9 @@ func TestRestorePlanVerifiesEverySetBeforeTheTailLog(t *testing.T) {
 	d.sc = sc
 	d.cbTail.SetChecked(true)
 	d.cbVerify.SetChecked(true)
-	runPlanTask(t, d)
-	if d.task.Err == nil || !strings.Contains(d.task.Err.Error(), "not valid") {
-		t.Errorf("task error = %v, want the verify failure", d.task.Err)
+	task := runPlanTask(t, d)
+	if task.Err == nil || !strings.Contains(task.Err.Error(), "not valid") {
+		t.Errorf("task error = %v, want the verify failure", task.Err)
 	}
 	assertNoTailLog(t, inst)
 }
@@ -310,9 +313,8 @@ func TestRestorePlanRunsInOrder(t *testing.T) {
 	d.sc = sc
 	d.cbTail.SetChecked(true)
 	d.cbVerify.SetChecked(true)
-	runPlanTask(t, d)
-	if d.task.Err != nil {
-		t.Fatalf("task error = %v", d.task.Err)
+	if task := runPlanTask(t, d); task.Err != nil {
+		t.Fatalf("task error = %v", task.Err)
 	}
 	var order []string
 	for _, q := range inst.Queries() {

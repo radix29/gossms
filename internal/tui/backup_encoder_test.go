@@ -211,28 +211,6 @@ func TestBackupBlankDestinationYieldsNoDevice(t *testing.T) {
 	}
 }
 
-// The progress view's buttons change once the task finishes: a running
-// backup can be hidden or cancelled, a finished one only closed. Offering
-// "Cancel Backup" on a finished task cancels a context nothing is listening
-// to and leaves the user thinking the backup was stopped.
-func TestBackupProgressButtonsFollowTheTask(t *testing.T) {
-	d := NewBackupDialog(nil)
-	syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
-	if got := d.ButtonGroup().Labels(); len(got) != 2 {
-		t.Errorf("with no task at all: %q, want the running pair", got)
-	}
-	d.task = &Task{}
-	d.SetButtonGroup(progressButtonGroup(d.task, "Cancel Backup", d.Hide))
-	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Hide,Cancel Backup"; got != want {
-		t.Errorf("running task buttons = %q, want %q", got, want)
-	}
-	d.task.Done = true
-	syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
-	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Close"; got != want {
-		t.Errorf("finished task buttons = %q, want %q", got, want)
-	}
-}
-
 // backupHistoryQuery interpolates a database name into T-SQL that is then
 // opened in a query window and run. It is the only place in this file that
 // builds SQL from a value the user did not type, and msdb will happily run

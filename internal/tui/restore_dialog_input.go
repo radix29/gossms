@@ -8,8 +8,7 @@ func (d *RestoreDialog) HandleKey(ev *tcell.EventKey) bool {
 	}
 	switch d.mode {
 	case restoreModeProgress:
-		syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
-		return d.ButtonGroup().HandleKey(ev)
+		return d.FormDialog.HandleKey(ev)
 	case restoreModeFiles:
 		return d.handleFilesKey(ev)
 	case restoreModeInspect:
@@ -33,6 +32,9 @@ func (d *RestoreDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		return false
 	}
 	d.drag.Release(ev)
+	if d.mode == restoreModeProgress {
+		return d.FormDialog.HandleMouse(ev)
+	}
 	if d.mode == restoreModeForm {
 		if d.drag.Field() != nil {
 			return true
@@ -51,9 +53,6 @@ func (d *RestoreDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		return true
 	}
 	switch d.mode {
-	case restoreModeProgress:
-		syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
-		d.HandleButtonGroupMouse(ev)
 	case restoreModeFiles:
 		if ev.Buttons() == tcell.Button1 && d.drag.Replay(ev) {
 			return true

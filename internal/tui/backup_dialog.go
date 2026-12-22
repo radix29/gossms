@@ -8,7 +8,6 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -121,13 +120,6 @@ type BackupDialog struct {
 	// now stamps the generated destination name; nil is time.Now. A field so
 	// a test can pin two showings to different seconds.
 	now func() time.Time
-
-	// task is the running (or finished) backup the progress view renders,
-	// with its display strings frozen at start time.
-	task     *Task
-	taskDB   string
-	taskType string
-	taskDest string
 }
 
 // NewBackupDialog creates the dialog. Widgets are built per show().
@@ -137,7 +129,8 @@ func NewBackupDialog(app *App) *BackupDialog {
 		FormDialog: propsheet.NewFormDialog("Back Up Database", backupDialogW, backupDialogH,
 			propsheet.NewForm(), nil),
 	}
-	d.FooterRows = 2
+	d.StatusRows = 2
+	d.StatusFrame = func() widgets.StateFrame { return backupRestoreStatus(d.status, d.statusErr) }
 	d.OnCancel = d.Hide
 	d.setFormButtons()
 	return d
@@ -150,7 +143,6 @@ func (d *BackupDialog) show(sc *db.ServerConn, dbName string) {
 	d.sc = sc
 	d.mode = backupModeForm
 	d.setFormButtons()
-	d.task = nil
 	d.SetTitle("Back Up Database")
 	d.setStatusMsg("Ready", false)
 
@@ -543,24 +535,4 @@ func (d *BackupDialog) setDatabaseItems(names []string) {
 	d.databaseChoice.Select(cur)
 	d.prevDB = d.ddDatabase.Value()
 	d.syncAutoDest()
-}
-
-// FocusClipboardTargetAt implements core.ClipboardFocuser: a right-click on the
-// destination field focuses it. The progress view has no field.
-func (d *BackupDialog) FocusClipboardTargetAt(x, y int) bool {
-	if d.mode != backupModeForm {
-		return false
-	}
-	return d.FormDialog.FocusClipboardTargetAt(x, y)
-}
-
-// FocusedClipboardTarget implements core.ClipboardHost: the destination path
-// field while the option form is showing and has it focused. The progress view
-// is buttons and a log rather than focusable fields, so
-// it answers nil.
-func (d *BackupDialog) FocusedClipboardTarget() core.ClipboardTarget {
-	if d.mode != backupModeForm {
-		return nil
-	}
-	return d.FormDialog.FocusedClipboardTarget()
 }

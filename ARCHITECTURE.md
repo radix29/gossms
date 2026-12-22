@@ -697,7 +697,6 @@ gossms/
 │       ├── backup_common.go      # helpers shared by the Backup and Restore dialogs
 │       ├── server_filesystem.go  # dialogs.FileSystem over gosmo — what Browse lists is the SQL Server host's disks, not this machine's
 │       ├── backup_dialog.go      # Back Up Database dialog — options form + in-place progress
-│       ├── backup_dialog_draw.go # Back Up Database rendering
 │       ├── backup_dialog_input.go # Back Up Database HandleKey/HandleMouse
 │       ├── backup_dialog_actions.go # Back Up Database actions: browse destination, Validate, Script, Start Backup (destination check, run, verify), button dispatch
 │       ├── backup_dialog_buttons.go # Declarative native form actions; SQL handlers stay in the dialog

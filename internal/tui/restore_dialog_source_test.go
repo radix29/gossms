@@ -11,6 +11,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -158,6 +159,94 @@ func fileListOnlyResponse(rows ...[]driver.Value) fakeResponse {
 	return fakeResponse{match: "RESTORE FILELISTONLY", cols: len(names), colNames: names, rows: rows}
 }
 
+func TestStartRestoreKeepsOptionsDuringTargetCheck(t *testing.T) {
+	path := `E:\b\app.bak`
+	stop := errors.New("stop at verify")
+	sc, inst := newGConn(t,
+		fakeResponse{match: "FROM sys.databases"},
+		headerOn(path, 1),
+		fakeResponse{match: "RESTORE VERIFYONLY", err: stop},
+	)
+	app := newTestApp()
+	d := NewRestoreDialog(app)
+	d.show(nil, "AppDB")
+	d.sc = sc
+	d.fFile.SetValue(path)
+	d.cbVerify.SetChecked(true)
+	d.startRestore()
+	for deadline := time.Now().Add(5 * time.Second); !app.hasPending(); {
+		if time.Now().After(deadline) {
+			t.Fatal("target check did not queue completion")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	d.cbVerify.SetChecked(false)
+	app.drainPending()
+	tasks := app.tasks.All()
+	if len(tasks) != 1 {
+		t.Fatalf("expected one restore task: %s", d.status)
+	}
+	drainUntil(t, app, func() bool { return tasks[0].Done }, "restore reaches verification")
+	if !errors.Is(tasks[0].Err, stop) {
+		t.Fatalf("restore did not stop at the requested verification: %v; %v", tasks[0].Err, inst.Queries())
+	}
+}
+
+func TestRestoreOverwriteConfirmationKeepsSubmittedOptions(t *testing.T) {
+	path := `E:\b\app.bak`
+	stop := errors.New("stop at verify")
+	sc, _ := newGConn(t, agentDatabaseListResponse(), headerOn(path, 1),
+		fakeResponse{match: "RESTORE VERIFYONLY", err: stop})
+	app := newTestApp()
+	d := NewRestoreDialog(app)
+	d.show(nil, "appdb")
+	d.sc = sc
+	d.fFile.SetValue(path)
+	d.startRestore()
+	drainUntil(t, app, app.confirmTypedDialog().Visible, "the overwrite confirmation")
+	d.cbVerify.SetChecked(false)
+	for _, r := range "appd" {
+		app.confirmTypedDialog().HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
+	app.confirmTypedDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	tasks := app.tasks.All()
+	if len(tasks) != 1 {
+		t.Fatalf("the confirmation did not start one restore: %d tasks, status %q", len(tasks), d.status)
+	}
+	drainUntil(t, app, func() bool { return tasks[0].Done }, "restore reaches verification")
+	if !errors.Is(tasks[0].Err, stop) {
+		t.Fatalf("the confirmed restore lost its submitted verification: %v", tasks[0].Err)
+	}
+}
+
+func TestRestoreProgressSurvivesQueuedAnalyze(t *testing.T) {
+	path := `E:\b\app.bak`
+	sc, _ := newGConn(t, headerOn(path, 1), fileListOnlyResponse(
+		[]driver.Value{"AppDB", `D:\SQL\AppDB.mdf`, "D", "PRIMARY", int64(1), int64(0)},
+	))
+	app := newTestApp()
+	screen := tuikittest.NewScreen(100, 40)
+	d := withScreen(NewRestoreDialog(app), screen)
+	d.show(nil, "AppDB")
+	d.sc = sc
+	d.fFile.SetValue(path)
+	d.analyze()
+	for deadline := time.Now().Add(5 * time.Second); !app.hasPending(); {
+		if time.Now().After(deadline) {
+			t.Fatal("Analyze never posted its result")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	task, _ := app.tasks.Start(t.Context(), "Restore AppDB")
+	d.showProgress(task, "AppDB", path)
+	app.drainPending()
+	d.Draw(screen)
+	if screen.RowOf("Restore Database - Progress") < 0 || screen.RowOf("[ Cancel ]") < 0 {
+		t.Fatalf("Analyze replaced the running Restore view:\n%s", screen.Snapshot())
+	}
+}
+
 // The statement a restore from a striped, appended history entry builds:
 // every read and the RESTORE itself name both stripes, and the set is the
 // entry's own position.
@@ -230,7 +319,8 @@ func TestRestoreKeepsTheServerItStartedOn(t *testing.T) {
 	d.cbVerify.SetChecked(true)
 	d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
-	d.beginRestore(d.sourceForRestore(), "AppDB_Copy")
+	d.beginRestore(d.restoreRequest(d.sourceForRestore(), "AppDB_Copy"))
+	task := app.tasks.All()[0]
 	deadline := time.Now().Add(5 * time.Second)
 	for len(inst1.Statements()) == 0 {
 		if time.Now().After(deadline) {
@@ -241,15 +331,15 @@ func TestRestoreKeepsTheServerItStartedOn(t *testing.T) {
 	d.sc = sc2 // what show(sc2) does
 	close(verifying)
 
-	for !d.task.Done {
+	for !task.Done {
 		if time.Now().After(deadline) {
 			t.Fatal("the restore task never finished")
 		}
 		app.drainPending()
 		time.Sleep(time.Millisecond)
 	}
-	if !errors.Is(d.task.Err, stop) {
-		t.Errorf("task error = %v, want the scripted file-list failure", d.task.Err)
+	if !errors.Is(task.Err, stop) {
+		t.Errorf("task error = %v, want the scripted file-list failure", task.Err)
 	}
 	if got := inst1.Reads("RESTORE"); len(got) != 2 {
 		t.Errorf("the first server got %d RESTORE reads, want HEADERONLY and FILELISTONLY: %q", len(got), got)
@@ -290,17 +380,18 @@ func TestRestoreVerifiesTheSetBeingRestored(t *testing.T) {
 			d.cbVerify.SetChecked(true)
 			d.relocationChoice.Select(gosmo.RelocateIfRenamed)
 
-			d.beginRestore(d.sourceForRestore(), "AppDB_Copy")
+			d.beginRestore(d.restoreRequest(d.sourceForRestore(), "AppDB_Copy"))
+			task := app.tasks.All()[0]
 			deadline := time.Now().Add(5 * time.Second)
-			for !d.task.Done {
+			for !task.Done {
 				if time.Now().After(deadline) {
 					t.Fatal("the restore task never finished")
 				}
 				app.drainPending()
 				time.Sleep(time.Millisecond)
 			}
-			if !errors.Is(d.task.Err, stop) {
-				t.Fatalf("task error = %v, want the scripted file-list failure", d.task.Err)
+			if !errors.Is(task.Err, stop) {
+				t.Fatalf("task error = %v, want the scripted file-list failure", task.Err)
 			}
 			stmts := inst.Statements()
 			if len(stmts) != 1 || !strings.Contains(stmts[0], "RESTORE VERIFYONLY") || !strings.HasSuffix(strings.TrimSpace(stmts[0]), tc.want) {
