@@ -30,12 +30,12 @@ var tabLabels = [...]string{"Plan", "Tree", "XML", "Summary"}
 type PlanView struct {
 	rect              core.Rect
 	stmtRect          core.Rect
-	bannerRect        core.Rect // missing-index banner; zero when the statement has none
 	liveRect          core.Rect // live mode's progress row; zero outside live mode
 	findRect          core.Rect
 	findToolsRect     core.Rect
 	metricsRect       core.Rect
 	summaryHeaderRect core.Rect
+	banner            controls.HeaderBar // missing-index banner; zero bounds when the statement has none
 
 	plan            *showplan.Plan
 	err             error // set by SetPlanXML on a parse failure
@@ -361,11 +361,8 @@ func (v *PlanView) layout() {
 	}
 	// The banner belongs to the statement on screen, so stepStatement re-runs
 	// layout rather than leave a row reserved for one with no suggestion.
-	if len(v.missingIndexes()) > 0 {
-		v.bannerRect = row(true)
-	} else {
-		v.bannerRect = core.Rect{}
-	}
+	banner := row(len(v.missingIndexes()) > 0)
+	v.banner.SetBounds(banner.X, banner.Y, banner.W, banner.H)
 	if v.liveOn {
 		v.liveRect = row(true)
 	} else {
