@@ -237,13 +237,19 @@ func (d *ConnectDialog) applySize() {
 // first: ModalDialog.Relayout only recentres at the size last requested.
 func (d *ConnectDialog) Relayout() { d.applySize() }
 
+// historyStop reports whether History takes focus: only while it shows rows.
+// A list with none would still move and activate an unseen selection.
+func (d *ConnectDialog) historyStop() bool {
+	return d.twoPane && d.history.Bounds().H > 0
+}
+
 // rebuildFocusable maintains only the outer stops; TabGroup and Form own the
 // active page and its fields. A disappearing History stop cannot retain focus.
 func (d *ConnectDialog) rebuildFocusable() {
 	onButtons := d.focusable != nil && d.onButtons()
 	prev := d.focusedScope()
 	var list []focusable
-	if d.twoPane {
+	if d.historyStop() {
 		list = append(list, d.history)
 	}
 	list = append(list, d.tabs, d.fExtraProps)
