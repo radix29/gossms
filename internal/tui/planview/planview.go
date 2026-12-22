@@ -49,6 +49,7 @@ type PlanView struct {
 	menu            controls.ContextMenu
 	commandRow      controls.ToolRow
 	findToolRow     controls.ToolRow
+	stmtToolRow     controls.ToolRow
 	find            *widgets.InputField
 	propertiesShown bool
 	detailRows      []*propsheet.StaticRow
@@ -112,6 +113,7 @@ func New() *PlanView {
 	v.operators.split.SetLimits(0.1, 0.8)
 	v.commandRow = controls.ToolRow{KeepFirst: true, Status: v.notify, Menu: &v.menu}
 	v.findToolRow = controls.ToolRow{Status: v.notify, Menu: &v.menu}
+	v.stmtToolRow = controls.ToolRow{Status: v.notify, Menu: &v.menu}
 	v.initFind()
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)

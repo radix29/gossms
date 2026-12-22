@@ -214,6 +214,41 @@ func TestStatementSelector_MultiStatement(t *testing.T) {
 	}
 }
 
+func TestStatementSelectorArrowsClickInNarrowPanes(t *testing.T) {
+	for _, width := range []int{80, 8} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			v := New()
+			v.SetBounds(0, 0, width, 24)
+			plan := loadTestPlan(t)
+			plan.Statements = append(plan.Statements, plan.Statements[0], plan.Statements[0])
+			v.SetPlan(plan)
+			s := tuikittest.NewScreen(width, 24)
+			click := func(arrow string, want int) {
+				t.Helper()
+				v.Draw(s)
+				x, y, ok := s.Find(arrow)
+				if !ok || y != v.stmtRect.Y {
+					t.Fatalf("%s is not drawn on the statement row %d:\n%s", arrow, v.stmtRect.Y, s.Snapshot())
+				}
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
+				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+				if v.stmtIdx != want {
+					t.Fatalf("clicking %s selected statement %d, want %d", arrow, v.stmtIdx, want)
+				}
+			}
+			click("▶", 1)
+			click("◀", 0)
+			click("◀", 2)
+			if width >= 40 {
+				v.Draw(s)
+				if y := s.RowOf("Statement 3/3"); y != v.stmtRect.Y {
+					t.Fatalf("statement caption not on the statement row:\n%s", s.Snapshot())
+				}
+			}
+		})
+	}
+}
+
 func TestExpandButton_ClickNoopWithoutCallback(t *testing.T) {
 	v := New()
 	v.SetBounds(0, 0, 80, 24)
