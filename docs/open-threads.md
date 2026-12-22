@@ -3,6 +3,17 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
+## CLI and catalog fixture failures with local gosmo
+
+Failures from the Back Up / Restore refactor's broad run reproduced on
+clean goSSMS HEAD with the same local module replacements: 12 tests in
+`internal/cli` and `internal/cli/cmd`, plus `TestScriptDatabaseSecurityOpensUnexecutedScript`,
+`TestModuleFoldersShareCreatedAndModifiedDetails`, and
+`TestFabricDWExternalFunctionsUseTheFunctionListing`. The failures include
+fixture row-width mismatches (index usage and permissions) and listing SQL
+assertions. Check the fixtures against the effective gosmo query contracts
+before changing runtime code. This is separate from the Windows config race.
+
 ## Unattributed TUI full-suite failure after fork synchronization
 
 P06 follow-up cycle 6 on goSSMS `8c294be8` / tuikit `d5bdab0` returned

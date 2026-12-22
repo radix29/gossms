@@ -451,23 +451,6 @@ func TestAutoFillTargetKeepsAUserTypedName(t *testing.T) {
 	}
 }
 
-// Same contract as Backup's: a running restore can be hidden or cancelled, a
-// finished one only closed. Offering Cancel on a finished task cancels a
-// context nothing is listening to.
-func TestRestoreProgressButtonsFollowTheTask(t *testing.T) {
-	d := NewRestoreDialog(nil)
-	d.mode = restoreModeProgress
-	d.setModeButtons()
-	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Hide,Cancel"; got != want {
-		t.Errorf("no task: %q, want %q", got, want)
-	}
-	d.task = &Task{Done: true}
-	syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
-	if got, want := strings.Join(d.ButtonGroup().Labels(), ","), "Close"; got != want {
-		t.Errorf("finished task: %q, want %q", got, want)
-	}
-}
-
 // The Target Database field was two columns too wide: its `]` landed on the
 // dialog's right border and erased it on that row. It ends where the Backup
 // File row's Browse button ends, inside the border.

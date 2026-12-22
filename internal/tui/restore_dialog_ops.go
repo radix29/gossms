@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 )
 
@@ -382,6 +383,7 @@ func (d *RestoreDialog) startRestore() {
 		return
 	}
 
+	req := d.restoreRequest(src, target)
 	d.setStatusMsg("Checking target database...", false)
 	app, sc := d.app, d.sc
 	ctx, seq := d.checkRun.BeginTimeout(sc.Server.Context(), childFetchTimeout)
@@ -401,10 +403,14 @@ func (d *RestoreDialog) startRestore() {
 				existing.Add(dbo.Name)
 			}
 			if existing.Has(target) {
-				d.confirmOverwrite(target, func() { d.beginRestore(src, target) })
+				d.confirmOverwrite(target, func() {
+					if d.Visible() && d.checkRun.Current(seq) {
+						d.beginRestore(req)
+					}
+				})
 				return
 			}
-			d.beginRestore(src, target)
+			d.beginRestore(req)
 		})
 	})
 }
@@ -434,23 +440,14 @@ func (d *RestoreDialog) confirmOverwrite(target string, proceed func()) {
 // beginRestore switches to the progress view and runs the restore as a background
 // Task: startRestore's working half, run immediately for a new target or after
 // confirmOverwrite for an existing one.
-func (d *RestoreDialog) beginRestore(src restoreSource, target string) {
-	// Snapshotted on the UI goroutine: runRestore reads them from a background one,
-	// where the dialog's state must not be touched.
-	req := d.restoreRequest(src, target)
-	req.verify = d.cbVerify.Checked()
-
+func (d *RestoreDialog) beginRestore(req restoreRequest) {
 	app, sc := d.app, d.sc
-	task, ctx := app.tasks.Start(sc.Server.Context(), "Restore "+target)
-	d.task = task
-	d.taskTarget = target
-	d.taskSource = sourceLabel(src.devices)
+	task, ctx := app.tasks.Start(sc.Server.Context(), "Restore "+req.target)
+	source := sourceLabel(req.src.devices)
 	if req.plan != nil {
-		d.taskSource = "restore plan from " + req.plan.database + "'s backup history"
+		source = "restore plan from " + req.plan.database + "'s backup history"
 	}
-	d.mode = restoreModeProgress
-	d.setModeButtons()
-	d.SetTitle("Restore Database - Progress")
+	d.showProgress(task, req.target, source)
 
 	// safegoRepair for the same reason as startBackup's.
 	app.safegoRepair("the restore", func() { app.tasks.Finish(task, loop.ErrTaskPanicked) }, func() {
@@ -465,6 +462,17 @@ func (d *RestoreDialog) beginRestore(src restoreSource, target string) {
 		}
 		app.tasks.Done(task, err)
 	})
+}
+
+func (d *RestoreDialog) showProgress(task *Task, target, source string) {
+	// A queued Analyze or Files result must not replace the running view.
+	d.abandonLoads()
+	d.mode = restoreModeProgress
+	d.SetTitle("Restore Database - Progress")
+	d.ShowTaskProgress(dialogs.NewTaskProgress(task, dialogs.TaskProgressView{
+		Header:  []string{"Database : " + target, "Source   : " + source},
+		Message: taskProgressMessage("Restore"),
+	}, "Cancel"))
 }
 
 // restoreRequest is everything a restore reads off the form, snapshotted on the
@@ -488,15 +496,15 @@ type restoreRequest struct {
 }
 
 // restoreRequest snapshots the form for a restore or script of src into target.
-// verify is left for the caller: only a real restore verifies. The recovery
-// fields are checkRecoveryFields', already passed: an unparsable point in time
-// cannot reach here.
+// Only a real restore uses verify. The recovery fields have already passed
+// checkRecoveryFields: an unparsable point in time cannot reach here.
 func (d *RestoreDialog) restoreRequest(src restoreSource, target string) restoreRequest {
 	req := restoreRequest{
 		src:        src,
 		target:     target,
 		recovery:   d.selectedRecovery(),
 		replace:    d.cbReplace.Checked(),
+		verify:     d.cbVerify.Checked(),
 		closeConns: d.cbClose.Checked(),
 		fileNumber: d.fileNumberFor(src),
 		reloc:      d.relocation(),
@@ -644,7 +652,7 @@ func (d *RestoreDialog) script() {
 	if !d.checkRecoveryFields() || d.planPicked() && !d.checkPlanFields(target) {
 		return
 	}
-	req := d.restoreRequest(src, target) // snapshots on the UI goroutine — see beginRestore
+	req := d.restoreRequest(src, target)
 
 	d.setStatusMsg("Building script...", false)
 	app, sc := d.app, d.sc
