@@ -219,6 +219,7 @@ func (a *App) primeDatabaseCapabilities(node *explorerNode) {
 func (a *App) showContextMenu(node *explorerNode, x, y int) {
 	a.schemaMoveRun.Abandon()
 	a.contextMenu.Show(x, y, a.contextMenuItemsForNode(node))
+	a.contextMenu.MarkContext()
 }
 
 // contextMenuItemsForNode is the node's menu plus three shared groups: Script

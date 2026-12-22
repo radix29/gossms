@@ -88,7 +88,7 @@ func (d *ConnectDialog) Draw(s tcell.Screen) {
 // vertical rule dividing it from the tabbed pane.
 func (d *ConnectDialog) drawHistoryPane(s tcell.Screen, labelStyle tcell.Style) {
 	core.DrawTextClipped(s, d.InnerRect().X, d.historyHeaderY, connectHistoryPane,
-		labelStyle.Bold(true), fmt.Sprintf("Recent Connections (%d)", len(d.historyConns)))
+		theme.StyleTitleWeight(labelStyle), fmt.Sprintf("Recent Connections (%d)", len(d.historyConns)))
 	ruleStyle := theme.StyleDialogLine()
 	core.DrawVLine(s, d.paneRuleX, d.InnerRect().Y, max(0, d.ButtonRowY()-1-d.InnerRect().Y), ruleStyle)
 	d.history.Draw(s)

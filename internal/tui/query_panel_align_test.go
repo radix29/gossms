@@ -35,6 +35,7 @@ func TestQueryResultSeparatorsFollowLivePalette(t *testing.T) {
 	}{
 		{"Dark", theme.Default, '|', true, '┼'}, {"Light", theme.Light, '|', true, '┼'},
 		{"MC", theme.MC, '|', true, '┼'}, {"MC Retro", theme.MCRetro, '│', false, '┼'},
+		{"Classic", theme.Classic, '│', true, '┼'},
 		{"custom junction", custom, '│', true, '+'}, {"back to Dark", theme.Default, '|', true, '┼'},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

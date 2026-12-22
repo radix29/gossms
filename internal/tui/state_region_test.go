@@ -173,7 +173,7 @@ func TestAGStateRegionsKeepPausedErrorAndInstalledTimestamp(t *testing.T) {
 		}
 		d.paused.Store(true)
 		d.rect.X, d.rect.Y, d.rect.W, d.rect.H = 1, 1, 180, 8
-		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MCRetro} {
+		for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MCRetro, theme.Classic, theme.Norton} {
 			theme.SetPalette(palette)
 			s := tuikittest.NewScreen(185, 12)
 			d.drawHeader(s)

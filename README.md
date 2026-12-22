@@ -74,7 +74,8 @@ properties ([UI rules](docs/ui-rules.md)).
 Browse servers, databases and their objects as a tree. **Tools > Options >
 Tree style** switches between **[+]** boxes and classic **lines**, per theme.
 The Details pane lists the selected node's children and properties; Enter
-opens the selected item. **Databases** lists each database's state, recovery
+opens the selected item; the Classic theme puts each object's tree icon before
+its name, as SSMS 2012 does. **Databases** lists each database's state, recovery
 model and allocated sizes. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**. Tables, views, procedures and functions have a
 read-only **Used by** folder listing referencing objects.

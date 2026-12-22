@@ -392,7 +392,7 @@ func TestProfileDialogNativeRowsRetainLayoutAndLiveErrorStyle(t *testing.T) {
 	pd.HandleKey(key(tcell.KeyEnter))
 	palette := *theme.Active()
 	defer theme.SetPalette(palette)
-	for _, p := range []theme.Palette{theme.Default, theme.MCRetro, theme.Light} {
+	for _, p := range []theme.Palette{theme.Default, theme.MCRetro, theme.Light, theme.Classic, theme.Norton} {
 		theme.SetPalette(p)
 		pd.Draw(scr)
 		x, y, ok := scr.Find(pd.status.Text())

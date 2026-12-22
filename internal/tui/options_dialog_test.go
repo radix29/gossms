@@ -432,13 +432,23 @@ func TestOptionsApplySwitchesColorTheme(t *testing.T) {
 	}
 	d.ddTheme.SetSelected(2)
 	d.apply()
-	if a.cfg.Theme != config.ThemeMC || theme.Active().Background != theme.MC.Background {
-		t.Errorf("apply(mc): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
+	if a.cfg.Theme != config.ThemeClassic || *theme.Active() != theme.Classic {
+		t.Errorf("apply(Classic): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
 	}
 	d.ddTheme.SetSelected(3)
 	d.apply()
+	if a.cfg.Theme != config.ThemeMC || theme.Active().Background != theme.MC.Background {
+		t.Errorf("apply(mc): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
+	}
+	d.ddTheme.SetSelected(4)
+	d.apply()
 	if a.cfg.Theme != config.ThemeMCRetro || theme.Active().Background != theme.MCRetro.Background {
-		t.Errorf("apply(mc - retro): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
+		t.Errorf("apply(Midnight Blue): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
+	}
+	d.ddTheme.SetSelected(5)
+	d.apply()
+	if a.cfg.Theme != config.ThemeNorton || *theme.Active() != theme.Norton {
+		t.Errorf("apply(Norton): Theme = %v, Background = %v", a.cfg.Theme, theme.Active().Background)
 	}
 }
 
@@ -473,7 +483,7 @@ func TestOptionsTreeStylePerTheme(t *testing.T) {
 	if got := d.ddTreeStyle.Selected(); got != plus {
 		t.Fatalf("Light shows %d, want [+]", got)
 	}
-	pick(d.ddTheme, 2) // mc
+	pick(d.ddTheme, slices.Index(config.AllColorThemes(), config.ThemeMC))
 	if got := d.ddTreeStyle.Selected(); got != lines {
 		t.Fatalf("mc shows %d, want lines", got)
 	}

@@ -3,14 +3,16 @@ package sqledit
 import (
 	"unicode/utf8"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/theme"
 )
 
-// sqlKeywords is the full T-SQL keyword/built-in-function set highlighted
-// as a keyword: reserved words, data types, constants/system variables,
-// control flow, and built-in functions, grouped by category below.
+// sqlKeywords is the T-SQL keyword set highlighted as a keyword: reserved
+// words, data types, constants and control flow, grouped by category below.
+// init adds sqlSystemFunctions, which colour as keywords unless the palette
+// gives EditorSystemFunction a colour of its own.
 var sqlKeywords = map[string]bool{
 	"SELECT": true, "FROM": true, "WHERE": true, "INSERT": true, "UPDATE": true,
 	"DELETE": true, "CREATE": true, "DROP": true, "ALTER": true, "TABLE": true,
@@ -73,9 +75,27 @@ var sqlKeywords = map[string]bool{
 
 	// Constants, system variables, and control-flow words (todo/keywords.md)
 	// not already covered above.
-	"TRUE": true, "FALSE": true, "@@IDENTITY": true, "@@ROWCOUNT": true,
-	"@@ERROR": true, "@@TRANCOUNT": true, "@@VERSION": true,
+	"TRUE": true, "FALSE": true,
 	"TRY": true, "CATCH": true, "THROW": true,
+
+	// Non-reserved clause keywords: APPLY, OUTPUT, window frames, grouping
+	// sets, sequences, MERGE, AT TIME ZONE, index INCLUDE.
+	"APPLY": true, "OUTPUT": true, "PARTITION": true, "ROWS": true, "RANGE": true,
+	"PRECEDING": true, "FOLLOWING": true, "UNBOUNDED": true, "WINDOW": true,
+	"ROLLUP": true, "CUBE": true, "SETS": true, "RETURNS": true, "NEXT": true,
+	"ONLY": true, "NOCOUNT": true, "XACT_ABORT": true, "MATCHED": true,
+	"INCLUDE": true, "AT": true, "ZONE": true, "SYSNAME": true,
+	// OPTION (LABEL = '...'): reserved in Synapse, accepted by Fabric Warehouse.
+	"LABEL": true,
+}
+
+// sqlSystemFunctions are the built-in functions and @@ system functions SSMS
+// colours as system functions (magenta). Reserved words that are also
+// functions (CONVERT, COALESCE, NULLIF, LEFT, RIGHT, CHAR, ...) stay in
+// sqlKeywords alone.
+var sqlSystemFunctions = map[string]bool{
+	"@@IDENTITY": true, "@@ROWCOUNT": true,
+	"@@ERROR": true, "@@TRANCOUNT": true, "@@VERSION": true,
 
 	// Built-in functions, by category. Entries already listed above as
 	// reserved words or data types (CHAR, LEFT, RIGHT, NCHAR, CONVERT,
@@ -196,16 +216,94 @@ var sqlKeywords = map[string]bool{
 	"@@PACK_SENT": true, "@@PACKET_ERRORS": true, "@@PROCID": true, "@@REMSERVER": true,
 	"@@SERVERNAME": true, "@@SERVICENAME": true, "@@SPID": true, "@@TEXTSIZE": true,
 	"@@TIMETICKS": true, "@@TOTAL_ERRORS": true, "@@TOTAL_READ": true, "@@TOTAL_WRITE": true,
+}
 
-	// Non-reserved clause keywords: APPLY, OUTPUT, window frames, grouping
-	// sets, sequences, MERGE, AT TIME ZONE, index INCLUDE.
-	"APPLY": true, "OUTPUT": true, "PARTITION": true, "ROWS": true, "RANGE": true,
-	"PRECEDING": true, "FOLLOWING": true, "UNBOUNDED": true, "WINDOW": true,
-	"ROLLUP": true, "CUBE": true, "SETS": true, "RETURNS": true, "NEXT": true,
-	"ONLY": true, "NOCOUNT": true, "XACT_ABORT": true, "MATCHED": true,
-	"INCLUDE": true, "AT": true, "ZONE": true, "SYSNAME": true,
-	// OPTION (LABEL = '...'): reserved in Synapse, accepted by Fabric Warehouse.
-	"LABEL": true,
+func init() {
+	for w := range sqlSystemFunctions {
+		sqlKeywords[w] = true
+	}
+}
+
+// systemSchemas are the schemas whose objects SSMS colours as system objects:
+// "sys.objects", "INFORMATION_SCHEMA.TABLES".
+var systemSchemas = map[string]bool{"SYS": true, "INFORMATION_SCHEMA": true}
+
+// systemProcs are the system stored procedures SSMS colours maroon. User
+// procedures stay plain text, also after EXEC.
+var systemProcs = map[string]bool{
+	"SP_ADDEXTENDEDPROPERTY": true, "SP_ADDLINKEDSERVER": true,
+	"SP_ADDLINKEDSRVLOGIN": true, "SP_ADDLOGIN": true, "SP_ADDMESSAGE": true,
+	"SP_ADDROLE": true, "SP_ADDROLEMEMBER": true, "SP_ADDSRVROLEMEMBER": true,
+	"SP_ADDUSER": true, "SP_ADD_JOB": true, "SP_ADD_JOBSCHEDULE": true,
+	"SP_ADD_JOBSERVER": true, "SP_ADD_JOBSTEP": true, "SP_ALTERMESSAGE": true,
+	"SP_ATTACH_DB": true, "SP_AUTOSTATS": true, "SP_BINDRULE": true,
+	"SP_CHANGEDBOWNER": true, "SP_CHANGEOBJECTOWNER": true, "SP_CHANGE_USERS_LOGIN": true,
+	"SP_CONFIGURE": true, "SP_CREATESTATS": true, "SP_CREATE_PLAN_GUIDE": true,
+	"SP_CURSOR": true, "SP_CURSORCLOSE": true, "SP_CURSORFETCH": true,
+	"SP_CURSOROPEN": true, "SP_CYCLE_ERRORLOG": true, "SP_DATABASES": true,
+	"SP_DATATYPE_INFO": true, "SP_DBCMPTLEVEL": true, "SP_DBMMONITORRESULTS": true,
+	"SP_DB_VARDECIMAL_STORAGE_FORMAT": true, "SP_DEFAULTDB": true,
+	"SP_DEFAULTLANGUAGE": true, "SP_DELETE_JOB": true, "SP_DEPENDS": true,
+	"SP_DESCRIBE_FIRST_RESULT_SET": true, "SP_DESCRIBE_UNDECLARED_PARAMETERS": true,
+	"SP_DETACH_DB": true, "SP_DROPEXTENDEDPROPERTY": true, "SP_DROPLINKEDSRVLOGIN": true,
+	"SP_DROPLOGIN": true, "SP_DROPMESSAGE": true, "SP_DROPROLE": true,
+	"SP_DROPROLEMEMBER": true, "SP_DROPSERVER": true, "SP_DROPSRVROLEMEMBER": true,
+	"SP_DROPUSER": true, "SP_DROP_TRUSTED_ASSEMBLY": true,
+	"SP_ESTIMATE_DATA_COMPRESSION_SAVINGS": true, "SP_EXECUTE": true,
+	"SP_EXECUTESQL": true, "SP_EXECUTE_EXTERNAL_SCRIPT": true, "SP_FKEYS": true,
+	"SP_GETAPPLOCK": true, "SP_GET_QUERY_TEMPLATE": true, "SP_GRANTDBACCESS": true,
+	"SP_GRANTLOGIN": true, "SP_HELP": true, "SP_HELPCONSTRAINT": true, "SP_HELPDB": true,
+	"SP_HELPFILE": true, "SP_HELPFILEGROUP": true, "SP_HELPINDEX": true,
+	"SP_HELPLINKEDSRVLOGIN": true, "SP_HELPLOGINS": true, "SP_HELPROLE": true,
+	"SP_HELPROLEMEMBER": true, "SP_HELPROTECT": true, "SP_HELPSERVER": true,
+	"SP_HELPSRVROLE": true, "SP_HELPSRVROLEMEMBER": true, "SP_HELPSTATS": true,
+	"SP_HELPTEXT": true, "SP_HELPTRIGGER": true, "SP_HELPUSER": true, "SP_HELP_JOB": true,
+	"SP_INDEXOPTION": true, "SP_LOCK": true, "SP_MONITOR": true, "SP_MSFOREACHDB": true,
+	"SP_MSFOREACHTABLE": true, "SP_PKEYS": true, "SP_PREPARE": true, "SP_PREPEXEC": true,
+	"SP_PROCOPTION": true, "SP_QUERY_STORE_FLUSH_DB": true,
+	"SP_QUERY_STORE_FORCE_PLAN": true, "SP_QUERY_STORE_REMOVE_PLAN": true,
+	"SP_QUERY_STORE_REMOVE_QUERY": true, "SP_QUERY_STORE_RESET_EXEC_STATS": true,
+	"SP_QUERY_STORE_UNFORCE_PLAN": true, "SP_RECOMPILE": true,
+	"SP_REFRESHSQLMODULE": true, "SP_REFRESHVIEW": true, "SP_RELEASEAPPLOCK": true,
+	"SP_RENAME": true, "SP_RENAMEDB": true, "SP_RESET_CONNECTION": true,
+	"SP_REVOKEDBACCESS": true, "SP_REVOKELOGIN": true, "SP_SEND_DBMAIL": true,
+	"SP_SERVEROPTION": true, "SP_SERVER_INFO": true, "SP_SETAPPROLE": true,
+	"SP_SETTRIGGERORDER": true, "SP_SET_SESSION_CONTEXT": true, "SP_SPACEUSED": true,
+	"SP_SPROC_COLUMNS": true, "SP_START_JOB": true, "SP_STATISTICS": true,
+	"SP_STOP_JOB": true, "SP_STORED_PROCEDURES": true, "SP_TABLES": true,
+	"SP_TABLE_PRIVILEGES": true, "SP_TRACE_CREATE": true, "SP_TRACE_SETEVENT": true,
+	"SP_TRACE_SETFILTER": true, "SP_TRACE_SETSTATUS": true, "SP_UNPREPARE": true,
+	"SP_UNSETAPPROLE": true, "SP_UPDATEEXTENDEDPROPERTY": true, "SP_UPDATESTATS": true,
+	"SP_UPDATE_JOB": true, "SP_VALIDNAME": true, "SP_WHO": true, "SP_WHO2": true,
+	"SP_XML_PREPAREDOCUMENT": true, "SP_XML_REMOVEDOCUMENT": true, "XP_CMDSHELL": true,
+	"XP_DIRTREE": true, "XP_FILEEXIST": true, "XP_FIXEDDRIVES": true,
+	"XP_INSTANCE_REGREAD": true, "XP_LOGINCONFIG": true, "XP_LOGININFO": true,
+	"XP_MSVER": true, "XP_READERRORLOG": true, "XP_REGREAD": true, "XP_SPRINTF": true,
+	"XP_SQLMAINT": true,
+}
+
+// sqlOperatorWords are the keywords SSMS colours as operators (grey) rather
+// than as keywords: logical operators and join qualifiers. Each is also in
+// sqlKeywords, which colours them under palettes without EditorOperatorWordsAsOperators.
+var sqlOperatorWords = map[string]bool{
+	"ALL": true, "AND": true, "ANY": true, "BETWEEN": true, "CROSS": true,
+	"EXISTS": true, "FULL": true, "IN": true, "INNER": true, "IS": true,
+	"JOIN": true, "LEFT": true, "LIKE": true, "NOT": true, "NULL": true,
+	"OR": true, "OUTER": true, "RIGHT": true, "SOME": true,
+}
+
+// dbccCommands are the documented DBCC command names, which SSMS colours as
+// built-ins (teal) in the word after DBCC.
+var dbccCommands = map[string]bool{
+	"CHECKALLOC": true, "CHECKCATALOG": true, "CHECKCONSTRAINTS": true,
+	"CHECKDB": true, "CHECKFILEGROUP": true, "CHECKIDENT": true, "CHECKTABLE": true,
+	"CLEANTABLE": true, "CLONEDATABASE": true, "DBREINDEX": true,
+	"DROPCLEANBUFFERS": true, "FREEPROCCACHE": true, "FREESESSIONCACHE": true,
+	"FREESYSTEMCACHE": true, "HELP": true, "INDEXDEFRAG": true, "INPUTBUFFER": true,
+	"OPENTRAN": true, "OUTPUTBUFFER": true, "PDW_SHOWSPACEUSED": true,
+	"PROCCACHE": true, "SHOW_STATISTICS": true, "SHOWCONTIG": true,
+	"SHRINKDATABASE": true, "SHRINKFILE": true, "SQLPERF": true, "TRACEOFF": true,
+	"TRACEON": true, "TRACESTATUS": true, "UPDATEUSAGE": true, "USEROPTIONS": true,
 }
 
 // Highlighter is the T-SQL syntax highlighter for a editor.Editor.
@@ -225,13 +323,29 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 	return func(doc *editor.Document, idx int) []editor.ColorRun {
 		// Built per call, not once: p is the live palette, so a theme switch
 		// recolours an open editor.
-		kwStyle := theme.On(p.EditorBg, p.EditorKeyword).Bold(true)
+		kwStyle := theme.On(p.EditorBg, p.EditorKeyword).Bold(!p.EditorKeywordPlain)
+		fnStyle := theme.On(p.EditorBg, orColor(p.EditorSystemFunction, p.EditorKeyword)).Bold(!p.EditorKeywordPlain)
 		strStyle := theme.On(p.EditorBg, p.EditorString)
 		cmtStyle := theme.On(p.EditorBg, p.EditorComment)
 		numStyle := theme.On(p.EditorBg, p.EditorNumber)
+		// Operators and DBCC command names are plain text unless the palette
+		// gives them a colour of their own; a run in plain text would change
+		// nothing on screen, so none is emitted.
+		opColor, builtinColor := orColor(p.EditorOperator, p.Text), orColor(p.EditorBuiltin, p.Text)
+		sysColor, procColor := orColor(p.EditorSystemObject, p.Text), orColor(p.EditorStoredProc, p.Text)
+		colorOps, colorBuiltins, colorSys := opColor != p.Text, builtinColor != p.Text, sysColor != p.Text
+		colorProcs := procColor != p.Text
+		procStyle := theme.On(p.EditorBg, procColor)
+		opStyle := theme.On(p.EditorBg, opColor)
+		builtinStyle := theme.On(p.EditorBg, builtinColor)
+		sysStyle := theme.On(p.EditorBg, sysColor)
 		line := doc.Line(idx)
 		runs := make([]editor.ColorRun, 0, 8)
 		st := LineState(doc, idx)
+		afterDBCC := false
+		// sysPart walks "sys" "." "objects": 1 after a system schema directly
+		// followed by '.', 2 after that dot.
+		sysPart := 0
 		for i := 0; ; {
 			var t sqltext.Token
 			t, st = sqltext.Next(line, i, len(line), st)
@@ -239,6 +353,11 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 				return runs
 			}
 			i = t.End
+			wasAfterDBCC, wasSysPart := afterDBCC, sysPart
+			if t.Kind != sqltext.KindComment {
+				afterDBCC = false
+			}
+			sysPart = 0
 			switch t.Kind {
 			case sqltext.KindComment:
 				runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: cmtStyle})
@@ -246,9 +365,34 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 				runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: strStyle})
 			case sqltext.KindNumber:
 				runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: numStyle})
+			case sqltext.KindPunct:
+				if wasSysPart == 1 && t.End-t.Start == 1 && line[t.Start] == '.' {
+					sysPart = 2
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: 1, Style: sysStyle})
+				} else if colorOps {
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: opStyle})
+				}
 			case sqltext.KindWord:
-				if isSQLKeyword(line[t.Start:t.End]) {
+				word := line[t.Start:t.End]
+				switch {
+				case colorProcs && foldedIn(word, systemProcs):
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: procStyle})
+				case colorSys && wasSysPart == 2:
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: sysStyle})
+				case colorSys && foldedIn(word, systemSchemas) && t.End < len(line) && line[t.End] == '.':
+					sysPart = 1
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: sysStyle})
+				case wasAfterDBCC && colorBuiltins && foldedIn(word, dbccCommands):
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: builtinStyle})
+				case p.EditorOperatorWordsAsOperators && foldedIn(word, sqlOperatorWords):
+					if colorOps {
+						runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: opStyle})
+					}
+				case foldedIn(word, sqlSystemFunctions):
+					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: fnStyle})
+				case isSQLKeyword(word):
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: kwStyle})
+					afterDBCC = isDBCC(word)
 				}
 			}
 		}
@@ -273,11 +417,16 @@ func LineState(doc *editor.Document, row int) sqltext.State {
 const maxSQLKeywordLen = 40
 
 // isSQLKeyword reports whether word is in sqlKeywords, ignoring case, without
-// allocating: it runs per word per visible line on every Draw. The word is
-// ASCII-uppercased into a stack array, and Go compiles a map index on
-// string(byteSlice) without copying. A word longer than any keyword, or with a
-// non-ASCII rune, cannot be one.
+// allocating: it runs per word per visible line on every Draw.
 func isSQLKeyword(word []rune) bool {
+	return foldedIn(word, sqlKeywords)
+}
+
+// foldedIn reports whether word is in set, whose keys are upper case, ignoring
+// case and without allocating. The word is ASCII-uppercased into a stack array,
+// and Go compiles a map index on string(byteSlice) without copying. A word
+// longer than any keyword, or with a non-ASCII rune, cannot be one.
+func foldedIn(word []rune, set map[string]bool) bool {
 	if len(word) > maxSQLKeywordLen {
 		return false
 	}
@@ -291,5 +440,27 @@ func isSQLKeyword(word []rune) bool {
 		}
 		scratch[i] = byte(c)
 	}
-	return sqlKeywords[string(scratch[:len(word)])]
+	return set[string(scratch[:len(word)])]
+}
+
+// isDBCC reports whether word is DBCC, in any case: the word after it is a
+// DBCC command name (dbccCommands).
+func isDBCC(word []rune) bool {
+	if len(word) != 4 {
+		return false
+	}
+	for i, c := range word {
+		if c|0x20 != rune("dbcc"[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// orColor is c, or fallback when the palette leaves c unset.
+func orColor(c, fallback tcell.Color) tcell.Color {
+	if c == tcell.ColorDefault {
+		return fallback
+	}
+	return c
 }

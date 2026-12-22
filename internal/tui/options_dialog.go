@@ -296,10 +296,14 @@ func applyColorTheme(s tcell.Screen, t config.ColorTheme) {
 	switch t {
 	case config.ThemeLight:
 		theme.SetPalette(theme.Light)
+	case config.ThemeClassic:
+		theme.SetPalette(theme.Classic)
 	case config.ThemeMC:
 		theme.SetPalette(theme.MC)
 	case config.ThemeMCRetro:
 		theme.SetPalette(theme.MCRetro)
+	case config.ThemeNorton:
+		theme.SetPalette(theme.Norton)
 	default:
 		theme.SetPalette(theme.Default)
 	}

@@ -62,7 +62,7 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 	at := time.Date(2026, 12, 5, 12, 34, 56, 0, time.UTC)
 	native.act.sampleAt = at
 	fabric.fabric.sampleAt = at
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, am := range []*ActivityMonitor{native, fabric} {
 			for _, tab := range am.visibleTabs() {
@@ -91,20 +91,31 @@ func TestActivityMonitorHeadingUsesPanelTitleStyle(t *testing.T) {
 									amTabLabels[tab], width, active, x, gotStyle, wantStyle)
 							}
 						}
+						// Tabs follow focus in the title styles even where the title row
+						// is a static info bar (Classic).
+						tabStyle := theme.StyleTitleInactive()
+						if active {
+							tabStyle = theme.StyleTitleActive()
+						}
+						if palette.TabGroupAsTabBar {
+							tabStyle = theme.StyleTabBarActive()
+						}
 						bar := am.group.BarView()
 						for i, segments := range bar.Segments() {
 							if i == bar.Active {
 								_, got, _ := c.Get(segments[0].X, bar.Bounds().Y)
-								_, titleStyle, _ := want.Get(am.rect.X+1, am.rect.Y)
-								if got != titleStyle {
+								if got != tabStyle {
 									t.Fatalf("%s width %d active %v: selected monitor tab differs from its title",
 										amTabLabels[tab], width, active)
 								}
 							}
 							if width == 130 {
-								_, tabStyle, _ := c.Get(4, 1)
-								_, titleStyle, _ := want.Get(am.rect.X+1, am.rect.Y)
-								if tabStyle != titleStyle {
+								// The outer tab without focus is the last-active tab.
+								outerStyle := theme.StyleTabLastActive()
+								if active {
+									outerStyle = theme.StyleTitleActive()
+								}
+								if _, outer, _ := c.Get(4, 1); outer != outerStyle {
 									t.Fatal("outer monitor tab differs from its panel header")
 								}
 							}

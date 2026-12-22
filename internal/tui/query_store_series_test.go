@@ -226,7 +226,7 @@ func TestQueryStoreChartNativeCompositionRetiresContentAcrossModes(t *testing.T)
 		strings.Contains(text, "low-first") || strings.Contains(text, "high-second") {
 		t.Fatal("series composition lost its chart or retained report bars")
 	}
-	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		p.drawChart(b)
 		if !strings.Contains(b.Row(r.Bottom()-1), "Plan 41") {
@@ -238,7 +238,7 @@ func TestQueryStoreChartNativeCompositionRetiresContentAcrossModes(t *testing.T)
 		}
 	}
 	p.series = qsSeriesData{}
-	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Light, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, note := range []string{"Loading query history...", "History read failed", "No intervals"} {
 			p.seriesNote = note

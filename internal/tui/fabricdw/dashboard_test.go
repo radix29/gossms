@@ -441,7 +441,7 @@ func TestFabricLabelsRemainReadableInAllPalettes(t *testing.T) {
 		}
 	}
 	for name, palette := range map[string]theme.Palette{
-		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MC Retro": theme.MCRetro,
+		"Dark": theme.Default, "Light": theme.Light, "MC": theme.MC, "MC Retro": theme.MCRetro, "Classic": theme.Classic, "Norton": theme.Norton,
 	} {
 		t.Run(name, func(t *testing.T) {
 			theme.SetPalette(palette)
@@ -540,7 +540,7 @@ func TestFabricHeaderValuesFollowPaletteAndStayClipped(t *testing.T) {
 func TestFabricSectionHeadingsAreLocalAndUseNativeSectionStyle(t *testing.T) {
 	saved := *theme.Active()
 	defer theme.SetPalette(saved)
-	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro} {
+	for _, palette := range []theme.Palette{theme.Default, theme.Light, theme.MC, theme.MCRetro, theme.Classic, theme.Norton} {
 		theme.SetPalette(palette)
 		for _, warehouse := range []bool{false, true} {
 			v := testFabricView(3)

@@ -201,7 +201,7 @@ func (v *PlanView) drawTreePane(s tcell.Screen) {
 		core.DrawTextOffset(s, r.X, r.Y+row, vp.X, w, style, v.treeRowText(tr))
 	}
 	if vp.BarsInside {
-		vp.DrawScrollbars(s, bg.Foreground(pal.Border), bg.Foreground(pal.BorderActive).Background(pal.BorderActive))
+		vp.DrawScrollbars(s, bg.Foreground(pal.Border), theme.StyleScrollThumb())
 	}
 }
 

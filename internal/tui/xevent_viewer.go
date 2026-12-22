@@ -136,7 +136,7 @@ func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live
 		return v.detailLines(event, width)
 	}
 	v.Details.Style = func(line string) tcell.Style {
-		style := theme.StyleDefault()
+		style := theme.StyleContent()
 		if line == xeFieldsHeading || line == xeActionsHeading {
 			return style.Foreground(theme.Active().TextDim)
 		}

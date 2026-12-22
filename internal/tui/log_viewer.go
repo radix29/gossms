@@ -151,7 +151,10 @@ func NewLogViewer(app *App, sc *db.ServerConn, logType gosmo.ErrorLogType, logNu
 	})
 	lv.Field = lv.filter
 	lv.ToolsDisabled = func() bool { return !lv.toolsEnabled() }
-	lv.OnFieldMenu = func(field *widgets.InputField, x, y int) { lv.app.showClipboardMenu(field, x, y) }
+	lv.OnFieldMenu = func(field *widgets.InputField, x, y int) {
+		lv.app.showClipboardMenu(field, x, y)
+		lv.app.contextMenu.MarkContext()
+	}
 	lv.Details.Empty = "No entry selected"
 	lv.Details.Key = func() any {
 		if row, ok := lv.selectedLogRow(); ok {

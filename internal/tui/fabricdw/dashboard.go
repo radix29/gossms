@@ -142,8 +142,8 @@ func DrawFabricHeader(s tcell.Screen, r core.Rect, v FabricView, headerStyle ...
 	s = clip
 	header := v.Header
 	status := header.Status
-	style := theme.StyleChartSectionText()
-	valueStyle := theme.StyleChartSection().Bold(true)
+	style := theme.StyleTabGroupBar()
+	valueStyle := style.Foreground(theme.StyleChartSection().GetForeground()).Bold(true)
 	core.FillRect(s, r, ' ', style)
 	dashboard.DrawMonitorHeader(s, r, header, headerStyle...)
 	textWidth := max(r.W-2-v.HeaderRight, 0)

@@ -1969,3 +1969,28 @@ func TestQueryPanelRunKeysPassTheCompletionPopup(t *testing.T) {
 		}
 	}
 }
+
+// Classic's Messages pane is plain text, as SSMS's is: no line-number gutter.
+// Default keeps its gutter.
+func TestMessagesGutterFollowsPalette(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	for _, p := range []theme.Palette{theme.Default, theme.Classic} {
+		theme.SetPalette(p)
+		a, screen := newStatusTestApp(t, 120, 30)
+		qp := NewQueryPanel(a, "Query")
+		a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+		qp.setEstimatedPlan(&query.Result{Messages: []query.Message{{Text: "Commands completed successfully."}}}, false)
+		a.draw()
+		if !qp.onMessagesTab() {
+			t.Fatal("fixture did not select Messages")
+		}
+		x, _, ok := screen.Find("Commands completed")
+		if !ok {
+			t.Fatal("message not drawn")
+		}
+		if indented := x > qp.messages.Bounds().X; indented == p.HideOutputLineNumbers {
+			t.Errorf("HideOutputLineNumbers=%v: message at x=%d, pane at x=%d", p.HideOutputLineNumbers, x, qp.messages.Bounds().X)
+		}
+	}
+}

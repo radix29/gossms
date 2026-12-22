@@ -38,7 +38,7 @@ func TestDetailBrowserSeparatorsFollowLivePalette(t *testing.T) {
 				trailing bool
 			}{
 				{theme.Default, true}, {theme.Light, true},
-				{theme.MC, true}, {theme.MCRetro, false},
+				{theme.MC, true}, {theme.MCRetro, false}, {theme.Classic, true},
 				{custom, true}, {leadingOnly, false},
 				{trailingOnly, true}, {theme.Default, true},
 			} {

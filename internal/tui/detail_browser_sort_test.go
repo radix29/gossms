@@ -42,6 +42,7 @@ func TestDetailsItemForegroundUsesTypedIdentityAcrossThemesAndSorting(t *testing
 		{theme.Light, theme.Light.Text, theme.Light.Text},
 		{theme.MC, theme.MC.Text, theme.MC.Text},
 		{theme.Default, theme.Default.Text, theme.Default.Text},
+		{theme.Classic, theme.Classic.Text, theme.Classic.Text},
 		{custom, custom.GridItemText, tcell.NewRGBColor(255, 255, 255)},
 		{theme.MCRetro, tcell.NewRGBColor(204, 204, 204), tcell.NewRGBColor(255, 255, 255)},
 	} {
