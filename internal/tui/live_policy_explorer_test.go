@@ -45,6 +45,27 @@ func TestLivePolicyExplorer(t *testing.T) {
 		}
 	}
 
+	details := func(ctx context.Context, n nodeData) [][]string {
+		t.Helper()
+		var objs []nodeData
+		_, rows, err := fetchNodeDetails(ctx, sc, &explorerNode{data: n}, &objs)
+		if err != nil {
+			t.Fatalf("%s details: %v", nodeTypeName(n.Type), err)
+		}
+		return rows
+	}
+	for folder, want := range map[NodeType]int{NodeSystemPolicies: 16, NodeSystemPolicyConditions: 17, NodePolicyFacets: 92} {
+		rows := details(ctx, nodeData{Type: folder})
+		if len(rows) != want {
+			t.Errorf("%s details list %d, want %d", nodeTypeName(folder), len(rows), want)
+		}
+		for _, r := range rows {
+			if slices.Contains(r[:len(r)-1], "") || strings.Contains(strings.Join(r, ""), "<TypeClass>") {
+				t.Errorf("%s details: %q", nodeTypeName(folder), r)
+			}
+		}
+	}
+
 	rollback := errors.New("rolled back on purpose")
 	err := sc.Server.InTransaction(ctx, func(ctx context.Context) error {
 		cond, err := pm.CreateCondition(ctx, gosmo.CreatePolicyConditionRequest{Name: name, Facet: "ApplicationRole",
@@ -65,6 +86,12 @@ func TestLivePolicyExplorer(t *testing.T) {
 		}
 		if got := labelsOfNodes(list(ctx, NodePolicies)); !slices.Contains(got, name) {
 			t.Errorf("Policies = %q, want the policy without a suffix", got)
+		}
+		facet := details(ctx, nodeData{Type: NodePolicyFacet, Name: "ApplicationRole"})
+		for _, want := range []string{policyDependentCondition, policyDependentPolicy} {
+			if !slices.ContainsFunc(facet, func(r []string) bool { return r[0] == want && r[1] == name }) {
+				t.Errorf("facet details have no %s %s: %q", want, name, facet)
+			}
 		}
 		for _, typ := range []NodeType{NodePolicy, NodePolicyCondition} {
 			n := nodeData{Type: typ, Name: name}

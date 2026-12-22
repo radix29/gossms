@@ -336,6 +336,7 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 				a.stalePrincipalPermissionDetails(sc, objs...)
 				for _, obj := range objs {
 					a.stalePrincipalDetails(sc, obj)
+					a.stalePolicyDetails(sc, obj)
 				}
 			})
 		}
@@ -413,6 +414,7 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 			}
 			if err == nil || cancelled {
 				a.stalePrincipalDetails(sc, data)
+				a.stalePolicyDetails(sc, data)
 				a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 				a.stalePrincipalPermissionDetails(sc, data)
 			}

@@ -36,6 +36,11 @@ in SSMS, and not by the server: it deletes and renames one like any other.
 Details columns: Policies has Name, Category, Created, State (`True`/`False`).
 System Policies, Conditions and Facets have Name only.
 
+gossms's grids show more: a policy's evaluation mode, check condition and facet,
+a condition's facet and expression, a facet's modes, property count and targets.
+A selected facet lists its dependent conditions and policies, which SSMS has
+only in Facet Properties.
+
 ## Dialogs
 
 - **Policy Management Properties**: Enabled, HistoryRetentionInDays, LogOnSuccess.

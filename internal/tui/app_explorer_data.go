@@ -454,11 +454,13 @@ func (a *App) toggleEnabledState(sc *db.ServerConn, node *explorerNode, noun, di
 				// after the commit.
 				a.setStatus(fmt.Sprintf("%s %q cancelled", doing, display))
 				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				a.stalePolicyDetails(sc, node.data)
 			case err != nil:
 				a.setStatus(fmt.Sprintf("Failed to %s %q: %v", word, display, err))
 			default:
 				node.data.IsEnabled = enable
 				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				a.stalePolicyDetails(sc, node.data)
 				a.detailBrowser.Invalidate(a, node)
 				a.setStatus(fmt.Sprintf("%s %q is now %sd", strings.ToUpper(noun[:1])+noun[1:], display, word))
 			}

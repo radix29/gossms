@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -137,17 +138,23 @@ func policyConditionsOf(l loaderCtx, system bool) ([]*explorerNode, error) {
 	return out, nil
 }
 
-// loadPolicyFacetsChildren lists the facets SSMS does, by display name; Name is
-// the internal one conditions carry. The four the server knows and Microsoft's
-// library does not have no properties, so nothing can be tested on them.
+// loadPolicyFacetsChildren lists the facets by display name; Name is the
+// internal one conditions carry.
 func loadPolicyFacetsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	var out []*explorerNode
-	for _, f := range gosmo.PolicyFacetCatalog() {
-		if len(f.Properties) > 0 {
-			out = append(out, l.node(f.DisplayName, NodePolicyFacet, "", f.Name, ""))
-		}
+	for _, f := range listedPolicyFacets() {
+		out = append(out, l.node(f.DisplayName, NodePolicyFacet, "", f.Name, ""))
 	}
 	return out, nil
+}
+
+// listedPolicyFacets is the facets SSMS lists. The four the server knows and
+// Microsoft's library does not have no properties, so nothing can be tested on
+// them.
+func listedPolicyFacets() []*gosmo.PolicyFacetInfo {
+	return slices.DeleteFunc(gosmo.PolicyFacetCatalog(), func(f *gosmo.PolicyFacetInfo) bool {
+		return len(f.Properties) == 0
+	})
 }
 
 // policyMenuItems is a policy's context menu, looked up through nodeMenus
