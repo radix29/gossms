@@ -464,7 +464,9 @@ func (c *StatementCutter) Reset() {
 // StatementAt returns the trimmed [startRow,startCol]-[endRow,endCol] span of the
 // T-SQL statement containing (row, col): what Ctrl+Enter selects, and so what
 // the next F5 runs. ok is false when that statement is only white space, e.g. a
-// blank line between two GO separators.
+// blank line between two GO separators. In the gap between a ';' and the next
+// statement, blank or a comment that ends the row, a cursor on the same row as
+// the ';' is still at the statement it closes.
 //
 // Boundaries are ';', a "GO" batch separator line (IsGoSeparatorLine, the rule
 // SplitBatches executes by), and a top-level (paren-depth zero) statementLeaders
@@ -490,7 +492,8 @@ func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endC
 // ClickedStatementAt is StatementAt for a mouse pick of the statement on a
 // line (a triple-click or a line-number click), where the user points at a row
 // rather than at a caret position between statements:
-//   - ok is false on a row of only white space, so the click picks nothing;
+//   - ok is false on a row of only white space or a GO separator, so the click
+//     picks nothing;
 //   - a column in the row's indentation is the row's first non-blank, so the
 //     statement on that row is picked, not the one above whose trailing gap
 //     the indentation is;
@@ -513,8 +516,9 @@ func ClickedStatementAt(lines [][]rune, row, col int) (startRow, startCol, endRo
 	return statementAt(lines, row, max(col, lead), true)
 }
 
-// statementAt is StatementAt; blockEnd adds ClickedStatementAt's END boundary.
-func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCol, endRow, endCol int, ok bool) {
+// statementAt is StatementAt; clicked adds ClickedStatementAt's END boundary and
+// its GO row that picks nothing.
+func statementAt(lines [][]rune, row, col int, clicked bool) (startRow, startCol, endRow, endCol int, ok bool) {
 	type span struct{ sr, sc, er, ec int }
 	var segments []span
 	curRow, curCol := 0, 0
@@ -528,12 +532,15 @@ func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCo
 			curRow, curCol = r, c
 		}
 	}
-	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: blockEnd} }
+	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: clicked} }
 	reset()
 
 	var st State
 	for r, line := range lines {
 		if st.Mode == ModeNormal && IsGoSeparatorLine(line) {
+			if clicked && r == row {
+				return 0, 0, 0, 0, false // its column 0 also ends the batch above
+			}
 			segments = append(segments, span{curRow, curCol, r, 0})
 			curRow, curCol = r+1, 0
 			reset()
@@ -594,7 +601,34 @@ func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCo
 		return 0, 0, 0, 0, false
 	}
 	sg := segments[found]
-	return trimStatementRange(lines, sg.sr, sg.sc, sg.er, sg.ec)
+	startRow, startCol, endRow, endCol, ok = trimStatementRange(lines, sg.sr, sg.sc, sg.er, sg.ec)
+	if found > 0 {
+		// The gap after a ';': on the same row the cursor is at the end of the
+		// statement it closes, where typing it leaves the caret. A comment there
+		// was picked instead, or the comment heading the next statement.
+		if pr := segments[found-1]; pr.er == row && pr.er == sg.sr && pr.ec == sg.sc &&
+			(!ok || (pr.ec > 0 && lines[row][pr.ec-1] == ';' && noCodeFrom(lines[row], pr.ec))) {
+			return trimStatementRange(lines, pr.sr, pr.sc, pr.er, pr.ec)
+		}
+	}
+	return startRow, startCol, endRow, endCol, ok
+}
+
+// noCodeFrom reports whether line, in normal state at col, holds only white
+// space and comments from there on.
+func noCodeFrom(line []rune, col int) bool {
+	var st State
+	for {
+		var t Token
+		t, st = Next(line, col, len(line), st)
+		if t.Kind == KindEnd {
+			return true
+		}
+		if t.Kind != KindComment {
+			return false
+		}
+		col = t.End
+	}
 }
 
 // trimStatementRange trims leading and trailing whitespace (blank lines

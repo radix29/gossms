@@ -1,4 +1,3 @@
-- editor: single click on row number select the line, double click select the whole statement (like triple click)
 
 - Policy Management
     -Policies
@@ -8,6 +7,7 @@
 - check bugs related to 
     - replication
     - AAG
+    - editor
 
 Results:
 -	Geo/GIS data?

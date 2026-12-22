@@ -487,9 +487,10 @@ func TestQueryPanelEscapeReturnsFocusToEditor(t *testing.T) {
 	}
 }
 
-// TestQueryPanelBlockClickSelectsStatement: a gutter press or a triple-click in
-// the query editor selects the statement there, as Ctrl+Enter does; single and
-// double clicks keep caret and word.
+// TestQueryPanelBlockClickSelectsStatement: a gutter double-click or a
+// triple-click in the query editor selects the statement there, as Ctrl+Enter
+// does; a single gutter click selects the line, and single and double clicks on
+// the text keep caret and word.
 func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	qp := NewQueryPanel(newTestApp(), "Query 1")
 	qp.SetBounds(0, 0, 80, 24)
@@ -501,9 +502,13 @@ func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	}
 	const want = "SELECT name\nFROM sys.objects;"
 
-	click(r.X, r.Y+2) // gutter
+	click(r.X, r.Y+1) // gutter
+	if got := qp.editor.SelectedText(); got != "SELECT name\n" {
+		t.Fatalf("gutter click selected %q, want the line", got)
+	}
+	click(r.X, r.Y+1)
 	if got := qp.editor.SelectedText(); got != want {
-		t.Fatalf("gutter click selected %q, want %q", got, want)
+		t.Fatalf("gutter double-click selected %q, want %q", got, want)
 	}
 	x := r.X + 10 // inside "sys" on row 2
 	click(x, r.Y+2)
@@ -523,8 +528,9 @@ func TestQueryPanelBlockClickSelectsStatement(t *testing.T) {
 	// statement above.
 	qp.editor.SetText("SELECT 1\n    SELECT 2")
 	click(r.X, r.Y+1)
+	click(r.X, r.Y+1)
 	if got := qp.editor.SelectedText(); got != "SELECT 2" {
-		t.Fatalf("gutter click on an indented line selected %q, want %q", got, "SELECT 2")
+		t.Fatalf("gutter double-click on an indented line selected %q, want %q", got, "SELECT 2")
 	}
 
 	// No statement on the line: the triple-click stays a plain press, whose
@@ -1928,6 +1934,39 @@ func TestResultsGridHorizontalTrackIsShadedAboveTheFrame(t *testing.T) {
 	line := b.Row(h - 1)
 	if !strings.Contains(line, "░") || strings.Contains(line, "─") {
 		t.Errorf("results status row %q: want a ░ track, no ─", line)
+	}
+}
+
+// F5, Ctrl+Enter and Ctrl+R are the panel's even with suggestions showing: the
+// editor has no use for them, and Ctrl+Enter there would type a line break.
+func TestQueryPanelRunKeysPassTheCompletionPopup(t *testing.T) {
+	for name, ev := range map[string]*tcell.EventKey{
+		"F5":               tcell.NewEventKey(tcell.KeyF5, "", tcell.ModNone),
+		"Ctrl+R":           tcell.NewEventKey(tcell.KeyCtrlR, "", tcell.ModCtrl),
+		"Ctrl+Enter":       tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModCtrl),
+		"Ctrl+Enter (VTE)": tcell.NewEventKey(tcell.KeyCtrlJ, "", tcell.ModCtrl),
+	} {
+		qp := NewQueryPanel(newTestApp(), "Query 1")
+		qp.SetBounds(0, 0, 80, 24)
+		qp.editor.SetCompletionProvider(func(editor.CompletionRequest) ([]editor.CompletionItem, int) {
+			return []editor.CompletionItem{{Text: "select", Label: "select"}}, 0
+		})
+		qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "s", tcell.ModNone))
+		if !qp.editor.OverlayActive() {
+			t.Fatalf("%s: completion popup did not open", name)
+		}
+		if !qp.HandleKey(ev) {
+			t.Errorf("%s not handled with the popup open", name)
+		}
+		if qp.editor.OverlayActive() {
+			t.Errorf("%s left the popup open", name)
+		}
+		if got := qp.editor.Text(); got != "s" {
+			t.Errorf("%s changed the text to %q", name, got)
+		}
+		if core.IsCtrlEnter(ev) && qp.editor.SelectedText() != "s" {
+			t.Errorf("%s selected %q, want the statement", name, qp.editor.SelectedText())
+		}
 	}
 }
 

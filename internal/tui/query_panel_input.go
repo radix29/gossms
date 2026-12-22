@@ -22,9 +22,14 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 	}
 	// Same for the SQL editor's completion popup: it floats over the editor's rect
 	// independently of resultsFocused, so it must get every key before
-	// F5/Ctrl+PgUp/splitter routing can misroute one meant for it.
+	// F5/Ctrl+PgUp/splitter routing can misroute one meant for it. F5, Ctrl+Enter
+	// and Ctrl+R never are: left to the editor, F5 and Ctrl+R did nothing while
+	// suggestions showed, and Ctrl+Enter typed a line break.
 	if p.editor.OverlayActive() {
-		return p.editor.HandleKey(ev)
+		if ev.Key() != tcell.KeyF5 && ev.Key() != tcell.KeyCtrlR && !core.IsCtrlEnter(ev) {
+			return p.editor.HandleKey(ev)
+		}
+		p.editor.CloseCompletion()
 	}
 	if ev.Key() == tcell.KeyF5 {
 		p.Execute()
@@ -143,7 +148,12 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	// Same reasoning, for the SQL editor's own completion popup.
 	if p.editor.OverlayActive() {
-		return p.editor.HandleMouse(ev)
+		handled := p.editor.HandleMouse(ev)
+		if handled && !held {
+			// The press may have closed the popup: the rest of it is still the editor's.
+			p.dragZone.Arm(ev, qZoneEditor)
+		}
+		return handled
 	}
 	mx, my := ev.Position()
 	// Everything from the press that armed dragZone through its release belongs to

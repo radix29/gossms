@@ -40,6 +40,37 @@ func TestSelectStatementAtCursorSemicolonSeparated(t *testing.T) {
 	}
 }
 
+// Typing a statement and its ';' leaves the caret in the blank gap before the
+// next one, which is no statement of its own.
+func TestSelectStatementAtCursorAfterSemicolon(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		row, col int
+		want     string // "" for a no-op
+	}{
+		{"SELECT 1;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;\nSELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;  \n\nSELECT 2;", 0, 11, "SELECT 1;"},
+		{"SELECT 1; SELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1; SELECT 2;", 0, 10, "SELECT 2;"},
+		{"SELECT 1;SELECT 2;", 0, 9, "SELECT 2;"},
+		{"SELECT 1;\n\nSELECT 2;", 1, 0, ""},
+		{"SELECT 1;\nGO\n", 1, 0, ""},
+		{"SELECT 1; -- note", 0, 17, "SELECT 1;"},
+		{"SELECT 1; -- note\nDELETE t;", 0, 12, "SELECT 1;"},
+		{"SELECT 1; /* a */ -- b\nEXEC p", 0, 22, "SELECT 1;"},
+		{"SELECT 1;\n-- head\nSELECT 2;", 0, 9, "SELECT 1;"},
+		{"SELECT 1;\n-- head\nSELECT 2;", 1, 3, "-- head"},
+		{"SELECT 1; /* a */ SELECT 2;", 0, 20, "SELECT 2;"},
+	} {
+		e := newTestEditor(tc.text)
+		setCursor(e, tc.row, tc.col)
+		if ok := SelectStatementAtCursor(e); ok != (tc.want != "") || e.SelectedText() != tc.want {
+			t.Errorf("%q at %d,%d: selected %q (%v), want %q", tc.text, tc.row, tc.col, e.SelectedText(), ok, tc.want)
+		}
+	}
+}
+
 func TestSelectStatementAtCursorGoSeparated(t *testing.T) {
 	e := newTestEditor("SELECT 1\nGO\nSELECT 2\nGO\n")
 
@@ -510,6 +541,7 @@ func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
 		{"indentation col 0", 1, 0, "SELECT 2 AS b", "SELECT 1 AS a"},
 		{"blank row picks nothing", 2, 0, "", "SELECT 2 AS b"},
 		{"END alone", 6, 1, "END", views + "\nEND"},
+		{"GO picks nothing", 7, 0, "", views + "\nEND"},
 		{"text of a row", 0, 3, "SELECT 1 AS a", "SELECT 1 AS a"},
 	}
 	for _, c := range cases {
