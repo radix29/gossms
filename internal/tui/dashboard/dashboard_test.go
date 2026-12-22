@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -509,6 +510,78 @@ func TestDrawHistoryReportsChartHits(t *testing.T) {
 		if h.Plot.X < 0 || h.Plot.Y < 0 || h.Plot.Right() > HistoryCanvasW || h.Plot.Bottom() > HistoryCanvasH {
 			t.Errorf("%s plot %+v falls outside the canvas", h.Title, h.Plot)
 		}
+	}
+}
+
+// drawLatencyHistory draws History with the given latency samples and returns
+// the latency plot's hit and its topmost axis label.
+func drawLatencyHistory(t *testing.T, width int, values ...float64) (*core.Buffer, charts.PlotHit, string) {
+	t.Helper()
+	v := fullHistory()
+	v.DatabaseIO = testSeries("ms/Read", values...)
+	c := core.NewBuffer(width, HistoryCanvasH)
+	for _, h := range DrawHistory(c, c.Rect(), v) {
+		if len(h.Series) == 1 && h.Series[0].Label == "ms/Read" {
+			return c, h, strings.TrimSpace(c.Text(0, h.Plot.Y, h.Plot.X))
+		}
+	}
+	t.Fatal("no latency plot was reported")
+	return nil, charts.PlotHit{}, ""
+}
+
+// barCells counts the cells of a bucket's plot column holding a bar glyph.
+func barCells(c *core.Buffer, h charts.PlotHit, bucket int) int {
+	x := charts.ColumnAt(h.Plot, bucket, charts.BucketCount(h.Series))
+	n := 0
+	for y := h.Plot.Y; y < h.Plot.Bottom(); y++ {
+		if strings.ContainsAny(c.Text(x, y, 1), "▁▂▃▄▅▆▇█") {
+			n++
+		}
+	}
+	return n
+}
+
+// The axis follows the data at every magnitude: on a fixed range,
+// sub-millisecond latency drew flat and anything above it was clipped.
+func TestHistoryLatencyAxisAcrossMagnitudes(t *testing.T) {
+	for _, tc := range []struct {
+		value float64
+		top   string
+	}{
+		{0, "1.0"}, {0.001, "0.001"}, {0.005, "0.005"}, {0.01, "0.01"}, {0.05, "0.05"},
+		{0.1, "0.10"}, {1, "1.0"}, {10, "10"}, {50, "50"}, {100, "100"}, {1000, "1.0K"},
+	} {
+		t.Run(fmt.Sprint(tc.value), func(t *testing.T) {
+			c, h, axis := drawLatencyHistory(t, HistoryCanvasW, tc.value, math.NaN(), tc.value)
+			if !strings.HasPrefix(axis, tc.top) {
+				t.Errorf("top axis label = %q, want %q", axis, tc.top)
+			}
+			if got := barCells(c, h, 2); (got > 0) != (tc.value > 0) {
+				t.Errorf("a %v ms sample drew %d bar cells", tc.value, got)
+			}
+		})
+	}
+}
+
+// A retained outlier fits the axis rather than being clipped, the same data
+// picks the same scale at any width, and an unavailable sample stays a gap.
+func TestHistoryLatencyOutlierResizeAndGap(t *testing.T) {
+	for _, width := range []int{120, HistoryCanvasW, 180} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			c, h, axis := drawLatencyHistory(t, width, 0.01, math.NaN(), 400)
+			if !strings.HasPrefix(axis, "400") {
+				t.Errorf("top axis label = %q, want the 400 ms outlier", axis)
+			}
+			if !math.IsNaN(h.Series[0].Values[1]) {
+				t.Error("the unavailable sample was changed")
+			}
+			if got := barCells(c, h, 1); got != 0 {
+				t.Errorf("the gap drew %d bar cells", got)
+			}
+			if got := barCells(c, h, 2); got != h.Plot.H {
+				t.Errorf("the outlier drew %d of %d cells", got, h.Plot.H)
+			}
+		})
 	}
 }
 
