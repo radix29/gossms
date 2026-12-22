@@ -329,7 +329,7 @@ gossms/
 │       ├── explorer_security.go  # loaders: server Security folder — Logins, Server Roles, Credentials, Audits, Server Audit Specifications
 │       ├── explorer_storage.go   # loaders: a database's Storage folder — Partition Functions, Partition Schemes
 │       ├── explorer_management.go # loaders: Server Objects folder (Backup Devices, Endpoints, Linked Servers, Server Triggers), Management folder, SQL Server Logs / Agent Error Logs file lists
-│       ├── explorer_policy_management.go # Management > Policy Management (state in the label): Policies and Conditions with their System folders, Facets from gosmo's catalogue; a policy's Enable/Disable; hidden on Azure
+│       ├── explorer_policy_management.go # Management > Policy Management (state in the label): Policies and Conditions with their System folders, Facets from gosmo's catalogue; Enable/Disable of a policy and of the whole feature; hidden on Azure
 │       ├── explorer_resource_governor.go # loaders: Management > Resource Governor (state in the label), Resource Pools > pool > Workload Groups, External Resource Pools; the unsupported-edition and not-visible rows
 │       ├── explorer_database_mail.go # Management > Database Mail: the leaf (state in the label, re-read in place on Refresh), its menu and Start/Stop; hidden on Azure SQL Database
 │       ├── explorer_fulltext.go  # database > Storage: Full Text Catalogs, Full Text Stoplists, Search Property Lists (one "not installed" row in their place without the component); read-only menus, and the table menu's Full-Text index cascade
@@ -427,7 +427,9 @@ gossms/
 │       ├── log_viewer_files.go        # choosing files: the family menu, the file menu, the multi-file checklist, Export, and the App-level recycle/refresh entry points
 │       ├── log_viewer_draw.go         # toolbar row, entry grid, splitter, selected-entry details pane
 │       ├── log_viewer_input.go        # HandleKey/HandleMouse: filter/grid focus, details scroll, gesture zones
-│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer and XEventViewer embed: toolbar row over grid + splitter + details pane, its layout, toolbar-cell paint, details scroll clamp
+│       ├── policy_history.go          # PolicyHistoryPanel (Policy Management ▸ View History): the policy and result selectors, the read, filter, export; one panel per server, re-pointed at another policy
+│       ├── policy_history_rows.go     # its rows, no widgets: a row per target joined with its evaluation, and the details pane's clauses with their values
+│       ├── viewer_panel.go            # viewerPanel, the shell LogViewer, PolicyHistoryPanel and XEventViewer embed: toolbar row over grid + splitter + details pane; the F5/Escape keys and Export the first two share
 │       ├── xevent_session_dialog.go   # New Session / Session Properties: what the four pages share (catalog, edited events and targets, async column reads, alterXESession), the page set, New Session's create
 │       ├── xevent_session_general.go  # their General page: name, New Session's template (gosmo.XESessionTemplates), startup, start/watch after create, causality
 │       ├── xevent_session_events.go   # their Events page: event library (search, category, channel), selected events, Configure — global fields, filter text + clause builder, event fields
@@ -622,6 +624,7 @@ gossms/
 │       ├── key_props.go          # Primary/Unique Key Properties, reusing most of Index Properties' pages
 │       ├── fk_props.go           # Foreign Key Properties: single read-only General page
 │       ├── partition_props.go    # read-only Properties for a partition function and a partition scheme
+│       ├── policy_management_props.go  # Policy Management Properties — Enabled (sysadmin only, not on Express), history retention, log on success
 │       ├── policy_props.go             # Policy Properties — General and Description; read-only for a system policy
 │       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
 │       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them

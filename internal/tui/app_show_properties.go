@@ -618,6 +618,16 @@ func (a *App) showPolicyConditionPropertiesFor(sc *db.ServerConn, name string) {
 		func() []propPage { return policyConditionPropPages(sc, name) }, folderOf("", NodePolicyConditions))
 }
 
+// showPolicyManagementPropertiesFor opens Policy Management Properties
+// (policy_management_props.go). The node's label says whether it is on.
+func (a *App) showPolicyManagementPropertiesFor(sc *db.ServerConn) {
+	d := a.propDialog()
+	if d.showWith(sc, "", "Policy Management Properties", policyManagementRootLabel, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyManagementPropPages(sc) }, nil) {
+		d.onSaved = func() { a.refreshPolicyManagementLabel(sc) }
+	}
+}
+
 // showPolicyPropertiesFor opens Policy Properties (policy_props.go). The
 // Policies folder is reloaded for the label, which says when a policy is
 // disabled, and the facets' Details for their dependent policies.

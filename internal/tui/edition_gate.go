@@ -143,3 +143,12 @@ func resourceGovernorSupported(info *gosmo.ServerInfo) bool {
 	}
 	return false
 }
+
+// policyManagementCanRun reports whether the edition evaluates policies on
+// change and on schedule. Express and Azure SQL Edge do not: they read Enabled as
+// off whatever is stored, and refuse to turn it on (Msg 34054). From the source
+// of syspolicy_configuration and sp_syspolicy_set_config_enabled; neither edition
+// was driven live.
+func policyManagementCanRun(info *gosmo.ServerInfo) bool {
+	return info == nil || info.EngineEdition != gosmo.EngineExpress && info.EngineEdition != gosmo.EngineAzureSQLEdge
+}

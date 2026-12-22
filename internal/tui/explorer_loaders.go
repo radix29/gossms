@@ -329,6 +329,7 @@ func init() {
 		NodeExternalResourcePools: externalResourcePoolsMenuItems,
 		NodeExternalResourcePool:  externalResourcePoolMenuItems,
 		NodeDatabaseMail:          databaseMailMenuItems,
+		NodePolicyManagement:      policyManagementMenuItems,
 		NodePolicies:              policiesMenuItems,
 		NodePolicy:                policyMenuItems,
 		NodePolicyConditions:      policyConditionsMenuItems,

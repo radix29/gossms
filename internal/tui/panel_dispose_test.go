@@ -76,6 +76,7 @@ var panelsWithClose = []string{
 	"DetailBrowser",
 	"LivePlanPanel",
 	"LogViewer",
+	"PolicyHistoryPanel",
 	"QueryPanel",
 	"QueryStorePanel",
 	"ReplicationMonitorPanel",
@@ -180,6 +181,7 @@ var (
 	_ layout.Disposable = (*ReplicationMonitorPanel)(nil)
 	_ layout.Disposable = (*LivePlanPanel)(nil)
 	_ layout.Disposable = (*LogViewer)(nil)
+	_ layout.Disposable = (*PolicyHistoryPanel)(nil)
 	_ layout.Disposable = (*QueryPanel)(nil)
 	_ layout.Disposable = (*XEventViewer)(nil)
 	_ layout.Disposable = (*QueryStorePanel)(nil)

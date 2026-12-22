@@ -33,10 +33,16 @@ func policyManagementNode(l loaderCtx) *explorerNode {
 	return n
 }
 
-// policyNodeState is what the Policy Management node shows: its label.
-type policyNodeState struct{ label string }
+// policyNodeState is what the Policy Management node shows: its label, and
+// whether its menu offers Enable or Disable.
+type policyNodeState struct {
+	label   string
+	enabled bool
+}
 
-func (st policyNodeState) applyTo(n *explorerNode) { n.label = st.label }
+func (st policyNodeState) applyTo(n *explorerNode) {
+	n.label, n.data.IsEnabled = st.label, st.enabled
+}
 
 // policyManagementState is the Policy Management node's label: "(Disabled)"
 // while the Enabled setting is off, when no policy is evaluated on change or on
@@ -44,10 +50,11 @@ func (st policyNodeState) applyTo(n *explorerNode) { n.label = st.label }
 // Management folder.
 func policyManagementState(ctx context.Context, sc *db.ServerConn) policyNodeState {
 	if sc == nil || sc.Server == nil {
-		return policyNodeState{policyManagementRootLabel}
+		return policyNodeState{policyManagementRootLabel, true}
 	}
 	cfg, err := sc.Server.Policies().Configuration(ctx)
-	return policyNodeState{disabledLabel(policyManagementRootLabel, err != nil || cfg.Enabled)}
+	enabled := err != nil || cfg.Enabled
+	return policyNodeState{disabledLabel(policyManagementRootLabel, enabled), enabled}
 }
 
 // refreshPolicyManagementLabel re-reads the Policy Management node's state in
@@ -157,6 +164,72 @@ func listedPolicyFacets() []*gosmo.PolicyFacetInfo {
 	})
 }
 
+// policyManagementMenuItems is the Policy Management node's menu. Enable is not
+// offered where the edition refuses it to everyone (policyManagementCanRun).
+func policyManagementMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	label := "Enable"
+	if node.data.IsEnabled {
+		label = "Disable"
+	}
+	toggle := gate.Item(controls.MenuItem{Label: label, Action: func() { a.togglePolicyManagement(sc, node) }},
+		sc, "", gate.PolicyEnableRights()...)
+	if !node.data.IsEnabled && sc != nil && sc.Server != nil && !policyManagementCanRun(sc.Server.Info()) {
+		toggle.Enabled = func() bool { return false }
+		toggle.Note = "N/A"
+		toggle.NoteWhen = func() bool { return true }
+	}
+	return []controls.MenuItem{newQuery, {Divider: true}, toggle, {Divider: true}, policyHistoryItem(a, sc, ""), {Divider: true}, refresh,
+		{Label: "Properties...", Action: func() { a.showPolicyManagementPropertiesFor(sc) }}}
+}
+
+// togglePolicyManagement turns the whole feature on or off, off confirmed. The
+// label is re-read whatever happened: a cancel can land after the statement
+// committed.
+func (a *App) togglePolicyManagement(sc *db.ServerConn, node *explorerNode) {
+	if !a.requireConn(sc) {
+		return
+	}
+	enable := !node.data.IsEnabled
+	title, message, done := "Disable Policy Management", "Disabling Policy Management...", "Policy Management disabled"
+	if enable {
+		title, message, done = "Enable Policy Management", "Enabling Policy Management...", "Policy Management enabled"
+	}
+	run := func() {
+		a.runWithProgress(progressJob{title: title, message: message, what: "enabling/disabling Policy Management", sc: sc},
+			func(ctx context.Context, _ progressReport) error {
+				return sc.Server.Policies().SetConfiguration(ctx, gosmo.PolicyConfigurationChanges{Enabled: &enable})
+			},
+			func(err error, cancelled bool) {
+				switch {
+				case cancelled:
+					a.setStatus(title + " cancelled")
+				case err != nil:
+					a.setStatus(fmt.Sprintf("%s failed: %v", title, withPermissionAdvice(err)))
+				default:
+					a.setStatus(done)
+				}
+				a.refreshPolicyManagementLabel(sc)
+			})
+	}
+	if enable {
+		run()
+		return
+	}
+	a.confirmDialog().ShowConfirm(title,
+		"Disable Policy Management? No policy is evaluated on change or on schedule until it is enabled again, so nothing a policy prevents is prevented. The policies keep their own state.",
+		func(ok bool) {
+			if ok {
+				run()
+			}
+		})
+}
+
+// policyHistoryItem is View History, for one policy or, with an empty name, for
+// all. Not gated: the history is readable by public.
+func policyHistoryItem(a *App, sc *db.ServerConn, policy string) controls.MenuItem {
+	return controls.MenuItem{Label: "View History", Action: func() { a.showPolicyHistoryFor(sc, policy) }}
+}
+
 // newPolicyItem is New Policy, on the Policies folder and, as in SSMS, on a user
 // policy and on a facet, whose internal name it passes on.
 func newPolicyItem(a *App, sc *db.ServerConn, facet string) controls.MenuItem {
@@ -165,7 +238,7 @@ func newPolicyItem(a *App, sc *db.ServerConn, facet string) controls.MenuItem {
 }
 
 func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
-	return folderMenu(newQuery, refresh, newPolicyItem(a, sc, ""))
+	return folderMenu(newQuery, refresh, newPolicyItem(a, sc, ""), policyHistoryItem(a, sc, ""))
 }
 
 // policyMenuItems is a policy's context menu, looked up through nodeMenus
@@ -174,8 +247,9 @@ func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, 
 // its pages come up read-only.
 func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	show := func() { a.showPolicyPropertiesFor(sc, node.data.Name) }
+	history := policyHistoryItem(a, sc, node.data.Name)
 	if node.data.IsSystem {
-		return propertiesOnlyMenu(newQuery, refresh, show)
+		return toggleMenu(newQuery, refresh, history, show)
 	}
 	label := "Enable"
 	if node.data.IsEnabled {
@@ -190,7 +264,7 @@ func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 		toggle.Note = "on demand"
 		toggle.NoteWhen = func() bool { return true }
 	}
-	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc, ""), {Divider: true}, toggle, {Divider: true}, refresh,
+	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc, ""), history, {Divider: true}, toggle, {Divider: true}, refresh,
 		{Label: "Properties...", Action: show}}
 }
 

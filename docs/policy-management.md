@@ -44,6 +44,9 @@ only in Facet Properties.
 ## Dialogs
 
 - **Policy Management Properties**: Enabled, HistoryRetentionInDays, LogOnSuccess.
+  gossms makes Enabled read-only for a policy administrator (§ Permissions) and
+  on Express and Azure SQL Edge, where the server refuses to turn it on
+  (Msg 34054, from the procedure's source, not run there).
 - **Manage Policy Categories**: editable grid, Name and Mandate Database
   Subscriptions, with a blank row to add. `<Default>` is listed first and is not
   a row in `syspolicy_policy_categories`.
@@ -81,6 +84,12 @@ only in Facet Properties.
   facet selected; New Policy lists the facet's conditions first and chooses none.
 - **View History**: the Log File Viewer with Policy History ticked. Columns: Date,
   Policy Name, Target, Details, Message, and more to the right.
+  gossms departs from this: Policy History is its own panel, one per server, with
+  a policy selector, All or Failed results, a filter and Export. Details shows
+  the clauses that failed with their actual value, and the pane below every
+  clause, actual and compared value, where SSMS shows the stored XML. An evaluation
+  with no target result (stopped by an error, or never finished) has a row of its
+  own. A read takes the newest 1,000 evaluations and 1,000 target results.
 - **Import**: Files to import, Replace duplicates with items imported (off),
   Policy state: Preserve (default), Enable all, Disable all.
 - **Evaluate**: Policy Selection and Evaluation Results pages; per-target View
@@ -122,6 +131,18 @@ properties, types and targets. It departs from SSMS in two places:
   mode. gosmo: `AcceptsOnChange`.
 - A policy administrator with no Agent role cannot list the schedules. The page
   still works; a stored schedule shows by its id.
+
+## Recorded history
+
+- `result_detail` is the condition's XML with `ResultObjType` and `ResultValue`
+  added to each element that was evaluated. gosmo: `ParsePolicyResult`; samples
+  from the 17.0 library in its `testdata/policy/result_detail_*.xml`.
+- Only failures are recorded unless LogOnSuccess is on.
+- Retention deletes nothing itself: `sp_syspolicy_purge_history`, run by the Agent
+  job the configuration names, does, and skips system policies' history.
+- The history can be written without an evaluation, through the
+  `sp_syspolicy_log_policy_execution_*` procedures. The live test does, since the
+  test instances cannot evaluate (their Windows locale, Msg 3991).
 
 ## Permissions
 
