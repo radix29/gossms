@@ -187,6 +187,11 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 			// HAS_DBACCESS 0: not an answer to keep.
 			sc.ForgetDatabaseCapabilities(name)
 		}
+		if d.State == gosmo.DatabaseOnline && d.Collation == "" {
+			// AUTO_CLOSE had closed it, and sys.databases reports no collation
+			// for a closed database; a refused read leaves the cell empty.
+			_, _ = d.ReadCollation(ctx)
+		}
 		rows = append(rows, databaseIdentityRows(d)...)
 		sizeRows := func(size, data, log, availData, availLog string) [][]string {
 			return [][]string{

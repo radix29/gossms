@@ -361,6 +361,40 @@ func TestRecoveringDatabaseDetailsKeepsTreeState(t *testing.T) {
 	})
 }
 
+// An AUTO_CLOSE database the selection finds closed is ONLINE with a NULL
+// collation_name in sys.databases: Details asks the database for it instead
+// of showing an empty Collation.
+func TestDatabaseDetailsReadsTheCollationOfAClosedDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		row := databaseRow(7, "appdb", 0)
+		row[5], row[6] = nil, nil
+		sc, _ := newGConn(t, databasesListResp(row),
+			fakeResponse{match: "DATABASEPROPERTYEX(DB_NAME(), 'Collation')", cols: 1,
+				rows: [][]driver.Value{{"Latin1_General_CS_AS"}}},
+			fakeResponse{match: "f.data_files_mb", cols: 7,
+				rows: [][]driver.Value{{100.0, 50.0, 40.0, 30.0, 40.0, 10.0, 10.0}}})
+		a := newTestApp()
+		addTestConnOf(a, sc)
+		pane := NewDetailBrowser("Details")
+		a.detailBrowser = pane
+		root := a.explorer.Selected()
+		node := &explorerNode{label: "appdb", data: nodeData{Type: NodeDatabase, DBName: "appdb", Name: "appdb", conn: sc,
+			DBState: gosmo.DatabaseOnline}}
+		a.explorer.SetChildren(root, []*explorerNode{node})
+		pane.ShowNodeDetails(a, node)
+		drainUntil(t, a, func() bool { return pane.run.Idle() && len(pane.base.rows) > 0 }, "database Details")
+		for _, r := range pane.base.rows {
+			if r[0] == "Collation" {
+				if r[1] != "Latin1_General_CS_AS" {
+					t.Fatalf("Collation = %q, want the in-database read", r[1])
+				}
+				return
+			}
+		}
+		t.Fatalf("no Collation row: %v", pane.base.rows)
+	})
+}
+
 // Details reading OFFLINE for a node the tree still has ONLINE takes the tree
 // there too: its folders give way to "(Database is offline)". A Details load
 // no longer current (the selection moved) changes nothing.
