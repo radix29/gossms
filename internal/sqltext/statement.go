@@ -492,7 +492,8 @@ func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endC
 // ClickedStatementAt is StatementAt for a mouse pick of the statement on a
 // line (a triple-click or a line-number click), where the user points at a row
 // rather than at a caret position between statements:
-//   - ok is false on a row of only white space, so the click picks nothing;
+//   - ok is false on a row of only white space or a GO separator, so the click
+//     picks nothing;
 //   - a column in the row's indentation is the row's first non-blank, so the
 //     statement on that row is picked, not the one above whose trailing gap
 //     the indentation is;
@@ -515,8 +516,9 @@ func ClickedStatementAt(lines [][]rune, row, col int) (startRow, startCol, endRo
 	return statementAt(lines, row, max(col, lead), true)
 }
 
-// statementAt is StatementAt; blockEnd adds ClickedStatementAt's END boundary.
-func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCol, endRow, endCol int, ok bool) {
+// statementAt is StatementAt; clicked adds ClickedStatementAt's END boundary and
+// its GO row that picks nothing.
+func statementAt(lines [][]rune, row, col int, clicked bool) (startRow, startCol, endRow, endCol int, ok bool) {
 	type span struct{ sr, sc, er, ec int }
 	var segments []span
 	curRow, curCol := 0, 0
@@ -530,12 +532,15 @@ func statementAt(lines [][]rune, row, col int, blockEnd bool) (startRow, startCo
 			curRow, curCol = r, c
 		}
 	}
-	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: blockEnd} }
+	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: clicked} }
 	reset()
 
 	var st State
 	for r, line := range lines {
 		if st.Mode == ModeNormal && IsGoSeparatorLine(line) {
+			if clicked && r == row {
+				return 0, 0, 0, 0, false // its column 0 also ends the batch above
+			}
 			segments = append(segments, span{curRow, curCol, r, 0})
 			curRow, curCol = r+1, 0
 			reset()

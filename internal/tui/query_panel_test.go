@@ -1936,3 +1936,36 @@ func TestResultsGridHorizontalTrackIsShadedAboveTheFrame(t *testing.T) {
 		t.Errorf("results status row %q: want a ░ track, no ─", line)
 	}
 }
+
+// F5, Ctrl+Enter and Ctrl+R are the panel's even with suggestions showing: the
+// editor has no use for them, and Ctrl+Enter there would type a line break.
+func TestQueryPanelRunKeysPassTheCompletionPopup(t *testing.T) {
+	for name, ev := range map[string]*tcell.EventKey{
+		"F5":               tcell.NewEventKey(tcell.KeyF5, "", tcell.ModNone),
+		"Ctrl+R":           tcell.NewEventKey(tcell.KeyCtrlR, "", tcell.ModCtrl),
+		"Ctrl+Enter":       tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModCtrl),
+		"Ctrl+Enter (VTE)": tcell.NewEventKey(tcell.KeyCtrlJ, "", tcell.ModCtrl),
+	} {
+		qp := NewQueryPanel(newTestApp(), "Query 1")
+		qp.SetBounds(0, 0, 80, 24)
+		qp.editor.SetCompletionProvider(func(editor.CompletionRequest) ([]editor.CompletionItem, int) {
+			return []editor.CompletionItem{{Text: "select", Label: "select"}}, 0
+		})
+		qp.HandleKey(tcell.NewEventKey(tcell.KeyRune, "s", tcell.ModNone))
+		if !qp.editor.OverlayActive() {
+			t.Fatalf("%s: completion popup did not open", name)
+		}
+		if !qp.HandleKey(ev) {
+			t.Errorf("%s not handled with the popup open", name)
+		}
+		if qp.editor.OverlayActive() {
+			t.Errorf("%s left the popup open", name)
+		}
+		if got := qp.editor.Text(); got != "s" {
+			t.Errorf("%s changed the text to %q", name, got)
+		}
+		if core.IsCtrlEnter(ev) && qp.editor.SelectedText() != "s" {
+			t.Errorf("%s selected %q, want the statement", name, qp.editor.SelectedText())
+		}
+	}
+}

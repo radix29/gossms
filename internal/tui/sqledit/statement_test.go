@@ -535,6 +535,7 @@ func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
 		{"indentation col 0", 1, 0, "SELECT 2 AS b", "SELECT 1 AS a"},
 		{"blank row picks nothing", 2, 0, "", "SELECT 2 AS b"},
 		{"END alone", 6, 1, "END", views + "\nEND"},
+		{"GO picks nothing", 7, 0, "", views + "\nEND"},
 		{"text of a row", 0, 3, "SELECT 1 AS a", "SELECT 1 AS a"},
 	}
 	for _, c := range cases {
