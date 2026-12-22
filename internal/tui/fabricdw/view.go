@@ -7,7 +7,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
-	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/theme"
 )
@@ -33,18 +32,10 @@ func (f *State) PoolNames() []string {
 	return names
 }
 
-func (f *State) Header(header dashboard.Header, warehouse string) FabricView {
-	v := FabricView{
-		Header: header, Database: warehouse, Capacity: "N/A",
-	}
-	if warehouse == "" {
-		v.Database = "(not selected)"
-		v.Header.Status = "Select a warehouse in Object Explorer to load activity"
-	}
-	return v
-}
+// SelectWarehouseStatus is the Activity Monitor status while no warehouse is selected.
+const SelectWarehouseStatus = "Select a warehouse in Object Explorer to load activity"
 
-func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseActivity bool) FabricView {
+func (f *State) BuildView(warehouse string, warehouseActivity bool) FabricView {
 	p := theme.Active()
 	cyan, green, yellow, blue, red, purple, neutral := p.ChartCyan, p.ChartGreen, p.ChartYellow, p.ChartBlue, p.ChartRed, p.ChartPurple, p.ChartNeutral
 	palette := []tcell.Color{green, yellow, cyan, blue, red, purple, neutral}
@@ -55,7 +46,10 @@ func (f *State) BuildView(header dashboard.Header, warehouse string, warehouseAc
 			break
 		}
 	}
-	v := f.Header(header, warehouse)
+	v := FabricView{Database: warehouse, Capacity: "N/A"}
+	if warehouse == "" {
+		v.Database = "(not selected)"
+	}
 	v.WarehouseActivity = warehouseActivity
 	v.Interval, v.MinGutter = Interval, f.Gutter
 	v.Pools = []FabricPoolView{

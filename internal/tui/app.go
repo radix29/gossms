@@ -24,6 +24,7 @@ import (
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // App is the root application struct, owning the screen and every UI panel —
@@ -431,9 +432,15 @@ func (a *App) draw() {
 	// later frame. Whatever is active this frame shows it again below.
 	s.HideCursor()
 	if a.screenTooSmall() {
-		for y, line := range core.WrapTextLimit(a.undersizeHint(), w, h) {
-			core.DrawTextClipped(s, 0, y, w, theme.StyleStatusBar(), line)
+		hint := widgets.StateRegion{
+			Rect: core.Rect{W: w, H: h},
+			StateOptions: widgets.StateOptions{
+				State: widgets.StateFrame{Text: a.undersizeHint()},
+				Style: func(widgets.StateFrame) tcell.Style { return theme.StyleStatusBar() },
+				Wrap:  true,
+			},
 		}
+		hint.Draw(s)
 		s.Show()
 		return
 	}

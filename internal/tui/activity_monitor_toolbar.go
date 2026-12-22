@@ -207,7 +207,7 @@ func (am *ActivityMonitor) collectionStatus() string {
 		if am.fabric.Loading != nil {
 			status = "Loading" + widgets.SpinnerDots3.Frame(time.Since(am.fabric.LoadingAt))
 		} else if am.warehouse == "" && (status == "" || status == noSamplesStatus) {
-			status = am.fabricHeader().Header.Status
+			status = fabricui.SelectWarehouseStatus
 		}
 	}
 	return status

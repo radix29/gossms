@@ -809,6 +809,49 @@ func TestLiveTreeCollapseEndsAutomaticPan(t *testing.T) {
 	}
 }
 
+func TestTreeZeroHeightCollapseKeepsScrollWhenReopened(t *testing.T) {
+	v := newTreeTabView(t)
+	v.setActiveTab(TabTree)
+	v.SetBounds(0, 0, 100, 12)
+	v.selectNode(v.treeSt.rows[6].node.ID)
+	v.treeView().ScrollTo(0, 0)
+	_, h := v.treeView().Visible()
+	if idx := v.selectedRowIndex(); h == 0 || idx >= h || len(v.treeSt.rows) <= h {
+		t.Fatal("fixture needs a visible selection in a scrollable tree")
+	}
+	v.SetBounds(0, 0, 100, 2)
+	if _, h := v.treeView().Visible(); h != 0 {
+		t.Fatal("fixture did not collapse the Tree pane")
+	}
+	v.SetBounds(0, 0, 100, 12)
+	if vp := v.treeView(); vp.Y != 0 {
+		t.Fatalf("collapsing and reopening moved the Tree from row 0 to %d", vp.Y)
+	}
+}
+
+func TestTreeZeroWidthShrinkKeepsSelectedRowVisible(t *testing.T) {
+	v := newTreeTabView(t)
+	v.setActiveTab(TabTree)
+	v.SetBounds(0, 0, 100, 12)
+	v.selectNode(v.treeSt.rows[6].node.ID)
+	v.treeView().ScrollTo(0, 0)
+	focusSide(v, sideDetails)
+	_, oldH := v.treeView().Visible()
+	if idx := v.selectedRowIndex(); idx >= oldH || len(v.treeSt.rows) <= oldH {
+		t.Fatal("fixture needs a visible selection in a scrollable tree")
+	}
+	v.SetBounds(0, 0, 40, 9)
+	if w, h := v.treeView().Visible(); w != 0 || h <= 0 || h >= oldH {
+		t.Fatalf("fixture did not close the Tree pane while shrinking it: %dx%d", w, h)
+	}
+	v.SetBounds(0, 0, 100, 9)
+	vp := v.treeView()
+	w, h := vp.Visible()
+	if idx := v.selectedRowIndex(); w <= 0 || idx < vp.Y || idx >= vp.Y+h {
+		t.Fatalf("selected row %d left the reopened Tree window %d..%d", idx, vp.Y, vp.Y+h)
+	}
+}
+
 func TestTreeZeroWidthSelectionRemainsVisibleWhenReopened(t *testing.T) {
 	v := newTreeTabView(t)
 	st := v.currentStatement()

@@ -9,7 +9,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
-	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -39,7 +38,6 @@ func testFabricView(n int) FabricView {
 		io[i] = float64(i+1) * 0.00001
 	}
 	return FabricView{
-		Header:   dashboard.Header{Instance: "Fabric test", Version: "Fabric DW"},
 		Database: "Warehouse A", Capacity: "F64", Interval: time.Minute, Times: times,
 		Pools: []FabricPoolView{
 			{Name: "SELECT", Times: times, Series: testSeries("Usage %", values...), Used: testSeries("Used", values...)},
@@ -53,7 +51,7 @@ func testFabricView(n int) FabricView {
 
 func TestFabricPoolShowsUsedHistoryAndLatestLabels(t *testing.T) {
 	state := NewState(Host{})
-	view := state.BuildView(dashboard.Header{}, "dw", false)
+	view := state.BuildView("dw", false)
 	if len(view.PoolKPIs) != 2 {
 		t.Fatal("only maximum usage and read optimization should be shown")
 	}
@@ -202,7 +200,7 @@ func TestFabricPoolMetadataAndVnodesFollowSelection(t *testing.T) {
 		{"missing", math.NaN(), []string{"N/A", "N/A"}},
 	} {
 		state.Pool = tc.pool
-		view := state.BuildView(dashboard.Header{}, "dw", false)
+		view := state.BuildView("dw", false)
 		values := view.Pools[0].Used[0].Values
 		if view.Pools[0].Name != tc.pool ||
 			(math.IsNaN(tc.used) && len(values) != 0) || (!math.IsNaN(tc.used) && (len(values) != 3 || values[0] != tc.used)) {
@@ -265,7 +263,7 @@ func TestFabricVnodesPinUsesItsOwnSourceBucketAndPoolDetails(t *testing.T) {
 		{Group: "pool:SELECT", Label: "Selected pool detail", Value: "kept"},
 		{Group: "pool:NONSELECT", Label: "Other pool detail", Value: "excluded"},
 	}
-	view := state.BuildView(dashboard.Header{}, "dw", false)
+	view := state.BuildView("dw", false)
 	canvas := core.NewBuffer(32, FabricCanvasHeight(1, false))
 	hits, buckets := DrawFabric(canvas, canvas.Rect(), view)
 	state.Buckets = buckets
@@ -286,131 +284,6 @@ func TestFabricVnodesPinUsesItsOwnSourceBucketAndPoolDetails(t *testing.T) {
 	}
 	if !selected {
 		t.Fatal("vnode pin lost the exact source event value")
-	}
-}
-
-func TestFabricHeaderLabelsAndValuesUseSharedChromeStyles(t *testing.T) {
-	v := testFabricView(3)
-	v.Header.SampleTime, v.Header.Resolution = "12:34:56", "15 min"
-	v.Header.Paused = true
-	c := core.NewBuffer(160, FabricHeaderHeight)
-	c.Fill(' ', theme.StylePanel())
-	DrawFabricHeader(c, c.Rect(), v)
-	for _, field := range []struct {
-		y            int
-		label, value string
-	}{
-		{0, "", v.Header.Instance + " (" + v.Header.Version + ")"},
-		{0, "Refresh time: ", "PAUSED  12:34:56"},
-		{1, "Period: ", "01 Dec 00:00 +00:00 - 01 Dec 00:03 +00:00"},
-	} {
-		row := c.Rows()[field.y]
-		index := strings.Index(row, field.label+field.value)
-		if index < 0 {
-			t.Fatalf("missing header field %q", field.label+field.value)
-		}
-		x := core.DisplayWidth(row[:index])
-		for offset := range core.DisplayWidth(field.label + field.value) {
-			want := theme.StyleChartSectionText()
-			if offset >= core.DisplayWidth(field.label) {
-				want = theme.StyleChartSection().Bold(true)
-			}
-			_, style, _ := c.Get(x+offset, field.y)
-			if style != want {
-				t.Fatalf("%s column %d: want the shared chrome's label/value style", field.label, offset)
-			}
-		}
-	}
-	for _, duplicate := range []string{"Server:", "Warehouse:", "History:", "Bucket:", "Refresh:", "15 min/bucket"} {
-		if strings.Contains(strings.Join(c.Rows(), "\n"), duplicate) {
-			t.Fatalf("shared header contains an unwanted label or repeated control: %s", duplicate)
-		}
-	}
-}
-
-func TestFabricHeaderTitleStyleChangesOnlyFirstRow(t *testing.T) {
-	v := testFabricView(3)
-	v.Header.SampleTime, v.Header.Paused = "12:34:56", true
-	for _, status := range []string{"", "Pool: permission denied"} {
-		v.Header.Status = status
-		for _, height := range []int{0, 1, FabricHeaderHeight} {
-			for _, titleStyle := range []tcell.Style{theme.StyleTitleInactive(), theme.StyleTitleActive()} {
-				before, after := core.NewBuffer(160, height), core.NewBuffer(160, height)
-				DrawFabricHeader(before, before.Rect(), v)
-				DrawFabricHeader(after, after.Rect(), v, titleStyle)
-				if !slices.Equal(before.Rows(), after.Rows()) {
-					t.Fatal("the title style changed the header text")
-				}
-				for y := range height {
-					for x := range 160 {
-						_, got, _ := after.Get(x, y)
-						_, want, _ := before.Get(x, y)
-						if y == 0 {
-							want = titleStyle
-						}
-						if got != want {
-							t.Fatalf("status %q height %d: style at %d,%d = %v, want %v",
-								status, height, x, y, got, want)
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-func TestFabricHeaderRefreshTimeLabelRequiresSampleTime(t *testing.T) {
-	for _, paused := range []bool{false, true} {
-		for _, sample := range []string{"", "12:34:56"} {
-			v := testFabricView(3)
-			v.Header.SampleTime, v.Header.Paused = sample, paused
-			c := core.NewBuffer(160, FabricHeaderHeight)
-			c.Fill(' ', theme.StylePanel())
-			DrawFabricHeader(c, c.Rect(), v)
-			row := c.Rows()[0]
-			if strings.Contains(row, "Refresh time: ") != (sample != "") {
-				t.Fatalf("sample %q, paused %v: unexpected refresh-time label: %q", sample, paused, row)
-			}
-			if sample != "" && !strings.HasSuffix(row, sample+" ") {
-				t.Fatal("refresh time is no longer right-aligned")
-			}
-			if strings.Contains(row, "PAUSED") != paused {
-				t.Fatal("refresh-time label changed the paused marker")
-			}
-		}
-	}
-}
-
-func TestFabricHeaderPeriodOmitsYearAndKeepsOffsets(t *testing.T) {
-	v := testFabricView(3)
-	zone := time.FixedZone("local", 60*60)
-	v.Times = []time.Time{
-		time.Date(2026, 12, 2, 10, 0, 0, 0, zone),
-		time.Date(2026, 12, 3, 9, 45, 0, 0, zone),
-	}
-	v.Interval = 15 * time.Minute
-	c := core.NewBuffer(160, FabricHeaderHeight)
-	c.Fill(' ', theme.StylePanel())
-	DrawFabricHeader(c, c.Rect(), v)
-	want := "Period: 02 Dec 10:00 +01:00 - 03 Dec 10:00 +01:00"
-	if got := strings.TrimSpace(c.Rows()[1]); got != want {
-		t.Fatalf("period = %q, want %q", got, want)
-	}
-	if strings.Contains(c.Rows()[1], "latest 15 min excluded") {
-		t.Fatal("period metadata still contains the relocated ingestion note")
-	}
-}
-
-func TestFabricHeaderKeepsPausedTimestampClearOfStatus(t *testing.T) {
-	v := testFabricView(3)
-	v.Header.SampleTime, v.Header.Paused = "12:34:56", true
-	v.Header.Status = "Pool: permission denied"
-	c := core.NewBuffer(160, FabricHeaderHeight)
-	c.Fill(' ', theme.StylePanel())
-	DrawFabricHeader(c, c.Rect(), v)
-	if !strings.Contains(c.Rows()[0], "PAUSED  12:34:56") ||
-		strings.Contains(c.Rows()[0], v.Header.Status) || !strings.Contains(c.Rows()[1], v.Header.Status) {
-		t.Fatal("collector status overwrote the paused timestamp instead of using the range/status row")
 	}
 }
 
@@ -450,90 +323,15 @@ func TestFabricLabelsRemainReadableInAllPalettes(t *testing.T) {
 				floor = 3.58
 			}
 			v := testFabricView(3)
-			v.Header.SampleTime, v.Header.Paused = "12:34:56", true
-			var c *core.Buffer
-			for _, status := range []string{"", "Pool: permission denied"} {
-				v.Header.Status = status
-				for _, height := range []int{1, FabricHeaderHeight} {
-					c = core.NewBuffer(160, height)
-					c.Fill(' ', theme.StylePanel())
-					DrawFabricHeader(c, c.Rect(), v)
-					for y, row := range c.Rows() {
-						for x, char := range row {
-							if char != ' ' {
-								readable(t, c, x, y, floor)
-							}
-						}
-					}
-				}
-			}
 			v.PoolStatus, v.RequestStatus = "No pool rows in window", "Unavailable: request access denied"
 			for _, warehouse := range []bool{false, true} {
 				v.WarehouseActivity = warehouse
-				c = core.NewBuffer(160, FabricCanvasHeight(len(v.Pools), warehouse))
+				c := core.NewBuffer(160, FabricCanvasHeight(len(v.Pools), warehouse))
 				c.Fill(' ', theme.StylePanel())
 				DrawFabric(c, c.Rect(), v)
 				readable(t, c, 1, 0, floor)
 			}
 		})
-	}
-}
-
-func TestFabricHeaderReservesSpaceForHostControls(t *testing.T) {
-	for _, status := range []string{"", strings.Repeat("read failed ", 12)} {
-		v := testFabricView(3)
-		v.Header.Status, v.HeaderRight = status, 10
-		c := core.NewBuffer(40, 2)
-		DrawFabricHeader(c, c.Rect(), v)
-		for x := 30; x < 40; x++ {
-			if text, _, _ := c.Get(x, 1); text != " " {
-				t.Fatal("Period or status text overlaps the reserved Refresh area")
-			}
-		}
-	}
-}
-
-func TestFabricHeaderValuesFollowPaletteAndStayClipped(t *testing.T) {
-	saved := *theme.Active()
-	defer theme.SetPalette(saved)
-	for _, width := range []int{32, 90, 160} {
-		v := testFabricView(3)
-		v.Header.Instance = "finance-prod"
-		v.Header.Status = ""
-		for _, green := range []bool{false, true} {
-			p := saved
-			if green {
-				p.ChartHeading = p.ChartYellow
-			}
-			theme.SetPalette(p)
-			c := core.NewBuffer(width+6, 18)
-			c.Fill('!', theme.StylePanel())
-			r := core.Rect{X: 3, Y: 2, W: width, H: 14}
-			DrawFabricHeader(c, r, v)
-			if !strings.HasPrefix(c.Rows()[r.Y][r.X+1:], "finance-prod (Fabric DW)") {
-				t.Fatalf("missing readable server header at width %d: %v", width, c.Rows()[r.Y:r.Y+2])
-			}
-			for _, pos := range []struct{ x, y int }{
-				{r.X + 1, r.Y},
-			} {
-				_, style, _ := c.Get(pos.x, pos.y)
-				if style != theme.StyleChartSection().Bold(true) {
-					t.Fatal("name is not using emphasis paired with the current header background")
-				}
-			}
-			v.Header.Instance = strings.Repeat("LongName", 30)
-			v.Database = strings.Repeat("LongDatabase", 30)
-			DrawFabricHeader(c, r, v)
-			for _, y := range []int{r.Y, r.Y + 1} {
-				for _, x := range []int{r.X - 1, r.Right()} {
-					if value, _, _ := c.Get(x, y); value != "!" {
-						t.Fatal("long header name escaped the dashboard bounds")
-					}
-				}
-			}
-			v = testFabricView(3)
-			v.Header.Instance = "finance-prod"
-		}
 	}
 }
 
@@ -577,26 +375,6 @@ func TestFabricSectionHeadingsAreLocalAndUseNativeSectionStyle(t *testing.T) {
 			}
 			if last := hits[len(hits)-1]; last.TimeRow.Y >= c.Rect().Bottom() {
 				t.Fatal("source warning clipped the last chart's time axis")
-			}
-		}
-	}
-}
-
-func TestFabricLoadedHeaderKeepsIdentificationSeparateFromRefresh(t *testing.T) {
-	for _, width := range []int{55, 110} {
-		for _, paused := range []bool{false, true} {
-			v := testFabricView(3)
-			v.Header.Instance, v.Header.Status = "finance-prod", ""
-			v.Header.SampleTime, v.Header.Resolution, v.Header.Paused = "12:34:56 +01:00", "15 min", paused
-			c := core.NewBuffer(width+6, 8)
-			r := core.Rect{X: 3, Y: 2, W: width, H: FabricHeaderHeight}
-			DrawFabricHeader(c, r, v)
-			row := c.Row(r.Y)
-			if !strings.HasPrefix(row[r.X+1:], "finance-prod") ||
-				!strings.Contains(row, v.Header.SampleTime) ||
-				strings.Contains(row, "PAUSED") != paused ||
-				strings.Contains(row, "Refresh time:") != (width == 110) {
-				t.Fatalf("width=%d paused=%v: header fields overlap or disappear: %q", width, paused, row)
 			}
 		}
 	}
@@ -788,7 +566,7 @@ func TestFabricShortPoolPeaksPinTheirOwnOriginalEvents(t *testing.T) {
 		}},
 	}
 	canvas := core.NewBuffer(40, FabricCanvasHeight(1, false))
-	hits, buckets := DrawFabric(canvas, canvas.Rect(), state.BuildView(dashboard.Header{}, "dw", false))
+	hits, buckets := DrawFabric(canvas, canvas.Rect(), state.BuildView("dw", false))
 	state.Buckets = buckets
 	for chart, source := range []int{1, 2} {
 		hit := hits[chart]
@@ -896,12 +674,6 @@ func TestFabricDailyPlotFillsWidthWithoutAddingHistory(t *testing.T) {
 		if h.Plot.W != FabricColumns(160, v) || h.Column(0) != h.Plot.X {
 			t.Errorf("daily plot does not fill the available width: %+v", h)
 		}
-	}
-	header := core.NewBuffer(160, FabricHeaderHeight)
-	DrawFabricHeader(header, header.Rect(), v)
-	if !rowsContain(header.Rows(), "Period: 02 Nov 00:00 +00:00") ||
-		!rowsContain(header.Rows(), "01 Dec 00:00 +00:00") {
-		t.Fatal("header does not identify the exact range and time-zone offsets")
 	}
 }
 
