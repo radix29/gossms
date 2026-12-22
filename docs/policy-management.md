@@ -174,7 +174,9 @@ evaluates in .NET, and the server has no statement for it.
 - It departs from the library where that is wrong or stops early: a target that
   fails does not stop the others, `GetDate()` is the server's clock, a property
   the login may not read is an error where SMO takes some as false,
-  `DefaultFullTextCatalog` is the database's own (the library reads master's).
+  `DefaultFullTextCatalog` is the database's own (the library reads master's),
+  and a target condition with a bare `True()` or `False()` works (the library's
+  query fails, unreported, and it evaluates no target).
 - Comparing text without regard to accents is refused when it holds letters
   outside ASCII: the server's collation rules are not in Go.
 - Checked against the 17.0 library on 13, 14 and 17: 201 expressions, every
