@@ -7,7 +7,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 const HistoryNote = "(latest 15 min excluded)"
@@ -76,10 +76,12 @@ func (f *State) BuildControls(view ToolbarLayout) {
 }
 
 func (f *State) DrawControls(s tcell.Screen) {
-	p := theme.Active()
-	style := theme.On(p.PanelBg, p.TextDim)
 	f.PoolPicker.Draw(s)
 	if f.NoteRect.H == 1 {
-		core.DrawTextClipped(s, f.NoteRect.X, f.NoteRect.Y, f.NoteRect.W, style, HistoryNote)
+		note := widgets.StateRegion{Rect: f.NoteRect, StateOptions: widgets.StateOptions{
+			State: widgets.StateFrame{Text: HistoryNote, Severity: widgets.StateDim},
+			Style: widgets.PanelStateStyle,
+		}}
+		note.Draw(s)
 	}
 }

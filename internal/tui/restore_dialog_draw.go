@@ -8,7 +8,6 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
-	"github.com/radix29/tuikit/widgets"
 )
 
 // Draw renders whichever mode the dialog is in.
@@ -25,32 +24,8 @@ func (d *RestoreDialog) Draw(s tcell.Screen) {
 		d.DrawBase(s)
 		d.drawFiles(s)
 		return
-	case restoreModeProgress:
-		d.DrawBase(s)
-		d.drawProgress(s)
-		return
 	}
-	d.FormDialog.DrawContent(s)
-	d.drawStatus(s, 2)
-	d.FormDialog.DrawOverlay(s)
-}
-
-// drawStatus reserves the mode's available rows above the separator.
-func (d *RestoreDialog) drawStatus(s tcell.Screen, maxLines int) {
-	frame := widgets.StateFrame{Text: "Status: " + d.status}
-	if d.statusErr {
-		frame.Severity = widgets.StateError
-	}
-	inner := d.InnerRect()
-	height := min(max(0, maxLines), max(0, d.ButtonRowY()-1-inner.Y))
-	region := widgets.StateRegion{
-		Rect: core.Rect{X: inner.X + 1, Y: d.ButtonRowY() - 1 - height, W: inner.W - 2, H: height},
-		StateOptions: widgets.StateOptions{
-			Frame: func() widgets.StateFrame { return frame },
-			Wrap:  true, Bottom: true,
-		},
-	}
-	region.Draw(s)
+	d.FormDialog.Draw(s)
 }
 
 // drawInspect renders the Backup Information view: the selected backup set's
@@ -116,21 +91,4 @@ func (d *RestoreDialog) drawInspect(s tcell.Screen) {
 		return fmt.Sprintf("... and %d more", count), theme.StyleDialogDim()
 	}}
 	pane.Draw(s, core.Rect{X: inner.X, Y: row, W: inner.W, H: d.ButtonRowY() - 2 - row}, labelStyle, files, nil)
-}
-
-// drawProgress renders the progress view from the running/finished task.
-func (d *RestoreDialog) drawProgress(s tcell.Screen) {
-	dialogs.DrawTaskProgress(s, d.InnerRect(), d.ButtonRowY()-1, d.task, dialogs.TaskProgressView{
-		Header: []string{
-			"Database : " + d.taskTarget,
-			"Source   : " + d.taskSource,
-		},
-		Message: taskProgressMessage("Restore"),
-	})
-	if d.task == nil {
-		return
-	}
-	d.DrawSeparator(s)
-	syncProgressButtons(&d.ModalDialog, d.task, "Cancel", d.Hide)
-	d.DrawButtonGroup(s)
 }

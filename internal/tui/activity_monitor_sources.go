@@ -310,11 +310,7 @@ func (am *ActivityMonitor) showFabricPinDetails() bool {
 }
 
 func (am *ActivityMonitor) buildFabricView() fabricui.FabricView {
-	return am.fabric.BuildView(am.header(), am.warehouse, am.tab == amTabFabricWarehouse)
-}
-
-func (am *ActivityMonitor) fabricHeader() fabricui.FabricView {
-	return am.fabric.Header(am.header(), am.warehouse)
+	return am.fabric.BuildView(am.warehouse, am.tab == amTabFabricWarehouse)
 }
 
 func (am *ActivityMonitor) buildFabricControls(history int) {

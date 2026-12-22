@@ -200,6 +200,39 @@ func TestConnectDialogNarrowTerminalDropsTheHistoryPane(t *testing.T) {
 	}
 }
 
+// A terminal wide enough for two panes but too short for a History row must
+// not leave the empty list as the first stop: Down and Enter there would pick
+// and connect to a saved entry nobody can see.
+func TestConnectDialogShortTerminalKeepsAnEmptyHistoryOutOfTheRing(t *testing.T) {
+	a := newTestApp()
+	a.setScreen(tuikittest.NewScreen(120, 7))
+	a.cfg.Connections = []config.Connection{{Server: "unseen", User: "sa"}, {Server: "other", User: "sa"}}
+	d := withScreen(NewConnectDialog(a), a.screen)
+	d.Show()
+	d.layoutFields()
+
+	if !d.twoPane || d.history.Bounds().H != 0 {
+		t.Fatalf("setup: twoPane=%v History rows=%d, want two panes with no History row",
+			d.twoPane, d.history.Bounds().H)
+	}
+	if i := dialogs.IndexOfFocusable(d.focusable, d.history); i >= 0 {
+		t.Errorf("an empty History pane is in the focus ring at %d", i)
+	}
+	before := d.history.Selected()
+	d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	if got := d.history.Selected(); got != before {
+		t.Errorf("Down moved the unseen History selection %d -> %d", before, got)
+	}
+
+	// Growing the terminal gives History rows, and the ring takes it back.
+	a.screen.(*tuikittest.Screen).SetSize(120, 30)
+	d.Relayout()
+	d.layoutFields()
+	if d.history.Bounds().H == 0 || dialogs.IndexOfFocusable(d.focusable, d.history) < 0 {
+		t.Errorf("History has %d rows but is not in the focus ring", d.history.Bounds().H)
+	}
+}
+
 // Tab must never land on a control the hidden tab owns. The Custom Properties
 // editor is on both tabs and stays reachable from either.
 func TestConnectDialogTabRingHoldsOnlyTheVisibleTab(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -67,6 +68,12 @@ func (v *PlanView) treeView() *core.Viewport {
 	}
 	vp.Clamp()
 	w, h := vp.Visible()
+	if h <= 0 {
+		// A collapsed pane shows nothing to keep; scrolling here would move
+		// the offset the pane reopens at. A zero-width pane still keeps the
+		// row: that reveal is vertical and leaves X alone.
+		return vp
+	}
 	if wasVisible && h < oldH {
 		vp.EnsureVisible(core.Rect{X: vp.X, Y: idx, W: 1, H: 1})
 	}
@@ -158,7 +165,6 @@ func (v *PlanView) drawTreeTab(s tcell.Screen) {
 func (v *PlanView) drawStatementMetrics(s tcell.Screen, st *showplan.Statement) {
 	r := v.metricsRect
 	hs := tcell.StyleDefault.Background(theme.Active().PanelBg).Foreground(theme.Active().TextHighlight)
-	core.FillRect(s, r, ' ', hs)
 	cpu, elapsed := "—", "—"
 	if st.TimeStats != nil && !v.liveOn {
 		cpu = metricText(st.TimeStats.CPUMS, st.TimeStats.CPUPresence, " ms")
@@ -170,7 +176,9 @@ func (v *PlanView) drawStatementMetrics(s tcell.Screen, st *showplan.Statement) 
 	}
 	text := fmt.Sprintf("Est Cost: %.4f  DOP: %d  CPU: %s  Elapsed: %s  Mem: %s  Hash: %s",
 		st.SubTreeCost, st.DOP, cpu, elapsed, mem, orDash(st.QueryHash))
-	core.DrawTextClipped(s, r.X+1, r.Y, max(0, r.W-2), hs, text)
+	bar := controls.HeaderBar{Left: text, Style: hs, LeftStyle: hs}
+	bar.SetBounds(r.X, r.Y, r.W, r.H)
+	bar.Draw(s)
 }
 
 func (v *PlanView) drawTreePane(s tcell.Screen) {

@@ -177,11 +177,6 @@ type RestoreDialog struct {
 	// RESTORE without WITH FILE = n always takes the first, so leaving this at 0 would
 	// restore the full backup whichever set the user was looking at.
 	headerIdx int
-
-	// task is the running (or finished) restore the progress view renders.
-	task       *Task
-	taskTarget string
-	taskSource string
 }
 
 // NewRestoreDialog creates the dialog. Widgets are built per show().
@@ -191,7 +186,8 @@ func NewRestoreDialog(app *App) *RestoreDialog {
 		FormDialog: propsheet.NewFormDialog("Restore Database", restoreDialogW, restoreDialogH,
 			propsheet.NewForm(), nil),
 	}
-	d.FooterRows = 2
+	d.StatusRows = 2
+	d.StatusFrame = func() widgets.StateFrame { return backupRestoreStatus(d.status, d.statusErr) }
 	d.OnCancel = d.Hide
 	d.FieldGesture = &d.drag
 	d.setModeButtons()
@@ -203,7 +199,6 @@ func (d *RestoreDialog) show(sc *db.ServerConn, dbName string) {
 	d.sc = sc
 	d.mode = restoreModeForm
 	d.setModeButtons()
-	d.task = nil
 	d.headers, d.files, d.inspectDevs = nil, nil, nil
 	d.headerIdx = 0
 	d.allHistory = nil

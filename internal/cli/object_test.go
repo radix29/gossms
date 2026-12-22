@@ -78,14 +78,18 @@ func TestObjectListFilters(t *testing.T) {
 	}
 	// The listings that take a filter were narrowed at the server, trimmed:
 	// the name contained, the schema equal.
-	var filtered []string
+	var filtered int
 	for _, q := range cat.Queries() {
-		if strings.Contains(q.Text, "LOWER(o.name) LIKE LOWER(@p1)") {
-			filtered = append(filtered, fmt.Sprint(q.Args))
+		if !strings.Contains(q.Text, "(o.name) COLLATE Latin1_General_100_BIN2 LIKE @p1") {
+			continue
+		}
+		filtered++
+		if !keeps(q, "Sales", "p_secret") || !keeps(q, "SALES", "xs") || keeps(q, "Sales", "p_clr") || keeps(q, "dbo", "fScalar") {
+			t.Errorf("listing not narrowed to names containing S in schema sales: %s %v", q.Text, q.Args)
 		}
 	}
-	if !slices.Equal(filtered, []string{"[%S% sales]", "[%S% sales]"}) {
-		t.Errorf("filtered listings %q, want procedures and functions narrowed by %%S%% and sales", filtered)
+	if filtered != 2 {
+		t.Errorf("%d filtered listings, want procedures and functions narrowed at the server", filtered)
 	}
 
 	// The families without a server filter apply the same rule in Go.

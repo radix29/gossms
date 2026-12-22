@@ -9,63 +9,7 @@ import (
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/tuikittest"
-	"github.com/radix29/tuikit/widgets"
 )
-
-// A finished task leaves Close as the only outcome whichever button has focus.
-// Cancel on a task that completed between the draw and the keypress would
-// otherwise cancel nothing while looking like it did something.
-func TestRunProgressButtonHidesOnAFinishedOrAbsentTask(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		task *Task
-	}{
-		{"no task", nil},
-		{"finished task", &Task{Done: true}},
-	} {
-		for _, btn := range []string{"progress-dismiss", "progress-cancel"} {
-			hidden := false
-			task := tt.task
-			if task != nil {
-				task.Done = false
-			}
-			group := progressButtonGroup(task, "Cancel", func() { hidden = true })
-			if task != nil {
-				task.Done = true
-			}
-			group.Run(widgets.ButtonID(btn))
-			if !hidden {
-				t.Errorf("%s, button %s: did not hide", tt.name, btn)
-			}
-		}
-	}
-}
-
-func TestRunProgressButtonCancelsARunningTask(t *testing.T) {
-	var reg loop.Tasks
-	task, ctx := reg.Start(context.Background(), "Backup")
-
-	hidden := false
-	progressButtonGroup(task, "Cancel", func() { hidden = true }).Run("progress-cancel")
-	if ctx.Err() == nil {
-		t.Error("button 1 on a running task did not cancel it")
-	}
-	if hidden {
-		t.Error("button 1 hid the dialog; Cancel must leave the progress view up")
-	}
-
-	// Button 0 is Close, and closing a running task leaves it running — the
-	// status bar and Tasks dialog keep tracking it.
-	task, ctx = reg.Start(context.Background(), "Backup")
-	hidden = false
-	progressButtonGroup(task, "Cancel", func() { hidden = true }).Run("progress-dismiss")
-	if ctx.Err() != nil {
-		t.Error("button 0 cancelled the task; Close must leave it running")
-	}
-	if !hidden {
-		t.Error("button 0 did not hide the dialog")
-	}
-}
 
 func key(k tcell.Key) *tcell.EventKey { return tcell.NewEventKey(k, "", tcell.ModNone) }
 
@@ -141,20 +85,20 @@ func TestProgressCompletionRetiresTheSelectedCancelBeforeEnter(t *testing.T) {
 		t.Run(map[bool]string{false: "backup", true: "restore"}[restore], func(t *testing.T) {
 			var tasks loop.Tasks
 			task, ctx := tasks.Start(context.Background(), "owned fixture")
+			t.Cleanup(task.Cancel)
 			var modal *dialogs.ModalDialog
 			var input interface{ HandleKey(*tcell.EventKey) bool }
 			if restore {
 				d := NewRestoreDialog(nil)
-				d.mode, d.task = restoreModeProgress, task
-				d.setModeButtons()
+				d.FormDialog.Show()
+				d.showProgress(task, "DB", "backup.bak")
 				modal, input = &d.ModalDialog, d
 			} else {
 				d := NewBackupDialog(nil)
-				d.mode, d.task = backupModeProgress, task
-				d.SetButtonGroup(progressButtonGroup(task, "Cancel Backup", d.Hide))
+				d.FormDialog.Show()
+				d.showProgress(task, "DB", "Full", "backup.bak")
 				modal, input = &d.ModalDialog, d
 			}
-			modal.Show()
 			input.HandleKey(key(tcell.KeyRight))
 			if modal.ButtonGroup().FocusedID() != "progress-cancel" {
 				t.Fatal("fixture did not select the running task's actual Cancel")

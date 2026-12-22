@@ -28,9 +28,6 @@ func (d *RestoreDialog) setModeButtons() {
 			{ID: "back", Label: "Back", Run: d.backToForm},
 		}
 		defaultID, cancel, leave = "restore", d.backToForm, d.moveFilesFocus
-	case restoreModeProgress:
-		d.SetButtonGroup(progressButtonGroup(d.task, "Cancel", d.Hide))
-		return
 	default:
 		actions = []widgets.ButtonAction{
 			{ID: "analyze", Label: "Analyze", Run: d.analyze},

@@ -797,8 +797,10 @@ which owns them; the entries here say how goSSMS applies them.
   Refresh dropdown items on their actual widgets, without replacing focus owners.
   Passive labels use native dimmed Note styling. Native Forms own scrolling.
   SQL, validation, auto-fill, accepted loads, modes and tasks remain application policy.
-  Inspect, Files and Progress remain separate views. FooterRows reserves their
-  existing form status space; this does not migrate status policy.
+  FormDialog also owns wrapped status placement (two rows in the forms, one
+  in Restore Files) and the percentage progress view's Hide/Cancel/Close
+  buttons and input. The application supplies status, task and progress text;
+  Inspect and Files retain their own bodies.
 - **Filter Settings and Connection Profile are FormDialogs too.** Profile is
   two FieldRows; Filter is one `propsheet.FieldsRow` per property (label, then
   operator DropDown and value InputField, one Form stop whose fields Tab walks

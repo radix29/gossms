@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 )
 
@@ -143,15 +144,7 @@ func (d *BackupDialog) runBackup(opts gosmo.BackupOptions, verify bool) {
 	dest := opts.Devices[0]
 
 	task, ctx := d.app.tasks.Start(d.sc.Server.Context(), "Backup "+opts.Database)
-	d.task = task
-	d.taskDB = opts.Database
-	d.taskType = backupTypeLabel(opts.Action)
-	d.taskDest = dest.String()
-	d.mode = backupModeProgress
-	d.CancelMouseDrag()
-	d.Form.Focus(false)
-	d.SetButtonGroup(progressButtonGroup(d.task, "Cancel Backup", d.Hide))
-	d.SetTitle("Backup Database - Progress")
+	d.showProgress(task, opts.Database, backupTypeLabel(opts.Action), dest.String())
 
 	app, srv := d.app, d.sc.Server
 	// safegoRepair: the Task is latched running above, and only tasks.Done
@@ -168,4 +161,14 @@ func (d *BackupDialog) runBackup(opts gosmo.BackupOptions, verify bool) {
 		}
 		app.tasks.Done(task, err)
 	})
+}
+
+func (d *BackupDialog) showProgress(task *Task, database, kind, dest string) {
+	d.mode = backupModeProgress
+	d.SetTitle("Backup Database - Progress")
+	d.ShowTaskProgress(dialogs.NewTaskProgress(task, dialogs.TaskProgressView{
+		Header:        []string{"Database : " + database, "Type     : " + kind, "Target   : " + dest},
+		ProgressLabel: true,
+		Message:       taskProgressMessage("Backup"),
+	}, "Cancel Backup"))
 }

@@ -7,8 +7,7 @@ func (d *BackupDialog) HandleKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	if d.mode == backupModeProgress {
-		syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
-		return d.ButtonGroup().HandleKey(ev)
+		return d.FormDialog.HandleKey(ev)
 	}
 	handled := d.FormDialog.HandleKey(ev)
 	d.syncAutoDest()
@@ -19,17 +18,10 @@ func (d *BackupDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	if !d.Visible() {
 		return false
 	}
-	if d.mode == backupModeForm {
-		handled := d.FormDialog.HandleMouse(ev)
-		d.syncAutoDest()
-		return handled
+	if d.mode == backupModeProgress {
+		return d.FormDialog.HandleMouse(ev)
 	}
-	if ev.Buttons() == tcell.ButtonNone {
-		d.FormDialog.HandleMouse(ev)
-	}
-	if !d.ConsumeOutsideClick(ev) {
-		syncProgressButtons(&d.ModalDialog, d.task, "Cancel Backup", d.Hide)
-		d.HandleButtonGroupMouse(ev)
-	}
-	return true
+	handled := d.FormDialog.HandleMouse(ev)
+	d.syncAutoDest()
+	return handled
 }

@@ -30,12 +30,12 @@ var tabLabels = [...]string{"Plan", "Tree", "XML", "Summary"}
 type PlanView struct {
 	rect              core.Rect
 	stmtRect          core.Rect
-	bannerRect        core.Rect // missing-index banner; zero when the statement has none
 	liveRect          core.Rect // live mode's progress row; zero outside live mode
 	findRect          core.Rect
 	findToolsRect     core.Rect
 	metricsRect       core.Rect
 	summaryHeaderRect core.Rect
+	banner            controls.HeaderBar // missing-index banner; zero bounds when the statement has none
 
 	plan            *showplan.Plan
 	err             error // set by SetPlanXML on a parse failure
@@ -49,6 +49,7 @@ type PlanView struct {
 	menu            controls.ContextMenu
 	commandRow      controls.ToolRow
 	findToolRow     controls.ToolRow
+	stmtToolRow     controls.ToolRow
 	find            *widgets.InputField
 	propertiesShown bool
 	detailRows      []*propsheet.StaticRow
@@ -112,6 +113,7 @@ func New() *PlanView {
 	v.operators.split.SetLimits(0.1, 0.8)
 	v.commandRow = controls.ToolRow{KeepFirst: true, Status: v.notify, Menu: &v.menu}
 	v.findToolRow = controls.ToolRow{Status: v.notify, Menu: &v.menu}
+	v.stmtToolRow = controls.ToolRow{Status: v.notify, Menu: &v.menu}
 	v.initFind()
 	v.xml = editor.NewEditor(editor.XMLHighlighter(theme.Active()))
 	v.xml.SetReadOnly(true)
@@ -359,11 +361,8 @@ func (v *PlanView) layout() {
 	}
 	// The banner belongs to the statement on screen, so stepStatement re-runs
 	// layout rather than leave a row reserved for one with no suggestion.
-	if len(v.missingIndexes()) > 0 {
-		v.bannerRect = row(true)
-	} else {
-		v.bannerRect = core.Rect{}
-	}
+	banner := row(len(v.missingIndexes()) > 0)
+	v.banner.SetBounds(banner.X, banner.Y, banner.W, banner.H)
 	if v.liveOn {
 		v.liveRect = row(true)
 	} else {
@@ -372,12 +371,22 @@ func (v *PlanView) layout() {
 	v.findRect = row(v.searchSt.active && v.searchEligibleTab())
 	v.findToolsRect = core.Rect{}
 	if v.findRect.H > 0 && v.findRect.W >= 10 {
-		toolsWidth := min(12, max(0, v.findRect.W-10))
 		countWidth := 0
 		if v.findRect.W >= 40 {
 			countWidth = min(24, v.findRect.W/3)
 		}
-		v.find.SetWidth(max(1, v.findRect.W-8-toolsWidth-countWidth-2))
+		// The field's own label and brackets, not a copy of their width: the
+		// tools must start after them and still end inside the row.
+		chrome := v.find.Bounds().W - v.find.Width()
+		free := v.findRect.W - chrome - countWidth
+		// Tools take only what leaves the box two columns: one is the end
+		// caret, so a single column would hide everything typed.
+		toolsWidth := min(12, max(0, free-findMinBox-1))
+		box := free
+		if toolsWidth > 0 {
+			box -= toolsWidth + 1
+		}
+		v.find.SetWidth(max(1, box))
 		v.find.SetBounds(v.findRect.X, v.findRect.Y)
 		if toolsWidth > 0 {
 			v.findToolsRect = core.Rect{X: v.find.Bounds().Right() + 1, Y: v.findRect.Y, W: toolsWidth, H: 1}

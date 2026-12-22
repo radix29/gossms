@@ -5,12 +5,21 @@ import (
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // backup_common.go holds the small helpers the Backup and Restore dialogs
 // (backup_dialog.go, restore_dialog.go) share: server-side path handling,
-// the progress view's wording (the view is dialogs.DrawTaskProgress), and
+// the status and progress views' wording, and
 // display formatting for backup metadata.
+
+func backupRestoreStatus(text string, isErr bool) widgets.StateFrame {
+	frame := widgets.StateFrame{Text: "Status: " + text}
+	if isErr {
+		frame.Severity = widgets.StateError
+	}
+	return frame
+}
 
 // taskProgressMessage is the Backup and Restore progress views' wording
 // (dialogs.TaskProgressView.Message): the operation's name in it, and a

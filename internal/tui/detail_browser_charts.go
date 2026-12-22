@@ -27,21 +27,6 @@ type detailChart struct {
 	TotalFormat func(float64) string
 }
 
-// detailTooltip is the readout a click on a chart pins: every segment of one
-// bar, named, coloured and valued.
-//
-// Nothing moves under it — the strip is drawn at a fixed place from data that
-// only a refetch replaces — so the rows are read once, at the click, and the
-// pin is dropped outright by anything that could stale them (setCharts) or
-// move them (layout).
-type detailTooltip struct {
-	title string
-	rows  []charts.ReadoutRow
-	// x and y are the screen position of the click, which the box is placed
-	// against.
-	x, y int
-}
-
 // Chart-strip geometry. The strip is a section bar like a dashboard's, then
 // one row of panels: a heading, the bar itself, and two rows of legend,
 // which is what a four-segment legend needs at the width half a detail
@@ -117,7 +102,12 @@ func (db *DetailBrowser) bodyRect() core.Rect { return db.frame.Body() }
 // the segments of a composition bar are as small as one column each, and a
 // click that lands on the wrong side of a boundary would open nothing at
 // all.
-func (db *DetailBrowser) pinChartTooltip(mx, my int) *detailTooltip {
+//
+// The pin is a static snapshot: nothing moves under it — the strip is drawn at
+// a fixed place from data that only a refetch replaces — so its rows are read
+// once, at the click, and it is never refreshed; anything that could stale
+// them (setCharts) or move them (layout) drops it instead.
+func (db *DetailBrowser) pinChartTooltip(mx, my int) *charts.Pin {
 	r := db.chartsRect()
 	if r.IsZero() {
 		return nil
@@ -127,7 +117,8 @@ func (db *DetailBrowser) pinChartTooltip(mx, my int) *detailTooltip {
 		if !panel.Contains(mx, my) {
 			continue
 		}
-		return &detailTooltip{title: db.charts[i].Title, rows: db.charts[i].tooltipRows(), x: mx, y: my}
+		c := db.charts[i]
+		return &charts.Pin{Chart: c.Title, Caption: c.Title, Rows: c.tooltipRows(), Snapshot: true, Col: mx, Row: my}
 	}
 	return nil
 }
@@ -187,13 +178,9 @@ func (db *DetailBrowser) drawChartTooltip(s tcell.Screen) {
 	if db.tooltip == nil {
 		return
 	}
+	// The pin is in screen cells: an identity viewport over the panel.
 	r := db.frame.Bounds()
-	w, h := charts.ReadoutSize(db.tooltip.title, db.tooltip.rows)
-	if w > r.W || h > r.H {
-		return // no room to show it honestly
-	}
-	charts.DrawReadout(s, charts.PlaceReadout(w, h, db.tooltip.x, db.tooltip.y, r, -1),
-		db.tooltip.title, db.tooltip.rows)
+	db.tooltip.Draw(s, nil, &core.Viewport{View: r, X: r.X, Y: r.Y})
 }
 
 // drawCharts renders the chart strip. Two panels share the width side by
@@ -204,21 +191,23 @@ func (db *DetailBrowser) drawCharts(s tcell.Screen) {
 	if r.IsZero() {
 		return
 	}
-	body, _ := containers.DrawChartSectionBody(s, r, r.Y, r.H-detailChartSectionH, "DISK USAGE", nil)
-	panels := containers.SplitChartPanels(body, len(db.charts))
 	// The panel ground first: the gutter and the bars' margins are never
-	// drawn, and would otherwise show the screen's ground.
-	core.FillRect(s, body, ' ', theme.StylePanel())
-	for i, panel := range panels {
-		c := db.charts[i]
-		charts.StackedBar{
+	// drawn, and would otherwise show the screen's ground. The section bar
+	// paints over its own row.
+	core.FillRect(s, r, ' ', theme.StylePanel())
+	panels := make([]charts.Panel, len(db.charts))
+	for i, c := range db.charts {
+		panels[i] = charts.Panel{Title: c.Title, Plot: charts.StackedBar{
 			Series:     c.Series,
 			Rows:       detailChartBarH,
 			LegendRows: detailChartLegendH,
 			ShowTotal:  true,
 			Format:     c.TotalFormat,
-		}.Draw(s, charts.DrawPanelTitle(s, panel, c.Title))
+		}.DrawHit}
 	}
+	containers.ChartSections{Sections: []containers.ChartSection{{
+		Title: "DISK USAGE", BodyRows: r.H - detailChartSectionH, Panels: panels,
+	}}}.Draw(s, r)
 }
 
 // detailChartPanels is the chart strip r's panels below its section bar, as

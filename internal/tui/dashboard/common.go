@@ -4,7 +4,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -47,13 +46,6 @@ func ConnectionTitle(h Header) string {
 	return h.Instance
 }
 
-// DrawMonitorHeader draws the shared, fixed server/refresh-time row.
-func DrawMonitorHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
-	bar := MonitorHeader(h, override...)
-	bar.SetBounds(r.X, r.Y, r.W, min(r.H, 1))
-	bar.Draw(s)
-}
-
 // MonitorHeader formats domain identification and refresh data for tuikit.
 func MonitorHeader(h Header, override ...tcell.Style) *controls.HeaderBar {
 	h.Instance, h.Version = ConnectionTitle(h), ""
@@ -67,15 +59,6 @@ func MonitorHeader(h Header, override ...tcell.Style) *controls.HeaderBar {
 		override = []tcell.Style{theme.StyleChartSectionText(), theme.StyleChartSection().Bold(true)}
 	}
 	return headerBar(h, override...)
-}
-
-// DrawHeader draws the identification strip at the top of a dashboard:
-// instance and version on the left, sample position on the right, and the
-// collector's status in between when it has something to say.
-func DrawHeader(s tcell.Screen, r core.Rect, h Header, override ...tcell.Style) {
-	bar := headerBar(h, override...)
-	bar.SetBounds(r.X, r.Y, r.W, r.H)
-	bar.Draw(s)
 }
 
 func headerBar(h Header, override ...tcell.Style) *controls.HeaderBar {
