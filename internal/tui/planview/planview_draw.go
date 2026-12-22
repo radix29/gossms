@@ -106,18 +106,7 @@ func (v *PlanView) drawWrappedMessage(s tcell.Screen, msg string) {
 	pane.Draw(s, r, theme.StylePanel(), lines, nil)
 }
 
-// arrowRects returns the ◀ and ▶ hit-test rectangles for the statement
-// selector, matching drawStatementBar's column layout exactly.
-func (v *PlanView) arrowRects() (prev, next core.Rect) {
-	x0 := v.stmtRect.X + 1
-	mid := fmt.Sprintf(" Statement %d/%d ", v.stmtIdx+1, len(v.plan.Statements))
-	x1 := x0 + core.DisplayWidth("◀")
-	x2 := x1 + core.DisplayWidth(mid)
-	return core.Rect{X: x0, Y: v.stmtRect.Y, W: x1 - x0, H: 1},
-		core.Rect{X: x2, Y: v.stmtRect.Y, W: core.DisplayWidth("▶"), H: 1}
-}
-
-// drawStatementBar renders the "◀ Statement i/n ▶  cost%  statement text"
+// drawStatementBar renders the "◀ ▶ Statement i/n  cost%  statement text"
 // row, shown only for a multi-statement plan (see layout).
 func (v *PlanView) drawStatementBar(s tcell.Screen) {
 	if v.stmtRect.H != 1 {
@@ -125,18 +114,13 @@ func (v *PlanView) drawStatementBar(s tcell.Screen) {
 	}
 	pal := theme.Active()
 	st := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Text)
-	core.FillRect(s, v.stmtRect, ' ', st)
+	row, x := v.statementTools()
+	row.DrawOnGround(s, v.stmtRect, st, nil, false)
 
 	stmt := v.plan.Statements[v.stmtIdx]
-	prev, next := v.arrowRects()
-	core.DrawText(s, prev.X, prev.Y, st, "◀")
-	core.DrawText(s, prev.X+prev.W, prev.Y, st,
-		fmt.Sprintf(" Statement %d/%d ", v.stmtIdx+1, len(v.plan.Statements)))
-	core.DrawText(s, next.X, next.Y, st, "▶")
-
-	rest := fmt.Sprintf("  %.0f%%  %s", v.statementCostPct(v.stmtIdx), textutil.Collapse(stmt.Text))
-	restX := next.X + next.W
-	if w := v.stmtRect.Right() - restX; w > 0 {
-		core.DrawTextClipped(s, restX, v.stmtRect.Y, w, st, rest)
+	text := fmt.Sprintf("Statement %d/%d  %.0f%%  %s", v.stmtIdx+1, len(v.plan.Statements),
+		v.statementCostPct(v.stmtIdx), textutil.Collapse(stmt.Text))
+	if w := v.stmtRect.Right() - x; w > 0 {
+		core.DrawTextClipped(s, x, v.stmtRect.Y, w, st, text)
 	}
 }
