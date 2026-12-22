@@ -50,6 +50,12 @@ only in Facet Properties.
 - **Manage Policy Categories**: editable grid, Name and Mandate Database
   Subscriptions, with a blank row to add. `<Default>` is listed first and is not
   a row in `syspolicy_policy_categories`.
+  gossms departs from this: the grid also counts each category's policies and
+  database subscriptions, `<Default>` is a note (it always applies to every
+  database), and the selected category is edited below the grid. Remove is
+  refused while a policy or a subscription uses the category, as on the server
+  (Msg 34012). A category that holds a system policy keeps its name; the server
+  would rename it. One Apply is one transaction. Subscriptions are only counted.
 - **Condition**, General: Name, Facet (fixed after creation), Expression grid
   (AndOr, Field, Operator, Value), property description below. Row menu: Insert,
   Delete, Group, Ungroup Clauses. "..." on Field or Value opens Advanced Edit:

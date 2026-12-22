@@ -166,6 +166,7 @@ func listedPolicyFacets() []*gosmo.PolicyFacetInfo {
 
 // policyManagementMenuItems is the Policy Management node's menu. Enable is not
 // offered where the edition refuses it to everyone (policyManagementCanRun).
+// Manage Categories is not gated: its page comes up read-only.
 func policyManagementMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	label := "Enable"
 	if node.data.IsEnabled {
@@ -178,7 +179,8 @@ func policyManagementMenuItems(a *App, sc *db.ServerConn, node *explorerNode, ne
 		toggle.Note = "N/A"
 		toggle.NoteWhen = func() bool { return true }
 	}
-	return []controls.MenuItem{newQuery, {Divider: true}, toggle, {Divider: true}, policyHistoryItem(a, sc, ""), {Divider: true}, refresh,
+	return []controls.MenuItem{newQuery, {Divider: true}, toggle, {Divider: true},
+		{Label: "Manage Categories...", Action: func() { a.showPolicyCategoriesFor(sc) }}, policyHistoryItem(a, sc, ""), {Divider: true}, refresh,
 		{Label: "Properties...", Action: func() { a.showPolicyManagementPropertiesFor(sc) }}}
 }
 

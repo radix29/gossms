@@ -79,7 +79,7 @@ func pendingNamesRefusal(collation, noun string, rows []pendingName) error {
 		}
 		for _, o := range rows[:i] {
 			if !o.removing && gosmo.SameName(collation, o.name, r.name) {
-				return fmt.Errorf("two %ss are named %s", noun, r.name)
+				return fmt.Errorf("two %s are named %s", pluralNoun(noun), r.name)
 			}
 		}
 	}

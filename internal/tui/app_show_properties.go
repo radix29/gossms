@@ -628,6 +628,21 @@ func (a *App) showPolicyManagementPropertiesFor(sc *db.ServerConn) {
 	}
 }
 
+// showPolicyCategoriesFor opens Manage Policy Categories
+// (policy_category_props.go). A rename shows in the Policies grids' Category
+// column, nowhere in the tree.
+func (a *App) showPolicyCategoriesFor(sc *db.ServerConn) {
+	d := a.propDialog()
+	if d.showWith(sc, "", "Manage Policy Categories", policyManagementRootLabel, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyCategoryPropPages(sc) }, nil) {
+		d.onSaved = func() {
+			a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+				return resolveConn(n) == sc && (n.data.Type == NodePolicies || n.data.Type == NodeSystemPolicies)
+			})
+		}
+	}
+}
+
 // showPolicyPropertiesFor opens Policy Properties (policy_props.go). The
 // Policies folder is reloaded for the label, which says when a policy is
 // disabled, and the facets' Details for their dependent policies.

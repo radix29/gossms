@@ -625,6 +625,7 @@ gossms/
 │       ├── fk_props.go           # Foreign Key Properties: single read-only General page
 │       ├── partition_props.go    # read-only Properties for a partition function and a partition scheme
 │       ├── policy_management_props.go  # Policy Management Properties — Enabled (sysadmin only, not on Express), history retention, log on success
+│       ├── policy_category_props.go    # Manage Policy Categories — add, rename, remove, mandate for every database; one transaction, read-only without the right
 │       ├── policy_props.go             # Policy Properties — General and Description; read-only for a system policy
 │       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
 │       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
