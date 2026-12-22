@@ -97,25 +97,48 @@ func TestDetailChartStripDroppedWhenItWouldCrowdTheGrid(t *testing.T) {
 	}
 }
 
-// Two panels share the width when both fit and the strip drops the second
-// rather than halving itself into two unreadable slivers.
-func TestDetailChartPanelsDropWhatCannotFit(t *testing.T) {
-	strip := core.Rect{X: 0, Y: 0, W: 2*detailChartMinPanelW + 1, H: 4 + detailChartSectionH}
-	body, got := detailChartPanels(strip, 2)
-	if len(got) != 2 {
-		t.Fatalf("panels at exactly two minimum widths = %d, want 2", len(got))
-	}
-	// The panels sit below the section bar, not over it.
-	if body.Y != strip.Y+detailChartSectionH || got[0].Y != body.Y {
-		t.Errorf("body %+v, first panel %+v: want both to start below the section bar", body, got[0])
-	}
-	strip.W--
-	body, got = detailChartPanels(strip, 2)
-	if len(got) != 1 {
-		t.Fatalf("panels one column short = %d, want 1", len(got))
-	}
-	if got[0] != body {
-		t.Errorf("the surviving panel is %+v, want the whole body %+v", got[0], body)
+// A press anywhere on a panel — its title, bar or legend — pins that panel,
+// as tuikit lays the strip out: both panels when they fit, else the data
+// files across the whole width. The section heading and the gutter between
+// the panels pin nothing. No Draw first: the data can arrive before it.
+func TestDetailChartClickTargetsAreTheWholePanels(t *testing.T) {
+	const data, log = "DATA FILES SPACE USAGE", "TRANSACTION LOG SPACE USAGE"
+	for _, w := range []int{2*detailChartMinPanelW + 2, 2*detailChartMinPanelW + 1, 2 * detailChartMinPanelW, detailChartMinPanelW} {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			db := NewDetailBrowser("test")
+			db.SetBounds(3, 2, 100, 30)
+			db.setCharts(stripCharts())
+			db.SetBounds(3, 2, w+100-db.chartsRect().W, 30)
+			r := db.chartsRect()
+			if r.W != w {
+				t.Fatalf("setup: strip width %d, want %d", r.W, w)
+			}
+			pin := func(x, y int) string {
+				if p := db.pinChartTooltip(x, y); p != nil {
+					return p.Caption
+				}
+				return ""
+			}
+			title, legend := r.Y+detailChartSectionH, r.Bottom()-1
+			type press struct {
+				x, y int
+				name string
+			}
+			want := []press{{r.X, r.Y, ""}, {r.X - 1, title, ""}, {r.X, title, data}, {r.X, legend, data}}
+			if w > 2*detailChartMinPanelW {
+				// Equal halves, the second taking an odd column.
+				gutter := r.X + (r.W-1)/2
+				want = append(want, press{gutter - 1, legend, data}, press{gutter, title + 1, ""},
+					press{gutter + 1, title, log}, press{r.Right() - 1, legend, log})
+			} else {
+				want = append(want, press{r.Right() - 1, title, data})
+			}
+			for _, c := range want {
+				if got := pin(c.x, c.y); got != c.name {
+					t.Errorf("press (%d,%d) pinned %q, want %q", c.x, c.y, got, c.name)
+				}
+			}
+		})
 	}
 }
 
@@ -421,7 +444,8 @@ func TestDetailChartStripPaintsEveryCell(t *testing.T) {
 
 // A click pins a readout that is actually drawn: the chart's title as its
 // caption and every segment's MB and share, placed against the click inside
-// the panel. A panel too small for the box draws none rather than a clipped one.
+// the panel. A panel narrower than the box still draws it, labels shortened
+// and values whole, inside the panel.
 func TestDetailChartPinnedReadoutIsDrawn(t *testing.T) {
 	db := NewDetailBrowser("test")
 	db.SetBounds(4, 2, 100, 30)
@@ -452,7 +476,13 @@ func TestDetailChartPinnedReadoutIsDrawn(t *testing.T) {
 	small.tooltip = db.tooltip
 	s = tuikittest.NewScreen(w+10, 34)
 	small.drawChartTooltip(s)
-	if strings.Contains(strings.Join(s.Rows(), "\n"), "Unallocated") {
-		t.Errorf("a %d-wide panel drew a %dx%d readout, want none", w-1, w, h)
+	screen = strings.Join(s.Rows(), "\n")
+	if !strings.Contains(screen, "53 MB  74.0%") || strings.Contains(screen, "Unallocated") {
+		t.Errorf("a %d-wide panel drew no fitted %dx%d readout (value whole, label shortened):\n%s", w-1, w, h, screen)
+	}
+	for _, line := range s.Rows() {
+		if core.DisplayWidth(strings.TrimRight(line, " ")) > w-1 {
+			t.Fatalf("fitted readout drew past the %d-wide panel: %q", w-1, line)
+		}
 	}
 }

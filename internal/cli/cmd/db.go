@@ -190,6 +190,11 @@ func (d Deps) dbInfo(ctx context.Context, inv *spec.Invocation) (*output.Result,
 		return res, readError(err)
 	}
 	res.Database = db.Name
+	if db.State == gosmo.DatabaseOnline {
+		// sys.databases reports no collation for a database AUTO_CLOSE has
+		// closed; a refused read leaves collation empty, as before.
+		_, _ = db.ReadCollation(ctx)
+	}
 
 	f := []output.Field{
 		{Key: "name", Value: db.Name},

@@ -96,6 +96,11 @@ func pageDatabaseGeneral(sc *db.ServerConn, dbName string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
+			if d.State == gosmo.DatabaseOnline {
+				// Collation is empty for one AUTO_CLOSE had closed; a refused
+				// read leaves the row empty, as before.
+				_, _ = d.ReadCollation(ctx)
+			}
 			space, err := d.SpaceUsed(ctx)
 			if err != nil && !fabricPropertyUnavailable(ctx, sc, err) {
 				return nil, nil, err
