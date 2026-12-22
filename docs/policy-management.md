@@ -81,6 +81,26 @@ properties, types and targets. It departs from SSMS in two places:
 - Enum properties have only `=` and `!=`. SSMS 22 adds `>=` and the like for
   CompatibilityLevel, which the 17.0 library cannot evaluate.
 
+## Permissions
+
+Probed on 13, 14 and 17, identical (`TestLivePolicyRightsMatchTheServer`).
+
+| Login | Read | Write | `Enabled` setting |
+|---|---|---|---|
+| public | yes, except the facets table | no, Msg 229 | no |
+| `PolicyAdministratorRole` in msdb | as public | yes | no, Msg 15151 |
+| msdb `db_owner`, or CONTROL SERVER | yes | no, Msg 15003 | no |
+| `PolicyAdministratorRole` and msdb `db_owner` | yes | yes | yes, but gossms withholds it |
+| sysadmin | yes | yes | yes |
+
+- Gates: `gate.PolicyWriteRights` and `gate.PolicyEnableRights`. The node and
+  the reads need none.
+- `syspolicy_management_facets` needs msdb `db_datareader` or more. The Facets
+  folder must not depend on it: a policy administrator is refused (Msg 229).
+- The feature is absent on Azure SQL Database and Fabric (no msdb), and on
+  Managed Instance, where Microsoft lists it as unsupported (not checked live):
+  `oePolicyManagement`.
+
 ## Scripts
 
 - `execution_mode`: 0 on demand, 2 on change: log only (both seen in scripts).

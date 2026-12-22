@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
+	"github.com/radix29/tuikit/tuikittest"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,7 @@ func TestRestoreRadioBindingsUseOfferedValuesAcrossReordering(t *testing.T) {
 	}
 	d.FocusField(d.rbSource)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	if !d.fromHistory() || d.deviceForRestore() != backup.DeviceName || d.sourceForRestore().setNumber != 3 {
 		t.Fatal("actual source navigation did not select the offered history device/set")
 	}
@@ -107,6 +109,7 @@ func TestRestoreRadioBindingsUseOfferedValuesAcrossReordering(t *testing.T) {
 	d.Draw(s)
 	d.FocusField(d.rbRecovery)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	d.Draw(s)
 	if !strings.Contains(screenRow(s, d.rbRecovery.Bounds().Y+1, d.Rect().X, d.cbReplace.Bounds().X), "(o) WITH STANDBY") ||
 		!d.Form.FocusField(d.fStandby) {
@@ -126,12 +129,14 @@ func TestRestoreRadioBindingsUseOfferedValuesAcrossReordering(t *testing.T) {
 	}
 	d.FocusField(d.rbRecovery)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	if d.Form.FocusField(d.fStandby) ||
 		d.restoreRequest(d.sourceForRestore(), "AppDB_Copy").standbyFile != "" {
 		t.Fatal("leaving offered standby kept a hidden field or stale undo-file snapshot")
 	}
 	d.FocusField(d.rbSource)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	if d.fromHistory() || d.deviceForRestore() != `E:\typed\full.bak` {
 		t.Fatal("returning to offered file source retained history")
 	}
@@ -296,6 +301,7 @@ func TestStandbyFieldFollowsTheRecoveryOption(t *testing.T) {
 	for range 2 {
 		d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
 	}
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	if d.selectedRecovery() != gosmo.RestoreWithStandBy {
 		t.Fatalf("after arrowing to WITH STANDBY: selected %q", d.selectedRecovery())
 	}
@@ -307,6 +313,7 @@ func TestStandbyFieldFollowsTheRecoveryOption(t *testing.T) {
 	}
 	d.FocusField(d.rbRecovery)
 	d.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
+	d.HandleKey(tuikittest.Rune(' ')) // the arrow moves the cursor; Space chooses
 	if d.Form.FocusField(d.fStandby) {
 		t.Error("the standby file stayed in the ring after leaving WITH STANDBY")
 	}

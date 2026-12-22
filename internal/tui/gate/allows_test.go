@@ -352,3 +352,39 @@ func TestDeniedTextNamesTheSite(t *testing.T) {
 		}
 	}
 }
+
+// Policy Management's writes ask for the role or dbo by name, so the wider
+// msdb and server rights that satisfy every other msdb set do not satisfy
+// these. TestLivePolicyRightsMatchTheServer holds the same table live.
+func TestPolicyRights(t *testing.T) {
+	inRole := func(roles ...string) *gosmo.DatabaseCapabilities {
+		return probedDB(func(c *gosmo.DatabaseCapabilities) {
+			for _, r := range roles {
+				c.Roles[r] = true
+			}
+		})
+	}
+	control := probedServer(map[string]gosmo.CapabilityState{"CONTROL SERVER": granted})
+	for _, tc := range []struct {
+		name          string
+		server        *gosmo.Capabilities
+		msdb          *gosmo.DatabaseCapabilities
+		write, enable bool
+	}{
+		{"no role", probedServer(nil), inRole(), false, false},
+		{"PolicyAdministratorRole", probedServer(nil), inRole("PolicyAdministratorRole"), true, false},
+		{"msdb db_owner", probedServer(nil), inRole("db_owner"), false, false},
+		{"CONTROL SERVER", control, inRole(), false, false},
+		{"sysadmin", sysadminServer(), inRole(), true, true},
+	} {
+		if got := RightsAllow(tc.server, only(tc.msdb), "", "", "", PolicyWriteRights()...); got != tc.write {
+			t.Errorf("%s: PolicyWriteRights = %v, want %v", tc.name, got, tc.write)
+		}
+		if got := RightsAllow(tc.server, only(tc.msdb), "", "", "", PolicyEnableRights()...); got != tc.enable {
+			t.Errorf("%s: PolicyEnableRights = %v, want %v", tc.name, got, tc.enable)
+		}
+	}
+	if !RightsAllow(probedServer(nil), unprobedDB, "", "", "", PolicyWriteRights()...) {
+		t.Error("an unprobed msdb withheld the policy writes")
+	}
+}

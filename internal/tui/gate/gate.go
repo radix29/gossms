@@ -375,6 +375,9 @@ var (
 	// DatabaseMailUserRole member is granted SELECT on. See
 	// DatabaseMailLogReadRights.
 	MsdbDataReader = Right{Name: "db_datareader", Membership: true, InDB: "msdb"}
+	// PolicyAdmin is msdb's PolicyAdministratorRole, which the
+	// sp_syspolicy_* procedures check by name. See PolicyWriteRights.
+	PolicyAdmin = Right{Name: "PolicyAdministratorRole", Membership: true, InDB: "msdb"}
 
 	// AlterOnObject is the grant made directly on one object, which no wider scope
 	// reflects: a principal granted ALTER on one table reads 0 for every database-

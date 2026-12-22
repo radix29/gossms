@@ -184,3 +184,24 @@ func DatabaseMailSendRights() []Right {
 func DatabaseMailLogReadRights() []Right {
 	return []Right{DatabaseMailUser, MsdbDataReader, MsdbOwner, ControlServer}
 }
+
+// PolicyWriteRights are what permits a Policy Management write: creating,
+// altering, renaming and deleting policies, conditions and categories, and the
+// history retention and log-on-success settings. Any one.
+//
+// Unlike every other msdb set, neither MsdbOwner nor ControlServer is here. Both
+// may execute the sp_syspolicy_* procedures, which then ask for the role or for
+// dbo itself and refuse them with Msg 15003; a sysadmin is dbo in msdb (probed
+// on 13, 14 and 17). Reading needs no right: the views are granted to public.
+func PolicyWriteRights() []Right {
+	return []Right{PolicyAdmin, Sysadmin}
+}
+
+// PolicyEnableRights are what permits turning Policy Management itself on or off
+// (the Enabled setting). The role alone is not enough: the procedure alters
+// msdb's syspolicy_event_queue as the caller, Msg 15151 (same probe). A member
+// of both the role and msdb db_owner got past that, but two memberships together
+// cannot be said here, so that login reads as withheld.
+func PolicyEnableRights() []Right {
+	return []Right{Sysadmin}
+}

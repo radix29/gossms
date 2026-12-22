@@ -91,6 +91,13 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   error with the change made. Gate such a write on `gate.Sysadmin`, and check
   the side effect as sa, not only the error. Likewise a registry write on
   Linux (`xp_instance_regwrite`) succeeds and stores nothing; read it back.
+- **msdb db_owner is not dbo to a procedure that asks either.** Every
+  `sp_syspolicy_*` write calls `sp_syspolicy_check_membership`, which takes
+  `PolicyAdministratorRole` or user id 1: msdb db_owner and CONTROL SERVER may
+  execute it and are refused Msg 15003 (13, 14, 17). Gate on
+  `gate.PolicyWriteRights`, never the Agent or Mail set's shape; the `Enabled`
+  setting is `gate.PolicyEnableRights` (`docs/policy-management.md`
+  § Permissions).
 - **SQL Agent alerts are SQLAgentOperatorRole's, not every Agent role's.**
   msdb grants `sysalerts`, `sysnotifications` and every alert-listing
   procedure to Operator only; jobs, operators (`sp_help_operator`), a job's

@@ -122,6 +122,35 @@ func TestExplorerRootSupportUsesEditionNotConnectionHostname(t *testing.T) {
 	}
 }
 
+// Policy Management lives in an instance's msdb, and Managed Instance does not
+// support it although it keeps the rest of Management.
+func TestPolicyManagementIsOfferedOnlyOnSQLServer(t *testing.T) {
+	azure, _ := newGConnOnAzure(t, int(gosmo.EngineAzureSQLDatabase))
+	fabricSQL, _ := newGConnOnAzure(t, int(gosmo.EngineFabricSQLDatabase))
+	mi, _ := newGConnOnAzureMI(t)
+	sql, _ := newGConn(t)
+	for _, tc := range []struct {
+		name         string
+		sc           *db.ServerConn
+		policy, logs bool
+	}{
+		{"SQL Server", sql, true, true},
+		{"Managed Instance", mi, false, true},
+		{"Azure SQL Database", azure, false, false},
+		{"SQL database in Fabric", fabricSQL, false, true},
+		{"Fabric Warehouse", fabricConn(t), false, false},
+		{"no connection", nil, true, true},
+	} {
+		f := explorerSupport(tc.sc)
+		if got := f.has(oePolicyManagement); got != tc.policy {
+			t.Errorf("%s: Policy Management offered %v, want %v", tc.name, got, tc.policy)
+		}
+		if got := f.has(oeServerLogs); got != tc.logs {
+			t.Errorf("%s: SQL Server Logs offered %v, want %v", tc.name, got, tc.logs)
+		}
+	}
+}
+
 func TestAzureSQLExplorerFoldersAndDetailsKeepDatabaseFeatures(t *testing.T) {
 	sc, inst := newGConnOnAzure(t, int(gosmo.EngineAzureSQLDatabase),
 		capabilityResponses(true, nil, nil, nil, nil)...)
