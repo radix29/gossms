@@ -113,8 +113,8 @@ func twinScheduleResponses() []fakeResponse {
 		scheduleRow(8, "Daily", 4, 1, 0, "appuser"),
 	}
 	return append(scheduleByIDResponses(twins),
-		fakeResponse{match: "WHERE sch.name = @p1", cols: 16, rows: twins},
-		fakeResponse{match: "FROM   msdb.dbo.sysschedules sch", cols: 16, rows: twins},
+		fakeResponse{match: "WHERE sch.name = @p1", cols: 17, rows: twins},
+		fakeResponse{match: "FROM   msdb.dbo.sysschedules sch", cols: 17, rows: twins},
 		fakeResponse{match: "WHERE  js.schedule_id = @p1", cols: 3},
 	)
 }

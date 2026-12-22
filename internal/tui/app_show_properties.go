@@ -610,6 +610,38 @@ func (a *App) showFullTextIndexPropertiesFor(sc *db.ServerConn, dbName, schema, 
 		func() []propPage { return fullTextIndexPropPages(sc, dbName, schema, table) })
 }
 
+// showPolicyConditionPropertiesFor opens Condition Properties
+// (policy_condition_props.go). The Conditions folder is reloaded for its Details
+// grid, which shows the expression.
+func (a *App) showPolicyConditionPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().showReloading(sc, "", "Condition Properties", "Condition: "+name, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyConditionPropPages(sc, name) }, folderOf("", NodePolicyConditions))
+}
+
+// showPolicyPropertiesFor opens Policy Properties (policy_props.go). The
+// Policies folder is reloaded for the label, which says when a policy is
+// disabled, and the facets' Details for their dependent policies.
+func (a *App) showPolicyPropertiesFor(sc *db.ServerConn, name string) {
+	a.propDialog().showReloading(sc, "", "Policy Properties", "Policy: "+name, "Server: "+sc.Opts.Server,
+		func() []propPage { return policyPropPages(sc, name) }, folderOf("", NodePolicies), folderOf("", NodePolicyFacet))
+}
+
+// showNewPolicyDialog opens New Policy.
+func (a *App) showNewPolicyDialog(sc *db.ServerConn) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.newPolicyDialog().show(sc)
+}
+
+// showNewPolicyConditionDialog opens New Condition.
+func (a *App) showNewPolicyConditionDialog(sc *db.ServerConn) {
+	if !a.requireConn(sc) {
+		return
+	}
+	a.newPolicyConditionDialog().show(sc)
+}
+
 // showNewFullTextCatalogDialog opens New Full-Text Catalog for one database's
 // Full Text Catalogs folder.
 func (a *App) showNewFullTextCatalogDialog(sc *db.ServerConn, node *explorerNode) {

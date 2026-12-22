@@ -74,6 +74,8 @@ func everyDialog(a *App) []Dialog {
 		a.newFullTextStoplistDialog(),
 		a.newSearchPropListDialog(),
 		a.newFullTextIndexDialog(),
+		a.newPolicyConditionDialog(),
+		a.newPolicyDialog(),
 		a.agAddDatabaseDialog(),
 		a.agAddListenerDialog(),
 		a.agAddReplicaDialog(),

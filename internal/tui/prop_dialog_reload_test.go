@@ -56,6 +56,10 @@ func TestPropertiesApplyReloadsTheFolderListingTheObject(t *testing.T) {
 			[]nodeData{{Type: NodePlanGuides, DBName: dbName}}, []nodeData{{Type: NodePlanGuides, DBName: "otherdb"}}},
 		{"Queue", func(a *App, sc *db.ServerConn) { a.showBrokerQueuePropertiesFor(sc, dbName, "dbo", "q") },
 			[]nodeData{{Type: NodeBrokerQueues, DBName: dbName}}, []nodeData{{Type: NodeBrokerQueues, DBName: "otherdb"}}},
+		{"Policy", func(a *App, sc *db.ServerConn) { a.showPolicyPropertiesFor(sc, "p") },
+			[]nodeData{{Type: NodePolicies}}, []nodeData{{Type: NodePolicyConditions}}},
+		{"Condition", func(a *App, sc *db.ServerConn) { a.showPolicyConditionPropertiesFor(sc, "c") },
+			[]nodeData{{Type: NodePolicyConditions}}, []nodeData{{Type: NodePolicies}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, f := newGConn(t)

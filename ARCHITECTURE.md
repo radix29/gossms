@@ -622,6 +622,12 @@ gossms/
 │       ├── key_props.go          # Primary/Unique Key Properties, reusing most of Index Properties' pages
 │       ├── fk_props.go           # Foreign Key Properties: single read-only General page
 │       ├── partition_props.go    # read-only Properties for a partition function and a partition scheme
+│       ├── policy_props.go             # Policy Properties — General and Description; read-only for a system policy
+│       ├── policy_editor.go            # the General page and texts New Policy and Policy Properties share: check condition, targets grid, evaluation mode, schedule, server restriction, and what each rules out
+│       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
+│       ├── policy_condition_props.go   # Condition Properties — expression, description, dependent policies; read-only for a system condition
+│       ├── policy_condition_editor.go  # the Expression editor New Condition and Condition Properties share: clause grid, Add/Insert/Remove/Group/Ungroup, the selected clause's fields
+│       ├── policy_condition_clauses.go # its model, no widgets: an expression tree as clauses and groups and back, typed values by property type
 │       ├── security_policy_props.go # read-only Properties for a row-level security policy (state is the context menu's Enable/Disable)
 │       ├── column_key_props.go   # Properties for the two Always Encrypted keys — the master key read-only, the column encryption key rotating its master key via ADD/DROP VALUE
 │       ├── credential_props.go   # Credential Properties: identity and the secret (write-only)
@@ -690,6 +696,8 @@ gossms/
 │       ├── new_database_audit_specification_dialog.go # New Database Audit Specification — the audit to bind to, its action groups and its per-securable actions
 │       ├── new_database_scoped_credential_dialog.go   # New Database Scoped Credential
 │       ├── new_fulltext_catalog_dialog.go       # New Full-Text Catalog — owner, default, accent sensitivity
+│       ├── new_policy_dialog.go                 # New Policy (Policy Management) — name, the shared policy editor and texts; one write creates it with its targets
+│       ├── new_policy_condition_dialog.go       # New Condition (Policy Management) — name, facet, the shared expression editor, description; one statement
 │       ├── new_fulltext_stoplist_dialog.go      # New Full-Text Stoplist — empty, from the system stoplist or a copy of one (this database or another)
 │       ├── new_fulltext_property_list_dialog.go # New Search Property List — empty or a copy of one, in this database or another
 │       ├── new_fulltext_copy_source.go          # the two dialogs' "Copy from database" picker: another database's lists read once when chosen, latest-only, CONNECT asked first

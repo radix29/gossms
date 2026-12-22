@@ -55,6 +55,12 @@ only in Facet Properties.
   `>`, `<=`, `<`, `!=`, `IN`, `NOT IN`. Boolean and enum values are drop-downs.
 - **Condition**, other pages: Description (text, created/modified by and date);
   Properties adds Dependent Policies (Name, Enabled, History, Created).
+  gossms departs from this: the groups are two parenthesis columns, "Reads as"
+  shows the whole expression with nested AND and OR in parentheses, a system
+  condition is read-only, and there is no Advanced Edit. A clause with a function
+  or an element gossms does not know is shown and stored back unchanged. AND
+  binds tighter than OR; an OR a stored tree nests directly under an AND is shown
+  as a group. An expression is written only when it was edited.
 - **Policy**, General: Name, Enabled, Check condition (tree by facet, plus New
   condition), Against targets, Evaluation Mode, Server restriction. Enabled is
   greyed for On demand. On schedule adds a required Schedule with Pick and New.
@@ -63,6 +69,11 @@ only in Facet Properties.
   it starts ticked, with several (Multipart Name) all start clear.
 - **Policy**, Description: Category (with New), Description, help hyperlink text
   and address (Test Link), created/modified.
+  gossms departs from this: the targets are a grid with a line per level, and
+  "Selected line applies to" is the "Every" menu. There is no Pick or New for a
+  schedule or a category, no New condition and no Test Link: each list offers
+  what exists. A server restriction is withheld on change, where the server
+  refuses it. A policy with nothing ticked can be saved, and the page says so.
 - **Facet Properties** (read-only): Description, Applicable target types,
   Properties with descriptions; pages Dependent Policies and Dependent Conditions.
 - **View History**: the Log File Viewer with Policy History ticked. Columns: Date,
@@ -91,6 +102,23 @@ properties, types and targets. It departs from SSMS in two places:
   The server allows only On schedule and has no events for them.
 - Enum properties have only `=` and `!=`. SSMS 22 adds `>=` and the like for
   CompatibilityLevel, which the 17.0 library cannot evaluate.
+
+## Which conditions a policy can use
+
+- Check condition: user conditions only, on a facet with targets.
+- Server restriction: conditions on Server, Server Information and Server
+  Settings, system ones included. Not on change (Msg 34011).
+- A target level: user conditions on the level's own class facet (Database, not
+  Database Options) whose expression becomes a query filter: no `IN`, no
+  `NOT IN`, no function but `True`, `False` and `Enum`. This is the library's
+  rule (`PolicyStore.EnumTargetSetConditions`, `Condition.IsEnumerable`, 17.0);
+  the server does not check it. gosmo: `PolicyFacetTargetLevel.Accepts`.
+- A target level on change: the Database level only, by name only (Msg 34016,
+  unticked targets included). The server checks this when a level is written, not
+  when the mode changes, so gossms sends the levels again with a change to such a
+  mode. gosmo: `AcceptsOnChange`.
+- A policy administrator with no Agent role cannot list the schedules. The page
+  still works; a stored schedule shows by its id.
 
 ## Permissions
 

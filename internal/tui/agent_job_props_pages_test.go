@@ -300,8 +300,8 @@ func TestJobSchedulesTellsTwinNamesApartByID(t *testing.T) {
 		scheduleRow(8, "Daily", 4, 1, 0, "appuser"),
 	}
 	inst, apply, form, _ := loadJobPage(t, []fakeResponse{
-		{match: "sysjobschedules js ON js.schedule_id", cols: 16, rows: twins[:1]},
-		{match: "FROM   msdb.dbo.sysschedules sch", cols: 16, rows: twins},
+		{match: "sysjobschedules js ON js.schedule_id", cols: 17, rows: twins[:1]},
+		{match: "FROM   msdb.dbo.sysschedules sch", cols: 17, rows: twins},
 	}, func(sc *db.ServerConn, n *string) propPage { return pageJobSchedules(sc, n) })
 
 	g := plainGrid(t, form)

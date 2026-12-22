@@ -83,6 +83,8 @@ func propPageSets(sc *db.ServerConn, d *PropDialog) map[string][]propPage {
 		"Publication":                  publicationPropPages(sc, "HealthClinic", "claims_pub"),
 		"Subscription":                 localSubscriptionPropPages(sc, "HealthClinic", "PUB1", "claims", "claims_pub"),
 		"Full-Text Catalog":            fullTextCatalogPropPages(sc, "HealthClinic", "ftc"),
+		"Policy":                       policyPropPages(sc, "no_autoclose"),
+		"Policy Condition":             policyConditionPropPages(sc, "autoclose_off"),
 		"Full-Text Stoplist":           fullTextStoplistPropPages(sc, "HealthClinic", "sl"),
 		"Search Property List":         searchPropertyListPropPages(sc, "HealthClinic", "spl"),
 		"Full-Text Index":              fullTextIndexPropPages(sc, "HealthClinic", "dbo", "Notes"),
@@ -162,6 +164,7 @@ var pagesThatOnlyRead = []string{
 	"Full-Text Catalog/Tables/Views",
 	"Full-Text Stoplist/General",
 	"Search Property List/General",
+	"Policy Condition/Dependent Policies",
 }
 
 // allPropPageKeys is every page in every dialog, as "<dialog>/<page>".
@@ -273,6 +276,7 @@ var propPageConstructors = []string{
 	"eventSessionPropPages",
 	"publicationPropPages", "localSubscriptionPropPages",
 	"fullTextCatalogPropPages", "fullTextStoplistPropPages", "searchPropertyListPropPages", "fullTextIndexPropPages",
+	"policyConditionPropPages", "policyPropPages",
 }
 
 func TestEveryPropPagesConstructorIsListed(t *testing.T) {

@@ -157,12 +157,25 @@ func listedPolicyFacets() []*gosmo.PolicyFacetInfo {
 	})
 }
 
+// newPolicyItem is New Policy, on the Policies folder and, as in SSMS, on a user
+// policy.
+func newPolicyItem(a *App, sc *db.ServerConn) controls.MenuItem {
+	return gate.Item(controls.MenuItem{Label: "New Policy...", Action: func() { a.showNewPolicyDialog(sc) }},
+		sc, "", gate.PolicyWriteRights()...)
+}
+
+func policiesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	return folderMenu(newQuery, refresh, newPolicyItem(a, sc))
+}
+
 // policyMenuItems is a policy's context menu, looked up through nodeMenus
 // (explorer_loaders.go). A system policy offers no Enable or Disable, as in
-// SSMS: only SSMS protects one, the server does not.
+// SSMS: only SSMS protects one, the server does not. Properties is not gated:
+// its pages come up read-only.
 func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	show := func() { a.showPolicyPropertiesFor(sc, node.data.Name) }
 	if node.data.IsSystem {
-		return []controls.MenuItem{newQuery, {Divider: true}, refresh}
+		return propertiesOnlyMenu(newQuery, refresh, show)
 	}
 	label := "Enable"
 	if node.data.IsEnabled {
@@ -177,7 +190,29 @@ func policyMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 		toggle.Note = "on demand"
 		toggle.NoteWhen = func() bool { return true }
 	}
-	return folderMenu(newQuery, refresh, toggle)
+	return []controls.MenuItem{newQuery, {Divider: true}, newPolicyItem(a, sc), {Divider: true}, toggle, {Divider: true}, refresh,
+		{Label: "Properties...", Action: show}}
+}
+
+// newPolicyConditionItem is New Condition, on the Conditions folder and, as in
+// SSMS, on a user condition.
+func newPolicyConditionItem(a *App, sc *db.ServerConn) controls.MenuItem {
+	return gate.Item(controls.MenuItem{Label: "New Condition...", Action: func() { a.showNewPolicyConditionDialog(sc) }},
+		sc, "", gate.PolicyWriteRights()...)
+}
+
+func policyConditionsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	return folderMenu(newQuery, refresh, newPolicyConditionItem(a, sc))
+}
+
+// policyConditionMenuItems is a condition's menu. Properties is not gated: its
+// pages come up read-only without the right, and for a system condition.
+func policyConditionMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	show := func() { a.showPolicyConditionPropertiesFor(sc, node.data.Name) }
+	if node.data.IsSystem {
+		return propertiesOnlyMenu(newQuery, refresh, show)
+	}
+	return toggleMenu(newQuery, refresh, newPolicyConditionItem(a, sc), show)
 }
 
 // togglePolicy enables or disables a policy. Disabling (confirmed) stops its

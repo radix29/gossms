@@ -159,6 +159,13 @@ The old custom Alt+Up/Down shortcut and artificial malformed-row slots are gone.
 Review the concrete display before deciding whether any library extension is
 worth adding. Populated live acceptance needs an explicitly selected target.
 
+## Policy conditions: no Advanced Edit
+
+The condition editor compares a facet property with a typed or listed value.
+SSMS's "..." also takes free text with functions on either side (`Len(@Name)`,
+`ExecuteSql(...)`, `DateAdd(...)`). gossms shows such a clause and stores it back,
+but cannot write one: gosmo parses the XML, not the text form.
+
 ## Principal Details containers: remaining acceptance
 
 User, Login, Database Role and Server Role have populated offline App coverage

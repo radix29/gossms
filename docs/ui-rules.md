@@ -692,6 +692,11 @@ which owns them; the entries here say how goSSMS applies them.
   context-menu item (Delete, Enable, Start, Stop, …) also needs a permission
   `gate`; `TestEveryWriteMenuItemIsGated` enforces it, and its exemption list
   says why for deliberate exceptions.
+- **A dropdown row's `OnChange` never gives that same row its items again.** It
+  fires on every arrow key while the list is open, and `SetItems` closes the
+  list. The condition editor's Field did this through a "show everything"
+  helper: the second Down landed on another row. For the same reason, keep what
+  a change discards (`policyClause.kept`): browsing past an item is not choosing it.
 - **A disabled control keeps its place in the focus ring.** `Button`,
   `CheckBox`, `RadioBox`, `InputField`, `DropDown` share `SetEnabled`/`Enabled`:
   still drawn greyed (`theme.StyleControlDisabled`; `StyleButtonDisabled` for
