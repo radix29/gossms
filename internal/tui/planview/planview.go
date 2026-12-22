@@ -374,12 +374,22 @@ func (v *PlanView) layout() {
 	v.findRect = row(v.searchSt.active && v.searchEligibleTab())
 	v.findToolsRect = core.Rect{}
 	if v.findRect.H > 0 && v.findRect.W >= 10 {
-		toolsWidth := min(12, max(0, v.findRect.W-10))
 		countWidth := 0
 		if v.findRect.W >= 40 {
 			countWidth = min(24, v.findRect.W/3)
 		}
-		v.find.SetWidth(max(1, v.findRect.W-8-toolsWidth-countWidth-2))
+		// The field's own label and brackets, not a copy of their width: the
+		// tools must start after them and still end inside the row.
+		chrome := v.find.Bounds().W - v.find.Width()
+		free := v.findRect.W - chrome - countWidth
+		// Tools take only what leaves the box two columns: one is the end
+		// caret, so a single column would hide everything typed.
+		toolsWidth := min(12, max(0, free-findMinBox-1))
+		box := free
+		if toolsWidth > 0 {
+			box -= toolsWidth + 1
+		}
+		v.find.SetWidth(max(1, box))
 		v.find.SetBounds(v.findRect.X, v.findRect.Y)
 		if toolsWidth > 0 {
 			v.findToolsRect = core.Rect{X: v.find.Bounds().Right() + 1, Y: v.findRect.Y, W: toolsWidth, H: 1}
