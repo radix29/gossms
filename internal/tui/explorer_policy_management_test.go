@@ -230,3 +230,22 @@ func TestPolicyWritesReachTheServer(t *testing.T) {
 		}
 	}
 }
+
+// The procedures would cut the name short, and gossms report the full one.
+func TestPolicyNameTooLongIsRefused(t *testing.T) {
+	long := strings.Repeat("n", 129)
+	for _, typ := range []NodeType{NodePolicy, NodePolicyCondition} {
+		a := newTestApp()
+		sc, inst := newGConn(t)
+		a.runRename(sc, policyLeaf(sc, typ, "x", false), objectOpFor(typ), "x", long)
+		waitAndDrain(t, a)
+		// The reason comes before the name, which runs off the status bar.
+		reason, _, _ := strings.Cut(a.statusText, long)
+		if !strings.HasPrefix(reason, "Rename failed") || !strings.Contains(reason, "longer than 128") {
+			t.Errorf("%v: status %q", typ, a.statusText)
+		}
+		if got := strings.Join(inst.Statements(), "\n"); strings.Contains(got, "sp_syspolicy_rename") {
+			t.Errorf("%v: sent %q", typ, got)
+		}
+	}
+}

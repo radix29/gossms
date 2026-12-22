@@ -324,6 +324,7 @@ func TestNewConditionCreatesInOneStatement(t *testing.T) {
 			t.Errorf("no %q in %s", want, stmts[0])
 		}
 	}
+	createRefusesLongName(t, &d.newObjectDialog, "Condition name")
 }
 
 func TestPolicyConditionMenus(t *testing.T) {
