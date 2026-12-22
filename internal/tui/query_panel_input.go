@@ -148,7 +148,12 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	// Same reasoning, for the SQL editor's own completion popup.
 	if p.editor.OverlayActive() {
-		return p.editor.HandleMouse(ev)
+		handled := p.editor.HandleMouse(ev)
+		if handled && !held {
+			// The press may have closed the popup: the rest of it is still the editor's.
+			p.dragZone.Arm(ev, qZoneEditor)
+		}
+		return handled
 	}
 	mx, my := ev.Position()
 	// Everything from the press that armed dragZone through its release belongs to

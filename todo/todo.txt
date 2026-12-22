@@ -7,6 +7,7 @@
 - check bugs related to 
     - replication
     - AAG
+    - editor
 
 Results:
 -	Geo/GIS data?

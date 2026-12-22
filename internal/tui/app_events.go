@@ -279,6 +279,10 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		return
 	}
 
+	if qp := a.activeQueryPanel(); freshPress && qp != nil && qp.editor.OverlayActive() {
+		defer a.keepPressPastCompletion(ev)
+	}
+
 	// A release never takes the early returns below; see routeRelease.
 	if ev.Buttons() == tcell.ButtonNone {
 		a.routeRelease(ev)
@@ -402,6 +406,23 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.focusPanels()
 	}
 	a.panels.HandleMouse(ev)
+}
+
+// keepPressPastCompletion lets a press that dismissed the SQL editor's
+// completion popup go on as the drag it began: selecting text, moving the
+// splitter, dragging an Explorer node. gestureOverlay would drop the rest of it,
+// as the overlays changed under it, but a press outside the popup acted on what
+// is underneath, and one on an item is held inert by the editor. Nothing changes
+// if any overlay is open now.
+func (a *App) keepPressPastCompletion(ev *tcell.EventMouse) {
+	if a.overlaySnapshot() != (overlayStack{}) {
+		return
+	}
+	a.gestureOverlay.Drop(ev, true, a.overlaySnapshot)
+	// The panel's overlay took the press before any region was armed for it.
+	if _, held := a.gestureOwner.Owner(); !held {
+		a.gestureOwner.Arm(ev, ownerPanels)
+	}
 }
 
 // appGestureOwner names the region owning the in-progress gesture; see
