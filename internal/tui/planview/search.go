@@ -14,6 +14,10 @@ type searchState struct {
 	idx     int
 }
 
+// findMinBox is the narrowest Find box the row's tools leave: the end caret
+// takes a column of its own.
+const findMinBox = 2
+
 func (v *PlanView) searchEligibleTab() bool {
 	return v.activeTab() == TabTree || v.activeTab() == TabPlan
 }
