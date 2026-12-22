@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/tuikit/core"
 )
 
 // buildTestTree constructs a small synthetic operator tree (no XML
@@ -117,5 +118,51 @@ func TestLayoutGraph_ParentTopAlignedWithFirstChild(t *testing.T) {
 	}
 	if root.Y != 0 {
 		t.Errorf("root's Y = %d, want 0 (root sits on the canvas's first row, as in SSMS)", root.Y)
+	}
+}
+
+// A parent's connectors join at its trunk: the first child, level with the
+// parent, meets it as ┬, a middle child branches off as ├ and the last child
+// leaves it as └. Every connector cell has a rune, never a blank.
+func TestLayoutGraph_ConnectorsJoinAtTheTrunk(t *testing.T) {
+	c := &showplan.Node{ID: 5, Children: []*showplan.Node{{ID: 6}, {ID: 7}, {ID: 8}}}
+	root := &showplan.Node{ID: 100, Children: []*showplan.Node{buildTestTree(), c}}
+	g := layoutGraph(root, graphTileH)
+	for p, arms := range g.lines {
+		if core.BoxRune(arms) == 0 {
+			t.Fatalf("connector cell %v has arms %04b and no rune", p, arms)
+		}
+	}
+	at := func(x, y int) rune { return core.BoxRune(g.lines[graphPoint{x, y}]) }
+	sizes := map[int]int{}
+	for i := 0; i < len(g.edges); {
+		e, j := g.edges[i], i
+		for j < len(g.edges) && g.edges[j].x1 == e.x1 && g.edges[j].y1 == e.y1 {
+			j++
+		}
+		group := g.edges[i:j]
+		sizes[len(group)]++
+		for k, child := range group {
+			want := '├'
+			switch k {
+			case 0:
+				want = '┬'
+			case len(group) - 1:
+				want = '└'
+			}
+			if len(group) == 1 {
+				want = '─'
+			}
+			if got := at(child.midX, child.y2); got != want {
+				t.Errorf("child %d of %d meets the trunk at %d,%d as %q, want %q",
+					k+1, len(group), child.midX, child.y2, got, want)
+			}
+		}
+		i = j
+	}
+	// The new root, the test tree's root and its "a" have two children each;
+	// c has three.
+	if sizes[2] != 3 || sizes[3] != 1 {
+		t.Errorf("checked parents by child count %v, want three with 2 and one with 3", sizes)
 	}
 }
