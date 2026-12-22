@@ -304,7 +304,7 @@ func TestFabricDWExternalFunctionsUseTheFunctionListing(t *testing.T) {
 		t.Fatalf("filtered external function details = %v %v, objects = %+v", cols, rows, objs)
 	}
 	queries := inst.Reads("WHERE  o.type = 'XF'")
-	if len(queries) != 3 || !strings.Contains(queries[2], "LOWER(SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT) = LOWER(@p1)") {
+	if len(queries) != 3 || !strings.Contains(queries[2], "RTRIM(SCHEMA_NAME(o.schema_id) COLLATE DATABASE_DEFAULT) COLLATE Latin1_General_100_BIN2 LIKE @p2") {
 		t.Errorf("external function listings lost the XF restriction or filter pushdown: %v", queries)
 	}
 }

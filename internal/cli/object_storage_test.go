@@ -118,6 +118,18 @@ func TestObjectIndexes(t *testing.T) {
 		t.Errorf("warnings %v", env["warnings"])
 	}
 
+	// An index the usage DMV never tracks (spatial, memory-optimized) is NULL
+	// and named in its own warning, not blamed on a missing permission.
+	cat = newObjectServer(t)
+	cat.untrackedIDs = []int{2}
+	_, env = runObject(t, cat, "indexes", "Sales.Customer")
+	got = setRows(t, env, 0)
+	w := fmt.Sprint(env["warnings"])
+	if !strings.HasSuffix(got[1], "|false|false|NULL|NULL|NULL|NULL|NULL|NULL|NULL|NULL") || !strings.HasSuffix(got[0], at) ||
+		strings.Contains(w, "VIEW SERVER STATE") || !strings.Contains(w, "does not track") || !strings.Contains(w, "IX_Customer_Name") {
+		t.Errorf("untracked: warnings %v\n%s", w, strings.Join(got, "\n"))
+	}
+
 	// Fragmentation only when asked, in the mode given; LIMITED has no page
 	// fullness; an index the scan has no row for reads NULL.
 	cat = newObjectServer(t)
