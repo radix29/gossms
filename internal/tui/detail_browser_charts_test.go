@@ -444,7 +444,8 @@ func TestDetailChartStripPaintsEveryCell(t *testing.T) {
 
 // A click pins a readout that is actually drawn: the chart's title as its
 // caption and every segment's MB and share, placed against the click inside
-// the panel. A panel too small for the box draws none rather than a clipped one.
+// the panel. A panel narrower than the box still draws it, labels shortened
+// and values whole, inside the panel.
 func TestDetailChartPinnedReadoutIsDrawn(t *testing.T) {
 	db := NewDetailBrowser("test")
 	db.SetBounds(4, 2, 100, 30)
@@ -475,7 +476,13 @@ func TestDetailChartPinnedReadoutIsDrawn(t *testing.T) {
 	small.tooltip = db.tooltip
 	s = tuikittest.NewScreen(w+10, 34)
 	small.drawChartTooltip(s)
-	if strings.Contains(strings.Join(s.Rows(), "\n"), "Unallocated") {
-		t.Errorf("a %d-wide panel drew a %dx%d readout, want none", w-1, w, h)
+	screen = strings.Join(s.Rows(), "\n")
+	if !strings.Contains(screen, "53 MB  74.0%") || strings.Contains(screen, "Unallocated") {
+		t.Errorf("a %d-wide panel drew no fitted %dx%d readout (value whole, label shortened):\n%s", w-1, w, h, screen)
+	}
+	for _, line := range s.Rows() {
+		if core.DisplayWidth(strings.TrimRight(line, " ")) > w-1 {
+			t.Fatalf("fitted readout drew past the %d-wide panel: %q", w-1, line)
+		}
 	}
 }

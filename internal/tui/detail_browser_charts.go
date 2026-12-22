@@ -172,14 +172,17 @@ func (c detailChart) tooltipRows() []charts.ReadoutRow {
 
 // drawChartTooltip renders the pinned readout over the strip. The whole
 // panel is the placement view, not the strip: the box is taller than the
-// five rows the strip has and belongs over the grid above it.
+// five rows the strip has and belongs over the grid above it. A panel
+// narrower than the box shortens its caption and labels, never its values:
+// a pin that drew nothing would leave the click looking ignored and the
+// next one spent dismissing a box nobody saw.
 func (db *DetailBrowser) drawChartTooltip(s tcell.Screen) {
 	if db.tooltip == nil {
 		return
 	}
 	// The pin is in screen cells: an identity viewport over the panel.
 	r := db.frame.Bounds()
-	db.tooltip.Draw(s, nil, &core.Viewport{View: r, X: r.X, Y: r.Y})
+	db.tooltip.DrawFitted(s, nil, &core.Viewport{View: r, X: r.X, Y: r.Y})
 }
 
 // drawCharts renders the chart strip. Two panels share the width side by
