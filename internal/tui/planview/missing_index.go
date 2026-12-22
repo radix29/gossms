@@ -5,7 +5,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/showplan"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
 
@@ -45,15 +44,13 @@ func (v *PlanView) bannerText() string {
 // drawMissingIndexBanner renders the banner row, in the green SSMS uses for
 // it. A no-op when layout reserved no row for it.
 func (v *PlanView) drawMissingIndexBanner(s tcell.Screen) {
-	if v.bannerRect.H != 1 {
+	if v.banner.Bounds().H != 1 {
 		return
 	}
 	pal := theme.Active()
 	st := tcell.StyleDefault.Background(pal.PanelBg).Foreground(pal.Success)
-	core.FillRect(s, v.bannerRect, ' ', st)
-	if v.bannerRect.W > 2 {
-		core.DrawTextClipped(s, v.bannerRect.X+1, v.bannerRect.Y, v.bannerRect.W-2, st, v.bannerText())
-	}
+	v.banner.Left, v.banner.Style, v.banner.LeftStyle = v.bannerText(), st, st
+	v.banner.Draw(s)
 }
 
 // openMissingIndexDetails hands the statement's suggestions to the host as a
