@@ -178,6 +178,9 @@ func declareTypePosition(buf []rune, tokens []sqlparse.Token, from int) (dataTyp
 	if declare < 0 || keywordStatementStart(buf, tokens[declare].Start, from) != tokens[declare].Start {
 		return 0, nil
 	}
+	if value, _ := assignmentValue(buf, tokens[declare].Start+len("DECLARE"), from); value {
+		return 0, nil // an initializer: "= (" opens no type length
+	}
 	start, depth := declare+1, 0
 	for i := start; i < len(tokens); i++ {
 		switch tokens[i].Kind {

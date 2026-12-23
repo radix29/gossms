@@ -7,12 +7,13 @@ import (
 )
 
 // ReturnValueAt reports whether offset at, the end of tokens (the batch up to
-// it), is in the value of a scalar function's RETURN, outside any parenthesis
-// or CASE there, and returns the offset the value starts at. Everything else
-// that may write RETURN takes no value of any type: a procedure's is a status,
-// a table-valued function's a query or nothing.
+// it), is in the value of a scalar function's or a procedure's RETURN, outside
+// any parenthesis or CASE there, and returns the offset the value starts at.
+// Everything else that may write RETURN takes no scalar: a table-valued
+// function's is a query or nothing, a trigger's nothing. A procedure's status
+// is optional, so there a line break right after RETURN ends the statement.
 func ReturnValueAt(buf []rune, tokens []Token, at int) (start int, ok bool) {
-	body, ok := scalarFunctionBody(buf, tokens)
+	body, procedure, ok := returningBody(buf, tokens)
 	if !ok {
 		return 0, false
 	}
@@ -43,36 +44,52 @@ func ReturnValueAt(buf []rune, tokens []Token, at int) (start int, ok bool) {
 		return 0, false
 	}
 	// The tokenizer drops ';'.
+	empty, newline := true, false
 	for i := start; i < at; {
 		t, _ := sqltext.Next(buf, i, at, sqltext.State{})
-		if t.Kind == sqltext.KindPunct && buf[t.Start] == ';' {
-			return 0, false
+		switch t.Kind {
+		case sqltext.KindPunct:
+			if buf[t.Start] == ';' {
+				return 0, false
+			}
+			empty = false
+		case sqltext.KindNewline:
+			newline = true
+		case sqltext.KindComment, sqltext.KindEnd:
+		default:
+			empty = false
 		}
 		i = max(t.End, i+1)
+	}
+	if procedure && empty && newline {
+		return 0, false
 	}
 	return start, true
 }
 
-// scalarFunctionBody returns the index the body starts at when tokens open
-// with the CREATE or ALTER of a function that RETURNS a data type.
-func scalarFunctionBody(buf []rune, tokens []Token) (body int, ok bool) {
+// returningBody returns the index the body starts at when tokens open with the
+// CREATE or ALTER of a procedure, or of a function that RETURNS a data type.
+func returningBody(buf []rune, tokens []Token) (body int, procedure, ok bool) {
 	if len(tokens) == 0 {
-		return 0, false
+		return 0, false, false
 	}
 	name, ok := routineNameAt(tokens, 0)
-	if !ok || !isWord(tokens[name-1], "FUNCTION") {
-		return 0, false
+	if !ok || isWord(tokens[name-1], "TRIGGER") {
+		return 0, false, false
 	}
 	_, body, closed := scanRoutineHeader(buf, tokens, name)
 	if !closed {
-		return 0, false
+		return 0, false, false
+	}
+	if !isWord(tokens[name-1], "FUNCTION") {
+		return body, true, true
 	}
 	params := false // the function may itself be named Returns
 	for i := name; i+1 < body; i++ {
 		params = params || tokens[i].Kind == TokenParenOpen
 		if params && isWord(tokens[i], "RETURNS") {
-			return body, !isVariable(tokens[i+1]) && !isWord(tokens[i+1], "TABLE")
+			return body, false, !isVariable(tokens[i+1]) && !isWord(tokens[i+1], "TABLE")
 		}
 	}
-	return 0, false
+	return 0, false, false
 }

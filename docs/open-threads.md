@@ -297,14 +297,6 @@ Production code and server-wide settings were not changed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## IntelliSense: no functions in DECLARE, IF, WHILE, PRINT
-
-`DECLARE @x int = |`, `IF |`, `WHILE |` and `PRINT |` offer neither built-ins
-nor scalar UDFs, in a routine or outside one: none is a clause to the
-expression scan (`clauseScan`). A procedure's `RETURN |` offers nothing either.
-A call's arguments there are completed, and so is a parenthesised operand,
-except a DECLARE's. Found 2026-12-23, not fixed.
-
 ## IntelliSense: prefix cache decides a WITH too early
 
 With the cursor moved back to just after a CTE-like `WITH` (`EXEC p WITH| RESULT

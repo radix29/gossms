@@ -250,7 +250,7 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a scalar function's RETURN value and routine signatures (both
+// or passing on: a routine's RETURN value and routine signatures (both
 // read from the un-narrowed prefix), an @name (variableCandidates), an empty procedure argument
 // (callParameterCandidates), a select list's star (starCandidates), an INSERT's
 // column list (insertColumnCandidates), the positional answers that need no inventory, the
@@ -449,6 +449,9 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 				start = pos.at
 			}
 		}
+		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
+	}
+	if start, ok := controlStatementStart(tokens, pos.at); ok {
 		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
 	}
 	pos.tokens = tokens

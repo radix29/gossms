@@ -31,7 +31,14 @@ func TestReturnValueAt(t *testing.T) {
 		{"CREATE FUNCTION f() RETURNS TABLE AS RETURN |", false},
 		{"CREATE FUNCTION f() RETURNS TABLE RETURN |", false},
 		{"CREATE FUNCTION f() RETURNS @r TABLE (x int) AS BEGIN RETURN |", false},
-		{"CREATE PROCEDURE p AS BEGIN RETURN |", false},
+		{"CREATE PROCEDURE p AS BEGIN RETURN |", true},
+		{"CREATE PROC p @a int = 1 AS RETURN 1 + |", true},
+		{"CREATE PROCEDURE p AS BEGIN RETURN -\n|", true},
+		{"CREATE PROCEDURE p AS BEGIN RETURN\n|", false}, // a bare RETURN, then the next statement
+		{"CREATE PROCEDURE p AS BEGIN RETURN -- done\n|", false},
+		{"CREATE PROCEDURE p AS BEGIN RETURN; |", false},
+		{"CREATE PROCEDURE p AS BEGIN IF @a = 1 RETURN ELSE |", false},
+		{fn + "RETURN\n|", true}, // a function's value is not optional
 		{"CREATE TRIGGER t ON v AFTER INSERT AS RETURN |", false},
 		{"RETURN |", false},
 	} {

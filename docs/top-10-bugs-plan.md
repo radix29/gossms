@@ -1,6 +1,6 @@
 # Fix plan: top 10 known bugs in gossms, gosmo and tuikit
 
-Status: proposed 2026-12-23, items 1 to 6 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+Status: proposed 2026-12-23, items 1 to 7 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
 
 1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
    - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
@@ -16,8 +16,9 @@ Status: proposed 2026-12-23, items 1 to 6 fixed, the rest open. Most severe firs
    - The banner and the CLI's `security role` help wrongly said securityadmin confers ALTER ANY SERVER ROLE: corrected.
 6. **Fixed 2026-12-23: `WITH c AS (...) INSERT ... SELECT c.|` offers no CTE columns** (gossms; reproduced).
    - Fix: in `sqlparse/statement.go`, the INSERT/UPDATE/DELETE/MERGE right after a CTE list stays in the same statement. `INSERT INTO #t` and `OUTPUT ... INTO #t` there are kept from reading as a `SELECT ... INTO #t` (`sqlparse/binding.go`).
-7. **No functions offered after `DECLARE @x int =`, `IF`, `WHILE`, `PRINT`** (gossms; reproduced). A procedure's `RETURN` has the same gap.
-   - Fix: teach `clauseScan` these expression positions; `IF` and `WHILE` are conditions.
+7. **Fixed 2026-12-23: no functions offered after `DECLARE @x int =`, `IF`, `WHILE`, `PRINT`** (gossms; reproduced), nor after a procedure's `RETURN`.
+   - Fix: `clauseScan` knows these expression positions; `IF` and `WHILE` are conditions. Completion also starts a new statement at `IF`, `WHILE` and `PRINT`, so the query above no longer lends its columns.
+   - `RETURN` followed by a line break in a procedure is still read as a bare one (`sqlparse/return_value.go`).
 8. **Expanding a database that was dropped elsewhere says "Access denied"** (gossms; confirmed in code).
    - Fix: when access is refused, look the database up in the loader; if it is not found, say it no longer exists.
 9. **`ServerResourceStats` accepts every Azure edition**, though its view exists only on Managed Instance (gosmo; confirmed in code).

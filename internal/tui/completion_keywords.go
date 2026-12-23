@@ -182,7 +182,8 @@ func statementKeywordChoices(fabric bool) []string {
 
 func (s *keywordScope) nextStatementChoices(prefix string) {
 	direction := s.clause == "ORDER" && (keywordIs(s.last, "ASC") || keywordIs(s.last, "DESC"))
-	if prefix == "" || s.statement != "SELECT" || !(s.complete || direction) ||
+	afterControl := len(s.f.tokens) > 0 && controlLeader(s.f.tokens, 0)
+	if prefix == "" || s.statement != "SELECT" && !afterControl || !(s.complete || direction) ||
 		s.cc.only || s.cc.caseDepth > 0 || s.cc.queryDepth > 0 || s.cc.parenthesized ||
 		s.f.window || s.f.predicate || s.f.subquery {
 		return
@@ -435,6 +436,8 @@ func nextClauseChoices(s *keywordScope) []string {
 		}
 	case "WHERE":
 		return []string{"AND", "OR", "GROUP BY", "ORDER BY"}
+	case "IF", "WHILE":
+		return []string{"AND", "OR"}
 	case "ON":
 		return []string{"AND", "OR", "WHERE", "JOIN", "CROSS APPLY", "OUTER APPLY", "GROUP BY", "ORDER BY"}
 	case "GROUP":
