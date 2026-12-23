@@ -18,14 +18,7 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 		return nil, false
 	}
 	// Classify before the qualifier: the '.' would hide what precedes it.
-	tokens, at := pos.routine, pos.at
-	for n := len(tokens); n >= 2 && tokens[n-1].Kind == sqlparse.TokenDot; n = len(tokens) {
-		tokens = tokens[:n-1]
-		if tokens[n-2].Kind == sqlparse.TokenIdent {
-			tokens = tokens[:n-2]
-		}
-		at = pos.routine[len(tokens)].Start
-	}
+	tokens, at := aheadOfQualifier(pos.routine, pos.at)
 	start, ok := sqlparse.ReturnValueAt(pos.buf, tokens, at)
 	if !ok {
 		return nil, false
@@ -54,6 +47,20 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 		items = append(p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix)), items...)
 	}
 	return items, true
+}
+
+// aheadOfQualifier is tokens, those before offset at, without the "a.b." that
+// ends them, and the offset the qualified name starts at.
+func aheadOfQualifier(tokens []sqlparse.Token, at int) ([]sqlparse.Token, int) {
+	for n := len(tokens); n >= 2 && tokens[n-1].Kind == sqlparse.TokenDot; n = len(tokens) {
+		all := tokens
+		tokens = tokens[:n-1]
+		if tokens[n-2].Kind == sqlparse.TokenIdent {
+			tokens = tokens[:n-2]
+		}
+		at = all[len(tokens)].Start
+	}
+	return tokens, at
 }
 
 // scalarOperandItems is CASE and the scalar built-ins the connection has.

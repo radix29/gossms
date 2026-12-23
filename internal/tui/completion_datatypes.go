@@ -19,7 +19,7 @@ type dataTypeKind int
 
 const (
 	dataTypeVariable      dataTypeKind = iota + 1 // DECLARE @v [AS] ‸, each comma-separated @v after it
-	dataTypeTableVariable                         // DECLARE @t TABLE ( column definitions
+	dataTypeTableVariable                         // DECLARE @t TABLE ( and CREATE TYPE … AS TABLE ( column definitions
 	dataTypeColumn                                // ALTER TABLE … ADD c ‸, ALTER TABLE … ALTER COLUMN c ‸
 	dataTypeConversion                            // CAST(… AS ‸, TRY_CAST, CONVERT(‸, TRY_CONVERT
 	dataTypeParse                                 // PARSE/TRY_PARSE: number and date/time targets only
@@ -43,6 +43,9 @@ func dataTypePosition(buf []rune, tokens []sqlparse.Token, from int) (kind dataT
 	if len(tokens) >= 2 && keywordIs(tokens[0], "CREATE") && keywordIs(tokens[1], "TYPE") {
 		if nameEnd := ddlNameEnd(tokens, 2); nameEnd < len(tokens) && keywordIs(tokens[nameEnd], "FROM") {
 			return dataTypeAliasBase, tokens[nameEnd+1:]
+		} else if nameEnd+2 < len(tokens) && keywordIs(tokens[nameEnd], "AS") && keywordIs(tokens[nameEnd+1], "TABLE") &&
+			tokens[nameEnd+2].Kind == sqlparse.TokenParenOpen {
+			return dataTypeTableVariable, tokens[nameEnd+3:]
 		}
 		return 0, nil
 	}

@@ -114,13 +114,7 @@ func (p *QueryPanel) insertColumnCandidates(pos *completionPosition, post *compl
 	if inv.err != nil || inv.catalog == nil {
 		return nil, false
 	}
-	ref := sqlparse.FromRef{Name: ins.Target[len(ins.Target)-1]}
-	if n := len(ins.Target); n > 1 {
-		ref.Schema = ins.Target[n-2]
-		if n > 2 {
-			ref.Database = ins.Target[0]
-		}
-	}
+	ref := targetRef(ins.Target)
 	var pending bool
 	rc := p.panelResolveCtx(inv, pos.scope.CTEs, nil, &pending)
 	var cols []gosmo.CatalogColumn
@@ -186,6 +180,19 @@ func (p *QueryPanel) insertColumnCandidates(pos *completionPosition, post *compl
 		items = slices.Insert(items, at, item)
 	}
 	return items, true
+}
+
+// targetRef is the table a statement's dotted name of up to three parts means.
+func targetRef(name []string) sqlparse.FromRef {
+	n := len(name)
+	ref := sqlparse.FromRef{Name: name[n-1]}
+	if n > 1 {
+		ref.Schema = name[n-2]
+	}
+	if n > 2 {
+		ref.Database = name[0]
+	}
+	return ref
 }
 
 // insertableColumn reports whether an INSERT may name col; an identity one

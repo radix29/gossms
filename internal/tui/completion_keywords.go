@@ -29,7 +29,9 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 	if columnType || ddlAction == "CREATE" && ddlType == "TABLE" {
 		userTypes = p.ddlTypes()
 	}
-	if ddlAction == "CREATE" && ddlType == "TABLE" {
+	// Inside a CHECK, DEFAULT or computed column, CAST(x AS ‸) and DATEADD(‸ have
+	// their answer already.
+	if ddlAction == "CREATE" && ddlType == "TABLE" && !(cc.only && len(cc.choices) > 0) {
 		if types, inside := ddlColumnTypeChoices(ddlTail, userTypes); inside {
 			cc.only, cc.choices, columnType = true, types, true
 		}

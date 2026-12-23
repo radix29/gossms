@@ -28,6 +28,9 @@ import (
 //   - a FROM-first query's trailing SELECT continues its table sources
 //   - an INSERT, UPDATE or DELETE right after THEN is a MERGE action, and a
 //     MERGE after INNER/OUTER/LEFT/RIGHT/FULL is a join hint
+//   - a DELETE or UPDATE after a foreign key's ON is its action ("REFERENCES
+//     t (a) ON DELETE CASCADE"), and a WITH before CHECK or NOCHECK is ALTER
+//     TABLE's
 //   - a WITH directly followed by '(' is a table hint ("t WITH (NOLOCK)") or a
 //     rowset function's column list ("OPENJSON(@j) WITH (a int)"), never a CTE,
 //     which names itself first; a WITH that is the last token is undecided and
@@ -69,6 +72,11 @@ type dmlSplitter struct {
 	with        Token
 	withPending bool
 
+	// references is set from a top-level REFERENCES to the next statement: an
+	// ON there comes before an action. A SET that is no action's own ends it
+	// ("SET NOCOUNT ON" and a DELETE below).
+	references bool
+
 	// cteList is set from a CTE clause's WITH to its main statement; cteBody
 	// while the last top-level group was an "AS ( ... )", the only thing that
 	// main statement can follow. EXEC ... WITH RESULT SETS ((...)) and ALTER
@@ -87,7 +95,7 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 		if !t.Quoted && slices.Contains(securityPermissionStarts, strings.ToUpper(t.Text)) {
 			leader := s.securityWord
 			s.security, s.securityTail = true, false
-			s.securityOn = false
+			s.securityOn, s.references = false, false
 			s.started, s.fromSeen, s.querySource = true, false, false
 			s.pendingMainSelect, s.pendingFromSelect = false, false
 			s.prevKeyword, s.prevPrevKw = strings.ToUpper(leader.Text), ""
@@ -101,14 +109,14 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			s.advance(t)
 			return Token{}, false
 		}
-		if t.Kind != TokenParenOpen {
+		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK") {
 			// advance may overwrite s.with — t can be another WITH — and
 			// may set a WITH pending; t continues this statement either way.
 			with := s.with
 			s.pendingMainSelect = true
 			s.pendingFromSelect = false
 			s.cteList, s.cteBody = true, false
-			s.started = true
+			s.started, s.references = true, false
 			s.fromSeen, s.querySource = false, true
 			s.security = false
 			s.advance(t)
@@ -189,6 +197,20 @@ func (s *dmlSplitter) advance(t Token) bool {
 	if t.Kind != TokenKeyword {
 		return false
 	}
+	switch t.Text {
+	case "REFERENCES":
+		s.references = true
+	case "SET":
+		s.references = s.references && (s.prevKeyword == "DELETE" || s.prevKeyword == "UPDATE")
+	case "DELETE", "UPDATE":
+		if s.references && isKeyword(prev, "ON") {
+			s.prevPrevKw, s.prevKeyword = s.prevKeyword, t.Text
+			return false
+		}
+	}
+	if sqltext.EndsDML(t.Text) {
+		s.references = false
+	}
 	continuesUnion := s.prevKeyword == "UNION" || s.prevKeyword == "EXCEPT" || s.prevKeyword == "INTERSECT" ||
 		(s.prevKeyword == "ALL" && s.prevPrevKw == "UNION")
 	cteMain := s.cteList && s.cteBody && prev.Kind == TokenParenClose
@@ -246,6 +268,7 @@ func (s *dmlSplitter) advance(t Token) bool {
 		}
 	}
 	s.started = s.started || starts
+	s.references = s.references && !starts
 	s.prevPrevKw = s.prevKeyword
 	s.prevKeyword = t.Text
 	return starts
@@ -322,6 +345,7 @@ func NarrowStatementForward(lines [][]rune, buf []rune, cursorRow, batchStart, f
 				!(s.security && (strings.EqualFold(s.prevToken.Text, "WITH") || strings.EqualFold(s.prevToken.Text, "REVOKE"))) {
 				controlBody, routineDefinition = false, false
 				s.security, s.securityTail, s.securityOn, s.securityPending = true, false, false, false
+				s.references = false
 				s.started, s.fromSeen, s.querySource = true, false, false
 				s.pendingMainSelect, s.pendingFromSelect = false, false
 				s.prevToken, s.prevKeyword, s.prevPrevKw = t, word, ""

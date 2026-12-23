@@ -1843,6 +1843,13 @@ Query Store metric across views) each state their reason.
   `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
   are, and a table variable is never bracketed. Before an existing `]` no
   candidate is Soft: Enter would split the name.
+- **DDL offers the kind of object the place takes, or nothing** (2026-12-23,
+  `sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
+  table of this database only, an index's table may be a view, `NOCHECK
+  CONSTRAINT` lists checks and foreign keys. A kind completion has no names of
+  (index, trigger, sequence, login) offers its keywords at most, never tables. A
+  constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
+  index's `WHERE` gets columns and the operators it takes, no functions.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

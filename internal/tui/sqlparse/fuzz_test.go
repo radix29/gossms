@@ -30,6 +30,8 @@ func FuzzScope(f *testing.F) {
 	f.Add("CREATE FUNCTION f(@a AS int, @b dbo.T READONLY) RETURNS @r TABLE (x int) AS BEGIN INSERT @r SELECT @")
 	f.Add("SELECT * FROM a, b JOIN c CROSS JOIN d JOIN e ON 1=1 ON a.x=b.y JOIN () ON")
 	f.Add("EXEC @rc = [a b]..p 1, N'x', @b = -$2.5 OUTPUT, @c = DEFAULT, @d")
+	f.Add("ALTER TABLE t WITH CHECK ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES [u v] (b) ON DELETE SET NULL, c AS (a), d int DEFAULT (1) CHECK (")
+	f.Add("CREATE TABLE a..x (a int, INDEX i (a) INCLUDE (b) WHERE b > 1 WITH (x = 1) ON [f], PRIMARY KEY (a DESC, ) ON ps(a) DROP INDEX IF EXISTS i ON t, ")
 	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
 	f.Add("SELECT*")
 	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
@@ -72,6 +74,8 @@ func FuzzScope(f *testing.F) {
 			VariableUseAt(buf, pre, upTo)
 			ProcedureCallAt(buf, pre, upTo, upTo)
 			InsertColumnsAt(buf, pre, upTo, upTo)
+			DDLAt(pre)
+			CreatedColumns(all)
 			if start, ok := ReturnValueAt(buf, pre, upTo); ok && (start < 0 || start > upTo) {
 				t.Fatalf("ReturnValueAt(%q, %d) = %d: out of range", text, upTo, start)
 			}
