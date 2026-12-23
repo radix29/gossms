@@ -1,6 +1,6 @@
 # Fix plan: top 10 known bugs in gossms, gosmo and tuikit
 
-Status: proposed 2026-12-23, items 1 to 3 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+Status: proposed 2026-12-23, items 1 to 4 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
 
 1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
    - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
@@ -9,8 +9,8 @@ Status: proposed 2026-12-23, items 1 to 3 fixed, the rest open. Most severe firs
    - Fix: `fileutil.ReadFile` retries sharing violations for up to 500 ms (Windows error 32 is not `fs.ErrPermission`). The config, key and tracked-query reads use it.
 3. **Fixed 2026-12-23: delete confirmations open on [Yes]** (tuikit, gossms; confirmed in code).
    - Fix: `ShowConfirmScriptDefaultNo` in tuikit, used for single and multiple deletes. Deletes asked through plain `ShowConfirm` (Agent objects, full-text index, Database Mail log, saved connections and XEvent view settings) use `ShowConfirmDefaultNo`.
-4. **New Login and New User offer roles the server will refuse**, so the dialog fails after creating the principal (gossms; confirmed in code).
-   - Fix: lock those rows with `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`, as the Properties pages do.
+4. **Fixed 2026-12-23: New Login and New User offer roles the server will refuse**, so the dialog fails after creating the principal (gossms; confirmed in code).
+   - Fix: New Login's Server Roles and User Mapping and New User's Membership lock those rows with `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`, as the Properties pages do.
 5. **Role membership rights are misjudged** (gossms; confirmed in code).
    - Members of a fixed role, role owners and holders of ALTER on one role see a read-only page: decide per row, not per page.
    - The banner wrongly says securityadmin confers ALTER ANY SERVER ROLE: correct `Role` on both rights in `gate.go`.

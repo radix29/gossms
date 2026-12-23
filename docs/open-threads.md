@@ -13,8 +13,9 @@ and left as they were:
   role, or a holder of ALTER on it alone, at both scopes.
 - **The banner says securityadmin confers ALTER ANY SERVER ROLE; it does not**
   (`Role` on `gate.AlterAnyServerRole` and `AlterAnyServerRoleMembers`).
-- **New Login > Server Roles and New User > Membership still offer every role**,
-  so a refused one fails after the principal was created.
+- **Login Properties > User Mapping still offers every database role**, so a
+  refused one fails after the database user was created. New Login's User Mapping
+  locks them (`nloginDBRoles.roleLocked`).
 
 ## CLI and catalog fixture failures with local gosmo
 

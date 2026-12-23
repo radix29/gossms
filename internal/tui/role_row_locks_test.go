@@ -120,3 +120,88 @@ func TestAnUnprobedConnectionLocksNoRoleRow(t *testing.T) {
 		t.Errorf("locked %q, want public alone", got)
 	}
 }
+
+// newPrincipalResponses scripts what the New Login and New User prefetches read
+// beyond the roles and the capability probe.
+func newPrincipalResponses() []fakeResponse {
+	return append([]fakeResponse{
+		{match: "FROM sys.databases", cols: 11, rows: [][]driver.Value{csDatabaseRow("appdb").rows[0]}},
+		{match: "FROM   sys.certificates", cols: 8},
+		{match: "FROM   sys.asymmetric_keys", cols: 10},
+		{match: "FROM sys.syslanguages", cols: 3, rows: [][]driver.Value{{int64(0), "us_english", "English"}}},
+		{match: "d.page_verify_option_desc", cols: 35},
+	}, databaseSchemaResponses()...)
+}
+
+// A refusal here would arrive after CREATE LOGIN ran. Both go through the real
+// prefetch, so one that stops reading the rights fails too.
+func TestNewLoginLocksTheRolesTheLoginMayNotChange(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		srvRoles         map[string]int64
+		dbRoles          []string
+		wantSrv, wantMap []string
+	}{
+		{"ALTER ANY [SERVER] ROLE and securityadmin", map[string]int64{"sysadmin": 0, "securityadmin": 1}, nil,
+			[]string{"sysadmin"}, []string{"db_owner", "db_datawriter"}},
+		{"sysadmin and db_owner", map[string]int64{"sysadmin": 1, "securityadmin": 0}, []string{"db_owner"}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, _ := newGConn(t, append(roleLockResponses(tc.srvRoles, tc.dbRoles...), newPrincipalResponses()...)...)
+			sc.ProbeCapabilities(sc.Server.Context())
+			pf, err := fetchNewLoginPrefetch(context.Background(), sc)
+			if err != nil {
+				t.Fatalf("prefetch: %v", err)
+			}
+			if len(pf.dbRoles) != 1 {
+				t.Fatalf("prefetch holds %d databases, want appdb alone", len(pf.dbRoles))
+			}
+			name := func() string { return "newlogin" }
+			roles, _ := buildNewLoginServerRolesPage(sc, pf, name)
+			if got := lockedRoles(t, roles); !slices.Equal(got, tc.wantSrv) {
+				t.Errorf("Server Roles locked %q, want %q", got, tc.wantSrv)
+			}
+			if got := hasNote(roles, serverRolesLockedNote); got != (tc.wantSrv != nil) {
+				t.Errorf("Server Roles note shown = %v", got)
+			}
+			mapping, _ := buildNewLoginUserMappingPage(sc, pf, name)
+			if got := lockedRoles(t, mapping); !slices.Equal(got, tc.wantMap) {
+				t.Errorf("User Mapping locked %q, want %q", got, tc.wantMap)
+			}
+			if got := hasNote(mapping, databaseRolesLockedNote); got != (tc.wantMap != nil) {
+				t.Errorf("User Mapping note shown = %v", got)
+			}
+		})
+	}
+}
+
+func TestNewUserLocksTheRolesTheLoginMayNotChange(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		roles []string
+		want  []string
+	}{
+		{"ALTER ANY ROLE", nil, []string{"db_owner", "db_datawriter"}},
+		{"db_owner", []string{"db_owner"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConn(t, append(roleLockResponses(nil, tc.roles...), newPrincipalResponses()...)...)
+			pf, err := fetchNewUserPrefetch(context.Background(), sc, "appdb")
+			if err != nil {
+				t.Fatalf("prefetch: %v", err)
+			}
+			form, apply := buildNewUserMembershipPage(sc, "appdb", pf, func() string { return "newuser" })
+			if got := lockedRoles(t, form); !slices.Equal(got, tc.want) {
+				t.Errorf("locked %q, want %q", got, tc.want)
+			}
+			if got := hasNote(form, databaseRolesLockedNote); got != (tc.want != nil) {
+				t.Errorf("note shown = %v, want %v", got, tc.want != nil)
+			}
+			toggleByName(t, toggleGrid(t, form), "salesrole", 0)
+			if err := apply(context.Background()); err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			assertOneStatement(t, inst, "ALTER ROLE [salesrole] ADD MEMBER [newuser]")
+		})
+	}
+}

@@ -319,7 +319,8 @@ A banner wrong for some rows is never shown. Login > **User Mapping**
 Roles** and Database User > **Membership** say it on the row instead (revised
 2026-12-22): a role the login may not change draws ✓/✗ in place of the checkbox,
 with a note under the grid (`role_row_locks.go`); an unknown answer stays
-editable. Server Role > **Owned Roles** also
+editable. New Login > **Server Roles** and **User Mapping**, and New User >
+**Membership**, lock the same rows. Server Role > **Owned Roles** also
 declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest
