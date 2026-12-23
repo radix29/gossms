@@ -35,7 +35,9 @@ type fullTextIndexOp struct {
 	refuse func(i *gosmo.FullTextIndex) string
 	// confirm is the question asked before running, or "" to run at once.
 	confirm func(i *gosmo.FullTextIndex, table string) string
-	run     func(ctx context.Context, i *gosmo.FullTextIndex) error
+	// defaultNo opens that question on No, as every delete does.
+	defaultNo bool
+	run       func(ctx context.Context, i *gosmo.FullTextIndex) error
 
 	// watch labels the population the action starts, followed in Background
 	// Tasks; "" starts none. maybe marks an action that starts one only in
@@ -82,7 +84,11 @@ func (a *App) runFullTextIndexOp(sc *db.ServerConn, node *explorerNode, op fullT
 				run()
 				return
 			}
-			a.confirmDialog().ShowConfirm(op.title, prompt, func(confirmed bool) {
+			ask := a.confirmDialog().ShowConfirm
+			if op.defaultNo {
+				ask = a.confirmDialog().ShowConfirmDefaultNo
+			}
+			ask(op.title, prompt, func(confirmed bool) {
 				if confirmed {
 					run()
 				}
@@ -344,6 +350,7 @@ func fullTextDisableOp() fullTextIndexOp {
 func fullTextDeleteOp() fullTextIndexOp {
 	return fullTextIndexOp{
 		title: "Delete Full-Text Index", doing: "Deleting the full-text index on", done: "Deleted the full-text index on",
+		defaultNo: true,
 		confirm: func(i *gosmo.FullTextIndex, table string) string {
 			return "Delete the full-text index on " + table + " from catalog " + gosmo.QuoteName(i.Catalog) + "?\n\n" +
 				"Full-text queries on the table (CONTAINS, FREETEXT) fail until an index is defined again."

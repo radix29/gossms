@@ -8,16 +8,11 @@
     - AAG
     - editor
 
-Results:
--	Geo/GIS data?
-
 -	Schema compare -> diff script?
 
 - restore table(s) from backup
 - sqlpackage?
 
--	Charts? Query result
--	Filter record set in app ?
 
 new tab: waits
 - at the top a section that show the grpahic from history: sql server aẃaits and from the sample the graphic the same one each occupy 50% the width

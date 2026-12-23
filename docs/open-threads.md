@@ -6,15 +6,11 @@ by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 ## Role membership gates that disagree with the server
 
 Found by the 2026-12-22 probe (majors 13, 14, 17) behind the role-row locks,
-and left as they were:
+and left as it was:
 
-- **A login holding only a fixed server role sees Login > Server Roles
-  read-only**, though it may add members to that role; likewise the owner of one
-  role, or a holder of ALTER on it alone, at both scopes.
-- **The banner says securityadmin confers ALTER ANY SERVER ROLE; it does not**
-  (`Role` on `gate.AlterAnyServerRole` and `AlterAnyServerRoleMembers`).
-- **New Login > Server Roles and New User > Membership still offer every role**,
-  so a refused one fails after the principal was created.
+- **Login Properties > User Mapping still offers every database role**, so a
+  refused one fails after the database user was created. New Login's User Mapping
+  locks them (`nloginDBRoles.roleLocked`).
 
 ## CLI and catalog fixture failures with local gosmo
 
@@ -25,15 +21,14 @@ clean goSSMS HEAD with the same local module replacements: 12 tests in
 `TestFabricDWExternalFunctionsUseTheFunctionListing`. The failures include
 fixture row-width mismatches (index usage and permissions) and listing SQL
 assertions. Check the fixtures against the effective gosmo query contracts
-before changing runtime code. This is separate from the Windows config race.
+before changing runtime code.
 
 ## Unattributed TUI full-suite failure after fork synchronization
 
 P06 follow-up cycle 6 on goSSMS `8c294be8` / tuikit `d5bdab0` returned
 `FAIL github.com/radix29/gossms/internal/tui` without a named failed test or
-assertion in the preserved package output. Do not attribute this to the
-separate Windows config-sharing failure or call it pre-existing without
-evidence. The fresh whole-TUI JSON diagnostic passed; that does not identify
+assertion in the preserved package output. Do not call it
+pre-existing without evidence. The fresh whole-TUI JSON diagnostic passed; that does not identify
 or fix the cause. Preserve `p06-cycle006-gossms-full.log` and
 `p06-cycle006-tui-diagnostic.jsonl` in the session artifacts. Subsequent full
 runs use JSON test events so a recurrence can identify its test. No
@@ -199,34 +194,6 @@ live target.
 The isolated production startup/Connect/resize/quit check does not cover that
 lane.
 
-## Concurrent config reads: intermittent Windows sharing violation
-
-The post-review full suite failed `TestConcurrentSavesDoNotLoseEachOther`:
-`Load()` could not read `config.json` while another save held the file, returned
-an empty configuration and refused to overwrite it. The assertion then saw
-`ExtraProperties = "<missing>"`; this does not establish persisted data loss.
-The config source/tests are unchanged in the Query Results diff. Five isolated
-runs with the HEAD-runtime overlay passed, so the isolated control did not
-reproduce or resolve the full-suite failure. Investigate the read-side sharing
-window separately; a later passing suite does not resolve this failure.
-The primary-only ordered-grid review reproduced the same read-side failure with
-`GOMAXPROCS=2` and `go test -p 2 -count=1 ./...`: `inst1 round 5` read
-`"<missing>"`. Config sources/tests and `go.mod` still matched the review
-baseline. The complete TUI package, native suite and static checks passed;
-this does not resolve the full-app failure.
-The cycle-20 full run repeated the sharing violation at `inst0 round 123`.
-The original failure remains preserved; the native full suite and both modules'
-static checks passed.
-The primary cycle-75 full run repeats the sharing violation at `inst0 round 51`.
-Config sources and tests still match HEAD. The complete ordinary UI package,
-full UI race suite and App static checks passed at that checkpoint, but its
-complete App suite was not green. The current full App suite also passes;
-no config fix was made, so this intermittent failure remains open.
-P23 cycle 3 repeated the same sharing violation at `inst0 round 4`.
-Config sources/tests and module files match HEAD; the config dependency graph
-does not contain tuikit. The original full-suite failure remains recorded in
-`p23-c03-app-final.log`; an isolated passing control does not resolve it.
-
 ## DataGrid/TabGroup: deferred refactoring
 
 Keep further componentization outside the principal/Activity Monitor,
@@ -294,33 +261,12 @@ regression passes 100 race repetitions; reverting the reader detects the bug.
 Earlier failures remain historical evidence. SQL Server integration passes,
 but no real Fabric health-procedure live acceptance is claimed.
 
-## Config/fileutil concurrency: Windows sharing and lock timeouts
+## Config/fileutil concurrency: Windows lock timeouts
 
-`TestConcurrentSavesDoNotLoseEachOther` failed in the broad Windows suite and
-one of three subsequent isolated config runs: loading the shared config hit
-"being used by another process", then `ExtraProperties` was missing at rounds
-59/80. The config/fileutil source and effective dependencies were unchanged
-by the Details fixes. Investigate this separate baseline/validation problem;
-do not report the last whole-repository suite as green or attribute it to
-tuikit/gosmo. No config implementation change was made in this Details pass.
-The later broad run repeats the sharing violation at round 12 and also times
-out in `TestConcurrentTrackedSavesDoNotLoseEachOther` and fileutil's
-`TestWaitersOnAStaleLockTakeTurns` under concurrent review/test load. A later
-serial `go test ./internal/config ./internal/fileutil -p 1 -count=1` passes
-both packages; this does not erase the broad-suite failures or establish their
-cause. Keep this separate from the resolved Q1-Q6 Details review findings.
-
-The later all-package `livedb` run repeats the missing connection value at
-round 34. Complete config, fileutil and CLI audit suites subsequently pass
-three isolated runs each. The failed broad run remains evidence; these passes
-do not resolve the intermittency or establish its cause.
-
-The primary workspace-focus verification also hit `TestAppendParallelProcesses`
-lock timeouts while two module suites and compiled mutation checks overlapped.
-The audit/config/args sources and `go.mod` still matched HEAD. Three isolated
-audit repetitions and the subsequent complete `go test -p 2 -count=1 ./...`
-with `GOMAXPROCS=2` passed. This preserves the failure evidence; it does not
-resolve the known Windows lock intermittency or establish its cause.
+Under concurrent review/test load on Windows, lock waits have timed out in
+`TestConcurrentTrackedSavesDoNotLoseEachOther`, fileutil's
+`TestWaitersOnAStaleLockTakeTurns` and `TestAppendParallelProcesses`.
+Isolated and serial (`-p 1`) runs pass; that does not establish the cause.
 
 ## Live parallel-blocker test fixture does not obtain a parallel request
 
@@ -351,20 +297,13 @@ Production code and server-wide settings were not changed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## IntelliSense: no functions in DECLARE, IF, WHILE, PRINT
+## IntelliSense: prefix cache decides a WITH too early
 
-`DECLARE @x int = |`, `IF |`, `WHILE |` and `PRINT |` offer neither built-ins
-nor scalar UDFs, in a routine or outside one: none is a clause to the
-expression scan (`clauseScan`). A procedure's `RETURN |` offers nothing either.
-A call's arguments there are completed, and so is a parenthesised operand,
-except a DECLARE's. Found 2026-12-23, not fixed.
-
-## IntelliSense: a CTE before an INSERT is out of scope
-
-In `WITH c AS (...) INSERT INTO t SELECT c.| FROM c` the statement splitter
-(`sqlparse/statement.go`) starts a new statement at INSERT, so the CTE is not
-visible: its columns are not offered, and one named like a table resolves to
-that table, `SELECT *` expansion included. Found 2026-12-23, not fixed.
+With the cursor moved back to just after a CTE-like `WITH` (`EXEC p WITH| RESULT
+SETS (...)` and a later line already scanned), `PrefixCache.Scan` starts the
+statement at the WITH, where `ScanPrefix` still counts it as undecided and keeps
+the statement before it. `stmtStart.end` for a WITH is the keyword's own end, not
+the token that decided it. Found 2026-12-23, not fixed.
 
 ## Fabric DW IntelliSense: live metadata verification
 
@@ -406,11 +345,6 @@ Those feeds are independent of the MI-only Instance tab. Inactivity is not an
 explanation for a missing successful-read time: an empty successful Instance
 read still sets its timestamp. Investigate separately from the Refresh refactor.
 Capture the collector error from the monitor's fixed header note.
-
-Separately, gosmo's `ServerResourceStats` still accepts every `IsAzure()`
-edition before querying the MI-only `sys.server_resource_stats`. The App's
-MI-only tab/poller guard avoids that call on Azure SQL Database, but the SDK's
-own capability gate remains to be corrected.
 
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
@@ -541,45 +475,14 @@ support); this section covers only the environment.
   recurs, record each failing waiter's marker tries and wins before revisiting
   the ticket queue `docs/decisions.md` declined — that is the user's call.
 
-- **Windows concurrent config reads can hit a sharing violation.**
-  During footer verification, `TestConcurrentSavesDoNotLoseEachOther` failed
-  because loading `config.json` returned "used by another process", then its
-  on-disk `ExtraProperties` assertion saw `<missing>`. Reproduced with serial
-  package execution (`-p 1`) and `-count=3`, as well as the full suite.
-  No config or file-lock implementation changed in the footer work; root cause
-  remains unconfirmed. `TestAppendRotationLosesNothing` also timed out on a lock
-  under full-suite load; isolated audit and fileutil package runs passed three
-  repetitions. Do not describe those failing full Windows runs as green.
-  A later full run also hit "Access is denied" opening `config.json.lock` in
-  `TestWaitersOnAStaleLockTakeTurns`. Three isolated repetitions passed; fileutil
-  still matched HEAD. Preserve failing-run logs even when a full retry passes.
-  Late-Stop verification reproduced the audit lock timeout and config sharing
-  violation again; both passed three isolated repetitions afterwards.
-  Config/audit sources and gokit remained unchanged. This is not a resolution
-  of either intermittent failure.
-
-  The typed Connect/Profile dropdown pass repeats the ordinary-suite lock
-  timeouts in `TestAppendRotationLosesNothing` and
-  `TestConcurrentSavesDoNotLoseEachOther`. Neither package depends on the
-  changed UI. A retained-baseline overlay reproduces audit starvation in two
-  of three repetitions; three isolated baseline config repetitions pass.
-  Original full-run and baseline JSON remain in the session evidence.
-  No config, audit or gokit implementation was changed; the lock issue is
-  still open, not fixed by the dropdown extraction.
-
-  The Connection Profile FormDialog pass repeats the ordinary-suite lock
-  timeouts in `TestAppendParallelProcesses` and `TestAppendRotationLosesNothing`.
-  The complete TUI package, scoped Profile race and static checks pass. Three
-  isolated audit repetitions with the retained pre-Profile overlay pass;
-  that control neither reproduces nor resolves the full-suite failure.
-  Original full-run and control JSON remain in the session evidence.
-
-  The separately requested Profile live follow-up passes fresh complete App
-  and tuikit ordinary/race suites (12,122 and 3,478 tests respectively), with
-  serial package execution (`-p 1`, `GOMAXPROCS=2`). The exact binary also
-  passes detailed private-config Profile flows and real read-only SQL on
-  SqlServer. No config, audit or lock implementation changed. The earlier
-  failures remain preserved; this passing run does not resolve intermittency.
+- **Windows lock timeouts under full-suite load, cause unconfirmed.** Seen in
+  `TestAppendRotationLosesNothing`, `TestAppendParallelProcesses` and
+  `TestConcurrentSavesDoNotLoseEachOther`; a retained-baseline overlay
+  reproduced the audit one in two of three repetitions. One full run also hit
+  "Access is denied" opening `config.json.lock` in
+  `TestWaitersOnAStaleLockTakeTurns`. Isolated repetitions pass. Do not
+  describe a failing full Windows run as green, and preserve its log even when
+  a retry passes.
 
 ## Format Document: what is left
 
@@ -704,28 +607,20 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- **Batch with a result set then `DBCC CHECKDB` never completes.**
-  `SELECT 1; DBCC CHECKDB;` finishes on the server in ~2 s, but the query tab
-  stays running until Cancel; `gossms query run` hangs the same way, so the
-  cause is below the UI (gosmo result-set loop or the driver's handling of the
-  DBCC informational messages). Worth fixing: common admin script.
 - Connect dialog at 80x15: the Authentication drop-down list is clipped at the
   bottom; clicking the last visible row (drawn as the dialog border) selects
   the hidden 9th item.
 - Connect dialog at 80x12 shows no form fields (not checked on HEAD).
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
-- 100k-row grid: the id column is sized from the first rows, so after Ctrl+End
-  it shows `999…`.
-- The Delete Table confirmation opens with focus on [Yes]
-  (`explorer_object_actions.go`); a destructive default worth reconsidering.
+- tuikit `DataGrid` without a cell cursor: `SetSourcePreservingView` (and
+  `SetDataPreservingView`) loses the column scroll. `SetSelectedCell` ends in
+  `ensureVisibleCol`, and `selCol` is always 0 there.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
 - Database Properties → Script Changes omits a QUOTED_IDENTIFIER change when
   another option changes too (OK applies it correctly).
 - Plan Operator Properties at minimum width shrinks the value column to 0–1
   characters.
-- Expanding an Object Explorer database that another session dropped shows
-  "Access denied — CONNECT…" instead of saying the database no longer exists.
 
 ## Fix order
 

@@ -51,6 +51,11 @@ type fakeMsg struct {
 	// lengthPanic, if set, is what ColumnTypeLength panics with, as go-mssqldb
 	// does for a CLR user-defined type column it cannot describe.
 	lengthPanic string
+
+	// holdRest, on a msgSet, sends the messages after it only from inside
+	// NextResultSet, as go-mssqldb does for a statement still running when the
+	// client asks for its result: the call returns once they are all queued.
+	holdRest bool
 }
 
 // fakeMsgConn replays one scripted batch per QueryContext call carrying a
@@ -171,44 +176,52 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 		rows.sets = append(rows.sets, fakeMsg{})
 	}
 
-	// The buffer is 15; enqueueing before Query returns keeps tests
-	// single-goroutine, so keep scripts short.
+	// The buffer is 15 and nothing reads it before Query returns, so keep
+	// scripts short, or put the long part behind a holdRest set.
 	enqueue := func(raw sqlexp.RawMessage) error { return sqlexp.ReturnMessageEnqueue(ctx, rm, raw) }
-	for _, m := range script {
-		var err error
-		switch m.kind {
-		case msgSet:
-			// MsgNext announces a set; the closing MsgNextResultSet makes the
-			// client call rows.NextResultSet.
-			err = enqueue(sqlexp.MsgNext{})
-			if err == nil && m.counted {
+	var send func(script []fakeMsg) error
+	send = func(script []fakeMsg) error {
+		for i, m := range script {
+			var err error
+			switch m.kind {
+			case msgSet:
+				// MsgNext announces a set; the closing MsgNextResultSet makes the
+				// client call rows.NextResultSet.
+				err = enqueue(sqlexp.MsgNext{})
+				if err == nil && m.counted {
+					err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
+				}
+				if err == nil {
+					err = enqueue(sqlexp.MsgNextResultSet{})
+				}
+			case msgNotice:
+				err = enqueue(sqlexp.MsgNotice{Message: fakeNotice(m.text)})
+			case msgError:
+				err = enqueue(sqlexp.MsgError{Error: m.err})
+			case msgAffected:
 				err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
+			case msgLastInsertID:
+				err = enqueue(sqlexp.MsgLastInsertID{Value: m.count})
+			case msgDone:
+				err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
+				if err == nil {
+					err = enqueue(sqlexp.MsgNextResultSet{})
+				}
+			case msgBreak:
+				c.invalid = true
 			}
-			if err == nil {
-				err = enqueue(sqlexp.MsgNextResultSet{})
+			if err != nil {
+				return err
 			}
-		case msgNotice:
-			err = enqueue(sqlexp.MsgNotice{Message: fakeNotice(m.text)})
-		case msgError:
-			err = enqueue(sqlexp.MsgError{Error: m.err})
-		case msgAffected:
-			err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
-		case msgLastInsertID:
-			err = enqueue(sqlexp.MsgLastInsertID{Value: m.count})
-		case msgDone:
-			err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
-			if err == nil {
-				err = enqueue(sqlexp.MsgNextResultSet{})
+			if m.holdRest {
+				rows.held = func() error { return send(script[i+1:]) }
+				return nil
 			}
-		case msgBreak:
-			c.invalid = true
 		}
-		if err != nil {
-			return nil, err
-		}
+		// The final one ends the loop.
+		return enqueue(sqlexp.MsgNextResultSet{})
 	}
-	// The final one ends the loop.
-	if err := enqueue(sqlexp.MsgNextResultSet{}); err != nil {
+	if err := send(script); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -223,6 +236,7 @@ type fakeMsgRows struct {
 	sets []fakeMsg
 	set  int
 	i    int
+	held func() error // sends the messages after a holdRest set
 }
 
 func (r *fakeMsgRows) Columns() []string { return r.sets[r.set].cols }
@@ -262,6 +276,12 @@ func (r *fakeMsgRows) Next(dest []driver.Value) error {
 func (r *fakeMsgRows) HasNextResultSet() bool { return r.set+1 < len(r.sets) }
 
 func (r *fakeMsgRows) NextResultSet() error {
+	if held := r.held; held != nil {
+		r.held = nil
+		if err := held(); err != nil {
+			return err
+		}
+	}
 	if !r.HasNextResultSet() {
 		return io.EOF
 	}

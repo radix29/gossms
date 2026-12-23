@@ -8,8 +8,8 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 )
 
-// returnValueCandidates answers where an operand goes in a scalar function's
-// RETURN: the scalar built-ins, the schemas and the scalar UDFs, or after
+// returnValueCandidates answers where an operand goes in the RETURN of a scalar
+// function or a procedure: the scalar built-ins, the schemas and the scalar UDFs, or after
 // "schema." that schema's UDFs. RETURN is no clause to the statement scan,
 // which would read the position as part of the statement above it, so this
 // goes first. Inside the value's parentheses and CASE the general path answers.

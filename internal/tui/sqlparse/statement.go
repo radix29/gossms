@@ -23,6 +23,8 @@ import (
 //     boundary. An INSERT ... VALUES has no such SELECT to suppress, so a
 //     separate SELECT stacked right after it with no ';' is (rarely) missed
 //     (known limitation)
+//   - an INSERT, UPDATE, DELETE or MERGE right after a CTE list is the WITH's
+//     main statement, and an INSERT there still takes its own source query
 //   - a FROM-first query's trailing SELECT continues its table sources
 //   - an INSERT, UPDATE or DELETE right after THEN is a MERGE action, and a
 //     MERGE after INNER/OUTER/LEFT/RIGHT/FULL is a join hint
@@ -66,6 +68,13 @@ type dmlSplitter struct {
 	// makes it a hint or a WITH column list, anything else a CTE clause.
 	with        Token
 	withPending bool
+
+	// cteList is set from a CTE clause's WITH to its main statement; cteBody
+	// while the last top-level group was an "AS ( ... )", the only thing that
+	// main statement can follow. EXEC ... WITH RESULT SETS ((...)) and ALTER
+	// TABLE ... WITH CHECK ADD ... CHECK (...) look like a CTE clause up to
+	// there, and a DML verb after them is a statement of its own.
+	cteList, cteBody bool
 }
 
 // feed advances the splitter past t and reports the token that begins a new
@@ -98,6 +107,7 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			with := s.with
 			s.pendingMainSelect = true
 			s.pendingFromSelect = false
+			s.cteList, s.cteBody = true, false
 			s.started = true
 			s.fromSeen, s.querySource = false, true
 			s.security = false
@@ -134,6 +144,9 @@ func (s *dmlSplitter) advance(t Token) bool {
 	case TokenParenOpen:
 		if s.depth == 0 && prev.Kind == TokenKeyword && prev.Text == "AS" {
 			s.pendingFromSelect = false // WINDOW name AS (...)
+		}
+		if s.depth == 0 {
+			s.cteBody = prev.Kind == TokenKeyword && prev.Text == "AS"
 		}
 		s.depth++
 		return false
@@ -178,6 +191,10 @@ func (s *dmlSplitter) advance(t Token) bool {
 	}
 	continuesUnion := s.prevKeyword == "UNION" || s.prevKeyword == "EXCEPT" || s.prevKeyword == "INTERSECT" ||
 		(s.prevKeyword == "ALL" && s.prevPrevKw == "UNION")
+	cteMain := s.cteList && s.cteBody && prev.Kind == TokenParenClose
+	if t.Text == "FROM" || sqltext.IsDMLLeader(t.Text) || sqltext.EndsDML(t.Text) {
+		s.cteList = false
+	}
 	switch t.Text {
 	case "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER":
 		s.pendingFromSelect = false
@@ -221,7 +238,7 @@ func (s *dmlSplitter) advance(t Token) bool {
 		case t.Text == "MERGE" && joinHintPrefixes[s.prevKeyword]:
 			// "INNER MERGE JOIN": a join hint, not a MERGE statement.
 		default:
-			starts = true
+			starts = !cteMain
 			s.pendingMainSelect = t.Text == "INSERT"
 			s.pendingFromSelect = false
 			s.fromSeen = false

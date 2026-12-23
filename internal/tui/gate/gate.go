@@ -129,17 +129,19 @@ var (
 	// succeed with DENY ALTER ON SERVER ROLE::r in place, while the same DENY
 	// refuses membership edits. Declaring it would withhold a rename and drop the
 	// server allows. See docs/decisions.md § Permission gating.
-	AlterAnyServerRole = Right{Name: "ALTER ANY SERVER ROLE", Role: "securityadmin"}
-	// AlterAnyServerRoleMembers is the same right for the page that edits a server
-	// role's *membership*, where the class-101 DENY does withhold: ALTER SERVER
-	// ROLE r ADD MEMBER is refused under DENY ALTER ON SERVER ROLE::r (Msg 15151).
-	// The split is per action, not per object; see AlterAnyDBRole/
-	// AlterAnyDBRoleMembers one scope up.
 	//
-	// The *member* is not asked about, at either scope: adding a login carrying a
-	// class-101 DENY to an undenied server role succeeds, so Login Properties >
-	// Server Roles declares the plain right.
-	AlterAnyServerRoleMembers = Right{Name: "ALTER ANY SERVER ROLE", Role: "securityadmin",
+	// Role is sysadmin: securityadmin does not carry this right (probed on majors
+	// 13, 14 and 17, 2026-12-22).
+	AlterAnyServerRole = Right{Name: "ALTER ANY SERVER ROLE", Role: "sysadmin"}
+	// AlterAnyServerRoleMembers is the same right for an edit of a server role's
+	// *membership*, where the class-101 DENY does withhold: ALTER SERVER ROLE r ADD
+	// MEMBER is refused under DENY ALTER ON SERVER ROLE::r (Msg 15151). The split is
+	// per action, not per object; see AlterAnyDBRole/AlterAnyDBRoleMembers one scope
+	// down.
+	//
+	// It words that denial and does not decide the edit: ALTER on one role, or
+	// owning it, permits what this reads 0 for. See MayChangeServerRoleMembers.
+	AlterAnyServerRoleMembers = Right{Name: "ALTER ANY SERVER ROLE", Role: "sysadmin",
 		DeniedOnServer: "ALTER", ServerSecurable: gosmo.ServerSecurableServerRole}
 	// What CREATE SERVER ROLE checks. Probed with SQL logins on majors 13 and 17
 	// (2026-11-05, identical): CREATE SERVER ROLE and ALTER ANY SERVER ROLE each
@@ -224,14 +226,14 @@ var (
 	// and a database-wide ALTER both answer 1, and a principal with neither
 	// answers 0 (verified live).
 	AlterAnyDatabaseDDLTrigger = Right{Name: "ALTER ANY DATABASE DDL TRIGGER", Role: "db_ddladmin", DB: true}
-	// AlterAnyDBRoleMembers is the same right for the pages that edit a role's
+	// AlterAnyDBRoleMembers is the same right for an edit of a role's
 	// *membership*, where the class-4 DENY does withhold: ALTER ROLE r ADD MEMBER u
 	// is refused under DENY ALTER ON ROLE::r (Msg 15151).
 	//
 	// The split is per action, not per object: naming this one on the General page
-	// would withhold a rename the server allows, and naming the plain one on
-	// Members offers an edit it refuses. The DENY on the *member* withholds nothing,
-	// so User Properties > Membership declares the plain one.
+	// would withhold a rename the server allows. The DENY on the *member* withholds
+	// nothing. Like AlterAnyServerRoleMembers it words the denial only: see
+	// MayChangeDatabaseRoleMembers.
 	AlterAnyDBRoleMembers = Right{Name: "ALTER ANY ROLE", Role: "db_securityadmin", DB: true,
 		DeniedOnPrincipal: "ALTER"}
 	// Held for a feature that does not exist yet (no New Table), for the reason

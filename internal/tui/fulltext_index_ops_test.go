@@ -192,7 +192,11 @@ func TestFullTextIndexDisableAndDeleteAskFirst(t *testing.T) {
 					}
 					continue
 				}
-				answerConfirm(t, a, false)
+				if c.op.defaultNo {
+					answerDelete(t, a, false)
+				} else {
+					answerConfirm(t, a, false)
+				}
 				waitAndDrain(t, a)
 				assertOneStatementIn(t, inst, "appdb", c.stmt)
 			}

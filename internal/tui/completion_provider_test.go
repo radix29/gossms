@@ -1353,6 +1353,39 @@ func TestSQLCompletionChainedCTEColumns(t *testing.T) {
 	}
 }
 
+// A CTE stays visible in the INSERT, UPDATE, DELETE or MERGE it leads, and
+// hides a table of the same name there.
+func TestSQLCompletionCTEBeforeDML(t *testing.T) {
+	const cte = "WITH c AS (SELECT Id AS x, Name AS y FROM dbo.Customers)\n"
+	for _, sql := range []string{
+		cte + "INSERT INTO dbo.Orders SELECT c.| FROM c",
+		cte + "INSERT dbo.Orders (Id)\nSELECT c.|\nFROM c\nSELECT 1",
+		cte + "UPDATE o SET Id = c.| FROM dbo.Orders o JOIN c ON 1 = 1",
+		cte + "DELETE o FROM dbo.Orders o JOIN c ON c.|",
+		cte + "MERGE dbo.Orders o USING c ON c.|",
+		"WITH Orders AS (SELECT Id AS x, Name AS y FROM dbo.Customers) INSERT INTO dbo.Customers SELECT Orders.| FROM Orders",
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if got, want := labels(items), []string{"x", "y"}; !slices.Equal(got, want) {
+			t.Errorf("%q: items = %v, want %v", sql, got, want)
+		}
+	}
+
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, cte+"INSERT INTO dbo.Orders SELECT x FROM |")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	if !containsLabel(items, "c") {
+		t.Errorf("FROM after an INSERT's CTE: items %v missing the CTE", labels(items))
+	}
+	// The statement after it does not see the CTE.
+	lines, row, col = linesAndCursor(t, cte+"INSERT INTO dbo.Orders SELECT x FROM c\nSELECT c.| FROM c")
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); containsLabel(items, "x") {
+		t.Errorf("items %v: the CTE leaked into the next statement", labels(items))
+	}
+}
+
 func TestSQLCompletionDerivedTableQualifierResolvesColumns(t *testing.T) {
 	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
 	lines, row, col := linesAndCursor(t,

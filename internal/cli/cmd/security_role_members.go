@@ -30,8 +30,8 @@ func roleMemberCommand(d Deps, add bool) *spec.Command {
 			"hint naming the other scope when it has the name (or, for a login named in database scope, its user " +
 			"here). Record: role, scope, member, memberType, wasMember — a member already in (or, removing, not in) " +
 			"the role is a warning, the statement then changing nothing — and on a real run isMember, read back. " +
-			"Needs --allow admin, and ALTER on the role, ALTER ANY ROLE or db_securityadmin (server: ALTER ANY SERVER " +
-			"ROLE or securityadmin; a fixed server role takes members only from one of its own members or a " +
+			"Needs --allow admin, and ALTER on the role, ALTER ANY ROLE or db_securityadmin (server: ALTER on the " +
+			"role or ALTER ANY SERVER ROLE; a fixed server role takes members only from one of its own members or a " +
 			"sysadmin); without: exit 9.",
 		Args: []spec.Arg{
 			{Name: "role", Help: "Role name", Required: true},
@@ -122,7 +122,7 @@ func (d Deps) securityRoleMember(ctx context.Context, inv *spec.Invocation, add 
 			hint := "Changing a database role's members needs ALTER on the role, ALTER ANY ROLE, or db_securityadmin / db_owner. " +
 				"Use a login that has it, or have it granted."
 			if dbase == nil {
-				hint = "Changing a server role's members needs ALTER ANY SERVER ROLE or securityadmin; a fixed server role " +
+				hint = "Changing a server role's members needs ALTER on the role or ALTER ANY SERVER ROLE; a fixed server role " +
 					"takes members only from one of its own members or a sysadmin. Use a login that has it, or have it granted."
 			}
 			e := output.NewError(output.CodePermissionDenied, err.Error(), hint)

@@ -312,7 +312,8 @@ func TestRequiresTextFitsTheReadOnlyBanner(t *testing.T) {
 	for _, rights := range [][]gate.Right{
 		gate.DatabaseWriteRights(),
 		{gate.ControlServer},
-		{gate.AlterAnyLogin, gate.AlterAnyServerRole},
+		{gate.AlterAnyLogin},
+		{gate.AlterAnyServerRole},
 	} {
 		if n := len(readOnlyBannerPrefix + gate.RequiresText(rights...)); n > 120 {
 			t.Errorf("banner for %v is %d columns, want <= 120", rights, n)
@@ -1815,39 +1816,6 @@ func TestUserMembershipDeclaresNoUserDenialArm(t *testing.T) {
 	}
 }
 
-// TestMembershipPagesAreGatedOnThePrincipalTheyEdit pins the wiring
-// TestARoleDenialWithholdsMembershipButNotTheRename cannot see. It asks
-// gate.AllowsOn directly; what actually
-// reaches it on a Properties dialog is the page's own requires/requiresObject,
-// and a page left on withRequires — no object — asks the class-4 question about
-// nothing and withholds nothing, silently.
-func TestMembershipPagesAreGatedOnThePrincipalTheyEdit(t *testing.T) {
-	sc, _ := newGConn(t)
-
-	for _, tc := range []struct {
-		what   string
-		pages  []propPage
-		title  string
-		object string
-	}{
-		{"Database Role Properties", rolePropPages(nil, sc, "appdb", "sales_role"), "Members", "sales_role"},
-	} {
-		i := slices.IndexFunc(tc.pages, func(p propPage) bool { return p.title == tc.title })
-		if i < 0 {
-			t.Fatalf("%s has no %q page", tc.what, tc.title)
-		}
-		p := tc.pages[i]
-		if p.requiresObject != tc.object {
-			t.Errorf("%s > %s asks about object %q, want %q — the class-4 arm is never reached",
-				tc.what, tc.title, p.requiresObject, tc.object)
-		}
-		if !slices.ContainsFunc(p.requires, func(r gate.Right) bool { return r.DeniedOnPrincipal != "" }) {
-			t.Errorf("%s > %s declares no right carrying deniedOnPrincipal, so a DENY on %s is invisible to it",
-				tc.what, tc.title, tc.object)
-		}
-	}
-}
-
 // serverDeniedConn is principalDeniedConn at server scope: a connection whose
 // login holds the three server-wide ALTER ANY rights and carries one explicit
 // class-101/105 DENY per name given, on the securable kind named.
@@ -2011,8 +1979,7 @@ func TestTheMenuNoteNamesTheDeniedServerSecurable(t *testing.T) {
 }
 
 // TestServerScopedPagesAreGatedOnTheSecurableTheyEdit pins the wiring the tests
-// above cannot see — TestMembershipPagesAreGatedOnThePrincipalTheyEdit at
-// server scope. They ask gate.AllowsOn directly; what actually reaches it on a
+// above cannot see. They ask gate.AllowsOn directly; what actually reaches it on a
 // Properties dialog is the page's own requires/requiresObject, and a page left
 // on withRequires — no object — asks the server-class question about nothing
 // and withholds nothing, silently.
@@ -2027,7 +1994,6 @@ func TestServerScopedPagesAreGatedOnTheSecurableTheyEdit(t *testing.T) {
 	}{
 		{"Login Properties", loginPropPages(nil, sc, "gate_login"), "General", "gate_login"},
 		{"Login Properties", loginPropPages(nil, sc, "gate_login"), "Status", "gate_login"},
-		{"Server Role Properties", serverRolePropPages(sc, "gate_role"), "Members", "gate_role"},
 	} {
 		i := slices.IndexFunc(tc.pages, func(p propPage) bool { return p.title == tc.title })
 		if i < 0 {
@@ -2042,25 +2008,6 @@ func TestServerScopedPagesAreGatedOnTheSecurableTheyEdit(t *testing.T) {
 			t.Errorf("%s > %s declares no right carrying deniedOnServer, so a DENY on %s is invisible to it",
 				tc.what, tc.title, tc.object)
 		}
-	}
-}
-
-// TestLoginServerRolesDeclaresNoServerDenialArm pins a deliberate absence, the
-// way TestARoleDenialWithholdsNoRenameOrDrop does one scope down. Login
-// Properties > Server Roles writes ALTER SERVER ROLE r ADD/DROP MEMBER, and at
-// server scope, as at database scope, a DENY on the *login* being added
-// does not refuse it: measured on majors 13 and 17, 2026-09-05. A login-kind
-// arm here would grey a page the server writes.
-func TestLoginServerRolesDeclaresNoServerDenialArm(t *testing.T) {
-	sc, _ := newGConn(t)
-	pages := loginPropPages(nil, sc, "gate_login")
-	i := slices.IndexFunc(pages, func(p propPage) bool { return p.title == "Server Roles" })
-	if i < 0 {
-		t.Fatal("Login Properties has no Server Roles page")
-	}
-	if slices.ContainsFunc(pages[i].requires, func(r gate.Right) bool { return r.DeniedOnServer != "" }) {
-		t.Error("Login Properties > Server Roles declares a server-class DENY arm; " +
-			"the server permits a denied login to be added to an undenied role")
 	}
 }
 

@@ -32,12 +32,9 @@ func rolePropPages(d *PropDialog, sc *db.ServerConn, dbName, roleName string) []
 	namePtr := &roleName
 	return []propPage{
 		withRequires(pageRoleGeneral(sc, dbName, namePtr), dbName, gate.AlterAnyDBRole),
-		// Members, alone on this dialog, is gated on the role itself: a class-4 DENY on
-		// the role withholds ADD/DROP MEMBER while leaving the rename and the drop the
-		// other pages make alone. The name is the one the dialog was opened with: a rename
-		// is not blocked by that DENY, and the probe that answers the question recorded
-		// the old name too.
-		withRequiresOn(pageRoleMembers(sc, dbName, namePtr), dbName, "", roleName, gate.AlterAnyDBRoleMembers),
+		// Members declares no right: who may change them depends on the role (fixed or
+		// not, owned, denied), so the page asks about it itself.
+		pageRoleMembers(sc, dbName, namePtr),
 		withRequires(pagePrincipalOwnedSchemas(sc, dbName, namePtr, "role"), dbName, gate.AlterAnySchema, gate.ControlDB),
 		withRequires(pageRoleOwnedRoles(sc, dbName, namePtr), dbName, gate.AlterAnyDBRole),
 		withRequires(pageDatabasePrincipalSecurables(d, sc, dbName, namePtr), dbName, gate.ControlDB),
@@ -145,6 +142,13 @@ func pageRoleGeneral(sc *db.ServerConn, dbName string, roleName *string) propPag
 func pageRoleMembers(sc *db.ServerConn, dbName string, roleName *string) propPage {
 	return propPage{
 		title: "Members",
+		refusal: func(ctx context.Context) string {
+			role, err := findRole(ctx, sc, dbName, *roleName)
+			if err != nil {
+				return "" // load reports it
+			}
+			return gate.DatabaseRoleMembersRefusal(sc.Capabilities(), sc.DatabaseCapabilities(ctx, dbName), dbName, role)
+		},
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			d, err := sc.Server.DatabaseByName(ctx, dbName)
 			if err != nil {

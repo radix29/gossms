@@ -2218,7 +2218,7 @@ func TestTableDetailsDeleteRefreshesUnloadedSource(t *testing.T) {
 				t.Fatal("constraint Delete was not enabled")
 			}
 			run()
-			answerConfirm(t, a, false)
+			answerDelete(t, a, false)
 			waitAndDrain(t, a)
 			drainUntil(t, a, func() bool {
 				return child.run.Idle() && len(child.base.rows) == 1 && child.base.rows[0][0] == "CK_B_Keep"
@@ -2285,7 +2285,7 @@ func testColumnDeleteInvalidatesTableSummary(t *testing.T, fromTree bool) {
 		}
 		run()
 	}
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 	if !fromTree {
 		drainUntil(t, a, func() bool { return db.run.Idle() && len(db.base.rows) == 1 }, "source after column delete")
@@ -2686,7 +2686,7 @@ func testTableDeleteBatchesRefresh(t *testing.T, partial bool) {
 	inst.Rescript(responses)
 	_, _, _, run := paneDeleteItem(t, a, child)
 	run()
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 	drainUntil(t, a, func() bool { return db.run.Idle() && child.run.Idle() }, "post-delete refresh")
 	if child.cache[triggers] == nil {

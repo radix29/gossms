@@ -34,7 +34,9 @@ func newUserTestDialog(t *testing.T, pf *nuserPrefetch, responses ...fakeRespons
 		pf.windowsLogins = []string{`CONTOSO\bob`}
 	}
 	if pf.roles == nil {
-		pf.roles = []string{"db_datareader", "db_datawriter", "db_owner"}
+		for _, name := range []string{"db_datareader", "db_datawriter", "db_owner"} {
+			pf.roles = append(pf.roles, &gosmo.DatabaseRole{Name: name, IsFixedRole: true})
+		}
 	}
 	if pf.schemas == nil {
 		// Read through gosmo, so each schema is bound to the database the

@@ -117,7 +117,7 @@ func (a *App) deleteAgentEntity(sc *db.ServerConn, node *explorerNode, title, me
 	if !a.requireConn(sc) {
 		return
 	}
-	confirm := a.confirmDialog().ShowConfirm
+	confirm := a.confirmDialog().ShowConfirmDefaultNo
 	if typed != "" {
 		confirm = func(title, message string, onConfirm func(bool)) {
 			a.confirmTypedDialog().ShowTypedConfirm(title, message, typed, onConfirm)

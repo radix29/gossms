@@ -125,6 +125,18 @@ func TestDMLStatementStartsWithParenIsNotACTE(t *testing.T) {
 		{"SELECT a FROM t\nWITH c AS (SELECT 1 x) SELECT x FROM c", 2},
 		{"SELECT a FROM t\nWITH XMLNAMESPACES ('urn:x' AS x) SELECT 1", 2},
 		{"SELECT a FROM t\nWITH", 1},
+		// The DML verb after a CTE list is the WITH's main statement; the next
+		// one is not, nor is one after a WITH that only looks like a CTE's.
+		{"WITH c AS (SELECT 1 x) INSERT INTO t SELECT x FROM c", 1},
+		{"WITH c (x) AS (SELECT 1), d AS (SELECT x FROM c) INSERT t SELECT x FROM d", 1},
+		{"WITH c AS (SELECT 1 x) INSERT INTO t SELECT x FROM c INSERT INTO t SELECT 1", 2},
+		{"WITH c AS (SELECT 1 x) INSERT INTO t VALUES (1) SELECT 1", 2},
+		{"WITH c AS (SELECT 1 x) UPDATE c SET x = 1 FROM c SELECT 1", 2},
+		{"WITH c AS (SELECT 1 x) DELETE FROM c DELETE FROM t", 2},
+		{"WITH c AS (SELECT 1 x) MERGE t USING c ON 1 = 1 WHEN NOT MATCHED THEN INSERT (x) VALUES (1)", 1},
+		{"WITH c AS (SELECT 1 x) SELECT x FROM c INSERT INTO t VALUES (1)", 2},
+		{"EXEC p WITH RESULT SETS ((a int)) INSERT INTO t VALUES (1)", 2},
+		{"ALTER TABLE t WITH CHECK ADD CONSTRAINT k CHECK (a > 0) UPDATE t SET a = 1", 2},
 		// A WITH right after a pending one continues its statement: one
 		// start, at the first WITH (FuzzScope found it reported twice, at
 		// the second).

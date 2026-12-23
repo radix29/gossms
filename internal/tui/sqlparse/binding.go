@@ -3,6 +3,8 @@ package sqlparse
 import (
 	"slices"
 	"strings"
+
+	"github.com/radix29/gossms/internal/sqltext"
 )
 
 // ---------------------------------------------------------------------------
@@ -183,7 +185,8 @@ func scanDeclareTableBinding(tokens []Token, i int) (Binding, int, bool) {
 // round.
 //
 // "INSERT INTO #t" is not a binding (the table exists and the insert says nothing
-// about its columns), so only a statement led by SELECT or WITH counts.
+// about its columns), nor is an OUTPUT ... INTO #t, so only a statement led by
+// SELECT, or by a WITH whose main statement is one, counts.
 func scanSelectIntoBinding(tokens []Token, starts []int, i int) (Binding, bool) {
 	if i+1 >= len(tokens) || tokens[i+1].Kind != TokenIdent || !strings.HasPrefix(tokens[i+1].Text, "#") {
 		return Binding{}, false
@@ -192,6 +195,17 @@ func scanSelectIntoBinding(tokens []Token, starts []int, i int) (Binding, bool) 
 	if lo >= hi || tokens[lo].Kind != TokenKeyword ||
 		(tokens[lo].Text != "SELECT" && tokens[lo].Text != "WITH") {
 		return Binding{}, false
+	}
+	depth := 0
+	for _, t := range tokens[lo:i] {
+		switch {
+		case t.Kind == TokenParenOpen:
+			depth++
+		case t.Kind == TokenParenClose:
+			depth--
+		case depth == 0 && t.Kind == TokenKeyword && t.Text != "SELECT" && sqltext.IsDMLLeader(t.Text):
+			return Binding{}, false
+		}
 	}
 	name := tokens[i+1].Text
 	p := &queryParser{toks: tokens[lo:hi]}

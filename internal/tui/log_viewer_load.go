@@ -347,7 +347,7 @@ func (lv *LogViewer) confirmDeleteMailLog(before time.Time) {
 		warn = "You see only the entries of your own mail items; this deletes the others too. It cannot be undone."
 	}
 	lv.busy = true
-	lv.app.confirmDialog().ShowConfirm("Delete Database Mail Log",
+	lv.app.confirmDialog().ShowConfirmDefaultNo("Delete Database Mail Log",
 		fmt.Sprintf("Delete %s on %s?\n\n%s", what, sc.Opts.Server, warn), func(confirmed bool) {
 			if !confirmed {
 				lv.busy = false

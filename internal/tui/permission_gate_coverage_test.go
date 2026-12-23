@@ -19,6 +19,14 @@ var ungatedWritablePages = map[string]string{
 	// ALTER ANY USER in each mapped database — a different answer per row of
 	// the grid, which one page-level banner cannot state. See loginPropPages.
 	"pageLoginUserMapping": "per-row database rights; one page-level banner would be wrong",
+	// ALTER [SERVER] ROLE r ADD/DROP MEMBER is permitted per role; the pages lock
+	// the rows the login may not change (role_row_locks.go).
+	"pageLoginServerRoles": "per-row role rights, locked on the row",
+	"pageUserMembership":   "per-row role rights, locked on the row",
+	// One role each, but which right decides depends on the role, so the page
+	// carries propPage.refusal instead (TestRoleMembersPagesAskAboutTheirRole).
+	"pageServerRoleMembers": "asks about its role through refusal",
+	"pageRoleMembers":       "asks about its role through refusal",
 }
 
 // TestEveryWritablePropertyPageIsGated.

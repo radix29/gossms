@@ -38,7 +38,10 @@ func TestSQLReturnValueCompletion(t *testing.T) {
 		{fn + "RETURN geography::po|", "", "POWER"},
 		{fn + "DECLARE @v dbo.sc|", "dbo.ScAlias", "dbo.ScalarValue"},
 		{"CREATE FUNCTION dbo.f() RETURNS dbo.sc|", "dbo.ScAlias", "dbo.ScalarValue"},
-		{"CREATE PROCEDURE dbo.p AS BEGIN RETURN sc|", "", "dbo.ScalarValue"},
+		{"CREATE PROCEDURE dbo.p AS BEGIN RETURN sc|", "dbo.ScalarValue", "ScAlias"},
+		{"CREATE PROCEDURE dbo.p AS BEGIN RETURN ab|", "ABS", ""},
+		{"CREATE PROCEDURE dbo.p AS BEGIN RETURN\nab|", "", "ABS"},
+		{"CREATE TRIGGER dbo.t ON dbo.Customers AFTER INSERT AS RETURN ab|", "", "ABS"},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newReturnTestPanel(t)

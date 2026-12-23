@@ -104,7 +104,7 @@ func LoadTrackedQueriesFrom(path string) *TrackedQueries {
 // other sets still load.
 func readTrackedFile(path string) (map[string]map[string][]int64, error) {
 	sets := map[string]map[string][]int64{}
-	data, err := os.ReadFile(path)
+	data, err := fileutil.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return sets, nil
 	}

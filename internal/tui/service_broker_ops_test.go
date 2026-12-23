@@ -47,7 +47,7 @@ func TestEveryServiceBrokerLeafDrops(t *testing.T) {
 			node := opTestNode(sc, c.typ, c.schema, c.name, "")
 
 			a.deleteObject(node)
-			answerConfirm(t, a, false)
+			answerDelete(t, a, false)
 			waitAndDrain(t, a)
 
 			stmts := inst.StatementsIn(brokerDB)

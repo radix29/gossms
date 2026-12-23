@@ -33,11 +33,11 @@ func userPropPages(d *PropDialog, sc *db.ServerConn, dbName, userName string) []
 		// (TestAnObjectScopedPageNamesItsSecurable).
 		withRequiresOn(pageUserGeneral(sc, dbName, namePtr), dbName, "", userName, gate.AlterAnyUser),
 		withRequires(pagePrincipalOwnedSchemas(sc, dbName, namePtr, "user"), dbName, gate.AlterAnySchema, gate.ControlDB),
-		// The plain right, deliberately: a DENY on this *user* does not withhold ALTER
-		// ROLE r ADD/DROP MEMBER u (probed on majors 13, 14 and 17). What withholds it
-		// depends on the role, so the page locks those rows itself. See
+		// Membership declares nothing, deliberately: what permits ALTER ROLE r ADD/DROP
+		// MEMBER depends on the role, and the owner of one role holds no database-wide
+		// right. The page locks the other rows itself. See
 		// gate.MayChangeDatabaseRoleMembers.
-		withRequires(pageUserMembership(sc, dbName, namePtr), dbName, gate.AlterAnyDBRole),
+		pageUserMembership(sc, dbName, namePtr),
 		withRequires(pageDatabasePrincipalSecurables(d, sc, dbName, namePtr), dbName, gate.ControlDB),
 		pagePrincipalEffectivePermissions(d, sc, dbName, namePtr),
 		// Named for the same reason General is: sp_addextendedproperty at

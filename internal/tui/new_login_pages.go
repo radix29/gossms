@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -212,7 +213,9 @@ func mappedNoun(src gosmo.LoginSource) string {
 // buildNewLoginServerRolesPage reuses Login Properties' Server Roles page idiom
 // (pageLoginServerRoles, login_props.go) minus the "already a member" diff: the
 // login doesn't exist, so every checked row is a pending ADD. public is excluded
-// (implicit, mandatory membership; see nloginDBRoles).
+// (implicit, mandatory membership; see nloginDBRoles). A role the login may not
+// change is locked there and here: its refusal would arrive after the login was
+// created.
 func buildNewLoginServerRolesPage(sc *db.ServerConn, pf *nloginPrefetch, loginName func() string) (*propsheet.Form, propApply) {
 	var toggleable []*gosmo.ServerRole
 	for _, r := range pf.serverRoles {
@@ -230,6 +233,10 @@ func buildNewLoginServerRolesPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 	}
 	rolesGrid := propsheet.NewToggleGrid([]string{"Member", "Role", "Impact"}, []int{0}, 10)
 	rolesGrid.SetRows(text, values)
+	caps := sc.Capabilities()
+	locked := lockRoleRows(rolesGrid, len(toggleable), func(i int) bool {
+		return gate.MayChangeServerRoleMembers(caps, toggleable[i])
+	})
 
 	roleNameStatic := propsheet.Static("Role name", "")
 	descStatic := propsheet.Static("Description", "")
@@ -239,14 +246,17 @@ func buildNewLoginServerRolesPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 		return []string{r.Name, ratings[r.Name].description}
 	})
 
-	f := propsheet.NewForm(
-		propsheet.Section("Server role membership"),
-		rolesGrid,
+	rows := []propsheet.Row{propsheet.Section("Server role membership"), rolesGrid}
+	if len(locked) > 0 {
+		rows = append(rows, propsheet.Note(serverRolesLockedNote))
+	}
+	rows = append(rows,
 		propsheet.Note("public is granted to every login automatically and cannot be removed."),
 		propsheet.Section("Selected role"),
 		roleNameStatic, descStatic,
 		propsheet.Note("Membership in sysadmin grants unrestricted control over the SQL Server instance."),
 	)
+	f := propsheet.NewForm(rows...)
 
 	apply := func(ctx context.Context) error {
 		name := loginName()
@@ -274,6 +284,9 @@ type nloginMapRow struct {
 	schema    string
 	roleNames []string
 	roles     []bool
+
+	// roleLocked is nloginDBRoles.roleLocked.
+	roleLocked []bool
 
 	// schemaNames is the database's own schema list for the Default schema picker,
 	// held per row because it differs per database.
@@ -309,6 +322,7 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 			dbName: dr.dbName, schema: defaultSchemaFor(dr.schemaNames),
 			schemaNames: dr.schemaNames,
 			roleNames:   dr.roleNames, roles: make([]bool, len(dr.roleNames)),
+			roleLocked: dr.roleLocked,
 		}
 	}
 
@@ -362,6 +376,7 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 		schemaPick.SetItems(schemaItemsFor(e.schemaNames))
 		schemaPick.SetSelected(indexOf(schemaPick.Items(), e.schema))
 		setRoleToggles(rolesGrid, e.roleNames, e.roles)
+		lockRoleRows(rolesGrid, len(e.roleLocked), func(i int) bool { return !e.roleLocked[i] })
 	}
 	reload := propsheet.BindGridDetail(grid, userMappingColumns, rowsFor, commitCurrent, syncFromSelection)
 
@@ -389,7 +404,7 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 		reload()
 	}
 
-	f := propsheet.NewForm(
+	formRows := []propsheet.Row{
 		propsheet.Section("Users mapped to this login"),
 		mappingRow,
 		propsheet.Note("Space/Enter (or click) on Map toggles a database's user mapping. A newly mapped database uses the login's own name as the username."),
@@ -397,8 +412,16 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 		dbStatic, schemaPick,
 		propsheet.Section("Database role membership"),
 		rolesGrid,
+	}
+	// Shown when any database has a locked role, not only the selected one: the
+	// form's rows are fixed once built.
+	if slices.ContainsFunc(rows, func(e *nloginMapRow) bool { return slices.Contains(e.roleLocked, true) }) {
+		formRows = append(formRows, propsheet.Note(databaseRolesLockedNote))
+	}
+	formRows = append(formRows,
 		propsheet.Note("Schema/role changes only take effect for a mapped database. Space/Enter (or click) on Member toggles role membership."),
 	)
+	f := propsheet.NewForm(formRows...)
 	f.SetCommit(commitCurrent)
 
 	apply := func(ctx context.Context) error {
