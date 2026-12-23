@@ -111,6 +111,7 @@ var helpLines = []string{
 	"",
 	"Query Editor",
 	"  F5          Execute (runs only the selection, if any)",
+	"  Click db ▾  Header database: choose another for this session (USE)",
 	"  Ctrl+Enter  Execute at Cursor: select the statement at the cursor,",
 	"              for F5 to run",
 	"  Triple-click Select the statement under the mouse, as Ctrl+Enter",

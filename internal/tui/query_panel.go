@@ -46,6 +46,9 @@ type QueryPanel struct {
 	splitter    *layout.Splitter
 	active      bool
 
+	// The connection row and its database picker (query_panel_database.go).
+	connectionHeader *controls.HeaderBar
+
 	// resultsShown is false until the first run, or the first notice a run attempt
 	// leaves (showResultsPane): until then the editor takes the whole panel and the
 	// splitter, tab bar and results are neither laid out nor drawn, as in SSMS. An
@@ -271,6 +274,8 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// between tool windows (theme.StyleInnerSplitter).
 	p.splitter.SetInner(true)
 	p.frame = layout.NewTitleFrame(queryPanelBody{p})
+	p.connectionHeader = &controls.HeaderBar{Title: true, ActionAfterLeft: true, OnAction: p.openDatabasePicker}
+	p.frame.SetHeader(p.connectionHeader)
 	// Before anything sets text: SetText expands tabs at the editor's current width,
 	// and savedText is seeded from Text() afterwards; see controls.SetIndentWidth.
 	p.editor.SetIndentWidth(app.cfg.IndentWidth)

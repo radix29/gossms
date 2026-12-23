@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
@@ -61,6 +62,94 @@ func TestUseDatabasePreservesQuerySessionAndResults(t *testing.T) {
 	}
 }
 
+func clickApp(a *App, x, y int) {
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
+}
+
+func TestQueryDatabasePickerUsesTheSharedListAndChangesTheActiveSession(t *testing.T) {
+	a, screen := newStatusTestApp(t, 100, 30)
+	a.wake.SetScreen(nil) // the test screen has no event queue; drainUntil drains
+	qp, inst := hostedSessionPanel(t, a, 0)
+	a.jumpToPanel(a.panels.Count() - 1)
+	a.focusPanels()
+	a.layoutAll()
+	inst.Rescript([]fakeResponse{
+		{match: "FROM sys.databases", cols: 11, rows: append(agentDatabaseListResponse().rows, []driver.Value{
+			"offlinedb", int64(7), "OFFLINE", "FULL", int64(160), "SQL_Latin1_General_CP1_CI_AS",
+			"SQL_Latin1_General_CP1_CI_AS", false, agentEpoch, int64(0), false})},
+		{match: "USE [appdb]"},
+		{match: "@@TRANCOUNT", cols: 3, rows: [][]driver.Value{{int64(61), "appdb", int64(0)}}},
+	})
+	session := qp.session
+	qp.setResult(&query.Result{Database: "master"}, false)
+	a.draw()
+	action := qp.connectionHeader.ActionRect()
+	if action.IsZero() || !strings.Contains(screen.Row(action.Y), "fake | sa (61) | master ▾") {
+		t.Fatalf("header row %q has no database action", screen.Row(action.Y))
+	}
+	clickApp(a, action.X, action.Y)
+	items := a.contextMenu.Items()
+	if !a.contextMenu.OverlayActive() || len(items) != 2 || items[0].Label != controls.ChoiceMark+"master" ||
+		items[1].Label != "Loading..." || items[1].Enabled() {
+		t.Fatalf("picker before the list is read = %+v, want the current database and a disabled Loading...", items)
+	}
+	dir := a.completion.directories[sysCompletionInventoryKey(qp.conn.Opts)]
+	drainUntil(t, a, func() bool { return !dir.loading }, "the shared database list")
+	if items := a.contextMenu.Items(); len(items) != 2 || items[1].Label != "Loading..." {
+		t.Fatalf("open picker = %+v, want it kept as shown until reopened", items)
+	}
+
+	a.contextMenu.Hide()
+	clickApp(a, action.X, action.Y)
+	a.draw()
+	x, y, found := screen.Find("appdb")
+	items = a.contextMenu.Items()
+	if !found || y <= action.Y || len(items) != 3 || items[0].Label != controls.ChoiceMark+"master" ||
+		items[1].Label != "appdb" || items[2].Label != "salesdb" || !items[1].Enabled() {
+		t.Fatalf("database choices = %+v, want online master/appdb/salesdb, no offline offlinedb", items)
+	}
+	oldResult := qp.result
+	clickApp(a, x, y)
+	drainUntil(t, a, func() bool { return !qp.executing }, "database picker selection")
+	if qp.session != session || qp.database != "appdb" || qp.result != oldResult {
+		t.Fatal("picker selection did not preserve the session/results or change the database")
+	}
+	if len(inst.Reads("USE [appdb]")) != 1 {
+		t.Fatalf("USE statements = %v, want one on the query session", inst.Queries())
+	}
+
+	// Another query on the same server+login opens with the list at once.
+	other, _ := hostedSessionPanel(t, a, 0)
+	a.jumpToPanel(a.panels.Count() - 1)
+	other.openDatabasePicker()
+	if items := a.contextMenu.Items(); len(items) != 3 || items[0].Label != controls.ChoiceMark+"master" || items[1].Label != "appdb" {
+		t.Fatalf("second query's choices = %+v, want the shared master/appdb/salesdb", items)
+	}
+	if len(inst.Reads("SELECT name, database_id, state_desc")) != 1 {
+		t.Fatalf("the picker repeated the catalog read: %v", inst.Queries())
+	}
+}
+
+func TestQueryDatabasePickerRetriesAFailedList(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 0)
+	inst.Rescript([]fakeResponse{{match: "SELECT name, database_id, state_desc", err: errors.New("catalog unavailable")}})
+	qp.openDatabasePicker()
+	dir := a.completion.directories[sysCompletionInventoryKey(qp.conn.Opts)]
+	drainUntil(t, a, func() bool { return !dir.loading }, "the failed database list")
+
+	inst.Rescript([]fakeResponse{agentDatabaseListResponse()})
+	qp.openDatabasePicker()
+	if items := a.contextMenu.Items(); items[len(items)-1].Label != "Loading..." {
+		t.Fatalf("choices after a failed list = %+v, want it read again", items)
+	}
+	drainUntil(t, a, func() bool { return !dir.loading }, "the retried database list")
+	qp.openDatabasePicker()
+	if items := a.contextMenu.Items(); len(items) != 3 || items[1].Label != "appdb" {
+		t.Fatalf("retried database choices = %+v, want master/appdb/salesdb", items)
+	}
+}
 func TestUseDatabaseFailureKeepsContextAndResults(t *testing.T) {
 	a := newTestApp()
 	installDialog(a, dialogs.NewAlertDialog())
@@ -186,6 +275,12 @@ func TestUseDatabaseMenuGuards(t *testing.T) {
 			}
 			if reason == "Synapse dedicated" && !item.NoteWhen() {
 				t.Fatal("the connection-required explanation was hidden")
+			}
+			if reason == "Synapse dedicated" {
+				qp.openDatabasePicker()
+				if _, action := qp.connInfoParts(); action != "" || a.contextMenu.OverlayActive() {
+					t.Fatal("an engine that cannot USE offered the header database picker")
+				}
 			}
 			if reason == "Azure SQL" || reason == "Fabric SQL" {
 				if item.NoteWhen() {
@@ -398,17 +493,27 @@ func TestLostSessionDisconnectsThePanel(t *testing.T) {
 	}
 }
 
-// BUG-1 step 6 and F-3: the connection bar carries the SPID, as SSMS's does,
-// and calls out an open transaction.
+// The connection row carries the SPID, while transaction warnings go to the
+// header's right side rather than adding another connection-row field.
 func TestConnInfoShowsSPIDAndOpenTransactions(t *testing.T) {
 	a := newTestApp()
 	qp, _ := hostedSessionPanel(t, a, 0)
-	if got, want := qp.connInfoText(), "fake | sa (61) | master"; got != want {
-		t.Errorf("connInfoText() = %q, want %q", got, want)
+	qp.updateConnectionHeader()
+	if qp.connectionHeader.Left != "fake | sa (61) |" || qp.connectionHeader.ActionLabel != "master ▾" || qp.connectionHeader.Right != "" {
+		t.Errorf("header = %+v, want the connection identity and database action", qp.connectionHeader)
 	}
 	qp.noteSessionState(&query.Result{State: &query.SessionState{Database: "master", TranCount: 2}})
-	if got := qp.connInfoText(); !strings.HasSuffix(got, "| 2 open transactions") {
-		t.Errorf("connInfoText() = %q, want the open transactions called out", got)
+	qp.updateConnectionHeader()
+	if qp.connectionHeader.Left != "fake | sa (61) |" || qp.connectionHeader.ActionLabel != "master ▾" {
+		t.Errorf("transaction warning changed the connection header: %+v", qp.connectionHeader)
+	}
+	if got := qp.connectionHeader.Right; got != "2 open transactions" {
+		t.Errorf("HeaderBar right = %q, want the open transactions called out", got)
+	}
+	qp.connectingTo = "other" // a replacement dial: the old session's count no longer applies
+	qp.updateConnectionHeader()
+	if got := qp.connectionHeader.Right; got != "" {
+		t.Errorf("HeaderBar right while connecting = %q, want none", got)
 	}
 }
 
@@ -427,15 +532,18 @@ func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
 		answered := false
 		a.dialQueryPanel(ctx, qp, config.Connection{Server: "elsewhere", Database: "OtherDB"}, "",
 			nil, func(error) bool { answered = true; return wanted }, nil)
-		if got, want := qp.connInfoText(), "Connecting to elsewhere | OtherDB..."; got != want {
-			t.Errorf("connInfoText() while dialling = %q, want %q", got, want)
+		qp.updateConnectionHeader()
+		if h, want := qp.connectionHeader, "Connecting to elsewhere | OtherDB..."; h.Left != want || h.ActionLabel != "" || h.Right != "" {
+			t.Errorf("header while dialling = %+v, want only %q", h, want)
 		}
 		drainUntil(t, a, func() bool { return answered && qp.connectingTo == "" }, "the dial to come back")
 		if qp.database != "master" {
 			t.Errorf("wanted = %v: database = %q after a failed dial, want the previous %q", wanted, qp.database, "master")
 		}
-		if got := qp.connInfoText(); !strings.HasPrefix(got, "fake |") || !strings.HasSuffix(got, "| master (disconnected)") {
-			t.Errorf("wanted = %v: connInfoText() = %q, want the previous server and database", wanted, got)
+		qp.updateConnectionHeader()
+		if h := qp.connectionHeader; !strings.HasPrefix(h.Left, "fake |") || !strings.HasSuffix(h.Left, "| master (disconnected)") ||
+			h.ActionLabel != "" || h.Right != "" {
+			t.Errorf("wanted = %v: header = %+v, want the previous server and database", wanted, h)
 		}
 	}
 }
@@ -550,8 +658,9 @@ func TestCloseAfterUnreadableStateRechecksAndPrompts(t *testing.T) {
 			qp, inst := hostedSessionPanel(t, a, 0)
 			qp.markSaved()
 			runWithUnreadableState(t, a, inst, qp, failed)
-			if got := qp.connInfoText(); !strings.HasSuffix(got, "| transactions unknown") {
-				t.Errorf("connInfoText() = %q, want the unknown state called out", got)
+			qp.updateConnectionHeader()
+			if got := qp.connectionHeader.Right; got != "transactions unknown" {
+				t.Errorf("HeaderBar = %+v, want the unknown state called out", qp.connectionHeader)
 			}
 			inst.Rescript(nil)
 			inst.tranCount.Store(1) // the run opened one, and the COMMIT ends it

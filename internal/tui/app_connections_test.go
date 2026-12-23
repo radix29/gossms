@@ -356,8 +356,9 @@ func TestExplorerRootShowsSavedProfile(t *testing.T) {
 			panelConn := &db.ServerConn{Opts: sc.CloneOpts()}
 			panelConn.Opts.Database = "otherdb"
 			qp.conn, qp.database = panelConn, "otherdb"
-			if got := qp.connInfoText(); !strings.HasPrefix(got, "finance-prod | sa | otherdb") {
-				t.Errorf("query connection bar = %q, want it to lead with the profile name", got)
+			qp.updateConnectionHeader()
+			if got := qp.connectionHeader.Left; !strings.HasPrefix(got, "finance-prod | sa | otherdb") {
+				t.Errorf("query connection header = %q, want it to lead with the profile name", got)
 			}
 			if got := a.queryPanelProfile(qp, panelConn); got != "finance-prod" {
 				t.Errorf("Reconnect's profile = %q, want the panel's kept", got)
