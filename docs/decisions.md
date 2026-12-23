@@ -323,8 +323,8 @@ with a note under the grid (`role_row_locks.go`); an unknown answer stays
 editable. Neither page declares a right: a member of one fixed role, or the
 owner of one role, holds none and may still change that role. Role Properties
 and Server Role Properties > **Members** edit one role, so the page asks about
-it (`propPage.refusal`). New Login > **Server Roles** and **User Mapping**, and New User >
-**Membership**, lock the same rows. Server Role > **Owned Roles** also
+it (`propPage.refusal`). Login > **User Mapping**, New Login > **Server Roles** and
+**User Mapping**, and New User > **Membership**, lock the same rows. Server Role > **Owned Roles** also
 declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest

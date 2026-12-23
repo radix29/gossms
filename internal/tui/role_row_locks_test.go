@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
@@ -294,6 +295,52 @@ func TestNewUserLocksTheRolesTheLoginMayNotChange(t *testing.T) {
 				t.Fatalf("apply: %v", err)
 			}
 			assertOneStatement(t, inst, "ALTER ROLE [salesrole] ADD MEMBER [newuser]")
+		})
+	}
+}
+
+// A refusal here would arrive after CREATE USER ran, leaving the mapping half
+// applied.
+func TestLoginUserMappingLocksTheRolesTheLoginMayNotChange(t *testing.T) {
+	login := "appuser"
+	for _, tc := range []struct {
+		name  string
+		roles []string
+		want  []string
+	}{
+		{"ALTER ANY ROLE", nil, []string{"db_owner", "db_datawriter"}},
+		{"db_owner", []string{"db_owner"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConn(t, slices.Concat(
+				[]fakeResponse{
+					{match: "EXEC @proc @q", cols: 5}, // mapped nowhere
+					// The read ADD MEMBER makes of the user just created.
+					{match: "sp.sid = dp.sid", arg: "appuser", cols: 11, rows: [][]driver.Value{
+						{"appuser", int64(7), "SQL_USER", "dbo", principalEpoch, principalEpoch, "INSTANCE", []byte{1}, "appuser", false, nil}}},
+				},
+				roleLockResponses(nil, tc.roles...), newPrincipalResponses())...)
+			form, apply := loadPageG(t, pageLoginUserMapping(sc, &login), inst)
+			if got := lockedRoles(t, form); !slices.Equal(got, tc.want) {
+				t.Errorf("locked %q, want %q", got, tc.want)
+			}
+			if got := hasNote(form, databaseRolesLockedNote); got != (tc.want != nil) {
+				t.Errorf("note shown = %v, want %v", got, tc.want != nil)
+			}
+			activateGridCell(t, plainGrid(t, form), mapDatabaseCol, "appdb", mapCheckCol)
+			// Ticking Map redraws the grid and may reload the role rows.
+			if got := lockedRoles(t, form); !slices.Equal(got, tc.want) {
+				t.Errorf("after ticking Map, locked %q, want %q", got, tc.want)
+			}
+			toggleByName(t, toggleGrid(t, form), "salesrole", 0)
+			if err := apply(context.Background()); err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			stmts := inst.StatementsIn("appdb")
+			if len(stmts) != 2 || !strings.Contains(stmts[0], "CREATE USER [appuser]") ||
+				!strings.Contains(stmts[1], "ALTER ROLE [salesrole] ADD MEMBER [appuser]") {
+				t.Errorf("want CREATE USER then ADD MEMBER in appdb, got:\n%s", strings.Join(stmts, "\n"))
+			}
 		})
 	}
 }

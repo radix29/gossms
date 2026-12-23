@@ -3,15 +3,6 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## Role membership gates that disagree with the server
-
-Found by the 2026-12-22 probe (majors 13, 14, 17) behind the role-row locks,
-and left as it was:
-
-- **Login Properties > User Mapping still offers every database role**, so a
-  refused one fails after the database user was created. New Login's User Mapping
-  locks them (`nloginDBRoles.roleLocked`).
-
 ## CLI and catalog fixture failures with local gosmo
 
 Failures from the Back Up / Restore refactor's broad run reproduced on

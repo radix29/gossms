@@ -389,6 +389,10 @@ type mapEdit struct {
 	roleNames  []string
 	origRoles  []bool
 	roles      []bool
+
+	// roleLocked marks, parallel to roleNames, the roles whose members this
+	// connection may not change (gate.MayChangeDatabaseRoleMembers).
+	roleLocked []bool
 }
 
 // setRoleToggles fills a one-checkbox-per-role toggle grid from the parallel
@@ -427,7 +431,7 @@ func pageLoginUserMapping(sc *db.ServerConn, loginName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			edits, err := loginUserMappingEdits(ctx, l, dbs, *loginName)
+			edits, err := loginUserMappingEdits(ctx, sc, l, dbs, *loginName)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -438,7 +442,7 @@ func pageLoginUserMapping(sc *db.ServerConn, loginName *string) propPage {
 
 // loginUserMappingEdits is the User Mapping page's rows, one per online
 // database, as the login is mapped there now.
-func loginUserMappingEdits(ctx context.Context, l *gosmo.Login, dbs []*gosmo.Database, loginName string) ([]*mapEdit, error) {
+func loginUserMappingEdits(ctx context.Context, sc *db.ServerConn, l *gosmo.Login, dbs []*gosmo.Database, loginName string) ([]*mapEdit, error) {
 	mappings, err := l.UserMappingsIn(ctx, dbs)
 	if err != nil {
 		return nil, err
@@ -449,7 +453,8 @@ func loginUserMappingEdits(ctx context.Context, l *gosmo.Login, dbs []*gosmo.Dat
 	}
 
 	// One round trip per ONLINE database on top of the one batch UserMappings reads
-	// them in, so this page is N+2 latencies deep. A database whose roles can't be
+	// them in, plus two for a capability probe not yet cached, so this page is up
+	// to 3N+2 latencies deep. A database whose roles can't be
 	// read drops out of the list as an offline one does: one unreadable
 	// availability-group secondary must not fail a page with every other database
 	// to show.
@@ -467,8 +472,9 @@ func loginUserMappingEdits(ctx context.Context, l *gosmo.Login, dbs []*gosmo.Dat
 		if err != nil {
 			return nil, err
 		}
+		caps := sc.DatabaseCapabilities(ctx, d.Name)
 		var roleNames []string
-		var origRoles []bool
+		var origRoles, roleLocked []bool
 		for _, r := range roles {
 			// public's membership is implicit and ALTER ROLE public ADD/DROP MEMBER is a
 			// syntax error; same exclusion as user_props.go's Membership page.
@@ -477,12 +483,16 @@ func loginUserMappingEdits(ctx context.Context, l *gosmo.Login, dbs []*gosmo.Dat
 			}
 			roleNames = append(roleNames, r.Name)
 			origRoles = append(origRoles, isMapped && slices.Contains(m.Roles, r.Name))
+			// Locked, as on New Login: the refusal would arrive after the database
+			// user was created.
+			roleLocked = append(roleLocked, !gate.MayChangeDatabaseRoleMembers(sc.Capabilities(), caps, d.Name, r))
 		}
 		return &mapEdit{
 			dbName: d.Name, origMapped: isMapped, mapped: isMapped,
 			user: user, origSchema: schema, schema: schema,
 			roleNames: roleNames, origRoles: origRoles,
-			roles: append([]bool(nil), origRoles...),
+			roles:      append([]bool(nil), origRoles...),
+			roleLocked: roleLocked,
 		}, nil
 	})
 }
@@ -533,6 +543,7 @@ func loginUserMappingForm(edits []*mapEdit) *propsheet.Form {
 		dbStatic.SetValue(e.dbName)
 		schemaText.SetValue(e.schema)
 		setRoleToggles(rolesGrid, e.roleNames, e.roles)
+		lockRoleRows(rolesGrid, len(e.roleLocked), func(i int) bool { return !e.roleLocked[i] })
 	}
 	reload := propsheet.BindGridDetail(grid, userMappingColumns, rowsFor, commitCurrent, syncFromSelection)
 
@@ -563,7 +574,7 @@ func loginUserMappingForm(edits []*mapEdit) *propsheet.Form {
 		reload()
 	}
 
-	f := propsheet.NewForm(
+	rows := []propsheet.Row{
 		propsheet.Section("Users mapped to this login"),
 		mappingRow,
 		propsheet.Note("Space/Enter (or click) on Map toggles a database's user mapping. A newly mapped database uses the login's own name as the username."),
@@ -571,8 +582,16 @@ func loginUserMappingForm(edits []*mapEdit) *propsheet.Form {
 		dbStatic, schemaText,
 		propsheet.Section("Database role membership"),
 		rolesGrid,
+	}
+	// Shown when any database has a locked role, not only the selected one: the
+	// form's rows are fixed once built.
+	if slices.ContainsFunc(edits, func(e *mapEdit) bool { return slices.Contains(e.roleLocked, true) }) {
+		rows = append(rows, propsheet.Note(databaseRolesLockedNote))
+	}
+	rows = append(rows,
 		propsheet.Note("Schema/role changes only take effect for a mapped database. Space/Enter (or click) on Member toggles role membership."),
 	)
+	f := propsheet.NewForm(rows...)
 	f.SetCommit(commitCurrent)
 	return f
 }
