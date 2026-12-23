@@ -704,11 +704,6 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- **Batch with a result set then `DBCC CHECKDB` never completes.**
-  `SELECT 1; DBCC CHECKDB;` finishes on the server in ~2 s, but the query tab
-  stays running until Cancel; `gossms query run` hangs the same way, so the
-  cause is below the UI (gosmo result-set loop or the driver's handling of the
-  DBCC informational messages). Worth fixing: common admin script.
 - Connect dialog at 80x15: the Authentication drop-down list is clipped at the
   bottom; clicking the last visible row (drawn as the dialog border) selects
   the hidden 9th item.

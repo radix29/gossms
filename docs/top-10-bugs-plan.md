@@ -1,0 +1,36 @@
+# Fix plan: top 10 known bugs in gossms, gosmo and tuikit
+
+Status: proposed 2026-12-23, item 1 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+
+1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
+   - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
+   - Fix: in `internal/query/executor.go`, one goroutine per batch moves messages into an unbounded queue that `runBatch` reads. gosmo's `backup.go` loop is not affected: the driver only falls behind after a result set, and BACKUP/RESTORE batches return none (checked live with `STATS = 1`).
+2. **On Windows, a config read during a save starts with empty settings** (gokit, gossms; recorded failures, not rerun).
+   - Fix: add `fileutil.ReadFile`, retrying sharing violations briefly as `Rename` does (Windows error 32 is not `fs.ErrPermission`). Use it for the config, key and tracked-query reads.
+3. **Delete confirmations open on [Yes]** (tuikit, gossms; confirmed in code).
+   - Fix: add a default-No form of `ShowConfirmScript` and use it for single and multiple deletes.
+4. **New Login and New User offer roles the server will refuse**, so the dialog fails after creating the principal (gossms; confirmed in code).
+   - Fix: lock those rows with `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`, as the Properties pages do.
+5. **Role membership rights are misjudged** (gossms; confirmed in code).
+   - Members of a fixed role, role owners and holders of ALTER on one role see a read-only page: decide per row, not per page.
+   - The banner wrongly says securityadmin confers ALTER ANY SERVER ROLE: correct `Role` on both rights in `gate.go`.
+6. **`WITH c AS (...) INSERT ... SELECT c.|` offers no CTE columns** (gossms; reproduced).
+   - Fix: in `sqlparse/statement.go`, keep the first INSERT/UPDATE/DELETE/MERGE after a CTE list in the same statement.
+7. **No functions offered after `DECLARE @x int =`, `IF`, `WHILE`, `PRINT`** (gossms; reproduced). A procedure's `RETURN` has the same gap.
+   - Fix: teach `clauseScan` these expression positions; `IF` and `WHILE` are conditions.
+8. **Expanding a database that was dropped elsewhere says "Access denied"** (gossms; confirmed in code).
+   - Fix: when access is refused, look the database up in the loader; if it is not found, say it no longer exists.
+9. **`ServerResourceStats` accepts every Azure edition**, though its view exists only on Managed Instance (gosmo; confirmed in code).
+   - Fix: gate it and `LatestServerResourceStats` on `IsManagedInstance()`.
+10. **Large grids show `999…` in the id column after Ctrl+End** (tuikit; confirmed in code: only the first 200 rows are measured).
+    - Fix: also measure the visible rows after a scroll. Only widen, never touch a user-set width, and never during a drag.
+
+## Order and checks
+- Do 1 to 5 first, then 6 to 10, one item at a time, each with a regression test that fails before the fix.
+- Offline suites were green in all four repos before starting. After each item run the affected ones, plus `-race` for 1 and `scripts/wintest.sh` for 2.
+- Drive the built binary for 1, 3, 4, 5, 8 and 10. Items 4 and 5 need throwaway logins on win10cli. Item 9 can only be unit-tested.
+- Delete each fixed entry from `open-threads.md`. You commit.
+
+## Stale entries to remove from `open-threads.md`
+- Already fixed: Help viewer Home/End, the grid's leftover horizontal scroll, and the CLI/catalog fixture failures (those suites pass).
+- Recheck first: Script Changes omitting QUOTED_IDENTIFIER. It did not reproduce at page level with three options changed.
