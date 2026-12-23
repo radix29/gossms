@@ -191,6 +191,8 @@ var helpLines = []string{
 	"              a word starts (a letter or '['); space/'.'/digits never open it",
 	"  @           Suggests the variables and parameters declared above the",
 	"              cursor in its batch, and @@ functions such as @@ROWCOUNT",
+	"  JOIN … ON   Suggests the whole condition first, from the foreign keys",
+	"              between the joined tables (o.CustomerId = c.Id)",
 	"  Ctrl+Space  Open/force suggestions (auto-completes a started word with",
 	"              one match; with nothing typed, always shows the list)",
 	"  (filtering) Matches anywhere in a name, names starting with it first;",

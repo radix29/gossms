@@ -473,3 +473,48 @@ func TestQualifierChain(t *testing.T) {
 		}
 	}
 }
+
+// TestScopeAtJoins pins which refs each ON joins.
+func TestScopeAtJoins(t *testing.T) {
+	for _, c := range []struct{ sql, want string }{
+		{"SELECT * FROM a JOIN b ON", "[a]+[b]"},
+		{"SELECT * FROM a JOIN b ON 1=1 LEFT JOIN c ON", "[a]+[b] [a b]+[c]"},
+		{"SELECT * FROM a JOIN b JOIN c ON 1=1 ON", "[b]+[c] [a]+[b c]"},
+		{"SELECT * FROM a, b JOIN c ON", "[b]+[c]"},
+		{"SELECT * FROM a CROSS JOIN b JOIN c ON", "[a b]+[c]"},
+		{"SELECT * FROM a CROSS APPLY f(a.x) b JOIN c ON", "[a b]+[c]"},
+		{"SELECT * FROM a INNER MERGE JOIN b ON", "[a]+[b]"},
+		{"SELECT * FROM a JOIN b WITH (NOLOCK) ON", "[a]+[b]"},
+		{"UPDATE a SET x = 1 FROM b JOIN c ON", "[b]+[c]"},
+		{"DELETE a FROM b JOIN c ON", "[b]+[c]"},
+		{"MERGE a USING b ON", ""},
+		{"SELECT * FROM a JOIN (SELECT 1 x) b ON", "[a]+[b]"},
+		{"SELECT * FROM a JOIN () JOIN c ON 1=1 ON", "[]+[c] [a]+[c]"},
+		{"SELECT * FROM a JOIN b ON a.x IN (SELECT 1 FROM z) JOIN c ON", "[a]+[b] [a b]+[c]"},
+	} {
+		toks, _, _, _ := TokenizeRange([]rune(c.sql), 0, len([]rune(c.sql)), false)
+		q := ScopeAt(toks, 0).Query
+		if q == nil {
+			t.Errorf("%q: no query", c.sql)
+			continue
+		}
+		names := func(side []int) []string {
+			var out []string
+			for _, i := range side {
+				name := q.From[i].Alias
+				if name == "" {
+					name = q.From[i].Name
+				}
+				out = append(out, name)
+			}
+			return out
+		}
+		var got []string
+		for _, j := range q.Joins {
+			got = append(got, fmt.Sprintf("%v+%v", names(j.Left), names(j.Right)))
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%q: joins %s, want %s", c.sql, s, c.want)
+		}
+	}
+}

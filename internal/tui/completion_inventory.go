@@ -15,6 +15,10 @@ import (
 // server can't leave autocomplete stuck on "Loading..." forever.
 const completionInventoryTimeout = 30 * time.Second
 
+// completionForeignKeysTimeout bounds the foreign-key read alone: the rest of
+// the inventory waits for it, and is worth more than the join conditions.
+const completionForeignKeysTimeout = 10 * time.Second
+
 // completionCaches is App's IntelliSense metadata, shared by every query panel
 // on the same server and identity. UI goroutine only.
 type completionCaches struct {
@@ -76,6 +80,10 @@ type completionInventory struct {
 	// aggByQualifiedName indexes catalog.Aggregates (user-defined CLR aggregates),
 	// for typing a PIVOT over one (pivotColumns).
 	aggByQualifiedName *nameMap[*gosmo.CatalogAggregate]
+
+	// foreignKeys lists each table's own foreign keys (setForeignKeys), for the
+	// condition after a join's ON. Empty when the read failed.
+	foreignKeys map[*gosmo.CatalogObject][]foreignKeyJoin
 
 	// defaultSchema is the login's default schema in this database, read with the
 	// catalog: what "db..t" means first (see qualifierSchemas). Empty when the read
@@ -303,6 +311,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		compatibility gosmo.CompatibilityLevel
 		procedures    []*gosmo.StoredProcedure
 		functions     []*gosmo.UserDefinedFunction
+		foreignKeys   []*gosmo.ForeignKey
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
@@ -332,6 +341,10 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				external, _ := srv.DatabaseRef(database).ExternalFunctions(ctx, gosmo.ObjectFilter{})
 				r.functions = append(r.functions, external...)
 			}
+			// Optional like the procedures, and last: no other read waits behind it.
+			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
+			defer cancel()
+			r.foreignKeys, _ = srv.DatabaseRef(database).ForeignKeys(fkCtx)
 			return r, nil
 		},
 		func(r result, err error) {
@@ -342,6 +355,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				return
 			}
 			inv.applyCatalog(r.cat, r.collation)
+			inv.setForeignKeys(r.foreignKeys)
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures

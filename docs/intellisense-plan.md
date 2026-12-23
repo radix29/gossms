@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 and W2 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -8,10 +8,12 @@ Status: proposed 2026-12-23; W1 done 2026-12-23. Gaps were found by reading the 
   - Offer scalar `DECLARE`s from the cursor's GO batch, the enclosing routine's parameters, and common `@@` globals (`@@ROWCOUNT`, `@@TRANCOUNT`, ...), with the type as detail.
   - Only names declared before the cursor. After FROM/JOIN keep table variables only. No server reads.
   - Code: `sqlparse/variable.go`, `completion_variables.go`.
-- **W2. JOIN conditions from foreign keys.** After `JOIN dbo.Orders o ON`, offer `o.CustomerId = c.Id` first.
+- **W2. JOIN conditions from foreign keys (done).** After `JOIN dbo.Orders o ON`, offer `o.CustomerId = c.Id` first.
   - gosmo: add a bulk foreign-key read; today's `Table.ForeignKeys` is one table per call.
   - Match keys in both directions; cover composite keys, self-joins and several keys between the same tables. Use aliases and bracket names as needed.
   - A failed read must not block the other suggestions.
+  - Only right after `ON`, in an empty condition; nothing for MERGE, parenthesised joins or `ON (`.
+  - Code: gosmo `Database.ForeignKeys`; `sqlparse/query.go` (`Join`), `completion_joins.go`.
 - **W3. Procedure parameters after `EXEC dbo.Proc`.** Offer `@name = `, with type and OUTPUT as detail, skipping those already supplied.
   - gosmo's `Database.Parameters` already reads one procedure: load on first use, cache with the inventory, reload on Ctrl+R.
 - **W4. Column-list expansion.**

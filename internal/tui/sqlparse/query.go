@@ -1,6 +1,9 @@
 package sqlparse
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ---------------------------------------------------------------------------
 // Query tree: CTEs, derived tables and subqueries
@@ -18,6 +21,7 @@ type Query struct {
 	CTEs   []CTE        // WITH-bound names this query and its children see
 	Select []SelectItem // the select list, in order
 	From   []FromRef    // FROM/JOIN/APPLY refs at this query's own level
+	Joins  []Join       // this query's ON conditions, in order
 
 	// Subqueries holds parenthesised sub-SELECTs that bind no name into this query
 	// (an EXISTS or IN predicate, a scalar subquery in the select list) plus the
@@ -38,6 +42,51 @@ type Query struct {
 	// tokStart/tokEnd bound this query's own tokens within the stream ScopeAt
 	// was handed, for the clause scan.
 	tokStart, tokEnd int
+}
+
+// Join is one ON condition and the two sides it joins, as indexes into the
+// query's From. In "a JOIN b JOIN c ON … ON …" the first ON joins b to c, the
+// second a to both.
+type Join struct {
+	On          int // rune offset of the ON keyword
+	Left, Right []int
+}
+
+// joinOperands is the stack of join sides still waiting for their ON.
+type joinOperands [][]int
+
+// add stacks the refs from q.From[first:] that the introducer at toks[at]
+// brought in. A ref that did not parse still takes its place, empty, so the
+// ONs after it keep their own sides.
+func (ops *joinOperands) add(q *Query, toks []Token, at, first int) {
+	var side []int
+	if first < len(q.From) {
+		side = []int{len(q.From) - 1}
+	}
+	word := toks[at].Text
+	cross := word == "APPLY" || word == "JOIN" && at > 0 && toks[at-1].Kind == TokenKeyword && toks[at-1].Text == "CROSS"
+	switch {
+	case cross && len(*ops) > 0:
+		// No ON of its own: it extends the side before it.
+		top := &(*ops)[len(*ops)-1]
+		*top = slices.Concat(*top, side)
+	case word == "JOIN" && len(q.From)-first < 2:
+		*ops = append(*ops, side)
+	default:
+		// A new FROM, or a comma: joins do not reach back past either.
+		*ops = joinOperands{side}
+	}
+}
+
+// on closes the innermost open join with the ON at offset off.
+func (ops *joinOperands) on(q *Query, off int) {
+	n := len(*ops)
+	if n < 2 {
+		return
+	}
+	left, right := (*ops)[n-2], (*ops)[n-1]
+	q.Joins = append(q.Joins, Join{On: off, Left: left, Right: right})
+	*ops = append((*ops)[:n-2], slices.Concat(left, right))
 }
 
 // SelectItem is one entry of a select list.
@@ -264,6 +313,7 @@ func (p *queryParser) parseBranch() *Query {
 		p.parseCTEs(q)
 	}
 	merge := false
+	var ops joinOperands
 	for p.i < len(p.toks) {
 		t := p.toks[p.i]
 		if t.Kind == TokenParenClose || (t.Kind == TokenKeyword && setOperators[t.Text]) {
@@ -277,8 +327,16 @@ func (p *queryParser) parseBranch() *Query {
 			if t.Text == "MERGE" && !isJoinHint(p.toks, p.i) {
 				merge = true
 			}
+			hint := t.Text == "MERGE" && isJoinHint(p.toks, p.i)
+			at, first := p.i, len(q.From)
 			p.i++
 			p.parseFromRefs(q)
+			if !hint {
+				ops.add(q, p.toks, at, first)
+			}
+		case t.Kind == TokenKeyword && t.Text == "ON":
+			ops.on(q, t.Start)
+			p.i++
 		case atMergeUsing(p.toks, p.i, merge):
 			p.i++
 			p.parseFromRefs(q)

@@ -28,6 +28,7 @@ func FuzzScope(f *testing.F) {
 	}
 	f.Add("DECLARE @a int = 1, @t TABLE (x int); FETCH c INTO @a, @")
 	f.Add("CREATE FUNCTION f(@a AS int, @b dbo.T READONLY) RETURNS @r TABLE (x int) AS BEGIN INSERT @r SELECT @")
+	f.Add("SELECT * FROM a, b JOIN c CROSS JOIN d JOIN e ON 1=1 ON a.x=b.y JOIN () ON")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -60,7 +61,15 @@ func FuzzScope(f *testing.F) {
 			ScanVariables(buf, pre, semi)
 			VariableUseAt(buf, pre, upTo)
 			ParseFromScope(pre)
-			ScopeAt(all, upTo)
+			if q := ScopeAt(all, upTo).Query; q != nil {
+				for _, j := range q.Joins {
+					for _, i := range append(append([]int{}, j.Left...), j.Right...) {
+						if i < 0 || i >= len(q.From) {
+							t.Fatalf("ScopeAt(%q, %d): join side %d outside %d refs", text, upTo, i, len(q.From))
+						}
+					}
+				}
+			}
 			if start, end := NarrowToDMLStatement(all, 0, len(buf), upTo); start < 0 || start > end || end > len(buf) {
 				t.Fatalf("NarrowToDMLStatement(%q, %d) = %d, %d: out of range", text, upTo, start, end)
 			}

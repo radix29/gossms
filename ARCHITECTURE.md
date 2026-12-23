@@ -389,6 +389,7 @@ gossms/
 │       ├── completion_load.go       # the one lazy-load lifecycle every IntelliSense cache shares: latest + timeout, panic eviction, closed-connection eviction, popup refresh
 │       ├── completion_candidates.go # schema/table/column and scalar-function candidate lookup against the cached inventory
 │       ├── completion_variables.go  # @name completion: the batch's variables and parameters (sqlparse.ScanVariables, VariableUseAt) and the common @@ functions, no inventory
+│       ├── completion_joins.go      # whole conditions after a join's ON, from the foreign keys between its two sides (sqlparse.Query.Joins)
 │       ├── completion_keywords.go   # contextual SQL keywords, aggregates and multiword clauses/windows, connection-scoped Fabric syntax
 │       ├── completion_security.go   # GRANT/DENY/REVOKE grammar: permission lists, securables, columns, principals and options
 │       ├── completion_security_load.go # lazy permission vocabulary and typed security catalogs, shared async cache lifecycle

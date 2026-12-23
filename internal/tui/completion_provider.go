@@ -137,6 +137,9 @@ func qualifiesTyped(collation, typed, text string) bool {
 //  4. shift: in an unterminated bracket identifier whose ']' was found further
 //     on, extend every item's replaced span past it.
 //
+// Last, the foreign-key join conditions lead whatever the steps left, keywords
+// included, unless they matched only mid-text.
+//
 // keywords is armed only in normal lexer state, bracket and shift only in a
 // bracket, so step 2 never applies with 3 or 4.
 type completionPost struct {
@@ -201,6 +204,18 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 		for i := range items {
 			items[i].ReplaceAfter += post.shift
 		}
+	}
+	leads := func(item editor.CompletionItem) bool { return item.Detail == joinConditionDetail && !item.Partial }
+	if slices.ContainsFunc(items, leads) {
+		slices.SortStableFunc(items, func(a, b editor.CompletionItem) int {
+			switch {
+			case leads(a) == leads(b):
+				return 0
+			case leads(a):
+				return -1
+			}
+			return 1
+		})
 	}
 	return items
 }
@@ -767,7 +782,8 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 				items = append(items, p.schemaItems(sysInv.catalog.Schemas, pl)...)
 			}
 		}
-		return append(items, scalarFunctions...)
+		items = append(items, scalarFunctions...)
+		return append(p.joinConditionCandidates(pos, rc), items...)
 	}
 }
 
