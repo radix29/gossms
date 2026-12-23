@@ -541,16 +541,6 @@ microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
 release carries it, bump the dependency: CLR columns then render as hex and
 the recover never fires (keep it as a fallback).
 
-## Norton theme: unfocused grid selection text (deferred)
-
-Norton Commander draws the unfocused panel's cursor-bar text BrightCyan
-(#55FFFF); goSSMS Norton draws it White. tuikit `StyleGridInactiveSelected`
-takes its text from the shared `TextHighlight`, which the plan view also uses,
-so a value change alone would recolour it. The fix is a new colour-only field
-(e.g. `GridInactiveSelectionText`, `or()` fallback to `TextHighlight`) pinned
-to today's value in every built-in palette, BrightCyan in Norton. Its ground
-already matches Norton Commander (#0000AA, no bar).
-
 ## Classic/Norton themes: deferred cleanups (from the pre-commit audit)
 
 Behaviour is correct; these are simplifications left out to keep the change
@@ -558,12 +548,10 @@ small.
 
 - `ButtonDisabledText` and `DialogButtonDisabledText` hold the same colour in
   Classic and Norton and differ only in fallback (`TextDim` vs
-  `TextDisabled`); consider one role. tuikit `widgets/button_group.go` inlines
-  that fallback instead of calling the `Style*Disabled` helper.
-- tuikit `theme/contrast_test.go` `styleFuncs` omits `StyleSplitter` and
-  `StylePanelTitle` (new), and also `StyleTitleActive`, `StyleDialogWarning`,
-  `StyleDialogHighlight`, `StyleToolCellSelected` and `StyleInputSelected`
-  (already missing on HEAD); ARCHITECTURE.md says every helper must be in.
+  `TextDisabled`); consider one role.
+- tuikit `DialogWarning` reads too faintly on `DialogBg` in Light (3.73:1), MC
+  (1.72:1) and MCRetro (3.26:1); `theme/contrast_test.go` holds each at a
+  lowered floor. Darken the colours, then delete those floors.
 - goSSMS-only flags live in tuikit's palette "Host hints" block
   (`EditorKeywordPlain`, `EditorOperatorWordsAsOperators`,
   `ShowGridItemIcons`, `HideOutputLineNumbers`); a host-side theme extension
@@ -603,9 +591,6 @@ small.
 - Connect dialog at 80x12 shows no form fields (not checked on HEAD).
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
-- tuikit `DataGrid` without a cell cursor: `SetSourcePreservingView` (and
-  `SetDataPreservingView`) loses the column scroll. `SetSelectedCell` ends in
-  `ensureVisibleCol`, and `selCol` is always 0 there.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
 
 ## Fix order
@@ -743,12 +728,11 @@ architecture reviews A1-A3.
 
 - Unkeyed More items remain positional (inherited): an in-place replacement
   can lend its Disabled state. Give the cell an ID for live safety.
-- Keyboard routes bypass toolbar gates. AM F5 does nothing (C4-2). AM proc
-  digits and Pool `v`/`V` (`activity_monitor_input.go:30-37`) skip
-  their cell gates. Detail Browser F5 has two branches
-  (`detail_browser.go:815-821`, `detail_browser_object_pane.go:523-531`).
-  XE F5/F7 (`xevent_viewer_input.go:13-29`), Log F5 and QS F5 call cells by
-  index. Picture has 10 `RunCell(index)` keys
+- Keys that reach a command other than by cell ID; none skips a gate today.
+  Detail Browser F5 has separate branches
+  (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
+  XE F7 opens the filter prompt directly (its cell has no gate). Log F5 and
+  QS F5 call cells by index. Picture has 10 `RunCell(index)` keys
   (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
 - Painted versus live dispatch. Header Refresh acts on the live target, not
   the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,

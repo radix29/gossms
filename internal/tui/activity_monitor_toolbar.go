@@ -112,6 +112,7 @@ func (am *ActivityMonitor) buildTools() {
 		// Each switch re-runs the procedure, so it waits for an in-flight run.
 		for i := range pt.proc.Options {
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
+				ID: pt.optionID(i),
 				// The check box alone shows the state, as the XEvent
 				// viewer's Auto Scroll does; Selected is the rate radio's look.
 				Label:    pt.optionLabel(i),

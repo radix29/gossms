@@ -447,3 +447,89 @@ func TestQueryStoreActionIDsNameTheirTarget(t *testing.T) {
 	changed("marked", func() { p.cmpPlanID = 41 }, qsActCompare)
 	changed("series mode", func() { p.seriesMode = true }, qsActPlot)
 }
+
+// W8: F5 runs Activity Monitor's Refresh on every kind of tab, through the
+// cell's gate, and is claimed even when refused so it never reaches the app's
+// Execute.
+func TestActivityMonitorF5RunsTheRefreshCell(t *testing.T) {
+	native := hostedActivityMonitor(t)
+	native.SetBounds(0, 0, 120, 30)
+	for name, tc := range map[string]struct {
+		am  *ActivityMonitor
+		tab amTab
+	}{
+		"History":  {native, amTabHistory},
+		"Sessions": {native, amTabSessions},
+		"Block":    {native, amTabBlock},
+		"Fabric":   {newFabricActivityMonitor(t), amTabFabricPools},
+	} {
+		t.Run(name, func(t *testing.T) {
+			am, ran := tc.am, 0
+			am.setTab(tc.tab)
+			cell := &am.refreshTools.Cells[0]
+			run := cell.Action
+			defer func() { cell.Action = run }()
+			cell.Action = func() { ran++ }
+			cell.Disabled = false
+			if !amKey(am, tcell.KeyF5) || ran != 1 {
+				t.Fatalf("F5 ran Refresh %d times, want 1", ran)
+			}
+			cell.Disabled = true
+			if !amKey(am, tcell.KeyF5) || ran != 1 {
+				t.Errorf("F5 on a greyed Refresh ran it (%d) or was not claimed", ran)
+			}
+		})
+	}
+}
+
+// W8: an open cell menu owns F5; the refresh under it would close it.
+func TestActivityMonitorF5LeavesAnOpenGridMenuAlone(t *testing.T) {
+	am := hostedProcMonitor(t, amTabSessions)
+	pt := am.procTab()
+	pt.applyResult(procResult())
+	amRender(am, 100, 30)
+	am.group.FocusContent(true)
+	pt.grid.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift))
+	if !am.OverlayActive() {
+		t.Fatal("Shift+F10 opened no cell menu, so this proves nothing")
+	}
+	ran := 0
+	am.refreshTools.Cells[0].Action, am.refreshTools.Cells[0].Disabled = func() { ran++ }, false
+	amKey(am, tcell.KeyF5)
+	if ran != 0 {
+		t.Error("F5 refreshed under an open cell menu")
+	}
+}
+
+// W8: the Sessions switches' letters and Pool Activity's V run their toolbar
+// cell, so a cell the toolbar withholds withholds its key.
+func TestActivityMonitorKeysAreWithheldWithTheirCells(t *testing.T) {
+	am := hostedProcMonitor(t, amTabSessions)
+	pt := am.procTab()
+	am.buildTools()
+	for i, o := range pt.proc.Options {
+		cell := amToolLabelled(am, pt.optionLabel(i))
+		if cell == nil {
+			t.Fatalf("no cell for %q", o.Label)
+		}
+		cell.Disabled = true
+		if !amRune(am, o.Key) || pt.on[i] {
+			t.Errorf("%q switched on (%v) past its greyed cell, or was not claimed", o.Key, pt.on[i])
+		}
+	}
+
+	fm := newFabricActivityMonitor(t)
+	fm.setTab(amTabFabricPools)
+	amRender(fm, 110, 30)
+	picker := &fm.fabric.PoolPicker
+	if len(picker.Row.Cells) != 1 {
+		t.Fatalf("the pool picker has %d cells, want 1", len(picker.Row.Cells))
+	}
+	picker.Row.Cells[0].Gate = func() (bool, string) { return false, "withheld" }
+	if !amRune(fm, 'v') || fm.app.contextMenu.OverlayActive() {
+		t.Error("V opened the pool menu past its greyed cell, or was not claimed")
+	}
+	if got := fm.app.statusText; !strings.Contains(got, "withheld") {
+		t.Errorf("status = %q, want the cell's reason", got)
+	}
+}

@@ -9,6 +9,9 @@ import (
 // 150-column canvas.
 const hScrollStep = 4
 
+// amRefreshID names the shared Refresh cell, for R and F5.
+const amRefreshID = "refresh"
+
 // HandleKey routes keys for the active tab. Unhandled keys return false,
 // including a scroll key at its boundary, so the keyboard can always leave.
 func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
@@ -16,6 +19,13 @@ func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	switch ev.Key() {
+	case tcell.KeyF5:
+		// Claimed even while Refresh is greyed: the app runs a query with an
+		// F5 the panel leaves. An open cell menu or popup keeps the grid still.
+		if !am.OverlayActive() {
+			am.refreshTools.RunID(amRefreshID)
+		}
+		return true
 	case tcell.KeyRune:
 		if ev.Modifiers()&tcell.ModCtrl != 0 || ev.Modifiers()&tcell.ModAlt != 0 {
 			return false
@@ -25,11 +35,12 @@ func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
 	return false
 }
 
-// handleRune routes the common Refresh and the active tab's shortcuts.
+// handleRune routes the common Refresh and the active tab's shortcuts, each
+// through its toolbar cell, so a key can't do what a greyed cell refuses.
 func (am *ActivityMonitor) handleRune(r rune) bool {
 	if pt := am.procTab(); pt != nil {
 		if i := pt.optionByKey(r); i >= 0 {
-			pt.toggleOption(i)
+			am.tools.RunID(pt.optionID(i))
 			return true
 		}
 	}
@@ -38,9 +49,8 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		if am.tab != amTabFabricPools {
 			return false
 		}
-		if err := am.fabric.PoolPicker.Show(); err != nil {
-			am.app.setStatus(err.Error())
-		}
+		// The picker's row is its one cell, there even when too narrow to show.
+		am.fabric.PoolPicker.Row.RunCell(0)
 		return true
 	case 'd', 'D':
 		return am.showFabricPinDetails()
@@ -53,7 +63,7 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		am.tools.RunID("pause")
 		return true
 	case 'r', 'R':
-		am.refreshTools.RunCell(0)
+		am.refreshTools.RunID(amRefreshID)
 		return true
 	case '+', '=':
 		// Faster: a shorter interval, earlier in the list.

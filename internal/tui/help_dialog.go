@@ -310,7 +310,7 @@ var helpLines = []string{
 	"  Ctrl+C      Sessions/Block: copy selected cells or viewer text",
 	"  P           Dashboards: pause / continue collecting",
 	"  + / -       Dashboards: faster / slower refresh rate",
-	"  R           Refresh the active tab once, also while paused",
+	"  R / F5      Refresh the active tab once, also while paused",
 	"              Or click Refresh at the far right of the heading's second row",
 	"  Fabric      Shared heading, then Pool Activity / Warehouse Activity tabs;",
 	"              select a warehouse for data. Heading stays visible on scroll",
