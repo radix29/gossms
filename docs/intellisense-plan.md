@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 and W2 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 to W3 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -14,8 +14,10 @@ Status: proposed 2026-12-23; W1 and W2 done 2026-12-23. Gaps were found by readi
   - A failed read must not block the other suggestions.
   - Only right after `ON`, in an empty condition; nothing for MERGE, parenthesised joins or `ON (`.
   - Code: gosmo `Database.ForeignKeys`; `sqlparse/query.go` (`Join`), `completion_joins.go`.
-- **W3. Procedure parameters after `EXEC dbo.Proc`.** Offer `@name = `, with type and OUTPUT as detail, skipping those already supplied.
+- **W3. Procedure parameters after `EXEC dbo.Proc` (done).** Offer `@name = `, with type and OUTPUT as detail, skipping those already supplied.
   - gosmo's `Database.Parameters` already reads one procedure: load on first use, cache with the inventory, reload on Ctrl+R.
+  - User procedures only, one- to three-part names; nothing for system or temporary procedures, synonyms and linked servers.
+  - Code: `sqlparse/procedure_call.go`, `completion_parameters.go`.
 - **W4. Column-list expansion.**
   - W4a: expand `SELECT *` and `o.*` into columns, using the existing relation resolution.
   - W4b: "all columns" inside `INSERT INTO t (`, without identity, computed or rowversion columns. `CatalogColumn` lacks the identity and computed flags, so gosmo must add them.

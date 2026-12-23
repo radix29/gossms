@@ -191,6 +191,8 @@ var helpLines = []string{
 	"              a word starts (a letter or '['); space/'.'/digits never open it",
 	"  @           Suggests the variables and parameters declared above the",
 	"              cursor in its batch, and @@ functions such as @@ROWCOUNT",
+	"  EXEC proc @ Suggests the procedure's parameters first (@name = ), without",
+	"              those already passed; Ctrl+Space lists them before the @",
 	"  JOIN … ON   Suggests the whole condition first, from the foreign keys",
 	"              between the joined tables (o.CustomerId = c.Id)",
 	"  Ctrl+Space  Open/force suggestions (auto-completes a started word with",

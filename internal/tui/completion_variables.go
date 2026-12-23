@@ -39,9 +39,10 @@ var globalFunctions = []globalFunction{
 
 // variableCandidates answers for a name starting with '@': the variables and
 // parameters declared above it in its batch, then the @@ functions, or only
-// table variables where a table goes. It reads the text alone, so it neither
-// waits for the inventory nor falls through to it: nothing in a catalog is
-// spelled this way unbracketed.
+// table variables where a table goes. Where a procedure call's argument starts,
+// the procedure's parameters lead. The rest is read from the text alone, so it
+// neither waits for the inventory nor falls through to it: nothing else in a
+// catalog is spelled this way unbracketed.
 func (p *QueryPanel) variableCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
 	if pos.state != sqlparse.LexNormal || !strings.HasPrefix(pos.prefix, "@") ||
 		pos.hasQualifier || len(pos.chain) > 0 || pos.memberAccess {
@@ -89,5 +90,5 @@ func (p *QueryPanel) variableCandidates(pos *completionPosition, post *completio
 		}
 		items = append(locals, items...)
 	}
-	return items, true
+	return p.withCallParameters(pos, items), true
 }

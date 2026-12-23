@@ -121,6 +121,16 @@ func (c *BatchCache) Variables(lines [][]rune, buf []rune, cursorRow, stmtStart,
 	return vars, VariableUseAt(buf, tokens, at)
 }
 
+// ProcedureCall is the ProcedureCallAt of an argument starting at offset at in
+// the batch holding cursorRow, typed up to upTo.
+func (c *BatchCache) ProcedureCall(lines [][]rune, buf []rune, cursorRow, at, upTo int) (ProcedureCall, bool) {
+	if c.sync(buf) {
+		c.bindOK = false // as in Variables
+	}
+	from, _ := c.batch(lines, buf, cursorRow)
+	return ProcedureCallAt(buf, c.tokensIn(from, at), at, upTo)
+}
+
 // carryTo brings carried up to the batch starting at from. Every mark above
 // from is known: batch lexed past the cursor's row to find it.
 func (c *BatchCache) carryTo(from int) {

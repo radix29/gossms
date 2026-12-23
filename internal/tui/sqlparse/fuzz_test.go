@@ -29,6 +29,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("DECLARE @a int = 1, @t TABLE (x int); FETCH c INTO @a, @")
 	f.Add("CREATE FUNCTION f(@a AS int, @b dbo.T READONLY) RETURNS @r TABLE (x int) AS BEGIN INSERT @r SELECT @")
 	f.Add("SELECT * FROM a, b JOIN c CROSS JOIN d JOIN e ON 1=1 ON a.x=b.y JOIN () ON")
+	f.Add("EXEC @rc = [a b]..p 1, N'x', @b = -$2.5 OUTPUT, @c = DEFAULT, @d")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -60,6 +61,7 @@ func FuzzScope(f *testing.F) {
 			CurrentClause(pre)
 			ScanVariables(buf, pre, semi)
 			VariableUseAt(buf, pre, upTo)
+			ProcedureCallAt(buf, pre, upTo, upTo)
 			ParseFromScope(pre)
 			if q := ScopeAt(all, upTo).Query; q != nil {
 				for _, j := range q.Joins {

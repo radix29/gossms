@@ -85,6 +85,10 @@ type completionInventory struct {
 	// condition after a join's ON. Empty when the read failed.
 	foreignKeys map[*gosmo.CatalogObject][]foreignKeyJoin
 
+	// parameters caches the parameters of each procedure a call has named
+	// (completion_parameters.go), until the next catalog.
+	parameters map[string]*procedureParameters
+
 	// defaultSchema is the login's default schema in this database, read with the
 	// catalog: what "db..t" means first (see qualifierSchemas). Empty when the read
 	// failed or the user has none, which leaves dbo alone.
@@ -96,8 +100,9 @@ type completionInventory struct {
 	// chain (completion_crossdb.go): its load asks HAS_DBACCESS first, so a
 	// database the login can't open is answered without a failing USE.
 	gated bool
-	// database is the name a gated entry was loaded for, so Ctrl+R can
-	// reload it without a panel connected there.
+	// database is the name the entry was loaded for, so Ctrl+R can reload a
+	// gated one, and a procedure's parameters be read, without a panel
+	// connected there.
 	database string
 
 	// serverKey is the sysCompletionInventoryKey of this entry's server+identity.
@@ -137,6 +142,7 @@ func evictInventory(m map[string]*completionInventory, key string, inv *completi
 // the lookup indexes in place, clearing loading and err, so a reused entry
 // keeps its load identity across reloads.
 func (inv *completionInventory) applyCatalog(cat *gosmo.Catalog, collation string) {
+	inv.dropParameters()
 	inv.catalog = cat
 	inv.collation = collation
 	inv.err = nil
@@ -216,7 +222,7 @@ func (a *App) ensureCompletionInventory(sc *db.ServerConn, database string) *com
 	if inv, ok := a.completion.inventories[key]; ok {
 		return inv
 	}
-	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts)}
+	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts), database: database}
 	if a.completion.inventories == nil {
 		a.completion.inventories = make(map[string]*completionInventory)
 	}
@@ -257,6 +263,7 @@ func (a *App) purgeCompletionInventories(sc *db.ServerConn) {
 			continue
 		}
 		inv.load.Abandon()
+		inv.dropParameters()
 		delete(a.completion.inventories, key)
 	}
 	if inv, ok := a.completion.sysInventories[serverKey]; ok {
