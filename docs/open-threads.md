@@ -600,9 +600,6 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- Connect dialog at 80x15: the Authentication drop-down list is clipped at the
-  bottom; clicking the last visible row (drawn as the dialog border) selects
-  the hidden 9th item.
 - Connect dialog at 80x12 shows no form fields (not checked on HEAD).
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
