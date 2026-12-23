@@ -288,14 +288,6 @@ Production code and server-wide settings were not changed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## IntelliSense: prefix cache decides a WITH too early
-
-With the cursor moved back to just after a CTE-like `WITH` (`EXEC p WITH| RESULT
-SETS (...)` and a later line already scanned), `PrefixCache.Scan` starts the
-statement at the WITH, where `ScanPrefix` still counts it as undecided and keeps
-the statement before it. `stmtStart.end` for a WITH is the keyword's own end, not
-the token that decided it. Found 2026-12-23, not fixed.
-
 ## IntelliSense in DDL: not offered
 
 `sqlparse.DDLAt` knows these places but completion has no names for them: index,
