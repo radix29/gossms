@@ -156,6 +156,8 @@ func serverRoleResponses() []fakeResponse {
 		{match: "\tWHERE r.type = 'R' AND r.name = @p1", arg: "sysadmin", cols: 8, rows: [][]driver.Value{
 			{"sysadmin", int64(3), true, "sa", []byte{0x0D}, principalEpoch, principalEpoch, nil},
 		}},
+		// The scripter's count of members the login cannot see: none.
+		{match: "LEFT   JOIN sys.server_principals m", cols: 1, rows: [][]driver.Value{{int64(0)}}},
 		{match: "FROM sys.server_principals r", cols: 7, rows: [][]driver.Value{
 			{principalSrvRole, int64(20), false, "sa", jsonNames("appuser"), principalEpoch, principalEpoch},
 			{"app_readers", int64(21), false, principalSrvRole, nil, principalEpoch, principalEpoch},
