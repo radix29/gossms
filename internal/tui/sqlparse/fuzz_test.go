@@ -32,6 +32,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("EXEC @rc = [a b]..p 1, N'x', @b = -$2.5 OUTPUT, @c = DEFAULT, @d")
 	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
 	f.Add("SELECT*")
+	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -65,6 +66,9 @@ func FuzzScope(f *testing.F) {
 			VariableUseAt(buf, pre, upTo)
 			ProcedureCallAt(buf, pre, upTo, upTo)
 			InsertColumnsAt(buf, pre, upTo, upTo)
+			if start, ok := ReturnValueAt(buf, pre, upTo); ok && (start < 0 || start > upTo) {
+				t.Fatalf("ReturnValueAt(%q, %d) = %d: out of range", text, upTo, start)
+			}
 			ParseFromScope(pre)
 			if q := ScopeAt(all, upTo).Query; q != nil {
 				q.NamesCertain(buf)

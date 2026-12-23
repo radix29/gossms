@@ -983,6 +983,20 @@ func FuzzSQLExpressionCompletion(f *testing.F) {
 		{"SELECT DATEPART(dbo.|, GETDATE())", false, false},
 		{"CREATE FUNCTION dbo.f() RETURNS dbo.| AS BEGIN RETURN 1; END", false, false},
 		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN 1 dbo.|; END", false, false},
+		{"CREATE PROCEDURE dbo.p AS BEGIN SELECT dbo.| FROM dbo.Customers; END", true, false},
+		{"CREATE PROCEDURE dbo.p AS BEGIN DECLARE @v int; SET @v = dbo.|; END", true, false},
+		{"CREATE PROCEDURE dbo.p AS SELECT CHAR(dbo.|)", true, false},
+		{"CREATE PROCEDURE dbo.p AS SELECT * FROM dbo.|", false, true},
+		{"CREATE PROCEDURE dbo.p AS BEGIN SELECT CAST(1 AS dbo.|); END", false, false},
+		{"CREATE PROCEDURE dbo.p AS BEGIN DECLARE @v dbo.|; END", false, false},
+		{"CREATE FUNCTION dbo.f(@a dbo.|) RETURNS int AS BEGIN RETURN 1; END", false, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN |; END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS char(10) AS BEGIN RETURN dbo.|; END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN 1 + dbo.|; END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN ABS(dbo.|); END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN CASE WHEN 1 = 1 THEN dbo.| END; END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN SELECT * FROM dbo.Customers RETURN dbo.|; END", true, false},
+		{"CREATE FUNCTION dbo.f() RETURNS @r TABLE (Id int) AS BEGIN RETURN dbo.|; END", false, false},
 		{"SELECT 1 AS dbo.|", false, false},
 		{"SELECT Name COLLATE dbo.| FROM dbo.Customers", false, false},
 		{"SELECT * FROM dbo.Customers GROUP BY Name dbo.|", false, false},
@@ -1012,7 +1026,8 @@ func FuzzSQLExpressionCompletion(f *testing.F) {
 				functions = append(functions, &gosmo.UserDefinedFunction{Schema: "dbo", Name: "HW3", FuncType: "XF"})
 			}
 			qp.currentInventory().setScalarFunctions(functions)
-			qp.currentInventory().procedures = []*gosmo.StoredProcedure{{Schema: "dbo", Name: "GetCustomers"}}
+			// Seeded, or a call to it starts a load the test server cannot answer.
+			seedParameters(qp.currentInventory(), "dbo", "GetCustomers", &gosmo.Parameter{Name: "@value", DataType: "int"})
 			items, from := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 			if from < 0 || from > col {
 				t.Fatalf("fabric=%v: invalid replacement column %d at %d", fabric, from, col)

@@ -237,6 +237,16 @@ func (p *QueryPanel) qualifiedTypeCandidates(buf []rune, tokens []sqlparse.Token
 	}
 	schema := tokens[end-2]
 	types := p.ddlTypes()
+	// The position decides, not the names offered there: CHAR is a function in
+	// an expression.
+	action, objectType, tail := ddlCompletionTarget(tokens, schema.Start)
+	column := false
+	if action == "CREATE" && objectType == "TABLE" {
+		_, column = ddlColumnTypeChoices(tail, types)
+	}
+	if !column && !p.analyzeCompletionContext(buf, tokens, query, schema.Start).datatype {
+		return nil, false
+	}
 	system := ddlDataTypes(types.fabric)
 	at, _ := p.keywordCandidates(buf, tokens, query, schema.Start, cursor, "")
 	for _, item := range at {
@@ -526,7 +536,7 @@ func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, f
 }
 
 // ddlRoutineBlockChoices completes inside an open BEGIN … END body: the next
-// statement after a ';', a function's RETURN value, and END.
+// statement after a ';', and END. A RETURN's value is returnValueCandidates'.
 func ddlRoutineBlockChoices(buf []rune, tail, body []sqlparse.Token, returns, from int, function bool) ([]string, bool) {
 	blocks, cases, parens, lastReturn := 0, 0, 0, -1
 	for i, tok := range body {
@@ -559,12 +569,9 @@ func ddlRoutineBlockChoices(buf []rune, tail, body []sqlparse.Token, returns, fr
 	}
 	if function && cases == 0 && parens == 0 && lastReturn >= 0 &&
 		keywordStatementStart(buf, body[lastReturn].Start, from) == body[lastReturn].Start {
-		complete, last := keywordExpressionComplete(buf, body[lastReturn].Start+len("RETURN"), from, "VALUE")
+		complete, _ := keywordExpressionComplete(buf, body[lastReturn].Start+len("RETURN"), from, "VALUE")
 		if complete || returns+1 < len(tail) && sqlparse.HasSigil(tail[returns+1].Text) {
 			return []string{"END"}, true
-		}
-		if last.Kind != sqltext.KindPunct || buf[last.Start] != ';' {
-			return scalarCompletions, true
 		}
 	}
 	last := keywordNextToken(buf, body[len(body)-1].Start)

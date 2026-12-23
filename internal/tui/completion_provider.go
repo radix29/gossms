@@ -250,8 +250,8 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: routine signatures (read from the un-narrowed prefix), an
-// @name (variableCandidates), an empty procedure argument
+// or passing on: a scalar function's RETURN value and routine signatures (both
+// read from the un-narrowed prefix), an @name (variableCandidates), an empty procedure argument
 // (callParameterCandidates), a select list's star (starCandidates), an INSERT's
 // column list (insertColumnCandidates), the positional answers that need no inventory, the
 // catalog answers (DDL targets, procedures), then the relation answers. They arm
@@ -267,6 +267,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	pos, ok := p.completionPositionAt(req, &post)
 	if !ok {
 		return nil, req.Col, post
+	}
+	if items, done := p.returnValueCandidates(pos, &post); done {
+		return items, pos.replaceFrom, post
 	}
 	if items, done := p.routineSignatureCandidates(pos); done {
 		return items, pos.replaceFrom, post
@@ -327,6 +330,9 @@ type completionPosition struct {
 	// tokens is the statement up to the cursor: split at a DML header by
 	// completionPositionAt, then narrowed by scopeCompletionPosition.
 	tokens []sqlparse.Token
+	// routine is the un-narrowed batch up to the replaced span where it opens
+	// with a CREATE or ALTER of a procedure or function (routineCompletionTokens).
+	routine []sqlparse.Token
 
 	// Set by scopeCompletionPosition.
 	stmt               []rune           // buf up to the statement's end
@@ -446,6 +452,7 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
 	}
 	pos.tokens = tokens
+	pos.routine = routineCompletionTokens(buf, pos.pre, pos.at)
 	return pos, true
 }
 
@@ -454,18 +461,17 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 // '[' reaches it too: there it starts a user-defined type name
 // (keywordCandidates).
 func (p *QueryPanel) routineSignatureCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
+	if len(pos.routine) == 0 {
+		return nil, false
+	}
 	if !pos.hasQualifier && len(pos.chain) == 0 {
-		if routine := routineCompletionTokens(pos.buf, pos.pre, pos.at); len(routine) > 0 {
-			if keywords, only := p.keywordCandidates(pos.buf, routine, nil, pos.at, pos.upTo, pos.prefix); only {
-				return keywords, true
-			}
+		if keywords, only := p.keywordCandidates(pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); only {
+			return keywords, true
 		}
 	}
 	if len(pos.chain) == 1 {
-		if routine := routineCompletionTokens(pos.buf, pos.pre, pos.at); len(routine) > 0 {
-			if types, handled := p.qualifiedTypeCandidates(pos.buf, routine, nil, pos.at, pos.upTo, pos.prefix); handled {
-				return types, true
-			}
+		if types, handled := p.qualifiedTypeCandidates(pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); handled {
+			return types, true
 		}
 	}
 	return nil, false

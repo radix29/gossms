@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 to W4 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 to W5 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -24,7 +24,11 @@ Status: proposed 2026-12-23; W1 to W4 done 2026-12-23. Gaps were found by readin
   - Ctrl+Space right after the star, or in the INSERT list, which now offers the target's columns instead of tables. Hidden columns, sparse columns under a column set and graph pseudo-columns follow the server's `*`.
   - A list that may be incomplete is not offered: unresolved sources, PIVOT, linked servers, a derived table's `x = expr`. No "all columns" for a view, a `SELECT ... INTO #t` or a MERGE's INSERT.
   - Code: gosmo `CatalogColumn`; `sqlparse/select_shape.go`, `sqlparse/insert_columns.go`, `completion_column_lists.go`.
-- **W5. Scalar UDFs in routine bodies.** Already deferred in [open-threads.md](open-threads.md); needs explicit routine scope and type positions, not wider keyword lists. Reuse W1's routine scoping.
+- **W5. Scalar UDFs in routine bodies (done).** `dbo.` in a procedure's or function's body offered nothing; a scalar function's RETURN offered built-ins only.
+  - A "schema." is a type's only where the position takes a type, no longer where a name offered there (`CHAR`) is also one.
+  - RETURN's value is found from the routine's header with W1's scoping: scalar functions only, not procedures or table-valued functions.
+  - Not covered, in or out of a routine: a DECLARE's initializer, IF, WHILE and PRINT ([open-threads.md](open-threads.md)).
+  - Code: `sqlparse/return_value.go`, `completion_return.go`, `qualifiedTypeCandidates`.
 - **W6. Bracket matching.** Highlight the partner of the `()` or `BEGIN`/`END`/`CASE` at the caret, ignoring strings and comments.
   - tuikit: a general match hook and a palette style. gossms: the SQL matching. Check every theme.
 - **W7. Unknown-object marking (optional; decide before starting).** Underline table names missing from a loaded inventory.
@@ -38,5 +42,5 @@ Status: proposed 2026-12-23; W1 to W4 done 2026-12-23. Gaps were found by readin
 
 - Ambiguous context offers nothing rather than a guess; results must stay correct in case-sensitive databases.
 - Add provider tests and fuzz seeds, then drive the built binary per [testing.md](testing.md). W2 to W4 also need the live server, W6 a tmux check.
-- Update F1 help for visible changes; close the W5 entry in `open-threads.md` when done.
+- Update F1 help for visible changes.
 - Each step ships alone. gosmo and tuikit additions come before the gossms code that uses them.
