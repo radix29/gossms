@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 to W3 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 to W4 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -18,9 +18,12 @@ Status: proposed 2026-12-23; W1 to W3 done 2026-12-23. Gaps were found by readin
   - gosmo's `Database.Parameters` already reads one procedure: load on first use, cache with the inventory, reload on Ctrl+R.
   - User procedures only, one- to three-part names; nothing for system or temporary procedures, synonyms and linked servers.
   - Code: `sqlparse/procedure_call.go`, `completion_parameters.go`.
-- **W4. Column-list expansion.**
+- **W4. Column-list expansion (done).**
   - W4a: expand `SELECT *` and `o.*` into columns, using the existing relation resolution.
   - W4b: "all columns" inside `INSERT INTO t (`, without identity, computed or rowversion columns. `CatalogColumn` lacks the identity and computed flags, so gosmo must add them.
+  - Ctrl+Space right after the star, or in the INSERT list, which now offers the target's columns instead of tables. Hidden columns, sparse columns under a column set and graph pseudo-columns follow the server's `*`.
+  - A list that may be incomplete is not offered: unresolved sources, PIVOT, linked servers, a derived table's `x = expr`. No "all columns" for a view, a `SELECT ... INTO #t` or a MERGE's INSERT.
+  - Code: gosmo `CatalogColumn`; `sqlparse/select_shape.go`, `sqlparse/insert_columns.go`, `completion_column_lists.go`.
 - **W5. Scalar UDFs in routine bodies.** Already deferred in [open-threads.md](open-threads.md); needs explicit routine scope and type positions, not wider keyword lists. Reuse W1's routine scoping.
 - **W6. Bracket matching.** Highlight the partner of the `()` or `BEGIN`/`END`/`CASE` at the caret, ignoring strings and comments.
   - tuikit: a general match hook and a palette style. gossms: the SQL matching. Check every theme.

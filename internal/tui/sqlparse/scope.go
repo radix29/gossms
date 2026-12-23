@@ -117,6 +117,15 @@ type FromRef struct {
 	// a name in a schema). A ref without it is never a function. Only the tree
 	// parser sets it.
 	Call bool
+
+	// Into is set on the target of an INTO ("INSERT INTO t", "SELECT ... INTO
+	// #t"), which the query's own "*" does not read. Only the tree parser sets it.
+	Into bool
+
+	// Renamed is set when a parenthesised group follows the alias: a derived
+	// table's or function's new column names ("AS d (a, b)"), or a legacy hint
+	// ("t x (NOLOCK)"). The names are not kept. Only the tree parser sets it.
+	Renamed bool
 }
 
 // ParseFromScope walks tokens looking for table references introduced by FROM,

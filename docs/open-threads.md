@@ -366,6 +366,13 @@ Fuzz seeds cover these bodies for crashes and replacement ranges, not correct
 UDF candidate presence. Common query/DML/function-argument contexts retain
 candidate assertions. No live routine-body acceptance is claimed.
 
+## IntelliSense: a CTE before an INSERT is out of scope
+
+In `WITH c AS (...) INSERT INTO t SELECT c.| FROM c` the statement splitter
+(`sqlparse/statement.go`) starts a new statement at INSERT, so the CTE is not
+visible: its columns are not offered, and one named like a table resolves to
+that table, `SELECT *` expansion included. Found 2026-12-23, not fixed.
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through

@@ -252,7 +252,8 @@ func bracketNameParts(text string) string {
 // completionPost steps. Its phases run in a fixed order, each either answering
 // or passing on: routine signatures (read from the un-narrowed prefix), an
 // @name (variableCandidates), an empty procedure argument
-// (callParameterCandidates), the positional answers that need no inventory, the
+// (callParameterCandidates), a select list's star (starCandidates), an INSERT's
+// column list (insertColumnCandidates), the positional answers that need no inventory, the
 // catalog answers (DDL targets, procedures), then the relation answers. They arm
 // post as they go, so moving a phase changes which steps a return carries (see
 // completionPost).
@@ -278,6 +279,12 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.callParameterCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.starCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.insertColumnCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.positionalCandidates(pos, &post); done {
@@ -660,10 +667,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	// pending set: the column answer would be missing its columns, so the
 	// loading row stands in until refreshSysCompletionPopups re-asks.
 	var pending bool
-	rc := newResolveCtx(inv, sysInv, scope.CTEs, bindings)
-	rc.otherDB = func(name string) (*completionInventory, bool) { return p.databaseInventory(inv, name) }
-	rc.linked = p.linkedObject
-	rc.pending = &pending
+	rc := p.panelResolveCtx(inv, scope.CTEs, bindings, &pending)
 	rels := resolveRefs(rc, refs)
 	sourceObject := clause == sqlparse.ClauseTable && !pos.cc.scalar
 	qualifiedRelation := false

@@ -67,6 +67,18 @@ type resolveCtx struct {
 	otherDB     func(name string) (inv *completionInventory, pending bool)
 	linked      func(server, database, schema, name string) (obj *gosmo.CatalogObject, pending bool)
 	pending     *bool
+
+	// doubt, when set, asks for exact columns: it becomes true if a ref resolves
+	// to nothing, or to columns that may not be all the server returns, or not
+	// under its names. buf is the text the refs' queries were parsed from.
+	doubt *bool
+	buf   []rune
+}
+
+func (rc resolveCtx) doubtful() {
+	if rc.doubt != nil {
+		*rc.doubt = true
+	}
 }
 
 // database returns the loaded inventory a three-part name's database part
@@ -101,8 +113,15 @@ func (rc resolveCtx) withCTEs(ctes []sqlparse.CTE) resolveCtx {
 func resolveRefs(rc resolveCtx, refs []sqlparse.FromRef) []relation {
 	var rels []relation
 	for _, ref := range refs {
-		if rel, ok := resolveRef(rc, ref); ok {
+		rel, ok := resolveRef(rc, ref)
+		if ok {
 			rels = append(rels, rel)
+		}
+		// A PIVOT's order, a remote table's hidden columns and the names given
+		// after an alias are not known.
+		if !ok || ref.Pivot != nil || ref.Server != "" ||
+			ref.Renamed && (ref.Derived != nil || ref.Rowset != nil || ref.Call) {
+			rc.doubtful()
 		}
 	}
 	return rels
@@ -160,6 +179,8 @@ func resolveRef(rc resolveCtx, ref sqlparse.FromRef) (relation, bool) {
 			return relation{}, false
 		}
 		inv, schemas = other, other.qualifierSchemas(ref.Schema)
+	} else if rc.doubt != nil {
+		schemas = inv.qualifierSchemas(ref.Schema) // not any schema's
 	}
 	for _, schema := range schemas {
 		if obj := findCatalogObject(inv, rc.sysInv, schema, ref.Name); obj != nil {
@@ -442,7 +463,11 @@ func declaredColumns(decl []sqlparse.BindingColumn) []gosmo.CatalogColumn {
 // catalog.
 func bindingColumn(c sqlparse.BindingColumn) gosmo.CatalogColumn {
 	t := strings.ToLower(c.Type)
-	col := gosmo.CatalogColumn{Name: c.Name, DataType: gosmo.DataType(t), IsNullable: c.Nullable}
+	col := gosmo.CatalogColumn{Name: c.Name, DataType: gosmo.DataType(t), IsNullable: c.Nullable,
+		IsIdentity: c.Identity, IsComputed: c.Type == ""}
+	if c.Generated {
+		col.GeneratedAlwaysType = 1
+	}
 	switch t {
 	case "varchar", "char", "varbinary", "binary":
 		col.MaxLength, _ = typeArgInt(c.TypeArgs, 0)
@@ -520,6 +545,9 @@ func cteColumns(rc resolveCtx, cte sqlparse.CTE) []gosmo.CatalogColumn {
 	rc.expanding[key] = true
 	defer delete(rc.expanding, key)
 
+	if cte.Columns != nil {
+		rc.doubt = nil // the list names them, whatever the body does
+	}
 	body := queryColumns(rc, cte.Body)
 	if cte.Columns == nil {
 		return body
@@ -548,7 +576,21 @@ func queryColumns(rc resolveCtx, q *sqlparse.Query) []gosmo.CatalogColumn {
 	}
 	rc = rc.withCTEs(q.CTEs)
 	rc.depth++
+	if rc.doubt != nil && !q.NamesCertain(rc.buf) {
+		rc.doubtful()
+	}
+	// A source in doubt matters only to a star over it.
+	outer, unsure := rc, false
+	if rc.doubt != nil {
+		rc.doubt = &unsure
+	}
 	rels := resolveRefs(rc, q.From)
+	star := func(cols []gosmo.CatalogColumn) []gosmo.CatalogColumn {
+		if unsure {
+			outer.doubtful()
+		}
+		return starColumns(cols)
+	}
 
 	var cols []gosmo.CatalogColumn
 	seen := newNameSet(rc.inv.collation)
@@ -557,6 +599,8 @@ func queryColumns(rc resolveCtx, q *sqlparse.Query) []gosmo.CatalogColumn {
 			return
 		}
 		seen.Add(col.Name)
+		// The flags say what a "*" over the table leaves out, not over q.
+		col.IsHidden, col.IsSparse, col.IsColumnSet, col.GraphType = false, false, false, 0
 		cols = append(cols, col)
 	}
 
@@ -573,13 +617,16 @@ func queryColumns(rc resolveCtx, q *sqlparse.Query) []gosmo.CatalogColumn {
 		switch {
 		case item.Star && item.StarQual != "":
 			if r, ok := findRelation(rc.inv.collation, rels, item.StarQual); ok {
-				for _, col := range r.columns() {
+				for _, col := range star(r.columns()) {
 					add(col)
 				}
+			} else {
+				outer.doubtful()
 			}
 		case item.Star:
+			star(nil)
 			for _, r := range rels {
-				for _, col := range r.columns() {
+				for _, col := range star(r.columns()) {
 					add(col)
 				}
 			}

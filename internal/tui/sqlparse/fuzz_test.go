@@ -30,6 +30,8 @@ func FuzzScope(f *testing.F) {
 	f.Add("CREATE FUNCTION f(@a AS int, @b dbo.T READONLY) RETURNS @r TABLE (x int) AS BEGIN INSERT @r SELECT @")
 	f.Add("SELECT * FROM a, b JOIN c CROSS JOIN d JOIN e ON 1=1 ON a.x=b.y JOIN () ON")
 	f.Add("EXEC @rc = [a b]..p 1, N'x', @b = -$2.5 OUTPUT, @c = DEFAULT, @d")
+	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
+	f.Add("SELECT*")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -62,8 +64,13 @@ func FuzzScope(f *testing.F) {
 			ScanVariables(buf, pre, semi)
 			VariableUseAt(buf, pre, upTo)
 			ProcedureCallAt(buf, pre, upTo, upTo)
+			InsertColumnsAt(buf, pre, upTo, upTo)
 			ParseFromScope(pre)
 			if q := ScopeAt(all, upTo).Query; q != nil {
+				q.NamesCertain(buf)
+				if start, _, ok := q.StarAt(buf, upTo); ok && (start < 0 || start > upTo) {
+					t.Fatalf("StarAt(%q, %d) = %d: out of range", text, upTo, start)
+				}
 				for _, j := range q.Joins {
 					for _, i := range append(append([]int{}, j.Left...), j.Right...) {
 						if i < 0 || i >= len(q.From) {

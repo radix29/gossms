@@ -52,6 +52,9 @@ type BindingColumn struct {
 	// nullable by default, and guessing the other way would make every column the
 	// scanner reads least about claim NOT NULL.
 	Nullable bool
+
+	// Identity and Generated report an IDENTITY and a GENERATED ALWAYS column.
+	Identity, Generated bool
 }
 
 // HasSigil reports whether name is a temp table or variable name rather than
@@ -307,6 +310,10 @@ func classifyColumnDef(item []Token) (BindingColumn, bool) {
 		if j < len(item) && item[j].Kind == TokenParenOpen {
 			col.TypeArgs, j = typeArgs(item, j)
 		}
+	}
+	for _, t := range item[j:] {
+		col.Identity = col.Identity || isWord(t, "IDENTITY")
+		col.Generated = col.Generated || isWord(t, "GENERATED")
 	}
 	for k := j; k+1 < len(item); k++ {
 		if item[k].Kind == TokenKeyword && item[k].Text == "NOT" &&

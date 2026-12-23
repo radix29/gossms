@@ -30,6 +30,10 @@ type Query struct {
 	// are kept so a cursor inside one still finds its own scope.
 	Subqueries []*Query
 
+	// spans is every entry of the select list, the ones Select leaves out
+	// included, with the text each covers (select_shape.go).
+	spans []selectSpan
+
 	Start int // rune offset of the query's first token
 	End   int // rune offset just past its last token, or of its closing ')'
 
@@ -331,6 +335,11 @@ func (p *queryParser) parseBranch() *Query {
 			at, first := p.i, len(q.From)
 			p.i++
 			p.parseFromRefs(q)
+			if t.Text == "INTO" {
+				for i := first; i < len(q.From); i++ {
+					q.From[i].Into = true
+				}
+			}
 			if !hint {
 				ops.add(q, p.toks, at, first)
 			}
@@ -450,10 +459,18 @@ func (p *queryParser) parseSelectList(q *Query) []SelectItem {
 	p.skipSelectModifiers()
 	var items []SelectItem
 	var item []Token
+	q.spans = nil
+	start := tokenEnd(p.toks[p.i-1])
 	flush := func() {
-		if it, ok := classifySelectItem(item); ok {
+		it, ok := classifySelectItem(item)
+		if ok {
 			items = append(items, it)
 		}
+		span := selectSpan{item: it, named: ok, start: start, end: -1}
+		if t, more := p.cur(); more {
+			span.end, start = t.Start, t.Start+1
+		}
+		q.spans = append(q.spans, span)
 		item = item[:0]
 	}
 	for p.i < len(p.toks) {
@@ -703,6 +720,7 @@ func (p *queryParser) parseRefTail(ref *FromRef) {
 	p.skipSystemTime()
 	ref.Pivot = p.parsePivot()
 	ref.Alias = p.parseAlias()
+	ref.Renamed = ref.Alias != "" && p.at(TokenParenOpen)
 	if ref.Pivot != nil {
 		return
 	}
