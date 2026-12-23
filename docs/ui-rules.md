@@ -236,7 +236,8 @@ which owns them; the entries here say how goSSMS applies them.
   small Form when accepted summary data arrives, not on Draw or resize. The
   host owns splitter placement and declares summary/content focus stops; Form owns row
   rendering, navigation, scrolling and clipping to the summary rectangle.
-  Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
+  Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space,
+  clipped in a narrow pane so the values keep a readable column.
   Form's default hover preview shows up to 300 value characters only when some
   content is clipped, not when wrapping still leaves the whole value visible.
   Standard wrapping, dialog styles and browsable focus replace the old custom

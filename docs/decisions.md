@@ -2528,3 +2528,8 @@ down.
   the `CreateTemp` pattern a crashed save leaves, and the two can't be told
   apart. Not tracked as a bug: such a name is vanishingly rare, while each
   leftover of `config.json` is a full copy with encrypted passwords.
+
+## Go version
+
+Declined: lowering the `go` directive so distro Go can build from source. It
+would freeze both modules on older APIs; the directive tracks the latest release.

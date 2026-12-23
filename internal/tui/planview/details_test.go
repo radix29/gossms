@@ -341,6 +341,29 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 	}
 }
 
+// At the divider's far limit the labels alone are wider than the pane; the
+// values must stay readable beside them.
+func TestOperatorDetailsKeepValuesReadableInANarrowPane(t *testing.T) {
+	for _, w := range []int{51, 60, 80, 100} {
+		v := newTreeTabView(t)
+		v.selectedNode().PhysicalOp = "Top"
+		v.rebuildDetails()
+		v.operators.split.SetRatio(0.8)
+		v.SetBounds(0, 0, w, 24)
+		s := tuikittest.NewScreen(w, 24)
+		v.Draw(s)
+		r := v.operators.details.Bounds()
+		if v.operators.split.Collapsed() != layout.CollapseNone || r.W >= w/2 {
+			t.Fatalf("width %d: fixture needs a narrow Properties pane, got %v", w, r)
+		}
+		text := rectText(s, r)
+		first, _, _ := strings.Cut(text, "\n")
+		if !strings.HasPrefix(first, "Phys") || !strings.Contains(first, "Top") {
+			t.Errorf("width %d: first property lost its label or value:\n%s", w, text)
+		}
+	}
+}
+
 func TestCanonicalPropertiesIncludeWarningsOnce(t *testing.T) {
 	v := newTreeTabView(t)
 	n := v.currentStatement().Nodes()[5]

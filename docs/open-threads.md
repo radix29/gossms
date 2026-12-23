@@ -607,8 +607,6 @@ small.
   `SetDataPreservingView`) loses the column scroll. `SetSelectedCell` ends in
   `ensureVisibleCol`, and `selCol` is always 0 there.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
-- Plan Operator Properties at minimum width shrinks the value column to 0–1
-  characters.
 
 ## Fix order
 

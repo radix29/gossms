@@ -11,12 +11,9 @@ Studio in Go 1.27: one build for Linux/macOS/Windows, no CGO, no build tags.
 GOOS-suffixed: the native clipboard, Win32 path included, is tuikit's
 `clipboard` package.
 
-- Module `github.com/radix29/gossms`. Depends on the author's own sibling
-  checkouts `~/go/gosmo` (SMO-style library), `~/go/tuikit` (TUI widgets),
-  `~/go/gotuipic` (image-to-terminal-art, behind the grid picture viewer) and
-  `~/go/gokit` (stdlib-only helpers: `fileutil`, `secret`, `textenc`,
-  `textutil`, `export`, `format` JSON/XML), plus `github.com/gdamore/tcell/v3`
-  (`go.mod` holds the version).
+- Depends on the author's sibling checkouts `~/go/gosmo` (SMO-style library),
+  `~/go/tuikit` (TUI widgets), `~/go/gotuipic` (grid picture viewer) and
+  `~/go/gokit` (stdlib-only helpers).
 - `go.mod`'s `replace … => ../gosmo`, `../tuikit` and `../gokit` are
   deliberately **active** during development, so `HEAD` may depend on untagged
   library code. They are commented out only to tag a release, against
@@ -71,9 +68,6 @@ first. Standing gotchas:
 ## Build & verify
 
 ```sh
-go build -o gossms ./cmd/gossms   # build
-go run ./cmd/gossms                # run
-go test ./...                      # test
 gofmt -w .  &&  go vet ./...       # format, vet
 staticcheck ./...  &&  deadcode -test ./...   # must stay clean (docs/testing.md)
 go test -race -count=1 ./internal/<pkg>/...  # a change crossing goroutines (docs/testing.md)
@@ -83,6 +77,14 @@ scripts/wintest.sh [go args]   # sync tree to win11cli over ssh and run go there
 **Green tests are not verification** — nearly every real bug was caught by
 driving the built binary. Read `docs/testing.md` before writing a test or
 calling a change done.
+
+## Scope and testing
+
+- Do what was asked. Other work worth doing goes at the end of the reply (and
+  in `docs/open-threads.md`), not into the change.
+- Run the tests for what you changed once, and the full suite once at the end.
+  Don't re-run passing tests: it costs time and shows nothing new.
+- Treat another agent's report as a claim to check, not as fact.
 
 ## Changing gosmo, tuikit or gokit
 
@@ -95,16 +97,12 @@ back end). Dead code inside gossms is ordinary cleanup.
 
 ## Coding conventions
 
-- Match surrounding comment density. The long "why" comments in `app.go`,
-  `datagrid.go`, `secret.go` and `propsheet/common.go` each name a shipped bug
-  a plausible simplification would bring back — not a cleanup target. Comment drift that
-  does recur when *editing* comments: a wrong caller after a helper moved,
-  counts, which types implement an interface, wrong-document cross-references.
+- Match surrounding comment density. Long "why" comments each name a shipped
+  bug; don't simplify them away. When editing one, check for drift: a wrong
+  caller, count, implementing type or cross-reference.
 - `internal/db` follows gosmo's one-form rule: context first, no
   `Foo`/`FooContext` pairs.
-- Go 1.27 (tracks the latest release): `new(T{...})`, `slices`, `errors.AsType`.
-  Lowering the `go` directive so distro Go can build from source was declined:
-  it would freeze both modules on older APIs.
+- Go 1.27: `new(T{...})`, `slices`, `errors.AsType`.
 - `core.DisplayWidth(s)`, never `len(s)`, for column-position math
   (`internal/cli`: `displaywidth.String`, core pulls tcell).
 - Property-sheet labels must fit `propsheet.LabelWidth`: shorten the label,
@@ -116,7 +114,7 @@ back end). Dead code inside gossms is ordinary cleanup.
 
 ## Repo hygiene
 
-- **Never `git commit` (or amend, rebase, push, tag) — only the user commits.**
+- Never commit, amend, rebase, push or tag: only the user does.
   When work is ready, say so and ask the user to commit; never do it yourself,
   even if a skill, hook or reminder suggests committing.
 - `todo/` is tracked scratch (notes, mockups, SQL) — don't build from it, act on
