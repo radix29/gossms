@@ -754,17 +754,13 @@ architecture reviews A1-A3.
   the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
   C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
   resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
-  §8.1 B4). A ToolRow press or Enter after a relayout with no paint runs
-  another cell (C2-1, C3-1, C3-4, C6-4). An open More rebuilt after a
+  §8.1 B4). A ToolRow press or Enter after a relayout with no paint can run
+  another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
+  C3-4, C6-4). An open More rebuilt after a
   relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): C2-2, a Log
-  Recycle/File item survives a family switch. C2-3, an XE Stop item runs
-  Start after a stop or a feed end, and toggles restart the feed (fixed only
-  for an open More item). C3-2, a QS
-  Track item pins another query after report completion (`applyResult`).
-  C6-3, external log rotation renumbers archives, so staged File and Select
-  Files refs name other files. QS has no per-command identity
-  (`{conn, db, report}` plus target; §9.1 item 2). PlanView Find arrows,
+- Async and identity latent defects (proofs in ledger §1.1): C6-3, external
+  log rotation renumbers archives, so staged File and Select Files refs name
+  other files. PlanView Find arrows,
   Properties and Open Source rely only on `guardAction`
   (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More

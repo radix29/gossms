@@ -40,7 +40,8 @@ func (lv *LogViewer) showLogTypeMenu() {
 // merged before. Merging, including across families, is the checklist reached
 // from the last entry.
 func (lv *LogViewer) showLogFileMenu() {
-	files := lv.files[lv.logType]
+	logType := lv.logType
+	files := lv.files[logType]
 	// The other family's list suffices to open the checklist: an instance whose
 	// Agent log cannot be enumerated must not lock the user out of merging the SQL
 	// Server files, and the reverse.
@@ -56,11 +57,11 @@ func (lv *LogViewer) showLogFileMenu() {
 		label := errorLogFileLabel(f)
 		// Every selected file is bulleted: with three merged, one bullet would
 		// misdescribe the grid.
-		if lv.isSelected(logFileRef{Type: lv.logType, Num: num}) {
+		if lv.isSelected(logFileRef{Type: logType, Num: num}) {
 			label = controls.ChoiceMark + label
 		}
 		items = append(items, controls.MenuItem{Label: label, Action: func() {
-			lv.ShowLog(lv.logType, num)
+			lv.ShowLog(logType, num)
 		}})
 	}
 	items = append(items,

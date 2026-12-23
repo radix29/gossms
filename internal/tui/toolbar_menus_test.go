@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/theme"
@@ -15,7 +16,8 @@ import (
 
 // Toolbar popups (P05): what an open More menu does when the row changes
 // under it, which toolbar gates the keys follow, and where a menu for a tool
-// off the row opens.
+// off the row opens. The W7 tests cover a click on a cell whose command or
+// target changed after the frame that drew it.
 
 // p05MenuOrigin draws the app's open context menu and returns its top-left
 // border cell.
@@ -295,4 +297,153 @@ func TestExplorerRightClickMenuDrawsAsAContextMenu(t *testing.T) {
 	if got := s.StyleAt(2, 2); got != theme.StyleContextMenuBorder() {
 		t.Errorf("menu frame = %v, want the context-menu frame %v", got, theme.StyleContextMenuBorder())
 	}
+}
+
+// drawTools paints panel's current state, as the frame before a click would.
+func drawTools(panel interface{ Draw(tcell.Screen) }) {
+	panel.Draw(tuikittest.NewScreen(200, 60))
+}
+
+// W7: the feed ends after the frame that drew Stop Data Feed and before the
+// click on it. The click must not start the feed again.
+func TestXEventStalePaintedStopDoesNotStartTheFeed(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t)
+	v := NewXEventViewer(a, sc, "s", "", true)
+	v.conn = sc
+	task, _ := a.tasks.Start(context.Background(), "watch")
+	_, seq := v.feed.run.Begin(context.Background())
+	v.feed.task, v.feed.running = task, true
+	v.SetBounds(0, 0, 200, 40)
+	drawTools(v)
+	r := v.Tools.Cells[v.toolIndex(xeToolFeed)].Rect
+	if r.IsZero() {
+		t.Fatal("Stop Data Feed is not on the row, so this proves nothing")
+	}
+
+	v.feedEnded(seq, task, nil)
+	v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+	if v.feed.running {
+		v.stopFeed()
+		t.Error("the click on the painted Stop Data Feed started the feed")
+	}
+}
+
+// W7: the log family changes under an open More menu and under a painted
+// Recycle cell. Neither may act on the new family's log.
+func TestLogViewerStaleRecycleIsInertAfterAFamilySwitch(t *testing.T) {
+	lv := newTestLogViewer()
+	ran := 0
+	lv.Tools.Cells[logToolRecycle].Action = func() { ran++ }
+	lv.logType = gosmo.ErrorLogSQLServer
+	lv.SetBounds(0, 0, 200, 40)
+	drawTools(lv)
+	r := lv.Tools.Cells[logToolRecycle].Rect
+	if r.IsZero() {
+		t.Fatal("Recycle is not on the row, so this proves nothing")
+	}
+	press := func() {
+		lv.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+		lv.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+	}
+	lv.logType = gosmo.ErrorLogDatabaseMail
+	if press(); ran != 0 {
+		t.Error("the click on the painted Recycle acted on the Database Mail log")
+	}
+	lv.logType = gosmo.ErrorLogSQLServer
+	if press(); ran != 1 {
+		t.Fatalf("a click on the current Recycle ran %d times, want 1", ran)
+	}
+
+	lv.SetBounds(0, 0, 60, 40)
+	lv.refreshToolLabels()
+	lv.LayoutTools()
+	lv.Tools.OverflowMenu(lv.app.contextMenu, lv.Bounds())
+	item := p05MenuItem(t, lv.app, "Recycle")
+	lv.logType = gosmo.ErrorLogDatabaseMail
+	if item.Action(); ran != 1 || item.Enabled() {
+		t.Errorf("the open Recycle item ran (%d) or is offered for the Database Mail log", ran)
+	}
+}
+
+// W7: a report read finishes and moves the cursor to another query, under an
+// open More menu and under a painted Track Query cell. Neither may pin the
+// query the user did not see.
+func TestQueryStoreStaleTrackDoesNotPinAnotherQuery(t *testing.T) {
+	tq := useTempTracked(t)
+	p, a, _ := newQSPanel(t, "Top Resource Consuming Queries",
+		qsOptionsResponse("READ_WRITE", "READ_WRITE"),
+		qsPlansResponse(),
+		qsReportResponse(
+			qsStatRow(11, "dbo.p", "SELECT 1", 2500, 1234, 0, 1),
+			qsStatRow(12, "dbo.q", "SELECT 2", 900, 40, 0, 2)))
+	p.Load()
+	drainUntil(t, a, func() bool { return !p.busy }, "the report to load")
+	pinned := func() bool {
+		return tq.IsTracked(p.conn.Opts.Server, "appdb", 11) || tq.IsTracked(p.conn.Opts.Server, "appdb", 12)
+	}
+	// What a finished report does to the row under the cursor.
+	swap := func() { p.res.rows[0], p.res.rows[1] = p.res.rows[1], p.res.rows[0] }
+
+	p.SetBounds(0, 0, 200, 40)
+	drawTools(p)
+	r := p.acts.Cells[qsActTrack].Rect
+	if r.IsZero() || p.selectedQueryID() != 11 {
+		t.Fatalf("Track Query at %+v over query %d; want it on the row over 11", r, p.selectedQueryID())
+	}
+	swap()
+	p.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+	p.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+	if pinned() {
+		t.Error("the click on Track Query painted for query 11 pinned another")
+	}
+	swap()
+
+	p.SetBounds(0, 0, 92, 40)
+	drawTools(p)
+	if p.acts.More.Rect.IsZero() || !p.acts.Cells[qsActTrack].Rect.IsZero() {
+		t.Fatal("Track Query is not behind More at 92 columns")
+	}
+	p.acts.OverflowMenu(a.contextMenu, p.rect)
+	item := p05MenuItem(t, a, "Track Query")
+	swap()
+	if item.Action(); pinned() || item.Enabled() {
+		t.Errorf("the open Track Query item pinned another query (%v) or is still offered", pinned())
+	}
+	swap()
+	if item.Action(); !tq.IsTracked(p.conn.Opts.Server, "appdb", 11) {
+		t.Error("the open Track Query item did not pin its own query")
+	}
+}
+
+// The plan actions' names follow the plan, its forced state and the mark.
+func TestQueryStoreActionIDsNameTheirTarget(t *testing.T) {
+	useTempTracked(t)
+	p, a, _ := newQSPanel(t, "Top Resource Consuming Queries",
+		qsOptionsResponse("READ_WRITE", "READ_WRITE"), qsPlansResponse(),
+		qsReportResponse(qsStatRow(11, "dbo.p", "SELECT 1", 2500, 1234, 0, 1)))
+	p.Load()
+	drainUntil(t, a, func() bool { return !p.busy }, "the report to load")
+	p.plans = []*gosmo.QSPlan{{QueryID: 11, PlanID: 41}}
+	resetGrid(p.plansGrid, qsPlanColumns, qsPlanRows(p.plans, gosmo.QueryStoreReportOptions{}), 0)
+	ids := func() (out [qsActPlot + 1]string) {
+		for i := qsActForce; i <= qsActPlot; i++ {
+			out[i] = p.actID(i)
+		}
+		return out
+	}
+	changed := func(what string, change func(), want ...int) {
+		before := ids()
+		change()
+		for i, id := range ids() {
+			if got := id != before[i]; got != slices.Contains(want, i) {
+				t.Errorf("%s: cell %d ID %q -> %q", what, i, before[i], id)
+			}
+		}
+	}
+	changed("another plan", func() { p.plans[0] = &gosmo.QSPlan{QueryID: 11, PlanID: 42} },
+		qsActForce, qsActUnforce, qsActShowPlan, qsActScript, qsActCompare)
+	changed("forced", func() { p.plans[0].IsForced = true }, qsActScript)
+	changed("marked", func() { p.cmpPlanID = 41 }, qsActCompare)
+	changed("series mode", func() { p.seriesMode = true }, qsActPlot)
 }

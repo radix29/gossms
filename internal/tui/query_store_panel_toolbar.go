@@ -64,6 +64,9 @@ func (p *QueryStorePanel) buildTools() {
 		{Label: "Compare Plans", Action: p.comparePlans},
 		{Label: "Plot History", Action: p.toggleSeriesMode},
 	}
+	for i := qsActForce; i <= qsActPlot; i++ {
+		p.acts.Cells[i].LiveID = func() string { return p.actID(i) }
+	}
 	p.sel.Disabled, p.sel.Reason, p.sel.Status = p.selDisabled, p.selReason, p.setStatus
 	p.acts.Disabled, p.acts.Reason, p.acts.Status = p.actDisabled, p.actReason, p.setStatus
 	// The reasons are whole sentences naming what to do, and the selectors'
@@ -71,6 +74,35 @@ func (p *QueryStorePanel) buildTools() {
 	// as nonsense.
 	p.sel.ReasonOnly, p.acts.ReasonOnly = true, true
 	p.refreshToolLabels()
+}
+
+// actID names action cell i's command and the query or plan it would act on now
+// (ToolCell.LiveID). A report or plan read moves the selection without a click,
+// so a cell painted, or a More item opened, for one query would otherwise act on
+// the next. The two filters are not here: ChoiceSelector retires its own.
+func (p *QueryStorePanel) actID(i int) string {
+	switch i {
+	case qsActTrack:
+		id := p.selectedQueryID()
+		return fmt.Sprintf("track:%d:%t", id, p.isTracked(id))
+	case qsActPlot:
+		if p.seriesMode {
+			return "plot:report"
+		}
+		return fmt.Sprintf("plot:%d", p.selectedQueryID())
+	}
+	var queryID, planID int64
+	forced := false
+	if plan := p.selectedPlan(); plan != nil {
+		queryID, planID, forced = plan.QueryID, plan.PlanID, plan.IsForced
+	}
+	switch i {
+	case qsActScript:
+		return fmt.Sprintf("script:%d:%d:%t", queryID, planID, forced)
+	case qsActCompare:
+		return fmt.Sprintf("compare:%d:%d:%d", p.cmpPlanID, queryID, planID)
+	}
+	return fmt.Sprintf("act%d:%d:%d", i, queryID, planID)
 }
 
 // refreshToolLabels updates the five selectors from the current selection.
