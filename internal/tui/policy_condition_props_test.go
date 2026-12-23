@@ -120,6 +120,67 @@ func TestConditionEditorValueFieldsFollowTheProperty(t *testing.T) {
 	}
 }
 
+// Browsing the Field or the Operator list past other items and back loses
+// nothing that was typed, whether or not it is a value yet.
+func TestConditionEditorKeepsTypedValuesWhileBrowsing(t *testing.T) {
+	for _, tc := range []struct{ field, op, typed, shown string }{
+		{"@ID", ">", "five", "five"},
+		{"@ID", ">", "", ""},
+		{"@ID", "IN", "5, 6", "5, 6"},
+		{"@ID", "IN", "5, x", "5, x"},
+		{"@Name", "=", "a, b", "a, b"},
+		{"@Name", "IN", "a, 'b,c'", "'a', 'b,c'"},
+		{"@Name", "IN", "a,,b", "a,,b"},
+		{"@Name", "NOT IN", "'a", "'a"},
+	} {
+		t.Run(tc.field+" "+tc.op+" "+tc.typed, func(t *testing.T) {
+			f, _, _ := loadCondition(t, 0, policyCmp(t, "AutoClose", "=", "True"), false)
+			chooseSelect(t, f, "Field", tc.field)
+			chooseSelect(t, f, "Operator", tc.op)
+			typeInto(t, f, "Value", tc.typed)
+			reads := staticValue(t, f, "Reads as")
+			check := func(after string) {
+				t.Helper()
+				if got := textRow(t, f, "Value").Value(); got != tc.shown {
+					t.Errorf("after %s: value %q, want %q", after, got, tc.shown)
+				}
+				if got := staticValue(t, f, "Reads as"); got != reads {
+					t.Errorf("after %s: reads as %q, want %q", after, got, reads)
+				}
+			}
+			ops := slices.Clone(selectRow(t, f, "Operator").Items())
+			walk := func() {
+				for _, op := range ops {
+					chooseSelect(t, f, "Operator", op)
+				}
+				for _, op := range slices.Backward(ops) {
+					chooseSelect(t, f, "Operator", op)
+				}
+				chooseSelect(t, f, "Operator", tc.op)
+			}
+			walk()
+			check("the operators")
+			chooseSelect(t, f, "Field", "@AutoShrink")
+			chooseSelect(t, f, "Field", "@CreateDate")
+			chooseSelect(t, f, "Field", tc.field)
+			check("the fields")
+			walk()
+			check("the operators again")
+		})
+	}
+}
+
+// A value typed after the change of operator is the one that carries over.
+func TestConditionEditorOperatorKeepsTheNewerValue(t *testing.T) {
+	f, _, _ := loadCondition(t, 0, policyCmp(t, "ID", "IN", "5, 6"), false)
+	chooseSelect(t, f, "Operator", "=")
+	typeInto(t, f, "Value", "7")
+	chooseSelect(t, f, "Operator", "IN")
+	if got := staticValue(t, f, "Reads as"); got != "@ID IN (7)" {
+		t.Errorf("reads as %q", got)
+	}
+}
+
 func TestConditionEditorButtons(t *testing.T) {
 	f, _, _ := loadCondition(t, 0, policyCmp(t, "AutoClose", "=", "True"), false)
 	reads := func(want string) {

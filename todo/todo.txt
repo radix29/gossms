@@ -1,5 +1,5 @@
 - check bugs related to 
-    - policy management
+    x policy management
     - replication
     - AAG
     - editor
