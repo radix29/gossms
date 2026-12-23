@@ -174,7 +174,9 @@ evaluates in .NET, and the server has no statement for it.
 - It departs from the library where that is wrong or stops early: a target that
   fails does not stop the others, `GetDate()` is the server's clock, a property
   the login may not read is an error where SMO takes some as false,
-  `DefaultFullTextCatalog` is the database's own (the library reads master's).
+  `DefaultFullTextCatalog` is the database's own (the library reads master's),
+  and a target condition with a bare `True()` or `False()` works (the library's
+  query fails, unreported, and it evaluates no target).
 - Comparing text without regard to accents is refused when it holds letters
   outside ASCII: the server's collation rules are not in Go.
 - Checked against the 17.0 library on 13, 14 and 17: 201 expressions, every
@@ -241,6 +243,11 @@ is byte for byte the same file, which gossms imports on 17 and 13:
   transaction.
 - A schedule with the same uid is reused by SSMS only when its name and state
   match too, or another is added. gosmo compares only when it runs.
+- A policy not evaluated on schedule can keep the uid of a deleted schedule, and
+  its file then has the uid alone. Import leaves it out. A policy evaluated on
+  schedule is refused instead.
+- A file with no target sets imports, over an existing policy too: the policy
+  gets every target set of its facet, disabled, and applies to nothing.
 - "Enable all" fails in SSMS for a policy evaluated on demand. gossms imports it
   disabled.
 - The `sp_syspolicy_*` procedures cut a name over 128 characters short without an

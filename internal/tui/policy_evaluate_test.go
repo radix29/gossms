@@ -184,6 +184,57 @@ func TestPolicyEvaluationStop(t *testing.T) {
 	}
 }
 
+// A disconnect ends the run in flight, keeps what it found and says so: the
+// panel stayed on "Evaluating..." until Stop.
+func TestPolicyEvaluationDisconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name, held string
+		run        func(*PolicyEvaluationPanel)
+		rows       []string
+		status     string
+	}{
+		{"evaluating", evaluatedDatabasesRead, (*PolicyEvaluationPanel).Evaluate,
+			[]string{"elsewhere|Does not apply||the server restriction old servers leaves this server out"},
+			"1 does not apply — stopped by the disconnect"},
+		{"reading the policies to evaluate", policyListRead, (*PolicyEvaluationPanel).Evaluate, nil, "Evaluation stopped by the disconnect"},
+		{"listing", policyListRead, (*PolicyEvaluationPanel).ChoosePolicies, nil, "Evaluation stopped by the disconnect"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			responses := evaluationResponses(t)
+			i := slices.IndexFunc(responses, func(r fakeResponse) bool { return r.match == tc.held })
+			responses[i].block = make(chan struct{}) // never released: only the disconnect ends the read
+			sc, inst := newGConn(t, responses...)
+			a.connections = append(a.connections, sc)
+			p := NewPolicyEvaluationPanel(a, sc)
+			a.panels.AddPanel(p)
+			p.chosen = []string{"elsewhere", "no_autoclose", "nowhere"}
+			tc.run(p)
+			for range 400 {
+				if len(inst.Reads(tc.held)) > 0 {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			if len(inst.Reads(tc.held)) == 0 || !p.busy {
+				t.Fatalf("no read in flight to disconnect: busy %v", p.busy)
+			}
+
+			a.disconnect(sc)
+			waitForEvaluation(t, a, p)
+			if got := evaluationCells(p.shown); !slices.Equal(got, tc.rows) {
+				t.Errorf("rows %q, want %q", got, tc.rows)
+			}
+			if got := p.Grid.Status(); got != tc.status {
+				t.Errorf("status %q, want %q", got, tc.status)
+			}
+			if !p.toolDisabled(peToolStop) {
+				t.Error("Stop is still offered")
+			}
+		})
+	}
+}
+
 // A target that could not be read is an error, not a violation.
 func TestPolicyEvaluationErrorRow(t *testing.T) {
 	r := &policyEvaluationRow{name: "p", outcome: policyError, message: "denied",

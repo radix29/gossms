@@ -230,6 +230,10 @@ func (p *PolicyEvaluationPanel) ChoosePolicies() {
 	p.chosen = nil
 	p.start("Reading policies...", "listing policies to evaluate", func(ctx context.Context, seq int) {
 		policies, err := p.conn.Server.Policies().Policies(ctx)
+		if ctx.Err() != nil {
+			p.post(seq, true, p.disconnected)
+			return
+		}
 		p.post(seq, true, func() {
 			if err != nil {
 				p.Grid.SetError(displayError(err))
@@ -257,6 +261,10 @@ func (p *PolicyEvaluationPanel) Evaluate() {
 	chosen := slices.Clone(p.chosen)
 	p.start("Evaluating...", "evaluating policies", func(ctx context.Context, seq int) {
 		policies, err := p.conn.Server.Policies().Policies(ctx)
+		if ctx.Err() != nil {
+			p.post(seq, true, p.disconnected)
+			return
+		}
 		if err != nil {
 			p.post(seq, true, func() { p.Grid.SetError(displayError(err)) })
 			return
@@ -266,15 +274,13 @@ func (p *PolicyEvaluationPanel) Evaluate() {
 			p.labelTools()
 		})
 		for i, name := range chosen {
-			if ctx.Err() != nil {
-				return
-			}
 			p.post(seq, false, func() {
 				p.Grid.SetStatus(fmt.Sprintf("Evaluating %s (%d of %d)...", flattenLogText(name), i+1, len(chosen)))
 			})
 			rows := evaluatePolicyRows(ctx, policies, name)
-			// A stopped run's last policy has only the cancellation to show.
+			// A cancelled run's last policy has only the cancellation to show.
 			if ctx.Err() != nil {
+				p.post(seq, true, p.disconnected)
 				return
 			}
 			p.post(seq, false, func() {
@@ -326,6 +332,14 @@ func (p *PolicyEvaluationPanel) post(seq int, last bool, apply func()) {
 		}
 		apply()
 	})
+}
+
+// disconnected ends a run whose context was cancelled, keeping what it found.
+// Only a disconnect gets here: Stop, Close and a newer run abandon the run, so
+// post drops its last step.
+func (p *PolicyEvaluationPanel) disconnected() {
+	p.note = "stopped by the disconnect"
+	p.applyFilter()
 }
 
 // Stop ends the run in flight and keeps what it found.

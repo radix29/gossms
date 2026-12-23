@@ -29,13 +29,7 @@ type policyClause struct {
 	// outermost group it begins. It means nothing on the first clause.
 	join string
 
-	left  gosmo.PolicyExpr
-	op    string
-	right gosmo.PolicyExpr // nil while typed is not a value
-
-	// typed is the text of a value that does not parse, and err why.
-	typed string
-	err   error
+	policyComparison
 
 	// kept holds the comparison each field had before another one was picked, by
 	// the field's text: the Field list reports every item the arrow keys pass.
@@ -45,10 +39,30 @@ type policyClause struct {
 }
 
 type policyComparison struct {
-	left  gosmo.PolicyExpr
-	op    string
-	right gosmo.PolicyExpr
+	left gosmo.PolicyExpr
+	op   string
+	policyValue
+
+	// swapped is the last change between a list and a single value, nil before
+	// the first. See setOperator.
+	swapped *policyValueSwap
 }
+
+// policyValue is the right side of a comparison.
+type policyValue struct {
+	right gosmo.PolicyExpr // nil while typed is not a value
+
+	// typed is the text of a value that does not parse, and err why.
+	typed string
+	err   error
+}
+
+func (v policyValue) equal(o policyValue) bool {
+	return v.typed == o.typed && samePolicyExpr(v.right, o.right)
+}
+
+// policyValueSwap is a value an operator replaced, and what it became.
+type policyValueSwap struct{ from, to policyValue }
 
 // clauseSpan is a group: the clauses lo through hi, in parentheses.
 type clauseSpan struct{ lo, hi int }
@@ -86,7 +100,8 @@ func (m *policyClauses) flatten(e gosmo.PolicyExpr) {
 		m.groups = append(m.groups, clauseSpan{start, len(m.items) - 1})
 	case *gosmo.PolicyOperator:
 		if !isPolicyJoin(e) {
-			c := policyClause{join: "AND", left: e.Left, op: e.Op, right: e.Right}
+			c := policyClause{join: "AND", policyComparison: policyComparison{
+				left: e.Left, op: e.Op, policyValue: policyValue{right: e.Right}}}
 			if hasUnknownPolicyExpr(e) {
 				c = policyClause{join: "AND", whole: e}
 			}
@@ -207,18 +222,19 @@ func (c *policyClause) valueText() string {
 
 // equal reports whether two lists say the same thing in the same way.
 func (m *policyClauses) equal(o policyClauses) bool {
-	same := func(a, b gosmo.PolicyExpr) bool {
-		if a == nil || b == nil {
-			return a == nil && b == nil
-		}
-		return a == b || a.String() == b.String()
-	}
 	i := -1
 	return slices.Equal(m.groups, o.groups) && slices.EqualFunc(m.items, o.items, func(a, b policyClause) bool {
 		i++
-		return (i == 0 || a.join == b.join) && a.op == b.op && a.typed == b.typed &&
-			same(a.left, b.left) && same(a.right, b.right) && same(a.whole, b.whole)
+		return (i == 0 || a.join == b.join) && a.op == b.op && a.policyValue.equal(b.policyValue) &&
+			samePolicyExpr(a.left, b.left) && samePolicyExpr(a.whole, b.whole)
 	})
+}
+
+func samePolicyExpr(a, b gosmo.PolicyExpr) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a == b || a.String() == b.String()
 }
 
 // ============================================================
@@ -352,9 +368,11 @@ func (c *policyClause) fieldText() string { return flattenLogText(c.left.Text())
 // setProperty makes the clause compare p, with its first operator.
 func (c *policyClause) setProperty(p *gosmo.PolicyFacetProperty) {
 	c.keep()
-	c.left = &gosmo.PolicyAttribute{Name: p.Name, TypeClass: p.Type.Class}
-	c.op, c.right = p.Type.Operators[0], defaultPolicyValue(p.Type)
-	c.typed, c.err = "", nil
+	c.policyComparison = policyComparison{
+		left:        &gosmo.PolicyAttribute{Name: p.Name, TypeClass: p.Type.Class},
+		op:          p.Type.Operators[0],
+		policyValue: policyValue{right: defaultPolicyValue(p.Type)},
+	}
 }
 
 // setField goes back to the comparison the clause had on the field shown as
@@ -366,25 +384,27 @@ func (c *policyClause) setField(text string) bool {
 	was, ok := c.kept[text]
 	if ok {
 		c.keep()
-		c.left, c.op, c.right, c.typed, c.err = was.left, was.op, was.right, "", nil
+		c.policyComparison = was
 	}
 	return ok
 }
 
-// keep remembers the comparison before the field changes. The map is copied:
-// the clauses Revert goes back to share it.
+// keep remembers the comparison before the field changes, a value that does not
+// parse included. The map is copied: the clauses Revert goes back to share it.
 func (c *policyClause) keep() {
-	if c.left == nil || c.right == nil {
+	if c.left == nil {
 		return
 	}
 	kept := map[string]policyComparison{}
 	maps.Copy(kept, c.kept)
-	kept[c.fieldText()] = policyComparison{c.left, c.op, c.right}
+	kept[c.fieldText()] = c.policyComparison
 	c.kept = kept
 }
 
 // setOperator changes the operator, turning the value into a list or back when
-// the two operators differ in that.
+// the two operators differ in that. The Operator list reports every item the
+// arrow keys pass, so a value the change made and nobody edited since goes back
+// to the one it was made from: a list of several has no single value to become.
 func (c *policyClause) setOperator(t *gosmo.PolicyPropertyType, op string) {
 	was := takesPolicyList(t, c.op)
 	c.op = op
@@ -392,16 +412,27 @@ func (c *policyClause) setOperator(t *gosmo.PolicyPropertyType, op string) {
 	if was == is {
 		return
 	}
+	from := c.policyValue
+	if s := c.swapped; s != nil && c.policyValue.equal(s.to) {
+		c.policyValue = s.from
+	} else {
+		c.reshapeValue(t, is)
+	}
+	c.swapped = &policyValueSwap{from: from, to: c.policyValue}
+}
+
+// reshapeValue makes the value a list, or a single value.
+func (c *policyClause) reshapeValue(t *gosmo.PolicyPropertyType, toList bool) {
 	list, isList := c.right.(*gosmo.PolicyFunction)
 	isList = isList && list.Name == "Array"
 	switch {
 	case c.right == nil:
 		c.setValue(t, c.typed)
-	case is && !isList:
+	case toList && !isList:
 		c.right = &gosmo.PolicyFunction{Name: "Array", Args: []gosmo.PolicyExpr{c.right}}
-	case !is && isList && len(list.Args) == 1:
+	case !toList && isList && len(list.Args) == 1:
 		c.right = list.Args[0]
-	case !is && isList:
+	case !toList && isList:
 		c.right = defaultPolicyValue(t)
 	}
 }

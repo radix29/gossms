@@ -360,6 +360,22 @@ func TestNewPolicyCreatesWithTargets(t *testing.T) {
 			t.Errorf("no %q in %s", want, got)
 		}
 	}
+	createRefusesLongName(t, &d.newObjectDialog, "Policy name")
+}
+
+// createRefusesLongName gives a dialog that is otherwise ready a name the
+// procedures would cut short.
+func createRefusesLongName[P any](t *testing.T, d *newObjectDialog[P], label string) {
+	t.Helper()
+	editText(t, d.forms[0], label, strings.Repeat("n", 129))
+	err := d.preflight()
+	ctx, script := gosmo.WithScript(t.Context())
+	if err == nil {
+		err = d.applyFns[0](ctx)
+	}
+	if err == nil || !strings.Contains(err.Error(), "longer than 128") || len(script.Statements()) != 0 {
+		t.Errorf("129 characters: %v, sent %q", err, script.Statements())
+	}
 }
 
 // A policy administrator need not be able to list Agent schedules, and a server
