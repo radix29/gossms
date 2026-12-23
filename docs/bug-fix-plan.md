@@ -2,7 +2,7 @@
 
 [C] = confirmed in current code by reading it; [R] = recorded in open-threads, reproduce first. Ranked by impact.
 
-1. **Columnstore sizes too low** [R] (gosmo `partition.go`): add a separate delta-store read, merged in Go (option 1 in gosmo `OPEN-THREADS.md`).
+1. **Columnstore sizes too low** [R] (gosmo `partition.go`): add a separate delta-store read, merged in Go (option 1 in `~/go/gosmo/OPEN-THREADS.md`).
 2. **Stale toolbar/menu items run the wrong command** [R] (gossms XE, Query Store, Log Viewer): e.g. XE Stop runs Start; give each command an identity.
 3. **Login Properties > User Mapping offers roles the server refuses** [C] (`login_props.go`): lock rows as New Login does, so no half-applied mapping.
 4. **Server role script loses a hidden owner** [R] (gosmo `ScriptServerRole`): refuse CREATE or add a warning; keep DROP working.
@@ -18,5 +18,5 @@
 - A regression test that fails first, then the fix; library bugs are fixed in the library.
 - Order: 3, 5, 6 (small, confirmed); then 7, 8, 10; then 1, 4; then 2, 9.
 - Verify: `go test ./...`, `go vet`, `staticcheck`, `deadcode`, then drive the built binary; 1, 3, 4 also on the live server.
-- Delete each item from `open-threads.md` / `OPEN-THREADS.md` as it closes.
+- Delete each item from `open-threads.md` / `~/go/gosmo/OPEN-THREADS.md` as it closes.
 - Also delete stale entries: CLI fixture failures (tests pass now), Help Home/End, Details-icon column scroll (both handled in code).

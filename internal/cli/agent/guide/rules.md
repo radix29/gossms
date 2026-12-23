@@ -13,7 +13,7 @@
    `truncated`; use `--max-rows 0` or `--out-file <path>` for everything.
 6. Never run `gossms` without a command: that starts the interactive UI.
 7. Read the exit code first. On an error, `hint` names the next step; follow
-   it rather than guessing a spelling.
+   it, do not guess a spelling.
 <!-- full -->
 
 - The safety check is a guardrail, not the security boundary — the login's
