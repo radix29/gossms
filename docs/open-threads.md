@@ -710,13 +710,16 @@ architecture reviews A1-A3.
   refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
   item 9). A successor popup (for example Select Files from a File popup
   opened through More) reads the anchor again after a resize (§9.1 item 6).
-- Plan Compare caption keeps a leading `;` (`A: statement 2/3 ; SELECT…`;
-  C1-4, cosmetic). The verbose branch has
-  `TestComparePanelStatementCaptionsDropLeadingSeparators`.
+- The plan view's statement bar still shows a leading `;`
+  (`planview/planview_draw.go:122`); Plan Compare trims it
+  (`statementCaption`).
+- `TestScriptOfAServerScopedObjectTakesNoUse` fails: gosmo's server-role
+  script now counts hidden members, and `serverRoleResponses` has no rule for
+  that query.
 - Ownership moves to tuikit, only if justified: Fabric note and picker
   layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
   forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
-  (`plan_compare_panel.go:172-181`), Log checklist Select All/Clear rows
+  (`plan_compare_panel.go`, `refreshPickerLabels`), Log checklist Select All/Clear rows
   (`log_viewer_files.go:113-120`). §8.1 N13.
 
 Fix one item at a time, each with a regression that fails on the current
