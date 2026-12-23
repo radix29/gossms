@@ -20,9 +20,15 @@ import (
 // app_query_actions.go, the other panels in app_show_panels.go and the
 // property dialogs in app_show_properties.go.
 
-func (a *App) newQueryPanel() {
+// nextQueryTitle numbers a new untitled query panel: Q1, Q2, … — short, so more
+// tabs fit. A panel opened from a file is retitled with the file's name.
+func (a *App) nextQueryTitle() string {
 	a.queryPanelCnt++
-	qp := NewQueryPanel(a, fmt.Sprintf("Query %d", a.queryPanelCnt))
+	return fmt.Sprintf("Q%d", a.queryPanelCnt)
+}
+
+func (a *App) newQueryPanel() {
+	qp := NewQueryPanel(a, a.nextQueryTitle())
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if sc, database := a.selectedConnTarget(); sc != nil {
@@ -33,8 +39,7 @@ func (a *App) newQueryPanel() {
 // newQueryPanelForConn opens a query panel with its own connection cloned from
 // sc, in the given database context ("" = the connection's default).
 func (a *App) newQueryPanelForConn(sc *db.ServerConn, database string) {
-	a.queryPanelCnt++
-	qp := NewQueryPanel(a, fmt.Sprintf("Query %d", a.queryPanelCnt))
+	qp := NewQueryPanel(a, a.nextQueryTitle())
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if sc != nil {
@@ -60,8 +65,7 @@ func (a *App) openQueryWithTextAndExecute(sc *db.ServerConn, database, text stri
 // once the panel's connection is up. A status message meant to outlast the
 // open goes there: set before, the connect's own "Connected to …" replaces it.
 func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, onConnected func()) *QueryPanel {
-	a.queryPanelCnt++
-	qp := NewQueryPanel(a, fmt.Sprintf("Query %d", a.queryPanelCnt))
+	qp := NewQueryPanel(a, a.nextQueryTitle())
 	qp.editor.SetText(text)
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
@@ -98,8 +102,7 @@ func (a *App) openPath(path string) *QueryPanel {
 		a.openPictureFile(path, data)
 		return nil
 	}
-	a.queryPanelCnt++
-	qp := NewQueryPanel(a, fmt.Sprintf("Query %d", a.queryPanelCnt))
+	qp := NewQueryPanel(a, a.nextQueryTitle())
 	text, enc, eol, lossy := decodeTextFile(data)
 	// Before the text: only SQL has code tabs to expand.
 	if l, ok := format.LanguageForExt(filepath.Ext(path)); ok && l != format.LangSQL {
