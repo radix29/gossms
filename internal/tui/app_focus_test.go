@@ -262,9 +262,13 @@ func TestRightWorkspaceFrameTracksLayoutAndRealFocus(t *testing.T) {
 			style tcell.Style
 		}
 		// The left edge is the splitter bar the explorer's frame shares, which
-		// belongs to whichever frame is focused; once the explorer is hidden it
-		// is the panels' own.
-		left := []point{{r.X, r.Y, '┬', theme.StyleActiveBorder()}, {r.X, r.Bottom() - 1, '┴', theme.StyleActiveBorder()}}
+		// belongs to whichever frame is focused: its ends are that frame's
+		// corners, so the other frame's border is not drawn focused. Once the
+		// explorer is hidden it is the panels' own.
+		left := []point{{r.X, r.Y, '┐', theme.StyleActiveBorder()}, {r.X, r.Bottom() - 1, '┘', theme.StyleActiveBorder()}}
+		if focused {
+			left = []point{{r.X, r.Y, '┌', theme.StyleActiveBorder()}, {r.X, r.Bottom() - 1, '└', theme.StyleActiveBorder()}}
+		}
 		if a.explorerHidden() {
 			left = []point{{r.X, r.Y, '┌', style}, {r.X, r.Bottom() - 1, '└', style}}
 		}

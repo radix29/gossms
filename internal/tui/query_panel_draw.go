@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -61,13 +62,19 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 		return "(not connected)", ""
 	}
 	user := p.conn.Opts.User
+	if (user == "" || config.IsEntraMethod(p.conn.Opts.AuthMethod)) &&
+		p.conn.Server != nil && p.conn.Server.Info() != nil && p.conn.Server.Info().Login != "" {
+		// An Entra or Windows sign-in's user field is empty, a client id or
+		// only a hint: the login the server authenticated is the one to show.
+		user = p.conn.Server.Info().Login
+	}
 	if user == "" {
 		user = config.AuthMethodName(p.conn.Opts.AuthMethod)
 	}
 	if p.session != nil {
 		user += fmt.Sprintf(" (%d)", p.session.SPID())
 	}
-	prefix := fmt.Sprintf("%s | %s |", cmp.Or(p.profile, p.conn.Opts.Server), user)
+	prefix := fmt.Sprintf("%s | %s |", headerProfileName(cmp.Or(p.profile, p.conn.Opts.Server)), user)
 	if !p.connected() {
 		return prefix + " " + p.database + " (disconnected)", ""
 	}
@@ -75,6 +82,19 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 		return prefix + " " + p.database, ""
 	}
 	return prefix, p.database + " ▾"
+}
+
+// headerProfileMax caps the profile (or server) name on the connection row, so a
+// long one cannot push the user and database picker off it.
+const headerProfileMax = 20
+
+// headerProfileName is name, or its first headerProfileMax-3 columns and "..."
+// when it is wider than headerProfileMax.
+func headerProfileName(name string) string {
+	if core.DisplayWidth(name) <= headerProfileMax {
+		return name
+	}
+	return strings.TrimSuffix(core.Truncate(name, headerProfileMax-2), "…") + "..."
 }
 
 // notConnectedMessage is runQuery/runEstimatedPlan's resultsNotice when

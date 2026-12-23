@@ -613,8 +613,13 @@ func TestMinimumHeightKeepsResultsPopupVisibleAndActionable(t *testing.T) {
 	}
 	a.draw()
 	r := a.panels.Bounds()
-	// The left corner is on the splitter bar the explorer's frame shares.
-	if s.RuneAt(r.X, r.Bottom()-1) != '┴' || s.RuneAt(r.Right()-1, r.Bottom()-1) != '┘' {
+	// The left corner is on the splitter bar the explorer's frame shares: the
+	// focused frame's corner.
+	corner := '┘'
+	if a.panels.Focused() {
+		corner = '└'
+	}
+	if s.RuneAt(r.X, r.Bottom()-1) != corner || s.RuneAt(r.Right()-1, r.Bottom()-1) != '┘' {
 		t.Fatal("dismissing the popup did not restore the empty workspace frame")
 	}
 }
