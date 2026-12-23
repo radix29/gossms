@@ -11,9 +11,7 @@ addressed to gossms. The other direction is the plan in pgms.
 - **D1** [gosmo] **Done** (gosmo working tree): `sqlText` in `quoting.go`, used by both builders; checked live through gosmo and through New Index.
 - **D2** [release] **Done** (working tree): `--multiversion` in `release.yml`; a two-version, two-package pool lists every version.
 - **D3** [gossms] **Done** (working tree): `drawTooltip` fits a box larger than the view; test ported, driven live at 60x14 and 60x16.
-- **D4** [gossms] **Guard the completion parsers at every word** (pgms `5293fd0`)
-  - No bug here: `DDLAt` and `SettingAt` survived 11 statements cut at every word. pgms panicked on the same code shape, on the UI goroutine.
-  - Port `TestStatementsReadAtEveryWord` with T-SQL statements, PIVOT and APPLY included.
+- **D4** [gossms] **Done** (working tree): `TestStatementsReadAtEveryWord` in `internal/tui/sqlparse`, 30 T-SQL statements; no bug found, and it fails when a parser's end-of-tokens guard is removed.
 - **D5** [docs] **Close a stale thread**: `docs/open-threads.md` § CLI and catalog fixture failures. `internal/cli/...` and the three named `internal/tui` tests pass at `bb5e423`.
 
 ## Already here
