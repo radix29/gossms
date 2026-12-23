@@ -130,7 +130,7 @@ func TestConnectDeleteAsksFirst(t *testing.T) {
 
 	d.ButtonGroup().SetFocusedID(connectBtnDelete)
 	d.ButtonGroup().RunFocused()
-	answerConfirm(t, d.app, false)
+	answerDelete(t, d.app, false)
 
 	if len(d.app.cfg.Connections) != 1 || d.app.cfg.Connections[0].Server != "keep" {
 		t.Fatalf("after Yes the saved connections are %+v, want only \"keep\"", d.app.cfg.Connections)
@@ -151,7 +151,7 @@ func TestConnectDeleteOfTheLastRowClearsTheForm(t *testing.T) {
 	d := twoPaneConnectDialog(t, config.Connection{Server: "only", User: "sa"})
 	d.ButtonGroup().SetFocusedID(connectBtnDelete)
 	d.ButtonGroup().RunFocused()
-	answerConfirm(t, d.app, false)
+	answerDelete(t, d.app, false)
 
 	if len(d.historyConns) != 0 {
 		t.Fatalf("History still holds %d rows", len(d.historyConns))

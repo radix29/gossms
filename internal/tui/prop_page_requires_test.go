@@ -100,11 +100,12 @@ func propPageSets(sc *db.ServerConn, d *PropDialog) map[string][]propPage {
 // with nothing to change sends the reader after a permission that would not
 // help them.
 //
-// The one entry that is not a read-only page is Login/User Mapping, and the
-// reason is written where its pages are assembled.
+// The entries that are not read-only pages are Login/User Mapping, Login/Server
+// Roles and User/Membership, whose answer differs per row; the reason is written
+// where their pages are assembled.
 var pagesThatOnlyRead = []string{
 	"Server/General",
-	"Login/User Mapping",
+	"Login/User Mapping", "Login/Server Roles", "User/Membership",
 	"Login/Effective Permissions",
 	"User/Effective Permissions",
 	"Table/General", "Table/Columns", "Table/Storage",
@@ -196,10 +197,11 @@ func TestEveryWritablePropPageDeclaresItsRights(t *testing.T) {
 	keys, pages := allPropPageKeys(t)
 	for _, key := range keys {
 		listed := slices.Contains(pagesThatOnlyRead, key)
+		declares := len(pages[key].requires) > 0 || pages[key].refusal != nil
 		switch {
-		case len(pages[key].requires) == 0 && !listed:
-			t.Errorf("%s declares no rights: wrap it in withRequires, or add it to pagesThatOnlyRead if it has no apply", key)
-		case len(pages[key].requires) > 0 && listed:
+		case !declares && !listed:
+			t.Errorf("%s declares no rights: wrap it in withRequires, set refusal, or add it to pagesThatOnlyRead if it has no apply", key)
+		case declares && listed:
 			t.Errorf("%s is in pagesThatOnlyRead but declares rights — drop it from the list", key)
 		}
 	}
@@ -238,9 +240,8 @@ func TestAnObjectScopedPageNamesItsSecurable(t *testing.T) {
 			// user, a role, a login, a server role, an endpoint — so a page
 			// that carries one of these rights on plain withRequires asks the
 			// question about "" and withholds nothing, silently. This is the
-			// failure TestServerScopedPagesAreGatedOnTheSecurableTheyEdit and
-			// TestMembershipPagesAreGatedOnThePrincipalTheyEdit pin for the
-			// pages that exist today; this catches the next one to arrive.
+			// failure TestServerScopedPagesAreGatedOnTheSecurableTheyEdit pins for
+			// the pages that exist today; this catches the next one to arrive.
 			if (r.DeniedOnPrincipal != "" || r.DeniedOnServer != "" || r.DeniedOnAG != "") && p.requiresObject == "" {
 				t.Errorf("%s requires %q with a DENY arm but names no securable — use withRequiresOn", key, r.Name)
 				break

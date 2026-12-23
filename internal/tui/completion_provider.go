@@ -281,10 +281,12 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a scalar function's RETURN value and routine signatures (both
-// read from the un-narrowed prefix), an @name (variableCandidates), an empty procedure argument
+// or passing on: a routine's RETURN value and routine signatures (both
+// read from the un-narrowed prefix), the option a SET sets
+// (settingCandidates), an @name (variableCandidates), an empty procedure argument
 // (callParameterCandidates), a select list's star (starCandidates), an INSERT's
-// column list (insertColumnCandidates), the positional answers that need no inventory, the
+// column list (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
+// (ddlPositionCandidates), the positional answers that need no inventory, the
 // catalog answers (DDL targets, procedures), then the relation answers. They arm
 // post as they go, so moving a phase changes which steps a return carries (see
 // completionPost).
@@ -306,6 +308,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	p.scopeCompletionPosition(pos)
+	if items, done := p.settingCandidates(pos, &post); done {
+		return items, pos.replaceFrom, post
+	}
 	if items, handled := p.securityCompletionCandidates(pos, &post); handled {
 		return items, pos.replaceFrom, post
 	}
@@ -319,6 +324,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.insertColumnCandidates(pos, &post); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.ddlPositionCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.pivotCandidates(pos); done {
@@ -483,6 +491,9 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 				start = pos.at
 			}
 		}
+		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
+	}
+	if start, ok := controlStatementStart(tokens, pos.at); ok {
 		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
 	}
 	pos.tokens = tokens

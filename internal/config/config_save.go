@@ -137,7 +137,7 @@ func (op connOp) applyTo(list []Connection) []Connection {
 func (j *SaveJob) mergeAndWrite(key []byte, keyErr error) error {
 	path := j.path
 	var merged *Config
-	switch data, err := os.ReadFile(path); {
+	switch data, err := fileutil.ReadFile(path); {
 	case errors.Is(err, fs.ErrNotExist):
 		merged = defaultConfig()
 	case err != nil:

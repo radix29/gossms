@@ -149,7 +149,7 @@ func TestLogViewerDeletesMailLogEntriesBeforeTheSelectedRow(t *testing.T) {
 	if !a.confirmDialog().Visible() {
 		t.Fatal("Delete did not ask for confirmation")
 	}
-	answerConfirm(t, a, true)
+	answerDelete(t, a, true)
 	drainUntil(t, a, func() bool { return !lv.busy && len(inst.Statements()) > 0 }, "the purge to finish")
 
 	want := "EXEC msdb.dbo.sysmail_delete_log_sp @logged_before = '2026-10-01T08:00:00'"
@@ -162,7 +162,7 @@ func TestLogViewerDeletesTheWholeMailLogOnAll(t *testing.T) {
 	a, lv, inst := newMailLogTestViewer(t)
 	lv.Tools.RunCell(logToolRecycle)
 	answerPrompt(t, a, "ALL")
-	answerConfirm(t, a, true)
+	answerDelete(t, a, true)
 	drainUntil(t, a, func() bool { return !lv.busy && len(inst.Statements()) > 0 }, "the purge to finish")
 	want := "EXEC msdb.dbo.sysmail_delete_log_sp"
 	if got := inst.Statements(); len(got) != 1 || got[0] != want {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	gkformat "github.com/radix29/gokit/format"
@@ -19,7 +20,8 @@ import (
 //
 // An unterminated literal, quoted identifier or block comment, an unbalanced
 // parenthesis or invalid UTF-8 is a *SyntaxError: the layout would have to
-// guess where the code resumes. Leading blank lines and trailing whitespace
+// guess where the code resumes. So is a sqlcmd command line (checkSqlcmd).
+// Leading blank lines and trailing whitespace
 // are dropped and one final newline kept iff src ended with one.
 func (s sqlStyle) format(ctx context.Context, src string, o Options) (string, *sqlLexed, error) {
 	if !utf8.ValidString(src) {
@@ -38,6 +40,9 @@ func (s sqlStyle) format(ctx context.Context, src string, o Options) (string, *s
 	}
 	lx, err := lexSQL(ctx, src)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := checkSqlcmd(src, lx.toks); err != nil {
 		return "", nil, err
 	}
 	if err := checkParens(src, lx.toks); err != nil {
@@ -60,15 +65,16 @@ func (s sqlStyle) format(ctx context.Context, src string, o Options) (string, *s
 // sqlTok is one token of a script as the layout sees it. Whitespace is not a
 // token: nl and sp record what stood before one.
 type sqlTok struct {
-	kind  sqltext.Kind // KindWord, KindNumber, KindString, KindQuotedIdent, KindComment or KindPunct
-	goSep bool         // a whole GO separator line, text its trimmed spelling
-	text  string       // the source spelling; a compound operator (<>, >=, ::) spans its lexer tokens
-	up    string       // text upper-cased, for words
-	nl    int          // newlines in the whitespace before it
-	sp    bool         // any whitespace before it
-	pos   int          // byte offset in the source, for errors
-	p0    int          // its lexer tokens: sqlLexed.parts[p0:p1]
-	p1    int
+	kind   sqltext.Kind // KindWord, KindNumber, KindString, KindQuotedIdent, KindComment or KindPunct
+	goSep  bool         // a whole GO separator line, text its trimmed spelling; or sqlcmd's
+	sqlcmd bool         // with goSep: a whole sqlcmd command line instead (sqlcmdLineAt)
+	text   string       // the source spelling; a compound operator (<>, >=, ::) spans its lexer tokens
+	up     string       // text upper-cased, for words
+	nl     int          // newlines in the whitespace before it
+	sp     bool         // any whitespace before it
+	pos    int          // byte offset in the source, for errors
+	p0     int          // its lexer tokens: sqlLexed.parts[p0:p1]
+	p1     int
 }
 
 // sqlLexed is a lexed script: the layout tokens, and the lexer tokens they
@@ -90,8 +96,9 @@ func (t *sqlTok) lineComment() bool     { return t.comment() && strings.HasPrefi
 var sqlCompound = wordSet(`<> != !< !> >= <= += -= *= /= %= &= |= ^= ::`)
 
 // lexSQL tokenizes src with sqltext.Next, GO separator lines (by the rule
-// SplitBatches runs them by) folded into one token each, compound operators
-// and exponent numbers (1e+5, which the lexer splits at the sign) joined.
+// SplitBatches runs them by) and sqlcmd command lines folded into one token
+// each, compound operators and exponent numbers (1e+5, which the lexer splits
+// at the sign) joined.
 // ctx is checked at every line break; once it ends, its error is returned.
 func lexSQL(ctx context.Context, src string) (*sqlLexed, error) {
 	buf := []rune(src)
@@ -127,13 +134,20 @@ func lexSQL(ctx context.Context, src string) (*sqlLexed, error) {
 	for i := 0; i < len(buf); {
 		if lineStart {
 			lineStart = false
-			if next, _, ok := sqltext.GoSeparatorAt(buf, i, len(buf)); ok {
+			next, _, ok := sqltext.GoSeparatorAt(buf, i, len(buf))
+			sqlcmd := false
+			if !ok {
+				next, sqlcmd = sqlcmdLineAt(buf, i)
+			}
+			if ok || sqlcmd {
 				end := next
 				if end > i && buf[end-1] == '\n' {
 					end--
 				}
 				at := byteAt(i)
-				lx.toks = append(lx.toks, sqlTok{goSep: true, text: strings.TrimSpace(src[at:byteAt(end)]), nl: nl, sp: true, pos: at})
+				line := src[at:byteAt(end)]
+				at += len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace))
+				lx.toks = append(lx.toks, sqlTok{goSep: true, sqlcmd: sqlcmd, text: strings.TrimSpace(line), nl: nl, sp: true, pos: at})
 				nl, sp = 0, false
 				if next > end {
 					nl, sp, lineStart = 1, true, true
@@ -203,6 +217,54 @@ func unterminated(open rune) string {
 		return "unterminated quoted identifier"
 	}
 	return "unterminated block comment"
+}
+
+// sqlcmdCommands are sqlcmd's commands that take a leading ':'. Only these,
+// not any ":word": JSON_OBJECT('a' :value) can break its line at the colon.
+var sqlcmdCommands = wordSet(`CONNECT ED ERROR EXIT HELP LIST LISTVAR ON OUT PERFTRACE QUIT R RESET SERVERLIST SETVAR XML`)
+
+// sqlcmdLineAt reports whether the line beginning at buf[start] is a sqlcmd
+// command — ":r file", ":setvar x y", "!!dir", leading blanks allowed — and
+// where the next line starts. The line is not lexed: a quote in a file name
+// opens no literal.
+func sqlcmdLineAt(buf []rune, start int) (next int, ok bool) {
+	i := start
+	for i < len(buf) && buf[i] != '\n' && unicode.IsSpace(buf[i]) {
+		i++
+	}
+	colon := i < len(buf) && buf[i] == ':'
+	if colon {
+		i++
+	}
+	if i+1 >= len(buf) || buf[i] != '!' || buf[i+1] != '!' {
+		if !colon {
+			return 0, false
+		}
+		end := i
+		for end < len(buf) && sqltext.IsWordContinue(buf[end]) {
+			end++
+		}
+		if !sqlcmdCommands[strings.ToUpper(string(buf[i:end]))] {
+			return 0, false
+		}
+	}
+	for i < len(buf) && buf[i] != '\n' {
+		i++
+	}
+	return min(i+1, len(buf)), true
+}
+
+// checkSqlcmd rejects a sqlcmd script: sqlcmd reads its command lines as
+// written, so a re-cased word or a changed space in a file name or a variable's
+// value would change them. A selection of the SQL around one still formats.
+func checkSqlcmd(src string, toks []sqlTok) error {
+	for _, t := range toks {
+		if t.sqlcmd {
+			line, col := gkformat.Position(src, t.pos)
+			return &SyntaxError{Lang: LangSQL.String(), Line: line, Col: col, Msg: "a sqlcmd command is not SQL"}
+		}
+	}
+	return nil
 }
 
 // checkParens rejects an unbalanced script: the layout indents by paren
@@ -340,7 +402,7 @@ func (g *sigCompare) isEquals(y int) bool {
 }
 
 // sigTok is one token of the guard's stream: a lexer token of lx, or a GO
-// line (part < 0) whose spelling is lx.toks[tok].text.
+// or sqlcmd line (part < 0) whose spelling is lx.toks[tok].text.
 type sigTok struct{ tok, part int }
 
 // sigCursor walks a lexed script's guard stream.

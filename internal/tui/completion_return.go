@@ -8,8 +8,8 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 )
 
-// returnValueCandidates answers where an operand goes in a scalar function's
-// RETURN: the scalar built-ins, the schemas and the scalar UDFs, or after
+// returnValueCandidates answers where an operand goes in the RETURN of a scalar
+// function or a procedure: the scalar built-ins, the schemas and the scalar UDFs, or after
 // "schema." that schema's UDFs. RETURN is no clause to the statement scan,
 // which would read the position as part of the statement above it, so this
 // goes first. Inside the value's parentheses and CASE the general path answers.
@@ -18,14 +18,7 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 		return nil, false
 	}
 	// Classify before the qualifier: the '.' would hide what precedes it.
-	tokens, at := pos.routine, pos.at
-	for n := len(tokens); n >= 2 && tokens[n-1].Kind == sqlparse.TokenDot; n = len(tokens) {
-		tokens = tokens[:n-1]
-		if tokens[n-2].Kind == sqlparse.TokenIdent {
-			tokens = tokens[:n-2]
-		}
-		at = pos.routine[len(tokens)].Start
-	}
+	tokens, at := aheadOfQualifier(pos.routine, pos.at)
 	start, ok := sqlparse.ReturnValueAt(pos.buf, tokens, at)
 	if !ok {
 		return nil, false
@@ -54,6 +47,20 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 		items = append(p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix)), items...)
 	}
 	return items, true
+}
+
+// aheadOfQualifier is tokens, those before offset at, without the "a.b." that
+// ends them, and the offset the qualified name starts at.
+func aheadOfQualifier(tokens []sqlparse.Token, at int) ([]sqlparse.Token, int) {
+	for n := len(tokens); n >= 2 && tokens[n-1].Kind == sqlparse.TokenDot; n = len(tokens) {
+		all := tokens
+		tokens = tokens[:n-1]
+		if tokens[n-2].Kind == sqlparse.TokenIdent {
+			tokens = tokens[:n-2]
+		}
+		at = all[len(tokens)].Start
+	}
+	return tokens, at
 }
 
 // scalarOperandItems is CASE and the scalar built-ins the connection has.

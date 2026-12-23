@@ -36,12 +36,12 @@ func loginPropPages(d *PropDialog, sc *db.ServerConn, loginName string) []propPa
 		// DENY that would change the answer refuses the rename anyway.
 		// docs/decisions.md § Permission gating, The rest.
 		withRequiresOn(pageLoginGeneral(sc, namePtr), "", "", loginName, gate.AlterAnyLogin),
-		// Server Roles declares the plain right, deliberately. Its write is ALTER
-		// SERVER ROLE r ADD/DROP MEMBER, which a DENY on *this login* does not withhold
-		// (verified live on majors 13 and 17). What withholds it depends on the role,
-		// a different answer per list row, so the page locks those rows itself. See
+		// Server Roles declares nothing, deliberately. Its write is ALTER SERVER ROLE r
+		// ADD/DROP MEMBER, and what permits it depends on the role: a member of one
+		// fixed role, or the owner of one role, holds no server-wide right and may still
+		// change that one. The page locks the other rows itself. See
 		// gate.MayChangeServerRoleMembers.
-		withRequires(pageLoginServerRoles(sc, namePtr), "", gate.AlterAnyServerRole),
+		pageLoginServerRoles(sc, namePtr),
 		// User Mapping deliberately declares nothing. Its writes create and drop
 		// *database* users, permitted by ALTER ANY USER in each mapped database: a
 		// different answer per grid row that one banner cannot state. A wrong banner

@@ -210,7 +210,11 @@ func TestPolicyWritesReachTheServer(t *testing.T) {
 			back := policyRow(20, "x", false, false, gosmo.PolicyOnChangeLogOnly)
 			sc, inst := newGConn(t, fakeResponse{match: policyListRead, cols: len(back), rows: [][]driver.Value{back}})
 			tc.run(a, sc, policyLeaf(sc, tc.typ, "x", false))
-			answerConfirm(t, a, false)
+			if strings.HasPrefix(tc.name, "delete") {
+				answerDelete(t, a, false)
+			} else {
+				answerConfirm(t, a, false)
+			}
 			waitAndDrain(t, a)
 			if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, tc.want) {
 				t.Errorf("statements %q, want one with %q", got, tc.want)

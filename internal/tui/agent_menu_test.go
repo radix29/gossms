@@ -13,7 +13,7 @@ import (
 // the write addresses the object by name, so a ByName read first is a round
 // trip that buys nothing. Each case sends exactly its write and reads nothing.
 func TestAgentMenuWritesReadNothingFirst(t *testing.T) {
-	yes := func(a *App) { a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone)) }
+	yes := func(a *App) { answerDelete(t, a, false) }
 	for _, c := range []struct {
 		name, label, want string
 		act               func(a *App, sc *db.ServerConn, n *explorerNode)
@@ -71,7 +71,7 @@ func TestAgentMenuReportsAJobDeletedUnderneath(t *testing.T) {
 		{"disable", func(a *App, sc *db.ServerConn, n *explorerNode) { a.setAgentJobEnabled(sc, n, false) }},
 		{"delete", func(a *App, sc *db.ServerConn, n *explorerNode) {
 			a.deleteAgentJob(sc, n)
-			a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+			answerDelete(t, a, false)
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -92,7 +92,7 @@ func TestAgentMenuReportsAJobDeletedUnderneath(t *testing.T) {
 
 // A system job (syspolicy_purge_history) is offered Delete, as in SSMS, but
 // asks for its name to be typed, as SQL Server's own XEvent sessions do; a user
-// job keeps the one-Yes confirmation. Confirm with the name untyped does nothing.
+// job keeps the plain Yes/No confirmation. Confirm with the name untyped does nothing.
 func TestDeletingASystemJobNeedsItsNameTyped(t *testing.T) {
 	const sysJob = "syspolicy_purge_history"
 	a := newTestApp()
@@ -121,6 +121,6 @@ func TestDeletingASystemJobNeedsItsNameTyped(t *testing.T) {
 	user := agentJobTestNode(sc)
 	a.deleteAgentJob(sc, user)
 	if a.confirmTypedDialog().Visible() || !a.confirmDialog().Visible() {
-		t.Error("a user job should keep the one-Yes confirmation")
+		t.Error("a user job should keep the plain Yes/No confirmation")
 	}
 }

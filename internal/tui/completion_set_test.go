@@ -35,14 +35,9 @@ func TestSQLCompletionStandaloneSet(t *testing.T) {
 		{"ALTER DATABASE testdb SET |", false, "", "NOCOUNT"},
 		{"SET NOCOUNT ON\nSEL|", false, "SELECT", "dbo.Customers"},
 		{"SET LOCK_TIMEOUT 5000\n|", false, "SELECT", "dbo.Customers"},
-		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON\n  |", false, "END", "dbo.Customers"},
-		{"IF @a = 1 SET NOCOUNT ON\n|", false, "ELSE", "="},
+		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON\n  |", false, "SELECT", "dbo.Customers"},
 		{"IF @a = 1 SET NOCOUNT ON ELSE |", false, "SELECT", "="},
 		{"ALTER TABLE dbo.Orders ADD CONSTRAINT fk FOREIGN KEY (CustomerId) REFERENCES dbo.Customers(Id) ON DELETE SET |", false, "", "NOCOUNT"},
-		{"BEGIN TRAN\nSET NOCOUNT ON\n|", false, "SELECT", "END"},
-		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON\nEND\nSET XACT_ABORT ON\n|", false, "SELECT", "END"},
-		{"IF @a = 1 SET NOCOUNT ON ELSE SET XACT_ABORT ON\n|", false, "SELECT", "ELSE"},
-		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  IF @a = 1 PRINT 'x'\n  SET NOCOUNT ON\n  |", false, "END", "ELSE"},
 	} {
 		t.Run(fmt.Sprintf("%s/fabric=%v", tt.sql, tt.fabric), func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())

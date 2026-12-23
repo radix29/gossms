@@ -101,7 +101,8 @@ func TestAnOrdinaryFailureIsNotReportedAsAccessDenied(t *testing.T) {
 // USE that fails, so the user got nine copies of Msg 916 wrapped in gosmo's
 // call stack. One honest line replaces them.
 func TestAnInaccessibleDatabaseExpandsToOneLine(t *testing.T) {
-	sc, _ := newGConn(t, capabilityResponses(false, nil, nil, nil, nil)...)
+	sc, _ := newGConn(t, append(capabilityResponses(false, nil, nil, nil, nil),
+		databasesListResp(databaseRow(7, "backup_test", 0)))...)
 	sc.ProbeCapabilities(sc.Server.Context())
 
 	node := &explorerNode{label: "backup_test", data: nodeData{Type: NodeDatabase, DBName: "backup_test", conn: sc}}
@@ -117,6 +118,44 @@ func TestAnInaccessibleDatabaseExpandsToOneLine(t *testing.T) {
 	}
 	if children[0].data.Type != NodeError {
 		t.Errorf("leaf type = %v, want NodeError so it cannot be expanded", children[0].data.Type)
+	}
+}
+
+// HAS_DBACCESS answers NULL for a database or snapshot dropped since it was
+// listed. Only a lookup that finds no row says so: a failed one, like a row
+// still there, leaves the refusal.
+func TestARefusedDatabaseIsLookedUpBeforeAccessIsDenied(t *testing.T) {
+	for _, typ := range []NodeType{NodeDatabase, NodeDatabaseSnapshot} {
+		gone := "(Database no longer exists)"
+		if typ == NodeDatabaseSnapshot {
+			gone = "(Snapshot no longer exists)"
+		}
+		failed := databasesListResp()
+		failed.err = errors.New("lookup failed")
+		for _, c := range []struct {
+			name   string
+			lookup fakeResponse
+			want   string
+		}{
+			{"dropped", databasesListResp(), gone},
+			{"present", databasesListResp(databaseRow(7, "appdb", 0)), accessDeniedLabel},
+			{"lookup failed", failed, accessDeniedLabel},
+		} {
+			t.Run(gone+"/"+c.name, func(t *testing.T) {
+				responses := append(capabilityResponses(false, nil, nil, nil, nil), c.lookup)
+				responses[0].rows = [][]driver.Value{{nil}}
+				sc, _ := newGConn(t, responses...)
+				node := &explorerNode{data: nodeData{Type: typ, DBName: "appdb", conn: sc}}
+				children, err := childLoaders[typ](loaderCtx{ctx: t.Context(), sc: sc}, node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(children) != 1 || children[0].data.Type != NodeError ||
+					!strings.HasPrefix(children[0].label, c.want) {
+					t.Fatalf("children = %v, want the single %q leaf", labelsOfNodes(children), c.want)
+				}
+			})
+		}
 	}
 }
 

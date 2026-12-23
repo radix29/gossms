@@ -195,5 +195,6 @@ func predicateChoices(buf []rune, start, end int, fallback []string) (choices []
 }
 
 func predicateClause(word string) bool {
-	return word == "WHERE" || word == "ON" || word == "HAVING" || word == "QUALIFY" || word == "WHEN"
+	return word == "WHERE" || word == "ON" || word == "HAVING" || word == "QUALIFY" || word == "WHEN" ||
+		word == "IF" || word == "WHILE"
 }

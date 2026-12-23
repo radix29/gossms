@@ -37,6 +37,7 @@ func FuzzFormatSQL(f *testing.F) {
 		"if 1=1 if 2=2 print 1 else print 2 else print 3",
 		"select a -- c\n, b from t", "begin end", "case when", "end else",
 		"create proc p @a int output as select 1", "select go from t",
+		"select a !!dir from t", "set order by :r x", "GO\n: r x", "! ! a", "select 1 ; :setvar a b", "/* c */ !!x", "-- c\n: r",
 	} {
 		f.Add(s)
 	}
@@ -265,6 +266,53 @@ func TestFormatSQLSyntaxErrors(t *testing.T) {
 	// An unterminated "--" comment at the end is no error: it ends with the text.
 	if got := formatSQLOrFail(t, "select 1 -- end"); got != "SELECT 1 -- end" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// sqlcmd reads its command lines as written, so a script holding one is
+// refused where it stands: re-cased or re-spaced, ":r c:\\in\\select from.sql"
+// names another file, and the guard, which compares tokens, passed it.
+func TestFormatSQLRefusesSqlcmdLines(t *testing.T) {
+	for _, tc := range []struct {
+		src       string
+		line, col int
+	}{
+		{":r c:\\in\\select from.sql\nselect 1", 1, 1},
+		{"select 1\n!!dir from where", 2, 1},
+		{"select 1\ngo\n  :SetVar db  data\nselect 1", 3, 3},
+		{"select 1\r:on error exit", 1, 10}, // gokit's Position counts LFs only
+		{":serverlist", 1, 1},
+		{"select 1\r\n:!!dir\r\n", 2, 1},
+		{"select a from t where a in (\n:r ids.sql\n)", 2, 1},
+		// The line's text is not SQL: its quote opens no literal.
+		{":r it's.sql\nselect 1", 1, 1},
+	} {
+		for _, st := range Styles(LangSQL) {
+			_, err := Format(t.Context(), LangSQL, st.ID, tc.src, Options{})
+			se, ok := errors.AsType[*SyntaxError](err)
+			if !ok || se.Line != tc.line || se.Col != tc.col || se.Msg != "a sqlcmd command is not SQL" {
+				t.Errorf("Format(%q, %s): %v; want line %d col %d refused as sqlcmd", tc.src, st.ID, err, tc.line, tc.col)
+			}
+		}
+	}
+	for _, src := range []string{
+		"grant select on schema\n::dbo to x",
+		"select json_object('a'\n:value)",  // a colon can start a line of T-SQL
+		"select json_object('a'\n:row_id)", // no command, though one is its prefix
+		"select '\n:r a  b\n'",
+		"/*\n!!dir\n*/ select 1",
+		"select 1 -- :r a",
+	} {
+		formatSQLOrFail(t, src)
+	}
+	// The guard still sees a change to such a line, for a selection beside it.
+	if err := Verify(t.Context(), LangSQL, ":r it's.sql\nselect 1", ":r it's.sql\nSELECT 1"); err != nil {
+		t.Errorf("SQL beside a sqlcmd line refused: %v", err)
+	}
+	for _, out := range []string{":r A.sql\nselect 1", ":r  a.sql\nselect 1"} {
+		if err := Verify(t.Context(), LangSQL, ":r a.sql\nselect 1", out); !errors.Is(err, ErrGuard) {
+			t.Errorf("Verify passed %q: %v", out, err)
+		}
 	}
 }
 

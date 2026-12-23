@@ -134,7 +134,7 @@ func (v *XEventViewer) showSettingsMenu() {
 			v.applyViewSetting(name, v.app.cfg.XEventViewSettings[name])
 		}})
 		del = append(del, controls.MenuItem{Label: name, Action: func() {
-			v.app.confirmDialog().ShowConfirm("Delete Settings", fmt.Sprintf("Delete the saved settings %q?", name), func(yes bool) {
+			v.app.confirmDialog().ShowConfirmDefaultNo("Delete Settings", fmt.Sprintf("Delete the saved settings %q?", name), func(yes bool) {
 				if yes {
 					v.storeViewSetting(name, nil)
 				}

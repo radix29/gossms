@@ -83,7 +83,7 @@ func TestReviewRetiredOwnerRejectsCapturedDelete(t *testing.T) {
 				t.Fatal("test did not retire the owner")
 			}
 			if confirmationOpen {
-				answerConfirm(t, a, false)
+				answerDelete(t, a, false)
 				settleDetails(a)
 			} else {
 				run()
@@ -325,7 +325,7 @@ func TestReviewIndexDeleteInvalidatesMatchingTableAggregates(t *testing.T) {
 	a.confirmDeleteObjects(sc, []nodeData{{
 		Type: NodeIndex, DBName: idxDatabase, Schema: idxSchema, TableName: idxTable, Name: "IX_Orders_CustomerID",
 	}}, func() {})
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "index Delete")
 	if len(inst.StatementsIn(idxDatabase)) != 1 {
 		t.Fatal("index Delete was not executed")
@@ -420,7 +420,7 @@ func TestTheDetailPaneDeletesEverySelectedRowAndNothingElse(t *testing.T) {
 		t.Fatal("Delete is withheld on an unprobed connection — unknown must fail open")
 	}
 	run()
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 
 	joined := strings.Join(inst.StatementsIn("appdb"), "\n---\n")
@@ -448,7 +448,7 @@ func TestTheDetailPaneKeepsTheDropOptionOnASingleRow(t *testing.T) {
 		t.Errorf("menu label = %q, want the plain verb for one row", label)
 	}
 	run()
-	answerConfirm(t, a, true) // tick "Also drop the foreign keys that reference it"
+	answerDelete(t, a, true) // tick "Also drop the foreign keys that reference it"
 	waitAndDrain(t, a)
 
 	joined := strings.Join(inst.StatementsIn("appdb"), "\n---\n")
@@ -471,7 +471,7 @@ func TestTheDetailPaneCascadeAppliesToEverySelectedTable(t *testing.T) {
 
 	_, _, _, run := paneDeleteItem(t, a, pane)
 	run()
-	answerConfirm(t, a, true)
+	answerDelete(t, a, true)
 	waitAndDrain(t, a)
 
 	joined := strings.Join(inst.StatementsIn("appdb"), "\n---\n")
@@ -574,7 +574,7 @@ func TestTheDetailPaneStillDeletesOnePrincipal(t *testing.T) {
 		t.Fatalf("one login offered label %q enabled=%v, want the plain Delete", label, enabled)
 	}
 	run()
-	answerConfirm(t, a, false) // a login carries no checkbox, only its warning
+	answerDelete(t, a, false) // a login carries no checkbox, only its warning
 	waitAndDrain(t, a)
 
 	joined := strings.Join(inst.Statements(), "\n---\n")
@@ -739,7 +739,7 @@ func TestSortedMixedKeyDeleteStalesEveryBackingCatalog(t *testing.T) {
 		t.Fatalf("the mixed key delete was refused: %s", note)
 	}
 	run()
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the mixed key delete")
 	drainUntil(t, a, func() bool {
 		return pane.run.Idle() && len(pane.base.rows) == 0
@@ -783,7 +783,7 @@ func TestTheDetailPaneDeleteRefreshesTheFolder(t *testing.T) {
 
 		_, _, _, run := paneDeleteItem(t, a, pane)
 		run()
-		answerConfirm(t, a, false)
+		answerDelete(t, a, false)
 		waitAndDrain(t, a)
 		synctest.Wait()
 		if len(inst.Reads(list.match)) != 1 || pane.run.Idle() {
@@ -997,7 +997,7 @@ func TestTheDetailPaneDeletesACtrlClickedSelection(t *testing.T) {
 		t.Fatal("Delete is withheld on an unprobed connection — unknown must fail open")
 	}
 	run()
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 
 	joined := strings.Join(inst.StatementsIn("appdb"), "\n---\n")

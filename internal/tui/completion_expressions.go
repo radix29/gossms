@@ -250,6 +250,8 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 		case "END":
 			if len(cases) > 0 {
 				cases = cases[:len(cases)-1]
+			} else if controlClause(c.clause) {
+				c.clause = ""
 			}
 		case "WHEN":
 			if len(cases) > 0 && cases[len(cases)-1].searched {
@@ -258,6 +260,8 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 		case "THEN", "ELSE":
 			if len(cases) > 0 {
 				cases[len(cases)-1].when = -1
+			} else if controlClause(c.clause) {
+				c.clause = ""
 			}
 		default:
 			if len(cases) > 0 {
@@ -265,6 +269,14 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 			}
 			if tok.Kind == sqlparse.TokenComma && c.clause == "FROM" {
 				c.apply = false
+			}
+			if i > 0 && f.tokens[i-1].Kind == sqlparse.TokenDot {
+				// "dbo.Open" names an object.
+			} else if word == "DECLARE" || controlLeader(f.tokens, i) {
+				c.clause, c.clauseStart = word, tok.Start+len(word)
+				continue
+			} else if controlClause(c.clause) && sqltext.StartsStatement(word) {
+				c.clause = "" // the statement an IF or WHILE runs, or the next one
 			}
 			switch word {
 			case "SELECT", "FROM", "JOIN", "WHERE", "ON", "GROUP", "HAVING", "QUALIFY", "ORDER", "PARTITION", "FOR", "SET":
@@ -341,6 +353,11 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 			c.aggregate = c.scalar && f.aggregate
 		case "SET":
 			c.scalar = scalarAssignmentPosition(buf, f.tokens, from)
+		case "DECLARE":
+			value, done := assignmentValue(buf, c.clauseStart, from)
+			c.scalar = value && !done
+		case "PRINT":
+			c.scalar = !complete
 		}
 	}
 	if predicateClause(c.clause) && (c.clause != "QUALIFY" || fabric) {
@@ -348,6 +365,54 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		c.aggregate = c.scalar && (c.clause == "HAVING" || f.aggregate)
 	}
 	c.analytic = c.scalar && f.analytic
+}
+
+// controlLeader reports whether tokens[i] is the IF, WHILE or PRINT of a
+// statement. The IF of DROP ... IF EXISTS is an option.
+func controlLeader(tokens []sqlparse.Token, i int) bool {
+	if i > 0 && tokens[i-1].Kind == sqlparse.TokenDot {
+		return false
+	}
+	if keywordIs(tokens[i], "WHILE") || keywordIs(tokens[i], "PRINT") {
+		return true
+	}
+	if !keywordIs(tokens[i], "IF") {
+		return false
+	}
+	if i > 0 && (keywordIs(tokens[i-1], "DROP") || keywordIs(tokens[i-1], "COLUMN") || keywordIs(tokens[i-1], "CONSTRAINT")) {
+		return false
+	}
+	return !(i > 1 && keywordIs(tokens[i-2], "DROP") ||
+		i > 2 && keywordIs(tokens[i-3], "DROP") && keywordIs(tokens[i-2], "SECURITY"))
+}
+
+// controlClause reports a clause (completionContext.clause) that is a
+// statement's own expression, which the next statement verb ends.
+func controlClause(clause string) bool {
+	return clause == "DECLARE" || clause == "IF" || clause == "WHILE" || clause == "PRINT"
+}
+
+// controlStatementStart returns the offset of the last top-level IF, WHILE or
+// PRINT before at. The DML splitter knows none of them, so without this cut
+// the FROM sources of the query above stay in scope.
+func controlStatementStart(tokens []sqlparse.Token, at int) (start int, ok bool) {
+	depth := 0
+	for i, tok := range tokens {
+		if tok.Start >= at {
+			break
+		}
+		switch tok.Kind {
+		case sqlparse.TokenParenOpen:
+			depth++
+		case sqlparse.TokenParenClose:
+			depth--
+		default:
+			if depth == 0 && controlLeader(tokens, i) {
+				start, ok = tok.Start, true
+			}
+		}
+	}
+	return start, ok
 }
 
 func (p *QueryPanel) sourceFunctionKnown(tokens []sqlparse.Token) bool {
@@ -764,7 +829,8 @@ func keywordExpressionTailComplete(buf []rune, last sqltext.Token, clause string
 		switch strings.ToUpper(string(buf[last.Start:last.End])) {
 		case "SELECT", "FROM", "JOIN", "APPLY", "WHERE", "ON", "BY", "HAVING", "QUALIFY", "FOR", "AND", "OR", "NOT",
 			"AS", "IS", "LIKE", "ESCAPE", "IN", "BETWEEN", "DISTINCT", "TOP", "WHEN", "THEN", "ELSE", "WITH",
-			"OVER", "PARTITION", "ORDER", "GROUP", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "ASC", "DESC":
+			"OVER", "PARTITION", "ORDER", "GROUP", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "ASC", "DESC",
+			"IF", "WHILE", "PRINT":
 			return false
 		}
 		return true

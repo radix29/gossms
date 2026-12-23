@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/radix29/gokit/fileutil"
 	"github.com/radix29/gokit/secret"
 )
 
@@ -207,7 +207,7 @@ func (c *Config) ProfileByName(name string) (Connection, error) {
 // an error, since an empty answer would read as "no profiles".
 func LoadReadOnly() (*Config, error) {
 	path := configPath()
-	data, err := os.ReadFile(path)
+	data, err := fileutil.ReadFile(path)
 	if err != nil {
 		cfg := defaultConfig()
 		cfg.readOnly = true

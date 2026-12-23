@@ -85,6 +85,10 @@ type completionInventory struct {
 	// condition after a join's ON. Empty when the read failed.
 	foreignKeys map[*gosmo.CatalogObject][]foreignKeyJoin
 
+	// constraints lists each table's constraints by name (setConstraints), for
+	// ALTER TABLE ... DROP CONSTRAINT. Empty when the read failed.
+	constraints map[*gosmo.CatalogObject][]gosmo.CatalogConstraint
+
 	// parameters caches the parameters of each procedure a call has named
 	// (completion_parameters.go), until the next catalog.
 	parameters map[string]*procedureParameters
@@ -204,6 +208,17 @@ func (inv *completionInventory) setTableNames(names []gosmo.CatalogName) {
 	for _, n := range names {
 		inv.tableNames.Add(n.Name)
 		inv.tableNames.Add(qualifiedKey(n.Schema, n.Name))
+	}
+}
+
+// setConstraints indexes constraints by the table each is on. Called after
+// applyCatalog, whose objects it points into.
+func (inv *completionInventory) setConstraints(constraints []gosmo.CatalogConstraint) {
+	inv.constraints = make(map[*gosmo.CatalogObject][]gosmo.CatalogConstraint)
+	for _, c := range constraints {
+		if table, ok := inv.byQualifiedName.Get(qualifiedKey(c.Schema, c.Table)); ok {
+			inv.constraints[table] = append(inv.constraints[table], c)
+		}
 	}
 }
 
@@ -338,6 +353,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		functions     []*gosmo.UserDefinedFunction
 		tableNames    []gosmo.CatalogName
 		foreignKeys   []*gosmo.ForeignKey
+		constraints   []gosmo.CatalogConstraint
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
@@ -368,6 +384,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				r.functions = append(r.functions, external...)
 			}
 			r.tableNames, _ = srv.DatabaseRef(database).TableSourceNames(ctx)
+			r.constraints, _ = srv.DatabaseRef(database).TableConstraints(ctx)
 			// Optional like the procedures, and last: no other read waits behind it.
 			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
 			defer cancel()
@@ -384,6 +401,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			inv.applyCatalog(r.cat, r.collation)
 			inv.setTableNames(r.tableNames)
 			inv.setForeignKeys(r.foreignKeys)
+			inv.setConstraints(r.constraints)
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures

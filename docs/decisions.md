@@ -257,8 +257,7 @@ reads 0 for the denied ALTER in every row, including actions the server allows
   user-defined role on 13, 14 and 17; a class-101-denied login likewise. The
   2026-09-04 answer came from `db_datareader`, which refuses everyone but
   db_owner with or without the DENY. So neither Database User > Membership nor
-  Login > Server Roles carries the arm (`TestUserMembershipDeclaresNoUserDenialArm`,
-  `TestLoginServerRolesDeclaresNoServerDenialArm`).
+  Login > Server Roles carries the arm (`TestUserMembershipDeclaresNoUserDenialArm`).
 - **There is no class 110.** Logins and server roles are both class **101**,
   told apart by the principal's `type_desc` (as class 4 splits users from
   roles).
@@ -269,18 +268,20 @@ reads 0 for the denied ALTER in every row, including actions the server allows
   is held; otherwise it means "holds nothing"
   (`TestAGroupIsNotDeniedWhenTheWideRightIsMissing`).
 - **Who may change a role's members is answered per role, not by one right.**
-  Probed 2026-12-22 on 13, 14 and 17, identical, ADD and DROP alike, every
-  refusal Msg 15151:
+  Probed 2026-12-22 and 23 on 13, 14 and 17, identical, ADD and DROP alike,
+  every refusal Msg 15151:
 
   | Role | takes | does **not** suffice |
   |---|---|---|
   | fixed server role | membership in that same role, or sysadmin | ALTER ANY SERVER ROLE, CONTROL SERVER |
-  | user-defined server role | ALTER on the role | securityadmin |
+  | user-defined server role | ALTER on the role (its owner has it) | securityadmin, TAKE OWNERSHIP on the role, membership in it |
   | fixed database role | db_owner | ALTER ANY ROLE, db_securityadmin, ALTER or CONTROL on the database, CONTROL SERVER, membership in the role |
-  | user-defined database role | ALTER on the role, or db_owner even past a DENY on it | db_accessadmin |
+  | user-defined database role | ALTER on the role (its owner has it), or db_owner even past a DENY on it | db_accessadmin, membership in the role |
 
   `HAS_PERMS_BY_NAME(role, …, 'ALTER')` reads 1 for the fixed roles the server
-  refuses, so it can't be the gate. The server's `public` refuses everyone
+  refuses, so it can't gate those. For a user-defined role it is the exact
+  answer, a DENY and ownership included, so gosmo probes it per role
+  (`ServerRolePermissions`, `DatabaseSecurableRole`). The server's `public` refuses everyone
   (Msg 15081) and has `is_fixed_role` 0. The gate is
   `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`.
 - `ALTER AUTHORIZATION` proves nothing: it's refused on an *undenied* role at
@@ -319,7 +320,11 @@ A banner wrong for some rows is never shown. Login > **User Mapping**
 Roles** and Database User > **Membership** say it on the row instead (revised
 2026-12-22): a role the login may not change draws ✓/✗ in place of the checkbox,
 with a note under the grid (`role_row_locks.go`); an unknown answer stays
-editable. Server Role > **Owned Roles** also
+editable. Neither page declares a right: a member of one fixed role, or the
+owner of one role, holds none and may still change that role. Role Properties
+and Server Role Properties > **Members** edit one role, so the page asks about
+it (`propPage.refusal`). New Login > **Server Roles** and **User Mapping**, and New User >
+**Membership**, lock the same rows. Server Role > **Owned Roles** also
 declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest
@@ -1484,6 +1489,10 @@ lossless round trip with `data import`. Hence a switch,
   Comments, literals, quoted identifiers, `GO` lines, XML tags and JSON
   values come out byte-for-byte. A parse failure leaves the text untouched and
   says where; there is no partial output.
+- **A sqlcmd script is refused whole**, naming its first command line (`:r`,
+  `:setvar`, `!!dir`): sqlcmd reads those lines as written. Only sqlcmd's own
+  commands count, not any `:word`, since `JSON_OBJECT('a' :value)` can break
+  its line at the colon. A selection of the SQL around one still formats.
 - **A runtime token guard, not just tests.** `verify` re-lexes input and output
   and compares the non-whitespace token streams on every run (SQL keywords
   case-insensitively, `GO` lines by trimmed text); a mismatch refuses the
@@ -1838,6 +1847,20 @@ Query Store metric across views) each state their reason.
   `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
   are, and a table variable is never bracketed. Before an existing `]` no
   candidate is Soft: Enter would split the name.
+- **DDL offers the kind of object the place takes, or nothing** (2026-12-23,
+  `sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
+  table of this database only, an index's table may be a view, `NOCHECK
+  CONSTRAINT` lists checks and foreign keys. A kind completion has no names of
+  (index, trigger, sequence, login) offers its keywords at most, never tables. A
+  constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
+  index's `WHERE` gets columns and the operators it takes, no functions.
+- **`SET` options come from tables in the code** (2026-12-23,
+  `sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
+  SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
+  2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no
+  such server was at hand. `=` is part of a name where the server refuses the
+  option without it. `SET A, B ON` lists only `ON`/`OFF` options, `STATISTICS`
+  only with itself. A number or a language is never offered.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

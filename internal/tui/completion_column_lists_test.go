@@ -84,6 +84,7 @@ func TestSQLStarExpansion(t *testing.T) {
 		{"WITH c AS (SELECT Id, COUNT(*) n, 'x' + Name AS y FROM dbo.Customers GROUP BY Id) SELECT *| FROM c", "Id, n, y"},
 		{"WITH c (a, b) AS (SELECT x = Id, 1 FROM dbo.Nope) SELECT *| FROM c", "a, b"},
 		{"WITH c AS (SELECT Id AS a FROM dbo.Nope) SELECT *| FROM c", "a"},
+		{"WITH Orders AS (SELECT Id AS a FROM dbo.Nope) INSERT INTO dbo.Ship SELECT *| FROM Orders", "a"},
 		{"CREATE TABLE #t (a int IDENTITY, b int); SELECT *| FROM #t", "a, b"},
 		{"SELECT o.Id, o.CustomerId INTO #t FROM dbo.Orders o; SELECT *| FROM #t", "Id, CustomerId"},
 

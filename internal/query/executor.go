@@ -502,13 +502,16 @@ func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int
 		return
 	}
 	defer rows.Close()
+	pumpCtx, stopPump := context.WithCancel(ctx)
+	defer stopPump()
+	msgs := startMessagePump(pumpCtx, retmsg)
 
 	// afterSet mirrors the driver's own colsReceived: a set was announced since the
 	// last DONE token, each of which the driver follows with MsgNextResultSet. A
 	// count arriving meanwhile closes the statement that returned the set.
 	afterSet, afterPlan := false, false
 	for active := true; active; {
-		switch m := retmsg.Message(ctx).(type) {
+		switch m := msgs.next(ctx).(type) {
 		case sqlexp.MsgNotice:
 			res.addNotice(m.Message.String())
 		case sqlexp.MsgError:

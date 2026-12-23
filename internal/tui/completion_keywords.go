@@ -31,14 +31,12 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	if columnType || ddlAction == "CREATE" && ddlType == "TABLE" {
 		userTypes = p.ddlTypes()
 	}
-	if ddlAction == "CREATE" && ddlType == "TABLE" {
+	// Inside a CHECK, DEFAULT or computed column, CAST(x AS ‸) and DATEADD(‸ have
+	// their answer already.
+	if ddlAction == "CREATE" && ddlType == "TABLE" && !(cc.only && len(cc.choices) > 0) {
 		if types, inside := ddlColumnTypeChoices(ddlTail, userTypes); inside {
 			cc.only, cc.choices, columnType = true, types, true
 		}
-	}
-	setHandled := false
-	if choices, handled := setStatementChoices(buf, tokens, from, fabric, ddlType == "FUNCTION"); handled {
-		cc.only, cc.choices, setHandled = true, choices, true
 	}
 	if bracket && !columnType {
 		return nil, false
@@ -66,6 +64,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	s := keywordScope{buf: buf, from: from, fabric: fabric, cc: cc, f: f, clause: cc.clause,
 		statement: statement, statementStart: statementStart, ddlAction: ddlAction, ddlTail: ddlTail}
 	clause := cc.clause
+	control := false
 	if cc.only {
 		s.choices, s.sourceComplete = cc.choices, true
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
@@ -79,6 +78,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	} else if choices, ok := controlBodyChoices(buf, f.tokens, from, fabric, ddlType == "FUNCTION"); ok && !f.window {
 		// A statement starts here: a table name cannot.
 		s.choices, s.sourceComplete = choices, true
+		control = keywordIs(f.tokens[len(f.tokens)-1], "ELSE")
 	} else if choices, only, ok := statementFollowChoices(f.tokens, fabric); ok && !f.window {
 		s.choices, s.sourceComplete = choices, only
 	} else {
@@ -97,8 +97,8 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		s.trailingClauseChoices()
 	}
 
-	// A SET option's ON ("SET NOCOUNT ON ELSE") is no join predicate.
-	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !setHandled {
+	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
+	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control {
 		var only bool
 		s.choices, _, only = predicateChoices(buf, cc.clauseStart, from, s.choices)
 		s.sourceComplete = s.sourceComplete || only
@@ -209,9 +209,10 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			// docs/decisions.md, Enter commits a keyword at an alias position.
 			// A fully typed word that ends a statement ("SET NOCOUNT ON",
 			// "COMMIT TRAN", "GO") is Soft too: nothing follows it to commit.
-			// A join's ON is not: its condition follows.
+			// A join's ON is not: its condition follows (a SET option's ON is
+			// settingCandidates').
 			AppendSpace: !columnType && clause != "DATEPART",
-			Soft:        prefix == "" || statementFinalWords[label] && strings.EqualFold(prefix, label) && (setHandled || label != "ON" && label != "OFF")})
+			Soft:        prefix == "" || statementFinalWords[label] && strings.EqualFold(prefix, label) && label != "ON" && label != "OFF"})
 	}
 	return items, sourceComplete
 }
@@ -291,7 +292,8 @@ func statementKeywordChoices(fabric bool) []string {
 
 func (s *keywordScope) nextStatementChoices(prefix string) {
 	direction := s.clause == "ORDER" && (keywordIs(s.last, "ASC") || keywordIs(s.last, "DESC"))
-	if prefix == "" || s.statement != "SELECT" || !(s.complete || direction) ||
+	afterControl := len(s.f.tokens) > 0 && controlLeader(s.f.tokens, 0)
+	if prefix == "" || s.statement != "SELECT" && !afterControl || !(s.complete || direction) ||
 		s.cc.only || s.cc.caseDepth > 0 || s.cc.queryDepth > 0 || s.cc.parenthesized ||
 		s.f.window || s.f.predicate || s.f.subquery {
 		return
@@ -548,6 +550,8 @@ func nextClauseChoices(s *keywordScope) []string {
 		}
 	case "WHERE":
 		return []string{"AND", "OR", "GROUP BY", "ORDER BY"}
+	case "IF", "WHILE":
+		return []string{"AND", "OR"}
 	case "ON":
 		if s.statement == "MERGE" {
 			return []string{"AND", "OR", "WHEN MATCHED THEN", "WHEN NOT MATCHED THEN", "WHEN NOT MATCHED BY SOURCE THEN"}

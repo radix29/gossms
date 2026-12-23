@@ -280,7 +280,7 @@ var permissionNeeds = []permissionNeed{
 		// 229 on sp_help_jobactivity (17, 2026-11-05).
 		roles:     []string{"sysadmin"},
 		msdbRoles: []string{"SQLAgentUserRole", "SQLAgentReaderRole", "SQLAgentOperatorRole"},
-		commands:  []string{"job list", "job show", "job history", "job start", "job stop"},
+		commands:  []string{"job list", "job show", "job history", "job start", "job stop", "job set", "job delete"},
 		effect: "fail (exit 9): msdb shows its jobs to sysadmin and the members of SQLAgentUserRole " +
 			"(its own jobs), SQLAgentReaderRole and SQLAgentOperatorRole (every job) only",
 	},

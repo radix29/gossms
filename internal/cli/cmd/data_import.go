@@ -38,7 +38,10 @@ func dataImportCommand(d Deps) *spec.Command {
 		Description: "Streams --in-file into the table through SQL Server's bulk copy, the way bcp and the Import " +
 			"wizard load. The file is what data export writes: .csv or .tsv with a header row (NULL an empty " +
 			"field, the empty string \"\"; a byte order mark is ignored), or gossms's .jsonl (a _resultSet line, " +
-			"one object per row, the _summary line ignored); one result set per file. --in-format names the format " +
+			"one object per row, a _summary line); one result set per file. A .jsonl that is not the whole result — its " +
+			"_summary says a limit cut it or its command failed, or a cell ends in --max-col-width's marker, as query " +
+			"run -o jsonl writes by default — is exit 2, before any TRUNCATE; one with no _summary loads with a " +
+			"warning. A .csv or .tsv carries no such mark. --in-format names the format " +
 			"for stdin (--in-file -) or another extension. File columns are matched to the table's by name, " +
 			"exactly or else ignoring case; a name the table lacks is exit 2. The table's columns missing from the " +
 			"file take their defaults; computed, rowversion and GENERATED ALWAYS columns in the file are skipped " +
@@ -119,10 +122,11 @@ func readImportInput(inv *spec.Invocation) (importInput, error) {
 }
 
 // openImportFile opens in and reads its header. The caller closes the
-// returned closer.
-func openImportFile(inv *spec.Invocation, in importInput) (importFile, io.Closer, error) {
+// returned closer. checkWhole reads a .jsonl to its end first, so that one
+// that is not the whole result is refused here.
+func openImportFile(ctx context.Context, inv *spec.Invocation, in importInput, checkWhole bool) (importFile, io.Closer, error) {
 	var r io.Reader
-	closer := io.NopCloser(nil)
+	var closer io.Closer = io.NopCloser(nil)
 	if in.path == "-" {
 		if inv.Stdin == nil {
 			return nil, closer, usageError("--in-file -: no stdin to read", "")
@@ -138,6 +142,17 @@ func openImportFile(inv *spec.Invocation, in importInput) (importFile, io.Closer
 			return nil, closer, usageError("--in-file "+in.path+": is a directory", "")
 		}
 		r, closer = f, f
+	}
+	if checkWhole && in.format == importJSONL {
+		checked, err := checkJSONL(ctx, r)
+		if err != nil {
+			closer.Close()
+			if ctx.Err() != nil {
+				return nil, io.NopCloser(nil), err
+			}
+			return nil, io.NopCloser(nil), importFileError(in, err)
+		}
+		r, closer = checked, closers{checked, closer}
 	}
 	r = textenc.SkipUTF8BOM(r)
 	var file importFile
@@ -157,10 +172,74 @@ func openImportFile(inv *spec.Invocation, in importInput) (importFile, io.Closer
 	return file, closer, nil
 }
 
+// checkJSONL reads r to the end as the load will and returns it to be read
+// again from the start: --truncate-first cannot be undone, and what says a
+// .jsonl is incomplete is its last line. A regular file is rewound; anything
+// else (stdin, a pipe) reads once, so it is copied to a temporary file that
+// closing removes.
+func checkJSONL(ctx context.Context, r io.Reader) (_ io.ReadCloser, err error) {
+	var again io.ReadSeekCloser
+	f, ok := r.(*os.File)
+	if ok {
+		fi, err := f.Stat()
+		ok = err == nil && fi.Mode().IsRegular()
+	}
+	if ok {
+		// The caller's closer closes f.
+		again = struct {
+			io.ReadSeeker
+			io.Closer
+		}{f, io.NopCloser(nil)}
+	} else {
+		tmp, err := os.CreateTemp("", "gossms-import-*")
+		if err != nil {
+			return nil, err
+		}
+		again = tempFile{tmp}
+		r = io.TeeReader(r, tmp)
+	}
+	defer func() {
+		if err != nil {
+			again.Close()
+		}
+	}()
+	j, err := newJSONLImport(textenc.SkipUTF8BOM(r))
+	for err == nil {
+		if err = ctx.Err(); err == nil {
+			_, _, _, err = j.Next()
+		}
+	}
+	if err != io.EOF {
+		return nil, err
+	}
+	if _, err = again.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return again, nil
+}
+
+// tempFile is a temporary file removed when closed.
+type tempFile struct{ *os.File }
+
+func (t tempFile) Close() error {
+	return errors.Join(t.File.Close(), os.Remove(t.Name()))
+}
+
+// closers closes each in turn.
+type closers []io.Closer
+
+func (cs closers) Close() error {
+	var errs []error
+	for _, c := range cs {
+		errs = append(errs, c.Close())
+	}
+	return errors.Join(errs...)
+}
+
 // importFileError is a failure reading the file: USAGE_ERROR naming where.
 func importFileError(in importInput, err error) *output.Error {
 	if ie, ok := errors.AsType[*importError](err); ok {
-		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), "")
+		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), ie.hint)
 	}
 	return usageError(fmt.Sprintf("--in-file %s: %v", in.path, err), "")
 }
@@ -447,8 +526,10 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 		return res, err
 	}
 	// The header is read before connecting: a file that is not one to load
-	// never costs a connection.
-	file, closer, err := openImportFile(inv, in)
+	// never costs a connection. With --truncate-first so is a .jsonl's end:
+	// the load alone would find it incomplete with the table already empty. A
+	// dry run truncates nothing and reads the whole file anyway.
+	file, closer, err := openImportFile(ctx, inv, in, truncate && !dryRun(inv))
 	if err != nil {
 		return res, err
 	}
@@ -496,7 +577,11 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 	var count, empty int64
 	rows := plan.rows(file, &count, &empty)
 	oneColumnCSV := len(file.Columns()) == 1 && format != importJSONL
-	warnEmpty := func() {
+	warnFile := func() {
+		if j, ok := file.(*jsonlImport); ok && j.noSummary {
+			res.Warnings = append(res.Warnings, "The file has no _summary line, which gossms writes last: it may have been "+
+				"cut short, and nothing in it says whether these are all the rows.")
+		}
 		if oneColumnCSV && empty > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("A one-column %s file writes a NULL as \"\", the same as "+
 				"an empty string: its %d \"\" cells were read as empty strings, none as NULL. Export to .jsonl to keep NULLs.",
@@ -525,7 +610,7 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 		if truncate {
 			res.Fields = append(res.Fields, output.Field{Key: "tsql", Value: tsql, Verbatim: true})
 		}
-		warnEmpty()
+		warnFile()
 		return res, nil
 	}
 
@@ -556,7 +641,7 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 	}
 	rowsField.Value = strconv.FormatInt(n, 10)
 	finish()
-	warnEmpty()
+	warnFile()
 	return res, nil
 }
 
@@ -578,8 +663,11 @@ func truncatedNote(truncated bool) string {
 // either way: the load is one batch.
 func importLoadError(in importInput, err error, plan *importPlan, truncated bool) *output.Error {
 	if ie, ok := errors.AsType[*importError](err); ok {
-		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie),
-			"Fix the file and run again: nothing was loaded."+truncatedNote(truncated))
+		hint := "Fix the file and run again: nothing was loaded."
+		if ie.hint != "" {
+			hint = ie.hint + " Nothing was loaded."
+		}
+		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), hint+truncatedNote(truncated))
 	}
 	var e *output.Error
 	if gosmo.IsMissingOrDenied(err) {

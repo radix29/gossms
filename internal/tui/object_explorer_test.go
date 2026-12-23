@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"slices"
 	"strings"
@@ -1026,7 +1027,7 @@ func TestDatabaseExpansionShowsFoldersBeforeCapabilities(t *testing.T) {
 }
 
 func TestDatabaseExpansionPreservesUnavailableStates(t *testing.T) {
-	for _, state := range []string{"offline", "cached denial", "late denial", "retired before denial"} {
+	for _, state := range []string{"offline", "cached denial", "late denial", "retired before denial", "dropped", "dropped, cached denial"} {
 		t.Run(state, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				release := make(chan struct{})
@@ -1036,8 +1037,14 @@ func TestDatabaseExpansionPreservesUnavailableStates(t *testing.T) {
 				if state == "late denial" || state == "retired before denial" {
 					responses[0].block = release
 				}
+				dropped := strings.HasPrefix(state, "dropped")
+				rows := [][]driver.Value{databaseRow(7, "appdb", 0)}
+				if dropped {
+					rows = nil
+				}
+				responses = append(responses, databasesListResp(rows...))
 				sc, inst := newGConn(t, responses...)
-				if state == "cached denial" {
+				if strings.HasSuffix(state, "cached denial") {
 					sc.DatabaseCapabilities(t.Context(), "appdb")
 				}
 				a := newTestApp()
@@ -1070,6 +1077,9 @@ func TestDatabaseExpansionPreservesUnavailableStates(t *testing.T) {
 				synctest.Wait()
 				a.drainPending()
 				want := accessDeniedLabel + "CONNECT permission on this database is required."
+				if dropped {
+					want = "(Database no longer exists)"
+				}
 				if state == "offline" {
 					want = "(Database is offline)"
 					if len(inst.Reads("HAS_DBACCESS")) != 0 {

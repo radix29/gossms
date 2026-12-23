@@ -17,8 +17,8 @@ import (
 
 // answerScript answers the open confirmation with Script, optionally ticking its
 // checkbox first. Script is the last of the three buttons and the checkbox sits
-// last in the cycle, so one Backtab reaches the box and Tabs from there walk
-// Yes, No, Script.
+// last in the cycle, so from Yes one Backtab reaches the box and Tabs from
+// there walk Yes, No, Script. The question opens on No, one Left from Yes.
 func answerScript(t *testing.T, a *App, tickOption bool) {
 	t.Helper()
 	if !a.confirmDialog().Visible() {
@@ -27,6 +27,7 @@ func answerScript(t *testing.T, a *App, tickOption bool) {
 	key := func(k tcell.Key, r string) {
 		a.confirmDialog().HandleKey(tcell.NewEventKey(k, r, tcell.ModNone))
 	}
+	key(tcell.KeyLeft, "")
 	if tickOption {
 		key(tcell.KeyBacktab, "")
 		key(tcell.KeyRune, " ")
