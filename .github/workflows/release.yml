@@ -483,9 +483,12 @@ jobs:
           # Packages lists every version apt may install, so an index carrying
           # only the newest entry would silently make older versions
           # uninstallable and break `apt-get install gossms=<old>`.
+          # --multiversion is what keeps them: without it dpkg-scanpackages lists
+          # only the newest version of each package, pgms's included, since the
+          # two share this pool.
           for arch in amd64 arm64; do
             mkdir -p "dists/stable/main/binary-${arch}"
-            dpkg-scanpackages --arch "${arch}" pool /dev/null \
+            dpkg-scanpackages --multiversion --arch "${arch}" pool /dev/null \
               > "dists/stable/main/binary-${arch}/Packages"
             gzip -9kf "dists/stable/main/binary-${arch}/Packages"
           done

@@ -9,10 +9,7 @@ addressed to gossms. The other direction is the plan in pgms.
 ## To do, most valuable first
 
 - **D1** [gosmo] **Done** (gosmo working tree): `sqlText` in `quoting.go`, used by both builders; checked live through gosmo and through New Index.
-- **D2** [release] **Pass `--multiversion` to `dpkg-scanpackages`** (`release.yml:488`)
-  - The comment above it promises every version; without the flag the index lists only the newest, so `apt-get install gossms=<old>` fails.
-  - pgms passes it and shares the APT repository, so each gossms release would also drop older pgms versions.
-  - Test: run the scan on a pool with two versions and expect both. Do it before the next tag.
+- **D2** [release] **Done** (working tree): `--multiversion` in `release.yml`; a two-version, two-package pool lists every version.
 - **D3** [gossms] **Activity Monitor: a pinned readout is not drawn in a short panel** (pgms `bb28269`)
   - Reproduced at 60x10: the box needs 7 rows, the view has 5, so the click shows nothing and the next one only dismisses it.
   - Fix: in `drawTooltip`, use `Pin.DrawFitted` only when `charts.ReadoutSize` exceeds the view. Used always, it moves boxes that fit. Fabric tabs already use it.
@@ -39,7 +36,7 @@ connectors and unknown table names. tuikit's column-scroll fix is live through
 
 ## Order and checks
 
-1. D2 before the next release. D3, D4 and D5 are independent.
+1. D3, D4 and D5 are independent.
 2. For D3 write the failing test first.
 3. Close with the full suites of gosmo and gossms, vet, staticcheck and deadcode. Drive the monitor at 60x10.
 4. Delete this file when all are done.
