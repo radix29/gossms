@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -33,14 +34,19 @@ func databaseChangeRequiresConnection(info *gosmo.ServerInfo) bool {
 	return info.IsDatabaseScoped() || info != nil && info.EngineEdition == gosmo.EngineAzureSynapse
 }
 
-// canUseDatabase reports whether Use Database on node can run in p now: p is
-// idle on sc's identity and open, node is an online database other than p's
-// current one, and the engine switches databases with USE.
-func (p *QueryPanel) canUseDatabase(sc *db.ServerConn, node *explorerNode) bool {
-	return p.onExplorerConnection(sc) && sc.IsOpen() && !p.executing &&
-		p.connectingTo == "" && !node.data.IsOffline && node.data.DBName != "" &&
-		p.database != node.data.DBName && p.conn.Server != nil &&
+// canChangeDatabase reports whether p's session can switch databases with USE
+// now: connected, idle, and on an engine that allows it.
+func (p *QueryPanel) canChangeDatabase() bool {
+	return p.connected() && p.connectingTo == "" && !p.executing && p.conn.Server != nil &&
 		!databaseChangeRequiresConnection(p.conn.Server.Info())
+}
+
+// canUseDatabase reports whether Use Database on node can run in p now: p can
+// change databases on sc's identity and open, and node is an online database
+// other than p's current one.
+func (p *QueryPanel) canUseDatabase(sc *db.ServerConn, node *explorerNode) bool {
+	return p.onExplorerConnection(sc) && p.canChangeDatabase() && sc.IsOpen() &&
+		!node.data.IsOffline && node.data.DBName != "" && p.database != node.data.DBName
 }
 
 // useDatabaseMenuItem is a database node's Use Database context-menu item: it
@@ -105,4 +111,44 @@ func (p *QueryPanel) changeDatabase(database string) {
 				p.app.setStatus(fmt.Sprintf("Current database: %s", p.database))
 			}
 		})
+}
+
+// openDatabasePicker shows the current database and the server+login's shared
+// database list (completionDirectory, loaded at connect). A list not yet read
+// shows a disabled "Loading..." row; the next open shows it, and a failed read
+// is retried.
+func (p *QueryPanel) openDatabasePicker() {
+	if !p.canChangeDatabase() {
+		return
+	}
+	if dir := p.app.ensureCompletionDirectory(p.conn); !dir.loading && dir.byName == nil {
+		p.app.refreshCompletionDirectory(p.conn)
+	}
+	anchor := p.connectionHeader.ActionRect()
+	p.app.contextMenu.Show(anchor.X, anchor.Bottom(), p.databaseChoiceItems())
+}
+
+// databaseChoiceItems lists the current database first, then every other
+// online database by name, or "Loading..." until that list is read. Choosing
+// one runs USE, the current one included: its state read corrects a stale header.
+func (p *QueryPanel) databaseChoiceItems() []controls.MenuItem {
+	var others []string
+	dir := p.app.completion.directories[sysCompletionInventoryKey(p.conn.Opts)]
+	if dir != nil {
+		for e := range dir.byName.Values() {
+			if e.state == gosmo.DatabaseOnline && !gosmo.SameName(serverCollation(p.conn), p.database, e.name) {
+				others = append(others, e.name)
+			}
+		}
+	}
+	slices.SortFunc(others, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	names := append([]string{p.database}, others...)
+	items := controls.ChoiceItems(names, p.database, func(name string) string { return name }, p.changeDatabase)
+	for i := range items {
+		items[i].Enabled = p.canChangeDatabase
+	}
+	if dir == nil || dir.loading {
+		items = append(items, controls.MenuItem{Label: "Loading...", Enabled: func() bool { return false }})
+	}
+	return items
 }

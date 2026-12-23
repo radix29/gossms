@@ -1333,8 +1333,9 @@ func TestExecuteWhileConnectingSaysConnecting(t *testing.T) {
 	if qp.results.ColumnIndex("Message") >= 0 {
 		t.Error(`results grid replaced with "No active connection" while connecting`)
 	}
-	if got := qp.connInfoText(); got != "Connecting to t-qmi-01..." {
-		t.Errorf("connInfoText() = %q, want the connecting notice", got)
+	qp.updateConnectionHeader()
+	if h := qp.connectionHeader; h.Left != "Connecting to t-qmi-01..." || h.ActionLabel != "" || h.Right != "" {
+		t.Errorf("header = %+v, want only the connecting notice", h)
 	}
 
 	sc := &db.ServerConn{Opts: config.Connection{Server: "t-qmi-01"}}

@@ -20,31 +20,44 @@ func (p *QueryPanel) Draw(s tcell.Screen) {
 }
 
 func (p *QueryPanel) DrawContent(s tcell.Screen) {
-	// The connection bar marks where keys go: lit only while the editor, not the
-	// results, holds the panel's focus.
-	p.frame.SetActive(p.editorHasFocus())
+	p.updateConnectionHeader()
+
 	// Per draw: the palette can change at run time.
 	p.messages.SetGutterVisible(!theme.Active().HideOutputLineNumbers)
-	p.frame.DrawContent(s, p.connInfoText())
+	p.frame.DrawContent(s, "")
 }
 
 func (p *QueryPanel) DrawOverlay(s tcell.Screen) { p.frame.DrawOverlay(s) }
 
-// connInfoText builds the bar above the editor: "server | user (spid) | db"
-// (server is the profile name when the connection is saved under one), as
-// SSMS's connection status bar: the one place in the panel that says what this
-// query is actually running against, distinct from the tab bar's title. An open
-// transaction is called out at the end: it holds locks, and closing the window
-// rolls it back.
-func (p *QueryPanel) connInfoText() string {
+func (p *QueryPanel) updateConnectionHeader() {
+	header := p.connectionHeader
+	header.Left, header.ActionLabel = p.connInfoParts()
+	header.ActionDisabled = !p.canChangeDatabase()
+	// The connection bar marks where keys go: lit only while the editor, not the
+	// results, holds the panel's focus.
+	header.Active = p.editorHasFocus()
+	header.Right = ""
+	switch {
+	case p.connectingTo != "" || !p.connected():
+		// No transaction state while connecting or disconnected.
+	case p.tranUnknown:
+		header.Right = "transactions unknown"
+	case p.tranCount > 0:
+		header.Right = fmt.Sprintf("%d open transaction%s", p.tranCount, pluralSuffix(p.tranCount))
+	}
+}
+
+// connInfoParts builds the single connection row above the editor. The database
+// is the picker action only on engines where this session can change it with USE.
+func (p *QueryPanel) connInfoParts() (text, action string) {
 	if p.connectingTo != "" {
 		if p.connectingDB != "" {
-			return fmt.Sprintf("Connecting to %s | %s...", p.connectingTo, p.connectingDB)
+			return fmt.Sprintf("Connecting to %s | %s...", p.connectingTo, p.connectingDB), ""
 		}
-		return fmt.Sprintf("Connecting to %s...", p.connectingTo)
+		return fmt.Sprintf("Connecting to %s...", p.connectingTo), ""
 	}
 	if p.conn == nil {
-		return "(not connected)"
+		return "(not connected)", ""
 	}
 	user := p.conn.Opts.User
 	if user == "" {
@@ -53,17 +66,14 @@ func (p *QueryPanel) connInfoText() string {
 	if p.session != nil {
 		user += fmt.Sprintf(" (%d)", p.session.SPID())
 	}
-	text := fmt.Sprintf("%s | %s | %s", cmp.Or(p.profile, p.conn.Opts.Server), user, p.database)
+	prefix := fmt.Sprintf("%s | %s |", cmp.Or(p.profile, p.conn.Opts.Server), user)
 	if !p.connected() {
-		return text + " (disconnected)"
+		return prefix + " " + p.database + " (disconnected)", ""
 	}
-	switch {
-	case p.tranUnknown:
-		text += " | transactions unknown"
-	case p.tranCount > 0:
-		text += fmt.Sprintf(" | %d open transaction%s", p.tranCount, pluralSuffix(p.tranCount))
+	if databaseChangeRequiresConnection(p.conn.Server.Info()) {
+		return prefix + " " + p.database, ""
 	}
-	return text
+	return prefix, p.database + " ▾"
 }
 
 // notConnectedMessage is runQuery/runEstimatedPlan's resultsNotice when
