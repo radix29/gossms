@@ -305,12 +305,13 @@ expression scan (`clauseScan`). A procedure's `RETURN |` offers nothing either.
 A call's arguments there are completed, and so is a parenthesised operand,
 except a DECLARE's. Found 2026-12-23, not fixed.
 
-## IntelliSense: a CTE before an INSERT is out of scope
+## IntelliSense: prefix cache decides a WITH too early
 
-In `WITH c AS (...) INSERT INTO t SELECT c.| FROM c` the statement splitter
-(`sqlparse/statement.go`) starts a new statement at INSERT, so the CTE is not
-visible: its columns are not offered, and one named like a table resolves to
-that table, `SELECT *` expansion included. Found 2026-12-23, not fixed.
+With the cursor moved back to just after a CTE-like `WITH` (`EXEC p WITH| RESULT
+SETS (...)` and a later line already scanned), `PrefixCache.Scan` starts the
+statement at the WITH, where `ScanPrefix` still counts it as undecided and keeps
+the statement before it. `stmtStart.end` for a WITH is the keyword's own end, not
+the token that decided it. Found 2026-12-23, not fixed.
 
 ## Fabric DW IntelliSense: live metadata verification
 

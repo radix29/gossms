@@ -150,6 +150,10 @@ var forwardCases = []string{
 	"SELECT j.a FROM OPENJSON(@j) WITH (a int '$.a') AS j WHERE j.a = 1\nWITH c AS (SELECT 1 x) SELECT x FROM c",
 	"INSERT INTO t WITH (TABLOCK) (a)\nSELECT x.a FROM x\nSELECT y.b FROM y",
 	"CREATE TYPE dbo.X FROM int NOT NULL\nSELECT b FROM u",
+	"WITH c AS (SELECT a FROM t), d (b) AS (SELECT a FROM c)\nINSERT INTO u (a)\nSELECT d.b FROM d\nSELECT y.b FROM y",
+	"WITH c AS (SELECT a FROM t)\nUPDATE c SET a = 1 FROM c\nSELECT y.b FROM y",
+	"WITH c AS (SELECT a FROM t)\nDELETE FROM c FROM c JOIN u ON 1 = 1\nINSERT INTO t VALUES (1)\nSELECT y.b FROM y",
+	"WITH c AS (SELECT a FROM t)\nMERGE u USING c ON 1 = 1 WHEN MATCHED THEN DELETE\nDELETE u",
 }
 
 // The cases the plan names, asserted by content rather than only against the
@@ -190,6 +194,8 @@ func TestNarrowStatementForwardContinuations(t *testing.T) {
 		{"SELECT | FROM t WITH (NOLOCK) WHERE a = 1\nSELECT b FROM u", "SELECT  FROM t WITH (NOLOCK) WHERE a = 1"},
 		{"SELECT j.a FROM OPENJSON(@j) WITH (a int) AS j WHERE j.|\nSELECT b FROM u", "SELECT j.a FROM OPENJSON(@j) WITH (a int) AS j WHERE j."},
 		{"SELECT a FROM t\nWITH c AS (SELECT | FROM u) SELECT x FROM c", "WITH c AS (SELECT  FROM u) SELECT x FROM c"},
+		{"WITH c AS (SELECT a FROM t)\nINSERT INTO u SELECT c.| FROM c\nSELECT y.b FROM y", "WITH c AS (SELECT a FROM t)\nINSERT INTO u SELECT c. FROM c"},
+		{"WITH c AS (SELECT | FROM t)\nDELETE c\nDELETE y", "WITH c AS (SELECT  FROM t)\nDELETE c"},
 		// An alias type's FROM is its base type, not a FROM-first query.
 		{"CREATE TYPE dbo.X FROM |int\nSELECT b FROM u", "CREATE TYPE dbo.X FROM int"},
 	}

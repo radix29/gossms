@@ -271,3 +271,26 @@ func TestCarryTempBindingsLeavesItsInputAlone(t *testing.T) {
 		t.Errorf("out = %v", got)
 	}
 }
+
+// Only a SELECT's INTO declares a temp table: after a CTE list the statement
+// starts at the WITH whatever its verb, and an INSERT's or an OUTPUT's target
+// must not replace the real declaration.
+func TestScanBindingsCTEStatementInto(t *testing.T) {
+	const cte = "WITH c AS (SELECT 1 x) "
+	cases := []struct {
+		sql  string
+		want int
+	}{
+		{cte + "SELECT x INTO #t FROM c", 1},
+		{cte + "INSERT INTO #t SELECT x FROM c", 0},
+		{cte + "INSERT TOP (1) INTO #t SELECT x FROM c", 0},
+		{cte + "UPDATE c SET x = 2 OUTPUT inserted.x INTO #t", 0},
+		{cte + "DELETE c OUTPUT deleted.x INTO #t", 0},
+		{cte + "MERGE INTO #t USING c ON 1 = 1 WHEN MATCHED THEN DELETE", 0},
+	}
+	for _, c := range cases {
+		if got := bindingSpecs(t, c.sql); len(got) != c.want {
+			t.Errorf("%q: bindings = %v, want %d", c.sql, got, c.want)
+		}
+	}
+}
