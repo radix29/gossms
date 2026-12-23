@@ -201,7 +201,7 @@ func (p *QueryPanel) HandleMouse(ev *tcell.EventMouse) bool {
 			return handled
 		}
 		p.dragZone.Arm(ev, qZoneUnclaimed)
-		return false
+		return p.frame.HandleHeaderMouse(ev, true)
 	}
 	if p.editor.HandleMouse(ev) {
 		return true

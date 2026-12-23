@@ -371,7 +371,7 @@ gossms/
 │       ├── query_panel_draw.go   # editor/results composition and status data; TabGroup draws its actual child/footer
 │       ├── query_panel_input.go  # QueryPanel HandleKey/HandleMouse, incl. the results-side drag zones
 │       ├── query_panel_exec.go   # Execute/Execute Selection/Cancel, plan-capture wiring
-│       ├── query_panel_database.go # Use Database for the active query session, matching its Object Explorer connection identity
+│       ├── query_panel_database.go # Use Database for the active query session: Object Explorer's action (matching its connection identity) and the header picker (the shared database directory)
 │       ├── query_panel_tabs.go   # persistent TabGroup bindings for shared Grid/Text results, Messages and PlanView
 │       ├── query_panel_plan.go   # Estimated/Actual Execution Plan tabs, backed by planview.PlanView
 │       ├── query_panel_live.go   # Live Query Statistics: the toggle's run, DMV poller, live tab → actual plan
