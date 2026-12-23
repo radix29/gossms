@@ -50,6 +50,8 @@ Watch upstream (unreleased)
 analyze gossms tui implementation and check what can be replaced with the existing tuikit controls even if they need modifications of what new controls should be created. the idea is to move tui, keyboard and mouse logic from gossms to tuikit so it becomes reusabe in other projects like pgms. anther goal is to reduce redundancies. if you finds bugs, mark them to be fixed.
 
 
+analyze gossms with gosmo against pgms and pgmo and build catchup plan files in both projects (gossms and pgms) so both can catch with relevant changes from one to another. 
+
 --- prepare for release -------------------------------------------------
 
 
@@ -86,6 +88,8 @@ read following articles:
 
 https://www.anthropic.com/news/claude-opus-5 
 https://claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models  
+
+check if there are new version of these.
  
 based on this, fix my claude.md files on both projects and also the memory file
 show me the changes before you write any change.

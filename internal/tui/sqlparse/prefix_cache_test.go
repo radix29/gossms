@@ -555,6 +555,42 @@ func TestPrefixCacheMatchesCorpusWhileTyping(t *testing.T) {
 	}
 }
 
+// lateStartScripts hold a statement start only the token after it decides: a
+// WITH, or a GRANT/DENY/REVOKE. Until that token is above the cursor the start
+// is no start, and a cursor inside it sees another word ("CHEC", not "CHECK").
+// The last script is the same for a leader: "SELECT" is one, "SELECTX" is not.
+var lateStartScripts = []string{
+	"EXEC p WITH RESULT SETS ((a int))\nSELECT b FROM t",
+	"SELECT a FROM t\nWITH\nc AS (SELECT 1 x) SELECT x FROM c\nSELECT b FROM u",
+	"SELECT a FROM t\nWITH /* why */ [a]]b] AS (SELECT 1 x) SELECT x FROM [a]]b]",
+	"SELECT a FROM t\nALTER TABLE t WITH\nCHECK ADD CONSTRAINT k CHECK (a > 0)\nSELECT b FROM u",
+	"SELECT a FROM t\nGRANT\nSELECT ON dbo.t TO u\nWITH GRANT OPTION\nSELECT b FROM u",
+	"SELECT a FROM t\nSELECTX FROM u",
+}
+
+// TestPrefixCacheLateDecidedStart sweeps the cursor back over each script after
+// every rune typed, so a start is asked about both before and after its
+// deciding token was scanned, and while that token is still being typed.
+func TestPrefixCacheLateDecidedStart(t *testing.T) {
+	for _, script := range lateStartScripts {
+		t.Run(script, func(t *testing.T) {
+			lines := [][]rune{{}}
+			rev := TextRevision{Doc: &cacheDoc{}, Version: 1}
+			c := &PrefixCache{}
+			for _, r := range script {
+				row := len(lines) - 1
+				if r == '\n' {
+					lines = append(lines, []rune{})
+				} else {
+					lines[row] = append(lines[row], r)
+				}
+				rev.Version, rev.DirtyFrom = rev.Version+1, row
+				checkCursorSweep(t, c, lines, rev, "typing")
+			}
+		})
+	}
+}
+
 // TestPrefixCacheMatchesCorpusCursorSweep is the other half of the corpus:
 // every curated script and all 400 generated ones, swept at every cursor
 // position. No edits, so it exercises the read-time half of the rule —

@@ -317,10 +317,11 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	}
 	// The gate is the cells' own Disabled and Reason, which buildTools latches.
 	am.tools.Status = app.setStatus
+	am.fabric.PoolPicker.Row.Status = app.setStatus
 	am.refreshTools = controls.ToolRow{
 		NoOverflow: true,
 		Status:     app.setStatus,
-		Cells:      []controls.ToolCell{{Label: "Refresh", Action: am.refresh}},
+		Cells:      []controls.ToolCell{{ID: amRefreshID, Label: "Refresh", Action: am.refresh}},
 	}
 	am.bindRateChoices()
 	am.buildTools()

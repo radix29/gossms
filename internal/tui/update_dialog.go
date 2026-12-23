@@ -1,13 +1,15 @@
 package tui
 
 import (
+	"github.com/radix29/gossms/internal/version"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/theme"
 )
 
 // UpdateDialog shows the result of Help > Check for Updates: the installed
 // version, the latest version published on GitHub, and a link to the
-// releases page.
+// releases page — or, for a Homebrew or APT install, the command that
+// upgrades it.
 type UpdateDialog struct {
 	dialogs.MessageDialog
 	app     *App
@@ -16,6 +18,9 @@ type UpdateDialog struct {
 	// check is the GitHub request in flight (App.checkForUpdates); a newer
 	// showing's supersedes it.
 	check latest
+	// channel is how gossms was installed, set by App.checkForUpdates; the
+	// zero value, a release archive, links to the releases page.
+	channel version.Channel
 }
 
 // NewUpdateDialog creates the Check for Updates dialog.
@@ -98,7 +103,13 @@ func (d *UpdateDialog) ShowResult(installed string, rel githubRelease, err error
 	default:
 		d.lines = append(d.lines, "You are already running the latest version of goSSMS.")
 	}
-	d.lines = append(d.lines, "", "Here you can find the latest releases:", rel.releasesURL())
+	if cmd := d.channel.UpgradeCommand(); cmd != "" {
+		// The package manager installed the release archive and owns its
+		// files: replacing them from a download would leave it out of step.
+		d.lines = append(d.lines, "", "goSSMS was installed with "+d.channel.Manager()+"; to update it, run:", cmd)
+	} else {
+		d.lines = append(d.lines, "", "Here you can find the latest releases:", rel.releasesURL())
+	}
 	d.linkRow = len(d.lines) - 1
 	// Default focus to Close (the last button either way), not the newly
 	// added Copy Link, so Enter still means "dismiss" by default.
@@ -121,9 +132,13 @@ func (d *UpdateDialog) sync(focus int) {
 
 // buttonLabels returns the dialog's current button row: just Close while
 // there's no link yet (checking, or the request failed), Copy Link and
-// Close once a release was resolved.
+// Close once a release was resolved — Copy Command when the row is a
+// package manager's upgrade command.
 func (d *UpdateDialog) buttonLabels() []string {
 	if d.linkRow >= 0 {
+		if d.channel.UpgradeCommand() != "" {
+			return []string{"Copy Command", "Close"}
+		}
 		return []string{"Copy Link", "Close"}
 	}
 	return []string{"Close"}
@@ -132,14 +147,15 @@ func (d *UpdateDialog) buttonLabels() []string {
 // activateButton runs whichever button label was clicked or Enter-ed.
 func (d *UpdateDialog) activateButton(label string) {
 	switch label {
-	case "Copy Link":
+	case "Copy Link", "Copy Command":
 		d.copyLink()
 	case "Close":
 		d.Hide()
 	}
 }
 
-// copyLink sends the releases-page URL to the clipboard, the same
+// copyLink sends the link row — the releases-page URL or the upgrade
+// command — to the clipboard, the same
 // App.writeClipboard path Ctrl+C uses elsewhere (native OS clipboard tool,
 // falling back to tcell's OSC 52).
 func (d *UpdateDialog) copyLink() {
@@ -147,5 +163,9 @@ func (d *UpdateDialog) copyLink() {
 		return
 	}
 	d.app.writeClipboard(d.lines[d.linkRow])
+	if d.channel.UpgradeCommand() != "" {
+		d.app.setStatus("Copied update command to clipboard")
+		return
+	}
 	d.app.setStatus("Copied release link to clipboard")
 }

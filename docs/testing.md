@@ -33,6 +33,104 @@ and SQL watcher goroutines can make those calls in a different order.
 
 Match fake catalog state to SDK invariants; impossible fixtures are not bug evidence.
 
+## Driving the TUI under tmux
+
+Notes on top of the basics above (tmux 3.6). No SQL Server is needed for editor
+or dialog behaviour.
+
+### Setup and side effects
+
+- Start-up and quit write no config (`config.Save` runs on a successful connect
+  or an options change), except that start-up saves once when `config.json`
+  holds a password sealed under a pre-`v4:` format (`Config.NeedsReseal`).
+- Live-test the Connect dialog under a scratch config
+  (`tmux new-session ... -e XDG_CONFIG_HOME=<scratchdir>`): a connect writes
+  `config.json`, and one with Remember Password unticked removes that entry's
+  stored password. To check that an old sealed password still decrypts, copy
+  both `config.json` and `gossms.key` in. A hand-written `config.json` spells
+  `encrypt_mode` as a string (`"mandatory"`); `encrypt` is the legacy bool. A
+  type mismatch defaults that one value (keeping a `.corrupt-<time>` copy); a
+  syntax error starts empty, which looks like a broken History pane.
+- The Connect dialog opens at start-up and eats every key and click, and a
+  `head -8` capture doesn't show it. Send `Escape` first.
+
+### Keys
+
+- `S-Left`, `C-n`, `F10`, `Enter` work. Shift+Tab is `BTab`; `Backtab` types
+  the letters. `BTab` sends only legacy Backtab: for KeyTab+ModShift write
+  CSI-u `\033[9;2u` into the pty-proxy FIFO.
+- A bare `;` in `send-keys -l` is swallowed by tmux's parser, silently.
+  `send-keys -l '--'` sends nothing: use `send-keys -l -- '-- '`.
+- The first character of a `send-keys -l` burst is sometimes dropped: capture
+  the field and check it. Clear a field with `Home` then `Delete`; a run of
+  `BSpace` can stop short.
+- `C-Tab` arrives as `Tab`, and `C-S-<letter>` as `C-<letter>`: use the F10
+  menu or a click.
+- A menu bar left highlighted after F10 navigation eats keys: `F10`, `Escape`.
+
+### Mouse and clipboard
+
+- `send-keys` does not deliver mouse events. Run the binary under a pty proxy
+  in the pane (`pty.fork`, `select` over stdin, child and a FIFO, forward
+  SIGWINCH) and write SGR sequences to the FIFO: `\033[<B;COL;ROWM` press,
+  `\033[<32;COL;ROWM` held motion, `...m` release. B: 0 left, 2 right, 64/65
+  wheel, 35 hover. COL and ROW are 1-based. Keys still go through `send-keys`.
+- Keep FIFO bursts to a few hundred events: 1,600 wheel events deadlocked the
+  single-threaded proxy, which looks like an app hang (`App.draw` stuck in
+  `devTty.Write`). The wheel moves the results grid one row per tick.
+- tmux does not answer an OSC 52 read in a detached session, so Ctrl+V does
+  nothing: have the proxy reply to `ESC]52;c;?` with
+  `ESC]52;c;<base64>ESC\`, writing on a thread. `new-session -e PATH=...` does
+  not hide xclip; put `/usr/bin/env PATH=/nonexistent` in the command.
+
+### Finding click positions and reading the screen
+
+- Compute columns with Python's `line.find()`, not awk's `index()`, which counts
+  bytes. Click a couple of characters into the target.
+- The Details pane repeats Object Explorer names: match only the left pane's
+  columns and require `[+]`/`[-]`.
+- In a `-e` capture, `48;2;0;122;204` is focused and `48;2;0;86;153` selected
+  but unfocused. A DataGrid draws its cursor row even without form focus.
+- Capture through row 45 or more: dialogs start around row 10, and context
+  menus draw near the click and are taller than they look.
+
+### Menus, tree and grids
+
+- F10 pre-highlights the first item (File > Connect is `F10`, `Enter`). A
+  right-clicked context menu hovers nothing (`Down`, `Enter`); a key-opened one
+  starts on its first item. Prefer `Ctrl+Space` / Shift+F10. Dividers are
+  skipped.
+- A tree node toggles only on a click in its `[+]`/`[-]` columns
+  (`inner.X+Depth*2`..`+4`); elsewhere it selects. Keyboard is more reliable.
+- A grid with `SetCellCursor(true)` and `OnActivateCell` activates on a single
+  click; `Home`, `Right`, `Down`, `Enter` is the keyboard fallback.
+
+### Property sheets and dialogs
+
+- Focus starts on the page list; `Tab` goes to the form, then to the button
+  row. Up/Down don't reach a grid without a `Tab`.
+- In a `Form`, Up/Down equal Tab/Backtab unless the focused row consumes them.
+  A `StaticRow` is a Tab stop. A focused grid or editor row hands Up/Down on at
+  its first or last row.
+- Don't count Tabs to a `ButtonsRow`: capture `-e` after each and find the
+  focus colour before the label. Left/Right there change the focused button.
+- `PropertySheet` takes F5 first, so an F5 meant for the editor refreshes an
+  open dialog. After Script Changes the dialog gets no keys until clicked.
+
+### Connect dialog
+
+- From 96 columns it has a History pane, and opens focused there: Enter
+  connects. `Ctrl+PgUp`/`PgDn` switch its two tabs.
+- Ring: history, server, auth, user, password, remember, tenant ID, client ID,
+  database, encrypt, trust, host cert, extra properties. Greyed fields are
+  skipped: History to Server is 1 Tab, Server to Password 3.
+- The port is part of Server Name (`host,1500`). Enter on a checkbox toggles
+  it. Trust Server Certificate is off by default.
+- The button row (Delete; Reset, Connect, Cancel) is one Tab past either end of
+  the ring; Backtab, arrows, Enter is more reliable than clicking.
+- `F4` opens a dropdown. `send-keys` can't type `;`, so use `&` in Custom
+  Properties.
+
 ## Blocking workload
 
 Whenever a requested live verification needs blocking sessions (Activity

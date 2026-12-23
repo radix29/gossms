@@ -155,10 +155,35 @@ func NewObjectExplorer(app *App) *ObjectExplorer {
 func (oe *ObjectExplorer) SetBounds(x, y, w, h int)              { oe.view.SetBounds(x, y, w, h) }
 func (oe *ObjectExplorer) Focus(v bool)                          { oe.view.Focus(v) }
 func (oe *ObjectExplorer) DrawOverlay(s tcell.Screen)            { oe.view.DrawOverlay(s) }
-func (oe *ObjectExplorer) HandleKey(ev *tcell.EventKey) bool     { return oe.view.HandleKey(ev) }
 func (oe *ObjectExplorer) HandleMouse(ev *tcell.EventMouse) bool { return oe.view.HandleMouse(ev) }
 
 func (oe *ObjectExplorer) Draw(s tcell.Screen) { oe.view.Draw(s) }
+
+// HandleKey is the tree's. A key that opens the node's context menu
+// (Shift+F10, the Menu key, Ctrl+Space) leaves it on its first item, so
+// Enter acts at once and Down moves to the second — the grids' Ctrl+Space
+// cell menu does the same; a right-click leaves the highlight to the
+// pointer.
+func (oe *ObjectExplorer) HandleKey(ev *tcell.EventKey) bool {
+	menu := oe.app.contextMenu
+	open := menu.OverlayActive()
+	handled := oe.view.HandleKey(ev)
+	if !open && menu.OverlayActive() {
+		hoverFirstItem(menu)
+	}
+	return handled
+}
+
+// hoverFirstItem puts m's keyboard cursor on its first selectable item: not
+// a divider, not disabled (what ContextMenu.SetHover accepts).
+func hoverFirstItem(m *controls.ContextMenu) {
+	for i, it := range m.Items() {
+		if !it.Divider && (it.Enabled == nil || it.Enabled()) {
+			m.SetHover(i)
+			return
+		}
+	}
+}
 
 // syncActiveDatabase rebuilds the tree when the active query panel's
 // connection or database, or the database the selection is in, differs from

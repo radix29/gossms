@@ -1117,3 +1117,60 @@ func (oe *ObjectExplorer) nodeByID(id controls.TreeNodeID) *explorerNode {
 	n, _ := oe.tree.ByID(id)
 	return n
 }
+
+// A key that opens a node's context menu — Shift+F10, the Menu key,
+// Ctrl+Space — leaves it on its first item, as the grids' Ctrl+Space does:
+// one Down fewer than the items before Refresh reaches it.
+func TestKeyboardContextMenuStartsOnTheFirstItem(t *testing.T) {
+	for _, ev := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyF10, "", tcell.ModShift),
+		tcell.NewEventKey(tcell.KeyMenu, "", tcell.ModNone),
+		tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl),
+	} {
+		st := newSelectionTree(t)
+		st.a.explorer.SetBounds(0, 0, 60, 20)
+		st.selectNode(t, st.logins)
+		menu := st.a.contextMenu
+		if !st.a.explorer.HandleKey(ev) || !menu.OverlayActive() {
+			t.Fatalf("%s opened no context menu", ev.Name())
+		}
+		selectable := 0
+		for _, it := range menu.Items() {
+			if !it.Divider && (it.Enabled == nil || it.Enabled()) {
+				selectable++
+			}
+		}
+		if !st.logins.Loaded {
+			t.Fatal("fixture: the folder starts unloaded")
+		}
+		if last := menu.Items()[len(menu.Items())-1]; last.Label != refreshMenuLabel {
+			t.Fatalf("last item %q, want Refresh", last.Label)
+		}
+		for range selectable - 1 {
+			menu.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+		}
+		menu.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+		if st.logins.Loaded {
+			t.Errorf("%s: %d Downs from the first item did not reach Refresh", ev.Name(), selectable-1)
+		}
+	}
+}
+
+// A right-click leaves the highlight to the pointer: Enter picks nothing.
+func TestRightClickContextMenuHighlightsNothing(t *testing.T) {
+	st := newSelectionTree(t)
+	st.selectNode(t, st.logins)
+	x, y, ok := st.a.explorer.SelectionAnchor()
+	if !ok {
+		t.Fatal("fixture: no selected row on screen")
+	}
+	st.a.explorer.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))
+	menu := st.a.contextMenu
+	if !menu.OverlayActive() {
+		t.Fatal("a right-click opened no context menu")
+	}
+	menu.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if !menu.OverlayActive() {
+		t.Error("Enter ran an item the right-click had highlighted")
+	}
+}

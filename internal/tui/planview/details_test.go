@@ -341,6 +341,29 @@ func TestOperatorDetailsDefaultTooltip(t *testing.T) {
 	}
 }
 
+// At the divider's far limit the labels alone are wider than the pane; the
+// values must stay readable beside them.
+func TestOperatorDetailsKeepValuesReadableInANarrowPane(t *testing.T) {
+	for _, w := range []int{51, 60, 80, 100} {
+		v := newTreeTabView(t)
+		v.selectedNode().PhysicalOp = "Top"
+		v.rebuildDetails()
+		v.operators.split.SetRatio(0.8)
+		v.SetBounds(0, 0, w, 24)
+		s := tuikittest.NewScreen(w, 24)
+		v.Draw(s)
+		r := v.operators.details.Bounds()
+		if v.operators.split.Collapsed() != layout.CollapseNone || r.W >= w/2 {
+			t.Fatalf("width %d: fixture needs a narrow Properties pane, got %v", w, r)
+		}
+		text := rectText(s, r)
+		first, _, _ := strings.Cut(text, "\n")
+		if !strings.HasPrefix(first, "Phys") || !strings.Contains(first, "Top") {
+			t.Errorf("width %d: first property lost its label or value:\n%s", w, text)
+		}
+	}
+}
+
 func TestCanonicalPropertiesIncludeWarningsOnce(t *testing.T) {
 	v := newTreeTabView(t)
 	n := v.currentStatement().Nodes()[5]
@@ -590,6 +613,25 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 				}
 				v.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, 0))
 			})
+		}
+	}
+}
+
+// W5: the Properties label column follows the widest label, so on a narrow
+// terminal one long XML attribute name left every value 0-1 columns.
+func TestOperatorDetailsKeepAValueColumnBesideALongAttribute(t *testing.T) {
+	for _, width := range []int{60, 80} {
+		v := newTreeTabView(t)
+		node := v.selectedNode()
+		node.Props = append(node.Props, showplan.KV{Key: strings.Repeat("LongAttribute", 5), Value: "x"})
+		v.rebuildDetails()
+		v.SetBounds(0, 0, width, 30)
+		s := tuikittest.NewScreen(width, 30)
+		v.Draw(s)
+		r := v.operators.detailsContentRect
+		// Ten columns: the first wrapped piece of the root's Output Columns.
+		if _, _, ok := findTextInRect(s, r, "pt.Patient"); !ok {
+			t.Errorf("width %d: no ten-column value in the %d-column Properties:\n%s", width, r.W, rectText(s, r))
 		}
 	}
 }

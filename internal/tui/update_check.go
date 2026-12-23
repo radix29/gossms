@@ -49,14 +49,17 @@ func (r githubRelease) releasesURL() string {
 // latest release from GitHub on a background goroutine — same postAndWake
 // handoff as connectServer (see app_connections.go). A Microsoft Store
 // install makes no request: the Store owns its updates, so the dialog says so
-// instead of pointing at a GitHub download (version.StoreInstall).
+// instead of pointing at a GitHub download. A Homebrew or APT install still
+// checks — the check only reports — but the dialog offers the package
+// manager's upgrade command, not the download (version.InstallChannel).
 //
 // Latest-only (d.check): a check left running by an earlier showing must not
 // land in this one, where a late failure would overwrite this showing's
 // success.
 func (a *App) checkForUpdates() {
 	d := a.updateDialog()
-	if version.StoreInstall() {
+	d.channel = version.InstallChannel()
+	if d.channel == version.ChannelStore {
 		d.ShowStoreManaged(version.Version)
 		return
 	}

@@ -180,6 +180,14 @@ func TestUpdateCheckDropsAnEarlierShowingsResult(t *testing.T) {
 	}
 }
 
+// withChannel stands c in for version.InstallChannel for the test's span.
+func withChannel(t *testing.T, c version.Channel) {
+	t.Helper()
+	saved := version.InstallChannel
+	version.InstallChannel = func() version.Channel { return c }
+	t.Cleanup(func() { version.InstallChannel = saved })
+}
+
 // TestUpdateCheckStoreInstallSkipsGitHub: a Microsoft Store install must not
 // query GitHub or offer a download link (Store policy 10.2); the dialog
 // points at the Store's own updates instead.
@@ -187,8 +195,7 @@ func TestUpdateCheckStoreInstallSkipsGitHub(t *testing.T) {
 	a := newTestApp()
 	installDialog(a, NewUpdateDialog(a))
 
-	defer func(f func() bool) { version.StoreInstall = f }(version.StoreInstall)
-	version.StoreInstall = func() bool { return true }
+	withChannel(t, version.ChannelStore)
 	defer func(f func(context.Context) (githubRelease, error)) { releaseFetcher = f }(releaseFetcher)
 	releaseFetcher = func(context.Context) (githubRelease, error) {
 		t.Error("a Store install queried GitHub")
@@ -203,5 +210,56 @@ func TestUpdateCheckStoreInstallSkipsGitHub(t *testing.T) {
 	}
 	if d.linkRow >= 0 || !slices.Equal(d.buttonLabels(), []string{"Close"}) {
 		t.Errorf("linkRow = %d, buttons = %q; want no link and only Close", d.linkRow, d.buttonLabels())
+	}
+}
+
+// TestUpdateCheckPackageManagerShowsUpgradeCommand: a Homebrew or APT install
+// still checks GitHub (the check only reports), but its dialog offers the
+// package manager's upgrade command, not a download link.
+func TestUpdateCheckPackageManagerShowsUpgradeCommand(t *testing.T) {
+	cases := []struct {
+		c       version.Channel
+		manager string
+		cmd     string
+	}{
+		{version.ChannelHomebrew, "Homebrew", "brew upgrade gossms"},
+		{version.ChannelAPT, "APT", "sudo apt update && sudo apt install --only-upgrade gossms"},
+	}
+	for _, tc := range cases {
+		withChannel(t, tc.c)
+		a := newTestApp()
+		installDialog(a, NewUpdateDialog(a))
+		defer func(f func(context.Context) (githubRelease, error)) { releaseFetcher = f }(releaseFetcher)
+		releaseFetcher = func(context.Context) (githubRelease, error) {
+			return githubRelease{TagName: "v9.9.9", HTMLURL: "https://github.com/radix29/gossms/releases/tag/v9.9.9"}, nil
+		}
+
+		a.checkForUpdates()
+		d := a.updateDialog()
+		drainUntil(t, a, func() bool { return d.linkRow >= 0 }, "the check's result")
+		joined := strings.Join(d.lines, "\n")
+		if !strings.Contains(joined, "v9.9.9") || !strings.Contains(joined, "installed with "+tc.manager) {
+			t.Errorf("%s: lines = %q, want the release and the package manager", tc.manager, joined)
+		}
+		if strings.Contains(joined, "https://") {
+			t.Errorf("%s: lines = %q, want no download link", tc.manager, joined)
+		}
+		if got := d.lines[d.linkRow]; got != tc.cmd {
+			t.Errorf("%s: link row = %q, want %q", tc.manager, got, tc.cmd)
+		}
+		if !slices.Equal(d.buttonLabels(), []string{"Copy Command", "Close"}) {
+			t.Errorf("%s: buttons = %q", tc.manager, d.buttonLabels())
+		}
+	}
+}
+
+// TestUpdateDialogReleaseChannelLinksReleases: a release-archive install
+// keeps the releases-page link and Copy Link.
+func TestUpdateDialogReleaseChannelLinksReleases(t *testing.T) {
+	d := &UpdateDialog{}
+	rel := githubRelease{TagName: "v9.9.9", HTMLURL: "https://github.com/radix29/gossms/releases/tag/v9.9.9"}
+	d.ShowResult("v1.0.0", rel, nil)
+	if d.lines[d.linkRow] != rel.HTMLURL || !slices.Equal(d.buttonLabels(), []string{"Copy Link", "Close"}) {
+		t.Errorf("link row = %q, buttons = %q", d.lines[d.linkRow], d.buttonLabels())
 	}
 }

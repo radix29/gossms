@@ -3,15 +3,6 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## Role membership gates that disagree with the server
-
-Found by the 2026-12-22 probe (majors 13, 14, 17) behind the role-row locks,
-and left as it was:
-
-- **Login Properties > User Mapping still offers every database role**, so a
-  refused one fails after the database user was created. New Login's User Mapping
-  locks them (`nloginDBRoles.roleLocked`).
-
 ## CLI and catalog fixture failures with local gosmo
 
 Failures from the Back Up / Restore refactor's broad run reproduced on
@@ -297,14 +288,6 @@ Production code and server-wide settings were not changed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## IntelliSense: prefix cache decides a WITH too early
-
-With the cursor moved back to just after a CTE-like `WITH` (`EXEC p WITH| RESULT
-SETS (...)` and a later line already scanned), `PrefixCache.Scan` starts the
-statement at the WITH, where `ScanPrefix` still counts it as undecided and keeps
-the statement before it. `stmtStart.end` for a WITH is the keyword's own end, not
-the token that decided it. Found 2026-12-23, not fixed.
-
 ## IntelliSense in DDL: not offered
 
 `sqlparse.DDLAt` knows these places but completion has no names for them: index,
@@ -558,16 +541,6 @@ microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
 release carries it, bump the dependency: CLR columns then render as hex and
 the recover never fires (keep it as a fallback).
 
-## Norton theme: unfocused grid selection text (deferred)
-
-Norton Commander draws the unfocused panel's cursor-bar text BrightCyan
-(#55FFFF); goSSMS Norton draws it White. tuikit `StyleGridInactiveSelected`
-takes its text from the shared `TextHighlight`, which the plan view also uses,
-so a value change alone would recolour it. The fix is a new colour-only field
-(e.g. `GridInactiveSelectionText`, `or()` fallback to `TextHighlight`) pinned
-to today's value in every built-in palette, BrightCyan in Norton. Its ground
-already matches Norton Commander (#0000AA, no bar).
-
 ## Classic/Norton themes: deferred cleanups (from the pre-commit audit)
 
 Behaviour is correct; these are simplifications left out to keep the change
@@ -575,12 +548,10 @@ small.
 
 - `ButtonDisabledText` and `DialogButtonDisabledText` hold the same colour in
   Classic and Norton and differ only in fallback (`TextDim` vs
-  `TextDisabled`); consider one role. tuikit `widgets/button_group.go` inlines
-  that fallback instead of calling the `Style*Disabled` helper.
-- tuikit `theme/contrast_test.go` `styleFuncs` omits `StyleSplitter` and
-  `StylePanelTitle` (new), and also `StyleTitleActive`, `StyleDialogWarning`,
-  `StyleDialogHighlight`, `StyleToolCellSelected` and `StyleInputSelected`
-  (already missing on HEAD); ARCHITECTURE.md says every helper must be in.
+  `TextDisabled`); consider one role.
+- tuikit `DialogWarning` reads too faintly on `DialogBg` in Light (3.73:1), MC
+  (1.72:1) and MCRetro (3.26:1); `theme/contrast_test.go` holds each at a
+  lowered floor. Darken the colours, then delete those floors.
 - goSSMS-only flags live in tuikit's palette "Host hints" block
   (`EditorKeywordPlain`, `EditorOperatorWordsAsOperators`,
   `ShowGridItemIcons`, `HideOutputLineNumbers`); a host-side theme extension
@@ -617,20 +588,10 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- Connect dialog at 80x15: the Authentication drop-down list is clipped at the
-  bottom; clicking the last visible row (drawn as the dialog border) selects
-  the hidden 9th item.
 - Connect dialog at 80x12 shows no form fields (not checked on HEAD).
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
-- tuikit `DataGrid` without a cell cursor: `SetSourcePreservingView` (and
-  `SetDataPreservingView`) loses the column scroll. `SetSelectedCell` ends in
-  `ensureVisibleCol`, and `selCol` is always 0 there.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
-- Database Properties → Script Changes omits a QUOTED_IDENTIFIER change when
-  another option changes too (OK applies it correctly).
-- Plan Operator Properties at minimum width shrinks the value column to 0–1
-  characters.
 
 ## Fix order
 
@@ -767,28 +728,23 @@ architecture reviews A1-A3.
 
 - Unkeyed More items remain positional (inherited): an in-place replacement
   can lend its Disabled state. Give the cell an ID for live safety.
-- Keyboard routes bypass toolbar gates. AM F5 does nothing (C4-2). AM proc
-  digits and Pool `v`/`V` (`activity_monitor_input.go:30-37`) skip
-  their cell gates. Detail Browser F5 has two branches
-  (`detail_browser.go:815-821`, `detail_browser_object_pane.go:523-531`).
-  XE F5/F7 (`xevent_viewer_input.go:13-29`), Log F5 and QS F5 call cells by
-  index. Picture has 10 `RunCell(index)` keys
+- Keys that reach a command other than by cell ID; none skips a gate today.
+  Detail Browser F5 has separate branches
+  (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
+  XE F7 opens the filter prompt directly (its cell has no gate). Log F5 and
+  QS F5 call cells by index. Picture has 10 `RunCell(index)` keys
   (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
 - Painted versus live dispatch. Header Refresh acts on the live target, not
   the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
   C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
   resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
-  §8.1 B4). A ToolRow press or Enter after a relayout with no paint runs
-  another cell (C2-1, C3-1, C3-4, C6-4). An open More rebuilt after a
+  §8.1 B4). A ToolRow press or Enter after a relayout with no paint can run
+  another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
+  C3-4, C6-4). An open More rebuilt after a
   relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): C2-2, a Log
-  Recycle/File item survives a family switch. C2-3, an XE Stop item runs
-  Start after a stop or a feed end, and toggles restart the feed (fixed only
-  for an open More item). C3-2, a QS
-  Track item pins another query after report completion (`applyResult`).
-  C6-3, external log rotation renumbers archives, so staged File and Select
-  Files refs name other files. QS has no per-command identity
-  (`{conn, db, report}` plus target; §9.1 item 2). PlanView Find arrows,
+- Async and identity latent defects (proofs in ledger §1.1): C6-3, external
+  log rotation renumbers archives, so staged File and Select Files refs name
+  other files. PlanView Find arrows,
   Properties and Open Source rely only on `guardAction`
   (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More

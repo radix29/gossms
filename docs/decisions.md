@@ -323,8 +323,8 @@ with a note under the grid (`role_row_locks.go`); an unknown answer stays
 editable. Neither page declares a right: a member of one fixed role, or the
 owner of one role, holds none and may still change that role. Role Properties
 and Server Role Properties > **Members** edit one role, so the page asks about
-it (`propPage.refusal`). New Login > **Server Roles** and **User Mapping**, and New User >
-**Membership**, lock the same rows. Server Role > **Owned Roles** also
+it (`propPage.refusal`). Login > **User Mapping**, New Login > **Server Roles** and
+**User Mapping**, and New User > **Membership**, lock the same rows. Server Role > **Owned Roles** also
 declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest
@@ -2528,3 +2528,8 @@ down.
   the `CreateTemp` pattern a crashed save leaves, and the two can't be told
   apart. Not tracked as a bug: such a name is vanishingly rare, while each
   leftover of `config.json` is a full copy with encrypted passwords.
+
+## Go version
+
+Declined: lowering the `go` directive so distro Go can build from source. It
+would freeze both modules on older APIs; the directive tracks the latest release.

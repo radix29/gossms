@@ -30,11 +30,13 @@ const (
 func (lv *LogViewer) buildTools() {
 	lv.Tools.Cells = []controls.ToolCell{
 		{Action: lv.showLogTypeMenu},
-		{Action: lv.showLogFileMenu},
+		{LiveID: func() string { return "file:" + lv.logType.String() }, Action: lv.showLogFileMenu},
 		{Label: "Refresh", Action: lv.Refresh},
 		{Label: "Search...", Action: lv.showSearch},
-		// The ID lets an open More item name the live refusal (ToolCell.ID).
-		{ID: "recycle", Label: "Recycle...", Action: lv.recycleOrDelete},
+		// The ID lets an open More item name the live refusal, and the family in
+		// it keeps an item or painted cell off another family's log
+		// (ToolCell.LiveID).
+		{LiveID: func() string { return "recycle:" + lv.logType.String() }, Label: "Recycle...", Action: lv.recycleOrDelete},
 		{Label: "Export...", Action: lv.export},
 	}
 	lv.Tools.Disabled, lv.Tools.Reason, lv.Tools.Status = lv.toolDisabled, lv.toolReason, lv.setStatus

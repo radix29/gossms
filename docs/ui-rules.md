@@ -236,7 +236,8 @@ which owns them; the entries here say how goSSMS applies them.
   small Form when accepted summary data arrives, not on Draw or resize. The
   host owns splitter placement and declares summary/content focus stops; Form owns row
   rendering, navigation, scrolling and clipping to the summary rectangle.
-  Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space.
+  Enable only `SetAutoLabelWidth(true)`: the widest static label plus one space,
+  clipped in a narrow pane so the values keep a readable column.
   Form's default hover preview shows up to 300 value characters only when some
   content is clipped, not when wrapping still leaves the whole value visible.
   Standard wrapping, dialog styles and browsable focus replace the old custom
@@ -1060,7 +1061,10 @@ which owns them; the entries here say how goSSMS applies them.
   through `ToolRow.Run` with the pair it gives `OverflowItems`, so a refusal
   reads "Label: reason" in every panel (Query Store's two rows excepted: their
   reasons are whole sentences naming the report, and a selector label such as
-  "Metric: CPU ▾" before one reads worse than none). A cell
+  "Metric: CPU ▾" before one reads worse than none). A cell whose command or
+  target can change without a click (a toggle, an action on the selected row)
+  sets `ToolCell.ID` or `LiveID`, or a stale click or open More item runs the
+  replacement. A cell
   without a rect is neither painted nor clickable, so a `NoOverflow` row
   deletes what doesn't fit (Query Store's filters once removed `Refresh` below
   ~150 columns, tests green). Check against the real pane width (Object

@@ -120,6 +120,11 @@ func (pt *amProcTab) optionByKey(r rune) int {
 	})
 }
 
+// optionID names option i's toolbar cell (ToolCell.ID), for its letter.
+func (pt *amProcTab) optionID(i int) string {
+	return "option:" + pt.proc.Options[i].Param
+}
+
 // optionLabel is option i's toolbar label, its state as a check box.
 func (pt *amProcTab) optionLabel(i int) string {
 	return controls.CheckMark(pt.on[i]) + pt.proc.Options[i].Label
