@@ -346,11 +346,6 @@ explanation for a missing successful-read time: an empty successful Instance
 read still sets its timestamp. Investigate separately from the Refresh refactor.
 Capture the collector error from the monitor's fixed header note.
 
-Separately, gosmo's `ServerResourceStats` still accepts every `IsAzure()`
-edition before querying the MI-only `sys.server_resource_stats`. The App's
-MI-only tab/poller guard avoids that call on Azure SQL Database, but the SDK's
-own capability gate remains to be corrected.
-
 ## Fabric DW Activity Monitor: reported pin-time mismatch
 
 The earlier intermittent report remains unconfirmed: its cropped screenshot
@@ -625,8 +620,6 @@ small.
   another option changes too (OK applies it correctly).
 - Plan Operator Properties at minimum width shrinks the value column to 0–1
   characters.
-- Expanding an Object Explorer database that another session dropped shows
-  "Access denied — CONNECT…" instead of saying the database no longer exists.
 
 ## Fix order
 

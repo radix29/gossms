@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -160,6 +161,9 @@ func loadDatabaseSnapshotChildren(l loaderCtx, node *explorerNode) ([]*explorerN
 	}
 	dbName := node.data.DBName
 	if !l.sc.DatabaseCapabilities(l.ctx, dbName).Accessible {
+		if databaseGone(l, dbName) {
+			return []*explorerNode{l.node("(Snapshot no longer exists)", NodeError, "", "", dbName)}, nil
+		}
 		return []*explorerNode{l.node(accessDeniedLabel+"CONNECT permission on this snapshot is required.",
 			NodeError, "", "", dbName)}, nil
 	}
@@ -292,7 +296,19 @@ func loadDatabaseChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, err
 	if !node.data.IsOffline {
 		accessible = l.sc.DatabaseCapabilities(l.ctx, node.data.DBName).Accessible
 	}
+	if !accessible && databaseGone(l, node.data.DBName) {
+		return []*explorerNode{l.node("(Database no longer exists)", NodeError, "", "", node.data.DBName)}, nil
+	}
 	return databaseChildren(l, node, accessible), nil
+}
+
+// databaseGone reports whether a database the access probe refused has left
+// sys.databases since it was listed: HAS_DBACCESS answers a dropped database
+// the way it answers one the login cannot open. Only a completed lookup that
+// found no row counts; a failed one leaves the refusal standing.
+func databaseGone(l loaderCtx, name string) bool {
+	_, err := l.sc.Server.DatabaseByName(l.ctx, name)
+	return errors.Is(err, gosmo.ErrNotFound)
 }
 
 // databaseChildren builds known folders without SQL; accessible comes from

@@ -1,6 +1,6 @@
 # Fix plan: top 10 known bugs in gossms, gosmo and tuikit
 
-Status: proposed 2026-12-23, items 1 to 7 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+Status: proposed 2026-12-23, items 1 to 9 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
 
 1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
    - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
@@ -19,10 +19,10 @@ Status: proposed 2026-12-23, items 1 to 7 fixed, the rest open. Most severe firs
 7. **Fixed 2026-12-23: no functions offered after `DECLARE @x int =`, `IF`, `WHILE`, `PRINT`** (gossms; reproduced), nor after a procedure's `RETURN`.
    - Fix: `clauseScan` knows these expression positions; `IF` and `WHILE` are conditions. Completion also starts a new statement at `IF`, `WHILE` and `PRINT`, so the query above no longer lends its columns.
    - `RETURN` followed by a line break in a procedure is still read as a bare one (`sqlparse/return_value.go`).
-8. **Expanding a database that was dropped elsewhere says "Access denied"** (gossms; confirmed in code).
-   - Fix: when access is refused, look the database up in the loader; if it is not found, say it no longer exists.
-9. **`ServerResourceStats` accepts every Azure edition**, though its view exists only on Managed Instance (gosmo; confirmed in code).
-   - Fix: gate it and `LatestServerResourceStats` on `IsManagedInstance()`.
+8. **Fixed 2026-12-23: expanding a database that was dropped elsewhere says "Access denied"** (gossms; confirmed in code).
+   - Fix: when access is refused, the database and snapshot loaders look the name up (`databaseGone` in `explorer_databases.go`); if it is not found, the leaf says it no longer exists. A failed lookup keeps the refusal.
+9. **Fixed 2026-12-23: `ServerResourceStats` accepts every Azure edition**, though its view exists only on Managed Instance (gosmo; confirmed in code).
+   - Fix: it and `LatestServerResourceStats`, which reads through it, are gated on `IsManagedInstance()`.
 10. **Large grids show `999…` in the id column after Ctrl+End** (tuikit; confirmed in code: only the first 200 rows are measured).
     - Fix: also measure the visible rows after a scroll. Only widen, never touch a user-set width, and never during a drag.
 
