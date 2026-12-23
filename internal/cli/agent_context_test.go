@@ -136,7 +136,7 @@ func TestAgentContext(t *testing.T) {
 		"BACKUP LOG @ database [app] → maint backup",
 		"CREATE DATABASE (in master) or CREATE ANY DATABASE @ server → db create, maint restore",
 		"ALTER ANY ROLE @ database [app] → security role add-member, security role remove-member",
-		"sysadmin (role) or an msdb Agent role @ server → job list, job show, job history, job start, job stop",
+		"sysadmin (role) or an msdb Agent role @ server → job list, job show, job history, job start, job stop, job set, job delete",
 	}
 	if strings.Join(missing, "\n") != strings.Join(want, "\n") {
 		t.Errorf("missing_permissions:\n%s\nwant:\n%s", strings.Join(missing, "\n"), strings.Join(want, "\n"))
@@ -220,7 +220,7 @@ func TestAgentContextRoleNeeds(t *testing.T) {
 // not to be sysadmin; an msdb that cannot be probed or opened answers
 // nothing, with a warning.
 func TestAgentContextMsdbAgentRoles(t *testing.T) {
-	const row = "sysadmin (role) or an msdb Agent role @ server → job list, job show, job history, job start, job stop"
+	const row = "sysadmin (role) or an msdb Agent role @ server → job list, job show, job history, job start, job stop, job set, job delete"
 	agentDB := func(roles map[string]bool) map[string]*gosmo.DatabaseCapabilities {
 		return map[string]*gosmo.DatabaseCapabilities{"msdb": {Accessible: true, Roles: roles}}
 	}

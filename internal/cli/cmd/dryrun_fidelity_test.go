@@ -107,6 +107,8 @@ var fidelityCases = []fidelityCase{
 	{"job start", "Backup --step backup --allow admin", jobFakes},
 	{"job start", "Backup --allow admin", jobFakes},
 	{"job stop", "busy --allow admin", jobFakes},
+	{"job set", "Backup --enabled --new-name O'Backup --allow admin", jobFakes},
+	{"job delete", "busy --confirm busy --allow admin", jobFakes},
 	{"maint backup", "app --compression --checksum --allow admin", backupFakes},
 	{"maint backup", "app --to /b/s1.bak --to /b/s2.bak --type log --copy-only --init --confirm app --allow admin", backupFakes},
 	{"maint restore", "app_copy --from /b/app.bak --move-to-default --checksum --norecovery --allow admin", restoreFakes},
