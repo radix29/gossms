@@ -631,8 +631,6 @@ small.
   those keys go to the editor (tests require that); fix the help text.
 - 100k-row grid: the id column is sized from the first rows, so after Ctrl+End
   it shows `999…`.
-- The Delete Table confirmation opens with focus on [Yes]
-  (`explorer_object_actions.go`); a destructive default worth reconsidering.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
 - Database Properties → Script Changes omits a QUOTED_IDENTIFIER change when
   another option changes too (OK applies it correctly).

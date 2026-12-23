@@ -126,7 +126,7 @@ func (a *App) confirmDeleteObjectsWhen(sc *db.ServerConn, objs []nodeData, after
 		// The checkbox is unticked on every showing: the option widens what the drop
 		// touches, so it is asked each time, not remembered. An op without one passes
 		// "", showing the question with no checkbox.
-		a.confirmDialog().ShowConfirmScript(title, msg, op.dropOption, false, answered)
+		a.confirmDialog().ShowConfirmScriptDefaultNo(title, msg, op.dropOption, false, answered)
 		return
 	}
 
@@ -151,7 +151,7 @@ func (a *App) confirmDeleteObjectsWhen(sc *db.ServerConn, objs []nodeData, after
 	}
 	// The checkbox is offered only when every selected object answers to it, since
 	// one tick drives every drop in the batch.
-	a.confirmDialog().ShowConfirmScript("Delete Objects", msg, sharedDropOption(ops), false, answered)
+	a.confirmDialog().ShowConfirmScriptDefaultNo("Delete Objects", msg, sharedDropOption(ops), false, answered)
 }
 
 // scriptDeletes opens the DROP statements this delete would have run in a new

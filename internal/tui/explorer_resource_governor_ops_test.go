@@ -46,7 +46,7 @@ func TestDeletingAResourceGovernorObjectAppliesItAndKeepsTheGovernorState(t *tes
 			a := newTestApp()
 			sc, inst := newGConn(t, rgConfig(tc.enabled))
 			a.deleteObject(rgLeaf(sc, tc.typ, tc.obj, false))
-			answerConfirm(t, a, false)
+			answerDelete(t, a, false)
 			waitAndDrain(t, a)
 			if got := inst.Statements(); !slices.Equal(got, tc.want) {
 				t.Errorf("statements:\n  got  %q\n  want %q", got, tc.want)
@@ -79,7 +79,7 @@ func TestARefusedApplyStillReportsTheDrop(t *testing.T) {
 	sc, _ := newGConn(t, rgConfig(true),
 		fakeResponse{match: "ALTER RESOURCE GOVERNOR RECONFIGURE", err: errors.New("Msg 10904, there are active sessions in workload groups being dropped")})
 	a.deleteObject(rgLeaf(sc, NodeWorkloadGroup, "adhoc", false))
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 	if !strings.Contains(a.statusText, `"adhoc" deleted, but applying the change failed`) || !strings.Contains(a.statusText, "10904") {
 		t.Errorf("status = %q", a.statusText)

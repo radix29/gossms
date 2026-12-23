@@ -3,6 +3,7 @@ package tui
 import (
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
@@ -141,7 +142,11 @@ func TestPolicyWritesStaleTheDetailsNamingThem(t *testing.T) {
 			a.detailBrowser.cache[elsewhere] = &detailResult{}
 
 			tc.write(a, sc, policyLeaf(sc, tc.typ, "x", false))
-			answerConfirm(t, a, false)
+			if strings.HasPrefix(tc.name, "delete") {
+				answerDelete(t, a, false)
+			} else {
+				answerConfirm(t, a, false)
+			}
 			waitAndDrain(t, a)
 			for _, typ := range types {
 				_, cached := a.detailBrowser.cache[nodes[typ]]

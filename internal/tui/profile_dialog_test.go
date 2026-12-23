@@ -157,7 +157,7 @@ func TestConnectDeleteProfileRetitlesShownDetailsWithoutReload(t *testing.T) {
 	}
 	d.history.SetSelected(0)
 	d.deleteSelectedHistory()
-	answerConfirm(t, d.app, false)
+	answerDelete(t, d.app, false)
 	if db.title != "sql.example.com — Tables" || db.Title() != "Object Explorer Details" {
 		t.Fatalf("deleted profile left a stale caption: %q", db.title)
 	}

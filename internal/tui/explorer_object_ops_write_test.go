@@ -58,6 +58,45 @@ func answerConfirm(t *testing.T, a *App, tickOption bool) {
 	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
 }
 
+// answerDelete answers Yes to a delete question. Those open on No, so Yes is one
+// Left away; on a question opening on Yes that Left lands elsewhere and the
+// caller's assertion fails, which pins the default at every use.
+func answerDelete(t *testing.T, a *App, tickOption bool) {
+	t.Helper()
+	a.confirmDialog().HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+	answerConfirm(t, a, tickOption)
+}
+
+// Enter pressed straight through a delete question must delete nothing, for one
+// object, for a selection and for an Agent object, which asks separately.
+func TestEnterOnAnOpeningDeleteQuestionDeletesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ask  func(a *App, sc *db.ServerConn)
+	}{
+		{"one", func(a *App, sc *db.ServerConn) {
+			a.deleteObject(opTestNode(sc, NodeTable, "sales", "Orders", ""))
+		}},
+		{"several", func(a *App, sc *db.ServerConn) {
+			a.confirmDeleteObjects(sc, []nodeData{
+				opTestNode(sc, NodeTable, "sales", "Orders", "").data,
+				opTestNode(sc, NodeTable, "sales", "Archive", "").data,
+			}, func() {})
+		}},
+		{"agent job", func(a *App, sc *db.ServerConn) { a.deleteAgentJob(sc, agentJobTestNode(sc)) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newTestApp()
+			sc, inst := opTestConn(t)
+			c.ask(a, sc)
+			answerConfirm(t, a, false) // Enter on the opening focus
+			if a.confirmDialog().Visible() || a.progressDialog().Visible() || len(inst.Statements()) != 0 {
+				t.Errorf("Enter started the delete: %q", inst.Statements())
+			}
+		})
+	}
+}
+
 func TestDeleteTableCascadeFollowsTheCheckbox(t *testing.T) {
 	for _, c := range []struct {
 		name       string
@@ -73,7 +112,7 @@ func TestDeleteTableCascadeFollowsTheCheckbox(t *testing.T) {
 			node := opTestNode(sc, NodeTable, "sales", "Orders", "")
 
 			a.deleteObject(node)
-			answerConfirm(t, a, c.tick)
+			answerDelete(t, a, c.tick)
 			waitAndDrain(t, a)
 
 			stmts := inst.StatementsIn("appdb")
@@ -99,12 +138,12 @@ func TestDeleteTableOptionStartsUntickedEachTime(t *testing.T) {
 
 	first := opTestNode(sc, NodeTable, "sales", "Orders", "")
 	a.deleteObject(first)
-	answerConfirm(t, a, true)
+	answerDelete(t, a, true)
 	waitAndDrain(t, a)
 
 	second := opTestNode(sc, NodeTable, "sales", "Archive", "")
 	a.deleteObject(second)
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 
 	var archive []string
@@ -129,7 +168,7 @@ func TestDeleteColumnDropsFromItsOwnTable(t *testing.T) {
 	a.detailBrowser.cache[stats] = &detailResult{}
 
 	a.deleteObject(node)
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	waitAndDrain(t, a)
 
 	stmts := inst.StatementsIn("appdb")
@@ -578,7 +617,7 @@ func TestDeletingKeyStalesItsBackingIndexAndStatisticDetails(t *testing.T) {
 		related = append(related, n)
 	}
 	a.deleteObject(opTestNode(sc, NodeKey, "sales", "PK_Orders", "Orders"))
-	answerConfirm(t, a, false)
+	answerDelete(t, a, false)
 	drainUntil(t, a, func() bool { return !a.progressDialog().Visible() }, "the key delete")
 	if !strings.Contains(strings.Join(inst.StatementsIn("appdb"), "\n"), "ALTER TABLE [sales].[Orders] DROP CONSTRAINT [PK_Orders]") {
 		t.Fatalf("the key delete did not run: %q", inst.StatementsIn("appdb"))
