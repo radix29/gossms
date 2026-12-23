@@ -613,8 +613,9 @@ small.
 - Connect dialog at 80x12 shows no form fields (not checked on HEAD).
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
-- 100k-row grid: the id column is sized from the first rows, so after Ctrl+End
-  it shows `999…`.
+- tuikit `DataGrid` without a cell cursor: `SetSourcePreservingView` (and
+  `SetDataPreservingView`) loses the column scroll. `SetSelectedCell` ends in
+  `ensureVisibleCol`, and `selCol` is always 0 there.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
 - Database Properties → Script Changes omits a QUOTED_IDENTIFIER change when
   another option changes too (OK applies it correctly).
