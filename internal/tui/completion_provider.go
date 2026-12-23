@@ -62,7 +62,11 @@ func (p *QueryPanel) sqlCompletionCandidates(req editor.CompletionRequest) ([]ed
 	items, replaceCol, post := p.baseCompletionCandidates(req)
 	items = post.apply(items)
 	items = slices.DeleteFunc(items, func(item editor.CompletionItem) bool { return hasControlChar(item.Label) })
-	softenExactMatches(items, req, replaceCol, post.collation)
+	// Inside a closed bracket ("[Orders|]") a commit still moves the cursor past
+	// the ']', and Enter as a newline would split the name: nothing is Soft.
+	if post.shift == 0 {
+		softenExactMatches(items, req, replaceCol, post.collation)
+	}
 	return items, replaceCol
 }
 
@@ -128,11 +132,13 @@ func qualifiesTyped(collation, typed, text string) bool {
 //  2. keywords: merge the keyword/template candidates — "keyword" items lead,
 //     the rest sort in with the catalog items. On a lone loading placeholder
 //     with no prefix, only the built-in TVF templates join it.
-//  3. shift: in an unterminated bracket identifier whose ']' was found further
+//  3. bracket: the user opened the name with '[', so bracket every part of the
+//     inserted name (bracketNameParts), needed or not.
+//  4. shift: in an unterminated bracket identifier whose ']' was found further
 //     on, extend every item's replaced span past it.
 //
-// keywords is armed only in normal lexer state and shift only in a bracket,
-// so steps 2 and 3 never both apply.
+// keywords is armed only in normal lexer state, bracket and shift only in a
+// bracket, so step 2 never applies with 3 or 4.
 type completionPost struct {
 	tvf      bool
 	tvfApply bool   // the cursor is an APPLY source (completionContext.apply)
@@ -146,7 +152,8 @@ type completionPost struct {
 	keywordsHavingAgg  bool // a HAVING frame expecting an aggregate
 	keywordsQualifyWin bool // a QUALIFY frame expecting a window function
 
-	shift int
+	bracket bool
+	shift   int
 
 	// collation is the database's (completionInventory.collation) once the
 	// inventory was read; softenExactMatches compares under it (empty folds).
@@ -185,12 +192,45 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 		sortCompletionItemsInContext(items, post.keywordsTableSort, post.keywordsHavingAgg, post.keywordsQualifyWin)
 		items = append(leadingKeywords, items...)
 	}
+	if post.bracket {
+		for i := range items {
+			items[i].Text = bracketNameParts(items[i].Text)
+		}
+	}
 	if post.shift != 0 {
 		for i := range items {
 			items[i].ReplaceAfter += post.shift
 		}
 	}
 	return items
+}
+
+// bracketNameParts brackets each bare part of the dotted name text starts with
+// ("dbo.Fn()" gives "[dbo].[Fn]()"), leaving bracketed parts and whatever
+// follows the name alone. A variable stays bare: "[@t]" names a column or
+// object, not the table variable.
+func bracketNameParts(text string) string {
+	buf := []rune(text)
+	var out strings.Builder
+	at := 0
+	for {
+		tok, _ := sqltext.Next(buf, at, len(buf), sqltext.State{})
+		if tok.Start != at || tok.Kind != sqltext.KindWord && tok.Kind != sqltext.KindQuotedIdent || buf[at] == '@' {
+			break
+		}
+		part := string(buf[at:tok.End])
+		if tok.Kind == sqltext.KindWord {
+			part = gosmo.QuoteName(part)
+		}
+		out.WriteString(part)
+		at = tok.End
+		if at == len(buf) || buf[at] != '.' {
+			break
+		}
+		out.WriteRune('.')
+		at++
+	}
+	return out.String() + string(buf[at:])
 }
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
@@ -302,7 +342,8 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		// An unterminated bracket identifier ("FROM [Cus|") is the one
 		// non-normal lexer state completion still works in: everything after
 		// the '[' is the prefix, and the whole "[..." span is replaced on
-		// commit (gosmo.QuoteNameIfNeeded re-quotes only when needed).
+		// commit by a bracketed name (post.bracket).
+		post.bracket = true
 		pos.qualifier, _, _, pos.hasQualifier = sqlparse.TokenContext(tokens, quoteStart)
 		pos.chain = sqlparse.QualifierChain(tokens, quoteStart)
 		pos.prefix = string(buf[quoteStart+1 : upTo])

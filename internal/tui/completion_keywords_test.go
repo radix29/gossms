@@ -1832,15 +1832,15 @@ func TestSQLCompletionUserTypeResolution(t *testing.T) {
 		qp := newPanel(t, "")
 		lines, row, col := linesAndCursor(t, "CREATE TABLE dbo.T (Home [ph|")
 		items, replace := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-		if len(items) != 1 || items[0].Text != "dbo.Phone" || replace != len("CREATE TABLE dbo.T (Home ") {
+		if len(items) != 1 || items[0].Text != "[dbo].[Phone]" || replace != len("CREATE TABLE dbo.T (Home ") {
 			t.Fatalf("items %+v at %d", items, replace)
 		}
 	})
-	t.Run("an open bracket after a schema is replaced with the bare name", func(t *testing.T) {
+	t.Run("an open bracket after a schema is replaced with the bracketed name", func(t *testing.T) {
 		qp := newPanel(t, "")
 		lines, row, col := linesAndCursor(t, "CREATE TABLE dbo.T (Home dbo.[ph|")
 		items, replace := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-		if len(items) != 1 || items[0].Text != "Phone" || replace != len("CREATE TABLE dbo.T (Home dbo.") {
+		if len(items) != 1 || items[0].Text != "[Phone]" || replace != len("CREATE TABLE dbo.T (Home dbo.") {
 			t.Fatalf("items %+v at %d", items, replace)
 		}
 	})

@@ -702,12 +702,71 @@ func TestSQLCompletionOpenBracketNameWithSpace(t *testing.T) {
 		t.Fatalf("items %v missing dbo.Order Details", labels(items))
 	}
 	for _, it := range items {
-		if it.Label == "dbo.Order Details" && it.Text != "dbo.[Order Details]" {
-			t.Errorf("Text = %q, want %q (needs re-quoting)", it.Text, "dbo.[Order Details]")
+		if it.Label == "dbo.Order Details" && it.Text != "[dbo].[Order Details]" {
+			t.Errorf("Text = %q, want %q (needs re-quoting)", it.Text, "[dbo].[Order Details]")
 		}
 	}
 	if want := col - len("[Order De"); from != want {
 		t.Errorf("replaceFrom = %d, want %d", from, want)
+	}
+}
+
+// A typed '[' is kept: the committed name is bracketed even when it needs no
+// quoting. Without one, only a name that needs brackets gets them.
+func TestSQLCompletionKeepsTypedBracket(t *testing.T) {
+	objects := append(testCustomersOrders(), gosmo.CatalogObject{
+		ObjectID: 900, Schema: "dbo", Name: "Order Details", Type: gosmo.CatalogTable,
+	})
+	for _, tt := range []struct{ sql, want string }{
+		{"SELECT * FROM [Cust|", "SELECT * FROM [dbo].[Customers]|"},
+		{"SELECT * FROM [Cust|]", "SELECT * FROM [dbo].[Customers]|"},
+		{"SELECT * FROM [Customers|]", "SELECT * FROM [dbo].[Customers]|"},
+		{"SELECT * FROM dbo.[Cust|", "SELECT * FROM dbo.[Customers]|"},
+		{"SELECT * FROM dbo.[Customers|] c", "SELECT * FROM dbo.[Customers]| c"},
+		{"SELECT * FROM [dbo].Cust|", "SELECT * FROM [dbo].Customers|"},
+		{"SELECT * FROM [sal|", "SELECT * FROM [sales]|"},
+		{"SELECT [Na|] FROM dbo.Customers", "SELECT [Name]| FROM dbo.Customers"},
+		{"SELECT c.[Na|] FROM dbo.Customers c", "SELECT c.[Name]| FROM dbo.Customers c"},
+		{"SELECT [Scalar|", "SELECT [dbo].[ScalarValue](|)"},
+		{"CREATE TABLE #tmp (a int); SELECT * FROM [#t|", "CREATE TABLE #tmp (a int); SELECT * FROM [#tmp]|"},
+		{"DECLARE @tv TABLE (a int); SELECT * FROM [@t|", "DECLARE @tv TABLE (a int); SELECT * FROM @tv|"},
+		{"SELECT * FROM Cust|", "SELECT * FROM dbo.Customers|"},
+		{"SELECT * FROM dbo.Order|", "SELECT * FROM dbo.[Order Details]|"},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", objects)
+			qp.currentInventory().setScalarFunctions([]*gosmo.UserDefinedFunction{{Schema: "dbo", Name: "ScalarValue", FuncType: "FN"}})
+			_, row, col := linesAndCursor(t, tt.sql)
+			qp.editor.SetText(strings.Replace(tt.sql, "|", "", 1))
+			qp.editor.SelectRange(row, col, row, col)
+			qp.editor.ClearSelection()
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+			if qp.editor.OverlayActive() {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+			}
+			_, wantRow, wantCol := linesAndCursor(t, tt.want)
+			gotRow, gotCol := qp.editor.CursorPos()
+			if got := qp.editor.Text(); got != strings.Replace(tt.want, "|", "", 1) || gotRow != wantRow || gotCol != wantCol {
+				t.Fatalf("completion = %q at %d:%d, want %q", got, gotRow, gotCol, tt.want)
+			}
+		})
+	}
+}
+
+// Typed key by key (no Ctrl+Space), Enter before an existing ']' commits rather
+// than splitting the name with a newline.
+func TestSQLCompletionEnterInsideClosedBracketCommits(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	qp.editor.SetText("SELECT * FROM dbo.[]")
+	col := len("SELECT * FROM dbo.[")
+	qp.editor.SelectRange(0, col, 0, col)
+	qp.editor.ClearSelection()
+	for _, r := range "Customers" {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+	if got, want := qp.editor.Text(), "SELECT * FROM dbo.[Customers]"; got != want {
+		t.Fatalf("Text() = %q, want %q", got, want)
 	}
 }
 
