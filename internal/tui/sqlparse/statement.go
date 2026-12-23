@@ -30,7 +30,7 @@ import (
 //     MERGE after INNER/OUTER/LEFT/RIGHT/FULL is a join hint
 //   - a DELETE or UPDATE after a foreign key's ON is its action ("REFERENCES
 //     t (a) ON DELETE CASCADE"), and a WITH before CHECK or NOCHECK is ALTER
-//     TABLE's
+//     TABLE's, one before ROLLBACK ALTER DATABASE's
 //   - a WITH directly followed by '(' is a table hint ("t WITH (NOLOCK)") or a
 //     rowset function's column list ("OPENJSON(@j) WITH (a int)"), never a CTE,
 //     which names itself first; a WITH that is the last token is undecided and
@@ -109,7 +109,7 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			s.advance(t)
 			return Token{}, false
 		}
-		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK") {
+		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK", "ROLLBACK") {
 			// advance may overwrite s.with — t can be another WITH — and
 			// may set a WITH pending; t continues this statement either way.
 			with := s.with

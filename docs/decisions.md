@@ -1850,6 +1850,13 @@ Query Store metric across views) each state their reason.
   (index, trigger, sequence, login) offers its keywords at most, never tables. A
   constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
   index's `WHERE` gets columns and the operators it takes, no functions.
+- **`SET` options come from tables in the code** (2026-12-23,
+  `sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
+  SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
+  2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no
+  such server was at hand. `=` is part of a name where the server refuses the
+  option without it. `SET A, B ON` lists only `ON`/`OFF` options, `STATISTICS`
+  only with itself. A number or a language is never offered.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

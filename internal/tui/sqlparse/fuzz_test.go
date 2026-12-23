@@ -33,6 +33,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("ALTER TABLE t WITH CHECK ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES [u v] (b) ON DELETE SET NULL, c AS (a), d int DEFAULT (1) CHECK (")
 	f.Add("CREATE TABLE a..x (a int, INDEX i (a) INCLUDE (b) WHERE b > 1 WITH (x = 1) ON [f], PRIMARY KEY (a DESC, ) ON ps(a) DROP INDEX IF EXISTS i ON t, ")
 	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
+	f.Add("ALTER DATABASE [a b] SET QUERY_STORE = ON (x = (1), y), RECOVERY FULL WITH ROLLBACK AFTER 5 SET a..b, , c.")
 	f.Add("SELECT*")
 	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
 	f.Add("USE a; WITH c AS (SELECT 1 x) INSERT dbo.t OUTPUT 1 INTO u SELECT * FROM c, [d e]..f WHERE EXISTS (FROM g)\nGO\nSELECT 1 FROM")
@@ -75,6 +76,7 @@ func FuzzScope(f *testing.F) {
 			ProcedureCallAt(buf, pre, upTo, upTo)
 			InsertColumnsAt(buf, pre, upTo, upTo)
 			DDLAt(pre)
+			SettingAt(buf, 0, upTo)
 			CreatedColumns(all)
 			if start, ok := ReturnValueAt(buf, pre, upTo); ok && (start < 0 || start > upTo) {
 				t.Fatalf("ReturnValueAt(%q, %d) = %d: out of range", text, upTo, start)
