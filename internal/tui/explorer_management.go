@@ -81,6 +81,7 @@ func loadErrorLogChildren(l loaderCtx, logType gosmo.ErrorLogType, leaf NodeType
 		n := l.node(errorLogFileLabel(f), leaf, "", errorLogFileLabel(f), "")
 		n.data.LogType = logType
 		n.data.LogNumber = f.Number
+		n.data.LogStamp = logFileStamp(f)
 		return n
 	})
 }
@@ -220,7 +221,7 @@ func endpointMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, 
 func managementMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
 		controls.MenuItem{Label: "View SQL Server Log", Action: func() {
-			a.showLogViewerFor(sc, gosmo.ErrorLogSQLServer, 0)
+			a.showLogViewerFor(sc, logFileRef{Type: gosmo.ErrorLogSQLServer})
 		}},
 	)
 }
@@ -231,7 +232,7 @@ func errorLogsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery,
 		logType = gosmo.ErrorLogAgent
 	}
 	return folderMenu(newQuery, refresh,
-		controls.MenuItem{Label: "View Current Log", Action: func() { a.showLogViewerFor(sc, logType, 0) }},
+		controls.MenuItem{Label: "View Current Log", Action: func() { a.showLogViewerFor(sc, logFileRef{Type: logType}) }},
 		gate.Item(controls.MenuItem{Label: "Recycle", Action: func() { a.recycleLogFrom(sc, logType, node) }},
 			sc, "", gate.Sysadmin),
 	)
@@ -240,7 +241,7 @@ func errorLogsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery,
 func errorLogMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return []controls.MenuItem{
 		{Label: "View Log", Action: func() {
-			a.showLogViewerFor(sc, node.data.LogType, node.data.LogNumber)
+			a.showLogViewerFor(sc, node.data.logFileRef())
 		}},
 		{Divider: true},
 		newQuery,

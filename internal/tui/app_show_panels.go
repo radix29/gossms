@@ -77,7 +77,7 @@ func (a *App) showActivityMonitorFor(sc *db.ServerConn) {
 // Logs folders, and each log-file leaf. One panel per server, like
 // showActivityMonitorFor: a second log file re-points the existing panel rather
 // than accumulating a tab per archive, as SSMS's viewer does.
-func (a *App) showLogViewerFor(sc *db.ServerConn, logType gosmo.ErrorLogType, logNum int) {
+func (a *App) showLogViewerFor(sc *db.ServerConn, ref logFileRef) {
 	if !a.requireConn(sc) {
 		return
 	}
@@ -86,12 +86,9 @@ func (a *App) showLogViewerFor(sc *db.ServerConn, logType gosmo.ErrorLogType, lo
 		return ok && lv.conn == sc
 	})
 	if idx < 0 {
-		lv := NewLogViewer(a, sc, logType, logNum)
-		idx = a.panels.AddPanel(lv)
-		lv.Load()
-	} else {
-		a.panels.PanelAt(idx).(*LogViewer).ShowLog(logType, logNum)
+		idx = a.panels.AddPanel(NewLogViewer(a, sc, ref.Type, ref.Num))
 	}
+	a.panels.PanelAt(idx).(*LogViewer).ShowLogs(ref.Type, []logFileRef{ref})
 	a.panels.SetActiveIndex(idx)
 	a.focusPanels()
 }

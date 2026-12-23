@@ -53,15 +53,15 @@ func (lv *LogViewer) showLogFileMenu() {
 	}
 	items := make([]controls.MenuItem, 0, len(files)+2)
 	for _, f := range files {
-		num := f.Number
+		ref := newLogFileRef(logType, f)
 		label := errorLogFileLabel(f)
 		// Every selected file is bulleted: with three merged, one bullet would
 		// misdescribe the grid.
-		if lv.isSelected(logFileRef{Type: logType, Num: num}) {
+		if lv.isSelected(ref) {
 			label = controls.ChoiceMark + label
 		}
 		items = append(items, controls.MenuItem{Label: label, Action: func() {
-			lv.ShowLog(logType, num)
+			lv.ShowLogs(logType, []logFileRef{ref})
 		}})
 	}
 	items = append(items,
@@ -132,7 +132,7 @@ func (lv *LogViewer) checklistFiles() []logFileRef {
 	var all []logFileRef
 	for _, t := range lv.enumeratedFamilies() {
 		for _, f := range lv.files[t] {
-			all = append(all, logFileRef{Type: t, Num: f.Number})
+			all = append(all, newLogFileRef(t, f))
 		}
 	}
 	return all
@@ -140,7 +140,7 @@ func (lv *LogViewer) checklistFiles() []logFileRef {
 
 func (lv *LogViewer) checklistFileLabel(ref logFileRef) string {
 	for _, f := range lv.files[ref.Type] {
-		if f.Number == ref.Num {
+		if newLogFileRef(ref.Type, f) == ref {
 			if len(lv.enumeratedFamilies()) > 1 {
 				return logFamilyShortName(ref.Type) + " — " + errorLogFileLabel(f)
 			}

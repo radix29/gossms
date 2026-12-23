@@ -105,7 +105,7 @@ func TestConnectHiddenFormDoesNotInterceptSharedEditorClipboardMenu(t *testing.T
 		t.Fatal("fixture did not draw the connection properties form")
 	}
 	x, y := d.fServer.InputX()+1, d.fServer.Bounds().Y
-	resize(11)
+	resize(9)
 	if d.properties.Bounds().H != 0 || !d.fExtraProps.Bounds().Contains(x, y) {
 		t.Fatal("fixture did not place the shared editor over the hidden field")
 	}

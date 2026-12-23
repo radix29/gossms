@@ -367,6 +367,29 @@ func TestComparePanelPairsTheStatementsTheUserPicks(t *testing.T) {
 	}
 }
 
+// TestComparePanelStatementCaptionsDropLeadingSeparators. SQL Server leaves the
+// ';' that ends one statement at the start of the next one's text, where it
+// reads as part of the caption. Only the caption drops it: the plan keeps the
+// text as the server sent it.
+func TestComparePanelStatementCaptionsDropLeadingSeparators(t *testing.T) {
+	const raw = "; ;SELECT 1;"
+	x := strings.Replace(twoStatementPlanXML("IX_date"), `StatementText="SELECT 1"`, `StatementText="`+raw+`"`, 1)
+	p := NewPlanComparePanel(newTestApp(), "Compare", mustParsePlan(t, x), mustParsePlan(t, x))
+	p.SetBounds(0, 0, 160, 40)
+
+	for i, want := range []string{"A: statement 2/3 SELECT 1; ▾", "B: statement 2/3 SELECT 1; ▾"} {
+		if got := p.pickers.Cells[i].Label; got != want {
+			t.Errorf("picker %d reads %q, want %q", i, got, want)
+		}
+	}
+	if got, want := statementMenuItems(p.planA, 0, nil)[1].Label, "2. SELECT 1;"; got != want {
+		t.Errorf("the menu lists %q, want %q", got, want)
+	}
+	if got := p.planA.Statements[1].Text; got != raw {
+		t.Errorf("the plan's own text became %q, want %q untouched", got, raw)
+	}
+}
+
 // TestComparePanelPickerMenuChoosesAStatement — the mouse route: a click on a
 // picker pops that side's statements, the SET withheld, and choosing one
 // re-compares.

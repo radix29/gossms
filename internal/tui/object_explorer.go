@@ -752,7 +752,7 @@ func (oe *ObjectExplorer) handleActivate(id controls.TreeNodeID) bool {
 		if sc == nil {
 			return false
 		}
-		oe.app.showLogViewerFor(sc, n.data.LogType, n.data.LogNumber)
+		oe.app.showLogViewerFor(sc, n.data.logFileRef())
 		return true
 	case NodeQueryStoreReport:
 		sc := resolveConn(n)

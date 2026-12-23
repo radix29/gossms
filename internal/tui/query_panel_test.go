@@ -466,7 +466,7 @@ func TestQueryPanelCtrlUpDownResizesWhenResultsFocused(t *testing.T) {
 		t.Fatalf("Ctrl+Up not consumed while results focused")
 	}
 	if got := qp.splitter.Ratio(); got >= before {
-		t.Errorf("splitter ratio = %v, want less than %v (Ctrl+Up should shrink the results pane)", got, before)
+		t.Errorf("splitter ratio = %v, want less than %v (Ctrl+Up should shrink the editor pane)", got, before)
 	}
 }
 

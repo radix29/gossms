@@ -412,9 +412,11 @@ type nodeData struct {
 	// LogType and LogNumber address the error-log file a NodeSQLServerLog or
 	// NodeAgentErrorLog leaf stands for: which family, and which archive number.
 	// Both are needed to open the viewer and neither is recoverable from the label,
-	// which is a rendered date.
+	// which is a rendered date. LogStamp says which file the number was when listed
+	// (logFileStamp).
 	LogType   gosmo.ErrorLogType
 	LogNumber int
+	LogStamp  string
 
 	// AgentScheduleID is a NodeAgentSchedule's msdb schedule_id. Schedule names are
 	// not unique (SSMS's New Job > Schedules makes one schedule per job, so several

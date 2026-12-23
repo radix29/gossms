@@ -101,7 +101,7 @@ func databaseMailMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQue
 		{Label: "Configure Database Mail...", Action: props},
 		send,
 		gate.Item(controls.MenuItem{Label: "View Database Mail Log", Action: func() {
-			a.showLogViewerFor(sc, gosmo.ErrorLogDatabaseMail, 0)
+			a.showLogViewerFor(sc, logFileRef{Type: gosmo.ErrorLogDatabaseMail})
 		}}, sc, "", gate.DatabaseMailLogReadRights()...),
 		{Divider: true},
 	}

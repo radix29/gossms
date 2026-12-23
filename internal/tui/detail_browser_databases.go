@@ -155,15 +155,8 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		// is transient (adoptDatabaseState): the tree's state stands.
 		reasked := false
 		if d.State != gosmo.DatabaseRecovering {
-			// ONLINE: a denial may have been probed while the database was
-			// offline or recovering (HAS_DBACCESS reads 0 then), and the folder
-			// rows below would ask it. It is asked once more, unless this load
-			// was superseded (its context is cancelled then).
-			if caps := sc.CachedDatabaseCapabilities(name); ctx.Err() == nil && d.State == gosmo.DatabaseOnline &&
-				(snap.data.IsOffline || caps != nil && !caps.Accessible) {
-				sc.ForgetDatabaseCapabilities(name)
-				reasked = true
-			}
+			// The folder rows below would ask a denial from the old state.
+			reasked = forgetStaleDenial(ctx, sc, name, d.State, snap.data.IsOffline)
 			snap.data.IsOffline = d.State != gosmo.DatabaseOnline
 		}
 		app.postAndWake(func() {
@@ -239,6 +232,22 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"},
 			rows: append(rows, sizeRows(sizeStr, dataStr, logStr, availDataStr, availLogStr)...), charts: cs})
 	})
+}
+
+// forgetStaleDenial drops the cached access answer of a database or snapshot
+// whose fresh row reads ONLINE, and reports whether it did: a denial may have
+// been probed while it was offline or recovering (HAS_DBACCESS reads 0 then).
+// It is asked once more, unless this load was superseded (its context is
+// cancelled then). wasOffline is the state the tree has.
+func forgetStaleDenial(ctx context.Context, sc *dbconn.ServerConn, name string, state gosmo.DatabaseState, wasOffline bool) bool {
+	if ctx.Err() != nil || state != gosmo.DatabaseOnline {
+		return false
+	}
+	if caps := sc.CachedDatabaseCapabilities(name); !wasOffline && (caps == nil || caps.Accessible) {
+		return false
+	}
+	sc.ForgetDatabaseCapabilities(name)
+	return true
 }
 
 // errDatabaseNotOnline stands for the DiskUsage read a database that is not

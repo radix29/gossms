@@ -129,3 +129,13 @@ func (r *moduleListing) projection(schema string) ([][]string, []nodeData) {
 	}
 	return rows, objects
 }
+
+// folderDetails implements listingFolderDetails.
+func (r *moduleListing) folderDetails(data nodeData, schema string, grouped bool) ([]string, [][]string, []nodeData) {
+	rows, objects := r.projection(schema)
+	if grouped {
+		rows, objects = groupedFolderRows(data, objects)
+		return groupedFolderColumns, rows, objects
+	}
+	return moduleFolderColumns, rows, objects
+}

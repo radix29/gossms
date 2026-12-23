@@ -321,6 +321,7 @@ gossms/
 │       ├── explorer_listings_modules.go # typed View/Procedure/Function records, dates, function types and fixed system folders
 │       ├── explorer_listings_details.go # shared Details consumer lifetime and typed folder projections; Tables retain independent aggregates
 │       ├── explorer_listings_databases.go # Databases folder records: subfolders, user databases (AG labels added to tree children only, within a budget); Details projections per engine (one sys.master_files size read, Fabric DW catalog columns)
+│       ├── explorer_listings_users.go # Users folder records: one Database.Users read, projected as tree children and Details rows
 │       ├── explorer_features.go  # local engine-support flags for Object Explorer folders, Details and menus; cached server metadata, separate from permissions and SQL syntax
 │       ├── explorer_databases.go # loaders: server root, Databases/System Databases, one database's folders
 │       ├── explorer_query_insights.go # Fabric-only Query Insights schema views and read-only TOP (100) previews through the query executor
@@ -1029,7 +1030,7 @@ loading, since the host was never told the first load was superseded.
 can't stop a run and leave its pending entry behind.
 
 Tables and its four family folders, Views, Procedures and Functions (including
-their system folders and External Functions) and the server's Databases folder share immutable typed records and
+their system folders and External Functions), a database's Users and the server's Databases folder share immutable typed records and
 one connection-bounded producer between tree and Details (`explorer_listings.go`).
 Consumers share a live read, or raw records Details retains; a tree-only load
 that already finished keeps none for a later Details selection.

@@ -252,17 +252,18 @@ func (a *App) invalidateDatabaseParent(n *explorerNode) {
 	}
 }
 
-// syncDatabaseState is the Details side of the same rule: a database's own
-// Details read its fresh row, and a state that differs from the tree's is
-// adopted there too, so both panes offer the same folders and the menu the
-// same Bring Online or Take Offline. RECOVERING is not adopted
+// syncDatabaseState is the Details side of the same rule: a database's (or
+// snapshot's) own Details read its fresh row, and a state that differs from
+// the tree's is adopted there too, so both panes offer the same folders and
+// the menu the same Bring Online or Take Offline. RECOVERING is not adopted
 // (adoptDatabaseState). reasked reports that Details dropped a cached access
 // denial, and an ONLINE row under an access-denied leaf (probed while the
 // database recovered) is no longer evidence either: the tree's children load
 // again too. A pending Refresh of the node wins: its state read reloads both
 // panes when it lands.
 func (a *App) syncDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database, reasked bool) {
-	if n.Retired() || n.Parent == nil || n.data.Type != NodeDatabase || !n.stateLoad.Idle() {
+	if n.Retired() || n.Parent == nil || !n.stateLoad.Idle() ||
+		n.data.Type != NodeDatabase && n.data.Type != NodeDatabaseSnapshot {
 		return
 	}
 	changed := adoptDatabaseState(n, sc, d)
@@ -278,8 +279,8 @@ func (a *App) syncDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Dat
 	}
 }
 
-// showsAccessDenied reports a database node whose only child is the
-// access-denied leaf databaseChildren installs.
+// showsAccessDenied reports a database or snapshot node whose only child is
+// the access-denied leaf its loader installs.
 func showsAccessDenied(n *explorerNode) bool {
 	return len(n.Children) == 1 && n.Children[0].data.Type == NodeError &&
 		strings.HasPrefix(n.Children[0].label, accessDeniedLabel)
@@ -434,7 +435,7 @@ func serverMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 	items = append(items, controls.MenuItem{Divider: true}, a.activityMonitorMenuItem(sc))
 	if features.has(oeServerLogs) {
 		items = append(items, controls.MenuItem{Label: "View SQL Server Log", Action: func() {
-			a.showLogViewerFor(sc, gosmo.ErrorLogSQLServer, 0)
+			a.showLogViewerFor(sc, logFileRef{Type: gosmo.ErrorLogSQLServer})
 		}})
 	}
 	return append(items,

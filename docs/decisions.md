@@ -606,6 +606,10 @@ Peer credentials, easy to undo:
 - **A cycle re-anchors a merged selection to the current log**, since
   renumbering would silently change a numbered set. A single-file view keeps
   its number ("Archive #1" is whatever is now #1).
+- **A cycle from outside gossms refuses the read instead**, single file or
+  merged: a listed archive carries its date and size (`logFileRef.Stamp`), and
+  `Load` checks them against a fresh list before reading. On a mismatch, F5
+  included, it falls back to the current log unread and asks for another pick.
 - **Filter and "Search..." are different features — don't merge.** Filter
   narrows what was read, instantly ("N of M match"). Search edits
   `xp_readerrorlog` arguments 3-6 and changes what the server returns (for logs

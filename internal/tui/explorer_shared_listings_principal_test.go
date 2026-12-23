@@ -192,7 +192,7 @@ func TestTablesSharedDatabasePrincipalDependencyScope(t *testing.T) {
 			match := principalDetailDependents(nodeData{Type: source, DBName: "appdb"})
 			for _, kind := range []NodeType{NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables,
 				NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
-				NodeFunctions, NodeSystemFunctions, NodeExternalFunctions} {
+				NodeFunctions, NodeSystemFunctions, NodeExternalFunctions, NodeUsers} {
 				for _, db := range []string{"appdb", "otherdb"} {
 					for _, grouped := range []bool{false, true} {
 						data := nodeData{Type: kind, DBName: db}

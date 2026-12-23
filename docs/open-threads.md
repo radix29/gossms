@@ -24,53 +24,21 @@ ordinary/race control passed; it did not identify or fix this timeout's cause.
 Keep the original named failure unclassified rather than calling it pre-existing
 or resolved by that passing control.
 
-## Object Explorer: independent Users tree and Details listing reads
+## Object Explorer: Fabric Users folder delay is unmeasured
 
-Tables (including special table folders), Views, Procedures and Functions now
-share a listing producer and reusable raw result between tree and Details.
-Cold/concurrent and cached-Details-first regressions assert one catalog listing
-read. The earlier Tables slow-tree/double-read finding is superseded by this
-refactor; it is not an outstanding issue for those families. Users is not a
-shared-listing provider and still follows the independent paths below.
-
-Investigate the reported Fabric Users folder showing completed Details while
-its tree children still show Loading. `usersFolderDetail` and
-`loadUsersChildren` independently call `DatabaseByName` and `Database.Users`;
-expansion does not consume the Details result. Details can already be cached
-or start on selection before expansion. A temporary offline probe on both
-native and Fabric fixtures reproduced cached Details remaining visible while
-the second Users read was gated, then children appearing on release: two
-database lookups and two user-list reads in total, without per-user queries.
-
-Further investigation reproduced an active child-read context surviving
-collapse, and re-expansion cancelling that context and starting a second
-database/user read, on both native and Fabric fixtures. Collapsed reads can
-therefore compete with the newly opened folder for pool connections; this
-existing behavior is not proof of the reported live delay. Mouse selection
-starts Details before expansion, so even a cold Details fetch can acquire a
-warm connection first. Parallel reads may require another physical login;
-the existing dialog measurements in `docs/decisions.md` show that cost, not
-a timing measurement of this Fabric folder.
-
-Users is a full metadata read, including login/SID joins and mapped-object
-fields, not a name-only list. Transient reads get up to three attempts; the
-SDK backoffs themselves are only 50 and 100 ms. Source inspection found no
-global tree-worker queue, I/O under the filter lock, or missing completion
-wake. Rebuild processes all projected rows, not just viewport rows, so large
-expanded trees remain a lower-priority CPU candidate. The capability probe
-is normally already cached after database expansion.
-
-This proves independent reads, not the source of the live delay. Measure pool
-acquisition/login, SQL execution and UI delivery on the affected connection
-before choosing a fix. Preserve the intentional Details cache/freshness rules
-and the measured-only `DatabaseRef` decision; no SDK or production change was
-made during the investigation.
+Users is now a shared listing (`explorer_listings_users.go`): tree and Details
+make one database lookup and one user-list read between them, and a cached
+Details result fills the tree without a read. That fixes the double read and
+Loading beside a filled Details. It does not explain the delay reported live on
+Fabric: measure pool acquisition/login, SQL execution and UI delivery on the
+affected connection before changing anything else. Users is a full metadata
+read (login/SID joins, mapped objects), not a name-only list.
 
 ## Object Explorer Databases: deferred work and unverified lanes
 
 The Databases folder shares one `sys.databases` listing between tree and
 Details. Database state is synchronized by node Refresh and by a database's
-Details read. The items below are knowingly left open.
+or snapshot's Details read. The items below are knowingly left open.
 
 Deferred:
 
@@ -87,9 +55,6 @@ Deferred:
   Tables and was accepted.
 - **System Databases and Database Snapshots are not shared listings.** Their
   tree and Details still read independently.
-- **Snapshot Details does not reconcile tree state.** Only regular database
-  nodes adopt the state that their Details reads. A snapshot follows a new
-  state only after its own Refresh.
 - **RECOVERING is not retried.** A selected database that stays RECOVERING
   shows that state until it is reselected or refreshed. The answer is not
   cached, but nothing polls.
@@ -133,6 +98,12 @@ a runtime cache defect before changing either. Clipboard/dashboard focused
 race checks and the native layout race suite pass, but the complete App TUI
 race lane is not green. Passing complete TUI race runs at other checkpoints
 do not resolve these intermittent assertions. No unrelated cache fix was included.
+
+## Server-role scripting test lacks gosmo's hidden-member query
+
+`TestScriptOfAServerScopedObjectTakesNoUse` (`internal/tui/scripting_test.go`)
+fails since gosmo `b712354`: its fixture has no rule for the new hidden-member
+count on `sys.server_role_members`. Add the rule, answering 0.
 
 ## Standalone LivePlan: read-only verification boundary
 
@@ -538,9 +509,6 @@ small.
 - `ButtonDisabledText` and `DialogButtonDisabledText` hold the same colour in
   Classic and Norton and differ only in fallback (`TextDim` vs
   `TextDisabled`); consider one role.
-- tuikit `DialogWarning` reads too faintly on `DialogBg` in Light (3.73:1), MC
-  (1.72:1) and MCRetro (3.26:1); `theme/contrast_test.go` holds each at a
-  lowered floor. Darken the colours, then delete those floors.
 - goSSMS-only flags live in tuikit's palette "Host hints" block
   (`EditorKeywordPlain`, `EditorOperatorWordsAsOperators`,
   `ShowGridItemIcons`, `HideOutputLineNumbers`); a host-side theme extension
@@ -577,9 +545,9 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- Connect dialog at 80x12 shows no form fields (not checked on HEAD).
-- F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
-  those keys go to the editor (tests require that); fix the help text.
+- `TestScriptOfAServerScopedObjectTakesNoUse` fails: its fixture
+  (`serverRoleResponses`) has no answer for the hidden-member count gosmo's
+  `ScriptServerRole` now runs.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
 
 ## Fix order
@@ -731,28 +699,27 @@ architecture reviews A1-A3.
   another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
   C3-4, C6-4). An open More rebuilt after a
   relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): C6-3, external
-  log rotation renumbers archives, so staged File and Select Files refs name
-  other files. PlanView Find arrows,
-  Properties and Open Source rely only on `guardAction`
+- Async and identity latent defects (proofs in ledger §1.1): PlanView Find
+  arrows, Properties and Open Source rely only on `guardAction`
   (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
+- The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
+  archive number alone, so after an external rotation it shows another file's
+  size and entries under the old label. The Log Viewer checks
+  `nodeData.LogStamp`; do the same there.
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
   refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
   item 9). A successor popup (for example Select Files from a File popup
   opened through More) reads the anchor again after a resize (§9.1 item 6).
-- Selectors. `ChoiceSelector` open reads `Values` 2,001 times for 2,000
-  options and 4,001 times after one `Enabled` pass (C2-4). A per-show cache
-  must not show a withdrawn value as enabled (C3-3; §8.1 B9).
-  `ChoicePicker.SetBounds` invalidates on zero bounds, so an open Pool popup
-  shows only disabled items after a shrink (C5-5, `choice_picker.go:22-27`;
-  §8.1 B6).
-- Plan Compare caption keeps a leading `;` (`A: statement 2/3 ; SELECT…`;
-  C1-4, cosmetic). The verbose branch has
-  `TestComparePanelStatementCaptionsDropLeadingSeparators`.
+- The plan view's statement bar still shows a leading `;`
+  (`planview/planview_draw.go:122`); Plan Compare trims it
+  (`statementCaption`).
+- `TestScriptOfAServerScopedObjectTakesNoUse` fails: gosmo's server-role
+  script now counts hidden members, and `serverRoleResponses` has no rule for
+  that query.
 - Ownership moves to tuikit, only if justified: Fabric note and picker
   layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
   forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
-  (`plan_compare_panel.go:172-181`), Log checklist Select All/Clear rows
+  (`plan_compare_panel.go`, `refreshPickerLabels`), Log checklist Select All/Clear rows
   (`log_viewer_files.go:113-120`). §8.1 N13.
 
 Fix one item at a time, each with a regression that fails on the current

@@ -44,10 +44,17 @@ func (d *ConnectDialog) layoutFields() {
 	w := max(0, min(connectRightWidth, inner.Right()-rx))
 
 	// The Custom Properties section is anchored to the bottom of the pane, so
-	// it stays put as the tab above it changes height.
-	d.extraPropsLabelY = max(inner.Y, bottom-3)
+	// it stays put as the tab above it changes height. On a short terminal it
+	// gives up editor rows, then the blank row above it, until the tab shows
+	// connectMinFieldRows; at its full height the tab had none at 80x12. One
+	// editor row always stays, so the section keeps its focus stop and click.
+	rows := max(0, bottom-inner.Y+1)
+	spare := rows - connectTabChromeRows - connectMinFieldRows - 1 // -1: the rule
+	editorRows := min(connectExtraPropsRows, max(1, spare-1))
+	gap := min(1, max(0, spare-editorRows))
+	d.extraPropsLabelY = max(inner.Y, bottom-editorRows)
 	d.fExtraProps.SetBounds(rx, d.extraPropsLabelY+1, w, max(0, bottom-d.extraPropsLabelY))
-	d.tabs.SetBounds(rx, inner.Y, w, max(0, d.extraPropsLabelY-1-inner.Y))
+	d.tabs.SetBounds(rx, inner.Y, w, max(0, d.extraPropsLabelY-gap-inner.Y))
 	if d.focusable == nil || wasHistoryStop != d.historyStop() {
 		d.rebuildFocusable()
 	}
