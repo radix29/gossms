@@ -246,6 +246,8 @@ is byte for byte the same file, which gossms imports on 17 and 13:
 - A policy not evaluated on schedule can keep the uid of a deleted schedule, and
   its file then has the uid alone. Import leaves it out. A policy evaluated on
   schedule is refused instead.
+- A file with no target sets imports, over an existing policy too: the policy
+  gets every target set of its facet, disabled, and applies to nothing.
 - "Enable all" fails in SSMS for a policy evaluated on demand. gossms imports it
   disabled.
 - The `sp_syspolicy_*` procedures cut a name over 128 characters short without an
