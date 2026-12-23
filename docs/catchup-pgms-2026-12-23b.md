@@ -10,10 +10,7 @@ addressed to gossms. The other direction is the plan in pgms.
 
 - **D1** [gosmo] **Done** (gosmo working tree): `sqlText` in `quoting.go`, used by both builders; checked live through gosmo and through New Index.
 - **D2** [release] **Done** (working tree): `--multiversion` in `release.yml`; a two-version, two-package pool lists every version.
-- **D3** [gossms] **Activity Monitor: a pinned readout is not drawn in a short panel** (pgms `bb28269`)
-  - Reproduced at 60x10: the box needs 7 rows, the view has 5, so the click shows nothing and the next one only dismisses it.
-  - Fix: in `drawTooltip`, use `Pin.DrawFitted` only when `charts.ReadoutSize` exceeds the view. Used always, it moves boxes that fit. Fabric tabs already use it.
-  - Test: port `TestActivityMonitorReadoutFitsASmallPanel`.
+- **D3** [gossms] **Done** (working tree): `drawTooltip` fits a box larger than the view; test ported, driven live at 60x14 and 60x16.
 - **D4** [gossms] **Guard the completion parsers at every word** (pgms `5293fd0`)
   - No bug here: `DDLAt` and `SettingAt` survived 11 statements cut at every word. pgms panicked on the same code shape, on the UI goroutine.
   - Port `TestStatementsReadAtEveryWord` with T-SQL statements, PIVOT and APPLY included.

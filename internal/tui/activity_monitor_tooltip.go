@@ -112,12 +112,22 @@ func (am *ActivityMonitor) bucketIndex(at string) int {
 // drawTooltip renders the pinned readout over the canvas just blitted: the
 // column's time on the chart's time axis, then the box with one line per
 // series in its colour. c is that canvas; see charts.DrawAxisCallout.
+//
+// Pin.Draw draws nothing when the box is larger than the viewport, which would
+// leave the click looking ignored, so such a box is fitted. One that fits is
+// not: DrawFitted keeps to one side of the callout, away from the point.
 func (am *ActivityMonitor) drawTooltip(s tcell.Screen, c *core.Buffer) {
-	if am.tooltip != nil {
-		if am.tab.fabricTab() {
-			am.fabric.DrawPin(s, c, am.tooltip, am.viewport(), am.canvas().PlotHits())
-			return
-		}
-		am.tooltip.Draw(s, c, am.viewport())
+	if am.tooltip == nil {
+		return
 	}
+	vp := am.viewport()
+	if am.tab.fabricTab() {
+		am.fabric.DrawPin(s, c, am.tooltip, vp, am.canvas().PlotHits())
+		return
+	}
+	if w, h := charts.ReadoutSize(am.tooltip.Time, am.tooltip.Rows); w > vp.View.W || h > vp.View.H {
+		am.tooltip.DrawFitted(s, c, vp)
+		return
+	}
+	am.tooltip.Draw(s, c, vp)
 }
