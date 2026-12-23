@@ -772,3 +772,41 @@ func TestCloseAfterReadableZeroStateDoesNotAsk(t *testing.T) {
 		t.Fatal("asked about, or failed to close, a panel with nothing to lose")
 	}
 }
+
+// A connection without a profile shows its server, often a long URL; the
+// header keeps the name to 20 columns so the user and database picker still fit.
+func TestConnectionHeaderShortensALongServerName(t *testing.T) {
+	a := newTestApp()
+	qp, _ := hostedSessionPanelOn(t, a, false, 2)
+	qp.profile = ""
+	qp.conn.Opts.Server = "myserver.database.windows.net,1433"
+	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "myserver.database... | ") {
+		t.Errorf("header = %q, want the server cut to 17 columns and ...", text)
+	}
+	qp.profile = "SqlServer"
+	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "SqlServer | ") {
+		t.Errorf("header = %q, want a short profile whole", text)
+	}
+}
+
+// An Entra sign-in's user field is empty or only a client id: the header names
+// the login the server authenticated, not the method or the id.
+func TestConnectionHeaderNamesTheEntraLogin(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConnWith(t, func(i *gosmotest.Info) { i.Login = "jovan@contoso.com" })
+	qp := NewQueryPanel(a, "Query 1")
+	qp.conn = sc
+	for _, opts := range []config.Connection{
+		{Server: "srv", AuthMethod: config.AuthEntraInteractive},
+		{Server: "srv", AuthMethod: config.AuthEntraServicePrincipal, User: "0f2c6d1e-client-id"},
+	} {
+		sc.Opts = opts
+		if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "srv | jovan@contoso.com |") {
+			t.Errorf("%s header = %q, want the server's login", config.AuthMethodName(opts.AuthMethod), text)
+		}
+	}
+	sc.Opts = config.Connection{Server: "srv", User: "sa"}
+	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "srv | sa |") {
+		t.Errorf("SQL login header = %q, want its user", text)
+	}
+}
