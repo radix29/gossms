@@ -248,7 +248,7 @@ func (p *QueryPanel) qualifiedTypeCandidates(buf []rune, tokens []sqlparse.Token
 		return nil, false
 	}
 	system := ddlDataTypes(types.fabric)
-	at, _ := p.keywordCandidates(buf, tokens, query, schema.Start, cursor, "")
+	at, _ := p.keywordCandidates(buf, buf, tokens, query, schema.Start, cursor, "")
 	for _, item := range at {
 		typ, ok := types.userType(item.Label)
 		if !ok {
@@ -501,6 +501,15 @@ func (h routineHeader) inline(tail []sqlparse.Token) bool {
 	return h.returns >= 0 && h.returns+1 < len(tail) && keywordIs(tail[h.returns+1], "TABLE")
 }
 
+// procedureFlowChoices and functionFlowChoices are the control-of-flow and
+// other statements a routine body may start besides DML, DECLARE, SET and
+// RETURN: a function allows no PRINT, RAISERROR, THROW, TRY, transaction or MERGE.
+var (
+	procedureFlowChoices = []string{"MERGE", "IF", "WHILE", "BEGIN TRY", "BEGIN TRAN", "PRINT", "RAISERROR", "THROW",
+		"COMMIT", "ROLLBACK", "TRUNCATE"}
+	functionFlowChoices = []string{"IF", "WHILE"}
+)
+
 // ddlRoutineBodyChoices completes the first keywords after a routine's AS:
 // RETURN for an inline function, BEGIN, the statements a BEGIN block opens
 // with, and END where the block can close.
@@ -512,18 +521,20 @@ func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, f
 			return []string{"RETURN"}, true
 		}
 		if !function {
-			return []string{"BEGIN", "SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH"}, true
+			return slices.Concat([]string{"BEGIN", "SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH"},
+				procedureFlowChoices), true
 		}
 		return []string{"BEGIN"}, true
 	}
 	if len(body) == 1 && keywordIs(body[0], "BEGIN") {
 		if function && !sqlparse.HasSigil(tail[h.returns+1].Text) {
-			return []string{"DECLARE", "SET", "SELECT", "RETURN"}, true
+			return slices.Concat([]string{"DECLARE", "SET", "SELECT", "RETURN"}, functionFlowChoices), true
 		}
 		if function {
-			return []string{"SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "SET", "RETURN"}, true
+			return slices.Concat([]string{"SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "SET", "RETURN"}, functionFlowChoices), true
 		}
-		return []string{"SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH", "END"}, true
+		return slices.Concat([]string{"TRY", "TRAN", "TRANSACTION", "SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH", "END"},
+			procedureFlowChoices), true
 	}
 	if function && inline && keywordIs(body[0], "RETURN") &&
 		(len(body) == 1 || len(body) == 2 && body[1].Kind == sqlparse.TokenParenOpen) {
@@ -581,7 +592,9 @@ func ddlRoutineBlockChoices(buf []rune, tail, body []sqlparse.Token, returns, fr
 	if blocks > 0 && cases == 0 && last.Kind == sqltext.KindPunct && buf[last.Start] == ';' {
 		choices := []string{"SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "SET", "RETURN", "END"}
 		if !function {
-			choices = append(choices, "EXEC", "EXECUTE", "WITH")
+			choices = append(slices.Concat(choices, procedureFlowChoices), "EXEC", "EXECUTE", "WITH")
+		} else {
+			choices = slices.Concat(choices, functionFlowChoices)
 		}
 		return choices, true
 	}

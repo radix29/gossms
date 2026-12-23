@@ -133,6 +133,14 @@ func completionCallEdit(buf []rune, cursor int, label string, rebuild bool) (tex
 		text += "(BULK '')"
 		return text, consumed, len([]rune(text)) - len("')"), true
 	}
+	if label == "CAST" || label == "TRY_CAST" || label == "PARSE" || label == "TRY_PARSE" {
+		text += "( AS )"
+		return text, consumed, len([]rune(text)) - len(" AS )"), true
+	}
+	if label == "CONVERT" || label == "TRY_CONVERT" {
+		text += "(, )"
+		return text, consumed, len([]rune(text)) - len(", )"), true
+	}
 	if label == "VALUES" || strings.HasSuffix(label, "EXISTS") {
 		text += " "
 	}

@@ -54,7 +54,7 @@ func TestSecurityCompletionGrammar(t *testing.T) {
 		not  []string
 	}{
 		{"GR|", []string{"GRANT"}, nil},
-		{"DE|", []string{"DENY", "DELETE"}, nil},
+		{"DE|", []string{"DENY", "DELETE", "DECLARE", "DEALLOCATE"}, nil},
 		{"RE|", []string{"REVOKE"}, nil},
 		{"GRANT |", []string{"SELECT", "CREATE TABLE", "CONTROL SERVER", "ALTER ANY LOGIN"}, []string{"COUNT", "Customers"}},
 		{"CREATE PROCEDURE p AS GRANT |", []string{"SELECT", "CREATE TABLE", "CONTROL SERVER"}, []string{"dbo.Customers"}},

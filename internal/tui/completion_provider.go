@@ -131,7 +131,9 @@ func qualifiesTyped(collation, typed, text string) bool {
 //     neither filtered nor re-rendered.
 //  2. keywords: merge the keyword/template candidates — "keyword" items lead,
 //     the rest sort in with the catalog items. On a lone loading placeholder
-//     with no prefix, only the built-in TVF templates join it.
+//     with no prefix, only the built-in TVF templates join it. An APPLY source
+//     then orders its functions, VALUES, schemas and databases
+//     (applySourceRank).
 //  3. bracket: the user opened the name with '[', so bracket every part of the
 //     inserted name (bracketNameParts), needed or not.
 //  4. shift: in an unterminated bracket identifier whose ']' was found further
@@ -195,6 +197,20 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 		sortCompletionItemsInContext(items, post.keywordsTableSort, post.keywordsHavingAgg, post.keywordsQualifyWin)
 		items = append(leadingKeywords, items...)
 	}
+	if post.tvfApply {
+		// An APPLY source is a call first: the functions, then VALUES, then
+		// the names that qualify one.
+		slices.SortStableFunc(items, func(a, b editor.CompletionItem) int {
+			// A prefix match still leads a substring match (Tab commits the first).
+			if a.Partial != b.Partial {
+				if a.Partial {
+					return 1
+				}
+				return -1
+			}
+			return applySourceRank(a) - applySourceRank(b)
+		})
+	}
 	if post.bracket {
 		for i := range items {
 			items[i].Text = bracketNameParts(items[i].Text)
@@ -218,6 +234,21 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 		})
 	}
 	return items
+}
+
+// applySourceRank orders an APPLY source's candidates (completionPost.apply).
+func applySourceRank(item editor.CompletionItem) int {
+	switch {
+	case item.Detail == "table-valued function":
+		return 0
+	case item.Detail == "table-valued constructor":
+		return 1
+	case item.Detail == "schema":
+		return 2
+	case strings.HasPrefix(item.Detail, "database"):
+		return 3
+	}
+	return 4
 }
 
 // bracketNameParts brackets each bare part of the dotted name text starts with
@@ -288,6 +319,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.insertColumnCandidates(pos, &post); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.pivotCandidates(pos); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.positionalCandidates(pos, &post); done {
@@ -465,7 +499,7 @@ func (p *QueryPanel) routineSignatureCandidates(pos *completionPosition) ([]edit
 		return nil, false
 	}
 	if !pos.hasQualifier && len(pos.chain) == 0 {
-		if keywords, only := p.keywordCandidates(pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); only {
+		if keywords, only := p.keywordCandidates(pos.buf, pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); only {
 			return keywords, true
 		}
 	}
@@ -550,11 +584,11 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 	}
 	switch pos.state {
 	case sqlparse.LexBracket:
-		if types, only := p.keywordCandidates(pos.stmt, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix); only {
+		if types, only := p.keywordCandidates(pos.stmt, pos.buf, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix); only {
 			return types, true
 		}
 	case sqlparse.LexNormal:
-		keywords, sourceComplete := p.keywordCandidates(pos.stmt, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix)
+		keywords, sourceComplete := p.keywordCandidates(pos.stmt, pos.buf, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix)
 		keywords = append(options, keywords...)
 		for i := range keywords {
 			if strings.HasSuffix(keywords[i].Label, "DISTINCT FROM") {

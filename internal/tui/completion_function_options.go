@@ -197,6 +197,21 @@ func argumentOptionNames(buf []rune, tokens []sqltext.Token, from, cursor int) m
 func functionOptionItems(buf []rune, cursor int, prefix string, choices []string) []editor.CompletionItem {
 	var items []editor.CompletionItem
 	for _, choice := range choices {
+		if label, ok := strings.CutSuffix(choice, " = ''"); ok {
+			// A free string value: the caret between the quotes.
+			if !strings.HasPrefix(label, strings.ToUpper(prefix)) {
+				continue
+			}
+			text, offset := label+" = ''", -1
+			if next := keywordNextToken(buf, cursor); argumentTokenIs(buf, next, "=") {
+				text, offset = label, 0
+			} else if next.Kind == sqltext.KindString {
+				text, offset = label+" =", 0 // the value is already written
+			}
+			items = append(items, editor.CompletionItem{Text: text, Label: label, Detail: "keyword",
+				CursorOffset: offset, AppendSpace: offset == 0, Soft: prefix == ""})
+			continue
+		}
 		label := strings.TrimSuffix(choice, " =")
 		label = strings.TrimSuffix(label, "(")
 		if !strings.HasPrefix(strings.ToUpper(strings.Trim(label, "'")), strings.ToUpper(prefix)) {
