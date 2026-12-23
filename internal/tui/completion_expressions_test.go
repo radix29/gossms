@@ -922,6 +922,8 @@ func FuzzSQLExpressionCompletion(f *testing.F) {
 		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN dbo.Sca|; END",
 		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN Sca|; END",
 		"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN 1 + dbo.Sca|; END",
+		"DECLARE @id int = 1; SELECT * FROM dbo.Customers WHERE Id = @i|",
+		"CREATE PROCEDURE dbo.p @id int, @t dbo.Ids READONLY AS SELECT * FROM @|",
 	} {
 		cursor := len([]rune(sql))
 		if at := strings.IndexByte(sql, '|'); at >= 0 {

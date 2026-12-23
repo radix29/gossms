@@ -97,7 +97,18 @@ func ScanBindings(tokens []Token) []Binding {
 			}
 			continue
 		}
-		if depth != 0 || t.Kind != TokenKeyword {
+		if depth != 0 {
+			continue
+		}
+		if isWord(t, "RETURNS") {
+			// A multi-statement function's result: "RETURNS @t TABLE (...)".
+			if b, next, ok := scanDeclareTableBinding(tokens, i); ok {
+				out = append(out, b)
+				i = next - 1
+			}
+			continue
+		}
+		if t.Kind != TokenKeyword {
 			continue
 		}
 		switch t.Text {
@@ -137,7 +148,8 @@ func scanCreateTableBinding(tokens []Token, i int) (Binding, int, bool) {
 	return Binding{Name: tokens[i+2].Text, Columns: cols, Start: tokens[i+2].Start}, next, true
 }
 
-// scanDeclareTableBinding reads "DECLARE @t [AS] TABLE ( ... )" at index i.
+// scanDeclareTableBinding reads "DECLARE @t [AS] TABLE ( ... )" at index i, or
+// the same after RETURNS.
 // A DECLARE of anything but a table variable — the overwhelmingly common
 // case — fails the TABLE test and costs three index comparisons.
 func scanDeclareTableBinding(tokens []Token, i int) (Binding, int, bool) {

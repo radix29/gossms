@@ -85,6 +85,10 @@ func TestScanBindings(t *testing.T) {
 		name, sql string
 		want      []string
 	}{{
+		name: "function result table",
+		sql:  "CREATE FUNCTION f(@a int) RETURNS @r TABLE (Id int NOT NULL) AS BEGIN RETURN END",
+		want: []string{"@r: Id int not null"},
+	}, {
 		name: "create temp table",
 		sql:  "CREATE TABLE #t (Id int NOT NULL, Name nvarchar(50), Note varchar(MAX))",
 		want: []string{"#t: Id int not null, Name nvarchar(50), Note varchar(MAX)"},

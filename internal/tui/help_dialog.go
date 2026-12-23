@@ -189,6 +189,8 @@ var helpLines = []string{
 	"IntelliSense (autocomplete)",
 	"  (as you type) Suggests schemas/tables/views/columns, incl. \"sys.\" — opens once",
 	"              a word starts (a letter or '['); space/'.'/digits never open it",
+	"  @           Suggests the variables and parameters declared above the",
+	"              cursor in its batch, and @@ functions such as @@ROWCOUNT",
 	"  Ctrl+Space  Open/force suggestions (auto-completes a started word with",
 	"              one match; with nothing typed, always shows the list)",
 	"  (filtering) Matches anywhere in a name, names starting with it first;",

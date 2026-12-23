@@ -26,6 +26,8 @@ func FuzzScope(f *testing.F) {
 	for _, s := range forwardCases {
 		f.Add(s)
 	}
+	f.Add("DECLARE @a int = 1, @t TABLE (x int); FETCH c INTO @a, @")
+	f.Add("CREATE FUNCTION f(@a AS int, @b dbo.T READONLY) RETURNS @r TABLE (x int) AS BEGIN INSERT @r SELECT @")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -55,6 +57,8 @@ func FuzzScope(f *testing.F) {
 			}
 			QualifierChain(pre, upTo)
 			CurrentClause(pre)
+			ScanVariables(buf, pre, semi)
+			VariableUseAt(buf, pre, upTo)
 			ParseFromScope(pre)
 			ScopeAt(all, upTo)
 			if start, end := NarrowToDMLStatement(all, 0, len(buf), upTo); start < 0 || start > end || end > len(buf) {

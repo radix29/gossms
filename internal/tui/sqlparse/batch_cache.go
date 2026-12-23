@@ -106,6 +106,21 @@ func (c *BatchCache) Bindings(lines [][]rune, buf []rune, cursorRow int) []Bindi
 	return c.bindings
 }
 
+// Variables is ScanVariables and VariableUseAt for an @name starting at offset
+// at in the batch holding cursorRow. stmtStart is ScanVariables'.
+func (c *BatchCache) Variables(lines [][]rune, buf []rune, cursorRow, stmtStart, at int) ([]Variable, VariableUse) {
+	if c.sync(buf) {
+		c.bindOK = false // Bindings no longer sees this change itself
+	}
+	from, _ := c.batch(lines, buf, cursorRow)
+	tokens := c.tokensIn(from, at)
+	vars, naming := ScanVariables(buf, tokens, stmtStart)
+	if naming {
+		return nil, VariableNone
+	}
+	return vars, VariableUseAt(buf, tokens, at)
+}
+
 // carryTo brings carried up to the batch starting at from. Every mark above
 // from is known: batch lexed past the cursor's row to find it.
 func (c *BatchCache) carryTo(from int) {

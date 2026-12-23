@@ -1,0 +1,35 @@
+# IntelliSense and syntax coloring plan
+
+Status: proposed 2026-12-23; W1 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+
+## Steps, in order
+
+- **W1. Local variables and parameters (done).** `@` offered only table variables.
+  - Offer scalar `DECLARE`s from the cursor's GO batch, the enclosing routine's parameters, and common `@@` globals (`@@ROWCOUNT`, `@@TRANCOUNT`, ...), with the type as detail.
+  - Only names declared before the cursor. After FROM/JOIN keep table variables only. No server reads.
+  - Code: `sqlparse/variable.go`, `completion_variables.go`.
+- **W2. JOIN conditions from foreign keys.** After `JOIN dbo.Orders o ON`, offer `o.CustomerId = c.Id` first.
+  - gosmo: add a bulk foreign-key read; today's `Table.ForeignKeys` is one table per call.
+  - Match keys in both directions; cover composite keys, self-joins and several keys between the same tables. Use aliases and bracket names as needed.
+  - A failed read must not block the other suggestions.
+- **W3. Procedure parameters after `EXEC dbo.Proc`.** Offer `@name = `, with type and OUTPUT as detail, skipping those already supplied.
+  - gosmo's `Database.Parameters` already reads one procedure: load on first use, cache with the inventory, reload on Ctrl+R.
+- **W4. Column-list expansion.**
+  - W4a: expand `SELECT *` and `o.*` into columns, using the existing relation resolution.
+  - W4b: "all columns" inside `INSERT INTO t (`, without identity, computed or rowversion columns. `CatalogColumn` lacks the identity and computed flags, so gosmo must add them.
+- **W5. Scalar UDFs in routine bodies.** Already deferred in [open-threads.md](open-threads.md); needs explicit routine scope and type positions, not wider keyword lists. Reuse W1's routine scoping.
+- **W6. Bracket matching.** Highlight the partner of the `()` or `BEGIN`/`END`/`CASE` at the caret, ignoring strings and comments.
+  - tuikit: a general match hook and a palette style. gossms: the SQL matching. Check every theme.
+- **W7. Unknown-object marking (optional; decide before starting).** Underline table names missing from a loaded inventory.
+  - Stale caches, dynamic objects and missing permissions cause false positives: off by default, or dropped.
+
+## Not planned
+
+- Snippets and signature popups: W3 covers much of the need, and another overlay costs too much in a terminal.
+
+## For every step
+
+- Ambiguous context offers nothing rather than a guess; results must stay correct in case-sensitive databases.
+- Add provider tests and fuzz seeds, then drive the built binary per [testing.md](testing.md). W2 to W4 also need the live server, W6 a tmux check.
+- Update F1 help for visible changes; close the W5 entry in `open-threads.md` when done.
+- Each step ships alone. gosmo and tuikit additions come before the gossms code that uses them.

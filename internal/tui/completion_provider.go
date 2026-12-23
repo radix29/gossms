@@ -235,8 +235,8 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: routine signatures (read from the un-narrowed prefix), the
-// positional answers that need no inventory, the catalog answers (DDL targets,
+// or passing on: routine signatures (read from the un-narrowed prefix), an
+// @name (from the batch alone, see variableCandidates), the positional answers that need no inventory, the catalog answers (DDL targets,
 // procedures), then the relation answers. They arm post as they go, so moving
 // a phase changes which steps a return carries (see completionPost).
 func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (items []editor.CompletionItem, replaceCol int, post completionPost) {
@@ -255,6 +255,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	}
 	p.scopeCompletionPosition(pos)
 	if items, handled := p.securityCompletionCandidates(pos, &post); handled {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.variableCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.positionalCandidates(pos, &post); done {
