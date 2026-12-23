@@ -2,6 +2,9 @@ package output
 
 import (
 	"encoding/json"
+	"regexp"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/radix29/gokit/export"
@@ -91,6 +94,25 @@ func clipParts(s string, width int) (kept, marker string) {
 		cut += size
 	}
 	return s[:cut], marker
+}
+
+// clippedCell is a cell ending in clip's marker.
+var clippedCell = regexp.MustCompile(`(?s)^.+…\[\+([0-9,]+) chars\]$`)
+
+// Clipped reports whether s is a cell clip cut: it ends in the marker, spelled
+// as clipMarker spells it, for more characters than the marker's own. data
+// import refuses such a cell. Text that merely ends that way is
+// indistinguishable, so it is refused too.
+func Clipped(s string) bool {
+	if !strings.HasSuffix(s, " chars]") { // nearly every cell
+		return false
+	}
+	m := clippedCell.FindStringSubmatch(s)
+	if m == nil {
+		return false
+	}
+	n, err := strconv.Atoi(strings.ReplaceAll(m[1], ",", ""))
+	return err == nil && thousands(n) == m[1] && n > utf8.RuneCountInString(clipMarker(n))
 }
 
 // clipMarker is clip's mark for m characters cut: "…[+1 char]",

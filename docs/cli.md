@@ -1270,12 +1270,23 @@ names its base object).
   empty field NULL, `""` the empty string, a bare `NULL` the string), or
   gossms's `.jsonl` (the `_resultSet` line names the columns and their keys;
   numbers are taken as written, `true`/`false` as a bit; `_summary` ends the
-  rows). A UTF-8 byte order mark at the start of any of them is dropped, so
+  rows; "A whole file" below). A UTF-8 byte order mark at the start of any of them is dropped, so
   Excel's quoted header loads. `.json` is
   refused: export to `.jsonl`. `--in-format` names the format for `--in-file
   -` (stdin, not with `--password-stdin`) or another extension. A blank line
   followed by more rows (a second set), a row with the wrong field count, or
   a malformed field is exit 2 naming the line.
+  - **A whole file.** A `.jsonl` that is not the whole result is exit 2,
+    naming the line: its `_summary` has a `status` other than `ok` or a set
+    with `truncated` true, or a cell ends in `--max-col-width`'s marker
+    (`…[+n chars]`). `query run -o jsonl` redirected to a file is cut to 200
+    rows and 256 characters a cell by default; `data export` never is. With
+    `--truncate-first` the file is read to its end before connecting, so the
+    refusal comes before the TRUNCATE (stdin through a temporary copy). A
+    file with no `_summary` loads, with a warning. A value whose own text
+    ends in the marker is refused too: load it from `.csv`. A `.csv` or
+    `.tsv` carries no mark of any of this, so a cut one loads as it is
+    (`query run -o csv` keeps 200 rows too).
   - **Columns.** Each file column is matched to the table's by name, exactly,
     else the one match ignoring case; a name the table lacks, or two naming
     one column, is exit 2. Computed, `rowversion` and `GENERATED ALWAYS`
