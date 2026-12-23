@@ -3156,3 +3156,37 @@ func TestFabricDataReadPinKeepsAmountsAndIODetails(t *testing.T) {
 		t.Fatalf("memory cache hit must use green: %+v", pin)
 	}
 }
+
+// A window too short for the picker's row invalidates its choices; the open
+// Pool menu must go with them, not stay up with every item disabled.
+func TestFabricPoolMenuClosesWhenTheWindowHidesItsPicker(t *testing.T) {
+	am := newFabricActivityMonitor(t)
+	am.setTab(amTabFabricPools)
+	open := func() {
+		t.Helper()
+		am.app.contextMenu.Hide()
+		am.SetBounds(0, 0, 110, 30)
+		amRender(am, 110, 30)
+		if !amRune(am, 'v') || !am.app.contextMenu.OverlayActive() {
+			t.Fatal("V did not open the pool menu")
+		}
+	}
+	hidden, kept := 0, 0
+	for h := 29; h >= 1; h-- {
+		open()
+		am.SetBounds(0, 0, 110, h)
+		amRender(am, 110, h)
+		shown := am.fabric.PoolPicker.Bounds().H == 1
+		if shown {
+			kept++
+		} else {
+			hidden++
+		}
+		if am.app.contextMenu.OverlayActive() != shown {
+			t.Errorf("height %d: menu open = %v, picker shown = %v", h, !shown, shown)
+		}
+	}
+	if hidden == 0 || kept == 0 {
+		t.Fatalf("heights covered %d hidden and %d shown pickers, want both", hidden, kept)
+	}
+}

@@ -740,12 +740,6 @@ architecture reviews A1-A3.
   refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
   item 9). A successor popup (for example Select Files from a File popup
   opened through More) reads the anchor again after a resize (§9.1 item 6).
-- Selectors. `ChoiceSelector` open reads `Values` 2,001 times for 2,000
-  options and 4,001 times after one `Enabled` pass (C2-4). A per-show cache
-  must not show a withdrawn value as enabled (C3-3; §8.1 B9).
-  `ChoicePicker.SetBounds` invalidates on zero bounds, so an open Pool popup
-  shows only disabled items after a shrink (C5-5, `choice_picker.go:22-27`;
-  §8.1 B6).
 - Plan Compare caption keeps a leading `;` (`A: statement 2/3 ; SELECT…`;
   C1-4, cosmetic). The verbose branch has
   `TestComparePanelStatementCaptionsDropLeadingSeparators`.
