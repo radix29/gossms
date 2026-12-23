@@ -400,3 +400,21 @@ func TestStartupPanelClosedOrConnectedIsLeftAlone(t *testing.T) {
 		}
 	}
 }
+
+// A new query is Q1, Q2, …, short so more tabs fit; a file opened from disk is
+// titled with its own name, whole.
+func TestNewQueriesAreShortlyNumberedAndFilesKeepTheirName(t *testing.T) {
+	a := newTestApp()
+	a.newQueryPanel()
+	a.newQueryPanel()
+	if got := a.activeQueryPanel().Title(); got != "Q2" {
+		t.Errorf("second new query = %q, want Q2", got)
+	}
+	path := filepath.Join(t.TempDir(), "monthly sales report.sql")
+	if err := os.WriteFile(path, []byte("SELECT 1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if qp := a.openPath(path); qp == nil || qp.Title() != "monthly sales report.sql" {
+		t.Errorf("opened file title = %v, want its file name", qp)
+	}
+}
