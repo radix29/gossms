@@ -27,6 +27,7 @@ var sqlKeywords = map[string]bool{
 	"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "TRANSACTION": true,
 	"EXEC": true, "EXECUTE": true, "SET": true, "USE": true, "GO": true,
 	"WITH": true, "DECLARE": true, "PRINT": true, "RETURN": true,
+	"COPY": true, "ENABLE": true, "DISABLE": true,
 	"PATH": true, "AUTO": true, "WITHOUT_ARRAY_WRAPPER": true, "INCLUDE_NULL_VALUES": true,
 	"INT": true, "BIGINT": true, "VARCHAR": true, "NVARCHAR": true, "CHAR": true,
 	"NCHAR": true, "TEXT": true, "NTEXT": true, "DATETIME": true, "DATE": true,
@@ -65,6 +66,19 @@ var sqlKeywords = map[string]bool{
 	"TRUNCATE": true, "TRY_CONVERT": true, "TSEQUAL": true, "UNPIVOT": true,
 	"UPDATETEXT": true, "USER": true, "VALUES": true, "VARYING": true,
 	"WAITFOR": true, "DELAY": true, "WHILE": true, "WITHIN": true, "WRITETEXT": true,
+
+	// Unreserved words completion offers as keywords that rarely name a
+	// column: object kinds, clause options and permissions. TYPE, VALUE,
+	// ROLE, SERVER, MESSAGE, OBJECT and the like are left plain on purpose.
+	"SEQUENCE": true, "SYNONYM": true, "LOGIN": true, "CERTIFICATE": true,
+	"CREDENTIAL": true, "ASSEMBLY": true, "ENDPOINT": true, "QUEUE": true,
+	"CONTRACT": true, "ROUTE": true, "CATALOG": true, "FULLTEXT": true,
+	"STOPLIST": true, "SYMMETRIC": true, "ASYMMETRIC": true, "AVAILABILITY": true,
+	"SCOPED": true, "USING": true, "OUT": true, "RECOMPILE": true,
+	"SCHEMABINDING": true, "ENCRYPTION": true, "TIES": true, "NULLS": true,
+	"IGNORE": true, "RESPECT": true, "SYSTEM_TIME": true, "READONLY": true,
+	"EXPLICIT": true, "RAW": true, "ABSENT": true, "RECEIVE": true, "SEND": true,
+	"CONTROL": true, "CONNECT": true, "IMPERSONATE": true,
 
 	// Data types (todo/keywords.md) not already covered above.
 	"BINARY": true, "DATETIME2": true, "DATETIMEOFFSET": true, "DEC": true,

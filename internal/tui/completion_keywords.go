@@ -14,8 +14,10 @@ import (
 // sourceComplete reports a keyword-only position, where catalog identifiers
 // are not valid continuations. With an open '[' at from (prefix is what
 // follows it), only a data-type position answers, with its user-defined
-// types: no keyword or system type is written bracketed.
-func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, from, cursor int, prefix string) (items []editor.CompletionItem, sourceComplete bool) {
+// types: no keyword or system type is written bracketed. doc is the whole
+// document buf (cut at the statement's end) begins: a template looks past the
+// statement, at the rest of the line and an END already written.
+func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token, query *sqlparse.Query, from, cursor int, prefix string) (items []editor.CompletionItem, sourceComplete bool) {
 	bracket := from < len(buf) && buf[from] == '['
 	if sqlparse.HasSigil(prefix) || from < len(buf) && buf[from] == '"' ||
 		cursor < len(buf) && (sqltext.IsWordContinue(buf[cursor]) || buf[cursor] == '.') {
@@ -62,6 +64,7 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 	s := keywordScope{buf: buf, from: from, fabric: fabric, cc: cc, f: f, clause: cc.clause,
 		statement: statement, statementStart: statementStart, ddlAction: ddlAction, ddlTail: ddlTail}
 	clause := cc.clause
+	control := false
 	if cc.only {
 		s.choices, s.sourceComplete = cc.choices, true
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
@@ -72,6 +75,12 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 		} else if !f.predicate {
 			s.choices = statementKeywordChoices(fabric)
 		}
+	} else if choices, ok := controlBodyChoices(buf, f.tokens, from, fabric, ddlType == "FUNCTION"); ok && !f.window {
+		// A statement starts here: a table name cannot.
+		s.choices, s.sourceComplete = choices, true
+		control = keywordIs(f.tokens[len(f.tokens)-1], "ELSE")
+	} else if choices, only, ok := statementFollowChoices(f.tokens, fabric); ok && !f.window {
+		s.choices, s.sourceComplete = choices, only
 	} else {
 		s.last = f.tokens[len(f.tokens)-1]
 		expressionStart := s.last.Start
@@ -88,7 +97,8 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 		s.trailingClauseChoices()
 	}
 
-	if predicateClause(clause) && (clause != "QUALIFY" || fabric) {
+	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
+	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control {
 		var only bool
 		s.choices, _, only = predicateChoices(buf, cc.clauseStart, from, s.choices)
 		s.sourceComplete = s.sourceComplete || only
@@ -141,7 +151,9 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 		}
 		text := label
 		if cc.apply && label == "VALUES" {
-			items = append(items, editor.CompletionItem{Text: "(VALUES ())", Label: label, Detail: "table-valued constructor", CursorOffset: -2})
+			// A derived table needs its alias, and VALUES its column names.
+			items = append(items, editor.CompletionItem{Text: "(VALUES ()) AS v()", Label: label, Detail: "table-valued constructor",
+				CursorOffset: -len(")) AS v()")})
 			continue
 		}
 		if function {
@@ -164,22 +176,118 @@ func (p *QueryPanel) keywordCandidates(buf []rune, tokens []sqlparse.Token, quer
 		if s.jsonOptions && f.tokens[len(f.tokens)-1].Kind != sqlparse.TokenComma {
 			text, before = ", "+text, s.jsonBefore
 		}
+		// Templates write whole lines, so only at the end of one; a fully typed
+		// word is Soft there (Enter breaks the line, Tab expands).
+		templateSoft := prefix == "" || strings.EqualFold(prefix, label)
+		lineEnd := completionLineTailEmpty(doc, cursor)
+		if template, ok := statementTemplates[label]; ok && text == label && len(f.tokens) == 0 && lineEnd {
+			// The whole statement, as CASE expands: the caret lands on the target.
+			items = append(items, editor.CompletionItem{Text: label + " " + template, Label: label, Detail: "keyword",
+				CursorOffset: -len(template), Soft: templateSoft})
+			continue
+		}
+		if (label == "PIVOT" || label == "UNPIVOT") && clause == "FROM" && lineEnd {
+			items = append(items, p.pivotCompletionItem(buf, from, label, templateSoft))
+			continue
+		}
+		if (label == "BEGIN" || label == "BEGIN TRY" || label == "TRY") && text == label && lineEnd && !unmatchedEndFollows(doc, cursor) {
+			items = append(items, p.blockCompletionItem(buf, from, label, templateSoft))
+			continue
+		}
+		if template := clauseTemplate(label, f.tokens); template != "" && text == label && lineEnd {
+			// The caret lands on the "|" the template marks.
+			caret := strings.Index(template, "|")
+			insert := label + template[:caret] + template[caret+1:]
+			items = append(items, editor.CompletionItem{Text: insert, Label: label, Detail: "keyword",
+				CursorOffset: -(len(template) - caret - 1), Soft: templateSoft})
+			continue
+		}
 		items = append(items, editor.CompletionItem{Text: text, Label: label, Detail: "keyword", ReplaceBefore: before,
 			// With nothing typed ("WHERE o.name |") a keyword is Soft: Enter at the
 			// end of a line is a line break, not "=". A started word commits on
 			// Enter even where it could be a new alias ("FROM Orders o"):
 			// docs/decisions.md, Enter commits a keyword at an alias position.
-			AppendSpace: !columnType && clause != "DATEPART", Soft: prefix == ""})
+			// A fully typed word that ends a statement ("SET NOCOUNT ON",
+			// "COMMIT TRAN", "GO") is Soft too: nothing follows it to commit.
+			// A join's ON is not: its condition follows (a SET option's ON is
+			// settingCandidates').
+			AppendSpace: !columnType && clause != "DATEPART",
+			Soft:        prefix == "" || statementFinalWords[label] && strings.EqualFold(prefix, label) && label != "ON" && label != "OFF"})
 	}
 	return items, sourceComplete
 }
 
-func statementKeywordChoices(fabric bool) []string {
-	choices := []string{"SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "CREATE", "ALTER", "DROP", "TRUNCATE", "EXEC", "EXECUTE", "GRANT", "DENY", "REVOKE"}
-	if fabric {
-		choices = append(choices, "FROM")
+// completionIndent returns the leading whitespace of the line holding from,
+// tabs expanded, and one indent level: the editor inserts both verbatim.
+func (p *QueryPanel) completionIndent(buf []rune, from int) (indent, unit string) {
+	lineStart := from
+	for lineStart > 0 && buf[lineStart-1] != '\n' {
+		lineStart--
 	}
-	return choices
+	unit = strings.Repeat(" ", p.editor.IndentWidth())
+	var b strings.Builder
+	for _, r := range buf[lineStart:from] {
+		if r == '\t' {
+			b.WriteString(unit)
+		} else if r == ' ' {
+			b.WriteByte(' ')
+		} else {
+			break
+		}
+	}
+	return b.String(), unit
+}
+
+// pivotCompletionItem writes PIVOT or UNPIVOT whole, one indent level in from
+// the current line: the caret on PIVOT's empty aggregate line, or in UNPIVOT's
+// IN list after placeholder names for its two new columns.
+func (p *QueryPanel) pivotCompletionItem(buf []rune, from int, label string, soft bool) editor.CompletionItem {
+	ind, unit := p.completionIndent(buf, from)
+	tail := "\n" + ind + unit + "FOR  IN ()\n" + ind + ") AS p"
+	head := ""
+	if label == "UNPIVOT" {
+		head, tail = "_value_col FOR _attribute_col IN (", ")\n"+ind+") AS u"
+	}
+	return editor.CompletionItem{Text: label + " (\n" + ind + unit + head + tail, Label: label, Detail: "keyword",
+		CursorOffset: -len(tail), Soft: soft}
+}
+
+// blockCompletionItem writes a BEGIN … END block, or BEGIN TRY (TRY after a
+// typed BEGIN) with its CATCH, whole: the caret on the empty indented line of
+// the (TRY) body.
+func (p *QueryPanel) blockCompletionItem(buf []rune, from int, label string, soft bool) editor.CompletionItem {
+	ind, unit := p.completionIndent(buf, from)
+	tail := "\n" + ind + "END"
+	if strings.HasSuffix(label, "TRY") {
+		tail = "\n" + ind + "END TRY\n" + ind + "BEGIN CATCH\n" + ind + unit + "\n" + ind + "END CATCH"
+	}
+	return editor.CompletionItem{Text: label + "\n" + ind + unit + tail, Label: label, Detail: "keyword",
+		CursorOffset: -len(tail), Soft: soft}
+}
+
+// statementTemplates complete a bulk-load statement whole after its phrase,
+// the caret before them on the target table: COPY INTO's WITH is required
+// (FILE_TYPE and the like), BULK INSERT's optional and left out.
+var statementTemplates = map[string]string{
+	"COPY INTO":   " FROM '' WITH ( )",
+	"BULK INSERT": " FROM ''",
+}
+
+// statementKeywordChoices are the words offered where a statement starts:
+// the common ones first, since the list keeps this order. Save points,
+// triggers (ENABLE/DISABLE TRIGGER), cursors and server administration are
+// not offered on Fabric DW, which has none of them; COPY INTO is Fabric DW's
+// own bulk load, beside BULK INSERT.
+func statementKeywordChoices(fabric bool) []string {
+	choices := []string{"SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "DECLARE", "SET",
+		"IF", "BEGIN", "BEGIN TRY", "BEGIN TRAN", "WHILE", "BREAK", "CONTINUE", "RETURN", "GO", "GOTO", "WAITFOR",
+		"CREATE", "ALTER", "DROP", "TRUNCATE", "EXEC", "EXECUTE", "PRINT", "RAISERROR", "THROW",
+		"COMMIT", "ROLLBACK", "USE", "GRANT", "DENY", "REVOKE", "REVERT", "BULK INSERT"}
+	if fabric {
+		return append(choices, "FROM", "COPY INTO")
+	}
+	return append(choices, "SAVE", "ENABLE", "DISABLE", "OPEN", "FETCH", "CLOSE", "DEALLOCATE",
+		"BACKUP", "RESTORE", "DBCC", "CHECKPOINT", "KILL", "RECONFIGURE")
 }
 
 func (s *keywordScope) nextStatementChoices(prefix string) {
@@ -427,7 +535,11 @@ func selectChoices(s *keywordScope) (choices []string) {
 func nextClauseChoices(s *keywordScope) []string {
 	switch s.clause {
 	case "FROM":
-		return []string{"WHERE", "JOIN", "INNER JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "CROSS APPLY", "OUTER APPLY", "GROUP BY", "ORDER BY"}
+		choices := []string{"WHERE", "JOIN", "INNER JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "CROSS APPLY", "OUTER APPLY"}
+		if s.statement == "SELECT" || s.statement == "" {
+			choices = append(choices, "PIVOT", "UNPIVOT")
+		}
+		return append(choices, "GROUP BY", "ORDER BY")
 	case "JOIN":
 		return []string{"ON"}
 	case "SET":
@@ -441,6 +553,9 @@ func nextClauseChoices(s *keywordScope) []string {
 	case "IF", "WHILE":
 		return []string{"AND", "OR"}
 	case "ON":
+		if s.statement == "MERGE" {
+			return []string{"AND", "OR", "WHEN MATCHED THEN", "WHEN NOT MATCHED THEN", "WHEN NOT MATCHED BY SOURCE THEN"}
+		}
 		return []string{"AND", "OR", "WHERE", "JOIN", "CROSS APPLY", "OUTER APPLY", "GROUP BY", "ORDER BY"}
 	case "GROUP":
 		return []string{"HAVING", "ORDER BY"}
@@ -449,7 +564,25 @@ func nextClauseChoices(s *keywordScope) []string {
 	case "HAVING", "QUALIFY":
 		return []string{"AND", "OR", "ORDER BY"}
 	case "ORDER":
-		return []string{"ASC", "DESC"}
+		if s.f.window {
+			return []string{"ASC", "DESC"}
+		}
+		// A query's ORDER BY ends with OFFSET … ROWS [FETCH NEXT … ROWS ONLY].
+		for i := len(s.f.tokens) - 1; i >= 0 && s.f.tokens[i].Start >= s.cc.clauseStart; i-- {
+			if keywordIs(s.f.tokens[i], "FETCH") {
+				return nil
+			}
+			if keywordIs(s.f.tokens[i], "OFFSET") {
+				if keywordIs(s.last, "ROWS") || keywordIs(s.last, "ROW") {
+					return []string{"FETCH NEXT"}
+				}
+				if !keywordIs(s.last, "OFFSET") {
+					return []string{"ROWS"}
+				}
+				return nil
+			}
+		}
+		return []string{"ASC", "DESC", "OFFSET"}
 	case "PARTITION":
 		if s.f.window {
 			return []string{"ORDER BY"}
@@ -479,6 +612,9 @@ func (s *keywordScope) trailingClauseChoices() {
 	direction := keywordIs(s.last, "ASC") || keywordIs(s.last, "DESC")
 	if s.f.window || !(s.complete || s.clause == "ORDER" && direction) {
 		return
+	}
+	if s.clause == "ORDER" && direction {
+		s.choices = append(s.choices, "OFFSET")
 	}
 	switch s.clause {
 	case "SELECT":

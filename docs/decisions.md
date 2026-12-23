@@ -1837,7 +1837,11 @@ Query Store metric across views) each state their reason.
   nothing-typed position stays Soft for keywords (`WHERE Name ⏎` is a newline,
   not `=`), and a fully typed `from⏎` still commits `FROM `
   (`TestSQLKeywordCompletionKeepsFullyTypedKeywords`,
-  `TestSQLKeywordCompletionEnterCommitsAtAliasPosition`).
+  `TestSQLKeywordCompletionEnterCommitsAtAliasPosition`). Exceptions, where
+  committing would only add a space or expand a block: a fully typed word that
+  ends a statement (a SET option's `ON`/`OFF`, `TRAN`, `END`, `GO`, `COMMIT`, …:
+  `statementFinalWords`) and a fully typed template keyword (`BEGIN`, `PIVOT`,
+  `OFFSET`, …) are Soft; Tab still commits and expands them.
 - **Completion brackets a name when it needs it or the user typed `[`.** After
   an open `[` every part the commit inserts is bracketed (`[Cus` gives
   `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they

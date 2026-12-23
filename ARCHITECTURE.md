@@ -398,6 +398,9 @@ gossms/
 │       ├── completion_keywords.go   # contextual SQL keywords, aggregates and multiword clauses/windows, connection-scoped Fabric syntax
 │       ├── completion_security.go   # GRANT/DENY/REVOKE grammar: permission lists, securables, columns, principals and options
 │       ├── completion_security_load.go # lazy permission vocabulary and typed security catalogs, shared async cache lifecycle
+│       ├── completion_control.go    # statement keywords where a control-of-flow body starts: after BEGIN, TRY/CATCH, ELSE, an IF/WHILE condition
+│       ├── completion_follow.go     # fixed words after a leading keyword or set operator (COMMIT TRAN, MERGE INTO, UNION ALL) and clause templates
+│       ├── completion_pivot.go      # inside a half-typed PIVOT/UNPIVOT clause: aggregates, the source's columns, FOR and IN
 │       ├── completion_ddl.go        # CREATE/ALTER/DROP headers: table column types, routine signatures and their first body keywords
 │       ├── completion_ddl_positions.go # past the name: a CREATE/ALTER/DROP's table, columns, constraints, CHECK/DEFAULT/filter expressions (sqlparse.DDLAt)
 │       ├── completion_settings.go   # SET and ALTER DATABASE ... SET: the option tables (values, version, platform) and what goes at each place (sqlparse.SettingAt)

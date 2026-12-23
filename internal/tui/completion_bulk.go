@@ -14,29 +14,30 @@ type bulkCompletionOption struct {
 	warehouseOnly bool
 	noWarehouse   bool
 	bare          bool
+	text          bool // a free string value: completes as NAME = '‸'
 }
 
 var bulkCompletionOptions = []bulkCompletionOption{
 	// Fabric's syntax block lists DATA_SOURCE, but its explicit limitations
 	// still require absolute URIs and mark DATA_SOURCE unavailable.
-	{name: "DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true},
+	{name: "DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true, text: true},
 	{name: "CODEPAGE"},
 	{name: "DATAFILETYPE"},
 	{name: "FORMAT", since: gosmo.SQLServer2017},
-	{name: "FORMATFILE", noWarehouse: true},
-	{name: "FORMATFILE_DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true},
+	{name: "FORMATFILE", noWarehouse: true, text: true},
+	{name: "FORMATFILE_DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true, text: true},
 	{name: "SINGLE_BLOB", noWarehouse: true, bare: true},
 	{name: "SINGLE_CLOB", noWarehouse: true, bare: true},
 	{name: "SINGLE_NCLOB", noWarehouse: true, bare: true},
-	{name: "ROWTERMINATOR"},
-	{name: "FIELDTERMINATOR"},
-	{name: "FIELDQUOTE", since: gosmo.SQLServer2017},
-	{name: "ESCAPECHAR", warehouseOnly: true},
+	{name: "ROWTERMINATOR", text: true},
+	{name: "FIELDTERMINATOR", text: true},
+	{name: "FIELDQUOTE", since: gosmo.SQLServer2017, text: true},
+	{name: "ESCAPECHAR", warehouseOnly: true, text: true},
 	{name: "HEADER_ROW", warehouseOnly: true},
 	{name: "PARSER_VERSION", warehouseOnly: true},
 	{name: "MAXERRORS"},
-	{name: "ERRORFILE"},
-	{name: "ERRORFILE_DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true},
+	{name: "ERRORFILE", text: true},
+	{name: "ERRORFILE_DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true, text: true},
 	{name: "FIRSTROW"},
 	{name: "LASTROW"},
 	{name: "ORDER", noWarehouse: true, bare: true},
@@ -162,6 +163,8 @@ func (p *QueryPanel) bulkOptionChoices(buf []rune, a completionArguments, from, 
 			choices = append(choices, "ORDER(")
 		case opt.bare:
 			choices = append(choices, opt.name)
+		case opt.text:
+			choices = append(choices, opt.name+" = ''")
 		default:
 			choices = append(choices, opt.name+" =")
 		}

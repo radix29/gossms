@@ -52,6 +52,153 @@ func TestSQLKeywordCompletionNewStatementPreservesContinuations(t *testing.T) {
 	}
 }
 
+func TestSQLPivotCompletesWholeInTheEditor(t *testing.T) {
+	for _, tt := range []struct{ typed, label, body string }{
+		{"PIV", "PIVOT", "X\n  %sFOR  IN ()\n  ) AS p"},
+		{"UNPIV", "UNPIVOT", "_value_col FOR _attribute_col IN (X)\n  ) AS u"},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			const previous = "SELECT *\n  FROM dbo.Orders o\n  "
+			qp.editor.SetText(previous)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			if !qp.editor.OverlayActive() {
+				t.Fatal("PIVOT prefix did not open the completion popup")
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "X", tcell.ModNone))
+			unit := strings.Repeat(" ", qp.editor.IndentWidth())
+			want := previous + tt.label + " (\n  " + unit + strings.ReplaceAll(tt.body, "%s", unit)
+			if got := qp.editor.Text(); got != want {
+				t.Fatalf("completion produced %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestSQLPivotClauseOffersAggregatesAndSourceColumns(t *testing.T) {
+	const orders = "SELECT * FROM dbo.Orders o "
+	for _, tt := range []struct {
+		sql  string
+		want []string
+	}{
+		{orders + "PIVOT (\n  |\n  FOR  IN ()\n) AS p", []string{"SUM", "COUNT", "AVG", "MIN", "MAX", "COUNT_BIG", "STDEV", "STDEVP", "VAR", "VARP"}},
+		{orders + "PIVOT (\n  SU|\n  FOR  IN ()\n) AS p", []string{"SUM"}},
+		{orders + "PIVOT (\n  SUM(|)\n  FOR  IN ()\n) AS p", []string{"CustomerId", "Id", "Total"}},
+		{orders + "PIVOT (\n  SUM(Id)\n  |\n) AS p", []string{"FOR"}},
+		{orders + "PIVOT (\n  SUM(Id)\n  FOR | IN ()\n) AS p", []string{"CustomerId", "Id", "Total"}},
+		{orders + "PIVOT (\n  SUM(Id)\n  FOR CustomerId |\n) AS p", []string{"IN"}},
+		{orders + "PIVOT (\n  SUM(Id)\n  FOR CustomerId IN (|)\n) AS p", nil},
+		{orders + "UNPIVOT (\n  | FOR  IN ()\n) AS u", nil},
+		{orders + "UNPIVOT (\n  v FOR | IN ()\n) AS u", nil},
+		{orders + "UNPIVOT (\n  _value_col FOR _attribute_col IN (Id, |)\n) AS u", []string{"CustomerId", "Total"}},
+		{orders + "JOIN dbo.Customers c ON c.Id = o.CustomerId PIVOT (\n  MAX(|)\n  FOR  IN ()\n) AS p", []string{"CustomerId", "Id", "Total", "Email", "Name"}},
+		{"SELECT * FROM (SELECT Id, CustomerId FROM dbo.Orders) s PIVOT (\n  SUM(Id)\n  FOR | IN ()\n) AS p", []string{"CustomerId", "Id"}},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			if got := labels(items); fmt.Sprint(got) != fmt.Sprint(tt.want) {
+				t.Fatalf("labels = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSQLBlockCompletesWholeInTheEditor(t *testing.T) {
+	for _, tt := range []struct{ previous, typed, want string }{
+		// ~ is one indent level.
+		{"", "beg", "BEGIN\n~X\nEND"},
+		{"", "BEGIN TR", "BEGIN TRY\n~X\nEND TRY\nBEGIN CATCH\n~\nEND CATCH"},
+		{"IF 1 = 1\n  ", "beg", "IF 1 = 1\n  BEGIN\n  ~X\n  END"},
+		{"WHILE 1 = 1\n    ", "BEGIN TR", "WHILE 1 = 1\n    BEGIN TRY\n    ~X\n    END TRY\n    BEGIN CATCH\n    ~\n    END CATCH"},
+	} {
+		t.Run(tt.previous+tt.typed, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.editor.SetText(tt.previous)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			if !qp.editor.OverlayActive() {
+				t.Fatal("BEGIN prefix did not open the completion popup")
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "X", tcell.ModNone))
+			unit := strings.Repeat(" ", qp.editor.IndentWidth())
+			want := strings.ReplaceAll(tt.want, "~", unit)
+			if got := qp.editor.Text(); got != want {
+				t.Fatalf("completion produced %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestSQLBeginChoicesFollowTheContext(t *testing.T) {
+	for _, tt := range []struct {
+		sql          string
+		want, absent []string
+	}{
+		{"be|", []string{"BEGIN", "BEGIN TRY", "BEGIN TRAN"}, nil},
+		{"SELECT 1;\nbegin t|", []string{"TRY", "TRAN", "TRUNCATE"}, []string{"BEGIN", "dbo.Customers"}},
+		{"BEGIN\n  se|", []string{"SELECT", "SET"}, nil},
+		{"BEGIN TRY\n  se|", []string{"SELECT", "SET"}, nil},
+		{"BEGIN TRY SELECT 1 END TRY BEGIN CATCH th|", []string{"THROW"}, nil},
+		{"IF 1 = 1\n  be|", []string{"BEGIN", "BEGIN TRY"}, nil},
+		{"IF EXISTS (SELECT 1 FROM dbo.Customers) be|", []string{"BEGIN"}, nil},
+		{"WHILE @i < 10 |", []string{"AND", "OR", "BEGIN", "SET"}, nil},
+		{"IF NOT EXISTS |", nil, []string{"AND", "SELECT", "BEGIN"}},
+		{"IF @a BETWEEN 1 |", []string{"AND"}, []string{"OR", "SELECT", "BEGIN"}},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN IF 1 = 1 SET @x = 1 ELSE |", []string{"RETURN", "SET"}, []string{"EXEC", "PRINT"}},
+		{"IF 1 = 1 SELECT 1 ELSE be|", []string{"BEGIN"}, nil},
+		{"IF @x = |", nil, []string{"BEGIN", "SELECT"}},
+		{"IF @x = 1 PRINT 'x' |", nil, []string{"AND", "OR"}},
+		{"DROP TABLE IF |", []string{"EXISTS"}, []string{"BEGIN"}},
+		{"CREATE PROCEDURE dbo.p AS BEGIN t|", []string{"TRY", "TRAN"}, nil},
+		{"CREATE PROCEDURE dbo.p AS BEGIN SELECT 1;\nbe|", []string{"BEGIN TRY", "BEGIN TRAN"}, nil},
+		{"CREATE PROCEDURE dbo.p AS be|", []string{"BEGIN", "BEGIN TRY"}, nil},
+		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON;\n  SELECT * FROM |", []string{"dbo.Customers"}, nil},
+		{"CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON;\n  se|", []string{"SELECT", "SET"}, nil},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN IF 1 = 1 |", []string{"RETURN", "SET"}, []string{"PRINT", "BEGIN TRY", "EXEC"}},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN IF 1 = 1 BEGIN |", []string{"RETURN"}, []string{"TRY", "TRAN"}},
+		{"IF @x = 1 USE |", []string{"testdb"}, []string{"AND"}},
+		{"IF @x = 1 OPEN |", nil, []string{"AND", "SELECT"}},
+		{"DROP SECURITY POLICY IF EXISTS p |", nil, []string{"SELECT"}},
+		{"ALTER TABLE dbo.Customers DROP IF EXISTS ck |", nil, []string{"SELECT"}},
+		{"IF 1 = 1\nBEGIN\n  g|", []string{"GOTO", "GRANT"}, []string{"GO"}},
+		{"CREATE TABLE dbo.t (a INT REFERENCES dbo.Customers(Id) ON DELETE SET |", nil, []string{"NOCOUNT"}},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN DECLARE @x INT;\nbe|", nil, []string{"BEGIN TRY", "BEGIN TRAN"}},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			for _, w := range tt.want {
+				if !containsLabel(items, w) {
+					t.Fatalf("missing %q in %v", w, labels(items))
+				}
+			}
+			for _, a := range tt.absent {
+				if containsLabel(items, a) {
+					t.Fatalf("unexpected %q in %v", a, labels(items))
+				}
+			}
+			for _, item := range items {
+				if item.Label == "BEGIN TRAN" && (item.Text != "BEGIN TRAN" || !item.AppendSpace) {
+					t.Fatalf("BEGIN TRAN = %+v, want the plain phrase", item)
+				}
+				if item.Label == "BEGIN" && (!strings.Contains(item.Text, "\n") || !strings.HasSuffix(item.Text, "END")) {
+					t.Fatalf("BEGIN = %q, want a BEGIN … END block", item.Text)
+				}
+			}
+		})
+	}
+}
+
 func TestSQLKeywordCompletionNewStatementEditor(t *testing.T) {
 	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
 	const previous = "SELECT TOP 10 * FROM dbo.Date\n\n"
@@ -96,8 +243,8 @@ func TestSQLKeywordCompletionContexts(t *testing.T) {
 		{"ALTER FUNCTION dbo.f() RETURNS VARCHAR(50) as|", "AS", "AS"},
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE as|", "AS", "AS"},
 		{"CREATE FUNCTION dbo.f() RETURNS @result TABLE (Id INT) as|", "AS", "AS"},
-		{"CREATE PROCEDURE dbo.p AS be|", "BEGIN", "BEGIN"},
-		{"CREATE FUNCTION dbo.f() RETURNS INT AS be|", "BEGIN", "BEGIN"},
+		{"CREATE PROCEDURE dbo.p AS be|", "BEGIN", "BEGIN\n    \nEND"},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS be|", "BEGIN", "BEGIN\n    \nEND"},
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS ret|", "RETURN", "RETURN"},
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN sel|", "SELECT", "SELECT"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN ret|", "RETURN", "RETURN"},
@@ -233,6 +380,10 @@ func TestSQLRoutineSignatureCompletion(t *testing.T) {
 		{"CREATE PROCEDURE dbo.p AS BEGIN BEGIN TRAN; SELECT 1; COMMIT TRAN; END en|", "", "END"},
 		{"CREATE PROCEDURE dbo.p AS BEGIN BEGIN TRANSACTION; SELECT 1; COMMIT TRANSACTION; en|", "END", "RETURNS"},
 		{"CREATE PROCEDURE dbo.p AS BEGIN BEGIN DISTRIBUTED TRANSACTION; COMMIT TRANSACTION; END en|", "", "END"},
+		{"CREATE PROCEDURE dbo.p AS BEGIN SELECT 1;\npri|", "PRINT", "RETURNS"},
+		{"CREATE PROCEDURE dbo.p AS wh|", "WHILE", "RETURNS"},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN i|", "IF", "INSERT"},
+		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN DECLARE @x INT;\npri|", "", "PRINT"},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -566,14 +717,14 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS ", "ret", "", "CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN "},
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN (", "sel", ")", "CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN (SELECT )"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING ", "as", "", "CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING AS "},
-		{"CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING AS ", "be", "", "CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING AS BEGIN "},
+		{"CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING AS ", "be", "", "CREATE FUNCTION dbo.f() RETURNS INT WITH SCHEMABINDING AS BEGIN\n    \nEND"},
 		{"CREATE PROCEDURE dbo.p WITH RECOMPILE ", "as", "", "CREATE PROCEDURE dbo.p WITH RECOMPILE AS "},
 		{"CREATE TABLE dbo.First (Id INT)\n", "cre", "", "CREATE TABLE dbo.First (Id INT)\nCREATE "},
 		{"CREATE TABLE dbo.First (Id INT)\nCREATE ", "ta", "", "CREATE TABLE dbo.First (Id INT)\nCREATE TABLE "},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN ", "ab", " END", "CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN ABS() END"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN (SELECT Id FROM dbo.Customers ", "wh", "); END", "CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN (SELECT Id FROM dbo.Customers WHERE ); END"},
 		{"CREATE PROCEDURE dbo.p @id INT ", "as", " BEGIN SELECT 1 END", "CREATE PROCEDURE dbo.p @id INT AS BEGIN SELECT 1 END"},
-		{"CREATE PROCEDURE dbo.p AS ", "be", "", "CREATE PROCEDURE dbo.p AS BEGIN "},
+		{"CREATE PROCEDURE dbo.p AS ", "be", "", "CREATE PROCEDURE dbo.p AS BEGIN\n    \nEND"},
 		{"CREATE FUNCTION dbo.f(@id INT, @name ", "nv", ")", "CREATE FUNCTION dbo.f(@id INT, @name NVARCHAR())"},
 		{"CREATE PROCEDURE dbo.p @name NVARCHAR(", "ma", ")", "CREATE PROCEDURE dbo.p @name NVARCHAR(MAX)"},
 		{"CREATE PROCEDURE dbo.p @id INT ", "outp", "", "CREATE PROCEDURE dbo.p @id INT OUTPUT "},
@@ -801,6 +952,31 @@ func TestSQLKeywordCompletionStarAfterAcceptedSelect(t *testing.T) {
 	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
 	if got, want := qp.editor.Text(), "SELECT * "; got != want {
 		t.Fatalf("Text() = %q, want %q", got, want)
+	}
+}
+
+func TestSQLApplySourceOrdersFunctionsValuesSchemasDatabases(t *testing.T) {
+	qp := newTestQueryPanelWithFunctions(t)
+	lines, row, col := linesAndCursor(t, "SELECT * FROM dbo.Customers c CROSS APPLY |")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	last, user := -1, false
+	for _, item := range items {
+		if item.Partial {
+			continue // substring matches follow the prefix matches, in their own order
+		}
+		rank := applySourceRank(item)
+		if rank < last {
+			t.Fatalf("%s (%s) after a later group in %v", item.Label, item.Detail, labels(items))
+		}
+		last, user = rank, user || item.Label == "dbo.fnOrdersFor"
+	}
+	if !user || last != 3 || !containsLabel(items, "VALUES") || !containsLabel(items, "dbo") {
+		t.Fatalf("missing a group in %v", labels(items))
+	}
+	// A prefix match leads a substring one: Tab must not take dbo.fnOrdersFor for "d".
+	lines, row, col = linesAndCursor(t, "SELECT * FROM dbo.Customers c CROSS APPLY d|")
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); len(items) == 0 || items[0].Label != "dbo" {
+		t.Fatalf("first of %v, want dbo", labels(items))
 	}
 }
 
@@ -1072,6 +1248,68 @@ func TestSQLCompletionGroupByAllFirst(t *testing.T) {
 	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 	if len(items) == 0 || items[0].Label != "ALL" {
 		t.Fatalf("items %v do not start with ALL", labels(items))
+	}
+}
+
+func TestSQLStatementStartChoicesFollowTheEngine(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		for _, tt := range []struct{ sql, both, sqlOnly, fabricOnly string }{
+			{"bu|", "BULK INSERT", "", ""},
+			{"co|", "COMMIT", "", "COPY INTO"},
+			{"op|", "", "OPEN", ""},
+			{"sa|", "", "SAVE", ""},
+			{"en|", "", "ENABLE", ""},
+		} {
+			t.Run(fmt.Sprintf("%s/fabric=%v", tt.sql, fabric), func(t *testing.T) {
+				qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+				if fabric {
+					qp.conn.Server = fabricConn(t).Server
+				}
+				lines, row, col := linesAndCursor(t, tt.sql)
+				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+				present, absent := tt.sqlOnly, tt.fabricOnly
+				if fabric {
+					present, absent = absent, present
+				}
+				for _, want := range []string{tt.both, present} {
+					if want != "" && !containsLabel(items, want) {
+						t.Fatalf("missing %q in %v", want, labels(items))
+					}
+				}
+				if absent != "" && containsLabel(items, absent) {
+					t.Fatalf("unexpected %q in %v", absent, labels(items))
+				}
+			})
+		}
+	}
+}
+
+func TestSQLBulkLoadStatementsCompleteWhole(t *testing.T) {
+	for _, tt := range []struct {
+		sql, label, text, caretBefore string
+		fabric                        bool
+	}{
+		{"co|", "COPY INTO", "COPY INTO  FROM '' WITH ( )", " FROM '' WITH ( )", true},
+		{"bu|", "BULK INSERT", "BULK INSERT  FROM ''", " FROM ''", false},
+		{"bu|", "BULK INSERT", "BULK INSERT  FROM ''", " FROM ''", true},
+	} {
+		t.Run(fmt.Sprintf("%s/fabric=%v", tt.label, tt.fabric), func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				qp.conn.Server = fabricConn(t).Server
+			}
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			for _, item := range items {
+				if item.Label == tt.label {
+					if item.Text != tt.text || item.CursorOffset != -len(tt.caretBefore) {
+						t.Fatalf("%s = %q caret %d, want %q caret %d", tt.label, item.Text, item.CursorOffset, tt.text, -len(tt.caretBefore))
+					}
+					return
+				}
+			}
+			t.Fatalf("missing %q in %v", tt.label, labels(items))
+		})
 	}
 }
 
@@ -1929,6 +2167,102 @@ func TestSQLCompletionDataTypePositions(t *testing.T) {
 				if containsLabel(items, label) {
 					t.Errorf("%q offered: %v", label, labels(items))
 				}
+			}
+		})
+	}
+}
+
+func TestSQLStatementFollowChoices(t *testing.T) {
+	for _, tt := range []struct {
+		sql          string
+		want, absent []string
+	}{
+		{"COMMIT |", []string{"TRAN", "TRANSACTION", "SELECT"}, nil},
+		{"BEGIN TRAN; SAVE |", []string{"TRAN", "TRANSACTION"}, []string{"SELECT"}},
+		{"TRUNCATE |", []string{"TABLE"}, []string{"dbo.Customers"}},
+		{"MERGE |", []string{"INTO", "dbo.Customers"}, nil},
+		{"MERGE dbo.Customers AS t USING dbo.Orders AS s ON t.Id = s.Id |", []string{"WHEN MATCHED THEN", "WHEN NOT MATCHED THEN"}, []string{"WHERE", "JOIN"}},
+		{"SELECT * FROM dbo.Customers UNION |", []string{"ALL", "SELECT"}, []string{"WHERE", "JOIN"}},
+		{"SELECT * FROM dbo.Customers UNION ALL |", []string{"SELECT"}, []string{"ALL"}},
+		{"WITH c AS (SELECT 1 AS x) |", []string{"SELECT", "INSERT", "MERGE"}, nil},
+		{"WITH x AS (SELECT 1 AS a) SELECT * FROM dbo.Customers c WINDOW w AS (ORDER BY Id) |", []string{"ORDER BY"}, []string{"INSERT"}},
+		{"SELECT * FROM dbo.Customers ORDER BY Id |", []string{"ASC", "OFFSET"}, nil},
+		{"SELECT * FROM dbo.Customers ORDER BY Id DESC |", []string{"OFFSET"}, nil},
+		{"SELECT * FROM dbo.Customers ORDER BY Id OFFSET 10 ROWS |", []string{"FETCH NEXT"}, []string{"ASC", "OFFSET"}},
+		{"SELECT ROW_NUMBER() OVER (ORDER BY Id |) FROM dbo.Customers", []string{"ASC"}, []string{"OFFSET"}},
+		{"DELETE FROM dbo.Customers |", []string{"WHERE"}, []string{"PIVOT"}},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			for _, w := range tt.want {
+				if !containsLabel(items, w) {
+					t.Fatalf("missing %q in %v", w, labels(items))
+				}
+			}
+			for _, a := range tt.absent {
+				if containsLabel(items, a) {
+					t.Fatalf("unexpected %q in %v", a, labels(items))
+				}
+			}
+		})
+	}
+}
+
+func TestSQLClauseTemplatesPlaceTheCaret(t *testing.T) {
+	for _, tt := range []struct{ previous, typed, want string }{
+		{"SELECT * FROM dbo.Customers ORDER BY Id ", "offs", "SELECT * FROM dbo.Customers ORDER BY Id OFFSET X ROWS"},
+		{"SELECT * FROM dbo.Customers ORDER BY Id OFFSET 5 ROWS ", "fetch", "SELECT * FROM dbo.Customers ORDER BY Id OFFSET 5 ROWS FETCH NEXT X ROWS ONLY"},
+		{"WAITFOR ", "del", "WAITFOR DELAY 'X'"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.editor.SetText(tt.previous)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			if !qp.editor.OverlayActive() {
+				t.Fatal("prefix did not open the completion popup")
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "X", tcell.ModNone))
+			if got := qp.editor.Text(); got != tt.want {
+				t.Fatalf("completion produced %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSQLCompletionEnterAndTemplatesRespectTheLine(t *testing.T) {
+	for _, tt := range []struct {
+		before, after, typed string
+		key                  tcell.Key
+		want                 string
+	}{
+		{"", "", "GO", tcell.KeyEnter, "GO\n"},
+		{"", "", "BEGIN", tcell.KeyEnter, "BEGIN\n"},
+		{"SET NOCOUNT ", "", "ON", tcell.KeyEnter, "SET NOCOUNT ON\n"},
+		{"COMMIT ", "", "TRANSACTION", tcell.KeyEnter, "COMMIT TRANSACTION\n"},
+		{"", "\n  SELECT 1\nEND", "beg", tcell.KeyTab, "BEGIN \n  SELECT 1\nEND"},
+		{"SELECT * FROM dbo.Orders o ", "(SUM(Id) FOR Name IN ([1])) AS p", "piv", tcell.KeyTab, "SELECT * FROM dbo.Orders o PIVOT (SUM(Id) FOR Name IN ([1])) AS p"},
+		{"SELECT * FROM dbo.Orders ORDER BY Id ", " 5 ROWS", "offs", tcell.KeyTab, "SELECT * FROM dbo.Orders ORDER BY Id OFFSET 5 ROWS"},
+		{"SELECT *\nFROM dbo.Customers\nCROSS APPLY ", "", "val", tcell.KeyTab, "SELECT *\nFROM dbo.Customers\nCROSS APPLY (VALUES ()) AS v()"},
+	} {
+		t.Run(tt.before+tt.typed+tt.after, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.editor.SetText(tt.before + tt.after)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for range []rune(tt.after) {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+			}
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tt.key, "", tcell.ModNone))
+			if got := qp.editor.Text(); got != tt.want {
+				t.Fatalf("Text() = %q, want %q", got, tt.want)
 			}
 		})
 	}

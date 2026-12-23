@@ -257,6 +257,14 @@ func (p *QueryPanel) settingCandidates(pos *completionPosition, post *completion
 	}) {
 		return nil, false
 	}
+	// "IF … SET NOCOUNT ON ELSE |": the IF's other branch, a statement.
+	before := len(pos.tokens)
+	if i := slices.IndexFunc(pos.tokens, func(tok sqlparse.Token) bool { return tok.Start >= pos.at }); i >= 0 {
+		before = i
+	}
+	if before > 0 && keywordIs(pos.tokens[before-1], "ELSE") {
+		return nil, false
+	}
 	s, ok := sqlparse.SettingAt(pos.buf, keywordStatementStart(pos.buf, pos.tokens[0].Start, pos.at), pos.at)
 	if !ok || s.Open {
 		return nil, ok
@@ -286,7 +294,14 @@ func (p *QueryPanel) settingCandidates(pos *completionPosition, post *completion
 			}
 		}
 	}
-	return securityKeywordItems(pos, words), true
+	items := securityKeywordItems(pos, words)
+	for i := range items {
+		// A fully typed ON or OFF ends the option: Enter breaks the line.
+		if statementFinalWords[items[i].Label] && strings.EqualFold(pos.prefix, items[i].Label) {
+			items[i].Soft = true
+		}
+	}
+	return items, true
 }
 
 // settingWordsAt is the words that may be typed at s. table reports that a
