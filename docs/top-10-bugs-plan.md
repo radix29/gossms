@@ -1,6 +1,6 @@
 # Fix plan: top 10 known bugs in gossms, gosmo and tuikit
 
-Status: proposed 2026-12-23, items 1 to 4 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+Status: proposed 2026-12-23, items 1 to 5 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
 
 1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
    - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
@@ -11,9 +11,9 @@ Status: proposed 2026-12-23, items 1 to 4 fixed, the rest open. Most severe firs
    - Fix: `ShowConfirmScriptDefaultNo` in tuikit, used for single and multiple deletes. Deletes asked through plain `ShowConfirm` (Agent objects, full-text index, Database Mail log, saved connections and XEvent view settings) use `ShowConfirmDefaultNo`.
 4. **Fixed 2026-12-23: New Login and New User offer roles the server will refuse**, so the dialog fails after creating the principal (gossms; confirmed in code).
    - Fix: New Login's Server Roles and User Mapping and New User's Membership lock those rows with `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`, as the Properties pages do.
-5. **Role membership rights are misjudged** (gossms; confirmed in code).
-   - Members of a fixed role, role owners and holders of ALTER on one role see a read-only page: decide per row, not per page.
-   - The banner wrongly says securityadmin confers ALTER ANY SERVER ROLE: correct `Role` on both rights in `gate.go`.
+5. **Fixed 2026-12-23: role membership rights are misjudged** (gosmo, gossms; confirmed in code).
+   - Members of a fixed role, role owners and holders of ALTER on one role saw a read-only page. gosmo now probes ALTER per user-defined role; Login > Server Roles and User > Membership decide per row, and a role's own Members page asks about that role.
+   - The banner and the CLI's `security role` help wrongly said securityadmin confers ALTER ANY SERVER ROLE: corrected.
 6. **`WITH c AS (...) INSERT ... SELECT c.|` offers no CTE columns** (gossms; reproduced).
    - Fix: in `sqlparse/statement.go`, keep the first INSERT/UPDATE/DELETE/MERGE after a CTE list in the same statement.
 7. **No functions offered after `DECLARE @x int =`, `IF`, `WHILE`, `PRINT`** (gossms; reproduced). A procedure's `RETURN` has the same gap.

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -108,6 +109,97 @@ func TestUserMembershipLocksTheRolesTheLoginMayNotChange(t *testing.T) {
 				t.Errorf("note shown = %v, want %v", got, tc.want != nil)
 			}
 		})
+	}
+}
+
+// roleOwnerResponses is a login with no server- or database-wide right over
+// roles: it is in processadmin, and holds ALTER on the roles called mine alone.
+func roleOwnerResponses() []fakeResponse {
+	caps := capabilityResponses(true, nil, []string{"ALTER ANY SERVER ROLE"}, nil, []string{"ALTER ANY ROLE"})
+	for i, r := range caps {
+		switch r.match {
+		case "IS_SRVROLEMEMBER":
+			r.rows = append(r.rows,
+				[]driver.Value{"R", "sysadmin", int64(0)}, []driver.Value{"R", "processadmin", int64(1)},
+				[]driver.Value{"L:ALTER", "mine", int64(1)}, []driver.Value{"L:ALTER", "theirs", int64(0)})
+		case "IS_ROLEMEMBER":
+			r.rows = append(r.rows, []driver.Value{"R", "db_owner", int64(0)},
+				[]driver.Value{"K:ALTER", gosmo.DatabaseSecurableKey(gosmo.DatabaseSecurableRole, "", "mine"), int64(1)},
+				[]driver.Value{"K:ALTER", gosmo.DatabaseSecurableKey(gosmo.DatabaseSecurableRole, "", "theirs"), int64(0)})
+		}
+		caps[i] = r
+	}
+	// The by-name reads go ahead of the listings, whose match they contain.
+	var byName []fakeResponse
+	srv := fakeResponse{match: "FROM sys.server_principals r", cols: 7}
+	for i, n := range []string{"public", "sysadmin", "processadmin", "mine", "theirs"} {
+		srv.rows = append(srv.rows, []driver.Value{n, int64(i), i == 1 || i == 2, "sa", nil, principalEpoch, principalEpoch})
+		byName = append(byName, fakeResponse{match: "\tWHERE r.type = 'R' AND r.name = @p1", arg: n, cols: 8, rows: [][]driver.Value{
+			{n, int64(i), i == 1 || i == 2, "sa", nil, principalEpoch, principalEpoch, nil}}})
+	}
+	dbRoles := fakeResponse{match: "r.type = 'R'", db: "appdb", cols: 5}
+	for i, n := range []string{"public", "db_owner", "mine", "theirs"} {
+		dbRoles.rows = append(dbRoles.rows, []driver.Value{n, int64(i), i == 1, "dbo", nil})
+		byName = append(byName, fakeResponse{match: "WHERE  r.type = 'R' AND r.name = @p1", arg: n, cols: 8, rows: [][]driver.Value{
+			{n, int64(i), i == 1, "dbo", nil, principalEpoch, principalEpoch, nil}}})
+	}
+	return slices.Concat(caps, []fakeResponse{noServerPermissions()}, byName, []fakeResponse{srv, dbRoles}, membershipResponses())
+}
+
+// A member of one fixed role, and the owner of one role, hold no wide right and
+// may still change that role: the page is theirs to edit, row by row.
+func TestRoleGridsStayEditableForOneRole(t *testing.T) {
+	sc, inst := newGConn(t, roleOwnerResponses()...)
+	sc.ProbeCapabilities(sc.Server.Context())
+	for _, tc := range []struct {
+		pages []propPage
+		title string
+		want  []string
+	}{
+		{loginPropPages(nil, sc, "appuser"), "Server Roles", []string{"public", "sysadmin", "theirs"}},
+		{userPropPages(nil, sc, "appdb", "alice"), "Membership", []string{"db_owner", "theirs"}},
+	} {
+		page := tc.pages[slices.IndexFunc(tc.pages, func(p propPage) bool { return p.title == tc.title })]
+		if got := pageReadOnlyReason(t.Context(), sc, page); got != "" {
+			t.Errorf("%s is read-only: %q", tc.title, got)
+		}
+		form, _ := loadPageG(t, page, inst)
+		if got := lockedRoles(t, form); !slices.Equal(got, tc.want) {
+			t.Errorf("%s locked %q, want %q", tc.title, got, tc.want)
+		}
+	}
+}
+
+// Role Properties > Members edits one role, so the whole page answers for it.
+func TestRoleMembersPagesAskAboutTheirRole(t *testing.T) {
+	sc, _ := newGConn(t, roleOwnerResponses()...)
+	sc.ProbeCapabilities(sc.Server.Context())
+	members := func(pages []propPage) propPage {
+		return pages[slices.IndexFunc(pages, func(p propPage) bool { return p.title == "Members" })]
+	}
+	for _, tc := range []struct {
+		scope, role string
+		want        string
+	}{
+		{"server", "mine", ""},
+		{"server", "processadmin", ""},
+		{"server", "theirs", "Requires ALTER on the role, or ALTER ANY SERVER ROLE (sysadmin)."},
+		{"server", "sysadmin", "Requires membership of sysadmin."},
+		{"database", "mine", ""},
+		{"database", "theirs", "Requires ALTER on the role, or ALTER ANY ROLE (db_securityadmin)."},
+		{"database", "db_owner", "Requires membership of db_owner."},
+	} {
+		page := members(serverRolePropPages(sc, tc.role))
+		if tc.scope == "database" {
+			page = members(rolePropPages(nil, sc, "appdb", tc.role))
+		}
+		want := tc.want
+		if want != "" {
+			want = readOnlyBannerPrefix + want
+		}
+		if got := pageReadOnlyReason(t.Context(), sc, page); got != want {
+			t.Errorf("%s role %s: %q, want %q", tc.scope, tc.role, got, want)
+		}
 	}
 }
 

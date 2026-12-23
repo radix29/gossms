@@ -31,17 +31,10 @@ func serverRolePropPages(sc *db.ServerConn, roleName string) []propPage {
 	namePtr := &roleName
 	return []propPage{
 		withRequires(pageServerRoleGeneral(sc, namePtr), "", gate.AlterAnyServerRole),
-		// Members alone carries the class-101 arm, and only through
-		// withRequiresOn: the DENY that withholds ADD/DROP MEMBER leaves the
-		// rename on General and the drop in the tree alone, so gating the
-		// whole dialog on it would grey two writes the server performs. See
-		// gate.AlterAnyServerRoleMembers.
-		//
-		// The page is asked about the role it edits and not about the logins
-		// it lists. Which members may be added is a different answer per row —
-		// but at server scope it is not even that, since a login's own DENY
-		// does not stop it being added; see the same comment.
-		withRequiresOn(pageServerRoleMembers(sc, namePtr), "", "", roleName, gate.AlterAnyServerRoleMembers),
+		// Members declares no right: who may change them depends on the role (fixed
+		// or not, owned, denied), so the page asks about it itself. The logins it
+		// lists are not asked about: a DENY on one does not stop it being added.
+		pageServerRoleMembers(sc, namePtr),
 		withRequires(pageServerRoleOwnedRoles(sc, namePtr), "", gate.AlterAnyServerRole),
 		withRequires(pageServerRoleSecurables(sc, namePtr), "", gate.ControlServer),
 	}
@@ -126,6 +119,13 @@ func pageServerRoleGeneral(sc *db.ServerConn, roleName *string) propPage {
 func pageServerRoleMembers(sc *db.ServerConn, roleName *string) propPage {
 	return propPage{
 		title: "Members",
+		refusal: func(ctx context.Context) string {
+			role, err := findServerRole(ctx, sc, *roleName)
+			if err != nil {
+				return "" // load reports it
+			}
+			return gate.ServerRoleMembersRefusal(sc.Capabilities(), role)
+		},
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			members, err := sc.Server.ServerRoleMembers(ctx, *roleName)
 			if err != nil {

@@ -68,6 +68,12 @@ type propPage struct {
 	// read-only. See withRequiresOn.
 	requiresSchema string
 	requiresObject string
+
+	// refusal, when set, decides in place of requires: the sentence saying why this
+	// login's writes on the page are refused, or "" when they are not. For a write
+	// whose permission depends on what the server says the object is (a role's
+	// membership: gate.ServerRoleMembersRefusal). Runs on the load goroutine.
+	refusal func(ctx context.Context) string
 }
 
 // PropDialog is the app-layer orchestrator for propsheet.PropertySheet: it owns
@@ -460,7 +466,16 @@ const readOnlyBannerPrefix = "Read-only: this login cannot change these settings
 // has not seen. Same Allows rule as elsewhere: read-only only when the server
 // denied every right that would permit the write.
 func pageReadOnlyReason(ctx context.Context, sc *db.ServerConn, p propPage) string {
-	if len(p.requires) == 0 || sc == nil {
+	if sc == nil {
+		return ""
+	}
+	if p.refusal != nil {
+		if why := p.refusal(ctx); why != "" {
+			return readOnlyBannerPrefix + why
+		}
+		return ""
+	}
+	if len(p.requires) == 0 {
 		return ""
 	}
 	// The probing form of DatabaseCapabilities, which the menu gates may not use;
