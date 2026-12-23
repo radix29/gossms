@@ -29,8 +29,7 @@ type jobStepPanel struct {
 	sentinel string
 	dbNames  []string
 
-	// sqlHighlight is kept so the Properties page can restore it after a
-	// non-T-SQL step.
+	// sqlHighlight is kept so setTSQL can restore it after a non-T-SQL step.
 	sqlHighlight editor.Highlighter
 
 	nameField       *propsheet.TextRow
@@ -79,7 +78,20 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 		retryInterval:   propsheet.Int("Retry interval", 0, 0, 999, "minutes"),
 		outputFile:      propsheet.Text("Output file name", "", 40),
 	}
+	p.setTSQL(true)
 	return p
+}
+
+// setTSQL gives the command editor T-SQL's highlighting and paired-token
+// marks, or neither: colouring a PowerShell step as T-SQL would claim it is.
+func (p *jobStepPanel) setTSQL(on bool) {
+	if on {
+		p.commandEditor.SetHighlighter(p.sqlHighlight)
+		p.commandEditor.SetPairFinder(sqledit.PairAt)
+	} else {
+		p.commandEditor.SetHighlighter(nil)
+		p.commandEditor.SetPairFinder(nil)
+	}
 }
 
 // rows returns the rows in both pages' order.

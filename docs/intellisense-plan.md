@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 to W5 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 to W6 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -29,8 +29,12 @@ Status: proposed 2026-12-23; W1 to W5 done 2026-12-23. Gaps were found by readin
   - RETURN's value is found from the routine's header with W1's scoping: scalar functions only, not procedures or table-valued functions.
   - Not covered, in or out of a routine: a DECLARE's initializer, IF, WHILE and PRINT ([open-threads.md](open-threads.md)).
   - Code: `sqlparse/return_value.go`, `completion_return.go`, `qualifiedTypeCandidates`.
-- **W6. Bracket matching.** Highlight the partner of the `()` or `BEGIN`/`END`/`CASE` at the caret, ignoring strings and comments.
+- **W6. Bracket matching (done).** Highlight the partner of the `()` or `BEGIN`/`END`/`CASE` at the caret, ignoring strings and comments.
   - tuikit: a general match hook and a palette style. gossms: the SQL matching. Check every theme.
+  - The caret touches a token on either side; a closer on its left wins, then an opener on its right. Marked only while the editor has focus; selection and search hits draw over it.
+  - An unpaired token marks nothing. `BEGIN TRY`/`CATCH` pairs only with the same `END`; `BEGIN TRAN`, `BEGIN DIALOG` and `END CONVERSATION` are no blocks. Nothing pairs across GO.
+  - Query editor in SQL and the Agent job step editor's T-SQL steps, not the definition panes.
+  - Code: tuikit `Editor.SetPairFinder`, `EditorPairBg`/`EditorPairText`; `sqledit/pairs.go`.
 - **W7. Unknown-object marking (optional; decide before starting).** Underline table names missing from a loaded inventory.
   - Stale caches, dynamic objects and missing permissions cause false positives: off by default, or dropped.
 

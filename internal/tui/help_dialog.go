@@ -116,6 +116,7 @@ var helpLines = []string{
 	"  Triple-click Select the statement under the mouse, as Ctrl+Enter",
 	"               does; so does a double-click on a line number",
 	"  Click on a line number  Select the line",
+	"  Cursor at ( ) BEGIN CASE END  Marks it and its partner (SQL)",
 	"  Shift+Arrow Select text with the keyboard",
 	"  Click+drag  Select text with the mouse",
 	"  Alt+Shift+Arrow  Select a column (also Alt+drag; not with Word wrap):",
