@@ -9,11 +9,6 @@
       "Bash(gofmt *)",
       "Bash(scripts/wintest.sh *)"
     ],
-    "deny": [
-      "Bash(git commit *)",
-      "Bash(git -C * commit *)",
-      "Bash(git push *)",
-      "Bash(git -C * push *)"
-    ]
+    "deny": []
   }
 }

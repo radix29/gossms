@@ -14,6 +14,7 @@ import (
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
@@ -1082,6 +1083,47 @@ func TestActivityMonitorScrollbarDragDismissesTheTooltip(t *testing.T) {
 	}
 	if am.tooltip != nil {
 		t.Error("the tooltip survived a scrollbar drag; it now points at another column")
+	}
+}
+
+// A click in a monitor narrower or shorter than the readout still shows it,
+// fitted: Pin.Draw alone drew nothing, and the next click only dismissed the
+// box nobody saw. One that fits is placed as Pin.Draw places it.
+func TestActivityMonitorReadoutFitsASmallPanel(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		w, h int
+	}{{"roomy", 150, 40}, {"narrow", 24, 40}, {"short", 60, 10}} {
+		t.Run(c.name, func(t *testing.T) {
+			am := newTestActivityMonitor(c.w, c.h)
+			amWithSamples(am, 30)
+			amRender(am, c.w, c.h)
+			hit, vp := am.canvas().PlotHits()[0], am.viewport()
+			vp.X = max(0, hit.Plot.Right()-vp.View.W)
+			vp.Y = max(0, hit.TimeRow.Y-vp.View.H+1)
+			x, y := vp.ToScreen(hit.Plot.Right()-1, hit.Plot.Bottom()-1)
+			if am.tooltip = am.pinTooltip(x, y); am.tooltip == nil {
+				t.Fatal("setup: the click pinned nothing")
+			}
+			w, h := charts.ReadoutSize(am.tooltip.Time, am.tooltip.Rows)
+			fits := w <= vp.View.W && h <= vp.View.H
+			if fits != (c.name == "roomy") {
+				t.Fatalf("setup: a %dx%d box in a %dx%d view", w, h, vp.View.W, vp.View.H)
+			}
+			canvas := am.canvas().Render()
+			got, plain := core.NewBuffer(c.w, c.h), core.NewBuffer(c.w, c.h)
+			am.drawTooltip(got, canvas)
+			am.tooltip.Draw(plain, canvas, vp)
+			if fits {
+				if !slices.Equal(got.Rows(), plain.Rows()) {
+					t.Error("a readout that fits was not placed as Pin.Draw places it")
+				}
+				return
+			}
+			if value := am.tooltip.Rows[0].Value; !strings.Contains(strings.Join(got.Rows(), "\n"), value+" │") {
+				t.Errorf("the fitted readout does not show %q:\n%s", value, strings.Join(got.Rows(), "\n"))
+			}
+		})
 	}
 }
 
