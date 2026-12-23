@@ -24,47 +24,15 @@ ordinary/race control passed; it did not identify or fix this timeout's cause.
 Keep the original named failure unclassified rather than calling it pre-existing
 or resolved by that passing control.
 
-## Object Explorer: independent Users tree and Details listing reads
+## Object Explorer: Fabric Users folder delay is unmeasured
 
-Tables (including special table folders), Views, Procedures and Functions now
-share a listing producer and reusable raw result between tree and Details.
-Cold/concurrent and cached-Details-first regressions assert one catalog listing
-read. The earlier Tables slow-tree/double-read finding is superseded by this
-refactor; it is not an outstanding issue for those families. Users is not a
-shared-listing provider and still follows the independent paths below.
-
-Investigate the reported Fabric Users folder showing completed Details while
-its tree children still show Loading. `usersFolderDetail` and
-`loadUsersChildren` independently call `DatabaseByName` and `Database.Users`;
-expansion does not consume the Details result. Details can already be cached
-or start on selection before expansion. A temporary offline probe on both
-native and Fabric fixtures reproduced cached Details remaining visible while
-the second Users read was gated, then children appearing on release: two
-database lookups and two user-list reads in total, without per-user queries.
-
-Further investigation reproduced an active child-read context surviving
-collapse, and re-expansion cancelling that context and starting a second
-database/user read, on both native and Fabric fixtures. Collapsed reads can
-therefore compete with the newly opened folder for pool connections; this
-existing behavior is not proof of the reported live delay. Mouse selection
-starts Details before expansion, so even a cold Details fetch can acquire a
-warm connection first. Parallel reads may require another physical login;
-the existing dialog measurements in `docs/decisions.md` show that cost, not
-a timing measurement of this Fabric folder.
-
-Users is a full metadata read, including login/SID joins and mapped-object
-fields, not a name-only list. Transient reads get up to three attempts; the
-SDK backoffs themselves are only 50 and 100 ms. Source inspection found no
-global tree-worker queue, I/O under the filter lock, or missing completion
-wake. Rebuild processes all projected rows, not just viewport rows, so large
-expanded trees remain a lower-priority CPU candidate. The capability probe
-is normally already cached after database expansion.
-
-This proves independent reads, not the source of the live delay. Measure pool
-acquisition/login, SQL execution and UI delivery on the affected connection
-before choosing a fix. Preserve the intentional Details cache/freshness rules
-and the measured-only `DatabaseRef` decision; no SDK or production change was
-made during the investigation.
+Users is now a shared listing (`explorer_listings_users.go`): tree and Details
+make one database lookup and one user-list read between them, and a cached
+Details result fills the tree without a read. That fixes the double read and
+Loading beside a filled Details. It does not explain the delay reported live on
+Fabric: measure pool acquisition/login, SQL execution and UI delivery on the
+affected connection before changing anything else. Users is a full metadata
+read (login/SID joins, mapped objects), not a name-only list.
 
 ## Object Explorer Databases: deferred work and unverified lanes
 

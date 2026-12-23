@@ -148,28 +148,13 @@ func databaseRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 }
 
 func usersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {
-	d, err := sc.Server.DatabaseByName(ctx, node.data.DBName)
+	users, err := folderUsers(ctx, sc, node.data)
 	if err != nil {
 		return nil, nil, err
 	}
-	users, err := d.Users(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	users = filterObjects(node.data.Filter, users, func(u *gosmo.User) nodeData {
-		return nodeData{Name: u.Name}
-	})
-	rows := make([][]string, 0, len(users))
-	for _, u := range users {
-		rows = append(rows, []string{
-			u.Name, string(u.UserType), u.AuthType, u.LoginName, u.DefaultSchema,
-			formatSQLDate(u.CreateDate), formatSQLDate(u.ModifyDate),
-		})
-		*objs = append(*objs, nodeData{
-			Type: NodeUser, DBName: node.data.DBName, Name: u.Name, IsSystem: isSystemUser(u.Name), conn: sc,
-		})
-	}
-	return []string{"Name", "Type", "Authentication", "Login", "Default Schema", "Created", "Modified"}, rows, nil
+	cols, rows, objects := users.folderDetails(node.data, "", false)
+	*objs = append(*objs, objects...)
+	return cols, rows, nil
 }
 
 func schemasFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode, objs *[]nodeData) ([]string, [][]string, error) {

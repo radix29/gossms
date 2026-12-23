@@ -9,6 +9,12 @@ import (
 	"github.com/radix29/tuikit/core"
 )
 
+// listingFolderDetails is a listing whose Details rows are complete once it is
+// read: no aggregates to fill in afterwards, as the Tables folders have.
+type listingFolderDetails interface {
+	folderDetails(data nodeData, schema string, grouped bool) (cols []string, rows [][]string, objects []nodeData)
+}
+
 func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, data nodeData, schema string, grouped bool, seq int) {
 	canonical := node
 	if node.data.Type == NodeSchemaGroup && node.Parent != nil {
@@ -27,13 +33,8 @@ func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *
 			return
 		}
 		raw := out.raw
-		if records, ok := raw.records.(*moduleListing); ok {
-			rows, objects := records.projection(schema)
-			cols := moduleFolderColumns
-			if grouped {
-				rows, objects = groupedFolderRows(data, objects)
-				cols = groupedFolderColumns
-			}
+		if records, ok := raw.records.(listingFolderDetails); ok {
+			cols, rows, objects := records.folderDetails(data, schema, grouped)
 			result := &detailResult{cols: cols, rows: rows, objs: objects, raw: raw, uncacheable: ctx.Err() != nil}
 			app.postAndWake(func() {
 				if db.sharedListingCurrent(app, node, seq, lease) && app.acceptListing(lease, raw) {
