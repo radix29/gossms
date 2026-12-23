@@ -616,3 +616,22 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 		}
 	}
 }
+
+// W5: the Properties label column follows the widest label, so on a narrow
+// terminal one long XML attribute name left every value 0-1 columns.
+func TestOperatorDetailsKeepAValueColumnBesideALongAttribute(t *testing.T) {
+	for _, width := range []int{60, 80} {
+		v := newTreeTabView(t)
+		node := v.selectedNode()
+		node.Props = append(node.Props, showplan.KV{Key: strings.Repeat("LongAttribute", 5), Value: "x"})
+		v.rebuildDetails()
+		v.SetBounds(0, 0, width, 30)
+		s := tuikittest.NewScreen(width, 30)
+		v.Draw(s)
+		r := v.operators.detailsContentRect
+		// Ten columns: the first wrapped piece of the root's Output Columns.
+		if _, _, ok := findTextInRect(s, r, "pt.Patient"); !ok {
+			t.Errorf("width %d: no ten-column value in the %d-column Properties:\n%s", width, r.W, rectText(s, r))
+		}
+	}
+}
