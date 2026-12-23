@@ -1,12 +1,12 @@
 # Fix plan: top 10 known bugs in gossms, gosmo and tuikit
 
-Status: proposed 2026-12-23, item 1 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
+Status: proposed 2026-12-23, items 1 and 2 fixed, the rest open. Most severe first. Taken from `open-threads.md` and checked against today's source; "reproduced" means I triggered it. Items that only need an unavailable server are left out.
 
 1. **Fixed 2026-12-23: a result set followed by `DBCC CHECKDB` hangs until Cancel** (gossms; reproduced on win10cli).
    - Cause: go-mssqldb's message queue holds 15. `runBatch` waits in `NextResultSet` while the driver waits for queue space. DBCC alone, or with few messages, completes.
    - Fix: in `internal/query/executor.go`, one goroutine per batch moves messages into an unbounded queue that `runBatch` reads. gosmo's `backup.go` loop is not affected: the driver only falls behind after a result set, and BACKUP/RESTORE batches return none (checked live with `STATS = 1`).
-2. **On Windows, a config read during a save starts with empty settings** (gokit, gossms; recorded failures, not rerun).
-   - Fix: add `fileutil.ReadFile`, retrying sharing violations briefly as `Rename` does (Windows error 32 is not `fs.ErrPermission`). Use it for the config, key and tracked-query reads.
+2. **Fixed 2026-12-23: on Windows, a config read during a save starts with empty settings** (gokit, gossms; reproduced on win11cli with the file held open by another process).
+   - Fix: `fileutil.ReadFile` retries sharing violations for up to 500 ms (Windows error 32 is not `fs.ErrPermission`). The config, key and tracked-query reads use it.
 3. **Delete confirmations open on [Yes]** (tuikit, gossms; confirmed in code).
    - Fix: add a default-No form of `ShowConfirmScript` and use it for single and multiple deletes.
 4. **New Login and New User offer roles the server will refuse**, so the dialog fails after creating the principal (gossms; confirmed in code).
