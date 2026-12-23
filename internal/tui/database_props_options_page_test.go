@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/radix29/tuikit/propsheet"
 )
 
 // optionsPageResponses scripts the two reads the Options page makes: the
@@ -116,6 +118,49 @@ func TestEveryDatabaseOptionRowWritesTheOptionItIsLabelled(t *testing.T) {
 	// level, which apply writes through their own methods, and nothing else.
 	if got := len(want) + 2; got != selects {
 		t.Errorf("the page has %d dropdowns; this test names %d plus the 2 handled separately", selects, len(want))
+	}
+}
+
+// Script Changes carries every changed option, not only the first: the window it
+// opens sits behind the dialog, which can hide all but the first statement, and
+// that was once reported as QUOTED_IDENTIFIER missing from the script.
+func TestScriptChangesCarriesEveryChangedDatabaseOption(t *testing.T) {
+	sc, inst := newGConn(t, optionsPageResponses()...)
+	a := newTestApp()
+	installDialog(a, NewPropDialog(a))
+	addTestConnOf(a, sc)
+	d := a.propDialog()
+
+	var form *propsheet.Form
+	page := pageDatabaseOptions(sc, "appdb")
+	load := page.load
+	page.load = func(ctx context.Context) (*propsheet.Form, propApply, error) {
+		f, apply, err := load(ctx)
+		form = f
+		return f, apply, err
+	}
+	d.show(sc, "appdb", "Database Properties", "Database: appdb", "Server: test",
+		func() []propPage { return []propPage{page} })
+	drainUntil(t, a, func() bool { return d.PageState(0) == propsheet.PageReady }, "the Options page to load")
+
+	editSelect(t, form, "Auto close", "ON")
+	editSelect(t, form, "Quoted identifier", "ON")
+	editSelect(t, form, "Trustworthy", "ON")
+	d.runScript()
+	var qp *QueryPanel
+	drainUntil(t, a, func() bool {
+		qp, _ = a.panels.ActivePanel().(*QueryPanel)
+		return qp != nil
+	}, "the script's query window")
+
+	want := "ALTER DATABASE [appdb] SET AUTO_CLOSE ON\nGO\n\n" +
+		"ALTER DATABASE [appdb] SET QUOTED_IDENTIFIER ON\nGO\n\n" +
+		"ALTER DATABASE [appdb] SET TRUSTWORTHY ON\nGO\n"
+	if got := qp.editor.Text(); got != want {
+		t.Errorf("script:\n%s\nwant:\n%s", got, want)
+	}
+	if stmts := inst.Statements(); len(stmts) != 0 {
+		t.Errorf("Script Changes executed %q", stmts)
 	}
 }
 
