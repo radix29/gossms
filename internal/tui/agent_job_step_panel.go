@@ -82,15 +82,18 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	return p
 }
 
-// setTSQL gives the command editor T-SQL's highlighting and paired-token
-// marks, or neither: colouring a PowerShell step as T-SQL would claim it is.
+// setTSQL gives the command editor T-SQL's highlighting, paired-token marks and
+// tab expansion, or none: colouring a PowerShell step as T-SQL would claim it is.
+// Call it before write, whose text the expansion applies to.
 func (p *jobStepPanel) setTSQL(on bool) {
 	if on {
 		p.commandEditor.SetHighlighter(p.sqlHighlight)
 		p.commandEditor.SetPairFinder(sqledit.PairAt)
+		p.commandEditor.SetTabExpansion(sqledit.TabData)
 	} else {
 		p.commandEditor.SetHighlighter(nil)
 		p.commandEditor.SetPairFinder(nil)
+		p.commandEditor.SetTabExpansion(nil)
 	}
 }
 

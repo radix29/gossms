@@ -101,17 +101,18 @@ func (a *App) openPath(path string) *QueryPanel {
 	a.queryPanelCnt++
 	qp := NewQueryPanel(a, fmt.Sprintf("Query %d", a.queryPanelCnt))
 	text, enc, eol, lossy := decodeTextFile(data)
+	// Before the text: only SQL has code tabs to expand.
+	if l, ok := format.LanguageForExt(filepath.Ext(path)); ok && l != format.LangSQL {
+		qp.setLanguage(l)
+	}
 	qp.editor.SetText(text)
-	// Read back from the editor, never from text: SetText expands tabs, so
-	// seeding savedText from the source marks a file with one tab in it
+	// Read back from the editor, never from text: SetText expands code tabs, so
+	// seeding savedText from the source marks a file indented with tabs
 	// dirty the moment it opens, and closing it then prompts to save,
 	// rewriting a file the user never touched.
 	qp.markSaved()
 	qp.filePath = path
 	qp.fileEnc, qp.fileEOL = enc, eol
-	if l, ok := format.LanguageForExt(filepath.Ext(path)); ok && l != format.LangSQL {
-		qp.setLanguage(l)
-	}
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if lossy {

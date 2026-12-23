@@ -390,6 +390,23 @@ func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 	check("back on a T-SQL step", true)
 }
 
+// A PowerShell command is shown with its own tabs, on the first selection too:
+// what is a literal in T-SQL means nothing in it.
+func TestANonTSQLStepsCommandKeepsItsTabs(t *testing.T) {
+	const command = "if (1) {\n\tGet-Date\n}"
+	panel := newJobStepPanel(defaultDatabaseItem, nil, 4)
+	for _, tc := range []struct {
+		tsql bool
+		want string
+	}{{false, command}, {true, "if (1) {\n    Get-Date\n}"}} {
+		panel.setTSQL(tc.tsql)
+		panel.write(&jobStepEdit{command: command, onSuccessAction: 1, onFailAction: 1})
+		if got := panel.commandField.Value(); got != tc.want {
+			t.Errorf("T-SQL %v: command = %q, want %q", tc.tsql, got, tc.want)
+		}
+	}
+}
+
 // A non-T-SQL step's command refuses typing that would be discarded (and whose
 // text a write-back would run).
 func TestANonTSQLStepsCommandRefusesTyping(t *testing.T) {
