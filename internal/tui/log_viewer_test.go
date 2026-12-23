@@ -474,6 +474,26 @@ func TestNoLogViewerToolbarButtonIsUnreachableAtAnyWidth(t *testing.T) {
 	}
 }
 
+// The filter keeps its room (GridDetailView.ReserveField): with a real File
+// label, buttons fold behind More while the row is at least twice the field's
+// width, and only a narrower row gives the filter up.
+func TestLogViewerFilterStaysWhileButtonsFold(t *testing.T) {
+	for w := 20; w <= 200; w++ {
+		lv := newTestLogViewer()
+		lv.files[gosmo.ErrorLogSQLServer] = lvOverflowFiles()
+		field := lv.filter.Bounds().W
+		lv.SetBounds(0, 0, w, 40)
+		lv.refreshToolLabels()
+		lv.LayoutTools()
+		if w >= 2*field && !lv.FieldVisible() {
+			t.Fatalf("width %d: the filter went while the row is twice its %d columns", w, field)
+		}
+		if lv.FieldVisible() && lv.filter.Bounds().Right() > lv.Bounds().Right() {
+			t.Fatalf("width %d: the filter runs past the pane", w)
+		}
+	}
+}
+
 // TestTheLogViewerOverflowMenuRunsTheHiddenAction end to end: the button is not
 // drawn, the More cell is, and choosing the entry runs the action the button
 // would have.

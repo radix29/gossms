@@ -22,8 +22,8 @@ import (
 const logReadTimeout = 60 * time.Second
 
 // logFilterLabel and logFilterWidth size the toolbar's filter field, the only
-// editable control on the row: it takes whatever the selectors and buttons
-// leave, down to this floor.
+// editable control on the row; the policy viewers use them too. The log viewer
+// reserves this room (ReserveField); theirs shows only if the buttons leave it.
 const (
 	logFilterLabel = "Filter:"
 	logFilterWidth = 24
@@ -150,6 +150,9 @@ func NewLogViewer(app *App, sc *db.ServerConn, logType gosmo.ErrorLogType, logNu
 		filter:         widgets.NewInputField(logFilterLabel, logFilterWidth, false),
 	})
 	lv.Field = lv.filter
+	// The filter keeps its room: a dated file name fills the File selector, and
+	// buttons going behind More cost less than the filter going altogether.
+	lv.ReserveField = true
 	lv.ToolsDisabled = func() bool { return !lv.toolsEnabled() }
 	lv.OnFieldMenu = func(field *widgets.InputField, x, y int) {
 		lv.app.showClipboardMenu(field, x, y)
