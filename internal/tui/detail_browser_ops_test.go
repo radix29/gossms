@@ -558,11 +558,17 @@ func TestTheDetailPaneWithholdsABatchDeleteOfPrincipals(t *testing.T) {
 // pane still deletes, the same way the tree's Delete does.
 func TestTheDetailPaneStillDeletesOnePrincipal(t *testing.T) {
 	a := newTestApp()
-	sc, inst := opTestConn(t)
+	// The delete refreshes the pane's folder in the background; it must be
+	// answered and awaited, or its read lands on a finished test.
+	sc, inst := newGConn(t, dbByNameResp("appdb", 5),
+		tablesPresenceResp(false, false, false, false), tablesListResp(),
+		fakeResponse{match: "SUM(p.rows)", cols: 2},
+		fakeResponse{match: "AS reserved_kb", cols: 7})
 	pane := newOpsPane(a, sc, []nodeData{
 		{Type: NodeLogin, Name: "app_reader"},
 		{Type: NodeLogin, Name: "app_writer"},
 	})
+	defer pane.Close()
 	a.detailBrowser = pane
 	roles := &explorerNode{data: nodeData{Type: NodeServerRoles, conn: sc}}
 	other := &explorerNode{data: nodeData{Type: NodeServerRoles, conn: &db.ServerConn{}}}
@@ -576,6 +582,7 @@ func TestTheDetailPaneStillDeletesOnePrincipal(t *testing.T) {
 	run()
 	answerDelete(t, a, false) // a login carries no checkbox, only its warning
 	waitAndDrain(t, a)
+	drainUntil(t, a, pane.run.Idle, "post-delete Details refresh")
 
 	joined := strings.Join(inst.Statements(), "\n---\n")
 	if !strings.Contains(joined, "app_writer") {
