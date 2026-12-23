@@ -598,28 +598,35 @@ func TestSQLHighlighterSystemFunctionRole(t *testing.T) {
 	}
 }
 
-// Classic colours system catalog objects green, as SSMS: the schema, the dot
-// and the object name of sys.* and INFORMATION_SCHEMA.*, never a user schema.
+// Every theme colours system catalog objects green, as SSMS: the
+// schema, the dot and the object name of sys.* and INFORMATION_SCHEMA.*, never a
+// user schema. A palette whose EditorSystemObject is Text leaves them plain.
 func TestSQLHighlighterSystemObjects(t *testing.T) {
 	const line = "SELECT * FROM sys.all_columns JOIN INFORMATION_SCHEMA.TABLES ON dbo.t.x = sys"
-	classic := Highlighter(&theme.Classic)
-	green := theme.On(theme.Classic.EditorBg, theme.Classic.EditorSystemObject)
-	for _, col := range []int{
-		strings.Index(line, "sys."), strings.Index(line, ".all_columns"), strings.Index(line, "all_columns"),
-		strings.Index(line, "INFORMATION_SCHEMA"), strings.Index(line, "TABLES"),
+	for name, p := range map[string]*theme.Palette{
+		"Classic": &theme.Classic, "Dark": &theme.Default, "Light": &theme.Light,
+		"MC": &theme.MC, "MCRetro": &theme.MCRetro, "Norton": &theme.Norton,
 	} {
-		if got, ok := runStyleAt(classic, line, col); !ok || got != green {
-			t.Errorf("Classic %q: style = %v (run %v), want system-object green", line[col:], got, ok)
+		hl := Highlighter(p)
+		green := theme.On(p.EditorBg, p.EditorSystemObject)
+		for _, col := range []int{
+			strings.Index(line, "sys."), strings.Index(line, ".all_columns"), strings.Index(line, "all_columns"),
+			strings.Index(line, "INFORMATION_SCHEMA"), strings.Index(line, "TABLES"),
+		} {
+			if got, ok := runStyleAt(hl, line, col); !ok || got != green {
+				t.Errorf("%s %q: style = %v (run %v), want system-object green", name, line[col:], got, ok)
+			}
+		}
+		for _, col := range []int{strings.Index(line, "dbo"), strings.Index(line, "t.x") + 2, strings.LastIndex(line, "sys")} {
+			if got, ok := runStyleAt(hl, line, col); ok && got == green {
+				t.Errorf("%s %q is system-object green, want not", name, line[col:])
+			}
 		}
 	}
-	for _, col := range []int{strings.Index(line, "dbo"), strings.Index(line, "t.x") + 2, strings.LastIndex(line, "sys")} {
-		if got, ok := runStyleAt(classic, line, col); ok && got == green {
-			t.Errorf("Classic %q is system-object green, want not", line[col:])
-		}
-	}
-	def := Highlighter(&theme.Default)
-	if st, ok := runStyleAt(def, line, strings.Index(line, "all_columns")); ok {
-		t.Errorf("Default colours a system object (%v), want plain text as before", st)
+	plain := theme.Default
+	plain.EditorSystemObject = plain.Text
+	if st, ok := runStyleAt(Highlighter(&plain), line, strings.Index(line, "all_columns")); ok {
+		t.Errorf("a palette without a system-object colour styles one (%v), want plain text", st)
 	}
 }
 

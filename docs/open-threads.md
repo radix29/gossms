@@ -134,6 +134,12 @@ race checks and the native layout race suite pass, but the complete App TUI
 race lane is not green. Passing complete TUI race runs at other checkpoints
 do not resolve these intermittent assertions. No unrelated cache fix was included.
 
+## Server-role scripting test lacks gosmo's hidden-member query
+
+`TestScriptOfAServerScopedObjectTakesNoUse` (`internal/tui/scripting_test.go`)
+fails since gosmo `b712354`: its fixture has no rule for the new hidden-member
+count on `sys.server_role_members`. Add the rule, answering 0.
+
 ## Standalone LivePlan: read-only verification boundary
 
 Populated production verification of the separate LivePlan panel remains open.
@@ -538,9 +544,6 @@ small.
 - `ButtonDisabledText` and `DialogButtonDisabledText` hold the same colour in
   Classic and Norton and differ only in fallback (`TextDim` vs
   `TextDisabled`); consider one role.
-- tuikit `DialogWarning` reads too faintly on `DialogBg` in Light (3.73:1), MC
-  (1.72:1) and MCRetro (3.26:1); `theme/contrast_test.go` holds each at a
-  lowered floor. Darken the colours, then delete those floors.
 - goSSMS-only flags live in tuikit's palette "Host hints" block
   (`EditorKeywordPlain`, `EditorOperatorWordsAsOperators`,
   `ShowGridItemIcons`, `HideOutputLineNumbers`); a host-side theme extension
@@ -731,11 +734,13 @@ architecture reviews A1-A3.
   another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
   C3-4, C6-4). An open More rebuilt after a
   relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): C6-3, external
-  log rotation renumbers archives, so staged File and Select Files refs name
-  other files. PlanView Find arrows,
-  Properties and Open Source rely only on `guardAction`
+- Async and identity latent defects (proofs in ledger §1.1): PlanView Find
+  arrows, Properties and Open Source rely only on `guardAction`
   (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
+- The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
+  archive number alone, so after an external rotation it shows another file's
+  size and entries under the old label. The Log Viewer checks
+  `nodeData.LogStamp`; do the same there.
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
   refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
   item 9). A successor popup (for example Select Files from a File popup

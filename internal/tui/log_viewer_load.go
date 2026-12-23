@@ -18,9 +18,8 @@ import (
 // concurrent read of each, and the recycle that renumbers them. Rows are
 // shaped for the grid in log_viewer_rows.go.
 
-// ShowLog points the panel at a single log file and reads it. Reopening from
-// another tree node comes through here, so an open viewer switches files
-// instead of a second being created, and lands on the one-file view.
+// ShowLog points the panel at a single log file by number alone and reads it.
+// A pick from a list goes through ShowLogs with its Stamp instead.
 func (lv *LogViewer) ShowLog(logType gosmo.ErrorLogType, logNum int) {
 	lv.ShowLogs(logType, []logFileRef{{Type: logType, Num: logNum}})
 }
@@ -28,7 +27,9 @@ func (lv *LogViewer) ShowLog(logType gosmo.ErrorLogType, logNum int) {
 // ShowLogs points the panel at a set of files and reads them. The set may span
 // families; logType is what the selectors fall back to then. An empty set is
 // the current log of logType: an emptied selection would leave the grid with
-// nothing to describe and no way back.
+// nothing to describe and no way back. Reopening from another tree node comes
+// through here too, so an open viewer switches files instead of a second being
+// created.
 func (lv *LogViewer) ShowLogs(logType gosmo.ErrorLogType, refs []logFileRef) {
 	if len(refs) == 0 {
 		refs = []logFileRef{{Type: logType, Num: 0}}
@@ -95,7 +96,19 @@ func (lv *LogViewer) Load() {
 		// Run alongside the reads, not ahead: nothing in the read depends on it, and it
 		// saves ~50 ms of a ~150 ms load on 2016 and 2017 (no gain on 2025, which
 		// appears to serialise the two server-side).
+		// The exception is a family an archive is read from: its list comes first, to
+		// check the archive is still the file that was picked (checkLogArchives).
 		enums := make(map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile, len(logFamilies))
+		enumerate := func(t gosmo.ErrorLogType) error {
+			enumCtx, enumCancel := context.WithTimeout(ctx, logReadTimeout)
+			defer enumCancel()
+			files, err := sc.Server.EnumErrorLogs(enumCtx, t)
+			if err == nil {
+				enums[t] = files
+			}
+			return err
+		}
+		rest, checkErr := checkLogArchives(refs, enumerate, enums)
 		mailOwnOnly := false
 		var enumerated sync.WaitGroup
 		enumerated.Add(1)
@@ -106,16 +119,15 @@ func (lv *LogViewer) Load() {
 				mailOwnOnly = !mailVisibility(visCtx, sc).AllEvents
 				visCancel()
 			}
-			for _, t := range logFamilies {
-				enumCtx, enumCancel := context.WithTimeout(ctx, logReadTimeout)
-				files, err := sc.Server.EnumErrorLogs(enumCtx, t)
-				enumCancel()
-				if err == nil {
-					enums[t] = files
-				}
+			for _, t := range rest {
+				_ = enumerate(t)
 			}
 		})
-		rows, readErrs := readLogFiles(lv.app, ctx, sc, refs, search)
+		var rows []logRow
+		var readErrs []logFileError
+		if checkErr == nil {
+			rows, readErrs = readLogFiles(lv.app, ctx, sc, refs, search)
+		}
 		enumerated.Wait()
 		lv.app.postAndWake(func() {
 			if !lv.read.Done(seq) {
@@ -124,6 +136,11 @@ func (lv *LogViewer) Load() {
 			lv.busy = false
 			lv.mailOwnOnly = mailOwnOnly
 			maps.Copy(lv.files, enums)
+			if checkErr != nil {
+				lv.refuseRead(checkErr)
+				return
+			}
+			lv.sel = refs // now pinned
 			lv.refreshToolLabels()
 			// Only a selection where *nothing* could be read is an error: with one of four
 			// archives unreadable the grid holds the other three and summary says how many
@@ -138,6 +155,75 @@ func (lv *LogViewer) Load() {
 			lv.applyFilter() // resets detail.Scroll itself
 		})
 	})
+}
+
+// errLogRenumbered is a picked archive that is no longer the file it was listed
+// as: the family was cycled outside gossms (a restart, an Agent job, another
+// client).
+type errLogRenumbered struct{ ref logFileRef }
+
+func (e errLogRenumbered) Error() string {
+	return fmt.Sprintf("%s logs were recycled, %s is now another file — pick a file again",
+		logFamilyShortName(e.ref.Type), logFileShortLabel(e.ref))
+}
+
+// checkLogArchives enumerates each family refs reads an archive from and checks
+// every pinned archive against it, pinning the unpinned ones in place. It returns
+// the families left to enumerate. It runs on the read goroutine.
+//
+// A list that can't be read fails only a pinned archive: reading it unchecked
+// could show another file under its name.
+func checkLogArchives(refs []logFileRef, enumerate func(gosmo.ErrorLogType) error,
+	enums map[gosmo.ErrorLogType][]*gosmo.ErrorLogFile) (rest []gosmo.ErrorLogType, err error) {
+	errs := make(map[gosmo.ErrorLogType]error)
+	for _, t := range logFamilies {
+		if slices.ContainsFunc(refs, func(r logFileRef) bool { return r.Type == t && r.Num > 0 }) {
+			errs[t] = enumerate(t)
+		} else {
+			rest = append(rest, t)
+		}
+	}
+	for i, r := range refs {
+		if r.Num == 0 {
+			continue
+		}
+		if errs[r.Type] != nil {
+			if r.Stamp != "" {
+				return rest, errs[r.Type]
+			}
+			continue
+		}
+		now := ""
+		for _, f := range enums[r.Type] {
+			if f.Number == r.Num {
+				now = logFileStamp(f)
+			}
+		}
+		if r.Stamp != "" && r.Stamp != now {
+			return rest, errLogRenumbered{r}
+		}
+		refs[i].Stamp = now
+	}
+	return rest, nil
+}
+
+// refuseRead empties the grid for a selection checkLogArchives would not read.
+// A renumbered one also falls back to the current log, unread, as
+// reanchorAfterCycle does: kept, F5 could only refuse it again. The tree's folder
+// is reloaded with it, since the stale pick may have come from there.
+func (lv *LogViewer) refuseRead(err error) {
+	lv.entries, lv.shown, lv.readErrs = nil, nil, nil
+	lv.Grid.SetError(displayError(err))
+	if stale, ok := errors.AsType[errLogRenumbered](err); ok {
+		lv.logType = stale.ref.Type
+		lv.sel = []logFileRef{{Type: stale.ref.Type}}
+		lv.setStatus(stale.Error())
+		lv.app.explorer.ReloadFolders(lv.conn, func(d nodeData) bool {
+			return d.Type == NodeSQLServerLogs && stale.ref.Type == gosmo.ErrorLogSQLServer ||
+				d.Type == NodeAgentErrorLogs && stale.ref.Type == gosmo.ErrorLogAgent
+		})
+	}
+	lv.refreshToolLabels()
 }
 
 // readLogFiles reads every ref and returns the rows in ref order with whichever
@@ -265,13 +351,18 @@ func (lv *LogViewer) recycle() {
 // A cycle renumbers every archive one higher and deletes the oldest, so the
 // numbers a set was chosen by no longer name its files; re-reading would
 // silently return a different set, one file of which may not exist. A
-// single-file view keeps its number: "Archive #1" gets whatever is now #1.
+// single-file view keeps its number: "Archive #1" gets whatever is now #1, so it
+// is unpinned for Load to accept the new file.
 //
 // A mixed selection is re-anchored when *any* family in it is cycled, not only
 // the one the selectors address: half a merged set going stale is the same
 // silent lie as all of it.
 func (lv *LogViewer) reanchorAfterCycle(logType gosmo.ErrorLogType) {
-	if !lv.multiFile() || !slices.ContainsFunc(lv.sel, func(r logFileRef) bool { return r.Type == logType }) {
+	if !slices.ContainsFunc(lv.sel, func(r logFileRef) bool { return r.Type == logType }) {
+		return
+	}
+	if !lv.multiFile() {
+		lv.sel = []logFileRef{{Type: logType, Num: lv.sel[0].Num}}
 		return
 	}
 	lv.logType = logType

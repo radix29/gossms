@@ -218,7 +218,7 @@ func TestLogViewerChecklistReadsNothingUntilApplied(t *testing.T) {
 	a, lv, inst := newRecycleTestViewer(t)
 	lv.files[gosmo.ErrorLogSQLServer] = []*gosmo.ErrorLogFile{
 		{Number: 0, Date: "08/21/2026  09:00"},
-		{Number: 1, Date: "08/20/2026  09:00"},
+		{Number: 1, Date: "08/20/2026  09:00", SizeBytes: 8192},
 	}
 
 	lv.showLogFileMenu()

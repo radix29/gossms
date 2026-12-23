@@ -434,7 +434,7 @@ func serverMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, re
 	items = append(items, controls.MenuItem{Divider: true}, a.activityMonitorMenuItem(sc))
 	if features.has(oeServerLogs) {
 		items = append(items, controls.MenuItem{Label: "View SQL Server Log", Action: func() {
-			a.showLogViewerFor(sc, gosmo.ErrorLogSQLServer, 0)
+			a.showLogViewerFor(sc, logFileRef{Type: gosmo.ErrorLogSQLServer})
 		}})
 	}
 	return append(items,

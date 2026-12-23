@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
@@ -35,6 +36,30 @@ const (
 type logFileRef struct {
 	Type gosmo.ErrorLogType
 	Num  int
+	// Stamp says which file Num was when it was listed (logFileStamp), so Load can
+	// refuse an archive renumbered since. "" is unpinned: the current log, or
+	// whatever Num now names.
+	Stamp string
+}
+
+// newLogFileRef is the pick of one listed file.
+func newLogFileRef(t gosmo.ErrorLogType, f *gosmo.ErrorLogFile) logFileRef {
+	return logFileRef{Type: t, Num: f.Number, Stamp: logFileStamp(f)}
+}
+
+// logFileStamp identifies an archive across a renumbering: a closed file keeps
+// its last-written date and size. The size tells apart two cycles in one minute,
+// the date's precision. "" for the current log, which is still being written.
+func logFileStamp(f *gosmo.ErrorLogFile) string {
+	if f.Number == 0 || f.Date == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%d", f.Date, f.SizeBytes)
+}
+
+// logFileRef is the file a NodeSQLServerLog or NodeAgentErrorLog leaf stands for.
+func (d nodeData) logFileRef() logFileRef {
+	return logFileRef{Type: d.LogType, Num: d.LogNumber, Stamp: d.LogStamp}
 }
 
 // logFamilies are the log families the panel enumerates, offers and can merge

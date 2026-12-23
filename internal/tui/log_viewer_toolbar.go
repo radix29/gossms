@@ -129,7 +129,7 @@ func (lv *LogViewer) refreshToolLabels() {
 // the archive number alone (the selector draws before the first enumeration).
 func (lv *LogViewer) fileLabel(ref logFileRef) string {
 	for _, f := range lv.files[ref.Type] {
-		if f.Number == ref.Num {
+		if f.Number == ref.Num && (ref.Stamp == "" || ref.Stamp == logFileStamp(f)) {
 			return errorLogFileLabel(f)
 		}
 	}
