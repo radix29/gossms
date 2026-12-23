@@ -90,3 +90,24 @@ func TestHelpListsEveryMenuShortcut(t *testing.T) {
 		walk(m.Label, m.Items)
 	}
 }
+
+// TestHelpDescribesQueryPaneResize: the help said Ctrl+Up/Down resizes the
+// query panes from anywhere, and had the direction reversed. They resize only
+// while the results have focus, and Ctrl+Up makes the editor smaller
+// (TestQueryPanelCtrlUpDown* pin the keys themselves).
+func TestHelpDescribesQueryPaneResize(t *testing.T) {
+	start := slices.Index(helpLines, "Query Editor")
+	if start < 0 {
+		t.Fatal("no Query Editor section in helpLines")
+	}
+	section := helpLines[start:]
+	section = section[:slices.Index(section, "")]
+	help := strings.Join(strings.Fields(strings.Join(section, " ")), " ")
+	const want = "Ctrl+Up/Down With the results focused: shrink / grow the editor"
+	if !strings.Contains(help, want) {
+		t.Errorf("the Query Editor help does not say %q", want)
+	}
+	if strings.Contains(help, "Ctrl+Up Grow editor") {
+		t.Error("the help still says Ctrl+Up grows the editor")
+	}
+}
