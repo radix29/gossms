@@ -276,7 +276,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	p.frame = layout.NewTitleFrame(queryPanelBody{p})
 	p.connectionHeader = &controls.HeaderBar{Title: true, ActionAfterLeft: true, OnAction: p.openDatabasePicker}
 	p.frame.SetHeader(p.connectionHeader)
-	// Before anything sets text: SetText expands tabs at the editor's current width,
+	// Before anything sets text: SetText expands code tabs at the editor's current width,
 	// and savedText is seeded from Text() afterwards; see controls.SetIndentWidth.
 	p.editor.SetIndentWidth(app.cfg.IndentWidth)
 	p.editor.SetIndentRule(sqledit.IndentRule)
@@ -336,15 +336,17 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 }
 
 // setLanguage makes l the panel's language and gives the editor l's highlighter
-// (none for plain text) and, for SQL, its paired-token marks. A fresh highlighter each time: the built-ins carry
+// (none for plain text) and, for SQL, its paired-token marks and tab expansion
+// (the other languages keep every tab, so set the language before the text). A fresh highlighter each time: the built-ins carry
 // per-Editor comment state and must not be shared (controls.SetHighlighter).
 func (p *QueryPanel) setLanguage(l format.Language) {
 	p.lang = l
 	var h editor.Highlighter
 	var pairs editor.PairFinder
+	var tabs editor.DataSpans
 	switch l {
 	case format.LangSQL:
-		h, pairs = sqledit.Highlighter(theme.Active()), sqledit.PairAt
+		h, pairs, tabs = sqledit.Highlighter(theme.Active()), sqledit.PairAt, sqledit.TabData
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:
@@ -352,6 +354,7 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	}
 	p.editor.SetHighlighter(h)
 	p.editor.SetPairFinder(pairs)
+	p.editor.SetTabExpansion(tabs)
 }
 
 // Title returns the panel's tab title: the file's base name once associated with

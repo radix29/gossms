@@ -1789,11 +1789,15 @@ Query Store metric across views) each state their reason.
   `[st.row : st.row+st.newLen]` unchecked is intended: a violated
   `pushUndoSpan` promise means corruption, and a clamp would quietly restore the
   wrong text. Don't add one.
-- **The editor expands every tab to spaces** (`Editor.expandTabs`,
-  tuikit's `controls/editor/editor_actions.go`, on `SetText`, `Paste`, block
-  insert, Replace) — including in string literals, and Save writes spaces.
-  **Author's call.** No tab-preserving buffer
-  or tab-stop rendering.
+- **The editor expands tabs in code, never in data** (`sqledit.TabData` through
+  tuikit's `Editor.SetTabExpansion`, `controls/editor/editor_tabs.go`; on
+  `SetText`, `Paste`, Replace and completion). **Author's call** (2026-12-23,
+  pgms issue 32), replacing the earlier "every tab, literals included". A tab
+  in a string literal or quoted identifier reaches the server and the file as a
+  tab; elsewhere in T-SQL, comments included, Save writes spaces. An editor with
+  no T-SQL in it (XML, JSON, a non-T-SQL job step, plain text boxes, Results to
+  Text, the value viewer) keeps every tab. A kept tab is drawn as a fixed
+  indent width of blanks: no tab-stop rendering. The Tab key still types spaces.
 - **`appendValue`'s `case float32` is unreachable but kept** (go-mssqldb returns
   `float64` for `REAL` and `FLOAT`); correct if that changes.
 - **float/real cells keep shortest round-trip digits, not SSMS's 15**

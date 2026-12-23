@@ -14,14 +14,35 @@ const LineComment = "--"
 
 // Configure gives e T-SQL's word rules for completion: where a name starts
 // (sqltext.WordStart, so Price$ and t#1 are one name) and which keystrokes may
-// open the popup (CompletionTrigger), and its line-comment prefix
-// (LineComment). The highlighter and the indent rule are
+// open the popup (CompletionTrigger), its line-comment prefix (LineComment) and
+// which tabs are data (TabData). The highlighter and the indent rule are
 // separate, as not every SQL editor wants both: pass Highlighter to
 // NewEditor/SetHighlighter and IndentRule to SetIndentRule.
 func Configure(e *editor.Editor) {
 	e.SetWordStart(sqltext.WordStart)
 	e.SetCompletionTrigger(CompletionTrigger)
 	e.SetLineComment(LineComment)
+	e.SetTabExpansion(TabData)
+}
+
+// TabData is T-SQL's editor.DataSpans: the string literals and quoted
+// identifiers on line row, where a tab is part of a value or a name and must
+// reach the server and the saved file as typed. Anywhere else, comments
+// included, a tab is layout, which the editor turns into spaces.
+func TabData(doc *editor.Document, row int) []editor.LineSpan {
+	var spans []editor.LineSpan
+	line, st := doc.Line(row), LineState(doc, row)
+	for i := 0; ; {
+		var t sqltext.Token
+		t, st = sqltext.Next(line, i, len(line), st)
+		switch t.Kind {
+		case sqltext.KindEnd:
+			return spans
+		case sqltext.KindString, sqltext.KindQuotedIdent:
+			spans = append(spans, editor.LineSpan{Start: t.Start, Len: t.End - t.Start})
+		}
+		i = t.End
+	}
 }
 
 // CompletionTrigger reports whether the text left of col begins a name being

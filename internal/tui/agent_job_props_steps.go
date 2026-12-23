@@ -279,20 +279,18 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			var current *jobStepEdit
 			syncFieldsFromSelection := func() {
 				current = selected()
+				panel.setTSQL(current == nil || current.editable()) // a new step is always T-SQL
 				panel.write(current)
 				if current == nil {
-					panel.setReadOnly(false)
-					panel.setTSQL(true) // unlocked for a new step, always T-SQL
+					panel.setReadOnly(false) // unlocked for a new step
 					return
 				}
 				// Explained on selection, when the gate applies.
 				if !current.editable() {
 					panel.setReadOnly(true)
-					panel.setTSQL(false)
 					hint.Set(current.subsystem + " steps are shown read-only — this page edits T-SQL steps only.")
 				} else {
 					panel.setReadOnly(false)
-					panel.setTSQL(true)
 					hint.Clear()
 				}
 			}
