@@ -137,6 +137,8 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		db.loadLoginsDetails(fetchCtx, app, sc, node, seq)
 	case NodeDatabase:
 		db.loadDatabaseDetails(fetchCtx, app, sc, node, seq)
+	case NodeDatabaseSnapshot:
+		db.loadDatabaseSnapshotDetails(fetchCtx, app, sc, node, seq)
 	case NodeTables, NodeSystemTables, NodeFileTables, NodeExternalTables, NodeGraphTables:
 		db.loadTablesFolderDetails(fetchCtx, app, sc, node, node.data, "", seq)
 	case NodeViews, NodeSystemViews, NodeStoredProcedures, NodeSystemProcedures,
@@ -452,7 +454,6 @@ var detailLoaders = map[NodeType]detailLoader{
 	NodeExternalLibrary:    nodeDetail(externalDetail),
 
 	NodeDatabaseSnapshots:           databaseSnapshotsFolderDetail,
-	NodeDatabaseSnapshot:            nodeDetail(databaseSnapshotDetail),
 	NodeCredentials:                 credentialsFolderDetail,
 	NodeCredential:                  nodeDetail(credentialDetail),
 	NodeCryptographicProviders:      cryptographicProvidersFolderDetail,

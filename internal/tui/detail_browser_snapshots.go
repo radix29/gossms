@@ -41,13 +41,37 @@ func databaseSnapshotsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, n
 	return []string{"Name", "Source", "State", "Created"}, rows, nil
 }
 
-// databaseSnapshotDetail is one snapshot's own view: the catalog row, plus
-// the sparse files, which are what a snapshot actually costs.
-func databaseSnapshotDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([]string, [][]string, error) {
-	s, err := findDatabaseSnapshot(ctx, sc, node.data.Name)
-	if err != nil {
-		return nil, nil, err
-	}
+// loadDatabaseSnapshotDetails is one snapshot's own view. Like
+// loadDatabaseDetails it has its own loader so the tree can adopt the state
+// the fresh row carries (syncDatabaseState), before the slower file read.
+func (db *DetailBrowser) loadDatabaseSnapshotDetails(fetchCtx context.Context, app *App, sc *dbconn.ServerConn, node *explorerNode, seq int) {
+	// Copied here: the worker must not read node.data (see explorerNode.snapshot).
+	name, wasOffline := node.data.DBName, node.data.IsOffline
+	app.safegoRepair("loading database snapshot details", db.panicRepair(node, seq), func() {
+		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
+		defer cancel()
+
+		s, err := findDatabaseSnapshot(ctx, sc, name)
+		if err != nil {
+			db.postFinal(app, node, seq, nil, nil, err)
+			return
+		}
+		reasked := forgetStaleDenial(ctx, sc, name, s.State, wasOffline)
+		app.postAndWake(func() {
+			if db.run.Current(seq) {
+				app.syncDatabaseState(node, sc, &gosmo.Database{Name: s.Name, State: s.State, IsReadOnly: true}, reasked)
+			}
+		})
+		rows := databaseSnapshotRows(ctx, sc, s)
+		// RECOVERING is transient, so reselecting reads again.
+		db.postFinalResult(app, node, seq, &detailResult{cols: []string{"Property", "Value"}, rows: rows,
+			uncacheable: ctx.Err() != nil || s.State == gosmo.DatabaseRecovering})
+	})
+}
+
+// databaseSnapshotRows is a snapshot's Property/Value view: the catalog row,
+// plus the sparse files, which are what a snapshot actually costs.
+func databaseSnapshotRows(ctx context.Context, sc *dbconn.ServerConn, s *gosmo.DatabaseSnapshot) [][]string {
 	source := s.SourceDatabase
 	if source == "" {
 		source = "(dropped)"
@@ -63,16 +87,14 @@ func databaseSnapshotDetail(ctx context.Context, sc *dbconn.ServerConn, node *ex
 	// whose files cannot be read is exactly the one worth looking at.
 	files, err := sc.Server.DatabaseFiles(ctx, s.Name)
 	if err != nil {
-		rows = append(rows, []string{"Files", "N/A"})
-		return []string{"Property", "Value"}, rows, nil
+		return append(rows, []string{"Files", "N/A"})
 	}
 	onDisk, maxSize := snapshotFileSizes(files)
-	rows = append(rows,
+	return append(rows,
 		[]string{"Sparse files", strconv.Itoa(len(files))},
 		[]string{"Size on disk", onDisk},
 		[]string{"Maximum size", maxSize},
 	)
-	return []string{"Property", "Value"}, rows, nil
 }
 
 // snapshotFileSizes totals a snapshot's sparse files two ways. The catalog

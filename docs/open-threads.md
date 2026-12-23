@@ -38,7 +38,7 @@ read (login/SID joins, mapped objects), not a name-only list.
 
 The Databases folder shares one `sys.databases` listing between tree and
 Details. Database state is synchronized by node Refresh and by a database's
-Details read. The items below are knowingly left open.
+or snapshot's Details read. The items below are knowingly left open.
 
 Deferred:
 
@@ -55,9 +55,6 @@ Deferred:
   Tables and was accepted.
 - **System Databases and Database Snapshots are not shared listings.** Their
   tree and Details still read independently.
-- **Snapshot Details does not reconcile tree state.** Only regular database
-  nodes adopt the state that their Details reads. A snapshot follows a new
-  state only after its own Refresh.
 - **RECOVERING is not retried.** A selected database that stays RECOVERING
   shows that state until it is reselected or refreshed. The answer is not
   cached, but nothing polls.

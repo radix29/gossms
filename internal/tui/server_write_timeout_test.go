@@ -97,6 +97,7 @@ var readTimeoutSites = map[string]int{
 	"detail_browser_runs.go":        1,
 	"detail_browser_schema.go":      1,
 	"detail_browser_server.go":      1,
+	"detail_browser_snapshots.go":   1,
 	"detail_browser_tables.go":      1,
 	"detail_browser_object_pane.go": 2,
 	"detail_browser_principal.go":   1,

@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/radix29/gossms/internal/db"
@@ -245,11 +246,11 @@ func TestDatabaseSnapshotDetailShowsSizeOnDisk(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sc, _ := newGConn(t, snapshotListResp(snapshotRow(9, "appdb_snapshot", "appdb", 7)), snapshotFilesResp(c.onDiskKB))
-			_, rows, err := databaseSnapshotDetail(context.Background(), sc,
-				&explorerNode{data: nodeData{Type: NodeDatabaseSnapshot, Name: "appdb_snapshot", conn: sc}})
+			s, err := findDatabaseSnapshot(t.Context(), sc, "appdb_snapshot")
 			if err != nil {
-				t.Fatalf("databaseSnapshotDetail: %v", err)
+				t.Fatalf("findDatabaseSnapshot: %v", err)
 			}
+			rows := databaseSnapshotRows(t.Context(), sc, s)
 			got := map[string]string{}
 			for _, r := range rows {
 				got[r[0]] = r[1]
@@ -353,4 +354,101 @@ func TestDefaultSnapshotName(t *testing.T) {
 	if isDefaultSnapshotName("before_the_upgrade", sources) {
 		t.Error("a typed name is treated as a default and would be overwritten")
 	}
+}
+
+// snapshotStateApp is an app whose tree holds one expanded snapshot node, with
+// the Details pane attached. offline is the state the folder's listing read.
+func snapshotStateApp(t *testing.T, sc *db.ServerConn, offline bool) (*App, *DetailBrowser, *explorerNode) {
+	t.Helper()
+	a := newTestApp()
+	addTestConnOf(a, sc)
+	pane := NewDetailBrowser("Details")
+	a.detailBrowser = pane
+	root := a.explorer.Selected()
+	root.Expanded = true
+	node := &explorerNode{label: "appdb_snapshot", data: nodeData{Type: NodeDatabaseSnapshot,
+		DBName: "appdb_snapshot", Name: "appdb_snapshot", conn: sc, IsOffline: offline}}
+	a.explorer.SetChildren(root, []*explorerNode{node})
+	a.explorer.ExpandNode(node)
+	synctest.Wait()
+	a.drainPending()
+	return a, pane, node
+}
+
+// A snapshot's Details reads its fresh row, and the tree adopts the state it
+// finds, as it does for a database: folders give way to the note, or come back,
+// without a Refresh. RECOVERING is transient: not adopted, and not cached.
+func TestSnapshotDetailsSyncsTreeState(t *testing.T) {
+	folders := []string{"Tables", "Views", "Programmability"}
+	note := []string{"(Snapshot is not online)"}
+	for _, c := range []struct {
+		state                string
+		offline, wantOffline bool
+		want                 []string
+		cached               bool
+	}{
+		{"ONLINE", true, false, folders, true},
+		{"SUSPECT", false, true, note, true},
+		{"RECOVERING", false, false, folders, false},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				row := snapshotRow(9, "appdb_snapshot", "appdb", 7)
+				row[4] = c.state
+				sc, inst := newGConn(t, snapshotListResp(row), snapshotFilesResp(int64(128)))
+				a, pane, node := snapshotStateApp(t, sc, c.offline)
+				pane.ShowNodeDetails(a, node)
+				drainUntil(t, a, func() bool { return pane.run.Idle() && len(pane.base.rows) > 0 }, "snapshot Details")
+				synctest.Wait()
+				a.drainPending()
+				if got := childLabels(node); node.data.IsOffline != c.wantOffline || !slices.Equal(got, c.want) {
+					t.Fatalf("offline = %v, children = %v; want %v, %v", node.data.IsOffline, got, c.wantOffline, c.want)
+				}
+				if got := pane.cache[node] != nil; got != c.cached {
+					t.Errorf("Details cached = %v, want %v", got, c.cached)
+				}
+				if got := len(inst.Reads("d.source_database_id IS NOT NULL")); got != 1 {
+					t.Errorf("snapshot row read %d times, want 1", got)
+				}
+			})
+		})
+	}
+}
+
+// A denial cached before the snapshot came ONLINE is asked again, so the tree
+// trades its access-denied leaf for the folders.
+func TestOnlineSnapshotDetailsReasksCachedDenial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t, append([]fakeResponse{databasesListResp(databaseRow(9, "appdb_snapshot", 7))},
+			capabilityResponses(false, nil, nil, nil, nil)...)...)
+		a, pane, node := snapshotStateApp(t, sc, false)
+		if !showsAccessDenied(node) {
+			t.Fatalf("fixture children = %v, want the denial leaf", childLabels(node))
+		}
+		inst.Rescript([]fakeResponse{snapshotListResp(snapshotRow(9, "appdb_snapshot", "appdb", 7)), snapshotFilesResp(int64(128))})
+		pane.ShowNodeDetails(a, node)
+		drainUntil(t, a, func() bool {
+			return pane.cache[node] != nil && slices.Contains(childLabels(node), "Tables")
+		}, "tree folders after an ONLINE Details read")
+	})
+}
+
+// A superseded Details read (the selection moved) leaves the tree alone.
+func TestSupersededSnapshotDetailsKeepsTreeState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sc, inst := newGConn(t, snapshotListResp(snapshotRow(9, "appdb_snapshot", "appdb", 7)), snapshotFilesResp(int64(128)))
+		a, pane, node := snapshotStateApp(t, sc, true)
+		pane.ShowNodeDetails(a, node)
+		synctest.Wait()
+		if len(inst.Reads("d.source_database_id IS NOT NULL")) != 1 {
+			t.Fatal("the Details read did not run")
+		}
+		pane.ShowNodeDetails(a, nil)
+		a.drainPending()
+		synctest.Wait()
+		a.drainPending()
+		if !node.data.IsOffline {
+			t.Fatal("a superseded read changed the tree")
+		}
+	})
 }
