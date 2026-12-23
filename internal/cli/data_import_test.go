@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -118,6 +119,18 @@ func importDeps(t *testing.T, s *importServer) (cmd.Deps, *int) {
 	}
 	d.LoadConfig = func() (*config.Config, error) { return cfg, nil }
 	return d, dialled
+}
+
+// runQueryStdin is runQuery with stdin.
+func runQueryStdin(t *testing.T, d cmd.Deps, stdin string, argv ...string) runResult {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	exit := run(t.Context(), newCommandTree(d), argv, Env{
+		Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr,
+		Getenv:    func(string) string { return "" },
+		AuditPath: filepath.Join(t.TempDir(), "audit.jsonl"),
+	})
+	return runResult{exit, stdout.String(), stderr.String()}
 }
 
 func writeFile(t *testing.T, name, content string) string {
@@ -386,5 +399,101 @@ func TestDataImportOneColumnCSVWarns(t *testing.T) {
 	}
 	if !strings.Contains(r.stdout, "Export to .jsonl to keep NULLs") {
 		t.Errorf("no one-column warning:\n%s", r.stdout)
+	}
+}
+
+// jsonlHead is a _resultSet line for id and Name.
+const jsonlHead = `{"_resultSet":{"index":1,"name":null,"columns":[` +
+	`{"name":"id","key":"id"},{"name":"Name","key":"Name"}]}}` + "\n"
+
+func TestDataImportRefusesATruncatedJSONL(t *testing.T) {
+	// query run -o jsonl keeps 200 rows and 256 characters a cell unless told
+	// otherwise. Such a file loaded as if whole, and with --truncate-first the
+	// rest of the table was gone. The refusal comes before the TRUNCATE, and
+	// before connecting; stdin is read once, so it is checked from a copy.
+	const row = `{"id":1,"Name":"a"}` + "\n"
+	for _, tc := range []struct{ name, content, want string }{
+		{"rows", jsonlHead + row + `{"_summary":{"status":"ok","resultSets":[` +
+			`{"rowCount":1,"totalRowCount":5000,"truncated":true,"truncatedBy":"max-rows"}]}}` + "\n",
+			"line 3: the file holds 1 of the result's 5000 rows: it was cut by --max-rows"},
+		{"failed", jsonlHead + row + `{"_summary":{"status":"error","resultSets":[{"truncated":false}]}}` + "\n",
+			`line 3: the command that wrote the file ended with status \"error\"`},
+		{"failed and cut", jsonlHead + row + `{"_summary":{"status":"error","resultSets":[{"truncated":true}]}}` + "\n",
+			`line 3: the command that wrote the file ended with status \"error\"`},
+		{"cell", jsonlHead + row + `{"id":2,"Name":"abc…[+1,234 chars]"}` + "\n" +
+			`{"_summary":{"status":"ok","resultSets":[{"truncated":false}]}}` + "\n",
+			"line 3, column Name: the value was cut by --max-col-width"},
+		{"cell, no summary", jsonlHead + `{"id":2,"Name":"abc…[+1,234 chars]"}` + "\n",
+			"line 2, column Name: the value was cut by --max-col-width"},
+	} {
+		path := writeFile(t, "c.jsonl", tc.content)
+		for _, mode := range []struct {
+			name   string
+			argv   []string
+			dialed bool
+		}{
+			{"load", []string{"--in-file", path, "--allow", "write"}, true},
+			{"dry run", []string{"--in-file", path, "--allow", "write", "--dry-run"}, true},
+			{"truncate", []string{"--in-file", path, "--allow", "ddl", "--truncate-first", "--confirm", "Sales.Customer"}, false},
+			{"truncate stdin", []string{"--in-file", "-", "--in-format", "jsonl", "--allow", "ddl",
+				"--truncate-first", "--confirm", "Sales.Customer"}, false},
+		} {
+			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+				cat := newImportFake(t)
+				d, dialled := importDeps(t, cat)
+				argv := append([]string{"data", "import", "Sales.Customer", "-p", "dev", "-o", "json"}, mode.argv...)
+				r := runQueryStdin(t, d, tc.content, argv...)
+				if r.exit != 2 || !strings.Contains(r.stdout, tc.want) || !strings.Contains(r.stdout, "data export") {
+					t.Errorf("exit %d, want 2 with %q\n%s", r.exit, tc.want, r.stdout)
+				}
+				if len(cat.truncates) != 0 {
+					t.Errorf("truncated: %q", cat.truncates)
+				}
+				if (*dialled > 0) != mode.dialed {
+					t.Errorf("dialled %d", *dialled)
+				}
+			})
+		}
+	}
+}
+
+func TestDataImportWholeJSONLAfterTruncate(t *testing.T) {
+	// The check pass must leave the load the whole file, byte order mark
+	// included, and no copy of stdin behind. Text that only resembles the
+	// marker is data: clip never cuts so few characters, nor writes 1234.
+	content := "\uFEFF" + jsonlHead + `{"id":1,"Name":"a…[+2 chars]"}` + "\n" + `{"id":2,"Name":"[+99 chars]"}` + "\n"
+	summary := `{"_summary":{"status":"ok","resultSets":[{"rowCount":2,"totalRowCount":2,"truncated":false,"truncatedBy":null}]}}` + "\n"
+	want := [][]any{{int64(1), "a…[+2 chars]"}, {int64(2), "[+99 chars]"}}
+	for _, stdin := range []bool{false, true} {
+		for _, hasSummary := range []bool{false, true} {
+			t.Run(fmt.Sprintf("stdin=%v summary=%v", stdin, hasSummary), func(t *testing.T) {
+				tmp := t.TempDir()
+				t.Setenv("TMPDIR", tmp)
+				t.Setenv("TMP", tmp)
+				body := content
+				if hasSummary {
+					body += summary
+				}
+				in := []string{"--in-file", "-", "--in-format", "jsonl"}
+				if !stdin {
+					in = []string{"--in-file", writeFile(t, "c.jsonl", body)}
+				}
+				before, _ := filepath.Glob(filepath.Join(tmp, "gossms-import-*"))
+				cat := newImportFake(t)
+				cat.tableColumns[1].MaxLength = 100
+				d, _ := importDeps(t, cat)
+				r := runQueryStdin(t, d, body, append([]string{"data", "import", "Sales.Customer", "-p", "dev", "-o", "json",
+					"--allow", "ddl", "--truncate-first", "--confirm", "Sales.Customer"}, in...)...)
+				if r.exit != 0 || len(cat.truncates) != 1 || !reflect.DeepEqual(cat.rows, want) {
+					t.Fatalf("exit %d, truncates %q, rows %#v\n%s", r.exit, cat.truncates, cat.rows, r.stdout)
+				}
+				if warned := strings.Contains(r.stdout, "has no _summary line"); warned == hasSummary {
+					t.Errorf("warned %v with a summary %v:\n%s", warned, hasSummary, r.stdout)
+				}
+				if after, _ := filepath.Glob(filepath.Join(tmp, "gossms-import-*")); len(before)+len(after) != 0 {
+					t.Errorf("left behind %q", after)
+				}
+			})
+		}
 	}
 }

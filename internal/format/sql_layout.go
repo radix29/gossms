@@ -403,10 +403,12 @@ func (l *sqlLayout) putC(i, nl, ind, cind int) {
 	// one by rule, and a line that starts with one anyway (after a comment)
 	// keeps what followed it on the source line, which made it no separator.
 	// \v and \f are punctuation to the lexer but leading blanks to the GO
-	// rule, so they never start a line by rule either.
+	// rule, so they never start a line by rule either. Nor do ':' and '!',
+	// which could make the line a sqlcmd command (sqlcmdLineAt).
 	goWord := t.kind == sqltext.KindWord && t.up == "GO"
 	blankish := goWord || t.isPunct("\v") || t.isPunct("\f")
-	if (blankish && l.wrote && !l.afterLC && !l.afterGo && len(l.pending) == 0) || (l.goLed && t.nl == 0) {
+	inline := blankish || t.isPunct(":") || t.isPunct("!")
+	if (inline && l.wrote && !l.afterLC && !l.afterGo && len(l.pending) == 0) || (l.goLed && t.nl == 0) {
 		nl = nlNone
 	}
 	if l.afterGo && nl != nlNone {

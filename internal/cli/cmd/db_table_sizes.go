@@ -26,12 +26,12 @@ func dbTableSizesCommand(d Deps) *spec.Command {
 	return &spec.Command{
 		Path:    []string{"db", "table-sizes"},
 		Summary: "List a database's largest tables: rows, reserved, data, index and unused space",
-		Description: "One row per user table (sys.tables), read inside the database in one round trip, in " +
+		Description: "One row per user table (sys.tables), read inside the database, in " +
 			"sp_spaceused's per-object arithmetic so each row matches `EXEC sp_spaceused 'schema.table'` " +
 			"exactly: data counts the table's in-row data pages and its LOB and row-overflow pages, index the " +
 			"rest of the used pages, and reserved and index include the table's XML, spatial and full-text " +
 			"index internal tables. rows is the heap's or clustered index's row count. The figures come from " +
-			"sys.partitions and sys.allocation_units, so no VIEW DATABASE STATE is needed; the login sees the " +
+			"sys.partitions, sys.internal_partitions and sys.allocation_units, so no VIEW DATABASE STATE is needed; the login sees the " +
 			"tables it has metadata visibility of. --sort-by orders largest first (default reserved), schema " +
 			"and table name breaking ties; --top keeps that many rows (default 20, 0 for every table); " +
 			"--schema keeps the one schema, compared under the database's collation. A memory-optimized table's " +

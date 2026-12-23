@@ -136,7 +136,11 @@ func TestDMLStatementStartsWithParenIsNotACTE(t *testing.T) {
 		{"WITH c AS (SELECT 1 x) MERGE t USING c ON 1 = 1 WHEN NOT MATCHED THEN INSERT (x) VALUES (1)", 1},
 		{"WITH c AS (SELECT 1 x) SELECT x FROM c INSERT INTO t VALUES (1)", 2},
 		{"EXEC p WITH RESULT SETS ((a int)) INSERT INTO t VALUES (1)", 2},
-		{"ALTER TABLE t WITH CHECK ADD CONSTRAINT k CHECK (a > 0) UPDATE t SET a = 1", 2},
+		{"ALTER TABLE t WITH CHECK ADD CONSTRAINT k CHECK (a > 0) UPDATE t SET a = 1", 1},
+		// ALTER TABLE's WITH CHECK starts nothing, nor does a foreign key's action.
+		{"ALTER TABLE t WITH NOCHECK ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES u (a) ON DELETE CASCADE ON UPDATE SET NULL", 0},
+		{"ALTER TABLE t ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES u (a) ON DELETE SET NULL ON UPDATE NO ACTION DELETE FROM t", 1},
+		{"ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES u (a) SET NOCOUNT ON DELETE FROM t", 1},
 		// A WITH right after a pending one continues its statement: one
 		// start, at the first WITH (FuzzScope found it reported twice, at
 		// the second).

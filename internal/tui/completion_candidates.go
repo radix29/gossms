@@ -45,15 +45,21 @@ func statementProcedureContext(buf []rune, tokens []sqlparse.Token, from, qualif
 	return true
 }
 
+// ddlRelation is ddlTargetCandidates' object type for a table or a view.
+const ddlRelation = "TABLE OR VIEW"
+
+// ddlTargetCandidates offers the objects of one type a DDL statement can name,
+// after chain; wait reports that another database is still loading.
 func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objectType string, chain []string, prefix string) ([]editor.CompletionItem, bool) {
-	if len(chain) > 2 || len(chain) == 2 && (objectType != "TABLE" || p.conn.IsFabricDW()) {
+	otherDatabase := (objectType == "TABLE" || objectType == ddlRelation) && !p.conn.IsFabricDW()
+	if len(chain) > 2 || len(chain) == 2 && !otherDatabase {
 		return nil, false
 	}
 	var schemas []string
 	if len(chain) == 1 {
 		if slices.ContainsFunc(inv.catalog.Schemas, func(schema string) bool { return inv.sameName(schema, chain[0]) }) {
 			schemas = []string{chain[0]}
-		} else if objectType == "TABLE" && !p.conn.IsFabricDW() {
+		} else if otherDatabase {
 			other, pending := p.databaseInventory(inv, chain[0])
 			if other == nil {
 				return nil, pending
@@ -72,7 +78,7 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 	var items []editor.CompletionItem
 	if len(chain) == 0 {
 		items = p.databaseSchemaItems(inv, nil, prefix)
-		if objectType == "TABLE" && !p.conn.IsFabricDW() {
+		if otherDatabase {
 			items = append(items, p.databaseItems(strings.ToLower(prefix))...)
 		}
 	}

@@ -1489,6 +1489,10 @@ lossless round trip with `data import`. Hence a switch,
   Comments, literals, quoted identifiers, `GO` lines, XML tags and JSON
   values come out byte-for-byte. A parse failure leaves the text untouched and
   says where; there is no partial output.
+- **A sqlcmd script is refused whole**, naming its first command line (`:r`,
+  `:setvar`, `!!dir`): sqlcmd reads those lines as written. Only sqlcmd's own
+  commands count, not any `:word`, since `JSON_OBJECT('a' :value)` can break
+  its line at the colon. A selection of the SQL around one still formats.
 - **A runtime token guard, not just tests.** `verify` re-lexes input and output
   and compares the non-whitespace token streams on every run (SQL keywords
   case-insensitively, `GO` lines by trimmed text); a mismatch refuses the
@@ -1839,6 +1843,20 @@ Query Store metric across views) each state their reason.
   `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
   are, and a table variable is never bracketed. Before an existing `]` no
   candidate is Soft: Enter would split the name.
+- **DDL offers the kind of object the place takes, or nothing** (2026-12-23,
+  `sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
+  table of this database only, an index's table may be a view, `NOCHECK
+  CONSTRAINT` lists checks and foreign keys. A kind completion has no names of
+  (index, trigger, sequence, login) offers its keywords at most, never tables. A
+  constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
+  index's `WHERE` gets columns and the operators it takes, no functions.
+- **`SET` options come from tables in the code** (2026-12-23,
+  `sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
+  SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
+  2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no
+  such server was at hand. `=` is part of a name where the server refuses the
+  option without it. `SET A, B ON` lists only `ON`/`OFF` options, `STATISTICS`
+  only with itself. A number or a language is never offered.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

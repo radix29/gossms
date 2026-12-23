@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/radix29/gokit/export"
+	"github.com/radix29/gossms/internal/cli/output"
 )
 
 // The files data import reads: what data export (or --out-file) writes as
@@ -43,6 +44,7 @@ type importError struct {
 	line   int
 	column string // "" when the fault is the row's, not a cell's
 	err    error
+	hint   string // what to do about it, when there is more to say than "fix the file"
 }
 
 func (e *importError) Error() string {
@@ -121,14 +123,24 @@ func (c *csvImport) Next() ([]string, []bool, int, error) {
 }
 
 // jsonlImport reads gossms's jsonl: a _resultSet line naming the columns
-// and their keys, then one object per row; a _summary line ends it.
+// and their keys, then one object per row; a _summary line ends it. A file
+// that says it is not the whole result — cut by a limit, a cell clipped, or
+// written by a command that failed — is an error: query run -o jsonl keeps 200
+// rows and 256 characters a cell by default, and loading that as if whole,
+// after a TRUNCATE above all, loses the rest.
 type jsonlImport struct {
 	r    *bufio.Reader
 	line int
 	cols []string // names
 	keys []string // the row objects' keys, by column
 	done bool
+	// noSummary is a file that ended without its _summary line, so nothing
+	// says whether it is whole. Set at io.EOF.
+	noSummary bool
 }
+
+// exportAgain is the hint for a file that is not the whole result.
+const exportAgain = "Write the file again with gossms data export --out-file, which keeps every row and whole cells."
 
 func newJSONLImport(r io.Reader) (*jsonlImport, error) {
 	j := &jsonlImport{r: bufio.NewReader(r)}
@@ -188,13 +200,19 @@ func (j *jsonlImport) Next() ([]string, []bool, int, error) {
 	}
 	b, err := j.readLine()
 	if err != nil {
+		if err == io.EOF {
+			j.done, j.noSummary = true, true
+		}
 		return nil, nil, 0, err
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(b, &obj); err != nil {
 		return nil, nil, 0, fileErrorf(j.line, "not a JSON object: %v", err)
 	}
-	if _, ok := obj["_summary"]; ok {
+	if raw, ok := obj["_summary"]; ok {
+		if err := j.checkSummary(raw); err != nil {
+			return nil, nil, 0, err
+		}
 		// The envelope's summary closes the file; nothing after it is rows.
 		j.done = true
 		return nil, nil, 0, io.EOF
@@ -215,8 +233,48 @@ func (j *jsonlImport) Next() ([]string, []bool, int, error) {
 		if cells[i], isNull[i], err = jsonCellText(raw); err != nil {
 			return nil, nil, 0, &importError{line: j.line, column: j.cols[i], err: err}
 		}
+		if raw[0] == '"' && output.Clipped(cells[i]) {
+			return nil, nil, 0, &importError{line: j.line, column: j.cols[i],
+				err:  errors.New("the value was cut by --max-col-width: it ends in the …[+n chars] marker"),
+				hint: exportAgain + " If the marker is the value's own text, export to .csv, which is not checked for it."}
+		}
 	}
 	return cells, isNull, j.line, nil
+}
+
+// checkSummary is the _summary line's word on the rows before it: an error
+// when they are not the whole result.
+func (j *jsonlImport) checkSummary(raw json.RawMessage) error {
+	var sum struct {
+		Status     output.Status `json:"status"`
+		ResultSets []struct {
+			RowCount      int    `json:"rowCount"`
+			TotalRowCount int    `json:"totalRowCount"`
+			Truncated     bool   `json:"truncated"`
+			TruncatedBy   string `json:"truncatedBy"`
+		} `json:"resultSets"`
+	}
+	if err := json.Unmarshal(raw, &sum); err != nil {
+		return fileErrorf(j.line, "not a _summary line gossms writes: %v", err)
+	}
+	incomplete := func(format string, args ...any) error {
+		e := fileErrorf(j.line, format, args...)
+		e.hint = exportAgain
+		return e
+	}
+	if sum.Status != output.StatusOK {
+		return incomplete("the command that wrote the file ended with status %q, so its rows may not be all of them", sum.Status)
+	}
+	for _, s := range sum.ResultSets {
+		if s.Truncated {
+			by := "a limit"
+			if s.TruncatedBy != "" {
+				by = "--" + s.TruncatedBy
+			}
+			return incomplete("the file holds %d of the result's %d rows: it was cut by %s", s.RowCount, s.TotalRowCount, by)
+		}
+	}
+	return nil
 }
 
 // jsonCellText is a jsonl cell as the grid's text: null a NULL, a string as

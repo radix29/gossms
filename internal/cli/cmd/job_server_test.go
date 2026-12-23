@@ -50,6 +50,8 @@ type jobServer struct {
 	clockRead int
 	started   [][2]string
 	stopped   []string
+	updated   []string // sp_update_job's text
+	deleted   []string
 	err       error
 
 	// states is Agent's live state per lower-cased job id, as of the job
@@ -117,6 +119,17 @@ func (s *jobServer) rules() {
 		}
 		return rows
 	}, "JOIN   msdb.dbo.sysjobschedules js ON", "WHERE  js.job_id = @p1")
+	read(func(q gosmotest.Query) [][]any {
+		var rows [][]any
+		for _, j := range s.jobs {
+			for _, sch := range s.schedules[j.Name] {
+				if int64(sch.ID) == q.Arg(0).(int64) {
+					rows = append(rows, []any{j.JobID, j.Name, j.IsEnabled})
+				}
+			}
+		}
+		return rows
+	}, "JOIN   msdb.dbo.sysjobschedules js ON js.job_id = j.job_id", "WHERE  js.schedule_id = @p1")
 	read(s.historyRows, "FROM   msdb.dbo.sysjobhistory h")
 	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "FROM   sys.dm_server_services") }, func(gosmotest.Query) gosmotest.Result {
 		if s.agentErr != nil {
@@ -146,7 +159,7 @@ func (s *jobServer) jobRows(q gosmotest.Query) [][]any {
 		s.reads[name]++
 		if n := s.reads[name]; n > 1 && len(s.polls) > 0 {
 			served = []*gosmo.Job{s.polls[min(n-2, len(s.polls)-1)]}
-		} else if i := slices.IndexFunc(s.jobs, func(j *gosmo.Job) bool { return j.Name == name }); i >= 0 {
+		} else if i := slices.IndexFunc(s.jobs, func(j *gosmo.Job) bool { return strings.EqualFold(j.Name, name) }); i >= 0 {
 			served = []*gosmo.Job{s.jobs[i]}
 		}
 	} else {
@@ -204,9 +217,48 @@ func (s *jobServer) historyRows(q gosmotest.Query) [][]any {
 
 var jobWrite = regexp.MustCompile(`^EXEC msdb\.dbo\.sp_(start|stop)_job @job_name = @p1(?:, @step_name = @p2)?$`)
 
-// applyWrite is the server taking sp_start_job or sp_stop_job: recorded,
-// then failed with err.
+var (
+	jobUpdate = regexp.MustCompile(`^EXEC msdb\.dbo\.sp_update_job @job_name = @p(\d+)(?:, @new_name = @p(\d+))?(?:, @enabled = ([01]))?$`)
+	jobDrop   = regexp.MustCompile(`^EXEC msdb\.dbo\.sp_delete_job @job_name = @p1$`)
+)
+
+// applyChange is the server taking sp_update_job or sp_delete_job: recorded,
+// then failed with err, or done to jobs. It reports whether q is one.
+func (s *jobServer) applyChange(q gosmotest.Query) bool {
+	index := func(name string) int {
+		return slices.IndexFunc(s.jobs, func(j *gosmo.Job) bool { return strings.EqualFold(j.Name, name) })
+	}
+	if m := jobUpdate.FindStringSubmatch(q.Text); m != nil {
+		s.updated = append(s.updated, q.Text)
+		if s.err != nil {
+			return true
+		}
+		j := s.jobs[index(argAt(q, m[1]).(string))]
+		if m[2] != "" {
+			j.Name = argAt(q, m[2]).(string)
+		}
+		if m[3] != "" {
+			j.IsEnabled = m[3] == "1"
+		}
+		return true
+	}
+	if jobDrop.MatchString(q.Text) {
+		s.deleted = append(s.deleted, argString(q, 0))
+		if s.err == nil {
+			i := index(argString(q, 0))
+			s.jobs = slices.Delete(s.jobs, i, i+1)
+		}
+		return true
+	}
+	return false
+}
+
+// applyWrite is the server taking one of the job procedures: recorded, then
+// failed with err.
 func (s *jobServer) applyWrite(q gosmotest.Query) gosmotest.Result {
+	if s.applyChange(q) {
+		return gosmotest.Result{Err: s.err}
+	}
 	m := jobWrite.FindStringSubmatch(q.Text)
 	if m == nil {
 		s.t.Errorf("jobServer: a write it does not know: %s", q)

@@ -579,3 +579,23 @@ func TestOutFile(t *testing.T) {
 		}
 	}
 }
+
+// TestClippedRecognisesClip: what clip cut is recognised at any width, and
+// what it left whole is not.
+func TestClippedRecognisesClip(t *testing.T) {
+	for _, n := range []int{5, 13, 14, 30, 1300, 1_234_567} {
+		for _, r := range []string{"x", "字", "\n"} {
+			s := strings.Repeat(r, n)
+			for _, width := range []int{0, 1, 100} {
+				if c := clip(s, width); Clipped(c) != (c != s) {
+					t.Errorf("Clipped is %v for %d of %q at width %d", Clipped(c), n, r, width)
+				}
+			}
+		}
+	}
+	for _, s := range []string{"", " chars]", "a…[+5 chars]", "…[+99 chars]", "a…[+1234 chars]", "a…[+0,099 chars]", "a…[+99 chars] b", "a[+99 chars]"} {
+		if Clipped(s) {
+			t.Errorf("Clipped(%q)", s)
+		}
+	}
+}

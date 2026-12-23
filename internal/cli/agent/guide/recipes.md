@@ -98,7 +98,9 @@ A script is generated, never run: it is the TUI's Script As text. Use
 export` streams every row, uncapped, to `--out-file` in the format its
 extension names; `.jsonl` keeps types and tells NULL from an empty string
 in every case. `data import` loads such a file in one all-or-nothing batch;
-its dry run converts every cell and loads nothing. Load only with the
+its dry run converts every cell and loads nothing. It refuses a `.jsonl`
+that was cut (`query run -o jsonl` keeps 200 rows by default), but cannot
+tell a cut `.csv`: make the file with `data export`. Load only with the
 user's approval; `--truncate-first` empties the table first and needs
 `--allow ddl` and `--confirm <table>`.
 

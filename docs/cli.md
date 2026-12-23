@@ -18,7 +18,7 @@ classify/run/parse`, `plan estimated/actual/cached`, `script object/db`,
 sessions/blocking/waits/top-queries/querystore/deadlocks/kill`, `xevent
 sessions/capture` and `security logins list/users list/roles
 list/role-members/permissions/grant/deny/revoke`, `security role
-add-member/remove-member`, `job list/show/history/start/stop` and `maint
+add-member/remove-member`, `job list/show/history/start/stop/set/delete` and `maint
 backup/backup-history/restore/checkdb/index-fragmentation/index-rebuild/update-stats`; the formats `text`, `json`, `jsonl`, `csv`, `tsv` and
 `markdown`. Every command but `version`, `help`, `agent guide/schema`,
 `profile list/show` and `query classify` connects to a server, and so does
@@ -652,6 +652,8 @@ second Ctrl+C kills the process.
 | `job history <name> [--top 20] [--since <time>] [--failed] [-p <profile>] [connection options]` | Record `job`. Set `history`, newest first: `run_date`, `step_id` (0 = the run's outcome row), `step_name`, `outcome`, `duration_s`, `message`. A step that started a second after its run sorts above that run's outcome row. `--top` caps rows (≥ 1), `--since` as `job list --failed-since`, `--failed` keeps failed rows (failed runs and failed steps) |
 | `job start <name> [--step <n\|name>] [--wait <sec>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. `sp_start_job` through gosmo. Read first: missing job or step (by number, by name, or the one name matching ignoring case) is exit 8, the hint listing the steps; already running is exit 7, nothing sent; Agent not running (`sys.dm_server_services`; an unknown status is left to the server) is exit 11, dry run too. Record: `job`, `step`, `stepId` (null without `--step`), `enabled` (a disabled job starts, with a warning), `state`, `wait`, `dryRun`, then `tsql` or `started`. `--wait` (1–86400) reads the job every 2 s until a run newer than the last one is recorded and the job is idle, then adds `finished`, `outcome`, `lastRun`, `lastDurationS`, `waitedS` and the set `history` (that run's rows); a failed run is exit 0 with `outcome` `failed` and a warning quoting the failed step's message. Still running at the bound: `finished` false, exit 6, the job left running. Ctrl+C stops the waiting (exit 130), never the job. Agent's Msg 22022 refusals: already running or a start already pending (the job still reads idle) → 7, Agent stopped → 11; Msg 14262 → 8 |
 | `job stop <name> --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. `sp_stop_job` through gosmo. Missing: exit 8; Agent not running: exit 11. Record: `job`, `state` (as read before), `dryRun`, then `tsql`, or `stopped` and `stateAfter` (read right after; stopping is asynchronous). A job not running is exit 0, `stopped` false, a warning — nothing is sent when the read says idle, and the server's Msg 22022 "not currently running" is answered alike |
+| `job set <name> [--enabled\|--no-enabled] [--new-name <new>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. One `sp_update_job` through gosmo; nothing asked, or an empty or over-long new name: exit 2. Missing: exit 8; a name another job has: exit 2; renaming a `syspolicy_*` job: exit 7. Record: `job` (as it was named), `jobId`, `state`, `dryRun`, then `tsql`. Set `change`: `option` (`enabled`, `name`), `before`, `requested`, `after` (read back); a dry run has `planned_change`: `option`, `current`, `new` |
+| `job delete <name> --confirm <name> --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`. `sp_delete_job` through gosmo. `--confirm` must equal `<name>` exactly as given, else `BLOCKED`, exit 7, before connecting. Missing: exit 8. Record, the job as it stood: `job`, `jobId`, `enabled`, `category`, `owner`, `state`, `lastRun` (null: never ran), `dryRun`, then `tsql`, or `deleted` (whether it is gone when read back). Set `schedules`: `schedule_id`, `name`, `deleted_with_job` (no other job the login can see uses it) |
 | `maint backup <database> [--to <path\|url>…] [--type full\|diff\|log] [--compression\|--no-compression] [--copy-only] [--checksum] [--init --confirm <database>] [--credential <name>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin` (query run classes BACKUP so too), gated as `config set`; `--confirm` only with `--init`, which overwrites the sets the file holds (missing or not the name as given: `BLOCKED`, exit 7, before connecting; `--confirm` without `--init`: exit 2). `BACKUP DATABASE` (full; diff `WITH DIFFERENTIAL`) or `BACKUP LOG` through gosmo, always `WITH STATS = 10`: the percent and page messages go to stderr under `--verbose` only. `--to` repeats to stripe; a path is on the server, written by the service account; an `https` URL is `TO URL` (`--credential` for the storage-key form, refused with only files). Without `--to`: the instance's default backup directory (`InstanceDefaultBackupPath`) + `<database>_<type>_<UTC yyyymmdd_hhmmss>.bak` (`.trn` for log), joined with the directory's own separator, `\/:*?"<>\|` in the name made `_`. Neither compression flag: the server's `backup compression default`. Refused before sending, by gosmo's `Database.BackupRefusal` (the rules the TUI's Back Up dialog greys its types by): tempdb or a snapshot (exit 2), `--type diff`/`log` of master (exit 2), `--type log` on SIMPLE recovery (exit 2), `--type diff` with no differential base and `--type log` with no log chain (exit 2; read from `sys.database_recovery_status` and `sys.master_files` for those two types only — a read that fails or a primary file the login cannot see leaves the rule to the server), `--compression` on an edition without it (Express, Web: `UNSUPPORTED`, exit 11), Azure SQL Database (exit 11). Record: `database`, `type`, `to` (the files, comma-separated), `compression` (`on`, `off`, `default`), `copyOnly`, `checksum`, `init`, `dryRun` (+ `tsql`); a real run adds the new set read back with `RESTORE HEADERONLY` — `setNumber` (its `WITH FILE`), `backupStart`, `backupFinish`, `sizeBytes`, `compressedBytes`, `compressed`, `hasChecksums` (a failed read-back is a warning and nulls: the backup succeeded). A refused BACKUP reports its cause, not the closing Msg 3013: 4214/3035 (no full backup to base a log or differential on, when the pre-flight could not tell), 4208, 3201 (the file cannot be opened there), 3231 (part of a striped media set), 4030 (sets not expired) → exit 5 with a hint; 1844 → 11; 262 → `PERMISSION_DENIED`, exit 9 (db_backupoperator, db_owner, sysadmin) |
 | `maint backup-history <database>\|--all [--last] [--type full\|diff\|log] [--since <time>] [--top 50] [-p <profile>] [connection options]` | Exactly one of `<database>` or `--all` (exit 2). Set `backups`, newest first: `database`, `type` (`full`, `diff`, `log`, or msdb's other kinds: `file`, `partial`, `differential_file`, `differential_partial`), `copy_only`, `start`, `finish`, `duration_s`, `size_mb`, `set_number` (`WITH FILE`), `devices` (every file of a striped set, comma-separated; null for a Managed Instance's automated backups), `first_lsn`, `last_lsn` (msdb's numeric(25,0), the log chain), `user`, `server`. `<database>`: gosmo `BackupHistory` (a dropped database still has its history; neither history nor a database: exit 8). `--all`: one msdb read per database (not tempdb, not snapshots). `--last` (gosmo `LastBackups`): one row per database and type (`full`, `diff`, `log`), `recovery_model` after `database`, the rest null when msdb holds none (or `--since` drops it); warnings name the databases with no full backup, and those in FULL or BULK_LOGGED recovery with none of the log. `--type`, `--since` (as `job list --failed-since`: server local, or zoned through the server's offset), `--top` (≥ 1; caps rows, `truncated` set; not with `--last`, exit 2) |
 | `maint restore [<database>] --from <path\|url>… [--file-number <n>] [--with-move <logical>=<path>…\|--move-to-default] [--replace] [--norecovery\|--standby <undo file>] [--close-connections] [--checksum] [--verify-only] [--confirm <database>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin` (query run classes RESTORE, VERIFYONLY included, so too). One backup set per call: no restore chain is planned — a full restore with `--norecovery`, then each differential or log restore, call by call. Before connecting: `--from` required; `<database>` required unless `--verify-only`; `--confirm` given and not the name as given → 7; `--with-move` not `<logical>=<path>` or naming a file twice, `--with-move` with `--move-to-default`, `--norecovery` with `--standby`, a restore option with `--verify-only` → exit 2. After connecting, the target is read: a system database (master, msdb, model, tempdb, by `database_id` 1–4, so `MASTER` on a case-sensitive server is a user database) → `BLOCKED`, exit 7. The media is read next, in a dry run too (`RESTORE HEADERONLY`; a failed read reports its cause, not Msg 3013): set `backup` lists every set on it (`set_number selected database type copy_only start finish size_mb compressed checksums server version`). Several sets and no `--file-number` → exit 2 (RESTORE would read set 1, the oldest); no such set → 8. `--verify-only`: `RESTORE VERIFYONLY … WITH FILE = n [, CHECKSUM]` and nothing else — record `from setNumber backupType sourceDatabase checksum dryRun` (+ `valid` on a real run), a `<database>` other than the set's is a warning, `--checksum` on a set backed up without checksums → 2. Otherwise: a full set's file list (`RESTORE FILELISTONLY WITH FILE = n`) and set `files` (`logical_name type filegroup size_mb backup_path target_path`; `target_path` NULL for a differential or log set). Each file goes to its `--with-move` path (a logical name the set lacks → 8), else with `--move-to-default` into `InstanceDefaultDataPath`/`InstanceDefaultLogPath` — renamed `<database>_<logical><ext>` under a new name (gosmo's `RestoreRelocation`, shared with the TUI's Restore dialog) — else, over an existing database, that database's own file of the name (SQL Server overwrites its files where they are: probed on 17), else the path the backup recorded. `--with-move`/`--move-to-default` on a differential or log set → 2. Refused before sending: two files on one path → 2; a path another database's file holds (`sys.master_files`, compared without case) → 7, hinting `--move-to-default`; Azure SQL Database → 11. Over an existing database: `--confirm` with its name (exit 7 without, dry run included) — except a differential or log set onto a database left RESTORING, which overwrites nothing; a snapshot or the connection's own database → 2; a database in an availability group → 7. Record `database from setNumber backupType sourceDatabase backupFinish targetExists recovery (recovery\|norecovery\|standby) replace closeConnections checksum dryRun` (+ `tsql`), a real run adds `state` read back (`RESTORING` after `--norecovery`). Always `WITH STATS = 10`, the messages on stderr under `--verbose`. `--close-connections` is gosmo's in-batch SINGLE_USER (killed sessions on a Managed Instance). Server refusals by cause: 3154 (backup of another database: `--replace`), 3159 (log tail not backed up), 5133/3156 (a directory missing there), 3117 (no `--norecovery` before), 4305/4326, 3132/3231, 3241/3254, 3187/3183/3189, 3201 → exit 5 with a hint; 3101 (in use) and 1834/3176 → 7 hinting `--close-connections`/`--move-to-default`; 3169 (newer version) → 11; 262 → `PERMISSION_DENIED`, exit 9 (CREATE DATABASE, dbcreator, db_owner, sysadmin — the media reads need it too) |
@@ -1270,12 +1272,23 @@ names its base object).
   empty field NULL, `""` the empty string, a bare `NULL` the string), or
   gossms's `.jsonl` (the `_resultSet` line names the columns and their keys;
   numbers are taken as written, `true`/`false` as a bit; `_summary` ends the
-  rows). A UTF-8 byte order mark at the start of any of them is dropped, so
+  rows; "A whole file" below). A UTF-8 byte order mark at the start of any of them is dropped, so
   Excel's quoted header loads. `.json` is
   refused: export to `.jsonl`. `--in-format` names the format for `--in-file
   -` (stdin, not with `--password-stdin`) or another extension. A blank line
   followed by more rows (a second set), a row with the wrong field count, or
   a malformed field is exit 2 naming the line.
+  - **A whole file.** A `.jsonl` that is not the whole result is exit 2,
+    naming the line: its `_summary` has a `status` other than `ok` or a set
+    with `truncated` true, or a cell ends in `--max-col-width`'s marker
+    (`…[+n chars]`). `query run -o jsonl` redirected to a file is cut to 200
+    rows and 256 characters a cell by default; `data export` never is. With
+    `--truncate-first` the file is read to its end before connecting, so the
+    refusal comes before the TRUNCATE (stdin through a temporary copy). A
+    file with no `_summary` loads, with a warning. A value whose own text
+    ends in the marker is refused too: load it from `.csv`. A `.csv` or
+    `.tsv` carries no mark of any of this, so a cut one loads as it is
+    (`query run -o csv` keeps 200 rows too).
   - **Columns.** Each file column is matched to the table's by name, exactly,
     else the one match ignoring case; a name the table lacks, or two naming
     one column, is exit 2. Computed, `rowversion` and `GENERATED ALWAYS`
@@ -1541,9 +1554,9 @@ a session. Every `monitor` command is `read` except `kill`, which is `admin`.
 
 ## Agent jobs
 
-`job` reads SQL Server Agent's jobs from msdb and starts or stops one; `list`,
-`show` and `history` are `read`, `start` and `stop` `admin` with no
-`--confirm`.
+`job` reads SQL Server Agent's jobs from msdb and starts, stops, changes or
+deletes one; `list`, `show` and `history` are `read`, the others `admin`, and
+only `delete` takes `--confirm`. There is no `job create`.
 
 - **sysadmin or an msdb Agent role.** gosmo reads msdb's job tables for a
   sysadmin, and for anyone else msdb's `sysjobs_view` and `sp_help_job*`
@@ -1577,6 +1590,16 @@ a session. Every `monitor` command is `read` except `kill`, which is `admin`.
 - **`stop`** of a job the read shows idle sends nothing: `stopped` false and a
   warning, exit 0. Otherwise `sp_stop_job`, then `stateAfter`, which can
   still read executing: stopping is asynchronous too.
+- **`set`** enables, disables or renames, in one call. Disabling stops the
+  schedules, not a run under way (a warning says so). A rename keeps
+  schedules, history and alerts; a script that starts the job by name breaks.
+- **`delete`** has no undo: steps, run history and every schedule no other job
+  uses go too, and a run under way is ended (a warning says so). The dry run
+  lists the schedules. A `syspolicy_*` job can be deleted, with a warning.
+- **`set` and `delete` work with Agent stopped**, and need sysadmin or the
+  job's ownership: another's job is exit 9 (Msg 14525), except that
+  SQLAgentOperatorRole may enable or disable it (`set` without `--new-name`).
+  A job a master server sent (Msg 14274) is exit 7.
 
 ## Maintenance
 
@@ -1720,7 +1743,7 @@ The commands that change a server through gosmo — `server config
 set/reset`, `server traceflag on/off`, `db set`, `db scoped-config set`,
 `db create`, `db drop`, `data import`, `monitor kill`, `xevent capture`,
 `security grant/deny/revoke`, `security role add-member/remove-member`,
-`job start/stop`, `maint backup`, `maint restore`, `maint checkdb`,
+`job start/stop/set/delete`, `maint backup`, `maint restore`, `maint checkdb`,
 `maint index-rebuild` and `maint update-stats` — share one layer
 (`internal/cli/cmd/write.go`). Each is class `admin`, except `data import`
 (`write`, `ddl` with `--truncate-first`) and `maint index-rebuild` and
@@ -1729,7 +1752,8 @@ count, `monitor kill` the session and whether it ended, `xevent capture` the
 events it caught, `db create` the database read back, `db drop` the
 database as it stood, `security grant/deny/revoke` the principal's entries on
 the securable, `security role` the membership read back, `job start/stop`
-the job's state (with `--wait`, the run's outcome), `maint backup` the set
+the job's state (with `--wait`, the run's outcome), `job delete` the job as
+it stood, `maint backup` the set
 read back from its file, `maint restore` the database's state, `maint
 checkdb` what the check found, `maint index-rebuild` the indexes'
 fragmentation before and after and `maint update-stats` the statistics read
@@ -1790,6 +1814,7 @@ before/after change set (§ Commands, § Data,
   - `--confirm <spid>` (`monitor kill`, always): the spid exactly as given.
   - `--confirm <name>` (`db drop`, always): the database's name exactly as
     given. `--close-connections` does not stand in for it.
+  - `--confirm <name>` (`job delete`, always): the job's name exactly as given.
   - `--confirm <database>` (`maint backup`, with `--init`): the database's name
     exactly as given; `--init` overwrites every backup set the file holds.
   - `--confirm <database>` (`maint restore`, when the database exists): the

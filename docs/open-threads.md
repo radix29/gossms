@@ -305,6 +305,16 @@ statement at the WITH, where `ScanPrefix` still counts it as undecided and keeps
 the statement before it. `stmtStart.end` for a WITH is the keyword's own end, not
 the token that decided it. Found 2026-12-23, not fixed.
 
+## IntelliSense in DDL: not offered
+
+`sqlparse.DDLAt` knows these places but completion has no names for them: index,
+trigger, sequence, synonym, statistic, principal and filegroup names; the schema
+of a `DROP SCHEMA`, since the catalog lists only schemas that hold something.
+`DROP FUNCTION` and `ALTER FUNCTION` offer table-valued functions, not scalar
+ones (`ddlTargetCandidates`). Nor are options inside parentheses (`WITH (...)`, `QUERY_STORE = ON (...)`),
+after `ALTER TABLE` and `ALTER INDEX ... SET`, or of `ALTER DATABASE SCOPED
+CONFIGURATION SET`.
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
