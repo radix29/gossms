@@ -358,7 +358,7 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 }
 
 // Title returns the panel's tab title: the file's base name once associated with
-// one, otherwise the counter-based "Query N".
+// one, otherwise the counter-based "QN" (nextQueryTitle).
 func (p *QueryPanel) Title() string {
 	if p.filePath != "" {
 		return filepath.Base(p.filePath)

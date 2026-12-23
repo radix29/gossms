@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -808,5 +810,90 @@ func TestConnectionHeaderNamesTheEntraLogin(t *testing.T) {
 	sc.Opts = config.Connection{Server: "srv", User: "sa"}
 	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "srv | sa |") {
 		t.Errorf("SQL login header = %q, want its user", text)
+	}
+}
+
+// "Q4" alone picks nothing out of the tab drop-down: its row names the session
+// and the profile, shortened, and hovering it previews the query's first lines.
+func TestTabDropDownNamesTheSessionAndPreviewsTheQuery(t *testing.T) {
+	a, s := newStatusTestApp(t, 120, 30)
+	qp, _ := hostedSessionPanelOn(t, a, false, 0)
+	qp.SetTitle("Q1")
+	qp.profile = "Production-Warehouse-East"
+	qp.editor.SetText("SELECT name\nFROM sys.databases\nWHERE state = 0\n4\n5\n6\n7\n8\n9\n10\neleventh line")
+	a.panels.SetActiveIndex(a.panels.FindIndex(func(p layout.Panel) bool { return p == qp }))
+	a.focusPanels()
+	a.draw()
+	x, y, ok := s.Find("[v]")
+	if !ok {
+		t.Fatal("setup: the tab list arrow is not drawn")
+	}
+	a.handleEvent(tuikittest.Press(x+1, y))
+	a.handleEvent(tuikittest.Release(x+1, y))
+	a.draw()
+	label := "Q1 (61) Production-..."
+	rx, ry, ok := s.Find(label)
+	if !ok {
+		t.Fatalf("tab drop-down lacks %q", label)
+	}
+	a.handleEvent(tcell.NewEventMouse(rx+1, ry, tcell.ButtonNone, tcell.ModNone))
+	a.draw()
+	if !strings.Contains(s.Row(ry), "SELECT name") || !strings.Contains(s.Row(ry+1), "FROM sys.databases") ||
+		strings.Count(s.Row(ry+10), "eleventh line") > 1 { // the editor's own line only
+		t.Fatalf("hovered row does not preview the first ten query lines:\n%s\n%s", s.Row(ry), s.Row(ry+1))
+	}
+}
+
+// Long names and wide text are cut, never spill: a long file title (kept whole
+// ahead of the session and profile, which may be cut off), a long
+// profile and a query of wide, tabbed lines keep the drop-down and its preview
+// inside the workspace frame, at a roomy and at a cramped terminal size.
+func TestTabDropDownLongNamesKeepTheLayout(t *testing.T) {
+	for _, size := range []struct{ w, h int }{{120, 30}, {60, 16}, {40, 12}} {
+		a, s := newStatusTestApp(t, size.w, size.h)
+		qp, _ := hostedSessionPanelOn(t, a, false, 0)
+		qp.filePath = filepath.Join(t.TempDir(), "quarterly revenue by region and product line.sql")
+		qp.profile = strings.Repeat("very-long-profile-name-", 4)
+		qp.editor.SetText(strings.Repeat("数据库\t", 40) + "\n" + strings.Repeat("x", 500) + "\n\n\n" + strings.Repeat("y\n", 30))
+		a.panels.SetActiveIndex(a.panels.FindIndex(func(p layout.Panel) bool { return p == qp }))
+		a.focusPanels()
+		a.draw()
+		x, y, ok := s.Find("[v]")
+		if !ok {
+			t.Fatalf("%dx%d: the tab list arrow is not drawn", size.w, size.h)
+		}
+		a.handleEvent(tuikittest.Press(x+1, y))
+		a.handleEvent(tuikittest.Release(x+1, y))
+		a.draw()
+		name := "quarterly revenue by"
+		if size.w >= 120 { // room for the list to widen to the whole name
+			name = "quarterly revenue by region and product line.sql (61)"
+		}
+		if _, _, ok := s.Find(name); !ok {
+			t.Fatalf("%dx%d: the drop-down lacks %q", size.w, size.h, name)
+		}
+		r := a.panels.Bounds()
+		// Where the row clips the name, hovering it shows the whole name:
+		// files differing only near the end stay distinguishable.
+		a.handleEvent(tcell.NewEventMouse(r.Right()-6, y+2, tcell.ButtonNone, tcell.ModNone))
+		a.draw()
+		if _, _, ok := s.Find("line.sql (61)"); !ok {
+			t.Fatalf("%dx%d: hovering the file's row does not show its whole name", size.w, size.h)
+		}
+		for row := y + 1; row < r.Bottom()-1; row++ {
+			a.handleEvent(tcell.NewEventMouse(r.Right()-6, row, tcell.ButtonNone, tcell.ModNone))
+			a.draw()
+			if _, ty, ok := s.Find("[v]"); !ok || ty != y {
+				t.Fatalf("%dx%d: hovering row %d covered the tab row", size.w, size.h, row)
+			}
+			for fy := y + 1; fy < r.Bottom()-1; fy++ {
+				if s.RuneAt(r.Right()-1, fy) != '│' || s.RuneAt(r.X, fy) != '│' {
+					t.Fatalf("%dx%d: hovering row %d broke the frame at row %d: %q", size.w, size.h, row, fy, s.Row(fy))
+				}
+			}
+			if s.RuneAt(r.X, r.Bottom()-1) == ' ' || s.RuneAt(r.Right()-1, r.Bottom()-1) != '┘' {
+				t.Fatalf("%dx%d: hovering row %d broke the frame's bottom: %q", size.w, size.h, row, s.Row(r.Bottom()-1))
+			}
+		}
 	}
 }
