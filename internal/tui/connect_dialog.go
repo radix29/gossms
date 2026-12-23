@@ -36,6 +36,13 @@ const (
 	connectTwoPaneWidth = connectHistoryPane + connectRightWidth + 5
 	connectDialogHeight = 24
 	connectDialogTitle  = "Connect to Server"
+
+	// The tab's own rows above its fields: tabs, separator, caption.
+	connectTabChromeRows = 3
+	// Fields the tab keeps in view before Custom Properties, normally
+	// connectExtraPropsRows tall, gives up rows (layoutFields).
+	connectMinFieldRows   = 3
+	connectExtraPropsRows = 3
 )
 
 const (

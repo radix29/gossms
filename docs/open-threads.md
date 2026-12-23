@@ -548,7 +548,9 @@ small.
 
 ## Pre-existing bugs found by the theme regression pass (also on HEAD)
 
-- Connect dialog at 80x12 shows no form fields (not checked on HEAD).
+- `TestScriptOfAServerScopedObjectTakesNoUse` fails: its fixture
+  (`serverRoleResponses`) has no answer for the hidden-member count gosmo's
+  `ScriptServerRole` now runs.
 - F1 help says Ctrl+Up/Down resizes the editor, but with the editor focused
   those keys go to the editor (tests require that); fix the help text.
 - Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
