@@ -90,11 +90,50 @@ const headerProfileMax = 20
 
 // headerProfileName is name, or its first headerProfileMax-3 columns and "..."
 // when it is wider than headerProfileMax.
-func headerProfileName(name string) string {
-	if core.DisplayWidth(name) <= headerProfileMax {
+func headerProfileName(name string) string { return shortName(name, headerProfileMax) }
+
+// shortName is name, or its first limit-3 columns and "..." when it is wider
+// than limit.
+func shortName(name string, limit int) string {
+	if core.DisplayWidth(name) <= limit {
 		return name
 	}
-	return strings.TrimSuffix(core.Truncate(name, headerProfileMax-2), "…") + "..."
+	return strings.TrimSuffix(core.Truncate(name, limit-2), "…") + "..."
+}
+
+// listProfileMax caps the profile (or server) in the tab drop-down's label.
+// The tab title is never cut here: files that differ only near the end of a
+// long name must stay apart, so the list widens for it, and where it cannot,
+// the session and profile are what get cut off.
+const listProfileMax = 14
+
+// ListTitle is the panel's label in the tab bar's drop-down (layout.ListTitled):
+// its short tab title alone says nothing there, so it adds what the connection
+// header shows first — the session id and the profile or server, shortened.
+func (p *QueryPanel) ListTitle() string {
+	if p.conn == nil {
+		return ""
+	}
+	title := p.Title()
+	if p.session != nil {
+		title += fmt.Sprintf(" (%d)", p.session.SPID())
+	}
+	return title + " " + shortName(cmp.Or(p.profile, p.conn.Opts.Server), listProfileMax)
+}
+
+// ListPreview is the start of the panel's query, shown while the mouse
+// hovers its row in the tab bar's drop-down (layout.ListPreviewer). The list
+// shows ten lines of fifty columns, so only that much is read: a minified
+// one-line script must not be copied whole on every frame of a hover.
+func (p *QueryPanel) ListPreview() string {
+	const lines, runes = 10, 200
+	doc := p.editor.Document()
+	out := make([]string, 0, lines)
+	for i := range min(lines, doc.Len()) {
+		l := doc.Line(i)
+		out = append(out, string(l[:min(len(l), runes)]))
+	}
+	return strings.Join(out, "\n")
 }
 
 // notConnectedMessage is runQuery/runEstimatedPlan's resultsNotice when
