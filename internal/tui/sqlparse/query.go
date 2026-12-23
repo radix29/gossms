@@ -622,6 +622,7 @@ func (p *queryParser) parseRef(q *Query) bool {
 	}
 	parts, next := multipartName(p.toks, p.i)
 	ref := refFromParts(parts)
+	ref.Start, ref.Last = t.Start, p.toks[next-1].Start
 	p.i = next
 	if p.at(TokenParenOpen) {
 		// A table-valued function's argument list, or a legacy "t (NOLOCK)" hint.

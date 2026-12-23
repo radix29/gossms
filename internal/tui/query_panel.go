@@ -214,6 +214,10 @@ type QueryPanel struct {
 	// window (sqlparse.BatchCache). Also live across calls, never reset.
 	completionBatch sqlparse.BatchCache
 
+	// nameMarks are the script's table names, for underlining the unknown ones
+	// (query_panel_names.go).
+	nameMarks nameMarks
+
 	executing bool
 	cancel    context.CancelFunc
 	// ending is "Committing" or "Rolling back" while endTransactions holds the
@@ -275,6 +279,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	p.editor.SetWrapMode(app.wordWrap)
 	p.editor.SetCurrentLineHighlight(true)
 	p.editor.SetPairFinder(sqledit.PairAt)
+	p.editor.SetUnderliner(p.unknownTableSpans)
 	// Flush in the panel frame (docs/ui-rules.md § Panels), above either the
 	// results splitter bar or the frame's bottom border.
 	p.editor.SetFrameEdges(true, true)

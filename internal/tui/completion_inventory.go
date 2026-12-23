@@ -89,6 +89,11 @@ type completionInventory struct {
 	// (completion_parameters.go), until the next catalog.
 	parameters map[string]*procedureParameters
 
+	// tableNames is every name a FROM can name in the database (setTableNames),
+	// for marking the ones it cannot (query_panel_names.go). nil when the read
+	// failed: then no name is known to be missing.
+	tableNames *nameSet
+
 	// defaultSchema is the login's default schema in this database, read with the
 	// catalog: what "db..t" means first (see qualifierSchemas). Empty when the read
 	// failed or the user has none, which leaves dbo alone.
@@ -187,6 +192,19 @@ func (inv *completionInventory) setScalarFunctions(functions []*gosmo.UserDefine
 		}
 	}
 	slices.Sort(inv.catalog.Schemas)
+}
+
+// setTableNames installs names, each stored alone and under its schema.
+func (inv *completionInventory) setTableNames(names []gosmo.CatalogName) {
+	inv.tableNames = nil
+	if len(names) == 0 {
+		return
+	}
+	inv.tableNames = newNameSet(inv.collation)
+	for _, n := range names {
+		inv.tableNames.Add(n.Name)
+		inv.tableNames.Add(qualifiedKey(n.Schema, n.Name))
+	}
 }
 
 // sameName reports whether a and b name the same object in inv's database.
@@ -318,6 +336,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		compatibility gosmo.CompatibilityLevel
 		procedures    []*gosmo.StoredProcedure
 		functions     []*gosmo.UserDefinedFunction
+		tableNames    []gosmo.CatalogName
 		foreignKeys   []*gosmo.ForeignKey
 	}
 	srv := sc.Server
@@ -348,6 +367,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				external, _ := srv.DatabaseRef(database).ExternalFunctions(ctx, gosmo.ObjectFilter{})
 				r.functions = append(r.functions, external...)
 			}
+			r.tableNames, _ = srv.DatabaseRef(database).TableSourceNames(ctx)
 			// Optional like the procedures, and last: no other read waits behind it.
 			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
 			defer cancel()
@@ -362,6 +382,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				return
 			}
 			inv.applyCatalog(r.cat, r.collation)
+			inv.setTableNames(r.tableNames)
 			inv.setForeignKeys(r.foreignKeys)
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema

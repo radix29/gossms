@@ -33,6 +33,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
 	f.Add("SELECT*")
 	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
+	f.Add("USE a; WITH c AS (SELECT 1 x) INSERT dbo.t OUTPUT 1 INTO u SELECT * FROM c, [d e]..f WHERE EXISTS (FROM g)\nGO\nSELECT 1 FROM")
 	f.Fuzz(func(t *testing.T, text string) {
 		buf := []rune(text)
 		if len(buf) > fuzzMaxRunes {
@@ -49,6 +50,11 @@ func FuzzScope(f *testing.F) {
 			prev = off
 		}
 		ScanBindings(all)
+		for _, n := range TableNames(buf) {
+			if n.Start < 0 || n.Start >= n.End || n.End > len(buf) {
+				t.Fatalf("TableNames(%q): %+v out of range", text, n)
+			}
+		}
 		CarryTempBindings(CarryTempBindings(nil, all), all)
 
 		for upTo := 0; upTo <= len(buf); upTo++ {

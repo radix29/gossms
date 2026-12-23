@@ -152,6 +152,7 @@ func (p *QueryPanel) Close() {
 	p.sortRun.Abandon()
 	p.formatRun.Abandon()
 	p.formatJob = nil
+	p.nameMarks.run.Abandon()
 	p.closeConnection()
 }
 

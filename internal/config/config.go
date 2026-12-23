@@ -440,6 +440,9 @@ type Config struct {
 	// IntelliSenseDisabled turns off editor autocomplete. Inverted so the zero
 	// value keeps it on.
 	IntelliSenseDisabled bool `json:"intellisense_disabled"`
+	// MarkUnknownTables underlines table names the IntelliSense cache does not
+	// hold. Off by default: a stale cache marks names that exist.
+	MarkUnknownTables bool `json:"mark_unknown_tables,omitempty"`
 	// IndentWidth is the query editor's indent in spaces. Zero or outside
 	// 1..MaxIndentWidth means DefaultIndentWidth.
 	IndentWidth int `json:"indent_width"`

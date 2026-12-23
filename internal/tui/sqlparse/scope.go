@@ -126,6 +126,11 @@ type FromRef struct {
 	// table's or function's new column names ("AS d (a, b)"), or a legacy hint
 	// ("t x (NOLOCK)"). The names are not kept. Only the tree parser sets it.
 	Renamed bool
+
+	// Start and Last are the rune offsets of the name's first and last parts
+	// (the same for a one-part name). Only the tree parser sets them, and not on
+	// a Derived ref.
+	Start, Last int
 }
 
 // ParseFromScope walks tokens looking for table references introduced by FROM,

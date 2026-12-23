@@ -1,6 +1,6 @@
 # IntelliSense and syntax coloring plan
 
-Status: proposed 2026-12-23; W1 to W6 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
+Status: proposed 2026-12-23; W1 to W7 done 2026-12-23. Gaps were found by reading the code, not by driving the binary; reproduce each one first.
 
 ## Steps, in order
 
@@ -35,8 +35,13 @@ Status: proposed 2026-12-23; W1 to W6 done 2026-12-23. Gaps were found by readin
   - An unpaired token marks nothing. `BEGIN TRY`/`CATCH` pairs only with the same `END`; `BEGIN TRAN`, `BEGIN DIALOG` and `END CONVERSATION` are no blocks. Nothing pairs across GO.
   - Query editor in SQL and the Agent job step editor's T-SQL steps, not the definition panes.
   - Code: tuikit `Editor.SetPairFinder`, `EditorPairBg`/`EditorPairText`; `sqledit/pairs.go`.
-- **W7. Unknown-object marking (optional; decide before starting).** Underline table names missing from a loaded inventory.
-  - Stale caches, dynamic objects and missing permissions cause false positives: off by default, or dropped.
+- **W7. Unknown-object marking (done).** Underline table names missing from a loaded inventory.
+  - Off by default (Tools > Options). Stale caches, dynamic objects and missing permissions still cause false positives.
+  - Never starts a load: nothing is marked until completion or Ctrl+R has loaded the database, or the other one a three-part name means.
+  - Checked against every name a FROM can name (synonyms, queues and shipped tables too), not the completion catalog. A bare name counts as known in any schema.
+  - Left alone: CTEs, aliases, temp tables, function calls, linked servers, template placeholders, objects the script creates, the name at the caret. `USE` is followed; `sp_rename` turns marking off for the script.
+  - Names are read off the UI goroutine after a 400 ms pause in typing.
+  - Code: gosmo `Database.TableSourceNames`; tuikit `Editor.SetUnderliner`; `sqlparse/table_names.go`, `query_panel_names.go`.
 
 ## Not planned
 

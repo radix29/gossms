@@ -30,6 +30,7 @@ type OptionsDialog struct {
 	fXECapacity    *widgets.InputField
 	fMaxFetchRows  *widgets.InputField
 	cbIntelliSense *widgets.CheckBox
+	cbUnknown      *widgets.CheckBox
 	cbNeutralize   *widgets.CheckBox
 
 	// treeStyles is each theme's tree style as edited so far: ddTreeStyle shows
@@ -78,6 +79,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 
 	d.fIndentWidth = widgets.NewInputField(optionsLabel("Indent size (spaces):"), optionsFieldWidth, false)
 	d.cbIntelliSense = widgets.NewCheckBox("Enable IntelliSense (autocomplete)")
+	d.cbUnknown = widgets.NewCheckBox("Underline unknown table names")
 	d.fMaxCellLen = widgets.NewInputField(optionsLabel("Max default cell length:"), optionsFieldWidth, false)
 	d.fMaxTextLen = widgets.NewInputField(optionsLabel("Max characters per column (text):"), optionsFieldWidth, false)
 	d.fMaxFetchRows = widgets.NewInputField(optionsLabel("Max fetch rows (0 = unlimited):"), optionsFieldWidth, false)
@@ -94,7 +96,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 		fields []propsheet.Field
 	}{
 		{"Appearance", []propsheet.Field{d.ddTheme, d.ddTreeStyle, d.ddIconStyle}},
-		{"Query Editor", []propsheet.Field{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense}},
+		{"Query Editor", []propsheet.Field{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense, d.cbUnknown}},
 		{"Results", []propsheet.Field{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
 		{"Extended Events", []propsheet.Field{d.fXECapacity}},
 	} {
@@ -146,6 +148,7 @@ func (d *OptionsDialog) Show() {
 	d.fXECapacity.SetValue(strconv.Itoa(config.ClampXEventStoreCapacity(d.app.cfg.XEventStoreCapacity)))
 	d.fMaxFetchRows.SetValue(strconv.Itoa(max(d.app.cfg.MaxFetchRows, 0)))
 	d.cbIntelliSense.SetChecked(!d.app.cfg.IntelliSenseDisabled)
+	d.cbUnknown.SetChecked(d.app.cfg.MarkUnknownTables)
 	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
 	d.FormDialog.Show()
 }
@@ -178,7 +181,7 @@ func (d *OptionsDialog) showTreeStyle() {
 // optionsLabelWidth, so the input boxes and dropdowns line up in one column.
 const (
 	optionsWidth         = 60
-	optionsHeight        = 24
+	optionsHeight        = 25
 	optionsLabelWidth    = 33 // "Max characters per column (text):", the longest
 	optionsDropDownWidth = 16
 	optionsFieldWidth    = 9
@@ -208,14 +211,14 @@ func (d *OptionsDialog) doButton(btn int) {
 // sheets host a writable EditorRow changes with the pages.
 type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 
-// apply commits all eleven settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
+// apply commits all twelve settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
 // length, indent size, the Extended Events viewer's event limit, max fetch rows,
-// IntelliSense enabled, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
+// IntelliSense enabled, unknown tables underlined, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
 // icon change shows immediately. The theme needs only the palette swapped: every
 // style is read from it at draw time.
 //
 // The indent size needs one step the others don't: MaxCellLength,
-// MaxTextColumnLength, IntelliSenseDisabled and ExportKeepFormulas are read
+// MaxTextColumnLength, IntelliSenseDisabled, MarkUnknownTables and ExportKeepFormulas are read
 // from cfg where used, but
 // the width lives in each Editor, so it is pushed into the open query panels and
 // property sheets (and the default new editors are seeded from) here.
@@ -276,6 +279,7 @@ func (d *OptionsDialog) apply() {
 		d.app.cfg.MaxFetchRows = 0
 	}
 	d.app.cfg.IntelliSenseDisabled = !d.cbIntelliSense.Checked()
+	d.app.cfg.MarkUnknownTables = d.cbUnknown.Checked()
 	// Read when an export or a Results To File run starts.
 	d.app.cfg.ExportKeepFormulas = !d.cbNeutralize.Checked()
 	d.app.saveConfig(func(err error) {

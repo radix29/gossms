@@ -504,6 +504,7 @@ func TestSaveCarriesUnnamedFields(t *testing.T) {
 		MaxCellLength:        123,
 		MaxTextColumnLength:  512,
 		IntelliSenseDisabled: true,
+		MarkUnknownTables:    true,
 		IndentWidth:          2,
 		SQLFormatStyle:       "lowercase",
 	}
@@ -512,7 +513,7 @@ func TestSaveCarriesUnnamedFields(t *testing.T) {
 	}
 	got := Load()
 	if got.IconStyle != IconStylePortable || got.Theme != ThemeLight || got.MaxCellLength != 123 || got.MaxTextColumnLength != 512 ||
-		!got.IntelliSenseDisabled || got.IndentWidth != 2 || got.SQLFormatStyle != "lowercase" {
+		!got.IntelliSenseDisabled || !got.MarkUnknownTables || got.IndentWidth != 2 || got.SQLFormatStyle != "lowercase" {
 		t.Errorf("round-tripped config = %+v, want every field preserved", got)
 	}
 }
