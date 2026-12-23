@@ -212,7 +212,7 @@ func TestSecurityCompletionEditor(t *testing.T) {
 		{"GRANT SELECT ON dbo.Customers (", "odd", ") TO reader", "GRANT SELECT ON dbo.Customers ([odd]] col]|) TO reader"},
 		{"GRANT SELECT ON dbo.Customers TO [", "report", "", "GRANT SELECT ON dbo.Customers TO [report role] |"},
 		{"GRANT SELECT ON dbo.", "cus", " TO reader", "GRANT SELECT ON dbo.Customers |TO reader"},
-		{"GRANT SELECT ON dbo.Customers TO [", "rea", "] WITH GRANT OPTION", "GRANT SELECT ON dbo.Customers TO reader |WITH GRANT OPTION"},
+		{"GRANT SELECT ON dbo.Customers TO [", "rea", "] WITH GRANT OPTION", "GRANT SELECT ON dbo.Customers TO [reader] |WITH GRANT OPTION"},
 		{"GRANT SELECT ON dbo.Customers TO ", "rea", " -- keep", "GRANT SELECT ON dbo.Customers TO reader |-- keep"},
 		{"GRANT SELECT ON dbo.Customers TO ", "rea", "\nSELECT 1", "GRANT SELECT ON dbo.Customers TO reader |\nSELECT 1"},
 		{"GRANT SELECT ON dbo.Customers TO ", "odd", "", "GRANT SELECT ON dbo.Customers TO [odd]] user] |"},

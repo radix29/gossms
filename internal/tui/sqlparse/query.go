@@ -1,6 +1,9 @@
 package sqlparse
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // ---------------------------------------------------------------------------
 // Query tree: CTEs, derived tables and subqueries
@@ -18,6 +21,7 @@ type Query struct {
 	CTEs   []CTE        // WITH-bound names this query and its children see
 	Select []SelectItem // the select list, in order
 	From   []FromRef    // FROM/JOIN/APPLY refs at this query's own level
+	Joins  []Join       // this query's ON conditions, in order
 
 	// Subqueries holds parenthesised sub-SELECTs that bind no name into this query
 	// (an EXISTS or IN predicate, a scalar subquery in the select list) plus the
@@ -25,6 +29,10 @@ type Query struct {
 	// names T-SQL takes from the first branch. Nothing resolves against them; they
 	// are kept so a cursor inside one still finds its own scope.
 	Subqueries []*Query
+
+	// spans is every entry of the select list, the ones Select leaves out
+	// included, with the text each covers (select_shape.go).
+	spans []selectSpan
 
 	Start int // rune offset of the query's first token
 	End   int // rune offset just past its last token, or of its closing ')'
@@ -38,6 +46,51 @@ type Query struct {
 	// tokStart/tokEnd bound this query's own tokens within the stream ScopeAt
 	// was handed, for the clause scan.
 	tokStart, tokEnd int
+}
+
+// Join is one ON condition and the two sides it joins, as indexes into the
+// query's From. In "a JOIN b JOIN c ON … ON …" the first ON joins b to c, the
+// second a to both.
+type Join struct {
+	On          int // rune offset of the ON keyword
+	Left, Right []int
+}
+
+// joinOperands is the stack of join sides still waiting for their ON.
+type joinOperands [][]int
+
+// add stacks the refs from q.From[first:] that the introducer at toks[at]
+// brought in. A ref that did not parse still takes its place, empty, so the
+// ONs after it keep their own sides.
+func (ops *joinOperands) add(q *Query, toks []Token, at, first int) {
+	var side []int
+	if first < len(q.From) {
+		side = []int{len(q.From) - 1}
+	}
+	word := toks[at].Text
+	cross := word == "APPLY" || word == "JOIN" && at > 0 && toks[at-1].Kind == TokenKeyword && toks[at-1].Text == "CROSS"
+	switch {
+	case cross && len(*ops) > 0:
+		// No ON of its own: it extends the side before it.
+		top := &(*ops)[len(*ops)-1]
+		*top = slices.Concat(*top, side)
+	case word == "JOIN" && len(q.From)-first < 2:
+		*ops = append(*ops, side)
+	default:
+		// A new FROM, or a comma: joins do not reach back past either.
+		*ops = joinOperands{side}
+	}
+}
+
+// on closes the innermost open join with the ON at offset off.
+func (ops *joinOperands) on(q *Query, off int) {
+	n := len(*ops)
+	if n < 2 {
+		return
+	}
+	left, right := (*ops)[n-2], (*ops)[n-1]
+	q.Joins = append(q.Joins, Join{On: off, Left: left, Right: right})
+	*ops = append((*ops)[:n-2], slices.Concat(left, right))
 }
 
 // SelectItem is one entry of a select list.
@@ -264,6 +317,7 @@ func (p *queryParser) parseBranch() *Query {
 		p.parseCTEs(q)
 	}
 	merge := false
+	var ops joinOperands
 	for p.i < len(p.toks) {
 		t := p.toks[p.i]
 		if t.Kind == TokenParenClose || (t.Kind == TokenKeyword && setOperators[t.Text]) {
@@ -277,8 +331,21 @@ func (p *queryParser) parseBranch() *Query {
 			if t.Text == "MERGE" && !isJoinHint(p.toks, p.i) {
 				merge = true
 			}
+			hint := t.Text == "MERGE" && isJoinHint(p.toks, p.i)
+			at, first := p.i, len(q.From)
 			p.i++
 			p.parseFromRefs(q)
+			if t.Text == "INTO" {
+				for i := first; i < len(q.From); i++ {
+					q.From[i].Into = true
+				}
+			}
+			if !hint {
+				ops.add(q, p.toks, at, first)
+			}
+		case t.Kind == TokenKeyword && t.Text == "ON":
+			ops.on(q, t.Start)
+			p.i++
 		case atMergeUsing(p.toks, p.i, merge):
 			p.i++
 			p.parseFromRefs(q)
@@ -392,10 +459,18 @@ func (p *queryParser) parseSelectList(q *Query) []SelectItem {
 	p.skipSelectModifiers()
 	var items []SelectItem
 	var item []Token
+	q.spans = nil
+	start := tokenEnd(p.toks[p.i-1])
 	flush := func() {
-		if it, ok := classifySelectItem(item); ok {
+		it, ok := classifySelectItem(item)
+		if ok {
 			items = append(items, it)
 		}
+		span := selectSpan{item: it, named: ok, start: start, end: -1}
+		if t, more := p.cur(); more {
+			span.end, start = t.Start, t.Start+1
+		}
+		q.spans = append(q.spans, span)
 		item = item[:0]
 	}
 	for p.i < len(p.toks) {
@@ -547,6 +622,7 @@ func (p *queryParser) parseRef(q *Query) bool {
 	}
 	parts, next := multipartName(p.toks, p.i)
 	ref := refFromParts(parts)
+	ref.Start, ref.Last = t.Start, p.toks[next-1].Start
 	p.i = next
 	if p.at(TokenParenOpen) {
 		// A table-valued function's argument list, or a legacy "t (NOLOCK)" hint.
@@ -645,6 +721,7 @@ func (p *queryParser) parseRefTail(ref *FromRef) {
 	p.skipSystemTime()
 	ref.Pivot = p.parsePivot()
 	ref.Alias = p.parseAlias()
+	ref.Renamed = ref.Alias != "" && p.at(TokenParenOpen)
 	if ref.Pivot != nil {
 		return
 	}

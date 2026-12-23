@@ -35,8 +35,9 @@ func TestCompletionInventoryLoadsFabricQueryInsights(t *testing.T) {
 					Rows:    [][]any{{int64(1), "dbo", "Orders", "U"}},
 				}
 				columns := gosmotest.Set{
-					Columns: []string{"object_id", "name", "type", "length", "precision", "scale", "nullable", "hidden"},
-					Rows:    [][]any{{int64(1), "OrderID", "int", int64(4), int64(10), int64(0), false, false}},
+					Columns: []string{"object_id", "name", "type", "length", "precision", "scale", "nullable", "hidden",
+						"identity", "computed", "sparse", "columnset", "generated", "starhidden", "graph"},
+					Rows: [][]any{{int64(1), "OrderID", "int", int64(4), int64(10), int64(0), false, false, false, false, false, false, int64(0), false, int64(0)}},
 				}
 				if visible && strings.Contains(q.Text, "sys.all_objects") &&
 					strings.Contains(q.Text, "sys.all_columns") && strings.Contains(q.Text, "queryinsights") {
@@ -44,8 +45,8 @@ func TestCompletionInventoryLoadsFabricQueryInsights(t *testing.T) {
 						[]any{int64(10), "queryinsights", "exec_requests_history", "V"},
 						[]any{int64(20), "queryinsights", "sql_pool_insights", "V"})
 					columns.Rows = append(columns.Rows,
-						[]any{int64(10), "distributed_statement_id", "varchar", int64(64), int64(0), int64(0), false, false},
-						[]any{int64(20), "current_workspace_capacity", "nvarchar", int64(32), int64(0), int64(0), true, false})
+						[]any{int64(10), "distributed_statement_id", "varchar", int64(64), int64(0), int64(0), false, false, false, false, false, false, int64(0), false, int64(0)},
+						[]any{int64(20), "current_workspace_capacity", "nvarchar", int64(32), int64(0), int64(0), true, false, false, false, false, false, int64(0), false, int64(0)})
 				}
 				empty := gosmotest.Set{Columns: []string{"unused"}}
 				return gosmotest.Sets(objects, columns, empty, empty, empty, empty)(q)
@@ -107,8 +108,9 @@ func TestCompletionInventoryLoadsScalarFunctionsInExpressionContexts(t *testing.
 				}, gosmotest.Sets(empty, empty,
 					gosmotest.Set{Columns: []string{"object_id", "schema", "name", "type"},
 						Rows: [][]any{{int64(3), "dbo", "TableValue", "IF"}}},
-					gosmotest.Set{Columns: []string{"object_id", "name", "type", "length", "precision", "scale", "nullable", "hidden"},
-						Rows: [][]any{{int64(3), "Value", "int", int64(4), int64(10), int64(0), false, false}}},
+					gosmotest.Set{Columns: []string{"object_id", "name", "type", "length", "precision", "scale", "nullable", "hidden",
+						"identity", "computed", "sparse", "columnset", "generated", "starhidden", "graph"},
+						Rows: [][]any{{int64(3), "Value", "int", int64(4), int64(10), int64(0), false, false, false, false, false, false, int64(0), false, int64(0)}}},
 					empty, empty))
 				functions := gosmotest.Rows(
 					[]any{int64(1), "dbo", "ScalarValue", time.Unix(0, 0), time.Unix(0, 0), "FN"},

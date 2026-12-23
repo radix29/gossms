@@ -1,3 +1,7 @@
+- open threads
+
+- duplicate code / simplification
+
 - check bugs related to 
     x policy management
     - replication

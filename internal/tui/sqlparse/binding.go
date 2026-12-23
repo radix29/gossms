@@ -52,6 +52,9 @@ type BindingColumn struct {
 	// nullable by default, and guessing the other way would make every column the
 	// scanner reads least about claim NOT NULL.
 	Nullable bool
+
+	// Identity and Generated report an IDENTITY and a GENERATED ALWAYS column.
+	Identity, Generated bool
 }
 
 // HasSigil reports whether name is a temp table or variable name rather than
@@ -97,7 +100,18 @@ func ScanBindings(tokens []Token) []Binding {
 			}
 			continue
 		}
-		if depth != 0 || t.Kind != TokenKeyword {
+		if depth != 0 {
+			continue
+		}
+		if isWord(t, "RETURNS") {
+			// A multi-statement function's result: "RETURNS @t TABLE (...)".
+			if b, next, ok := scanDeclareTableBinding(tokens, i); ok {
+				out = append(out, b)
+				i = next - 1
+			}
+			continue
+		}
+		if t.Kind != TokenKeyword {
 			continue
 		}
 		switch t.Text {
@@ -137,7 +151,8 @@ func scanCreateTableBinding(tokens []Token, i int) (Binding, int, bool) {
 	return Binding{Name: tokens[i+2].Text, Columns: cols, Start: tokens[i+2].Start}, next, true
 }
 
-// scanDeclareTableBinding reads "DECLARE @t [AS] TABLE ( ... )" at index i.
+// scanDeclareTableBinding reads "DECLARE @t [AS] TABLE ( ... )" at index i, or
+// the same after RETURNS.
 // A DECLARE of anything but a table variable — the overwhelmingly common
 // case — fails the TABLE test and costs three index comparisons.
 func scanDeclareTableBinding(tokens []Token, i int) (Binding, int, bool) {
@@ -295,6 +310,10 @@ func classifyColumnDef(item []Token) (BindingColumn, bool) {
 		if j < len(item) && item[j].Kind == TokenParenOpen {
 			col.TypeArgs, j = typeArgs(item, j)
 		}
+	}
+	for _, t := range item[j:] {
+		col.Identity = col.Identity || isWord(t, "IDENTITY")
+		col.Generated = col.Generated || isWord(t, "GENERATED")
 	}
 	for k := j; k+1 < len(item); k++ {
 		if item[k].Kind == TokenKeyword && item[k].Text == "NOT" &&

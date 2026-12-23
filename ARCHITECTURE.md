@@ -287,8 +287,8 @@ gossms/
 │       ├── fabricdw/             # Fabric monitor UI: view/state, blocking-chain result rows, pool and refresh controls, source-bucket pin resolution, peak-preserving fitting and visibility-bound load animation; imports internal/fabricdw and dashboard, never App or internal/db
 │       ├── gate/                 # the permission gate: gate.RightsAllow — the right(s) each action needs (server-, database-, schema- or object-scoped), the object/column/schema DENY asked first, and the fail-open rule that withholds a menu/toolbar/context item only on a measured "no". The banner's check and the menus' gate are this one function
 │       ├── planview/             # parsed-plan UI: native TabGroup hosts shared Plan/Tree operators, XML editor and Summary grid
-│       ├── sqlparse/             # T-SQL token stream (over sqltext.Next) + statement-scope scanner behind IntelliSense: flat FROM/clause scan, ScopeAt's Query tree (CTEs, derived tables, sub-SELECTs, PIVOT, rowset functions' WITH lists) and ScanBindings' batch-wide temp-table/table-variable declarations, with CarryTempBindings handing temp tables on across GO. Functions over runes; no App, no connection — pure but for its two caches, PrefixCache (prefix_cache.go: the completion prefix scan) and BatchCache (batch_cache.go: the batch-wide binding scan and the temp tables carried into it), each making a per-keystroke scan incremental and owned by the QueryPanel that calls it
-│       ├── sqledit/              # what makes a tuikit editor.Editor a T-SQL editor, through its generic hooks: Highlighter and LineState (one line-state cache per Document, editor.LineStateAt), SelectStatementAtCursor (Ctrl+Enter, over sqltext.StatementAt), IndentRule (SetIndentRule), Configure (completion word rules: SetWordStart/SetCompletionTrigger)
+│       ├── sqlparse/             # T-SQL token stream (over sqltext.Next) + statement-scope scanner behind IntelliSense: flat FROM/clause scan, ScopeAt's Query tree (CTEs, derived tables, sub-SELECTs, PIVOT, rowset functions' WITH lists) and ScanBindings' batch-wide temp-table/table-variable declarations, ScanVariables' variables and routine parameters above the cursor, ProcedureCallAt's EXEC argument list, InsertColumnsAt's INSERT column list, ReturnValueAt's scalar-function RETURN value, StarAt and NamesCertain's check of a select list against its text, TableNames' whole-script list of the tables it needs, with CarryTempBindings handing temp tables on across GO. Functions over runes; no App, no connection — pure but for its two caches, PrefixCache (prefix_cache.go: the completion prefix scan) and BatchCache (batch_cache.go: the batch-wide binding scan and the temp tables carried into it), each making a per-keystroke scan incremental and owned by the QueryPanel that calls it
+│       ├── sqledit/              # what makes a tuikit editor.Editor a T-SQL editor, through its generic hooks: Highlighter and LineState (one line-state cache per Document, editor.LineStateAt), SelectStatementAtCursor (Ctrl+Enter, over sqltext.StatementAt), IndentRule (SetIndentRule), PairAt (SetPairFinder: the parenthesis or BEGIN/CASE/END at the caret and its partner), Configure (completion word rules: SetWordStart/SetCompletionTrigger)
 │       │
 │       │  ── App core ──
 │       ├── app.go                # root App orchestrator, event loop, SQL Server object tree fetch
@@ -371,6 +371,7 @@ gossms/
 │       ├── query_panel_draw.go   # editor/results composition and status data; TabGroup draws its actual child/footer
 │       ├── query_panel_input.go  # QueryPanel HandleKey/HandleMouse, incl. the results-side drag zones
 │       ├── query_panel_exec.go   # Execute/Execute Selection/Cancel, plan-capture wiring
+│       ├── query_panel_names.go  # unknown table names underlined (option, off by default): sqlparse.TableNames read after a pause in typing, checked on Draw against the inventories already loaded
 │       ├── query_panel_database.go # Use Database for the active query session: Object Explorer's action (matching its connection identity) and the header picker (the shared database directory)
 │       ├── query_panel_tabs.go   # persistent TabGroup bindings for shared Grid/Text results, Messages and PlanView
 │       ├── query_panel_plan.go   # Estimated/Actual Execution Plan tabs, backed by planview.PlanView
@@ -388,6 +389,11 @@ gossms/
 │       ├── completion_inventory.go  # per-database + per-server(sys schema) catalog cache and scalar UDF metadata for IntelliSense, async load
 │       ├── completion_load.go       # the one lazy-load lifecycle every IntelliSense cache shares: latest + timeout, panic eviction, closed-connection eviction, popup refresh
 │       ├── completion_candidates.go # schema/table/column and scalar-function candidate lookup against the cached inventory
+│       ├── completion_variables.go  # @name completion: the batch's variables and parameters (sqlparse.ScanVariables, VariableUseAt) and the common @@ functions, no inventory
+│       ├── completion_parameters.go # "@name = " for a procedure call's next argument (sqlparse.ProcedureCallAt), each procedure's parameters read on first use and cached with its inventory
+│       ├── completion_column_lists.go # whole column lists: a select list's "*"/"q.*" expanded, an INSERT's columns; exact or not offered (resolveCtx.doubt)
+│       ├── completion_return.go     # operands of a scalar function's RETURN (sqlparse.ReturnValueAt): built-ins, schemas, scalar UDFs
+│       ├── completion_joins.go      # whole conditions after a join's ON, from the foreign keys between its two sides (sqlparse.Query.Joins)
 │       ├── completion_keywords.go   # contextual SQL keywords, aggregates and multiword clauses/windows, connection-scoped Fabric syntax
 │       ├── completion_security.go   # GRANT/DENY/REVOKE grammar: permission lists, securables, columns, principals and options
 │       ├── completion_security_load.go # lazy permission vocabulary and typed security catalogs, shared async cache lifecycle

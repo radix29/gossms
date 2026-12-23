@@ -1825,6 +1825,11 @@ Query Store metric across views) each state their reason.
   not `=`), and a fully typed `from⏎` still commits `FROM `
   (`TestSQLKeywordCompletionKeepsFullyTypedKeywords`,
   `TestSQLKeywordCompletionEnterCommitsAtAliasPosition`).
+- **Completion brackets a name when it needs it or the user typed `[`.** After
+  an open `[` every part the commit inserts is bracketed (`[Cus` gives
+  `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
+  are, and a table variable is never bracketed. Before an existing `]` no
+  candidate is Soft: Enter would split the name.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

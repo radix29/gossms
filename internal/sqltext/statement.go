@@ -60,6 +60,11 @@ var statementLeaders = func() map[string]bool {
 	return m
 }()
 
+// StartsStatement reports whether word, upper-cased, is a verb that begins a
+// statement (statementLeaders). It ignores the contexts stmtSplitter makes a
+// continuation.
+func StartsStatement(word string) bool { return statementLeaders[word] }
+
 // continuesAfter are tokens no statement ends with, so a leader right after
 // one continues the statement: CREATE OR ALTER, CREATE VIEW ... AS SELECT,
 // MERGE ... THEN UPDATE, DECLARE ... CURSOR FOR SELECT, FOR UPDATE OF,

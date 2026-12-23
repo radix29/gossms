@@ -351,20 +351,20 @@ Production code and server-wide settings were not changed.
   OPENROWSET documentation lists DATA_SOURCE in its syntax but explicitly
   marks it unavailable under limitations; completion follows the limitation.
 
-## IntelliSense: scalar UDFs in routine bodies (deferred)
+## IntelliSense: no functions in DECLARE, IF, WHILE, PRINT
 
-Qualified UDF suggestions inside a procedure's SELECT/SET and scalar-function
-RETURN expressions remain incomplete. The routine-signature path can mistake
-scalar builtin names such as CHAR for data-type suggestions; RETURN also uses
-a keyword-only scalar list that does not merge catalog UDFs.
+`DECLARE @x int = |`, `IF |`, `WHILE |` and `PRINT |` offer neither built-ins
+nor scalar UDFs, in a routine or outside one: none is a clause to the
+expression scan (`clauseScan`). A procedure's `RETURN |` offers nothing either.
+A call's arguments there are completed, and so is a parenthesised operand,
+except a DECLARE's. Found 2026-12-23, not fixed.
 
-Extending these paths failed existing RETURN builtin/template and qualified
-parameter/return-type regressions. The attempted runtime changes were reversed
-before release. Keep the existing rules; revisit with explicit routine-scope
-and type-position handling, not broader keyword-list heuristics.
-Fuzz seeds cover these bodies for crashes and replacement ranges, not correct
-UDF candidate presence. Common query/DML/function-argument contexts retain
-candidate assertions. No live routine-body acceptance is claimed.
+## IntelliSense: a CTE before an INSERT is out of scope
+
+In `WITH c AS (...) INSERT INTO t SELECT c.| FROM c` the statement splitter
+(`sqlparse/statement.go`) starts a new statement at INSERT, so the CTE is not
+visible: its columns are not offered, and one named like a table resolves to
+that table, `SELECT *` expansion included. Found 2026-12-23, not fixed.
 
 ## Fabric DW IntelliSense: live metadata verification
 

@@ -15,6 +15,10 @@ import (
 // server can't leave autocomplete stuck on "Loading..." forever.
 const completionInventoryTimeout = 30 * time.Second
 
+// completionForeignKeysTimeout bounds the foreign-key read alone: the rest of
+// the inventory waits for it, and is worth more than the join conditions.
+const completionForeignKeysTimeout = 10 * time.Second
+
 // completionCaches is App's IntelliSense metadata, shared by every query panel
 // on the same server and identity. UI goroutine only.
 type completionCaches struct {
@@ -77,6 +81,19 @@ type completionInventory struct {
 	// for typing a PIVOT over one (pivotColumns).
 	aggByQualifiedName *nameMap[*gosmo.CatalogAggregate]
 
+	// foreignKeys lists each table's own foreign keys (setForeignKeys), for the
+	// condition after a join's ON. Empty when the read failed.
+	foreignKeys map[*gosmo.CatalogObject][]foreignKeyJoin
+
+	// parameters caches the parameters of each procedure a call has named
+	// (completion_parameters.go), until the next catalog.
+	parameters map[string]*procedureParameters
+
+	// tableNames is every name a FROM can name in the database (setTableNames),
+	// for marking the ones it cannot (query_panel_names.go). nil when the read
+	// failed: then no name is known to be missing.
+	tableNames *nameSet
+
 	// defaultSchema is the login's default schema in this database, read with the
 	// catalog: what "db..t" means first (see qualifierSchemas). Empty when the read
 	// failed or the user has none, which leaves dbo alone.
@@ -88,8 +105,9 @@ type completionInventory struct {
 	// chain (completion_crossdb.go): its load asks HAS_DBACCESS first, so a
 	// database the login can't open is answered without a failing USE.
 	gated bool
-	// database is the name a gated entry was loaded for, so Ctrl+R can
-	// reload it without a panel connected there.
+	// database is the name the entry was loaded for, so Ctrl+R can reload a
+	// gated one, and a procedure's parameters be read, without a panel
+	// connected there.
 	database string
 
 	// serverKey is the sysCompletionInventoryKey of this entry's server+identity.
@@ -129,6 +147,7 @@ func evictInventory(m map[string]*completionInventory, key string, inv *completi
 // the lookup indexes in place, clearing loading and err, so a reused entry
 // keeps its load identity across reloads.
 func (inv *completionInventory) applyCatalog(cat *gosmo.Catalog, collation string) {
+	inv.dropParameters()
 	inv.catalog = cat
 	inv.collation = collation
 	inv.err = nil
@@ -175,6 +194,19 @@ func (inv *completionInventory) setScalarFunctions(functions []*gosmo.UserDefine
 	slices.Sort(inv.catalog.Schemas)
 }
 
+// setTableNames installs names, each stored alone and under its schema.
+func (inv *completionInventory) setTableNames(names []gosmo.CatalogName) {
+	inv.tableNames = nil
+	if len(names) == 0 {
+		return
+	}
+	inv.tableNames = newNameSet(inv.collation)
+	for _, n := range names {
+		inv.tableNames.Add(n.Name)
+		inv.tableNames.Add(qualifiedKey(n.Schema, n.Name))
+	}
+}
+
 // sameName reports whether a and b name the same object in inv's database.
 func (inv *completionInventory) sameName(a, b string) bool {
 	return gosmo.SameName(inv.collation, a, b)
@@ -208,7 +240,7 @@ func (a *App) ensureCompletionInventory(sc *db.ServerConn, database string) *com
 	if inv, ok := a.completion.inventories[key]; ok {
 		return inv
 	}
-	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts)}
+	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts), database: database}
 	if a.completion.inventories == nil {
 		a.completion.inventories = make(map[string]*completionInventory)
 	}
@@ -249,6 +281,7 @@ func (a *App) purgeCompletionInventories(sc *db.ServerConn) {
 			continue
 		}
 		inv.load.Abandon()
+		inv.dropParameters()
 		delete(a.completion.inventories, key)
 	}
 	if inv, ok := a.completion.sysInventories[serverKey]; ok {
@@ -303,6 +336,8 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		compatibility gosmo.CompatibilityLevel
 		procedures    []*gosmo.StoredProcedure
 		functions     []*gosmo.UserDefinedFunction
+		tableNames    []gosmo.CatalogName
+		foreignKeys   []*gosmo.ForeignKey
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
@@ -332,6 +367,11 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				external, _ := srv.DatabaseRef(database).ExternalFunctions(ctx, gosmo.ObjectFilter{})
 				r.functions = append(r.functions, external...)
 			}
+			r.tableNames, _ = srv.DatabaseRef(database).TableSourceNames(ctx)
+			// Optional like the procedures, and last: no other read waits behind it.
+			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
+			defer cancel()
+			r.foreignKeys, _ = srv.DatabaseRef(database).ForeignKeys(fkCtx)
 			return r, nil
 		},
 		func(r result, err error) {
@@ -342,6 +382,8 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 				return
 			}
 			inv.applyCatalog(r.cat, r.collation)
+			inv.setTableNames(r.tableNames)
+			inv.setForeignKeys(r.foreignKeys)
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures

@@ -24,6 +24,7 @@ func (p *QueryPanel) DrawContent(s tcell.Screen) {
 
 	// Per draw: the palette can change at run time.
 	p.messages.SetGutterVisible(!theme.Active().HideOutputLineNumbers)
+	p.scanTableNames()
 	p.frame.DrawContent(s, "")
 }
 

@@ -282,18 +282,17 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				panel.write(current)
 				if current == nil {
 					panel.setReadOnly(false)
+					panel.setTSQL(true) // unlocked for a new step, always T-SQL
 					return
 				}
-				// Explained on selection, when the gate applies. Highlighting
-				// is dropped too; highlighting PowerShell as T-SQL would claim
-				// it is T-SQL.
+				// Explained on selection, when the gate applies.
 				if !current.editable() {
 					panel.setReadOnly(true)
-					panel.commandEditor.SetHighlighter(nil)
+					panel.setTSQL(false)
 					hint.Set(current.subsystem + " steps are shown read-only — this page edits T-SQL steps only.")
 				} else {
 					panel.setReadOnly(false)
-					panel.commandEditor.SetHighlighter(panel.sqlHighlight)
+					panel.setTSQL(true)
 					hint.Clear()
 				}
 			}
@@ -313,7 +312,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 					current = nil
 					panel.clear()
 					panel.setReadOnly(false)
-					panel.commandEditor.SetHighlighter(panel.sqlHighlight)
+					panel.setTSQL(true)
 					hint.Set("Type a name for the new step, then press New again.")
 					return
 				}

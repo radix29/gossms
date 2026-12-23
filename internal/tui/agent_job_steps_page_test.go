@@ -12,6 +12,8 @@ import (
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
+	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 // The Steps page end to end. agent_job_props_steps_test.go pins
@@ -359,6 +361,33 @@ func TestReorderedStepIDsUsesThePostApplyNumbering(t *testing.T) {
 	if got := reorderedStepIDs([]*jobStepEdit{a, c, b, d}); got != nil {
 		t.Errorf("reorderedStepIDs = %v for an unchanged order, want nil", got)
 	}
+}
+
+// The command's parentheses pair at the caret on a T-SQL step only, and again
+// once no step is selected, the panel then seeding a new T-SQL one.
+func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
+	_, _, form, grid := loadJobStepsPage(t)
+	ed := editorRow(t, form, "Command").Editor()
+	check := func(when string, want bool) {
+		t.Helper()
+		ed.SetText("(1)")
+		ed.SetGutterVisible(false)
+		ed.SetBounds(0, 0, 10, 3)
+		ed.Focus(true)
+		s := tuikittest.NewScreen(10, 3)
+		ed.Draw(s)
+		if got := s.StyleAt(0, 0) == theme.StyleEditorPair() && s.StyleAt(2, 0) == theme.StyleEditorPair(); got != want {
+			t.Errorf("%s: pair marked = %v, want %v", when, got, want)
+		}
+	}
+	check("the first step", true)
+	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	check("a PowerShell step", false)
+	clickButton(t, form, "New")
+	check("New from a PowerShell step", true)
+	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	check("back on a T-SQL step", true)
 }
 
 // A non-T-SQL step's command refuses typing that would be discarded (and whose

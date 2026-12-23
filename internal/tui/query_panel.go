@@ -217,6 +217,10 @@ type QueryPanel struct {
 	// window (sqlparse.BatchCache). Also live across calls, never reset.
 	completionBatch sqlparse.BatchCache
 
+	// nameMarks are the script's table names, for underlining the unknown ones
+	// (query_panel_names.go).
+	nameMarks nameMarks
+
 	executing bool
 	cancel    context.CancelFunc
 	// ending is "Committing" or "Rolling back" while endTransactions holds the
@@ -279,6 +283,8 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	sqledit.Configure(p.editor)
 	p.editor.SetWrapMode(app.wordWrap)
 	p.editor.SetCurrentLineHighlight(true)
+	p.editor.SetPairFinder(sqledit.PairAt)
+	p.editor.SetUnderliner(p.unknownTableSpans)
 	// Flush in the panel frame (docs/ui-rules.md § Panels), above either the
 	// results splitter bar or the frame's bottom border.
 	p.editor.SetFrameEdges(true, true)
@@ -330,20 +336,22 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 }
 
 // setLanguage makes l the panel's language and gives the editor l's highlighter
-// (none for plain text). A fresh highlighter each time: the built-ins carry
+// (none for plain text) and, for SQL, its paired-token marks. A fresh highlighter each time: the built-ins carry
 // per-Editor comment state and must not be shared (controls.SetHighlighter).
 func (p *QueryPanel) setLanguage(l format.Language) {
 	p.lang = l
 	var h editor.Highlighter
+	var pairs editor.PairFinder
 	switch l {
 	case format.LangSQL:
-		h = sqledit.Highlighter(theme.Active())
+		h, pairs = sqledit.Highlighter(theme.Active()), sqledit.PairAt
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:
 		h = editor.JSONHighlighter(theme.Active())
 	}
 	p.editor.SetHighlighter(h)
+	p.editor.SetPairFinder(pairs)
 }
 
 // Title returns the panel's tab title: the file's base name once associated with

@@ -302,8 +302,8 @@ func (p *QueryPanel) bindingItems(bindings []sqlparse.Binding, prefix string) []
 		if strings.HasPrefix(name, "@") {
 			detail = "table variable"
 		}
-		// Never bracketed: "[@t]" names a column or object, not the variable,
-		// and "[#t]" is legal but not what the user typed.
+		// Bare: "[@t]" names a column or object, not the variable, and "[#t]"
+		// is legal but wanted only after a typed '[' (completionPost.bracket).
 		items = append(items, editor.CompletionItem{
 			Text: name, Label: name, Detail: detail, Icon: p.tableIcon(gosmo.CatalogTable),
 			Partial: partial,
