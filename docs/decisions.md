@@ -1489,6 +1489,10 @@ lossless round trip with `data import`. Hence a switch,
   Comments, literals, quoted identifiers, `GO` lines, XML tags and JSON
   values come out byte-for-byte. A parse failure leaves the text untouched and
   says where; there is no partial output.
+- **A sqlcmd script is refused whole**, naming its first command line (`:r`,
+  `:setvar`, `!!dir`): sqlcmd reads those lines as written. Only sqlcmd's own
+  commands count, not any `:word`, since `JSON_OBJECT('a' :value)` can break
+  its line at the colon. A selection of the SQL around one still formats.
 - **A runtime token guard, not just tests.** `verify` re-lexes input and output
   and compares the non-whitespace token streams on every run (SQL keywords
   case-insensitively, `GO` lines by trimmed text); a mismatch refuses the

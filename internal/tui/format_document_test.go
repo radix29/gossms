@@ -453,6 +453,25 @@ func selectLines(qp *QueryPanel, from, to int) {
 	e.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModShift))
 }
 
+// A script with a sqlcmd command is refused whole, naming the line; a
+// selection of the SQL beside the command still formats.
+func TestFormatDocumentSqlcmdScript(t *testing.T) {
+	const src = "select 1\n:r c:\\in\\select from.sql\nselect a from t"
+	a, qp := newFormatTestPanel(t, format.LangSQL, src)
+	a.formatActiveDocument()
+	if got := qp.editor.Text(); got != src {
+		t.Errorf("text changed:\n%s", got)
+	}
+	if want := "Format failed: SQL line 2 col 1: a sqlcmd command is not SQL"; a.statusText != want {
+		t.Errorf("status %q, want %q", a.statusText, want)
+	}
+	selectLines(qp, 2, 2)
+	a.formatActiveDocument()
+	if got, want := qp.editor.Text(), "select 1\n:r c:\\in\\select from.sql\nSELECT a\nFROM t"; got != want {
+		t.Errorf("selection: got\n%s\nwant\n%s\nstatus %q", got, want, a.statusText)
+	}
+}
+
 // A selection whose lines lie inside a string, comment or CDATA section that
 // began above it is refused, and the text is unchanged. Cut out of the
 // document those lines lex as code, so formatting them on their own passed
