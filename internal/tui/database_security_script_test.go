@@ -12,6 +12,7 @@ import (
 // makes in dbName: its owner, one user role, one user and one grant.
 func databaseSecurityReads(dbName string) []fakeResponse {
 	return []fakeResponse{
+		{match: "SELECT rm.role_principal_id, COUNT(*)", cols: 2},
 		{match: "SUSER_SNAME(owner_sid)", cols: 2, rows: [][]driver.Value{{"sa", []byte{1}}}},
 		dbByNameResp(dbName, 7),
 		{match: "WHERE  type = 'A'", cols: 2},

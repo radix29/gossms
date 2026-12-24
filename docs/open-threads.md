@@ -162,13 +162,6 @@ ones (`ddlTargetCandidates`). Nor are options inside parentheses (`WITH (...)`, 
 after `ALTER TABLE` and `ALTER INDEX ... SET`, or of `ALTER DATABASE SCOPED
 CONFIGURATION SET`.
 
-## IntelliSense: a FROM item after a join's comma is not read
-
-In `FROM a JOIN b ON …, c` the comma offers tables, but `c` never enters scope:
-`c.` offers no columns. `sqlparse.parseBranch` and `ParseFromScope` read a list
-only right after FROM/JOIN/APPLY; `JoinComma` (`scope.go`) finds the comma.
-pgms reads it in its `parseBranch` (`TestFromItemAfterJoin`).
-
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
@@ -322,12 +315,6 @@ support); this section covers only the environment.
   recurs, record each failing waiter's marker tries and wins before revisiting
   the ticket queue `docs/decisions.md` declined — that is the user's call.
 
-## Connect dialog: Recent Connections cuts the instance name
-
-`matchLabel` cuts the end of the server, so without a profile name
-`win10cli\SQL2016` and `win10cli\SQL2017` are both `win10cli\SQ…`. The query
-header's `shortAddress` keeps the instance; the History list does not use it.
-
 ## Command line: what is left
 
 - **Kerberos (`AuthWindows` off Windows) not dialled live since go-mssqldb
@@ -438,17 +425,10 @@ Fix one item at a time, each with a regression that fails first.
   More rebuilt after a relayout can show commands that were never painted.
 - Async and identity latent defects: PlanView Find arrows, Properties and Open
   Source rely only on `guardAction` (`planview/commands.go`).
-- The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
-  archive number alone, so after an external rotation it shows another file's
-  size and entries under the old label. The Log Viewer checks
-  `nodeData.LogStamp`; do the same there.
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
   refresh) have no per-showing identity after Escape. A successor popup (for
   example Select Files from a File popup opened through More) reads the anchor
   again after a resize.
-- The plan view's statement bar still shows a leading `;`
-  (`planview/planview_draw.go:122`); Plan Compare trims it
-  (`statementCaption`).
 - Ownership moves to tuikit, only if justified: Fabric note and picker
   layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
   forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks

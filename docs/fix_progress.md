@@ -1,0 +1,26 @@
+# Fix progress
+
+Log of the autonomous fix loop started 2026-12-24 over gossms, gosmo, tuikit
+and gokit. Commits are local, on `fix/open_threads` in each repo; nothing is
+pushed. Open work stays in `docs/open-threads.md` and in gosmo's own open-threads
+file.
+
+## Fixed
+
+| # | Repo | Issue | Fix | Verified |
+|---|---|---|---|---|
+| 1 | gosmo | `ScriptDatabaseRole` left out members the login cannot see without saying so; `ScriptDatabaseSecurity` had the same gap (not listed before) | A comment counts them per role, as `ScriptServerRole` does | Unit tests; `TestLiveScriptDatabaseRoleHiddenMembers` written, **not run** (D1) |
+| 2 | gossms | IntelliSense: in `FROM a JOIN b ON …, c` the item `c` was never in scope | Both FROM parsers read on after a join's comma | Unit tests, `FuzzScope` 45 s |
+| 3 | gossms | Details of a log archive showed another file's size and entries after an outside log cycle | Refused when the listed file no longer has that number | Unit test |
+| 4 | gossms | Plan view's statement row showed a leading `;` | Shares Plan Compare's caption (`planview.StatementCaption`) | Unit test |
+| 5 | gossms | Recent Connections cut `HOST\SQL2016` and `HOST\SQL2017` to the same text | The host is cut, the instance kept | Unit test |
+
+## Decisions taken
+
+- **D1 — no live SQL Server writes.** Live gosmo tests create logins and
+  databases on the shared test server, which is for when the user is present to
+  authorize it. New live tests are written and compiled, not run.
+
+## Needs your decision
+
+## Skipped: cannot be done here
