@@ -9,13 +9,12 @@ None has been diagnosed; a passing rerun is not a fix. Run full suites with
 `-json` so a recurrence names its test.
 
 - **`internal/tui` full suite**: one `FAIL` with no named test or assertion.
-- **`TestResultsToTextFormatsALargeSetOffTheUIGoroutine`**: timed out waiting
-  for text rendering (4.56 s) in a full race run.
 - **`TestReviewGenericChildTransientRecovery/16`** (race suite):
   `permanent/replace=true` reported `permanent failure was incorrectly retried`;
   `healthy/replace=false` reported `healthy child lost its warm cache` in 20
-  runs of an older baseline. No data-race warning. Decide whether it is a
-  fixture timing dependency or a cache defect before changing either.
+  runs of an older baseline. No data-race warning. 360 loaded race runs passed
+  on 2026-12-24; a recurrence now prints the rows and reads. Decide whether it
+  is a fixture timing dependency or a cache defect before changing either.
 - **Windows lock timeouts under full-suite load** (isolated and `-p 1` runs
   pass): `TestConcurrentTrackedSavesDoNotLoseEachOther`,
   `TestConcurrentSavesDoNotLoseEachOther`,

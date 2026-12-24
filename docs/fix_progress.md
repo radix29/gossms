@@ -14,6 +14,7 @@ file.
 | 3 | gossms | Details of a log archive showed another file's size and entries after an outside log cycle | Refused when the listed file no longer has that number | Unit test |
 | 4 | gossms | Plan view's statement row showed a leading `;` | Shares Plan Compare's caption (`planview.StatementCaption`) | Unit test |
 | 5 | gossms | Recent Connections cut `HOST\SQL2016` and `HOST\SQL2017` to the same text | The host is cut, the instance kept | Unit test |
+| 6 | gossms | `TestResultsToTextFormatsALargeSetOffTheUIGoroutine` timed out intermittently | Cause: the test helpers' 2 s deadline (1 s in `waitAndDrain`), too short on a loaded machine; now 30 s | Reproduced 147/160 failures under load, 80/80 pass after; full tui race suite clean |
 
 ## Decisions taken
 
