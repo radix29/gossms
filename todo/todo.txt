@@ -78,7 +78,6 @@ update open-threads and decisions, delete what it is done and the history. keep 
 update the fix lists at the bottom of open threads if something was already fixed.
 check decision.md for redundant or opossing decisions. let me chose how to solve.
 
-
 analyze the used libraries especially tcell and mssql as there were updates since first integrated and look if the changes in these libraries can improve current projects. do the same for golang 1.27.1. if you have any findings create a plan file.
 
 --------------

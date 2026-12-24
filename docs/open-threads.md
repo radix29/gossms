@@ -3,26 +3,25 @@
 Open work only. Add an item when something is knowingly left undone; close it
 by deleting it. Settled answers move to `docs/decisions.md`, not history here.
 
-## Unattributed TUI full-suite failure after fork synchronization
+## Intermittent test failures, cause unknown
 
-P06 follow-up cycle 6 on goSSMS `8c294be8` / tuikit `d5bdab0` returned
-`FAIL github.com/radix29/gossms/internal/tui` without a named failed test or
-assertion in the preserved package output. Do not call it
-pre-existing without evidence. The fresh whole-TUI JSON diagnostic passed; that does not identify
-or fix the cause. Preserve `p06-cycle006-gossms-full.log` and
-`p06-cycle006-tui-diagnostic.jsonl` in the session artifacts. Subsequent full
-runs use JSON test events so a recurrence can identify its test. No
-speculative runtime or fixture change was made.
+None has been diagnosed; a passing rerun is not a fix. Run full suites with
+`-json` so a recurrence names its test.
 
-## Merged full-race text rendering wait timeout
-
-The merged Tables/Views full race run timed out in
-`TestResultsToTextFormatsALargeSetOffTheUIGoroutine` waiting for text rendering
-(4.56 s). Query-panel sources/tests were unchanged and the frozen effective
-inputs stayed identical through validation. The subsequent complete serial
-ordinary/race control passed; it did not identify or fix this timeout's cause.
-Keep the original named failure unclassified rather than calling it pre-existing
-or resolved by that passing control.
+- **`internal/tui` full suite**: one `FAIL` with no named test or assertion.
+- **`TestResultsToTextFormatsALargeSetOffTheUIGoroutine`**: timed out waiting
+  for text rendering (4.56 s) in a full race run.
+- **`TestReviewGenericChildTransientRecovery/16`** (race suite):
+  `permanent/replace=true` reported `permanent failure was incorrectly retried`;
+  `healthy/replace=false` reported `healthy child lost its warm cache` in 20
+  runs of an older baseline. No data-race warning. Decide whether it is a
+  fixture timing dependency or a cache defect before changing either.
+- **Windows lock timeouts under full-suite load** (isolated and `-p 1` runs
+  pass): `TestConcurrentTrackedSavesDoNotLoseEachOther`,
+  `TestConcurrentSavesDoNotLoseEachOther`,
+  `TestWaitersOnAStaleLockTakeTurns` (once also "Access is denied" opening
+  `config.json.lock`), `TestAppendParallelProcesses`,
+  `TestAppendRotationLosesNothing`. Do not call such a run green; keep its log.
 
 ## Object Explorer: Fabric Users folder delay is unmeasured
 
@@ -38,7 +37,7 @@ read (login/SID joins, mapped objects), not a name-only list.
 
 The Databases folder shares one `sys.databases` listing between tree and
 Details. Database state is synchronized by node Refresh and by a database's
-or snapshot's Details read. The items below are knowingly left open.
+or snapshot's Details read.
 
 Deferred:
 
@@ -65,9 +64,7 @@ Deferred:
   `sys.master_files`, which does not report FILESTREAM container data the way
   per-database Disk Usage does. Not changed.
 
-Verified live after the state-sync changes and the merge of the fork's main:
-SqlServer, Fabric DW (Daily) and Azure SQL Database (AzureSQL). Not verified
-live:
+Not verified live:
 
 - Managed Instance and Fabric SQL Database. No profile exists for them.
 - Synapse dedicated and serverless have never run live. The unit-test fixture
@@ -77,57 +74,26 @@ live:
   state with `ALTER DATABASE`.
 - Snapshot-node Refresh, databases under System Databases, and a real
   permission denial (a login without CONNECT).
-- The race detector. cgo is disabled on this machine.
 
 Harness note: listing-read counts come from `sys.dm_exec_query_stats`, which
 other sessions' processes also touch. Negative or inflated deltas are noise.
 Only repeated `1/1` runs count as evidence.
 
-## Catalog child recovery: intermittent race-suite assertions
+## Standalone LivePlan: populated verification
 
-The post-event cycle-3 full TUI race run fails
-`TestReviewGenericChildTransientRecovery/16/permanent/replace=true` with
-`permanent failure was incorrectly retried`, without a data-race warning.
-The test and catalog child sources are unchanged from the pre-event baseline.
-A control restoring all 29 changed App/native Go files to
-`aaca319c`/`ed1b3ee` through an overlay fails the same test's
-`16/healthy/replace=false` case in 20 runs: `healthy child lost its warm cache`.
-The exact permanent case passes 100 baseline runs; that does not reproduce or
-resolve the original assertion. Distinguish a fixture timing dependency from
-a runtime cache defect before changing either. Clipboard/dashboard focused
-race checks and the native layout race suite pass, but the complete App TUI
-race lane is not green. Passing complete TUI race runs at other checkpoints
-do not resolve these intermittent assertions. No unrelated cache fix was included.
+The separate LivePlan panel has never been verified populated. Its Activity
+Monitor Sessions entry point installs or updates `tempdb.dbo.usp_WhoIsActive`
+while resolving the helper (the Install button is not an installation gate), so
+a probe of that route is not read-only. Get authorization for that first, or
+use a server that already has a current helper.
 
-## Server-role scripting test lacks gosmo's hidden-member query
+## Table/Schema summary: Form trial
 
-`TestScriptOfAServerScopedObjectTakesNoUse` (`internal/tui/scripting_test.go`)
-fails since gosmo `b712354`: its fixture has no rule for the new hidden-member
-count on `sys.server_role_members`. Add the rule, answering 0.
-
-## Standalone LivePlan: read-only verification boundary
-
-Populated production verification of the separate LivePlan panel remains open.
-Its Activity Monitor Sessions entry point can automatically install or update
-`tempdb.dbo.usp_WhoIsActive` while resolving the helper. An Install button is
-not an installation gate. A production route probe created this helper;
-explicitly authorized cleanup matched its object ID, creation/modification
-times and definition hash, removed it, and verified its absence.
-Do not treat that probe as read-only or as populated LivePlan acceptance.
-Future verification needs prior authorization for helper resolution or a
-verified existing current helper. No Activity Monitor behavior was changed.
-
-## Table/Schema summary: existing Form trial
-
-The shared summary uses Form/StaticRow with only `SetAutoLabelWidth(true)`
-enabled after user evaluation exposed the fixed-width gap. Focused rows are not
-yet connected to App clipboard dispatch or a full-value viewer. This is a
-visible limitation for evaluation, not an automatic request for more APIs.
-Clipped values have Form's default passive preview, capped at 300 characters.
-Keep clipping safe and never copy a neighboring grid on behalf of the summary.
-The old custom Alt+Up/Down shortcut and artificial malformed-row slots are gone.
-Review the concrete display before deciding whether any library extension is
-worth adding. Populated live acceptance needs an explicitly selected target.
+The shared summary is a Form with `SetAutoLabelWidth(true)`, under user
+evaluation. Focused rows are not connected to App clipboard dispatch or a
+full-value viewer; clipped values have Form's passive preview (300 characters).
+Never copy a neighboring grid on the summary's behalf. Review the display
+before adding any library extension. Not accepted live with populated data.
 
 ## Policy conditions: no Advanced Edit
 
@@ -136,88 +102,34 @@ SSMS's "..." also takes free text with functions on either side (`Len(@Name)`,
 `ExecuteSql(...)`, `DateAdd(...)`). gossms shows such a clause and stores it back,
 but cannot write one: gosmo parses the XML, not the text form.
 
-## Principal Details containers: remaining acceptance
+## Principal Details: remaining live verification
 
-User, Login, Database Role and Server Role have populated offline App coverage
-for all nineteen pages.
-Populated production-binary verification still needs an explicitly selected
-live target.
-The isolated production startup/Connect/resize/quit check does not cover that
-lane.
+- **User, Login, Database Role, Server Role** (nineteen pages): covered offline
+  only; no populated production-binary run.
+- **Login Details**: restricted metadata visibility, inaccessible databases and
+  certificate/key-mapped logins not run live.
+- **Server Role Details**: restricted metadata visibility not run live.
 
 ## DataGrid/TabGroup: deferred refactoring
 
-Keep further componentization outside the principal/Activity Monitor,
-source Details and Query Results changes unless separately requested.
-
-- XE cursor restoration overlaps partly with DataGrid's keyed refresh, but its
-  mutable source, keyed columns, collapsed-group fallback and follow-tail policy
-  prevent a direct substitution. Defer until a concrete, behavior-preserving
-  shared mechanism is established; do not add another grid or presenter.
-
-## Login Details: remaining verification
-
-The five-tab Login view has offline regression coverage and a user-confirmed
-UI smoke check. Comprehensive live SQL acceptance for restricted metadata
-visibility, inaccessible databases and certificate/key-mapped logins has not been run.
-
-## Server Role Details: remaining verification
-
-The five-tab view has offline regression coverage for catalog data, direct and
-implicit membership, collation, failure/retry, refresh identity, Properties and
-tab navigation. Comprehensive live SQL acceptance with restricted metadata
-visibility has not been run.
+XE cursor restoration overlaps DataGrid's keyed refresh, but its mutable
+source, keyed columns, collapsed-group fallback and follow-tail policy prevent
+a direct substitution. Wait for a concrete behavior-preserving shared
+mechanism; do not add another grid or presenter.
 
 ## Object Explorer Details: remaining SDK/editor contracts
 
-The app-only Details fixes leave B02 (lossless partial SQL
-Copy), B04 (catalog collation/identity), B06 (full-line rendering), I01 (expected
-owner kind) and I12 (trigger mutation-parent identity) open. Do not substitute
-app check-then-write guards for an atomic SDK identity contract. B24 remains
-deferred by user decision: implement targeted temporal-history invalidation when
-the SDK exposes the relationship, not broad same-database cache eviction.
-I12 Enable/Disable now uses `Trigger.SetEnabledOn` with the parent captured
-before confirmation: SQL Server checks that parent in the write, without a
-second lookup. Drop/Rename and replacement on the same parent remain outside
-that guarantee; I12 is not closed as a whole.
-The expected-parent toggle has live `SqlServer` table/view coverage, including
-script replay, rejection after recreation on a different parent and verified
-disposable-database cleanup. The other fixes have offline regression coverage
-and a Windows ConPTY startup/help/quit check, not live SQL/Entra verification.
+Open: B02 (lossless partial SQL Copy), B04 (catalog collation/identity), B06
+(full-line rendering), I01 (expected owner kind), I12 (trigger mutation-parent
+identity). Do not substitute app check-then-write guards for an atomic SDK
+identity contract.
 
-## Table health cancellation: corrected read acceptance
-
-Historical reports:
-
-An uncached TUI run failed
-`TestReviewHealthCancellationAfterScanIsNotSuccessful`: scanned metrics were
-returned without the expected cancellation error. Its fixture/context hooks and
-`readTableHealthRows` match HEAD; 120 isolated repetitions then passed. Investigate
-separately from DataGrid/TabGroup, without treating retries as proof of resolution.
-No health implementation or fixture change was made.
-The same assertion recurred in P23 cycle 5's complete App race lane
-(`p23-c05-a02-app-final.log`); ordinary full and static checks passed.
-The original failure remains unresolved; scoped input/live passes do not fix it.
-
-Authorized follow-up confirmed a real read-acceptance defect, not only a fixture
-ordering problem. Explicit SQL Rows.Close can precede the watcher's cancellation
-record, leaving Rows.Err nil. Health reads now check the caller context directly
-after close/error checks. The regression uses a normal cancellable context and
-cancels while scanning the final column; the old Err-call-counting context was
-removed. This reproduces the original failure without watcher assumptions.
-Focused Health tests pass 100 repetitions; restoring the old reader fails.
-Complete App tests/build/static checks and whole TUI race now pass with the
-correction, as do the unchanged native module's required checks. The cancellation
-regression passes 100 race repetitions; reverting the reader detects the bug.
-Earlier failures remain historical evidence. SQL Server integration passes,
-but no real Fabric health-procedure live acceptance is claimed.
-
-## Config/fileutil concurrency: Windows lock timeouts
-
-Under concurrent review/test load on Windows, lock waits have timed out in
-`TestConcurrentTrackedSavesDoNotLoseEachOther`, fileutil's
-`TestWaitersOnAStaleLockTakeTurns` and `TestAppendParallelProcesses`.
-Isolated and serial (`-p 1`) runs pass; that does not establish the cause.
+- B24 is deferred by user decision: add targeted temporal-history invalidation
+  when the SDK exposes the relationship, not broad same-database eviction.
+- I12: Enable/Disable checks the parent in the write
+  (`Trigger.SetEnabledOn`); Drop/Rename and replacement on the same parent are
+  not covered.
+- The other fixes in this group have no live SQL/Entra verification.
 
 ## Live parallel-blocker test fixture does not obtain a parallel request
 
@@ -286,23 +198,15 @@ pool names visible rather than guessing that they are aliases.
 ## Activity Monitor: deferred structural cleanup
 
 A standalone Fabric panel, a redesigned common feed/controller API, and broad
-renaming/comment/style cleanup belong in a separate PR if justified. This
-change keeps Fabric's physical separation and required integration; the
-explicitly requested native heading move is presentation-only.
+renaming/comment/style cleanup belong in a separate PR if justified.
 
 ## Activity Monitor: Azure SQL Database empty feeds
 
-Empty charts and missing timestamps were also reported on History and other
-Azure SQL Database tabs; the actual collector errors have not been captured.
-Those feeds are independent of the MI-only Instance tab. Inactivity is not an
-explanation for a missing successful-read time: an empty successful Instance
-read still sets its timestamp. Investigate separately from the Refresh refactor.
-Capture the collector error from the monitor's fixed header note.
-
-## Fabric DW Activity Monitor: reported pin-time mismatch
-
-The earlier intermittent report remains unconfirmed: its cropped screenshot
-showed `02:23` in both the tooltip and its axis callout.
+Empty charts and missing timestamps were reported on History and other Azure
+SQL Database tabs; the collector errors have not been captured.
+Those feeds are independent of the MI-only Instance tab, and inactivity does
+not explain a missing successful-read time. Capture the collector error from
+the monitor's fixed header note.
 
 ## Version support: the policy, and how it is held
 
@@ -322,7 +226,7 @@ column fails the whole read and `go test ./...` says nothing. Expected
 refusals: every on-prem major refuses the seven Azure-only reads (six DMVs
 plus database-scoped XEvent sessions); 13 also refuses six 2017+ reads with
 `ErrUnsupportedVersion` (two Query Store wait reads, three external-library
-reads, graph tables). Last run on 13 (2026-11-22): 442 calls, 0 failed.
+reads, graph tables).
 Compare failures, not call totals (those vary with each instance's
 logins/jobs). Zero failures proves nothing if a read was never reached — log
 the `call` labels to confirm.
@@ -422,20 +326,10 @@ support); this section covers only the environment.
 
 ## File lock (`fileutil.WithLock`): what is left
 
-- **Starvation past the 10 s cap is possible, not seen since the fix** (issue
-  #56). The priority marker has no memory, so a waiter that keeps losing the
+- **Starvation past the 10 s cap is possible** (issue #56). The priority marker has no memory, so a waiter that keeps losing the
   race for it on a loaded host fails with "is busy: waited 10s". If it
   recurs, record each failing waiter's marker tries and wins before revisiting
   the ticket queue `docs/decisions.md` declined — that is the user's call.
-
-- **Windows lock timeouts under full-suite load, cause unconfirmed.** Seen in
-  `TestAppendRotationLosesNothing`, `TestAppendParallelProcesses` and
-  `TestConcurrentSavesDoNotLoseEachOther`; a retained-baseline overlay
-  reproduced the audit one in two of three repetitions. One full run also hit
-  "Access is denied" opening `config.json.lock` in
-  `TestWaitersOnAStaleLockTakeTurns`. Isolated repetitions pass. Do not
-  describe a failing full Windows run as green, and preserve its log even when
-  a retry passes.
 
 ## Format Document: what is left
 
@@ -501,7 +395,7 @@ microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
 release carries it, bump the dependency: CLR columns then render as hex and
 the recover never fires (keep it as a fallback).
 
-## Classic/Norton themes: deferred cleanups (from the pre-commit audit)
+## Classic/Norton themes: deferred cleanups
 
 Behaviour is correct; these are simplifications left out to keep the change
 small.
@@ -529,13 +423,6 @@ small.
 - Classic highlighter: `DBCC`/`sys.` colouring does not carry across a line
   break, and one colour run is emitted per punctuation token (linear, but
   adjacent same-style runs could be merged).
-- Details icons: scrolled right in a Details grid whose columns overflow only
-  because of icons, switching the icon style to None makes every column fit,
-  so `DataGrid` drops the horizontal scrollbar but keeps `scrollCol`; the
-  leading columns stay hidden (Left with the grid focused, or Shift+wheel,
-  recovers; Home and clicks do not). The same happens on HEAD when the
-  terminal or the Details splitter is widened; the grid should clamp
-  `scrollCol` to 0 when all columns fit.
 - Bold current database: every selection move into another database rebuilds
   the tree (~7 ms at 33k rows); restyling only the two rows would avoid it.
   Database snapshots are not bolded (same as the existing "current" emphasis).
@@ -543,12 +430,49 @@ small.
   (`HideOutputLineNumbers`), which ui-rules forbids; correct today because the
   gutter width is recomputed every draw.
 
-## Pre-existing bugs found by the theme regression pass (also on HEAD)
+## Toolbar and menu stale-command safety
 
-- `TestScriptOfAServerScopedObjectTakesNoUse` fails: its fixture
-  (`serverRoleResponses`) has no answer for the hidden-member count gosmo's
-  `ScriptServerRole` now runs.
-- Help viewer: Home, End, Ctrl+Home and Ctrl+End do nothing.
+Fix one item at a time, each with a regression that fails first. Background:
+the plan repository (gossm-refactorig-plan, specs/05-toolbar-menus; the §
+references below are its ledger) and local branches `p05-toolbar-menus-verbose`
+and `p05-toolbar-menus-aprime`. Do not restore the A1/A2/A3 publication APIs as
+a whole.
+
+- Unkeyed More items remain positional (inherited): an in-place replacement
+  can lend its Disabled state. Give the cell an ID for live safety.
+- Keys that reach a command other than by cell ID; none skips a gate today.
+  Detail Browser F5 has separate branches
+  (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
+  XE F7 opens the filter prompt directly (its cell has no gate). Log F5 and
+  QS F5 call cells by index. Picture has 10 `RunCell(index)` keys
+  (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
+- Painted versus live dispatch. Header Refresh acts on the live target, not
+  the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
+  C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
+  resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
+  §8.1 B4). A ToolRow press or Enter after a relayout with no paint can run
+  another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
+  C3-4, C6-4). An open More rebuilt after a
+  relayout can show commands that were never painted (§8.1 B1).
+- Async and identity latent defects (proofs in ledger §1.1): PlanView Find
+  arrows, Properties and Open Source rely only on `guardAction`
+  (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
+- The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
+  archive number alone, so after an external rotation it shows another file's
+  size and entries under the old label. The Log Viewer checks
+  `nodeData.LogStamp`; do the same there.
+- Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
+  refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
+  item 9). A successor popup (for example Select Files from a File popup
+  opened through More) reads the anchor again after a resize (§9.1 item 6).
+- The plan view's statement bar still shows a leading `;`
+  (`planview/planview_draw.go:122`); Plan Compare trims it
+  (`statementCaption`).
+- Ownership moves to tuikit, only if justified: Fabric note and picker
+  layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
+  forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
+  (`plan_compare_panel.go`, `refreshPickerLabels`), Log checklist Select All/Clear rows
+  (`log_viewer_files.go:113-120`). §8.1 N13.
 
 ## Fix order
 
@@ -663,64 +587,3 @@ work; close an item by deleting it when fixed.
   instance with an ordinary locale: a log-only and a scheduled policy with one
   compliant and one violating database, then View History and SSMS's Log File
   Viewer side by side; and a prevent policy on a throwaway database.
-
-## Toolbar and menu stale-command safety (deferred from P05)
-
-Basic P05 (2026-12-20) added `ToolRow.ShowMenu`, `ToolRow.RunID` and an
-optional `ToolCell.ID` that an open More item resolves live. It fixed D1 (an
-open More's AM Pause ran after Retry replaced it), D2 (More disabled-reason
-notes are live for a cell with an ID; Log Recycle has one), C1-2 (a narrow
-menu keeps the label, clips a note and draws a shortcut whole or not at all),
-C4-1 (AM `p` and `+`/`-` follow the toolbar's Pause and rate rule) and C2-3
-for an open More (XE feed and pause cells carry state IDs). The items below
-were found by the larger P05 designs and are not fixed. Line numbers are at
-goSSMS `b1a86097` / tuikit `3161c00` (the cited files are unchanged at the P05
-bases `164b1e07` / `af64287`). Earlier work is on local branches
-`p05-toolbar-menus-verbose` (A1/A2/A3: goSSMS `d243e0b8`, tuikit `e2cbe5f`)
-and `p05-toolbar-menus-aprime` (option (a′) slice 1 and part of slice 2:
-goSSMS `edd1d0c1`, tuikit `ea701e3`). Analysis is in the plan repository
-(gossm-refactorig-plan, folder specs/05-toolbar-menus): the diff analysis, the
-(a′) ledger §8-§9 (baseline proofs in §1.1), the verification cycles and
-architecture reviews A1-A3.
-
-- Unkeyed More items remain positional (inherited): an in-place replacement
-  can lend its Disabled state. Give the cell an ID for live safety.
-- Keys that reach a command other than by cell ID; none skips a gate today.
-  Detail Browser F5 has separate branches
-  (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
-  XE F7 opens the filter prompt directly (its cell has no gate). Log F5 and
-  QS F5 call cells by index. Picture has 10 `RunCell(index)` keys
-  (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
-- Painted versus live dispatch. Header Refresh acts on the live target, not
-  the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
-  C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
-  resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
-  §8.1 B4). A ToolRow press or Enter after a relayout with no paint can run
-  another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
-  C3-4, C6-4). An open More rebuilt after a
-  relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): PlanView Find
-  arrows, Properties and Open Source rely only on `guardAction`
-  (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
-- The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
-  archive number alone, so after an external rotation it shows another file's
-  size and entries under the old label. The Log Viewer checks
-  `nodeData.LogStamp`; do the same there.
-- Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
-  refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
-  item 9). A successor popup (for example Select Files from a File popup
-  opened through More) reads the anchor again after a resize (§9.1 item 6).
-- The plan view's statement bar still shows a leading `;`
-  (`planview/planview_draw.go:122`); Plan Compare trims it
-  (`statementCaption`).
-- `TestScriptOfAServerScopedObjectTakesNoUse` fails: gosmo's server-role
-  script now counts hidden members, and `serverRoleResponses` has no rule for
-  that query.
-- Ownership moves to tuikit, only if justified: Fabric note and picker
-  layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
-  forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
-  (`plan_compare_panel.go`, `refreshPickerLabels`), Log checklist Select All/Clear rows
-  (`log_viewer_files.go:113-120`). §8.1 N13.
-
-Fix one item at a time, each with a regression that fails on the current
-base first. Do not restore the A1/A2/A3 publication APIs as a whole.

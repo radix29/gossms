@@ -31,42 +31,6 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   wait), the wait categories, rates and the stores. The Block and Sessions
   helper procedures stay too — sp_WhoIsActive is GPL-3.0 and does not belong
   in a library.
-- **Fabric Query Insights is the narrow monitoring-SQL exception**:
-  `internal/fabricdw` owns its clock/context read and two parameterized aggregate
-  queries, using existing gosmo pinned `database/sql` access (including its
-  connection-context checks). The reader needs no new gosmo API.
-  Fabric's Block tab adds a second monitoring-read exception: its embedded batches in
-  `internal/fabricdw/sql` read supported session/request DMVs on the selected
-  warehouse, and `internal/tui/fabricdw` builds chains client-side. Connections
-  metadata supplies optional idle SQL text; denied enrichment never hides the
-  chain. Visibility follows the workspace role, and request-level data does not
-  claim native parallel-worker completeness.
-  Shared tuikit controls supply age units, pin captions and styled tool rows;
-  chart primitives remain library-owned; Fabric presentation lives in
-  `internal/tui/fabricdw`. `internal/fabricdw` owns complete UTC windows and
-  `internal/activity` supplies polling; actual reads enforce independent
-  source permissions, never a fake `VIEW SERVER STATE` result. Native DMV
-  ownership and default refresh rates are unchanged. All feeds share
-  completion-based intervals and immediate reads on resume. Fabric shows its
-  two Query Insights tabs and a manually refreshed Block grid, never starts
-  native collectors or procedures, and offers no Install/Update or native
-  plan actions on that grid. Kill Process uses a supported warehouse-scoped
-  identity read, explicit confirmation and gosmo's KILL; Fabric enforces its
-  Monitor/workspace permission, not SQL Server's ALTER ANY CONNECTION probe.
-  Successful KILL closes the progress popup and refreshes the server snapshot;
-  rollback may keep a row visible. SQL Server's procedure path is unchanged.
-  Block wait resources stay raw in both engines, without a tooltip, metadata
-  action or name cache: even an explicit object-name lookup can wait behind
-  schema changes. Copy and Show Value retain the full resource. Wait-type
-  tooltips briefly describe the requested lock and its compatibility; they
-  identify the blocking session without guessing which lock it holds.
-  Activity Monitor has
-  no engine-availability flag; non-Fabric server-state permission gates remain.
-- **Fabric's clicked axis callout, popup and Details identify the same source
-  bucket**, not the geometric time of a compressed display column. The physical
-  click instant is retained only for pin positioning and refresh/resize tracking;
-  using it as a displayed clock can disagree with the source by several buckets.
-  Displayed clocks are local, with an additional UTC row in the readouts.
 - **The Instance tab's charts scale by the server's 15-second window**, not the
   refresh rate, and `internal/activity.Poller` keeps pre-aggregated sources out
   of `rates.go` (see `drawInterval`'s and `Poller`'s doc comments). IO ceilings
@@ -108,14 +72,52 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   back to a DNS-suffix guess — it can't know the tenant. `TestLiveEntraProbe`
   (gosmo, `-tags livedb`).
 
+## Fabric Activity Monitor
+
+- **Fabric Query Insights is the narrow monitoring-SQL exception**:
+  `internal/fabricdw` owns its clock/context read and two parameterized aggregate
+  queries, using existing gosmo pinned `database/sql` access (including its
+  connection-context checks). The reader needs no new gosmo API.
+  Fabric's Block tab adds a second monitoring-read exception: its embedded batches in
+  `internal/fabricdw/sql` read supported session/request DMVs on the selected
+  warehouse, and `internal/tui/fabricdw` builds chains client-side. Connections
+  metadata supplies optional idle SQL text; denied enrichment never hides the
+  chain. Visibility follows the workspace role, and request-level data does not
+  claim native parallel-worker completeness.
+  Shared tuikit controls supply age units, pin captions and styled tool rows;
+  chart primitives remain library-owned; Fabric presentation lives in
+  `internal/tui/fabricdw`. `internal/fabricdw` owns complete UTC windows and
+  `internal/activity` supplies polling; actual reads enforce independent
+  source permissions, never a fake `VIEW SERVER STATE` result. Native DMV
+  ownership and default refresh rates are unchanged. All feeds share
+  completion-based intervals and immediate reads on resume. Fabric shows its
+  two Query Insights tabs and a manually refreshed Block grid, never starts
+  native collectors or procedures, and offers no Install/Update or native
+  plan actions on that grid. Kill Process uses a supported warehouse-scoped
+  identity read, explicit confirmation and gosmo's KILL; Fabric enforces its
+  Monitor/workspace permission, not SQL Server's ALTER ANY CONNECTION probe.
+  Successful KILL closes the progress popup and refreshes the server snapshot;
+  rollback may keep a row visible. SQL Server's procedure path is unchanged.
+  Block wait resources stay raw in both engines, without a tooltip, metadata
+  action or name cache: even an explicit object-name lookup can wait behind
+  schema changes. Copy and Show Value retain the full resource. Wait-type
+  tooltips briefly describe the requested lock and its compatibility; they
+  identify the blocking session without guessing which lock it holds.
+  Activity Monitor has
+  no engine-availability flag; non-Fabric server-state permission gates remain.
+- **Fabric's clicked axis callout, popup and Details identify the same source
+  bucket**, not the geometric time of a compressed display column. The physical
+  click instant is retained only for pin positioning and refresh/resize tracking;
+  using it as a displayed clock can disagree with the source by several buckets.
+  Displayed clocks are local, with an additional UTC row in the readouts.
+
 ## Deferred scope (repeatedly, deliberately)
 
 - **No CI, by decision.** No `ci.yml` and no tag-only guard against an
   uncommented `replace`: a spare-time single-author project keeps mechanical
   checks as local discipline (`CLAUDE.md` § Build & verify; `staticcheck` is
   zero-output on both repos). The one thing only CI would catch — gosmo needing
-  a tag first — is a release step (`CLAUDE.md` § What this is; `replace` under §
-  By design). Re-raising needs a new reason.
+  a tag first — is a release step (`CLAUDE.md` § What this is). Re-raising needs a new reason.
 - **`DatabaseByName` calls in `internal/tui` stay.** Many loaders could use
   `Server.DatabaseRef(name)` and save a round trip per expansion, but that's
   unmeasured and not mechanical — the `Ref` leaves `id` 0, so `IsSystem()`/
@@ -212,7 +214,7 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   principal isn't offered a move the server would allow — the same trade as
   `gate.QueueDropRights`.
 
-**Classes 0, 1, 3, 4, 5, 6, 10, 24, 25, 26, 23, 29, 31, 101, 105 and 108 are gated** (23–31 under § The rest). Each row below is
+**Classes 0, 1, 3, 4, 5, 6, 10, 24, 25, 26, 23, 29, 31, 101, 105 and 108 are gated** (23, 29, 31: § Full-Text Search; 24–26: § Keys and certificates). Each row below is
 a *wrong* gate if assumed the other way round.
 
 **Every schemaless database-level family has an explicit set**
@@ -251,12 +253,11 @@ reads 0 for the denied ALTER in every row, including actions the server allows
 `gate.AlterAnyDBRole`/`gate.AlterAnyDBRoleMembers`,
 `gate.AlterAnyServerRole`/`gate.AlterAnyServerRoleMembers`).
 
-- **Membership checks the role, never the member, at both scopes** (corrected
-  2026-12-22). With ALTER ANY ROLE, a user carrying DENY ALTER or DENY CONTROL
+- **Membership checks the role, never the member, at both scopes.** With ALTER ANY ROLE, a user carrying DENY ALTER or DENY CONTROL
   (to the principal or to public) is added to and dropped from an undenied
-  user-defined role on 13, 14 and 17; a class-101-denied login likewise. The
-  2026-09-04 answer came from `db_datareader`, which refuses everyone but
-  db_owner with or without the DENY. So neither Database User > Membership nor
+  user-defined role on 13, 14 and 17; a class-101-denied login likewise. Don't
+  probe this with `db_datareader`, which refuses everyone but db_owner with or
+  without the DENY. So neither Database User > Membership nor
   Login > Server Roles carries the arm (`TestUserMembershipDeclaresNoUserDenialArm`).
 - **There is no class 110.** Logins and server roles are both class **101**,
   told apart by the principal's `type_desc` (as class 4 splits users from
@@ -268,7 +269,7 @@ reads 0 for the denied ALTER in every row, including actions the server allows
   is held; otherwise it means "holds nothing"
   (`TestAGroupIsNotDeniedWhenTheWideRightIsMissing`).
 - **Who may change a role's members is answered per role, not by one right.**
-  Probed 2026-12-22 and 23 on 13, 14 and 17, identical, ADD and DROP alike,
+  Probed on 13, 14 and 17, identical, ADD and DROP alike,
   every refusal Msg 15151:
 
   | Role | takes | does **not** suffice |
@@ -313,12 +314,11 @@ removes VIEW DEFINITION and the securable vanishes from `sys.assemblies`/
 DENY rows at these classes. DENY ALTER withholds nothing gossms offers while
 reading ALTER 0 — ALTER is the wrong question here.
 
-### Where the per-row answers are deliberately not stated
+### Per-row role membership: where it is stated
 
 A banner wrong for some rows is never shown. Login > **User Mapping**
 (`ALTER ANY USER` per mapped database) declares nothing. Login > **Server
-Roles** and Database User > **Membership** say it on the row instead (revised
-2026-12-22): a role the login may not change draws ✓/✗ in place of the checkbox,
+Roles** and Database User > **Membership** say it on the row instead: a role the login may not change draws ✓/✗ in place of the checkbox,
 with a note under the grid (`role_row_locks.go`); an unknown answer stays
 editable. Neither page declares a right: a member of one fixed role, or the
 owner of one role, holds none and may still change that role. Role Properties
@@ -329,26 +329,11 @@ declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
 
 ### The rest
 
-- **No other class is reachable.** Full-text catalogs (class 23), stoplists
-  (29) and search property lists (31): Delete gated on `ALTER ANY FULLTEXT
-  CATALOG` (one right for all three), database `ALTER`/`CONTROL`, or `CONTROL`
-  on the object (per-securable probe — offers it to the owner); Script as
-  ungated; no Rename (no statement). Probed on 14 and 17, identical:
-  `db_ddladmin` drops; `CREATE FULLTEXT CATALOG`, `ALTER ANY SCHEMA`, and
-  `ALTER` or `TAKE OWNERSHIP` on the object drop nothing; DENY `ALTER` refuses
-  nothing; DENY `CONTROL` hides the object. A catalog holding an index, or a
-  stoplist or list an index uses, is refused whoever asks (Msg 7668, 30034,
-  30036). Certificates
-  (class 25): Delete gated on `ALTER ANY CERTIFICATE`, database
-  `ALTER`/`CONTROL`, or `CONTROL` on the certificate (per-securable probe — which
-  offers it to the owner, including a `CREATE CERTIFICATE`-only principal);
-  Owner row on object `CONTROL`; Script as ungated. Asymmetric keys (26) the
-  same on `ALTER ANY ASYMMETRIC KEY`/`CREATE ASYMMETRIC KEY` + key `CONTROL`;
-  symmetric keys (24) the same, Encryption page on the Delete set — all probed
-  identically (§ Keys and certificates). Service Broker families gate on their
-  database-wide `ALTER ANY …` rights (`internal/tui/gate/gate.go`); column
-  master/encryption keys, partition functions and schemes have no securable
-  class.
+- **No other class is reachable.** Full-text catalogs, stoplists and property
+  lists (23, 29, 31): § Full-Text Search. Certificates and keys (25, 26, 24):
+  § Keys and certificates. Service Broker families gate on their database-wide
+  `ALTER ANY …` rights (`internal/tui/gate/gate.go`); column master/encryption
+  keys, partition functions and schemes have no securable class.
 - **The column path is dormant — do not re-raise.** `ProbedObjectPermissions`
   is `ALTER` (not column-grantable), so `ColumnPermissions` is always empty and
   `DeniedOnAnyColumn` never fires. Adding `SELECT` wouldn't help:
@@ -730,7 +715,7 @@ Peer credentials, easy to undo:
 
 What SSMS does, each departure and the server's rules: `docs/policy-management.md`.
 
-- **Evaluate is gosmo's own evaluator and only reads** (2026-12-22). The server
+- **Evaluate is gosmo's own evaluator and only reads**. The server
   has no T-SQL call for it. It covers a list of facets
   (`docs/policy-management.md` § Evaluate) and says "Not supported" for any
   other, never "Passed"; "No targets" and "Does not apply" are not "Passed"
@@ -779,6 +764,15 @@ What SSMS does, each departure and the server's rules: `docs/policy-management.m
   FULLTEXT CATALOG` hold no `REFERENCES` and are refused (Msg 7666, 30023,
   30025); `CONTROL` on the database, `db_ddladmin` and `REFERENCES`/`CONTROL`
   on the object hold it.
+- **Delete** (catalogs, stoplists, property lists): `ALTER ANY FULLTEXT
+  CATALOG` (one right for all three), database `ALTER`/`CONTROL`, or `CONTROL`
+  on the object (per-securable probe — offers it to the owner). Script as is
+  ungated; no Rename (no statement). Probed on 14 and 17, identical:
+  `db_ddladmin` drops; `CREATE FULLTEXT CATALOG`, `ALTER ANY SCHEMA`, and
+  `ALTER` or `TAKE OWNERSHIP` on the object drop nothing; DENY `ALTER` refuses
+  nothing; DENY `CONTROL` hides the object. A catalog holding an index, or a
+  stoplist or list an index uses, is refused whoever asks (Msg 7668, 30034,
+  30036).
 
 ## Replication: read-only — settled, do not re-raise
 
@@ -920,7 +914,7 @@ Every result below was probed with `WITHOUT LOGIN` users on 13, 14,
   `ALTER`/`CONTROL`. Delete: `ALTER ANY X`, database `ALTER`/`CONTROL`, or
   object `CONTROL` from gosmo's per-securable probe (classes 25/26/24 — which
   offers Delete to a `CREATE X`-only owner). `dbScopedOpRights` in
-  `explorer_object_rights.go`.
+  `explorer_object_rights.go`. Script as is ungated.
 - **The symmetric key's Encryption page is gated on effective key `ALTER`
   alone** (`gate.AlterOnSymmetricKey`). Live on 13 and 17: works exactly when it
   reads 1 (including `ALTER`-without-`CONTROL`), refused (Msg 15151) for
@@ -1565,11 +1559,8 @@ Query Store metric across views) each state their reason.
 - **An embedded Details child does not cancel its host TabGroup's press on row
   replacement.** Its own `discardMouseGesture` (`dismissRowMenu`,
   `detail_browser_sort.go`) swallows the held press the TabGroup keeps routing
-  to it. The former `hostedTabs.CancelPageInput` call was removed 2026-12-19
-  after 16 held-input sequences (Button1 row/header/divider motion, wheel,
-  right-button menu and chord, overlay-origin presses, async re-sort, tab
-  switch mid-press) showed identical selection, sort, overlay, capture and
-  post-release behaviour with and without it.
+  to it. A `hostedTabs.CancelPageInput` call there is not
+  needed: 16 held-input sequences behaved identically with and without it.
 - **The Details pane caches every node it has shown, for the connection's
   life, with no cap or age limit.** `db.cache[node]`
   (`internal/tui/detail_browser_runs.go`) makes reselecting a node instant, as
@@ -1804,8 +1795,8 @@ Query Store metric across views) each state their reason.
   wrong text. Don't add one.
 - **The editor expands tabs in code, never in data** (`sqledit.TabData` through
   tuikit's `Editor.SetTabExpansion`, `controls/editor/editor_tabs.go`; on
-  `SetText`, `Paste`, Replace and completion). **Author's call** (2026-12-23,
-  pgms issue 32), replacing the earlier "every tab, literals included". A tab
+  `SetText`, `Paste`, Replace and completion). **Author's call** (pgms
+  issue 32). A tab
   in a string literal or quoted identifier reaches the server and the file as a
   tab; elsewhere in T-SQL, comments included, Save writes spaces. An editor with
   no T-SQL in it (XML, JSON, a non-T-SQL job step, plain text boxes, Results to
@@ -1851,15 +1842,13 @@ Query Store metric across views) each state their reason.
   `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
   are, and a table variable is never bracketed. Before an existing `]` no
   candidate is Soft: Enter would split the name.
-- **DDL offers the kind of object the place takes, or nothing** (2026-12-23,
-  `sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
+- **DDL offers the kind of object the place takes, or nothing** (`sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
   table of this database only, an index's table may be a view, `NOCHECK
   CONSTRAINT` lists checks and foreign keys. A kind completion has no names of
   (index, trigger, sequence, login) offers its keywords at most, never tables. A
   constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
   index's `WHERE` gets columns and the operators it takes, no functions.
-- **`SET` options come from tables in the code** (2026-12-23,
-  `sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
+- **`SET` options come from tables in the code** (`sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
   SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
   2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no
   such server was at hand. `=` is part of a name where the server refuses the
@@ -2111,8 +2100,7 @@ each architecture's `Packages`, and `Release`, `InRelease`, `Release.gpg`.
 
 The formula has **no `version` line** (Homebrew scans the URL; `brew audit
 --strict` flags it), so Verify checks the four URLs' tag. The formula is
-**binary**, not from source: the active `replace` breaks source builds from a
-tarball and `go install …@<tag>`.
+**binary**, not from source: it installs the release archives.
 
 ## Progress dialog: what is deliberately out of it
 
@@ -2219,7 +2207,9 @@ The contract is `docs/cli.md`; these are the alternatives turned down.
   any CSV reader; the summary — errors, truncation notes — goes to stderr in
   full, and the exit code carries the status. csv/tsv write every result set
   in Results To File's layout (§ SQL NULL in results), not the first only, so
-  the CLI's file and the TUI's compare byte for byte. TSV is CSV's quoting
+  the CLI's file and the TUI's compare byte for byte when both use the same
+  formula-neutralization setting (their defaults differ: § CSV/TSV formula
+  neutralization). TSV is CSV's quoting
   with a tab separator, not PostgreSQL TEXT's `\t` escapes — spreadsheets do
   not read those.
 - **`--out-file` (D7).** Its format comes from the extension (`.csv .tsv
