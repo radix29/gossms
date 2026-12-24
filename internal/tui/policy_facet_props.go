@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -32,10 +33,9 @@ func pagePolicyFacetGeneral(name string) propPage {
 			if !ok {
 				return nil, nil, fmt.Errorf("goSSMS does not know the facet %q", name)
 			}
-			rows := make([][]string, len(facet.Properties))
-			for i, p := range facet.Properties {
-				rows[i] = []string{p.Name, policyTypeName(p.Type), flattenLogText(p.Description)}
-			}
+			rows := slicex.Map(facet.Properties, func(p gosmo.PolicyFacetProperty) []string {
+				return []string{p.Name, policyTypeName(p.Type), flattenLogText(p.Description)}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Name", "Type", "Description"}, rows)
 			grid.SetCellCursor(true)
@@ -124,10 +124,7 @@ func policyFacetModes(f *gosmo.PolicyFacetInfo) []gosmo.PolicyEvaluationMode {
 
 func policyFacetModesText(f *gosmo.PolicyFacetInfo) string {
 	modes := policyFacetModes(f)
-	names := make([]string, len(modes))
-	for i, m := range modes {
-		names[i] = m.String()
-	}
+	names := slicex.Map(modes, func(m gosmo.PolicyEvaluationMode) string { return m.String() })
 	return strings.Join(names, ", ")
 }
 

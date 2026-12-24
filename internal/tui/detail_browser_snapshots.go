@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 
@@ -72,10 +73,7 @@ func (db *DetailBrowser) loadDatabaseSnapshotDetails(fetchCtx context.Context, a
 // databaseSnapshotRows is a snapshot's Property/Value view: the catalog row,
 // plus the sparse files, which are what a snapshot actually costs.
 func databaseSnapshotRows(ctx context.Context, sc *dbconn.ServerConn, s *gosmo.DatabaseSnapshot) [][]string {
-	source := s.SourceDatabase
-	if source == "" {
-		source = "(dropped)"
-	}
+	source := cmp.Or(s.SourceDatabase, "(dropped)")
 	rows := [][]string{
 		{"Name", s.Name},
 		{"Source database", source},

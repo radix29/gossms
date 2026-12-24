@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -129,9 +130,7 @@ func joinSides(rc resolveCtx, q *sqlparse.Query, refs []int) []joinSide {
 	for _, i := range refs {
 		ref := q.From[i]
 		side := joinSide{name: ref.Alias}
-		if side.name == "" {
-			side.name = ref.Name
-		}
+		side.name = cmp.Or(side.name, ref.Name)
 		if rel, ok := resolveRef(rc, ref); ok && rel.obj != nil && ref.Server == "" {
 			side.inv, side.obj = joinTable(rc, ref)
 		}

@@ -40,7 +40,7 @@ func brokerServicePropPages(sc *db.ServerConn, dbName, name string) []propPage {
 				// The queue is a LEFT join in gosmo's read: a service whose
 				// queue this login cannot see lists with an empty one rather
 				// than disappearing, and "(none)" is what that looks like.
-				propsheet.Static("Queue", boundOrNone(dottedName(s.QueueSchema, s.QueueName))),
+				propsheet.Static("Queue", orNone(dottedName(s.QueueSchema, s.QueueName))),
 				propsheet.Section("Contracts"),
 			)
 			if len(s.Contracts) == 0 {

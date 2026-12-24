@@ -8,6 +8,8 @@ import (
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detailChart is one composition bar shown under the detail grid: a title
@@ -205,16 +207,15 @@ func (db *DetailBrowser) drawCharts(s tcell.Screen) {
 // is always the panel drawn there. Two panels share the width; a strip too
 // narrow for both keeps the first, the data files.
 func (db *DetailBrowser) chartSections() containers.ChartSections {
-	panels := make([]charts.Panel, len(db.charts))
-	for i, c := range db.charts {
-		panels[i] = charts.Panel{Title: c.Title, Plot: charts.StackedBar{
+	panels := slicex.Map(db.charts, func(c detailChart) charts.Panel {
+		return charts.Panel{Title: c.Title, Plot: charts.StackedBar{
 			Series:     c.Series,
 			Rows:       detailChartBarH,
 			LegendRows: detailChartLegendH,
 			ShowTotal:  true,
 			Format:     c.TotalFormat,
 		}.DrawHit}
-	}
+	})
 	return containers.ChartSections{Sections: []containers.ChartSection{{
 		Title: "DISK USAGE", BodyRows: detailChartBodyH, Panels: panels,
 	}}}

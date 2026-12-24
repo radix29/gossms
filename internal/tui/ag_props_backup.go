@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -66,21 +67,18 @@ func pageAGBackupPreferences(sc *db.ServerConn, agName string) propPage {
 				return nil, nil, err
 			}
 
-			edits := make([]*agBackupPriorityEdit, len(replicas))
-			for i, r := range replicas {
-				edits[i] = &agBackupPriorityEdit{name: r.ReplicaServerName, priority: r.BackupPriority, orig: r.BackupPriority}
-			}
+			edits := slicex.Map(replicas, func(r *gosmo.AvailabilityReplica) *agBackupPriorityEdit {
+				return &agBackupPriorityEdit{name: r.ReplicaServerName, priority: r.BackupPriority, orig: r.BackupPriority}
+			})
 
 			prefRow := propsheet.Radio("Where should backups occur?", agBackupPreferenceLabels(),
 				agBackupPreferenceIndex(string(ag.AutomatedBackupPreference)))
 
 			headers := []string{"Server instance", "Backup priority", "Excluded"}
 			gridRows := func() [][]string {
-				rows := make([][]string, len(edits))
-				for i, e := range edits {
-					rows[i] = []string{e.name, strconv.Itoa(e.priority), boolStr(e.priority == 0)}
-				}
-				return rows
+				return slicex.Map(edits, func(e *agBackupPriorityEdit) []string {
+					return []string{e.name, strconv.Itoa(e.priority), boolStr(e.priority == 0)}
+				})
 			}
 			grid := controls.NewDataGrid()
 			grid.SetData(headers, gridRows())

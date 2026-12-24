@@ -11,6 +11,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -109,11 +110,7 @@ func (ch *policyChoices) filters(l gosmo.PolicyFacetTargetLevel) []string {
 }
 
 func conditionNames(cs []policyChoiceCondition) []string {
-	names := make([]string, len(cs))
-	for i, c := range cs {
-		names[i] = c.Name
-	}
-	return names
+	return slicex.Map(cs, func(c policyChoiceCondition) string { return c.Name })
 }
 
 // facetAbout says where ch.facet's conditions are in the list.
@@ -181,10 +178,7 @@ func (p *policyPick[T]) set(values []T, label func(T) string, value T) {
 	default:
 		i, values = len(values), append(slices.Clone(values), value)
 	}
-	items := make([]string, len(values))
-	for j, v := range values {
-		items[j] = label(v)
-	}
+	items := slicex.Map(values, label)
 	p.values = values
 	p.SetItems(items)
 	p.SetSelected(i)

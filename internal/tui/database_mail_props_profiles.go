@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -74,20 +75,14 @@ func pageMailProfiles(sc *db.ServerConn, model *mailModel) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			loadedAccounts := make([]string, len(accounts))
-			for i, a := range accounts {
-				loadedAccounts[i] = a.Name
-			}
+			loadedAccounts := slicex.Map(accounts, func(a *gosmo.MailAccount) string { return a.Name })
 			// available is read on the UI goroutine only; the apply asks the
 			// model itself.
 			available := model.accountNames(loadedAccounts)
 
 			loaded := make([]*mailProfileEdit, len(profiles))
 			for i, p := range profiles {
-				names := make([]string, len(p.Accounts))
-				for j, a := range p.Accounts {
-					names[j] = a.AccountName
-				}
+				names := slicex.Map(p.Accounts, func(a *gosmo.MailProfileAccount) string { return a.AccountName })
 				loaded[i] = &mailProfileEdit{origName: p.Name, name: p.Name, origDesc: p.Description, desc: p.Description,
 					origAccounts: names, accounts: slices.Clone(names)}
 			}
@@ -148,10 +143,7 @@ func pageMailProfiles(sc *db.ServerConn, model *mailModel) propPage {
 				GridHeight: min(len(loaded)+4, 7),
 				Items:      visible,
 				Cells: func(e *mailProfileEdit) []string {
-					accts := make([]string, len(e.accounts))
-					for j, a := range e.accounts {
-						accts[j] = accountText(a)
-					}
+					accts := slicex.Map(e.accounts, accountText)
 					return []string{mailEditName(e.origName, e.name, e.IsNew), strings.Join(accts, ", "), e.desc}
 				},
 				Commit: func(e *mailProfileEdit) { e.name, e.desc = nameRow.Value(), descRow.Value() },
@@ -293,7 +285,7 @@ func mailProfileAccountRows(list *propsheet.ListEditor[*mailProfileEdit], acctGr
 // account lists, leaving out accounts the Accounts page removes.
 func mailProfilesApply(sc *db.ServerConn, model *mailModel, edits *propsheet.PendingEdits[*mailProfileEdit], loadedAccounts []string) propApply {
 	return func(ctx context.Context) error {
-		plan, err := mailPlanFrom(ctx)
+		plan, err := planFrom(ctx)
 		if err != nil {
 			return err
 		}
@@ -513,10 +505,7 @@ func pageMailSecurity(sc *db.ServerConn, model *mailModel) propPage {
 			// refusal still leaves the granted principals to list.
 			users, _ := sc.Server.DatabaseRef("msdb").Users(ctx)
 
-			loadedProfiles := make([]string, len(profiles))
-			for i, p := range profiles {
-				loadedProfiles[i] = p.Name
-			}
+			loadedProfiles := slicex.Map(profiles, func(p *gosmo.MailProfile) string { return p.Name })
 			shown := model.profileNames(loadedProfiles)
 			orig := mailGrants{}
 			var grantedNames []string
@@ -610,7 +599,7 @@ func pageMailSecurity(sc *db.ServerConn, model *mailModel) propPage {
 			}
 
 			apply := func(ctx context.Context) error {
-				plan, err := mailPlanFrom(ctx)
+				plan, err := planFrom(ctx)
 				if err != nil {
 					return err
 				}

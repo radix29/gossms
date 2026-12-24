@@ -1,6 +1,7 @@
 package fabricdw
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"sort"
@@ -73,10 +74,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 	addPool("NONSELECT")
 	if poolErr == nil {
 		for _, r := range pools {
-			name := r.name.String
-			if name == "" {
-				name = "No pool"
-			}
+			name := cmp.Or(r.name.String, "No pool")
 			p := addPool(name)
 			used, available, usage := math.NaN(), math.NaN(), math.NaN()
 			if r.used.Valid && r.used.Float64 >= 0 {
@@ -117,9 +115,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 	if requestErr == nil {
 		for _, r := range requests {
 			i, name := index(r.at), r.pool.String
-			if name == "" {
-				name = "No pool"
-			}
+			name = cmp.Or(name, "No pool")
 			if cpu[name] == nil {
 				cpu[name] = fabricGaps(n)
 			}

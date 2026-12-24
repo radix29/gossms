@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/radix29/gokit/export"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -32,11 +33,7 @@ const TypeJSON = "json"
 func kindOf(t string) cellKind { return sqltext.ExportKind(t) }
 
 func kinds(cols []Column) []cellKind {
-	out := make([]cellKind, len(cols))
-	for i, c := range cols {
-		out[i] = kindOf(c.Type)
-	}
-	return out
+	return slicex.Map(cols, func(c Column) cellKind { return kindOf(c.Type) })
 }
 
 // jsonCell is one cell as a JSON value: null, a number, a bool, a document

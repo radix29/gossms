@@ -10,6 +10,8 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // xevent_session_storage.go is the Data Storage page of New Session and Session
@@ -69,10 +71,7 @@ func newXEStorageEditor(h xeHost, cat *xeCatalog, m *xeSessionModel, sessionName
 	if len(m.targets) > 0 {
 		s.sel = 0
 	}
-	types := make([]string, len(cat.targets))
-	for i, o := range cat.targets {
-		types[i] = o.QualifiedName()
-	}
+	types := slicex.Map(cat.targets, func(o gosmo.XEObject) string { return o.QualifiedName() })
 	s.typeRow = propsheet.Select("Target type", types, max(slices.Index(types, "package0.event_file"), 0))
 	s.typeRow.SetDirtyTracked(false)
 
@@ -108,10 +107,7 @@ func newXEStorageEditor(h xeHost, cat *xeCatalog, m *xeSessionModel, sessionName
 	s.hint = propsheet.Hint()
 	s.paramHint = propsheet.Hint()
 	if azure {
-		items := make([]string, len(containers))
-		for i, c := range containers {
-			items[i] = xeContainerLabel(c)
-		}
+		items := slicex.Map(containers, xeContainerLabel)
 		if len(items) == 0 {
 			items = []string{xeNoContainer}
 		}
@@ -263,11 +259,7 @@ func (s *xeStorageEditor) useContainer() {
 }
 
 func (s *xeStorageEditor) targetRows() [][]string {
-	rows := make([][]string, len(s.m.targets))
-	for i, t := range s.m.targets {
-		rows[i] = []string{t.QualifiedName(), xeFieldsSummary(t.Fields)}
-	}
-	return rows
+	return slicex.Map(s.m.targets, func(t gosmo.SessionTarget) []string { return []string{t.QualifiedName(), sessionFieldsText(t.Fields)} })
 }
 
 func (s *xeStorageEditor) current() *gosmo.SessionTarget {

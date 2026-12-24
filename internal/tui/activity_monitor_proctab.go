@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -313,10 +314,7 @@ func isOwnActivityMonitorSession(as *gosmo.ActiveSession) bool {
 // says so rather than showing blanks.
 func killPrompt(as *gosmo.ActiveSession) string {
 	orNone := func(s string) string {
-		if s == "" {
-			return "(none)"
-		}
-		return s
+		return cmp.Or(s, "(none)")
 	}
 	return fmt.Sprintf("Kill session %d?\n\nLogin: %s\nHost: %s\nProgram: %s\nDatabase: %s\n\n"+
 		"Any open transaction it has is rolled back, which can take as long as the work it undoes.",

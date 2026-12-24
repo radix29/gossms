@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/containers"
@@ -28,10 +29,7 @@ func DrawHistory(s tcell.Screen, r core.Rect, v HistoryView) []charts.PlotHit {
 }
 
 func historySections(v HistoryView) containers.ChartSections {
-	file := v.File
-	if file == "" {
-		file = "Total"
-	}
+	file := cmp.Or(v.File, "Total")
 	return containers.ChartSections{
 		Header: headerBar(v.Header), HeaderRows: historyHeaderH,
 		Sections: []containers.ChartSection{

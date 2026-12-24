@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // The db commands' options.
@@ -28,11 +30,7 @@ var databaseStates = []gosmo.DatabaseState{
 }
 
 func stateNames() []string {
-	out := make([]string, len(databaseStates))
-	for i, s := range databaseStates {
-		out[i] = strings.ToLower(string(s))
-	}
-	return out
+	return slicex.Map(databaseStates, func(s gosmo.DatabaseState) string { return strings.ToLower(string(s)) })
 }
 
 // DBCommands is the db group: its node and its commands.
@@ -153,22 +151,13 @@ func (d Deps) dbList(ctx context.Context, inv *spec.Invocation) (*output.Result,
 		}
 		set.Rows = append(set.Rows, []*string{
 			ptr(db.Name), ptr(strconv.Itoa(db.ID)), ptr(string(db.State)), ptr(string(db.RecoveryModel)),
-			ptr(strconv.Itoa(int(db.CompatibilityLevel))), nonEmpty(db.Collation), bitCell(db.IsReadOnly),
+			ptr(strconv.Itoa(int(db.CompatibilityLevel))), textutil.Nullable(db.Collation), bitCell(db.IsReadOnly),
 			size, data, log, ptr(gridTime(db.CreateDate)), bitCell(system), snapshotOf,
 		})
 	}
 	set.TotalRowCount = len(set.Rows)
 	res.Sets = []output.Set{set}
 	return res, nil
-}
-
-// nonEmpty is s as a cell, NULL when empty: a collation sys.databases reports
-// NULL for a database that is not ONLINE.
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 func (d Deps) dbInfo(ctx context.Context, inv *spec.Invocation) (*output.Result, error) {

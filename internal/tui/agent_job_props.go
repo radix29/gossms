@@ -5,6 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -61,18 +62,12 @@ func pageJobGeneral(sc *db.ServerConn, jobName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			loginNames := make([]string, len(logins))
-			for i, l := range logins {
-				loginNames[i] = l.Name
-			}
+			loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
 			cats, err := sc.Server.Categories(ctx, gosmo.CategoryClassJob)
 			if err != nil {
 				return nil, nil, err
 			}
-			catNames := make([]string, len(cats))
-			for i, c := range cats {
-				catNames[i] = c.Name
-			}
+			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameRow := propsheet.Text("Name", j.Name, 30)
 			ownerRow := propsheet.SelectPreserving("Owner", loginNames, j.OwnerLoginName, unknownOwnerItem)

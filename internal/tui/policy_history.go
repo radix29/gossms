@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -132,9 +133,7 @@ func (p *PolicyHistoryPanel) HandleKey(ev *tcell.EventKey) bool {
 // labelTools names the two selectors by what they are on.
 func (p *PolicyHistoryPanel) labelTools() {
 	policy, results := p.policy, "All"
-	if policy == "" {
-		policy = allPolicies
-	}
+	policy = cmp.Or(policy, allPolicies)
 	if p.failedOnly {
 		results = "Failed"
 	}
@@ -149,10 +148,7 @@ func (p *PolicyHistoryPanel) showPolicyMenu() {
 	}
 	p.Tools.ShowMenu(p.app.contextMenu, phToolPolicy, p.Bounds(), controls.ChoiceItems(names, p.policy,
 		func(name string) string {
-			if name == "" {
-				return allPolicies
-			}
-			return name
+			return cmp.Or(name, allPolicies)
 		}, p.ShowPolicy))
 }
 

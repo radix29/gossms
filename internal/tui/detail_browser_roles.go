@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 )
 
@@ -57,7 +56,7 @@ func roleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explore
 			label, members = "Membership", "All database users (implicit)"
 		}
 		r.cols, r.rows, r.err = propertyRows(
-			"Role name", role.Name, "Database", d.Name, "Role type", roleDetailsType(role),
+			"Role name", role.Name, "Database", d.Name, "Role type", roleDetailsType(role.Name, role.IsFixedRole),
 			"Owner", orDefault(role.Owner, "N/A (not visible)"), "Principal ID", strconv.Itoa(role.ID),
 			"SID", sid, "Created", formatSQLDate(role.CreateDate), "Modified", formatSQLDate(role.ModifyDate),
 			label, members,
@@ -92,7 +91,7 @@ func roleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explore
 		}
 		for _, role := range roles {
 			if role.Name != publicRoleName && slices.Contains(role.Members, name) {
-				r.rows = append(r.rows, []string{role.Name, roleDetailsType(role), role.Owner})
+				r.rows = append(r.rows, []string{role.Name, roleDetailsType(role.Name, role.IsFixedRole), role.Owner})
 			}
 		}
 	case NodeRolePermissions:
@@ -103,11 +102,11 @@ func roleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	return r
 }
 
-func roleDetailsType(role *gosmo.DatabaseRole) string {
-	if role.Name == publicRoleName {
+func roleDetailsType(name string, fixed bool) string {
+	if name == publicRoleName {
 		return "Public"
 	}
-	if role.IsFixedRole {
+	if fixed {
 		return "Fixed"
 	}
 	return "User-defined"

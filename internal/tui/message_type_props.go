@@ -40,7 +40,7 @@ func messageTypePropPages(sc *db.ServerConn, dbName, name string) []propPage {
 				// dottedName, not gosmo's SchemaCollection(): that is the bracket-quoted form
 				// a CREATE MESSAGE TYPE takes, and "[dbo].[ClaimSchema]" in a property row
 				// reads as a name with brackets in it.
-				propsheet.Static("Schema collection", boundOrNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName))),
+				propsheet.Static("Schema collection", orNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName))),
 				propsheet.Note("VALIDATION is what the broker measures every message of this type against, from the next message on — an edit here would change a running application's wire contract, so it is made by script rather than by form."),
 			)
 			return f, nil, nil

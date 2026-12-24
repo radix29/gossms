@@ -10,6 +10,7 @@ import (
 
 	"github.com/radix29/gokit/textutil"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -254,10 +255,7 @@ func sortResultSet(ctx context.Context, set query.ResultSet, col int, desc bool)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	perm := make([]int, len(keys))
-	for i, k := range keys {
-		perm[i] = k.row
-	}
+	perm := slicex.Map(keys, func(k resultSortKey) int { return k.row })
 	return perm, nil
 }
 

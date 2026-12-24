@@ -15,6 +15,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // server config's own options.
@@ -583,10 +584,7 @@ func (d Deps) applyConfig(ctx context.Context, inv *spec.Invocation, reset bool)
 	}
 	res.Warnings = append(res.Warnings, committedWarning(ctx, sc.Server, changes)...)
 
-	batch := make([]gosmo.ConfigChange, len(changes))
-	for i, c := range changes {
-		batch[i] = gosmo.ConfigChange{Name: c.opt.Name, Value: c.value}
-	}
+	batch := slicex.Map(changes, func(c configChange) gosmo.ConfigChange { return gosmo.ConfigChange{Name: c.opt.Name, Value: c.value} })
 	// sp_configure's refusal without ALTER SETTINGS (Msg 15247, live on 17)
 	// reads "missing or denied"; the options were just read, so it is denied.
 	apply := func(ctx context.Context) error {

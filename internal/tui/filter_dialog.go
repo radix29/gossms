@@ -8,6 +8,8 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // FilterDialog is Object Explorer's "Filter Settings" dialog: one row per
@@ -120,10 +122,7 @@ func (d *FilterDialog) show(node *explorerNode, props []filterProp, server strin
 	formRows := []propsheet.Row{d.headerRow()}
 	for _, p := range props {
 		ops := filterOps(p.kind)
-		names := make([]string, 0, len(ops))
-		for _, op := range ops {
-			names = append(names, op.String())
-		}
+		names := slicex.Map(ops, func(op filterOp) string { return op.String() })
 		r := filterDialogRow{
 			prop:  p,
 			ops:   ops,

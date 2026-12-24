@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -127,10 +128,9 @@ func pagePolicyConditionDependents(find func(context.Context) (*gosmo.PolicyCond
 
 // policyDependentsForm lists policies under title, or says none.
 func policyDependentsForm(title, none string, policies []*gosmo.Policy) *propsheet.Form {
-	rows := make([][]string, len(policies))
-	for i, p := range policies {
-		rows[i] = []string{p.Name, enabledText(p.IsEnabled), p.EvaluationMode.String(), formatSQLDate(p.CreateDate)}
-	}
+	rows := slicex.Map(policies, func(p *gosmo.Policy) []string {
+		return []string{p.Name, enabledText(p.IsEnabled), p.EvaluationMode.String(), formatSQLDate(p.CreateDate)}
+	})
 	grid := controls.NewDataGrid()
 	grid.SetData(policyDependentColumns, rows)
 	f := propsheet.NewForm(propsheet.Section(title), propsheet.NewGridRow(grid, 14))

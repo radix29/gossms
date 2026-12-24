@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -150,19 +151,14 @@ func keySignaturesPage(sc *db.ServerConn, dbName string, signer func(context.Con
 // buildKeySignaturesForm is the Signatures page: the signer's signatures in a
 // grid with Add / Remove, collected and applied on OK or Apply.
 func buildKeySignaturesForm(s *keySigner, signed []*gosmo.ModuleSignature, mods []*gosmo.SignableModule, ref *gosmo.Database) (*propsheet.Form, propApply) {
-	loaded := make([]*keySignatureEdit, len(signed))
-	for i, x := range signed {
-		loaded[i] = &keySignatureEdit{schema: x.Schema, module: x.Module, typ: x.ModuleType, counter: x.Counter}
-	}
+	loaded := slicex.Map(signed, func(x *gosmo.ModuleSignature) *keySignatureEdit {
+		return &keySignatureEdit{schema: x.Schema, module: x.Module, typ: x.ModuleType, counter: x.Counter}
+	})
 	edits := newPendingEdits("", loaded, nil, nil, nil)
 	visible := edits.Visible
 	rowsFor := func() [][]string {
 		vis := visible()
-		rows := make([][]string, len(vis))
-		for i, e := range vis {
-			rows[i] = e.cells()
-		}
-		return rows
+		return slicex.Map(vis, func(e *keySignatureEdit) []string { return e.cells() })
 	}
 
 	grid := controls.NewDataGrid()
@@ -173,10 +169,7 @@ func buildKeySignaturesForm(s *keySigner, signed []*gosmo.ModuleSignature, mods 
 	canSign := s.protection != "" && s.protection != "NO_PRIVATE_KEY"
 	byPassword := s.protection == "ENCRYPTED_BY_PASSWORD"
 
-	modLabels := make([]string, len(mods))
-	for i, m := range mods {
-		modLabels[i] = m.Schema + "." + m.Name
-	}
+	modLabels := slicex.Map(mods, func(m *gosmo.SignableModule) string { return m.Schema + "." + m.Name })
 	if len(modLabels) == 0 {
 		modLabels = []string{noneItem}
 	}

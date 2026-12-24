@@ -19,6 +19,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -441,10 +442,7 @@ func refuseModeWords(script string, sc *safety.Script, command, hint string) (*o
 	if len(lines) == 0 {
 		return nil, nil
 	}
-	parts := make([]string, len(lines))
-	for i, l := range lines {
-		parts[i] = "line " + strconv.Itoa(l)
-	}
+	parts := slicex.Map(lines, func(l int) string { return "line " + strconv.Itoa(l) })
 	return &output.Result{Fields: []output.Field{
 		{Key: "detectedClass", Value: string(sc.Class)},
 		{Key: "statements", Value: strings.Join(parts, "; ")},

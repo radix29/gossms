@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -434,9 +435,7 @@ func mailErrorSummary(desc string) string {
 		if line == "" {
 			continue
 		}
-		if summary == "" {
-			summary = line
-		}
+		summary = cmp.Or(summary, line)
 		if i := strings.Index(line, "Message:"); i >= 0 {
 			if msg := strings.TrimSpace(line[i+len("Message:"):]); msg != "" {
 				return msg

@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -79,11 +80,9 @@ func buildNewJobStepsPage(sc *db.ServerConn, pf *njobPrefetch, jobName func() st
 	cols := []string{"Step", "Name", "Database"}
 	rowsFor := func() [][]string {
 		vis := visible()
-		rows := make([][]string, len(vis))
-		for i, e := range vis {
-			rows[i] = []string{"New", e.name, orDefault(e.database, defaultDatabaseItem)}
-		}
-		return rows
+		return slicex.Map(vis, func(e *jobStepEdit) []string {
+			return []string{"New", e.name, orDefault(e.database, defaultDatabaseItem)}
+		})
 	}
 
 	grid := controls.NewDataGrid()

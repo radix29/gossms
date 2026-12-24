@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // explorer_filter.go is the model behind Object Explorer's folder filter (SSMS's
@@ -213,10 +214,9 @@ func (f *nodeFilter) summary() string {
 	if !f.active() {
 		return ""
 	}
-	parts := make([]string, 0, len(f.criteria))
-	for _, c := range f.criteria {
-		parts = append(parts, fmt.Sprintf("%s %s %q", c.prop.name, strings.ToLower(c.op.String()), c.value))
-	}
+	parts := slicex.Map(f.criteria, func(c filterCriterion) string {
+		return fmt.Sprintf("%s %s %q", c.prop.name, strings.ToLower(c.op.String()), c.value)
+	})
 	return strings.Join(parts, ", ")
 }
 

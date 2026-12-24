@@ -281,6 +281,8 @@ gossms/
 │   │   │   └── param.go             # query run --param: name/type checked against closed forms, the script wrapped in sp_executesql
 │   │   └── output/              # the result envelope (Result), the error model and exit-code table (ExitCodes), the Sink (rows kept, streamed or sent to --out-file) and one renderer per --output format (text, json, jsonl, csv, tsv, markdown); the --max-output-bytes cap
 │   │
+│   ├── slicex/              # Map and IndexOr: the slice helpers the standard library's slices leaves out; standard library only
+│   │
 │   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; kind.go's ExportKind, a SQL Server type's gokit export.Kind (Export Results, the command line's json/jsonl/csv/tsv); standard library + gokit only
 │   │
 │   └── tui/                  # goSSMS application layer (built on tuikit)

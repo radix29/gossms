@@ -1,6 +1,9 @@
 package showplan
 
-import "math"
+import (
+	"cmp"
+	"math"
+)
 
 // ============================================================
 // Live Query Statistics counters
@@ -120,9 +123,7 @@ func MergeProfiles(rows []ProfileRow) map[int]LiveCounters {
 	for _, r := range rows {
 		c := out[r.NodeID]
 		c.NodeID = r.NodeID
-		if c.PhysicalOp == "" {
-			c.PhysicalOp = r.PhysicalOperator
-		}
+		c.PhysicalOp = cmp.Or(c.PhysicalOp, r.PhysicalOperator)
 		c.Rows += r.RowCount
 		c.EstRows += r.EstimateRowCount
 		c.Rebinds += r.RebindCount

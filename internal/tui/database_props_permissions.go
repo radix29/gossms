@@ -5,6 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -25,13 +26,12 @@ func pageDatabasePermissions(sc *db.ServerConn, dbName string) propPage {
 				return nil, nil, err
 			}
 
-			entries := make([]permEntry, len(perms))
-			for i, p := range perms {
-				entries[i] = permEntry{
+			entries := slicex.Map(perms, func(p *gosmo.DatabasePermissionEntry) permEntry {
+				return permEntry{
 					Principal: p.Principal, PrincipalType: p.PrincipalType,
 					Grantor: p.Grantor, Permission: string(p.Permission), State: p.State,
 				}
-			}
+			})
 
 			f, apply := buildPermissionsMatrix(principals.grantees(), gosmo.DatabasePermissionNames(), entries,
 				securablePermApply(d, gosmo.Securable{Class: gosmo.SecurableDatabase}))

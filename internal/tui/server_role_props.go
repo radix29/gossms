@@ -36,7 +36,7 @@ func serverRolePropPages(sc *db.ServerConn, roleName string) []propPage {
 		// lists are not asked about: a DENY on one does not stop it being added.
 		pageServerRoleMembers(sc, namePtr),
 		withRequires(pageServerRoleOwnedRoles(sc, namePtr), "", gate.AlterAnyServerRole),
-		withRequires(pageServerRoleSecurables(sc, namePtr), "", gate.ControlServer),
+		withRequires(pagePrincipalSecurables(sc, namePtr), "", gate.ControlServer),
 	}
 }
 
@@ -206,16 +206,16 @@ func pageServerRoleOwnedRoles(sc *db.ServerConn, roleName *string) propPage {
 	}
 }
 
-// pageServerRoleSecurables wraps pagePrincipalServerPermissions rather than
-// just returning it directly: roleName must be dereferenced at load time,
+// pagePrincipalSecurables wraps pagePrincipalServerPermissions rather than
+// just returning it directly: *name must be dereferenced at load time,
 // not here at page-construction time, so a reload after a rename (see
 // serverRolePropPages) picks up the new name instead of freezing the one
 // captured when the dialog first opened.
-func pageServerRoleSecurables(sc *db.ServerConn, roleName *string) propPage {
+func pagePrincipalSecurables(sc *db.ServerConn, name *string) propPage {
 	return propPage{
 		title: "Securables",
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
-			return pagePrincipalServerPermissions(sc, *roleName).load(ctx)
+			return pagePrincipalServerPermissions(sc, *name).load(ctx)
 		},
 	}
 }

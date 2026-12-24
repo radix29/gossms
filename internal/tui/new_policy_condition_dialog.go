@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -65,10 +66,7 @@ func NewNewPolicyConditionDialog(app *App) *NewPolicyConditionDialog {
 func (d *NewPolicyConditionDialog) buildPages(pf *policyConditionPrefetch) {
 	sc := d.sc
 	facets := listedPolicyFacets()
-	names := make([]string, len(facets))
-	for i, f := range facets {
-		names[i] = f.DisplayName
-	}
+	names := slicex.Map(facets, func(f *gosmo.PolicyFacetInfo) string { return f.DisplayName })
 
 	nameField := propsheet.Text("Condition name", "", 40)
 	first := max(0, slices.IndexFunc(facets, func(f *gosmo.PolicyFacetInfo) bool { return f.Name == d.facet }))

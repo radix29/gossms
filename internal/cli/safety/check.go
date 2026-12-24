@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -186,10 +187,7 @@ func (st Statement) Describe() string {
 
 // Describe is every refused statement, "; "-separated.
 func (b *Blocked) Describe() string {
-	parts := make([]string, len(b.Statements))
-	for i, st := range b.Statements {
-		parts[i] = st.Describe()
-	}
+	parts := slicex.Map(b.Statements, func(st Statement) string { return st.Describe() })
 	return strings.Join(parts, "; ")
 }
 

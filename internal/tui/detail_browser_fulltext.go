@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_fulltext.go is the Detail Browser's view of a database's three
@@ -50,12 +51,11 @@ func fullTextCatalogDetail(ctx context.Context, sc *dbconn.ServerConn, node *exp
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(idx))
-	for _, i := range idx {
-		rows = append(rows, []string{articleObject(i.Schema, i.Table), i.KeyIndex, fullTextColumnNames(i), boolStr(i.IsEnabled),
+	rows := slicex.Map(idx, func(i *gosmo.FullTextIndex) []string {
+		return []string{dottedName(i.Schema, i.Table), i.KeyIndex, fullTextColumnNames(i), boolStr(i.IsEnabled),
 			string(i.ChangeTracking), fullTextStoplistText(i), strconv.Itoa(i.ItemCount),
-			strconv.Itoa(i.PendingChanges), i.PopulateStatus.String()})
-	}
+			strconv.Itoa(i.PendingChanges), i.PopulateStatus.String()}
+	})
 	return []string{"Table/View", "Unique Index", "Columns", "Enabled", "Change Tracking", "Stoplist",
 		"Items", "Pending Changes", "Population Status"}, rows, nil
 }

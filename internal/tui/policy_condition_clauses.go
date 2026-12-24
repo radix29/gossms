@@ -10,6 +10,8 @@ import (
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // policy_condition_clauses.go is the model behind the condition editor
@@ -452,11 +454,7 @@ func policyValueChoices(t *gosmo.PolicyPropertyType) []string {
 	case t.Class == "Bool":
 		return []string{"True", "False"}
 	case t.IsEnum():
-		names := make([]string, len(t.EnumValues))
-		for i, v := range t.EnumValues {
-			names[i] = v.Name
-		}
-		return names
+		return slicex.Map(t.EnumValues, func(v gosmo.PolicyEnumValue) string { return v.Name })
 	}
 	return nil
 }

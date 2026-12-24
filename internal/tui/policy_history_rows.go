@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -87,10 +88,7 @@ func (r policyHistoryRow) policy() string {
 	} else {
 		name = r.evaluation.PolicyName
 	}
-	if name == "" {
-		return "(deleted)"
-	}
-	return name
+	return cmp.Or(name, "(deleted)")
 }
 
 func (r policyHistoryRow) outcome() string {
@@ -147,10 +145,7 @@ func policyTargetText(target string) string {
 }
 
 func policyValueText(v string) string {
-	if v == "" {
-		return "(empty)"
-	}
-	return v
+	return cmp.Or(v, "(empty)")
 }
 
 // lines is the details pane, wrapped to w.

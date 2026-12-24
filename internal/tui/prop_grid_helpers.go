@@ -10,6 +10,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -183,20 +184,13 @@ func serverMajor(sc *db.ServerConn) int {
 // orDefault returns s, or def if s is empty: for server fields that come back
 // blank when unset but need a concrete default for indexOf/Select.
 func orDefault(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
+	return cmp.Or(s, def)
 }
 
 // credNames extracts the Name field of every credential, for building a
 // Select row's item list.
 func credNames(creds []*gosmo.Credential) []string {
-	names := make([]string, len(creds))
-	for i, c := range creds {
-		names[i] = c.Name
-	}
-	return names
+	return slicex.Map(creds, func(c *gosmo.Credential) string { return c.Name })
 }
 
 // whereTarget is what a Filter page's Check Syntax and Estimate Rows run
@@ -278,10 +272,7 @@ var (
 // Never show ServerInfo.OSVersion here: it is @@VERSION verbatim, a multi-line
 // banner that clips to a meaningless first line.
 func platformText(info *gosmo.ServerInfo) string {
-	if info.Platform == "" {
-		return "Unknown"
-	}
-	return info.Platform
+	return cmp.Or(info.Platform, "Unknown")
 }
 
 // versionBanner renders ServerInfo.OSVersion (@@VERSION verbatim) for a
@@ -290,10 +281,7 @@ func platformText(info *gosmo.ServerInfo) string {
 // and a Static row's Ctrl+C hand back.
 func versionBanner(info *gosmo.ServerInfo) string {
 	s := strings.Join(strings.Fields(info.OSVersion), " ")
-	if s == "" {
-		return "Unknown"
-	}
-	return s
+	return cmp.Or(s, "Unknown")
 }
 
 // mustPropertyRowIndex returns the index of the label/value row carrying the

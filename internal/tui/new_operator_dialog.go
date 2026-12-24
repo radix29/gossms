@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -36,10 +37,7 @@ func fetchNewOperatorPrefetch(ctx context.Context, sc *db.ServerConn) (*noperato
 	if err != nil {
 		return nil, err
 	}
-	catNames := make([]string, len(cats))
-	for i, c := range cats {
-		catNames[i] = c.Name
-	}
+	catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 	return &noperatorPrefetch{existingNames: existing, categories: catNames}, nil
 }
 

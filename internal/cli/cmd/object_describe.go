@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
@@ -320,7 +321,7 @@ func columnsSet(cols []*gosmo.Column) (output.Set, int) {
 			def = ptr(c.DefaultValue.Definition)
 		}
 		set.Rows = append(set.Rows, []*string{ptr(strconv.Itoa(c.OrdinalPosition)), ptr(c.Name), ptr(c.TypeString()),
-			bitCell(c.IsNullable), identity, computed, def, nonEmpty(c.Collation), bitCell(c.IsPrimaryKey)})
+			bitCell(c.IsNullable), identity, computed, def, textutil.Nullable(c.Collation), bitCell(c.IsPrimaryKey)})
 	}
 	set.TotalRowCount = len(set.Rows)
 	return set, hidden
@@ -377,7 +378,7 @@ func indexesSet(idx []*gosmo.Index) output.Set {
 	}}
 	for _, i := range idx {
 		set.Rows = append(set.Rows, []*string{ptr(i.Name), ptr(string(i.Type)), bitCell(i.IsUnique), bitCell(i.IsPrimaryKey),
-			ptr(indexColumns(i.KeyColumns)), nonEmpty(indexColumns(i.IncludedColumns)), nonEmpty(i.FilterDefinition),
+			ptr(indexColumns(i.KeyColumns)), textutil.Nullable(indexColumns(i.IncludedColumns)), textutil.Nullable(i.FilterDefinition),
 			bitCell(i.IsDisabled)})
 	}
 	set.TotalRowCount = len(set.Rows)
@@ -396,7 +397,7 @@ func checksSet(checks []*gosmo.CheckConstraint) (output.Set, int) {
 		if c.Definition == "" {
 			hidden++
 		}
-		set.Rows = append(set.Rows, []*string{ptr(c.Name), nonEmpty(c.Column), nonEmpty(c.Definition),
+		set.Rows = append(set.Rows, []*string{ptr(c.Name), textutil.Nullable(c.Column), textutil.Nullable(c.Definition),
 			bitCell(c.IsDisabled), bitCell(c.IsNotTrusted)})
 	}
 	set.TotalRowCount = len(set.Rows)

@@ -12,6 +12,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // The monitor querystore options (D5). The database is the connection's -d
@@ -85,11 +86,7 @@ var qsStatNames = map[string]gosmo.QSStatistic{
 var qsStatOrder = []string{"avg", "max", "min", "stdev", "total"}
 
 func names[T any](xs []T, name func(T) string) []string {
-	out := make([]string, len(xs))
-	for i, x := range xs {
-		out[i] = name(x)
-	}
-	return out
+	return slicex.Map(xs, name)
 }
 
 func monitorQueryStoreCommand(d Deps) *spec.Command {

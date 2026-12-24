@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -130,10 +131,7 @@ func pageUserGeneral(sc *db.ServerConn, dbName string, userName *string) propPag
 				if fixedLogin {
 					rows = append(rows, propsheet.Static("Login name", "n/a"))
 				} else {
-					loginNames := make([]string, len(logins))
-					for i, l := range logins {
-						loginNames[i] = l.Name
-					}
+					loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
 					loginItems := append([]string{noneItem}, loginNames...)
 					loginRow = propsheet.SelectPreserving("Login name", loginItems, u.LoginName, noneItem)
 					rows = append(rows, loginRow)
@@ -144,10 +142,7 @@ func pageUserGeneral(sc *db.ServerConn, dbName string, userName *string) propPag
 						propsheet.Static("Mapped to", orDefault(u.MappedObject, "(not found)")),
 						propsheet.Static("Default schema", "n/a"))
 				} else {
-					schemaNames := make([]string, len(schemas))
-					for i, s := range schemas {
-						schemaNames[i] = s.Name
-					}
+					schemaNames := slicex.Map(schemas, func(s *gosmo.Schema) string { return s.Name })
 					schemaRow = propsheet.SelectPreserving("Default schema", schemaNames, u.DefaultSchema, unsetItem)
 					rows = append(rows, schemaRow)
 				}

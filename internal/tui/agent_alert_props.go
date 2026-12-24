@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -55,10 +56,7 @@ func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			catNames := make([]string, len(cats))
-			for i, c := range cats {
-				catNames[i] = c.Name
-			}
+			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameField := propsheet.Text("Name", al.Name, 30)
 			enabledCheck := propsheet.Check("Enabled", al.Enabled)
@@ -182,10 +180,7 @@ func pageAlertResponse(sc *db.ServerConn, alertName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			jobNames := make([]string, len(jobs))
-			for i, j := range jobs {
-				jobNames[i] = j.Name
-			}
+			jobNames := slicex.Map(jobs, func(j *gosmo.Job) string { return j.Name })
 			jobItems := append([]string{noneItem}, jobNames...)
 			responseJobSelect := propsheet.SelectPreserving("Response job", jobItems, al.JobName, noneItem)
 

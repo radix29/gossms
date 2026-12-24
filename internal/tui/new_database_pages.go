@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -28,9 +29,7 @@ func buildFileSpec(nameRow, pathRow *propsheet.TextRow, sizeRow, growthRow *prop
 	if name == "" && path == "" && sizeMB == 0 && growthMB == 0 {
 		return nil
 	}
-	if name == "" {
-		name = defaultName
-	}
+	name = cmp.Or(name, defaultName)
 	if path == "" && defaultDir != "" {
 		path = gosmo.JoinServerPath(defaultDir, name+ext)
 	}

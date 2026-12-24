@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -88,10 +90,7 @@ func pageDatabaseAuditSpecificationGeneral(sc *db.ServerConn, dbName, specName s
 					held = append(held, other.AuditName)
 				}
 			}
-			auditNames := make([]string, len(audits))
-			for i, a := range audits {
-				auditNames[i] = a.Name
-			}
+			auditNames := slicex.Map(audits, func(a *gosmo.ServerAudit) string { return a.Name })
 			auditRow := auditSelectRow(freeAuditNames(serverCollation(sc), auditNames, held), spec.AuditName)
 			groups = unionSorted(groups, spec.ActionGroups)
 
@@ -230,9 +229,7 @@ func auditActionFromFields(action, class, securable, principal string) (gosmo.Da
 		}
 	}
 	principal = strings.TrimSpace(principal)
-	if principal == "" {
-		principal = "public"
-	}
+	principal = cmp.Or(principal, "public")
 	return gosmo.DatabaseAuditAction{
 		ActionName: action,
 		ClassDesc:  class,

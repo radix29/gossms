@@ -7,6 +7,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -37,10 +38,7 @@ func effectivePermsGrid() (*controls.DataGrid, func(perms []*gosmo.EffectivePerm
 	grid := controls.NewDataGrid()
 	grid.SetData(effectivePermsCols, nil)
 	fill := func(perms []*gosmo.EffectivePermission) {
-		rows := make([][]string, len(perms))
-		for i, p := range perms {
-			rows[i] = []string{p.Permission, p.Subentity, p.Entity}
-		}
+		rows := slicex.Map(perms, func(p *gosmo.EffectivePermission) []string { return []string{p.Permission, p.Subentity, p.Entity} })
 		// resetGrid, not SetData: the columns are effectivePermsCols on every
 		// run, so a column the user dragged wider stays meaningful across a
 		// re-Show — SetData discarded it. Row 0 because these are a different

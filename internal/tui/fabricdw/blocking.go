@@ -80,10 +80,7 @@ func BlockingResult(snapshot *fabricdata.BlockingSnapshot) *query.Result {
 			}
 			visited[e.key] = true
 			s := requests[e.key]
-			text := s.CommandText
-			if text == "" {
-				text = s.RecentText
-			}
+			text := cmp.Or(s.CommandText, s.RecentText)
 			loop := ""
 			if cycles[e.key] {
 				loop = "yes"

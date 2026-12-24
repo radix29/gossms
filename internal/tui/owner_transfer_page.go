@@ -8,6 +8,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -67,11 +68,7 @@ func newOwnerTransferPage[T any](items []*ownerTransferItem[T], ownerNames []str
 	}
 
 	rowsFor := func() [][]string {
-		rows := make([][]string, len(items))
-		for i, it := range items {
-			rows[i] = spec.Cells(it)
-		}
-		return rows
+		return slicex.Map(items, func(it *ownerTransferItem[T]) []string { return spec.Cells(it) })
 	}
 	grid := controls.NewDataGrid()
 	grid.SetData(spec.Headers, rowsFor())
@@ -79,10 +76,7 @@ func newOwnerTransferPage[T any](items []*ownerTransferItem[T], ownerNames []str
 
 	nameStatic := propsheet.Static("Name", "")
 	ownerStatic := propsheet.Static("Current owner", "")
-	detailStatics := make([]*propsheet.StaticRow, len(spec.DetailLabels))
-	for i, label := range spec.DetailLabels {
-		detailStatics[i] = propsheet.Static(label, "")
-	}
+	detailStatics := slicex.Map(spec.DetailLabels, func(label string) *propsheet.StaticRow { return propsheet.Static(label, "") })
 	transferRow := propsheet.Select("Transfer owner to", owners, 0)
 	// Principal names run long (##MS_PerformanceDefinitionReader##, DOMAIN\group):
 	// the control widens to the widest rather than cutting them alike.

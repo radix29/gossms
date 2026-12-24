@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,10 +49,7 @@ func certificatePropPages(sc *db.ServerConn, dbName, name string) []propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			backup := formatSQLDate(c.PvtKeyLastBackupDate)
-			if backup == "" {
-				backup = "Never"
-			}
+			backup := cmp.Or(formatSQLDate(c.PvtKeyLastBackupDate), "Never")
 			// Read, never assumed: a generated certificate is 2048 bits on
 			// 2016 and 3072 on 2025.
 			keyLength := keyLengthText(c.KeyLength)

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -724,10 +725,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	qualifiedRelation := false
 	if pos.hasQualifier && !sourceObject {
 		matches := func(ref sqlparse.FromRef) bool {
-			name := ref.Alias
-			if name == "" {
-				name = ref.Name
-			}
+			name := cmp.Or(ref.Alias, ref.Name)
 			return inv.sameName(name, qualifier)
 		}
 		qualifiedRelation = slices.ContainsFunc(refs, matches)

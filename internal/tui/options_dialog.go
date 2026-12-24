@@ -7,6 +7,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/format"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -44,18 +45,12 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	d := &OptionsDialog{app: app}
 
 	themes := config.AllColorThemes()
-	themeLabels := make([]string, len(themes))
-	for i, t := range themes {
-		themeLabels[i] = config.ColorThemeName(t)
-	}
+	themeLabels := slicex.Map(themes, config.ColorThemeName)
 	d.ddTheme = widgets.NewDropDown(optionsLabel("Color theme:"), themeLabels, optionsDropDownWidth)
 	d.ddTheme.OnChange = func(int) { d.showTreeStyle() }
 
 	treeStyles := config.AllTreeStyles()
-	treeLabels := make([]string, len(treeStyles))
-	for i, ts := range treeStyles {
-		treeLabels[i] = config.TreeStyleName(ts)
-	}
+	treeLabels := slicex.Map(treeStyles, config.TreeStyleName)
 	d.ddTreeStyle = widgets.NewDropDown(optionsLabel("Tree style:"), treeLabels, optionsDropDownWidth)
 	d.ddTreeStyle.OnChange = func(i int) {
 		if t, ok := d.selectedTheme(); ok && i >= 0 && i < len(treeStyles) {
@@ -64,17 +59,11 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 	}
 
 	styles := config.AllIconStyles()
-	iconLabels := make([]string, len(styles))
-	for i, st := range styles {
-		iconLabels[i] = config.IconStyleName(st)
-	}
+	iconLabels := slicex.Map(styles, config.IconStyleName)
 	d.ddIconStyle = widgets.NewDropDown(optionsLabel("Object Explorer icons:"), iconLabels, optionsDropDownWidth)
 
 	sqlStyles := format.Styles(format.LangSQL)
-	sqlStyleLabels := make([]string, len(sqlStyles))
-	for i, st := range sqlStyles {
-		sqlStyleLabels[i] = st.Name
-	}
+	sqlStyleLabels := slicex.Map(sqlStyles, func(st format.Style) string { return st.Name })
 	d.ddSQLStyle = widgets.NewDropDown(optionsLabel("SQL format style:"), sqlStyleLabels, optionsDropDownWidth)
 
 	d.fIndentWidth = widgets.NewInputField(optionsLabel("Indent size (spaces):"), optionsFieldWidth, false)

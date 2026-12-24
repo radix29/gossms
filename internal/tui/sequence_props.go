@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -151,10 +152,7 @@ func pageSequenceGeneral(sc *db.ServerConn, dbName, schema, name string) propPag
 			sequenceValue(maxRow, false, typeRange)
 			cycle := propsheet.Check("Cycle", s.IsCycling)
 			cache := propsheet.Select("Cache", nseqCacheItems, slices.Index(nseqCacheItems, sequenceCacheItem(s)))
-			size := int64(s.CacheSize)
-			if size == 0 {
-				size = 50
-			}
+			size := cmp.Or(int64(s.CacheSize), 50)
 			cacheSize := propsheet.Int("Cache size", size, 1, math.MaxInt32, "")
 			sync := func() { cacheSize.SetEnabled(cache.Value() == nseqCacheSize) }
 			cache.SetOnChange(func(string) { sync() })

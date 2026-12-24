@@ -10,6 +10,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -94,10 +95,7 @@ func fullTextStoplistText(i *gosmo.FullTextIndex) string {
 
 // fullTextColumnNames is an index's columns, comma-joined, for a grid cell.
 func fullTextColumnNames(i *gosmo.FullTextIndex) string {
-	names := make([]string, len(i.Columns))
-	for k, c := range i.Columns {
-		names[k] = c.Name
-	}
+	names := slicex.Map(i.Columns, func(c gosmo.FullTextIndexColumn) string { return c.Name })
 	return strings.Join(names, ", ")
 }
 
@@ -357,11 +355,10 @@ func pageFullTextCatalogTables(find func(context.Context) (*gosmo.FullTextCatalo
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(idx))
-			for k, i := range idx {
-				rows[k] = []string{articleObject(i.Schema, i.Table), i.KeyIndex, boolStr(i.IsEnabled),
+			rows := slicex.Map(idx, func(i *gosmo.FullTextIndex) []string {
+				return []string{dottedName(i.Schema, i.Table), i.KeyIndex, boolStr(i.IsEnabled),
 					string(i.ChangeTracking), strconv.Itoa(i.ItemCount)}
-			}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Table/View", "Unique Index", "Enabled", "Change Tracking", "Items"}, rows)
 			cols := controls.NewDataGrid()

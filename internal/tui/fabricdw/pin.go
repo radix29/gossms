@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
@@ -24,11 +25,7 @@ func (f *State) Times(chart string) []string {
 	}
 	indices := f.Buckets[chart]
 	if len(indices) == 0 {
-		out := make([]string, len(s.Times))
-		for i, at := range s.Times {
-			out[i] = BucketTime(at, s.Window.Interval)
-		}
-		return out
+		return slicex.Map(s.Times, func(at time.Time) string { return BucketTime(at, s.Window.Interval) })
 	}
 	out := make([]string, len(indices))
 	for i := range indices {

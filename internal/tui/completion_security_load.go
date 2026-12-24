@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -204,9 +205,7 @@ func (p *QueryPanel) securityNames(class string) ([]securityName, bool) {
 }
 
 func (p *QueryPanel) securityNamesInDatabase(database, class string) ([]securityName, bool) {
-	if class == "" {
-		class = "OBJECT"
-	}
+	class = cmp.Or(class, "OBJECT")
 	if class == "DATABASE" {
 		if database == "" {
 			return nil, false

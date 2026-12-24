@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -49,10 +51,7 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 			rowsFor := func() [][]string {
 				rows := make([][]string, len(edits))
 				for i, e := range edits {
-					dbScope := e.alert.DatabaseName
-					if dbScope == "" {
-						dbScope = "<all databases>"
-					}
+					dbScope := cmp.Or(e.alert.DatabaseName, "<all databases>")
 					rows[i] = []string{mapCell(e.linked), e.alert.Name, e.alert.EventSource, dbScope}
 				}
 				return rows
@@ -77,10 +76,7 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 			refreshDetail = detail.BindGrid(grid, func(row int) []string {
 				e := edits[row]
 				al := e.alert
-				dbScope := al.DatabaseName
-				if dbScope == "" {
-					dbScope = "<all databases>"
-				}
+				dbScope := cmp.Or(al.DatabaseName, "<all databases>")
 				errorNum := "<not used>"
 				if al.ErrorNumber != 0 {
 					errorNum = strconv.Itoa(al.ErrorNumber)
@@ -181,12 +177,7 @@ var notifyConditionItems = []string{"When the job succeeds", "When the job fails
 var notifyConditionLevels = []gosmo.NotifyLevel{gosmo.NotifyOnSuccess, gosmo.NotifyOnFailure, gosmo.NotifyOnComplete}
 
 func notifyConditionIndex(level gosmo.NotifyLevel) int {
-	for i, l := range notifyConditionLevels {
-		if l == level {
-			return i
-		}
-	}
-	return 1 // "When the job fails"
+	return slicex.IndexOr(notifyConditionLevels, level, 1) // "When the job fails"
 }
 
 // pageJobNotifications is the Notifications page: e-mail operator/condition and
@@ -204,10 +195,7 @@ func pageJobNotifications(sc *db.ServerConn, jobName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			opNames := make([]string, len(operators))
-			for i, o := range operators {
-				opNames[i] = o.Name
-			}
+			opNames := slicex.Map(operators, func(o *gosmo.Operator) string { return o.Name })
 
 			emailCheck := propsheet.Check("E-mail", j.NotifyLevelEmail != gosmo.NotifyNever)
 			// noneItem is always offered as a real choice. propsheet.SelectPreserving

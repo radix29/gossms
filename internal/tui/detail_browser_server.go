@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -50,10 +51,7 @@ func (db *DetailBrowser) loadServerDetails(fetchCtx context.Context, app *App, s
 		cols := propertyValueColumns
 		// The worker keeps the final rows; only UI callbacks may change the
 		// independent partial rows retained by the grid.
-		partialRows := make([][]string, len(rows))
-		for i, row := range rows {
-			partialRows[i] = slices.Clone(row)
-		}
+		partialRows := slicex.Map(rows, func(row []string) []string { return slices.Clone(row) })
 		db.postPartial(app, seq, cols, partialRows)
 
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
@@ -181,10 +179,9 @@ func errorLogFilesDetail(ctx context.Context, sc *dbconn.ServerConn, logType gos
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(files))
-	for _, f := range files {
-		rows = append(rows, []string{errorLogFileLabel(f), core.FormatBytes(f.SizeBytes)})
-	}
+	rows := slicex.Map(files, func(f *gosmo.ErrorLogFile) []string {
+		return []string{errorLogFileLabel(f), core.FormatBytes(f.SizeBytes)}
+	})
 	return []string{"Log", "Size"}, rows, nil
 }
 

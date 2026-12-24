@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -44,10 +45,7 @@ func fetchNewDatabasePrefetch(ctx context.Context, sc *db.ServerConn) (*ndbPrefe
 	if err != nil {
 		return nil, err
 	}
-	loginNames := make([]string, len(logins))
-	for i, l := range logins {
-		loginNames[i] = l.Name
-	}
+	loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
 	slices.Sort(loginNames)
 
 	model, err := sc.Server.DatabaseByName(ctx, "model")

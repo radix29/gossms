@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 
@@ -38,7 +39,7 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		rows := make([][]string, 0, len(types))
 		for _, mt := range types {
 			rows = append(rows, []string{mt.Name, string(mt.Validation),
-				boundOrNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)), mt.Owner})
+				orNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)), mt.Owner})
 			*objs = append(*objs, nodeData{Type: NodeMessageType, DBName: n.DBName,
 				Name: mt.Name, IsSystem: mt.IsSystemObject})
 		}
@@ -90,8 +91,8 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		})
 		rows := make([][]string, 0, len(routes))
 		for _, r := range routes {
-			rows = append(rows, []string{r.Name, boundOrNone(r.RemoteService),
-				boundOrNone(r.Address), routeExpiryText(r)})
+			rows = append(rows, []string{r.Name, orNone(r.RemoteService),
+				orNone(r.Address), routeExpiryText(r)})
 			// No route is marked system: sys.routes has neither an
 			// is_ms_shipped nor a system id range, and AutoCreatedLocal sits
 			// inside the user range — see loadRoutesChildren.
@@ -109,8 +110,8 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		})
 		rows := make([][]string, 0, len(bindings))
 		for _, b := range bindings {
-			rows = append(rows, []string{b.Name, boundOrNone(b.RemoteService),
-				boundOrNone(b.User), boolStr(b.IsAnonymous)})
+			rows = append(rows, []string{b.Name, orNone(b.RemoteService),
+				orNone(b.User), boolStr(b.IsAnonymous)})
 			*objs = append(*objs, nodeData{Type: NodeRemoteServiceBinding, DBName: n.DBName, Name: b.Name})
 		}
 		return []string{"Name", "Remote service", "User", "Anonymous"}, rows, nil
@@ -179,7 +180,7 @@ func serviceBrokerDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 			"Name", mt.Name,
 			"Owner", mt.Owner,
 			"Validation", string(mt.Validation),
-			"Schema collection", boundOrNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)),
+			"Schema collection", orNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)),
 			"System", boolStr(mt.IsSystemObject),
 		)
 
@@ -213,10 +214,10 @@ func serviceBrokerDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 			{"Retention", boolStr(q.IsRetentionEnabled)},
 			{"Poison message handling", boolStr(q.IsPoisonMessageHandlingEnabled)},
 			{"Activation", queueActivationText(q)},
-			{"Activation procedure", boundOrNone(q.ActivationProcedure)},
+			{"Activation procedure", orNone(q.ActivationProcedure)},
 			{"Max queue readers", strconv.Itoa(q.MaxReaders)},
-			{"Activation execute as", boundOrNone(q.ActivationExecuteAs)},
-			{"Filegroup", boundOrNone(q.FileGroup)},
+			{"Activation execute as", orNone(q.ActivationExecuteAs)},
+			{"Filegroup", orNone(q.FileGroup)},
 			{"System", boolStr(q.IsSystemObject)},
 			{"Created", formatSQLDate(q.CreateDate)},
 			{"Modified", formatSQLDate(q.ModifyDate)},
@@ -260,10 +261,10 @@ func serviceBrokerDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 		return propertyRows(
 			"Name", r.Name,
 			"Owner", r.Owner,
-			"Remote service", boundOrNone(r.RemoteService),
-			"Broker instance", boundOrNone(r.BrokerInstance),
-			"Address", boundOrNone(r.Address),
-			"Mirror address", boundOrNone(r.MirrorAddress),
+			"Remote service", orNone(r.RemoteService),
+			"Broker instance", orNone(r.BrokerInstance),
+			"Address", orNone(r.Address),
+			"Mirror address", orNone(r.MirrorAddress),
 			"Expires", routeExpiryText(r),
 		)
 
@@ -275,8 +276,8 @@ func serviceBrokerDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 		return propertyRows(
 			"Name", b.Name,
 			"Owner", b.Owner,
-			"Remote service", boundOrNone(b.RemoteService),
-			"User", boundOrNone(b.User),
+			"Remote service", orNone(b.RemoteService),
+			"User", orNone(b.User),
 			"Anonymous", boolStr(b.IsAnonymous),
 		)
 
@@ -340,8 +341,5 @@ func routeExpiryText(r *gosmo.Route) string {
 // how CREATE BROKER PRIORITY spells a criterion it was not given — and a blank
 // cell would read as a value the page failed to load.
 func anyOrName(s string) string {
-	if s == "" {
-		return "ANY"
-	}
-	return s
+	return cmp.Or(s, "ANY")
 }

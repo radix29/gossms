@@ -5,6 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -50,10 +51,7 @@ func pageOperatorGeneral(sc *db.ServerConn, operatorName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			catNames := make([]string, len(cats))
-			for i, c := range cats {
-				catNames[i] = c.Name
-			}
+			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameField := propsheet.Text("Name", o.Name, 30)
 			enabledCheck := propsheet.Check("Enabled", o.Enabled)
@@ -132,10 +130,7 @@ func pageOperatorNotifications(sc *db.ServerConn, operatorName *string) propPage
 				case err != nil:
 					return nil, nil, err
 				default:
-					alertRows := make([][]string, len(alerts))
-					for i, n := range alerts {
-						alertRows[i] = []string{n.AlertName, n.Method.String()}
-					}
+					alertRows := slicex.Map(alerts, func(n *gosmo.OperatorAlert) []string { return []string{n.AlertName, n.Method.String()} })
 					alertGrid := controls.NewDataGrid()
 					alertGrid.SetData([]string{"Alert", "Method"}, alertRows)
 					alertRow = propsheet.NewGridRow(alertGrid, 8)
@@ -147,10 +142,7 @@ func pageOperatorNotifications(sc *db.ServerConn, operatorName *string) propPage
 			}
 
 			jobCols := []string{"Job", "Notify condition"}
-			jobRows := make([][]string, len(jobs))
-			for i, n := range jobs {
-				jobRows[i] = []string{n.JobName, formatNotifyLevel(n.Level)}
-			}
+			jobRows := slicex.Map(jobs, func(n *gosmo.OperatorJob) []string { return []string{n.JobName, formatNotifyLevel(n.Level)} })
 			jobGrid := controls.NewDataGrid()
 			jobGrid.SetData(jobCols, jobRows)
 

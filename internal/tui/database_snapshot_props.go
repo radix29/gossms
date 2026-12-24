@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -47,10 +49,7 @@ func pageDatabaseSnapshotGeneral(sc *db.ServerConn, name string) propPage {
 			// A source that is gone leaves the snapshot in the catalog and
 			// unusable — it cannot be reverted to, and only a drop is left.
 			// Saying so beats an empty value that reads as "not read yet".
-			source := s.SourceDatabase
-			if source == "" {
-				source = "(the source database has been dropped)"
-			}
+			source := cmp.Or(s.SourceDatabase, "(the source database has been dropped)")
 			f := propsheet.NewForm(
 				propsheet.Section("Snapshot"),
 				propsheet.Static("Name", s.Name),
@@ -74,12 +73,11 @@ func pageDatabaseSnapshotFiles(sc *db.ServerConn, name string) propPage {
 				return nil, nil, err
 			}
 			cols := []string{"Logical Name", "Type", "Size on disk", "Maximum size", "Path"}
-			rows := make([][]string, 0, len(files))
-			for _, fl := range files {
-				rows = append(rows, []string{
+			rows := slicex.Map(files, func(fl *gosmo.DatabaseFileInfo) []string {
+				return []string{
 					fl.Name, string(fl.Type), snapshotFileSizeOnDisk(fl), core.FormatBytes(fl.SizeKB * 1024), fl.PhysicalName,
-				})
-			}
+				}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData(cols, rows)
 			f := propsheet.NewForm(

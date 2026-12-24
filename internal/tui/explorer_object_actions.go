@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"
 )
@@ -488,12 +489,11 @@ func (a *App) moveObjectToSchema(node *explorerNode) {
 				a.setStatus(fmt.Sprintf("%q is the only schema in %q — nowhere to move it", data.Schema, data.DBName))
 				return
 			}
-			items := make([]controls.MenuItem, 0, len(names))
-			for _, name := range names {
-				items = append(items, controls.MenuItem{Label: name, Action: func() {
+			items := slicex.Map(names, func(name string) controls.MenuItem {
+				return controls.MenuItem{Label: name, Action: func() {
 					a.confirmMoveToSchemaWhen(sc, node, op, name, valid)
-				}})
-			}
+				}}
+			})
 			a.setStatus("")
 			a.contextMenu.Show(x, y+1, items)
 			a.contextMenu.MarkContext()

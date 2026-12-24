@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/activity"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
@@ -136,11 +137,7 @@ func (am *ActivityMonitor) buildHistoryView() dashboard.HistoryView {
 // so a tooltip names the clicked column's moment.
 func (am *ActivityMonitor) sampleTimes() []string {
 	samples := am.store.Samples()
-	out := make([]string, len(samples))
-	for i, s := range samples {
-		out[i] = s.At.Format("15:04:05")
-	}
-	return out
+	return slicex.Map(samples, func(s activity.Sample) string { return s.At.Format("15:04:05") })
 }
 
 // waitSeries builds one stacked series per wait category in declaration order,

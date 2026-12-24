@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -143,10 +144,7 @@ func pageDatabaseScopedConfig(sc *db.ServerConn, dbName string) propPage {
 			cfgInt := newScopedConfigIntEditor(configs, &intRows)
 			scopedBool := newScopedConfigBoolEditor(configs, &boolRows)
 
-			rows := make([][]string, len(configs))
-			for i, c := range configs {
-				rows[i] = []string{c.Name, c.Value, c.ValueForSecondary}
-			}
+			rows := slicex.Map(configs, func(c *gosmo.DatabaseScopedConfig) []string { return []string{c.Name, c.Value, c.ValueForSecondary} })
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Configuration", "Value", "Value for secondary"}, rows)
 			grid.SetCellCursor(true)

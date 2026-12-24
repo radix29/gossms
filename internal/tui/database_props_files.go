@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -303,10 +304,7 @@ func pageDatabaseFiles(sc *db.ServerConn, dbName string) propPage {
 				}
 			}
 
-			loaded := make([]*fileEdit, len(files))
-			for i, fl := range files {
-				loaded[i] = fileEditFromInfo(fl)
-			}
+			loaded := slicex.Map(files, fileEditFromInfo)
 			p.edits = newPendingEdits(databaseCollation(d), loaded,
 				func(e *fileEdit) string { return e.name }, (*fileEdit).changed, (*fileEdit).reset)
 			return p.form(opts.Owner), p.apply, nil
@@ -372,16 +370,14 @@ func (p *databaseFilesPage) form(owner string) *propsheet.Form {
 
 func (p *databaseFilesPage) rows() [][]string {
 	vis := p.edits.Visible()
-	rows := make([][]string, len(vis))
-	for i, e := range vis {
-		rows[i] = []string{
+	return slicex.Map(vis, func(e *fileEdit) []string {
+		return []string{
 			e.name, e.fileType, e.fileGroup,
 			fileSizeText(e.sizeKB),
 			growthText(e.isPercentGrowth, e.growthKB, e.growthPercent),
 			maxSizeText(e.maxSizeKB), e.path,
 		}
-	}
-	return rows
+	})
 }
 
 func (p *databaseFilesPage) selected() *fileEdit {

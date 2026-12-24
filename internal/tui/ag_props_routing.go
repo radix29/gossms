@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -66,11 +67,7 @@ func pageAGReadOnlyRouting(sc *db.ServerConn, agName string) propPage {
 
 			headers := []string{"Server instance", "Read-only routing URL", "Read-only routing list"}
 			gridRows := func() [][]string {
-				rows := make([][]string, len(edits))
-				for i, e := range edits {
-					rows[i] = []string{e.name, e.url, e.list}
-				}
-				return rows
+				return slicex.Map(edits, func(e *agRoutingEdit) []string { return []string{e.name, e.url, e.list} })
 			}
 			grid := controls.NewDataGrid()
 			grid.SetData(headers, gridRows())

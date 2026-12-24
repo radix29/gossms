@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // --- db files ---------------------------------------------------------------
@@ -207,11 +209,10 @@ func databaseFileRows(ctx context.Context, srv *gosmo.Server, t storageDB, res *
 		}
 		files = master
 	}
-	rows := make([]fileRow, len(files))
-	for i, f := range files {
-		rows[i] = fileRow{Database: t.DB.Name, DatabaseID: t.DB.ID, File: f, Inside: inside,
+	rows := slicex.Map(files, func(f *gosmo.DatabaseFileInfo) fileRow {
+		return fileRow{Database: t.DB.Name, DatabaseID: t.DB.ID, File: f, Inside: inside,
 			Snapshot: t.DB.IsSnapshot() && len(master) > 0}
-	}
+	})
 	slices.SortStableFunc(rows, func(a, b fileRow) int { return cmp.Compare(a.File.FileID, b.File.FileID) })
 	return rows, nil
 }
@@ -352,7 +353,7 @@ func fileSet(rows []fileRow, u sizeUnit, withDatabase bool) output.Set {
 		f := r.File
 		var filegroup, used, free, freePct, growth, maxSize, volFree *string
 		if r.Inside {
-			filegroup = nonEmpty(f.FileGroup)
+			filegroup = textutil.Nullable(f.FileGroup)
 		}
 		if hasPages(f) {
 			if r.usedKnown() {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -118,10 +120,7 @@ func publicationRetention(p *gosmo.Publication) string {
 	if p.Retention == 0 {
 		return "Never"
 	}
-	unit := p.RetentionUnit
-	if unit == "" {
-		unit = "hour"
-	}
+	unit := cmp.Or(p.RetentionUnit, "hour")
 	if p.Retention != 1 {
 		unit += "s"
 	}
@@ -142,15 +141,6 @@ func mergeCompatLevel(level int) string {
 	return strconv.Itoa(level)
 }
 
-// articleObject is "schema.object", or the bare name when the object no
-// longer resolves (gosmo leaves SourceSchema empty then).
-func articleObject(schema, object string) string {
-	if schema == "" {
-		return object
-	}
-	return schema + "." + object
-}
-
 func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, error)) propPage {
 	return propPage{
 		title: "Articles",
@@ -163,11 +153,10 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(arts))
-			for i, a := range arts {
-				rows[i] = []string{a.Name, a.Type, articleObject(a.SourceSchema, a.SourceObject),
-					articleObject(a.DestinationOwner, a.DestinationObject)}
-			}
+			rows := slicex.Map(arts, func(a *gosmo.Article) []string {
+				return []string{a.Name, a.Type, dottedName(a.SourceSchema, a.SourceObject),
+					dottedName(a.DestinationOwner, a.DestinationObject)}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Article", "Type", "Published object", "Destination"}, rows)
 
@@ -210,10 +199,7 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 // orNone is s, or "(none)" for an empty s that would otherwise read as "not
 // loaded yet".
 func orNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
+	return cmp.Or(s, "(none)")
 }
 
 func pagePublicationFilterRows(find func(context.Context) (*gosmo.Publication, error)) propPage {
@@ -231,7 +217,7 @@ func pagePublicationFilterRows(find func(context.Context) (*gosmo.Publication, e
 			var rows [][]string
 			for _, a := range arts {
 				if a.Filter != "" {
-					rows = append(rows, []string{a.Name, articleObject(a.SourceSchema, a.SourceObject), a.Filter})
+					rows = append(rows, []string{a.Name, dottedName(a.SourceSchema, a.SourceObject), a.Filter})
 				}
 			}
 			grid := controls.NewDataGrid()
@@ -345,12 +331,10 @@ func pagePublicationSubscriptions(find func(context.Context) (*gosmo.Publication
 var publicationSubscriptionColumns = []string{"Subscriber", "Subscription Database", "Type", "Status", "Sync Type", "Last Sync", "Last Result"}
 
 func publicationSubscriptionRows(subs []*gosmo.Subscription) [][]string {
-	rows := make([][]string, len(subs))
-	for i, s := range subs {
-		rows[i] = []string{s.Subscriber, s.SubscriberDB, s.Type.String(), s.Status, s.SyncType,
+	return slicex.Map(subs, func(s *gosmo.Subscription) []string {
+		return []string{s.Subscriber, s.SubscriberDB, s.Type.String(), s.Status, s.SyncType,
 			formatSQLDate(s.LastSyncTime), replSyncStatus(s.LastSyncStatus)}
-	}
-	return rows
+	})
 }
 
 // replSyncStatus names a merge agent's last run status as the subscription tables
@@ -426,10 +410,7 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			if s.Type == gosmo.SubscriptionPull {
 				runsAt = "Subscriber (pull subscription)"
 			}
-			distributor := s.Distributor
-			if distributor == "" {
-				distributor = "(not recorded at the subscriber)"
-			}
+			distributor := cmp.Or(s.Distributor, "(not recorded at the subscriber)")
 			f := propsheet.NewForm(
 				propsheet.Section("Synchronization agent"),
 				propsheet.Static("Agent runs at", runsAt),
@@ -452,10 +433,7 @@ func pageLocalSubscriptionSynchronization(find func(context.Context) (*gosmo.Loc
 			if err != nil {
 				return nil, nil, err
 			}
-			last := formatSQLDate(s.LastSyncTime)
-			if last == "" {
-				last = "Never"
-			}
+			last := cmp.Or(formatSQLDate(s.LastSyncTime), "Never")
 			f := propsheet.NewForm(
 				propsheet.Section("Last synchronization"),
 				propsheet.Static("Last synchronized", last),

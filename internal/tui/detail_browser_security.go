@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_security.go is the Detail Browser's view of the server-level
@@ -411,7 +413,7 @@ func serverAuditSpecificationsFolderDetail(ctx context.Context, sc *dbconn.Serve
 	out := make([]nodeData, 0, len(specs))
 	for _, spec := range specs {
 		rows = append(rows, []string{
-			spec.Name, auditNameText(spec), enabledText(spec.IsEnabled),
+			spec.Name, auditNameText(spec.AuditName), enabledText(spec.IsEnabled),
 			strconv.Itoa(len(spec.ActionGroups)),
 			formatSQLDate(spec.CreateDate), formatSQLDate(spec.ModifyDate),
 		})
@@ -428,7 +430,7 @@ func serverAuditSpecificationDetail(ctx context.Context, sc *dbconn.ServerConn, 
 	}
 	pairs := []string{
 		"Name", spec.Name,
-		"Audit", auditNameText(spec),
+		"Audit", auditNameText(spec.AuditName),
 		"State", enabledText(spec.IsEnabled),
 	}
 	for i, g := range spec.ActionGroups {
@@ -465,7 +467,7 @@ func databaseAuditSpecificationsFolderDetail(ctx context.Context, sc *dbconn.Ser
 	out := make([]nodeData, 0, len(specs))
 	for _, spec := range specs {
 		rows = append(rows, []string{
-			spec.Name, databaseAuditNameText(spec), enabledText(spec.IsEnabled),
+			spec.Name, auditNameText(spec.AuditName), enabledText(spec.IsEnabled),
 			strconv.Itoa(len(spec.ActionGroups)), strconv.Itoa(len(spec.Actions)),
 			formatSQLDate(spec.CreateDate), formatSQLDate(spec.ModifyDate),
 		})
@@ -487,7 +489,7 @@ func databaseAuditSpecificationDetail(ctx context.Context, sc *dbconn.ServerConn
 	}
 	pairs := []string{
 		"Name", spec.Name,
-		"Audit", databaseAuditNameText(spec),
+		"Audit", auditNameText(spec.AuditName),
 		"State", enabledText(spec.IsEnabled),
 	}
 	for i, g := range spec.ActionGroups {
@@ -514,34 +516,16 @@ func databaseAuditSpecificationDetail(ctx context.Context, sc *dbconn.ServerConn
 // clause reads it — the securable is what distinguishes two rows that share
 // an action name, so it is never left out.
 func auditActionText(a gosmo.DatabaseAuditAction) string {
-	principal := a.Principal
-	if principal == "" {
-		principal = "public"
-	}
-	class := a.ClassDesc
-	if class == "" {
-		class = "OBJECT"
-	}
+	principal := cmp.Or(a.Principal, "public")
+	class := cmp.Or(a.ClassDesc, "OBJECT")
 	return fmt.Sprintf("%s ON %s::%s BY %s", a.ActionName, class, a.FullName(), principal)
 }
 
-// databaseAuditNameText is auditNameText for a database specification: the
-// same orphaning is possible, and means the same thing.
-func databaseAuditNameText(spec *gosmo.DatabaseAuditSpecification) string {
-	if spec.AuditName == "" {
-		return "(audit no longer exists)"
-	}
-	return spec.AuditName
-}
-
-// auditNameText names the audit a specification writes to. Dropping an audit a
+// auditNameText names the audit a server or database specification writes to. Dropping an audit a
 // specification still references succeeds and orphans the specification, so an
 // empty name is a real state to render rather than a read that failed.
-func auditNameText(spec *gosmo.ServerAuditSpecification) string {
-	if spec.AuditName == "" {
-		return "(audit no longer exists)"
-	}
-	return spec.AuditName
+func auditNameText(name string) string {
+	return cmp.Or(name, "(audit no longer exists)")
 }
 
 // -- Database scoped credentials ---------------------------------------------------
@@ -635,10 +619,7 @@ func certificateDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	if err != nil {
 		return nil, nil, err
 	}
-	backup := formatSQLDate(c.PvtKeyLastBackupDate)
-	if backup == "" {
-		backup = "Never"
-	}
+	backup := cmp.Or(formatSQLDate(c.PvtKeyLastBackupDate), "Never")
 	return propertyRows(
 		"Name", c.Name,
 		"Database", node.data.DBName,
@@ -715,7 +696,7 @@ func asymmetricKeyDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 		"Key length", keyLengthText(k.KeyLength),
 		"Thumbprint", hexPreview(k.Thumbprint),
 		"Private key", privateKeyText(k.PvtKeyEncryptionType),
-		"Provider", asymmetricKeyProviderText(k),
+		"Provider", keyProviderText(k.ProviderType),
 		"Attested by", k.AttestedBy,
 	)
 }
@@ -728,13 +709,10 @@ func keyLengthText(n int) string {
 	return strconv.Itoa(n)
 }
 
-// asymmetricKeyProviderText says where the key lives: provider_type is set
+// keyProviderText says where a key lives: provider_type is set
 // only for a key an EKM provider holds.
-func asymmetricKeyProviderText(k *gosmo.AsymmetricKey) string {
-	if k.ProviderType == "" {
-		return "SQL Server"
-	}
-	return k.ProviderType
+func keyProviderText(provider string) string {
+	return cmp.Or(provider, "SQL Server")
 }
 
 // -- Symmetric Keys ------------------------------------------------------------
@@ -805,7 +783,7 @@ func symmetricKeyDetail(ctx context.Context, sc *dbconn.ServerConn, node *explor
 		"Key GUID", k.KeyGUID,
 		"Created", formatSQLDate(k.CreateDate),
 		"Modified", formatSQLDate(k.ModifyDate),
-		"Provider", symmetricKeyProviderText(k),
+		"Provider", keyProviderText(k.ProviderType),
 	}
 	for _, e := range k.Encryptions {
 		kv = append(kv, "Encrypted by", symmetricKeyEncryptionText(e))
@@ -842,17 +820,6 @@ func symmetricKeyEncryptionText(e gosmo.SymmetricKeyEncryption) string {
 // symmetricKeyEncryptionsText is every encryption of a key on one line, for
 // the folder list.
 func symmetricKeyEncryptionsText(es []gosmo.SymmetricKeyEncryption) string {
-	parts := make([]string, len(es))
-	for i, e := range es {
-		parts[i] = symmetricKeyEncryptionText(e)
-	}
+	parts := slicex.Map(es, symmetricKeyEncryptionText)
 	return strings.Join(parts, ", ")
-}
-
-// symmetricKeyProviderText is asymmetricKeyProviderText for a symmetric key.
-func symmetricKeyProviderText(k *gosmo.SymmetricKey) string {
-	if k.ProviderType == "" {
-		return "SQL Server"
-	}
-	return k.ProviderType
 }

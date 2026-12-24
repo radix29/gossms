@@ -18,6 +18,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // The plan commands' options.
@@ -375,10 +376,7 @@ func refuseStatisticsXML(in scriptInput) (*output.Result, error) {
 	if len(lines) == 0 {
 		return nil, nil
 	}
-	parts := make([]string, len(lines))
-	for i, l := range lines {
-		parts[i] = "line " + strconv.Itoa(l)
-	}
+	parts := slicex.Map(lines, func(l int) string { return "line " + strconv.Itoa(l) })
 	return &output.Result{Fields: []output.Field{
 		{Key: "detectedClass", Value: string(in.sc.Class)},
 		{Key: "statements", Value: strings.Join(parts, "; ")},

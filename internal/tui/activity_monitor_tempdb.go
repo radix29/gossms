@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/radix29/gossms/internal/activity"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 )
@@ -100,11 +101,7 @@ func (am *ActivityMonitor) buildTempDBView() dashboard.TempDBView {
 // tooltips.
 func (am *ActivityMonitor) tempdbTimes() []string {
 	samples := am.tdStore.Samples()
-	out := make([]string, len(samples))
-	for i, s := range samples {
-		out[i] = s.At.Format("15:04:05")
-	}
-	return out
+	return slicex.Map(samples, func(s activity.TempDBSample) string { return s.At.Format("15:04:05") })
 }
 
 // tempdbObjectSeries is one stacked series per object kind, in declaration

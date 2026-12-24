@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 )
@@ -97,10 +98,9 @@ func (k xeProfilerKind) spec(azure bool) gosmo.EventSessionDefinition {
 
 // loadXEventProfilerChildren lists the two templates.
 func loadXEventProfilerChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
-	out := make([]*explorerNode, len(xeProfilerKinds))
-	for i, k := range xeProfilerKinds {
-		out[i] = l.node(k.label, NodeXEventProfilerSession, "", k.label, "")
-	}
+	out := slicex.Map(xeProfilerKinds, func(k xeProfilerKind) *explorerNode {
+		return l.node(k.label, NodeXEventProfilerSession, "", k.label, "")
+	})
 	return out, nil
 }
 

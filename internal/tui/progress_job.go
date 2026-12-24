@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -57,10 +58,7 @@ type progressReport = dialogs.ProgressReport
 // dialogs.ProgressDialog.Run. What stays here is the context's parent and
 // timeout, and the refusal's status text.
 func (a *App) runWithProgress(job progressJob, work func(ctx context.Context, report progressReport) error, done func(err error, cancelled bool)) {
-	timeout := job.timeout
-	if timeout == 0 {
-		timeout = serverWriteTimeout
-	}
+	timeout := cmp.Or(job.timeout, serverWriteTimeout)
 	ctx, stop := context.WithTimeout(job.sc.Server.Context(), timeout)
 	if !a.progressDialog().Run(ctx, stop, a.runner(), &a.wake, dialogs.ProgressJob{
 		Title: job.title, Message: job.message, What: job.what,

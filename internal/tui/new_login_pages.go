@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -69,10 +70,7 @@ const nloginNoMappable = "(None)"
 func buildNewLoginGeneralPage(sc *db.ServerConn, pf *nloginPrefetch) (*propsheet.Form, propApply, *propsheet.TextRow) {
 	nameField := propsheet.Text("Login name", "", 30)
 	sources := nloginSourcesFor(sc)
-	labels := make([]string, len(sources))
-	for i, src := range sources {
-		labels[i] = src.label
-	}
+	labels := slicex.Map(sources, func(src nloginSource) string { return src.label })
 	authRow := propsheet.Radio("Authentication", labels, 0)
 	source := func() gosmo.LoginSource { return sources[authRow.Selected()].source }
 
@@ -316,15 +314,14 @@ func defaultSchemaFor(names []string) string {
 // unmapped, and only checked rows get an apply-time CREATE USER/ALTER ROLE ADD
 // MEMBER.
 func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginName func() string) (*propsheet.Form, propApply) {
-	rows := make([]*nloginMapRow, len(pf.dbRoles))
-	for i, dr := range pf.dbRoles {
-		rows[i] = &nloginMapRow{
+	rows := slicex.Map(pf.dbRoles, func(dr nloginDBRoles) *nloginMapRow {
+		return &nloginMapRow{
 			dbName: dr.dbName, schema: defaultSchemaFor(dr.schemaNames),
 			schemaNames: dr.schemaNames,
 			roleNames:   dr.roleNames, roles: make([]bool, len(dr.roleNames)),
 			roleLocked: dr.roleLocked,
 		}
-	}
+	})
 
 	// The User column shows a fixed placeholder rather than loginName(): this page's
 	// Form is built once, synchronously, right after the dialog opens (see
@@ -333,11 +330,9 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 	// fresh at apply time.
 	const userPlaceholder = "(same as login name)"
 	rowsFor := func() [][]string {
-		out := make([][]string, len(rows))
-		for i, e := range rows {
-			out[i] = []string{mapCell(e.mapped), e.dbName, userPlaceholder, e.schema}
-		}
-		return out
+		return slicex.Map(rows, func(e *nloginMapRow) []string {
+			return []string{mapCell(e.mapped), e.dbName, userPlaceholder, e.schema}
+		})
 	}
 	grid := propsheet.NewCellToggleGrid(userMappingColumns, 0, func() int { return len(rows) },
 		func(row int) { rows[row].mapped = !rows[row].mapped }, rowsFor)
@@ -468,7 +463,7 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 }
 
 // buildNewServerPrincipalSecurablesPage reuses Login Properties' Securables
-// page idiom (pageLoginSecurables, login_props.go): same single SERVER-scope
+// page idiom (pagePrincipalSecurables, login_props.go): same single SERVER-scope
 // securable model and permission-state cycling grid, seeded with no explicit
 // permissions since the principal doesn't exist yet. New Login and New Server
 // Role both use it; principalName returns the typed name of either.
@@ -478,17 +473,10 @@ func buildNewServerPrincipalSecurablesPage(sc *db.ServerConn, principalName func
 		permission string
 		current    gosmo.PermissionState
 	}
-	edits := make([]*secEdit, len(catalog))
-	for i, perm := range catalog {
-		edits[i] = &secEdit{permission: perm}
-	}
+	edits := slicex.Map(catalog, func(perm string) *secEdit { return &secEdit{permission: perm} })
 
 	rowsFor := func() [][]string {
-		rows := make([][]string, len(edits))
-		for i, e := range edits {
-			rows[i] = []string{e.permission, displayPermState(e.current)}
-		}
-		return rows
+		return slicex.Map(edits, func(e *secEdit) []string { return []string{e.permission, displayPermState(e.current)} })
 	}
 	grid := propsheet.NewCellToggleGrid(permissionStateColumns, 1, func() int { return len(edits) },
 		func(row int) { edits[row].current = nextPermState(edits[row].current) }, rowsFor)

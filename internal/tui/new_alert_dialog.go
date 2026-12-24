@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -41,18 +42,12 @@ func fetchNewAlertPrefetch(ctx context.Context, sc *db.ServerConn) (*nalertPrefe
 	if err != nil {
 		return nil, err
 	}
-	catNames := make([]string, len(cats))
-	for i, c := range cats {
-		catNames[i] = c.Name
-	}
+	catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 	ops, err := sc.Server.Operators(ctx)
 	if err != nil {
 		return nil, err
 	}
-	opNames := make([]string, len(ops))
-	for i, o := range ops {
-		opNames[i] = o.Name
-	}
+	opNames := slicex.Map(ops, func(o *gosmo.Operator) string { return o.Name })
 	return &nalertPrefetch{existingNames: existing, dbNames: dbNames, categories: catNames, operatorNames: opNames}, nil
 }
 

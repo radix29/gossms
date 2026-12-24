@@ -12,6 +12,8 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // xevent_session_events.go is the Events page of New Session and Session
@@ -300,11 +302,9 @@ func (e *xeEventsEditor) libraryRows() [][]string {
 }
 
 func (e *xeEventsEditor) selectedRows() [][]string {
-	rows := make([][]string, len(e.m.events))
-	for i, ev := range e.m.events {
-		rows[i] = []string{ev.QualifiedName(), strconv.Itoa(len(ev.Actions)), xeFieldsSummary(ev.Fields), ev.Predicate}
-	}
-	return rows
+	return slicex.Map(e.m.events, func(ev gosmo.SessionEvent) []string {
+		return []string{ev.QualifiedName(), strconv.Itoa(len(ev.Actions)), sessionFieldsText(ev.Fields), ev.Predicate}
+	})
 }
 
 // current is the event being configured, or nil.
@@ -439,10 +439,7 @@ func (e *xeEventsEditor) showColumns(cols []gosmo.XEObjectColumn) {
 		e.sources = append(e.sources, xePredSource{label: o.QualifiedName(),
 			ref: gosmo.QuoteName(o.Package) + "." + gosmo.QuoteName(o.Name), typeName: o.TypeName})
 	}
-	labels := make([]string, len(e.sources))
-	for i, s := range e.sources {
-		labels[i] = s.label
-	}
+	labels := slicex.Map(e.sources, func(s xePredSource) string { return s.label })
 	e.source.SetItems(labels)
 	e.syncTypeHint()
 	e.fieldSel = -1

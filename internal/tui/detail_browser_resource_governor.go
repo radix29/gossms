@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -372,10 +373,9 @@ func poolAffinityText(a []gosmo.ResourcePoolAffinity) string {
 	if len(a) == 0 {
 		return "Auto"
 	}
-	parts := make([]string, 0, len(a))
-	for _, g := range a {
-		parts = append(parts, fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.SchedulerMask))
-	}
+	parts := slicex.Map(a, func(g gosmo.ResourcePoolAffinity) string {
+		return fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.SchedulerMask)
+	})
 	return strings.Join(parts, ", ")
 }
 
@@ -385,9 +385,8 @@ func externalPoolAffinityText(a []gosmo.ExternalResourcePoolAffinity) string {
 	if len(a) == 0 {
 		return "Auto"
 	}
-	parts := make([]string, 0, len(a))
-	for _, g := range a {
-		parts = append(parts, fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.CPUMask))
-	}
+	parts := slicex.Map(a, func(g gosmo.ExternalResourcePoolAffinity) string {
+		return fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.CPUMask)
+	})
 	return strings.Join(parts, ", ")
 }

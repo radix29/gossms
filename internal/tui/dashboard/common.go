@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"
@@ -94,8 +95,6 @@ func headerBar(h Header, override ...tcell.Style) *controls.HeaderBar {
 // kpi builds a section-bar readout; an empty value renders as a dash so a
 // missing metric doesn't read as zero.
 func kpi(label, value string) charts.KPI {
-	if value == "" {
-		value = "—"
-	}
+	value = cmp.Or(value, "—")
 	return charts.KPI{Label: label, Value: value}
 }

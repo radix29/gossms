@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -53,10 +54,7 @@ func (a *App) taskFinished(t *Task) {
 func taskStatusText(t *Task) string {
 	switch {
 	case !t.Done:
-		msg := t.Message
-		if msg == "" {
-			msg = "running..."
-		}
+		msg := cmp.Or(t.Message, "running...")
 		if t.Progress < 0 {
 			return t.Label + " — " + msg
 		}

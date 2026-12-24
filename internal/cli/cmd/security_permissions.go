@@ -10,6 +10,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // security grant/deny/revoke and security role add-member/remove-member
@@ -524,10 +525,7 @@ func resolveSecurable(ctx context.Context, dbase *gosmo.Database, on onSpec) (go
 		if err != nil {
 			return gosmo.Securable{}, readError(err)
 		}
-		names := make([]string, len(schemas))
-		for i, s := range schemas {
-			names[i] = s.Name
-		}
+		names := slicex.Map(schemas, func(s *gosmo.Schema) string { return s.Name })
 		name, ok := matchName(names, n)
 		if !ok {
 			return gosmo.Securable{}, output.NewError(output.CodeNotFound,
@@ -653,10 +651,7 @@ func resolveType(ctx context.Context, dbase *gosmo.Database, on onSpec) (gosmo.S
 	case 1:
 		return gosmo.Securable{Class: gosmo.SecurableUserType, Schema: found[0].Schema, Name: found[0].Name}, nil
 	}
-	names := make([]string, len(found))
-	for i, t := range found {
-		names[i] = t.String()
-	}
+	names := slicex.Map(found, func(t ObjectName) string { return t.String() })
 	return gosmo.Securable{}, usageError(fmt.Sprintf("type %s is in %d schemas: %s", n, len(found), strings.Join(names, ", ")),
 		"Name the schema: TYPE::schema.name.")
 }
@@ -694,10 +689,7 @@ func resolveColumns(ctx context.Context, dbase *gosmo.Database, sec gosmo.Secura
 		}
 		return out, nil
 	}
-	names := make([]string, len(cols))
-	for i, c := range cols {
-		names[i] = c.Name
-	}
+	names := slicex.Map(cols, func(c *gosmo.Column) string { return c.Name })
 	out := make([]string, 0, len(asked))
 	for _, a := range asked {
 		name, ok := matchName(names, a)

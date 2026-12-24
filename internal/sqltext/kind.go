@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/radix29/gokit/export"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // ExportKind is the export.Kind of a column of SQL Server type t ("int",
@@ -33,9 +35,5 @@ func ExportKinds(types []string) []export.Kind {
 	if types == nil {
 		return nil
 	}
-	kinds := make([]export.Kind, len(types))
-	for i, t := range types {
-		kinds[i] = ExportKind(t)
-	}
-	return kinds
+	return slicex.Map(types, ExportKind)
 }

@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // db scoped-config's own option.
@@ -181,7 +183,7 @@ func scopedConfigSet(rows []*gosmo.DatabaseScopedConfig, defaultKnown bool) outp
 		if defaultKnown {
 			isDefault = bitCell(c.IsValueDefault)
 		}
-		set.Rows = append(set.Rows, []*string{ptr(c.Name), ptr(c.Value), nonEmpty(c.ValueForSecondary), isDefault, nonEmpty(c.ValueType)})
+		set.Rows = append(set.Rows, []*string{ptr(c.Name), ptr(c.Value), textutil.Nullable(c.ValueForSecondary), isDefault, textutil.Nullable(c.ValueType)})
 	}
 	set.TotalRowCount = len(set.Rows)
 	return set
@@ -734,10 +736,7 @@ func (d Deps) dbSet(ctx context.Context, inv *spec.Invocation) (*output.Result, 
 	}
 	// The values before, spelled now: a gosmo setter updates db's own
 	// fields as it succeeds.
-	was := make([]string, len(changes))
-	for i, c := range changes {
-		was[i] = dbSetKeys[c.key].current(before)
-	}
+	was := slicex.Map(changes, func(c dbSetChange) string { return dbSetKeys[c.key].current(before) })
 
 	done := 0 // changes applied
 	apply := func(ctx context.Context) error {

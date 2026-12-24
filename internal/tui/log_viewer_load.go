@@ -12,6 +12,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // log_viewer_load.go is the read: which files the panel is pointed at, the
@@ -256,10 +257,7 @@ func readLogFiles(app *App, ctx context.Context, sc *db.ServerConn, refs []logFi
 			errs[i] = err
 			return
 		}
-		rows := make([]logRow, 0, len(entries))
-		for _, e := range entries {
-			rows = append(rows, logRow{entry: e, ref: refs[i]})
-		}
+		rows := slicex.Map(entries, func(e *gosmo.ErrorLogEntry) logRow { return logRow{entry: e, ref: refs[i]} })
 		per[i], errs[i] = rows, nil
 	}, nil)
 

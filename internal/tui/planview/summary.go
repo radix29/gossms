@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -86,10 +87,7 @@ func (s *summarySource) Row(i int) []string {
 }
 
 func (s *summarySource) data() controls.GridData {
-	headers := make([]string, len(s.columns))
-	for i, field := range s.columns {
-		headers[i] = summaryHeaders[field]
-	}
+	headers := slicex.Map(s.columns, func(field summaryColumn) string { return summaryHeaders[field] })
 	return controls.GridData{
 		Columns: headers, Rows: s, Sortable: true,
 		RowKey: func(i int) any {

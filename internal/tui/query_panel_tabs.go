@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/core"
@@ -308,10 +309,7 @@ const textCancelEvery = 4096
 // split and measured entirely off the UI goroutine (showResultsText). A cancelled
 // ctx stops it with ctx's error.
 func formatResultsAsText(ctx context.Context, set query.ResultSet, maxW, tabW int) (*editor.LineBuffer, error) {
-	widths := make([]int, len(set.Columns))
-	for i, c := range set.Columns {
-		widths[i] = core.DisplayWidthAtMost(c, maxW)
-	}
+	widths := slicex.Map(set.Columns, func(c string) int { return core.DisplayWidthAtMost(c, maxW) })
 	for r, row := range set.Rows {
 		if r%textCancelEvery == 0 && ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -345,10 +343,7 @@ func formatResultsAsText(ctx context.Context, set query.ResultSet, maxW, tabW in
 		lines.AppendText(sb.String())
 	}
 	writeRow(set.Columns, false)
-	seps := make([]string, len(widths))
-	for i, w := range widths {
-		seps[i] = strings.Repeat("-", w)
-	}
+	seps := slicex.Map(widths, func(w int) string { return strings.Repeat("-", w) })
 	writeRow(seps, false)
 	for r, row := range set.Rows {
 		if r%textCancelEvery == 0 && ctx.Err() != nil {

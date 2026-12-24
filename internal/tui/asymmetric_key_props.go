@@ -52,7 +52,7 @@ func asymmetricKeyPropPages(sc *db.ServerConn, dbName, name string) []propPage {
 				propsheet.Static("Thumbprint", hexPreview(k.Thumbprint)),
 				propsheet.Section("Private key"),
 				propsheet.Static("Protection", privateKeyText(k.PvtKeyEncryptionType)),
-				propsheet.Static("Provider", asymmetricKeyProviderText(k)),
+				propsheet.Static("Provider", keyProviderText(k.ProviderType)),
 				propsheet.Static("Attested by", k.AttestedBy),
 				keyOwnerNote("asymmetric key"),
 			)

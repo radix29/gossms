@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -180,14 +181,8 @@ func pageRGGroups(sc *db.ServerConn, model *rgModel, focus rgFocus) propPage {
 			fractional := serverAtLeast(sc, gosmo.SQLServer2019)
 			tempdb := serverAtLeast(sc, gosmo.SQLServer2025)
 
-			loadedPools := make([]string, len(pools))
-			for i, p := range pools {
-				loadedPools[i] = p.Name
-			}
-			loadedExternals := make([]string, len(externals))
-			for i, p := range externals {
-				loadedExternals[i] = p.Name
-			}
+			loadedPools := slicex.Map(pools, func(p *gosmo.ResourcePool) string { return p.Name })
+			loadedExternals := slicex.Map(externals, func(p *gosmo.ExternalResourcePool) string { return p.Name })
 			// These are read and replaced on the UI goroutine only.
 			var poolNames, movable, externalNames []string
 			readModel := func() {
@@ -482,7 +477,7 @@ func newRGGroupDetail(fractional, tempdb bool, movable, externalNames []string) 
 // rgGroupsApply plans the Workload Groups page's creates, drops and alters.
 func rgGroupsApply(sc *db.ServerConn, edits *propsheet.PendingEdits[*rgGroupEdit]) propApply {
 	return func(ctx context.Context) error {
-		plan, err := rgPlanFrom(ctx)
+		plan, err := planFrom(ctx)
 		if err != nil {
 			return err
 		}

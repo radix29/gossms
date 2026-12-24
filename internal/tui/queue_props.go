@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -75,10 +76,7 @@ func pageBrokerQueueGeneral(sc *db.ServerConn, dbName, schema, name string) prop
 			activation := propsheet.Check("Activation enabled", q.IsActivationEnabled)
 			// A queue with no activation has no procedure schema to show. gosmo refuses an
 			// empty one rather than guessing, so the row offers dbo, visibly and changeable.
-			procSchemaValue := q.ActivationProcedureSchema
-			if procSchemaValue == "" {
-				procSchemaValue = "dbo"
-			}
+			procSchemaValue := cmp.Or(q.ActivationProcedureSchema, "dbo")
 			procSchema := propsheet.Text("Activation procedure schema", procSchemaValue, 30)
 			procName := propsheet.Text("Activation procedure", q.ActivationProcedureName, 30)
 			readers := propsheet.Int("Max queue readers", int64(q.MaxReaders), 0, 32767, "")
@@ -88,7 +86,7 @@ func pageBrokerQueueGeneral(sc *db.ServerConn, dbName, schema, name string) prop
 				propsheet.Section("Queue"),
 				propsheet.Static("Name", dottedName(q.Schema, q.Name)),
 				propsheet.Static("Owner", q.Owner),
-				propsheet.Static("Filegroup", boundOrNone(q.FileGroup)),
+				propsheet.Static("Filegroup", orNone(q.FileGroup)),
 				status, retention, poison,
 				propsheet.Section("Activation"),
 				activation, procSchema, procName, readers, executeAs,

@@ -12,6 +12,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // job start / job stop (phase 8, D8): admin, as query run classes the msdb
@@ -133,10 +134,7 @@ func resolveStep(ctx context.Context, srv *gosmo.Server, j *gosmo.Job, step stri
 	if len(fold) == 1 {
 		return fold[0], nil
 	}
-	list := make([]string, len(steps))
-	for i, s := range steps {
-		list[i] = fmt.Sprintf("%d %s", s.StepID, s.Name)
-	}
+	list := slicex.Map(steps, func(s *gosmo.JobStep) string { return fmt.Sprintf("%d %s", s.StepID, s.Name) })
 	hint := "The job has no steps."
 	if len(list) > 0 {
 		hint = "Its steps: " + strings.Join(list, ", ") + "."

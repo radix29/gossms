@@ -59,14 +59,7 @@ func isSystemUser(name string) bool {
 // Note this is *not* every schema SQL Server created: the schema behind each
 // fixed database role (db_owner, db_datareader, ...) drops and re-owns
 // perfectly happily, verified live, so those are ordinary schemas here.
-func isFixedSchema(name string) bool {
-	switch name {
-	case "dbo", "guest", "sys", "INFORMATION_SCHEMA":
-		return true
-	default:
-		return false
-	}
-}
+func isFixedSchema(name string) bool { return isSystemUser(name) }
 
 // isSystemDatabaseRole reports whether r is a fixed database role or public —
 // neither its name nor its owner can be changed. DROP ROLE is refused, and

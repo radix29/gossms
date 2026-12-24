@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -103,10 +104,7 @@ func (d *NewSymmetricKeyDialog) buildPages(pf *nsymPrefetch) {
 	dbName := d.dbName
 
 	nameField := propsheet.Text("Key name", "", 30)
-	algNames := make([]string, len(symKeyAlgorithms))
-	for i, a := range symKeyAlgorithms {
-		algNames[i] = string(a)
-	}
+	algNames := slicex.Map(symKeyAlgorithms, func(a gosmo.SymmetricKeyAlgorithm) string { return string(a) })
 	algRow := propsheet.Radio("Algorithm", algNames, len(algNames)-1)
 
 	certRow := propsheet.Select("Certificate", append([]string{symKeyNoEncryptor}, pf.certificates...), 0)
