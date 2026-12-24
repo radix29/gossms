@@ -355,23 +355,15 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 		sysStyle := theme.On(p.EditorBg, sysColor)
 		line := doc.Line(idx)
 		runs := make([]editor.ColorRun, 0, 8)
-		st := LineState(doc, idx)
-		afterDBCC := false
-		// sysPart walks "sys" "." "objects": 1 after a system schema directly
-		// followed by '.', 2 after that dot.
-		sysPart := 0
+		st := lineStart(doc, idx)
 		for i := 0; ; {
+			was := st
 			var t sqltext.Token
-			t, st = sqltext.Next(line, i, len(line), st)
+			t, st = st.next(line, i)
 			if t.Kind == sqltext.KindEnd {
 				return runs
 			}
 			i = t.End
-			wasAfterDBCC, wasSysPart := afterDBCC, sysPart
-			if t.Kind != sqltext.KindComment {
-				afterDBCC = false
-			}
-			sysPart = 0
 			switch t.Kind {
 			case sqltext.KindComment:
 				runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: cmtStyle})
@@ -380,8 +372,7 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 			case sqltext.KindNumber:
 				runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: numStyle})
 			case sqltext.KindPunct:
-				if wasSysPart == 1 && t.End-t.Start == 1 && line[t.Start] == '.' {
-					sysPart = 2
+				if colorSys && was.sysPart == 1 {
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: 1, Style: sysStyle})
 				} else if colorOps {
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: opStyle})
@@ -391,12 +382,11 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 				switch {
 				case colorProcs && foldedIn(word, systemProcs):
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: procStyle})
-				case colorSys && wasSysPart == 2:
+				case colorSys && was.sysPart == 2:
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: sysStyle})
-				case colorSys && foldedIn(word, systemSchemas) && t.End < len(line) && line[t.End] == '.':
-					sysPart = 1
+				case colorSys && st.sysPart == 1:
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: sysStyle})
-				case wasAfterDBCC && colorBuiltins && foldedIn(word, dbccCommands):
+				case was.afterDBCC && colorBuiltins && foldedIn(word, dbccCommands):
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: builtinStyle})
 				case p.EditorOperatorWordsAsOperators && foldedIn(word, sqlOperatorWords):
 					if colorOps {
@@ -406,7 +396,6 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: fnStyle})
 				case isSQLKeyword(word):
 					runs = append(runs, editor.ColorRun{Start: t.Start, Len: t.End - t.Start, Style: kwStyle})
-					afterDBCC = isDBCC(word)
 				}
 			}
 		}
@@ -423,7 +412,60 @@ type lineStatesKey struct{}
 // Highlighter fills, so after a Draw it costs nothing, and an edit costs only
 // the lines whose state changed.
 func LineState(doc *editor.Document, row int) sqltext.State {
-	return editor.LineStateAt(doc, lineStatesKey{}, row, sqltext.State{}, sqltext.LineEnd)
+	return lineStart(doc, row).lex
+}
+
+// scanState is what Highlighter carries from one token to the next, over line
+// breaks too: the lexer's state, and the two words whose colour depends on
+// what stands before them.
+type scanState struct {
+	lex sqltext.State
+	// afterDBCC: the next word is a DBCC command name.
+	afterDBCC bool
+	// sysPart walks "sys" "." "objects": 1 after a system schema directly
+	// followed by '.', 2 after that dot.
+	sysPart uint8
+}
+
+// lineStart is the state line row of doc begins in, from the Document's cache.
+func lineStart(doc *editor.Document, row int) scanState {
+	return editor.LineStateAt(doc, lineStatesKey{}, row, scanState{}, func(line []rune, st scanState) scanState {
+		for i := 0; ; {
+			var t sqltext.Token
+			t, st = st.next(line, i)
+			if t.Kind == sqltext.KindEnd {
+				st.lex = st.lex.NextLine()
+				return st
+			}
+			i = t.End
+		}
+	})
+}
+
+// next lexes the token of line at or after i, and the state after it.
+func (s scanState) next(line []rune, i int) (sqltext.Token, scanState) {
+	t, lex := sqltext.Next(line, i, len(line), s.lex)
+	after := scanState{lex: lex}
+	switch t.Kind {
+	case sqltext.KindEnd:
+		after.afterDBCC, after.sysPart = s.afterDBCC, s.sysPart
+	case sqltext.KindComment:
+		after.afterDBCC = s.afterDBCC
+	case sqltext.KindPunct:
+		if s.sysPart == 1 {
+			after.sysPart = 2 // the '.' seen after the schema
+		}
+	case sqltext.KindWord:
+		word := line[t.Start:t.End]
+		switch {
+		case s.sysPart == 2: // an object's name, whatever it spells
+		case t.End < len(line) && line[t.End] == '.' && foldedIn(word, systemSchemas):
+			after.sysPart = 1
+		default:
+			after.afterDBCC = isDBCC(word)
+		}
+	}
+	return t, after
 }
 
 // maxSQLKeywordLen bounds isSQLKeyword's stack buffer, so it must be a

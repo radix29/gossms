@@ -1,8 +1,10 @@
 package xevent
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -194,16 +196,9 @@ func compare(a string, op Op, b string) bool {
 	case OpStartsWith:
 		return hasLowerPrefix(a, lb)
 	}
-	var c int
 	if nb, ok := parseNumber(b); ok {
 		if na, ok := parseNumber(a); ok {
-			switch {
-			case na < nb:
-				c = -1
-			case na > nb:
-				c = 1
-			}
-			return cmpResult(c, op)
+			return cmpResult(compareNumbers(a, na, b, nb), op)
 		}
 	}
 	return cmpResult(compareLower(a, lb), op)
@@ -211,7 +206,8 @@ func compare(a string, op Op, b string) bool {
 
 // parseNumber is strconv.ParseFloat of s trimmed, reporting only whether it
 // parsed. Text that cannot start a float is rejected first, since ParseFloat's
-// error allocates and most values are text.
+// error allocates and most values are text. NaN is text too: it orders against
+// no number, so "= nan" would have matched every one.
 func parseNumber(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
 	t := strings.TrimLeft(s, "+-")
@@ -219,14 +215,45 @@ func parseNumber(s string) (float64, bool) {
 		return 0, false
 	}
 	if c := t[0]; (c < '0' || c > '9') && c != '.' {
-		// Past a sign, only a digit, a point, or inf/infinity/nan in any
-		// case starts a float.
-		if !hasLowerPrefix(t, "inf") && !hasLowerPrefix(t, "nan") {
+		// Past a sign, only a digit, a point, or inf/infinity in any
+		// case starts a number.
+		if !hasLowerPrefix(t, "inf") {
 			return 0, false
 		}
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	return f, err == nil
+}
+
+// exactInts is where float64 stops telling integers apart: from 2^53 on, two
+// 64-bit values (a query_hash, a transaction id) can parse to one float.
+const exactInts = 1 << 53
+
+// compareNumbers orders a and b, which parsed as na and nb: by those, and by
+// their exact values where both round to one float past exactInts.
+func compareNumbers(a string, na float64, b string, nb float64) int {
+	if c := cmp.Compare(na, nb); c != 0 || math.Abs(na) < exactInts || math.IsInf(na, 0) {
+		return c
+	}
+	da, db := exactDigits(a, na), exactDigits(b, nb)
+	c := cmp.Compare(len(da), len(db))
+	if c == 0 {
+		c = strings.Compare(da, db)
+	}
+	if na < 0 {
+		return -c
+	}
+	return c
+}
+
+// exactDigits is the magnitude of s, which parsed as f with |f| >= exactInts,
+// in decimal: the text's own digits for an integer, else the float's.
+func exactDigits(s string, f float64) string {
+	d := strings.TrimLeft(strings.TrimSpace(s), "+-")
+	if strings.Trim(d, "0123456789") == "" {
+		return strings.TrimLeft(d, "0")
+	}
+	return strconv.FormatFloat(math.Abs(f), 'f', 0, 64)
 }
 
 // containsLower is strings.Contains(strings.ToLower(s), lower) for an already

@@ -2,55 +2,55 @@
 
 Log of the autonomous fix loop started 2026-12-24 over gossms, gosmo, tuikit
 and gokit. Commits are local, on `fix/open_threads` in each repo; nothing is
-pushed. Open work stays in `docs/open-threads.md` and in gosmo's own open-threads
-file.
+pushed.
 
 ## Fixed
 
 | # | Repo | Issue | Fix | Verified |
 |---|---|---|---|---|
-| 1 | gosmo | `ScriptDatabaseRole` left out members the login cannot see without saying so; `ScriptDatabaseSecurity` had the same gap (not listed before) | A comment counts them per role, as `ScriptServerRole` does | Unit tests; `TestLiveScriptDatabaseRoleHiddenMembers` written, **not run** (D1) |
-| 2 | gossms | IntelliSense: in `FROM a JOIN b ON …, c` the item `c` was never in scope | Both FROM parsers read on after a join's comma | Unit tests, `FuzzScope` 45 s |
-| 3 | gossms | Details of a log archive showed another file's size and entries after an outside log cycle | Refused when the listed file no longer has that number | Unit test |
-| 4 | gossms | Plan view's statement row showed a leading `;` | Shares Plan Compare's caption (`planview.StatementCaption`) | Unit test |
-| 5 | gossms | Recent Connections cut `HOST\SQL2016` and `HOST\SQL2017` to the same text | The host is cut, the instance kept | Unit test |
-| 6 | gossms | `TestResultsToTextFormatsALargeSetOffTheUIGoroutine` timed out intermittently | Cause: the test helpers' 2 s deadline (1 s in `waitAndDrain`), too short on a loaded machine; now 30 s | Reproduced 147/160 failures under load, 80/80 pass after; full tui race suite clean |
-| 7 | gossms | One database state change dropped its cached access answer twice, discarding the probe just started | The drop moved out of `adoptDatabaseState`; each caller does it once | Unit test; the second `DatabaseByName` read on Refresh stays open (saves one query, no wrong result) |
-| 8 | gossms | Plan view: a press painted for one plan (Properties, Find, Open Source, Find arrows) ran on the plan that replaced it | Cells are named for their plan, statement and tab; statement arrows only for the plan, so two quick clicks both count | Regression test, failed first |
-| 9 | gossms | Activity Monitor: the Install/Update in master cell had no identity, so a stale More item could take another tab's | Named for the procedure and the write | Unit test |
-| 10 | gokit | Releasing a lock gave up if one read of its token was refused, leaving the lock until it went stale; a possible cause of the Windows lock timeouts | The read is retried like the remove | Regression test, failed first; `fileutil` three times and the full gossms suite once on win11cli, clean |
-| 11 | gokit | Formatting deeply nested XML could exhaust memory: indentation grows with the square of the depth | Refused past 10000 levels, as encoding/json does | Unit test |
-| 12 | gossms | Format Document's Lowercase style refused two malformed scripts: a bare `SELECT` inside a `CASE`, and `SELECT TOP WITH …` with no count | The alias rewrite ends the select list where the guard does | Both fuzz inputs and a minimal form of each kept as seeds; `FuzzFormatSQL` then ran 7 minutes (23M runs) clean |
+| 1 | tuikit | A click on the frame of an open drop-down list (Classic) closed the list and reached the widget under it | The frame belongs to the list: the press is claimed and the list stays open | Regression test, both directions, framed and frameless palettes |
+| 2 | tuikit | Opening "More ▾" on a tool row whose cells had just been replaced by fewer panicked (index out of range) | Hidden cells the row no longer has are skipped; no menu when none are left | Found by a random-input harness; regression test; harness clean afterwards |
+| 3 | gossms | Format Document's Lowercase style refused a script (safety check failed) with a dotted name starting `TOP.`, `ALL.` or `DISTINCT.` after SELECT | The layout no longer reads a part of a dotted name as SELECT's own keyword, as its guard already did not | Found by `FuzzFormatSQL`; both inputs kept as seeds; 7 more minutes (9.7M runs) clean |
+| 4 | gossms | Extended Events viewer: a filter `= nan` passed every number, and 64-bit values past 2^53 that round to one float (two `query_hash`es) were filtered and grouped as equal | NaN is text; such integers compare by their exact digits, in the filter and the groups alike | Unit test over both, filter and group key agreeing |
+| 5 | gossms | Classic highlighter: a `DBCC` command name or a `sys.` object on the next line lost its colour (open thread) | The walk is part of the cached line state, so it crosses line breaks, blank lines and comments | Test fails with the old highlighter |
 
 ## Decisions taken
 
-- **D1 — no live SQL Server writes.** Live gosmo tests create logins and
-  databases on the shared test server, which is for when the user is present to
-  authorize it. New live tests are written and compiled, not run.
-- **D2 — toolbars with fixed cells keep unnamed cells.** Query Store, Log
-  Viewer, Policy, Picture and Replication build their cells once, so a position
-  is always the same command and an ID would change nothing.
-- **D3 — the Windows lock-timeout thread stays open.** Fix 10 is a plausible
-  cause, not a proven one, and one clean run does not close an intermittent
-  failure.
+- **D1: no live SQL Server.** Nothing here ran against a server.
+- **D2: threads read and left as they are**, no wrong behavior found:
+  the toolbar items (cells replaced in place already carry an ID; the rest are
+  always the same command), the Messages gutter set while drawing, the second
+  `DatabaseByName` read, `isDBCC` and `orColor`.
+- **D3: the `TestReviewGenericChildTransientRecovery/16` thread stays open.** It
+  passed 360 runs under the race detector, six at a time, so there is no cause
+  to fix.
 
 ## Needs your decision
 
-- Run `TestLiveScriptDatabaseRoleHiddenMembers` (gosmo, `livedb`) on a test
-  instance: it creates and drops one database and one login (D1).
+- **`docs/open-threads.md` has your uncommitted rewrite, so it was not edited.**
+  Two Classic/Norton items are fixed and can go: the click on the drop-down
+  frame, and `DBCC`/`sys.` across a line break (its other half, one run per
+  punctuation token, stays).
+- Norton drop-down lists have no frame: a look to choose, not a defect.
+- RECOVERING is not retried until reselect or refresh: polling would add reads.
+- From the previous log: run `TestLiveScriptDatabaseRoleHiddenMembers` (gosmo,
+  `livedb`); it creates and drops one database and one login.
 
-## Not done
+## Searched, nothing more found
 
-The loop was stopped at the user's request, so this is not "no issues left".
+- Full suites, vet and staticcheck in all four repos at the start, and the race
+  suites after fix 4; suites and linters again in tuikit and gossms at the end.
+- All 21 fuzz targets, plus temporary ones for event, deadlock and policy XML,
+  showplan, configuration and cell parsing.
+- Random keys and mouse on tuikit's widgets, on the app and on 16 panel setups,
+  and every Object Explorer node type and context-menu item against a fake
+  server. The race-detector runs reached their time limit without a finding.
+- gokit read in full; parts of gosmo, tuikit and gossms.
 
-- **Open threads needing something not available here**: Azure SQL, Managed
-  Instance, Fabric, Synapse, a case-sensitive server, EKM, a Standard or Express
-  edition, macOS signing, or an upstream driver release.
-- **Open threads not reached**: the rest of `docs/open-threads.md` § Toolbar and
-  menu stale-command safety, § Classic/Norton themes, § Object Explorer
-  Databases, § IntelliSense in DDL.
-- **Search for unlisted bugs**: gokit was read in full. In tuikit, gosmo and
-  gossms only analyzers and pattern searches ran, with nothing confirmed.
-  `FuzzLexer` ran 150 s clean and `FuzzLexersAgree` about 2 minutes clean;
-  `FuzzFormatSQL` found fix 12; the rest were not run, except
-  `FuzzScope` (fix 2).
+## Not covered
+
+This is not proof that no bugs are left. The fake server returns made-up rows, so
+wrong T-SQL or wrong figures would not show. The app crawl reached about a third
+of `internal/tui` and gosmo by statement. Open threads that need Azure, Fabric,
+Synapse, a cluster or another edition, and IntelliSense in DDL (feature-sized),
+were not worked on.
