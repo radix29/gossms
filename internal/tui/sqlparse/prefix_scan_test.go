@@ -17,8 +17,7 @@ import (
 // then threw away everything before the current statement. Until 2026-08-04
 // these tests pinned the two together differentially, against a second T-SQL
 // lexer written here purely as a baseline — two copies of the same semantics
-// to keep in sync forever (docs/open-threads.md, "The two lexer
-// implementations"). That baseline is gone; what it established is frozen
+// to keep in sync forever. That baseline is gone; what it established is frozen
 // below as golden output.
 //
 // The trade is deliberate and worth stating: a golden file pins *current*

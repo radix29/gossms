@@ -25,11 +25,8 @@ None has been diagnosed; a passing rerun is not a fix. Run full suites with
 
 ## Object Explorer: Fabric Users folder delay is unmeasured
 
-Users is now a shared listing (`explorer_listings_users.go`): tree and Details
-make one database lookup and one user-list read between them, and a cached
-Details result fills the tree without a read. That fixes the double read and
-Loading beside a filled Details. It does not explain the delay reported live on
-Fabric: measure pool acquisition/login, SQL execution and UI delivery on the
+The delay reported live on Fabric for the Users folder is unexplained: measure
+pool acquisition/login, SQL execution and UI delivery on the
 affected connection before changing anything else. Users is a full metadata
 read (login/SID joins, mapped objects), not a name-only list.
 
@@ -49,9 +46,6 @@ Deferred:
   selected database's Refresh also reads `DatabaseByName` twice: once for the
   state, once for its Details. Evict once per accepted state change, and pass
   the Refresh row to the Details load it starts.
-- **A finished tree-only listing is not reused.** Expanding Databases and then
-  selecting it later reads `sys.databases` again (2 reads). This matches
-  Tables and was accepted.
 - **System Databases and Database Snapshots are not shared listings.** Their
   tree and Details still read independently.
 - **RECOVERING is not retried.** A selected database that stays RECOVERING
@@ -129,7 +123,6 @@ identity contract.
 - I12: Enable/Disable checks the parent in the write
   (`Trigger.SetEnabledOn`); Drop/Rename and replacement on the same parent are
   not covered.
-- The other fixes in this group have no live SQL/Entra verification.
 
 ## Live parallel-blocker test fixture does not obtain a parallel request
 
@@ -144,7 +137,6 @@ Prebuilding full-scan predicate statistics before taking the lock did not make
 the fixture parallel. Diagnose the plan/fixture before claiming parallel-worker
 coverage. This is a reproduced verification gap, not evidence that the shipped
 Block procedure loses a parallel blocker: that assertion has not been reached.
-Production code and server-wide settings were not changed.
 
 ## Built-in completion: service prerequisites
 
@@ -201,11 +193,6 @@ of the historical window and its ingestion-lag cutoff, not a live SKU lookup.
 Also confirm the default non-SELECT pool's exact source name: current Microsoft
 references disagree between `NONSELECT` and `NON SELECT`. Keep actual returned
 pool names visible rather than guessing that they are aliases.
-
-## Activity Monitor: deferred structural cleanup
-
-A standalone Fabric panel, a redesigned common feed/controller API, and broad
-renaming/comment/style cleanup belong in a separate PR if justified.
 
 ## Activity Monitor: Azure SQL Database empty feeds
 
@@ -272,8 +259,9 @@ support); this section covers only the environment.
   `TestWriteOnLoginDatabaseFollowsServerCollation` and
   `TestRefusedDialOnCaseSensitiveServerMovesMASTER`. To check: connect with
   `Database: "sales"` to a `Latin1_General_CS_AS` server holding both `Sales`
-  and `sales`, drop `Sales`, and see `InitialDatabase` stay `sales`. Format
-  Document's keyword case (below) waits on the same instance, as does gosmo's
+  and `sales`, drop `Sales`, and see `InitialDatabase` stay `sales`. Also
+  waiting: Format Document's keyword case (run live in a CS *database* only;
+  `sysname` and the CLR types are left alone), V11, and gosmo's
   `Database.BackupRefusal` on a `DatabaseRef` (names under the server's
   collation, pinned offline by `TestDatabaseBackupRefusal`'s CS cases):
   create user databases `TempDB` and `Master`, and see a differential/log backup of each go through, not refused
@@ -282,11 +270,7 @@ support); this section covers only the environment.
   and `TestDBDropCaseSensitive`) wait on it too: connected to `sales`,
   `security grant CONNECT --on DATABASE::Sales` is refused; `db drop Sales`
   is not refused as the connection's own database, nor blocked by an AG
-  holding `sales`. `query run --allow write --max-rows-affected 10` connected
-  to `sales`, with a trigger on a table in `Sales` only, refuses
-  `UPDATE x SET a=1; USE Sales; UPDATE x SET a=1` naming that trigger
-  (`checkWriteTargets`, pinned offline by
-  `TestWriteTargetsCaseSensitiveServer`). The backup and restore commands
+  holding `sales`. The backup and restore commands
   (pinned offline by `TestMaintBackupCaseSensitive` and
   `TestMaintRestoreCaseSensitive`) too: with `Sales` and `sales` both
   backed up, `maint backup-history sales --last` reports `sales`'s row;
@@ -328,7 +312,7 @@ support); this section covers only the environment.
 
 - **One clipboard-manager run hung once** (no stack captured, not reproduced
   with Ditto on win10cli). Likely the probe's own format listener, unproven.
-  If a Windows user reports a frozen copy, suspect this first. A hang no longer takes Paste with it: tuikit's `Dispatcher.Paste`
+  If a Windows user reports a frozen copy, suspect this first. A hang does not take Paste with it: tuikit's `Dispatcher.Paste`
   waits at most `toolTimeout + 1s` for earlier copies.
 
 ## File lock (`fileutil.WithLock`): what is left
@@ -337,15 +321,6 @@ support); this section covers only the environment.
   race for it on a loaded host fails with "is busy: waited 10s". If it
   recurs, record each failing waiter's marker tries and wins before revisiting
   the ticket queue `docs/decisions.md` declined — that is the user's call.
-
-## Format Document: what is left
-
-Settled design: `docs/decisions.md` § Format Document.
-
-- **Keyword case on a case-sensitive *server* is untried** — see Environment
-  (no case-sensitive server collation). Run live in a `Latin1_General_CS_AS`
-  *database* only; `sysname` and the CLR types are left alone for want of a CS
-  server to check them.
 
 ## Connect dialog: Recent Connections cuts the instance name
 
@@ -404,7 +379,7 @@ go-mssqldb v1.12.0 panics in `ColumnTypeLength` for a CLR UDT other than
 hierarchyid/geometry/geography. `gosmo.ColumnTypes` (used by `newRowScanner`
 and `Statistic.Histogram`) recovers that panic as an `ErrUnsupported` error,
 so such a set is an error line, not data. The upstream fix is
-microsoft/go-mssqldb#364 (open, unmerged; commented 2026-12-03). When a
+microsoft/go-mssqldb#364 (open, unmerged). When a
 release carries it, bump the dependency: CLR columns then render as hex and
 the recover never fires (keep it as a fallback).
 
@@ -445,11 +420,7 @@ small.
 
 ## Toolbar and menu stale-command safety
 
-Fix one item at a time, each with a regression that fails first. Background:
-the plan repository (gossm-refactorig-plan, specs/05-toolbar-menus; the §
-references below are its ledger) and local branches `p05-toolbar-menus-verbose`
-and `p05-toolbar-menus-aprime`. Do not restore the A1/A2/A3 publication APIs as
-a whole.
+Fix one item at a time, each with a regression that fails first.
 
 - Unkeyed More items remain positional (inherited): an in-place replacement
   can lend its Disabled state. Give the cell an ID for live safety.
@@ -458,26 +429,23 @@ a whole.
   (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
   XE F7 opens the filter prompt directly (its cell has no gate). Log F5 and
   QS F5 call cells by index. Picture has 10 `RunCell(index)` keys
-  (`picture_panel_input.go:84-102`). Ledger §8.1 B8, §9.1 items 3 and 8.
+  (`picture_panel_input.go:84-102`).
 - Painted versus live dispatch. Header Refresh acts on the live target, not
-  the painted one, in AM, Replication and Detail Browser (C5-1, C5-2,
-  C5-S1, A3-F1; §9.1 item 3). Footer toggles, Execute, Stop and Properties
-  resolve live by a plain key across panels (C6-5, `status_menu.go:65-112`;
-  §8.1 B4). A ToolRow press or Enter after a relayout with no paint can run
-  another cell where the cells have no `ToolCell.ID`/`LiveID` (C2-1, C3-1,
-  C3-4, C6-4). An open More rebuilt after a
-  relayout can show commands that were never painted (§8.1 B1).
-- Async and identity latent defects (proofs in ledger §1.1): PlanView Find
-  arrows, Properties and Open Source rely only on `guardAction`
-  (`planview/commands.go:78-94`; §8.1 B7, §9.1 item 7).
+  the painted one, in AM, Replication and Detail Browser. Footer toggles,
+  Execute, Stop and Properties resolve live by a plain key across panels
+  (`status_menu.go`). A ToolRow press or Enter after a relayout with no paint
+  can run another cell where the cells have no `ToolCell.ID`/`LiveID`. An open
+  More rebuilt after a relayout can show commands that were never painted.
+- Async and identity latent defects: PlanView Find arrows, Properties and Open
+  Source rely only on `guardAction` (`planview/commands.go`).
 - The Details pane of a log-file leaf (`errorLogFileDetail`) still reads by
   archive number alone, so after an external rotation it shows another file's
   size and entries under the old label. The Log Viewer checks
   `nodeData.LogStamp`; do the same there.
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
-  refresh) have no per-showing identity after Escape (C6-1; §8.1 N10, §9.1
-  item 9). A successor popup (for example Select Files from a File popup
-  opened through More) reads the anchor again after a resize (§9.1 item 6).
+  refresh) have no per-showing identity after Escape. A successor popup (for
+  example Select Files from a File popup opened through More) reads the anchor
+  again after a resize.
 - The plan view's statement bar still shows a leading `;`
   (`planview/planview_draw.go:122`); Plan Compare trims it
   (`statementCaption`).
@@ -485,7 +453,13 @@ a whole.
   layout (`fabricdw/controls.go:52-75`), footer slot padding and gate
   forwarding (`status_menu.go:50-62`), Plan Compare label clipping and marks
   (`plan_compare_panel.go`, `refreshPickerLabels`), Log checklist Select All/Clear rows
-  (`log_viewer_files.go:113-120`). §8.1 N13.
+  (`log_viewer_files.go`).
+
+## Progress dialog: not driven live
+
+The failover dialogs (need the cluster) and "Cancelling …" (a cancelled DROP
+returned within a frame); only
+`TestProgressDialogCancelAsksOnceAndStaysOpen` covers its drawing.
 
 ## Fix order
 
@@ -499,10 +473,9 @@ work; close an item by deleting it when fixed.
 
 - **V2 — Azure Extended Events not run end to end.** Azure SQL Database's database-scoped sessions
   (`xeScope`) are pinned by fake-driver tests only — no Azure SQL Database is
-  available. On the Managed Instance a blob `event_file` was created and
-  refused its START (fake SAS, 25602), and a blob URL pattern merged to zero
-  events; writing, watching and reading a blob with a real storage account
-  and SAS, and whether the wildcard pattern gosmo builds lists a container's
+  available. Writing, watching and reading a blob `event_file` with a real
+  storage account and SAS (on the Managed Instance too, where only CREATE has
+  run), and whether the wildcard pattern gosmo builds lists a container's
   rollover blobs, are unrun.
 - **V3 — Managed Instance low-privilege Extended Events run unfinished**
   (t-qmi-01 refuses every login, `testgo` too, Msg 40532). MI answers all nine
@@ -576,8 +549,8 @@ work; close an item by deleting it when fixed.
   37525 for it and the bare form); on `t-qmi-01` the bare form, run by hand
   as SQL-auth sysadmin, created working user and service-principal logins.
   Run the dialog's `WITH OBJECT_ID` form on MI.
-- **V10 — gosmo's per-database pools never met Azure SQL Database.** Since
-  2026-12-02 a database other than the login database gets a pool capped at 2
+- **V10 — gosmo's per-database pools never met Azure SQL Database.** A
+  database other than the login database gets a pool capped at 2
   idle sessions for a minute, at most 8 cached (least recently used retired),
   retired on drop/rename, and a cross-database call inside `InTransaction`
   refuses with `ErrUnsupported` before Msg 40508. All pinned by fake-driver
@@ -588,7 +561,7 @@ work; close an item by deleting it when fixed.
   `USE` targets compare under the server collation (`USE Sales` and `USE
   sales` are two databases on a `_CS_` server, both checked), pinned by
   `TestWriteTargetsUseSpellings` (fake collation) only — no test instance has
-  a case-sensitive server collation (2026-12-03 second review, C1). To run:
+  a case-sensitive server collation. To run:
   on such an instance, `Sales.dbo.x` without and `sales.dbo.x` with a trigger,
   `USE Sales; UPDATE dbo.x …; USE sales; UPDATE dbo.x …` must be `BLOCKED`.
 
