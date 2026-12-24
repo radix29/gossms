@@ -127,6 +127,42 @@ func TestReplicationSnapshotHangsSubscriptionsAndAgentsOnTheirPublication(t *tes
 	}
 }
 
+// The procedure names the previous row's agents for a publication that has none
+// of its own: they are not this publication's, and not missing either.
+func TestReplicationSnapshotDropsAnotherPublicationsAgents(t *testing.T) {
+	agent := func(kind gosmo.ReplAgentKind, name, publisher, db, pub string) *gosmo.ReplicationAgent {
+		return &gosmo.ReplicationAgent{Kind: kind, Name: name, Publisher: publisher, PublisherDB: db, Publication: pub}
+	}
+	agents := []*gosmo.ReplicationAgent{
+		agent(gosmo.ReplSnapshotAgent, "snap", "one", "DB", "PUB"),
+		agent(gosmo.ReplLogReaderAgent, "log", "one", "DB", ""),
+	}
+	for _, tc := range []struct {
+		name, publisher, db, pub string
+		want                     []gosmo.ReplAgentKind
+	}{
+		{"its own", "ONE", "db", "pub", []gosmo.ReplAgentKind{gosmo.ReplSnapshotAgent, gosmo.ReplLogReaderAgent}},
+		{"same database, another publication", "ONE", "db", "other", []gosmo.ReplAgentKind{gosmo.ReplLogReaderAgent}},
+		{"another database", "ONE", "db2", "pub", nil},
+		{"another publisher", "TWO", "db", "pub", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pubs := joinReplication(nil, []gosmo.MonitorPublication{{Publisher: tc.publisher, PublisherDB: tc.db,
+				Publication: tc.pub, SnapshotAgent: "SNAP", LogReaderAgent: "LOG"}}, nil, agents)
+			var got []gosmo.ReplAgentKind
+			for _, r := range agentRowsFor(pubs[0]) {
+				if r.agent == nil {
+					t.Errorf("%v row has no agent", r.kind)
+				}
+				got = append(got, r.kind)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("agent rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestReplicationSnapshotSaysWhyItIsEmpty(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -194,6 +230,40 @@ func TestReplicationMonitorKeepsThePublicationAcrossARefresh(t *testing.T) {
 	p.applySnapshot(rmSnapshot{note: rmNothingNote}, nil)
 	if p.selectedPub() != nil || len(p.agentRows) != 0 {
 		t.Error("a note left a publication or agent rows selected")
+	}
+}
+
+// Two publishers on one distributor may publish the same database and
+// publication name: a node's Launch Replication Monitor means its own server's.
+func TestReplicationMonitorOpensOnTheNodesOwnPublisher(t *testing.T) {
+	sc, _ := newGConn(t)
+	pub := func(publisher string) rmPub {
+		return rmPub{mon: gosmo.MonitorPublication{Publisher: publisher, PublisherDB: "db", Publication: "p"}}
+	}
+	own := strings.ToLower(sc.Server.Name())
+	for _, tc := range []struct {
+		name string
+		pubs []rmPub
+		want string
+	}{
+		{"another publisher listed first", []rmPub{pub("A"), pub(own)}, own},
+		{"own server not a publisher", []rmPub{pub("A"), pub("B")}, "A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewReplicationMonitorPanel(newTestApp(), sc)
+			p.SetBounds(0, 0, 160, 48)
+			p.wantPubDB, p.wantPub = "db", "p"
+			p.applySnapshot(rmSnapshot{pubs: tc.pubs}, nil)
+			if got := p.selectedPub(); got == nil || got.mon.Publisher != tc.want {
+				t.Errorf("opened on %v, want publisher %q", got, tc.want)
+			}
+			// The same on a panel already open, with the cursor elsewhere.
+			p.pubsGrid.SetSelectedRow(1)
+			p.selectPublication("db", "p")
+			if got := p.selectedPub(); got == nil || got.mon.Publisher != tc.want {
+				t.Errorf("selected %v on an open panel, want publisher %q", got, tc.want)
+			}
+		})
 	}
 }
 

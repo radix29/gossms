@@ -26,31 +26,30 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    subscription; leave 4, let 8 read as its value until it is measured.
    `replication_test.go:90` uses 128 as its undocumented bit: pick another.
 
-2. **Two publishers with the same database and publication name are mixed up**
-   (gosmo, live). `sp_replmonitorhelppublication` without `@publisher`
-   aggregates by database and name only: UBUSQL1's row listed UBUSQL2's
-   Snapshot and Log Reader agents, and UBUSQL2 showed a subscription it does not
-   have. Fix `MonitorPublications` (`replication_monitor.go:268`): when the
-   result names more than one publisher, call again per publisher with
-   `@publisher`. Not yet proven to give right figures; check it live first.
-   Launch Replication Monitor also matches by database and name only
-   (`pubIndexByName`): prefer the publisher the node's server is.
+2. **FIXED (both, uncommitted; checked live).** **Two publishers with the same
+   database and publication name are mixed up** (gosmo, live).
+   `sp_replmonitorhelppublication` without `@publisher` aggregates by database
+   and name only; the Log Reader by database alone, so a publication whose name
+   only one publisher has gets the wrong one too. `MonitorPublications` calls
+   again per publisher when the result names more than one; measured right,
+   Queue Reader included. `pubIndexByName` prefers the node's own server (unit
+   test only: live, the own server sorted first anyway).
 
-3. **A merge publication shows another database's Log Reader** (both, live).
-   The procedure's cursor does not reset the agent names between rows, so
-   `rb_z_merge` got `gossms_rb_tran`'s Log Reader. A snapshot publication gets
-   its database's Log Reader too, which does not serve it. Fix: gosmo blanks
-   `LogReaderAgent` for merge and snapshot; `joinReplication`
-   (`replication_monitor_panel_load.go:179`) accepts an agent only if its
-   publisher and database (Snapshot Agent: publication too) match.
+3. **FIXED (both, uncommitted; checked live).** **A merge publication shows
+   another database's Log Reader** (both, live). The procedure's cursor does not
+   reset the agent names between rows, and looks a Log Reader up for every type.
+   gosmo blanks `LogReaderAgent` for merge and snapshot; `joinReplication` drops
+   an agent whose publisher and database (Snapshot Agent: publication too) are
+   not the publication's.
 
-4. **"Expires in" is 24 times too short for a merge retention in days** (gosmo,
-   live). 14 days shows as `14 h`; the server adds a day-unit retention as
-   hours. 2 weeks is right (336 h). Fix in `MonitorSubscriptions`: for a
-   day-unit merge publication compute last sync + retention days.
-   `MonitorPublication.RetentionUnit` (`:301`) is wrong for the same reason:
-   the procedure never fills the unit, so 2 weeks reads as 2 days. Read it from
-   `MSpublications`; if `replmonitor` may not, return nil/empty, not a guess.
+4. **FIXED (gosmo, uncommitted; checked live).** **"Expires in" is 24 times too
+   short for a merge retention in days** (gosmo, live). 14 days showed as
+   `14 h`; weeks and months were right, and a retention of 0 (never expires)
+   showed as `0 h` and falling. `MonitorSubscriptions` corrects days and returns
+   nil for 0; `MonitorPublication.RetentionUnit`, which the procedure never
+   fills, is read from `MSpublications`. `replmonitor` may not read that table,
+   so there the unit is empty and "Expires in" blank for every merge
+   subscription.
 
 5. **An expired subscription shows a negative time** (gossms, live):
    `-1822 h`, `-48 h`. `replication_monitor_panel_load.go:290`: say `Expired`
@@ -103,7 +102,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 ## Order of work
 
 1. gosmo, small: 1, 12, 10.
-2. gosmo, monitor: 2, 3, 4. Share one live run on two publishers.
+2. gosmo, monitor: done (2, 3, 4).
 3. gossms, small: 5, 11, 9, 6.
 4. Both: 7, 8. New gosmo fields first, then the views.
 
@@ -116,9 +115,11 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
   publication sorting after the transactional one, with a join filter and a
   retention in weeks; two publications sharing an agent; a synonym and a
   manual-filter article; an anonymous pull subscription.
-- Item 2 needs two publishers: ubusql1 as distributor for itself and ubusql2.
+- Two publishers: ubusql1 as distributor for itself and ubusql2.
   `sp_adddistributor` there needs `@encrypt_distributor_connection =
-  'optional'` and `@trust_distributor_certificate = 'yes'`.
+  'optional'` and `@trust_distributor_certificate = 'yes'`; run it on ubusql2
+  only after `sp_adddistpublisher` has registered ubusql2. Then
+  `TestLiveReplicationMonitorTwoPublishers` (gosmo) checks item 2.
 - Drive the built binary for every changed view, then run both suites.
 
 ## Smaller, not planned

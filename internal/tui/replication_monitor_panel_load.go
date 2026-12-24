@@ -176,6 +176,11 @@ func readDistribution(ctx context.Context, dd *gosmo.DistributionDatabase) ([]rm
 // procedures name each publication's agents and each subscription's, so the join
 // is by agent name; subscriptions are matched to publications by publisher,
 // database and name, compared without regard to case.
+//
+// sp_replmonitorhelppublication keeps the previous row's agent name for a
+// publication that has no such agent, so a listed agent of another publication
+// is not this one's: its name is dropped too, or the agent grid would report it
+// missing.
 func joinReplication(dd *gosmo.DistributionDatabase, mpubs []gosmo.MonitorPublication,
 	msubs []gosmo.MonitorSubscription, agents []*gosmo.ReplicationAgent) []rmPub {
 	byName := make(map[string]*gosmo.ReplicationAgent, len(agents))
@@ -192,6 +197,12 @@ func joinReplication(dd *gosmo.DistributionDatabase, mpubs []gosmo.MonitorPublic
 	idx := make(map[string]int, len(mpubs))
 	for _, m := range mpubs {
 		p := rmPub{dd: dd, mon: m, snapshot: agent(m.SnapshotAgent), logReader: agent(m.LogReaderAgent)}
+		if a := p.snapshot; a != nil && rmKey(a.Publisher, a.PublisherDB, a.Publication) != p.key() {
+			p.snapshot, p.mon.SnapshotAgent = nil, ""
+		}
+		if a := p.logReader; a != nil && rmKey(a.Publisher, a.PublisherDB) != rmKey(m.Publisher, m.PublisherDB) {
+			p.logReader, p.mon.LogReaderAgent = nil, ""
+		}
 		idx[p.key()] = len(out)
 		out = append(out, p)
 	}
@@ -464,8 +475,16 @@ func (p *ReplicationMonitorPanel) summary() string {
 }
 
 // pubIndexByName finds a publication by database and name, as an Object
-// Explorer node names it.
+// Explorer node names it. A distributor may serve another publisher with the
+// same two names, so the one published by the panel's own server, which is the
+// node's, wins.
 func (p *ReplicationMonitorPanel) pubIndexByName(dbName, pub string) int {
+	if p.conn != nil && p.conn.Server != nil {
+		own := rmKey(p.conn.Server.Name(), dbName, pub)
+		if i := slices.IndexFunc(p.snap.pubs, func(x rmPub) bool { return x.key() == own }); i >= 0 {
+			return i
+		}
+	}
 	want := rmKey(dbName, pub)
 	return slices.IndexFunc(p.snap.pubs, func(x rmPub) bool { return rmKey(x.mon.PublisherDB, x.mon.Publication) == want })
 }
