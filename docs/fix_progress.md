@@ -62,9 +62,19 @@ Run on SQL Server 2016, 2017 and 2025, on throwaway objects.
 - **D5: thin wrappers stay.** What is left repeated in gossms is mostly
   functions of 3 to 6 lines that open a dialog or build a menu and differ only in
   type and label. The same goes for gosmo's `Rename`, `Drop`, `Transfer` and
-  `SetOwner` methods. A shared helper would be about as long.
+  `SetOwner` methods. A shared helper would be about as long. The last scan of
+  all four repos found only these, a few pairs like them, and the loops under
+  Needs your decision.
 - **D6: exported functions stay.** Nothing public was removed or narrowed in
   gosmo, tuikit or gokit.
+
+## Needs your decision
+
+- **Move `slicex` to gokit?** tuikit has 19 loops that `slicex.Map` would
+  replace, about 60 lines. tuikit cannot import gossms, so the package would
+  have to move to gokit. That adds a public package there, and tuikit's
+  `core/imports_test.go` deliberately allows only gokit's `textenc`. I
+  recommend moving it; nothing was changed.
 
 ## Found, not fixed
 
