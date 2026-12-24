@@ -318,10 +318,18 @@ func (p *queryParser) parseBranch() *Query {
 	}
 	merge := false
 	var ops joinOperands
+	var joins JoinComma
 	for p.i < len(p.toks) {
 		t := p.toks[p.i]
 		if t.Kind == TokenParenClose || (t.Kind == TokenKeyword && setOperators[t.Text]) {
 			break
+		}
+		if joins.At(p.toks, p.i) {
+			at, first := p.i, len(q.From)
+			p.i++
+			p.parseFromRefs(q)
+			ops.add(q, p.toks, at, first)
+			continue
 		}
 		switch {
 		case t.Kind == TokenKeyword && t.Text == "SELECT":
