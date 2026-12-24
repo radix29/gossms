@@ -13,12 +13,17 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+// uiTimeout is how long a test waits for a goroutine's result before calling it
+// lost. Only a failing test waits it out, so it is long: at 2 s the large-set text
+// rendering failed on a loaded machine under -race, where it takes 3 s or more.
+const uiTimeout = 30 * time.Second
+
 // drainUntil runs the app's queued UI callbacks until cond holds, or fails.
 // A page action reports back through postAndWake, and with no screen the
 // wake half is a no-op — so a test plays the event loop's part itself.
 func drainUntil(t *testing.T, a *App, cond func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(uiTimeout)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

@@ -519,6 +519,39 @@ func TestScopeAtJoins(t *testing.T) {
 	}
 }
 
+// TestFromItemAfterJoin: a FROM item after a comma past a join's condition is
+// read by both parsers; a comma that is not the FROM clause's starts none.
+func TestFromItemAfterJoin(t *testing.T) {
+	for _, c := range []struct{ sql, want string }{
+		{"SELECT | FROM a JOIN b ON a.x = b.x, c d", "a, b, c d"},
+		{"SELECT | FROM a JOIN b ON a.x = b.x, dbo.c AS d, e", "a, b, dbo.c d, e"},
+		{"SELECT | FROM a JOIN b ON f(a.x, 1) = 1, c JOIN d ON c.x = d.x, e", "a, b, c, d, e"},
+		{"SELECT | FROM a JOIN b ON 1 = 1, c WHERE a.x = 1 ORDER BY x, y", "a, b, c"},
+		{"UPDATE a SET x = | FROM a JOIN b ON 1 = 1, c", "a, a, b, c"},
+		{"SELECT | FROM a JOIN b ON f(a.x, y) = 1", "a, b"},
+		{"SELECT | FROM a JOIN b ON 1 = 1 ORDER BY x, y", "a, b"},
+		{"SELECT | FROM a JOIN b ON 1 = 1 GROUP BY x, y", "a, b"},
+		{"MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET x = 1, y = |", "t, s"},
+	} {
+		if got := refNames(scopeAtCursor(t, c.sql).Query); got != c.want {
+			t.Errorf("%q: ScopeAt refs = %s, want %s", c.sql, got, c.want)
+		}
+		buf := []rune(strings.Replace(c.sql, "|", "", 1))
+		tokens, _, _, _ := TokenizeRange(buf, 0, len(buf), false)
+		if got := refNames(&Query{From: ParseFromScope(tokens)}); got != c.want {
+			t.Errorf("%q: ParseFromScope refs = %s, want %s", c.sql, got, c.want)
+		}
+	}
+	if q := scopeAtCursor(t, "SELECT | FROM a JOIN b ON 1 = 1, (SELECT 1 x) d, c").Query; refNames(q) != "a, b, (derived) d, c" {
+		t.Errorf("derived table after the comma: %s", refNames(q))
+	}
+	// The comma's item starts a side of its own: joins do not reach back past it.
+	q := scopeAtCursor(t, "SELECT | FROM a JOIN b ON 1 = 1, c JOIN d ON 1 = 1").Query
+	if len(q.Joins) != 2 || fmt.Sprint(q.Joins[1].Left, q.Joins[1].Right) != "[2] [3]" {
+		t.Errorf("joins = %+v, want the second to join c to d alone", q.Joins)
+	}
+}
+
 // TestClauseAfterJoinComma: a comma past a join's condition expects the next
 // FROM item; one inside the condition, or in another clause, does not.
 func TestClauseAfterJoinComma(t *testing.T) {

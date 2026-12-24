@@ -525,6 +525,30 @@ func TestDatabaseDetailsSyncYieldsToPendingRefresh(t *testing.T) {
 	}
 }
 
+// One state change drops the cached access answer once. Details drops it itself
+// before asking again (reasked), so adopting the state must keep the new answer.
+func TestDatabaseStateChangeDropsTheAccessAnswerOnce(t *testing.T) {
+	for _, reasked := range []bool{true, false} {
+		sc, _ := newGConn(t, capabilityResponses(true, nil, nil, nil, nil)...)
+		a := newTestApp()
+		root := a.explorer.AddRoot("server", sc)
+		node := &explorerNode{label: "appdb", data: nodeData{Type: NodeDatabase, DBName: "appdb", conn: sc,
+			DBState: gosmo.DatabaseOffline, IsOffline: true}}
+		a.explorer.SetChildren(root, []*explorerNode{node})
+		sc.DatabaseCapabilities(t.Context(), "appdb")
+		if !sc.HasDatabaseCapabilities("appdb") {
+			t.Fatal("fixture: the access answer was not cached")
+		}
+		a.syncDatabaseState(node, sc, &gosmo.Database{Name: "appdb", State: gosmo.DatabaseOnline}, reasked)
+		if node.data.IsOffline {
+			t.Fatal("the state was not adopted")
+		}
+		if got := sc.HasDatabaseCapabilities("appdb"); got != reasked {
+			t.Errorf("reasked=%v: answer still cached = %v, want %v", reasked, got, reasked)
+		}
+	}
+}
+
 // An access-denied leaf the tree built while the database recovered goes when
 // Details reads ONLINE, even with the denial no longer cached.
 func TestOnlineDatabaseDetailsReplacesRecoveryDenialLeaf(t *testing.T) {

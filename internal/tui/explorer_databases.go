@@ -196,7 +196,7 @@ func (a *App) refreshDatabaseState(n *explorerNode) {
 			if !n.stateLoad.Done(seq) || n.Retired() {
 				return
 			}
-			changed := err == nil && adoptDatabaseState(n, sc, d)
+			changed := err == nil && adoptDatabaseState(n, d)
 			sc.ForgetDatabaseCapabilities(name)
 			// The menu of a selected node reads the answer; a collapsed one
 			// loads no children to ask it again.
@@ -220,12 +220,13 @@ func (a *App) refreshDatabaseState(n *explorerNode) {
 // adoptDatabaseState writes a fresh sys.databases row's state onto a database
 // or snapshot node and reports whether the state changed: ONLINE or not, or
 // one known state for another (a node built without DBState has none to
-// compare). A change drops the database's cached access answer, which was
-// probed in the old state. The read-only flag is written but changes neither
+// compare). The caller drops the database's cached access answer, which was
+// probed in the old state, once per change: a second drop throws away the
+// probe the first one started. The read-only flag is written but changes neither
 // the children nor the dimming. RECOVERING is not adopted: it is transient,
 // notably an AUTO_CLOSE database (the default on Express) waking because it
 // was selected, and taking it would leave "(Database is offline)" behind.
-func adoptDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database) bool {
+func adoptDatabaseState(n *explorerNode, d *gosmo.Database) bool {
 	if d.State == gosmo.DatabaseRecovering {
 		return false
 	}
@@ -236,9 +237,6 @@ func adoptDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database) b
 	if n.data.Type == NodeDatabase {
 		changed = changed || n.data.DBState != "" && n.data.DBState != d.State
 		n.data.DBState, n.data.DBReadOnly = d.State, d.IsReadOnly
-	}
-	if changed {
-		sc.ForgetDatabaseCapabilities(n.data.DBName)
 	}
 	return changed
 }
@@ -256,17 +254,21 @@ func (a *App) invalidateDatabaseParent(n *explorerNode) {
 // snapshot's) own Details read its fresh row, and a state that differs from
 // the tree's is adopted there too, so both panes offer the same folders and
 // the menu the same Bring Online or Take Offline. RECOVERING is not adopted
-// (adoptDatabaseState). reasked reports that Details dropped a cached access
-// denial, and an ONLINE row under an access-denied leaf (probed while the
-// database recovered) is no longer evidence either: the tree's children load
-// again too. A pending Refresh of the node wins: its state read reloads both
+// (adoptDatabaseState). reasked reports that Details dropped the cached access
+// answer after reading the row, so what is cached or being probed now is of the
+// new state and stays; and an ONLINE row under an access-denied leaf (probed
+// while the database recovered) is no longer evidence either: the tree's
+// children load again too. A pending Refresh of the node wins: its state read reloads both
 // panes when it lands.
 func (a *App) syncDatabaseState(n *explorerNode, sc *db.ServerConn, d *gosmo.Database, reasked bool) {
 	if n.Retired() || n.Parent == nil || !n.stateLoad.Idle() ||
 		n.data.Type != NodeDatabase && n.data.Type != NodeDatabaseSnapshot {
 		return
 	}
-	changed := adoptDatabaseState(n, sc, d)
+	changed := adoptDatabaseState(n, d)
+	if changed && !reasked {
+		sc.ForgetDatabaseCapabilities(n.data.DBName)
+	}
 	if !changed && !reasked && (d.State != gosmo.DatabaseOnline || !showsAccessDenied(n)) {
 		return
 	}

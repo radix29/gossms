@@ -52,11 +52,11 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 			propsLabel, propsShort = propertiesOpenCommand, "Props [-]"
 		}
 		row.Cells = append(row.Cells,
-			controls.ToolCell{Label: propsLabel, Shorts: []string{propsShort},
+			controls.ToolCell{ID: propsLabel, Label: propsLabel, Shorts: []string{propsShort},
 				Selected: propsShown, Disabled: noTree, Action: func() {
 					v.setPropertiesShown(!v.propertiesShown)
 				}},
-			controls.ToolCell{Label: findLabel, Shorts: []string{findShort}, Selected: v.searchSt.active,
+			controls.ToolCell{ID: findLabel, Label: findLabel, Shorts: []string{findShort}, Selected: v.searchSt.active,
 				Disabled: v.plan == nil || noTree && !v.searchSt.active, Action: func() {
 					if v.searchSt.active {
 						v.closeFind()
@@ -75,17 +75,17 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 		}
 		if warnings > 0 {
 			row.Cells = append(row.Cells, controls.ToolCell{
-				Label: fmt.Sprintf("Next Warning (%d)", warnings), Shorts: []string{fmt.Sprintf("Warning (%d)", warnings)},
+				ID: "warning", Label: fmt.Sprintf("Next Warning (%d)", warnings), Shorts: []string{fmt.Sprintf("Warning (%d)", warnings)},
 				Action: func() { v.jumpToWarning(1) },
 			})
 		}
 	}
 	if v.activeTab() == TabSummary && v.liveOn {
-		row.Cells = append(row.Cells, controls.ToolCell{Label: refreshCommand, Shorts: []string{"Refresh"},
+		row.Cells = append(row.Cells, controls.ToolCell{ID: refreshCommand, Label: refreshCommand, Shorts: []string{"Refresh"},
 			Action: func() { v.refreshSummary(true) }})
 	}
 	if v.OnExpand != nil {
-		row.Cells = append(row.Cells, controls.ToolCell{Label: openSourceCommand, Shorts: []string{"Open Source ↗"},
+		row.Cells = append(row.Cells, controls.ToolCell{ID: openSourceCommand, Label: openSourceCommand, Shorts: []string{"Open Source ↗"},
 			AlignRight: true, Link: true,
 			Disabled: v.plan == nil, Action: v.OnExpand})
 	}
@@ -96,8 +96,8 @@ func (v *PlanView) commandTools() *controls.ToolRow {
 func (v *PlanView) findTools() *controls.ToolRow {
 	row := &v.findToolRow
 	row.Cells = []controls.ToolCell{
-		{Label: "[<]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(-1) }},
-		{Label: "[>]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(1) }},
+		{ID: "previous", Label: "[<]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(-1) }},
+		{ID: "next", Label: "[>]", Disabled: len(v.searchSt.matches) == 0, Action: func() { v.jumpToMatch(1) }},
 	}
 	v.layoutTools(row, v.findToolsRect)
 	return row
@@ -111,7 +111,13 @@ func (v *PlanView) statementTools() (*controls.ToolRow, int) {
 		{Label: "◀", Action: func() { v.stepStatement(-1) }},
 		{Label: "▶", Action: func() { v.stepStatement(1) }},
 	}
-	return row, v.layoutTools(row, v.stmtRect)
+	end := v.layoutTools(row, v.stmtRect)
+	// Relative to whatever statement is shown, so that two clicks between frames
+	// both count: only the plan has to be the painted one.
+	for i, name := range []string{"previous", "next"} {
+		row.Cells[i].ID = fmt.Sprintf("%s/%d", name, v.generation)
+	}
+	return row, end
 }
 
 func (v *PlanView) guardAction(action func()) func() {
@@ -123,9 +129,14 @@ func (v *PlanView) guardAction(action func()) func() {
 	}
 }
 
+// layoutTools places row in r. Every cell is named for the plan, statement and
+// tab it is built for, so a press or an open More item for an earlier one is
+// inert (controls.ToolCell.ID) rather than acting on what replaced it.
 func (v *PlanView) layoutTools(row *controls.ToolRow, r core.Rect) int {
 	for i := range row.Cells {
-		row.Cells[i].Action = v.guardAction(row.Cells[i].Action)
+		c := &row.Cells[i]
+		c.ID = fmt.Sprintf("%s/%d/%d/%d", c.ID, v.generation, v.stmtIdx, v.activeTab())
+		c.Action = v.guardAction(c.Action)
 	}
 	return row.Layout(r, "")
 }

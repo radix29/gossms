@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gokit/textutil"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
@@ -162,13 +162,6 @@ func statementCount(p *showplan.Plan) int {
 	return len(p.Statements)
 }
 
-// statementCaption is st's text on one line, without the separators it starts
-// with: SQL Server leaves the ';' that ends one statement at the start of the
-// next one's text.
-func statementCaption(st *showplan.Statement) string {
-	return strings.TrimLeft(textutil.Collapse(st.Text), "; ")
-}
-
 // refreshPickerLabels names each side's statement on its cell: number, count and
 // the start of its text, so the pair can be read off the toolbar without opening
 // either menu.
@@ -182,7 +175,7 @@ func (p *PlanComparePanel) refreshPickerLabels() {
 		plan, idx := p.side(i)
 		label := fmt.Sprintf("%s: statement %d/%d", name, *idx+1, statementCount(plan))
 		if st := statementAt(plan, *idx); st != nil {
-			label += " " + core.Truncate(statementCaption(st), 30)
+			label += " " + core.Truncate(planview.StatementCaption(st), 30)
 		}
 		if p.toolRect.H == 1 {
 			label = core.Truncate(label, max(limit, 1))
@@ -201,7 +194,7 @@ func statementMenuItems(plan *showplan.Plan, current int, choose func(int)) []co
 	}
 	items := make([]controls.MenuItem, 0, len(plan.Statements))
 	for i, st := range plan.Statements {
-		text := fmt.Sprintf("%d. %s", i+1, core.Truncate(statementCaption(st), 60))
+		text := fmt.Sprintf("%d. %s", i+1, core.Truncate(planview.StatementCaption(st), 60))
 		if i == current {
 			text = controls.ChoiceMark + text
 		}

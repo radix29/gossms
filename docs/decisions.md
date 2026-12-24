@@ -9,9 +9,10 @@ Work knowingly left undone is in `docs/open-threads.md`.
 Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 
 - **MI reports `ProductVersion` `12.0.2000.8`** while running engine 18.0, so
-  every gosmo `colSince`/`VersionMajor` gate degrades or refuses features it
-  has. **Gate on `EngineEdition` first** — `internal/tui/edition_gate.go` is the
-  edition counterpart of `internal/tui/gate/gate.go`.
+  `VersionMajor` is not a feature level on Azure. Version gates go through
+  `ServerInfo.AtLeast` (Azure counts as newest, `docs/db-rules.md`); what an
+  edition refuses is gated on `EngineEdition` — `internal/tui/edition_gate.go`
+  is the edition counterpart of `internal/tui/gate/gate.go`.
 - **Database Properties > Resource Governance is read-only and Azure-only.**
   Every value changes only by resizing (control plane). It pairs
   `sys.dm_db_resource_stats` (reading) with
@@ -443,6 +444,36 @@ on that would empty menus for everyone working through a database-wide grant.
   `NewUsernamePasswordCredential`). **Kept** — a supported mode verified live on
   MI; both sites carry `//lint:ignore SA1019`. Watch for *removal*
   (`~/go/gosmo/OPEN-THREADS.md` § azidentity).
+- **One permission write: `ApplyPermission(ctx, verb, Securable, perm,
+  principal, opts)`**, `Server`'s for `SecurableServer` and `Database`'s for
+  every other class. There are no per-class `Grant`/`Deny`/`Revoke…Permission`
+  methods or `User.Grant`/`Deny`/`Revoke` wrappers. Each
+  class has its own allowlist, set by probing SQL Server 2016 and 2025 rather
+  than from the documentation, which is wrong three ways (a procedure takes
+  REFERENCES, a synonym ALTER, a view refuses VIEW CHANGE TRACKING). gossms
+  calls it through `securablePermApply`/`serverPermApply` (`perm_state.go`),
+  and a grid's permission list is `SecurableClass.PermissionNames()`.
+- **`ScriptDatabase` honours `Verb`**: DROP is a guarded `DROP DATABASE`
+  after `USE [master]`, and Script Database as offers CREATE, DROP and DROP
+  And CREATE. Its CREATE carries the file layout, collation, containment
+  and FILESTREAM options, followed by the database options that differ from
+  a new database's, Query Store and the owner; what it still leaves out is
+  in `~/go/gosmo/OPEN-THREADS.md` § Scripter fidelity: what `ScriptDatabase`
+  still leaves out.
+- **A write is a method on its handle**: `Table.SetChangeTracking`/
+  `ChangeTracking`, and `AddSignature`/`DropSignature` on `StoredProcedure`,
+  `UserDefinedFunction` and `Trigger`; `Database` has no such forms.
+- **gosmo stays one package; features are facets, not sub-packages.** Moving
+  families such as Agent, Mail or XEvents into `agent/`, `mail/`, `xevents/`
+  would mean exporting `exec`, `query`, `Scripting`, `createdObject` and the
+  retry/observer plumbing through an `internal/` package, and moving every
+  family's tests away from the shared fakes. The facets (`d.QueryStore()`,
+  `d.ServiceBroker()`, `d.FullText()`, `s.Mail()`, `s.XEvents()`/`d.XEvents()`;
+  rule in `~/go/gosmo/CLAUDE.md` § Conventions) give the same discoverability
+  without that. Resource Governor, Backup and `Server.FullTextInfo` stay
+  unprefixed on `Server`: RG's singleton already owns
+  the name, Backup is operations rather than a family, and a one-method
+  facet adds nothing.
 
 The job-state read, load-bearing:
 
@@ -748,7 +779,8 @@ What SSMS does, each departure and the server's rules: `docs/policy-management.m
 - **Owners are set on create only.** The New dialogs take AUTHORIZATION; the
   Properties pages show the owner. `ALTER AUTHORIZATION` needs TAKE OWNERSHIP
   or IMPERSONATE on the new owner — neither probed — and a change of owner
-  drops the object's explicit permissions.
+  drops the object's explicit permissions. Keys and certificates do edit the
+  owner (§ Keys and certificates); the difference is deliberate.
 - **A loaded index column is removed and re-added, not edited.** ALTER
   FULLTEXT INDEX has no form that changes a column's language, type column or
   statistical semantics; the Columns page says so.
@@ -843,7 +875,8 @@ Every result below was probed with `WITHOUT LOGIN` users on 13, 14,
   none). Never run against a real provider — follows documented grammar.
 - **No Rename, no Move to Schema** — no `WITH NAME`, no `sp_rename` class, not
   schema-scoped.
-- **The owner is the one General-page write**, gated on object `CONTROL`
+- **The owner is the one General-page write** (unlike Full-Text, which sets
+  owners on create only; deliberate), gated on object `CONTROL`
   (effective, folding in database `CONTROL`). `ALTER AUTHORIZATION` drops
   explicit permissions (the note says so). `IMPERSONATE` on the new owner is
   left to the server (Msg 15151). Certificates and asymmetric keys can't be
@@ -1577,6 +1610,8 @@ Query Store metric across views) each state their reason.
   query per database. Azure SQL Database, Fabric SQL Database and Synapse
   have no documented `sys.master_files` and show `N/A` without a read; Fabric DW shows Name,
   Created, Collation and Compatibility instead of sizes.
+- **A tree-only Databases listing is not reused** by a later Details
+  selection (a second `sys.databases` read), matching Tables.
 - **Dialog prefetches read serially; parallelising was measured and
   declined.** On SQL2017 (~0.05 s login), the 2025 instance (~0.6 s) and
   ubusql1, parallel reads cost more than serial (e.g. 14/30 ms serial vs
@@ -1844,8 +1879,9 @@ Query Store metric across views) each state their reason.
   candidate is Soft: Enter would split the name.
 - **DDL offers the kind of object the place takes, or nothing** (`sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
   table of this database only, an index's table may be a view, `NOCHECK
-  CONSTRAINT` lists checks and foreign keys. A kind completion has no names of
-  (index, trigger, sequence, login) offers its keywords at most, never tables. A
+  CONSTRAINT` lists checks and foreign keys. A place whose kind completion has
+  no names of never offers tables instead (the missing names are open work:
+  `docs/open-threads.md` § IntelliSense in DDL). A
   constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
   index's `WHERE` gets columns and the operators it takes, no functions.
 - **`SET` options come from tables in the code** (`sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
@@ -1898,8 +1934,7 @@ Query Store metric across views) each state their reason.
 ### Code and dependency hygiene
 
 - **Splitting `internal/tui` into packages is closed**; no split candidates
-  outstanding. The splits that paid (zero references back into `tui`) are
-  done — `sqlparse`, `planview`, `dashboard`, `gate`. The `agent_*`/
+  outstanding. The `agent_*`/
   `database_props_*`/`new_*` families cut through the `App` dependency, and a
   `props` package would need a fourth package (41 `propPage` files share 110
   references to 44 symbols). Splitting an oversized *file* is separate and
@@ -1996,9 +2031,8 @@ Query Store metric across views) each state their reason.
     RGB data tables (the latter already share `mcSkin`); a builder would hide
     the table. `newTestEditor` stays in both repos: tuikittest importing
     `controls/editor` is an import cycle.
-- **Shared mechanics live in tuikit; the calls that stay settled.** What moved
-  is in tuikit's own docs and git history; only the author's choices and the
-  declined alternatives are kept here.
+- **Shared mechanics live in tuikit; the calls that stay settled.** Only the author's
+  choices and the declined alternatives are kept here.
   - *Declined, do not re-raise:* planview's tree diagram and tree-with-guides
     as `controls.TreeDiagram`/`TreeView` options (one consumer each);
     `core.AlignKV` (Plan view's one padding loop); `BarChart.Legend` (one bar
@@ -2119,9 +2153,6 @@ Also: **the unconfirmed half of a toggle** (Enable, Bring Online, Start
 Endpoint, Join, Resume) runs behind it too, sharing the confirmed half's run
 function; the 250 ms reveal delay hides fast ones. Likewise Agent writes SSMS
 never confirms (Enable/Disable job, schedule, alert, operator; Start/Stop Job).
-**Not driven live**: failover dialogs (need the cluster) and "Cancelling …"
-(a cancelled DROP returned within a frame);
-`TestProgressDialogCancelAsksOnceAndStaysOpen` covers its drawing.
 
 ## Details pane: the "Not connected" branch — settled, do not re-raise
 
@@ -2474,39 +2505,6 @@ down.
   size (10 MiB) to one `.1` generation under the append lock; a failed
   rename fails the append rather than letting the log outgrow its cap
   unnoticed (`docs/cli.md` § Audit log).
-
-## gosmo API shape — settled, do not re-raise
-
-- **One permission write: `ApplyPermission(ctx, verb, Securable, perm,
-  principal, opts)`**, `Server`'s for `SecurableServer` and `Database`'s for
-  every other class. There are no per-class `Grant`/`Deny`/`Revoke…Permission`
-  methods or `User.Grant`/`Deny`/`Revoke` wrappers. Each
-  class has its own allowlist, set by probing SQL Server 2016 and 2025 rather
-  than from the documentation, which is wrong three ways (a procedure takes
-  REFERENCES, a synonym ALTER, a view refuses VIEW CHANGE TRACKING). gossms
-  calls it through `securablePermApply`/`serverPermApply` (`perm_state.go`),
-  and a grid's permission list is `SecurableClass.PermissionNames()`.
-- **`ScriptDatabase` honours `Verb`**: DROP is a guarded `DROP DATABASE`
-  after `USE [master]`, and Script Database as offers CREATE, DROP and DROP
-  And CREATE. Its CREATE carries the file layout, collation, containment
-  and FILESTREAM options, followed by the database options that differ from
-  a new database's, Query Store and the owner; what it still leaves out is
-  in `~/go/gosmo/OPEN-THREADS.md` § Scripter fidelity: what `ScriptDatabase`
-  still leaves out.
-- **A write is a method on its handle**: `Table.SetChangeTracking`/
-  `ChangeTracking`, and `AddSignature`/`DropSignature` on `StoredProcedure`,
-  `UserDefinedFunction` and `Trigger`; `Database` has no such forms.
-- **gosmo stays one package; features are facets, not sub-packages.** Moving
-  families such as Agent, Mail or XEvents into `agent/`, `mail/`, `xevents/`
-  would mean exporting `exec`, `query`, `Scripting`, `createdObject` and the
-  retry/observer plumbing through an `internal/` package, and moving every
-  family's tests away from the shared fakes. The facets (`d.QueryStore()`,
-  `d.ServiceBroker()`, `d.FullText()`, `s.Mail()`, `s.XEvents()`/`d.XEvents()`;
-  rule in `~/go/gosmo/CLAUDE.md` § Conventions) give the same discoverability
-  without that. Resource Governor, Backup and `Server.FullTextInfo` stay
-  unprefixed on `Server`: RG's singleton already owns
-  the name, Backup is operations rather than a family, and a one-method
-  facet adds nothing.
 
 ## File modes: new files honour the umask — settled, do not re-raise
 

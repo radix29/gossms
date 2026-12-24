@@ -50,8 +50,8 @@ func textRow(t *testing.T, f *propsheet.Form, label string) *propsheet.TextRow {
 //
 // Applying the same rule here rather than writing truncated strings into the
 // tests keeps them readable, and keeps them correct if a label is later
-// shortened to fit. It does not make the truncation right — see
-// docs/open-threads.md.
+// shortened to fit. It does not make the truncation right:
+// TestNoPropertySheetLabelIsTruncated is what forbids one.
 func sheetLabel(label string) string {
 	return strings.TrimRight(core.PadRight(label, propsheet.LabelWidth), " ")
 }

@@ -147,6 +147,7 @@ func ParseFromScope(tokens []Token) []FromRef {
 	var refs []FromRef
 	depth := 0
 	expectRef, merge := false, false
+	var joins JoinComma
 	for i := 0; i < len(tokens); i++ {
 		t := tokens[i]
 		switch t.Kind {
@@ -160,6 +161,10 @@ func ParseFromScope(tokens []Token) []FromRef {
 			continue
 		}
 		if depth != 0 {
+			continue
+		}
+		if joins.At(tokens, i) {
+			expectRef = true
 			continue
 		}
 		if t.Kind == TokenKeyword {

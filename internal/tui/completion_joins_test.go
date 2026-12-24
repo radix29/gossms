@@ -172,6 +172,9 @@ func TestSQLCompletionAfterJoinComma(t *testing.T) {
 		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = |", false, true},
 		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = 1, dbo.Staff s WHERE |", false, true},
 		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = 1 ORDER BY c.Id, |", false, true},
+		// The item after the comma is in scope itself.
+		{"SELECT o.| FROM dbo.Customers c JOIN dbo.Staff s ON 1 = 1, dbo.Orders o", false, true},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Staff s ON 1 = 1, dbo.Orders o WHERE o.|", false, true},
 	} {
 		lines, row, col := linesAndCursor(t, c.sql)
 		items, _ := newJoinTestPanel(t).sqlCompletionCandidates(completionReq(lines, row, col))

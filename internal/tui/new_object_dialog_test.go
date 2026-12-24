@@ -92,7 +92,7 @@ func TestNewObjectDialogReopenDuringPrefetch(t *testing.T) {
 // report let a test assert on a batch that was still running.
 func waitAndDrain(t *testing.T, a *App) {
 	t.Helper()
-	for range 200 {
+	for deadline := time.Now().Add(uiTimeout); time.Now().Before(deadline); {
 		if a.wake.Pending() > 0 {
 			a.drainPending()
 			if !a.progressDialog().Running() {

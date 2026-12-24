@@ -2,9 +2,11 @@ package planview
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gokit/textutil"
+	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -106,6 +108,13 @@ func (v *PlanView) drawWrappedMessage(s tcell.Screen, msg string) {
 	pane.Draw(s, r, theme.StylePanel(), lines, nil)
 }
 
+// StatementCaption is st's text on one line, without the separators it starts
+// with: SQL Server leaves the ';' that ends one statement at the start of the
+// next one's text.
+func StatementCaption(st *showplan.Statement) string {
+	return strings.TrimLeft(textutil.Collapse(st.Text), "; ")
+}
+
 // drawStatementBar renders the "◀ ▶ Statement i/n  cost%  statement text"
 // row, shown only for a multi-statement plan (see layout).
 func (v *PlanView) drawStatementBar(s tcell.Screen) {
@@ -119,7 +128,7 @@ func (v *PlanView) drawStatementBar(s tcell.Screen) {
 
 	stmt := v.plan.Statements[v.stmtIdx]
 	text := fmt.Sprintf("Statement %d/%d  %.0f%%  %s", v.stmtIdx+1, len(v.plan.Statements),
-		v.statementCostPct(v.stmtIdx), textutil.Collapse(stmt.Text))
+		v.statementCostPct(v.stmtIdx), StatementCaption(stmt))
 	if w := v.stmtRect.Right() - x; w > 0 {
 		core.DrawTextClipped(s, x, v.stmtRect.Y, w, st, text)
 	}

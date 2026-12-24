@@ -561,7 +561,7 @@ func xeStaleReadCase(t *testing.T, page func(xeHost) propPage, object string, st
 	act(f)
 	before := hintTexts(f)
 	close(gate)
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(uiTimeout)
 	for {
 		if h.app.wake.Pending() > 0 {
 			break

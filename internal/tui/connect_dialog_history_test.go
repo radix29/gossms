@@ -60,6 +60,13 @@ func TestMatchLabelClipsServerAndDatabase(t *testing.T) {
 			"[dev] win10…,1433,Healt…,sa"},
 		{config.Connection{Profile: "a-very-long-profile", Server: "srv", User: "sa"},
 			"[a-very-lo…] srv,1433,,sa"},
+		// A named instance keeps its name: two on one host stay two rows.
+		{config.Connection{Server: `win10cli\SQL2016`, Database: "HealthClinic", User: "sa"},
+			`win…\SQL2016,1433,Healt…,sa`},
+		{config.Connection{Server: `win10cli\SQL2017`, Database: "HealthClinic", User: "sa"},
+			`win…\SQL2017,1433,Healt…,sa`},
+		{config.Connection{Profile: "dev", Server: `win10cli\SQL2017`, Database: "HealthClinic", User: "sa"},
+			"[dev] …L2017,1433,Healt…,sa"},
 	}
 	for _, c := range cases {
 		got := matchLabel(c.c)

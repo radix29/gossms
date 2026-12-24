@@ -2989,14 +2989,18 @@ func TestReviewGenericChildTransientRecovery(t *testing.T) {
 						selectFolder(other)
 					}
 					child := selectFolder(target.typ)
+					state := func() string {
+						return fmt.Sprintf("%d rows, %d reads before the revisit and %d after",
+							len(child.base.rows), before, len(inst.Reads(target.query)))
+					}
 					if mode == "transient" && (len(child.base.rows) == 0 || len(inst.Reads(target.query)) <= before) {
-						t.Fatal("generic child retained an exhausted transient failure after healthy revisit")
+						t.Fatalf("generic child retained an exhausted transient failure after healthy revisit: %s", state())
 					}
 					if mode == "permanent" && (len(child.base.rows) != 0 || len(inst.Reads(target.query)) != before) {
-						t.Fatal("permanent failure was incorrectly retried")
+						t.Fatalf("permanent failure was incorrectly retried: %s", state())
 					}
 					if mode == "healthy" && (len(child.base.rows) == 0 || len(inst.Reads(target.query)) != before) {
-						t.Fatal("healthy child lost its warm cache")
+						t.Fatalf("healthy child lost its warm cache: %s", state())
 					}
 				})
 			}

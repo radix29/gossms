@@ -249,6 +249,24 @@ func TestStatementSelectorArrowsClickInNarrowPanes(t *testing.T) {
 	}
 }
 
+// SQL Server leaves the ';' ending one statement at the start of the next one's
+// text; the statement row does not show it.
+func TestStatementRowDropsTheLeadingSeparator(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 80, 24)
+	plan := loadTestPlan(t)
+	second := *plan.Statements[0]
+	second.Text = ";\r\nSELECT 42; SELECT 43"
+	plan.Statements = append(plan.Statements, &second)
+	v.SetPlan(plan)
+	v.stepStatement(1)
+	s := tuikittest.NewScreen(80, 24)
+	v.Draw(s)
+	if y := s.RowOf("%  SELECT 42; SELECT 43"); y != v.stmtRect.Y {
+		t.Errorf("statement row:\n%s", s.Snapshot())
+	}
+}
+
 func TestExpandButton_ClickNoopWithoutCallback(t *testing.T) {
 	v := New()
 	v.SetBounds(0, 0, 80, 24)

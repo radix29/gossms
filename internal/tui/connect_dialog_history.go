@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/tuikit/core"
 )
@@ -137,10 +139,26 @@ const (
 	matchProfileWidth  = 10
 )
 
+// truncateServer is server cut to width columns. A named instance gives up its
+// host's end, or its start when the instance leaves the host no room: cut at the
+// end, HOST\SQL2016 and HOST\SQL2017 were the same row.
+func truncateServer(server string, width int) string {
+	i := strings.IndexByte(server, '\\')
+	if i < 0 || core.DisplayWidth(server) <= width {
+		return core.Truncate(server, width)
+	}
+	host, instance := server[:i], server[i:]
+	if room := width - core.DisplayWidth(instance); room > 0 {
+		return core.Truncate(host, room) + instance
+	}
+	return core.TruncateLeft(server, width)
+}
+
 // matchLabel is a saved connection's History name: GeneratedName fitted to
 // historyLabelWidth. The port, login and auth tag are never clipped; a long
 // database gives up room first, down to matchDatabaseFloor, then the server,
-// down to matchServerFloor (ellipsis on whatever is cut). A named connection
+// down to matchServerFloor (ellipsis on whatever is cut; a named instance keeps
+// its end, see truncateServer). A named connection
 // leads with its profile name in brackets — the name is what the user chose —
 // and the server and database share what is left. Display only: the stored
 // Name is the dedup key and stays whole.
@@ -158,7 +176,7 @@ func matchLabel(c config.Connection) string {
 	if sw+dw > avail {
 		dw = min(dw, max(matchDatabaseFloor, avail-sw))
 		sw = min(sw, max(matchServerFloor, avail-dw))
-		c.Server = core.Truncate(c.Server, sw)
+		c.Server = truncateServer(c.Server, sw)
 		c.Database = core.Truncate(c.Database, dw)
 	}
 	return prefix + c.GeneratedName()

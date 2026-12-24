@@ -131,6 +131,8 @@ func (am *ActivityMonitor) buildTools() {
 		// is not this build's. Update is hidden, not dimmed, without
 		// CONTROL SERVER: a login that can't read the definition sees it as
 		// differing, so the offer would claim a staleness nobody checked.
+		// Named for the procedure and the write, so an open More item or a painted
+		// cell for one tab's Install cannot run the other's, or an Update.
 		label := "Install in master"
 		offer := pt.loc != activity.ProcMaster
 		if !offer && pt.masterStale && !denied {
@@ -145,6 +147,7 @@ func (am *ActivityMonitor) buildTools() {
 				reason = gate.RequiresText(gate.ControlServer)
 			}
 			am.tools.Cells = append(am.tools.Cells, controls.ToolCell{
+				ID:       label + ":" + pt.proc.MasterName,
 				Label:    label,
 				Disabled: pt.busy || pt.conn == nil || denied,
 				Reason:   reason,

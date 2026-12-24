@@ -381,7 +381,7 @@ func TestPollLiveStatsWatchSlowsInTheBackgroundAndWakes(t *testing.T) {
 			t.Errorf("a background watch read %d times before its first maxBackoff wait", n)
 		}
 		wake <- struct{}{}
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(uiTimeout)
 		for time.Now().Before(deadline) {
 			src.mu.Lock()
 			n = src.calls

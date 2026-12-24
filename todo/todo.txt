@@ -52,6 +52,8 @@ analyze gossms tui implementation and check what can be replaced with the existi
 
 analyze gossms with gosmo against pgms with pgmo and build catchup plan files in both projects (gossms and pgms) so both can catch with relevant changes from one to another. 
 
+run in a loop and search for know issues/bugs in gossms gosmo tuikit and gokit and when you find one, fix it commit it and add the progres to docs/fix_progress.md then go again. dont stop until there are no more issues issues. if you need to take desisions document them in fix_progress. if you cannot take the decision document it there and move to next issue
+
 --- prepare for release -------------------------------------------------
 
 
