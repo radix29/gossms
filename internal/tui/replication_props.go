@@ -452,11 +452,14 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			if err != nil {
 				return nil, nil, err
 			}
-			// Where the agent runs is the subscription type: a pull agent is a job here, a
-			// push agent one at the distributor.
+			// Where the agent runs is the subscription type: a pull or anonymous agent
+			// runs here, a push agent is a job at the distributor.
 			runsAt := "Distributor (push subscription)"
-			if s.Type == gosmo.SubscriptionPull {
+			switch s.Type {
+			case gosmo.SubscriptionPull:
 				runsAt = "Subscriber (pull subscription)"
+			case gosmo.SubscriptionAnonymous:
+				runsAt = "Subscriber (anonymous subscription)"
 			}
 			distributor := cmp.Or(s.Distributor, "(not recorded at the subscriber)")
 			f := propsheet.NewForm(

@@ -91,9 +91,9 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
     empty and `subscriptionAgentJob` says "not recorded", in Properties and
     Details, instead of "(none)".
 
-11. **An anonymous subscription says its agent runs at the Distributor
-    (push)** (gossms, live). `replication_props.go:409` tests for Pull only;
-    anonymous runs at the subscriber.
+11. **FIXED (gossms, uncommitted; checked live).** **An anonymous subscription
+    says its agent runs at the Distributor (push)** (gossms, live). "Agent runs
+    at" now reads `Subscriber (anonymous subscription)`, transactional and merge.
 
 12. **A synonym article shows as "type 160"** (gosmo, live). Add
     `160: "synonym schema only"` to `articleTypeNames` (`replication.go:605`);
@@ -103,7 +103,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 1. gosmo, small: 12 (1, 10 done).
 2. gosmo, monitor: done (2, 3, 4).
-3. gossms, small: 11 (5, 6, 9 done).
+3. gossms, small: done (5, 6, 9, 11).
 4. Both: done (7, 8).
 
 ## Verification

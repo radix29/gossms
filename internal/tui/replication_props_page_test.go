@@ -434,3 +434,28 @@ func TestMergeSubscriptionAgentJob(t *testing.T) {
 		})
 	}
 }
+
+// TestSubscriptionAgentRunsAt: only a push subscription's agent runs at the
+// distributor; an anonymous one is the subscriber's own, like a pull's.
+func TestSubscriptionAgentRunsAt(t *testing.T) {
+	for _, tc := range []struct {
+		subType int64
+		want    string
+	}{
+		{0, "Distributor (push subscription)"},
+		{1, "Subscriber (pull subscription)"},
+		{2, "Subscriber (anonymous subscription)"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			sc, inst := newGConn(t,
+				dbByNameResp("SubDB", 9),
+				fakeResponse{match: replTablesRead, db: "SubDB", cols: 4, rows: [][]driver.Value{{true, true, false, false}}},
+				fakeResponse{match: replLocalSubsRead, db: "SubDB", cols: 11, rows: [][]driver.Value{
+					{"PUB1", "SalesDB", "pubA", tc.subType, "", nil, "job1", true, int64(0), int64(0), "DIST1"}}})
+			agent, _ := loadPageG(t, localSubscriptionPropPages(sc, "SubDB", "PUB1", "SalesDB", "pubA")[1], inst)
+			if got := staticValue(t, agent, "Agent runs at"); got != tc.want {
+				t.Errorf("Agent runs at = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
