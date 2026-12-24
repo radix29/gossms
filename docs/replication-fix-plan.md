@@ -84,11 +84,12 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    "(all publications using the shared agent)" through `subscribedPublication`.
    The empty name stays the lookup key.
 
-10. **A merge pull subscription shows Agent job "(none)"** (gosmo, live). The
-    job exists; `MSsubscription_properties.job_step_uid` joined to
-    `msdb.dbo.sysjobsteps.step_uid` finds it. Fix in
-    `localMergeSubscriptionColumns` (`replication_subscription.go:220`). Where
-    msdb is not readable, or for push, show "not recorded" instead of "(none)".
+10. **FIXED (both, uncommitted; checked live).** **A merge pull subscription
+    shows Agent job "(none)"** (gosmo, live). `LocalSubscription.AgentJob` is
+    now filled for merge too, through `MSsubscription_properties.job_step_uid`
+    and msdb's `sysjobsteps`. Where msdb is not readable, or for push, it stays
+    empty and `subscriptionAgentJob` says "not recorded", in Properties and
+    Details, instead of "(none)".
 
 11. **An anonymous subscription says its agent runs at the Distributor
     (push)** (gossms, live). `replication_props.go:409` tests for Pull only;
@@ -100,7 +101,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 ## Order of work
 
-1. gosmo, small: 1, 12, 10.
+1. gosmo, small: 12 (1, 10 done).
 2. gosmo, monitor: done (2, 3, 4).
 3. gossms, small: 11 (5, 6, 9 done).
 4. Both: done (7, 8).
