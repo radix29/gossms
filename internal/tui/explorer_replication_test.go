@@ -99,7 +99,7 @@ func TestLocalPublicationsListsAndExplains(t *testing.T) {
 				replInfo("SRV",
 					[]driver.Value{"HiddenDB", false, true, false, false},
 					[]driver.Value{"SalesDB", true, false, false, true})),
-			[]string{"[SalesDB]: pubA", "[HiddenDB]: not visible (offline, or no access)"}},
+			[]string{"[SalesDB]: pubA", "[HiddenDB]: not visible (offline, or no permission)"}},
 		{"no distributor and nothing published",
 			slices.Concat([]fakeResponse{{match: replPublishedDBsRead, cols: 11}}, replInfo(nil)),
 			[]string{replicationNotConfiguredLabel}},

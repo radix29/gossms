@@ -66,7 +66,7 @@ func replicationExplanation(l loaderCtx, info *gosmo.ReplicationInfo, listed int
 	var out []*explorerNode
 	for _, d := range info.Databases {
 		if (d.Published || d.MergePublished) && !d.Readable {
-			out = append(out, l.node(publicationLabel(d.Name, "not visible (offline, or no access)"), NodeError, "", "", ""))
+			out = append(out, l.node(publicationLabel(d.Name, "not visible (offline, or no permission)"), NodeError, "", "", ""))
 		}
 	}
 	if listed == 0 && len(out) == 0 && !info.DistributorConfigured {

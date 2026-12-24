@@ -71,7 +71,7 @@ func replicationRoles(d gosmo.ReplicationDatabase) string {
 	}
 	s := strings.Join(roles, ", ")
 	if !d.Readable {
-		s += " — not visible (offline, or no access)"
+		s += " — not visible (offline, or no permission)"
 	}
 	return s
 }
@@ -98,7 +98,7 @@ func localPublicationsDetail(ctx context.Context, sc *dbconn.ServerConn) ([]stri
 	if info, err := sc.Server.ReplicationInfo(ctx); err == nil {
 		for _, d := range info.Databases {
 			if (d.Published || d.MergePublished) && !d.Readable {
-				rows = append(rows, []string{"", d.Name, "", "not visible (offline, or no access)", "", ""})
+				rows = append(rows, []string{"", d.Name, "", "not visible (offline, or no permission)", "", ""})
 			}
 		}
 		if len(rows) == 0 && !info.DistributorConfigured {

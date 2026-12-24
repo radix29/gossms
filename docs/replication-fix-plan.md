@@ -55,7 +55,8 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    shows a negative time** (gossms, live): `-1822 h`, `-48 h`. "Expires in" says
    `Expired` when the value is 0 or less.
 
-6. **FIXED (gossms, uncommitted; unit test only).** **A refresh moves the
+6. **FIXED (gossms, uncommitted; publication checked live, action by unit test
+   only).** **A refresh moves the
    selected action, and a failed one loses the selected publication** (gossms,
    test). `applyActions` finds the action again by time and message (two alike
    are told apart by their place from the oldest end); `lastPub` remembers the
@@ -63,13 +64,12 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 ## Wrong or missing information in Object Explorer and Properties
 
-7. **A login that cannot read a published database sees an empty Local
-   Publications, with no reason** (both, live). The user is in the database but
-   has no SELECT on `syspublications`, so `OBJECT_ID` is NULL and gosmo reads
-   "none", while `Readable` says true. gosmo's comment "readable by any user of
-   that database" (`replication.go:50`) is wrong. Fix: `Readable` also needs
-   the replication tables to be visible in that database; gossms's existing
-   "not visible" row then appears. Reword it to "no permission".
+7. **FIXED (both, uncommitted; checked live).** **A login that cannot read a
+   published database sees an empty Local Publications, with no reason** (both,
+   live). `Readable` now also needs SELECT on the database's publication
+   tables, so the "not visible (offline, or no permission)" row appears. Also
+   fixed: with VIEW DEFINITION but no SELECT there, `LocalPublications` failed
+   for every database (Msg 229).
 
 8. **Filters are missing** (both, live). Join filters
    (`sysmergesubsetfilters`) and manual filters (`sysarticles.filter`, a
@@ -103,7 +103,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 1. gosmo, small: 1, 12, 10.
 2. gosmo, monitor: done (2, 3, 4).
 3. gossms, small: 11, 9 (5, 6 done).
-4. Both: 7, 8. New gosmo fields first, then the views.
+4. Both: 8 (7 done). New gosmo fields first, then the views.
 
 ## Verification
 

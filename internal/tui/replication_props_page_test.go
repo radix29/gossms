@@ -224,7 +224,7 @@ func TestLocalPublicationsDetailExplainsAnEmptyList(t *testing.T) {
 			replicationNotConfiguredLabel},
 		{"not visible", slices.Concat([]fakeResponse{{match: replPublishedDBsRead, cols: 11}},
 			replInfo("SRV", []driver.Value{"Hidden", true, false, false, false})),
-			"Hidden:not visible (offline, or no access)"},
+			"Hidden:not visible (offline, or no permission)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, _ := newGConn(t, tc.responses...)
