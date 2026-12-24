@@ -16,6 +16,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/tuikittest"
@@ -782,12 +783,58 @@ func TestConnectionHeaderShortensALongServerName(t *testing.T) {
 	qp, _ := hostedSessionPanelOn(t, a, false, 2)
 	qp.profile = ""
 	qp.conn.Opts.Server = "myserver.database.windows.net,1433"
-	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "myserver.database... | ") {
-		t.Errorf("header = %q, want the server cut to 17 columns and ...", text)
+	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "myserver.dat...,1433 | ") {
+		t.Errorf("header = %q, want the host cut and the port kept", text)
 	}
 	qp.profile = "SqlServer"
 	if text, _ := qp.connInfoParts(); !strings.HasPrefix(text, "SqlServer | ") {
 		t.Errorf("header = %q, want a short profile whole", text)
+	}
+}
+
+// Instances on one host differ only in the end of the server name, so the
+// header and the tab drop-down cut the host and keep the instance or port. A
+// profile name has no such end, even one spelled like an address.
+func TestShortServerNamesKeepInstancesOnOneHostApart(t *testing.T) {
+	for _, tc := range []struct{ server, header, list string }{
+		{`win10cli\SQL2016`, `win10cli\SQL2016`, `win...\SQL2016`},
+		{`win10cli\SQL2017`, `win10cli\SQL2017`, `win...\SQL2017`},
+		{"sqlprod01.corp.example.com,1433", "sqlprod01.co...,1433", "sqlpro...,1433"},
+		{"sqlprod01.corp.example.com,1434", "sqlprod01.co...,1434", "sqlpro...,1434"},
+		{"sqlprod01.corp.example.com:1434", "sqlprod01.co...:1434", "sqlpro...:1434"},
+		{"[2001:db8:85a3::8a2e:370]:1434", "[2001:db8:85...:1434", "[2001:...:1434"},
+		{"2001:db8:85a3::8a2e:370:7334", "2001:db8:85a3::8a...", "2001:db8:85..."}, // no port
+		{"sqlprod01.corp.example.com", "sqlprod01.corp.ex...", "sqlprod01.c..."},
+		{`win10cli\SQL2016,50110`, `win...\SQL2016,50110`, `\SQL2016,50110`},
+		// The instance alone passes the limit: its end is what differs.
+		{`win10cli\PRODUCTION_SQL01`, `...\PRODUCTION_SQL01`, "...CTION_SQL01"},
+		{`win10cli\PRODUCTION_SQL01,50110`, "...CTION_SQL01,50110", "...SQL01,50110"},
+		{"数据库服务器数据库服务器,1433", "数据库服务器...,1433", "数据库...,1433"},
+	} {
+		qp := &QueryPanel{conn: &db.ServerConn{Opts: config.Connection{Server: tc.server}}}
+		for _, c := range []struct {
+			limit int
+			want  string
+		}{{headerProfileMax, tc.header}, {listProfileMax, tc.list}} {
+			got := qp.shortServerName(c.limit)
+			if got != c.want {
+				t.Errorf("%s in %d columns = %q, want %q", tc.server, c.limit, got, c.want)
+			}
+			if w := core.DisplayWidth(got); w > c.limit {
+				t.Errorf("%s: %q is %d columns, limit %d", tc.server, got, w, c.limit)
+			}
+		}
+	}
+	// The Connect dialog keeps the port apart from the server.
+	for port, want := range map[int]string{1433: "win10cli.fri...", 50110: "win10c...:50110", 55253: "win10c...:55253"} {
+		qp := &QueryPanel{conn: &db.ServerConn{Opts: config.Connection{Server: "win10cli.fritz.box", Port: port}}}
+		if got := qp.shortServerName(15); got != want {
+			t.Errorf("port %d = %q, want %q", port, got, want)
+		}
+	}
+	qp := &QueryPanel{profile: `Production\Warehouse,1433`, conn: &db.ServerConn{}}
+	if got, want := qp.shortServerName(listProfileMax), `Production\...`; got != want {
+		t.Errorf("profile = %q, want %q", got, want)
 	}
 }
 

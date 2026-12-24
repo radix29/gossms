@@ -1,13 +1,13 @@
 package tui
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/core"
@@ -74,7 +74,7 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 	if p.session != nil {
 		user += fmt.Sprintf(" (%d)", p.session.SPID())
 	}
-	prefix := fmt.Sprintf("%s | %s |", headerProfileName(cmp.Or(p.profile, p.conn.Opts.Server)), user)
+	prefix := fmt.Sprintf("%s | %s |", p.shortServerName(headerProfileMax), user)
 	if !p.connected() {
 		return prefix + " " + p.database + " (disconnected)", ""
 	}
@@ -88,9 +88,40 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 // long one cannot push the user and database picker off it.
 const headerProfileMax = 20
 
-// headerProfileName is name, or its first headerProfileMax-3 columns and "..."
-// when it is wider than headerProfileMax.
-func headerProfileName(name string) string { return shortName(name, headerProfileMax) }
+// shortServerName is the panel's profile, or its server when it has none, in at
+// most limit columns. The address is ConnectionAddress, not Opts.Server: the
+// Connect dialog keeps the port in Opts.Port.
+func (p *QueryPanel) shortServerName(limit int) string {
+	if p.profile != "" {
+		return shortName(p.profile, limit)
+	}
+	return shortAddress(config.ConnectionAddress(p.conn.Opts), limit)
+}
+
+// shortAddress is shortName for a server address: it cuts the host and keeps
+// the "\instance" or port after it, which is all that tells two instances on one
+// host apart. The end is itself cut, from the front, only when it alone is wider
+// than limit.
+func shortAddress(server string, limit int) string {
+	if core.DisplayWidth(server) <= limit {
+		return server
+	}
+	end := len(server)
+	if i := strings.IndexByte(server, '\\'); i >= 0 {
+		end = i
+	} else if _, _, port := gosmo.ParseServerAddress(server); port != 0 {
+		end = strings.LastIndexAny(server, ",:")
+	}
+	host, tail := server[:end], server[end:]
+	tailW := core.DisplayWidth(tail)
+	switch {
+	case tailW > limit:
+		return "..." + strings.TrimPrefix(core.TruncateLeft(tail, limit-2), "…")
+	case tailW+len("...") > limit:
+		return tail
+	}
+	return shortName(host, limit-tailW) + tail
+}
 
 // shortName is name, or its first limit-3 columns and "..." when it is wider
 // than limit.
@@ -118,7 +149,7 @@ func (p *QueryPanel) ListTitle() string {
 	if p.session != nil {
 		title += fmt.Sprintf(" (%d)", p.session.SPID())
 	}
-	return title + " " + shortName(cmp.Or(p.profile, p.conn.Opts.Server), listProfileMax)
+	return title + " " + p.shortServerName(listProfileMax)
 }
 
 // ListPreview is the start of the panel's query, shown while the mouse

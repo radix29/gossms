@@ -347,6 +347,12 @@ Settled design: `docs/decisions.md` § Format Document.
   *database* only; `sysname` and the CLR types are left alone for want of a CS
   server to check them.
 
+## Connect dialog: Recent Connections cuts the instance name
+
+`matchLabel` cuts the end of the server, so without a profile name
+`win10cli\SQL2016` and `win10cli\SQL2017` are both `win10cli\SQ…`. The query
+header's `shortAddress` keeps the instance; the History list does not use it.
+
 ## Command line: what is left
 
 - **Kerberos (`AuthWindows` off Windows) not dialled live since go-mssqldb
