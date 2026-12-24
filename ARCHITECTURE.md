@@ -545,8 +545,9 @@ gossms/
 │       ├── new_operator_dialog.go       # New Operator, a single General page
 │       │
 │       │  ── Standalone dialogs ──
-│       ├── connect_dialog.go     # Connect dialog — TabGroup/Form composition, outer focus, options/prefill, connect lifecycle
+│       ├── connect_dialog.go     # Connect dialog — TabGroup/Form composition, outer focus, options/prefill, show/hide
 │       ├── connect_dialog_buttons.go # Native split action group, live gates and connection-form validation
+│       ├── connect_dialog_connecting.go # Connect dialog — the attempt: connecting state, spinner, cancel
 │       ├── connect_dialog_history.go # Connect dialog — History pane: pre-fill, highlight sync, Delete/Profile, reload, row labels
 │       ├── connect_dialog_draw.go  # Connect dialog — responsive outer layout, hosted pages, History pane and shared section
 │       ├── connect_dialog_input.go # Connect dialog — modal keys/buttons and scope capture; children route their own input
