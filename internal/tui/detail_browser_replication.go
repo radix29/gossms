@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -137,8 +138,10 @@ func publicationDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	}
 	var rows [][]string
 	for _, a := range arts {
+		filters := []string{articleRowFilter(a), articleJoinFilters(a)}
+		filters = slices.DeleteFunc(filters, func(s string) bool { return s == "" })
 		rows = append(rows, []string{"Article", a.Name, a.Type,
-			dottedName(a.SourceSchema, a.SourceObject), a.Filter})
+			dottedName(a.SourceSchema, a.SourceObject), strings.Join(filters, "; ")})
 	}
 	subs, err := p.Subscriptions(ctx)
 	if err != nil {

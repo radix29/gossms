@@ -32,9 +32,9 @@ func replPublicationResponses() []fakeResponse {
 		[]fakeResponse{dbByNameResp("SalesDB", 5)},
 		replTransactionalPub("SalesDB", "pubA"),
 		[]fakeResponse{
-			{match: replArticlesRead, db: "SalesDB", cols: 11, rows: [][]driver.Value{
-				{"Customer", int64(1), false, "dbo", "Customer", "dbo", "Customer", "", int64(1), int64(0x01), ""},
-				{"OrderLine", int64(1), false, "sales", "OrderLine", "dbo", "OrderLine_r", "Region = N'EU'", int64(3), int64(0x01 | 0x10), "lines"},
+			{match: replArticlesRead, db: "SalesDB", cols: 13, rows: [][]driver.Value{
+				{"Customer", int64(1), false, "dbo", "Customer", "dbo", "Customer", "", int64(0), "", int64(1), int64(0x01), ""},
+				{"OrderLine", int64(1), false, "sales", "OrderLine", "dbo", "OrderLine_r", "Region = N'EU'", int64(9), "dbo.FLTR_gen", int64(3), int64(0x01 | 0x10), "lines"},
 			}},
 			{match: replSubscriptionsRead, db: "SalesDB", cols: 5, rows: [][]driver.Value{
 				{"SUB1", "sub_a", int64(0), int64(2), int64(1)},
@@ -96,6 +96,77 @@ func TestPublicationFilterRowsListsOnlyFilteredArticles(t *testing.T) {
 	g := plainGrid(t, form)
 	if g.Row(0) == nil || g.Row(0)[0] != "OrderLine" || g.Row(1) != nil {
 		t.Errorf("filter grid = %v, %v; want OrderLine alone", g.Row(0), g.Row(1))
+	}
+}
+
+// replFilterResponses is SalesDB's merge publication pubM: Parent with its own
+// filter, Child joined to it, Note tied to it by a logical record alone.
+func replFilterResponses() []fakeResponse {
+	article := func(name, filter string) []driver.Value {
+		return []driver.Value{name, int64(10), false, "dbo", name, "dbo", name, filter, int64(0), "", int64(1), int64(1), ""}
+	}
+	return []fakeResponse{
+		dbByNameResp("SalesDB", 5),
+		{match: replTablesRead, db: "SalesDB", cols: 2, rows: [][]driver.Value{{false, true}}},
+		{match: "FROM   dbo.sysmergepublications", db: "SalesDB", cols: 22, rows: [][]driver.Value{{
+			"id", "pubM", "", int64(1), int64(14), int64(0), int64(0), true, true, false, false, int64(1),
+			true, "", false, "", "", int64(100), int64(0), int64(0), false, int64(14)}}},
+		{match: "FROM   dbo.sysmergesubsetfilters AS f", db: "SalesDB", cols: 6, rows: [][]driver.Value{
+			{"Child", "f1", "Parent", "Parent.Id = Child.ParentId", int64(1), int64(1)},
+			{"Note", "f2", "Parent", "Parent.Id = Note.ParentId", int64(1), int64(2)},
+		}},
+		{match: "FROM   dbo.sysmergearticles AS a", db: "SalesDB", cols: 13, rows: [][]driver.Value{
+			article("Child", ""), article("Note", ""), article("Parent", "Region = 1"),
+		}},
+	}
+}
+
+func TestPublicationJoinFiltersAreShown(t *testing.T) {
+	sc, inst := newGConn(t, replFilterResponses()...)
+	pages := publicationPropPages(sc, "SalesDB", "pubM")
+
+	g := plainGrid(t, first(loadPageG(t, pages[2], inst)))
+	want := [][]string{
+		{"Child", "dbo.Child", "Parent", "Parent.Id = Child.ParentId"},
+		{"Parent", "dbo.Parent", "", "Region = 1"},
+	}
+	for i, w := range want {
+		if !slices.Equal(g.Row(i), w) {
+			t.Errorf("filter row %d = %v, want %v", i, g.Row(i), w)
+		}
+	}
+	if g.Row(2) != nil {
+		t.Errorf("a logical record alone is listed as a filter: %v", g.Row(2))
+	}
+
+	form := first(loadPageG(t, pages[1], inst))
+	if row, join := staticValue(t, form, "Row filter"), staticValue(t, form, "Join filters"); row != "(none)" ||
+		join != "join to Parent: Parent.Id = Child.ParentId" {
+		t.Errorf("Child: row filter %q, join filters %q", row, join)
+	}
+	gridKey(t, firstGrid(t, form), tcell.KeyDown)
+	if join := staticValue(t, form, "Join filters"); join != "join to Parent: Parent.Id = Note.ParentId (logical record only)" {
+		t.Errorf("Note: join filters %q", join)
+	}
+}
+
+func first[A, B any](a A, _ B) A { return a }
+
+func TestArticleRowFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		a    gosmo.Article
+		want string
+	}{
+		{"none", gosmo.Article{Type: "logbased"}, ""},
+		{"generated procedure", gosmo.Article{Type: "logbased", Filter: "a = 1", FilterObjectID: 5, FilterProcedure: "dbo.gen"}, "a = 1"},
+		{"manual", gosmo.Article{Type: "logbased manualfilter", FilterObjectID: 5, FilterProcedure: "dbo.p"}, "procedure dbo.p"},
+		{"manual, not visible", gosmo.Article{Type: "logbased manualfilter", FilterObjectID: 5}, "procedure (no permission to see it)"},
+		{"manual with a clause", gosmo.Article{Type: "logbased manualboth", Filter: "a = 1", FilterObjectID: 5, FilterProcedure: "dbo.p"}, "a = 1; procedure dbo.p"},
+	} {
+		if got := articleRowFilter(&tc.a); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

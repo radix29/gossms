@@ -71,12 +71,11 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    fixed: with VIEW DEFINITION but no SELECT there, `LocalPublications` failed
    for every database (Msg 229).
 
-8. **Filters are missing** (both, live). Join filters
-   (`sysmergesubsetfilters`) and manual filters (`sysarticles.filter`, a
-   procedure) read as "(none)", and Filter Rows then claims "every row of every
-   published table is replicated" (`replication_props.go:230`). Fix: gosmo adds
-   the join filters and the filter procedure to `Article`; the Articles, Filter
-   Rows and Details views show them.
+8. **FIXED (both, uncommitted; checked live).** **Filters are missing** (both,
+   live). gosmo's `Article` gains `FilterProcedure`/`FilterObjectID` and
+   `JoinFilters`; the Articles, Filter Rows and Details views show them. A
+   procedure the login may not see still counts as a filter; a logical record
+   alone does not.
 
 9. **A subscription with a shared agent has no publication name** (both, live).
    With `independent_agent = false` the subscriber stores an empty name, so the
@@ -103,7 +102,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 1. gosmo, small: 1, 12, 10.
 2. gosmo, monitor: done (2, 3, 4).
 3. gossms, small: 11, 9 (5, 6 done).
-4. Both: 8 (7 done). New gosmo fields first, then the views.
+4. Both: done (7, 8).
 
 ## Verification
 
@@ -111,9 +110,10 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
   existing fakes in `replication_monitor_panel_test.go` and
   `replication_props_page_test.go`.
 - Extend gosmo `testdata/replication/setup.sql` and `teardown.sql` with: a merge
-  publication sorting after the transactional one, with a join filter and a
-  retention in weeks; two publications sharing an agent; a synonym and a
-  manual-filter article; an anonymous pull subscription.
+  publication sorting after the transactional one, with a retention in weeks;
+  two publications sharing an agent; a synonym article; an anonymous pull
+  subscription. (Item 8's filters have their own live test,
+  `TestLiveReplicationArticleFilters`.)
 - Two publishers: ubusql1 as distributor for itself and ubusql2.
   `sp_adddistributor` there needs `@encrypt_distributor_connection =
   'optional'` and `@trust_distributor_certificate = 'yes'`; run it on ubusql2
