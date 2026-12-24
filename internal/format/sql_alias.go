@@ -33,7 +33,7 @@ func (l *sqlLayout) equalsAliases() {
 	items := map[int]int{} // an item's first token -> its AS
 	for s := range l.t {
 		if l.t[s].isWord("SELECT") && !l.qualified(s) {
-			for j := l.selectItems(s); j >= 0; {
+			for j := l.aliasList(s); j >= 0; {
 				as, end, ok := l.aliasItem(j)
 				if ok {
 					items[j] = as
@@ -78,9 +78,22 @@ func (l *sqlLayout) equalsAliases() {
 	l.links()
 }
 
+// aliasList is the first select-list item after SELECT at s, or -1 when the
+// statement ends on the way to it: in malformed SQL (SELECT TOP WITH i AS o)
+// TOP's operand can start the next one, and the guard ends the list there too.
+func (l *sqlLayout) aliasList(s int) int {
+	j := l.selectItems(s)
+	for k := l.nextC[s]; k >= 0 && k <= j; k = l.nextC[k] {
+		if l.start[k] || l.t[k].goSep || l.t[k].isPunct(";") {
+			return -1
+		}
+	}
+	return j
+}
+
 // aliasItem examines the select-list item starting at code token j. It
 // returns the item's AS (-1 at none), the code token that ended the item — a
-// list comma, ")", ";", a GO line, a statement start or a word that ends a
+// list comma, ")", ";", a GO line, a statement start, a SELECT or a word that ends a
 // select list; -1 at the end of the text — and whether the item may be
 // rewritten.
 func (l *sqlLayout) aliasItem(j int) (as, end int, ok bool) {
@@ -90,6 +103,9 @@ func (l *sqlLayout) aliasItem(j int) (as, end int, ok bool) {
 		t := &l.t[k]
 		word := t.kind == sqltext.KindWord && !l.qualified(k)
 		if t.goSep || (k != j && l.start[k]) || t.isPunct(";") || t.isPunct(")") ||
+			// Only malformed SQL has a SELECT here (CASE THEN SELECT … END), and
+			// l.start does not mark it inside a CASE; the guard ends the item too.
+			word && t.up == "SELECT" ||
 			(cases == 0 && (t.isPunct(",") ||
 				word && selectEnds[t.up] && !(t.up == "GROUP" && l.prevUp(k) == "WITHIN"))) {
 			break
@@ -119,7 +135,7 @@ func (l *sqlLayout) aliasItem(j int) (as, end int, ok bool) {
 	end = k
 	// The item must run through the name: a statement can start at it
 	// (CREATE VIEW v AS x, the body after AS), which is no alias.
-	if !clean || as <= j || as+1 >= len(l.t) || end == as+1 || l.nextC[as+1] != end ||
+	if !clean || l.start[j] || as <= j || as+1 >= len(l.t) || end == as+1 || l.nextC[as+1] != end ||
 		!aliasName(&l.t[as+1]) || l.qualified(as+1) {
 		return as, end, false
 	}

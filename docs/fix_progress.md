@@ -20,6 +20,7 @@ file.
 | 9 | gossms | Activity Monitor: the Install/Update in master cell had no identity, so a stale More item could take another tab's | Named for the procedure and the write | Unit test |
 | 10 | gokit | Releasing a lock gave up if one read of its token was refused, leaving the lock until it went stale; a possible cause of the Windows lock timeouts | The read is retried like the remove | Regression test, failed first; `fileutil` three times and the full gossms suite once on win11cli, clean |
 | 11 | gokit | Formatting deeply nested XML could exhaust memory: indentation grows with the square of the depth | Refused past 10000 levels, as encoding/json does | Unit test |
+| 12 | gossms | Format Document's Lowercase style refused two malformed scripts: a bare `SELECT` inside a `CASE`, and `SELECT TOP WITH …` with no count | The alias rewrite ends the select list where the guard does | Both fuzz inputs and a minimal form of each kept as seeds; `FuzzFormatSQL` then ran 7 minutes (23M runs) clean |
 
 ## Decisions taken
 
@@ -48,11 +49,8 @@ The loop was stopped at the user's request, so this is not "no issues left".
 - **Open threads not reached**: the rest of `docs/open-threads.md` § Toolbar and
   menu stale-command safety, § Classic/Norton themes, § Object Explorer
   Databases, § IntelliSense in DDL.
-- **Found, not fixed**: Format Document's Lowercase style refuses one malformed
-  script (`docs/open-threads.md` § Format Document). `FuzzFormatSQL` found it as
-  the loop was stopping.
 - **Search for unlisted bugs**: gokit was read in full. In tuikit, gosmo and
   gossms only analyzers and pattern searches ran, with nothing confirmed.
   `FuzzLexer` ran 150 s clean and `FuzzLexersAgree` about 2 minutes clean;
-  `FuzzFormatSQL` failed after 59 s (above); the rest were not run, except
+  `FuzzFormatSQL` found fix 12; the rest were not run, except
   `FuzzScope` (fix 2).
