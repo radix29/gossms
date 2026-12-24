@@ -326,6 +326,9 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 		default:
 			a.setStatus(fmt.Sprintf("Deleted %d objects", done))
 		}
+		for _, n := range objs[:done] {
+			a.forgetFilters(sc, n)
+		}
 		// Even a partial batch refreshes: some objects are gone, and a folder still
 		// listing them is worse than the failure. A cancelled one does too, whatever the
 		// count: the cancel can reach the server after the interrupted drop committed.
@@ -409,6 +412,9 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 				a.setStatus(fmt.Sprintf("Rename failed: %v", withPermissionAdvice(err)))
 			default:
 				a.setStatus(fmt.Sprintf("%s %q renamed to %q", op.noun, oldName, newName))
+				renamed := data
+				renamed.Name = newName
+				a.moveFilters(sc, data, renamed)
 				a.explorer.Follow(node, renamedKey(data, newName))
 				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
 			}
@@ -552,9 +558,10 @@ func (a *App) confirmMoveToSchemaWhen(sc *db.ServerConn, node *explorerNode, op 
 						a.setStatus(fmt.Sprintf("Move failed: %v", withPermissionAdvice(err)))
 					default:
 						a.setStatus(fmt.Sprintf("%s %q moved to schema %q", op.noun, name, target))
-						to := data.key()
-						to.Schema = target
-						a.explorer.Follow(node, to)
+						moved := data
+						moved.Schema = target
+						a.moveFilters(sc, data, moved)
+						a.explorer.Follow(node, moved.key())
 						a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
 					}
 					if err == nil || cancelled {

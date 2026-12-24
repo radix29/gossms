@@ -74,6 +74,10 @@ const (
 // in RECONFIGURE or DISABLE. Absent when General was not edited.
 const rgEnabledKey = "resource governor enabled"
 
+// rgDroppedPoolsKey is the plan value naming the resource pools the plan drops,
+// a []string. External pools are not in it: no folder hangs under one.
+const rgDroppedPoolsKey = "resource pools dropped"
+
 // rgFocus is where Resource Governor Properties opens: the page, and the row to
 // select on it. Pool also picks the Workload Groups page's pool when no group is
 // named.
@@ -88,7 +92,7 @@ func (a *App) showResourceGovernorPropertiesFor(sc *db.ServerConn, focus rgFocus
 	d := a.propDialog()
 	opened := d.showPlanned(sc, "", "Resource Governor Properties", "Resource Governor", "Server: "+sc.Opts.Server,
 		func() []propPage { return rgPropPages(d, sc, focus) },
-		func(ctx context.Context, plan *applyPlan) error { return runResourceGovernorPlan(ctx, sc, plan) })
+		func(ctx context.Context, plan *applyPlan) error { return a.runResourceGovernorPlan(ctx, sc, plan) })
 	if !opened {
 		return
 	}
@@ -169,9 +173,17 @@ func (n *rgNames) onChange(fn func()) {
 // A disabled governor left disabled gets DISABLE, which clears the pending flag
 // without applying anything: nothing is in force while it is off, and the next
 // RECONFIGURE (Enabled ticked) applies every stored change.
-func runResourceGovernorPlan(ctx context.Context, sc *db.ServerConn, plan *applyPlan) error {
+func (a *App) runResourceGovernorPlan(ctx context.Context, sc *db.ServerConn, plan *applyPlan) error {
 	if err := sc.Server.InTransaction(ctx, plan.run); err != nil {
 		return err
+	}
+	// Here, not on success: the pools are gone once the plan committed, even if
+	// what follows fails.
+	if v, ok := plan.value(rgDroppedPoolsKey); ok && !gosmo.Scripting(ctx) {
+		pools, _ := v.([]string)
+		for _, name := range pools {
+			a.forgetFilters(sc, nodeData{Type: NodeResourcePool, Name: name})
+		}
 	}
 	v, ok := plan.value(rgEnabledKey)
 	if !ok {
@@ -449,8 +461,10 @@ type rgIntPageSpec[O any] struct {
 	alter  func(ctx context.Context, name string, o O) error
 	drop   func(ctx context.Context, name string) error
 	names  *rgNames // where the page publishes its pool names
-	focus  string
-	notes  []string
+	// droppedKey, if set, is the plan value the names being dropped go under.
+	droppedKey string
+	focus      string
+	notes      []string
 
 	collation string // the server's: pool names are unique under it
 }
@@ -531,9 +545,10 @@ func pageRGPools(sc *db.ServerConn, model *rgModel, focus string) propPage {
 		alter: func(ctx context.Context, name string, o gosmo.ResourcePoolOptions) error {
 			return sc.Server.ResourcePoolRef(name).Alter(ctx, o)
 		},
-		drop:  func(ctx context.Context, name string) error { return sc.Server.ResourcePoolRef(name).Drop(ctx) },
-		names: &model.pools,
-		focus: focus,
+		drop:       func(ctx context.Context, name string) error { return sc.Server.ResourcePoolRef(name).Drop(ctx) },
+		droppedKey: rgDroppedPoolsKey,
+		names:      &model.pools,
+		focus:      focus,
 		notes: []string{
 			"internal accepts no changes; default and internal cannot be removed. A pool is removed only once no workload group uses it — move or remove its groups on the Workload Groups page in the same Apply.",
 			"A pool added here is offered on the Workload Groups page at once.",
@@ -719,6 +734,7 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 							spec.affWord, spec.noun, e.name, spec.affWord)
 					}
 				}
+				var dropped []string
 				for _, e := range edits.All() {
 					name := e.name
 					switch {
@@ -726,11 +742,15 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 						o := spec.options(e.cur, def, e.curAff, rgAffinity{auto: true})
 						plan.add(rgPhaseCreatePools, func(ctx context.Context) error { return spec.create(ctx, name, o) })
 					case e.Removing:
+						dropped = append(dropped, name)
 						plan.add(rgPhaseDropPools, func(ctx context.Context) error { return spec.drop(ctx, name) })
 					case e.changed():
 						o := spec.options(e.cur, e.orig, e.curAff, e.origAff)
 						plan.add(rgPhaseAlterPools, func(ctx context.Context) error { return spec.alter(ctx, name, o) })
 					}
+				}
+				if spec.droppedKey != "" && len(dropped) > 0 {
+					plan.set(spec.droppedKey, dropped)
 				}
 				return nil
 			}

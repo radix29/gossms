@@ -48,13 +48,20 @@ type DetachDatabaseDialog struct {
 func NewDetachDatabaseDialog(app *App) *DetachDatabaseDialog {
 	d := &DetachDatabaseDialog{}
 	d.init(app, newObjectConfig[detachPrefetch]{
-		title:   "Detach Database",
-		noun:    "Database",
-		verb:    "detached",
-		pages:   []string{"General"},
-		fetch:   d.fetchPrefetch,
-		build:   d.buildPages,
-		refresh: app.reloadDatabasesFolder,
+		title: "Detach Database",
+		noun:  "Database",
+		verb:  "detached",
+		pages: []string{"General"},
+		fetch: d.fetchPrefetch,
+		build: d.buildPages,
+		refresh: func(sc *db.ServerConn) {
+			// created is unset when a cancelled or failed detach may not have
+			// happened: the database may still be there, filters and all.
+			if d.created {
+				app.forgetFilters(sc, nodeData{Type: NodeDatabase, Name: d.dbName})
+			}
+			app.reloadDatabasesFolder(sc)
+		},
 	})
 	return d
 }

@@ -65,8 +65,13 @@ func rgReads(config fakeResponse) []fakeResponse {
 // runRGApply runs apply closures as the dialog's Apply does: planned, then
 // finished by runResourceGovernorPlan.
 func runRGApply(ctx context.Context, sc *db.ServerConn, applies ...propApply) error {
+	return runRGApplyIn(ctx, newTestApp(), sc, applies...)
+}
+
+// runRGApplyIn is runRGApply on the caller's app.
+func runRGApplyIn(ctx context.Context, a *App, sc *db.ServerConn, applies ...propApply) error {
 	return plannedApply(applies, func(ctx context.Context, plan *applyPlan) error {
-		return runResourceGovernorPlan(ctx, sc, plan)
+		return a.runResourceGovernorPlan(ctx, sc, plan)
 	})(ctx)
 }
 
