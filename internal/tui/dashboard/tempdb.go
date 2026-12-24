@@ -66,15 +66,9 @@ func tempDBSections(v TempDBView) containers.ChartSections {
 			{
 				Title: "TEMPDB ACTIVITY", BodyRows: tempdbBodyH, KPIs: v.ActivityKPIs,
 				Panels: []charts.Panel{
-					{Title: "TEMP TABLES", Plot: (charts.HistoryChart{
-						Series: v.TempTables, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "VERSION STORE TRANSACTIONS", Plot: (charts.HistoryChart{
-						Series: v.VersionTx, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "VERSION GENERATION / CLEANUP KB/s", Plot: (charts.HistoryChart{
-						Series: v.VersionRates, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
+					{Title: "TEMP TABLES", Plot: linePlot(v.Header, v.Interval, v.TempTables)},
+					{Title: "VERSION STORE TRANSACTIONS", Plot: linePlot(v.Header, v.Interval, v.VersionTx)},
+					{Title: "VERSION GENERATION / CLEANUP KB/s", Plot: linePlot(v.Header, v.Interval, v.VersionRates)},
 				},
 			},
 			{

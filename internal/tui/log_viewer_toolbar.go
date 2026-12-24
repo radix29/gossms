@@ -183,12 +183,7 @@ func (lv *LogViewer) multiFile() bool { return len(lv.sel) > 1 }
 // multiFamily reports whether the selection spans more than one log family,
 // which puts the family into every file label. Nothing else turns on it.
 func (lv *LogViewer) multiFamily() bool {
-	for _, r := range lv.sel {
-		if r.Type != lv.sel[0].Type {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(lv.sel, func(r logFileRef) bool { return r.Type != lv.sel[0].Type })
 }
 
 // selectionFamily is the one family every ref belongs to, or fallback when the

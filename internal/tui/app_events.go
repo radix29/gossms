@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"

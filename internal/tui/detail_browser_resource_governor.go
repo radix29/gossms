@@ -336,18 +336,13 @@ func externalResourcePoolsFolderDetail(ctx context.Context, sc *dbconn.ServerCon
 	if len(pools) == 0 {
 		return nil, nil, errResourceGovernorNotVisible
 	}
-	pools = filterObjects(node.data.Filter, pools, func(p *gosmo.ExternalResourcePool) nodeData {
-		return nodeData{Name: p.Name}
-	})
-	rows := make([][]string, 0, len(pools))
-	for _, p := range pools {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, pools, objs, func(p *gosmo.ExternalResourcePool) ([]string, nodeData) {
+		return []string{
 			systemSuffix(p.Name, p.IsSystem()),
 			strconv.Itoa(p.MaxCPUPercent), strconv.Itoa(p.MaxMemoryPercent),
 			zeroAs(p.MaxProcesses, "Unlimited"), externalPoolAffinityText(p.Affinity),
-		})
-		*objs = append(*objs, nodeData{Type: NodeExternalResourcePool, Name: p.Name, IsSystem: p.IsSystem()})
-	}
+		}, nodeData{Type: NodeExternalResourcePool, Name: p.Name, IsSystem: p.IsSystem()}
+	})
 	return []string{"Name", "Max CPU %", "Max mem %", "Max processes", "CPU affinity"}, rows, nil
 }
 

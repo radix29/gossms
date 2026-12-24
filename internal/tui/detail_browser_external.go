@@ -31,14 +31,9 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		if err != nil {
 			return nil, nil, err
 		}
-		srcs = filterObjects(n.Filter, srcs, func(s *gosmo.ExternalDataSource) nodeData {
-			return nodeData{Name: s.Name}
+		rows := folderRows(n.Filter, srcs, objs, func(s *gosmo.ExternalDataSource) ([]string, nodeData) {
+			return []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName}, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name}
 		})
-		rows := make([][]string, 0, len(srcs))
-		for _, s := range srcs {
-			rows = append(rows, []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName})
-			*objs = append(*objs, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name})
-		}
 		return []string{"Name", "Type", "Location", "Credential", "Database"}, rows, nil
 
 	case NodeExternalFileFormats:
@@ -46,14 +41,9 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		if err != nil {
 			return nil, nil, err
 		}
-		fmts = filterObjects(n.Filter, fmts, func(f *gosmo.ExternalFileFormat) nodeData {
-			return nodeData{Name: f.Name}
+		rows := folderRows(n.Filter, fmts, objs, func(f *gosmo.ExternalFileFormat) ([]string, nodeData) {
+			return []string{f.Name, f.FormatType, f.FieldTerminator, f.Encoding, f.DataCompression}, nodeData{Type: NodeExternalFileFormat, DBName: n.DBName, Name: f.Name}
 		})
-		rows := make([][]string, 0, len(fmts))
-		for _, f := range fmts {
-			rows = append(rows, []string{f.Name, f.FormatType, f.FieldTerminator, f.Encoding, f.DataCompression})
-			*objs = append(*objs, nodeData{Type: NodeExternalFileFormat, DBName: n.DBName, Name: f.Name})
-		}
 		return []string{"Name", "Format", "Field Terminator", "Encoding", "Compression"}, rows, nil
 
 	default: // NodeExternalLibraries
@@ -61,14 +51,9 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		if err != nil {
 			return nil, nil, err
 		}
-		libs = filterObjects(n.Filter, libs, func(l *gosmo.ExternalLibrary) nodeData {
-			return nodeData{Name: l.Name}
+		rows := folderRows(n.Filter, libs, objs, func(l *gosmo.ExternalLibrary) ([]string, nodeData) {
+			return []string{l.Name, l.Language, l.Scope, l.Owner}, nodeData{Type: NodeExternalLibrary, DBName: n.DBName, Name: l.Name}
 		})
-		rows := make([][]string, 0, len(libs))
-		for _, l := range libs {
-			rows = append(rows, []string{l.Name, l.Language, l.Scope, l.Owner})
-			*objs = append(*objs, nodeData{Type: NodeExternalLibrary, DBName: n.DBName, Name: l.Name})
-		}
 		return []string{"Name", "Language", "Scope", "Owner"}, rows, nil
 	}
 }

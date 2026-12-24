@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
@@ -97,12 +98,7 @@ func pageJobAlerts(sc *db.ServerConn, jobName *string) propPage {
 
 			linkRow := propsheet.NewGridRow(grid, 10)
 			linkRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.linked != e.origLinked {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *jobAlertLink) bool { return e.linked != e.origLinked })
 			}
 			linkRow.RevertFn = func() {
 				for _, e := range edits {

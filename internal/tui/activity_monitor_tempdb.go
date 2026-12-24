@@ -156,10 +156,7 @@ func tempdbFileBars(s activity.TempDBSample) []charts.Bar {
 	}
 	bars := make([]charts.Bar, 0, len(files))
 	for _, f := range files {
-		free := f.SizeMB - f.UsedMB
-		if free < 0 {
-			free = 0
-		}
+		free := max(f.SizeMB-f.UsedMB, 0)
 		label := f.Name
 		if f.Type == "LOG" {
 			label += " (log)"

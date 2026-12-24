@@ -26,16 +26,11 @@ func fullTextCatalogsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, no
 	if err != nil {
 		return nil, nil, err
 	}
-	cats = filterObjects(node.data.Filter, cats, func(c *gosmo.FullTextCatalog) nodeData {
-		return nodeData{Name: c.Name}
-	})
-	rows := make([][]string, 0, len(cats))
-	for _, c := range cats {
-		rows = append(rows, []string{c.Name, boolStr(c.IsDefault), boolStr(c.AccentSensitive), c.Owner,
+	rows := folderRows(node.data.Filter, cats, objs, func(c *gosmo.FullTextCatalog) ([]string, nodeData) {
+		return []string{c.Name, boolStr(c.IsDefault), boolStr(c.AccentSensitive), c.Owner,
 			strconv.Itoa(c.IndexCount), strconv.Itoa(c.ItemCount), strconv.Itoa(c.SizeMB),
-			c.PopulateStatus.String(), fullTextDate(c.LastPopulated)})
-		*objs = append(*objs, nodeData{Type: NodeFullTextCatalog, DBName: node.data.DBName, Name: c.Name})
-	}
+			c.PopulateStatus.String(), fullTextDate(c.LastPopulated)}, nodeData{Type: NodeFullTextCatalog, DBName: node.data.DBName, Name: c.Name}
+	})
 	return []string{"Name", "Default", "Accent Sensitive", "Owner", "Indexes", "Items", "Size (MB)",
 		"Population Status", "Last Populated"}, rows, nil
 }
@@ -69,14 +64,9 @@ func fullTextStoplistsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, n
 	if err != nil {
 		return nil, nil, err
 	}
-	lists = filterObjects(node.data.Filter, lists, func(l *gosmo.FullTextStoplist) nodeData {
-		return nodeData{Name: l.Name}
+	rows := folderRows(node.data.Filter, lists, objs, func(l *gosmo.FullTextStoplist) ([]string, nodeData) {
+		return []string{l.Name, l.Owner, formatSQLDate(l.CreateDate), formatSQLDate(l.ModifyDate)}, nodeData{Type: NodeFullTextStoplist, DBName: node.data.DBName, Name: l.Name}
 	})
-	rows := make([][]string, 0, len(lists))
-	for _, l := range lists {
-		rows = append(rows, []string{l.Name, l.Owner, formatSQLDate(l.CreateDate), formatSQLDate(l.ModifyDate)})
-		*objs = append(*objs, nodeData{Type: NodeFullTextStoplist, DBName: node.data.DBName, Name: l.Name})
-	}
 	return []string{"Name", "Owner", "Created", "Modified"}, rows, nil
 }
 
@@ -101,14 +91,9 @@ func searchPropertyListsFolderDetail(ctx context.Context, sc *dbconn.ServerConn,
 	if err != nil {
 		return nil, nil, err
 	}
-	lists = filterObjects(node.data.Filter, lists, func(p *gosmo.SearchPropertyList) nodeData {
-		return nodeData{Name: p.Name}
+	rows := folderRows(node.data.Filter, lists, objs, func(p *gosmo.SearchPropertyList) ([]string, nodeData) {
+		return []string{p.Name, p.Owner, formatSQLDate(p.CreateDate), formatSQLDate(p.ModifyDate)}, nodeData{Type: NodeSearchPropertyList, DBName: node.data.DBName, Name: p.Name}
 	})
-	rows := make([][]string, 0, len(lists))
-	for _, p := range lists {
-		rows = append(rows, []string{p.Name, p.Owner, formatSQLDate(p.CreateDate), formatSQLDate(p.ModifyDate)})
-		*objs = append(*objs, nodeData{Type: NodeSearchPropertyList, DBName: node.data.DBName, Name: p.Name})
-	}
 	return []string{"Name", "Owner", "Created", "Modified"}, rows, nil
 }
 

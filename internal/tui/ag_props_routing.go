@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -107,12 +108,7 @@ func pageAGReadOnlyRouting(sc *db.ServerConn, agName string) propPage {
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.dirty() {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, (*agRoutingEdit).dirty)
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

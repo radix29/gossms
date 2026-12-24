@@ -352,6 +352,23 @@ func filterObjects[T any](f *nodeFilter, items []T, key func(T) nodeData) []T {
 	return out
 }
 
+// folderRows builds a folder's Details grid: row gives each object's cells and
+// its nodeData, which is appended to objs and is what the folder's filter is
+// matched against. So the nodeData must carry every field the folder's filter
+// offers (filterProps): one that leaves out CreateDate rejects every row.
+func folderRows[T any](f *nodeFilter, items []T, objs *[]nodeData, row func(T) ([]string, nodeData)) [][]string {
+	rows := make([][]string, 0, len(items))
+	for _, it := range items {
+		cells, obj := row(it)
+		if f.active() && !f.matches(obj) {
+			continue
+		}
+		rows = append(rows, cells)
+		*objs = append(*objs, obj)
+	}
+	return rows
+}
+
 // filterKey identifies a filterable folder by what it is, not by the
 // *explorerNode holding it, since disconnecting drops the subtree and
 // reconnecting builds fresh nodes. Schema and table keep a table-scoped folder

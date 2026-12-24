@@ -1,6 +1,7 @@
 package sqlparse
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/radix29/gossms/internal/sqltext"
@@ -430,10 +431,5 @@ func isWord(t Token, words ...string) bool {
 	if t.Quoted || t.Kind != TokenIdent && t.Kind != TokenKeyword {
 		return false
 	}
-	for _, w := range words {
-		if strings.EqualFold(t.Text, w) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(words, func(w string) bool { return strings.EqualFold(t.Text, w) })
 }

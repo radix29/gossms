@@ -377,12 +377,7 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 
 	mappingRow := propsheet.NewGridRow(grid, 10)
 	mappingRow.DirtyFn = func() bool {
-		for _, e := range rows {
-			if e.mapped {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(rows, func(e *nloginMapRow) bool { return e.mapped })
 	}
 	mappingRow.RevertFn = func() {
 		for _, e := range rows {
@@ -483,12 +478,7 @@ func buildNewServerPrincipalSecurablesPage(sc *db.ServerConn, principalName func
 
 	gridRow := propsheet.NewGridRow(grid, 12)
 	gridRow.DirtyFn = func() bool {
-		for _, e := range edits {
-			if e.current != permStateNone {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(edits, func(e *secEdit) bool { return e.current != permStateNone })
 	}
 	gridRow.RevertFn = func() {
 		for _, e := range edits {

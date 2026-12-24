@@ -6,7 +6,6 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/core"
 )
 
 // listingFolderDetails is a listing whose Details rows are complete once it is
@@ -82,32 +81,10 @@ func (db *DetailBrowser) loadSharedFolderDetails(fetchCtx context.Context, app *
 			}
 			offset := len(rows) - len(tables)
 			for i, table := range tables {
-				row := rows[offset+i]
-				if countsErr != nil {
-					row[1] = "N/A"
-				} else {
-					row[1] = core.FormatThousands(counts[table.objectID])
-				}
-				if spaceErr != nil {
-					row[2], row[3], row[4] = "N/A", "N/A", "N/A"
-					continue
-				}
-				s := space[table.objectID]
-				if s == nil {
-					s = &gosmo.TableSpaceInfo{}
-				}
-				row[2] = formatMB(float64(s.DataKB) / 1024)
-				row[3] = formatMB(float64(s.IndexKB) / 1024)
-				row[4] = formatMB(float64(s.UnusedKB) / 1024)
+				fillTableSizes(rows[offset+i], table.objectID, counts, countsErr, space, spaceErr)
 			}
 			db.grid.RefreshColumnWidths()
-			var cacheErr error
-			for _, err := range []error{expired, countsErr, spaceErr} {
-				if summaryRetryable(err) {
-					cacheErr = err
-					break
-				}
-			}
+			cacheErr := firstRetryable(expired, countsErr, spaceErr)
 			db.cacheIfCurrent(node, seq, &detailResult{cols: cols, rows: rows, objs: objects, raw: raw, err: cacheErr})
 			if db.base.cols != nil && db.grid.Sort().Column != "" {
 				db.grid.SetSort(db.grid.Sort())

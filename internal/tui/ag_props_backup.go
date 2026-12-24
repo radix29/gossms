@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -113,12 +114,7 @@ func pageAGBackupPreferences(sc *db.ServerConn, agName string) propPage {
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.priority != e.orig {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *agBackupPriorityEdit) bool { return e.priority != e.orig })
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

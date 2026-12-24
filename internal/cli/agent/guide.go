@@ -2,7 +2,6 @@ package agent
 
 import (
 	"embed"
-	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -419,9 +418,4 @@ func (g *Guide) Markdown() string {
 func (g *Guide) Text() string { return Plain(g.Markdown()) }
 
 // WriteJSON prints g as indented JSON, as the schema is.
-func (g *Guide) WriteJSON(w io.Writer) error {
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(g)
-}
+func (g *Guide) WriteJSON(w io.Writer) error { return writeJSON(w, g) }

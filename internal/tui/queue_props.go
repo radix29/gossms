@@ -42,12 +42,7 @@ func findQueueMonitor(ctx context.Context, sc *db.ServerConn, dbName string, obj
 	if err != nil {
 		return nil
 	}
-	for _, m := range monitors {
-		if m.QueueID == objectID {
-			return m
-		}
-	}
-	return nil
+	return findPtr(monitors, func(m *gosmo.QueueMonitor) bool { return m.QueueID == objectID })
 }
 
 func brokerQueuePropPages(sc *db.ServerConn, dbName, schema, name string) []propPage {

@@ -54,16 +54,11 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		if err != nil {
 			return nil, nil, err
 		}
-		types = filterObjects(n.Filter, types, func(t *gosmo.UserDefinedDataType) nodeData {
-			return nodeData{Name: t.Name, Schema: t.Schema}
-		})
-		rows := make([][]string, 0, len(types))
-		for _, t := range types {
-			rows = append(rows, []string{dottedName(t.Schema, t.Name),
+		rows := folderRows(n.Filter, types, objs, func(t *gosmo.UserDefinedDataType) ([]string, nodeData) {
+			return []string{dottedName(t.Schema, t.Name),
 				t.BaseTypeString(),
-				boolStr(t.IsNullable), t.Rule, t.Default})
-			*objs = append(*objs, nodeData{Type: NodeUserDefinedDataType, DBName: n.DBName, Schema: t.Schema, Name: t.Name})
-		}
+				boolStr(t.IsNullable), t.Rule, t.Default}, nodeData{Type: NodeUserDefinedDataType, DBName: n.DBName, Schema: t.Schema, Name: t.Name}
+		})
 		return []string{"Name", "Base Type", "Nullable", "Rule", "Default"}, rows, nil
 
 	case NodeUserDefinedTableTypes:
@@ -71,14 +66,9 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		if err != nil {
 			return nil, nil, err
 		}
-		types = filterObjects(n.Filter, types, func(t *gosmo.UserDefinedTableType) nodeData {
-			return nodeData{Name: t.Name, Schema: t.Schema}
+		rows := folderRows(n.Filter, types, objs, func(t *gosmo.UserDefinedTableType) ([]string, nodeData) {
+			return []string{dottedName(t.Schema, t.Name), boolStr(t.IsMemoryOptimized)}, nodeData{Type: NodeUserDefinedTableType, DBName: n.DBName, Schema: t.Schema, Name: t.Name}
 		})
-		rows := make([][]string, 0, len(types))
-		for _, t := range types {
-			rows = append(rows, []string{dottedName(t.Schema, t.Name), boolStr(t.IsMemoryOptimized)})
-			*objs = append(*objs, nodeData{Type: NodeUserDefinedTableType, DBName: n.DBName, Schema: t.Schema, Name: t.Name})
-		}
 		return []string{"Name", "Memory Optimized"}, rows, nil
 
 	case NodeUserDefinedTypes:
@@ -86,14 +76,9 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		if err != nil {
 			return nil, nil, err
 		}
-		types = filterObjects(n.Filter, types, func(t *gosmo.ClrType) nodeData {
-			return nodeData{Name: t.Name, Schema: t.Schema}
+		rows := folderRows(n.Filter, types, objs, func(t *gosmo.ClrType) ([]string, nodeData) {
+			return []string{dottedName(t.Schema, t.Name), t.Assembly, t.AssemblyClass, boolStr(t.IsNullable)}, nodeData{Type: NodeUserDefinedType, DBName: n.DBName, Schema: t.Schema, Name: t.Name}
 		})
-		rows := make([][]string, 0, len(types))
-		for _, t := range types {
-			rows = append(rows, []string{dottedName(t.Schema, t.Name), t.Assembly, t.AssemblyClass, boolStr(t.IsNullable)})
-			*objs = append(*objs, nodeData{Type: NodeUserDefinedType, DBName: n.DBName, Schema: t.Schema, Name: t.Name})
-		}
 		return []string{"Name", "Assembly", "Class", "Nullable"}, rows, nil
 
 	case NodeXMLSchemaCollections:
@@ -101,14 +86,11 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		if err != nil {
 			return nil, nil, err
 		}
-		cols = filterObjects(n.Filter, cols, func(c *gosmo.XMLSchemaCollection) nodeData {
-			return nodeData{Name: c.Name, Schema: c.Schema, CreateDate: c.CreateDate}
+		rows := folderRows(n.Filter, cols, objs, func(c *gosmo.XMLSchemaCollection) ([]string, nodeData) {
+			return []string{dottedName(c.Schema, c.Name), formatSQLDate(c.CreateDate), formatSQLDate(c.ModifyDate)}, nodeData{
+				Type: NodeXMLSchemaCollection, DBName: n.DBName, Schema: c.Schema, Name: c.Name, CreateDate: c.CreateDate,
+			}
 		})
-		rows := make([][]string, 0, len(cols))
-		for _, c := range cols {
-			rows = append(rows, []string{dottedName(c.Schema, c.Name), formatSQLDate(c.CreateDate), formatSQLDate(c.ModifyDate)})
-			*objs = append(*objs, nodeData{Type: NodeXMLSchemaCollection, DBName: n.DBName, Schema: c.Schema, Name: c.Name})
-		}
 		return []string{"Name", "Created", "Modified"}, rows, nil
 
 	case NodeAssemblies:
@@ -116,16 +98,12 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		if err != nil {
 			return nil, nil, err
 		}
-		asms = filterObjects(n.Filter, asms, func(a *gosmo.Assembly) nodeData {
-			return nodeData{Name: a.Name, CreateDate: a.CreateDate}
+		rows := folderRows(n.Filter, asms, objs, func(a *gosmo.Assembly) ([]string, nodeData) {
+			return []string{a.Name, string(a.PermissionSet), a.Owner,
+				boolStr(a.IsVisible), formatSQLDate(a.CreateDate)}, nodeData{
+				Type: NodeAssembly, DBName: n.DBName, Name: a.Name, IsSystem: !a.IsUserDefined, CreateDate: a.CreateDate,
+			}
 		})
-		rows := make([][]string, 0, len(asms))
-		for _, a := range asms {
-			rows = append(rows, []string{a.Name, string(a.PermissionSet), a.Owner,
-				boolStr(a.IsVisible), formatSQLDate(a.CreateDate)})
-			*objs = append(*objs, nodeData{Type: NodeAssembly, DBName: n.DBName, Name: a.Name,
-				IsSystem: !a.IsUserDefined})
-		}
 		return []string{"Name", "Permission Set", "Owner", "Visible", "Created"}, rows, nil
 
 	case NodeRules:
@@ -197,16 +175,12 @@ func planGuidesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *ex
 	if err != nil {
 		return nil, nil, err
 	}
-	guides = filterObjects(n.Filter, guides, func(g *gosmo.PlanGuide) nodeData {
-		return nodeData{Name: g.Name, CreateDate: g.CreateDate}
+	rows := folderRows(n.Filter, guides, objs, func(g *gosmo.PlanGuide) ([]string, nodeData) {
+		return []string{g.Name, enabledText(!g.IsDisabled), string(g.Scope),
+			g.ScopeObject, formatSQLDate(g.CreateDate)}, nodeData{
+			Type: NodePlanGuide, DBName: n.DBName, Name: g.Name, IsEnabled: !g.IsDisabled, ScopeSchema: g.ScopeSchema, ScopeName: g.ScopeName, CreateDate: g.CreateDate,
+		}
 	})
-	rows := make([][]string, 0, len(guides))
-	for _, g := range guides {
-		rows = append(rows, []string{g.Name, enabledText(!g.IsDisabled), string(g.Scope),
-			g.ScopeObject, formatSQLDate(g.CreateDate)})
-		*objs = append(*objs, nodeData{Type: NodePlanGuide, DBName: n.DBName, Name: g.Name,
-			IsEnabled: !g.IsDisabled, ScopeSchema: g.ScopeSchema, ScopeName: g.ScopeName})
-	}
 	return []string{"Name", "Status", "Scope", "Scope Object", "Created"}, rows, nil
 }
 

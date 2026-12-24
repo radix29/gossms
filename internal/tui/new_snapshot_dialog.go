@@ -254,12 +254,7 @@ func defaultSnapshotName(source string) string {
 // user typed is never overwritten.
 func isDefaultSnapshotName(name string, sources []string) bool {
 	name = strings.TrimSpace(name)
-	for _, s := range sources {
-		if name == defaultSnapshotName(s) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(sources, func(s string) bool { return name == defaultSnapshotName(s) })
 }
 
 // showNewSnapshotDialog opens New Database Snapshot. source is the database to

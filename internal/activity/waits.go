@@ -153,9 +153,7 @@ func waitDeltas(prev, cur waitSet, elapsed float64) (byCategory, signalByCategor
 		if d < 0 || s < 0 {
 			continue
 		}
-		if s > d {
-			s = d
-		}
+		s = min(s, d)
 		cat := WaitCategoryOf(name)
 		byCategory[cat] += d / elapsed
 		signalByCategory[cat] += s / elapsed

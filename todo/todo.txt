@@ -54,6 +54,8 @@ analyze gossms with gosmo against pgms with pgmo and build catchup plan files in
 
 run in a loop and search for know issues/bugs in gossms gosmo tuikit and gokit and when you find one, fix it commit it and add the progres to docs/fix_progress.md then go again. dont stop until there are no more issues issues. if you need to take desisions document them in fix_progress. if you cannot take the decision document it there and move to next issue
 
+run in a loop and search for code duplication and simplification in gossms gosmo tuikit and gokit and when you find one, fix it commit it and add the progres to docs/fix_progress.md then go again. dont stop until there are no more issues issues found. if you need to take desisions document them in fix_progress. if you cannot take the decision document it there and move to next issue. the idea is to reduce the code, reduce bugs and improve performance
+
 --- prepare for release -------------------------------------------------
 
 

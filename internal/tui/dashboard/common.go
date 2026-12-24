@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"cmp"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/controls"

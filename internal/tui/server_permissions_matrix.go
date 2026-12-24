@@ -286,12 +286,7 @@ func pagePrincipalServerPermissions(sc *db.ServerConn, principalName string) pro
 			permissions.SetItems(edits)
 			gridRow := permissions.Row
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.current != e.orig {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *permEdit) bool { return e.current != e.orig })
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

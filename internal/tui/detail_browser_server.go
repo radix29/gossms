@@ -238,17 +238,9 @@ func backupDevicesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 	if err != nil {
 		return nil, nil, err
 	}
-	devices = filterObjects(node.data.Filter, devices, func(d *gosmo.BackupDevice) nodeData {
-		return nodeData{Name: d.Name}
+	rows := folderRows(node.data.Filter, devices, objs, func(d *gosmo.BackupDevice) ([]string, nodeData) {
+		return []string{d.Name, d.Type, d.PhysicalName}, nodeData{Type: NodeBackupDevice, Name: d.Name}
 	})
-
-	rows := make([][]string, 0, len(devices))
-	out := make([]nodeData, 0, len(devices))
-	for _, d := range devices {
-		rows = append(rows, []string{d.Name, d.Type, d.PhysicalName})
-		out = append(out, nodeData{Type: NodeBackupDevice, Name: d.Name})
-	}
-	*objs = out
 	return []string{"Name", "Type", "Physical Location"}, rows, nil
 }
 
@@ -277,20 +269,12 @@ func serverTriggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node
 	if err != nil {
 		return nil, nil, err
 	}
-	triggers = filterObjects(node.data.Filter, triggers, func(t *gosmo.ServerTrigger) nodeData {
-		return nodeData{Name: t.Name, CreateDate: t.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(triggers))
-	out := make([]nodeData, 0, len(triggers))
-	for _, t := range triggers {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, triggers, objs, func(t *gosmo.ServerTrigger) ([]string, nodeData) {
+		return []string{
 			t.Name, enabledText(t.IsEnabled), strings.Join(t.Events, ", "),
 			formatSQLDate(t.CreateDate), formatSQLDate(t.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeServerTrigger, Name: t.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeServerTrigger, Name: t.Name, CreateDate: t.CreateDate}
+	})
 	return []string{"Name", "Status", "Events", "Created", "Modified"}, rows, nil
 }
 

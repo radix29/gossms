@@ -493,10 +493,5 @@ func queryReadsVariable(q *Query, depth int) bool {
 			return true
 		}
 	}
-	for _, cte := range q.CTEs {
-		if queryReadsVariable(cte.Body, depth+1) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(q.CTEs, func(cte CTE) bool { return queryReadsVariable(cte.Body, depth+1) })
 }

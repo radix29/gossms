@@ -248,12 +248,7 @@ func (d *NewAGDialog) databaseRows() (propsheet.Row, propsheet.Row, func()) {
 	gridRow.DirtyFn = func() bool {
 		commit()
 		reload()
-		for _, db := range d.databases {
-			if db.included {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(d.databases, func(db newAGDatabase) bool { return db.included })
 	}
 	gridRow.RevertFn = func() {
 		d.databases = slices.Clone(baseline)

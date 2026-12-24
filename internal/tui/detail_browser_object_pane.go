@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	"github.com/gdamore/tcell/v3"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -493,12 +494,7 @@ func (p *objectDetailPane) matches(match func(*explorerNode) bool) bool {
 			return true
 		}
 	}
-	for _, data := range p.owner.rowObjs {
-		if match(&explorerNode{Parent: p.owner.currentNode, data: data}) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.owner.rowObjs, func(data nodeData) bool { return match(&explorerNode{Parent: p.owner.currentNode, data: data}) })
 }
 
 func (p *objectDetailPane) draw(s tcell.Screen) {

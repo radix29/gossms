@@ -498,3 +498,34 @@ func TestDetachForgetsTheDatabaseFilters(t *testing.T) {
 		})
 	}
 }
+
+// folderRows filters on the nodeData a row returns, and a rejected object must
+// go from the grid and from objs alike: objs is indexed by grid row, so one
+// left behind points every later row's Delete at the wrong object.
+func TestFolderRowsKeepsRowsAndObjectsInStep(t *testing.T) {
+	names := []string{"Orders", "Customer", "CustomerArchive"}
+	row := func(name string) ([]string, nodeData) { return []string{name}, nodeData{Name: name} }
+	for _, tt := range []struct {
+		filter *nodeFilter
+		want   string
+	}{
+		{nil, "Orders,Customer,CustomerArchive"},
+		{nameFilter("cust"), "Customer,CustomerArchive"},
+	} {
+		objs := []nodeData{{Name: "note"}}
+		rows := folderRows(tt.filter, names, &objs, row)
+		var cells, kept []string
+		for _, r := range rows {
+			cells = append(cells, r[0])
+		}
+		for _, o := range objs[1:] {
+			kept = append(kept, o.Name)
+		}
+		if got := strings.Join(cells, ","); got != tt.want {
+			t.Errorf("rows = %s, want %s", got, tt.want)
+		}
+		if got := strings.Join(kept, ","); got != tt.want {
+			t.Errorf("objs = %s, want %s", got, tt.want)
+		}
+	}
+}

@@ -25,13 +25,7 @@ func eventSessionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 	if err != nil {
 		return nil, nil, err
 	}
-	sessions = filterObjects(node.data.Filter, sessions, func(es *gosmo.EventSession) nodeData {
-		return nodeData{Name: es.Name}
-	})
-
-	rows := make([][]string, 0, len(sessions))
-	out := make([]nodeData, 0, len(sessions))
-	for _, es := range sessions {
+	rows := folderRows(node.data.Filter, sessions, objs, func(es *gosmo.EventSession) ([]string, nodeData) {
 		targets := slicex.Map(es.Targets, func(t gosmo.SessionTarget) string { return t.Name })
 		// Blank for a stopped session rather than "0": it has no counter at
 		// all, and a zero reads as "running and losing nothing".
@@ -39,13 +33,11 @@ func eventSessionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if es.IsRunning {
 			dropped = strconv.FormatInt(es.DroppedEvents, 10)
 		}
-		rows = append(rows, []string{
+		return []string{
 			es.Name, eventSessionStateText(es.IsRunning), yesNo(es.StartupState),
 			strconv.Itoa(len(es.Events)), strings.Join(targets, ", "), dropped,
-		})
-		out = append(out, nodeData{Type: NodeEventSession, Name: es.Name, DBName: scope.db, IsEnabled: es.IsRunning})
-	}
-	*objs = out
+		}, nodeData{Type: NodeEventSession, Name: es.Name, DBName: scope.db, IsEnabled: es.IsRunning}
+	})
 	return []string{"Name", "State", "Startup", "Events", "Targets", "Dropped"}, rows, nil
 }
 

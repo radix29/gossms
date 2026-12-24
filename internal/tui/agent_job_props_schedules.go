@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -186,12 +187,7 @@ func pageJobSchedules(sc *db.ServerConn, jobName *string) propPage {
 
 			gridRow := propsheet.NewGridRow(grid, 10)
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.attached != e.origAttached {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *jobScheduleAttach) bool { return e.attached != e.origAttached })
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

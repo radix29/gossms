@@ -33,16 +33,10 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if err != nil {
 			return nil, nil, err
 		}
-		types = filterObjects(n.Filter, types, func(mt *gosmo.MessageType) nodeData {
-			return nodeData{Name: mt.Name}
+		rows := folderRows(n.Filter, types, objs, func(mt *gosmo.MessageType) ([]string, nodeData) {
+			return []string{mt.Name, string(mt.Validation),
+				orNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)), mt.Owner}, nodeData{Type: NodeMessageType, DBName: n.DBName, Name: mt.Name, IsSystem: mt.IsSystemObject}
 		})
-		rows := make([][]string, 0, len(types))
-		for _, mt := range types {
-			rows = append(rows, []string{mt.Name, string(mt.Validation),
-				orNone(dottedName(mt.SchemaCollectionSchema, mt.SchemaCollectionName)), mt.Owner})
-			*objs = append(*objs, nodeData{Type: NodeMessageType, DBName: n.DBName,
-				Name: mt.Name, IsSystem: mt.IsSystemObject})
-		}
 		return []string{"Name", "Validation", "Schema collection", "Owner"}, rows, nil
 
 	case NodeContracts:
@@ -50,15 +44,9 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if err != nil {
 			return nil, nil, err
 		}
-		contracts = filterObjects(n.Filter, contracts, func(c *gosmo.ServiceContract) nodeData {
-			return nodeData{Name: c.Name}
+		rows := folderRows(n.Filter, contracts, objs, func(c *gosmo.ServiceContract) ([]string, nodeData) {
+			return []string{c.Name, strconv.Itoa(len(c.Messages)), c.Owner}, nodeData{Type: NodeContract, DBName: n.DBName, Name: c.Name, IsSystem: c.IsSystemObject}
 		})
-		rows := make([][]string, 0, len(contracts))
-		for _, c := range contracts {
-			rows = append(rows, []string{c.Name, strconv.Itoa(len(c.Messages)), c.Owner})
-			*objs = append(*objs, nodeData{Type: NodeContract, DBName: n.DBName,
-				Name: c.Name, IsSystem: c.IsSystemObject})
-		}
 		return []string{"Name", "Message types", "Owner"}, rows, nil
 
 	case NodeBrokerQueues:
@@ -69,16 +57,10 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if err != nil {
 			return nil, nil, err
 		}
-		services = filterObjects(n.Filter, services, func(s *gosmo.BrokerService) nodeData {
-			return nodeData{Name: s.Name}
+		rows := folderRows(n.Filter, services, objs, func(s *gosmo.BrokerService) ([]string, nodeData) {
+			return []string{s.Name, dottedName(s.QueueSchema, s.QueueName),
+				strconv.Itoa(len(s.Contracts)), s.Owner}, nodeData{Type: NodeBrokerService, DBName: n.DBName, Name: s.Name, IsSystem: s.IsSystemObject}
 		})
-		rows := make([][]string, 0, len(services))
-		for _, s := range services {
-			rows = append(rows, []string{s.Name, dottedName(s.QueueSchema, s.QueueName),
-				strconv.Itoa(len(s.Contracts)), s.Owner})
-			*objs = append(*objs, nodeData{Type: NodeBrokerService, DBName: n.DBName,
-				Name: s.Name, IsSystem: s.IsSystemObject})
-		}
 		return []string{"Name", "Queue", "Contracts", "Owner"}, rows, nil
 
 	case NodeRoutes:
@@ -105,15 +87,10 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if err != nil {
 			return nil, nil, err
 		}
-		bindings = filterObjects(n.Filter, bindings, func(b *gosmo.RemoteServiceBinding) nodeData {
-			return nodeData{Name: b.Name}
+		rows := folderRows(n.Filter, bindings, objs, func(b *gosmo.RemoteServiceBinding) ([]string, nodeData) {
+			return []string{b.Name, orNone(b.RemoteService),
+				orNone(b.User), boolStr(b.IsAnonymous)}, nodeData{Type: NodeRemoteServiceBinding, DBName: n.DBName, Name: b.Name}
 		})
-		rows := make([][]string, 0, len(bindings))
-		for _, b := range bindings {
-			rows = append(rows, []string{b.Name, orNone(b.RemoteService),
-				orNone(b.User), boolStr(b.IsAnonymous)})
-			*objs = append(*objs, nodeData{Type: NodeRemoteServiceBinding, DBName: n.DBName, Name: b.Name})
-		}
 		return []string{"Name", "Remote service", "User", "Anonymous"}, rows, nil
 
 	default: // NodeBrokerPriorities
@@ -121,15 +98,10 @@ func serviceBrokerFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 		if err != nil {
 			return nil, nil, err
 		}
-		priorities = filterObjects(n.Filter, priorities, func(p *gosmo.BrokerPriority) nodeData {
-			return nodeData{Name: p.Name}
+		rows := folderRows(n.Filter, priorities, objs, func(p *gosmo.BrokerPriority) ([]string, nodeData) {
+			return []string{p.Name, strconv.Itoa(p.Level),
+				anyOrName(p.Contract), anyOrName(p.LocalService), anyOrName(p.RemoteService)}, nodeData{Type: NodeBrokerPriority, DBName: n.DBName, Name: p.Name}
 		})
-		rows := make([][]string, 0, len(priorities))
-		for _, p := range priorities {
-			rows = append(rows, []string{p.Name, strconv.Itoa(p.Level),
-				anyOrName(p.Contract), anyOrName(p.LocalService), anyOrName(p.RemoteService)})
-			*objs = append(*objs, nodeData{Type: NodeBrokerPriority, DBName: n.DBName, Name: p.Name})
-		}
 		return []string{"Name", "Level", "Contract", "Local service", "Remote service"}, rows, nil
 	}
 }

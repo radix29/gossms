@@ -888,19 +888,9 @@ func queryUsesSigil(q *sqlparse.Query, depth int) bool {
 			return true
 		}
 	}
-	for _, cte := range q.CTEs {
-		if queryUsesSigil(cte.Body, depth+1) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(q.CTEs, func(cte sqlparse.CTE) bool { return queryUsesSigil(cte.Body, depth+1) })
 }
 
 func refsUseSigil(refs []sqlparse.FromRef) bool {
-	for _, r := range refs {
-		if r.Derived == nil && r.Schema == "" && sqlparse.HasSigil(r.Name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(refs, func(r sqlparse.FromRef) bool { return r.Derived == nil && r.Schema == "" && sqlparse.HasSigil(r.Name) })
 }

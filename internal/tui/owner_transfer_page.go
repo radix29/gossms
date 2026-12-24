@@ -145,12 +145,7 @@ func newOwnerTransferPage[T any](items []*ownerTransferItem[T], ownerNames []str
 		// commitCurrent is deliberately not called here: DirtyFn runs on every redraw,
 		// and writing the edit back from a draw path would make a mere visit look like a
 		// change.
-		for _, it := range items {
-			if it.newOwner != it.origOwner {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(items, func(it *ownerTransferItem[T]) bool { return it.newOwner != it.origOwner })
 	}
 	gridRow.RevertFn = func() {
 		for _, it := range items {

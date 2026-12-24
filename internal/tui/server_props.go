@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
@@ -40,10 +41,13 @@ func serverPropPages(sc *db.ServerConn) []propPage {
 // findConfig returns the option named name, or nil if it isn't present
 // (e.g. an option that doesn't exist on this SQL Server version/edition).
 func findConfig(configs []*gosmo.ConfigurationOption, name string) *gosmo.ConfigurationOption {
-	for _, c := range configs {
-		if c.Name == name {
-			return c
-		}
+	return findPtr(configs, func(c *gosmo.ConfigurationOption) bool { return c.Name == name })
+}
+
+// findPtr returns the first of items that match accepts, or nil.
+func findPtr[T any](items []*T, match func(*T) bool) *T {
+	if i := slices.IndexFunc(items, match); i >= 0 {
+		return items[i]
 	}
 	return nil
 }

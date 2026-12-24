@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,12 +92,7 @@ func (a *App) stalePrincipalPermissionDetails(sc *dbconn.ServerConn, sources ...
 		if (n.data.Type != NodeUserPermissions && n.data.Type != NodeRolePermissions) || resolveConn(n) != sc {
 			return false
 		}
-		for _, source := range sources {
-			if source.DBName != "" && n.data.DBName == source.DBName {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(sources, func(source nodeData) bool { return source.DBName != "" && n.data.DBName == source.DBName })
 	})
 }
 
@@ -116,14 +112,9 @@ func serverRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 	if err != nil {
 		return nil, nil, err
 	}
-	roles = filterObjects(node.data.Filter, roles, func(r *gosmo.ServerRole) nodeData {
-		return nodeData{Name: r.Name}
+	rows := folderRows(node.data.Filter, roles, objs, func(r *gosmo.ServerRole) ([]string, nodeData) {
+		return roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate), nodeData{Type: NodeServerRole, Name: r.Name, IsSystem: isSystemServerRole(r), conn: sc}
 	})
-	rows := make([][]string, 0, len(roles))
-	for _, r := range roles {
-		rows = append(rows, roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate))
-		*objs = append(*objs, nodeData{Type: NodeServerRole, Name: r.Name, IsSystem: isSystemServerRole(r), conn: sc})
-	}
 	return roleFolderColumns, rows, nil
 }
 
@@ -136,16 +127,11 @@ func databaseRolesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 	if err != nil {
 		return nil, nil, err
 	}
-	roles := filterObjects(node.data.Filter, principals.Roles, func(r *gosmo.DatabaseRole) nodeData {
-		return nodeData{Name: r.Name}
-	})
-	rows := make([][]string, 0, len(roles))
-	for _, r := range roles {
-		rows = append(rows, roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate))
-		*objs = append(*objs, nodeData{
+	rows := folderRows(node.data.Filter, principals.Roles, objs, func(r *gosmo.DatabaseRole) ([]string, nodeData) {
+		return roleFolderRow(r.Name, r.Owner, r.IsFixedRole, r.Members, r.CreateDate, r.ModifyDate), nodeData{
 			Type: NodeDatabaseRole, DBName: node.data.DBName, Name: r.Name, IsSystem: isSystemDatabaseRole(r), conn: sc,
-		})
-	}
+		}
+	})
 	return roleFolderColumns, rows, nil
 }
 
@@ -168,16 +154,11 @@ func schemasFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 	if err != nil {
 		return nil, nil, err
 	}
-	schemas = filterObjects(node.data.Filter, schemas, func(s *gosmo.Schema) nodeData {
-		return nodeData{Name: s.Name}
-	})
-	rows := make([][]string, 0, len(schemas))
-	for _, s := range schemas {
-		rows = append(rows, []string{s.Name, s.Owner, boolStr(s.IsSystem())})
-		*objs = append(*objs, nodeData{
+	rows := folderRows(node.data.Filter, schemas, objs, func(s *gosmo.Schema) ([]string, nodeData) {
+		return []string{s.Name, s.Owner, boolStr(s.IsSystem())}, nodeData{
 			Type: NodeSchema, DBName: node.data.DBName, Schema: s.Name, Name: s.Name, IsSystem: isFixedSchema(s.Name), conn: sc,
-		})
-	}
+		}
+	})
 	return []string{"Name", "Owner", "System"}, rows, nil
 }
 
@@ -213,20 +194,12 @@ func credentialsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 	if err != nil {
 		return nil, nil, err
 	}
-	creds = filterObjects(node.data.Filter, creds, func(c *gosmo.Credential) nodeData {
-		return nodeData{Name: c.Name, CreateDate: c.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(creds))
-	out := make([]nodeData, 0, len(creds))
-	for _, c := range creds {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, creds, objs, func(c *gosmo.Credential) ([]string, nodeData) {
+		return []string{
 			c.Name, c.Identity, credentialKind(c),
 			formatSQLDate(c.CreateDate), formatSQLDate(c.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeCredential, Name: c.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeCredential, Name: c.Name, CreateDate: c.CreateDate}
+	})
 	return []string{"Name", "Identity", "Type", "Created", "Modified"}, rows, nil
 }
 
@@ -319,20 +292,12 @@ func auditsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explor
 	if err != nil {
 		return nil, nil, err
 	}
-	audits = filterObjects(node.data.Filter, audits, func(a *gosmo.ServerAudit) nodeData {
-		return nodeData{Name: a.Name, CreateDate: a.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(audits))
-	out := make([]nodeData, 0, len(audits))
-	for _, a := range audits {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, audits, objs, func(a *gosmo.ServerAudit) ([]string, nodeData) {
+		return []string{
 			a.Name, a.Type, auditDestinationText(a), enabledText(a.IsEnabled),
 			a.OnFailure, formatSQLDate(a.CreateDate), formatSQLDate(a.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeAudit, Name: a.Name, IsEnabled: a.IsEnabled})
-	}
-	*objs = out
+		}, nodeData{Type: NodeAudit, Name: a.Name, IsEnabled: a.IsEnabled, CreateDate: a.CreateDate}
+	})
 	return []string{"Name", "Destination", "Target", "State", "On Failure", "Created", "Modified"}, rows, nil
 }
 
@@ -405,21 +370,15 @@ func serverAuditSpecificationsFolderDetail(ctx context.Context, sc *dbconn.Serve
 	if err != nil {
 		return nil, nil, err
 	}
-	specs = filterObjects(node.data.Filter, specs, func(s *gosmo.ServerAuditSpecification) nodeData {
-		return nodeData{Name: s.Name, CreateDate: s.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(specs))
-	out := make([]nodeData, 0, len(specs))
-	for _, spec := range specs {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, specs, objs, func(spec *gosmo.ServerAuditSpecification) ([]string, nodeData) {
+		return []string{
 			spec.Name, auditNameText(spec.AuditName), enabledText(spec.IsEnabled),
 			strconv.Itoa(len(spec.ActionGroups)),
 			formatSQLDate(spec.CreateDate), formatSQLDate(spec.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeServerAuditSpecification, Name: spec.Name, IsEnabled: spec.IsEnabled})
-	}
-	*objs = out
+		}, nodeData{
+			Type: NodeServerAuditSpecification, Name: spec.Name, IsEnabled: spec.IsEnabled, CreateDate: spec.CreateDate,
+		}
+	})
 	return []string{"Name", "Audit", "State", "Action Groups", "Created", "Modified"}, rows, nil
 }
 
@@ -459,22 +418,15 @@ func databaseAuditSpecificationsFolderDetail(ctx context.Context, sc *dbconn.Ser
 	}
 	// The folder's filter is applied to the collection, before rows are
 	// built — the pane queries gosmo independently of the tree.
-	specs = filterObjects(node.data.Filter, specs, func(s *gosmo.DatabaseAuditSpecification) nodeData {
-		return nodeData{Name: s.Name, CreateDate: s.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(specs))
-	out := make([]nodeData, 0, len(specs))
-	for _, spec := range specs {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, specs, objs, func(spec *gosmo.DatabaseAuditSpecification) ([]string, nodeData) {
+		return []string{
 			spec.Name, auditNameText(spec.AuditName), enabledText(spec.IsEnabled),
 			strconv.Itoa(len(spec.ActionGroups)), strconv.Itoa(len(spec.Actions)),
 			formatSQLDate(spec.CreateDate), formatSQLDate(spec.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeDatabaseAuditSpecification, DBName: node.data.DBName,
-			Name: spec.Name, IsEnabled: spec.IsEnabled})
-	}
-	*objs = out
+		}, nodeData{
+			Type: NodeDatabaseAuditSpecification, DBName: node.data.DBName, Name: spec.Name, IsEnabled: spec.IsEnabled, CreateDate: spec.CreateDate,
+		}
+	})
 	return []string{"Name", "Audit", "State", "Action Groups", "Actions", "Created", "Modified"}, rows, nil
 }
 
@@ -542,20 +494,12 @@ func databaseScopedCredentialsFolderDetail(ctx context.Context, sc *dbconn.Serve
 	if err != nil {
 		return nil, nil, err
 	}
-	creds = filterObjects(node.data.Filter, creds, func(c *gosmo.DatabaseScopedCredential) nodeData {
-		return nodeData{Name: c.Name, CreateDate: c.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(creds))
-	out := make([]nodeData, 0, len(creds))
-	for _, c := range creds {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, creds, objs, func(c *gosmo.DatabaseScopedCredential) ([]string, nodeData) {
+		return []string{
 			c.Name, c.Identity,
 			formatSQLDate(c.CreateDate), formatSQLDate(c.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeDatabaseScopedCredential, DBName: node.data.DBName, Name: c.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeDatabaseScopedCredential, DBName: node.data.DBName, Name: c.Name, CreateDate: c.CreateDate}
+	})
 	return []string{"Name", "Identity", "Created", "Modified"}, rows, nil
 }
 
@@ -666,19 +610,11 @@ func asymmetricKeysFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node
 	if err != nil {
 		return nil, nil, err
 	}
-	keys = filterObjects(node.data.Filter, keys, func(k *gosmo.AsymmetricKey) nodeData {
-		return nodeData{Name: k.Name}
-	})
-
-	rows := make([][]string, 0, len(keys))
-	out := make([]nodeData, 0, len(keys))
-	for _, k := range keys {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, keys, objs, func(k *gosmo.AsymmetricKey) ([]string, nodeData) {
+		return []string{
 			k.Name, k.Algorithm, keyLengthText(k.KeyLength), privateKeyText(k.PvtKeyEncryptionType),
-		})
-		out = append(out, nodeData{Type: NodeAsymmetricKey, DBName: node.data.DBName, Name: k.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeAsymmetricKey, DBName: node.data.DBName, Name: k.Name}
+	})
 	return []string{"Name", "Algorithm", "Length", "Private key"}, rows, nil
 }
 
