@@ -460,6 +460,32 @@ func TestActivityMonitorProcTabInstallButtonGating(t *testing.T) {
 	}
 }
 
+// An open More item for Install acts only on the tab and write it was opened
+// for: not on the other procedure's Install, nor on an Update.
+func TestActivityMonitorInstallItemIsForItsOwnProcedure(t *testing.T) {
+	install := func(am *ActivityMonitor) *controls.ToolCell {
+		t.Helper()
+		am.procTab().conn, am.procTab().busy = am.conn, false
+		am.buildTools()
+		for i := range am.tools.Cells {
+			if c := &am.tools.Cells[i]; strings.HasSuffix(c.Label, " in master") {
+				return c
+			}
+		}
+		t.Fatal("no Install or Update cell")
+		return nil
+	}
+	am := hostedProcMonitor(t, amTabBlock)
+	block := install(am).ID
+	am.setTab(amTabSessions)
+	sessions := install(am).ID
+	am.procTab().loc, am.procTab().masterStale = activity.ProcMaster, true
+	update := install(am).ID
+	if block == "" || sessions == "" || update == "" || block == sessions || sessions == update {
+		t.Errorf("IDs block %q, sessions %q, update %q; want three commands", block, sessions, update)
+	}
+}
+
 // The grid gets arrows, but Tab stays the panel's so the keyboard can leave.
 func TestActivityMonitorProcTabKeyRouting(t *testing.T) {
 	am := hostedProcMonitor(t, amTabBlock)

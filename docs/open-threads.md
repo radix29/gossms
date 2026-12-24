@@ -404,7 +404,9 @@ small.
 Fix one item at a time, each with a regression that fails first.
 
 - Unkeyed More items remain positional (inherited): an in-place replacement
-  can lend its Disabled state. Give the cell an ID for live safety.
+  can lend its Disabled state. The rows rebuilt per draw (Activity Monitor,
+  plan view) name their cells; the rest hold fixed cells, where a position is
+  one command. Give a cell an ID if a row starts replacing cells in place.
 - Keys that reach a command other than by cell ID; none skips a gate today.
   Detail Browser F5 has separate branches
   (`detail_browser.go:830-845`, `detail_browser_object_pane.go:532`).
@@ -417,8 +419,6 @@ Fix one item at a time, each with a regression that fails first.
   (`status_menu.go`). A ToolRow press or Enter after a relayout with no paint
   can run another cell where the cells have no `ToolCell.ID`/`LiveID`. An open
   More rebuilt after a relayout can show commands that were never painted.
-- Async and identity latent defects: PlanView Find arrows, Properties and Open
-  Source rely only on `guardAction` (`planview/commands.go`).
 - Popup lifetime. Retained callbacks (Bulk, Extra, Empty, cascades, More
   refresh) have no per-showing identity after Escape. A successor popup (for
   example Select Files from a File popup opened through More) reads the anchor
