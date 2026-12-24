@@ -95,13 +95,14 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
     says its agent runs at the Distributor (push)** (gossms, live). "Agent runs
     at" now reads `Subscriber (anonymous subscription)`, transactional and merge.
 
-12. **A synonym article shows as "type 160"** (gosmo, live). Add
-    `160: "synonym schema only"` to `articleTypeNames` (`replication.go:605`);
-    only the merge map has it.
+12. **FIXED (gosmo, uncommitted; checked live).** **A synonym article shows as
+    "type 160"** (gosmo, live). `articleTypeNames` now has 160, as the merge map
+    did, and 96, `aggregate schema only` (measured; merge refuses aggregates).
+    `TestLiveReplicationArticleFilters` covers the synonym in both kinds.
 
 ## Order of work
 
-1. gosmo, small: 12 (1, 10 done).
+1. gosmo, small: done (1, 10, 12).
 2. gosmo, monitor: done (2, 3, 4).
 3. gossms, small: done (5, 6, 9, 11).
 4. Both: done (7, 8).
@@ -113,8 +114,8 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
   `replication_props_page_test.go`.
 - Extend gosmo `testdata/replication/setup.sql` and `teardown.sql` with: a merge
   publication sorting after the transactional one, with a retention in weeks;
-  two publications sharing an agent; a synonym article; an anonymous pull
-  subscription. (Item 8's filters have their own live test,
+  two publications sharing an agent; an anonymous pull subscription. (Item 8's
+  filters and item 12's synonym have their own live test,
   `TestLiveReplicationArticleFilters`.)
 - Two publishers: ubusql1 as distributor for itself and ubusql2.
   `sp_adddistributor` there needs `@encrypt_distributor_connection =
