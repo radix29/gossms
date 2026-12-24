@@ -648,3 +648,34 @@ func TestSQLHighlighterSystemProcs(t *testing.T) {
 		t.Errorf("Default colours a system procedure (%v), want plain text as before", st)
 	}
 }
+
+// A line break between DBCC and its command, or after "sys.", is white space
+// like any other; a statement's end or another word is not.
+func TestSQLHighlighterWordPairsCrossLineBreaks(t *testing.T) {
+	var lines [][]rune
+	for _, l := range []string{"DBCC -- c", "", "CHECKDB;", "SELECT * FROM sys.", "  objects", "CHECKDB objects"} {
+		lines = append(lines, []rune(l))
+	}
+	doc := docOf(lines)
+	bg := theme.Classic.EditorBg
+	hl := Highlighter(&theme.Classic)
+	styleAt := func(row, col int) (tcell.Style, bool) {
+		for _, r := range hl(doc, row) {
+			if col >= r.Start && col < r.Start+r.Len {
+				return r.Style, true
+			}
+		}
+		return tcell.Style{}, false
+	}
+	if got, _ := styleAt(2, 0); got != theme.On(bg, theme.Classic.EditorBuiltin) {
+		t.Errorf("CHECKDB two lines under DBCC: style %v, want the DBCC command's", got)
+	}
+	if got, _ := styleAt(4, 2); got != theme.On(bg, theme.Classic.EditorSystemObject) {
+		t.Errorf("objects under sys.: style %v, want the system object's", got)
+	}
+	for _, col := range []int{0, 8} {
+		if got, ok := styleAt(5, col); ok {
+			t.Errorf("column %d of the last line: style %v, want plain text", col, got)
+		}
+	}
+}
