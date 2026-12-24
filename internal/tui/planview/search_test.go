@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
@@ -118,6 +119,71 @@ func TestFindInlineNavigation(t *testing.T) {
 				t.Fatal("retired Find navigation affected the replacement plan")
 			}
 		})
+	}
+}
+
+// A plan can be replaced between a frame and the press on it. The press names
+// the command painted under the pointer, for the plan it was painted for: on the
+// replacement it does nothing until that is drawn too.
+func TestToolPressIsForThePlanItWasPaintedFor(t *testing.T) {
+	press := func(v *PlanView, r core.Rect) {
+		for _, buttons := range []tcell.ButtonMask{tcell.Button1, tcell.ButtonNone} {
+			v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, buttons, 0))
+		}
+	}
+	cell := func(v *PlanView, label string) core.Rect {
+		t.Helper()
+		for _, c := range v.commandTools().Cells {
+			if c.Label == label && !c.Rect.IsZero() {
+				return c.Rect
+			}
+		}
+		t.Fatalf("no %q cell on the row", label)
+		return core.Rect{}
+	}
+	for _, label := range []string{propertiesCommand, findCommand, openSourceCommand} {
+		t.Run(label, func(t *testing.T) {
+			v := New()
+			opened := 0
+			v.OnExpand = func() { opened++ }
+			v.SetBounds(0, 0, 140, 30)
+			v.SetPlan(loadTestPlan(t))
+			v.setPropertiesShown(false)
+			s := tuikittest.NewScreen(140, 30)
+			acted := func() bool { return v.propertiesShown || v.searchSt.active || opened > 0 }
+			v.Draw(s)
+			r := cell(v, label)
+			v.SetPlan(loadTestPlan(t))
+			press(v, r)
+			if acted() {
+				t.Fatal("a press on the old plan's cell acted on the replacement")
+			}
+			v.Draw(s)
+			press(v, cell(v, label))
+			if !acted() {
+				t.Fatal("the drawn cell does nothing")
+			}
+		})
+	}
+}
+
+// The statement arrows are relative, so two quick clicks between frames both
+// count.
+func TestStatementArrowsTakeTwoPressesPerFrame(t *testing.T) {
+	v := New()
+	v.SetBounds(0, 0, 80, 24)
+	plan := loadTestPlan(t)
+	plan.Statements = append(plan.Statements, plan.Statements[0], plan.Statements[0])
+	v.SetPlan(plan)
+	v.Draw(tuikittest.NewScreen(80, 24))
+	row, _ := v.statementTools()
+	r := row.Cells[1].Rect
+	for range 2 {
+		v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, 0))
+		v.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.ButtonNone, 0))
+	}
+	if v.stmtIdx != 2 {
+		t.Errorf("statement %d after two clicks, want 2", v.stmtIdx)
 	}
 }
 
