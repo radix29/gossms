@@ -191,21 +191,34 @@ func errorLogFilesDetail(ctx context.Context, sc *dbconn.ServerConn, logType gos
 // errorLogFileDetail builds one log file leaf's detail view. The entry count
 // is what makes it worth a round trip — the size and date are already in the
 // label — so the log is read here as well as enumerated.
+//
+// An archive renumbered since the folder listed it (a cycle outside gossms) is
+// refused, as the Log Viewer does: its number now names another file, whose size
+// and entries would show under this one's label.
 func errorLogFileDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNode) ([]string, [][]string, error) {
 	logType, logNum := node.data.LogType, node.data.LogNumber
 	rows := [][]string{
 		{"Log", logType.String()},
 		{"File", node.label},
 	}
-	if files, err := sc.Server.EnumErrorLogs(ctx, logType); err == nil {
-		for _, f := range files {
-			if f.Number == logNum {
-				rows = append(rows,
-					[]string{"Last written", formatSQLDate(f.LastWritten)},
-					[]string{"Size", core.FormatBytes(f.SizeBytes)})
-				break
-			}
+	files, err := sc.Server.EnumErrorLogs(ctx, logType)
+	listed := node.data.LogStamp
+	if err != nil && listed != "" {
+		return nil, nil, err // unchecked, the read could show another file
+	}
+	now := ""
+	for _, f := range files {
+		if f.Number == logNum {
+			now = logFileStamp(f)
+			rows = append(rows,
+				[]string{"Last written", formatSQLDate(f.LastWritten)},
+				[]string{"Size", core.FormatBytes(f.SizeBytes)})
+			break
 		}
+	}
+	if listed != "" && listed != now {
+		return nil, nil, fmt.Errorf("the logs were recycled and %s is now another file: refresh the folder and pick it again",
+			logFileShortLabel(node.data.logFileRef()))
 	}
 	entries, err := sc.Server.ReadLog(ctx, logType, logNum, gosmo.LogSearch{})
 	if err != nil {

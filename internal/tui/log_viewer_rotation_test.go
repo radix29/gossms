@@ -183,3 +183,36 @@ func TestLogViewerOwnRecycleKeepsTheSingleArchiveNumber(t *testing.T) {
 			len(lv.entries), lv.sel, lv.Grid.Status())
 	}
 }
+
+// The Details pane of an archive leaf read by number alone, so after an outside
+// cycle it showed the next file's size and entries under the old label.
+func TestLogFileDetailRefusesARenumberedArchive(t *testing.T) {
+	sc, inst := newGLogConn(t, rotationListing("08/20/2026  09:00", "08/19/2026  09:00"), rotationRead())
+	files, err := sc.Server.EnumErrorLogs(t.Context(), gosmo.ErrorLogSQLServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := newLogFileRef(gosmo.ErrorLogSQLServer, files[1])
+	node := &explorerNode{label: "Archive #1", data: nodeData{Type: NodeSQLServerLog,
+		LogType: ref.Type, LogNumber: ref.Num, LogStamp: ref.Stamp}}
+
+	_, rows, err := errorLogFileDetail(t.Context(), sc, node)
+	if err != nil || !slices.ContainsFunc(rows, func(r []string) bool { return r[0] == "Entries" && r[1] == "1" }) {
+		t.Fatalf("the listed archive: %v, %v; want its one entry", rows, err)
+	}
+
+	rotate(inst)
+	reads := len(inst.Reads("xp_readerrorlog 1, 1"))
+	if _, rows, err := errorLogFileDetail(t.Context(), sc, node); err == nil || rows != nil || !strings.Contains(err.Error(), "recycled") {
+		t.Errorf("the renumbered archive: %v, %v; want a refusal", rows, err)
+	}
+	if got := len(inst.Reads("xp_readerrorlog 1, 1")); reads == 0 || got != reads {
+		t.Errorf("reads of archive 1 = %d then %d, want one before the cycle and none after", reads, got)
+	}
+
+	// Unlistable, the number cannot be checked, so it is not read either.
+	inst.Rescript(append([]fakeResponse{{match: "sp_enumerrorlogs", err: errors.New("denied")}, rotationRead()}, logViewerQuiet()...))
+	if _, rows, err := errorLogFileDetail(t.Context(), sc, node); err == nil || rows != nil {
+		t.Errorf("unlistable logs: %v, %v; want the listing's error", rows, err)
+	}
+}
