@@ -48,7 +48,11 @@ The loop was stopped at the user's request, so this is not "no issues left".
 - **Open threads not reached**: the rest of `docs/open-threads.md` § Toolbar and
   menu stale-command safety, § Classic/Norton themes, § Object Explorer
   Databases, § IntelliSense in DDL.
+- **Found, not fixed**: Format Document's Lowercase style refuses one malformed
+  script (`docs/open-threads.md` § Format Document). `FuzzFormatSQL` found it as
+  the loop was stopping.
 - **Search for unlisted bugs**: gokit was read in full. In tuikit, gosmo and
   gossms only analyzers and pattern searches ran, with nothing confirmed.
-  `FuzzLexer` ran 150 s clean and `FuzzLexersAgree` about 2 minutes clean; the
-  other fuzzers did not get a dedicated run, except `FuzzScope` (fix 2).
+  `FuzzLexer` ran 150 s clean and `FuzzLexersAgree` about 2 minutes clean;
+  `FuzzFormatSQL` failed after 59 s (above); the rest were not run, except
+  `FuzzScope` (fix 2).

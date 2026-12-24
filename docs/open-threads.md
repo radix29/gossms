@@ -156,6 +156,15 @@ ones (`ddlTargetCandidates`). Nor are options inside parentheses (`WITH (...)`, 
 after `ALTER TABLE` and `ALTER INDEX ... SET`, or of `ALTER DATABASE SCOPED
 CONFIGURATION SET`.
 
+## Format Document: the Lowercase style refuses one malformed script
+
+`FuzzFormatSQL` (2026-12-24) found invalid T-SQL, a `SELECT` inside an open
+`CASE`, that the Lowercase style's own token guard refuses ("SQL differs at token
+85"). The text is left unchanged, so nothing is lost; whether a valid script can
+hit it is unknown. The input is `internal/format/testdata/open/`, kept out of
+`testdata/fuzz/` so the suite stays green: move it there with the fix. Start at
+the alias move (`sql_alias.go`).
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
