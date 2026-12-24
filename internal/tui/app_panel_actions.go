@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 )
 
 // app_panel_actions.go opens what the File menu opens: a query panel, a query
@@ -78,31 +80,204 @@ func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, on
 // openQueryFile runs File > Open: prompts for a path and loads its content into
 // a new query panel, never the active one, as SSMS does. The panel's title then
 // tracks the file's name. A .sqlplan opens in a plan panel instead, and a file
-// whose bytes sniff as a picture in a picture panel.
+// whose bytes sniff as a picture in a picture panel. Several files can be
+// picked at once (Ctrl+click, Shift+click, Ctrl+A); each opens in its own
+// panel or raises the panel already showing it, and the last one opened or
+// raised is active. More than manyFilesToOpen ask first (openChosenFiles).
 func (a *App) openQueryFile() {
-	a.fileDialog().ShowOpen("Open Query File", "", func(path string) { a.openPath(path) })
+	a.fileDialog().ShowOpenMulti("Open Query File", "", a.openChosenFiles)
+}
+
+// manyFilesToOpen is the most files File > Open opens without asking: each
+// query panel holds its own server session, so a Ctrl+A in a big folder
+// should not open hundreds of them on one Enter.
+const manyFilesToOpen = 20
+
+// openChosenFiles is File > Open's choice: openPaths, after a confirmation
+// (No focused, so the Enter that chose them cannot also confirm) when there
+// are more than manyFilesToOpen.
+func (a *App) openChosenFiles(paths []string) {
+	if len(paths) <= manyFilesToOpen {
+		a.openPaths(paths)
+		return
+	}
+	a.confirmDialog().ShowConfirmDefaultNo("Open Files",
+		fmt.Sprintf("Open %d files? Each opens in its own panel, and each query panel holds its own server session.", len(paths)),
+		func(ok bool) {
+			if ok {
+				a.openPaths(paths)
+			}
+		})
+}
+
+// openPaths opens every chosen file as openPath does. With more than one,
+// the status line then counts them, the ones already open, the first
+// failure and the files not valid UTF-8, whose warnings the next file's
+// "Opened" would otherwise overwrite.
+func (a *App) openPaths(paths []string) {
+	if len(paths) == 1 {
+		a.openPath(paths[0])
+		return
+	}
+	var firstErr error
+	var firstLossy string
+	opened, already, lossy := 0, 0, 0
+	stats := fileStats{}
+	for _, p := range paths {
+		if a.activateOpenFile(p, stats) {
+			already++
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			firstErr = cmp.Or(firstErr, err)
+			continue
+		}
+		_, isLossy, err := a.openFileData(p, data)
+		if err != nil {
+			firstErr = cmp.Or(firstErr, err)
+			continue
+		}
+		opened++
+		if isLossy {
+			lossy++
+			firstLossy = cmp.Or(firstLossy, filepath.Base(p))
+		}
+	}
+	msg := fmt.Sprintf("Opened %d of %d files", opened, len(paths))
+	switch {
+	case opened == len(paths):
+		msg = fmt.Sprintf("Opened %d files", opened)
+	case already == len(paths):
+		msg, already = fmt.Sprintf("%d files already open", already), 0
+	}
+	if already > 0 {
+		msg += fmt.Sprintf("; %d already open", already)
+	}
+	if firstErr != nil {
+		msg += fmt.Sprintf("; open failed: %v", firstErr)
+	}
+	// The one warning a lossy decode gets is the status line openFileData
+	// set, which this summary replaces: carry it over.
+	if lossy > 0 {
+		msg += fmt.Sprintf("; %d not valid UTF-8 (first %s): %s", lossy, firstLossy, lossyWarning)
+	}
+	a.setStatus(msg)
+}
+
+// activateOpenFile switches to the panel already showing path, if any, so
+// opening a file twice never gives it a second editor (whose saves would
+// overwrite each other). It reports whether there was one. stats is shared
+// by one File > Open's files, so each file is stat'ed once per Open, not
+// once per open panel per chosen file.
+func (a *App) activateOpenFile(path string, stats fileStats) bool {
+	same := sameFileAs(path, stats)
+	i := a.panels.FindIndex(func(p layout.Panel) bool {
+		var open string
+		switch p := p.(type) {
+		case *QueryPanel:
+			open = p.filePath
+		case *PlanPanel:
+			open = p.filePath
+		case *PicturePanel:
+			open = p.filePath
+		}
+		return open != "" && same(open)
+	})
+	if i < 0 {
+		return false
+	}
+	a.panels.SetActiveIndex(i)
+	a.focusPanels()
+	return true
+}
+
+// sameFileAs returns a test for whether another path names the same file as
+// path: the same cleaned path, or (another spelling, a case-insensitive
+// filesystem, a link) os.SameFile. This runs on the UI goroutine against
+// every open panel's file, so a file is stat'ed only when needed and once
+// (stats), and a panel's file only on path's own volume (mayBeSameFile): a
+// panel opened from a share now unreachable must not stall every File >
+// Open for the network timeout.
+func sameFileAs(path string, stats fileStats) func(other string) bool {
+	path = filepath.Clean(path)
+	return func(other string) bool {
+		other = filepath.Clean(other)
+		if other == path {
+			return true
+		}
+		if !mayBeSameFile(path, other) {
+			return false
+		}
+		info := stats.stat(path)
+		if info == nil {
+			return false
+		}
+		oi := stats.stat(other)
+		return oi != nil && os.SameFile(info, oi)
+	}
+}
+
+// fileStats caches os.Stat by cleaned path, nil for a failed stat, for the
+// length of one File > Open. On Windows the cached FileInfo also keeps the
+// file ID os.SameFile opens the file to read.
+type fileStats map[string]os.FileInfo
+
+func (s fileStats) stat(path string) os.FileInfo {
+	info, ok := s[path]
+	if !ok {
+		info, _ = os.Stat(path)
+		s[path] = info
+	}
+	return info
+}
+
+// mayBeSameFile reports whether two different paths could still name one
+// file: only when on one volume (drive or UNC share, compared ignoring
+// case; on POSIX, where there are none, always).
+func mayBeSameFile(a, b string) bool {
+	return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b))
 }
 
 // openPath is File > Open's body once a path is chosen, and what a file named
 // on the command line opens through (OpenAtStartup). It returns the query
-// panel it opened, nil for a plan, a picture or a failed read.
+// panel it opened, nil for a plan, a picture or a failed read. A file
+// already open is not read again: its panel becomes the active one (and is
+// returned when it is a query panel).
 func (a *App) openPath(path string) *QueryPanel {
+	if a.activateOpenFile(path, fileStats{}) {
+		a.setStatus("Already open: " + path)
+		qp, _ := a.panels.ActivePanel().(*QueryPanel)
+		return qp
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		a.setStatus(fmt.Sprintf("Open failed: %v", err))
 		return nil
 	}
+	qp, _, _ := a.openFileData(path, data)
+	return qp
+}
+
+// lossyWarning is what the status line adds for a file that is not valid
+// UTF-8, opened alone or among several.
+const lossyWarning = "undecodable bytes shown as � and saving will replace them"
+
+// openFileData is openPath once the file is read: a plan, a picture or a
+// query panel by its content. lossy reports text that is not valid UTF-8,
+// which saving rewrites. The error is a plan that does not parse, which
+// opens nothing.
+func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool, err error) {
 	if strings.EqualFold(filepath.Ext(path), sqlPlanExt) {
-		a.openPlanFile(path, data)
-		return nil
+		return nil, false, a.openPlanFile(path, data)
 	}
 	// By content, never by extension: a picture saved as .bin, or a
 	// renamed .sql that is really a PNG, is still a picture.
 	if _, ok := sniffPicture(data[:min(len(data), pictureSniffLen)]); ok {
 		a.openPictureFile(path, data)
-		return nil
+		return nil, false, nil
 	}
-	qp := NewQueryPanel(a, a.nextQueryTitle())
+	qp = NewQueryPanel(a, a.nextQueryTitle())
 	text, enc, eol, lossy := decodeTextFile(data)
 	// Before the text: only SQL has code tabs to expand.
 	if l, ok := format.LanguageForExt(filepath.Ext(path)); ok && l != format.LangSQL {
@@ -119,14 +294,14 @@ func (a *App) openPath(path string) *QueryPanel {
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if lossy {
-		a.setStatus("Opened " + path + " — not valid UTF-8; undecodable bytes shown as � and saving will replace them")
+		a.setStatus("Opened " + path + " — not valid UTF-8; " + lossyWarning)
 	} else {
 		a.setStatus("Opened " + path)
 	}
 	if sc, database := a.selectedConnTarget(); sc != nil {
 		a.connectForQueryPanel(qp, sc, database, nil)
 	}
-	return qp
+	return qp, lossy, nil
 }
 
 // OpenAtStartup names a file for Run to open before its first frame: what
@@ -181,18 +356,20 @@ func (a *App) openPictureFile(path string, data []byte) {
 const sqlPlanExt = ".sqlplan"
 
 // openPlanFile shows an already-read .sqlplan in its own PlanPanel, decoded
-// and parsed by parsePlanFile.
-func (a *App) openPlanFile(path string, data []byte) {
+// and parsed by parsePlanFile. A plan that does not parse opens nothing; the
+// status line says why and the error is returned.
+func (a *App) openPlanFile(path string, data []byte) error {
 	plan, err := parsePlanFile(data)
 	if err != nil {
 		a.setStatus(fmt.Sprintf("Could not parse %s: %v", filepath.Base(path), err))
-		return
+		return fmt.Errorf("could not parse %s: %w", filepath.Base(path), err)
 	}
 	pp := NewPlanPanel(a, filepath.Base(path), plan)
 	pp.filePath = path
 	a.panels.SetActiveIndex(a.panels.AddPanel(pp))
 	a.focusPanels()
 	a.setStatus("Opened " + path)
+	return nil
 }
 
 // savePlanPanel runs File > Save / Save As... for a plan panel, writing the
