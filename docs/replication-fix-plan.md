@@ -55,12 +55,11 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    shows a negative time** (gossms, live): `-1822 h`, `-48 h`. "Expires in" says
    `Expired` when the value is 0 or less.
 
-6. **A refresh moves the selected action, and a failed one loses the selected
-   publication** (gossms, test). `applyActions` (`:695`) keeps the row index
-   while new actions are added on top, so the cursor went from `b` to `c`.
-   `applySnapshot` (`:409`) clears the snapshot on an error, so the next good
-   read starts at row 0. Fix: restore the action by key (time + message);
-   remember the last publication key across an error.
+6. **FIXED (gossms, uncommitted; unit test only).** **A refresh moves the
+   selected action, and a failed one loses the selected publication** (gossms,
+   test). `applyActions` finds the action again by time and message (two alike
+   are told apart by their place from the oldest end); `lastPub` remembers the
+   publication across an error.
 
 ## Wrong or missing information in Object Explorer and Properties
 
@@ -103,7 +102,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 1. gosmo, small: 1, 12, 10.
 2. gosmo, monitor: done (2, 3, 4).
-3. gossms, small: 11, 9, 6 (5 done).
+3. gossms, small: 11, 9 (5, 6 done).
 4. Both: 7, 8. New gosmo fields first, then the views.
 
 ## Verification

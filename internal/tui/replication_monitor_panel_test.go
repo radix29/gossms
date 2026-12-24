@@ -250,6 +250,61 @@ func TestReplicationMonitorKeepsThePublicationAcrossARefresh(t *testing.T) {
 	}
 }
 
+// A failed read empties the grid; the next good one returns to the publication
+// the user had, however many failed in between.
+func TestReplicationMonitorKeepsThePublicationAcrossAFailedRead(t *testing.T) {
+	p := NewReplicationMonitorPanel(newTestApp(), nil)
+	p.SetBounds(0, 0, 160, 48)
+	pub := func(name string) rmPub {
+		return rmPub{mon: gosmo.MonitorPublication{Publisher: "S", PublisherDB: "db", Publication: name}}
+	}
+	p.applySnapshot(rmSnapshot{pubs: []rmPub{pub("a"), pub("b"), pub("c")}}, nil)
+	p.pubsGrid.SetSelectedRow(1)
+	for range 2 {
+		p.applySnapshot(rmSnapshot{}, errors.New("read failed"))
+		if p.selectedPub() != nil {
+			t.Fatal("a failed read left a publication selected")
+		}
+	}
+	p.applySnapshot(rmSnapshot{pubs: []rmPub{pub("a"), pub("a2"), pub("b"), pub("c")}}, nil)
+	if got := p.selectedPub(); got == nil || got.mon.Publication != "b" {
+		t.Errorf("after the failed reads the cursor is on %v, want b", got)
+	}
+}
+
+// A running session adds its actions on top: the cursor stays on the action, not
+// on the row number.
+func TestReplicationMonitorKeepsTheActionAcrossARefresh(t *testing.T) {
+	at := time.Date(2026, 10, 7, 20, 0, 0, 0, time.UTC)
+	act := func(sec int, msg string) rmActionRow {
+		return rmActionRow{a: gosmo.ReplAgentAction{Time: at.Add(time.Duration(sec) * time.Second), Message: msg}}
+	}
+	old := []rmActionRow{act(3, "c"), act(2, "b"), act(2, "b"), act(1, "b")}
+	for _, tc := range []struct {
+		name      string
+		sel, want int
+		rows      []rmActionRow
+		keep      bool
+	}{
+		{"one added", 0, 1, slices.Insert(slices.Clone(old), 0, act(4, "c")), true},
+		{"the first of two alike", 1, 2, slices.Insert(slices.Clone(old), 0, act(4, "b")), true},
+		{"the second of two alike", 2, 3, slices.Insert(slices.Clone(old), 0, act(4, "b")), true},
+		{"gone", 3, 0, slices.Clone(old[:3]), true},
+		{"another session", 1, 0, slices.Clone(old), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewReplicationMonitorPanel(newTestApp(), nil)
+			p.SetBounds(0, 0, 160, 48)
+			p.applyActions(old, nil, false)
+			p.actionsGrid.SetSelectedRow(tc.sel)
+			p.applyActions(tc.rows, nil, tc.keep)
+			if got := p.actionsGrid.SelectedRow(); got != tc.want {
+				t.Errorf("cursor on row %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 // Two publishers on one distributor may publish the same database and
 // publication name: a node's Launch Replication Monitor means its own server's.
 func TestReplicationMonitorOpensOnTheNodesOwnPublisher(t *testing.T) {

@@ -107,6 +107,10 @@ type ReplicationMonitorPanel struct {
 	// Launch Replication Monitor), applied to the first read and then cleared.
 	wantPubDB, wantPub string
 
+	// lastPub is the key of the publication last selected. A failed read empties the
+	// grid, and the next good one goes back to it.
+	lastPub string
+
 	pubsGrid     *controls.DataGrid
 	agentsGrid   *controls.DataGrid
 	sessionsGrid *controls.DataGrid

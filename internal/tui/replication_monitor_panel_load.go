@@ -427,7 +427,9 @@ func paneReadPanicked(l *latest, seq int, g *controls.DataGrid) {
 // applySnapshot puts a read on screen, on the publication the user had (or the
 // one the panel was opened for), and cascades to the panes below.
 func (p *ReplicationMonitorPanel) applySnapshot(snap rmSnapshot, err error) {
-	prev := p.selectedPubKey()
+	if key := p.selectedPubKey(); key != "" {
+		p.lastPub = key
+	}
 	// A note grid's one column was widened to fit it; carrying that width over to the
 	// Status column is what redrawGrid would do.
 	wasNote := p.snap.note != ""
@@ -460,7 +462,7 @@ func (p *ReplicationMonitorPanel) applySnapshot(snap rmSnapshot, err error) {
 			keep = false
 		}
 		p.wantPubDB, p.wantPub = "", ""
-	} else if i := slices.IndexFunc(snap.pubs, func(x rmPub) bool { return x.key() == prev }); i >= 0 {
+	} else if i := slices.IndexFunc(snap.pubs, func(x rmPub) bool { return x.key() == p.lastPub }); i >= 0 {
 		p.pubsGrid.SetSelectedRow(i)
 	} else {
 		keep = false
@@ -720,11 +722,40 @@ func readActions(ctx context.Context, agent *gosmo.ReplicationAgent, s gosmo.Rep
 	return rows, nil
 }
 
+// sameAction is where old[i] is in rows, -1 when it is gone. Actions are listed
+// newest first, so a running session adds them above the cursor. One logged twice
+// with the same time and message is told apart by its place from the oldest end.
+func sameAction(old []rmActionRow, i int, rows []rmActionRow) int {
+	if i < 0 || i >= len(old) {
+		return -1
+	}
+	want := old[i].a
+	same := func(r rmActionRow) bool { return r.a.Time.Equal(want.Time) && r.a.Message == want.Message }
+	n := 0
+	for _, r := range old[i:] {
+		if same(r) {
+			n++
+		}
+	}
+	for j, r := range slices.Backward(rows) {
+		if same(r) {
+			if n--; n == 0 {
+				return j
+			}
+		}
+	}
+	return -1
+}
+
 func (p *ReplicationMonitorPanel) applyActions(rows []rmActionRow, err error, keep bool) {
 	if err != nil {
 		p.actions = nil
 		p.actionsGrid.SetError(displayError(err))
 		return
+	}
+	at := -1
+	if keep {
+		at = sameAction(p.actions, p.actionsGrid.SelectedRow(), rows)
 	}
 	p.actions = rows
 	cells := make([][]string, len(rows))
@@ -737,6 +768,7 @@ func (p *ReplicationMonitorPanel) applyActions(rows []rmActionRow, err error, ke
 	}
 	if keep {
 		redrawGrid(p.actionsGrid, rmActionColumns, cells)
+		p.actionsGrid.SetSelectedRow(max(at, 0))
 	} else {
 		p.actionsGrid.SetData(rmActionColumns, cells)
 	}
