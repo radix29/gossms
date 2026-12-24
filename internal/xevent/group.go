@@ -1,7 +1,7 @@
 package xevent
 
 import (
-	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -189,6 +189,13 @@ func equalityKey(s string) string {
 		if f == 0 {
 			f = 0 // -0 = 0, as compare finds
 		}
+		if math.Abs(f) >= exactInts && !math.IsInf(f, 0) {
+			d := exactDigits(s, f)
+			if f < 0 {
+				d = "-" + d
+			}
+			return "n" + d
+		}
 		return "n" + strconv.FormatFloat(f, 'g', -1, 64)
 	}
 	return "t" + strings.ToLower(s)
@@ -197,9 +204,9 @@ func equalityKey(s string) string {
 // compareValues orders two values numerically when both are numbers, else as
 // case-insensitive text.
 func compareValues(a, b string) int {
-	if na, err := strconv.ParseFloat(strings.TrimSpace(a), 64); err == nil {
-		if nb, err := strconv.ParseFloat(strings.TrimSpace(b), 64); err == nil {
-			return cmp.Compare(na, nb)
+	if na, ok := parseNumber(a); ok {
+		if nb, ok := parseNumber(b); ok {
+			return compareNumbers(a, na, b, nb)
 		}
 	}
 	return strings.Compare(strings.ToLower(a), strings.ToLower(b))
@@ -221,7 +228,7 @@ func evaluate(events []*Event, a Aggregate) string {
 	case AggSum, AggAvg:
 		sum, n := 0.0, 0
 		for _, s := range vals {
-			if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
+			if f, ok := parseNumber(s); ok {
 				sum += f
 				n++
 			}
