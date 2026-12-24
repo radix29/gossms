@@ -44,6 +44,8 @@ var helpLines = []string{
 	"  F9          Connect to server",
 	"  Ctrl+Shift+O Connect too, on terminals that encode it",
 	"  Ctrl+O      Open a .sql file as a new query, or a .sqlplan as a plan",
+	"              (several: Shift+arrows mark a range, Ctrl+arrows move and",
+	"              Space toggles; Ctrl/Shift+click; Ctrl+A marks all)",
 	"  Ctrl+N      New query panel",
 	"  Ctrl+W      Close current query",
 	"  Ctrl+S      Save query (a plan panel saves its .sqlplan)",
