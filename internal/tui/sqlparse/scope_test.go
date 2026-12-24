@@ -518,3 +518,52 @@ func TestScopeAtJoins(t *testing.T) {
 		}
 	}
 }
+
+// TestClauseAfterJoinComma: a comma past a join's condition expects the next
+// FROM item; one inside the condition, or in another clause, does not.
+func TestClauseAfterJoinComma(t *testing.T) {
+	for _, c := range []struct {
+		sql  string
+		want Clause
+	}{
+		{"SELECT * FROM a JOIN b ON a.x = b.x, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = b.x, c|", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = b.x, dbo.|", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = b.x, | WHERE a.x = 1", ClauseTable},
+		{"SELECT * FROM a LEFT JOIN b ON a.x = b.x AND b.y IS NOT NULL, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x IS DISTINCT FROM b.x, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = f(1, 2), |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = CASE WHEN b.x = 1 THEN 1 ELSE 2 END, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON a.x = b.[SELECT], |", ClauseTable},
+		{"SELECT * FROM a JOIN b WITH (NOLOCK) ON 1 = 1, |", ClauseTable},
+		{"SELECT * FROM a INNER MERGE JOIN b ON 1 = 1, |", ClauseTable},
+		{"SELECT * FROM a JOIN b FOR SYSTEM_TIME AS OF @d ON 1 = 1, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON 1 = 1 CROSS APPLY f(a.x) g, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON 1 = 1, (SELECT 1 x) d, |", ClauseTable},
+		{"SELECT * FROM a JOIN b ON 1 = 1, c JOIN d ON 1 = 1, |", ClauseTable},
+		{"SELECT * FROM a JOIN b JOIN c ON 1 = 1 ON 1 = 1, |", ClauseTable},
+		{"UPDATE t SET a = 1 FROM a JOIN b ON 1 = 1, |", ClauseTable},
+		{"DELETE t FROM t JOIN b ON 1 = 1, |", ClauseTable},
+		{"SELECT * FROM t WHERE x IN (SELECT 1 FROM a JOIN b ON 1 = 1, |", ClauseTable},
+
+		{"SELECT * FROM a JOIN b ON |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON a.x = |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON f(a.x, |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1, c JOIN d ON |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1, c WHERE |", ClauseColumn},
+		{"SELECT | FROM a JOIN b ON 1 = 1, c", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 GROUP BY x, |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 ORDER BY x, |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 UNION SELECT x, |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 WINDOW w AS (ORDER BY x), |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 FOR XML PATH, |", ClauseColumn},
+		{"SELECT * FROM a JOIN b ON 1 = 1 EXEC p @a, |", ClauseColumn},
+		{"MERGE INTO t USING s ON t.a = s.a, |", ClauseColumn},
+		{"MERGE INTO t USING a JOIN b ON 1 = 1 ON t.x = a.x WHEN MATCHED THEN UPDATE SET x = 1, |", ClauseColumn},
+		{"CREATE INDEX i ON t (a, |", ClauseColumn},
+	} {
+		if got := scopeAtCursor(t, c.sql).Clause; got != c.want {
+			t.Errorf("%q: clause = %s, want %s", c.sql, clauseName(got), clauseName(c.want))
+		}
+	}
+}

@@ -239,7 +239,13 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 		c.clause, c.clauseStart = "WHERE", f.start
 	}
 	var cases []completionCaseArm
+	var joins sqlparse.JoinComma
 	for i, tok := range f.tokens {
+		if joins.At(f.tokens, i) && len(cases) == 0 {
+			// The next FROM item, not more of the join's condition.
+			c.clause, c.clauseStart, c.apply = "FROM", tok.Start+1, false
+			continue
+		}
 		if tok.Quoted || sqlparse.IsDistinctFrom(f.tokens, i) {
 			continue
 		}

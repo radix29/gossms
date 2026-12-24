@@ -170,6 +170,13 @@ ones (`ddlTargetCandidates`). Nor are options inside parentheses (`WITH (...)`, 
 after `ALTER TABLE` and `ALTER INDEX ... SET`, or of `ALTER DATABASE SCOPED
 CONFIGURATION SET`.
 
+## IntelliSense: a FROM item after a join's comma is not read
+
+In `FROM a JOIN b ON …, c` the comma offers tables, but `c` never enters scope:
+`c.` offers no columns. `sqlparse.parseBranch` and `ParseFromScope` read a list
+only right after FROM/JOIN/APPLY; `JoinComma` (`scope.go`) finds the comma.
+pgms reads it in its `parseBranch` (`TestFromItemAfterJoin`).
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through
@@ -339,6 +346,12 @@ Settled design: `docs/decisions.md` § Format Document.
   (no case-sensitive server collation). Run live in a `Latin1_General_CS_AS`
   *database* only; `sysname` and the CLR types are left alone for want of a CS
   server to check them.
+
+## Connect dialog: Recent Connections cuts the instance name
+
+`matchLabel` cuts the end of the server, so without a profile name
+`win10cli\SQL2016` and `win10cli\SQL2017` are both `win10cli\SQ…`. The query
+header's `shortAddress` keeps the instance; the History list does not use it.
 
 ## Command line: what is left
 

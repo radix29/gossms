@@ -1,12 +1,16 @@
 package tui
 
 import (
+	"database/sql/driver"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/propsheet"
 )
 
 func nameFilter(value string) *nodeFilter {
@@ -207,6 +211,289 @@ func TestSavedFiltersUseProductionTableAndViewFolderOwners(t *testing.T) {
 			a.restoreFilters(sc, []*explorerNode{first, second})
 			if first.data.Filter.active() || second.data.Filter != f2 {
 				t.Fatal("clearing one owner's filter changed another owner's filter")
+			}
+		})
+	}
+}
+
+// restoredFilter is the filter a freshly loaded folder d comes back with.
+func restoredFilter(a *App, sc *db.ServerConn, d nodeData) *nodeFilter {
+	fresh := &explorerNode{data: d}
+	a.restoreFilters(sc, []*explorerNode{fresh})
+	return fresh.data.Filter
+}
+
+// Renaming a database takes its folders' remembered filters to the new name;
+// dropping it forgets them, so a later database of that name opens unfiltered.
+func TestDatabaseRenameAndDropFollowTheFilters(t *testing.T) {
+	a := newTestApp()
+	sc, inst := newGConn(t, detachAccessResponse())
+	node := opTestNode(sc, NodeDatabase, "", "appdb", "")
+	folder := func(dbName string) nodeData { return nodeData{Type: NodeTables, DBName: dbName} }
+	triggers := func(dbName string) nodeData {
+		return nodeData{Type: NodeTriggers, DBName: dbName, Schema: "sales", Name: "Orders"}
+	}
+	f, onTable, other, stale := nameFilter("cust"), nameFilter("audit"), nameFilter("ord"), nameFilter("old")
+	// The server's collation is case-insensitive, so this is appdb.
+	a.rememberFilter(sc, folder("AppDB"), f)
+	a.rememberFilter(sc, triggers("appdb"), onTable)
+	a.rememberFilter(sc, folder("otherdb"), other)
+	// Left by a database dropped outside gossms: the renamed one is not it.
+	a.rememberFilter(sc, nodeData{Type: NodeViews, DBName: "store"}, stale)
+	elsewhere := &db.ServerConn{Opts: config.Connection{Server: "server-two"}}
+	a.rememberFilter(elsewhere, folder("appdb"), other)
+
+	a.renameObject(node)
+	answerPrompt(t, a, "store")
+	answerConfirm(t, a, false)
+	drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the database rename")
+	if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, "MODIFY NAME = [store]") {
+		t.Fatalf("the database was not renamed: %s", got)
+	}
+	for _, c := range []struct {
+		what string
+		sc   *db.ServerConn
+		d    nodeData
+		want *nodeFilter
+	}{
+		{"the old name", sc, folder("AppDB"), nil},
+		{"the new name", sc, folder("store"), f},
+		{"a table's triggers under the new name", sc, triggers("store"), onTable},
+		{"the new name's earlier owner", sc, nodeData{Type: NodeViews, DBName: "store"}, nil},
+		{"another database", sc, folder("otherdb"), other},
+		{"another server", elsewhere, folder("appdb"), other},
+	} {
+		if got := restoredFilter(a, c.sc, c.d); got != c.want {
+			t.Errorf("after the rename, %s: filter %v, want %v", c.what, got, c.want)
+		}
+	}
+
+	dropped := opTestNode(sc, NodeDatabase, "", "store", "").data
+	dropped.DBName = "store"
+	a.runDeletes(sc, []nodeData{dropped}, []*objectOp{objectOpFor(NodeDatabase)}, false, func() {
+		if restoredFilter(a, sc, folder("store")) != nil {
+			t.Error("the folder reload ran before the filters were forgotten")
+		}
+	})
+	drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the database drop")
+	if restoredFilter(a, sc, folder("store")) != nil || restoredFilter(a, sc, triggers("store")) != nil {
+		t.Error("a dropped database's filters are still remembered")
+	}
+	if restoredFilter(a, sc, folder("otherdb")) != other {
+		t.Error("the drop forgot another database's filter")
+	}
+}
+
+// A rename the server refused leaves the filters where they are.
+func TestFailedRenameKeepsTheFilters(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t, fakeResponse{match: "sp_rename", err: errors.New("refused")})
+	triggers := nodeData{Type: NodeTriggers, DBName: "appdb", Schema: "sales", Name: "Orders"}
+	f := nameFilter("audit")
+	a.rememberFilter(sc, triggers, f)
+	a.runRename(sc, opTestNode(sc, NodeTable, "sales", "Orders", ""), objectOpFor(NodeTable), "Orders", "Invoices")
+	drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the failed rename")
+	if !strings.Contains(a.statusText, "Rename failed") {
+		t.Fatalf("status = %q, want the rename to fail", a.statusText)
+	}
+	if restoredFilter(a, sc, triggers) != f {
+		t.Error("a failed rename lost the filter")
+	}
+}
+
+// A table's or view's Triggers folder keeps its filter through Rename and Move
+// to Schema, and loses it with the object.
+func TestTableRenameMoveAndDropFollowTheTriggersFilter(t *testing.T) {
+	for _, typ := range []NodeType{NodeTable, NodeView} {
+		t.Run(objectOpFor(typ).noun, func(t *testing.T) {
+			a := newTestApp()
+			sc, _ := opTestConn(t)
+			op := objectOpFor(typ)
+			triggers := func(schema, name string) nodeData {
+				return nodeData{Type: NodeTriggers, DBName: "appdb", Schema: schema, Name: name}
+			}
+			tables := nodeData{Type: NodeTables, DBName: "appdb"}
+			f, other, onFolder := nameFilter("audit"), nameFilter("log"), nameFilter("ord")
+			a.rememberFilter(sc, triggers("sales", "Orders"), f)
+			a.rememberFilter(sc, triggers("dbo", "Orders"), other)
+			a.rememberFilter(sc, tables, onFolder)
+			check := func(after string, at nodeData, want *nodeFilter, gone nodeData) {
+				t.Helper()
+				if got := restoredFilter(a, sc, at); got != want {
+					t.Errorf("after the %s, %s.%s: filter %v, want %v", after, at.Schema, at.Name, got, want)
+				}
+				if got := restoredFilter(a, sc, gone); got != nil {
+					t.Errorf("after the %s, %s.%s still has filter %v", after, gone.Schema, gone.Name, got)
+				}
+				if restoredFilter(a, sc, triggers("dbo", "Orders")) != other || restoredFilter(a, sc, tables) != onFolder {
+					t.Errorf("the %s touched another folder's filter", after)
+				}
+			}
+			wait := func(what string) {
+				t.Helper()
+				drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, what)
+			}
+
+			a.runRename(sc, opTestNode(sc, typ, "sales", "Orders", ""), op, "Orders", "Invoices")
+			wait("the rename")
+			check("rename", triggers("sales", "Invoices"), f, triggers("sales", "Orders"))
+
+			a.confirmMoveToSchema(sc, opTestNode(sc, typ, "sales", "Invoices", ""), op, "archive")
+			answerConfirm(t, a, false)
+			wait("the move")
+			check("move", triggers("archive", "Invoices"), f, triggers("sales", "Invoices"))
+
+			a.runDeletes(sc, []nodeData{opTestNode(sc, typ, "archive", "Invoices", "").data}, []*objectOp{op}, false, func() {})
+			wait("the drop")
+			check("drop", triggers("archive", "Invoices"), nil, triggers("sales", "Orders"))
+		})
+	}
+}
+
+// Only what a stopped batch dropped is forgotten: the object whose drop failed
+// is still there, filter included.
+func TestPartialDeleteForgetsOnlyTheDroppedFilters(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t, fakeResponse{match: "DROP TABLE [sales].[Beta]", err: errors.New("refused")})
+	op := objectOpFor(NodeTable)
+	alpha, beta := opTestNode(sc, NodeTable, "sales", "Alpha", "").data, opTestNode(sc, NodeTable, "sales", "Beta", "").data
+	triggers := func(n nodeData) nodeData {
+		return nodeData{Type: NodeTriggers, DBName: n.DBName, Schema: n.Schema, Name: n.Name}
+	}
+	f := nameFilter("audit")
+	a.rememberFilter(sc, triggers(alpha), f)
+	a.rememberFilter(sc, triggers(beta), f)
+	a.runDeletes(sc, []nodeData{alpha, beta}, []*objectOp{op, op}, false, func() {})
+	drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the partial delete")
+	if restoredFilter(a, sc, triggers(alpha)) != nil {
+		t.Error("the dropped table's filter is still remembered")
+	}
+	if restoredFilter(a, sc, triggers(beta)) != f {
+		t.Error("the table still there lost its filter")
+	}
+}
+
+// A resource pool's Workload Groups filter ends with the pool; an external
+// pool of the same name is another object.
+func TestResourcePoolDropForgetsItsGroupsFilter(t *testing.T) {
+	a := newTestApp()
+	sc, _ := newGConn(t, rgConfig(true), rgStatus(false))
+	groups := func(pool string) nodeData { return nodeData{Type: NodeWorkloadGroups, RGPool: pool} }
+	f, other := nameFilter("rpt"), nameFilter("etl")
+	a.rememberFilter(sc, groups("Reports"), f)
+	a.rememberFilter(sc, groups("loads"), other)
+	drop := func(typ NodeType) {
+		t.Helper()
+		// reports: the server's collation is case-insensitive.
+		pool := nodeData{Type: typ, Name: "reports", conn: sc}
+		a.runDeletes(sc, []nodeData{pool}, []*objectOp{objectOpFor(typ)}, false, func() {})
+		drainUntil(t, a, func() bool { return !a.progressDialog().Running() }, "the pool drop")
+	}
+	drop(NodeExternalResourcePool)
+	if restoredFilter(a, sc, groups("Reports")) != f {
+		t.Error("dropping an external pool forgot a resource pool's filter")
+	}
+	drop(NodeResourcePool)
+	if restoredFilter(a, sc, groups("Reports")) != nil {
+		t.Error("a dropped pool's filter is still remembered")
+	}
+	if restoredFilter(a, sc, groups("loads")) != other {
+		t.Error("the drop forgot another pool's filter")
+	}
+}
+
+// Removing a pool in Resource Governor Properties forgets its Workload Groups
+// filter as Delete does: once the plan committed, RECONFIGURE failing or not,
+// and never for a rolled-back plan or a script.
+func TestResourceGovernorPropertiesPoolRemovalForgetsItsFilter(t *testing.T) {
+	refused := errors.New("refused")
+	for _, tc := range []struct {
+		name     string
+		failOn   string
+		external bool
+		script   bool
+		forgets  bool
+	}{
+		{name: "applied", forgets: true},
+		{name: "reconfigure failed", failOn: "ALTER RESOURCE GOVERNOR RECONFIGURE", forgets: true},
+		{name: "rolled back", failOn: "DROP RESOURCE POOL"},
+		{name: "scripted", script: true},
+		{name: "external pool", external: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			responses := rgReads(rgConfig(true))
+			if tc.failOn != "" {
+				responses = append([]fakeResponse{{match: tc.failOn, err: refused}}, responses...)
+			}
+			if tc.external {
+				// An external pool with the resource pool's name.
+				responses = append([]fakeResponse{{match: rgExternalList, cols: 6, rows: [][]driver.Value{
+					{int64(2), "default", int64(100), int64(20), int64(0), int64(1)},
+					{int64(256), "reports", int64(100), int64(20), int64(0), int64(2)},
+				}}}, responses...)
+			}
+			sc, inst := newGConn(t, responses...)
+			page, name := pageRGPools(sc, &rgModel{}, ""), "reports"
+			if tc.external {
+				page = pageRGExternalPools(sc, &rgModel{}, "")
+			}
+			groups := func(pool string) nodeData { return nodeData{Type: NodeWorkloadGroups, RGPool: pool} }
+			f, other := nameFilter("rpt"), nameFilter("etl")
+			a.rememberFilter(sc, groups(name), f)
+			a.rememberFilter(sc, groups("default"), other)
+
+			form, apply := loadPageG(t, page, inst)
+			selectGridRow(t, plainGrid(t, form), 0, name)
+			clickButton(t, form, "Remove")
+			ctx := t.Context()
+			if tc.script {
+				ctx, _ = gosmo.WithScript(ctx)
+			}
+			if err := runRGApplyIn(ctx, a, sc, apply); (err != nil) != (tc.failOn != "") {
+				t.Fatalf("apply: %v", err)
+			}
+			if got := restoredFilter(a, sc, groups(name)); (got == nil) != tc.forgets {
+				t.Errorf("filter %v after the apply, want forgotten = %v", got, tc.forgets)
+			}
+			if restoredFilter(a, sc, groups("default")) != other {
+				t.Error("another pool's filter was forgotten")
+			}
+		})
+	}
+}
+
+// A detached database's filters go with it, as a dropped one's do; a detach the
+// server refused leaves them.
+func TestDetachForgetsTheDatabaseFilters(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		t.Run(map[bool]string{false: "detached", true: "refused"}[refused], func(t *testing.T) {
+			a := newTestApp()
+			responses := []fakeResponse{detachAccessResponse()}
+			if refused {
+				responses = append(responses, fakeResponse{match: "sp_detach_db", err: errors.New("refused")})
+			}
+			sc, inst := newGConn(t, responses...)
+			folder := func(dbName string) nodeData { return nodeData{Type: NodeTables, DBName: dbName} }
+			f, other := nameFilter("cust"), nameFilter("ord")
+			a.rememberFilter(sc, folder("AppDB"), f)
+			a.rememberFilter(sc, folder("otherdb"), other)
+
+			d := a.detachDatabaseDialog()
+			d.dbName, d.sc, d.ctx = "AppDB", sc, t.Context()
+			d.forms, d.applyFns = make([]*propsheet.Form, 1), make([]propApply, 1)
+			d.prefetch = detachTestPrefetch()
+			d.buildPages(d.prefetch)
+			d.runApply(false)
+			drainUntil(t, a, func() bool { return !d.Applying() }, "the detach")
+			if got := strings.Join(inst.Statements(), "\n"); !strings.Contains(got, "sp_detach_db") {
+				t.Fatalf("no detach was sent: %s", got)
+			}
+			if got := restoredFilter(a, sc, folder("AppDB")); (got == nil) == refused {
+				t.Errorf("filter %v after the detach, refused = %v", got, refused)
+			}
+			if restoredFilter(a, sc, folder("otherdb")) != other {
+				t.Error("another database's filter was forgotten")
 			}
 		})
 	}
