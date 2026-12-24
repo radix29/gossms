@@ -51,9 +51,9 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    so there the unit is empty and "Expires in" blank for every merge
    subscription.
 
-5. **An expired subscription shows a negative time** (gossms, live):
-   `-1822 h`, `-48 h`. `replication_monitor_panel_load.go:290`: say `Expired`
-   when the value is 0 or less.
+5. **FIXED (gossms, uncommitted; checked live).** **An expired subscription
+   shows a negative time** (gossms, live): `-1822 h`, `-48 h`. "Expires in" says
+   `Expired` when the value is 0 or less.
 
 6. **A refresh moves the selected action, and a failed one loses the selected
    publication** (gossms, test). `applyActions` (`:695`) keeps the row index
@@ -103,7 +103,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 1. gosmo, small: 1, 12, 10.
 2. gosmo, monitor: done (2, 3, 4).
-3. gossms, small: 5, 11, 9, 6.
+3. gossms, small: 11, 9, 6 (5 done).
 4. Both: 7, 8. New gosmo fields first, then the views.
 
 ## Verification

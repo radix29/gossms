@@ -163,6 +163,23 @@ func TestReplicationSnapshotDropsAnotherPublicationsAgents(t *testing.T) {
 	}
 }
 
+// The procedure counts on below zero after a subscription expires; nil is one
+// that never does.
+func TestReplicationExpiresInSaysExpired(t *testing.T) {
+	col := slices.Index(rmAgentColumns, "Expires in")
+	for _, tc := range []struct {
+		hours *int
+		want  string
+	}{
+		{new(336), "336 h"}, {new(1), "1 h"}, {new(0), "Expired"}, {new(-1822), "Expired"}, {nil, ""},
+	} {
+		r := rmAgentRow{sub: &gosmo.MonitorSubscription{TimeToExpiration: tc.hours}}
+		if got := r.cells()[col]; got != tc.want {
+			t.Errorf("Expires in = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestReplicationSnapshotSaysWhyItIsEmpty(t *testing.T) {
 	cases := []struct {
 		name      string

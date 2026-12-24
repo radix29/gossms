@@ -299,11 +299,20 @@ func (r rmAgentRow) cells() []string {
 			c[7] = rmSeconds(s.Latency)
 		}
 		if s.TimeToExpiration != nil {
-			c[8] = strconv.Itoa(*s.TimeToExpiration) + " h"
+			c[8] = rmExpiresIn(*s.TimeToExpiration)
 		}
 		c[9] = strings.Join(s.Warning.Warnings(), "; ")
 	}
 	return c
+}
+
+// rmExpiresIn is the hours a subscription has left. The procedure keeps counting
+// below zero once the retention period is over.
+func rmExpiresIn(hours int) string {
+	if hours <= 0 {
+		return "Expired"
+	}
+	return strconv.Itoa(hours) + " h"
 }
 
 // rmDelivered is what a run delivered: commands, or a merge's rows each way.
