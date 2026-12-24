@@ -9,7 +9,7 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
 
 - `internal/tui` full suite: one `FAIL` with no named test or assertion.
 - `TestReviewGenericChildTransientRecovery/16` (race): `permanent/replace=true`
-  "permanent failure was incorrectly retried"; on an older baseline
+  "permanent failure was incorrectly retried"; also seen as
   `healthy/replace=false` "healthy child lost its warm cache". No race warning;
   a recurrence prints rows and reads. Fixture timing or cache defect is
   undecided.
@@ -137,7 +137,7 @@ from the monitor's header note.
 ## Version support
 
 Target: SQL Server 2016 SP1+ (`CREATE OR ALTER` in `procedure.go`,
-`scripter_module.go`, `internal/activity/block.go`). Live on-prem majors: 13
+`scripter_module.go`, `internal/activity/proc.go`). Live on-prem majors: 13
 (`win10cli\SQL2016` SP3), 14 (`win10cli\SQL2017`), 17. 15/16 cannot run here:
 argued from docs, pinned by tests. MI: `docs/decisions.md` § Azure SQL Managed
 Instance.
@@ -205,8 +205,8 @@ failing waiter's marker tries/wins before revisiting the ticket queue
 
 ## Command line
 
-- Kerberos off Windows not dialled since go-mssqldb v1.12.0 moved to
-  `go-krb5/krb5` (no KDC); only provider registration and options checked.
+- Kerberos off Windows never dialled with `go-krb5/krb5` (no KDC); only
+  provider registration and options checked.
 - Entra methods not run live.
 - Bulk load cannot send a character outside the database code page to a varchar
   column whose code page has it; gosmo refuses it by name. Blocked on
@@ -277,6 +277,11 @@ Fix one at a time, each with a failing regression first.
 
 Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 `TestProgressDialogCancelAsksOnceAndStaysOpen`).
+
+## gosmo: hidden role members, live test not run
+
+`TestLiveScriptDatabaseRoleHiddenMembers` (`livedb`); it creates and drops one
+database and one login.
 
 ## Fix order
 
