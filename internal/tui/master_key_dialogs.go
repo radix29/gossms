@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -103,10 +104,7 @@ func (d *BackupMasterKeyDialog) buildPages(pf *masterKeyPrefetch) {
 				d.SetMessage("Not connected — cannot browse the server's filesystem.", true)
 				return
 			}
-			start := strings.TrimSpace(fileField.Value())
-			if start == "" {
-				start = suggested
-			}
+			start := cmp.Or(strings.TrimSpace(fileField.Value()), suggested)
 			d.app.fileDialog().ShowSaveOn(fs, "Master Key File", start, func(path string) { fileField.SetValue(path) })
 		})),
 		propsheet.Section("Protect the file with"),

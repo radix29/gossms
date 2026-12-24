@@ -402,7 +402,7 @@ func newMailAccountDetail(credsAllowed bool) *mailAccountDetail {
 // mailAccountsApply plans the Accounts page's creates, drops and alters.
 func mailAccountsApply(sc *db.ServerConn, edits *propsheet.PendingEdits[*mailAccountEdit], credsAllowed bool) propApply {
 	return func(ctx context.Context) error {
-		plan, err := mailPlanFrom(ctx)
+		plan, err := planFrom(ctx)
 		if err != nil {
 			return err
 		}

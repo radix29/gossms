@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -135,7 +137,7 @@ func pageFullTextIndexGeneral(sc *db.ServerConn, dbName string, find func(contex
 			})
 			f := propsheet.NewForm(
 				propsheet.Section("Index"),
-				propsheet.Static("Table", articleObject(i.Schema, i.Table)),
+				propsheet.Static("Table", dottedName(i.Schema, i.Table)),
 				propsheet.Static("Unique index", i.KeyIndex),
 				propsheet.Static("Full-text catalog", i.Catalog),
 				propsheet.Static("Filegroup", orNone(i.FileGroup)),
@@ -149,10 +151,7 @@ func pageFullTextIndexGeneral(sc *db.ServerConn, dbName string, find func(contex
 				f.Add(propsheet.Static("Index version", strconv.Itoa(i.IndexVersion)))
 			}
 			f.Add(propsheet.Section("Last population"))
-			crawl := i.CrawlType
-			if crawl == "" {
-				crawl = "None"
-			}
+			crawl := cmp.Or(i.CrawlType, "None")
 			f.Add(propsheet.Static("Type", crawl))
 			f.Add(propsheet.Static("Completed", boolStr(i.CrawlCompleted)))
 			f.Add(propsheet.Static("Started", fullTextDate(i.CrawlStart)))
@@ -360,21 +359,15 @@ func newFullTextColumnEditor(collation string, cols []*gosmo.Column, langs []gos
 
 func (ed *fullTextColumnEditor) gridRows() [][]string {
 	vis := ed.edits.Visible()
-	out := make([][]string, len(vis))
-	for k, e := range vis {
-		out[k] = []string{e.spec.Name, e.spec.TypeColumn, e.language, boolStr(e.spec.StatisticalSemantics)}
-	}
-	return out
+	return slicex.Map(vis, func(e *fullTextColEdit) []string {
+		return []string{e.spec.Name, e.spec.TypeColumn, e.language, boolStr(e.spec.StatisticalSemantics)}
+	})
 }
 
 // specs is the columns the index will have: what a create sends.
 func (ed *fullTextColumnEditor) specs() []gosmo.FullTextIndexColumnSpec {
 	vis := ed.edits.Visible()
-	out := make([]gosmo.FullTextIndexColumnSpec, len(vis))
-	for k, e := range vis {
-		out[k] = e.spec
-	}
-	return out
+	return slicex.Map(vis, func(e *fullTextColEdit) gosmo.FullTextIndexColumnSpec { return e.spec })
 }
 
 // rows builds the editor's form rows, note closing them.

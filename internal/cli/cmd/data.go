@@ -16,6 +16,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -325,10 +326,7 @@ func checkOneRead(stmt string) (*output.Result, error) {
 	default:
 		return nil, nil
 	}
-	descs := make([]string, len(sc.Statements))
-	for i, st := range sc.Statements {
-		descs[i] = st.Describe()
-	}
+	descs := slicex.Map(sc.Statements, func(st safety.Statement) string { return st.Describe() })
 	return &output.Result{Fields: []output.Field{
 		{Key: "detectedClass", Value: string(sc.Class)},
 		{Key: "statements", Value: strings.Join(descs, "; ")},
@@ -462,10 +460,7 @@ func selectList(cols []string) string {
 	if len(cols) == 0 {
 		return "*"
 	}
-	q := make([]string, len(cols))
-	for i, c := range cols {
-		q[i] = gosmo.QuoteName(c)
-	}
+	q := slicex.Map(cols, gosmo.QuoteName)
 	return strings.Join(q, ", ")
 }
 

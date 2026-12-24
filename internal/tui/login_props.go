@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -47,7 +48,7 @@ func loginPropPages(d *PropDialog, sc *db.ServerConn, loginName string) []propPa
 		// different answer per grid row that one banner cannot state. A wrong banner
 		// would tell a db_accessadmin they cannot do the one thing they can.
 		pageLoginUserMapping(sc, namePtr),
-		withRequires(pageLoginSecurables(sc, namePtr), "", gate.ControlServer),
+		withRequires(pagePrincipalSecurables(sc, namePtr), "", gate.ControlServer),
 		pageLoginEffectivePermissions(d, sc, namePtr),
 		withRequiresOn(pageLoginStatus(sc, namePtr), "", "", loginName, gate.AlterAnyLogin),
 	}
@@ -108,10 +109,7 @@ func pageLoginGeneral(sc *db.ServerConn, loginName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			langNames := make([]string, len(langs))
-			for i, lg := range langs {
-				langNames[i] = lg.Name
-			}
+			langNames := slicex.Map(langs, func(lg *gosmo.Language) string { return lg.Name })
 			creds, err := sc.Server.Credentials(ctx)
 			if err != nil {
 				return nil, nil, err
@@ -665,15 +663,6 @@ func loginUserMappingApply(sc *db.ServerConn, loginName *string, edits []*mapEdi
 			}
 		}
 		return nil
-	}
-}
-
-func pageLoginSecurables(sc *db.ServerConn, loginName *string) propPage {
-	return propPage{
-		title: "Securables",
-		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
-			return pagePrincipalServerPermissions(sc, *loginName).load(ctx)
-		},
 	}
 }
 

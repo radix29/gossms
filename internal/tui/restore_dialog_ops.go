@@ -11,6 +11,8 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // loadHistoryDatabases fetches the server's database list for the history
@@ -139,11 +141,7 @@ func (s restoreSource) first() string {
 
 // targets is the source as RESTORE's FROM list.
 func (s restoreSource) targets() []gosmo.BackupTarget {
-	t := make([]gosmo.BackupTarget, len(s.devices))
-	for i, dev := range s.devices {
-		t[i] = gosmo.DiskTarget(dev)
-	}
-	return t
+	return slicex.Map(s.devices, gosmo.DiskTarget)
 }
 
 // sourceLabel names devices for display: the first one's file name, and how

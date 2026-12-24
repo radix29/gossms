@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -120,11 +121,7 @@ func (d *NewSnapshotDialog) buildPages(pf *snapshotPrefetch) {
 
 	headers := []string{"Source file", "Sparse file on the server"}
 	fileRows := func() [][]string {
-		rows := make([][]string, len(d.files))
-		for i, f := range d.files {
-			rows[i] = []string{f.LogicalName, f.FileName}
-		}
-		return rows
+		return slicex.Map(d.files, func(f gosmo.SnapshotFileSpec) []string { return []string{f.LogicalName, f.FileName} })
 	}
 	grid := controls.NewDataGrid()
 	grid.SetData(headers, fileRows())
@@ -257,12 +254,7 @@ func defaultSnapshotName(source string) string {
 // user typed is never overwritten.
 func isDefaultSnapshotName(name string, sources []string) bool {
 	name = strings.TrimSpace(name)
-	for _, s := range sources {
-		if name == defaultSnapshotName(s) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(sources, func(s string) bool { return name == defaultSnapshotName(s) })
 }
 
 // showNewSnapshotDialog opens New Database Snapshot. source is the database to

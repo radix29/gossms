@@ -6,6 +6,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -62,14 +63,12 @@ func databasePermPrincipals(users []*gosmo.User, roles []*gosmo.DatabaseRole, ap
 // objectPermEntries normalizes the schema- and object-scope entries, whose
 // Permission is an ObjectPermission.
 func objectPermEntries(perms []*gosmo.PermissionEntry) []permEntry {
-	entries := make([]permEntry, len(perms))
-	for i, p := range perms {
-		entries[i] = permEntry{
+	return slicex.Map(perms, func(p *gosmo.PermissionEntry) permEntry {
+		return permEntry{
 			Principal: p.Principal, PrincipalType: p.PrincipalType,
 			Grantor: p.Grantor, Permission: string(p.Permission), State: p.State,
 		}
-	}
-	return entries
+	})
 }
 
 // pageObjectPermissions is the Permissions page of a schema-scoped securable
@@ -287,12 +286,7 @@ func pagePrincipalServerPermissions(sc *db.ServerConn, principalName string) pro
 			permissions.SetItems(edits)
 			gridRow := permissions.Row
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.current != e.orig {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *permEdit) bool { return e.current != e.orig })
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

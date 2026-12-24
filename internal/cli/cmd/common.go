@@ -15,6 +15,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // profileOption is --profile, the saved connection a command connects
@@ -211,10 +212,7 @@ func resolveObject(ctx context.Context, dbase *gosmo.Database, n ObjectName) (*g
 	case 1:
 		return found[0], nil
 	}
-	names := make([]string, len(found))
-	for i, o := range found {
-		names[i] = gosmo.QualifiedName(o.Schema, o.Name)
-	}
+	names := slicex.Map(found, func(o *gosmo.ObjectInfo) string { return gosmo.QualifiedName(o.Schema, o.Name) })
 	return nil, usageError(fmt.Sprintf("%s is in %d schemas: %s", gosmo.QuoteName(n.Name), len(found), strings.Join(names, ", ")),
 		"Name the schema: schema.name.")
 }

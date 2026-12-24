@@ -10,6 +10,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/loop"
@@ -561,22 +562,18 @@ func (r *xeReader) readRingBuffer(ctx context.Context) (xeBatch, bool, error) {
 
 // convertXEvents turns gosmo's events into the store's.
 func convertXEvents(evs []gosmo.XEvent) []xevent.Event {
-	out := make([]xevent.Event, len(evs))
-	for i, e := range evs {
-		out[i] = xevent.Event{
+	return slicex.Map(evs, func(e gosmo.XEvent) xevent.Event {
+		return xevent.Event{
 			Name: e.Name, Package: e.Package, Timestamp: e.Timestamp, Seq: e.Seq,
 			Fields: convertXEValues(e.Fields), Actions: convertXEValues(e.Actions),
 		}
-	}
-	return out
+	})
 }
 
 func convertXEValues(vs []gosmo.XEValue) []xevent.Value {
-	out := make([]xevent.Value, len(vs))
-	for i, v := range vs {
-		out[i] = xevent.Value{Name: v.Name, Value: v.Value, Text: v.Text, IsXML: v.IsXML}
-	}
-	return out
+	return slicex.Map(vs, func(v gosmo.XEValue) xevent.Value {
+		return xevent.Value{Name: v.Name, Value: v.Value, Text: v.Text, IsXML: v.IsXML}
+	})
 }
 
 // offerTarget is Watch Live Data on a session with no event_file or

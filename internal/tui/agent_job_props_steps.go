@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -110,10 +112,7 @@ func (e *jobStepEdit) reset() {
 }
 
 func (e *jobStepEdit) request() gosmo.JobStepDefinition {
-	sub := e.subsystem
-	if sub == "" {
-		sub = tsqlSubsystem
-	}
+	sub := cmp.Or(e.subsystem, tsqlSubsystem)
 	return gosmo.JobStepDefinition{
 		Name: e.name, Subsystem: sub, Command: e.command, Database: e.database,
 		OnSuccessAction: e.onSuccessAction, OnSuccessStepID: e.onSuccessStepID,
@@ -242,21 +241,14 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				return nil, nil, err
 			}
 
-			loaded := make([]*jobStepEdit, len(steps))
-			for i, s := range steps {
-				loaded[i] = jobStepEditFromStep(s)
-			}
+			loaded := slicex.Map(steps, jobStepEditFromStep)
 			collation := msdbCollation(ctx, sc)
 			edits := newJobStepEdits(collation, loaded)
 			visible := edits.Visible
 			cols := []string{"Step", "Name", "Type", "Database"}
 			rowsFor := func() [][]string {
 				vis := visible()
-				rows := make([][]string, len(vis))
-				for i, e := range vis {
-					rows[i] = []string{stepNumberText(e), e.name, e.subsystem, e.database}
-				}
-				return rows
+				return slicex.Map(vis, func(e *jobStepEdit) []string { return []string{stepNumberText(e), e.name, e.subsystem, e.database} })
 			}
 
 			grid := controls.NewDataGrid()

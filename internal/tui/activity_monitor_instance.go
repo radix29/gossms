@@ -6,6 +6,7 @@ import (
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/core"
@@ -144,30 +145,18 @@ func instanceStorageUsedPct(s *gosmo.ServerResourceStat) float64 {
 // instanceTimes are the plotted buckets' clock times, oldest first, for
 // tooltips. A row's end is the moment its numbers describe.
 func instanceTimes(stats []*gosmo.ServerResourceStat) []string {
-	out := make([]string, len(stats))
-	for i, s := range stats {
-		out[i] = s.EndTime.Format("15:04:05")
-	}
-	return out
+	return slicex.Map(stats, func(s *gosmo.ServerResourceStat) string { return s.EndTime.Format("15:04:05") })
 }
 
 // instanceSeries reads one value per row as-is.
 func instanceSeries(stats []*gosmo.ServerResourceStat, f func(*gosmo.ServerResourceStat) float64) []float64 {
-	out := make([]float64, len(stats))
-	for i, s := range stats {
-		out[i] = f(s)
-	}
-	return out
+	return slicex.Map(stats, f)
 }
 
 // instanceRate divides each row's total by that row's window, giving per-second
 // values.
 func instanceRate(stats []*gosmo.ServerResourceStat, f func(*gosmo.ServerResourceStat) float64) []float64 {
-	out := make([]float64, len(stats))
-	for i, s := range stats {
-		out[i] = f(s) / instanceWindowSeconds(s)
-	}
-	return out
+	return slicex.Map(stats, func(s *gosmo.ServerResourceStat) float64 { return f(s) / instanceWindowSeconds(s) })
 }
 
 // instanceWindowSeconds is a row's span, never <= 0: without valid timestamps

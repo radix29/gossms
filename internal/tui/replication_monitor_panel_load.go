@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // replication_monitor_panel_load.go is Replication Monitor's reads: the snapshot
@@ -139,10 +142,7 @@ func readReplicationSnapshot(ctx context.Context, srv *gosmo.Server) (rmSnapshot
 		if len(snap.failed) == 1 {
 			return rmSnapshot{}, snap.failed[0].err
 		}
-		errs := make([]error, len(snap.failed))
-		for i, f := range snap.failed {
-			errs[i] = fmt.Errorf("%s: %w", f.db, f.err)
-		}
+		errs := slicex.Map(snap.failed, func(f rmDBFailure) error { return fmt.Errorf("%s: %w", f.db, f.err) })
 		return rmSnapshot{}, errors.Join(errs...)
 	}
 	if len(snap.pubs) == 0 && len(snap.failed) == 0 {
@@ -200,10 +200,7 @@ func joinReplication(dd *gosmo.DistributionDatabase, mpubs []gosmo.MonitorPublic
 		if !ok {
 			continue
 		}
-		name := s.DistributionAgent
-		if name == "" {
-			name = s.MergeAgent
-		}
+		name := cmp.Or(s.DistributionAgent, s.MergeAgent)
 		out[i].subs = append(out[i].subs, rmSub{mon: s, agent: agent(name)})
 	}
 	slices.SortStableFunc(out, func(a, b rmPub) int { return strings.Compare(a.key(), b.key()) })
@@ -430,10 +427,7 @@ func (p *ReplicationMonitorPanel) applySnapshot(snap rmSnapshot, err error) {
 		p.showAgents(false)
 		return
 	}
-	rows := make([][]string, len(snap.pubs))
-	for i, pub := range snap.pubs {
-		rows[i] = pub.cells()
-	}
+	rows := slicex.Map(snap.pubs, func(pub rmPub) []string { return pub.cells() })
 	if wasNote {
 		p.pubsGrid.SetData(rmPubColumns, rows)
 	} else {
@@ -517,10 +511,7 @@ func (p *ReplicationMonitorPanel) showAgents(keep bool) {
 	if pub != nil {
 		p.agentRows = agentRowsFor(*pub)
 	}
-	rows := make([][]string, len(p.agentRows))
-	for i, r := range p.agentRows {
-		rows[i] = r.cells()
-	}
+	rows := slicex.Map(p.agentRows, func(r rmAgentRow) []string { return r.cells() })
 	if keep {
 		redrawGrid(p.agentsGrid, rmAgentColumns, rows)
 	} else {

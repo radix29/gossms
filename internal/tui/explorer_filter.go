@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // explorer_filter.go is the model behind Object Explorer's folder filter (SSMS's
@@ -213,10 +214,9 @@ func (f *nodeFilter) summary() string {
 	if !f.active() {
 		return ""
 	}
-	parts := make([]string, 0, len(f.criteria))
-	for _, c := range f.criteria {
-		parts = append(parts, fmt.Sprintf("%s %s %q", c.prop.name, strings.ToLower(c.op.String()), c.value))
-	}
+	parts := slicex.Map(f.criteria, func(c filterCriterion) string {
+		return fmt.Sprintf("%s %s %q", c.prop.name, strings.ToLower(c.op.String()), c.value)
+	})
 	return strings.Join(parts, ", ")
 }
 
@@ -350,6 +350,23 @@ func filterObjects[T any](f *nodeFilter, items []T, key func(T) nodeData) []T {
 		}
 	}
 	return out
+}
+
+// folderRows builds a folder's Details grid: row gives each object's cells and
+// its nodeData, which is appended to objs and is what the folder's filter is
+// matched against. So the nodeData must carry every field the folder's filter
+// offers (filterProps): one that leaves out CreateDate rejects every row.
+func folderRows[T any](f *nodeFilter, items []T, objs *[]nodeData, row func(T) ([]string, nodeData)) [][]string {
+	rows := make([][]string, 0, len(items))
+	for _, it := range items {
+		cells, obj := row(it)
+		if f.active() && !f.matches(obj) {
+			continue
+		}
+		rows = append(rows, cells)
+		*objs = append(*objs, obj)
+	}
+	return rows
 }
 
 // filterKey identifies a filterable folder by what it is, not by the

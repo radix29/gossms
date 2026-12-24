@@ -7,6 +7,7 @@ import (
 
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"
 )
@@ -121,11 +122,7 @@ func (v *XEventViewer) visibleColumns() []xevent.Column {
 
 // headers names the current columns for the grid and the export.
 func (v *XEventViewer) headers() []string {
-	out := make([]string, len(v.columns))
-	for i, c := range v.columns {
-		out[i] = xevent.Header(c, v.columns)
-	}
-	return out
+	return slicex.Map(v.columns, func(c xevent.Column) string { return xevent.Header(c, v.columns) })
 }
 
 // columnKeys names the current columns' identities for the grid, beside
@@ -134,11 +131,7 @@ func (v *XEventViewer) headers() []string {
 // sort arrow and the cursor by key, or the field took the action's old header
 // and its state with it.
 func (v *XEventViewer) columnKeys() []string {
-	out := make([]string, len(v.columns))
-	for i, c := range v.columns {
-		out[i] = c.Key()
-	}
-	return out
+	return slicex.Map(v.columns, func(c xevent.Column) string { return c.Key() })
 }
 
 // rebuildRows rebuilds shown from the whole store and hands the grid the new

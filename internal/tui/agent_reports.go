@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -83,13 +84,12 @@ func jobExecutionSummaryReport(ctx context.Context, sc *db.ServerConn) ([]string
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(jobs))
-	for _, j := range jobs {
-		rows = append(rows, []string{
+	rows := slicex.Map(jobs, func(j *gosmo.Job) []string {
+		return []string{
 			j.Name, boolStr(j.IsEnabled), j.Category,
 			formatJobOutcome(j.LastRunOutcome), dashIfZero(j.LastRunDate), dashIfZero(j.NextRunDate),
-		})
-	}
+		}
+	})
 	return []string{"Job Name", "Enabled", "Category", "Last Outcome", "Last Run", "Next Run"}, rows, nil
 }
 
@@ -179,10 +179,7 @@ func recentlyModifiedJobsReport(ctx context.Context, sc *db.ServerConn) ([]strin
 	if len(sorted) > 20 {
 		sorted = sorted[:20]
 	}
-	rows := make([][]string, 0, len(sorted))
-	for _, j := range sorted {
-		rows = append(rows, []string{j.Name, j.Category, formatSQLDate(j.DateModified)})
-	}
+	rows := slicex.Map(sorted, func(j *gosmo.Job) []string { return []string{j.Name, j.Category, formatSQLDate(j.DateModified)} })
 	return []string{"Job Name", "Category", "Last Modified"}, rows, nil
 }
 

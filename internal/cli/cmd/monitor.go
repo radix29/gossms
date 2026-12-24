@@ -106,12 +106,13 @@ func (d Deps) connectWaitStats(ctx context.Context, inv *spec.Invocation, res *o
 // it — an idle head blocker's open transaction began there.
 func sessionText(s *gosmo.ActiveSession) string { return cmp.Or(s.CommandText, s.RecentText) }
 
-// blockerCell is blocked_by: NULL for a session nobody blocks.
-func blockerCell(id int) *string {
-	if id == 0 {
+// nonZeroCell is n, or NULL for 0: a session nobody blocks, a profile with no
+// port.
+func nonZeroCell(n int) *string {
+	if n == 0 {
 		return nil
 	}
-	return ptr(strconv.Itoa(id))
+	return ptr(strconv.Itoa(n))
 }
 
 // --- monitor sessions -------------------------------------------------------
@@ -221,7 +222,7 @@ func sessionsSet(sessions []*gosmo.ActiveSession) output.Set {
 			ptr(strconv.Itoa(s.OpenTransactionCount)), int64Cell(s.CPUTime + s.RequestCPUTime),
 			int64Cell(s.Reads + s.RequestReads), int64Cell(s.Writes + s.RequestWrites),
 			int64Cell(s.LogicalReads + s.RequestLogicalReads), elapsed,
-			blockerCell(s.BlockingSessionID), textOrNull(s.WaitType), int64Cell(s.WaitTimeMS),
+			nonZeroCell(s.BlockingSessionID), textOrNull(s.WaitType), int64Cell(s.WaitTimeMS),
 			textOrNull(s.WaitResource), textOrNull(sessionText(s)),
 		})
 	}
@@ -377,7 +378,7 @@ func blockingSet(rows []chainRow) output.Set {
 		s := r.Session
 		set.Rows = append(set.Rows, []*string{
 			ptr(strconv.Itoa(r.Head)), ptr(strconv.Itoa(r.Depth)), bitCell(r.Cycle),
-			ptr(strconv.Itoa(s.SessionID)), blockerCell(s.BlockingSessionID), textOrNull(s.WaitType),
+			ptr(strconv.Itoa(s.SessionID)), nonZeroCell(s.BlockingSessionID), textOrNull(s.WaitType),
 			int64Cell(s.WaitTimeMS), textOrNull(s.WaitResource), ptr(s.LoginName), ptr(s.HostName),
 			ptr(s.ProgramName), textOrNull(s.DatabaseName), ptr(strconv.Itoa(s.OpenTransactionCount)),
 			textOrNull(sessionText(s)),

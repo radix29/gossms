@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -82,10 +83,7 @@ func connectionAAD(c Connection) []byte {
 // memory carries and UnmarshalJSON reads back as Optional; binding the two
 // differently would seal a password the next Load cannot open.
 func boundEncrypt(c Connection) EncryptMode {
-	if c.Encrypt == "" {
-		return EncryptOptional
-	}
-	return c.Encrypt
+	return cmp.Or(c.Encrypt, EncryptOptional)
 }
 
 // connectionAADv3 is the AAD passwords were sealed with before the Entra

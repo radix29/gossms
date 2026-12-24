@@ -47,7 +47,7 @@ var ungatedWritablePages = map[string]string{
 //   - a page returning nil or a `func(context.Context) error { return nil }`
 //     apply is read-only (Effective Permissions is the example);
 //   - a page built by another page builder — either by delegating its load
-//     (pageLoginSecurables wraps pagePrincipalServerPermissions) or by being
+//     (pagePrincipalSecurables wraps pagePrincipalServerPermissions) or by being
 //     returned outright (pageRoleGeneral returns roleGeneralPage) — is not
 //     mounted itself. The wrapper inherits its writability and is checked in
 //     its place, which is where the withRequires call belongs;

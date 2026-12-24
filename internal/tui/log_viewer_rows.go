@@ -7,6 +7,8 @@ import (
 
 	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // log_viewer_rows.go is what the read's rows become on screen: grid columns,
@@ -65,10 +67,7 @@ func (lv *LogViewer) applyFilter() {
 			lv.shown = append(lv.shown, r)
 		}
 	}
-	rows := make([][]string, 0, len(lv.shown))
-	for _, r := range lv.shown {
-		rows = append(rows, lv.cells(r))
-	}
+	rows := slicex.Map(lv.shown, func(r logRow) []string { return lv.cells(r) })
 	lv.Grid.SetData(lv.gridColumns(), rows)
 	lv.Details.Scroll = 0
 	lv.setStatus(lv.summary())

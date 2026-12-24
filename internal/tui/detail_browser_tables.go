@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -113,12 +114,7 @@ func (a *App) staleTableChildDetails(sc *dbconn.ServerConn, cascade bool, source
 			if resolveConn(n) != sc {
 				return false
 			}
-			for _, match := range matches {
-				if match(n.data) {
-					return true
-				}
-			}
-			return false
+			return slices.ContainsFunc(matches, func(match func(nodeData) bool) bool { return match(n.data) })
 		})
 	})
 }
@@ -171,12 +167,9 @@ func constraintsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 	object := func(c *gosmo.CheckConstraint) nodeData {
 		return nodeData{Type: NodeCheck, DBName: n.DBName, Schema: n.Schema, Name: c.Name, TableName: n.Name, conn: sc}
 	}
-	constraints = filterObjects(n.Filter, constraints, object)
-	rows := make([][]string, 0, len(constraints))
-	for _, c := range constraints {
-		rows = append(rows, []string{c.Name, boolStr(!c.IsDisabled), c.Column, c.Definition, boolStr(c.IsNotForReplication)})
-		*objs = append(*objs, object(c))
-	}
+	rows := folderRows(n.Filter, constraints, objs, func(c *gosmo.CheckConstraint) ([]string, nodeData) {
+		return []string{c.Name, boolStr(!c.IsDisabled), c.Column, c.Definition, boolStr(c.IsNotForReplication)}, object(c)
+	})
 	return []string{"Name", "Enabled", "Column", "Definition", "Not for Replication"}, rows, nil
 }
 
@@ -192,19 +185,16 @@ func indexesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explo
 			OnView: n.OnView, IsEnabled: !idx.IsDisabled, IndexType: idx.Type, IsHypothetical: idx.IsHypothetical, conn: sc,
 		}
 	}
-	indexes = filterObjects(n.Filter, indexes, object)
-	rows := make([][]string, 0, len(indexes))
-	for _, idx := range indexes {
+	rows := folderRows(n.Filter, indexes, objs, func(idx *gosmo.IndexSummary) ([]string, nodeData) {
 		filter := idx.FilterDefinition
 		if idx.IsFilterHidden {
 			filter = "N/A"
 		}
-		rows = append(rows, []string{
+		return []string{
 			idx.Name, indexTypeName(idx.Type), boolStr(idx.IsUnique), boolStr(!idx.IsDisabled),
 			strings.Join(idx.KeyColumns, ", "), strings.Join(idx.IncludedColumns, ", "), filter,
-		})
-		*objs = append(*objs, object(idx))
-	}
+		}, object(idx)
+	})
 	return []string{"Name", "Type", "Unique", "Enabled", "Key Columns", "Included Columns", "Filter"}, rows, nil
 }
 
@@ -224,12 +214,9 @@ func triggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 			TableName: t.TableName, IsEnabled: t.IsEnabled, conn: sc,
 		}
 	}
-	triggers = filterObjects(n.Filter, triggers, object)
-	rows := make([][]string, 0, len(triggers))
-	for _, t := range triggers {
-		rows = append(rows, []string{t.Name, boolStr(t.IsEnabled), strings.Join(t.Events, ", ")})
-		*objs = append(*objs, object(t))
-	}
+	rows := folderRows(n.Filter, triggers, objs, func(t *gosmo.Trigger) ([]string, nodeData) {
+		return []string{t.Name, boolStr(t.IsEnabled), strings.Join(t.Events, ", ")}, object(t)
+	})
 	return []string{"Name", "Enabled", "Events"}, rows, nil
 }
 
@@ -239,11 +226,7 @@ func keysFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorer
 	if err != nil {
 		return nil, nil, err
 	}
-	keys = filterObjects(n.Filter, keys, func(key *gosmo.KeySummary) nodeData {
-		return nodeData{Name: key.Name}
-	})
-	rows := make([][]string, 0, len(keys))
-	for _, key := range keys {
+	rows := folderRows(n.Filter, keys, objs, func(key *gosmo.KeySummary) ([]string, nodeData) {
 		kind, ref, typ := "Unique", "", NodeKey
 		switch key.Kind {
 		case gosmo.KeyKindPrimaryKey:
@@ -252,12 +235,10 @@ func keysFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorer
 			kind, typ = "Foreign Key", NodeForeignKey
 			ref = orDefault(dottedName(key.ReferencedSchema, key.ReferencedTable), "N/A")
 		}
-		rows = append(rows, []string{key.Name, kind, boolStr(!key.IsDisabled), strings.Join(key.Columns, ", "), ref})
-		*objs = append(*objs, nodeData{
-			Type: typ, DBName: n.DBName, Schema: n.Schema, Name: key.Name,
-			TableName: n.Name, IsPrimaryKey: key.Kind == gosmo.KeyKindPrimaryKey, conn: sc,
-		})
-	}
+		return []string{key.Name, kind, boolStr(!key.IsDisabled), strings.Join(key.Columns, ", "), ref}, nodeData{
+			Type: typ, DBName: n.DBName, Schema: n.Schema, Name: key.Name, TableName: n.Name, IsPrimaryKey: key.Kind == gosmo.KeyKindPrimaryKey, conn: sc,
+		}
+	})
 	return []string{"Name", "Type", "Enabled", "Columns", "Referenced Table"}, rows, nil
 }
 
@@ -296,16 +277,13 @@ func columnDetailRows(n nodeData, columns []*gosmo.Column, objs *[]nodeData) ([]
 			Name: c.Name, TableName: n.Name, IsPrimaryKey: columnType == NodeColumn && c.IsPrimaryKey,
 		}
 	}
-	columns = filterObjects(n.Filter, columns, object)
-	rows := make([][]string, 0, len(columns))
-	for _, c := range columns {
+	rows := folderRows(n.Filter, columns, objs, func(c *gosmo.Column) ([]string, nodeData) {
 		nullable := "NOT NULL"
 		if c.IsNullable {
 			nullable = "NULL"
 		}
-		rows = append(rows, []string{c.Name, c.TypeString(), nullable, c.Collation})
-		*objs = append(*objs, object(c))
-	}
+		return []string{c.Name, c.TypeString(), nullable, c.Collation}, object(c)
+	})
 	return []string{"Name", "Data Type", "Nullability", "Collation"}, rows
 }
 
@@ -398,38 +376,42 @@ func (db *DetailBrowser) loadTablesFolderDetails(fetchCtx context.Context, app *
 		// cache never sees a row still showing "…".
 		app.postAndWake(func() {
 			for i, t := range tables {
-				row := rows[rowOffset+i]
-				if countsErr != nil {
-					row[1] = "N/A"
-				} else {
-					row[1] = core.FormatThousands(counts[t.ObjectID])
-				}
-				if spaceErr != nil {
-					row[2], row[3], row[4] = "N/A", "N/A", "N/A"
-					continue
-				}
-				s := space[t.ObjectID]
-				if s == nil {
-					s = &gosmo.TableSpaceInfo{}
-				}
-				row[2] = formatMB(float64(s.DataKB) / 1024)
-				row[3] = formatMB(float64(s.IndexKB) / 1024)
-				row[4] = formatMB(float64(s.UnusedKB) / 1024)
+				fillTableSizes(rows[rowOffset+i], t.ObjectID, counts, countsErr, space, spaceErr)
 			}
 			if db.run.Current(seq) {
 				db.grid.RefreshColumnWidths()
 			}
 		})
 
-		var cacheErr error
-		for _, err := range []error{ctx.Err(), countsErr, spaceErr} {
-			if summaryRetryable(err) {
-				cacheErr = err
-				break
-			}
-		}
+		cacheErr := firstRetryable(ctx.Err(), countsErr, spaceErr)
 		db.cacheOnlyObjects(app, node, seq, tablesFolderColumns, rows, objs, cacheErr)
 	})
+}
+
+// fillTableSizes writes the row count and space cells of table id's row in a
+// Tables folder. A failed read leaves its own cells "N/A".
+func fillTableSizes(row []string, id int, counts map[int]int64, countsErr error, space map[int]*gosmo.TableSpaceInfo, spaceErr error) {
+	row[1] = "N/A"
+	if countsErr == nil {
+		row[1] = core.FormatThousands(counts[id])
+	}
+	if spaceErr != nil {
+		row[2], row[3], row[4] = "N/A", "N/A", "N/A"
+		return
+	}
+	s := cmp.Or(space[id], &gosmo.TableSpaceInfo{})
+	row[2] = formatMB(float64(s.DataKB) / 1024)
+	row[3] = formatMB(float64(s.IndexKB) / 1024)
+	row[4] = formatMB(float64(s.UnusedKB) / 1024)
+}
+
+// firstRetryable is the first of errs worth reading again (summaryRetryable),
+// or nil.
+func firstRetryable(errs ...error) error {
+	if i := slices.IndexFunc(errs, summaryRetryable); i >= 0 {
+		return errs[i]
+	}
+	return nil
 }
 
 // folderTables lists the tables of the folder data describes, filtered as the

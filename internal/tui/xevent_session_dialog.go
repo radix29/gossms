@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -236,10 +237,7 @@ func cloneXETargets(targets []gosmo.SessionTarget) []gosmo.SessionTarget {
 // xeFieldsKey renders SET fields order-free, the way gosmo's Alter compares
 // them: a page reordering nothing must not read as an edit.
 func xeFieldsKey(fields []gosmo.SessionField) string {
-	parts := make([]string, len(fields))
-	for i, f := range fields {
-		parts[i] = strings.ToLower(f.Name) + "=" + f.Value
-	}
+	parts := slicex.Map(fields, func(f gosmo.SessionField) string { return strings.ToLower(f.Name) + "=" + f.Value })
 	slices.Sort(parts)
 	return strings.Join(parts, ",")
 }
@@ -247,10 +245,7 @@ func xeFieldsKey(fields []gosmo.SessionField) string {
 // xeEventKey is one event's definition as Alter compares it: name, predicate,
 // the set of actions and the set of fields.
 func xeEventKey(e gosmo.SessionEvent) string {
-	acts := make([]string, len(e.Actions))
-	for i, a := range e.Actions {
-		acts[i] = strings.ToLower(a)
-	}
+	acts := slicex.Map(e.Actions, strings.ToLower)
 	slices.Sort(acts)
 	return strings.ToLower(e.QualifiedName()) + "\x00" + e.Predicate + "\x00" + strings.Join(acts, ",") + "\x00" + xeFieldsKey(e.Fields)
 }
@@ -307,15 +302,6 @@ func xeFieldValue(fields []gosmo.SessionField, name string) string {
 		}
 	}
 	return ""
-}
-
-// xeFieldsSummary is a grid cell's "name=value, …" for a list of SET fields.
-func xeFieldsSummary(fields []gosmo.SessionField) string {
-	parts := make([]string, len(fields))
-	for i, f := range fields {
-		parts[i] = f.Name + "=" + f.Value
-	}
-	return strings.Join(parts, ", ")
 }
 
 // alterXESession brings the session to its current definition with edit

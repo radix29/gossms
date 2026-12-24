@@ -1,6 +1,9 @@
 package dashboard
 
 import (
+	"cmp"
+	"time"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/charts"
 	"github.com/radix29/tuikit/containers"
@@ -27,26 +30,27 @@ func DrawHistory(s tcell.Screen, r core.Rect, v HistoryView) []charts.PlotHit {
 	return historySections(v).Draw(s, r)
 }
 
+// linePlot draws series as lines, auto-scaled.
+func linePlot(h Header, interval time.Duration, series []charts.Series) func(tcell.Screen, core.Rect) charts.PlotHit {
+	return charts.HistoryChart{Series: series, TimeLabel: h.SampleTime, Interval: interval}.DrawHit
+}
+
+// stackedPlot is linePlot for series that add up to a total.
+func stackedPlot(h Header, interval time.Duration, series []charts.Series) func(tcell.Screen, core.Rect) charts.PlotHit {
+	return charts.StackedHistoryChart{Series: series, TimeLabel: h.SampleTime, Interval: interval}.DrawHit
+}
+
 func historySections(v HistoryView) containers.ChartSections {
-	file := v.File
-	if file == "" {
-		file = "Total"
-	}
+	file := cmp.Or(v.File, "Total")
 	return containers.ChartSections{
 		Header: headerBar(v.Header), HeaderRows: historyHeaderH,
 		Sections: []containers.ChartSection{
 			{
 				Title: "SQL SERVER ACTIVITY", BodyRows: historyBodyH, KPIs: v.ActivityKPIs,
 				Panels: []charts.Panel{
-					{Title: "SQL SERVER ACTIVITY", Plot: (charts.StackedHistoryChart{
-						Series: v.Activity, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "Index searches / Forwarded recs", Plot: (charts.StackedHistoryChart{
-						Series: v.Lookups, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "BACKUP THROUGHPUT", Plot: (charts.HistoryChart{
-						Series: v.Backup, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
+					{Title: "SQL SERVER ACTIVITY", Plot: stackedPlot(v.Header, v.Interval, v.Activity)},
+					{Title: "Index searches / Forwarded recs", Plot: stackedPlot(v.Header, v.Interval, v.Lookups)},
+					{Title: "BACKUP THROUGHPUT", Plot: linePlot(v.Header, v.Interval, v.Backup)},
 				},
 			},
 			{
@@ -66,30 +70,20 @@ func historySections(v HistoryView) containers.ChartSections {
 				Title: "SQL SERVER MEMORY", BodyRows: historyBodyH, KPIs: v.MemoryKPIs,
 				Panels: []charts.Panel{
 					// Memory readings and cache ratios overlap: stacking would add unrelated totals.
-					{Title: "SQL SERVER MEMORY", Plot: (charts.HistoryChart{
-						Series: v.Memory, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
+					{Title: "SQL SERVER MEMORY", Plot: linePlot(v.Header, v.Interval, v.Memory)},
 					{Title: "CACHE HIT RATIOS / PLE", Plot: (charts.HistoryChart{
 						Series: v.CacheRatios, Scale: cacheRatioScale,
 						TimeLabel: v.Header.SampleTime, Interval: v.Interval,
 					}).DrawHit},
-					{Title: "PAGES READ / WRITE", Plot: (charts.HistoryChart{
-						Series: v.Pages, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
+					{Title: "PAGES READ / WRITE", Plot: linePlot(v.Header, v.Interval, v.Pages)},
 				},
 			},
 			{
 				Title: "DATABASE IO", BodyRows: historyBodyH, KPIs: []charts.KPI{kpi("File", file)},
 				Panels: []charts.Panel{
-					{Title: "DATABASE IO", Plot: (charts.HistoryChart{
-						Series: v.DatabaseIO, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "LOG FLUSHES", Plot: (charts.HistoryChart{
-						Series: v.LogFlushes, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
-					{Title: "CHECKPOINTS / LAZY WRITES", Plot: (charts.HistoryChart{
-						Series: v.Checkpoints, TimeLabel: v.Header.SampleTime, Interval: v.Interval,
-					}).DrawHit},
+					{Title: "DATABASE IO", Plot: linePlot(v.Header, v.Interval, v.DatabaseIO)},
+					{Title: "LOG FLUSHES", Plot: linePlot(v.Header, v.Interval, v.LogFlushes)},
+					{Title: "CHECKPOINTS / LAZY WRITES", Plot: linePlot(v.Header, v.Interval, v.Checkpoints)},
 				},
 			},
 		},

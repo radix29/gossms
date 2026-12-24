@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -335,18 +336,13 @@ func externalResourcePoolsFolderDetail(ctx context.Context, sc *dbconn.ServerCon
 	if len(pools) == 0 {
 		return nil, nil, errResourceGovernorNotVisible
 	}
-	pools = filterObjects(node.data.Filter, pools, func(p *gosmo.ExternalResourcePool) nodeData {
-		return nodeData{Name: p.Name}
-	})
-	rows := make([][]string, 0, len(pools))
-	for _, p := range pools {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, pools, objs, func(p *gosmo.ExternalResourcePool) ([]string, nodeData) {
+		return []string{
 			systemSuffix(p.Name, p.IsSystem()),
 			strconv.Itoa(p.MaxCPUPercent), strconv.Itoa(p.MaxMemoryPercent),
 			zeroAs(p.MaxProcesses, "Unlimited"), externalPoolAffinityText(p.Affinity),
-		})
-		*objs = append(*objs, nodeData{Type: NodeExternalResourcePool, Name: p.Name, IsSystem: p.IsSystem()})
-	}
+		}, nodeData{Type: NodeExternalResourcePool, Name: p.Name, IsSystem: p.IsSystem()}
+	})
 	return []string{"Name", "Max CPU %", "Max mem %", "Max processes", "CPU affinity"}, rows, nil
 }
 
@@ -372,10 +368,9 @@ func poolAffinityText(a []gosmo.ResourcePoolAffinity) string {
 	if len(a) == 0 {
 		return "Auto"
 	}
-	parts := make([]string, 0, len(a))
-	for _, g := range a {
-		parts = append(parts, fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.SchedulerMask))
-	}
+	parts := slicex.Map(a, func(g gosmo.ResourcePoolAffinity) string {
+		return fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.SchedulerMask)
+	})
 	return strings.Join(parts, ", ")
 }
 
@@ -385,9 +380,8 @@ func externalPoolAffinityText(a []gosmo.ExternalResourcePoolAffinity) string {
 	if len(a) == 0 {
 		return "Auto"
 	}
-	parts := make([]string, 0, len(a))
-	for _, g := range a {
-		parts = append(parts, fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.CPUMask))
-	}
+	parts := slicex.Map(a, func(g gosmo.ExternalResourcePoolAffinity) string {
+		return fmt.Sprintf("group %d: 0x%X", g.ProcessorGroup, g.CPUMask)
+	})
 	return strings.Join(parts, ", ")
 }

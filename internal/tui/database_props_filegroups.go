@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -39,14 +40,13 @@ func pageDatabaseFilegroups(sc *db.ServerConn, dbName string) propPage {
 				return nil, nil, err
 			}
 
-			loaded := make([]*fgEdit, len(fgs))
-			for i, fg := range fgs {
-				loaded[i] = &fgEdit{
+			loaded := slicex.Map(fgs, func(fg *gosmo.FileGroup) *fgEdit {
+				return &fgEdit{
 					name: fg.Name, fileCount: len(fg.Files),
 					isReadOnly: fg.IsReadOnly, origReadOnly: fg.IsReadOnly,
 					isDefault: fg.IsDefault, origIsDefault: fg.IsDefault,
 				}
-			}
+			})
 			edits := newPendingEdits(databaseCollation(d), loaded,
 				func(e *fgEdit) string { return e.name },
 				func(e *fgEdit) bool { return e.isReadOnly != e.origReadOnly || e.isDefault != e.origIsDefault },

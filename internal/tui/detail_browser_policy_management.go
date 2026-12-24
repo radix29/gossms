@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_policy_management.go is the Details pane for Management ▸
@@ -39,10 +41,7 @@ func policiesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		if p.IsSystem != system {
 			continue
 		}
-		category := p.Category
-		if category == "" {
-			category = policyDefaultCategory
-		}
+		category := cmp.Or(p.Category, policyDefaultCategory)
 		rows = append(rows, []string{p.Name, enabledText(p.IsEnabled), p.EvaluationMode.String(), category,
 			p.ConditionName, policyFacetName(p.Facet), formatSQLDate(p.CreateDate)})
 		*objs = append(*objs, data(p))
@@ -160,10 +159,7 @@ func policyFacetName(name string) string {
 
 // policyFacetTargetsText names the kinds of object a facet applies to.
 func policyFacetTargetsText(f *gosmo.PolicyFacetInfo) string {
-	objects := make([]string, 0, len(f.Targets))
-	for _, t := range f.Targets {
-		objects = append(objects, t.Object)
-	}
+	objects := slicex.Map(f.Targets, func(t gosmo.PolicyFacetTarget) string { return t.Object })
 	return strings.Join(objects, ", ")
 }
 

@@ -4,6 +4,7 @@ package query
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -83,9 +84,7 @@ func appendValue(dst []byte, v any, isDecimalLike bool, layout string) []byte {
 		}
 		return appendHexUpper(dst, x)
 	case time.Time:
-		if layout == "" {
-			layout = defaultTimeLayout
-		}
+		layout = cmp.Or(layout, defaultTimeLayout)
 		return x.AppendFormat(dst, layout)
 	case float64:
 		return appendFloat(dst, x, 64)

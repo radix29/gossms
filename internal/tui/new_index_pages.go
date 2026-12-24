@@ -9,6 +9,8 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // new_index_pages.go builds New Index's pages. Which exist is nidxPagesFor's
@@ -155,11 +157,7 @@ func nidxEligibleColumns(cols []*gosmo.Column, typ gosmo.IndexType) []string {
 // nidxColumnNames is every column of the table, for pickers that don't care
 // about type (the partitioning column).
 func nidxColumnNames(cols []*gosmo.Column) []string {
-	out := make([]string, len(cols))
-	for i, c := range cols {
-		out[i] = c.Name
-	}
-	return out
+	return slicex.Map(cols, func(c *gosmo.Column) string { return c.Name })
 }
 
 // nidxInt reads an Int row, an unparsable value as unset: the row already

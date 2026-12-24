@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -102,9 +103,6 @@ func fullTextStoplistNames(ctx context.Context, d *gosmo.Database) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, len(lists))
-	for i, l := range lists {
-		names[i] = l.Name
-	}
+	names := slicex.Map(lists, func(l *gosmo.FullTextStoplist) string { return l.Name })
 	return names, nil
 }

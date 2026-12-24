@@ -127,11 +127,13 @@ func Build(tree *spec.Tree, version string, topic []string) *Schema {
 
 // Write prints s as indented JSON with one trailing newline, as the envelope
 // is.
-func (s *Schema) Write(w io.Writer) error {
+func (s *Schema) Write(w io.Writer) error { return writeJSON(w, s) }
+
+func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	return enc.Encode(s)
+	return enc.Encode(v)
 }
 
 // hidden reports whether c or the group above it is hidden.

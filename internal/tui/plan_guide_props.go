@@ -81,7 +81,7 @@ func pagePlanGuideGeneral(sc *db.ServerConn, dbName, name string) propPage {
 				propsheet.Section("Scope"),
 				propsheet.Static("Scope type", string(g.Scope)),
 				propsheet.Static("Scope object", planGuideScopeText(g)),
-				propsheet.Static("Parameters", boundOrNone(g.Parameters)),
+				propsheet.Static("Parameters", orNone(g.Parameters)),
 				propsheet.Section("Dates"),
 				propsheet.Static("Created", formatSQLDate(g.CreateDate)),
 				propsheet.Static("Last modified", formatSQLDate(g.ModifyDate)),
@@ -111,7 +111,7 @@ func pagePlanGuideGeneral(sc *db.ServerConn, dbName, name string) propPage {
 // failed to load one.
 func planGuideScopeText(g *gosmo.PlanGuide) string {
 	if g.Scope == gosmo.PlanGuideScopeObject {
-		return boundOrNone(g.ScopeObject)
+		return orNone(g.ScopeObject)
 	}
 	return "(not object-scoped)"
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -371,9 +372,7 @@ func (d *ConnectDialog) setEncryptMode(m config.EncryptMode) {
 		modes = append(modes, m)
 	}
 	d.encryptChoice.SetValues(modes)
-	if m == "" {
-		m = config.EncryptMandatory
-	}
+	m = cmp.Or(m, config.EncryptMandatory)
 	d.encryptChoice.Select(m)
 }
 

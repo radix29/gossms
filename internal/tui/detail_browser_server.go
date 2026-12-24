@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -50,10 +51,7 @@ func (db *DetailBrowser) loadServerDetails(fetchCtx context.Context, app *App, s
 		cols := propertyValueColumns
 		// The worker keeps the final rows; only UI callbacks may change the
 		// independent partial rows retained by the grid.
-		partialRows := make([][]string, len(rows))
-		for i, row := range rows {
-			partialRows[i] = slices.Clone(row)
-		}
+		partialRows := slicex.Map(rows, func(row []string) []string { return slices.Clone(row) })
 		db.postPartial(app, seq, cols, partialRows)
 
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
@@ -181,10 +179,9 @@ func errorLogFilesDetail(ctx context.Context, sc *dbconn.ServerConn, logType gos
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(files))
-	for _, f := range files {
-		rows = append(rows, []string{errorLogFileLabel(f), core.FormatBytes(f.SizeBytes)})
-	}
+	rows := slicex.Map(files, func(f *gosmo.ErrorLogFile) []string {
+		return []string{errorLogFileLabel(f), core.FormatBytes(f.SizeBytes)}
+	})
 	return []string{"Log", "Size"}, rows, nil
 }
 
@@ -241,17 +238,9 @@ func backupDevicesFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 	if err != nil {
 		return nil, nil, err
 	}
-	devices = filterObjects(node.data.Filter, devices, func(d *gosmo.BackupDevice) nodeData {
-		return nodeData{Name: d.Name}
+	rows := folderRows(node.data.Filter, devices, objs, func(d *gosmo.BackupDevice) ([]string, nodeData) {
+		return []string{d.Name, d.Type, d.PhysicalName}, nodeData{Type: NodeBackupDevice, Name: d.Name}
 	})
-
-	rows := make([][]string, 0, len(devices))
-	out := make([]nodeData, 0, len(devices))
-	for _, d := range devices {
-		rows = append(rows, []string{d.Name, d.Type, d.PhysicalName})
-		out = append(out, nodeData{Type: NodeBackupDevice, Name: d.Name})
-	}
-	*objs = out
 	return []string{"Name", "Type", "Physical Location"}, rows, nil
 }
 
@@ -280,20 +269,12 @@ func serverTriggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node
 	if err != nil {
 		return nil, nil, err
 	}
-	triggers = filterObjects(node.data.Filter, triggers, func(t *gosmo.ServerTrigger) nodeData {
-		return nodeData{Name: t.Name, CreateDate: t.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(triggers))
-	out := make([]nodeData, 0, len(triggers))
-	for _, t := range triggers {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, triggers, objs, func(t *gosmo.ServerTrigger) ([]string, nodeData) {
+		return []string{
 			t.Name, enabledText(t.IsEnabled), strings.Join(t.Events, ", "),
 			formatSQLDate(t.CreateDate), formatSQLDate(t.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeServerTrigger, Name: t.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeServerTrigger, Name: t.Name, CreateDate: t.CreateDate}
+	})
 	return []string{"Name", "Status", "Events", "Created", "Modified"}, rows, nil
 }
 

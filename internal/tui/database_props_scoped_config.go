@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -27,21 +28,12 @@ type scopedConfigBoolRow struct {
 	row  *propsheet.SelectRow
 }
 
-func findScopedConfig(configs []*gosmo.DatabaseScopedConfig, name string) *gosmo.DatabaseScopedConfig {
-	for _, c := range configs {
-		if c.Name == name {
-			return c
-		}
-	}
-	return nil
-}
-
 // newScopedConfigIntEditor returns a builder that creates an editable Int
 // row for a named scoped configuration option, appending it to *tracked.
 // An option missing on this server/edition renders as a disabled "N/A" row.
 func newScopedConfigIntEditor(configs []*gosmo.DatabaseScopedConfig, tracked *[]scopedConfigRow) func(name, label, unit string) *propsheet.TextRow {
 	return func(name, label, unit string) *propsheet.TextRow {
-		c := findScopedConfig(configs, name)
+		c := findPtr(configs, func(c *gosmo.DatabaseScopedConfig) bool { return c.Name == name })
 		if c == nil {
 			row := propsheet.Text(label, "N/A", 12)
 			row.SetEnabled(false)
@@ -77,7 +69,7 @@ func newScopedConfigIntEditor(configs []*gosmo.DatabaseScopedConfig, tracked *[]
 // sent — the "never let a control silently do nothing" rule.
 func newScopedConfigBoolEditor(configs []*gosmo.DatabaseScopedConfig, tracked *[]scopedConfigBoolRow) func(name, label string) propsheet.Row {
 	return func(name, label string) propsheet.Row {
-		c := findScopedConfig(configs, name)
+		c := findPtr(configs, func(c *gosmo.DatabaseScopedConfig) bool { return c.Name == name })
 		if c == nil {
 			row := propsheet.Text(label, "N/A", 12)
 			row.SetEnabled(false)
@@ -143,10 +135,7 @@ func pageDatabaseScopedConfig(sc *db.ServerConn, dbName string) propPage {
 			cfgInt := newScopedConfigIntEditor(configs, &intRows)
 			scopedBool := newScopedConfigBoolEditor(configs, &boolRows)
 
-			rows := make([][]string, len(configs))
-			for i, c := range configs {
-				rows[i] = []string{c.Name, c.Value, c.ValueForSecondary}
-			}
+			rows := slicex.Map(configs, func(c *gosmo.DatabaseScopedConfig) []string { return []string{c.Name, c.Value, c.ValueForSecondary} })
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Configuration", "Value", "Value for secondary"}, rows)
 			grid.SetCellCursor(true)

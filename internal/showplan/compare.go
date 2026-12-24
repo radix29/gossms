@@ -1,6 +1,7 @@
 package showplan
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -247,10 +248,7 @@ func grant(g *MemoryGrant) string {
 }
 
 func dashIfEmpty(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
+	return cmp.Or(s, "-")
 }
 
 func yesNo(b bool) string {

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // Filter is the viewer's client-side filter: SSMS's Filters dialog as one line
@@ -358,10 +360,7 @@ func (f *Filter) AndTerms(terms ...Term) *Filter {
 		g := [][]term{ts}
 		return &Filter{text: groupsText(g), groups: g}
 	}
-	g := make([][]term, len(f.groups))
-	for i, and := range f.groups {
-		g[i] = append(append([]term(nil), and...), ts...)
-	}
+	g := slicex.Map(f.groups, func(and []term) []term { return append(append([]term(nil), and...), ts...) })
 	return &Filter{text: groupsText(g), groups: g}
 }
 

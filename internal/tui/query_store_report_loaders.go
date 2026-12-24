@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/core"
 )
@@ -369,19 +369,17 @@ func planIDOrDash(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
-// queryStoreOneLine flattens a query's text onto one grid line. Query Store keeps
-// the statement as submitted, newlines and indentation included, and a raw
-// newline in a grid cell breaks its row.
-//
-// The text is not cut short: DataGrid clamps the column width and truncates what
-// it draws, so the cell keeps the whole statement for "Show Value".
-func queryStoreOneLine(text string) string {
-	return strings.Join(strings.Fields(text), " ")
-}
-
 // sortByLastExecution orders stats most recently executed first.
 func sortByLastExecution(stats []*gosmo.QSQueryStat) {
 	slices.SortStableFunc(stats, func(a, b *gosmo.QSQueryStat) int {
 		return b.LastExecutionTime.Compare(a.LastExecutionTime)
 	})
 }
+
+// queryStoreOneLine flattens a query's text onto one grid line. Query Store keeps
+// the statement as submitted, newlines and indentation included, and a raw
+// newline in a grid cell breaks its row.
+//
+// The text is not cut short: DataGrid clamps the column width and truncates what
+// it draws, so the cell keeps the whole statement for "Show Value".
+func queryStoreOneLine(text string) string { return textutil.Collapse(text) }

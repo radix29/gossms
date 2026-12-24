@@ -3,11 +3,13 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -23,24 +25,14 @@ var scheduleOccursFreqTypes = []gosmo.ScheduleFreqType{
 }
 
 func scheduleOccursIndex(ft gosmo.ScheduleFreqType) int {
-	for i, v := range scheduleOccursFreqTypes {
-		if v == ft {
-			return i
-		}
-	}
-	return 1 // Daily
+	return slicex.IndexOr(scheduleOccursFreqTypes, ft, 1) // Daily
 }
 
 var scheduleSubdayItems = []string{"Once", "Every N seconds", "Every N minutes", "Every N hours"}
 var scheduleSubdayTypes = []gosmo.ScheduleSubdayType{gosmo.SubdayOnce, gosmo.SubdaySeconds, gosmo.SubdayMinutes, gosmo.SubdayHours}
 
 func scheduleSubdayIndex(st gosmo.ScheduleSubdayType) int {
-	for i, v := range scheduleSubdayTypes {
-		if v == st {
-			return i
-		}
-	}
-	return 0
+	return slicex.IndexOr(scheduleSubdayTypes, st, 0)
 }
 
 var weekdayNames = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
@@ -54,12 +46,7 @@ var scheduleRelativeItems = []string{"First", "Second", "Third", "Fourth", "Last
 var scheduleRelativeValues = []int{gosmo.RelativeFirst, gosmo.RelativeSecond, gosmo.RelativeThird, gosmo.RelativeFourth, gosmo.RelativeLast}
 
 func scheduleRelativeIndex(v int) int {
-	for i, r := range scheduleRelativeValues {
-		if r == v {
-			return i
-		}
-	}
-	return 0
+	return slicex.IndexOr(scheduleRelativeValues, v, 0)
 }
 
 var scheduleRelativeDayItems = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Day", "Weekday", "Weekend day"}
@@ -70,12 +57,7 @@ var scheduleRelativeDayValues = []int{
 }
 
 func scheduleRelativeDayIndex(v int) int {
-	for i, r := range scheduleRelativeDayValues {
-		if r == v {
-			return i
-		}
-	}
-	return 0
+	return slicex.IndexOr(scheduleRelativeDayValues, v, 0)
 }
 
 // parseAgentClock parses "HH:MM:SS" (or "H:MM:SS"), surrounding white space
@@ -177,11 +159,9 @@ func pageJobSchedules(sc *db.ServerConn, jobName *string) propPage {
 
 			cols := []string{"Attached", "Name", "Enabled", "Frequency"}
 			rowsFor := func() [][]string {
-				rows := make([][]string, len(edits))
-				for i, e := range edits {
-					rows[i] = []string{mapCell(e.attached), e.sch.Name, boolStr(e.sch.Enabled), e.sch.Description()}
-				}
-				return rows
+				return slicex.Map(edits, func(e *jobScheduleAttach) []string {
+					return []string{mapCell(e.attached), e.sch.Name, boolStr(e.sch.Enabled), e.sch.Description()}
+				})
 			}
 
 			grid := propsheet.NewCellToggleGrid(cols, 0, func() int { return len(edits) },
@@ -207,12 +187,7 @@ func pageJobSchedules(sc *db.ServerConn, jobName *string) propPage {
 
 			gridRow := propsheet.NewGridRow(grid, 10)
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.attached != e.origAttached {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, func(e *jobScheduleAttach) bool { return e.attached != e.origAttached })
 			}
 			gridRow.RevertFn = func() {
 				for _, e := range edits {

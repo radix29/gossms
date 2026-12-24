@@ -10,6 +10,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -212,11 +213,7 @@ func agFailoverModesFor(clusterType string) (allowed []string, why string) {
 func (d *NewAGDialog) databaseRows() (propsheet.Row, propsheet.Row, func()) {
 	headers := []string{"Database name", "In the group"}
 	rowsFor := func() [][]string {
-		rows := make([][]string, len(d.databases))
-		for i, db := range d.databases {
-			rows[i] = []string{db.name, boolStr(db.included)}
-		}
-		return rows
+		return slicex.Map(d.databases, func(db newAGDatabase) []string { return []string{db.name, boolStr(db.included)} })
 	}
 	grid := controls.NewDataGrid()
 	grid.SetData(headers, rowsFor())
@@ -251,12 +248,7 @@ func (d *NewAGDialog) databaseRows() (propsheet.Row, propsheet.Row, func()) {
 	gridRow.DirtyFn = func() bool {
 		commit()
 		reload()
-		for _, db := range d.databases {
-			if db.included {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(d.databases, func(db newAGDatabase) bool { return db.included })
 	}
 	gridRow.RevertFn = func() {
 		d.databases = slices.Clone(baseline)
@@ -426,11 +418,9 @@ func (d *NewAGDialog) buildBackupPage(pf *newAGPrefetch) {
 
 	headers := []string{"Server instance", "Backup priority", "Excluded"}
 	rowsFor := func() [][]string {
-		rows := make([][]string, len(d.replicas))
-		for i, r := range d.replicas {
-			rows[i] = []string{r.name, strconv.Itoa(r.backupPriority), boolStr(r.backupPriority == 0)}
-		}
-		return rows
+		return slicex.Map(d.replicas, func(r *newAGReplica) []string {
+			return []string{r.name, strconv.Itoa(r.backupPriority), boolStr(r.backupPriority == 0)}
+		})
 	}
 	grid := controls.NewDataGrid()
 	grid.SetData(headers, rowsFor())

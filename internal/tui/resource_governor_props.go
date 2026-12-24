@@ -10,6 +10,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -196,15 +197,6 @@ func (a *App) runResourceGovernorPlan(ctx context.Context, sc *db.ServerConn, pl
 	return rg.Disable(ctx)
 }
 
-// rgPlanFrom is applyPlanFrom for a Resource Governor page, as an error when the
-// page was applied without one.
-func rgPlanFrom(ctx context.Context) (*applyPlan, error) {
-	if plan := applyPlanFrom(ctx); plan != nil {
-		return plan, nil
-	}
-	return nil, errNotPlanned
-}
-
 // -- General -----------------------------------------------------------------
 
 // rgNoClassifier is the Classifier function choice for none.
@@ -286,10 +278,7 @@ func pageRGGeneral(d *PropDialog, sc *db.ServerConn) propPage {
 			status, _ := sc.Server.ResourceGovernorStatus(ctx)
 
 			choices, selected := rgClassifierChoices(candidates, rg.ClassifierSchema, rg.ClassifierName, rg.ClassifierFunctionID)
-			items := make([]string, len(choices))
-			for i, c := range choices {
-				items[i] = rgClassifierItem(c)
-			}
+			items := slicex.Map(choices, rgClassifierItem)
 
 			enabledRow := propsheet.Check("Enabled", rg.IsEnabled)
 			classifierRow := propsheet.Select("Classifier function", items, selected)
@@ -318,7 +307,7 @@ func pageRGGeneral(d *PropDialog, sc *db.ServerConn) propPage {
 			rows = append(rows, propsheet.Note("OK and Apply end with ALTER RESOURCE GOVERNOR RECONFIGURE, which puts every stored change in force — or with DISABLE while Enabled is cleared."))
 
 			apply := func(ctx context.Context) error {
-				plan, err := rgPlanFrom(ctx)
+				plan, err := planFrom(ctx)
 				if err != nil {
 					return err
 				}
@@ -485,11 +474,7 @@ func (s rgIntPageSpec[O]) options(cur, base []int, curAff, baseAff rgAffinity) O
 }
 
 func (s rgIntPageSpec[O]) defaults() []int {
-	out := make([]int, len(s.fields))
-	for i, f := range s.fields {
-		out[i] = f.def
-	}
-	return out
+	return slicex.Map(s.fields, func(f rgIntField[O]) int { return f.def })
 }
 
 // rgPoolFields are a resource pool's limits, in grid order.
@@ -627,11 +612,7 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 			visible := edits.Visible
 			published := func() []string {
 				vis := visible()
-				out := make([]string, len(vis))
-				for i, e := range vis {
-					out[i] = e.name
-				}
-				return out
+				return slicex.Map(vis, func(e *rgIntEdit) string { return e.name })
 			}
 			spec.names.set(published())
 			headers := []string{"Name"}
@@ -640,10 +621,9 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 			}
 			headers = append(headers, "Affinity")
 
-			detail := make([]*propsheet.TextRow, len(spec.fields))
-			for i, f := range spec.fields {
-				detail[i] = propsheet.Int(f.label, int64(f.def), f.min, f.max, f.unit)
-			}
+			detail := slicex.Map(spec.fields, func(f rgIntField[O]) *propsheet.TextRow {
+				return propsheet.Int(f.label, int64(f.def), f.min, f.max, f.unit)
+			})
 			selectedRow := propsheet.Static("Name", "")
 
 			list := propsheet.NewListEditor(propsheet.ListEditorSpec[*rgIntEdit]{
@@ -723,7 +703,7 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 			}
 
 			apply := func(ctx context.Context) error {
-				plan, err := rgPlanFrom(ctx)
+				plan, err := planFrom(ctx)
 				if err != nil {
 					return err
 				}

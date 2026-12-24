@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/version"
 )
 
@@ -117,11 +118,7 @@ func (c Connection) NeedsPassword() bool {
 
 // AllAuthMethods returns all auth methods in display order.
 func AllAuthMethods() []AuthMethod {
-	out := make([]AuthMethod, len(authMethods))
-	for i, info := range authMethods {
-		out[i] = info.method
-	}
-	return out
+	return slicex.Map(authMethods, func(info authMethodInfo) AuthMethod { return info.method })
 }
 
 // IconStyle selects the Object Explorer icon glyph set; the zero value is the default.
@@ -369,9 +366,7 @@ func (c *Connection) UnmarshalJSON(data []byte) error {
 // ConnectionName builds "server,port,database,user", the prefix of a saved
 // connection's generated name. Port 0 is spelled 1433, as dialled.
 func ConnectionName(server string, port int, database, user string) string {
-	if port == 0 {
-		port = 1433
-	}
+	port = cmp.Or(port, 1433)
 	return server + "," + strconv.Itoa(port) + "," + database + "," + user
 }
 

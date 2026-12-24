@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
 )
 
@@ -446,11 +448,7 @@ func declaredColumns(decl []sqlparse.BindingColumn) []gosmo.CatalogColumn {
 	if decl == nil {
 		return nil
 	}
-	cols := make([]gosmo.CatalogColumn, 0, len(decl))
-	for _, c := range decl {
-		cols = append(cols, bindingColumn(c))
-	}
-	return cols
+	return slicex.Map(decl, bindingColumn)
 }
 
 // bindingColumn turns one declared column into the catalog shape completion
@@ -644,10 +642,7 @@ func queryColumns(rc resolveCtx, q *sqlparse.Query) []gosmo.CatalogColumn {
 // when a relation in scope carries it, else an untyped one with just the name.
 // An item with neither name nor alias (an unaliased expression) is dropped.
 func selectItemColumn(collation string, rels []relation, item sqlparse.SelectItem) (gosmo.CatalogColumn, bool) {
-	name := item.Alias
-	if name == "" {
-		name = item.Name
-	}
+	name := cmp.Or(item.Alias, item.Name)
 	if name == "" {
 		return gosmo.CatalogColumn{}, false
 	}

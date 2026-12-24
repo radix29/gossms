@@ -10,6 +10,8 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/charts"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // query_store_series.go is the Query Store panel's second chart mode: the
@@ -55,10 +57,7 @@ func buildQSSeries(queryID int64, stats []*gosmo.QSPlanIntervalStat, colors []tc
 
 	// The axis: every distinct interval start any plan reported, oldest first, the
 	// order HistoryChart plots buckets in.
-	starts := make([]time.Time, 0, len(stats))
-	for _, st := range stats {
-		starts = append(starts, st.StartTime)
-	}
+	starts := slicex.Map(stats, func(st *gosmo.QSPlanIntervalStat) time.Time { return st.StartTime })
 	slices.SortFunc(starts, func(a, b time.Time) int { return a.Compare(b) })
 	axis := make([]time.Time, 0, len(starts))
 	at := make(map[int64]int, len(starts))

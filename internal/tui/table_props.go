@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -243,10 +244,9 @@ func pageTableStorage(sc *db.ServerConn, dbName, schema, name string) propPage {
 				parts = nil
 			}
 
-			rows := make([][]string, len(parts))
-			for i, p := range parts {
-				rows[i] = []string{strconv.Itoa(p.PartitionNumber), strconv.FormatInt(p.Rows, 10), p.DataCompression}
-			}
+			rows := slicex.Map(parts, func(p *gosmo.PartitionInfo) []string {
+				return []string{strconv.Itoa(p.PartitionNumber), strconv.FormatInt(p.Rows, 10), p.DataCompression}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Partition", "Rows", "Compression"}, rows)
 			grid.SetCellCursor(true)

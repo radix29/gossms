@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -546,9 +547,7 @@ func (am *ActivityMonitor) feedStopped(f *amFeed, r amRunner) {
 		return
 	}
 	f.collecting = false
-	if f.status == "" {
-		f.status = collectionStoppedStatus
-	}
+	f.status = cmp.Or(f.status, collectionStoppedStatus)
 	am.buildTools()
 }
 

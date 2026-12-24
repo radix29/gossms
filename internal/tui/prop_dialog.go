@@ -7,6 +7,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -217,10 +218,7 @@ func (d *PropDialog) showWith(sc *db.ServerConn, database, title, headerLeft, he
 	d.pages = pages()
 	d.applyFn = make(map[int]propApply, len(d.pages))
 
-	titles := make([]string, len(d.pages))
-	for i, p := range d.pages {
-		titles[i] = p.title
-	}
+	titles := slicex.Map(d.pages, func(p propPage) string { return p.title })
 	d.SetTitle(title)
 	d.SetHeader(headerLeft, headerRight)
 	d.trackHeaderName(headerLeft, headerRight)

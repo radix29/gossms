@@ -1,6 +1,7 @@
 package planview
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -365,8 +366,5 @@ func (v *PlanView) handleTreeTabMouse(ev *tcell.EventMouse) bool {
 }
 
 func orDash(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
+	return cmp.Or(s, "—")
 }

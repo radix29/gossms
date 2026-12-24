@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -79,14 +80,8 @@ func fetchNewDBAuditSpecPrefetch(ctx context.Context, sc *db.ServerConn, dbName 
 	for _, s := range specs {
 		existing.Add(s.Name)
 	}
-	names := make([]string, len(audits))
-	for i, a := range audits {
-		names[i] = a.Name
-	}
-	held := make([]string, len(specs))
-	for i, sp := range specs {
-		held[i] = sp.AuditName
-	}
+	names := slicex.Map(audits, func(a *gosmo.ServerAudit) string { return a.Name })
+	held := slicex.Map(specs, func(sp *gosmo.DatabaseAuditSpecification) string { return sp.AuditName })
 	return &ndbAuditSpecPrefetch{
 		existingNames: existing, auditNames: freeAuditNames(serverCollation(sc), names, held),
 		actionGroups: groups, actionNames: actions,

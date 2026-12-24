@@ -19,6 +19,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // data import's options.
@@ -286,11 +287,7 @@ type importPlan struct {
 
 // loadColumns is the destination columns of the load, in load order.
 func (p *importPlan) loadColumns() []string {
-	names := make([]string, len(p.load))
-	for i, fi := range p.load {
-		names[i] = p.cols[fi].col.Name
-	}
-	return names
+	return slicex.Map(p.load, func(fi int) string { return p.cols[fi].col.Name })
 }
 
 // skipReason is why a file column naming c is not loaded: the server writes

@@ -1,6 +1,10 @@
 package activity
 
-import "time"
+import (
+	"time"
+
+	"github.com/radix29/gossms/internal/slicex"
+)
 
 // Retention is how far back the store keeps samples; older ones are pruned on
 // append. Time-based, so the refresh rate changes how many samples fit, not how
@@ -60,11 +64,7 @@ func (s *sampleStore[T]) Samples() []T { return s.samples }
 
 // Series extracts one value per sample, oldest first.
 func (s *sampleStore[T]) Series(f func(T) float64) []float64 {
-	out := make([]float64, len(s.samples))
-	for i, sample := range s.samples {
-		out[i] = f(sample)
-	}
-	return out
+	return slicex.Map(s.samples, f)
 }
 
 // Reset discards everything collected.

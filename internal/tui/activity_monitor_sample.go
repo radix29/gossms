@@ -86,10 +86,7 @@ func waitBars(s activity.Sample) []charts.Bar {
 	bars := make([]charts.Bar, 0, len(activity.WaitCategoryNames))
 	for i, name := range activity.WaitCategoryNames {
 		signal := s.WaitsSignal[i]
-		resource := s.Waits[i] - signal
-		if resource < 0 {
-			resource = 0
-		}
+		resource := max(s.Waits[i]-signal, 0)
 		bars = append(bars, charts.Bar{Label: name, Parts: []charts.BarPart{
 			{Value: resource, Color: red},
 			{Value: signal, Color: green},

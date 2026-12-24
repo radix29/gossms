@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_group_schema.go is Object Explorer Details under Group by
@@ -180,9 +181,5 @@ func schemaCountRows(objs []nodeData) [][]string {
 	slices.SortStableFunc(schemas, func(a, b string) int {
 		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
 	})
-	rows := make([][]string, len(schemas))
-	for i, s := range schemas {
-		rows[i] = []string{s, strconv.Itoa(counts[s])}
-	}
-	return rows
+	return slicex.Map(schemas, func(s string) []string { return []string{s, strconv.Itoa(counts[s])} })
 }

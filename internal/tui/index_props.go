@@ -9,6 +9,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/scripting"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -283,10 +284,7 @@ func pageIndexGeneral(sc *db.ServerConn, dbName, schema, table, name string) pro
 
 			included := "(none)"
 			if len(idx.IncludedColumns) > 0 {
-				names := make([]string, len(idx.IncludedColumns))
-				for i, c := range idx.IncludedColumns {
-					names[i] = c.Name
-				}
+				names := slicex.Map(idx.IncludedColumns, func(c gosmo.IndexColumn) string { return c.Name })
 				included = strings.Join(names, ", ")
 			}
 
@@ -380,10 +378,9 @@ func pageIndexStorage(sc *db.ServerConn, dbName, schema, table string, name *str
 				return nil, nil, err
 			}
 
-			rows := make([][]string, len(info.Allocations))
-			for i, a := range info.Allocations {
-				rows[i] = []string{a.Type, strconv.FormatInt(a.Pages, 10), strconv.FormatInt(a.UsedKB/1024, 10)}
-			}
+			rows := slicex.Map(info.Allocations, func(a gosmo.IndexAllocationUnit) []string {
+				return []string{a.Type, strconv.FormatInt(a.Pages, 10), strconv.FormatInt(a.UsedKB/1024, 10)}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Type", "Pages", "Used MB"}, rows)
 			grid.SetCellCursor(true)

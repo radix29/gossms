@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_database_mail.go is the Details pane for Management ▸ Database
@@ -156,10 +157,7 @@ func mailQueueText(q *gosmo.MailQueue) string {
 // mailProfileText is a profile's accounts in failover order and its public
 // grant. Private grants are Profile Security's to show.
 func mailProfileText(p *gosmo.MailProfile) string {
-	names := make([]string, 0, len(p.Accounts))
-	for _, a := range p.Accounts {
-		names = append(names, a.AccountName)
-	}
+	names := slicex.Map(p.Accounts, func(a *gosmo.MailProfileAccount) string { return a.AccountName })
 	parts := []string{"no accounts"}
 	if len(names) > 0 {
 		parts = []string{strings.Join(names, ", ")}

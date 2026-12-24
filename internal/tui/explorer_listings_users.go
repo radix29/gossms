@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 var usersFolderColumns = []string{"Name", "Type", "Authentication", "Login", "Default Schema", "Created", "Modified"}
@@ -55,11 +56,7 @@ func folderUsers(ctx context.Context, sc *dbconn.ServerConn, data nodeData) (*us
 }
 
 func (r *userListing) children() []*explorerNode {
-	children := make([]*explorerNode, 0, len(r.users))
-	for _, user := range r.users {
-		children = append(children, &explorerNode{label: user.label, data: user.data})
-	}
-	return children
+	return slicex.Map(r.users, func(user userListingRecord) *explorerNode { return &explorerNode{label: user.label, data: user.data} })
 }
 
 // folderDetails implements listingFolderDetails. Users have no schema, so the

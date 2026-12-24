@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -432,10 +433,7 @@ func listChildren[T any](fetch func() ([]T, error), toNode func(T) *explorerNode
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*explorerNode, 0, len(items))
-	for _, it := range items {
-		out = append(out, toNode(it))
-	}
+	out := slicex.Map(items, toNode)
 	return out, nil
 }
 

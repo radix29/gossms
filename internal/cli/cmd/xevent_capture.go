@@ -18,6 +18,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // --- xevent capture ---------------------------------------------------------
@@ -91,11 +92,7 @@ func errorsTemplate() gosmo.EventSessionDefinition {
 }
 
 func captureTemplateNames() []string {
-	out := make([]string, len(captureTemplates))
-	for i, t := range captureTemplates {
-		out[i] = t.name
-	}
-	return out
+	return slicex.Map(captureTemplates, func(t captureTemplate) string { return t.name })
 }
 
 // definition is the template's events and options; ok is false when gosmo

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
 	"slices"
@@ -124,10 +125,7 @@ func (v *XEventViewer) aggColumn(a xevent.Aggregate) int {
 // aggText is an aggregate's value as shown: "—" when no event of the group
 // has a number there — said, not left blank.
 func aggText(val string) string {
-	if val == "" {
-		return "—"
-	}
-	return val
+	return cmp.Or(val, "—")
 }
 
 // regroup rebuilds the groups from shown and the grid's rows from the groups,

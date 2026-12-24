@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // maxProfileColumns is the columns one profile statement aggregates. Up to
@@ -218,10 +219,9 @@ func (d Deps) dataProfile(ctx context.Context, inv *spec.Invocation) (*output.Re
 		if err != nil {
 			return res, err
 		}
-		named := make([]*gosmo.Column, len(matched))
-		for i, m := range matched {
-			named[i] = all[slices.IndexFunc(all, func(c *gosmo.Column) bool { return c.Name == m })]
-		}
+		named := slicex.Map(matched, func(m string) *gosmo.Column {
+			return all[slices.IndexFunc(all, func(c *gosmo.Column) bool { return c.Name == m })]
+		})
 		all = named
 	}
 	aliases, err := s.aliasTypes(ctx, all)

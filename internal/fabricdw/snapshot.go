@@ -1,9 +1,11 @@
 package fabricdw
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -73,10 +75,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 	addPool("NONSELECT")
 	if poolErr == nil {
 		for _, r := range pools {
-			name := r.name.String
-			if name == "" {
-				name = "No pool"
-			}
+			name := cmp.Or(r.name.String, "No pool")
 			p := addPool(name)
 			used, available, usage := math.NaN(), math.NaN(), math.NaN()
 			if r.used.Valid && r.used.Float64 >= 0 {
@@ -94,15 +93,10 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 		}
 	}
 	s.Pools = append(s.Pools, *poolMap["SELECT"], *poolMap["NONSELECT"])
-	var custom []string
-	for name := range poolMap {
+	for _, name := range slices.Sorted(maps.Keys(poolMap)) {
 		if name != "SELECT" && name != "NONSELECT" {
-			custom = append(custom, name)
+			s.Pools = append(s.Pools, *poolMap[name])
 		}
-	}
-	sort.Strings(custom)
-	for _, name := range custom {
-		s.Pools = append(s.Pools, *poolMap[name])
 	}
 
 	type bucketTotals struct {
@@ -117,9 +111,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 	if requestErr == nil {
 		for _, r := range requests {
 			i, name := index(r.at), r.pool.String
-			if name == "" {
-				name = "No pool"
-			}
+			name = cmp.Or(name, "No pool")
 			if cpu[name] == nil {
 				cpu[name] = fabricGaps(n)
 			}
@@ -151,12 +143,7 @@ func fabricSnapshot(w FabricWindow, now time.Time, database string, pools []fabr
 				r.count, r.cpuCount, r.remoteCount, r.diskCount, r.memoryCount, r.cacheCount))
 		}
 	}
-	var names []string
-	for name := range cpu {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(cpu)) {
 		s.CPU = append(s.CPU, FabricSeries{Name: name, Values: cpu[name]})
 	}
 	// A failed/empty source still has a full-length, unavailable CPU series.

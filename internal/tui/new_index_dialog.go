@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -399,14 +400,12 @@ func (a *App) newIndexMenuItems(sc *db.ServerConn, node *explorerNode) []control
 	if node.data.OnView {
 		kinds = viewIndexKinds
 	}
-	items := make([]controls.MenuItem, 0, len(kinds))
-	for _, kind := range kinds {
-		items = append(items, controls.MenuItem{
+	return slicex.Map(kinds, func(kind newIndexKind) controls.MenuItem {
+		return controls.MenuItem{
 			Label:  kind.label,
 			Action: func() { a.showNewIndexDialog(sc, node, kind) },
-		})
-	}
-	return items
+		}
+	})
 }
 
 // showNewIndexDialog opens New Index for a table's Indexes folder.

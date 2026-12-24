@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -152,10 +153,7 @@ func (d *BackupCertificateDialog) browse(title string, field *propsheet.TextRow,
 		d.SetMessage("Not connected — cannot browse the server's filesystem.", true)
 		return
 	}
-	start := strings.TrimSpace(field.Value())
-	if start == "" {
-		start = fallback
-	}
+	start := cmp.Or(strings.TrimSpace(field.Value()), fallback)
 	d.app.fileDialog().ShowSaveOn(fs, title, start, func(path string) { field.SetValue(path) })
 }
 

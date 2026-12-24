@@ -5,6 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -30,11 +31,10 @@ func securityPolicyPropPages(sc *db.ServerConn, dbName, schema, name string) []p
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(p.Predicates))
-			for i, pred := range p.Predicates {
-				rows[i] = []string{pred.PredicateType, gosmo.QualifiedName(pred.TargetSchema, pred.TargetTable),
+			rows := slicex.Map(p.Predicates, func(pred *gosmo.SecurityPredicate) []string {
+				return []string{pred.PredicateType, gosmo.QualifiedName(pred.TargetSchema, pred.TargetTable),
 					pred.Operation, pred.PredicateDefinition}
-			}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Type", "Target", "Operation", "Predicate"}, rows)
 			grid.SetCellCursor(true)

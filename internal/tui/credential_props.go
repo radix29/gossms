@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -97,10 +98,7 @@ func credentialGeneralPage(dbName string, load func(context.Context) (credential
 				propsheet.Note("The stored secret can never be read back. Leave both blank to keep the credential exactly as it is; changing the identity requires re-entering the password, because SQL Server clears the secret on any ALTER that omits it."),
 			)
 			if c.targetType != "" {
-				provider := c.provider
-				if provider == "" {
-					provider = "<not visible to this login>"
-				}
+				provider := cmp.Or(c.provider, "<not visible to this login>")
 				rows = append(rows,
 					propsheet.Section("Cryptographic provider"),
 					propsheet.Static("Provider", provider),

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radix29/gokit/textutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
@@ -223,8 +224,8 @@ func (d Deps) objectIndexes(ctx context.Context, inv *spec.Invocation) (*output.
 	}
 	for _, i := range idx {
 		set.Rows = append(set.Rows, row([]*string{ptr(i.Name), ptr(strconv.Itoa(i.IndexID)), ptr(string(i.Type)),
-			bitCell(i.IsUnique), bitCell(i.IsPrimaryKey), nonEmpty(indexColumns(i.KeyColumns)),
-			nonEmpty(indexColumns(i.IncludedColumns)), nonEmpty(i.FilterDefinition), bitCell(i.IsDisabled),
+			bitCell(i.IsUnique), bitCell(i.IsPrimaryKey), textutil.Nullable(indexColumns(i.KeyColumns)),
+			textutil.Nullable(indexColumns(i.IncludedColumns)), textutil.Nullable(i.FilterDefinition), bitCell(i.IsDisabled),
 			bitCell(i.IsHypothetical)}, i.IndexID))
 	}
 	set.TotalRowCount = len(set.Rows)

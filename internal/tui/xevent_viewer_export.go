@@ -12,6 +12,7 @@ import (
 	"github.com/radix29/gokit/fileutil"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/tsql"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"
@@ -151,10 +152,7 @@ func (v *XEventViewer) exportCSV() ([]byte, error) {
 	if err := w.BeginSet(v.headers()); err != nil {
 		return nil, err
 	}
-	types := make([]string, len(v.columns))
-	for i, c := range v.columns {
-		types[i] = v.xeSQLType(c)
-	}
+	types := slicex.Map(v.columns, func(c xevent.Column) string { return v.xeSQLType(c) })
 	w.SetColumnKinds(sqltext.ExportKinds(types))
 	row := make([]string, len(v.columns))
 	isNull := make([]bool, len(v.columns))
@@ -271,10 +269,7 @@ func isSQLNumber(s string) bool {
 func (v *XEventViewer) insertScript() string {
 	table := "[dbo]." + gosmo.QuoteName("xevents_"+v.exportBaseName())
 	headers := v.headers()
-	types := make([]string, len(v.columns))
-	for i, c := range v.columns {
-		types[i] = v.xeSQLType(c)
-	}
+	types := slicex.Map(v.columns, func(c xevent.Column) string { return v.xeSQLType(c) })
 	var b strings.Builder
 	source := "event session " + v.session
 	if v.files != "" {

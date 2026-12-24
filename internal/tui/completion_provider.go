@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -724,10 +725,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	qualifiedRelation := false
 	if pos.hasQualifier && !sourceObject {
 		matches := func(ref sqlparse.FromRef) bool {
-			name := ref.Alias
-			if name == "" {
-				name = ref.Name
-			}
+			name := cmp.Or(ref.Alias, ref.Name)
 			return inv.sameName(name, qualifier)
 		}
 		qualifiedRelation = slices.ContainsFunc(refs, matches)
@@ -890,19 +888,9 @@ func queryUsesSigil(q *sqlparse.Query, depth int) bool {
 			return true
 		}
 	}
-	for _, cte := range q.CTEs {
-		if queryUsesSigil(cte.Body, depth+1) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(q.CTEs, func(cte sqlparse.CTE) bool { return queryUsesSigil(cte.Body, depth+1) })
 }
 
 func refsUseSigil(refs []sqlparse.FromRef) bool {
-	for _, r := range refs {
-		if r.Derived == nil && r.Schema == "" && sqlparse.HasSigil(r.Name) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(refs, func(r sqlparse.FromRef) bool { return r.Derived == nil && r.Schema == "" && sqlparse.HasSigil(r.Name) })
 }

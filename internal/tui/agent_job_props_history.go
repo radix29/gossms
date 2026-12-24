@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -38,10 +39,7 @@ func pageJobHistory(d *PropDialog, sc *db.ServerConn, jobName *string) propPage 
 			}
 
 			cols := []string{"Date/Time", "Outcome", "Duration"}
-			rows := make([][]string, len(runs))
-			for i, r := range runs {
-				rows[i] = []string{r.date, r.outcome, r.duration}
-			}
+			rows := slicex.Map(runs, func(r *jobHistoryRun) []string { return []string{r.date, r.outcome, r.duration} })
 			grid := controls.NewDataGrid()
 			grid.SetData(cols, rows)
 

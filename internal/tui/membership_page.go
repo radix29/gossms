@@ -7,6 +7,8 @@ import (
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // memberEdit is one pending change to a principal's membership list —
@@ -62,19 +64,12 @@ func roleMemberSet(members []*gosmo.RoleMember) map[string]bool {
 // in how candidates and principalType are seeded and which gosmo call applies a
 // change, supplied through membershipConfig.
 func buildMembershipForm(cfg membershipConfig) (*propsheet.Form, propApply) {
-	loaded := make([]*memberEdit, len(cfg.members))
-	for i, m := range cfg.members {
-		loaded[i] = &memberEdit{name: m.Name, principalType: m.Type}
-	}
+	loaded := slicex.Map(cfg.members, func(m *gosmo.RoleMember) *memberEdit { return &memberEdit{name: m.Name, principalType: m.Type} })
 	edits := newPendingEdits(cfg.collation, loaded, func(e *memberEdit) string { return e.name }, nil, nil)
 	visible := edits.Visible
 	rowsFor := func() [][]string {
 		vis := visible()
-		rows := make([][]string, len(vis))
-		for i, e := range vis {
-			rows[i] = []string{e.name, string(e.principalType)}
-		}
-		return rows
+		return slicex.Map(vis, func(e *memberEdit) []string { return []string{e.name, string(e.principalType)} })
 	}
 
 	grid := controls.NewDataGrid()

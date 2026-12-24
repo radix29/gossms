@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_xevents.go is the Details pane for Management ▸ Extended
@@ -24,30 +25,19 @@ func eventSessionsFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node 
 	if err != nil {
 		return nil, nil, err
 	}
-	sessions = filterObjects(node.data.Filter, sessions, func(es *gosmo.EventSession) nodeData {
-		return nodeData{Name: es.Name}
-	})
-
-	rows := make([][]string, 0, len(sessions))
-	out := make([]nodeData, 0, len(sessions))
-	for _, es := range sessions {
-		targets := make([]string, 0, len(es.Targets))
-		for _, t := range es.Targets {
-			targets = append(targets, t.Name)
-		}
+	rows := folderRows(node.data.Filter, sessions, objs, func(es *gosmo.EventSession) ([]string, nodeData) {
+		targets := slicex.Map(es.Targets, func(t gosmo.SessionTarget) string { return t.Name })
 		// Blank for a stopped session rather than "0": it has no counter at
 		// all, and a zero reads as "running and losing nothing".
 		dropped := ""
 		if es.IsRunning {
 			dropped = strconv.FormatInt(es.DroppedEvents, 10)
 		}
-		rows = append(rows, []string{
+		return []string{
 			es.Name, eventSessionStateText(es.IsRunning), yesNo(es.StartupState),
 			strconv.Itoa(len(es.Events)), strings.Join(targets, ", "), dropped,
-		})
-		out = append(out, nodeData{Type: NodeEventSession, Name: es.Name, DBName: scope.db, IsEnabled: es.IsRunning})
-	}
-	*objs = out
+		}, nodeData{Type: NodeEventSession, Name: es.Name, DBName: scope.db, IsEnabled: es.IsRunning}
+	})
 	return []string{"Name", "State", "Startup", "Events", "Targets", "Dropped"}, rows, nil
 }
 
@@ -139,10 +129,7 @@ func eventTargetStatusPairs(st *gosmo.EventSessionStatus, t gosmo.SessionTarget)
 // sessionFieldsText renders an event's or target's SET list the way the
 // CREATE statement spells it, name=value.
 func sessionFieldsText(fields []gosmo.SessionField) string {
-	parts := make([]string, 0, len(fields))
-	for _, f := range fields {
-		parts = append(parts, f.Name+"="+f.Value)
-	}
+	parts := slicex.Map(fields, func(f gosmo.SessionField) string { return f.Name + "=" + f.Value })
 	return strings.Join(parts, ", ")
 }
 

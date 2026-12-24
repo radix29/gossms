@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -196,11 +197,7 @@ func (d *DetachDatabaseDialog) buildPages(pf *detachPrefetch) {
 
 // detachFileRows renders the file list as grid rows.
 func detachFileRows(files []*gosmo.DatabaseFileInfo) [][]string {
-	rows := make([][]string, len(files))
-	for i, f := range files {
-		rows[i] = []string{f.Name, string(f.Type), f.PhysicalName}
-	}
-	return rows
+	return slicex.Map(files, func(f *gosmo.DatabaseFileInfo) []string { return []string{f.Name, string(f.Type), f.PhysicalName} })
 }
 
 // showDetachDatabaseDialog opens Detach Database for one database — the Object

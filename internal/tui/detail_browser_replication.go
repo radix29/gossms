@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_replication.go is the Detail Browser's view of server ›
@@ -112,11 +114,10 @@ func localSubscriptionsDetail(ctx context.Context, sc *dbconn.ServerConn) ([]str
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(subs))
-	for _, s := range subs {
-		rows = append(rows, []string{s.Database().Name, s.Publisher, s.PublisherDB, s.Publication,
-			s.PublicationType.String(), s.Type.String(), formatSQLDate(s.LastSyncTime)})
-	}
+	rows := slicex.Map(subs, func(s *gosmo.LocalSubscription) []string {
+		return []string{s.Database().Name, s.Publisher, s.PublisherDB, s.Publication,
+			s.PublicationType.String(), s.Type.String(), formatSQLDate(s.LastSyncTime)}
+	})
 	return []string{"Subscription Database", "Publisher", "Publication Database", "Publication",
 		"Publication Type", "Subscription Type", "Last Sync"}, rows, nil
 }
@@ -137,7 +138,7 @@ func publicationDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	var rows [][]string
 	for _, a := range arts {
 		rows = append(rows, []string{"Article", a.Name, a.Type,
-			articleObject(a.SourceSchema, a.SourceObject), a.Filter})
+			dottedName(a.SourceSchema, a.SourceObject), a.Filter})
 	}
 	subs, err := p.Subscriptions(ctx)
 	if err != nil {
@@ -157,10 +158,7 @@ func localSubscriptionDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 	if err != nil {
 		return nil, nil, err
 	}
-	last := formatSQLDate(s.LastSyncTime)
-	if last == "" {
-		last = "Never"
-	}
+	last := cmp.Or(formatSQLDate(s.LastSyncTime), "Never")
 	return propertyRows(
 		"Subscription database", s.Database().Name,
 		"Publisher", s.Publisher,

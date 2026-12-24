@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -37,11 +38,9 @@ func fullTextStoplistPropPages(sc *db.ServerConn, dbName, name string) []propPag
 var stopwordHeaders = []string{"Stopword", "Language", "LCID"}
 
 func stopwordRows(words []gosmo.FullTextStopword) [][]string {
-	rows := make([][]string, len(words))
-	for k, w := range words {
-		rows[k] = []string{w.Word, w.Language, strconv.Itoa(w.LanguageID)}
-	}
-	return rows
+	return slicex.Map(words, func(w gosmo.FullTextStopword) []string {
+		return []string{w.Word, w.Language, strconv.Itoa(w.LanguageID)}
+	})
 }
 
 // stopwordEdit is one row of the Stopwords page: a word in one language,
@@ -83,17 +82,11 @@ func pageFullTextStopwords(sc *db.ServerConn, dbName string, find func(context.C
 			if err != nil {
 				return nil, nil, err
 			}
-			loaded := make([]*stopwordEdit, len(words))
-			for k, w := range words {
-				loaded[k] = &stopwordEdit{word: w}
-			}
+			loaded := slicex.Map(words, func(w gosmo.FullTextStopword) *stopwordEdit { return &stopwordEdit{word: w} })
 			edits := newPendingEdits(databaseCollation(l.Database()), loaded, nil, nil, nil)
 			rowsFor := func() [][]string {
 				vis := edits.Visible()
-				out := make([]gosmo.FullTextStopword, len(vis))
-				for k, e := range vis {
-					out[k] = e.word
-				}
+				out := slicex.Map(vis, func(e *stopwordEdit) gosmo.FullTextStopword { return e.word })
 				return stopwordRows(out)
 			}
 			grid := controls.NewDataGrid()

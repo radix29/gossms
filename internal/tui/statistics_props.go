@@ -9,6 +9,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/scripting"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -374,10 +375,9 @@ func pageStatisticDensityVector(sc *db.ServerConn, dbName, schema, table, name s
 				return nil, nil, err
 			}
 
-			rows := make([][]string, len(densities))
-			for i, dv := range densities {
-				rows[i] = []string{dv.Columns, fmt.Sprintf("%.8f", dv.AllDensity), fmt.Sprintf("%.1f", dv.AverageLength)}
-			}
+			rows := slicex.Map(densities, func(dv *gosmo.StatisticDensity) []string {
+				return []string{dv.Columns, fmt.Sprintf("%.8f", dv.AllDensity), fmt.Sprintf("%.1f", dv.AverageLength)}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Columns", "All density", "Average length"}, rows)
 			grid.SetCellCursor(true)

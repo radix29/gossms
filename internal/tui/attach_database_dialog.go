@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/propsheet"
@@ -99,11 +100,7 @@ func (d *AttachDatabaseDialog) buildPages(pf *attachPrefetch) {
 
 	headers := []string{"File", "Type", "Path on the server"}
 	fileRows := func() [][]string {
-		rows := make([][]string, len(d.files))
-		for i, f := range d.files {
-			rows[i] = []string{f.Name, attachFileType(f), f.PhysicalName}
-		}
-		return rows
+		return slicex.Map(d.files, func(f *gosmo.DetachedFile) []string { return []string{f.Name, attachFileType(f), f.PhysicalName} })
 	}
 	grid := controls.NewDataGrid()
 	grid.SetData(headers, fileRows())

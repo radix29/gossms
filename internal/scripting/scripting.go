@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // Family is one kind of object Script As covers.
@@ -145,11 +147,7 @@ func Verbs(f Family) []Verb {
 	if vs == nil {
 		return nil
 	}
-	out := make([]Verb, len(vs))
-	for i, v := range vs {
-		out[i] = v.verb
-	}
-	return out
+	return slicex.Map(vs, func(v verbGen) Verb { return v.verb })
 }
 
 // For is f's generator for v, or nil when f does not offer v.

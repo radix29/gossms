@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -77,18 +78,12 @@ func pageSearchProperties(sc *db.ServerConn, dbName string, find func(context.Co
 			if err != nil {
 				return nil, nil, err
 			}
-			loaded := make([]*searchPropertyEdit, len(props))
-			for k, x := range props {
-				loaded[k] = &searchPropertyEdit{prop: x}
-			}
+			loaded := slicex.Map(props, func(x gosmo.SearchProperty) *searchPropertyEdit { return &searchPropertyEdit{prop: x} })
 			edits := newPendingEdits(databaseCollation(p.Database()), loaded,
 				func(e *searchPropertyEdit) string { return e.prop.Name }, nil, nil)
 			rowsFor := func() [][]string {
 				vis := edits.Visible()
-				out := make([]gosmo.SearchProperty, len(vis))
-				for k, e := range vis {
-					out[k] = e.prop
-				}
+				out := slicex.Map(vis, func(e *searchPropertyEdit) gosmo.SearchProperty { return e.prop })
 				return searchPropertyRows(out)
 			}
 			grid := controls.NewDataGrid()

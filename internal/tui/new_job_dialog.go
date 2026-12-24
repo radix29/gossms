@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -40,18 +41,12 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	if err != nil {
 		return nil, err
 	}
-	loginNames := make([]string, len(logins))
-	for i, l := range logins {
-		loginNames[i] = l.Name
-	}
+	loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
 	cats, err := sc.Server.Categories(ctx, gosmo.CategoryClassJob)
 	if err != nil {
 		return nil, err
 	}
-	catNames := make([]string, len(cats))
-	for i, c := range cats {
-		catNames[i] = c.Name
-	}
+	catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 	dbNames, err := databaseNames(ctx, sc)
 	if err != nil {
 		return nil, err
@@ -64,10 +59,7 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	if err != nil {
 		return nil, err
 	}
-	opNames := make([]string, len(ops))
-	for i, o := range ops {
-		opNames[i] = o.Name
-	}
+	opNames := slicex.Map(ops, func(o *gosmo.Operator) string { return o.Name })
 	return &njobPrefetch{
 		existingNames: existing, msdbCollation: msdbColl, loginNames: loginNames, categories: catNames,
 		dbNames: dbNames, schedules: scheds, operatorNames: opNames,

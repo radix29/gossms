@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -58,10 +60,7 @@ func agentJobDetail(ctx context.Context, sc *db.ServerConn, node *explorerNode) 
 	if err != nil {
 		return nil, nil, err
 	}
-	notifyOperator := j.NotifyEmailOperatorName
-	if notifyOperator == "" {
-		notifyOperator = "(none)"
-	}
+	notifyOperator := cmp.Or(j.NotifyEmailOperatorName, "(none)")
 	lastRun := "—"
 	if !j.LastRunDate.IsZero() {
 		lastRun = formatSQLDate(j.LastRunDate)
@@ -98,10 +97,7 @@ func agentScheduleDetail(ctx context.Context, sc *db.ServerConn, node *explorerN
 	}
 	jobs, jErr := sch.Jobs(ctx)
 
-	endDate := formatAgentDate(sch.ActiveEndDate)
-	if endDate == "" {
-		endDate = "No end date"
-	}
+	endDate := cmp.Or(formatAgentDate(sch.ActiveEndDate), "No end date")
 	rows := [][]string{
 		{"Schedule name", sch.Name},
 		{"Enabled", boolStr(sch.Enabled)},
@@ -121,10 +117,7 @@ func agentAlertDetail(ctx context.Context, sc *db.ServerConn, node *explorerNode
 		return nil, nil, err
 	}
 
-	dbScope := al.DatabaseName
-	if dbScope == "" {
-		dbScope = "<all databases>"
-	}
+	dbScope := cmp.Or(al.DatabaseName, "<all databases>")
 	errorNumber := "<not used>"
 	if al.ErrorNumber != 0 {
 		errorNumber = strconv.Itoa(al.ErrorNumber)
@@ -167,14 +160,8 @@ func agentOperatorDetail(ctx context.Context, sc *db.ServerConn, node *explorerN
 		return nil, nil, err
 	}
 
-	pager := o.PagerAddress
-	if pager == "" {
-		pager = "<not configured>"
-	}
-	netSend := o.NetSendAddress
-	if netSend == "" {
-		netSend = "<not configured>"
-	}
+	pager := cmp.Or(o.PagerAddress, "<not configured>")
+	netSend := cmp.Or(o.NetSendAddress, "<not configured>")
 	lastEmail := "<never>"
 	if !o.LastEmailDate.IsZero() {
 		lastEmail = formatSQLDate(o.LastEmailDate)
@@ -233,12 +220,11 @@ func agentJobHistoryDetail(ctx context.Context, sc *db.ServerConn) ([]string, []
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(history))
-	for _, h := range history {
-		rows = append(rows, []string{
+	rows := slicex.Map(history, func(h *gosmo.JobHistoryEntry) []string {
+		return []string{
 			h.JobName, formatSQLDate(h.RunDate), formatJobOutcome(h.Outcome), core.FormatClock(h.Duration), h.Message,
-		})
-	}
+		}
+	})
 	return []string{"Job Name", "Run Date", "Outcome", "Duration", "Message"}, rows, nil
 }
 
@@ -249,10 +235,7 @@ func agentCategoriesDetail(ctx context.Context, sc *db.ServerConn, class gosmo.C
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := make([][]string, 0, len(cats))
-	for _, c := range cats {
-		rows = append(rows, []string{c.Name})
-	}
+	rows := slicex.Map(cats, func(c *gosmo.Category) []string { return []string{c.Name} })
 	return []string{"Name"}, rows, nil
 }
 

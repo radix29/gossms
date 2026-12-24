@@ -5,6 +5,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -62,10 +63,9 @@ func pageExtendedProperties(sc *db.ServerConn, dbName string, level func() gosmo
 // function only builds the UI and the apply closure. level is a closure because
 // a New dialog's object is only named when the user types it.
 func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, level func() gosmo.ExtendedPropertyLevel, props []*gosmo.ExtendedProperty) (*propsheet.Form, propApply) {
-	loaded := make([]*extPropEdit, 0, len(props))
-	for _, p := range props {
-		loaded = append(loaded, &extPropEdit{name: p.Name, origValue: p.Value, value: p.Value})
-	}
+	loaded := slicex.Map(props, func(p *gosmo.ExtendedProperty) *extPropEdit {
+		return &extPropEdit{name: p.Name, origValue: p.Value, value: p.Value}
+	})
 	edits := newPendingEdits(collation, loaded,
 		func(e *extPropEdit) string { return e.name },
 		func(e *extPropEdit) bool { return e.value != e.origValue },
@@ -73,11 +73,7 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	visible := edits.Visible
 	rowsFor := func() [][]string {
 		vis := visible()
-		rows := make([][]string, len(vis))
-		for i, e := range vis {
-			rows[i] = []string{e.name, e.value}
-		}
-		return rows
+		return slicex.Map(vis, func(e *extPropEdit) []string { return []string{e.name, e.value} })
 	}
 
 	grid := controls.NewDataGrid()

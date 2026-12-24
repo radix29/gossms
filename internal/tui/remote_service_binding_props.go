@@ -39,8 +39,8 @@ func remoteServiceBindingPropPages(sc *db.ServerConn, dbName, name string) []pro
 				propsheet.Static("Name", b.Name),
 				propsheet.Static("Owner", b.Owner),
 				propsheet.Section("Remote service"),
-				propsheet.Static("Remote service", boundOrNone(b.RemoteService)),
-				propsheet.Static("User", boundOrNone(b.User)),
+				propsheet.Static("Remote service", orNone(b.RemoteService)),
+				propsheet.Static("User", orNone(b.User)),
 				propsheet.Static("Anonymous", boolStr(b.IsAnonymous)),
 				propsheet.Note("The user named here authenticates the remote service through the certificate it owns. Changing it is a key-management step rather than a setting, so it is made by script."),
 			)

@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
@@ -176,10 +179,7 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 				return nil, nil, err
 			}
 
-			edits := make([]*agReplicaEdit, len(replicas))
-			for i, r := range replicas {
-				edits[i] = agReplicaEditFrom(r)
-			}
+			edits := slicex.Map(replicas, agReplicaEditFrom)
 
 			// -- group-level rows --
 
@@ -207,16 +207,14 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 				roleByName[strings.ToLower(r.ReplicaServerName)] = string(r.Role)
 			}
 			replicaRows := func() [][]string {
-				rows := make([][]string, len(edits))
-				for i, e := range edits {
-					rows[i] = []string{
+				return slicex.Map(edits, func(e *agReplicaEdit) []string {
+					return []string{
 						e.name, roleByName[strings.ToLower(e.name)],
 						e.availabilityMode, e.failoverMode,
 						e.primaryRole, e.secondaryRole, e.seedingMode,
 						strconv.Itoa(e.sessionTimeout),
 					}
-				}
-				return rows
+				})
 			}
 			grid := controls.NewDataGrid()
 			grid.SetData(replicaHeaders, replicaRows())
@@ -274,12 +272,7 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {
-				for _, e := range edits {
-					if e.dirty() {
-						return true
-					}
-				}
-				return false
+				return slices.ContainsFunc(edits, (*agReplicaEdit).dirty)
 			}
 			gridRow.RevertFn = func() {
 				for i, r := range replicas {
@@ -429,12 +422,7 @@ func applyAGReplicaEdits(ctx context.Context, ag *gosmo.AvailabilityGroup, edits
 }
 
 func agAnyReplicaDirty(edits []*agReplicaEdit) bool {
-	for _, e := range edits {
-		if e.dirty() {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(edits, (*agReplicaEdit).dirty)
 }
 
 // agFailureConditionIndex maps a level to its row, clamped to the list.
@@ -451,10 +439,7 @@ func agDatabaseRows(dbs []*gosmo.AvailabilityDatabase) [][]string {
 	summaries := summarizeAGDatabases(dbs)
 	rows := make([][]string, len(summaries))
 	for i, s := range summaries {
-		state := strings.Join(s.States, ", ")
-		if state == "" {
-			state = "(not seeded on any replica)"
-		}
+		state := cmp.Or(strings.Join(s.States, ", "), "(not seeded on any replica)")
 		if s.Suspended {
 			state += " (suspended)"
 		}

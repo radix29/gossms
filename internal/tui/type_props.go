@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/propsheet"
@@ -88,22 +89,13 @@ func userDefinedDataTypePropPages(sc *db.ServerConn, dbName, schema, name string
 				propsheet.Static("Allow nulls", boolStr(t.IsNullable)),
 				propsheet.Static("Collation", t.Collation),
 				propsheet.Section("Bindings"),
-				propsheet.Static("Bound rule", boundOrNone(t.Rule)),
-				propsheet.Static("Bound default", boundOrNone(t.Default)),
+				propsheet.Static("Bound rule", orNone(t.Rule)),
+				propsheet.Static("Bound default", orNone(t.Default)),
 				propsheet.Note("An alias type has no ALTER: changing one means dropping and recreating it, which every column declared on it refuses. sp_bindrule and sp_bindefault, which set the two bindings above, are deprecated by Microsoft."),
 			)
 			return f, nil, nil
 		},
 	}}
-}
-
-// boundOrNone renders an unbound rule or default as words rather than as an
-// empty value, which reads as a value the page failed to load.
-func boundOrNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
 }
 
 func userDefinedTableTypePropPages(sc *db.ServerConn, dbName, schema, name string) []propPage {
@@ -149,12 +141,11 @@ func pageTableTypeColumns(sc *db.ServerConn, dbName, schema, name string) propPa
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(cols))
-			for i, c := range cols {
-				rows[i] = []string{strconv.Itoa(c.OrdinalPosition), c.Name,
+			rows := slicex.Map(cols, func(c *gosmo.Column) []string {
+				return []string{strconv.Itoa(c.OrdinalPosition), c.Name,
 					c.TypeString(),
 					boolStr(c.IsNullable), c.Collation}
-			}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"#", "Name", "Data Type", "Allow Nulls", "Collation"}, rows)
 			grid.SetCellCursor(true)

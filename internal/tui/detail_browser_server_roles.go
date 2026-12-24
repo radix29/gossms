@@ -57,7 +57,7 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 			label, members = "Membership", "All logins (implicit)"
 		}
 		r.cols, r.rows, r.err = propertyRows(
-			"Role name", role.Name, "Role type", serverRoleDetailsType(role),
+			"Role name", role.Name, "Role type", roleDetailsType(role.Name, role.IsFixedRole),
 			"Owner", orDefault(role.Owner, "N/A (not visible)"), "Principal ID", strconv.Itoa(role.ID),
 			"SID", sid, "Created", formatSQLDate(role.CreateDate), "Modified", formatSQLDate(role.ModifyDate),
 			label, members,
@@ -91,7 +91,7 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 			} else if related.Name != publicRoleName && slices.ContainsFunc(related.Members, func(member string) bool {
 				return gosmo.SameName(collation, member, role.Name)
 			}) {
-				r.rows = append(r.rows, []string{related.Name, serverRoleDetailsType(related),
+				r.rows = append(r.rows, []string{related.Name, roleDetailsType(related.Name, related.IsFixedRole),
 					orDefault(related.Owner, "N/A (not visible)")})
 			}
 		}
@@ -107,14 +107,4 @@ func serverRoleDetailsResult(ctx context.Context, sc *dbconn.ServerConn, node *e
 		r.addUnavailable("Explicit server permissions", err)
 	}
 	return r
-}
-
-func serverRoleDetailsType(role *gosmo.ServerRole) string {
-	if role.Name == publicRoleName {
-		return "Public"
-	}
-	if role.IsFixedRole {
-		return "Fixed"
-	}
-	return "User-defined"
 }

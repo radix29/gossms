@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
@@ -191,10 +193,7 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 				if a.panels.OverlayActive() {
 					a.panels.HandleKey(ev)
 				} else if a.statusMenu != nil {
-					position := int(r - '0')
-					if position == 0 {
-						position = 10
-					}
+					position := cmp.Or(int(r-'0'), 10)
 					a.statusMenu.RunPosition(position, a.contextMenu, a.statusMenuRect)
 				}
 				return true, false

@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -151,10 +152,7 @@ func pageXESessionGeneral(sc *db.ServerConn, scope xeScope, name string) propPag
 			if es.IsRunning {
 				state = "Running"
 			}
-			targets := make([]string, len(es.Targets))
-			for i, t := range es.Targets {
-				targets[i] = t.QualifiedName()
-			}
+			targets := slicex.Map(es.Targets, func(t gosmo.SessionTarget) string { return t.QualifiedName() })
 			startup := propsheet.Check("Start at server startup", es.StartupState)
 			causality := propsheet.Check("Track how events are related", es.TrackCausality)
 			f := propsheet.NewForm(

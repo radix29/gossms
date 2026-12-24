@@ -8,6 +8,7 @@ import (
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -167,10 +168,7 @@ func securableFinder(database *gosmo.Database) securableFindFn {
 		if err != nil {
 			return nil, err
 		}
-		out := make([]securable, len(refs))
-		for i, r := range refs {
-			out[i] = securable{Type: r.Class, Schema: r.Schema, Name: r.Name}
-		}
+		out := slicex.Map(refs, func(r gosmo.Securable) securable { return securable{Type: r.Class, Schema: r.Schema, Name: r.Name} })
 		return out, nil
 	}
 }
@@ -416,11 +414,7 @@ func (p *securablesMatrix) editsFor(s securable) []*securableEdit {
 }
 
 func (p *securablesMatrix) colRows() [][]string {
-	rows := make([][]string, len(p.loadedCols))
-	for i, c := range p.loadedCols {
-		rows[i] = []string{c.column, displayPermState(c.current)}
-	}
-	return rows
+	return slicex.Map(p.loadedCols, func(c *columnEdit) []string { return []string{c.column, displayPermState(c.current)} })
 }
 
 // clearSelection empties both lower grids. A filter matching nothing must
@@ -518,10 +512,7 @@ func (p *securablesMatrix) setCandidates(found []securable, term string) {
 	}
 	p.available = append(p.available, found...)
 
-	labels := make([]string, len(p.available))
-	for i, s := range p.available {
-		labels[i] = s.label()
-	}
+	labels := slicex.Map(p.available, func(s securable) string { return s.label() })
 	if len(labels) == 0 {
 		labels = []string{noSecurableCandidates}
 	}

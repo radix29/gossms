@@ -7,6 +7,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,13 +111,6 @@ func passwordState(c config.Connection) string {
 
 func ptr(s string) *string { return &s }
 
-func portCell(p int) *string {
-	if p == 0 {
-		return nil
-	}
-	return ptr(strconv.Itoa(p))
-}
-
 func (d Deps) profileList(_ context.Context, inv *spec.Invocation) (*output.Result, error) {
 	cfg, err := d.load()
 	if err != nil {
@@ -127,7 +121,7 @@ func (d Deps) profileList(_ context.Context, inv *spec.Invocation) (*output.Resu
 		{Name: "auth"}, {Name: "user"}, {Name: "max_allow", Nullable: true}, {Name: "password"},
 	}}
 	row := func(name, kind string, c config.Connection, maxAllow *string) []*string {
-		return []*string{ptr(name), ptr(kind), ptr(c.Server), portCell(c.Port), ptr(c.Database),
+		return []*string{ptr(name), ptr(kind), ptr(c.Server), nonZeroCell(c.Port), ptr(c.Database),
 			ptr(connect.AuthName(c.AuthMethod)), ptr(c.User), maxAllow, ptr(passwordState(c))}
 	}
 	for _, c := range cfg.Profiles() {
@@ -216,12 +210,7 @@ func extraKeys(extra string) string {
 	if err != nil {
 		return "(unparseable)"
 	}
-	var keys []string
-	for k := range props {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return strings.Join(keys, ", ")
+	return strings.Join(slices.Sorted(maps.Keys(props)), ", ")
 }
 
 func (d Deps) profileTest(ctx context.Context, inv *spec.Invocation) (*output.Result, error) {

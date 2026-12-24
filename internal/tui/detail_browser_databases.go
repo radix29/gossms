@@ -317,20 +317,12 @@ func databaseTriggersFolderDetail(ctx context.Context, sc *dbconn.ServerConn, no
 	if err != nil {
 		return nil, nil, err
 	}
-	triggers = filterObjects(node.data.Filter, triggers, func(t *gosmo.DatabaseTrigger) nodeData {
-		return nodeData{Name: t.Name, CreateDate: t.CreateDate}
-	})
-
-	rows := make([][]string, 0, len(triggers))
-	out := make([]nodeData, 0, len(triggers))
-	for _, t := range triggers {
-		rows = append(rows, []string{
+	rows := folderRows(node.data.Filter, triggers, objs, func(t *gosmo.DatabaseTrigger) ([]string, nodeData) {
+		return []string{
 			t.Name, enabledText(t.IsEnabled), strings.Join(t.Events, ", "),
 			formatSQLDate(t.CreateDate), formatSQLDate(t.ModifyDate),
-		})
-		out = append(out, nodeData{Type: NodeDatabaseTrigger, DBName: node.data.DBName, Name: t.Name})
-	}
-	*objs = out
+		}, nodeData{Type: NodeDatabaseTrigger, DBName: node.data.DBName, Name: t.Name, CreateDate: t.CreateDate}
+	})
 	return []string{"Name", "Status", "Events", "Created", "Modified"}, rows, nil
 }
 

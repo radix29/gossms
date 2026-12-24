@@ -7,6 +7,8 @@ import (
 
 	"github.com/radix29/gokit/export"
 	"github.com/radix29/gokit/textutil"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // The keys of jsonl's two non-row lines. A column whose key would equal one is
@@ -60,10 +62,7 @@ type jsonlColumn struct {
 // nameless one, and name_<n> (n its 1-based position, repeated until unique)
 // for a duplicate or a name that would read as a _resultSet or _summary line.
 func rowKeys(cols []Column) []string {
-	names := make([]string, len(cols))
-	for i, c := range cols {
-		names[i] = c.Name
-	}
+	names := slicex.Map(cols, func(c Column) string { return c.Name })
 	return export.ColumnKeys(names, jsonlSetKey, jsonlSummaryKey)
 }
 

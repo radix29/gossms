@@ -5,6 +5,8 @@ import (
 
 	"github.com/radix29/gokit/export"
 	"github.com/radix29/gokit/textutil"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // recordWriter is csv or tsv over export.RecordWriter, the writer the TUI's
@@ -40,10 +42,7 @@ func (w *recordWriter) beginSet(cols []Column) error {
 			return err
 		}
 	} else {
-		names := make([]string, len(cols))
-		for i, c := range cols {
-			names[i] = w.show(c.Name)
-		}
+		names := slicex.Map(cols, func(c Column) string { return w.show(c.Name) })
 		if err := w.rw.BeginSet(names); err != nil {
 			return err
 		}

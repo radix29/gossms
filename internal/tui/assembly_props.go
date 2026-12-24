@@ -6,6 +6,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
@@ -77,10 +78,9 @@ func pageAssemblyFiles(sc *db.ServerConn, dbName, name string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(files))
-			for i, fl := range files {
-				rows[i] = []string{strconv.Itoa(fl.FileID), fl.Name, core.FormatBytes(fl.ContentLength)}
-			}
+			rows := slicex.Map(files, func(fl *gosmo.AssemblyFile) []string {
+				return []string{strconv.Itoa(fl.FileID), fl.Name, core.FormatBytes(fl.ContentLength)}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"File ID", "Name", "Size"}, rows)
 			grid.SetCellCursor(true)
@@ -110,11 +110,10 @@ func pageAssemblyRoutines(sc *db.ServerConn, dbName, name string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			rows := make([][]string, len(mods))
-			for i, m := range mods {
-				rows[i] = []string{dottedName(m.Schema, m.Name), assemblyModuleKind(m.Type),
+			rows := slicex.Map(mods, func(m *gosmo.AssemblyModule) []string {
+				return []string{dottedName(m.Schema, m.Name), assemblyModuleKind(m.Type),
 					m.AssemblyClass, m.AssemblyMethod}
-			}
+			})
 			grid := controls.NewDataGrid()
 			grid.SetData([]string{"Name", "Kind", "Class", "Method"}, rows)
 			grid.SetCellCursor(true)

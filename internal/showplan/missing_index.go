@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/radix29/gosmo/tsql"
+
+	"github.com/radix29/gossms/internal/slicex"
 )
 
 // missingIndexNamePlaceholder is SSMS's template token for a name to choose.
@@ -59,17 +61,11 @@ func (m MissingIndex) qualifiedTable() string {
 // MissingIndexScript joins one statement's suggestions into one script, in
 // reported order.
 func MissingIndexScript(indexes []MissingIndex) string {
-	parts := make([]string, 0, len(indexes))
-	for _, m := range indexes {
-		parts = append(parts, m.Script())
-	}
+	parts := slicex.Map(indexes, func(m MissingIndex) string { return m.Script() })
 	return strings.Join(parts, "\n")
 }
 
 func bracketList(cols []string) string {
-	out := make([]string, len(cols))
-	for i, c := range cols {
-		out[i] = tsql.QuoteName(c)
-	}
+	out := slicex.Map(cols, tsql.QuoteName)
 	return strings.Join(out, ",")
 }

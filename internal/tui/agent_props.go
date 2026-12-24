@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -105,10 +106,5 @@ func pageAgentAlertSystem(sc *db.ServerConn) propPage {
 
 // hasMailProfile reports whether profiles holds one named name.
 func hasMailProfile(profiles []*gosmo.MailProfile, name string) bool {
-	for _, p := range profiles {
-		if p.Name == name {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(profiles, func(p *gosmo.MailProfile) bool { return p.Name == name })
 }

@@ -57,10 +57,7 @@ func collectFileIO(ctx context.Context, src Source) (fileSet, error) {
 	for _, f := range stats {
 		// A database the login can't see has no name; its I/O still counts,
 		// under a usable one.
-		name := f.Database
-		if name == "" {
-			name = "(unknown)"
-		}
+		name := cmp.Or(f.Database, "(unknown)")
 		set[fileKey{dbID: f.DatabaseID, fileID: f.FileID}] = fileRow{
 			database: name, isLog: f.IsLog,
 			reads: f.Reads, bytesRead: f.BytesRead, stallRead: f.IOStallReadMs,

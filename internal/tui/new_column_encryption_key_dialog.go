@@ -7,6 +7,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -59,10 +60,7 @@ func (d *NewColumnEncryptionKeyDialog) fetchPrefetch(ctx context.Context, sc *db
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, len(masters))
-	for i, m := range masters {
-		names[i] = m.Name
-	}
+	names := slicex.Map(masters, func(m *gosmo.ColumnMasterKey) string { return m.Name })
 	keys, err := dbObj.ColumnEncryptionKeys(ctx)
 	if err != nil {
 		return nil, err

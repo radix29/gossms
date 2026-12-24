@@ -210,9 +210,9 @@ func runDatabaseMailPlan(ctx context.Context, sc *db.ServerConn, plan *applyPlan
 	return plan.runPhases(ctx, func(phase int) bool { return phase == mailPhaseXPs })
 }
 
-// mailPlanFrom is applyPlanFrom for a Database Mail page, as an error when the
-// page was applied without one.
-func mailPlanFrom(ctx context.Context) (*applyPlan, error) {
+// planFrom is applyPlanFrom for a page whose dialog applies by plan (Database
+// Mail, Resource Governor), as an error when the page was applied without one.
+func planFrom(ctx context.Context) (*applyPlan, error) {
 	if plan := applyPlanFrom(ctx); plan != nil {
 		return plan, nil
 	}
@@ -268,7 +268,7 @@ func pageMailGeneral(sc *db.ServerConn) propPage {
 				propsheet.Note("The same option is under Server Properties ▸ Advanced; changing it needs ALTER SETTINGS."),
 			)
 			apply := func(ctx context.Context) error {
-				plan, err := mailPlanFrom(ctx)
+				plan, err := planFrom(ctx)
 				if err != nil {
 					return err
 				}
@@ -325,7 +325,7 @@ func pageMailParameters(sc *db.ServerConn) propPage {
 				propsheet.Note("Logging level: Normal logs errors only, Extended adds warnings and information, Verbose adds success messages."),
 			}
 			apply := func(ctx context.Context) error {
-				plan, err := mailPlanFrom(ctx)
+				plan, err := planFrom(ctx)
 				if err != nil {
 					return err
 				}

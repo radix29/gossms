@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/dialogs"
 )
 
@@ -106,10 +107,9 @@ func (fs *serverFS) List(dir string) ([]dialogs.FileEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		entries := make([]dialogs.FileEntry, 0, len(drives))
-		for _, d := range drives {
-			entries = append(entries, dialogs.FileEntry{Name: strings.TrimRight(d.Name, `\/`), IsDir: true})
-		}
+		entries := slicex.Map(drives, func(d *gosmo.FixedDrive) dialogs.FileEntry {
+			return dialogs.FileEntry{Name: strings.TrimRight(d.Name, `\/`), IsDir: true}
+		})
 		return entries, nil
 	}
 
@@ -124,16 +124,15 @@ func (fs *serverFS) List(dir string) ([]dialogs.FileEntry, error) {
 	// directory flag only: every Size is 0 and every LastModified is the zero time.
 	// Saying so stops the dialog printing "0 B" and 0001-01-01 for every file.
 	sizeUnknown := fs.sc.Server.EnumFileSystemIsLegacy()
-	entries := make([]dialogs.FileEntry, 0, len(found))
-	for _, e := range found {
-		entries = append(entries, dialogs.FileEntry{
+	entries := slicex.Map(found, func(e *gosmo.FileSystemEntry) dialogs.FileEntry {
+		return dialogs.FileEntry{
 			Name:        e.Name,
 			IsDir:       e.IsDirectory,
 			Size:        e.Size,
 			ModTime:     e.LastModified,
 			SizeUnknown: sizeUnknown,
-		})
-	}
+		}
+	})
 	return entries, nil
 }
 

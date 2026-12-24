@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -259,10 +260,7 @@ func (d *ShrinkFilesDialog) buildPages(pf *shrinkFilesPrefetch) {
 			group = g[groupRow.Selected()]
 		}
 		candidates = picker.filesIn(typeDesc(), group)
-		names := make([]string, len(candidates))
-		for i, f := range candidates {
-			names[i] = f.Name
-		}
+		names := slicex.Map(candidates, func(f *gosmo.DatabaseFileInfo) string { return f.Name })
 		fileRow.SetItems(names)
 		fileRow.SetSelected(0)
 		showFile()

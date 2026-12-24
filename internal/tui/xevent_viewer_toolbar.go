@@ -372,15 +372,10 @@ func saveXEHiddenColumns(app *App, session string, hidden map[string]bool) {
 	}
 	next := make(map[string][]string, len(app.cfg.XEventHiddenColumns)+1)
 	maps.Copy(next, app.cfg.XEventHiddenColumns)
-	keys := make([]string, 0, len(hidden))
-	for k := range hidden {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	if len(keys) == 0 {
+	if len(hidden) == 0 {
 		delete(next, session)
 	} else {
-		next[session] = keys
+		next[session] = slices.Sorted(maps.Keys(hidden))
 	}
 	app.cfg.XEventHiddenColumns = next
 	app.saveConfig(func(err error) {
