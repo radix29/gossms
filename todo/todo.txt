@@ -1,7 +1,7 @@
 
 - check bugs related to 
     x policy management
-    - replication
+    x replication
     - AAG
     - editor
 

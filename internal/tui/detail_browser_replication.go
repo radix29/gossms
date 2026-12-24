@@ -116,7 +116,7 @@ func localSubscriptionsDetail(ctx context.Context, sc *dbconn.ServerConn) ([]str
 		return nil, nil, err
 	}
 	rows := slicex.Map(subs, func(s *gosmo.LocalSubscription) []string {
-		return []string{s.Database().Name, s.Publisher, s.PublisherDB, s.Publication,
+		return []string{s.Database().Name, s.Publisher, s.PublisherDB, subscribedPublication(s.Publication),
 			s.PublicationType.String(), s.Type.String(), formatSQLDate(s.LastSyncTime)}
 	})
 	return []string{"Subscription Database", "Publisher", "Publication Database", "Publication",
@@ -166,7 +166,7 @@ func localSubscriptionDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 		"Subscription database", s.Database().Name,
 		"Publisher", s.Publisher,
 		"Publication database", s.PublisherDB,
-		"Publication", s.Publication,
+		"Publication", subscribedPublication(s.Publication),
 		"Publication type", s.PublicationType.String(),
 		"Subscription type", s.Type.String(),
 		"Distributor", s.Distributor,

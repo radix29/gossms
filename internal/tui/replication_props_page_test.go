@@ -282,6 +282,56 @@ func TestLocalSubscriptionDetailShowsTheNamedSubscription(t *testing.T) {
 	}
 }
 
+// TestSharedAgentSubscriptionIsNamedAndFound: a push subscription through a
+// shared Distribution Agent has an empty publication name at the subscriber. Every
+// view says what that means, and the node still finds it by the empty name.
+func TestSharedAgentSubscriptionIsNamedAndFound(t *testing.T) {
+	const want = "(all publications using the shared agent)"
+	row := []driver.Value{"PUB1", "SalesDB", "", int64(0), "shared", nil, "job1", false, int64(0), nil, nil}
+	resp := []fakeResponse{
+		dbByNameResp("SubDB", 9),
+		{match: replTablesRead, db: "SubDB", cols: 4, rows: [][]driver.Value{{true, true, false, false}}},
+		// Before replLocalSubsRead, whose text the batch contains too.
+		{match: "AS tran_subscription", cols: 12, rows: [][]driver.Value{append([]driver.Value{"SubDB"}, row...)}},
+		{match: replLocalSubsRead, db: "SubDB", cols: 11, rows: [][]driver.Value{row}},
+		{match: "dbo.sysmergesubscriptions', N'U') IS NOT NULL)", cols: 11, rows: replPublishedDB("SubDB").rows},
+	}
+	sc, inst := newGConn(t, resp...)
+
+	labels, nodes := loadLabels(t, sc, loadLocalSubscriptionsChildren)
+	if !slices.Equal(labels, []string{"[SubDB] - [PUB1].[SalesDB]: " + want}) {
+		t.Fatalf("tree labels = %q", labels)
+	}
+	node := nodes[0]
+	if node.data.Name != "" {
+		t.Errorf("node name = %q, want the stored empty name: it is the lookup key", node.data.Name)
+	}
+
+	_, rows, err := localSubscriptionsDetail(context.Background(), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0][3] != want {
+		t.Errorf("Local Subscriptions rows = %q", rows)
+	}
+	_, rows, err = fetchNodeDetails(context.Background(), sc, node, new([]nodeData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(rows, func(r []string) bool { return r[0] == "Publication" && r[1] == want }) {
+		t.Errorf("Details rows = %q", rows)
+	}
+
+	d := node.data
+	form, _ := loadPageG(t, localSubscriptionPropPages(sc, d.DBName, d.ReplPublisher, d.ReplPublisherDB, d.Name)[0], inst)
+	if got := staticValue(t, form, "Publication"); got != want {
+		t.Errorf("Properties: Publication = %q", got)
+	}
+	if got := staticValue(t, form, "Description"); got != "shared" {
+		t.Errorf("Properties: Description = %q, want the shared subscription's", got)
+	}
+}
+
 // TestLocalPublicationsDetailExplainsAnEmptyList mirrors the tree: nothing
 // published and no distributor says "not configured"; an unreadable published
 // database gets its own row.

@@ -173,6 +173,10 @@ func TestReplicationLabels(t *testing.T) {
 		"[SubDB] - [WIN10CLI].[SalesDB]: pubA"; got != want {
 		t.Errorf("localSubscriptionLabel = %q, want %q", got, want)
 	}
+	if got, want := localSubscriptionLabel("SubDB", "WIN10CLI", "SalesDB", ""),
+		"[SubDB] - [WIN10CLI].[SalesDB]: (all publications using the shared agent)"; got != want {
+		t.Errorf("shared agent: localSubscriptionLabel = %q, want %q", got, want)
+	}
 }
 
 // One database can subscribe to two publications of one name on different

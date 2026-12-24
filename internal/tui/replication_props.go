@@ -437,7 +437,7 @@ func pageLocalSubscriptionGeneral(find func(context.Context) (*gosmo.LocalSubscr
 				propsheet.Section("Publication"),
 				propsheet.Static("Publisher", s.Publisher),
 				propsheet.Static("Publication database", s.PublisherDB),
-				propsheet.Static("Publication", s.Publication),
+				propsheet.Static("Publication", subscribedPublication(s.Publication)),
 				propsheet.Static("Publication type", s.PublicationType.String()),
 			), nil, nil
 		},

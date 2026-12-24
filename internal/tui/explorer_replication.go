@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"cmp"
+
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
@@ -100,9 +102,18 @@ func loadLocalSubscriptionsChildren(l loaderCtx, node *explorerNode) ([]*explore
 		})
 }
 
+// subscribedPublication is the publication a local subscription names, for
+// display. Push subscriptions to publications with independent_agent off share
+// one Distribution Agent per publication database, and the subscriber stores one
+// row for them all with an empty name. The empty name stays the
+// lookup key (findLocalSubscription, nodeData.Name): show it only through here.
+func subscribedPublication(pub string) string {
+	return cmp.Or(pub, "(all publications using the shared agent)")
+}
+
 // localSubscriptionLabel is SSMS's "[db] - [publisher].[pubdb]: publication".
 func localSubscriptionLabel(dbName, publisher, publisherDB, pub string) string {
-	return "[" + dbName + "] - [" + publisher + "].[" + publisherDB + "]: " + pub
+	return "[" + dbName + "] - [" + publisher + "].[" + publisherDB + "]: " + subscribedPublication(pub)
 }
 
 // launchReplicationMonitor is the folders' and a publication's Launch

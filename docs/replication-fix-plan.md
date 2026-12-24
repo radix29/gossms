@@ -77,11 +77,12 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
    procedure the login may not see still counts as a filter; a logical record
    alone does not.
 
-9. **A subscription with a shared agent has no publication name** (both, live).
-   With `independent_agent = false` the subscriber stores an empty name, so the
-   tree ends in `: ` and Properties shows a blank. Fix: show "(all publications
-   using the shared agent)" in the label, Details and Properties. Keep the
-   empty name as the lookup key.
+9. **FIXED (gossms, uncommitted; checked live).** **A subscription with a
+   shared agent has no publication name** (both, live). A push subscription to
+   a publication with `independent_agent = false` is stored with an empty name
+   (a pull one keeps its own); the tree label, Details and Properties show
+   "(all publications using the shared agent)" through `subscribedPublication`.
+   The empty name stays the lookup key.
 
 10. **A merge pull subscription shows Agent job "(none)"** (gosmo, live). The
     job exists; `MSsubscription_properties.job_step_uid` joined to
@@ -101,7 +102,7 @@ two-publisher distributor on ubusql1/ubusql2; *test* = a throwaway unit test.
 
 1. gosmo, small: 1, 12, 10.
 2. gosmo, monitor: done (2, 3, 4).
-3. gossms, small: 11, 9 (5, 6 done).
+3. gossms, small: 11 (5, 6, 9 done).
 4. Both: done (7, 8).
 
 ## Verification
