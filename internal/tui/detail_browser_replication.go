@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -71,7 +72,7 @@ func replicationRoles(d gosmo.ReplicationDatabase) string {
 	}
 	s := strings.Join(roles, ", ")
 	if !d.Readable {
-		s += " — not visible (offline, or no access)"
+		s += " — not visible (offline, or no permission)"
 	}
 	return s
 }
@@ -98,7 +99,7 @@ func localPublicationsDetail(ctx context.Context, sc *dbconn.ServerConn) ([]stri
 	if info, err := sc.Server.ReplicationInfo(ctx); err == nil {
 		for _, d := range info.Databases {
 			if (d.Published || d.MergePublished) && !d.Readable {
-				rows = append(rows, []string{"", d.Name, "", "not visible (offline, or no access)", "", ""})
+				rows = append(rows, []string{"", d.Name, "", "not visible (offline, or no permission)", "", ""})
 			}
 		}
 		if len(rows) == 0 && !info.DistributorConfigured {
@@ -115,7 +116,7 @@ func localSubscriptionsDetail(ctx context.Context, sc *dbconn.ServerConn) ([]str
 		return nil, nil, err
 	}
 	rows := slicex.Map(subs, func(s *gosmo.LocalSubscription) []string {
-		return []string{s.Database().Name, s.Publisher, s.PublisherDB, s.Publication,
+		return []string{s.Database().Name, s.Publisher, s.PublisherDB, subscribedPublication(s.Publication),
 			s.PublicationType.String(), s.Type.String(), formatSQLDate(s.LastSyncTime)}
 	})
 	return []string{"Subscription Database", "Publisher", "Publication Database", "Publication",
@@ -137,8 +138,10 @@ func publicationDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	}
 	var rows [][]string
 	for _, a := range arts {
+		filters := []string{articleRowFilter(a), articleJoinFilters(a)}
+		filters = slices.DeleteFunc(filters, func(s string) bool { return s == "" })
 		rows = append(rows, []string{"Article", a.Name, a.Type,
-			dottedName(a.SourceSchema, a.SourceObject), a.Filter})
+			dottedName(a.SourceSchema, a.SourceObject), strings.Join(filters, "; ")})
 	}
 	subs, err := p.Subscriptions(ctx)
 	if err != nil {
@@ -163,11 +166,11 @@ func localSubscriptionDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 		"Subscription database", s.Database().Name,
 		"Publisher", s.Publisher,
 		"Publication database", s.PublisherDB,
-		"Publication", s.Publication,
+		"Publication", subscribedPublication(s.Publication),
 		"Publication type", s.PublicationType.String(),
 		"Subscription type", s.Type.String(),
 		"Distributor", s.Distributor,
-		"Agent job", s.AgentJob,
+		"Agent job", subscriptionAgentJob(s),
 		"Last synchronized", last,
 	)
 }

@@ -163,7 +163,12 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 			descStatic := propsheet.Static("Description", "")
 			filterStatic := propsheet.Static("Row filter", "")
 			preStatic := propsheet.Static("Existing destination object", "")
-			detail := propsheet.NewStaticBlock(descStatic, filterStatic, preStatic)
+			statics := []*propsheet.StaticRow{descStatic, preStatic, filterStatic}
+			// Only a merge article can be filtered by its relation to another.
+			if p.Type == gosmo.PublicationMerge {
+				statics = append(statics, propsheet.Static("Join filters", ""))
+			}
+			detail := propsheet.NewStaticBlock(statics...)
 			optsHeaders := []string{"Schema option"}
 			opts := controls.NewDataGrid()
 			// The options are sentences; the default cap cut them mid-word.
@@ -178,20 +183,27 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 					return
 				}
 				a := arts[row]
-				detail.Set(a.Description, orNone(a.Filter), a.PreCreationCommand)
+				values := []string{a.Description, a.PreCreationCommand, orNone(articleRowFilter(a))}
+				if p.Type == gosmo.PublicationMerge {
+					values = append(values, orNone(articleJoinFilters(a)))
+				}
+				detail.Set(values...)
 				var optRows [][]string
 				for _, o := range a.SchemaOption.Options() {
 					optRows = append(optRows, []string{o})
 				}
 				resetGrid(opts, optsHeaders, optRows, 0)
 			})
-			return propsheet.NewForm(
+			f := propsheet.NewForm(
 				propsheet.Section("Published articles"),
 				propsheet.NewGridRow(grid, 8),
 				propsheet.Section("Selected article"),
-				descStatic, filterStatic, preStatic,
-				propsheet.NewGridRow(opts, 8),
-			), nil, nil
+			)
+			for _, s := range statics {
+				f.Add(s)
+			}
+			f.Add(propsheet.NewGridRow(opts, 8))
+			return f, nil, nil
 		},
 	}
 }
@@ -200,6 +212,34 @@ func pagePublicationArticles(find func(context.Context) (*gosmo.Publication, err
 // loaded yet".
 func orNone(s string) string {
 	return cmp.Or(s, "(none)")
+}
+
+// articleRowFilter is an article's own row filter: its WHERE clause, or the
+// procedure that filters it where the publisher wrote one ("manualfilter").
+// The procedure replication generates from a clause says nothing the clause does
+// not, so it is left out. Empty for an article without either.
+func articleRowFilter(a *gosmo.Article) string {
+	manual := strings.Contains(a.Type, "manualfilter") || strings.Contains(a.Type, "manualboth")
+	if a.FilterObjectID == 0 || (a.Filter != "" && !manual) {
+		return a.Filter
+	}
+	proc := "procedure " + cmp.Or(a.FilterProcedure, "(no permission to see it)")
+	if a.Filter == "" {
+		return proc
+	}
+	return a.Filter + "; " + proc
+}
+
+// articleJoinFilters is a merge article's relations to other articles on one
+// line. A logical record that filters no row is marked as such.
+func articleJoinFilters(a *gosmo.Article) string {
+	return strings.Join(slicex.Map(a.JoinFilters, func(j gosmo.ArticleJoinFilter) string {
+		s := "join to " + j.JoinArticle + ": " + j.Clause
+		if !j.FiltersRows {
+			s += " (logical record only)"
+		}
+		return s
+	}), "; ")
 }
 
 func pagePublicationFilterRows(find func(context.Context) (*gosmo.Publication, error)) propPage {
@@ -216,12 +256,20 @@ func pagePublicationFilterRows(find func(context.Context) (*gosmo.Publication, e
 			}
 			var rows [][]string
 			for _, a := range arts {
-				if a.Filter != "" {
-					rows = append(rows, []string{a.Name, dottedName(a.SourceSchema, a.SourceObject), a.Filter})
+				table := dottedName(a.SourceSchema, a.SourceObject)
+				if filter := articleRowFilter(a); filter != "" {
+					rows = append(rows, []string{a.Name, table, "", filter})
+				}
+				for _, j := range a.JoinFilters {
+					if j.FiltersRows {
+						rows = append(rows, []string{a.Name, table, j.JoinArticle, j.Clause})
+					}
 				}
 			}
 			grid := controls.NewDataGrid()
-			grid.SetData([]string{"Article", "Table", "Filter"}, rows)
+			// The filter is what the page is for; the default cap cut most join clauses.
+			grid.SetMaxCellWidth(100)
+			grid.SetData([]string{"Article", "Table", "Joined To", "Filter"}, rows)
 			f := propsheet.NewForm(
 				propsheet.Section("Filtered tables"),
 				propsheet.NewGridRow(grid, 10),
@@ -389,7 +437,7 @@ func pageLocalSubscriptionGeneral(find func(context.Context) (*gosmo.LocalSubscr
 				propsheet.Section("Publication"),
 				propsheet.Static("Publisher", s.Publisher),
 				propsheet.Static("Publication database", s.PublisherDB),
-				propsheet.Static("Publication", s.Publication),
+				propsheet.Static("Publication", subscribedPublication(s.Publication)),
 				propsheet.Static("Publication type", s.PublicationType.String()),
 			), nil, nil
 		},
@@ -404,17 +452,20 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			if err != nil {
 				return nil, nil, err
 			}
-			// Where the agent runs is the subscription type: a pull agent is a job here, a
-			// push agent one at the distributor.
+			// Where the agent runs is the subscription type: a pull or anonymous agent
+			// runs here, a push agent is a job at the distributor.
 			runsAt := "Distributor (push subscription)"
-			if s.Type == gosmo.SubscriptionPull {
+			switch s.Type {
+			case gosmo.SubscriptionPull:
 				runsAt = "Subscriber (pull subscription)"
+			case gosmo.SubscriptionAnonymous:
+				runsAt = "Subscriber (anonymous subscription)"
 			}
 			distributor := cmp.Or(s.Distributor, "(not recorded at the subscriber)")
 			f := propsheet.NewForm(
 				propsheet.Section("Synchronization agent"),
 				propsheet.Static("Agent runs at", runsAt),
-				propsheet.Static("Agent job", orNone(s.AgentJob)),
+				propsheet.Static("Agent job", subscriptionAgentJob(s)),
 				propsheet.Static("Distributor", distributor),
 			)
 			if s.PublicationType != gosmo.PublicationMerge {
@@ -423,6 +474,16 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			return f, nil, nil
 		},
 	}
+}
+
+// subscriptionAgentJob is the subscription's agent job. An empty one is not "no
+// job": the subscriber does not record a merge push agent's, and a merge pull
+// agent's name comes from msdb, which the login may not be able to read.
+func subscriptionAgentJob(s *gosmo.LocalSubscription) string {
+	if s.AgentJob == "" && s.PublicationType == gosmo.PublicationMerge && s.Type != gosmo.SubscriptionPush {
+		return "(not recorded, or not visible to this login)"
+	}
+	return cmp.Or(s.AgentJob, "(not recorded at the subscriber)")
 }
 
 func pageLocalSubscriptionSynchronization(find func(context.Context) (*gosmo.LocalSubscription, error)) propPage {

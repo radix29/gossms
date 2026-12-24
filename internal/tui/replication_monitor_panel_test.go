@@ -127,6 +127,59 @@ func TestReplicationSnapshotHangsSubscriptionsAndAgentsOnTheirPublication(t *tes
 	}
 }
 
+// The procedure names the previous row's agents for a publication that has none
+// of its own: they are not this publication's, and not missing either.
+func TestReplicationSnapshotDropsAnotherPublicationsAgents(t *testing.T) {
+	agent := func(kind gosmo.ReplAgentKind, name, publisher, db, pub string) *gosmo.ReplicationAgent {
+		return &gosmo.ReplicationAgent{Kind: kind, Name: name, Publisher: publisher, PublisherDB: db, Publication: pub}
+	}
+	agents := []*gosmo.ReplicationAgent{
+		agent(gosmo.ReplSnapshotAgent, "snap", "one", "DB", "PUB"),
+		agent(gosmo.ReplLogReaderAgent, "log", "one", "DB", ""),
+	}
+	for _, tc := range []struct {
+		name, publisher, db, pub string
+		want                     []gosmo.ReplAgentKind
+	}{
+		{"its own", "ONE", "db", "pub", []gosmo.ReplAgentKind{gosmo.ReplSnapshotAgent, gosmo.ReplLogReaderAgent}},
+		{"same database, another publication", "ONE", "db", "other", []gosmo.ReplAgentKind{gosmo.ReplLogReaderAgent}},
+		{"another database", "ONE", "db2", "pub", nil},
+		{"another publisher", "TWO", "db", "pub", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pubs := joinReplication(nil, []gosmo.MonitorPublication{{Publisher: tc.publisher, PublisherDB: tc.db,
+				Publication: tc.pub, SnapshotAgent: "SNAP", LogReaderAgent: "LOG"}}, nil, agents)
+			var got []gosmo.ReplAgentKind
+			for _, r := range agentRowsFor(pubs[0]) {
+				if r.agent == nil {
+					t.Errorf("%v row has no agent", r.kind)
+				}
+				got = append(got, r.kind)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("agent rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The procedure counts on below zero after a subscription expires; nil is one
+// that never does.
+func TestReplicationExpiresInSaysExpired(t *testing.T) {
+	col := slices.Index(rmAgentColumns, "Expires in")
+	for _, tc := range []struct {
+		hours *int
+		want  string
+	}{
+		{new(336), "336 h"}, {new(1), "1 h"}, {new(0), "Expired"}, {new(-1822), "Expired"}, {nil, ""},
+	} {
+		r := rmAgentRow{sub: &gosmo.MonitorSubscription{TimeToExpiration: tc.hours}}
+		if got := r.cells()[col]; got != tc.want {
+			t.Errorf("Expires in = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestReplicationSnapshotSaysWhyItIsEmpty(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -194,6 +247,95 @@ func TestReplicationMonitorKeepsThePublicationAcrossARefresh(t *testing.T) {
 	p.applySnapshot(rmSnapshot{note: rmNothingNote}, nil)
 	if p.selectedPub() != nil || len(p.agentRows) != 0 {
 		t.Error("a note left a publication or agent rows selected")
+	}
+}
+
+// A failed read empties the grid; the next good one returns to the publication
+// the user had, however many failed in between.
+func TestReplicationMonitorKeepsThePublicationAcrossAFailedRead(t *testing.T) {
+	p := NewReplicationMonitorPanel(newTestApp(), nil)
+	p.SetBounds(0, 0, 160, 48)
+	pub := func(name string) rmPub {
+		return rmPub{mon: gosmo.MonitorPublication{Publisher: "S", PublisherDB: "db", Publication: name}}
+	}
+	p.applySnapshot(rmSnapshot{pubs: []rmPub{pub("a"), pub("b"), pub("c")}}, nil)
+	p.pubsGrid.SetSelectedRow(1)
+	for range 2 {
+		p.applySnapshot(rmSnapshot{}, errors.New("read failed"))
+		if p.selectedPub() != nil {
+			t.Fatal("a failed read left a publication selected")
+		}
+	}
+	p.applySnapshot(rmSnapshot{pubs: []rmPub{pub("a"), pub("a2"), pub("b"), pub("c")}}, nil)
+	if got := p.selectedPub(); got == nil || got.mon.Publication != "b" {
+		t.Errorf("after the failed reads the cursor is on %v, want b", got)
+	}
+}
+
+// A running session adds its actions on top: the cursor stays on the action, not
+// on the row number.
+func TestReplicationMonitorKeepsTheActionAcrossARefresh(t *testing.T) {
+	at := time.Date(2026, 10, 7, 20, 0, 0, 0, time.UTC)
+	act := func(sec int, msg string) rmActionRow {
+		return rmActionRow{a: gosmo.ReplAgentAction{Time: at.Add(time.Duration(sec) * time.Second), Message: msg}}
+	}
+	old := []rmActionRow{act(3, "c"), act(2, "b"), act(2, "b"), act(1, "b")}
+	for _, tc := range []struct {
+		name      string
+		sel, want int
+		rows      []rmActionRow
+		keep      bool
+	}{
+		{"one added", 0, 1, slices.Insert(slices.Clone(old), 0, act(4, "c")), true},
+		{"the first of two alike", 1, 2, slices.Insert(slices.Clone(old), 0, act(4, "b")), true},
+		{"the second of two alike", 2, 3, slices.Insert(slices.Clone(old), 0, act(4, "b")), true},
+		{"gone", 3, 0, slices.Clone(old[:3]), true},
+		{"another session", 1, 0, slices.Clone(old), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewReplicationMonitorPanel(newTestApp(), nil)
+			p.SetBounds(0, 0, 160, 48)
+			p.applyActions(old, nil, false)
+			p.actionsGrid.SetSelectedRow(tc.sel)
+			p.applyActions(tc.rows, nil, tc.keep)
+			if got := p.actionsGrid.SelectedRow(); got != tc.want {
+				t.Errorf("cursor on row %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// Two publishers on one distributor may publish the same database and
+// publication name: a node's Launch Replication Monitor means its own server's.
+func TestReplicationMonitorOpensOnTheNodesOwnPublisher(t *testing.T) {
+	sc, _ := newGConn(t)
+	pub := func(publisher string) rmPub {
+		return rmPub{mon: gosmo.MonitorPublication{Publisher: publisher, PublisherDB: "db", Publication: "p"}}
+	}
+	own := strings.ToLower(sc.Server.Name())
+	for _, tc := range []struct {
+		name string
+		pubs []rmPub
+		want string
+	}{
+		{"another publisher listed first", []rmPub{pub("A"), pub(own)}, own},
+		{"own server not a publisher", []rmPub{pub("A"), pub("B")}, "A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewReplicationMonitorPanel(newTestApp(), sc)
+			p.SetBounds(0, 0, 160, 48)
+			p.wantPubDB, p.wantPub = "db", "p"
+			p.applySnapshot(rmSnapshot{pubs: tc.pubs}, nil)
+			if got := p.selectedPub(); got == nil || got.mon.Publisher != tc.want {
+				t.Errorf("opened on %v, want publisher %q", got, tc.want)
+			}
+			// The same on a panel already open, with the cursor elsewhere.
+			p.pubsGrid.SetSelectedRow(1)
+			p.selectPublication("db", "p")
+			if got := p.selectedPub(); got == nil || got.mon.Publisher != tc.want {
+				t.Errorf("selected %v on an open panel, want publisher %q", got, tc.want)
+			}
+		})
 	}
 }
 
