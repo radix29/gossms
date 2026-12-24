@@ -245,11 +245,18 @@ func (l *sqlLayout) expands(j int, ends map[string]bool, cases bool) bool {
 }
 
 // selectItems is the first select-list item after SELECT at i, past ALL,
-// DISTINCT and TOP (n) [PERCENT] [WITH TIES].
+// DISTINCT and TOP (n) [PERCENT] [WITH TIES]. A part of a dotted name is none
+// of these, as the guard's firstItem reads it too.
 func (l *sqlLayout) selectItems(i int) int {
+	keyword := func(k int) string {
+		if k < 0 || l.qualified(k) {
+			return ""
+		}
+		return l.t[k].up
+	}
 	j := l.nextC[i]
 	for j >= 0 {
-		switch l.t[j].up {
+		switch keyword(j) {
 		case "ALL", "DISTINCT":
 			j = l.nextC[j]
 			continue
@@ -261,10 +268,10 @@ func (l *sqlLayout) selectItems(i int) int {
 			if j >= 0 {
 				j = l.nextC[j]
 			}
-			if l.tok(j).up == "PERCENT" {
+			if keyword(j) == "PERCENT" {
 				j = l.nextC[j]
 			}
-			if l.tok(j).up == "WITH" && l.nextUp(j) == "TIES" {
+			if keyword(j) == "WITH" && keyword(l.nextC[j]) == "TIES" {
 				j = l.nextC[l.nextC[j]]
 			}
 			continue

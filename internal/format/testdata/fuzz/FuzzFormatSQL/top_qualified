@@ -1,0 +1,2 @@
+go test fuzz v1
+string("select top.a as o, b as c from t")
