@@ -170,6 +170,13 @@ ones (`ddlTargetCandidates`). Nor are options inside parentheses (`WITH (...)`, 
 after `ALTER TABLE` and `ALTER INDEX ... SET`, or of `ALTER DATABASE SCOPED
 CONFIGURATION SET`.
 
+## IntelliSense: a FROM item after a join's comma is not read
+
+In `FROM a JOIN b ON …, c` the comma offers tables, but `c` never enters scope:
+`c.` offers no columns. `sqlparse.parseBranch` and `ParseFromScope` read a list
+only right after FROM/JOIN/APPLY; `JoinComma` (`scope.go`) finds the comma.
+pgms reads it in its `parseBranch` (`TestFromItemAfterJoin`).
+
 ## Fabric DW IntelliSense: live metadata verification
 
 Verify discovery of visible `queryinsights` views and their columns through

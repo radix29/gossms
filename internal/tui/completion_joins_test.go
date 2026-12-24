@@ -155,3 +155,31 @@ func TestSQLJoinConditionCommit(t *testing.T) {
 		t.Errorf("text = %q, want %q", got, want)
 	}
 }
+
+// A comma past a join's condition starts the next FROM item: tables, not the
+// joined tables' columns.
+func TestSQLCompletionAfterJoinComma(t *testing.T) {
+	for _, c := range []struct {
+		sql            string
+		tables, column bool
+	}{
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.Id, |", true, false},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.Id, dbo.|", true, false},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.Id, sta|", true, false},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.Id, | WHERE c.Id = 1", true, false},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = CASE WHEN 1 = 1 THEN 1 END, |", true, false},
+		{"SELECT 1 WHERE EXISTS (SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = 1, |)", true, false},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = |", false, true},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = 1, dbo.Staff s WHERE |", false, true},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON 1 = 1 ORDER BY c.Id, |", false, true},
+	} {
+		lines, row, col := linesAndCursor(t, c.sql)
+		items, _ := newJoinTestPanel(t).sqlCompletionCandidates(completionReq(lines, row, col))
+		if got := containsLabel(items, "dbo.Staff"); got != c.tables {
+			t.Errorf("%q: table offered = %v, want %v: %v", c.sql, got, c.tables, labels(items))
+		}
+		if got := containsLabel(items, "CustomerId"); got != c.column {
+			t.Errorf("%q: column offered = %v, want %v: %v", c.sql, got, c.column, labels(items))
+		}
+	}
+}
