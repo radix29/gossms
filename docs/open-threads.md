@@ -37,14 +37,9 @@ or snapshot's Details read.
 
 Deferred:
 
-- **Duplicated capability-cache evictions.** One state change can evict the
-  same database's answer twice. Examples: Refresh forgets the answer and the
-  state adoption forgets it again; Details forgets a denial on its worker and
-  `syncDatabaseState` then forgets it again. Each eviction can start a new
-  `HAS_DBACCESS` probe or discard a healthy probe that just completed. A
-  selected database's Refresh also reads `DatabaseByName` twice: once for the
-  state, once for its Details. Evict once per accepted state change, and pass
-  the Refresh row to the Details load it starts.
+- **A selected database's Refresh reads `DatabaseByName` twice**: once for the
+  state, once for its Details. Passing the Refresh's row to the Details load it
+  starts would save the second.
 - **System Databases and Database Snapshots are not shared listings.** Their
   tree and Details still read independently.
 - **RECOVERING is not retried.** A selected database that stays RECOVERING
