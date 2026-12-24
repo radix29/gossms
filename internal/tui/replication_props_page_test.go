@@ -397,3 +397,40 @@ func TestSubscriptionMatchPrefersExactThenOneCaseVariant(t *testing.T) {
 		t.Errorf("PUBA beside pubA and PubA: got %+v, %v; want ErrAmbiguous", s, err)
 	}
 }
+
+// TestMergeSubscriptionAgentJob: a merge subscription names its agent job where
+// gosmo found one, and otherwise says why it may be missing, never "(none)".
+func TestMergeSubscriptionAgentJob(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		subType int64
+		job     string
+		want    string
+	}{
+		{"pull", 1, "merge-job", "merge-job"},
+		{"pull, msdb not readable", 1, "", "(not recorded, or not visible to this login)"},
+		{"anonymous, msdb not readable", 2, "", "(not recorded, or not visible to this login)"},
+		{"push", 0, "", "(not recorded at the subscriber)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConn(t,
+				dbByNameResp("SubDB", 9),
+				fakeResponse{match: replTablesRead, db: "SubDB", cols: 4, rows: [][]driver.Value{{false, true, true, true}}},
+				fakeResponse{match: "FROM   dbo.sysmergesubscriptions AS s", db: "SubDB", cols: 11, rows: [][]driver.Value{
+					{"PUB1", "SalesDB", "pubM", tc.subType, "", nil, "DIST1", int64(2), int64(0), "", tc.job}}})
+			agent, _ := loadPageG(t, localSubscriptionPropPages(sc, "SubDB", "PUB1", "SalesDB", "pubM")[1], inst)
+			if got := staticValue(t, agent, "Agent job"); got != tc.want {
+				t.Errorf("Properties: Agent job = %q, want %q", got, tc.want)
+			}
+			node := &explorerNode{data: nodeData{Type: NodeLocalSubscription, DBName: "SubDB", Name: "pubM",
+				ReplPublisher: "PUB1", ReplPublisherDB: "SalesDB"}}
+			_, rows, err := fetchNodeDetails(context.Background(), sc, node, new([]nodeData))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(rows, func(r []string) bool { return r[0] == "Agent job" && r[1] == tc.want }) {
+				t.Errorf("Details: rows = %v, want Agent job %q", rows, tc.want)
+			}
+		})
+	}
+}

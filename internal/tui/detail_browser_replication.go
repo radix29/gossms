@@ -170,7 +170,7 @@ func localSubscriptionDetail(ctx context.Context, sc *dbconn.ServerConn, node *e
 		"Publication type", s.PublicationType.String(),
 		"Subscription type", s.Type.String(),
 		"Distributor", s.Distributor,
-		"Agent job", s.AgentJob,
+		"Agent job", subscriptionAgentJob(s),
 		"Last synchronized", last,
 	)
 }

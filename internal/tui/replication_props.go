@@ -462,7 +462,7 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			f := propsheet.NewForm(
 				propsheet.Section("Synchronization agent"),
 				propsheet.Static("Agent runs at", runsAt),
-				propsheet.Static("Agent job", orNone(s.AgentJob)),
+				propsheet.Static("Agent job", subscriptionAgentJob(s)),
 				propsheet.Static("Distributor", distributor),
 			)
 			if s.PublicationType != gosmo.PublicationMerge {
@@ -471,6 +471,16 @@ func pageLocalSubscriptionAgent(find func(context.Context) (*gosmo.LocalSubscrip
 			return f, nil, nil
 		},
 	}
+}
+
+// subscriptionAgentJob is the subscription's agent job. An empty one is not "no
+// job": the subscriber does not record a merge push agent's, and a merge pull
+// agent's name comes from msdb, which the login may not be able to read.
+func subscriptionAgentJob(s *gosmo.LocalSubscription) string {
+	if s.AgentJob == "" && s.PublicationType == gosmo.PublicationMerge && s.Type != gosmo.SubscriptionPush {
+		return "(not recorded, or not visible to this login)"
+	}
+	return cmp.Or(s.AgentJob, "(not recorded at the subscriber)")
 }
 
 func pageLocalSubscriptionSynchronization(find func(context.Context) (*gosmo.LocalSubscription, error)) propPage {
