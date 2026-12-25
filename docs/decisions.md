@@ -364,9 +364,11 @@ declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
   Login, User, Role and Server Role Properties pass the name the dialog opened
   with to `withRequiresOn`, not the `namePtr` box a rename updates. The gate
   reads the capability probe, which is keyed by name and re-run only by a
-  server-node Refresh (or, for databases, a Refresh or state change of the
-  database or its folder, or a Details state recheck) — none of which the
-  user can start while the modal dialog is open — so the old name is the one it can answer for. For a login or user, the DENY that
+  Refresh, a database state change or an Apply that changed rights
+  (`adoptRights`). Only the last can happen while the modal dialog is open, so
+  until then the old name is the one it can answer for; a rights change after a
+  rename loses the old name's DENY, the gate fails open, and the server
+  refuses. For a login or user, the DENY that
   would make the page read-only also refuses the rename (Msg 15151), so the
   new name can never carry one the old didn't. For a role or server role, the
   DENY on the role withholds ADD/DROP MEMBER but not the rename, and reading

@@ -2,7 +2,7 @@
 - check bugs related to 
     x policy management
     x replication
-    = AAG
+    + AAG
     - editor
 
 -	Schema compare -> diff script?
