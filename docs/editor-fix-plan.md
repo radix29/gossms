@@ -14,22 +14,9 @@ Paths: `editor/` is `~/go/tuikit/controls/editor/`, `widgets/` is `~/go/tuikit/w
 
 Each is a behaviour change, so pick the ones you want.
 
-Query editor (B4-B6 probed, B7-B8 read):
+Query editor (read):
 
-- **B4.** Tab moves to the next indent stop and Shift+Tab back to the previous one. Today Tab always adds four
-  spaces, so column 2 goes to 6, and a line indented by 6 dedents to 2.
-- **B5.** Ctrl+/ ignores blank lines. Today `-- a`, blank, `-- b` becomes `-- -- a`, `-- `, `-- -- b` instead of being
-  uncommented. The code comment calls this intended, so it needs your yes.
-- **B6.** Alt+Z keeps an ordinary selection; only a column selection has to go.
-- **B7.** Mark invisible characters (U+200B, U+FEFF, U+00A0) in the text, as they give baffling syntax errors.
 - **B8.** Go to Line (Ctrl+G). `Editor.GoToLine` exists and only the Messages pane uses it.
-
-## C. Comments that no longer match the code
-
-Fix in passing, in the files touched above:
-
-- `editor/document.go:73`: "a paste is one mutation per rune"; it is one splice.
-- `editor/editor_draw.go:118`: "the caller excludes the current match"; it does not (`matchSpansForLine`).
 
 ## Checked, no change proposed
 
@@ -39,11 +26,11 @@ Fix in passing, in the files touched above:
 
 ## Order
 
-The B items you pick, one change each. C goes along with the file it is in.
+The B items you pick, one change each.
 
 ## Checks
 
 - A failing regression test before each fix, in the repo that owns the code.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, and in gossms `deadcode -test`; the full tests once at the end.
 - Then drive the built binary (`docs/testing.md`).
-- Key changes (B4, B8) also update `tui/help_dialog.go`.
+- A key change (B8) also updates `tui/help_dialog.go`.
