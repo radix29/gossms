@@ -13,13 +13,15 @@ import (
 
 // alwayson_menu.go builds the Always On branch's context menus and runs their
 // operations: add/remove databases, suspend/resume data movement, add/remove
-// listener, remove replica, delete group, fail over.
+// listener, remove replica, fail over. Deleting a group is in ag_delete.go.
 //
 // # Where an operation runs is part of what it means
 //
 //   - Membership changes (ADD/REMOVE DATABASE, REMOVE REPLICA, ADD/REMOVE
-//     LISTENER, DROP) go to the primary, via agOnPrimary (opening a peer from a
+//     LISTENER) go to the primary, via agOnPrimary (opening a peer from a
 //     secondary).
+//   - Delete goes to the primary only if the primary still lists this instance,
+//     else it drops this instance's own entry; see ag_delete.go.
 //   - Suspend and resume act on the copy of the instance they run on: from a
 //     secondary that replica, from the primary every secondary. They use the
 //     tree's own connection, and the confirmation says which.
@@ -558,30 +560,4 @@ func (a *App) removeAGListener(sc *db.ServerConn, node *explorerNode) {
 		consequence: "Clients configured to reach the group through this name will no longer resolve it. Existing connections are not dropped.",
 		remove:      (*gosmo.AvailabilityGroup).RemoveListener,
 	})
-}
-
-// -- The group itself ------------------------------------------------------
-
-func (a *App) deleteAvailabilityGroup(sc *db.ServerConn, node *explorerNode) {
-	agName := node.data.AGName
-	a.confirmTypedDialog().ShowTypedConfirm("Delete Availability Group",
-		fmt.Sprintf("Delete availability group %q?\n\n"+
-			"The databases survive: the primary's copies stay online and read-write, and each secondary is left holding a copy that is in no role. "+
-			"Under an externally managed cluster the cluster resource is not removed by this and has to be cleaned up separately.",
-			agName),
-		agName,
-		func(confirmed bool) {
-			if !confirmed {
-				return
-			}
-			a.runAGOperation(sc, agName, agOperation{
-				title:   "Delete Availability Group",
-				what:    fmt.Sprintf("delete availability group %q", agName),
-				done:    fmt.Sprintf("Availability group %q deleted", agName),
-				refresh: node.listingParent(),
-				onPrimary: func(ctx context.Context, ag *gosmo.AvailabilityGroup) error {
-					return ag.Drop(ctx)
-				},
-			})
-		})
 }

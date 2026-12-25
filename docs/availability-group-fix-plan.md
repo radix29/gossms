@@ -1,7 +1,7 @@
 # Availability group bugs: fix plan
 
 Bug hunt of 2026-12-24 over gossms, gosmo and tuikit. Found 10 bugs: 1 in
-gosmo, 6 in gossms, 3 across both; none in tuikit. Nothing is fixed yet.
+gosmo, 6 in gossms, 3 across both; none in tuikit. Bug 1 is fixed.
 Delete this file when the last item lands.
 
 **How each was confirmed:** *app* = seen in the built gossms binary against
@@ -12,21 +12,10 @@ instance exists here, so nothing below is verified on WSFC.
 
 ## Destroys or misdirects
 
-1. **Deleting a stale group drops the live one** (gossms, app).
-   Remove Replica's confirmation says the removed instance keeps a stale entry
-   "which only deleting the group there clears". Doing that ran `DROP
-   AVAILABILITY GROUP` on the primary: the live group was gone, the stale entry
-   stayed, and the status said "deleted". A second Delete fails with "not
-   found", so gossms can never clear the entry.
-   Cause: the removed instance still reports the old `primary_replica`, and
-   `alwayson_menu.go:565` `deleteAvailabilityGroup` always follows it.
-   Fix: before confirming, read the primary's replica list.
-   - This instance is listed: today's behaviour, and name the primary the DROP
-     runs on.
-   - Not listed, or the primary has no such group: DROP on this instance, with
-     a confirmation saying only the local entry goes.
-   - Primary unreachable or not visible: refuse the cluster-wide delete, and
-     offer the local one under its own wording.
+1. **Deleting a stale group drops the live one** — fixed 2026-12-25
+   (`internal/tui/ag_delete.go`), driven on `NONE` groups. Differs from the
+   plan on WSFC: the local-only delete is refused there while the group may
+   still exist, since DROP on any node can reach the whole cluster.
 
 2. **A distributed group breaks every group list** (both, app).
    `sys.availability_groups` has NULL settings for one, and gosmo scans them
@@ -114,7 +103,7 @@ instance exists here, so nothing below is verified on WSFC.
 
 ## Order
 
-1. Bug 1, on its own: it destroys a live group.
+1. Bug 1, on its own: it destroys a live group. Done.
 2. Bug 2, gosmo and gossms together. The gosmo half alone exposes the bad
    Connect prompt.
 3. Bugs 3 and 4: both are about which instance an action runs on.
@@ -123,8 +112,7 @@ instance exists here, so nothing below is verified on WSFC.
 ## Tests
 
 - Each fix gets a unit test that fails without it. Bug 2: a `gosmotest` row with
-  the NULLs, for the list and the by-name read. Bug 1: assert which connection
-  received the DROP.
+  the NULLs, for the list and the by-name read.
 - Repeat each *app* case in the built binary, on disposable groups.
 - When failing AAG1 over, wait until the new primary is promoted before `pcs
   resource clear`. Clearing early left it with no primary for about a minute

@@ -71,6 +71,8 @@ func TestServerWriteContextOutlivesAFolderRead(t *testing.T) {
 // failed restore, deliberately on the short budget. The repair is gosmo's now
 // (RestoreOptions.CloseExistingConnections), on gosmo's own 10s.
 var readTimeoutSites = map[string]int{
+	// Which delete applies, read before the question is asked.
+	"ag_delete.go":       1,
 	"alwayson_menu.go":   2,
 	"app_connections.go": 1,
 	// 4: includes refreshStateLabel, the Resource Governor and Database Mail

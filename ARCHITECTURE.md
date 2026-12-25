@@ -600,10 +600,11 @@ gossms/
 │       ├── ag_dashboard.go                  # Always On dashboard panel: refresh loop, estimated data loss / recovery time, replica issues
 │       ├── ag_dashboard_draw.go             # Always On dashboard: layout and drawing
 │       ├── ag_dashboard_all.go              # Always On dashboard's all-groups view (the Always On root's Show Dashboard): per-group rollup and its issues column
+│       ├── ag_delete.go                     # Delete Availability Group: the whole group through its primary, or only this instance's stale entry
 │       ├── ag_props.go                      # Availability Group Properties: page set, General page, agOnPrimary (every page reads and writes through the primary)
 │       ├── ag_props_backup.go               # Availability Group Properties > Backup Preferences page
 │       ├── ag_props_routing.go              # Availability Group Properties > Read-Only Routing page; routing-list text parser and the three-phase apply order
-│       ├── alwayson_menu.go                 # Always On context menus and operations: add/remove database, suspend/resume, listener, remove replica, delete group, failover (with the cluster-type refusal)
+│       ├── alwayson_menu.go                 # Always On context menus and operations: add/remove database, suspend/resume, listener, remove replica, failover (with the cluster-type refusal)
 │       ├── ag_add_database_dialog.go        # Add Database to Availability Group: eligibility split and the reason each database was left out
 │       ├── ag_add_replica_dialog.go         # Add Replica: the endpoint URL read through Connect (the instance's own @@SERVERNAME), then made editable
 │       ├── ag_add_listener_dialog.go        # New Availability Group Listener: DNS name, port, DHCP or one address per subnet
