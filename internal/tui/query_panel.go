@@ -97,6 +97,7 @@ type QueryPanel struct {
 
 	filePath    string      // last path used by Save; "" if never saved
 	savedText   string      // editor text as of the last save/load; compared by Dirty; set only by markSaved
+	fileStamp   fileStamp   // filePath on disk as last read or written; see saveQueryPanel
 	resultsMode ResultsMode // Grid/Text/File — set via Query menu
 
 	// lang is what the editor's text is written in: it picks the highlighter,
@@ -411,8 +412,10 @@ func (p *QueryPanel) Dirty() bool {
 
 // markSaved records the editor's current text as the saved state. Every write of
 // savedText goes through here, so the Dirty cache never answers for the old
-// baseline.
+// baseline. It ends the undo step being typed, so that Undo stops at the saved
+// text (and the panel reads clean there).
 func (p *QueryPanel) markSaved() {
+	p.editor.BreakUndoRun()
 	p.savedText = p.editor.Text()
 	p.dirtyValid = false
 }

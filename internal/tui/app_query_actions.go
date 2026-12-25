@@ -171,11 +171,28 @@ func (a *App) saveQuery(saveAs bool) {
 // saveQueryPanel saves qp — straight to qp.filePath when it has one and saveAs
 // is false, otherwise via a path prompt — calling then only once the write
 // succeeds, so requestClosePanel's panel closes only after the changes land.
+//
+// A file another program changed since the panel read or wrote it is overwritten
+// only on a Yes (No focused). A path from the prompt has had the file dialog's own
+// overwrite question, and is refused when another panel shows that file.
 func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 	if !saveAs && qp.filePath != "" {
-		if a.writeQueryFile(qp, qp.filePath) && then != nil {
-			then()
+		write := func() {
+			if a.writeQueryFile(qp, qp.filePath) && then != nil {
+				then()
+			}
 		}
+		if !qp.fileStamp.changedOnDisk(qp.filePath) {
+			write()
+			return
+		}
+		a.confirmDialog().ShowConfirmDefaultNo("File Changed on Disk",
+			qp.Title()+" was changed by another program since it was opened or last saved here. Overwrite it?",
+			func(ok bool) {
+				if ok {
+					write()
+				}
+			})
 		return
 	}
 	initial := qp.filePath
@@ -189,6 +206,9 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 		title = "Save Query As"
 	}
 	a.fileDialog().ShowSave(title, initial, func(path string) {
+		if a.refuseSaveOverOpenFile(path, qp) {
+			return
+		}
 		if a.writeQueryFile(qp, path) && then != nil {
 			then()
 		}
@@ -208,7 +228,7 @@ func (a *App) writeQueryFile(qp *QueryPanel, path string) bool {
 		a.setStatus(fmt.Sprintf("Save failed: %v", err))
 		return false
 	}
-	qp.filePath = path
+	qp.filePath, qp.fileStamp = path, stampFile(path)
 	// Saved under a known extension, the panel becomes that kind of file — a
 	// script saved as plan.xml highlights (and formats) as XML from now on. Any
 	// other extension leaves the language alone.

@@ -128,12 +128,12 @@ func (a *App) openPaths(paths []string) {
 			already++
 			continue
 		}
-		data, err := os.ReadFile(p)
+		data, stamp, err := readFileStamped(p)
 		if err != nil {
 			firstErr = cmp.Or(firstErr, err)
 			continue
 		}
-		_, isLossy, err := a.openFileData(p, data)
+		_, isLossy, err := a.openFileData(p, data, stamp)
 		if err != nil {
 			firstErr = cmp.Or(firstErr, err)
 			continue
@@ -171,8 +171,23 @@ func (a *App) openPaths(paths []string) {
 // by one File > Open's files, so each file is stat'ed once per Open, not
 // once per open panel per chosen file.
 func (a *App) activateOpenFile(path string, stats fileStats) bool {
+	i := a.panelShowingFile(path, stats, nil)
+	if i < 0 {
+		return false
+	}
+	a.panels.SetActiveIndex(i)
+	a.focusPanels()
+	return true
+}
+
+// panelShowingFile returns the index of the panel other than except that shows
+// path, -1 for none.
+func (a *App) panelShowingFile(path string, stats fileStats, except layout.Panel) int {
 	same := sameFileAs(path, stats)
-	i := a.panels.FindIndex(func(p layout.Panel) bool {
+	return a.panels.FindIndex(func(p layout.Panel) bool {
+		if p == except {
+			return false
+		}
 		var open string
 		switch p := p.(type) {
 		case *QueryPanel:
@@ -184,11 +199,21 @@ func (a *App) activateOpenFile(path string, stats fileStats) bool {
 		}
 		return open != "" && same(open)
 	})
+}
+
+// refuseSaveOverOpenFile reports, with an alert, that path is open in a panel
+// other than saving, whose next save would overwrite what is about to be written
+// there. Every save to a path the user chose asks it first; saving is nil when
+// the written text is not the panel's own document (a query panel's plan), so
+// that panel's file is protected too.
+func (a *App) refuseSaveOverOpenFile(path string, saving layout.Panel) bool {
+	i := a.panelShowingFile(path, fileStats{}, saving)
 	if i < 0 {
 		return false
 	}
-	a.panels.SetActiveIndex(i)
-	a.focusPanels()
+	a.alertDialog().ShowAlert("File Is Open",
+		fmt.Sprintf("Not saved: %s is open in the panel %q. Close that panel first, or save under another name.",
+			path, a.panels.PanelAt(i).Title()))
 	return true
 }
 
@@ -250,12 +275,12 @@ func (a *App) openPath(path string) *QueryPanel {
 		qp, _ := a.panels.ActivePanel().(*QueryPanel)
 		return qp
 	}
-	data, err := os.ReadFile(path)
+	data, stamp, err := readFileStamped(path)
 	if err != nil {
 		a.setStatus(fmt.Sprintf("Open failed: %v", err))
 		return nil
 	}
-	qp, _, _ := a.openFileData(path, data)
+	qp, _, _ := a.openFileData(path, data, stamp)
 	return qp
 }
 
@@ -265,9 +290,9 @@ const lossyWarning = "undecodable bytes shown as � and saving will replace the
 
 // openFileData is openPath once the file is read: a plan, a picture or a
 // query panel by its content. lossy reports text that is not valid UTF-8,
-// which saving rewrites. The error is a plan that does not parse, which
+// which saving rewrites. stamp is the file's as it was read. The error is a plan that does not parse, which
 // opens nothing.
-func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool, err error) {
+func (a *App) openFileData(path string, data []byte, stamp fileStamp) (qp *QueryPanel, lossy bool, err error) {
 	if strings.EqualFold(filepath.Ext(path), sqlPlanExt) {
 		return nil, false, a.openPlanFile(path, data)
 	}
@@ -289,7 +314,7 @@ func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool
 	// dirty the moment it opens, and closing it then prompts to save,
 	// rewriting a file the user never touched.
 	qp.markSaved()
-	qp.filePath = path
+	qp.filePath, qp.fileStamp = path, stamp
 	qp.fileEnc, qp.fileEOL = enc, eol
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
@@ -397,7 +422,11 @@ func (a *App) savePlanPanel(pp *PlanPanel, saveAs bool) {
 	if initial == "" {
 		initial = "plan" + sqlPlanExt
 	}
-	a.fileDialog().ShowSave("Save Execution Plan", initial, write)
+	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+		if !a.refuseSaveOverOpenFile(path, pp) {
+			write(path)
+		}
+	})
 }
 
 // saveExecutionPlanAs runs File > Save Execution Plan As..., which works from a
@@ -415,7 +444,9 @@ func (a *App) saveExecutionPlanAs() {
 func (a *App) saveExecutionPlanSource(from openPlan) {
 	initial := core.SafeFileName(from.panel.Title()) + sqlPlanExt
 	pp, detached := from.panel.(*PlanPanel)
+	var saving layout.Panel
 	if detached {
+		saving = pp
 		initial = pp.filePath
 		if initial == "" {
 			initial = "plan" + sqlPlanExt
@@ -423,6 +454,9 @@ func (a *App) saveExecutionPlanSource(from openPlan) {
 	}
 	xml := from.plan.XML
 	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+		if a.refuseSaveOverOpenFile(path, saving) {
+			return
+		}
 		if a.writePlanFile(path, xml) && detached && pp.planView.Plan() == from.plan {
 			pp.filePath = path
 		}

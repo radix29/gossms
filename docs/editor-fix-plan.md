@@ -1,25 +1,36 @@
-# Editor bugs: fix plan
+# Editor and input fields: fix plan
 
-Bug hunt of 2026-12-25 over gossms, gosmo and tuikit. Found 7 bugs: 5 in gossms, 2 in tuikit;
-none in the gosmo code the editor uses (`tsql`, name quoting). Delete this file when the last item lands.
+Second hunt of 2026-12-25, over gossms and tuikit: the query editor, Find/Replace, saving,
+and `widgets.InputField`. The first hunt's seven bugs are fixed (`git log -- docs/editor-fix-plan.md`).
+Delete an item when it lands, and this file with the last one.
 
-**Confirmed by** throwaway unit tests on the real editor, panel and splitter. Not yet seen in the
-built binary or on a server: reproduce each there before fixing it.
+**Evidence.** *Probed*: reproduced by a throwaway test on the real widget. *Read*: seen in the
+code only. Nothing here has been seen in the built binary yet: reproduce there before fixing.
 
-## Selects or writes the wrong text
+Paths: `editor/` is `~/go/tuikit/controls/editor/`, `widgets/` is `~/go/tuikit/widgets/`,
+`tui/` is `internal/tui/`.
 
-1. **Done** (2026-12-25): XML, JSON and text panels no longer edit as T-SQL. Checked in the built binary, both ways.
-2. **Done** (2026-12-25): a `SET` after `UPDATE STATISTICS` or an `ALTER` is its own statement for Ctrl+Enter.
-3. **Done** (2026-12-25): Service Broker statements (`RECEIVE`, `SEND`, `END`/`MOVE`/`GET CONVERSATION`) are their own for Ctrl+Enter.
+## B. Improvements
 
-## Wrong place or layout
+Each is a behaviour change, so pick the ones you want.
 
-4. **Done** (2026-12-25): a lone CR or CRLF in a message no longer shifts the Messages pane's red lines and go-to-line.
-5. **Done** (2026-12-25): with word wrap on, Down or a click past a wrapped row no longer lands inside a character.
-6. **Done** (2026-12-25): Enter copies tab indentation as tabs in XML, JSON and text, not one space per tab.
-7. **Done** (2026-12-25): Enter after a comment, string or quoted name ending in "from", "where" or "(" no longer indents.
+Query editor (read):
 
-## Order and checks
+None open.
 
-- All seven are done. A failing regression test before each fix.
-- Per repo: `gofmt`, `go vet`, `staticcheck`, `deadcode -test`, full tests once at the end; then drive the binary.
+## Checked, no change proposed
+
+- AltGr on Windows: tcell already strips Ctrl+Alt from typed characters.
+- Drawing a 1M-character JSON line takes about 25 ms a frame. Usable; the decision on per-token runs stands.
+- Alt+Shift+Down onto a shorter line narrows the column selection. Fixing it needs a virtual caret past the line's end.
+
+## Order
+
+The B items you pick, one change each.
+
+## Checks
+
+- A failing regression test before each fix, in the repo that owns the code.
+- Per repo: `gofmt`, `go vet`, `staticcheck`, and in gossms `deadcode -test`; the full tests once at the end.
+- Then drive the built binary (`docs/testing.md`).
+- A key change also updates `tui/help_dialog.go`.

@@ -55,9 +55,9 @@ func (a *App) buildMenus() []controls.Menu {
 		}},
 		{Label: "Edit", Items: []controls.MenuItem{
 			{Label: "Undo", Shortcut: "Ctrl+Z", Action: func() { a.editorUndo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(*editor.Editor); return ok }},
+				Enabled: func() bool { _, ok := a.activeClipboardTarget().(undoTarget); return ok }},
 			{Label: "Redo", Shortcut: "Ctrl+Y", Action: func() { a.editorRedo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(*editor.Editor); return ok }},
+				Enabled: func() bool { _, ok := a.activeClipboardTarget().(undoTarget); return ok }},
 			{Divider: true},
 			{Label: "Cut", Shortcut: "Ctrl+X", Action: func() { a.cutSelection() },
 				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.HasSelection() }},
@@ -77,6 +77,8 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: a.hasEditorSearch},
 			{Label: "Find Previous", Shortcut: "Shift+F3", Action: func() { a.findNextInEditor(-1) },
 				Enabled: a.hasEditorSearch},
+			{Label: "Go to Line...", Shortcut: "Ctrl+G", Global: true, Action: func() { a.promptGoToLine() },
+				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Divider: true},
 			{Label: "Duplicate Line", Shortcut: "Ctrl+D", Action: func() { a.editorAction(func(e *editor.Editor) { e.DuplicateLines() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
@@ -231,18 +233,24 @@ func (a *App) editorAction(fn func(e *editor.Editor)) {
 	}
 }
 
-// editorUndo and editorRedo act on whichever *editor.Editor Cut/Copy/Paste
-// would act on (the query editor, or a dialog's connection-string Editor)
-// rather than going through editorAction, which is query-editor-only.
-// InputField keeps no undo history, so a focused one has no effect here.
+// undoTarget is a clipboard target with an undo history: editor.Editor and
+// widgets.InputField.
+type undoTarget interface {
+	Undo()
+	Redo()
+}
+
+// editorUndo and editorRedo act on whichever text Cut/Copy/Paste would act on
+// (the query editor, a panel's Find or Filter field) rather than going through
+// editorAction, which is query-editor-only.
 func (a *App) editorUndo() {
-	if e, ok := a.activeClipboardTarget().(*editor.Editor); ok {
+	if e, ok := a.activeClipboardTarget().(undoTarget); ok {
 		e.Undo()
 	}
 }
 
 func (a *App) editorRedo() {
-	if e, ok := a.activeClipboardTarget().(*editor.Editor); ok {
+	if e, ok := a.activeClipboardTarget().(undoTarget); ok {
 		e.Redo()
 	}
 }

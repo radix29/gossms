@@ -15,7 +15,8 @@ const LineComment = "--"
 // Configure gives e T-SQL's word rules for completion: where a name starts
 // (sqltext.WordStart, so Price$ and t#1 are one name) and which keystrokes may
 // open the popup (CompletionTrigger), its line-comment prefix (LineComment) and
-// which tabs are data (TabData). The highlighter and the indent rule are
+// which tabs are data (TabData), and has it mark invisible characters, which SQL
+// Server reports as a syntax error near nothing. The highlighter and the indent rule are
 // separate, as not every SQL editor wants both: pass Highlighter to
 // NewEditor/SetHighlighter and IndentRule(e) to SetIndentRule.
 func Configure(e *editor.Editor) {
@@ -23,6 +24,7 @@ func Configure(e *editor.Editor) {
 	e.SetCompletionTrigger(CompletionTrigger)
 	e.SetLineComment(LineComment)
 	e.SetTabExpansion(TabData)
+	e.SetMarkInvisibles(true)
 }
 
 // TabData is T-SQL's editor.DataSpans: the string literals and quoted

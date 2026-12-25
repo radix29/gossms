@@ -622,3 +622,27 @@ func TestPasteDropsBOMs(t *testing.T) {
 		t.Fatalf("editor text after clipboard paste = %q, want %q", got, want)
 	}
 }
+
+// Edit > Undo and Redo act on a focused field as on the query editor.
+func TestEditMenuUndoReachesAnInputField(t *testing.T) {
+	d := twoPaneConnectDialog(t)
+	a := d.app
+	a.modals.Register(d)
+	a.modals.Sync()
+	d.focusWidget(d.fServer)
+	d.fServer.SetValue("srv")
+	for _, r := range "01" {
+		d.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
+	if got := d.fServer.Value(); got != "srv01" {
+		t.Fatalf("typing left %q in the field, want %q", got, "srv01")
+	}
+	a.editorUndo()
+	if got := d.fServer.Value(); got != "srv" {
+		t.Errorf("Edit > Undo left %q, want %q", got, "srv")
+	}
+	a.editorRedo()
+	if got := d.fServer.Value(); got != "srv01" {
+		t.Errorf("Edit > Redo left %q, want %q", got, "srv01")
+	}
+}
