@@ -77,6 +77,8 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: a.hasEditorSearch},
 			{Label: "Find Previous", Shortcut: "Shift+F3", Action: func() { a.findNextInEditor(-1) },
 				Enabled: a.hasEditorSearch},
+			{Label: "Go to Line...", Shortcut: "Ctrl+G", Global: true, Action: func() { a.promptGoToLine() },
+				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Divider: true},
 			{Label: "Duplicate Line", Shortcut: "Ctrl+D", Action: func() { a.editorAction(func(e *editor.Editor) { e.DuplicateLines() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},

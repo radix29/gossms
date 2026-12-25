@@ -134,6 +134,7 @@ var helpLines = []string{
 	"  Ctrl+Y       Redo (Ctrl+Shift+Z too, where the terminal reports it)",
 	"  Ctrl+F      Find (Edit > Replace... for Find and Replace)",
 	"  F3 / Shift+F3  Find next / previous",
+	"  Ctrl+G      Go to a line by number",
 	"  Tab / Shift+Tab  Indent to the next stop / dedent to the previous one",
 	"  Ctrl+/      Comment or uncomment the current or selected lines (SQL)",
 	"  Ctrl+D      Duplicate line",

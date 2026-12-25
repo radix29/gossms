@@ -16,7 +16,7 @@ Each is a behaviour change, so pick the ones you want.
 
 Query editor (read):
 
-- **B8.** Go to Line (Ctrl+G). `Editor.GoToLine` exists and only the Messages pane uses it.
+None open.
 
 ## Checked, no change proposed
 
@@ -33,4 +33,4 @@ The B items you pick, one change each.
 - A failing regression test before each fix, in the repo that owns the code.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, and in gossms `deadcode -test`; the full tests once at the end.
 - Then drive the built binary (`docs/testing.md`).
-- A key change (B8) also updates `tui/help_dialog.go`.
+- A key change also updates `tui/help_dialog.go`.
