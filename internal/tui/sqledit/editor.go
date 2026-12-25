@@ -15,7 +15,8 @@ const LineComment = "--"
 // Configure gives e T-SQL's word rules for completion: where a name starts
 // (sqltext.WordStart, so Price$ and t#1 are one name) and which keystrokes may
 // open the popup (CompletionTrigger), its line-comment prefix (LineComment) and
-// which tabs are data (TabData), and has it mark invisible characters, which SQL
+// which tabs are data (TabData), has a double-click and Ctrl+F3 take @id, #tmp
+// and Price$ whole (sqltext.IsWordContinue), and has it mark invisible characters, which SQL
 // Server reports as a syntax error near nothing. The highlighter and the indent rule are
 // separate, as not every SQL editor wants both: pass Highlighter to
 // NewEditor/SetHighlighter and IndentRule(e) to SetIndentRule.
@@ -24,6 +25,7 @@ func Configure(e *editor.Editor) {
 	e.SetCompletionTrigger(CompletionTrigger)
 	e.SetLineComment(LineComment)
 	e.SetTabExpansion(TabData)
+	e.SetWordRune(sqltext.IsWordContinue)
 	e.SetMarkInvisibles(true)
 }
 
@@ -49,7 +51,7 @@ func TabData(doc *editor.Document, row int) []editor.LineSpan {
 
 // CompletionTrigger reports whether the text left of col begins a name being
 // typed, so a typed character may open the completion popup. The fragment
-// touching col must start with a letter or follow a sigil a name can open
+// touching col must start with a letter or '_', or follow a sigil a name can open
 // with: '[' for a quoted identifier, '#' or '@' for a name the provider may
 // bind. Each sigil also opens the popup on its own, as a name has no other
 // first keystroke. A space, '.', a digit starting a numeric literal or an
@@ -65,7 +67,7 @@ func CompletionTrigger(line []rune, col int) bool {
 	if start == col {
 		return isNameSigil(line[col-1])
 	}
-	return unicode.IsLetter(line[start]) || (start > 0 && isNameSigil(line[start-1]))
+	return !unicode.IsDigit(line[start]) || (start > 0 && isNameSigil(line[start-1]))
 }
 
 // isNameSigil reports whether r can introduce a name the provider might know: a

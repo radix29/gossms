@@ -596,7 +596,8 @@ which owns them; the entries here say how goSSMS applies them.
   into U+FFFD-laden UTF-8. Text files go through `decodeTextFile`/
   `encodeTextFile` (`text_encoding.go`, over gokit's `textenc`, the decoder
   the command line's `--file` shares): encoding **from a BOM only** (never
-  guessed), and the *majority* line ending preserved (`textenc.DetectEOL`:
+  guessed: Windows-1252 is the user's pick, File > Reopen as Windows-1252, and
+  `QueryPanel.fileLossy` makes Save ask before replacing undecodable bytes), and the *majority* line ending preserved (`textenc.DetectEOL`:
   LF, CRLF or CR) — the editor folds CRLF and lone CR on load, and testing
   mere CRLF presence rewrote a mostly-LF file over one stray CR.
 - **Auto-indent lives in the `KeyEnter` branch of `editor_input.go`, never in

@@ -162,7 +162,7 @@ func TestAzureSQLExplorerFoldersAndDetailsKeepDatabaseFeatures(t *testing.T) {
 		{"server objects", NodeServerObjects, nil},
 		{"management", NodeManagement, nil},
 		{"server security", NodeSecurity, []string{"Logins", "Server Roles"}},
-		{"database", NodeDatabase, []string{"Tables", "Views", "External Resources", "Programmability",
+		{"database", NodeDatabase, []string{"Tables", "Views", "Programmability", "External Resources",
 			"Query Store", "Security", "Storage", "Extended Events"}},
 		{"programmability", NodeProgrammability, []string{"Stored Procedures", "Functions", "Database Triggers",
 			"Types", "Rules", "Defaults", "Plan Guides", "Sequences", "Synonyms"}},

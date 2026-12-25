@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
 )
@@ -172,27 +173,32 @@ func (a *App) saveQuery(saveAs bool) {
 // is false, otherwise via a path prompt — calling then only once the write
 // succeeds, so requestClosePanel's panel closes only after the changes land.
 //
-// A file another program changed since the panel read or wrote it is overwritten
-// only on a Yes (No focused). A path from the prompt has had the file dialog's own
-// overwrite question, and is refused when another panel shows that file.
+// Writing over the panel's own file asks first, No focused, when another program
+// changed it since the panel read or wrote it, and when it holds bytes that could
+// not be decoded (fileLossy), which the save would replace with U+FFFD for good.
+// A path from the prompt has had the file dialog's own overwrite question, and is
+// refused when another panel shows that file.
 func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
-	if !saveAs && qp.filePath != "" {
-		write := func() {
-			if a.writeQueryFile(qp, qp.filePath) && then != nil {
-				then()
-			}
-		}
-		if !qp.fileStamp.changedOnDisk(qp.filePath) {
-			write()
-			return
-		}
-		a.confirmDialog().ShowConfirmDefaultNo("File Changed on Disk",
-			qp.Title()+" was changed by another program since it was opened or last saved here. Overwrite it?",
-			func(ok bool) {
-				if ok {
-					write()
+	write := func(path string) {
+		// Only a wide character added since needs asking: what was read as
+		// Windows-1252 can be written as it.
+		a.confirmStep(!textenc.CanEncode(qp.editor.Text(), qp.fileEnc), "Save as Unicode",
+			qp.Title()+" now has characters Windows-1252 lacks. Save the file as UTF-8 instead?",
+			func() {
+				if a.writeQueryFile(qp, path) && then != nil {
+					then()
 				}
 			})
+	}
+	confirmLossy := func(path string) {
+		a.confirmStep(qp.fileLossy, "File Not Valid UTF-8",
+			qp.Title()+" has bytes that could not be read as UTF-8, shown as \uFFFD. Saving over it replaces them for good. Save anyway?",
+			func() { write(path) })
+	}
+	if !saveAs && qp.filePath != "" {
+		a.confirmStep(qp.fileStamp.changedOnDisk(qp.filePath), "File Changed on Disk",
+			qp.Title()+" was changed by another program since it was opened or last saved here. Overwrite it?",
+			func() { confirmLossy(qp.filePath) })
 		return
 	}
 	initial := qp.filePath
@@ -209,8 +215,23 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 		if a.refuseSaveOverOpenFile(path, qp) {
 			return
 		}
-		if a.writeQueryFile(qp, path) && then != nil {
-			then()
+		if qp.filePath != "" && sameFileAs(path, fileStats{})(qp.filePath) {
+			confirmLossy(path)
+			return
+		}
+		write(path)
+	})
+}
+
+// confirmStep runs next, after a question with No focused when ask is set.
+func (a *App) confirmStep(ask bool, title, message string, next func()) {
+	if !ask {
+		next()
+		return
+	}
+	a.confirmDialog().ShowConfirmDefaultNo(title, message, func(ok bool) {
+		if ok {
+			next()
 		}
 	})
 }
@@ -223,12 +244,20 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 // zero value. WriteAtomic for the same reason config.Save uses it: a plain
 // os.WriteFile truncates first, so a full disk mid-write leaves the user with
 // neither their script nor the file it replaced.
+//
+// Text the file's encoding lacks characters for is written as UTF-8 with a mark,
+// which saveQueryPanel has asked about: a '?' in its place would lose it.
 func (a *App) writeQueryFile(qp *QueryPanel, path string) bool {
-	if err := fileutil.WriteAtomic(path, encodeTextFile(qp.editor.Text(), qp.fileEnc, qp.fileEOL), 0o644); err != nil {
+	text, enc := qp.editor.Text(), qp.fileEnc
+	if !textenc.CanEncode(text, enc) {
+		enc = textenc.UTF8BOM
+	}
+	if err := fileutil.WriteAtomic(path, encodeTextFile(text, enc, qp.fileEOL), 0o644); err != nil {
 		a.setStatus(fmt.Sprintf("Save failed: %v", err))
 		return false
 	}
 	qp.filePath, qp.fileStamp = path, stampFile(path)
+	qp.fileEnc, qp.fileLossy = enc, false
 	// Saved under a known extension, the panel becomes that kind of file — a
 	// script saved as plan.xml highlights (and formats) as XML from now on. Any
 	// other extension leaves the language alone.

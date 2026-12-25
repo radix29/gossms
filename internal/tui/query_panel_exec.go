@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/query"
@@ -358,6 +360,11 @@ func (p *QueryPanel) runRefused(queryText string, retry func()) bool {
 	return true
 }
 
+// lossyRunMessage closes the Messages pane of a run that sent the server the
+// U+FFFD standing for a byte the file's decoder could not read (fileLossy).
+const lossyRunMessage = "The file is not valid UTF-8: the characters that could not be read were sent as \uFFFD. " +
+	"File > Reopen as Windows-1252 may read them."
+
 // actualPlanSupported reports whether this window's connection can capture an
 // actual plan; Fabric DW refuses SET STATISTICS XML (see App.actualPlanAvailable).
 func (p *QueryPanel) actualPlanSupported() bool {
@@ -374,6 +381,7 @@ func (p *QueryPanel) startRun(queryText string, firstLine int, exportPath string
 	// Plan" toggle can change while it runs. Live Query Statistics rides on the actual
 	// plan's profiling and has nothing to watch in a Results To File run, which
 	// captures no plan.
+	lossy := p.fileLossy && strings.ContainsRune(queryText, utf8.RuneError)
 	planRequested := p.app.actualPlanEnabled || p.app.liveStatsEnabled
 	planUnavailable := planRequested && !p.actualPlanSupported()
 	capturePlan := planRequested && !planUnavailable
@@ -410,6 +418,9 @@ func (p *QueryPanel) startRun(queryText string, firstLine int, exportPath string
 	p.launch("query execution", "Executing query...", prog, run, func(res *query.Result, cancelled bool) {
 		if planUnavailable && exportPath == "" {
 			res.Messages = append(res.Messages, query.Message{Text: fabricActualPlanUnavailable})
+		}
+		if lossy {
+			res.Messages = append(res.Messages, query.Message{Text: lossyRunMessage})
 		}
 		p.setRunResult(res, cancelled)
 		if exportPath != "" {

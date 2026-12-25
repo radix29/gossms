@@ -24,7 +24,7 @@ func TestStaticLoadersPropagateDBName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadDatabaseChildren: %v", err)
 	}
-	wantLabels := []string{"Tables", "Views", "External Resources", "Programmability",
+	wantLabels := []string{"Tables", "Views", "Programmability", "External Resources",
 		"Query Store", "Service Broker", "Security", "Storage"}
 	if len(children) != len(wantLabels) {
 		t.Fatalf("got %d children, want %d", len(children), len(wantLabels))
@@ -276,8 +276,8 @@ func TestFabricDWObjectFoldersAreConnectionScoped(t *testing.T) {
 		},
 		{
 			name: "database", typ: NodeDatabase, dbName: "appdb",
-			fabric:   []string{"Tables", "Views", "External Data Sources", "Programmability", "Query Insights", "Security"},
-			standard: []string{"Tables", "Views", "External Resources", "Programmability", "Query Store", "Service Broker", "Security", "Storage"},
+			fabric:   []string{"Tables", "Views", "Programmability", "External Data Sources", "Query Insights", "Security"},
+			standard: []string{"Tables", "Views", "Programmability", "External Resources", "Query Store", "Service Broker", "Security", "Storage"},
 		},
 		{
 			name: "table", typ: NodeTable, dbName: "appdb",

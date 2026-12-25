@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
@@ -286,7 +287,7 @@ func (a *App) openPath(path string) *QueryPanel {
 
 // lossyWarning is what the status line adds for a file that is not valid
 // UTF-8, opened alone or among several.
-const lossyWarning = "undecodable bytes shown as � and saving will replace them"
+const lossyWarning = "unreadable bytes shown as � (File > Reopen as Windows-1252)"
 
 // openFileData is openPath once the file is read: a plan, a picture or a
 // query panel by its content. lossy reports text that is not valid UTF-8,
@@ -315,11 +316,12 @@ func (a *App) openFileData(path string, data []byte, stamp fileStamp) (qp *Query
 	// rewriting a file the user never touched.
 	qp.markSaved()
 	qp.filePath, qp.fileStamp = path, stamp
-	qp.fileEnc, qp.fileEOL = enc, eol
+	qp.fileEnc, qp.fileEOL, qp.fileLossy = enc, eol, lossy
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if lossy {
-		a.setStatus("Opened " + path + " — not valid UTF-8; " + lossyWarning)
+		// The path last: the status bar cuts a long line's end.
+		a.setStatus("Not valid UTF-8: " + lossyWarning + ". Opened " + path)
 	} else {
 		a.setStatus("Opened " + path)
 	}
@@ -327,6 +329,53 @@ func (a *App) openFileData(path string, data []byte, stamp fileStamp) (qp *Query
 		a.connectForQueryPanel(qp, sc, database, nil)
 	}
 	return qp, lossy, nil
+}
+
+// canReopenAsWindows1252 gates File > Reopen as Windows-1252: a file read as
+// UTF-8 without a byte-order mark, the one kind whose encoding is an assumption.
+func (a *App) canReopenAsWindows1252() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && qp.filePath != "" && qp.fileEnc == textenc.UTF8
+}
+
+// reopenAsWindows1252 reads the active panel's file again as Windows-1252, which
+// Save then writes it back in. The encoding is only ever the user's pick: a wrong
+// guess would run or rewrite a script nobody wrote. Unsaved changes are asked
+// about first (No focused).
+func (a *App) reopenAsWindows1252() {
+	if !a.canReopenAsWindows1252() {
+		return
+	}
+	qp := a.activeQueryPanel()
+	reopen := func() {
+		path := qp.filePath
+		data, stamp, err := readFileStamped(path)
+		if err != nil {
+			a.setStatus(fmt.Sprintf("Reopen failed: %v", err))
+			return
+		}
+		if _, enc, _ := textenc.Decode(data); enc != textenc.UTF8 {
+			a.setStatus("Not reopened: the file now has a byte-order mark, which says it is Unicode")
+			return
+		}
+		text := textenc.DecodeWindows1252(data)
+		qp.editor.SetText(text)
+		qp.markSaved()
+		qp.fileStamp = stamp
+		qp.fileEnc, qp.fileEOL, qp.fileLossy = textenc.Windows1252, textenc.DetectEOL(text), false
+		a.setStatus("Reopened as Windows-1252 (Save keeps it): " + path)
+	}
+	if !qp.Dirty() {
+		reopen()
+		return
+	}
+	a.confirmDialog().ShowConfirmDefaultNo("Reopen as Windows-1252",
+		qp.Title()+" has unsaved changes. Discard them and read the file again?",
+		func(ok bool) {
+			if ok {
+				reopen()
+			}
+		})
 }
 
 // OpenAtStartup names a file for Run to open before its first frame: what

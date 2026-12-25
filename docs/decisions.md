@@ -1446,8 +1446,8 @@ Unverified on Managed Instance and on non-Enterprise editions:
   navigation in any text field. Lexing and the completion trigger use
   `sqltext.IsWordRune` for a word's first rune and `sqltext.IsWordContinue`
   (which adds `$`, `#`, `@`, as T-SQL's identifier rule does) for the rest, so
-  `Price$` is one word to them and two to Ctrl+arrow. Nothing requires the two
-  rules to agree.
+  `Price$` is one word to them and two to Ctrl+arrow. A double-click and Ctrl+F3 follow the T-SQL rule
+  (`Editor.SetWordRune`). Nothing requires the two rules to agree.
 - **`GO 0` skips its batch with no message**, as SSMS 22 does (checked: `select 1` / `GO 0` / `select 2` shows only the second result
   and "(1 row affected)"; ODBC `sqlcmd` does the same). The "Batch execution
   completed n times." notice is for counts above 1 only
