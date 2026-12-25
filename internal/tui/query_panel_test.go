@@ -1722,6 +1722,43 @@ func TestScriptToRunStartsOnTheSelectionsLine(t *testing.T) {
 	}
 }
 
+// Running a column selection reads it without copying it: a column copied before
+// the run must still paste as a column, not as plain lines.
+func TestRunningAColumnSelectionKeepsAColumnCopy(t *testing.T) {
+	for name, run := range map[string]func(*QueryPanel){
+		"execute or estimated plan": func(qp *QueryPanel) { qp.scriptToRun() },
+		"execute selection":         (*QueryPanel).ExecuteSelection,
+	} {
+		t.Run(name, func(t *testing.T) {
+			qp := NewQueryPanel(newTestApp(), "Query 1")
+			qp.SetBounds(0, 0, 80, 24)
+			qp.editor.SetText("ab\ncd")
+			block := tcell.ModAlt | tcell.ModShift
+			selectColumn := func() {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", block))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", block))
+			}
+			selectColumn()
+			clip := qp.editor.SelectedText()
+			if clip != "a\nc" {
+				t.Fatalf("setup: column copy %q", clip)
+			}
+			qp.editor.GoToLine(0)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+			selectColumn()
+			if !qp.editor.HasBlockSelection() {
+				t.Fatal("setup: no second column selected")
+			}
+			run(qp)
+			qp.editor.GoToLine(0)
+			qp.editor.Paste(clip)
+			if got := qp.editor.Text(); got != "aab\nccd" {
+				t.Errorf("Text() = %q, want the first column pasted as a column", got)
+			}
+		})
+	}
+}
+
 // The editor holds LF whatever the file had; what Execute sends carries the
 // opened file's own line ending back (forServer), so a literal spanning lines
 // stores CRLF from a CRLF file, as SSMS and `query run` send it. A panel with

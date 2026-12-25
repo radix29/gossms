@@ -590,3 +590,41 @@ func TestSelectStatementAtClickCaseEndIsNoBoundary(t *testing.T) {
 		})
 	}
 }
+
+// An IF's body took the ELSE after it, which fails to parse.
+func TestSelectStatementLeavesOutElse(t *testing.T) {
+	cases := []struct{ name, script, want string }{ // ‸ is the caret
+		{"body before ELSE", "IF @x = 1\n    SEL‸ECT 2\nELSE\n    SELECT 3", "SELECT 2"},
+		{"body after ELSE", "IF @x = 1\n    SELECT 2\nELSE\n    SEL‸ECT 3", "SELECT 3"},
+		{"one line", "IF @x = 1 SEL‸ECT 2 ELSE SELECT 3", "SELECT 2"},
+		{"comment after ELSE", "IF @x = 1 SEL‸ECT 2 ELSE -- no\nSELECT 3", "SELECT 2"},
+		{"comment before ELSE", "IF @x = 1 SEL‸ECT 2 /* a */ ELSE SELECT 3", "SELECT 2 /* a */"},
+		{"ELSE IF", "IF @x = 1 PR‸INT 'a' ELSE IF @x = 2 PRINT 'b'", "PRINT 'a'"},
+		{"ELSE BEGIN", "IF @x = 1 DEL‸ETE t WHERE a = 1 ELSE BEGIN SELECT 3 END", "DELETE t WHERE a = 1"},
+		{"ELSE RETURN", "IF @x = 1 SEL‸ECT 2 ELSE RETURN", "SELECT 2"},
+		{"ELSE SET after UPDATE", "IF @x = 1 UPDATE t SET a = 1 ELSE SE‸T @y = 1", "SET @y = 1"},
+		{"uncut body", "IF‸ @x = 1 RETURN ELSE SELECT 3", "IF @x = 1 RETURN"},
+		{"both bodies uncut", "IF‸ @x = 1 RETURN ELSE RETURN", "IF @x = 1 RETURN ELSE RETURN"},
+		{"caret on ELSE", "IF @x = 1 SELECT 2 EL‸SE SELECT 3", "ELSE"},
+		{"CASE's ELSE", "IF @x = 1 SEL‸ECT CASE WHEN 1 = 1 THEN CASE a WHEN 1 THEN 2 ELSE 3 END ELSE 4 END ELSE SELECT 3",
+			"SELECT CASE WHEN 1 = 1 THEN CASE a WHEN 1 THEN 2 ELSE 3 END ELSE 4 END"},
+		{"CASE in parentheses", "SEL‸ECT (CASE WHEN 1 = 1 THEN 1 ELSE 2 END) FROM t WHERE a = 1",
+			"SELECT (CASE WHEN 1 = 1 THEN 1 ELSE 2 END) FROM t WHERE a = 1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			before, after, _ := strings.Cut(c.script, "‸")
+			row := strings.Count(before, "\n")
+			col := utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+			e := newTestEditor(before + after)
+			setCursor(e, row, col)
+			if !SelectStatementAtCursor(e) || e.SelectedText() != c.want {
+				t.Errorf("Ctrl+Enter = %q, want %q", e.SelectedText(), c.want)
+			}
+			e = newTestEditor(before + after)
+			if !SelectStatementAt(e, row, col) || e.SelectedText() != c.want {
+				t.Errorf("click = %q, want %q", e.SelectedText(), c.want)
+			}
+		})
+	}
+}

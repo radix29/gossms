@@ -55,16 +55,22 @@ func (a *App) buildMenus() []controls.Menu {
 		}},
 		{Label: "Edit", Items: []controls.MenuItem{
 			{Label: "Undo", Shortcut: "Ctrl+Z", Action: func() { a.editorUndo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(undoTarget); return ok }},
+				Enabled: func() bool { t, ok := a.activeClipboardTarget().(undoTarget); return ok && t.CanUndo() }},
 			{Label: "Redo", Shortcut: "Ctrl+Y", Action: func() { a.editorRedo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(undoTarget); return ok }},
+				Enabled: func() bool { t, ok := a.activeClipboardTarget().(undoTarget); return ok && t.CanRedo() }},
 			{Divider: true},
 			{Label: "Cut", Shortcut: "Ctrl+X", Action: func() { a.cutSelection() },
-				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.HasSelection() }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return t != nil && (t.CanCut() || t.CanPaste() && lineClipboardTarget(t) != nil)
+				}},
 			{Label: "Copy", Shortcut: "Ctrl+C", Action: func() { a.copySelection() },
-				Enabled: func() bool { return core.ClipboardCanCopy(a.activeClipboardTarget()) }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return core.ClipboardCanCopy(t) || lineClipboardTarget(t) != nil
+				}},
 			{Label: "Paste", Shortcut: "Ctrl+V", Action: func() { a.pasteFromClipboard() },
-				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
+				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.CanPaste() }},
 			{Divider: true},
 			{Label: "Select All", Shortcut: "Ctrl+A", Action: func() { a.selectAllInTarget() },
 				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
@@ -238,6 +244,8 @@ func (a *App) editorAction(fn func(e *editor.Editor)) {
 type undoTarget interface {
 	Undo()
 	Redo()
+	CanUndo() bool
+	CanRedo() bool
 }
 
 // editorUndo and editorRedo act on whichever text Cut/Copy/Paste would act on

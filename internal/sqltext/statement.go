@@ -226,6 +226,7 @@ const (
 	pendReceive             // RECEIVE: a token only a name has after it makes it no statement
 	pendBroker              // brokerVerbs: CONVERSATION next makes it a statement
 	pendSendOn              // SEND ON: CONVERSATION next makes it a statement
+	pendElse                // ELSE after an uncut IF/WHILE body: a flowVerbs next keeps it in the statement
 )
 
 // stmtSplitter decides, one token at a time, where statements begin within a
@@ -257,6 +258,11 @@ type stmtSplitter struct {
 	// CASEs, whose END is not END CONVERSATION's either.
 	blockEnd  bool
 	caseDepth int
+
+	// elseCut makes a top-level ELSE outside a CASE begin a fragment of its
+	// own, so the IF body before it does not take it: StatementAt's and
+	// ClickedStatementAt's rule, not StatementCutter's.
+	elseCut bool
 }
 
 func (s *stmtSplitter) feed(t stmtToken) {
@@ -342,6 +348,10 @@ func (s *stmtSplitter) resolve(t stmtToken) bool {
 		case t.text == "CONVERSATION":
 			s.start(tok)
 		}
+	case pendElse:
+		if t.kind != tokWord || !flowVerbs[t.text] {
+			s.start(tok)
+		}
 	}
 	return false
 }
@@ -376,6 +386,13 @@ func (s *stmtSplitter) advance(t stmtToken) {
 		return
 	case w == "END" && s.blockEnd:
 		s.start(t)
+		return
+	case w == "ELSE" && s.caseDepth == 0 && s.elseCut && s.leader != "":
+		if s.leader == "IF" || s.leader == "WHILE" {
+			s.pend, s.pendTok = pendElse, t // IF x RETURN ELSE RETURN is one statement
+		} else {
+			s.start(t)
+		}
 		return
 	}
 	switch w {
@@ -574,7 +591,8 @@ func (c *StatementCutter) Reset() {
 // Where the two conflict, over-split into a fragment that fails to parse.
 //
 // This is a lexical approximation, not a parser: a statement inside a module body
-// (CREATE PROCEDURE ... AS ...) is split from the header, an IF from its body,
+// (CREATE PROCEDURE ... AS ...) is split from the header, an IF from its body
+// and both from the ELSE (a fragment of its own, so the body before it runs),
 // and INSERT ... VALUES followed by a separate SELECT with no ';' is (rarely)
 // missed.
 func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endCol int, ok bool) {
@@ -624,7 +642,7 @@ func statementAt(lines [][]rune, row, col int, clicked bool) (startRow, startCol
 			curRow, curCol = r, c
 		}
 	}
-	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: clicked} }
+	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: clicked, elseCut: true} }
 	reset()
 
 	var st State

@@ -51,6 +51,22 @@ func (a *App) handleKey(ev *tcell.EventKey) (quit bool) {
 	case tcell.KeyCtrlV:
 		a.pasteFromClipboard()
 		return false
+	// The CUA keys SSMS also binds, on exactly these modifiers. Shift+Delete
+	// with nothing selected goes on as a plain Delete.
+	case tcell.KeyDelete:
+		if t := a.activeClipboardTarget(); ev.Modifiers() == tcell.ModShift && t != nil && t.HasSelection() {
+			a.cutSelection()
+			return false
+		}
+	case tcell.KeyInsert:
+		switch ev.Modifiers() {
+		case tcell.ModCtrl:
+			a.copySelection()
+			return false
+		case tcell.ModShift:
+			a.pasteFromClipboard()
+			return false
+		}
 	}
 
 	// The context menu is above the dialogs: one opened from a dialog's field

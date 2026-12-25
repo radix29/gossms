@@ -86,19 +86,39 @@ func gridClipboardTarget(g *controls.DataGrid) clipboardTarget {
 func (a *App) copySelection() {
 	if text, ok := core.ClipboardCopyText(a.activeClipboardTarget()); ok {
 		a.copyWithStatus(text)
+	} else if t := lineClipboardTarget(a.activeClipboardTarget()); t != nil {
+		a.copyWithStatus(t.CopyLine())
 	}
+}
+
+// lineClipboardTarget is t when Copy and Cut take its current line whole: a
+// non-empty text editor with nothing selected, as in SSMS. nil otherwise.
+func lineClipboardTarget(t clipboardTarget) core.ClipboardLineTarget {
+	if t == nil || t.HasSelection() || !t.CanSelectAll() {
+		return nil
+	}
+	lt, _ := t.(core.ClipboardLineTarget)
+	return lt
 }
 
 // cutSelection runs Cut (Ctrl+X / Edit > Cut): like copySelection, but
 // also removes the selected text from the target.
 func (a *App) cutSelection() {
 	target := a.activeClipboardTarget()
-	if target == nil || !target.HasSelection() {
+	if target == nil {
 		return
+	}
+	cut := target.Cut
+	if !target.HasSelection() {
+		lt := lineClipboardTarget(target)
+		if lt == nil {
+			return
+		}
+		cut = lt.CutLine
 	}
 	// "" means nothing was cut (a password field refuses Cut): keep the clipboard,
 	// report nothing, and tell no dialog its field changed.
-	text := target.Cut()
+	text := cut()
 	if text == "" {
 		return
 	}

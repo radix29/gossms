@@ -833,7 +833,8 @@ which owns them; the entries here say how goSSMS applies them.
   feature**, not debug scaffolding — never trim it. It separates app bugs from
   terminal limits.
 - **An open dialog owns the clipboard — `activeClipboardTarget` never falls past
-  `modals.Top()`.** Ctrl+C/X/V are handled centrally in `App.handleKey`; the
+  `modals.Top()`.** Ctrl+C/X/V (and Ctrl+Insert, Shift+Delete, Shift+Insert)
+  are handled centrally in `App.handleKey`; the
   target is the frontmost dialog's focused field via `core.ClipboardHost`. The
   old switch named 3 of 30 dialogs and fell through, so Ctrl+X in Find cut the
   editor behind it. Dialogs without text entry are deliberately not hosts —

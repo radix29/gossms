@@ -44,7 +44,7 @@ func (p *QueryPanel) executeGenerated(text string) {
 // if there is a selection, otherwise the whole content, with the 0-based editor
 // line it starts on (query.WithLineOffset), so error lines match the editor's.
 func (p *QueryPanel) scriptToRun() (script string, firstLine int) {
-	if sel := p.editor.SelectedText(); sel != "" {
+	if sel := p.editor.SelectionText(); sel != "" {
 		return p.forServer(sel), p.editor.SelectionTopRow()
 	}
 	return p.forServer(p.editor.Text()), 0
@@ -68,7 +68,7 @@ func (p *QueryPanel) forServer(text string) string {
 // to the whole script).
 func (p *QueryPanel) ExecuteSelection() {
 	p.editor.CloseCompletion()
-	if sel := p.editor.SelectedText(); sel != "" {
+	if sel := p.editor.SelectionText(); sel != "" {
 		p.runQuery(p.forServer(sel), p.editor.SelectionTopRow())
 		return
 	}

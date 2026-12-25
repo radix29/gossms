@@ -9,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
@@ -644,5 +645,179 @@ func TestEditMenuUndoReachesAnInputField(t *testing.T) {
 	a.editorRedo()
 	if got := d.fServer.Value(); got != "srv01" {
 		t.Errorf("Edit > Redo left %q, want %q", got, "srv01")
+	}
+}
+
+// The CUA clipboard keys, as SSMS has them: Shift+Delete cuts, Ctrl+Insert
+// copies, Shift+Insert pastes, in the editor and in a dialog's field.
+// Shift+Delete with nothing selected, and every other modifier, is not a
+// clipboard key.
+func TestCUAClipboardKeys(t *testing.T) {
+	for _, target := range []string{"editor", "field"} {
+		for _, tc := range []struct {
+			name     string
+			key      tcell.Key
+			mod      tcell.ModMask
+			selected bool
+			want     string
+			copied   []string
+		}{
+			{"Shift+Delete cuts", tcell.KeyDelete, tcell.ModShift, true, "", []string{"abc"}},
+			{"Shift+Delete without a selection", tcell.KeyDelete, tcell.ModShift, false, "bc", nil},
+			{"Delete", tcell.KeyDelete, tcell.ModNone, true, "", nil},
+			{"Ctrl+Insert copies", tcell.KeyInsert, tcell.ModCtrl, true, "abc", []string{"abc"}},
+			{"Ctrl+Insert without a selection", tcell.KeyInsert, tcell.ModCtrl, false, "abc", nil},
+			{"Shift+Insert pastes", tcell.KeyInsert, tcell.ModShift, true, "PASTED", nil},
+			{"Insert", tcell.KeyInsert, tcell.ModNone, true, "abc", nil},
+			{"Ctrl+Shift+Insert", tcell.KeyInsert, tcell.ModCtrl | tcell.ModShift, true, "abc", nil},
+		} {
+			t.Run(target+"/"+tc.name, func(t *testing.T) {
+				var a *App
+				var text func() string
+				if target == "editor" {
+					a = newClipboardTestApp()
+					a.setScreen(tuikittest.NewScreen(80, 30))
+					qp := focusedQueryPanel(t, a)
+					qp.editor.SetText("abc")
+					text = qp.editor.Text
+				} else {
+					a, _ = newConnectDialogApp(t)
+					d := a.connectDialog()
+					d.fServer.SetValue("abc")
+					d.focusWidget(d.fServer)
+					a.handleKey(tuikittest.Key(tcell.KeyHome, tcell.ModNone))
+					text = d.fServer.Value
+				}
+				a.menuBar = a.newMenuBar()
+				want := tc.copied
+				if target == "editor" && tc.mod == tcell.ModCtrl && !tc.selected {
+					want = []string{"abc\n"} // as Ctrl+C: the line
+				}
+				if tc.selected {
+					a.activeClipboardTarget().SelectAll()
+				}
+				var copied []string
+				a.clip().Go = func(_ string, fn func()) { fn() }
+				a.clip().NativeWrite = func(s string) bool { copied = append(copied, s); return true }
+				a.clip().NativeRead = func() (string, bool) { return "PASTED", true }
+				a.clip().Post = a.wake.Queue // the test screen has no event queue to wake
+
+				a.handleKey(tuikittest.Key(tc.key, tc.mod))
+				a.wake.Drain()
+
+				if got := text(); got != tc.want {
+					t.Errorf("text = %q, want %q", got, tc.want)
+				}
+				if !slices.Equal(copied, want) {
+					t.Errorf("copied %q, want %q", copied, want)
+				}
+			})
+		}
+	}
+}
+
+// Edit > Undo, Redo, Cut and Paste are grey while they would do nothing: no
+// history that way, or text the user can't edit.
+func TestEditMenuGreysWhatWouldDoNothing(t *testing.T) {
+	check := func(a *App, when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, m := range a.buildMenus() {
+			for _, it := range m.Items {
+				if m.Label == "Edit" && slices.Contains([]string{"Undo", "Redo", "Cut", "Paste"}, it.Label) && it.Enabled() {
+					got = append(got, it.Label)
+				}
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: enabled %v, want %v", when, got, want)
+		}
+	}
+
+	a := newClipboardTestApp()
+	qp := focusedQueryPanel(t, a)
+	qp.editor.SetText("SELECT 1;")
+	check(a, "editor, no history", "Cut", "Paste")
+	qp.editor.Paste("-- note\n")
+	check(a, "editor, edited", "Undo", "Cut", "Paste")
+	qp.editor.Paste("x")
+	a.editorUndo()
+	check(a, "editor, one of two undone", "Undo", "Redo", "Cut", "Paste")
+	qp.editor.SelectAll()
+	qp.editor.SetReadOnly(true)
+	check(a, "editor, read-only with a selection")
+
+	d := twoPaneConnectDialog(t)
+	a = d.app
+	a.modals.Register(d)
+	a.modals.Sync()
+	d.focusWidget(d.fServer)
+	d.fServer.SetValue("srv")
+	check(a, "field, no history", "Paste")
+	d.fServer.Paste("1")
+	check(a, "field, edited", "Undo", "Paste")
+	a.editorUndo()
+	check(a, "field, undone", "Redo", "Paste")
+	d.focusWidget(d.fPassword)
+	d.fPassword.SetValue("hunter2")
+	d.fPassword.SelectAll()
+	check(a, "password with a selection", "Paste")
+}
+
+// Ctrl+C and Ctrl+X with nothing selected take the caret's line, from the keys
+// and from the Edit menu; read-only text is only copied from, and an empty
+// editor or a one-line field gives up nothing.
+func TestCopyAndCutTakeTheLineWithNothingSelected(t *testing.T) {
+	edit := func(a *App, label string) controls.MenuItem {
+		for _, m := range a.buildMenus() {
+			for _, it := range m.Items {
+				if m.Label == "Edit" && it.Label == label {
+					return it
+				}
+			}
+		}
+		t.Fatalf("no Edit > %s", label)
+		return controls.MenuItem{}
+	}
+	for _, tc := range []struct {
+		name, text    string
+		readOnly      bool
+		copyTo, cutTo string
+		left          string
+	}{
+		{"line", "aa\nbb", false, "aa\n", "aa\n", "bb"},
+		{"read-only", "aa\nbb", true, "aa\n", "", "aa\nbb"},
+		{"empty", "", false, "", "", ""},
+	} {
+		for _, menu := range []bool{false, true} {
+			a := newClipboardTestApp()
+			a.setScreen(tuikittest.NewScreen(80, 30))
+			qp := focusedQueryPanel(t, a)
+			qp.editor.SetText(tc.text)
+			qp.editor.SetReadOnly(tc.readOnly)
+			a.menuBar = a.newMenuBar()
+			var copied []string
+			a.clip().Go = func(_ string, fn func()) { fn() }
+			a.clip().NativeWrite = func(s string) bool { copied = append(copied, s); return true }
+			run := func(label string, key tcell.Key, want string) {
+				t.Helper()
+				copied = nil
+				if item := edit(a, label); menu && item.Enabled() != (want != "") {
+					t.Errorf("%s: Edit > %s enabled = %v", tc.name, label, item.Enabled())
+				} else if menu {
+					item.Action()
+				} else {
+					a.handleKey(tuikittest.Key(key, tcell.ModCtrl))
+				}
+				if got := strings.Join(copied, "|"); got != want {
+					t.Errorf("%s: %s (menu %v) copied %q, want %q", tc.name, label, menu, got, want)
+				}
+			}
+			run("Copy", tcell.KeyCtrlC, tc.copyTo)
+			run("Cut", tcell.KeyCtrlX, tc.cutTo)
+			if got := qp.editor.Text(); got != tc.left {
+				t.Errorf("%s: text %q, want %q", tc.name, got, tc.left)
+			}
+		}
 	}
 }
