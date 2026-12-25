@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 

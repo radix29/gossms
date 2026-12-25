@@ -10,7 +10,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // new_index_pages.go builds New Index's pages. Which exist is nidxPagesFor's

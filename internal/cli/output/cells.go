@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/radix29/gokit/export"
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 

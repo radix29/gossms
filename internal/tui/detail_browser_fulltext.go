@@ -4,9 +4,9 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 )
 
 // detail_browser_fulltext.go is the Detail Browser's view of a database's three

@@ -12,7 +12,7 @@ import (
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // loadHistoryDatabases fetches the server's database list for the history

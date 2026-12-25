@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 )
 
 var usersFolderColumns = []string{"Name", "Type", "Authentication", "Login", "Default Schema", "Created", "Modified"}

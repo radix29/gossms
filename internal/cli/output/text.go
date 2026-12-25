@@ -11,7 +11,7 @@ import (
 	"github.com/clipperhouse/displaywidth"
 	"github.com/radix29/gokit/textutil"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // renderText writes the text format: KEY: value header lines, a blank line

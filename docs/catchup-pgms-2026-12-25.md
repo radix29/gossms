@@ -1,7 +1,8 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-25)
 
 Compared: pgms `6b84981` (108 commits since `8eecf85`), pgmo `732ebcc` (44 since
-`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Done: C8 to C15.
+`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Done: C8 to C15, C19
+(gokit needs a new tag before tuikit, gossms or pgms is released).
 IDs continue from the 2026-12-23 plan (C1 to C7, all closed). Delete this file
 when the last item lands.
 
@@ -12,13 +13,6 @@ driven. Reproduce a *code* item before fixing it.
 ## Bugs pgms fixed that gossms still has
 
 None left.
-
-## Decided: slicex moves to gokit
-
-- **C19 Move `internal/slicex` to gokit** (the author, 2026-12-25)
-  - Move the package with its tests, point gossms's imports at it, and delete the copy here.
-  - tuikit then replaces its 19 mapping loops. `core/imports_test.go` there allows only gokit's `textenc`, so it must allow `slicex` too.
-  - pgms follows (W97 in its plan). gokit needs a new tag before any of the three is released.
 
 ## Decided: one feature from pgms (the author, 2026-12-25)
 
@@ -44,8 +38,7 @@ None left.
 
 1. Bugs 1 and 2 of `docs/availability-group-fix-plan.md` come before all of this: one drops a live group.
 2. That plan's dashboard bugs (5 and 6).
-3. C19 on its own: it touches many files and changes no behaviour.
-4. C16, the one new feature.
+3. C16, the one new feature.
 
 ## Checks
 
