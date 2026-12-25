@@ -12,17 +12,6 @@ Paths: `editor/` is `~/go/tuikit/controls/editor/`, `widgets/` is `~/go/tuikit/w
 
 ## A. Bugs
 
-### A3. Undo loses history after 500 characters (tuikit, probed)
-
-- Every keystroke is its own step and `maxUndoSteps` is 500: type 700 characters, undo everything, and
-  200 remain. On a 1M-character line the 64 MB cap leaves only about 15 characters undoable.
-- Fix in `editor/editor_undo.go`: merge a typed character into the newest step when it continues it: same row,
-  caret where that step left it, same kind of edit, no selection or block. Break the run at a word start,
-  Enter, paste, a caret move, or a save. Do the same for runs of Backspace and Delete.
-- The merged step keeps the first step's `old` lines, so later characters cost no line copy.
-- Risk: the highest here. Extend `TestEditorUndoRestoresEveryEditPath` and the monkey test first;
-  `applyStep` stays unguarded (`docs/decisions.md`).
-
 ### A4. A found match can be scrolled out of view (tuikit, probed)
 
 - With the view scrolled right, Find Next to a match further left scrolls only until the caret, at the match's
@@ -92,9 +81,7 @@ Query editor (B3-B6 probed, B7-B8 read):
 
 Fix in passing, in the files touched above:
 
-- `editor/editor.go:43`: block selection "stays rune-indexed"; it is display columns now (`blockXBounds`).
 - `editor/document.go:73`: "a paste is one mutation per rune"; it is one splice.
-- `editor/editor_input.go:390` and tuikit's `ARCHITECTURE.md`: Paste no longer calls `insertNewline` per line.
 - `editor/editor_draw.go:118`: "the caller excludes the current match"; it does not (`matchSpansForLine`).
 
 ## Checked, no change proposed
@@ -106,12 +93,12 @@ Fix in passing, in the files touched above:
 ## Order
 
 1. A4, A6, A7, A9, A10: small and independent, in tuikit.
-2. A5, then A3 on its own, since it changes how every edit is recorded.
+2. A5.
 3. The B items you pick, one change each. C goes along with the file it is in.
 
 ## Checks
 
 - A failing regression test before each fix, in the repo that owns the code.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, and in gossms `deadcode -test`; the full tests once at the end.
-- Then drive the built binary (`docs/testing.md`), with word wrap on and off for A3, A4 and B3.
+- Then drive the built binary (`docs/testing.md`), with word wrap on and off for A4 and B3.
 - Key changes (A10, B3, B4, B8) also update `tui/help_dialog.go`.

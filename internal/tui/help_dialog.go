@@ -126,7 +126,7 @@ var helpLines = []string{
 	"              typing, Backspace, Delete and a single-line paste act on",
 	"              every row; a copied column pastes back as a column",
 	"  Ctrl+A      Select all",
-	"  Ctrl+Z       Undo",
+	"  Ctrl+Z       Undo (a word typed or erased at a time)",
 	"  Ctrl+Y       Redo",
 	"  Ctrl+F      Find (Edit > Replace... for Find and Replace)",
 	"  F3 / Shift+F3  Find next / previous",

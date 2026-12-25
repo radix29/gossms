@@ -1609,6 +1609,14 @@ func TestQueryPanelDirtyCachesPerVersion(t *testing.T) {
 	if qp.Dirty() {
 		t.Error("Dirty after a save at the same version; markSaved didn't clear the cache")
 	}
+
+	// A save in the middle of a word is a stop for Undo: the word typed on after
+	// it must not take the saved half back with it.
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModNone))
+	qp.editor.Undo()
+	if qp.Dirty() {
+		t.Errorf("undo after a save mid-word left %q, want the saved %q", qp.editor.Text(), qp.savedText)
+	}
 }
 
 // docEquals stands in for Text() == s, so it must agree with it on line
