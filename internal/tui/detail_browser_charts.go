@@ -9,7 +9,7 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // detailChart is one composition bar shown under the detail grid: a title

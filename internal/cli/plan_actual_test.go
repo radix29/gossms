@@ -256,3 +256,54 @@ func TestPlanActualStatementRowsBelowFoldedRoot(t *testing.T) {
 		}
 	}
 }
+
+// An operator the merge join above stopped reading has no misestimate: six
+// were accused (2 rows of an estimated 437, 1 of 1429), though nothing shows
+// the estimates wrong.
+func TestPlanActualNoMisestimateWhenCutShort(t *testing.T) {
+	sess, _ := actualSession(t, 0, readPlanFixture(t, "actual_merge_cut.sqlplan"))
+	d, _ := queryDeps(t, sess)
+	for format, name := range map[string]string{"summary": "operators", "tree": "tree"} {
+		r := runQuery(t, d, "plan", "actual", "-p", "dev", "--sql", "SELECT 1", "--plan-format", format, "--top", "0", "-o", "json")
+		if r.exit != 0 {
+			t.Fatalf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
+		}
+		rows := setNamed(t, envelope(t, r.stdout), name)["rows"].([]any)
+		if len(rows) != 11 {
+			t.Fatalf("%s: %d operators", format, len(rows))
+		}
+		for _, row := range rows {
+			cells := row.([]any)
+			node, got := cells[1].(float64), cells[len(cells)-1]
+			// 0 is the join, 1 and 2 its short input, read as estimated.
+			if node <= 2 && got != false || node > 2 && got != nil {
+				t.Errorf("%s: node %v misestimate %v", format, node, got)
+			}
+		}
+	}
+}
+
+// An operator the server never started has counters of 0, not none, and no
+// misestimate: a hash join's probe side under an empty build side was accused.
+func TestPlanActualNoMisestimateWhenNeverStarted(t *testing.T) {
+	const doc = `<ShowPlanXML><BatchSequence><Batch><Statements>
+<StmtSimple StatementText="SELECT 1" StatementType="SELECT" StatementSubTreeCost="1" StatementEstRows="1"><QueryPlan>
+<RelOp NodeId="0" PhysicalOp="Hash Match" LogicalOp="Inner Join" EstimateRows="1" EstimatedTotalSubtreeCost="1">
+<RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="1"/></RunTimeInformation><Hash>
+<RelOp NodeId="1" PhysicalOp="Index Scan" LogicalOp="Index Scan" EstimateRows="500" EstimatedTotalSubtreeCost="0.1">
+<RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="1"/></RunTimeInformation></RelOp>
+<RelOp NodeId="2" PhysicalOp="Index Scan" LogicalOp="Index Scan" EstimateRows="1429" EstimatedTotalSubtreeCost="0.5">
+<RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="0"/></RunTimeInformation></RelOp>
+</Hash></RelOp></QueryPlan></StmtSimple></Statements></Batch></BatchSequence></ShowPlanXML>`
+	sess, _ := actualSession(t, 0, doc)
+	d, _ := queryDeps(t, sess)
+	r := runQuery(t, d, "plan", "actual", "-p", "dev", "--sql", "SELECT 1", "--plan-format", "tree", "-o", "json")
+	var got []any
+	for _, row := range setNamed(t, envelope(t, r.stdout), "tree")["rows"].([]any) {
+		cells := row.([]any)
+		got = append(got, cells[len(cells)-1])
+	}
+	if want := []any{false, true, nil}; !slices.Equal(got, want) {
+		t.Errorf("misestimate %v, want %v", got, want)
+	}
+}

@@ -10,9 +10,9 @@ import (
 
 	"github.com/radix29/gokit/export"
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/tsql"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"

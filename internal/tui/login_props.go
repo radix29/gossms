@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -544,6 +544,10 @@ func loginUserMappingForm(edits []*mapEdit) *propsheet.Form {
 		lockRoleRows(rolesGrid, len(e.roleLocked), func(i int) bool { return !e.roleLocked[i] })
 	}
 	reload := propsheet.BindGridDetail(grid, userMappingColumns, rowsFor, commitCurrent, syncFromSelection)
+	onDetailEdit([]propsheet.Row{schemaText}, func() {
+		commitCurrent()
+		redrawGrid(grid, userMappingColumns, rowsFor())
+	})
 
 	mappingRow := propsheet.NewGridRow(grid, 10)
 	mappingRow.DirtyFn = func() bool {

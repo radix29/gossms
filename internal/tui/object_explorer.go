@@ -513,13 +513,7 @@ func (oe *ObjectExplorer) resetChildren(n *explorerNode) {
 func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 	sc := resolveConn(n)
 	if n.data.Type == NodeServer && sc != nil {
-		sc.ClearCapabilityCache()
-		if sel := oe.Selected(); sel != nil {
-			oe.app.primeDatabaseCapabilities(sel)
-		}
-		if sc.Server != nil {
-			oe.app.safego("re-reading server capabilities", func() { sc.ProbeCapabilities(sc.Server.Context()) })
-		}
+		oe.app.rereadRights(sc)
 	}
 	forgetPeerFailuresForRefresh(sc, n)
 	// A refreshed database folder re-lists its databases' states, so each

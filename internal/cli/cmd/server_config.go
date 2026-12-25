@@ -12,10 +12,10 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/slicex"
 )
 
 // server config's own options.
@@ -129,8 +129,8 @@ func serverConfigCommands(d Deps) []*spec.Command {
 		{
 			Path:    []string{"server", "config", "set"},
 			Summary: "Change sp_configure settings in one batch; before/after and restarts",
-			Description: "Takes name value pairs; a name is as for server config get, and a negative value " +
-				"follows --. " + configWriteText + " A value is a whole number in the setting's own unit; an " +
+			Description: "Takes name value pairs; a name is as for server config get. " +
+				configWriteText + " A value is a whole number in the setting's own unit; an " +
 				"option whose name ends in (MB) also takes an MB, GB or TB suffix, one ending in (KB) a KB or MB " +
 				"suffix, ignoring case, as long as the result is whole in that unit (1.5GB = 1536). A value " +
 				"outside the option's min and max (its default aside: 0 for the self-configuring ones), a unit " +

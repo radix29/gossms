@@ -146,10 +146,12 @@ func TestDBScopedConfigSetValues(t *testing.T) {
 			t.Errorf("%q: %v, writes %q, %d reads", argv, err, s.writes, s.scopedReads)
 		}
 	}
-	// A negative number follows --, after the options.
-	s := newScopedServer(t)
-	if _, _, err := s.run(t, "scoped-config set app MAXDOP --allow admin -- -1"); errCode(err) != output.CodeUsageError || len(s.writes) != 0 {
-		t.Errorf("-1: %v, writes %q", err, s.writes)
+	// A negative number reaches the value check, with or without a -- before it.
+	for _, argv := range []string{"set app MAXDOP -1 --allow admin", "set app MAXDOP --allow admin -- -1"} {
+		s := newScopedServer(t)
+		if _, _, err := s.run(t, "scoped-config "+argv); errCode(err) != output.CodeUsageError || len(s.writes) != 0 || s.scopedReads != 1 {
+			t.Errorf("%q: %v, writes %q, %d reads", argv, err, s.writes, s.scopedReads)
+		}
 	}
 	_, _, err := newScopedServer(t).run(t, "scoped-config set app MAXDOOP 4 --allow admin")
 	if errCode(err) != output.CodeNotFound {

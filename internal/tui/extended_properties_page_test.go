@@ -162,3 +162,27 @@ func TestExtendedPropertiesGridShowsTheEditOnceMovedOff(t *testing.T) {
 		t.Errorf("the grid shows %q for the edited property, want the edit", got)
 	}
 }
+
+// TestExtendedPropertiesRevertUndoesAnEditMovedOff. Coming back to an edited
+// property makes the edit the Value field's baseline, so the field's own
+// Revert keeps it: the page must reload the fields, or the next Apply writes
+// what Ctrl+Z undid.
+func TestExtendedPropertiesRevertUndoesAnEditMovedOff(t *testing.T) {
+	inst, apply, form, grid, _ := loadExtPropPage(t)
+
+	selectGridRow(t, grid, extPropNameCol, "Owner_Team")
+	editText(t, form, "Value", "Data Platform")
+	selectGridRow(t, grid, extPropNameCol, "MS_Description")
+	selectGridRow(t, grid, extPropNameCol, "Owner_Team")
+	form.Revert()
+
+	if got, want := textRow(t, form, "Value").Value(), grid.Row(grid.SelectedRow())[1]; got != want {
+		t.Errorf("the Value field shows %q beside a grid row of %q", got, want)
+	}
+	if err := apply(t.Context()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if got := inst.Statements(); len(got) != 0 {
+		t.Errorf("Apply after Revert wrote %q", got)
+	}
+}

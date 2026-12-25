@@ -146,3 +146,14 @@ func TestProfileMaxColumnsAreLengthOnly(t *testing.T) {
 		}
 	}
 }
+
+// ORDER BY takes a bare name as an output alias first, so a column named count
+// would be the count again (Msg 169): ties are ordered by position.
+func TestTopValuesStatementColumnNamedCount(t *testing.T) {
+	got := topValuesStatement(&gosmo.Column{Name: "count"}, 3, "[dbo].[t]", fragments{})
+	want := "SELECT TOP (3) [count] AS [value], COUNT_BIG(*) AS [count]\nFROM [dbo].[t]" +
+		"\nGROUP BY [count]\nORDER BY COUNT_BIG(*) DESC, 1"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

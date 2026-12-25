@@ -18,7 +18,7 @@ classify/run/parse`, `plan estimated/actual/cached`, `script object/db`,
 sessions/blocking/waits/top-queries/querystore/deadlocks/kill`, `xevent
 sessions/capture` and `security logins list/users list/roles
 list/role-members/permissions/grant/deny/revoke`, `security role
-add-member/remove-member`, `job list/show/history/start/stop/set/delete` and `maint
+add-member/remove-member`, `job list/show/history/start/stop/create/set/delete` and `maint
 backup/backup-history/restore/checkdb/index-fragmentation/index-rebuild/update-stats`; the formats `text`, `json`, `jsonl`, `csv`, `tsv` and
 `markdown`. Every command but `version`, `help`, `agent guide/schema`,
 `profile list/show` and `query classify` connects to a server, and so does
@@ -81,8 +81,8 @@ gossms <command> --help
   vocabulary (`object list --type`) refuses an item outside it.
 - A non-list option given twice is an error — there is no "last one wins".
 - `-` is a value or a positional argument (stdin where a file is expected),
-  never an option. A value may start with `-` but not `--`; spell such a value
-  `--name=--value`.
+  never an option; so is a negative number (`-1`). A value may start with `-`
+  but not `--`; spell such a value `--name=--value`.
 - `--` ends the options: every later token is positional.
 - An option absent from the command line takes its environment variable (where
   one is defined), else its default.
@@ -609,7 +609,7 @@ second Ctrl+C kills the process.
 | `server volumes [--unit kb\|mb\|gb] [-p <profile>] [connection options]` | Set, by volume: `volume` (mount point, else OS label, else the lowest file path), `total_<u>`, `free_<u>`, `free_pct`, `db_files` — every volume holding a database file of any database (`sys.master_files` × `sys.dm_os_volume_stats`). Implausible figures (total 0, free over total) are left out with a warning. Without VIEW SERVER STATE: `PERMISSION_DENIED`, exit 9 |
 | `server config list [--name <text>] [--non-default] [--advanced] [-p <profile>] [connection options]` | Set, by name (case-insensitive): `name`, `alias` (the short name `config get` takes; NULL for none), `configured` (`value`), `running` (`value_in_use`), `default`, `min`, `max`, `dynamic`, `advanced` — every `sys.configurations` row, advanced ones whatever `show advanced options` is. `default` is the engine's default on the server's major (gosmo's table, from Microsoft's `sp_configure` reference), not what Setup or `mssql-conf` writes; NULL where gosmo has none (an option a CU added, Azure), with one warning naming them (the engine-written `version high/low part of SQL Server` aside). `--name` contains, case-insensitive, no wildcards; `--advanced` keeps advanced options; `--non-default` keeps those whose **configured** value differs from the default (min server memory configured 0 runs as 16 and is not listed), leaving out an option with no default |
 | `server config get <name>... [-p <profile>] [connection options]` | `config list`'s set for each setting named, in the order given (a repeat once). A name is an alias — `maxdop`, `cost-threshold`, `max-memory`, `min-memory`, `adhoc`, `backup-compression`, `backup-checksum`, `remote-dac`, `clr`, `xp-cmdshell`, `contained-auth`, `blocked-threshold` — or a full `sys.configurations` name, both case-insensitive; anything else is `NOT_FOUND`, exit 8, the hint naming up to 3 names or aliases containing it. Record (context): `logicalCpus`, `numaNodes`, `logicalCpusPerNumaNode` (two decimals when uneven) for MAXDOP and cost threshold; `physicalMemoryMb`, `committedMemoryMb` (Total Server Memory) for max/min server memory; none for other settings. Without VIEW SERVER STATE they are null with one warning, exit 0 |
-| `server config set <name> <value> [<name> <value>…] --allow admin [--dry-run] [--accept-risk] [--override] [-p <profile>] [connection options]` | Class `admin` (as `traceflag on/off`; every other `server` command is `read`): refused before connecting without `--allow admin`, `--dry-run` included (BLOCKED, exit 7, record `detectedClass`, `allowedClass`). A name as in `config get`; a negative value follows `--`. A value is a whole number in the option's unit; an option whose name ends `(MB)` also takes `MB`/`GB`/`TB`, one ending `(KB)` `KB`/`MB` (case-insensitive; `1.5GB` = 1536, `1.3MB` is refused). Exit 2 before anything runs: an odd argument count, a setting named twice, a unit elsewhere, a value outside `min`–`max` (the option's default aside: a self-configuring option's 0 lies below its reported minimum). Blocked (exit 7) unless `--accept-risk`: max or min server memory above physical memory, max below min server memory (values set in the same call count), MAXDOP above the logical CPUs, and any of these when the figure is unreadable (no VIEW SERVER STATE); a value equal to the default never is. All changes go in one `gosmo` `ApplyConfiguration` batch (`show advanced options` enabled only when needed and restored; one `RECONFIGURE`, `WITH OVERRIDE` under `--override`). Needs ALTER SETTINGS (Msg 15247: `PERMISSION_DENIED`, exit 9). `--dry-run`: record `dryRun: "true"`, `tsql` (the batch, verbatim); set `planned_change`: `name`, `current`, `new`, `dynamic`, `advanced`, `enables_show_advanced` (whether the batch's first step fires here). A run: record `dryRun: "false"`; set `change`, read back from `sys.configurations`: `name`, `before`, `requested`, `after_configured`, `after_running`, `restart_required` (running ≠ configured; min server memory 0 running 16 aside). Warnings: new max server memory below committed memory, a value waiting for a restart, a value not taken. A failed batch is exit 5 with the `change` set still read back; a refused `RECONFIGURE` leaves every change configured but not running — pending for the next `RECONFIGURE` — and the hint says so |
+| `server config set <name> <value> [<name> <value>…] --allow admin [--dry-run] [--accept-risk] [--override] [-p <profile>] [connection options]` | Class `admin` (as `traceflag on/off`; every other `server` command is `read`): refused before connecting without `--allow admin`, `--dry-run` included (BLOCKED, exit 7, record `detectedClass`, `allowedClass`). A name as in `config get`. A value is a whole number in the option's unit; an option whose name ends `(MB)` also takes `MB`/`GB`/`TB`, one ending `(KB)` `KB`/`MB` (case-insensitive; `1.5GB` = 1536, `1.3MB` is refused). Exit 2 before anything runs: an odd argument count, a setting named twice, a unit elsewhere, a value outside `min`–`max` (the option's default aside: a self-configuring option's 0 lies below its reported minimum). Blocked (exit 7) unless `--accept-risk`: max or min server memory above physical memory, max below min server memory (values set in the same call count), MAXDOP above the logical CPUs, and any of these when the figure is unreadable (no VIEW SERVER STATE); a value equal to the default never is. All changes go in one `gosmo` `ApplyConfiguration` batch (`show advanced options` enabled only when needed and restored; one `RECONFIGURE`, `WITH OVERRIDE` under `--override`). Needs ALTER SETTINGS (Msg 15247: `PERMISSION_DENIED`, exit 9). `--dry-run`: record `dryRun: "true"`, `tsql` (the batch, verbatim); set `planned_change`: `name`, `current`, `new`, `dynamic`, `advanced`, `enables_show_advanced` (whether the batch's first step fires here). A run: record `dryRun: "false"`; set `change`, read back from `sys.configurations`: `name`, `before`, `requested`, `after_configured`, `after_running`, `restart_required` (running ≠ configured; min server memory 0 running 16 aside). Warnings: new max server memory below committed memory, a value waiting for a restart, a value not taken. A failed batch is exit 5 with the `change` set still read back; a refused `RECONFIGURE` leaves every change configured but not running — pending for the next `RECONFIGURE` — and the hint says so |
 | `server config reset <name>... --allow admin [--dry-run] [--override] [-p <profile>] [connection options]` | `config set` to each setting's `default` (as `config list` shows it; a repeat once). A setting with no default (`default` NULL) is `UNSUPPORTED`, exit 11, hint: use `config set`. Output, gate and blocks as `config set` |
 | `object list [-p <profile>] [connection options] [--type <kind>,…] [--schema <s>] [--name <text>] [--include-system]` | Set, by kind (in `--type`'s order: `table`, `view`, `procedure`, `function`, `trigger`, `synonym`, `sequence`, `type`, `schema`), then schema and name, case-insensitively: `schema` (NULL for a schema row), `name`, `type`, `is_system`. The objects of the connection's database (`-d`, or the profile's). `--schema` is equal and `--name` contains, both case-insensitive and without wildcards (Object Explorer's filter); a schema row matches either by its own name. A trigger is a table's or view's DML trigger; a type is an alias, table or CLR type. Without `--include-system`, what SQL Server ships is left out: system tables, the `sys` and `INFORMATION_SCHEMA` schemas' views, the `sys` schema's procedures, functions and CLR types (geography, geometry, hierarchyid), and the system schemas (guest, INFORMATION_SCHEMA, sys, the fixed roles') |
 | `object search <text> [-p <profile>] [connection options] [--in name\|definition\|column]` | Set: `schema`, `name`, `type`, and with `--in column` `column`, `data_type`. Case-insensitive, `%`/`_`/`[` literal. `name` (default): tables, views, procedures, functions and triggers whose name contains the text. `definition`: the modules whose T-SQL contains it — an encrypted or CLR module has none. `column`: the columns of tables and views whose name contains it. Empty text is a usage error |
@@ -652,6 +652,7 @@ second Ctrl+C kills the process.
 | `job history <name> [--top 20] [--since <time>] [--failed] [-p <profile>] [connection options]` | Record `job`. Set `history`, newest first: `run_date`, `step_id` (0 = the run's outcome row), `step_name`, `outcome`, `duration_s`, `message`. A step that started a second after its run sorts above that run's outcome row. `--top` caps rows (≥ 1), `--since` as `job list --failed-since`, `--failed` keeps failed rows (failed runs and failed steps) |
 | `job start <name> [--step <n\|name>] [--wait <sec>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. `sp_start_job` through gosmo. Read first: missing job or step (by number, by name, or the one name matching ignoring case) is exit 8, the hint listing the steps; already running is exit 7, nothing sent; Agent not running (`sys.dm_server_services`; an unknown status is left to the server) is exit 11, dry run too. Record: `job`, `step`, `stepId` (null without `--step`), `enabled` (a disabled job starts, with a warning), `state`, `wait`, `dryRun`, then `tsql` or `started`. `--wait` (1–86400) reads the job every 2 s until a run newer than the last one is recorded and the job is idle, then adds `finished`, `outcome`, `lastRun`, `lastDurationS`, `waitedS` and the set `history` (that run's rows); a failed run is exit 0 with `outcome` `failed` and a warning quoting the failed step's message. Still running at the bound: `finished` false, exit 6, the job left running. Ctrl+C stops the waiting (exit 130), never the job. Agent's Msg 22022 refusals: already running or a start already pending (the job still reads idle) → 7, Agent stopped → 11; Msg 14262 → 8 |
 | `job stop <name> --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. `sp_stop_job` through gosmo. Missing: exit 8; Agent not running: exit 11. Record: `job`, `state` (as read before), `dryRun`, then `tsql`, or `stopped` and `stateAfter` (read right after; stopping is asynchronous). A job not running is exit 0, `stopped` false, a warning — nothing is sent when the read says idle, and the server's Msg 22022 "not currently running" is answered alike |
+| `job create <name>` (T-SQL input) `[--no-enabled] [--description <text>] [--category <name>] [--owner <login>] [--step-name <name>] [--schedule once\|daily\|weekly\|monthly\|agent-start] [--schedule-name <name>] [--at <HH:MM[:SS]>] [--every <n>] [--days mon,…] [--day-of-month <n>] [--start-date <date>] [--repeat-minutes <n>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. One T-SQL step, run in the connection's database (`-d`, the header's `DATABASE`), and at most one schedule: `sp_add_job` + `sp_add_jobserver` (one transaction), `sp_add_jobstep`, `sp_add_jobschedule`, through gosmo. A name another job has, an empty or over-long name, empty T-SQL, a timing option without `--schedule` or one its kind does not take, and a `once` time already past by the server's clock: exit 2, nothing sent. An unknown `--category` or `--owner`: exit 8, nothing created. Record: `job`, `jobId`, `enabled`, `description`, `category`, `owner`, `step`, `schedule` (SSMS's wording, null for none), `dryRun` — read back on a real run; on `--dry-run` as it would be, `jobId` null, then `tsql`. A real run adds `job show`'s sets `steps` and `schedules`. When the step or the schedule fails the job stays: the record and the sets show what was created, a warning says what is missing and how to delete it (§ Agent jobs) |
 | `job set <name> [--enabled\|--no-enabled] [--new-name <new>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`, no `--confirm`. One `sp_update_job` through gosmo; nothing asked, or an empty or over-long new name: exit 2. Missing: exit 8; a name another job has: exit 2; renaming a `syspolicy_*` job: exit 7. Record: `job` (as it was named), `jobId`, `state`, `dryRun`, then `tsql`. Set `change`: `option` (`enabled`, `name`), `before`, `requested`, `after` (read back); a dry run has `planned_change`: `option`, `current`, `new` |
 | `job delete <name> --confirm <name> --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin`. `sp_delete_job` through gosmo. `--confirm` must equal `<name>` exactly as given, else `BLOCKED`, exit 7, before connecting. Missing: exit 8. Record, the job as it stood: `job`, `jobId`, `enabled`, `category`, `owner`, `state`, `lastRun` (null: never ran), `dryRun`, then `tsql`, or `deleted` (whether it is gone when read back). Set `schedules`: `schedule_id`, `name`, `deleted_with_job` (no other job the login can see uses it) |
 | `maint backup <database> [--to <path\|url>…] [--type full\|diff\|log] [--compression\|--no-compression] [--copy-only] [--checksum] [--init --confirm <database>] [--credential <name>] --allow admin [--dry-run] [-p <profile>] [connection options]` | Class `admin` (query run classes BACKUP so too), gated as `config set`; `--confirm` only with `--init`, which overwrites the sets the file holds (missing or not the name as given: `BLOCKED`, exit 7, before connecting; `--confirm` without `--init`: exit 2). `BACKUP DATABASE` (full; diff `WITH DIFFERENTIAL`) or `BACKUP LOG` through gosmo, always `WITH STATS = 10`: the percent and page messages go to stderr under `--verbose` only. `--to` repeats to stripe; a path is on the server, written by the service account; an `https` URL is `TO URL` (`--credential` for the storage-key form, refused with only files). Without `--to`: the instance's default backup directory (`InstanceDefaultBackupPath`) + `<database>_<type>_<UTC yyyymmdd_hhmmss>.bak` (`.trn` for log), joined with the directory's own separator, `\/:*?"<>\|` in the name made `_`. Neither compression flag: the server's `backup compression default`. Refused before sending, by gosmo's `Database.BackupRefusal` (the rules the TUI's Back Up dialog greys its types by): tempdb or a snapshot (exit 2), `--type diff`/`log` of master (exit 2), `--type log` on SIMPLE recovery (exit 2), `--type diff` with no differential base and `--type log` with no log chain (exit 2; read from `sys.database_recovery_status` and `sys.master_files` for those two types only — a read that fails or a primary file the login cannot see leaves the rule to the server), `--compression` on an edition without it (Express, Web: `UNSUPPORTED`, exit 11), Azure SQL Database (exit 11). Record: `database`, `type`, `to` (the files, comma-separated), `compression` (`on`, `off`, `default`), `copyOnly`, `checksum`, `init`, `dryRun` (+ `tsql`); a real run adds the new set read back with `RESTORE HEADERONLY` — `setNumber` (its `WITH FILE`), `backupStart`, `backupFinish`, `sizeBytes`, `compressedBytes`, `compressed`, `hasChecksums` (a failed read-back is a warning and nulls: the backup succeeded). A refused BACKUP reports its cause, not the closing Msg 3013: 4214/3035 (no full backup to base a log or differential on, when the pre-flight could not tell), 4208, 3201 (the file cannot be opened there), 3231 (part of a striped media set), 4030 (sets not expired) → exit 5 with a hint; 1844 → 11; 262 → `PERMISSION_DENIED`, exit 9 (db_backupoperator, db_owner, sysadmin) |
@@ -789,8 +790,7 @@ settings (`sys.configurations`). `list` and `get` are `read`; `set` and
 - **Units.** A value is a whole number in the option's own unit. An option
   whose name ends `(MB)` also takes `MB`, `GB` or `TB`; one ending `(KB)`,
   `KB` or `MB` (case-insensitive). The result must be whole: `1.5GB` is 1536,
-  `1.3MB` is exit 2, as is a unit on any other option. A negative value
-  follows `--` (`-1` would read as an option).
+  `1.3MB` is exit 2, as is a unit on any other option.
 - **Range.** A value outside `min`–`max` is exit 2 before anything runs,
   except the option's default: a self-configuring option's 0 (`max worker
   threads`, `locks`) lies below the minimum the server reports.
@@ -1061,7 +1061,9 @@ whatever the script does; `detectedClass` says what running it would need.
   `logical`, `object`, `cost_pct` (share of its statement, as the plan viewer
   shows it), `est_rows` (per execution), `actual_rows`, `elapsed_ms`, `parallel`, `mode`,
   `warnings`, `misestimate` (actual rows over all executions more than 10×
-  the estimate for as many, either way; NULL when the operator did not run);
+  the estimate for as many, either way; NULL when the operator did not run,
+  or returned fewer rows than estimated and a merge join above may have
+  stopped reading it early);
   `missing_indexes` — `stmt`, `impact`, `database`, `table`, `equality`,
   `inequality`, `include`, `create_statement` (the plan viewer's one-line
   `CREATE NONCLUSTERED INDEX`, its name a placeholder); `warnings` — `stmt`,
@@ -1183,8 +1185,7 @@ run; both are class `read`.
   `sys.sql_dependencies` instead, which misses a reference to an object created
   after the module naming it; the first warning says so. A refused catalog read
   keeps `readError`'s hint, which points at the message: the single-object
-  hints (a DROP's schema-bound read, a definition's VIEW DEFINITION) do not
-  apply.
+  hint (a definition's VIEW DEFINITION) does not apply.
 - **Output.** The object's script opens with `USE [database]`; a database's
   own script runs in master and has none. In text the script prints after the
   record under `=== SCRIPT (n lines) ===`, line breaks kept and uncut by
@@ -1195,7 +1196,8 @@ run; both are class `read`.
   `PERMISSION_DENIED`, exit 9: gosmo refuses rather than script `DEFAULT`
   followed by nothing. A table's DROP names its schema-bound dependents in a
   comment, read from `sys.sql_expression_dependencies`; without VIEW
-  DEFINITION on the database that view lists none rather than refusing, so
+  DEFINITION on the database that view lists none, and without SELECT on it
+  (`public` lacks it) the read is refused, so
   such a login's DROP says instead that they could not be checked (exit 0:
   the script is right, and only the DROP can fail on them). An
   encrypted module has no text to restate: `create`, `alter` and
@@ -1554,9 +1556,9 @@ a session. Every `monitor` command is `read` except `kill`, which is `admin`.
 
 ## Agent jobs
 
-`job` reads SQL Server Agent's jobs from msdb and starts, stops, changes or
-deletes one; `list`, `show` and `history` are `read`, the others `admin`, and
-only `delete` takes `--confirm`. There is no `job create`.
+`job` reads SQL Server Agent's jobs from msdb and starts, stops, creates,
+changes or deletes one; `list`, `show` and `history` are `read`, the others `admin`, and
+only `delete` takes `--confirm`.
 
 - **sysadmin or an msdb Agent role.** gosmo reads msdb's job tables for a
   sysadmin, and for anyone else msdb's `sysjobs_view` and `sp_help_job*`
@@ -1590,14 +1592,35 @@ only `delete` takes `--confirm`. There is no `job create`.
 - **`stop`** of a job the read shows idle sends nothing: `stopped` false and a
   warning, exit 0. Otherwise `sp_stop_job`, then `stateAfter`, which can
   still read executing: stopping is asynchronous too.
+- **`create`** makes a job with one T-SQL step (T-SQL input; stored as given,
+  neither run nor checked — `query parse` checks it) and at most one schedule
+  of its own, named after the job unless `--schedule-name`. The timing
+  options, in the server's local time:
+
+  | `--schedule` | Needs | Takes |
+  |---|---|---|
+  | `once` | `--start-date` | `--at` |
+  | `daily` | | `--at`, `--every` (days), `--repeat-minutes`, `--start-date` |
+  | `weekly` | `--days` | the same, `--every` in weeks |
+  | `monthly` | `--day-of-month` (a month without it is skipped) | the same, `--every` in months |
+  | `agent-start` | | none |
+
+  `--at` defaults to 00:00; `--repeat-minutes` repeats from `--at` to the end
+  of the day; `--start-date` defaults to the server's today. The job, the step
+  and the schedule are three writes, not one transaction: a refused step or
+  schedule leaves the job, and the answer says what it holds. With Agent
+  stopped the job is still created, and a schedule adds a warning. More steps,
+  another subsystem or a shared schedule are not offered: use the TUI, or
+  `query run`.
 - **`set`** enables, disables or renames, in one call. Disabling stops the
   schedules, not a run under way (a warning says so). A rename keeps
   schedules, history and alerts; a script that starts the job by name breaks.
 - **`delete`** has no undo: steps, run history and every schedule no other job
   uses go too, and a run under way is ended (a warning says so). The dry run
   lists the schedules. A `syspolicy_*` job can be deleted, with a warning.
-- **`set` and `delete` work with Agent stopped**, and need sysadmin or the
-  job's ownership: another's job is exit 9 (Msg 14525), except that
+- **`create`, `set` and `delete` work with Agent stopped.** `create` needs
+  sysadmin or an Agent role, and sysadmin for another `--owner` (exit 9);
+  `set` and `delete` need sysadmin or the job's ownership: another's job is exit 9 (Msg 14525), except that
   SQLAgentOperatorRole may enable or disable it (`set` without `--new-name`).
   A job a master server sent (Msg 14274) is exit 7.
 
@@ -1743,7 +1766,7 @@ The commands that change a server through gosmo — `server config
 set/reset`, `server traceflag on/off`, `db set`, `db scoped-config set`,
 `db create`, `db drop`, `data import`, `monitor kill`, `xevent capture`,
 `security grant/deny/revoke`, `security role add-member/remove-member`,
-`job start/stop/set/delete`, `maint backup`, `maint restore`, `maint checkdb`,
+`job start/stop/create/set/delete`, `maint backup`, `maint restore`, `maint checkdb`,
 `maint index-rebuild` and `maint update-stats` — share one layer
 (`internal/cli/cmd/write.go`). Each is class `admin`, except `data import`
 (`write`, `ddl` with `--truncate-first`) and `maint index-rebuild` and
@@ -1752,8 +1775,8 @@ count, `monitor kill` the session and whether it ended, `xevent capture` the
 events it caught, `db create` the database read back, `db drop` the
 database as it stood, `security grant/deny/revoke` the principal's entries on
 the securable, `security role` the membership read back, `job start/stop`
-the job's state (with `--wait`, the run's outcome), `job delete` the job as
-it stood, `maint backup` the set
+the job's state (with `--wait`, the run's outcome), `job create` the job read
+back, `job delete` the job as it stood, `maint backup` the set
 read back from its file, `maint restore` the database's state, `maint
 checkdb` what the check found, `maint index-rebuild` the indexes'
 fragmentation before and after and `maint update-stats` the statistics read
@@ -1778,7 +1801,8 @@ before/after change set (§ Commands, § Data,
   sends, statement for statement: `TestDryRunFidelity`
   (`internal/cli/cmd/dryrun_fidelity_test.go`) runs each writer both ways over
   gosmotest servers and compares the dry run's `tsql` with the script of the real
-  run's writes (and a bulk load's row count with `rows`). Every writing
+  run's writes (less the `schedule_id` read-back around `job create`'s
+  `sp_add_jobschedule`, and a bulk load's row count with `rows`). Every writing
   command writes through gosmo directly: the real run's writes are what
   gosmo's statement observer reports gosmotest accepted, rendered as
   `WithScript` renders them. A new writing command adds a case to

@@ -9,8 +9,9 @@
 //   - --name value and --name=value are the same; a short alias is -x value or
 //     -x=value. A bool is --name, or --no-name for false, and takes no value.
 //   - A list option may repeat and/or take comma-separated items.
-//   - "-" is a value or positional token (stdin), never an option; "--" ends
-//     the options, so every later token is positional.
+//   - "-" is a value or positional token (stdin), never an option, and so is a
+//     negative number (-1); "--" ends the options, so every later token is
+//     positional.
 //   - @file is replaced by the file's lines, one option per line (§ Response
 //     files). No recursion.
 //   - Every error is a usage error and carries a did-you-mean where one is
@@ -296,8 +297,15 @@ func findGlobal(tree *spec.Tree, name string) (spec.Option, bool) {
 }
 
 // isOption reports whether tok is spelled as an option. "-" alone is a value
-// (stdin), "--" the end of options.
-func isOption(tok string) bool { return len(tok) > 1 && tok[0] == '-' && tok != "--" }
+// (stdin), "--" the end of options, and a negative number is a value: no
+// option's short name is a digit.
+func isOption(tok string) bool {
+	if len(tok) < 2 || tok[0] != '-' || tok == "--" {
+		return false
+	}
+	_, err := strconv.ParseFloat(tok, 64)
+	return err != nil || tok[1] > '9' // -inf parses too, but is spelled as an option
+}
 
 // --- Options and positionals ------------------------------------------------
 

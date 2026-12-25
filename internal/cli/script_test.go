@@ -172,10 +172,6 @@ func TestScriptObjectErrors(t *testing.T) {
 	}{
 		{[]string{"Sales.usp_Get"}, func(s *scriptServer) { s.hiddenDefinition = true }, 9, "PERMISSION_DENIED", "needs VIEW DEFINITION"},
 		{[]string{"Sales.p_secret"}, nil, 11, "UNSUPPORTED", "WITH ENCRYPTION"},
-		// A table's DROP refused the schema-bound dependents read: that
-		// read's permission, not VIEW DEFINITION, is the hint.
-		{[]string{"Sales.Customer", "--as", "drop"}, func(s *scriptServer) { s.boundErr = deniedDependents }, 9, "PERMISSION_DENIED",
-			"reads what is schema-bound to it, which takes SELECT on sys.sql_expression_dependencies"},
 	} {
 		s := newScriptServer(t)
 		if tc.setup != nil {
@@ -185,6 +181,25 @@ func TestScriptObjectErrors(t *testing.T) {
 		e := firstError(t, envelope(t, r.stdout))
 		if r.exit != tc.exit || e["code"] != tc.code || !strings.Contains(fmt.Sprint(e["hint"]), tc.hint) {
 			t.Errorf("%v: exit %d, error %v", tc.argv, r.exit, e)
+		}
+	}
+}
+
+// A login refused the read of what is schema-bound to a table (Msg 229) still
+// gets the DROP, under a note that it could not be checked.
+func TestScriptTableDropWithoutTheDependentsRead(t *testing.T) {
+	for _, verb := range []string{"drop", "drop-and-create"} {
+		s := newScriptServer(t)
+		s.boundErr = deniedDependents
+		r := runScript(t, s, "object", "Sales.Customer", "--as", verb)
+		if r.exit != 0 {
+			t.Fatalf("%s: exit %d\n%s", verb, r.exit, r.stdout)
+		}
+		script := fmt.Sprint(dataField(t, envelope(t, r.stdout), "script"))
+		for _, want := range []string{"-- Could not check what is schema-bound to [Sales].[Customer]", "DROP TABLE [Sales].[Customer];"} {
+			if !strings.Contains(script, want) {
+				t.Errorf("%s: no %q in\n%s", verb, want, script)
+			}
 		}
 	}
 }

@@ -46,10 +46,26 @@ func (a *App) objectOpsMenuItems(node *explorerNode) []controls.MenuItem {
 	}
 	if (op.drop != nil || op.dropWithOption != nil) &&
 		(node.data.Type != NodeDatabase || features.has(oeDatabaseDrop)) {
-		items = append(items, gate.ItemOnAll(controls.MenuItem{Label: "Delete...",
-			Action: func() { a.deleteObject(node) }}, sc, dbName, schema, object, groups...))
+		items = append(items, withholdIndexOwned(gate.ItemOnAll(controls.MenuItem{Label: "Delete...",
+			Action: func() { a.deleteObject(node) }}, sc, dbName, schema, object, objectDropRightGroups(node.data)...), node.data))
 	}
 	return items
+}
+
+// indexOwnedNote says why nodeData.IndexOwned withholds an action.
+const indexOwnedNote = "belongs to its index"
+
+// withholdIndexOwned disables item for an index's own statistic, which the
+// server creates and drops with the index and refuses to on its own (Msg 3739).
+// Composed outside gate, as gateAzure is: no right would help.
+func withholdIndexOwned(item controls.MenuItem, n nodeData) controls.MenuItem {
+	if !n.IndexOwned {
+		return item
+	}
+	item.Enabled = func() bool { return false }
+	item.Note = indexOwnedNote
+	item.NoteWhen = func() bool { return true }
+	return item
 }
 
 // objectOpSchema is the schema whose ALTER permits these operations on node,

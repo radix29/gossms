@@ -22,7 +22,7 @@ func statisticsFolderDetail(ctx context.Context, sc *db.ServerConn, node *explor
 	object := func(st *gosmo.Statistic) nodeData {
 		return nodeData{
 			Type: NodeStatistic, DBName: n.DBName, Schema: n.Schema,
-			Name: st.Name, TableName: n.Name, OnView: n.OnView,
+			Name: st.Name, TableName: n.Name, OnView: n.OnView, IndexOwned: statisticIndexOwned(st),
 		}
 	}
 	stats = filterObjects(n.Filter, stats, object)

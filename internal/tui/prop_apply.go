@@ -374,13 +374,16 @@ type applyHost struct {
 // own context (for gosmo.Scripting and the created handoff), how far it got,
 // its error, and what its steps noted (noteApply) — a collector is attached for
 // both dialogs, so a note from a New dialog's step is not silently dropped. The
-// spinner is already cleared when onDone runs.
+// spinner is already cleared when onDone runs, and the rights the run changed
+// are forgotten (adoptRights), so a page onDone reloads asks for them anew.
 func (a *App) runApplyPipeline(h applyHost, runCtx context.Context, fns []propApply,
 	onDone func(runCtx context.Context, progress applyProgress, err error, notes string)) {
 	label := pipelineLabel(runCtx)
 	h.sheet.StartApplying(label)
 	h.sheet.SetMessage("", false)
 	notes := &applyNotes{}
+	rights := &rightsWritten{}
+	runCtx = gosmo.WithStatementObserver(runCtx, rights.observe)
 	runCtx = h.run.start(context.WithValue(runCtx, applyNotesKey{}, notes))
 	stop := h.run.stop
 
@@ -393,6 +396,11 @@ func (a *App) runApplyPipeline(h applyHost, runCtx context.Context, fns []propAp
 		progress, runErr := runApplySteps(runCtx, fns)
 		a.postAndWake(func() {
 			h.sheet.SetApplying(false)
+			if h.run.cancelled && !gosmo.Scripting(runCtx) {
+				// A cancelled Exec may have committed without notifying the observer.
+				rights.server = true
+			}
+			a.adoptRights(h.sc, rights)
 			onDone(runCtx, progress, runErr, notes.text())
 		})
 	})

@@ -33,12 +33,23 @@ import (
 
 // classOneTransferFamilies is every family whose Move to Schema reads the
 // class-1 object map — the sys.objects families the tree offers a transfer on,
-// the Service Broker queue among them. A type or an XML schema collection is
+// the Service Broker queue among them, but the rule and the default. A type or an XML schema collection is
 // not here: it is class 6 or class 10 and asks the per-securable probe, which
 // permission_gate_securable_test.go covers.
 var classOneTransferFamilies = []NodeType{
 	NodeTable, NodeView, NodeStoredProcedure, NodeFunction,
-	NodeSequence, NodeSynonym, NodeRule, NodeDefault, NodeBrokerQueue,
+	NodeSequence, NodeSynonym, NodeBrokerQueue,
+}
+
+// A rule or a default moves with no right on it at all, so its item is not
+// withheld from a user who holds none (TestLiveObjectOpsGateMatchesTheServer).
+func TestARuleOrDefaultMovesWithoutARightOnIt(t *testing.T) {
+	sc := classOneConn(t, nil, false, nil)
+	for _, typ := range []NodeType{NodeRule, NodeDefault} {
+		if _, enabled := moveItem(t, sc, typ); !enabled {
+			t.Errorf("%v: Move to Schema withheld, which the server allows", typ)
+		}
+	}
 }
 
 // classOneConn is a probed connection to appdb in which the principal holds

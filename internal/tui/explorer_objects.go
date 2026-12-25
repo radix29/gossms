@@ -330,6 +330,10 @@ func indexNodeLabel(idx *gosmo.Index) string {
 	return fmt.Sprintf("%s (%s)", idx.Name, kind)
 }
 
+// statisticIndexOwned is whether st is an index's own statistic: the one kind
+// neither a user nor the server created as a statistic.
+func statisticIndexOwned(st *gosmo.Statistic) bool { return !st.IsAutoCreated && !st.IsUserCreated }
+
 // loadStatisticsChildren returns one table's or view's Statistics folder.
 func loadStatisticsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	table, err := indexedFor(l, node)
@@ -339,6 +343,7 @@ func loadStatisticsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, e
 	return listChildren(func() ([]*gosmo.Statistic, error) { return table.Statistics(l.ctx) },
 		func(st *gosmo.Statistic) *explorerNode {
 			n := l.node(st.Name, NodeStatistic, node.data.Schema, st.Name, node.data.DBName)
+			n.data.IndexOwned = statisticIndexOwned(st)
 			n.data.TableName = node.data.Name
 			n.data.OnView = node.data.OnView
 			return n

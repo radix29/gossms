@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -540,16 +541,16 @@ func TestReplicaSyncSummaryListsEveryDistinctState(t *testing.T) {
 	}
 }
 
-// Same-shape updates must not call SetData, which resets scroll every poll.
+// Updates of the same rows must not move scroll or cursor on a poll.
 func TestSetRowsPreservesScrollWhenTheShapeIsUnchanged(t *testing.T) {
 	d := &AGDashboard{topGrid: controls.NewDataGrid()}
 	d.topGrid.SetBounds(0, 0, 80, 8)
 
 	first := make([][]string, 20)
 	for i := range first {
-		first[i] = []string{"r", "old"}
+		first[i] = []string{fmt.Sprintf("r%02d", i), "old"}
 	}
-	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, first)
+	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, first, 1)
 	d.topGrid.SetSelectedRow(15)
 	scroll, sel := d.topGrid.ScrollRow(), d.topGrid.SelectedRow()
 	if scroll == 0 {
@@ -558,9 +559,9 @@ func TestSetRowsPreservesScrollWhenTheShapeIsUnchanged(t *testing.T) {
 
 	second := make([][]string, 20)
 	for i := range second {
-		second[i] = []string{"r", "new"}
+		second[i] = []string{fmt.Sprintf("r%02d", i), "new"}
 	}
-	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, second)
+	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, second, 1)
 
 	if got := d.topGrid.ScrollRow(); got != scroll {
 		t.Errorf("scroll moved from %d to %d on a same-shape refresh", scroll, got)
@@ -572,10 +573,89 @@ func TestSetRowsPreservesScrollWhenTheShapeIsUnchanged(t *testing.T) {
 		t.Errorf("row 15 still reads %q — the refresh did not reach the grid", got)
 	}
 
-	// A shape change (replica joins/leaves) does use SetData.
-	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, second[:5])
+	// A shorter list clamps the scroll: all five rows fit.
+	d.setRows(d.topGrid, &d.topRows, []string{"Replica", "State"}, second[:5], 1)
 	if got := d.topGrid.ScrollRow(); got != 0 {
 		t.Errorf("scroll = %d after the row count changed, want a reset to 0", got)
+	}
+}
+
+// TestAGDashboardCursorFollowsItsRowAcrossRefreshes is C13: the cursor stayed on
+// its index, so one replica leaving as another joined moved it to a different
+// replica, and any change of row count sent it to row 0.
+func TestAGDashboardCursorFollowsItsRowAcrossRefreshes(t *testing.T) {
+	// Rows come in name order, as gosmo reads them. Each replica hosts two
+	// databases whose names differ only by case.
+	oneGroup := func(names ...string) agSnapshot {
+		var replicas []*gosmo.AvailabilityReplica
+		var dbs []*gosmo.AvailabilityDatabase
+		for _, n := range names {
+			replicas = append(replicas, &gosmo.AvailabilityReplica{ReplicaServerName: n})
+		}
+		for _, db := range []string{"App", "app"} {
+			for _, n := range names {
+				dbs = append(dbs, &gosmo.AvailabilityDatabase{DatabaseName: db, ReplicaServerName: n})
+			}
+		}
+		return agSnapshot{group: &gosmo.AvailabilityGroup{Name: "AAG1"}, replicas: replicas, dbs: agComputeDatabaseMetrics(dbs)}
+	}
+	// Groups that share their replica names, so only the pair names a row.
+	allGroups := func(names ...string) agSnapshot {
+		snap := agSnapshot{allGroup: true}
+		for _, n := range names {
+			snap.groups = append(snap.groups, agGroupRollup{
+				group:    &gosmo.AvailabilityGroup{Name: n},
+				replicas: []*gosmo.AvailabilityReplica{{ReplicaServerName: "a"}, {ReplicaServerName: "b"}},
+			})
+		}
+		return snap
+	}
+	for _, c := range []struct {
+		name          string
+		agName        string
+		before, after agSnapshot
+		top, bottom   []string // identity cells under each cursor
+		// Set only where the row itself left: the cursor keeps its place.
+		wantTop, wantBottom []string
+	}{
+		{"replica joins above", "AAG1", oneGroup("b", "c"), oneGroup("a", "b", "c"),
+			[]string{"c"}, []string{"app", "c"}, nil, nil},
+		{"replica above leaves", "AAG1", oneGroup("a", "b", "c"), oneGroup("b", "c"),
+			[]string{"c"}, []string{"app", "c"}, nil, nil},
+		{"one replaced by another above", "AAG1", oneGroup("a", "b", "c"), oneGroup("b", "c", "d"),
+			[]string{"b"}, []string{"App", "b"}, nil, nil},
+		{"selected replica leaves", "AAG1", oneGroup("a", "b", "c"), oneGroup("a", "c"),
+			[]string{"b"}, []string{"App", "b"}, []string{"c"}, []string{"App", "c"}},
+		{"group created above", "", allGroups("g2", "g3"), allGroups("g1", "g2", "g3"),
+			[]string{"g3"}, []string{"g3", "a"}, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := hostedTestAGDashboard(t)
+			d.agName = c.agName
+			d.apply(c.before, nil)
+			put := func(g *controls.DataGrid, rows [][]string, id []string) {
+				i := slices.IndexFunc(rows, func(r []string) bool { return slices.Equal(r[:len(id)], id) })
+				if i < 0 {
+					t.Fatalf("test setup: no row %q", id)
+				}
+				g.SetSelectedRow(i)
+			}
+			put(d.topGrid, d.topRows, c.top)
+			put(d.bottomGrid, d.bottomRows, c.bottom)
+
+			d.apply(c.after, nil)
+
+			check := func(which string, g *controls.DataGrid, want []string) {
+				if got := g.Row(g.SelectedRow())[:len(want)]; !slices.Equal(got, want) {
+					t.Errorf("%s cursor is on %q after the refresh, want %q", which, got, want)
+				}
+			}
+			if c.wantTop == nil {
+				c.wantTop, c.wantBottom = c.top, c.bottom
+			}
+			check("top", d.topGrid, c.wantTop)
+			check("bottom", d.bottomGrid, c.wantBottom)
+		})
 	}
 }
 

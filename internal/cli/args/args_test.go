@@ -122,6 +122,10 @@ func TestParse(t *testing.T) {
 			showDefaults(map[string]any{"param": []string{"p=1,5:decimal(9,2)", " x , y"}})},
 		// "-" is a value and a positional, never an option.
 		{[]string{"object", "show", "-", "--file", "-"}, "object show", []string{"-"}, showDefaults(map[string]any{"file": "-"})},
+		// So is a negative number, before the command's options and after them.
+		{[]string{"object", "show", "-1", "-.5", "--file", "-2"}, "object show", []string{"-1", "-.5"}, showDefaults(map[string]any{"file": "-2"})},
+		{[]string{"object", "show", "a", "-q", "-1"}, "object show", []string{"a", "-1"}, showDefaults(map[string]any{"quiet": true})},
+		{[]string{"object", "show", "--", "-1"}, "object show", []string{"-1"}, showDefaults(nil)},
 		// "--" ends the options.
 		{[]string{"object", "show", "--", "--file", "-q"}, "object show", []string{"--file", "-q"}, showDefaults(nil)},
 		{[]string{"object", "--", "show", "x"}, "object show", []string{"x"}, showDefaults(nil)},
@@ -206,6 +210,9 @@ func TestParseErrors(t *testing.T) {
 		{[]string{"version", "--bogus"}, KindUnknownOption, "unknown option --bogus", "gossms help version"},
 		{[]string{"version", "--qiuet"}, KindUnknownOption, "", "Did you mean --quiet?"},
 		{[]string{"version", "-x"}, KindUnknownOption, "unknown option -x", ""},
+		// Only a number is a value: -inf parses as a float but is spelled in letters.
+		{[]string{"object", "show", "-inf"}, KindUnknownOption, "unknown option -inf", ""},
+		{[]string{"object", "show", "-1x"}, KindUnknownOption, "unknown option -1x", ""},
 		{[]string{"version", "--no-output"}, KindUnknownOption, "--no-output", ""},
 		{[]string{"version", "--type", "t"}, KindUnknownOption, "--type", ""}, // another command's option
 		{[]string{"version", "-o"}, KindMissingValue, "-o needs a value", "-o <enum>"},

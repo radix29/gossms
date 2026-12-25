@@ -3,8 +3,8 @@ package tui
 import (
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/config"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/core"
 )
 

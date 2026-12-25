@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -331,10 +331,15 @@ func (p *databaseFilesPage) form(owner string) *propsheet.Form {
 	p.typeSelect.SetOnChange(func(string) {
 		p.showFilegroupFor(p.typeSelect.Value(), "")
 		p.syncSizeRows(p.effectiveType(p.typeSelect.Value(), p.pickedFilegroup(p.typeSelect.Value())))
+		p.previewCurrent()
 	})
 	p.filegroupSelect.SetOnChange(func(string) {
 		p.syncSizeRows(p.effectiveType(p.typeSelect.Value(), p.pickedFilegroup(p.typeSelect.Value())))
+		p.previewCurrent()
 	})
+	onDetailEdit([]propsheet.Row{
+		p.nameField, p.sizeField, p.growthKind, p.growthField, p.maxKind, p.maxField, p.pathField,
+	}, p.previewCurrent)
 
 	// BindGridDetail redraws after the commit, so the row moved off shows
 	// what Apply will send rather than its loaded values.
@@ -378,6 +383,11 @@ func (p *databaseFilesPage) rows() [][]string {
 			maxSizeText(e.maxSizeKB), e.path,
 		}
 	})
+}
+
+// previewCurrent shows the fields' edits on the selected file's row.
+func (p *databaseFilesPage) previewCurrent() {
+	previewEdit(p.current, p.commitCurrent, func() { redrawGrid(p.grid, databaseFileColumns, p.rows()) })
 }
 
 func (p *databaseFilesPage) selected() *fileEdit {
@@ -554,7 +564,8 @@ func (p *databaseFilesPage) addFile() {
 		// Already present: say so and select it, rather than leave the button looking
 		// broken.
 		p.hint.Set("A file named " + name + " is already listed — its row is selected below.")
-		p.grid.SetSelectedRow(i)
+		// resetGrid: the row left was showing the name typed over it.
+		resetGrid(p.grid, databaseFileColumns, p.rows(), i)
 		p.syncFieldsFromSelection()
 		return
 	}

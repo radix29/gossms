@@ -144,7 +144,7 @@ func TestDataProfile(t *testing.T) {
 	// xml, has none; the graph column is left out).
 	wantTop := func(c string) string {
 		return "SELECT TOP (2) " + c + " AS [value], COUNT_BIG(*) AS [count]\nFROM [Sales].[Customer]\nWHERE (id > 0 -- positive\n)" +
-			"\nGROUP BY " + c + "\nORDER BY COUNT_BIG(*) DESC, " + c
+			"\nGROUP BY " + c + "\nORDER BY COUNT_BIG(*) DESC, 1"
 	}
 	want := []string{wantProfileStatement, wantTop("[id]"), wantTop("[flag]"), wantTop("[name]"), wantTop("[phone]")}
 	if !slices.Equal(sess.executed, want) {

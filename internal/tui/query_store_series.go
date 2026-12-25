@@ -11,7 +11,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/charts"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // query_store_series.go is the Query Store panel's second chart mode: the

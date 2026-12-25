@@ -390,8 +390,8 @@ var (
 	// ControlOnObject is CONTROL on one object, not AlterOnObject with a wider
 	// Name: gosmo's object block matches CONTROL alongside whatever permission it
 	// asks about, so the ALTER map answers 1 for either holder and cannot tell
-	// them apart. The one statement needing the distinction is ALTER SCHEMA ...
-	// TRANSFER; see ClassOneTransferRights.
+	// them apart. DROP and ALTER SCHEMA ... TRANSFER need the distinction; see
+	// ClassOneDropRights and ClassOneTransferRights.
 	ControlOnObject = Right{Name: "CONTROL", DB: true, Object: true}
 
 	// CONTROL on one assembly, type or XML schema collection: what its owner holds

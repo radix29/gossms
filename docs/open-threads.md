@@ -134,6 +134,12 @@ Reported empty charts and missing timestamps on History and other tabs (not the
 MI-only Instance tab; idleness does not explain it). Capture the collector error
 from the monitor's header note.
 
+## Object ops gate test: kinds not covered
+
+`TestLiveObjectOpsGateMatchesTheServer` has no CLR type (needs an assembly), no
+graph table (2017+), and no memory-optimized table (its DDL is refused in a
+transaction).
+
 ## Version support
 
 Target: SQL Server 2016 SP1+ (`CREATE OR ALTER` in `procedure.go`,

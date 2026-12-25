@@ -187,13 +187,16 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
     gate would have to cover every READ_ONLY database. SSMS does the same.
 - **System Data Types has no Properties dialog** (SSMS has none; `int` says it
   all). Folder and Detail Browser listing exist; the menu omits the item.
+- **Two pgms features are not taken over.** Author's call, 2026-12-25, after
+  comparing the two programs: a backup history list (C17) and a Locks tab
+  (C18).
 
 ## Permission gating: what is settled — do not re-raise
 
 - **A queue's Properties and Delete use different rights** (rule and probe:
   `docs/db-rules.md`). Knowingly excluded: the owner is withheld Delete.
 - **Move to Schema on every class-1 family is gated on CONTROL on the object;
-  one set serves all nine** (rule: `docs/db-rules.md`). `TRANSFER` needs CONTROL
+  one set serves all seven** (rule: `docs/db-rules.md`). `TRANSFER` needs CONTROL
   plus ALTER on the target schema. Probed twice on 17 (queue, table), one
   `WITHOUT LOGIN` user per right, identical:
 
@@ -208,12 +211,12 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 
   So `objectTransferRights` falls back to `gate.ClassOneTransferRights` (CONTROL on
   the object or database) for table, view, procedure, function, sequence,
-  synonym, rule, default and queue — never `objectDataRights`, which offered
+  synonym and queue — never `objectDataRights`, which offered
   rows one and five. Row three is why three ALTER-denial menu tests exempt Move
   to Schema. Knowingly excluded: CONTROL on the source schema reads through
   gosmo's schema probe as ALTER (indistinguishable from ALTER alone), so such a
   principal isn't offered a move the server would allow — the same trade as
-  `gate.QueueDropRights`.
+  `gate.ClassOneDropRights`.
 
 **Classes 0, 1, 3, 4, 5, 6, 10, 24, 25, 26, 23, 29, 31, 101, 105 and 108 are gated** (23, 29, 31: § Full-Text Search; 24–26: § Keys and certificates). Each row below is
 a *wrong* gate if assumed the other way round.
@@ -364,9 +367,11 @@ declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
   Login, User, Role and Server Role Properties pass the name the dialog opened
   with to `withRequiresOn`, not the `namePtr` box a rename updates. The gate
   reads the capability probe, which is keyed by name and re-run only by a
-  server-node Refresh (or, for databases, a Refresh or state change of the
-  database or its folder, or a Details state recheck) — none of which the
-  user can start while the modal dialog is open — so the old name is the one it can answer for. For a login or user, the DENY that
+  Refresh, a database state change or an Apply that changed rights
+  (`adoptRights`). Only the last can happen while the modal dialog is open, so
+  until then the old name is the one it can answer for; a rights change after a
+  rename loses the old name's DENY, the gate fails open, and the server
+  refuses. For a login or user, the DENY that
   would make the page read-only also refuses the rename (Msg 15151), so the
   new name can never carry one the old didn't. For a role or server role, the
   DENY on the role withholds ADD/DROP MEMBER but not the rename, and reading
