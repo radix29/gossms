@@ -16,12 +16,10 @@ built binary or on a server: reproduce each there before fixing it.
 
 4. **Done** (2026-12-25): a lone CR or CRLF in a message no longer shifts the Messages pane's red lines and go-to-line.
 5. **Done** (2026-12-25): with word wrap on, Down or a click past a wrapped row no longer lands inside a character.
-6. **Enter turns tab indentation into single spaces** (tuikit, `keyEnter`). `\t\tfoo` gives a next line of two spaces.
-   Shows in XML, JSON and text, which keep tabs. Fix: copy the leading whitespace itself, then add the bonus spaces.
-7. **Enter after a comment ending in "from", "where" or "(" indents** (gossms, `sqledit.IndentRule`). Minor.
-   Fix: lex the text and return 0 when it ends in a comment or string.
+6. **Done** (2026-12-25): Enter copies tab indentation as tabs in XML, JSON and text, not one space per tab.
+7. **Done** (2026-12-25): Enter after a comment, string or quoted name ending in "from", "where" or "(" no longer indents.
 
 ## Order and checks
 
-- tuikit 6 first, then 7. A failing regression test before each fix.
+- All seven are done. A failing regression test before each fix.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, `deadcode -test`, full tests once at the end; then drive the binary.

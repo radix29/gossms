@@ -1,5 +1,10 @@
+- activity monitor. 
+    - if more than one activity montor windows are open shorten the title and include the connection or server name so you can identify for what server is
+    - in the panel popup create a preview like for queries but show just activity monitor - server name
 
--	Schema compare -> diff script?
+- analyze gossms and tuikit and try to find bugs or improvements. write a "fix" plan file in docs/
+
+- Schema compare -> diff script?
 
 - restore table(s) from backup
 - sqlpackage?

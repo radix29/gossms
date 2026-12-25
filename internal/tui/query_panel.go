@@ -279,7 +279,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// Before anything sets text: SetText expands code tabs at the editor's current width,
 	// and savedText is seeded from Text() afterwards; see controls.SetIndentWidth.
 	p.editor.SetIndentWidth(app.cfg.IndentWidth)
-	p.editor.SetIndentRule(sqledit.IndentRule)
+	p.editor.SetIndentRule(sqledit.IndentRule(p.editor))
 	sqledit.Configure(p.editor)
 	p.editor.SetWrapMode(app.wordWrap)
 	p.editor.SetCurrentLineHighlight(true)
@@ -355,7 +355,7 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	switch l {
 	case format.LangSQL:
 		h, pairs, tabs = sqledit.Highlighter(theme.Active()), sqledit.PairAt, sqledit.TabData
-		indent, comment = sqledit.IndentRule, sqledit.LineComment
+		indent, comment = sqledit.IndentRule(p.editor), sqledit.LineComment
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:

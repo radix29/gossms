@@ -59,7 +59,7 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	// would be read from two places for one editor. Options pushes a later
 	// change in through the sheet (SetEditorIndentWidth). Ctrl+/ comments
 	// with T-SQL's prefix, as in the query editor.
-	editor.SetIndentRule(sqledit.IndentRule)
+	editor.SetIndentRule(sqledit.IndentRule(editor))
 	editor.SetLineComment(sqledit.LineComment)
 	editor.SetIndentWidth(indentWidth)
 	p := &jobStepPanel{
