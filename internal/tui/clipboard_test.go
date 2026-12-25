@@ -9,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
@@ -688,6 +689,10 @@ func TestCUAClipboardKeys(t *testing.T) {
 					text = d.fServer.Value
 				}
 				a.menuBar = a.newMenuBar()
+				want := tc.copied
+				if target == "editor" && tc.mod == tcell.ModCtrl && !tc.selected {
+					want = []string{"abc\n"} // as Ctrl+C: the line
+				}
 				if tc.selected {
 					a.activeClipboardTarget().SelectAll()
 				}
@@ -703,10 +708,68 @@ func TestCUAClipboardKeys(t *testing.T) {
 				if got := text(); got != tc.want {
 					t.Errorf("text = %q, want %q", got, tc.want)
 				}
-				if !slices.Equal(copied, tc.copied) {
-					t.Errorf("copied %q, want %q", copied, tc.copied)
+				if !slices.Equal(copied, want) {
+					t.Errorf("copied %q, want %q", copied, want)
 				}
 			})
+		}
+	}
+}
+
+// Ctrl+C and Ctrl+X with nothing selected take the caret's line, from the keys
+// and from the Edit menu; read-only text is only copied from, and an empty
+// editor or a one-line field gives up nothing.
+func TestCopyAndCutTakeTheLineWithNothingSelected(t *testing.T) {
+	edit := func(a *App, label string) controls.MenuItem {
+		for _, m := range a.buildMenus() {
+			for _, it := range m.Items {
+				if m.Label == "Edit" && it.Label == label {
+					return it
+				}
+			}
+		}
+		t.Fatalf("no Edit > %s", label)
+		return controls.MenuItem{}
+	}
+	for _, tc := range []struct {
+		name, text    string
+		readOnly      bool
+		copyTo, cutTo string
+		left          string
+	}{
+		{"line", "aa\nbb", false, "aa\n", "aa\n", "bb"},
+		{"read-only", "aa\nbb", true, "aa\n", "", "aa\nbb"},
+		{"empty", "", false, "", "", ""},
+	} {
+		for _, menu := range []bool{false, true} {
+			a := newClipboardTestApp()
+			a.setScreen(tuikittest.NewScreen(80, 30))
+			qp := focusedQueryPanel(t, a)
+			qp.editor.SetText(tc.text)
+			qp.editor.SetReadOnly(tc.readOnly)
+			a.menuBar = a.newMenuBar()
+			var copied []string
+			a.clip().Go = func(_ string, fn func()) { fn() }
+			a.clip().NativeWrite = func(s string) bool { copied = append(copied, s); return true }
+			run := func(label string, key tcell.Key, want string) {
+				t.Helper()
+				copied = nil
+				if item := edit(a, label); menu && item.Enabled() != (want != "") {
+					t.Errorf("%s: Edit > %s enabled = %v", tc.name, label, item.Enabled())
+				} else if menu {
+					item.Action()
+				} else {
+					a.handleKey(tuikittest.Key(key, tcell.ModCtrl))
+				}
+				if got := strings.Join(copied, "|"); got != want {
+					t.Errorf("%s: %s (menu %v) copied %q, want %q", tc.name, label, menu, got, want)
+				}
+			}
+			run("Copy", tcell.KeyCtrlC, tc.copyTo)
+			run("Cut", tcell.KeyCtrlX, tc.cutTo)
+			if got := qp.editor.Text(); got != tc.left {
+				t.Errorf("%s: text %q, want %q", tc.name, got, tc.left)
+			}
 		}
 	}
 }

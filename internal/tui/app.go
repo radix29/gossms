@@ -464,7 +464,15 @@ func (a *App) draw() {
 	// from several (a write's, then the failed repair after it — see
 	// taskRepairNote), and DrawTextClipped drops the line break, running the
 	// second message into the first without a space.
-	core.DrawTextLine(s, 1, a.statusRect.Y, w-2, statusStyle, a.statusText+connInfo)
+	textW := w - 2
+	if pos := a.caretPosition(); pos != "" {
+		// On a narrow terminal the message needs the row more.
+		if posW := core.DisplayWidth(pos); posW*3 <= textW {
+			core.DrawTextRight(s, 1, a.statusRect.Y, textW, statusStyle, pos)
+			textW -= posW + 2
+		}
+	}
+	core.DrawTextLine(s, 1, a.statusRect.Y, textW, statusStyle, a.statusText+connInfo)
 	a.drawStatusMenu(s)
 	a.panels.DrawContent(s)
 	// After both frames: the bar joins the edges they each drew on it, its
@@ -502,6 +510,19 @@ func (a *App) draw() {
 	a.contextMenu.DrawOverlay(s)
 
 	s.Show()
+}
+
+// caretPosition is the active query editor's caret for the right end of the
+// status bar, "" when the active panel has no query editor. Both numbers are
+// 1-based; the column is the drawn one, as SSMS's Col is (a tab counts as its
+// width).
+func (a *App) caretPosition() string {
+	qp := a.activeQueryPanel()
+	if qp == nil {
+		return ""
+	}
+	row, _ := qp.editor.CursorPos()
+	return fmt.Sprintf("Ln %d, Col %d", row+1, qp.editor.CursorColumn()+1)
 }
 
 // quit tears the screen down unconditionally — Fini closes EventQ(), ending

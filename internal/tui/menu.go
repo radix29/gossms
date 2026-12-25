@@ -60,9 +60,15 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: func() bool { _, ok := a.activeClipboardTarget().(undoTarget); return ok }},
 			{Divider: true},
 			{Label: "Cut", Shortcut: "Ctrl+X", Action: func() { a.cutSelection() },
-				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.HasSelection() }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return t != nil && (t.HasSelection() || t.CanPaste() && lineClipboardTarget(t) != nil)
+				}},
 			{Label: "Copy", Shortcut: "Ctrl+C", Action: func() { a.copySelection() },
-				Enabled: func() bool { return core.ClipboardCanCopy(a.activeClipboardTarget()) }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return core.ClipboardCanCopy(t) || lineClipboardTarget(t) != nil
+				}},
 			{Label: "Paste", Shortcut: "Ctrl+V", Action: func() { a.pasteFromClipboard() },
 				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
 			{Divider: true},
