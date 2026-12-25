@@ -3,6 +3,7 @@ package tui
 import (
 	"strconv"
 
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -82,19 +83,23 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	return p
 }
 
-// setTSQL gives the command editor T-SQL's highlighting, paired-token marks and
-// tab expansion, or none: colouring a PowerShell step as T-SQL would claim it is.
-// Call it before write, whose text the expansion applies to.
+// setTSQL gives the command editor T-SQL's highlighting, paired-token marks,
+// tab expansion, word rule and invisible-character marks, or none: colouring a
+// PowerShell step as T-SQL would claim it is. Call it before write, whose text
+// the expansion applies to.
 func (p *jobStepPanel) setTSQL(on bool) {
 	if on {
 		p.commandEditor.SetHighlighter(p.sqlHighlight)
 		p.commandEditor.SetPairFinder(sqledit.PairAt)
 		p.commandEditor.SetTabExpansion(sqledit.TabData)
+		p.commandEditor.SetWordRune(sqltext.IsWordContinue)
 	} else {
 		p.commandEditor.SetHighlighter(nil)
 		p.commandEditor.SetPairFinder(nil)
 		p.commandEditor.SetTabExpansion(nil)
+		p.commandEditor.SetWordRune(nil)
 	}
+	p.commandEditor.SetMarkInvisibles(on)
 }
 
 // rows returns the rows in both pages' order.

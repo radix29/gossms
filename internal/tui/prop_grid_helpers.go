@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -300,9 +301,12 @@ func mustPropertyRowIndex(rows [][]string, label string) int {
 
 // sqlBodyRow is a read-only SQL editor row holding body, the "object's T-SQL"
 // row every Definition page shows. A writable editor would offer edits the page
-// can't save.
+// can't save. Not sqledit.Configure: its tab rule would turn the body's tabs into
+// spaces, and what is copied from here should be the stored text.
 func sqlBodyRow(label, body string, height int) propsheet.Row {
 	ed := editor.NewEditor(sqledit.Highlighter(theme.Active()))
+	ed.SetWordRune(sqltext.IsWordContinue)
+	ed.SetMarkInvisibles(true)
 	ed.SetText(body)
 	ed.SetReadOnly(true)
 	return propsheet.NewEditorRow(label, ed, height)
