@@ -50,6 +50,8 @@ var helpLines = []string{
 	"  Ctrl+W      Close current query",
 	"  Ctrl+S      Save query (a plan panel saves its .sqlplan)",
 	"  Ctrl+C/X/V  Copy / cut / paste (editor and dialog fields)",
+	"              Also Ctrl+Insert / Shift+Delete / Shift+Insert, where the",
+	"              terminal does not keep them for itself",
 	"  Ctrl+Z/Y    Undo / redo (editor and dialog fields), a word at a time",
 	"  Double-click  Select a word in the editor or a field (all of a password);",
 	"              drag on to extend by words. Shift+click extends a selection",
