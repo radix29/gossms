@@ -14,9 +14,8 @@ Paths: `editor/` is `~/go/tuikit/controls/editor/`, `widgets/` is `~/go/tuikit/w
 
 Each is a behaviour change, so pick the ones you want.
 
-Query editor (B3-B6 probed, B7-B8 read):
+Query editor (B4-B6 probed, B7-B8 read):
 
-- **B3.** Home goes to the first non-blank character, then to column 0 on a second press, as in SSMS.
 - **B4.** Tab moves to the next indent stop and Shift+Tab back to the previous one. Today Tab always adds four
   spaces, so column 2 goes to 6, and a line indented by 6 dedents to 2.
 - **B5.** Ctrl+/ ignores blank lines. Today `-- a`, blank, `-- b` becomes `-- -- a`, `-- `, `-- -- b` instead of being
@@ -46,5 +45,5 @@ The B items you pick, one change each. C goes along with the file it is in.
 
 - A failing regression test before each fix, in the repo that owns the code.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, and in gossms `deadcode -test`; the full tests once at the end.
-- Then drive the built binary (`docs/testing.md`), with word wrap on and off for B3.
-- Key changes (B3, B4, B8) also update `tui/help_dialog.go`.
+- Then drive the built binary (`docs/testing.md`).
+- Key changes (B4, B8) also update `tui/help_dialog.go`.
