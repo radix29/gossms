@@ -12,24 +12,14 @@ Paths: `editor/` is `~/go/tuikit/controls/editor/`, `dialogs/` is `~/go/tuikit/d
 
 ## B. Improvements
 
-Each is a behaviour change, so pick the ones you want.
-
-- **B5.** Ctrl+Enter on an IF's body selects `SELECT 2 ELSE`, which fails to parse: leave out the trailing `ELSE` (probed).
-  Format Document shares the splitter, so trim in `StatementAt`, not in `StatementCutter`.
-- **B6.** Undo restores the selection a deletion or overtype replaced (probed).
-- **B7.** Seeding Find from a selection with Regular expression ticked escapes it: `count(*)` is now an invalid regex (probed).
-- **B8.** Grey out Edit > Cut and Paste on read-only text, and Undo/Redo with no history (read).
+None left.
 
 ## Checked, no change proposed
 
-- About 60 statement shapes through Ctrl+Enter's splitter (MERGE, cursors, GRANT, CTEs, ALTER, BACKUP): only B5 found.
+- About 60 statement shapes through Ctrl+Enter's splitter (MERGE, cursors, GRANT, CTEs, ALTER, BACKUP): only an IF body's trailing `ELSE` found, now fixed.
 - AltGr on Windows: tcell already strips Ctrl+Alt from typed characters.
 - Drawing a 1M-character JSON line takes about 25 ms a frame. Usable; the decision on per-token runs stands.
 - Alt+Shift+Down onto a shorter line narrows the column selection. Fixing it needs a virtual caret past the line's end.
-
-## Order
-
-The B items you pick, one change each.
 
 ## Checks
 

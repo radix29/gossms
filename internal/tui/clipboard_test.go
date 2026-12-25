@@ -716,6 +716,54 @@ func TestCUAClipboardKeys(t *testing.T) {
 	}
 }
 
+// Edit > Undo, Redo, Cut and Paste are grey while they would do nothing: no
+// history that way, or text the user can't edit.
+func TestEditMenuGreysWhatWouldDoNothing(t *testing.T) {
+	check := func(a *App, when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, m := range a.buildMenus() {
+			for _, it := range m.Items {
+				if m.Label == "Edit" && slices.Contains([]string{"Undo", "Redo", "Cut", "Paste"}, it.Label) && it.Enabled() {
+					got = append(got, it.Label)
+				}
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: enabled %v, want %v", when, got, want)
+		}
+	}
+
+	a := newClipboardTestApp()
+	qp := focusedQueryPanel(t, a)
+	qp.editor.SetText("SELECT 1;")
+	check(a, "editor, no history", "Cut", "Paste")
+	qp.editor.Paste("-- note\n")
+	check(a, "editor, edited", "Undo", "Cut", "Paste")
+	qp.editor.Paste("x")
+	a.editorUndo()
+	check(a, "editor, one of two undone", "Undo", "Redo", "Cut", "Paste")
+	qp.editor.SelectAll()
+	qp.editor.SetReadOnly(true)
+	check(a, "editor, read-only with a selection")
+
+	d := twoPaneConnectDialog(t)
+	a = d.app
+	a.modals.Register(d)
+	a.modals.Sync()
+	d.focusWidget(d.fServer)
+	d.fServer.SetValue("srv")
+	check(a, "field, no history", "Paste")
+	d.fServer.Paste("1")
+	check(a, "field, edited", "Undo", "Paste")
+	a.editorUndo()
+	check(a, "field, undone", "Redo", "Paste")
+	d.focusWidget(d.fPassword)
+	d.fPassword.SetValue("hunter2")
+	d.fPassword.SelectAll()
+	check(a, "password with a selection", "Paste")
+}
+
 // Ctrl+C and Ctrl+X with nothing selected take the caret's line, from the keys
 // and from the Edit menu; read-only text is only copied from, and an empty
 // editor or a one-line field gives up nothing.
