@@ -161,11 +161,13 @@ func profileStatement(cols []profiledColumn, object string, f fragments) string 
 }
 
 // topValuesStatement is --top-values's SELECT for one column: its n most
-// frequent values, ties in value order.
+// frequent values, ties in value order. The value is ordered by position: a
+// bare name in ORDER BY is an output alias first, so a column named count would
+// name the count twice (Msg 169).
 func topValuesStatement(c *gosmo.Column, n int, object string, f fragments) string {
 	q := gosmo.QuoteName(c.Name)
 	return fmt.Sprintf("SELECT TOP (%d) %s AS [value], COUNT_BIG(*) AS [count]\nFROM %s", n, q, object) + f.compose() +
-		"\nGROUP BY " + q + "\nORDER BY COUNT_BIG(*) DESC, " + q
+		"\nGROUP BY " + q + "\nORDER BY COUNT_BIG(*) DESC, 1"
 }
 
 // profileStatements splits cols into statements of maxProfileColumns each.
