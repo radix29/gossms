@@ -340,6 +340,11 @@ type nodeData struct {
 	IndexType      gosmo.IndexType
 	IsHypothetical bool
 
+	// IndexOwned is whether a NodeStatistic is the one an index keeps for itself,
+	// which the server neither creates nor drops without the index: Delete and
+	// the CREATE and DROP scripts are withheld (withholdIndexOwned).
+	IndexOwned bool
+
 	// HasPrivateKey is whether a NodeCertificate or NodeAsymmetricKey holds its
 	// private key, read at load time: Remove Private Key is withheld without one,
 	// and the label does not say.

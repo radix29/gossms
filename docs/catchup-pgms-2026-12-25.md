@@ -1,7 +1,7 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-25)
 
 Compared: pgms `6b84981` (108 commits since `8eecf85`), pgmo `732ebcc` (44 since
-`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Fixed: C8 to C13.
+`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Done: C8 to C15.
 IDs continue from the 2026-12-23 plan (C1 to C7, all closed). Delete this file
 when the last item lands.
 
@@ -11,16 +11,7 @@ driven. Reproduce a *code* item before fixing it.
 
 ## Bugs pgms fixed that gossms still has
 
-- **C14 gosmo: a default ending in a `--` comment breaks CREATE TABLE** (code; pgmo `2be376a`)
-  - `DEFAULT (%s)` (`table.go:541`) lets the comment swallow the closing bracket, so the server refuses the statement. Use `sqlText`, as `1fab197` did for filters.
-  - The two audit predicates end their statement and need nothing.
-
-## A check worth copying
-
-- **C15 Compare every offered action with the server** (pgms `d47623d`, `f7a4f52`, `c91a17b`)
-  - pgms ran every Delete, Rename, Move and Script As the tree offers, in transactions rolled back, as an administrator and as limited roles. It found six wrong gates.
-  - gossms has live gate tests for policies only. Add a `livedb` test for tables' parts, modules, types and sequences in a throwaway database, on 2016 and 2025, as `sa` and as two limited users.
-  - Leave out what cannot run in a transaction (databases, full-text). Respect `docs/decisions.md`: refusals on state that changes under an open tree are not gated.
+None left.
 
 ## Decided: slicex moves to gokit
 
@@ -53,11 +44,9 @@ driven. Reproduce a *code* item before fixing it.
 
 1. Bugs 1 and 2 of `docs/availability-group-fix-plan.md` come before all of this: one drops a live group.
 2. That plan's dashboard bugs (5 and 6).
-3. C14, then C15.
-4. C19 on its own: it touches many files and changes no behaviour.
-5. C16, the one new feature.
+3. C19 on its own: it touches many files and changes no behaviour.
+4. C16, the one new feature.
 
 ## Checks
 
-- A failing test first for C14.
-- Then the full suites of gossms and gosmo, `go vet`, `staticcheck` and `deadcode`.
+- The full suites of gossms and gosmo, `go vet`, `staticcheck` and `deadcode`.

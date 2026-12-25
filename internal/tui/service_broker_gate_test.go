@@ -141,7 +141,7 @@ func TestAQueuesAlterAndDropTakeDifferentRights(t *testing.T) {
 	if !gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", gate.QueueAlterRights()...) {
 		t.Error("Queue Properties comes up read-only for a principal holding ALTER on the queue")
 	}
-	if gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", gate.QueueDropRights()...) {
+	if gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", gate.ClassOneDropRights()...) {
 		t.Error("Delete is offered to a principal holding only ALTER on the queue, which the server refuses")
 	}
 	if gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", objectOpRights(NodeBrokerQueue)...) {
@@ -158,7 +158,7 @@ func TestAQueuesDropFollowsItsSchema(t *testing.T) {
 	sc.ProbeCapabilities(sc.Server.Context())
 	sc.DatabaseCapabilities(context.Background(), "appdb")
 
-	if !gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", gate.QueueDropRights()...) {
+	if !gate.AllowsOn(sc, "appdb", "dbo", "ClaimQueue", gate.ClassOneDropRights()...) {
 		t.Error("Delete withheld from a principal holding ALTER on the queue's schema")
 	}
 }

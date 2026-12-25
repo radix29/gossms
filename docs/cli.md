@@ -1184,8 +1184,7 @@ run; both are class `read`.
   `sys.sql_dependencies` instead, which misses a reference to an object created
   after the module naming it; the first warning says so. A refused catalog read
   keeps `readError`'s hint, which points at the message: the single-object
-  hints (a DROP's schema-bound read, a definition's VIEW DEFINITION) do not
-  apply.
+  hint (a definition's VIEW DEFINITION) does not apply.
 - **Output.** The object's script opens with `USE [database]`; a database's
   own script runs in master and has none. In text the script prints after the
   record under `=== SCRIPT (n lines) ===`, line breaks kept and uncut by
@@ -1196,7 +1195,8 @@ run; both are class `read`.
   `PERMISSION_DENIED`, exit 9: gosmo refuses rather than script `DEFAULT`
   followed by nothing. A table's DROP names its schema-bound dependents in a
   comment, read from `sys.sql_expression_dependencies`; without VIEW
-  DEFINITION on the database that view lists none rather than refusing, so
+  DEFINITION on the database that view lists none, and without SELECT on it
+  (`public` lacks it) the read is refused, so
   such a login's DROP says instead that they could not be checked (exit 0:
   the script is right, and only the DROP can fail on them). An
   encrypted module has no text to restate: `create`, `alter` and
