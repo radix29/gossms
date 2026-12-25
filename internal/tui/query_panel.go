@@ -99,9 +99,9 @@ type QueryPanel struct {
 	savedText   string      // editor text as of the last save/load; compared by Dirty; set only by markSaved
 	resultsMode ResultsMode // Grid/Text/File — set via Query menu
 
-	// lang is what the editor's text is written in: it picks the highlighter and
-	// Edit > Format Document's formatter. Set only through setLanguage, so the
-	// two never disagree; the zero value, SQL, matches NewQueryPanel's editor.
+	// lang is what the editor's text is written in: it picks the highlighter,
+	// Edit > Format Document's formatter and whether T-SQL's editing rules apply
+	// (setLanguage). Set only through setLanguage, so they never disagree; the zero value, SQL, matches NewQueryPanel's editor.
 	lang format.Language
 
 	// dirty caches Dirty's answer for document version dirtyVer; dirtyValid
@@ -330,23 +330,32 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// A triple-click, or a double-click on a line number, selects the statement
 	// there, as Ctrl+Enter does at the cursor. A single click on a line number
 	// selects the line (the editor's own); one on the text only places the cursor.
-	p.editor.OnBlockClick = func(row, col int) bool { return sqledit.SelectStatementAt(p.editor, row, col) }
+	// Declined outside SQL rather than unset there: unset, a line number would
+	// no longer select its line.
+	p.editor.OnBlockClick = func(row, col int) bool {
+		return p.lang == format.LangSQL && sqledit.SelectStatementAt(p.editor, row, col)
+	}
 	p.editor.SetCompletionProvider(p.newCompletionProvider())
 	return p
 }
 
 // setLanguage makes l the panel's language and gives the editor l's highlighter
-// (none for plain text) and, for SQL, its paired-token marks and tab expansion
-// (the other languages keep every tab, so set the language before the text). A fresh highlighter each time: the built-ins carry
-// per-Editor comment state and must not be shared (controls.SetHighlighter).
+// (none for plain text) and, for SQL, its paired-token marks, smart indent, line
+// comment and tab expansion (the other languages keep every tab, so set the
+// language before the text). Completion and statement selection check p.lang
+// when asked. A fresh highlighter each time: the built-ins carry per-Editor
+// comment state and must not be shared (controls.SetHighlighter).
 func (p *QueryPanel) setLanguage(l format.Language) {
 	p.lang = l
 	var h editor.Highlighter
 	var pairs editor.PairFinder
 	var tabs editor.DataSpans
+	var indent func(left string) int
+	var comment string
 	switch l {
 	case format.LangSQL:
 		h, pairs, tabs = sqledit.Highlighter(theme.Active()), sqledit.PairAt, sqledit.TabData
+		indent, comment = sqledit.IndentRule, sqledit.LineComment
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:
@@ -355,6 +364,17 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	p.editor.SetHighlighter(h)
 	p.editor.SetPairFinder(pairs)
 	p.editor.SetTabExpansion(tabs)
+	p.editor.SetIndentRule(indent)
+	p.editor.SetLineComment(comment)
+	p.editor.CloseCompletion()
+}
+
+// selectStatementAtCursor is Ctrl+Enter and Query > Execute at Cursor: it selects
+// the T-SQL statement at the cursor. Other languages have none.
+func (p *QueryPanel) selectStatementAtCursor() {
+	if p.lang == format.LangSQL {
+		sqledit.SelectStatementAtCursor(p.editor)
+	}
 }
 
 // Title returns the panel's tab title: the file's base name once associated with

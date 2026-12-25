@@ -603,10 +603,11 @@ which owns them; the entries here say how goSSMS applies them.
   `insertNewline`** — `Paste`/`blockPaste` call `insertNewline` per line, so
   indenting there staircases a paste. The branch reads `blockEditing()`
   *before* `deleteSelection` (which clears it), and the spaces go under the
-  existing `pushUndoLocal` so one Ctrl+Z undoes the Enter. `SetSmartIndent`
-  adds a level when the text left of the cursor ends with `(` or has
+  existing `pushUndoLocal` so one Ctrl+Z undoes the Enter. T-SQL's rule
+  (`SetIndentRule(sqledit.IndentRule)`) adds a level when the text left of the cursor ends with `(` or has
   `select`/`from`/`where` as its **last token** (not "line starts with", which
-  drifts right per clause); on only for T-SQL editors.
+  drifts right per clause); on only for T-SQL editors
+  (`QueryPanel.setLanguage`, with the other T-SQL-only editing rules).
 - **Call `Editor.SetIndentWidth` at construction, before any `SetText`** —
   `SetText` expands tabs at the current width and `savedText` is seeded after,
   so a later width change reads as an edit. A runtime change (Options > OK)

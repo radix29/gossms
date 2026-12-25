@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
 	"github.com/radix29/tuikit/controls/editor"
@@ -292,7 +293,7 @@ func bracketNameParts(text string) string {
 // post as they go, so moving a phase changes which steps a return carries (see
 // completionPost).
 func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (items []editor.CompletionItem, replaceCol int, post completionPost) {
-	if p.app.cfg.IntelliSenseDisabled {
+	if p.app.cfg.IntelliSenseDisabled || p.lang != format.LangSQL {
 		return nil, req.Col, post
 	}
 	if p.conn == nil || !p.app.isConnected(p.conn) {
