@@ -106,10 +106,11 @@ func buildNewJobStepsPage(sc *db.ServerConn, pf *njobPrefetch, jobName func() st
 		current = selected()
 		panel.write(current)
 	}
-	grid.OnSelectRow = func(row int) {
-		panel.read(current)
-		syncFieldsFromSelection()
-	}
+	commit := func() { panel.read(current) }
+	propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
+	onDetailEdit([]propsheet.Row{panel.nameField, panel.databaseSelect}, func() {
+		previewEdit(current, commit, func() { redrawGrid(grid, cols, rowsFor()) })
+	})
 
 	hint := propsheet.Hint()
 	var newBtn, deleteBtn *widgets.Button
@@ -148,7 +149,7 @@ func buildNewJobStepsPage(sc *db.ServerConn, pf *njobPrefetch, jobName func() st
 	f := propsheet.NewForm(rows...)
 	// The panel's fields reach the selected step here on the UI goroutine before the
 	// pipeline runs, never in apply (docs/ui-rules.md).
-	f.SetCommit(func() { panel.read(current) })
+	f.SetCommit(commit)
 
 	apply := func(ctx context.Context) error {
 		j, err := scriptSafeJob(ctx, sc, jobName())

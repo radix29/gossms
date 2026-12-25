@@ -220,7 +220,8 @@ func (p *jobStepPanel) addStep(grid *controls.DataGrid, hint *propsheet.HintRow,
 	if i := edits.Index(name); i >= 0 {
 		// Already present: say so and select it.
 		hint.Set("A step named " + name + " is already listed — its row is selected below.")
-		grid.SetSelectedRow(i)
+		// resetGrid: the row left was showing the name typed over it.
+		resetGrid(grid, cols, rowsFor(), i)
 		sync()
 		return
 	}

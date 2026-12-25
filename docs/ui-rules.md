@@ -658,6 +658,12 @@ which owns them; the entries here say how goSSMS applies them.
   the UI half is tuikit's `propsheet.ListEditor` (selection, commit before
   the cursor moves, the Add/Remove/Revert flow and its hint) — Resource
   Governor pools and groups, Database Mail accounts and profiles.
+- **A detail field with a column in the grid above follows each edit**, through
+  `onDetailEdit` (`prop_detail_edit.go`): `BindGridDetail` and `ListEditor`
+  redraw only when the selection moves. Use `previewEdit`, which leaves the item
+  alone, where the name field also names what Add makes (Files, Job Steps:
+  committing each key renames the selected row and Add finds the name taken)
+  or where a field holds a number (typing 7 and clearing it left 7 behind).
 - **A read-only page's grids browse, so their `OnSelectRow` runs there too.**
   `Form.SetReadOnly` leaves grids focusable and browse-only, and flat rows
   focusable only to be copied; everything else is inert, and the form reports

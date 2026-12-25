@@ -646,6 +646,8 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 					if e.locked {
 						return
 					}
+					// A copy, so previewEdit can put the old values back.
+					e.cur = slices.Clone(e.cur)
 					for i, row := range detail {
 						if n, err := row.IntValue(); err == nil && row.Validate() == nil {
 							e.cur[i] = int(n)
@@ -686,6 +688,8 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 				Revert:  edits.Revert,
 				Changed: func() { spec.names.publish(published()) },
 			})
+			preview := func() { previewEdit(list.Current(), list.Commit, list.Redraw) }
+			aff.onEdit(preview)
 
 			rows := []propsheet.Row{
 				propsheet.Section(spec.title),
@@ -694,6 +698,7 @@ func rgIntPage[O any](spec rgIntPageSpec[O]) propPage {
 				selectedRow,
 			}
 			for _, row := range detail {
+				onDetailEdit([]propsheet.Row{row}, preview)
 				rows = append(rows, row)
 			}
 			rows = append(rows, aff.rows()...)

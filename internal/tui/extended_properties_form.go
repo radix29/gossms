@@ -114,6 +114,9 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	// redraws after the commit, so the row moved off shows what Apply will
 	// send rather than its loaded value.
 	propsheet.BindGridDetail(grid, extendedPropertyColumns, rowsFor, commitCurrent, syncFieldsFromSelection)
+	onDetailEdit([]propsheet.Row{valueField}, func() {
+		previewEdit(current, commitCurrent, func() { redrawGrid(grid, extendedPropertyColumns, rowsFor()) })
+	})
 
 	hint := propsheet.Hint()
 	var addBtn, removeBtn *widgets.Button
@@ -134,7 +137,8 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 			// Already present — say so and select it, rather than
 			// leaving the button looking broken.
 			hint.Set("A property named " + name + " is already listed — its row is selected below.")
-			grid.SetSelectedRow(i)
+			// resetGrid: the row left was showing the value typed over it.
+			resetGrid(grid, extendedPropertyColumns, rowsFor(), i)
 			syncFieldsFromSelection()
 			return
 		}
@@ -161,6 +165,7 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	gridRow.RevertFn = func() {
 		edits.Revert()
 		resetGrid(grid, extendedPropertyColumns, rowsFor(), 0)
+		syncFieldsFromSelection()
 	}
 
 	f := propsheet.NewForm(

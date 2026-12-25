@@ -180,11 +180,13 @@ func pageMailProfiles(sc *db.ServerConn, model *mailModel) propPage {
 				Revert:  edits.Revert,
 				Changed: publish,
 			})
-			nameRow.SetOnChange(func(string) {
-				if cur := list.Current(); cur != nil && cur.IsNew {
+			onDetailEdit([]propsheet.Row{nameRow, descRow}, func() {
+				if cur := list.Current(); cur != nil {
 					list.Commit()
 					list.Redraw()
-					publish()
+					if cur.IsNew {
+						publish()
+					}
 				}
 			})
 

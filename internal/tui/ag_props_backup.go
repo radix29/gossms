@@ -111,6 +111,9 @@ func pageAGBackupPreferences(sc *db.ServerConn, agName string) propPage {
 				priorityRow.SetValue(strconv.Itoa(current.priority))
 			}
 			reload := propsheet.BindGridDetail(grid, headers, gridRows, commitCurrent, syncFromSelection)
+			onDetailEdit([]propsheet.Row{priorityRow}, func() {
+				previewEdit(current, commitCurrent, func() { redrawGrid(grid, headers, gridRows()) })
+			})
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {

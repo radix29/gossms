@@ -374,6 +374,10 @@ func buildNewLoginUserMappingPage(sc *db.ServerConn, pf *nloginPrefetch, loginNa
 		lockRoleRows(rolesGrid, len(e.roleLocked), func(i int) bool { return !e.roleLocked[i] })
 	}
 	reload := propsheet.BindGridDetail(grid, userMappingColumns, rowsFor, commitCurrent, syncFromSelection)
+	onDetailEdit([]propsheet.Row{schemaPick}, func() {
+		commitCurrent()
+		redrawGrid(grid, userMappingColumns, rowsFor())
+	})
 
 	mappingRow := propsheet.NewGridRow(grid, 10)
 	mappingRow.DirtyFn = func() bool {

@@ -234,6 +234,10 @@ func (d *NewAGDialog) databaseRows() (propsheet.Row, propsheet.Row, func()) {
 		}
 	}
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
+	onDetailEdit([]propsheet.Row{includeRow}, func() {
+		commit()
+		redrawGrid(grid, headers, rowsFor())
+	})
 
 	// The inclusions the page opened with: nothing, since the group doesn't exist.
 	// RevertFn needs its own baseline because the state it restores lives on the
@@ -315,6 +319,12 @@ func (d *NewAGDialog) replicaRows() ([]propsheet.Row, func()) {
 		timeoutRow.SetValue(strconv.Itoa(r.sessionTimeout))
 	}
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
+	detail := []propsheet.Row{modeRow, failoverRow, seedingRow, primaryRoleRow, secondaryRoleRow, timeoutRow}
+	onDetailEdit(detail, func() {
+		if current >= 0 && current < len(d.replicas) {
+			previewEdit(d.replicas[current], commit, func() { redrawGrid(grid, headers, rowsFor()) })
+		}
+	})
 
 	addBtn := widgets.NewButton("Add Replica", func() {
 		commit()
@@ -356,17 +366,19 @@ func (d *NewAGDialog) replicaRows() ([]propsheet.Row, func()) {
 		reload()
 	}
 
-	return []propsheet.Row{
+	rows := []propsheet.Row{
 		propsheet.Section("Availability replicas"),
 		gridRow,
 		propsheet.Section("Selected replica"),
-		modeRow, failoverRow, seedingRow, primaryRoleRow, secondaryRoleRow, timeoutRow,
+	}
+	rows = append(rows, detail...)
+	return append(rows,
 		propsheet.Section("Add a replica"),
 		addNameRow,
 		propsheet.Buttons(addBtn, removeBtn),
 		propsheet.Note("A replica is reached with its own saved connection; one without is offered a Connect prompt pre-filled from this connection. It must already have a started database mirroring endpoint that this instance can connect to."),
 		propsheet.Note("AUTOMATIC seeding copies the databases over the endpoint; the secondary is granted CREATE ANY DATABASE for it. MANUAL means restoring each database there WITH NORECOVERY and joining it afterwards."),
-	}, commit
+	), commit
 }
 
 // addReplica resolves an instance name to a replica: connect to it (with its
@@ -444,6 +456,11 @@ func (d *NewAGDialog) buildBackupPage(pf *newAGPrefetch) {
 		}
 	}
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
+	onDetailEdit([]propsheet.Row{priorityRow}, func() {
+		if current >= 0 && current < len(d.replicas) {
+			previewEdit(d.replicas[current], commit, func() { redrawGrid(grid, headers, rowsFor()) })
+		}
+	})
 
 	// Priorities are keyed by replica name rather than snapshotted as a slice,
 	// unlike the General page's baseline: the replica list belongs to that page,

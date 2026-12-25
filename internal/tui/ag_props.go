@@ -280,6 +280,10 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 				timeoutRow.SetValue(strconv.Itoa(current.sessionTimeout))
 			}
 			reload := propsheet.BindGridDetail(grid, replicaHeaders, replicaRows, commitCurrent, syncFromSelection)
+			detail := []propsheet.Row{modeRow, failoverRow, primaryRoleRow, secondaryRoleRow, seedingRow, timeoutRow}
+			onDetailEdit(detail, func() {
+				previewEdit(current, commitCurrent, func() { redrawGrid(grid, replicaHeaders, replicaRows()) })
+			})
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {
@@ -329,8 +333,8 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 				propsheet.Section("Availability replicas"),
 				gridRow,
 				propsheet.Section("Selected replica"),
-				modeRow, failoverRow, primaryRoleRow, secondaryRoleRow, seedingRow, timeoutRow,
 			)
+			rows = append(rows, detail...)
 			f := propsheet.NewForm(rows...)
 			f.SetCommit(commitCurrent)
 

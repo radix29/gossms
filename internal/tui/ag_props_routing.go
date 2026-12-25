@@ -105,6 +105,10 @@ func pageAGReadOnlyRouting(sc *db.ServerConn, agName string) propPage {
 				listRow.SetValue(current.list)
 			}
 			reload := propsheet.BindGridDetail(grid, headers, gridRows, commitCurrent, syncFromSelection)
+			onDetailEdit([]propsheet.Row{urlRow, listRow}, func() {
+				commitCurrent()
+				redrawGrid(grid, headers, gridRows())
+			})
 
 			gridRow := propsheet.NewGridRow(grid, 9)
 			gridRow.DirtyFn = func() bool {

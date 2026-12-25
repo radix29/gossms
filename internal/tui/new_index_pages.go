@@ -287,6 +287,10 @@ func (d *NewIndexDialog) keyColumnRows(pf *nidxPrefetch, ordered bool) []propshe
 		}
 	}
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
+	onDetailEdit([]propsheet.Row{sortRow}, func() {
+		commit()
+		redrawGrid(grid, headers, rowsFor())
+	})
 	d.rows.commitKeyColumn = commit
 
 	move := propsheet.BindGridMove(grid, headers, rowsFor, commit, sync, func(from, to int) bool {
