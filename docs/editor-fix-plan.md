@@ -14,13 +14,6 @@ Paths: `editor/` is `~/go/tuikit/controls/editor/`, `widgets/` is `~/go/tuikit/w
 
 Each is a behaviour change, so pick the ones you want.
 
-Input fields (`widgets/input_field.go`), all probed as missing:
-
-- **B1.** Double-click selects the word, and a drag then extends by words; Shift+click extends the selection.
-  The editor has both. A password field selects everything: a word would show where its spaces are.
-- **B2.** Undo in a field. `docs/decisions.md` keeps Ctrl+Z for a property sheet's Revert, so this means
-  changing that decision. Recommendation: leave it.
-
 Query editor (B3-B6 probed, B7-B8 read):
 
 - **B3.** Home goes to the first non-blank character, then to column 0 on a second press, as in SSMS.

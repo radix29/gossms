@@ -1653,8 +1653,10 @@ Query Store metric across views) each state their reason.
   `prop_grid_helpers.go`'s `sqlBodyRow`, `type_props.go`'s XML schema Documents
   box, `agent_job_step_panel.go`'s Command box). Read-only editors reject
   `Ctrl+Z` (`controls.readOnlySafeKey`), so it falls to `RevertPage`.
-  `widgets.InputField` takes `Ctrl+A`/`Ctrl+U`, not `Ctrl+Z`. A new
-  `EditorRow` inherits this; a new row type with its own `Ctrl+Z` and no
+  **A `widgets.InputField` undoes too, once edited** (2026-12-25; it used to
+  leave the key to Revert). It keeps the key when its history is used up, so
+  one press too many can't discard the page; an unedited field still reverts.
+  A new `EditorRow` inherits this; a new row type with its own `Ctrl+Z` and no
   `KeyHandler` needs a different key.
 - **Hand-rolled dialogs share one focus ring.** Find/Replace, Log Search,
   Filter, Options, Connect, Back Up, Restore and Profile use the
