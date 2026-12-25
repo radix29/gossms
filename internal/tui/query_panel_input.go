@@ -2,7 +2,6 @@ package tui
 
 import (
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -43,8 +42,9 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 		return true
 	}
 	// Ctrl+Enter selects the T-SQL statement at the cursor
-	// (editor.Editor.SelectStatementAtCursor), the first step toward "execute
-	// current statement"; it only selects.
+	// (selectStatementAtCursor), the first step toward "execute current
+	// statement"; it only selects. In an XML, JSON or text panel it does nothing,
+	// but is still consumed: the editor would type a line break.
 	//
 	// Two encodings must be accepted. A terminal with a modern keyboard protocol
 	// reports Enter with Ctrl held. Every other terminal (xfce4-terminal and the VTE
@@ -54,7 +54,7 @@ func (p *QueryPanel) HandleKey(ev *tcell.EventKey) bool {
 	// Cursor kept working. core.IsCtrlEnter accepts both; nothing here binds
 	// Ctrl+J, so its LF reading costs nothing.
 	if core.IsCtrlEnter(ev) {
-		sqledit.SelectStatementAtCursor(p.editor)
+		p.selectStatementAtCursor()
 		return true
 	}
 	// Ctrl+PgUp/PgDn cycle the result tabs. Like Ctrl+Tab (app_events), the Ctrl

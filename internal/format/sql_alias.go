@@ -245,7 +245,8 @@ func (v *sigView) keyword(x int) string {
 }
 
 // firstItem is the first select-list item after SELECT at x, past ALL,
-// DISTINCT and TOP n|(n) [PERCENT] [WITH TIES]; len(sig) at none.
+// DISTINCT and TOP n|(n)|$(n) [PERCENT] [WITH TIES]; len(sig) at none, which
+// any other punctuation after TOP makes it, as in selectItems.
 func (v *sigView) firstItem(x int) int {
 	j := v.nextCode(x)
 	for j >= 0 {
@@ -255,8 +256,13 @@ func (v *sigView) firstItem(x int) int {
 			continue
 		case "TOP":
 			j = v.nextCode(j)
+			if v.punct(j, "$") && v.punct(v.nextCode(j), "(") {
+				j = v.nextCode(j)
+			}
 			if v.punct(j, "(") && v.match[j] >= 0 {
 				j = v.match[j]
+			} else if j >= 0 && v.kind[j] == sqltext.KindPunct {
+				return len(v.sig)
 			}
 			if j >= 0 {
 				j = v.nextCode(j)

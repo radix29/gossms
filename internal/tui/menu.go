@@ -7,7 +7,7 @@ import (
 	gosmoversion "github.com/radix29/gosmo/version"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/tui/sqledit"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/version"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -87,7 +87,7 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Move Line Down", Shortcut: "Ctrl+Shift+Down", Action: func() { a.editorAction(func(e *editor.Editor) { e.MoveLinesDown() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Comment/Uncomment Line", Shortcut: "Ctrl+/", Action: func() { a.editorAction(func(e *editor.Editor) { e.ToggleLineComments() }) },
-				Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				Enabled: a.activePanelIsSQL},
 			{Label: "Uppercase Selection", Shortcut: "Ctrl+Shift+U", Action: func() { a.editorAction(func(e *editor.Editor) { e.UppercaseSelection() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Lowercase Selection", Shortcut: "Ctrl+U", Action: func() { a.editorAction(func(e *editor.Editor) { e.LowercaseSelection() }) },
@@ -120,8 +120,8 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Execute", Shortcut: "F5", Action: func() { a.executeActiveQuery() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Execute at Cursor", Shortcut: "Ctrl+Enter", Action: func() {
-				a.editorAction(func(e *editor.Editor) { sqledit.SelectStatementAtCursor(e) })
-			}, Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				a.withQueryPanel(func(qp *QueryPanel) { qp.selectStatementAtCursor() })
+			}, Enabled: a.activePanelIsSQL},
 			{Label: "Cancel Executing Query", Action: func() { a.cancelExecutingQuery() },
 				Enabled: func() bool { qp := a.activeQueryPanel(); return qp != nil && qp.cancellable() }},
 			{Label: "Reconnect", Action: func() { a.reconnectActiveQuery() },
@@ -213,9 +213,16 @@ func (a *App) reportDisabledShortcut(path []string, note string) {
 	a.setStatus(what + " is not available")
 }
 
+// activePanelIsSQL gates the entries that act on T-SQL text: the active panel is
+// a query panel whose language is SQL.
+func (a *App) activePanelIsSQL() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && qp.lang == format.LangSQL
+}
+
 // editorAction runs fn against the active query panel's editor, if any. For
 // entries meaningful only for the SQL editor (Duplicate/Delete Line, Move Line,
-// Comment/Uncomment, Uppercase/Lowercase, Execute at Cursor), unlike
+// Comment/Uncomment, Uppercase/Lowercase), unlike
 // Cut/Copy/Paste/Select All, which also work on dialog input fields via
 // activeClipboardTarget.
 func (a *App) editorAction(fn func(e *editor.Editor)) {

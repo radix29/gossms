@@ -39,7 +39,7 @@ func testCompletionProvider(candidates ...string) editor.CompletionProvider {
 // newSmartEditor is newTestEditor with IndentRule, as the query editor has it.
 func newSmartEditor(text string) *editor.Editor {
 	e := editor.NewEditor(nil)
-	e.SetIndentRule(IndentRule)
+	e.SetIndentRule(IndentRule(e))
 	e.SetText(text)
 	return e
 }
@@ -84,6 +84,38 @@ func TestSmartIndentTriggers(t *testing.T) {
 			pressEnter(e, 0, len(tc.line))
 			got := e.Text()[len(tc.line)+1:]
 			if got != tc.want {
+				t.Fatalf("new line = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Words and parentheses in a comment, literal or quoted identifier are not code,
+// including on a line that begins inside one left open above.
+func TestSmartIndentIgnoresCommentsAndLiterals(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string // Enter is pressed at its end
+		want string // the new line's leading whitespace
+	}{
+		{"line comment keyword", "SELECT 1 -- copied from", ""},
+		{"line comment paren", "SELECT 1 -- see (", ""},
+		{"block comment", "/* rows where", ""},
+		{"string", "PRINT 'copied from", ""},
+		{"bracketed name", "SELECT [valid from", ""},
+		{"quoted name", "SELECT \"valid from", ""},
+		{"inside a block comment", "/* rows\ncopied from", ""},
+		{"inside a string", "PRINT 'rows\nsee (", ""},
+		{"comment keeps the line's own indent", "    -- copied from", "    "},
+		{"code after a closed comment", "/* a\nb */ SELECT", "    "},
+		{"code after a line comment", "-- copied\nFROM", "    "},
+		{"code after a string", "SELECT 'a' FROM", "    "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSmartEditor(tc.text)
+			row := strings.Count(tc.text, "\n")
+			pressEnter(e, row, len(tc.text)-strings.LastIndex(tc.text, "\n")-1)
+			if got := strings.TrimPrefix(e.Text(), tc.text+"\n"); got != tc.want {
 				t.Fatalf("new line = %q, want %q", got, tc.want)
 			}
 		})

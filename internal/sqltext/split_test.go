@@ -232,3 +232,114 @@ func TestStatementAtLeaderVerbs(t *testing.T) {
 		}
 	}
 }
+
+// A SET statement after an UPDATE STATISTICS or an ALTER is its own statement:
+// absorbed, Ctrl+Enter then F5 ran both.
+func TestStatementAtSetAfterAlterAndStatistics(t *testing.T) {
+	for _, src := range []string{
+		"update statistics t",
+		"update statistics t with fullscan",
+		"update statistics t (s) with fullscan, norecompute",
+		"alter table t add c int",
+		"alter table t set (lock_escalation = auto)",
+		"alter table t add constraint fk foreign key (a) references p (a) on delete set null",
+		"alter index i on t rebuild",
+		"alter index i on t set (allow_page_locks = on)",
+		"alter view v as select 1 as a",
+		"alter database d set recovery simple",
+		"alter database d set single_user with rollback immediate",
+		"alter database d modify name = e",
+		"alter database d collate Latin1_General_CI_AS",
+		"alter database scoped configuration set maxdop = 1",
+		"alter server configuration set process affinity cpu = 0",
+		"alter server role r add member u",
+		"alter fulltext index on t set change_tracking auto",
+		"alter fulltext index on t enable",
+		"alter external data source s set location = 'x'",
+	} {
+		for _, next := range []string{"set nocount on", "set @x = 1"} {
+			lines := [][]rune{[]rune(src), []rune(next)}
+			if r, _, _, _, ok := StatementAt(lines, 1, 0); !ok || r != 1 {
+				t.Errorf("%q then %q: statement starts at row %d, want 1", src, next, r)
+			}
+		}
+	}
+	for _, src := range []string{
+		"alter table t\nset (lock_escalation = auto)",
+		"alter index i on t\nset (allow_page_locks = on)",
+		"alter availability group ag\nset (required_synchronized_secondaries_to_commit = 1)",
+		"alter table t add foreign key (a) references p (a) on delete\nset null",
+		"alter database [d]\nset recovery simple",
+		"alter database modify\nset recovery simple",
+		"alter database $(db)\nset recovery simple",
+		"alter database scoped configuration for secondary\nset maxdop = 1",
+		"alter server configuration\nset process affinity cpu = 0",
+		"alter fulltext index on dbo.t\nset stoplist off",
+		"alter external data source s\nset location = 'x'",
+		"alter external library l\nset (content = 'x')",
+		"alter procedure p as\nset nocount on",
+		"update t\nset a = 1",
+	} {
+		a, b, _ := strings.Cut(src, "\n")
+		if r, _, _, _, _ := StatementAt([][]rune{[]rune(a), []rune(b)}, 1, 0); r != 0 {
+			t.Errorf("%q: SET starts its own statement, want it to continue", src)
+		}
+	}
+}
+
+// A Service Broker statement is its own statement: absorbed, Ctrl+Enter then
+// F5 on the SELECT above it took the RECEIVE, up to its FROM, too.
+func TestStatementAtServiceBroker(t *testing.T) {
+	brokers := []string{
+		"receive * from q", "receive top (1) * from q", "receive message_body, conversation_handle from q",
+		"receive [message_body] from q", "receive @h = conversation_handle from q into @t where conversation_handle = @g",
+		"send on conversation @h message type m (@body)", "end conversation @h", "end conversation @h with cleanup",
+		"move conversation @h to @g", "get conversation group @g from q",
+	}
+	for _, p := range []string{
+		"select 1 from t", "select * from t where a = 1", "select case when a = 1 then 2 else 3 end from t",
+		"update t set a = 1", "delete t", "declare @x int", "exec p", "set nocount on", "begin tran", "if @@rowcount > 0",
+	} {
+		for _, b := range brokers {
+			lines := [][]rune{[]rune(p), []rune(b), []rune("select 2 from u")}
+			for row := range lines {
+				r, _, er, _, ok := StatementAt(lines, row, 0)
+				if !ok || r != row || er != row {
+					t.Errorf("%q then %q: statement at row %d is rows %d-%d (ok %v), want that row", p, b, row, r, er, ok)
+				}
+			}
+		}
+	}
+	// The same words as names, and a module's body after AS, continue the
+	// statement.
+	for _, src := range []string{
+		"select a,\nreceive * 2 from t",
+		"select distinct\nreceive from t",
+		"select top 5\nreceive, a from t",
+		"select a from t where\nreceive * 2 > 1",
+		"select a from t where a = 1 and\nreceive = 1",
+		"select case when a = 1 then 1 else\nreceive * 2 end from t",
+		"select * from\nreceive r where a = 1",
+		"select * from t\nreceive inner join u on receive.a = u.a",
+		"delete t from t\nreceive where receive.a = 1",
+		"declare\nreceive cursor for select 1",
+		"exec\nreceive @a",
+		"alter table t add\nreceive int",
+		"create procedure\nreceive @a int as select 1",
+		"grant\nreceive on q to u",
+		"select a from t\nsend join u on send.a = u.a",
+		"select a from t join u\nsend on send.a = t.a",
+		"select a\nget from t",
+		"select case when a = 1 then 2\nend conversation from t",
+		"restore database d from disk = 'x' with\nmove 'a' to 'b'",
+		"create procedure p as\nreceive * from q",
+		"create procedure p as\nsend on conversation @h",
+		"waitfor (\nreceive * from q), timeout 100",
+		"waitfor (\nget conversation group @g from q)",
+	} {
+		a, b, _ := strings.Cut(src, "\n")
+		if r, _, _, _, _ := StatementAt([][]rune{[]rune(a), []rune(b)}, 1, 0); r != 0 {
+			t.Errorf("%q: second line starts its own statement, want it to continue", src)
+		}
+	}
+}
