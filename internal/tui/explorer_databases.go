@@ -335,6 +335,7 @@ func databaseChildren(l loaderCtx, node *explorerNode, accessible bool) []*explo
 	folders := l.folders(dbName,
 		explorerFolder{"Tables", NodeTables, 0},
 		explorerFolder{"Views", NodeViews, 0},
+		explorerFolder{"Programmability", NodeProgrammability, 0},
 	)
 	if features&oeExternalResources != 0 {
 		folders = append(folders, l.node("External Resources", NodeExternalResources, "", "", dbName))
@@ -346,7 +347,6 @@ func databaseChildren(l loaderCtx, node *explorerNode, accessible bool) []*explo
 		queryHistory = explorerFolder{"Query Insights", NodeQueryInsights, 0}
 	}
 	return append(folders, l.folders(dbName,
-		explorerFolder{"Programmability", NodeProgrammability, 0},
 		queryHistory,
 		explorerFolder{"Service Broker", NodeServiceBroker, oeServiceBroker},
 		explorerFolder{"Security", NodeDatabaseSecurity, 0},

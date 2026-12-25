@@ -34,21 +34,21 @@ func TestQueryInsightsFolderOnlyOnFabricDW(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, _ := newGConnOnAzure(t, int(tc.edition), capabilityResponses(true, nil, nil, nil, nil)...)
 			children := loadFamily(t, sc, NodeDatabase)
-			insights, store, programmability := -1, -1, -1
+			insights, store, external := -1, -1, -1
 			for i, child := range children {
 				switch child.data.Type {
 				case NodeQueryInsights:
 					insights = i
 				case NodeQueryStore:
 					store = i
-				case NodeProgrammability:
-					programmability = i
+				case NodeExternalResources, NodeExternalDataSources:
+					external = i
 				}
 			}
 			if (insights >= 0) != tc.fabric || (store >= 0) == tc.fabric {
 				t.Fatalf("unexpected query-history folders: %v", labelsOfNodes(children))
 			}
-			if tc.fabric && insights != programmability+1 || !tc.fabric && store != programmability+1 {
+			if tc.fabric && insights != external+1 || !tc.fabric && store != external+1 {
 				t.Fatalf("query-history folder moved: %v", labelsOfNodes(children))
 			}
 		})

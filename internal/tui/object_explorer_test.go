@@ -987,9 +987,9 @@ func TestDatabaseExpansionShowsFoldersBeforeCapabilities(t *testing.T) {
 
 			a.explorer.ExpandNode(node)
 
-			want := "Tables,Views,External Resources,Programmability,Query Store,Service Broker,Security,Storage"
+			want := "Tables,Views,Programmability,External Resources,Query Store,Service Broker,Security,Storage"
 			if fabric {
-				want = "Tables,Views,External Data Sources,Programmability,Query Insights,Security"
+				want = "Tables,Views,Programmability,External Data Sources,Query Insights,Security"
 			}
 			if !node.Loaded || strings.Join(labelsOfNodes(node.Children), ",") != want {
 				t.Fatalf("folders before capability completion = %v (loaded=%v), want %s", labelsOfNodes(node.Children), node.Loaded, want)
