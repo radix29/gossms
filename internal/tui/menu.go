@@ -44,6 +44,8 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: a.canSaveActivePanel},
 			{Label: "Save As...", Action: func() { a.saveQuery(true) },
 				Enabled: a.canSaveActivePanel},
+			{Label: "Reopen as Windows-1252", Action: func() { a.reopenAsWindows1252() },
+				Enabled: a.canReopenAsWindows1252},
 			{Label: "Save Execution Plan As...", Action: func() { a.saveExecutionPlanAs() },
 				Enabled: func() bool { return a.activePlan() != nil }},
 			exportResultsMenu(a.activeQueryPanel),

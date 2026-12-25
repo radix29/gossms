@@ -604,7 +604,7 @@ func TestOpenQueryFileOpensSeveralFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	openThroughDialog(t, a, dir, "latin1.sql", "e.sql")
-	if want := "Opened 2 files; 1 not valid UTF-8 (first latin1.sql): undecodable bytes shown as � and saving will replace them"; a.statusText != want {
+	if want := "Opened 2 files; 1 not valid UTF-8 (first latin1.sql): unreadable bytes shown as � (File > Reopen as Windows-1252)"; a.statusText != want {
 		t.Fatalf("status %q, want %q", a.statusText, want)
 	}
 }

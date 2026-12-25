@@ -528,7 +528,7 @@ func TestSelectStatementAtCursorLeaderBoundaries(t *testing.T) {
 }
 
 // A mouse pick (triple-click, line-number click) takes the statement on the
-// clicked row; Ctrl+Enter's caret rules stay as they were.
+// clicked row; Ctrl+Enter takes the one a caret in a gap trails.
 func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
 	const script = "SELECT 1 AS a\n    SELECT 2 AS b\n\nBEGIN\n    SELECT COUNT(*) AS tables FROM sys.tables\n    SELECT COUNT(*) AS views FROM sys.views\nEND\nGO"
 	views := "SELECT COUNT(*) AS views FROM sys.views"
@@ -537,12 +537,12 @@ func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
 		row, col      int
 		click, ctrlEn string // "" = nothing selected
 	}{
-		{"block's last statement leaves END", 5, 10, views, views + "\nEND"},
+		{"block's last statement leaves END", 5, 10, views, views},
 		{"indentation picks the row's statement", 1, 2, "SELECT 2 AS b", "SELECT 1 AS a"},
 		{"indentation col 0", 1, 0, "SELECT 2 AS b", "SELECT 1 AS a"},
 		{"blank row picks nothing", 2, 0, "", "SELECT 2 AS b"},
-		{"END alone", 6, 1, "END", views + "\nEND"},
-		{"GO picks nothing", 7, 0, "", views + "\nEND"},
+		{"END alone", 6, 1, "END", "END"},
+		{"GO picks nothing", 7, 0, "", "END"},
 		{"text of a row", 0, 3, "SELECT 1 AS a", "SELECT 1 AS a"},
 	}
 	for _, c := range cases {
@@ -562,7 +562,7 @@ func TestSelectStatementAtClickPicksTheRowsStatement(t *testing.T) {
 				got = e.SelectedText()
 			}
 			if got != c.ctrlEn {
-				t.Errorf("Ctrl+Enter at (%d,%d) = %q, want %q (unchanged)", c.row, c.col, got, c.ctrlEn)
+				t.Errorf("Ctrl+Enter at (%d,%d) = %q, want %q", c.row, c.col, got, c.ctrlEn)
 			}
 		})
 	}
@@ -605,6 +605,10 @@ func TestSelectStatementLeavesOutElse(t *testing.T) {
 		{"ELSE SET after UPDATE", "IF @x = 1 UPDATE t SET a = 1 ELSE SE‸T @y = 1", "SET @y = 1"},
 		{"uncut body", "IF‸ @x = 1 RETURN ELSE SELECT 3", "IF @x = 1 RETURN"},
 		{"both bodies uncut", "IF‸ @x = 1 RETURN ELSE RETURN", "IF @x = 1 RETURN ELSE RETURN"},
+		{"last of a block", "WHILE @x < 3\nBEGIN\n    SELECT 1\n    SEL‸ECT 2\nEND\nSELECT 3", "SELECT 2"},
+		{"last of a TRY", "BEGIN TRY DEL‸ETE t WHERE a = 1 END TRY BEGIN CATCH THROW END CATCH", "DELETE t WHERE a = 1"},
+		{"only one of a CATCH", "BEGIN TRY SELECT 1 END TRY BEGIN CATCH TH‸ROW END CATCH", "THROW"},
+		{"CASE last in a block", "BEGIN SEL‸ECT CASE WHEN 1 = 1 THEN 1 END END", "SELECT CASE WHEN 1 = 1 THEN 1 END"},
 		{"caret on ELSE", "IF @x = 1 SELECT 2 EL‸SE SELECT 3", "ELSE"},
 		{"CASE's ELSE", "IF @x = 1 SEL‸ECT CASE WHEN 1 = 1 THEN CASE a WHEN 1 THEN 2 ELSE 3 END ELSE 4 END ELSE SELECT 3",
 			"SELECT CASE WHEN 1 = 1 THEN CASE a WHEN 1 THEN 2 ELSE 3 END ELSE 4 END"},

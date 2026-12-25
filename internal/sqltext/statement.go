@@ -253,16 +253,13 @@ type stmtSplitter struct {
 	pendTok  stmtToken
 	pendCont bool // the pending WITH continues the statement (CREATE VIEW v AS WITH ...)
 
-	// blockEnd makes a top-level END that closes no CASE a statement of its
-	// own: ClickedStatementAt's rule only. caseDepth counts the open top-level
-	// CASEs, whose END is not END CONVERSATION's either.
-	blockEnd  bool
+	// cutBlocks makes a top-level END that closes no CASE, and a top-level ELSE
+	// outside one, begin a fragment of its own, so that a block's last statement
+	// does not take the END nor an IF body the ELSE: StatementAt's and
+	// ClickedStatementAt's rule, not StatementCutter's. caseDepth counts the open
+	// top-level CASEs, whose END is not END CONVERSATION's either.
+	cutBlocks bool
 	caseDepth int
-
-	// elseCut makes a top-level ELSE outside a CASE begin a fragment of its
-	// own, so the IF body before it does not take it: StatementAt's and
-	// ClickedStatementAt's rule, not StatementCutter's.
-	elseCut bool
 }
 
 func (s *stmtSplitter) feed(t stmtToken) {
@@ -384,10 +381,10 @@ func (s *stmtSplitter) advance(t stmtToken) {
 	case w == "END" && s.caseDepth > 0:
 		s.caseDepth--
 		return
-	case w == "END" && s.blockEnd:
+	case w == "END" && s.cutBlocks:
 		s.start(t)
 		return
-	case w == "ELSE" && s.caseDepth == 0 && s.elseCut && s.leader != "":
+	case w == "ELSE" && s.caseDepth == 0 && s.cutBlocks && s.leader != "":
 		if s.leader == "IF" || s.leader == "WHILE" {
 			s.pend, s.pendTok = pendElse, t // IF x RETURN ELSE RETURN is one statement
 		} else {
@@ -592,8 +589,8 @@ func (c *StatementCutter) Reset() {
 //
 // This is a lexical approximation, not a parser: a statement inside a module body
 // (CREATE PROCEDURE ... AS ...) is split from the header, an IF from its body
-// and both from the ELSE (a fragment of its own, so the body before it runs),
-// and INSERT ... VALUES followed by a separate SELECT with no ';' is (rarely)
+// and both from the ELSE, a block's last statement from its END (fragments of
+// their own, so the statement before them runs), and INSERT ... VALUES followed by a separate SELECT with no ';' is (rarely)
 // missed.
 func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endCol int, ok bool) {
 	return statementAt(lines, row, col, false)
@@ -606,9 +603,7 @@ func StatementAt(lines [][]rune, row, col int) (startRow, startCol, endRow, endC
 //     picks nothing;
 //   - a column in the row's indentation is the row's first non-blank, so the
 //     statement on that row is picked, not the one above whose trailing gap
-//     the indentation is;
-//   - a top-level END that closes no CASE (a BEGIN block's, TRY's, CATCH's) is
-//     a statement of its own, so a block's last statement does not take it.
+//     the indentation is.
 //
 // Ctrl+Enter keeps StatementAt, which selects the statement a caret on a blank
 // line or in an indentation trails.
@@ -626,8 +621,8 @@ func ClickedStatementAt(lines [][]rune, row, col int) (startRow, startCol, endRo
 	return statementAt(lines, row, max(col, lead), true)
 }
 
-// statementAt is StatementAt; clicked adds ClickedStatementAt's END boundary and
-// its GO row that picks nothing.
+// statementAt is StatementAt; clicked adds ClickedStatementAt's GO row that picks
+// nothing.
 func statementAt(lines [][]rune, row, col int, clicked bool) (startRow, startCol, endRow, endCol int, ok bool) {
 	type span struct{ sr, sc, er, ec int }
 	var segments []span
@@ -642,7 +637,7 @@ func statementAt(lines [][]rune, row, col int, clicked bool) (startRow, startCol
 			curRow, curCol = r, c
 		}
 	}
-	reset := func() { sp = stmtSplitter{cut: cut, blockEnd: clicked, elseCut: true} }
+	reset := func() { sp = stmtSplitter{cut: cut, cutBlocks: true} }
 	reset()
 
 	var st State

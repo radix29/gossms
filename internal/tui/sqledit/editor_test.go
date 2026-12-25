@@ -234,3 +234,15 @@ func TestConfigureMarksInvisibles(t *testing.T) {
 		t.Errorf("drew %q, want the zero-width space marked", row)
 	}
 }
+
+func TestCompletionTriggerNames(t *testing.T) {
+	for text, want := range map[string]bool{
+		"_": true, "FROM _Orders": true, "a": true, "[": true, "[_a": true, "@": true, "#_t": true,
+		"": false, " ": false, "1": false, "1a": false, "t.": false, "a ": false, "$": false,
+	} {
+		line := []rune(text)
+		if got := CompletionTrigger(line, len(line)); got != want {
+			t.Errorf("CompletionTrigger(%q) = %v, want %v", text, got, want)
+		}
+	}
+}

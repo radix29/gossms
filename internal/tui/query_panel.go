@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
@@ -116,6 +117,9 @@ type QueryPanel struct {
 	// Zero values suit a panel with no file. See decodeTextFile.
 	fileEnc textenc.Encoding
 	fileEOL textenc.EOL
+	// fileLossy says filePath holds bytes that could not be decoded, shown as
+	// U+FFFD: saving over it destroys them, so saveQueryPanel asks.
+	fileLossy bool
 
 	// runMode is the resultsMode the in-flight or most recent execution started
 	// under, snapshotted by runQuery. Anything that must agree with how that run went
@@ -353,10 +357,12 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	var tabs editor.DataSpans
 	var indent func(left string) int
 	var comment string
+	var word func(r rune) bool
 	switch l {
 	case format.LangSQL:
 		h, pairs, tabs = sqledit.Highlighter(theme.Active()), sqledit.PairAt, sqledit.TabData
 		indent, comment = sqledit.IndentRule(p.editor), sqledit.LineComment
+		word = sqltext.IsWordContinue
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:
@@ -367,6 +373,7 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	p.editor.SetTabExpansion(tabs)
 	p.editor.SetIndentRule(indent)
 	p.editor.SetLineComment(comment)
+	p.editor.SetWordRune(word)
 	p.editor.CloseCompletion()
 }
 
