@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/radix29/gossms/internal/activity"
+	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
 	fabricdata "github.com/radix29/gossms/internal/fabricdw"
 	"github.com/radix29/gossms/internal/tui/dashboard"
@@ -16,6 +17,7 @@ import (
 	"github.com/radix29/tuikit/containers"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -329,8 +331,45 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	return am
 }
 
-// Title implements Panel.
-func (am *ActivityMonitor) Title() string { return "Activity Monitor" }
+// amTitleNameMax caps the profile or server in a shortened tab title.
+const amTitleNameMax = 20
+
+// Title implements Panel. With several Activity Monitors open it is shortened
+// and names its server, so their tabs can be told apart.
+func (am *ActivityMonitor) Title() string {
+	first := am.app.panels.FindIndex(isActivityMonitor)
+	if first < 0 || am.app.panels.FindIndex(func(p layout.Panel) bool {
+		return isActivityMonitor(p) && p != am.app.panels.PanelAt(first)
+	}) < 0 {
+		return "Activity Monitor"
+	}
+	name := am.app.profileOf(am.conn.Opts)
+	if name != "" {
+		name = shortName(name, amTitleNameMax)
+	} else {
+		name = shortAddress(config.ConnectionAddress(am.conn.Opts), amTitleNameMax)
+	}
+	// One Fabric server has a monitor per warehouse.
+	if am.warehouse != "" {
+		name += "/" + shortName(am.warehouse, amTitleNameMax)
+	}
+	return "ActMon — " + name
+}
+
+// ListPreview implements layout.ListPreviewer: the server in full, which the
+// title may cut.
+func (am *ActivityMonitor) ListPreview() string {
+	name := am.app.profileOf(am.conn.Opts)
+	if name == "" {
+		name = config.ConnectionAddress(am.conn.Opts)
+	}
+	return "Activity Monitor - " + name
+}
+
+func isActivityMonitor(p layout.Panel) bool {
+	_, ok := p.(*ActivityMonitor)
+	return ok
+}
 
 // SetActive implements Activatable.
 func (am *ActivityMonitor) SetActive(v bool) {
