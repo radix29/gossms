@@ -127,7 +127,7 @@ var helpLines = []string{
 	"              every row; a copied column pastes back as a column",
 	"  Ctrl+A      Select all",
 	"  Ctrl+Z       Undo (a word typed or erased at a time)",
-	"  Ctrl+Y       Redo",
+	"  Ctrl+Y       Redo (Ctrl+Shift+Z too, where the terminal reports it)",
 	"  Ctrl+F      Find (Edit > Replace... for Find and Replace)",
 	"  F3 / Shift+F3  Find next / previous",
 	"  Ctrl+/      Comment or uncomment the current or selected lines (SQL)",

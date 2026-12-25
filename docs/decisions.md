@@ -2077,8 +2077,8 @@ Query Store metric across views) each state their reason.
   `savesInFlight` (spans Apps; FlushSaves and tests wait on it),
   tuikit `clipboard`'s `methodOnce` (OS lookup); gosmo `browserReplies`
   (mutex; per host, not per pool), `version.Version/Commit/Date` (`init`);
-  tuikit `theme.active` and `editor.defaultIndentWidth` (UI goroutine, read
-  per frame/construction). Moving them into an owning struct would thread a
+  tuikit `theme.active`, `editor.defaultIndentWidth` and `editor.blockClip`
+  (UI goroutine; read per frame/construction/paste). Moving them into an owning struct would thread a
   handle through every caller for no fix.
 - **Contrast floor holds in every palette, exemptions only for fidelity** (MC Retro's
   menu pairs at 3.18; Classic's white-on-#3399FF selection (tree, grid, dialog
