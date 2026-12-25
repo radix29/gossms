@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -45,26 +46,36 @@ func agPropPages(sc *db.ServerConn, agName string) []propPage {
 // opening a peer via db.ServerConn.Peer when the tree is on a secondary.
 //
 // An unreachable primary is an error (unlike resolveAGView): a secondary-loaded
-// page would offer edits the server rejects.
+// page would offer edits the server rejects. So is a distributed group, whose
+// primary is a group and not an instance to run anything on.
 func agOnPrimary(ctx context.Context, sc *db.ServerConn, name string) (*gosmo.AvailabilityGroup, error) {
 	ag, _, err := agOnPrimaryFollowed(ctx, sc, name)
+	if err == nil && ag.IsDistributed {
+		return nil, errors.New(agDistributedRefusal(name))
+	}
 	return ag, err
 }
 
+// agDistributedRefusal says why a distributed group is read-only here.
+func agDistributedRefusal(name string) string {
+	return fmt.Sprintf("%q is a distributed availability group: its replicas are availability groups, not instances. goSSMS shows it but does not change it — use T-SQL on the primary of the group concerned", name)
+}
+
 // agOnPrimaryFollowed is agOnPrimary plus whether a peer connection was needed,
-// which the dashboard reports.
+// which the dashboard reports. A distributed group comes back as this instance
+// sees it: there is no primary instance to follow.
 func agOnPrimaryFollowed(ctx context.Context, sc *db.ServerConn, name string) (*gosmo.AvailabilityGroup, bool, error) {
 	ag, err := sc.Server.AvailabilityGroupByName(ctx, name)
 	if err != nil {
 		return nil, false, err
 	}
-	if ag.IsLocalPrimary() {
+	if ag.IsDistributed || ag.IsLocalPrimary() {
 		return ag, false, nil
 	}
 	if ag.PrimaryReplicaServerName == "" {
 		return nil, false, fmt.Errorf("availability group %q has no primary replica visible from %s — its settings can only be read and changed on the primary", name, sc.Opts.Server)
 	}
-	peer, err := sc.Peer(ctx, ag.PrimaryReplicaServerName)
+	peer, err := agPeer(sc, ctx, ag.PrimaryReplicaServerName)
 	if err != nil {
 		return nil, false, fmt.Errorf("connect to primary replica %s: %w", ag.PrimaryReplicaServerName, err)
 	}

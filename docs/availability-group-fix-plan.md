@@ -1,8 +1,8 @@
 # Availability group bugs: fix plan
 
 Bug hunt of 2026-12-24 over gossms, gosmo and tuikit. Found 10 bugs: 1 in
-gosmo, 6 in gossms, 3 across both; none in tuikit. Bug 1 is fixed.
-Delete this file when the last item lands.
+gosmo, 6 in gossms, 3 across both; none in tuikit. Bugs 1 and 2 are
+fixed. Delete this file when the last item lands.
 
 **How each was confirmed:** *app* = seen in the built gossms binary against
 ubusql1/ubusql2 (SQL Server 2025); *server* = the statement was run there;
@@ -17,23 +17,10 @@ instance exists here, so nothing below is verified on WSFC.
    plan on WSFC: the local-only delete is refused there while the group may
    still exist, since DROP on any node can reach the whole cluster.
 
-2. **A distributed group breaks every group list** (both, app).
-   `sys.availability_groups` has NULL settings for one, and gosmo scans them
-   into `int`/`bool`: "converting NULL to int is unsupported".
-   `availability_group.go:119` `agColumns`. With one distributed group present:
-   - the Availability Groups folder shows only the error;
-   - the Databases folder silently loses its synchronization labels;
-   - `gossms db drop` fails for a database in no group;
-   - `maint restore` over an existing database, New Availability Group and Add
-     Database use the same read (from the code, not run).
-
-   Fix in gosmo: `ISNULL` on `failure_condition_level`, `health_check_timeout`,
-   `version`, `basic_features`, `dtc_support`, `db_failover`, `is_contained`.
-   Fix in gossms, needed as soon as the read works: a distributed group's
-   "replicas" and primary are *group* names. A build with only the gosmo fix
-   offered to connect to a server called `aghunt_d1`. Label it "(Distributed)",
-   never pass its primary to `Peer` (`resolveAGView`, `agOnPrimaryFollowed`),
-   and disable the writes and Properties with a reason.
+2. **A distributed group breaks every group list** — fixed 2026-12-25 (gosmo
+   `agColumns`; `agOnPrimary`, `resolveAGView` and `agItem` in gossms), driven
+   on a distributed group over two `NONE` groups. Such a group is read from the
+   connected instance only, and every write and Properties is disabled on it.
 
 3. **After a failover, a listener connection believes it is still on the old
    instance** (both, app). Connected through `ubuaag`, both group labels were
@@ -104,15 +91,13 @@ instance exists here, so nothing below is verified on WSFC.
 ## Order
 
 1. Bug 1, on its own: it destroys a live group. Done.
-2. Bug 2, gosmo and gossms together. The gosmo half alone exposes the bad
-   Connect prompt.
+2. Bug 2, gosmo and gossms together. Done.
 3. Bugs 3 and 4: both are about which instance an action runs on.
 4. Bugs 5, 6, 7, then 8, 9, 10.
 
 ## Tests
 
-- Each fix gets a unit test that fails without it. Bug 2: a `gosmotest` row with
-  the NULLs, for the list and the by-name read.
+- Each fix gets a unit test that fails without it.
 - Repeat each *app* case in the built binary, on disposable groups.
 - When failing AAG1 over, wait until the new primary is promoted before `pcs
   resource clear`. Clearing early left it with no primary for about a minute

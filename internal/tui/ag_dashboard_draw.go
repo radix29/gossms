@@ -161,6 +161,9 @@ func (d *AGDashboard) note() string {
 		}
 		return "Enter opens the selected group's own dashboard."
 	}
+	if d.snap.ok() && d.snap.group.IsDistributed {
+		return "Distributed group: its primary and replicas are availability groups. Read from this instance."
+	}
 	if d.snap.followed {
 		return "Read from the primary replica " + d.snap.group.PrimaryReplicaServerName +
 			" — send and redo queues for a secondary's databases are only reported there."

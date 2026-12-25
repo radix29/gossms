@@ -48,10 +48,25 @@ func alwaysOnRootMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQue
 	}
 }
 
-// agItem gates item on ALTER ANY AVAILABILITY GROUP, read against group ag
-// so a DENY ALTER on that group withholds it too (gate.AlterAnyAG).
-func agItem(item controls.MenuItem, sc *db.ServerConn, ag string) controls.MenuItem {
-	return gate.ItemOn(item, sc, "", "", ag, gate.AlterAnyAG)
+// agItem gates item on ALTER ANY AVAILABILITY GROUP, read against node's group
+// so a DENY ALTER on that group withholds it too (gate.AlterAnyAG). None is
+// offered on a distributed group.
+func agItem(item controls.MenuItem, sc *db.ServerConn, node *explorerNode) controls.MenuItem {
+	if node.data.AGDistributed {
+		return agNotDistributed(item, node)
+	}
+	return gate.ItemOn(item, sc, "", "", node.data.AGName, gate.AlterAnyAG)
+}
+
+// agNotDistributed withholds item under a distributed group, saying so: every
+// write and Properties go through the group's primary instance, and a
+// distributed group's primary is another group.
+func agNotDistributed(item controls.MenuItem, node *explorerNode) controls.MenuItem {
+	if node.data.AGDistributed {
+		item.Enabled = func() bool { return false }
+		item.Note = "distributed group"
+	}
+	return item
 }
 
 // agGroupsFolderMenuItems builds the context menu for the Availability Groups
@@ -72,17 +87,18 @@ func agGroupMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, r
 		{Label: "Show Dashboard", Action: func() { a.showAGDashboardFor(sc, ag) }},
 		{Divider: true},
 		agItem(controls.MenuItem{Label: "Add Database...",
-			Action: func() { a.showAGAddDatabaseDialog(sc, ag, node) }}, sc, ag),
+			Action: func() { a.showAGAddDatabaseDialog(sc, ag, node) }}, sc, node),
 		agItem(controls.MenuItem{Label: "Add Replica...",
-			Action: func() { a.showAGAddReplicaDialog(sc, ag, node) }}, sc, ag),
+			Action: func() { a.showAGAddReplicaDialog(sc, ag, node) }}, sc, node),
 		agItem(controls.MenuItem{Label: "Add Listener...",
-			Action: func() { a.showAGAddListenerDialog(sc, ag, node) }}, sc, ag),
+			Action: func() { a.showAGAddListenerDialog(sc, ag, node) }}, sc, node),
 		{Divider: true},
 		refresh,
 		agItem(controls.MenuItem{Label: "Delete Availability Group...",
-			Action: func() { a.deleteAvailabilityGroup(sc, node) }}, sc, ag),
+			Action: func() { a.deleteAvailabilityGroup(sc, node) }}, sc, node),
 		{Divider: true},
-		{Label: "Properties...", Action: func() { a.showAGPropertiesFor(sc, ag) }},
+		agNotDistributed(controls.MenuItem{Label: "Properties...",
+			Action: func() { a.showAGPropertiesFor(sc, ag) }}, node),
 	}
 }
 
@@ -91,7 +107,7 @@ func agGroupMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, r
 func agReplicasFolderMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
 		agItem(controls.MenuItem{Label: "Add Replica...",
-			Action: func() { a.showAGAddReplicaDialog(sc, node.data.AGName, node) }}, sc, node.data.AGName),
+			Action: func() { a.showAGAddReplicaDialog(sc, node.data.AGName, node) }}, sc, node),
 	)
 }
 
@@ -100,7 +116,7 @@ func agReplicasFolderMenuItems(a *App, sc *db.ServerConn, node *explorerNode, ne
 func agDatabasesFolderMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
 		agItem(controls.MenuItem{Label: "Add Database...",
-			Action: func() { a.showAGAddDatabaseDialog(sc, node.data.AGName, node) }}, sc, node.data.AGName),
+			Action: func() { a.showAGAddDatabaseDialog(sc, node.data.AGName, node) }}, sc, node),
 	)
 }
 
@@ -145,7 +161,7 @@ func agDatabaseMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery
 	return append(items, agItem(controls.MenuItem{
 		Label:  "Remove Database from Group...",
 		Action: func() { a.removeAGDatabase(sc, node) },
-	}, sc, node.data.AGName))
+	}, sc, node))
 }
 
 // agReplicaMenuItems builds one replica's menu.
@@ -160,13 +176,13 @@ func agReplicaMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery,
 		newQuery,
 		{Divider: true},
 		agItem(controls.MenuItem{Label: "Fail Over to This Replica...", Enabled: secondary,
-			Action: func() { a.failoverToReplica(sc, node, false) }}, sc, node.data.AGName),
+			Action: func() { a.failoverToReplica(sc, node, false) }}, sc, node),
 		agItem(controls.MenuItem{Label: "Force Failover to This Replica...", Enabled: secondary,
-			Action: func() { a.failoverToReplica(sc, node, true) }}, sc, node.data.AGName),
+			Action: func() { a.failoverToReplica(sc, node, true) }}, sc, node),
 		{Divider: true},
 		refresh,
 		agItem(controls.MenuItem{Label: "Remove Replica from Group...", Enabled: secondary,
-			Action: func() { a.removeAGReplica(sc, node) }}, sc, node.data.AGName),
+			Action: func() { a.removeAGReplica(sc, node) }}, sc, node),
 	}
 }
 
@@ -175,7 +191,7 @@ func agReplicaMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery,
 func agListenersFolderMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
 		agItem(controls.MenuItem{Label: "Add Listener...",
-			Action: func() { a.showAGAddListenerDialog(sc, node.data.AGName, node) }}, sc, node.data.AGName),
+			Action: func() { a.showAGAddListenerDialog(sc, node.data.AGName, node) }}, sc, node),
 	)
 }
 
@@ -184,7 +200,7 @@ func agListenerMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refre
 	return []controls.MenuItem{
 		refresh,
 		agItem(controls.MenuItem{Label: "Remove Listener...",
-			Action: func() { a.removeAGListener(sc, node) }}, sc, node.data.AGName),
+			Action: func() { a.removeAGListener(sc, node) }}, sc, node),
 		{Divider: true},
 		{Label: "Properties...", Action: func() {
 			a.showAGListenerPropertiesFor(sc, node.data.AGName, node.data.Name)

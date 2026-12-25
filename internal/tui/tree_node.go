@@ -368,6 +368,10 @@ type nodeData struct {
 	// the group would be lost once the folder above is flattened away.
 	AGName string
 
+	// AGDistributed is set beside AGName under a distributed group, whose
+	// "replicas" are availability groups and which the tree only shows (agItem).
+	AGDistributed bool
+
 	// UnregisteredPeer is, on a NodeError note, the instance a read could not
 	// follow to because it has no registered connection (agView.unregistered).
 	// Activating the note offers the Connect prompt for it.

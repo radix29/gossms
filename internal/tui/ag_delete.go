@@ -52,6 +52,9 @@ func (d agDrop) sameAs(asked agDrop) bool {
 
 // resolveAGDrop decides what deleting local, the group as sc sees it, may do.
 func resolveAGDrop(ctx context.Context, sc *db.ServerConn, local *gosmo.AvailabilityGroup) (agDrop, error) {
+	if local.IsDistributed {
+		return agDrop{refusal: agDistributedRefusal(local.Name) + "."}, nil
+	}
 	here := sc.Server.Name()
 	replicas, err := local.Replicas(ctx)
 	if err != nil {

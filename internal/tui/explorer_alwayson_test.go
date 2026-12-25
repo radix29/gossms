@@ -18,17 +18,20 @@ func TestAGLabelDistinguishesUnknownPrimaryFromSecondary(t *testing.T) {
 		name           string
 		primaryReplica string
 		isLocalPrimary bool
+		distributed    bool
 		want           string
 	}{
-		{"local instance is the primary", "ubusql1", true, "AAG1 (Primary)"},
-		{"primary is elsewhere", "ubusql1", false, "AAG1 (Secondary)"},
+		{"local instance is the primary", "ubusql1", true, false, "AAG1 (Primary)"},
+		{"primary is elsewhere", "ubusql1", false, false, "AAG1 (Secondary)"},
 		// The one that matters: no primary visible is not the same as being a
 		// secondary, and must not render as one.
-		{"no primary visible", "", false, "AAG1 (Not synchronizing)"},
+		{"no primary visible", "", false, false, "AAG1 (Not synchronizing)"},
+		// Its primary is a group, so neither role is this instance's.
+		{"distributed", "ag_a", false, true, "AAG1 (Distributed)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := agLabel("AAG1", tt.primaryReplica, tt.isLocalPrimary); got != tt.want {
+			if got := agLabel("AAG1", tt.primaryReplica, tt.isLocalPrimary, tt.distributed); got != tt.want {
 				t.Errorf("agLabel(%q, %v) = %q, want %q", tt.primaryReplica, tt.isLocalPrimary, got, tt.want)
 			}
 		})
