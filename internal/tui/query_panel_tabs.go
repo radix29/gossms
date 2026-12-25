@@ -7,6 +7,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gokit/slicex"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
@@ -180,8 +181,9 @@ func (p *QueryPanel) renderActiveTab() {
 
 // setMessages installs msgs into the Messages tab's read-only editor. A message's
 // Text may itself span lines (a detailed SQL Server error), so each is split
-// first, keeping messageErrorLines per rendered line in step with what SetText
-// produces (it splits on "\n" the same way). Shared by a normal query's Messages
+// first, keeping messageErrorLines and messageLines per rendered line in step with
+// what SetText produces: it ends a line at a CRLF and a lone CR too, so those are
+// folded to "\n" before the split. Shared by a normal query's Messages
 // tab (renderActiveTab) and the execution-plan paths, which report a compile
 // failure the same way.
 func (p *QueryPanel) setMessages(msgs []query.Message) {
@@ -189,7 +191,7 @@ func (p *QueryPanel) setMessages(msgs []query.Message) {
 	var errLines []bool
 	var lineNos []int
 	for _, m := range msgs {
-		for l := range strings.SplitSeq(m.Text, "\n") {
+		for l := range strings.SplitSeq(textenc.NormalizeEOL(m.Text), "\n") {
 			textLines = append(textLines, l)
 			errLines = append(errLines, m.IsError)
 			lineNos = append(lineNos, m.Line)

@@ -14,9 +14,7 @@ built binary or on a server: reproduce each there before fixing it.
 
 ## Wrong place or layout
 
-4. **A lone CR in a message shifts the Messages pane** (gossms, `setMessages`). After `PRINT 'a'+CHAR(13)+'b'`,
-   red lines and jump-to-line are off by one: the editor splits at the CR, the line maps do not.
-   Fix: `textenc.NormalizeEOL(m.Text)` before splitting.
+4. **Done** (2026-12-25): a lone CR or CRLF in a message no longer shifts the Messages pane's red lines and go-to-line.
 5. **Done** (2026-12-25): with word wrap on, Down or a click past a wrapped row no longer lands inside a character.
 6. **Enter turns tab indentation into single spaces** (tuikit, `keyEnter`). `\t\tfoo` gives a next line of two spaces.
    Shows in XML, JSON and text, which keep tabs. Fix: copy the leading whitespace itself, then add the bonus spaces.
@@ -25,5 +23,5 @@ built binary or on a server: reproduce each there before fixing it.
 
 ## Order and checks
 
-- tuikit 6 first, then 4, 7. A failing regression test before each fix.
+- tuikit 6 first, then 7. A failing regression test before each fix.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, `deadcode -test`, full tests once at the end; then drive the binary.

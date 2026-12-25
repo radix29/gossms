@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -1993,5 +1994,25 @@ func TestMessagesGutterFollowsPalette(t *testing.T) {
 		if indented := x > qp.messages.Bounds().X; indented == p.HideOutputLineNumbers {
 			t.Errorf("HideOutputLineNumbers=%v: message at x=%d, pane at x=%d", p.HideOutputLineNumbers, x, qp.messages.Bounds().X)
 		}
+	}
+}
+
+// The editor ends a line at a lone CR and a CRLF too: split at LF alone, the
+// error colour and go-to-line maps fell behind the text after PRINT
+// 'a'+CHAR(13)+'b'.
+func TestMessageLineMapsFollowEveryLineEnding(t *testing.T) {
+	qp := NewQueryPanel(newTestApp(), "Query 1")
+	qp.setMessages([]query.Message{
+		{Text: "a\rb\r\nc\nd"},
+		{Text: "boom", IsError: true, Line: 7},
+	})
+	if got, want := qp.messages.Text(), "a\nb\nc\nd\nboom"; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	if got, want := qp.messageErrorLines, []bool{false, false, false, false, true}; !slices.Equal(got, want) {
+		t.Errorf("messageErrorLines = %v, want %v", got, want)
+	}
+	if got, want := qp.messageLines, []int{0, 0, 0, 0, 7}; !slices.Equal(got, want) {
+		t.Errorf("messageLines = %v, want %v", got, want)
 	}
 }
