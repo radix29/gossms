@@ -1,7 +1,7 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-25)
 
 Compared: pgms `6b84981` (108 commits since `8eecf85`), pgmo `732ebcc` (44 since
-`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Fixed: C8, C10.
+`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Fixed: C8, C9, C10.
 IDs continue from the 2026-12-23 plan (C1 to C7, all closed). Delete this file
 when the last item lands.
 
@@ -11,10 +11,6 @@ driven. Reproduce a *code* item before fixing it.
 
 ## Bugs pgms fixed that gossms still has
 
-- **C9 `plan actual` accuses operators that were stopped early** (live; pgms `af43935`, `e789bc5`)
-  - A merge join against two rows stopped reading its other input at row 42 of an estimated 1429. The scan, filter and aggregate below it all got `misestimate = 1`; the estimate was not shown to be wrong.
-  - Fix in `misestimate` (`internal/cli/cmd/plan.go:576`): NULL when a parent may have stopped reading the node. Model: pgms `internal/explain/cut_short.go`.
-  - `EXISTS` and `TOP` came out right in the two plans tried, since the optimizer applies a row goal. Do not port those cases without a failing plan.
 - **C11 Menus keep the old rights after Properties changes a grant or an owner** (code; pgms `f4353f2`)
   - Object rights come from the cached database capabilities. Only Refresh and database state changes forget them (`ForgetDatabaseCapabilities`); an Apply does not.
   - Fix: after an Apply that ran GRANT, DENY, REVOKE or ALTER AUTHORIZATION, forget that database's answer and probe again. pgms detects it with a statement observer. No folder reload unless the node itself carries the owner.
@@ -66,14 +62,13 @@ driven. Reproduce a *code* item before fixing it.
 ## Order
 
 1. Bugs 1 and 2 of `docs/availability-group-fix-plan.md` come before all of this: one drops a live group.
-2. C9: small, reproduced.
-3. C13 with that plan's dashboard bugs (5 and 6), which touch the same file.
-4. C11, C12, C14, then C15.
-5. C19 on its own: it touches many files and changes no behaviour.
-6. C16, the one new feature.
+2. C13 with that plan's dashboard bugs (5 and 6), which touch the same file.
+3. C11, C12, C14, then C15.
+4. C19 on its own: it touches many files and changes no behaviour.
+5. C16, the one new feature.
 
 ## Checks
 
-- A failing test first for C9 and C11 to C14. C9 needs a saved plan with a merge join cut short.
+- A failing test first for C11 to C14.
 - Drive C11, C12 and C13 in the built binary. C13 needs a disposable `CLUSTER_TYPE = NONE` group.
 - Then the full suites of gossms and gosmo, `go vet`, `staticcheck` and `deadcode`.

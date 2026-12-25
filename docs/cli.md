@@ -1060,7 +1060,9 @@ whatever the script does; `detectedClass` says what running it would need.
   `logical`, `object`, `cost_pct` (share of its statement, as the plan viewer
   shows it), `est_rows` (per execution), `actual_rows`, `elapsed_ms`, `parallel`, `mode`,
   `warnings`, `misestimate` (actual rows over all executions more than 10×
-  the estimate for as many, either way; NULL when the operator did not run);
+  the estimate for as many, either way; NULL when the operator did not run,
+  or returned fewer rows than estimated and a merge join above may have
+  stopped reading it early);
   `missing_indexes` — `stmt`, `impact`, `database`, `table`, `equality`,
   `inequality`, `include`, `create_statement` (the plan viewer's one-line
   `CREATE NONCLUSTERED INDEX`, its name a placeholder); `warnings` — `stmt`,

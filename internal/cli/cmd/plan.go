@@ -554,8 +554,8 @@ var operatorColumns = []output.Column{
 	{Name: "misestimate", Type: "bit", Nullable: true},
 }
 
-// operatorCells is n's operatorColumns.
-func operatorCells(n *showplan.Node, st *showplan.Statement) []*string {
+// operatorCells is n's operatorColumns; cutShort is st.CutShort's answer for n.
+func operatorCells(n *showplan.Node, st *showplan.Statement, cutShort bool) []*string {
 	var object, actual, elapsed *string
 	if !n.Object.IsZero() {
 		object = ptr(n.Object.Short())
@@ -565,20 +565,27 @@ func operatorCells(n *showplan.Node, st *showplan.Statement) []*string {
 	}
 	return []*string{
 		ptr(n.PhysicalOp), ptr(n.LogicalOp), object, pctText(n.Cost(st.SubTreeCost)), floatCell(n.EstRows), actual,
-		elapsed, bitCell(n.Parallel), textOrNull(n.ExecMode), textOrNull(strings.Join(n.Warnings, "; ")), misestimate(n),
+		elapsed, bitCell(n.Parallel), textOrNull(n.ExecMode), textOrNull(strings.Join(n.Warnings, "; ")), misestimate(n, cutShort),
 	}
 }
 
 // misestimate flags an operator that ran whose actual rows, over all its
 // executions, are more than misestimateRatio times its estimate for as many
-// executions, or less than a tenth of it; NULL on an operator that did not
-// run. Below one row counts as one, so 0 against 0.5 is no misestimate.
-func misestimate(n *showplan.Node) *string {
-	if n.Runtime == nil {
+// executions, or less than a tenth of it. NULL on an operator that did not run
+// (the server gives one it never started counters of 0, as a hash join's
+// probe side when the build side was empty), and on one with fewer rows than
+// estimated that a join above may have stopped reading (cutShort): neither
+// shows the estimate wrong. Below one row counts as one, so 0 against 0.5 is
+// no misestimate.
+func misestimate(n *showplan.Node, cutShort bool) *string {
+	if n.Runtime == nil || n.Runtime.Executions == 0 && n.Runtime.Rows == 0 {
 		return nil
 	}
 	est := n.EstRows * float64(max(n.Runtime.Executions, 1))
 	act := float64(n.Runtime.Rows)
+	if cutShort && act < est {
+		return nil
+	}
 	lo, hi := max(min(est, act), 1), max(est, act, 1)
 	return bitCell(hi/lo > misestimateRatio)
 }
@@ -593,9 +600,13 @@ func operatorsSet(plan *showplan.Plan, top int) output.Set {
 	if top > 0 && len(ranked) > top {
 		ranked = ranked[:top]
 	}
+	cut := make([]map[*showplan.Node]bool, len(plan.Statements))
+	for i, st := range plan.Statements {
+		cut[i] = st.CutShort()
+	}
 	for _, r := range ranked {
 		row := []*string{ptr(strconv.Itoa(r.Stmt + 1)), ptr(strconv.Itoa(r.Node.ID))}
-		set.Rows = append(set.Rows, append(row, operatorCells(r.Node, plan.Statements[r.Stmt])...))
+		set.Rows = append(set.Rows, append(row, operatorCells(r.Node, plan.Statements[r.Stmt], cut[r.Stmt][r.Node])...))
 	}
 	set.TotalRowCount = len(set.Rows)
 	return set
@@ -610,6 +621,7 @@ func treeSet(plan *showplan.Plan) output.Set {
 		{Name: "parent", Type: "int", Nullable: true},
 	}, operatorColumns...)}
 	for i, st := range plan.Statements {
+		cut := st.CutShort()
 		var walk func(n, parent *showplan.Node, depth int)
 		walk = func(n, parent *showplan.Node, depth int) {
 			var p *string
@@ -617,7 +629,7 @@ func treeSet(plan *showplan.Plan) output.Set {
 				p = ptr(strconv.Itoa(parent.ID))
 			}
 			row := []*string{ptr(strconv.Itoa(i + 1)), ptr(strconv.Itoa(n.ID)), ptr(strconv.Itoa(depth)), p}
-			set.Rows = append(set.Rows, append(row, operatorCells(n, st)...))
+			set.Rows = append(set.Rows, append(row, operatorCells(n, st, cut[n])...))
 			for _, c := range n.Children {
 				walk(c, n, depth+1)
 			}
