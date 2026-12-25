@@ -179,7 +179,7 @@ race. Background work has one shape:
 A panic on the UI goroutine itself is not recovered in place: `cmd/gossms/main.go`'s
 `run` catches it after `Fini`, logs it, and calls **`App.EmergencySave`**
 (`emergency_save.go`), writing every dirty query panel to
-`<config dir>/recovered/<time>-<title>.sql` and printing the paths. Resuming
+`<config dir>/recovered/<time>-<title>.<sql|xml|json|txt>` and printing the paths. Resuming
 the loop was rejected — half-mutated state is worse than a clean exit with the
 text saved. SIGHUP/SIGTERM take the same save via **`App.SaveOnSignal`**
 (relayed by `cmd/gossms`'s `watchTermSignals`) as a `postAndWake` callback that
@@ -305,6 +305,7 @@ gossms/
 │       ├── app_panel_close.go    # closing a panel and quitting: Disposable release, the open-transaction commit prompt, the unsaved-query prompts quit walks, activeQueryPanel/withQueryPanel
 │       ├── app_saves.go          # config.json and tracked_queries.json saves off the UI goroutine: saveConfig (Config.BeginSave → SaveJob.Run on safegoRepair → EndSave, one job at a time, later asks queued behind it), saveTracked, and FlushSaves, which cmd/gossms calls after Run returns so a save still out at quit is not lost
 │       ├── emergency_save.go     # App.EmergencySave / SaveOnSignal: after a UI-goroutine panic or on SIGHUP/SIGTERM, writes every dirty query panel to <config dir>/recovered/
+│       ├── file_stamp.go         # fileStamp: a query file's size and mtime as last read or written, for Save's changed-on-disk question
 │       ├── app_query_actions.go  # what the toolbar and Query menu do to the active query panel: execute/cancel, estimated + actual plan, reconnect, results mode, save its text
 │       ├── app_show_panels.go    # opens the non-query panels: Object Explorer Details, query list, Activity Monitor, Log Viewer, Query Store — reusing one already open for the same target
 │       ├── app_show_properties.go # one entry point per Properties and per New dialog, taking the connection and the names its page needs

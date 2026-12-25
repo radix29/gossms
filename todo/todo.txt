@@ -1,18 +1,11 @@
-- activity monitor. 
-    - if more than one activity montor windows are open shorten the title and include the connection or server name so you can identify for what server is
-    - in the panel popup create a preview like for queries but show just activity monitor - server name
 
-- analyze gossms and tuikit and try to find bugs or improvements. write a "fix" plan file in docs/
+new tab: waits
+- at the top a section that show the graphic from history: sql server awaits and from the sample the graphic the same one each occupy 50% the width
 
 - Schema compare -> diff script?
 
 - restore table(s) from backup
 - sqlpackage?
-
-
-new tab: waits
-- at the top a section that show the grpahic from history: sql server aẃaits and from the sample the graphic the same one each occupy 50% the width
-
 
 keyboard shortcuts for mac (platform dependednt)?
 
@@ -22,9 +15,7 @@ sp_blitz & index with reference built in
 
 --- bugs and optimizations ---------------------------------------------
 
-ask questions and then write the implementation order list
-
-/effort
+- analyze gossms and tuikit and try to find bugs or improvements around the editor. write a "fix" plan file in docs/
 
 review gossms, gosmo and tuikit and check for bugs, inconsistencies, optimizations, simplifications , architecture and refractoring. you can change gosmo and tuikit and break back compatibility if it helps. plan only, ask before implementing to switch models. do not commit to git. create a plan file in docs/ to fix them. add a recommended implementation order list and prefix each step with W.
 

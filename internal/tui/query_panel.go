@@ -97,6 +97,7 @@ type QueryPanel struct {
 
 	filePath    string      // last path used by Save; "" if never saved
 	savedText   string      // editor text as of the last save/load; compared by Dirty; set only by markSaved
+	fileStamp   fileStamp   // filePath on disk as last read or written; see saveQueryPanel
 	resultsMode ResultsMode // Grid/Text/File — set via Query menu
 
 	// lang is what the editor's text is written in: it picks the highlighter,
