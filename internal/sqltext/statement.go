@@ -62,7 +62,8 @@ var statementLeaders = func() map[string]bool {
 
 // StartsStatement reports whether word, upper-cased, is a verb that begins a
 // statement (statementLeaders). It ignores the contexts stmtSplitter makes a
-// continuation.
+// continuation. The Service Broker verbs (brokerVerbs, RECEIVE) are left out:
+// alone, each is more often a name, or a block's END.
 func StartsStatement(word string) bool { return statementLeaders[word] }
 
 // continuesAfter are tokens no statement ends with, so a leader right after
@@ -126,6 +127,32 @@ var operandBefore = map[string]bool{
 	"/": true, "%": true, "!": true, "|": true, "&": true, "^": true,
 	"SELECT": true, "WHERE": true, "AND": true, "OR": true, "NOT": true, "BY": true, "SET": true,
 	"AS": true, "HAVING": true, "IS": true, "IN": true, "LIKE": true, "BETWEEN": true,
+}
+
+// brokerVerbs begin a Service Broker statement only before CONVERSATION (SEND:
+// before ON CONVERSATION); elsewhere they are names, clause words (RESTORE ...
+// WITH MOVE) or a block's END.
+var brokerVerbs = map[string]bool{"SEND": true, "END": true, "MOVE": true, "GET": true}
+
+// nameBefore are the words, besides operandBefore, continuesAfter and
+// objectTypes, after which RECEIVE, which is not reserved, is a name.
+var nameBefore = map[string]bool{
+	"DISTINCT": true, "ALL": true, "FROM": true, "JOIN": true, "INTO": true, "DECLARE": true,
+	"INSERT": true, "UPDATE": true, "DELETE": true, "EXEC": true, "EXECUTE": true,
+	"ADD": true, "COLUMN": true, "CONSTRAINT": true,
+}
+
+// receiveNameFollowers are the words, besides statementLeaders, that follow a
+// column, table or alias named receive but never the RECEIVE verb, whose next
+// token is TOP, * or a column.
+var receiveNameFollowers = map[string]bool{
+	"FROM": true, "AS": true, "IS": true, "IN": true, "LIKE": true, "BETWEEN": true,
+	"NOT": true, "AND": true, "OR": true, "COLLATE": true, "ASC": true, "DESC": true,
+	"WHEN": true, "THEN": true, "ELSE": true, "END": true, "WHERE": true, "GROUP": true,
+	"ORDER": true, "HAVING": true, "UNION": true, "EXCEPT": true, "INTERSECT": true,
+	"FOR": true, "OPTION": true, "INTO": true, "ON": true, "VALUES": true, "DEFAULT": true,
+	"JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true, "FULL": true, "CROSS": true,
+	"OUTER": true, "PIVOT": true, "UNPIVOT": true, "TABLESAMPLE": true,
 }
 
 // objectTypes are the words after ALTER or DROP that make it a statement of
@@ -196,6 +223,9 @@ const (
 	pendNotBefore           // UPDATE/DELETE/MERGE: notBefore next makes it no statement
 	pendOnlyBefore          // ENABLE/DISABLE/ADD/COPY: only onlyBefore next makes it a statement
 	pendAlterSet            // SET inside an ALTER: ( next makes it the ALTER's clause
+	pendReceive             // RECEIVE: a token only a name has after it makes it no statement
+	pendBroker              // brokerVerbs: CONVERSATION next makes it a statement
+	pendSendOn              // SEND ON: CONVERSATION next makes it a statement
 )
 
 // stmtSplitter decides, one token at a time, where statements begin within a
@@ -224,7 +254,7 @@ type stmtSplitter struct {
 
 	// blockEnd makes a top-level END that closes no CASE a statement of its
 	// own: ClickedStatementAt's rule only. caseDepth counts the open top-level
-	// CASEs.
+	// CASEs, whose END is not END CONVERSATION's either.
 	blockEnd  bool
 	caseDepth int
 }
@@ -250,7 +280,7 @@ func (s *stmtSplitter) start(t stmtToken) {
 	s.pendingMainSelect = t.text == "INSERT"
 	s.pendingFromSelect = false
 	s.pendingCTEMain = false
-	s.fromSeen, s.brokerFrom = false, false
+	s.fromSeen, s.brokerFrom = false, t.text == "RECEIVE"
 	s.caseDepth = 0
 	s.querySource = t.text == "SELECT" || t.text == "INSERT" || t.text == "FROM" || t.text == "WITH"
 	s.permission = t.text == "GRANT" || t.text == "DENY" || t.text == "REVOKE"
@@ -295,6 +325,23 @@ func (s *stmtSplitter) resolve(t stmtToken) bool {
 		if t.kind != tokOpen {
 			s.start(tok)
 		}
+	case pendReceive:
+		name := t.kind == tokOpen || t.kind == tokClose || (t.kind == tokPunct && t.text != "*") ||
+			(t.kind == tokWord && (receiveNameFollowers[t.text] || statementLeaders[t.text]))
+		if !name {
+			s.start(tok)
+		}
+	case pendBroker, pendSendOn:
+		switch {
+		case t.kind != tokWord:
+		case p == pendBroker && tok.text == "SEND":
+			if t.text == "ON" {
+				s.pend, s.pendTok = pendSendOn, tok
+				return true
+			}
+		case t.text == "CONVERSATION":
+			s.start(tok)
+		}
 	}
 	return false
 }
@@ -321,17 +368,15 @@ func (s *stmtSplitter) advance(t stmtToken) {
 		s.permission = w != "TO" && w != "FROM"
 		return
 	}
-	if s.blockEnd {
-		switch {
-		case w == "CASE":
-			s.caseDepth++
-		case w == "END" && s.caseDepth > 0:
-			s.caseDepth--
-			return
-		case w == "END":
-			s.start(t)
-			return
-		}
+	switch {
+	case w == "CASE":
+		s.caseDepth++
+	case w == "END" && s.caseDepth > 0:
+		s.caseDepth--
+		return
+	case w == "END" && s.blockEnd:
+		s.start(t)
+		return
 	}
 	switch w {
 	case "WHERE", "GROUP", "HAVING", "QUALIFY", "ORDER":
@@ -349,8 +394,8 @@ func (s *stmtSplitter) advance(t stmtToken) {
 		}
 		return
 	}
-	if (w == "DIALOG" && s.prev == "BEGIN") || w == "RECEIVE" || (w == "CONVERSATION" && s.prev == "GET") {
-		s.brokerFrom = true // BEGIN DIALOG @h FROM SERVICE, RECEIVE ... FROM queue
+	if (w == "DIALOG" && s.prev == "BEGIN") || (w == "CONVERSATION" && s.prev == "GET") {
+		s.brokerFrom = true // BEGIN DIALOG @h FROM SERVICE, GET CONVERSATION GROUP @g FROM queue
 	}
 	switch {
 	case w == "STATISTICS" && s.leader == "UPDATE" && s.prev == "UPDATE":
@@ -385,6 +430,15 @@ func (s *stmtSplitter) advance(t stmtToken) {
 			s.pendingMainSelect, s.pendingCTEMain = false, false
 			s.pendingFromSelect, s.querySource = true, true
 		}
+		return
+	}
+	switch {
+	case continuesAfter[s.prev]:
+	case brokerVerbs[w]:
+		s.pend, s.pendTok = pendBroker, t
+		return
+	case w == "RECEIVE" && s.caseDepth == 0 && !operandBefore[s.prev] && !nameBefore[s.prev] && !objectTypes[s.prev]:
+		s.pend, s.pendTok = pendReceive, t
 		return
 	}
 	if !statementLeaders[w] {

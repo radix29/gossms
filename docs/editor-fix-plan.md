@@ -10,10 +10,7 @@ built binary or on a server: reproduce each there before fixing it.
 
 1. **Done** (2026-12-25): XML, JSON and text panels no longer edit as T-SQL. Checked in the built binary, both ways.
 2. **Done** (2026-12-25): a `SET` after `UPDATE STATISTICS` or an `ALTER` is its own statement for Ctrl+Enter.
-3. **Service Broker statements are not boundaries** (gossms, same file). `SELECT 1 FROM t` then `RECEIVE * FROM q`
-   selects through `RECEIVE *`; `SEND`, `END`/`MOVE`/`GET CONVERSATION` are also absorbed.
-   Fix: make them leaders, all but `RECEIVE` only before `ON`/`CONVERSATION`. `RECEIVE` is unreserved: keep it a column name.
-   This also feeds Format Document (`StatementCutter`): rerun its golden tests.
+3. **Done** (2026-12-25): Service Broker statements (`RECEIVE`, `SEND`, `END`/`MOVE`/`GET CONVERSATION`) are their own for Ctrl+Enter.
 
 ## Wrong place or layout
 
@@ -28,5 +25,5 @@ built binary or on a server: reproduce each there before fixing it.
 
 ## Order and checks
 
-- tuikit 6 first, then 4, 7, 3. A failing regression test before each fix.
+- tuikit 6 first, then 4, 7. A failing regression test before each fix.
 - Per repo: `gofmt`, `go vet`, `staticcheck`, `deadcode -test`, full tests once at the end; then drive the binary.

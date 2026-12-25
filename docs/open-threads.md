@@ -20,6 +20,12 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
 
+## Format Document: safety check refuses `top::::::::as`
+
+`select top::::::::as o` (found by `FuzzFormatSQL`) fails with "SQL differs at
+token 5" and is left unformatted; no text is harmed. When fixing, add the input
+as a `testdata/fuzz/FuzzFormatSQL` seed.
+
 ## Object Explorer: Fabric Users folder delay
 
 Reported live, unexplained. Measure pool acquisition/login, SQL execution and UI

@@ -1,10 +1,4 @@
 
-- check bugs related to 
-    x policy management
-    x replication
-    x AAG
-    - editor
-
 -	Schema compare -> diff script?
 
 - restore table(s) from backup

@@ -286,3 +286,60 @@ func TestStatementAtSetAfterAlterAndStatistics(t *testing.T) {
 		}
 	}
 }
+
+// A Service Broker statement is its own statement: absorbed, Ctrl+Enter then
+// F5 on the SELECT above it took the RECEIVE, up to its FROM, too.
+func TestStatementAtServiceBroker(t *testing.T) {
+	brokers := []string{
+		"receive * from q", "receive top (1) * from q", "receive message_body, conversation_handle from q",
+		"receive [message_body] from q", "receive @h = conversation_handle from q into @t where conversation_handle = @g",
+		"send on conversation @h message type m (@body)", "end conversation @h", "end conversation @h with cleanup",
+		"move conversation @h to @g", "get conversation group @g from q",
+	}
+	for _, p := range []string{
+		"select 1 from t", "select * from t where a = 1", "select case when a = 1 then 2 else 3 end from t",
+		"update t set a = 1", "delete t", "declare @x int", "exec p", "set nocount on", "begin tran", "if @@rowcount > 0",
+	} {
+		for _, b := range brokers {
+			lines := [][]rune{[]rune(p), []rune(b), []rune("select 2 from u")}
+			for row := range lines {
+				r, _, er, _, ok := StatementAt(lines, row, 0)
+				if !ok || r != row || er != row {
+					t.Errorf("%q then %q: statement at row %d is rows %d-%d (ok %v), want that row", p, b, row, r, er, ok)
+				}
+			}
+		}
+	}
+	// The same words as names, and a module's body after AS, continue the
+	// statement.
+	for _, src := range []string{
+		"select a,\nreceive * 2 from t",
+		"select distinct\nreceive from t",
+		"select top 5\nreceive, a from t",
+		"select a from t where\nreceive * 2 > 1",
+		"select a from t where a = 1 and\nreceive = 1",
+		"select case when a = 1 then 1 else\nreceive * 2 end from t",
+		"select * from\nreceive r where a = 1",
+		"select * from t\nreceive inner join u on receive.a = u.a",
+		"delete t from t\nreceive where receive.a = 1",
+		"declare\nreceive cursor for select 1",
+		"exec\nreceive @a",
+		"alter table t add\nreceive int",
+		"create procedure\nreceive @a int as select 1",
+		"grant\nreceive on q to u",
+		"select a from t\nsend join u on send.a = u.a",
+		"select a from t join u\nsend on send.a = t.a",
+		"select a\nget from t",
+		"select case when a = 1 then 2\nend conversation from t",
+		"restore database d from disk = 'x' with\nmove 'a' to 'b'",
+		"create procedure p as\nreceive * from q",
+		"create procedure p as\nsend on conversation @h",
+		"waitfor (\nreceive * from q), timeout 100",
+		"waitfor (\nget conversation group @g from q)",
+	} {
+		a, b, _ := strings.Cut(src, "\n")
+		if r, _, _, _, _ := StatementAt([][]rune{[]rune(a), []rune(b)}, 1, 0); r != 0 {
+			t.Errorf("%q: second line starts its own statement, want it to continue", src)
+		}
+	}
+}
