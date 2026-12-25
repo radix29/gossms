@@ -187,6 +187,9 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
     gate would have to cover every READ_ONLY database. SSMS does the same.
 - **System Data Types has no Properties dialog** (SSMS has none; `int` says it
   all). Folder and Detail Browser listing exist; the menu omits the item.
+- **Two pgms features are not taken over.** Author's call, 2026-12-25, after
+  comparing the two programs: a backup history list (C17) and a Locks tab
+  (C18).
 
 ## Permission gating: what is settled — do not re-raise
 
