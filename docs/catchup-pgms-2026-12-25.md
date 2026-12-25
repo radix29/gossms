@@ -1,7 +1,7 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-25)
 
 Compared: pgms `6b84981` (108 commits since `8eecf85`), pgmo `732ebcc` (44 since
-`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Fixed: C8, C9, C10.
+`02787a4`), against gossms `d02c317` and gosmo `836a0a1`. Fixed: C8, C9, C10, C13.
 IDs continue from the 2026-12-23 plan (C1 to C7, all closed). Delete this file
 when the last item lands.
 
@@ -18,9 +18,6 @@ driven. Reproduce a *code* item before fixing it.
   - `BindGridDetail` redraws only when the selection moves, so a typed value shows late.
   - Fifteen call sites, among them job steps, database files, index columns, user mappings, extended properties and the availability group pages. Policy categories and Database Mail already follow each edit.
   - Fix with one helper like pgms `onDetailEdit` (`new_object_lists.go`). It takes over the rows' `SetOnChange`, which database files and New Statistics already use: chain those.
-- **C13 The AG dashboard's cursor changes row on refresh** (code; found while reading gossms `37fc0a5`; pgms has it too, W94 there)
-  - `AGDashboard.setRows` (`ag_dashboard.go:349`) goes to row 0 when the row count changes, and keeps the index, not the replica, when the order changes.
-  - Fix: find the selected replica or database by name in the new rows, as the Replication Monitor now does.
 - **C14 gosmo: a default ending in a `--` comment breaks CREATE TABLE** (code; pgmo `2be376a`)
   - `DEFAULT (%s)` (`table.go:541`) lets the comment swallow the closing bracket, so the server refuses the statement. Use `sqlText`, as `1fab197` did for filters.
   - The two audit predicates end their statement and need nothing.
@@ -62,13 +59,13 @@ driven. Reproduce a *code* item before fixing it.
 ## Order
 
 1. Bugs 1 and 2 of `docs/availability-group-fix-plan.md` come before all of this: one drops a live group.
-2. C13 with that plan's dashboard bugs (5 and 6), which touch the same file.
+2. That plan's dashboard bugs (5 and 6).
 3. C11, C12, C14, then C15.
 4. C19 on its own: it touches many files and changes no behaviour.
 5. C16, the one new feature.
 
 ## Checks
 
-- A failing test first for C11 to C14.
-- Drive C11, C12 and C13 in the built binary. C13 needs a disposable `CLUSTER_TYPE = NONE` group.
+- A failing test first for C11, C12 and C14.
+- Drive C11 and C12 in the built binary.
 - Then the full suites of gossms and gosmo, `go vet`, `staticcheck` and `deadcode`.
