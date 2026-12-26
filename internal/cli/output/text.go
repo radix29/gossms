@@ -172,7 +172,7 @@ func setMarker(n int, s Set) string {
 	}
 	rows := rowCount(len(s.Rows))
 	if s.Truncated {
-		rows = fmt.Sprintf("%s of %s rows", thousands(len(s.Rows)), thousands(s.TotalRowCount))
+		rows = fmt.Sprintf("%s of %s rows", textutil.Thousands(len(s.Rows)), textutil.Thousands(s.TotalRowCount))
 	}
 	truncated := "no"
 	if s.Truncated {
@@ -193,7 +193,7 @@ func rowCount(n int) string {
 	if n == 1 {
 		return "1 row"
 	}
-	return thousands(n) + " rows"
+	return textutil.Thousands(n) + " rows"
 }
 
 // truncationNote says which limit cut a set and how to get every row; empty
@@ -348,14 +348,4 @@ func upperSnake(key string) string {
 		b.WriteRune(unicode.ToUpper(r))
 	}
 	return b.String()
-}
-
-// thousands formats n with comma separators: 18432 -> "18,432". Only counts
-// in a marker line use it; cell values never get separators.
-func thousands(n int) string {
-	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
 }

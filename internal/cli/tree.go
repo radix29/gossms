@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/cli/agent"
 	"github.com/radix29/gossms/internal/cli/cmd"
 	"github.com/radix29/gossms/internal/cli/output"
@@ -144,10 +145,7 @@ func newCommandTree(d cmd.Deps) *spec.Tree {
 // runVersion is `gossms version`: the fields `gossms --version` prints, keyed
 // for JSON, plus the envelope's schema version.
 func runVersion(context.Context, *spec.Invocation) (*output.Result, error) {
-	var fields []output.Field
-	for _, f := range version.Fields() {
-		fields = append(fields, output.Field{Key: f.Key, Value: f.Value})
-	}
+	fields := slicex.Map(version.Fields(), func(f version.Field) output.Field { return output.Field{Key: f.Key, Value: f.Value} })
 	fields = append(fields, output.Field{Key: "cliSchema", Value: output.SchemaVersion})
 	return &output.Result{Fields: fields}, nil
 }

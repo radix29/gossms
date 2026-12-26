@@ -29,17 +29,17 @@ The other direction is the plan of the same date in pgms's `docs/`.
 
 ## Checks worth copying
 
-- **C25 gosmo guards** (pgmo `rows_test.go`, `versionsweep_reflect_test.go`)
-  - `TestNoQueryInsideARowScan`: the rule is in gosmo's `CLAUDE.md` with no test behind it.
-  - `TestSweepCoversEveryRead`: `sweepMustCall` is a hand-kept list, so a new read can miss the version sweep.
-  - `TestEveryWriteHasAScriptChange`: every exported write must capture under `WithScript` and send nothing.
+- **C25 gosmo guards**: done 2026-12-26, uncommitted (gosmo, tests only). `TestNoQueryInsideARowScan`,
+  `TestSweepCoversEveryRead` and `TestEveryWriteHasAScriptChange` work from one call graph of the source
+  (`callgraph_test.go`). None found a bug in gosmo. The sweep was missing about 150 reads, now called on every instance.
+  Writes that must read first (audits, step reorder, `AlterColumn` and others, listed in `scriptReads`) still read under
+  `WithScript`; the test holds them to reads.
 
 ## Clean-up (no behaviour change)
 
-- **C26 Take pgms's simplifications** (pgms `298b378`, `03da7f9`)
-  - One option spelling: `cli/agent/guide.go:290` and the same switch in `cli/help.go` become `spec.Option.Spelling`.
-  - `thousands` in `cli/output/text.go` becomes gokit's `textutil.Thousands`.
-  - Mapping loops left in `cli/args`, `cli/tree.go`, `cli/help.go` and `cli/output/json.go` become `slicex.Map`.
+- **C26 Take pgms's simplifications**: done 2026-12-26, uncommitted. `spec.Option.Spelling` is the one option spelling,
+  `textutil.Thousands` replaces `thousands`, and the mapping loops use `slicex.Map`. Help, guide, schema and version
+  output are unchanged but for the build's version.
 - **C27 Completion sort** (pgms `03da7f9`): `completion_candidates.go:551` lowers both labels and ranks both
   items in every comparison. Benchmark on 50,000 names first; sort prepared keys only if it shows.
 
@@ -56,7 +56,7 @@ The other direction is the plan of the same date in pgms's `docs/`.
 
 ## Order
 
-1. C25, C26, C27.
+1. C27.
 
 ## Checks
 

@@ -97,6 +97,30 @@ type Option struct {
 	Audit AuditMode
 }
 
+// Spelling is how the option is typed: "-o, --output <a|b>".
+func (o Option) Spelling() string {
+	s := "--" + o.Name
+	if o.Short != "" {
+		s = "-" + o.Short + ", " + s
+	}
+	switch o.Type {
+	case TypeBool:
+	case TypeEnum:
+		s += " <" + strings.Join(o.Enum, "|") + ">"
+	case TypeInt:
+		s += " <n>"
+	case TypeList:
+		if len(o.Enum) > 0 {
+			s += " <" + strings.Join(o.Enum, "|") + ">,..."
+		} else {
+			s += " <a,b,...>"
+		}
+	default:
+		s += " <value>"
+	}
+	return s
+}
+
 // AuditMode is how the audit log records an option's value.
 type AuditMode string
 

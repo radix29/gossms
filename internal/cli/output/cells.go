@@ -9,6 +9,7 @@ import (
 
 	"github.com/radix29/gokit/export"
 	"github.com/radix29/gokit/slicex"
+	"github.com/radix29/gokit/textutil"
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
@@ -109,7 +110,7 @@ func Clipped(s string) bool {
 		return false
 	}
 	n, err := strconv.Atoi(strings.ReplaceAll(m[1], ",", ""))
-	return err == nil && thousands(n) == m[1] && n > utf8.RuneCountInString(clipMarker(n))
+	return err == nil && textutil.Thousands(n) == m[1] && n > utf8.RuneCountInString(clipMarker(n))
 }
 
 // clipMarker is clip's mark for m characters cut: "…[+1 char]",
@@ -119,5 +120,5 @@ func clipMarker(m int) string {
 	if m == 1 {
 		unit = " char]"
 	}
-	return "…[+" + thousands(m) + unit
+	return "…[+" + textutil.Thousands(m) + unit
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
 )
@@ -192,10 +193,7 @@ func groupBody(tree *spec.Tree, group *spec.Command, brief bool) string {
 	var b strings.Builder
 	b.WriteString(group.Summary + ".")
 	if len(conn) > 0 {
-		var names []string
-		for _, o := range conn {
-			names = append(names, "`"+optionSpelling(o)+"`")
-		}
+		names := slicex.Map(conn, func(o spec.Option) string { return "`" + o.Spelling() + "`" })
 		b.WriteString("\n\nA command that connects also takes the connection options: " + strings.Join(names, ", ") +
 			". `gossms <command> --help` describes them.")
 	}
@@ -234,7 +232,7 @@ func groupBody(tree *spec.Tree, group *spec.Command, brief bool) string {
 			if len(own) > 0 {
 				b.WriteString("\n")
 				for _, o := range own {
-					fmt.Fprintf(&b, "\n- `%s` — %s", optionSpelling(o), optionHelp(o))
+					fmt.Fprintf(&b, "\n- `%s` — %s", o.Spelling(), optionHelp(o))
 				}
 			}
 		}
@@ -282,30 +280,6 @@ func usageLine(c *spec.Command) string {
 	}
 	if len(c.Options) > 0 {
 		s += " [options]"
-	}
-	return s
-}
-
-// optionSpelling is how an option is typed: "-o, --output <a|b>".
-func optionSpelling(o spec.Option) string {
-	s := "--" + o.Name
-	if o.Short != "" {
-		s = "-" + o.Short + ", " + s
-	}
-	switch o.Type {
-	case spec.TypeBool:
-	case spec.TypeEnum:
-		s += " <" + strings.Join(o.Enum, "|") + ">"
-	case spec.TypeInt:
-		s += " <n>"
-	case spec.TypeList:
-		if len(o.Enum) > 0 {
-			s += " <" + strings.Join(o.Enum, "|") + ">,..."
-		} else {
-			s += " <a,b,...>"
-		}
-	default:
-		s += " <value>"
 	}
 	return s
 }
