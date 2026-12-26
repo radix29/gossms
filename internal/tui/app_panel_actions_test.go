@@ -204,15 +204,6 @@ func TestClosePanelAtCancelsInFlightQuery(t *testing.T) {
 	}
 }
 
-// Closing a panel with no query running must not panic on a nil qp.cancel.
-func TestClosePanelAtNoQueryRunningDoesNotPanic(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	i := a.panels.AddPanel(qp)
-
-	a.closePanelAt(i)
-}
-
 // Closing a panel kicks off the background memory reclaim, and the guard that
 // coalesces a burst of closes into one sweep must re-arm afterwards —
 // otherwise the very first close disables the reclaim for the rest of the

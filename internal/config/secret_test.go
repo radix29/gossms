@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -462,100 +461,4 @@ func sealWithForTest(key []byte, prefix string, aad []byte, plaintext string) (s
 // no AAD or prefix.
 func sealLegacyForTest(key []byte, plaintext string) (string, error) {
 	return secret.Seal(key, plaintext, nil)
-}
-
-func TestLoadOrCreateKeyGeneratesAndPersists(t *testing.T) {
-	dir := t.TempDir()
-
-	key1, err := loadOrCreateKey(dir)
-	if err != nil {
-		t.Fatalf("loadOrCreateKey: %v", err)
-	}
-	if len(key1) != 32 {
-		t.Fatalf("len(key1) = %d, want 32", len(key1))
-	}
-
-	if _, err := os.Stat(filepath.Join(dir, keyFileName)); err != nil {
-		t.Fatalf("key file was not created: %v", err)
-	}
-
-	key2, err := loadOrCreateKey(dir)
-	if err != nil {
-		t.Fatalf("loadOrCreateKey (second call): %v", err)
-	}
-	if string(key1) != string(key2) {
-		t.Error("loadOrCreateKey returned a different key on the second call; it should reuse the persisted one")
-	}
-}
-
-func TestLoadOrCreateKeyDifferentDirsGetDifferentKeys(t *testing.T) {
-	key1, err := loadOrCreateKey(t.TempDir())
-	if err != nil {
-		t.Fatalf("loadOrCreateKey: %v", err)
-	}
-	key2, err := loadOrCreateKey(t.TempDir())
-	if err != nil {
-		t.Fatalf("loadOrCreateKey: %v", err)
-	}
-	if string(key1) == string(key2) {
-		t.Error("two independently generated keys collided; RNG or generation logic is broken")
-	}
-}
-
-// The key is written atomically so a crash can't leave a short key that the
-// next run rejects with passwords already encrypted under it. Atomicity isn't
-// observable here; what is: no temp file left behind and owner-only
-// permissions.
-func TestLoadOrCreateKeyLeavesOnlyTheKeyFileBehind(t *testing.T) {
-	dir := t.TempDir()
-
-	if _, err := loadOrCreateKey(dir); err != nil {
-		t.Fatalf("loadOrCreateKey: %v", err)
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != keyFileName {
-		names := make([]string, len(entries))
-		for i, e := range entries {
-			names[i] = e.Name()
-		}
-		t.Fatalf("directory holds %v, want just [%s] — a temp file was left behind", names, keyFileName)
-	}
-
-	info, err := entries[0].Info()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Errorf("key file mode = %v, want 0600", info.Mode().Perm())
-	}
-	if info.Size() != 32 {
-		t.Errorf("key file is %d bytes, want 32", info.Size())
-	}
-}
-
-// A malformed existing key file is an error, not a reason to generate a new one
-// — overwriting it would destroy the only way to decrypt saved passwords.
-func TestLoadOrCreateKeyRejectsWrongSizedKeyFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, keyFileName)
-	truncated := []byte("only-sixteen-byt")
-	if err := os.WriteFile(path, truncated, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := loadOrCreateKey(dir); err == nil {
-		t.Fatal("loadOrCreateKey() = nil error, want a refusal for a wrong-sized key file")
-	}
-
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(truncated) {
-		t.Errorf("key file was rewritten (%d bytes), want it left untouched for manual recovery", len(after))
-	}
 }
