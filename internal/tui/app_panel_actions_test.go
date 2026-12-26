@@ -62,11 +62,12 @@ func TestGeneratedPreviewConnectDoesNotExecuteLaterEditorIntent(t *testing.T) {
 					}
 				case "file-mode", "file-mode-modal", "file-mode-background", "file-mode-explorer":
 					a.setResultsMode(ResultsModeFile)
-					if intent == "file-mode-modal" {
+					switch intent {
+					case "file-mode-modal":
 						a.alertDialog().ShowAlert("Newer action", "Keep this dialog in control")
-					} else if intent == "file-mode-background" {
+					case "file-mode-background":
 						a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Newer query")))
-					} else if intent == "file-mode-explorer" {
+					case "file-mode-explorer":
 						a.focusExplorer()
 					}
 				}

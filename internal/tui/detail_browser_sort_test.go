@@ -69,9 +69,10 @@ func TestDetailsItemForegroundUsesTypedIdentityAcrossThemesAndSorting(t *testing
 					}
 				}
 			}
-			if pass == 0 {
+			switch pass {
+			case 0:
 				pane.grid.SetSort(controls.GridSort{Column: "Name"})
-			} else if pass == 1 {
+			case 1:
 				pane.reload = pane.currentNode
 				pane.showRows([]string{"Name", "Type"}, rows, objs)
 			}

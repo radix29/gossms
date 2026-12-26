@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -203,11 +204,11 @@ func policyClausesText(r *gosmo.PolicyResult) string {
 	var b strings.Builder
 	for _, c := range r.Clauses {
 		if !c.Evaluated {
-			b.WriteString("Not evaluated: " + c.Expr.Text() + "\n")
+			fmt.Fprintf(&b, "Not evaluated: %s\n", c.Expr.Text())
 			continue
 		}
-		b.WriteString(passedText(c.Passed) + ": " + c.Expr.Text() + " — actual " +
-			policyValueText(c.Actual) + ", compared with " + policyValueText(c.Expected) + "\n")
+		fmt.Fprintf(&b, "%s: %s — actual %s, compared with %s\n", passedText(c.Passed), c.Expr.Text(),
+			policyValueText(c.Actual), policyValueText(c.Expected))
 	}
 	return b.String()
 }

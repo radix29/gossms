@@ -40,11 +40,12 @@ func TestServerGeneralHidesOnlyFabricInstanceInformation(t *testing.T) {
 		t.Run(strconv.Itoa(edition), func(t *testing.T) {
 			var sc *db.ServerConn
 			var inst *gFake
-			if edition == 11 {
+			switch edition {
+			case 11:
 				sc, inst = newGConnFabric(t, true)
-			} else if edition == 0 {
+			case 0:
 				sc, inst = newGConn(t, configResponses()...)
-			} else {
+			default:
 				sc, inst = newGConnOnAzure(t, edition, configResponses()...)
 			}
 			before := len(inst.Reads(""))

@@ -229,7 +229,8 @@ func columnListItem(names []string, buf []rune, at int) (editor.CompletionItem, 
 		switch {
 		case i == 0:
 		case col+w > columnListWidth:
-			text.WriteString(",\n" + strings.Repeat(" ", indent))
+			text.WriteString(",\n")
+			text.WriteString(strings.Repeat(" ", indent))
 			col = indent
 		default:
 			text.WriteString(", ")

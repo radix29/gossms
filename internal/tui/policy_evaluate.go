@@ -479,9 +479,11 @@ func (p *PolicyEvaluationPanel) export() {
 // exportText renders the shown rows as the tab-separated file's contents.
 func (p *PolicyEvaluationPanel) exportText() string {
 	var b strings.Builder
-	b.WriteString(strings.Join(policyEvaluationColumns, "\t") + "\n")
+	b.WriteString(strings.Join(policyEvaluationColumns, "\t"))
+	b.WriteByte('\n')
 	for _, r := range p.shown {
-		b.WriteString(strings.Join(r.cells(), "\t") + "\n")
+		b.WriteString(strings.Join(r.cells(), "\t"))
+		b.WriteByte('\n')
 	}
 	return b.String()
 }
