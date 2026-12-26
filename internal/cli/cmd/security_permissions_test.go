@@ -129,8 +129,8 @@ func TestSecurityGrantPerClass(t *testing.T) {
 		{"CONNECT --on DATABASE::APP", "DATABASE", "", "", "GRANT CONNECT TO [etl_user]"},
 		{"'VIEW SERVER STATE' --on SERVER --to etl", "SERVER", "", "", "USE master; GRANT VIEW SERVER STATE TO [etl]"},
 		{"SELECT --on SCHEMA::sales", "SCHEMA", "", "Sales", "GRANT SELECT ON SCHEMA::[Sales] TO [etl_user]"},
-		{"SELECT --on dbo.Customers", "TABLE", "dbo", "Customers", "GRANT SELECT ON [dbo].[Customers] TO [etl_user]"},
-		{"SELECT --on OBJECT::Customers", "TABLE", "dbo", "Customers", "GRANT SELECT ON [dbo].[Customers] TO [etl_user]"},
+		{"SELECT --on dbo.Customers --confirm dbo.Customers", "TABLE", "dbo", "Customers", "GRANT SELECT ON [dbo].[Customers] TO [etl_user]"},
+		{"SELECT --on OBJECT::Customers --confirm OBJECT::Customers", "TABLE", "dbo", "Customers", "GRANT SELECT ON [dbo].[Customers] TO [etl_user]"},
 		{"SELECT --on OBJECT::Server", "TABLE", "dbo", "Server", "GRANT SELECT ON [dbo].[Server] TO [etl_user]"},
 		{"SELECT --on vOrders", "VIEW", "dbo", "vOrders", "GRANT SELECT ON [dbo].[vOrders] TO [etl_user]"},
 		{"EXECUTE --on Sales.usp_Load", "PROCEDURE", "Sales", "usp_Load", "GRANT EXECUTE ON [Sales].[usp_Load] TO [etl_user]"},
@@ -618,5 +618,81 @@ func TestSecurityReadBackCaseSensitive(t *testing.T) {
 	set := output.Set{Rows: [][]*string{{new("TABLE"), new("dbo"), new("T"), nil, new("SELECT"), new("GRANT")}}}
 	if got := entriesOn(set, gosmo.Securable{Class: gosmo.SecurableTable, Schema: "dbo", Name: "t"}, "Latin1_General_CI_AS"); len(got.Rows) != 1 {
 		t.Errorf("CI: %d rows, want 1", len(got.Rows))
+	}
+}
+
+// TestSecurityColumnEntriesAsked: a statement on the whole object that takes
+// the principal's column entries is refused, naming them, until --confirm
+// repeats --on; one that takes none is not asked about.
+func TestSecurityColumnEntriesAsked(t *testing.T) {
+	// etl_user holds DENY SELECT on dbo.Customers(Email); add a GRANT.
+	server := func() *secServer {
+		s := newSecServer(t)
+		s.colPerms["etl_user"] = append(s.colPerms["etl_user"], &gosmo.ColumnPermissionEntry{Principal: "etl_user",
+			PrincipalType: gosmo.PrincipalSQLUser, Grantor: "dbo", Schema: "dbo", Object: "Customers",
+			ObjectType: gosmo.SecurableTable, Column: "Phone", Permission: "SELECT", State: gosmo.PermissionGrant})
+		return s
+	}
+	const deny, grant = "DENY SELECT on [Email]", "GRANT SELECT on [Phone]"
+	for _, tc := range []struct {
+		argv         string
+		names, spare []string
+	}{
+		{"grant SELECT --on Customers --to etl_user", []string{deny}, []string{grant}},
+		{"deny SELECT --on Customers --to etl_user", []string{grant}, []string{deny}},
+		{"revoke INSERT,SELECT --on Customers --from etl_user", []string{deny, grant}, nil},
+	} {
+		for _, dry := range []string{"", " --dry-run"} {
+			s := server()
+			_, _, err := runPerm(t, s, tc.argv+" --allow admin"+dry)
+			e := wantCode(t, err, output.CodeBlocked)
+			for _, n := range tc.names {
+				if !strings.Contains(e.Message, n) {
+					t.Errorf("%s: %q does not name %s", tc.argv, e.Message, n)
+				}
+			}
+			for _, n := range tc.spare {
+				if strings.Contains(e.Message, n) {
+					t.Errorf("%s: %q names %s, which costs nothing", tc.argv, e.Message, n)
+				}
+			}
+			if !strings.Contains(e.Hint, `--confirm "Customers"`) {
+				t.Errorf("%s: hint %q", tc.argv, e.Hint)
+			}
+			if len(s.writes) != 0 {
+				t.Errorf("%s: refused, but wrote %q", tc.argv, s.writes)
+			}
+		}
+		s := server()
+		res, _, err := runPerm(t, s, tc.argv+" --confirm Customers --allow admin")
+		if err != nil {
+			t.Fatalf("%s confirmed: %v", tc.argv, err)
+		}
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], tc.names[0]) {
+			t.Errorf("%s: warnings %q", tc.argv, res.Warnings)
+		}
+		if len(s.writes) == 0 {
+			t.Errorf("%s: confirmed, wrote nothing", tc.argv)
+		}
+	}
+
+	// Nothing to lose: another permission, the columns themselves, another
+	// object or principal, and the schema above.
+	for _, argv := range []string{
+		"revoke UPDATE --on Customers --from etl_user",
+		"revoke SELECT --on Customers --columns Email --from etl_user",
+		"revoke SELECT --on dbo.Orders --from etl_user",
+		"revoke SELECT --on Customers --from readers",
+		"revoke SELECT --on SCHEMA::dbo --from etl_user",
+	} {
+		if _, _, err := runPerm(t, server(), argv+" --allow admin"); err != nil {
+			t.Errorf("%s: %v", argv, err)
+		}
+	}
+
+	// A --confirm that is not --on's value is refused before connecting.
+	_, dials, err := runPerm(t, server(), "revoke SELECT --on Customers --from etl_user --confirm dbo.Customers --allow admin")
+	if wantCode(t, err, output.CodeBlocked); dials != 0 {
+		t.Errorf("a wrong --confirm dialled %d times", dials)
 	}
 }

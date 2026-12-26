@@ -184,6 +184,16 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   `s.database_id=DB_ID()`. Preserve a raw blocker ID that refers outside that
   membership; do not broaden termination scope to retrieve its head.
 
+- **A statement on a whole table, view or TVF clears the same permission's
+  column entries**, whoever granted them, with no message (13 and 17,
+  2026-12-26): REVOKE all, DENY and GRANT too, except that a plain GRANT
+  leaves a column's Grant With Grant. Statements on the schema or database,
+  and CONTROL on the object, clear none. One column held WITH GRANT OPTION
+  makes a DENY or REVOKE without CASCADE fail (Msg 4611), nothing lost. Any
+  code issuing such a statement asks first through `db.ColumnEntriesTaken`; the
+  TUI adds the CASCADE itself (`db.CascadeOverColumns`), the CLI wants
+  `--cascade`.
+
 ## T-SQL and filters
 
 - **Quote names with gosmo's helpers, never `"[" + x + "]"` or

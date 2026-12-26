@@ -19,9 +19,9 @@ The other direction is the plan of the same date in pgms's `docs/`.
 - **C22 The server's warnings on a write are lost**: done 2026-12-26, uncommitted (gosmo and gossms). gosmo's new
   `WithMessages` delivers a write's informational messages; Apply and the New dialogs add the first two to the success
   line. Which numbers count is a list (`serverWarnings`), as severity 10 also carries plain chatter.
-- **C23 A table-level REVOKE may take column grants with it** (ask the server; pgms `6ee83da`)
-  - Try GRANT, DENY and REVOKE on a table holding a column grant and a column DENY of the same permission, 2016 and 2025.
-  - If any goes: Securables and `security grant/deny/revoke` name the columns and ask first. If none does, record it in `docs/decisions.md`.
+- **C23 A table-level REVOKE takes column grants with it**: done 2026-12-26, uncommitted. GRANT and DENY do too, on
+  2016 and 2025 alike (`docs/db-rules.md` § Permission gating). Securables and an object's Permissions page name the
+  columns before Apply; `security grant/deny/revoke` is refused, exit 7, until `--confirm` repeats `--on`.
 - **C24 DROP And CREATE loses a module's signatures and startup flag**: done 2026-12-26, uncommitted (gosmo; a test fake
   in gossms). A module's script now ends with `sp_procoption` for a startup procedure and a comment giving the
   `ADD SIGNATURE` for each signer. On 2016 and 2025 ALTER keeps the startup flag but loses every signature, so its script
@@ -56,8 +56,7 @@ The other direction is the plan of the same date in pgms's `docs/`.
 
 ## Order
 
-1. C23 on the test server: its answer may close it.
-2. C25, C26, C27.
+1. C25, C26, C27.
 
 ## Checks
 

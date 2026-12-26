@@ -394,6 +394,7 @@ func buildSecurablesMatrix(
 		colsRow,
 		propsheet.Note(permStateCycleNote+" Tab switches between the grids, and the filter boxes narrow them as you type. \"Search to add\" looks names up on the server — type part of the name of a schema, object, type or certificate, then pick it from the dropdown and click Add to give it its own row. For a table, view or table-valued function, Load Columns fetches its columns so single-column grants can be edited below; a column DENY overrides an object-level GRANT."),
 	)
+	f.SetApplyConfirm(p.columnsTaken)
 	return f, p.apply
 }
 
@@ -609,6 +610,54 @@ func (p *securablesMatrix) revertAll() {
 	resetGrid(p.colGrid, securableColumnColumns, p.colRows(), 0)
 }
 
+// heldColumns is the column entries the principal holds on s as the page loaded
+// them, in a stable order: what the server still has when apply reaches s,
+// since it writes the objects before the columns.
+func (p *securablesMatrix) heldColumns(s securable) []*gosmo.ColumnPermissionEntry {
+	var held []*gosmo.ColumnPermissionEntry
+	for _, k := range slices.Sorted(maps.Keys(p.colEdits)) {
+		if e := p.colEdits[k]; e.sec == s && e.orig != permStateNone {
+			held = append(held, &gosmo.ColumnPermissionEntry{
+				Column: e.column, Permission: gosmo.ObjectPermission(e.permission), State: e.orig})
+		}
+	}
+	return held
+}
+
+// columnsTaken is the page's Apply question: the principal's column entries the
+// object-level edits take with them. An entry with an edit of its own is left
+// out, since apply writes the columns after the objects and so has the last
+// word — except Grant With Grant to Grant, which only takes the option off a
+// grant that is by then gone.
+func (p *securablesMatrix) columnsTaken() string {
+	var taken []string
+	for _, s := range p.securables {
+		if !s.hasColumns() {
+			continue
+		}
+		held := p.heldColumns(s)
+		for _, e := range p.editsBySecurable[s.key()] {
+			if e.current == e.orig {
+				continue
+			}
+			verb, opts := permTransition(e.orig, e.current)
+			opts = db.CascadeOverColumns(verb, opts, e.permission, held)
+			lost := slices.DeleteFunc(db.ColumnEntriesTaken(verb, opts, e.permission, held), func(c *gosmo.ColumnPermissionEntry) bool {
+				edit := p.colEdits[columnEditKey(s, e.permission, c.Column)]
+				if edit.current == edit.orig {
+					return false
+				}
+				_, o := permTransition(edit.orig, edit.current)
+				return !o.GrantOptionOnly
+			})
+			if len(lost) > 0 {
+				taken = append(taken, s.label()+": "+db.ColumnEntriesText(lost, opts, columnsTakenLimit))
+			}
+		}
+	}
+	return columnsTakenWarning(taken)
+}
+
 // apply writes every changed state. Both loops walk a stable order rather than
 // ranging their map: map order changes every run, so which statements landed
 // before a mid-apply failure isn't reproducible and Script Changes reorders its
@@ -622,6 +671,7 @@ func (p *securablesMatrix) apply(ctx context.Context) error {
 				continue
 			}
 			verb, opts := permTransition(e.orig, e.current)
+			opts = db.CascadeOverColumns(verb, opts, e.permission, p.heldColumns(s))
 			if err := applySecurable(ctx, database, verb, opts, e.sec, e.permission, principal); err != nil {
 				return err
 			}
