@@ -289,6 +289,7 @@ func (d *NewAGDialog) replicaRows() ([]propsheet.Row, func()) {
 	secondaryRoleRow := agSelect("Readable secondary", agSecondaryRoleItems)
 	timeoutRow := propsheet.Int("Session timeout", 10, 5, 3600, "s")
 	addNameRow := propsheet.Text("Instance to add", "", 30)
+	addNameRow.SetValidate(propsheet.NotAdded("replica", "Add Replica"))
 
 	current := -1
 	commit := func() {

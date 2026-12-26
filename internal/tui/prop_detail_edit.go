@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -25,6 +26,20 @@ func onDetailEdit(rows []propsheet.Row, fn func()) {
 		default:
 			panic(fmt.Sprintf("onDetailEdit: no change callback on a %T", r))
 		}
+	}
+}
+
+// refuseUnadded makes each of rows, a field only button reads, refuse to be saved
+// over while text is left in it: propsheet.NotAdded for a field that is not the
+// item's name. It replaces the row's validator.
+func refuseUnadded(button string, rows ...*propsheet.TextRow) {
+	for _, r := range rows {
+		r.SetValidate(func(v string) error {
+			if v = strings.TrimSpace(v); v != "" {
+				return fmt.Errorf("%s %q is typed but not added: press %s, or clear the field", r.Label(), v, button)
+			}
+			return nil
+		})
 	}
 }
 

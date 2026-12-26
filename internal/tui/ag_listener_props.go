@@ -84,6 +84,7 @@ func pageAGListenerGeneral(sc *db.ServerConn, agName, dnsName string) propPage {
 
 			ipRow := propsheet.Text("IP address", "", 40)
 			maskRow := propsheet.Text("Subnet mask", "", 20)
+			refuseUnadded("Add Address", ipRow, maskRow)
 
 			hint := propsheet.Hint()
 

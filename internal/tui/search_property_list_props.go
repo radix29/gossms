@@ -95,9 +95,9 @@ func pageSearchProperties(sc *db.ServerConn, dbName string, find func(context.Co
 			intField := propsheet.Text("Property int ID", "", 10)
 			intField.SetInputKind(widgets.InputDigits)
 			descField := propsheet.Text("Description", "", 40)
-			for _, r := range []*propsheet.TextRow{nameField, guidField, intField, descField} {
-				r.SetDirtyTracked(false)
-			}
+			// Tracked, though only Add reads them: an untracked row is never validated.
+			nameField.SetValidate(propsheet.NotAdded("property", "Add"))
+			refuseUnadded("Add", guidField, intField, descField)
 			hint := propsheet.Hint()
 
 			addBtn := widgets.NewButton("Add", func() {
