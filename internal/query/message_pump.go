@@ -25,9 +25,13 @@ type messagePump struct {
 	taken []sqlexp.RawMessage
 }
 
+// streamEnd is queued behind a batch's last message once its rows have ended: the
+// driver's stream has no closing message of its own.
+type streamEnd struct{}
+
 // startMessagePump pumps retmsg until ctx is done, which the caller must see to
-// when the batch ends: the stream itself has no closing message. Call it only
-// after QueryContext returned, since the driver initialises retmsg there.
+// when the batch ends. Call it only after QueryContext returned, since the driver
+// initialises retmsg there.
 func startMessagePump(ctx context.Context, retmsg *sqlexp.ReturnMessage) *messagePump {
 	p := &messagePump{ready: make(chan struct{}, 1)}
 	go func() {
@@ -48,10 +52,9 @@ func (p *messagePump) push(m sqlexp.RawMessage) {
 	}
 }
 
-// next returns the oldest message, waiting for one. Once ctx is done and
-// nothing is queued it returns MsgNextResultSet, as ReturnMessage.Message does,
-// so the caller's NextResultSet reports the end.
-func (p *messagePump) next(ctx context.Context) sqlexp.RawMessage {
+// next returns the oldest message, waiting for one. The caller stops at
+// streamEnd, which always comes; nothing does after it.
+func (p *messagePump) next() sqlexp.RawMessage {
 	for len(p.taken) == 0 {
 		p.mu.Lock()
 		p.taken, p.queued = p.queued, nil
@@ -59,11 +62,7 @@ func (p *messagePump) next(ctx context.Context) sqlexp.RawMessage {
 		if len(p.taken) > 0 {
 			break
 		}
-		select {
-		case <-p.ready:
-		case <-ctx.Done():
-			return sqlexp.MsgNextResultSet{}
-		}
+		<-p.ready
 	}
 	m := p.taken[0]
 	p.taken[0] = nil

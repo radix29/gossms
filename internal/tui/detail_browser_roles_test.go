@@ -654,11 +654,12 @@ func TestRoleDetailsMousePressOwnsTheGesture(t *testing.T) {
 				browser.DrawContent(tuikittest.NewScreen(110, 28))
 				body := browser.bodyRect()
 				startX, startY := body.X+1, body.Y
-				if origin == "tab" {
+				switch origin {
+				case "tab":
 					startY = p.group.Rects().Tabs.Y
-				} else if origin == "info" {
+				case "info":
 					startY = body.Y + 2
-				} else if origin == "title" {
+				case "title":
 					startY = browser.frame.Bounds().Y
 				}
 				bar := p.group.BarView()

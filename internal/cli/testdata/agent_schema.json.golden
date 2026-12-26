@@ -13784,7 +13784,7 @@
     {
       "path": "security grant",
       "summary": "Grant a permission on a securable to a user, role or login",
-      "description": "GRANT <permission> ON <securable> TO <principal>, through gosmo. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. --with-grant-option lets the principal grant it on to others.",
+      "description": "GRANT <permission> ON <securable> TO <principal>, through gosmo. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). Without it, a statement on such an object also clears the principal's entries for the same permission on single columns — a REVOKE all of them, a DENY the GRANTs, a GRANT the DENYs — and its opposite does not bring them back: that is refused, naming them, without --confirm and the --on value (exit 7, with --dry-run too). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. --with-grant-option lets the principal grant it on to others.",
       "operationClass": "admin",
       "arguments": [
         {
@@ -14019,6 +14019,16 @@
           "help": "Only these columns of a table, view or table-valued function"
         },
         {
+          "name": "--confirm",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "The --on value again, exactly as given: accepts losing the principal's column entries"
+        },
+        {
           "name": "--with-grant-option",
           "short": null,
           "type": "bool",
@@ -14038,7 +14048,7 @@
     {
       "path": "security deny",
       "summary": "Deny a permission on a securable to a user, role or login",
-      "description": "DENY <permission> ON <securable> TO <principal>, through gosmo: a DENY wins over any GRANT, including one held through a role. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. A permission the principal holds WITH GRANT OPTION needs --cascade (SQL Server's Msg 4611 otherwise, exit 5), which denies it to everyone the principal granted it to as well.",
+      "description": "DENY <permission> ON <securable> TO <principal>, through gosmo: a DENY wins over any GRANT, including one held through a role. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). Without it, a statement on such an object also clears the principal's entries for the same permission on single columns — a REVOKE all of them, a DENY the GRANTs, a GRANT the DENYs — and its opposite does not bring them back: that is refused, naming them, without --confirm and the --on value (exit 7, with --dry-run too). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. A permission the principal holds WITH GRANT OPTION needs --cascade (SQL Server's Msg 4611 otherwise, exit 5), which denies it to everyone the principal granted it to as well.",
       "operationClass": "admin",
       "arguments": [
         {
@@ -14273,6 +14283,16 @@
           "help": "Only these columns of a table, view or table-valued function"
         },
         {
+          "name": "--confirm",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "The --on value again, exactly as given: accepts losing the principal's column entries"
+        },
+        {
           "name": "--cascade",
           "short": null,
           "type": "bool",
@@ -14291,7 +14311,7 @@
     {
       "path": "security revoke",
       "summary": "Revoke a granted or denied permission from a user, role or login",
-      "description": "REVOKE <permission> ON <securable> FROM <principal>, through gosmo: removes a GRANT or a DENY alike, leaving whatever the principal holds through its roles. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. A permission granted WITH GRANT OPTION needs --cascade (Msg 4611 otherwise, exit 5), which revokes it from everyone the principal granted it to as well. --grant-option-only (REVOKE GRANT OPTION FOR, always CASCADE) keeps the permission and takes away only the right to grant it on.",
+      "description": "REVOKE <permission> ON <securable> FROM <principal>, through gosmo: removes a GRANT or a DENY alike, leaving whatever the principal holds through its roles. --on names the securable: SERVER (a server permission, run in master), DATABASE (the connection's database; DATABASE::<name> must be it), SCHEMA::<schema>, OBJECT::<schema.name> or a bare <schema.name> — a table, view, procedure, function, sequence or synonym, a one-part name looked up across schemas —, TYPE::<schema.name> (a user-defined data, table or CLR type) and CERTIFICATE::<name>; a bare SERVER or DATABASE is the class, so an object of that name is OBJECT::<name>. The securable and the principal are read first: either missing is exit 8 (a login named in database scope: the hint names its user here). A permission the securable's class does not take — EXECUTE on a table, SELECT on a procedure — is exit 2 before anything is sent, the hint listing the ones it does. Several permissions, comma-separated, are one statement each, in the order given. --columns narrows the permission to columns of a table, view or table-valued function (each table or view column read first). Without it, a statement on such an object also clears the principal's entries for the same permission on single columns — a REVOKE all of them, a DENY the GRANTs, a GRANT the DENYs — and its opposite does not bring them back: that is refused, naming them, without --confirm and the --on value (exit 7, with --dry-run too). The set permissions is the principal's explicit entries on the securable (its columns included): after the change, or with --dry-run as they stand. A change the set does not show is a warning: SQL Server ignores, with an informational message only, a statement naming sa, dbo, the securable's owner or the caller itself. Needs --allow admin, and on the server CONTROL on the securable, the permission itself WITH GRANT OPTION, or db_securityadmin in the database (CONTROL SERVER or securityadmin for a server permission); without: exit 9. A permission granted WITH GRANT OPTION needs --cascade (Msg 4611 otherwise, exit 5), which revokes it from everyone the principal granted it to as well. --grant-option-only (REVOKE GRANT OPTION FOR, always CASCADE) keeps the permission and takes away only the right to grant it on.",
       "operationClass": "admin",
       "arguments": [
         {
@@ -14524,6 +14544,16 @@
           "negation": null,
           "env": null,
           "help": "Only these columns of a table, view or table-valued function"
+        },
+        {
+          "name": "--confirm",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "The --on value again, exactly as given: accepts losing the principal's column entries"
         },
         {
           "name": "--cascade",

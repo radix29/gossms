@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/spec"
 )
@@ -285,11 +286,7 @@ func hasChildren(tree *spec.Tree, path []string) bool { return len(tree.Children
 // childNames is the last word of every command one level below path, in tree
 // order.
 func childNames(tree *spec.Tree, path []string) []string {
-	var names []string
-	for _, c := range tree.Children(path) {
-		names = append(names, c.Path[len(path)])
-	}
-	return names
+	return slicex.Map(tree.Children(path), func(c *spec.Command) string { return c.Path[len(path)] })
 }
 
 func findGlobal(tree *spec.Tree, name string) (spec.Option, bool) {
@@ -384,10 +381,7 @@ func (p *parser) resolve(name string) (o spec.Option, negated bool, err error) {
 	}
 	hint := ""
 	if long, ok := strings.CutPrefix(name, "--"); ok {
-		var names []string
-		for _, o := range all {
-			names = append(names, o.Name)
-		}
+		names := slicex.Map(all, func(o spec.Option) string { return o.Name })
 		if s := Suggest(long, names); s != "" {
 			hint = fmt.Sprintf("Did you mean --%s?", s)
 		}

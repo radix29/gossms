@@ -101,7 +101,8 @@ func pageFullTextStopwords(sc *db.ServerConn, dbName string, find func(context.C
 
 			languages := newFullTextLanguages(langs, false)
 			wordField := propsheet.Text("Stopword", "", 30)
-			wordField.SetDirtyTracked(false)
+			// Tracked, though only Add reads it: an untracked row is never validated.
+			wordField.SetValidate(propsheet.NotAdded("stopword", "Add"))
 			langRow := languages.row("Language")
 			hint := propsheet.Hint()
 			redraw := func(row int) { resetGrid(grid, stopwordHeaders, rowsFor(), row) }

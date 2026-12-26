@@ -569,6 +569,7 @@ gossms/
 │       │  ── Properties dialogs (propsheet-based) ──
 │       ├── prop_dialog.go        # PropDialog — app orchestration for propsheet.PropertySheet on an existing object (show, lazy per-page loads and their runs, page actions, read-only gating)
 │       ├── prop_apply.go         # PropDialog's write path: dirty-diff Apply and Script Changes, the commit-tracking step runner, commitRename, and applyPlan for a dialog whose pages' writes are ordered across pages
+│       ├── server_warnings.go    # Which of the server's informational messages an Apply or New dialog adds to its success line (serverWarnings), fed by gosmo.WithMessages
 │       ├── prop_detail_edit.go   # onDetailEdit/previewEdit: a list's grid row follows the detail fields below it as they are edited
 │       ├── rights_written.go     # after an Apply that changed a grant, an owner or a role membership: which cached rights to forget, and the re-probe the menus and banners wait on
 │       ├── new_object_dialog.go  # newObjectDialog — the shell behind the New <object> dialogs (one prefetch, all pages built at once, ordered create pipeline, Script Changes)

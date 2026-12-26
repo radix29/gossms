@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 
 	"github.com/radix29/gosmo"
 )
@@ -102,6 +103,21 @@ func applyPermChange(ctx context.Context, apply permApplyFn, orig, current gosmo
 	}
 	verb, opts := permTransition(orig, current)
 	return apply(ctx, verb, opts, permission, principal)
+}
+
+// columnsTakenLimit is how many columns of one kind the Apply question names
+// before it counts the rest.
+const columnsTakenLimit = 10
+
+// columnsTakenWarning is a permissions page's Form.SetApplyConfirm text: each
+// of taken is one statement's column entries ("appreader on [dbo].[t]: DENY
+// SELECT on [a]"); "" for none.
+func columnsTakenWarning(taken []string) string {
+	if len(taken) == 0 {
+		return ""
+	}
+	return "Changing a permission on the whole object also removes the same permission's entries on single columns, " +
+		"which must then be set again by hand. This takes: " + strings.Join(taken, "; ") + "."
 }
 
 // securablePermApply adapts a permission edit on one securable inside d (the

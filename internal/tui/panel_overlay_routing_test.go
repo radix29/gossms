@@ -495,18 +495,19 @@ func TestTinyTerminalRetainsPanelMenuWithoutDispatchingHiddenInput(t *testing.T)
 				s.SetSize(size.w, size.h)
 				a.layoutAll()
 				a.draw()
-				if input == "quit" {
+				switch input {
+				case "quit":
 					qp.editor.SetText("SELECT 1")
 					if a.handleKey(tcell.NewEventKey(tcell.KeyCtrlQ, "", 0)) || !a.confirmDialog().Visible() {
 						t.Fatal("hidden panel menu prevented the unsaved-changes quit prompt")
 					}
 					return
-				} else if input == "keyboard" {
+				case "keyboard":
 					a.handleKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
 					a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
-				} else if input == "hover" {
+				case "hover":
 					a.handleMouse(tcell.NewEventMouse(hoverX, hoverY, tcell.ButtonNone, 0))
-				} else {
+				default:
 					a.testClickAt(2, 0)
 				}
 				if copied != "" || !qp.results.OverlayActive() {

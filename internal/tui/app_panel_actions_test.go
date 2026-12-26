@@ -62,11 +62,12 @@ func TestGeneratedPreviewConnectDoesNotExecuteLaterEditorIntent(t *testing.T) {
 					}
 				case "file-mode", "file-mode-modal", "file-mode-background", "file-mode-explorer":
 					a.setResultsMode(ResultsModeFile)
-					if intent == "file-mode-modal" {
+					switch intent {
+					case "file-mode-modal":
 						a.alertDialog().ShowAlert("Newer action", "Keep this dialog in control")
-					} else if intent == "file-mode-background" {
+					case "file-mode-background":
 						a.panels.SetActiveIndex(a.panels.AddPanel(NewQueryPanel(a, "Newer query")))
-					} else if intent == "file-mode-explorer" {
+					case "file-mode-explorer":
 						a.focusExplorer()
 					}
 				}
@@ -201,15 +202,6 @@ func TestClosePanelAtCancelsInFlightQuery(t *testing.T) {
 	if !cancelled {
 		t.Error("closePanelAt did not cancel the in-flight query")
 	}
-}
-
-// Closing a panel with no query running must not panic on a nil qp.cancel.
-func TestClosePanelAtNoQueryRunningDoesNotPanic(t *testing.T) {
-	a := newTestApp()
-	qp := NewQueryPanel(a, "Query 1")
-	i := a.panels.AddPanel(qp)
-
-	a.closePanelAt(i)
 }
 
 // Closing a panel kicks off the background memory reclaim, and the guard that

@@ -2474,9 +2474,11 @@ down.
   without `--replace` — restoring a database over itself overwrites it
   without REPLACE — but not a differential or log restore onto a database
   left RESTORING, which continues a chain and overwrites nothing; `maint
-  backup --init`, which overwrites the media. Not grant/deny/revoke, role
-  membership or `job start/stop`: each is reversible, and `--dry-run` is
-  their safeguard. `--close-connections` never stands in for `--confirm`.
+  backup --init`, which overwrites the media; and `security
+  grant/deny/revoke` only when the statement would take the principal's column
+  entries with it, which no opposite statement restores (2026-12-26). Not any
+  other grant/deny/revoke, role membership or `job start/stop`: each is
+  reversible, and `--dry-run` is their safeguard. `--close-connections` never stands in for `--confirm`.
 - **`maint restore` restores one backup set per call.** No restore
   chains or point-in-time (`PlanRestore`): `--norecovery` lets an agent
   chain calls itself, each one checked. A media holding several sets without

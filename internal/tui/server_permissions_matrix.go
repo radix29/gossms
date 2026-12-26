@@ -91,10 +91,20 @@ func pageObjectPermissions(sc *db.ServerConn, dbName string, class gosmo.Securab
 			if err != nil {
 				return nil, nil, err
 			}
-			f, apply := buildPermissionsMatrix(principals.grantees(), class.PermissionNames(),
-				objectPermEntries(perms),
-				securablePermApply(d, gosmo.Securable{Class: class, Schema: schema, Name: name}))
-			return f, apply, nil
+			var columns []*gosmo.ColumnPermissionEntry
+			if class.HasColumns() {
+				if columns, err = d.ColumnPermissions(ctx, schema, name); err != nil {
+					return nil, nil, err
+				}
+			}
+			f, changes := permissionsMatrix(principals.grantees(), class.PermissionNames(), objectPermEntries(perms))
+			f.SetApplyConfirm(func() string { return principalColumnsTaken(changes(), columns) })
+			write := securablePermApply(d, gosmo.Securable{Class: class, Schema: schema, Name: name})
+			return f, applyPermEdits(changes,
+				func(ctx context.Context, verb gosmo.PermissionVerb, opts gosmo.PermissionOptions, permission, principal string) error {
+					opts = db.CascadeOverColumns(verb, opts, permission, columnsHeldBy(columns, principal))
+					return write(ctx, verb, opts, permission, principal)
+				}), nil
 		},
 	}
 }
@@ -106,19 +116,68 @@ const (
 	permCatalogHeight    = 12
 )
 
-// buildPermissionsMatrix builds the Permissions page's two-pane editor: a
-// principal list (top grid) and, for the selected principal, the full catalog
-// of grantable permissions at this scope (bottom grid), not just those with an
-// existing GRANT/DENY entry, so a principal with no ACL rows still shows every
-// permission it could be granted. Tab switches focus between the grids; the
-// bottom grid's State column cycles Grant -> Grant With Grant -> Deny -> (none)
-// on activation. A filter box above each grid narrows it live. Wired to applyFn
-// for whichever scope (server-, database-, schema- or object-level
+// columnsHeldBy is principal's entries among columns.
+func columnsHeldBy(columns []*gosmo.ColumnPermissionEntry, principal string) []*gosmo.ColumnPermissionEntry {
+	var held []*gosmo.ColumnPermissionEntry
+	for _, c := range columns {
+		if c.Principal == principal {
+			held = append(held, c)
+		}
+	}
+	return held
+}
+
+// principalColumnsTaken is the object Permissions page's Apply question: the
+// column entries changes take with them. The page does not list those, so
+// without it they went without a word.
+func principalColumnsTaken(changes []*permEdit, columns []*gosmo.ColumnPermissionEntry) string {
+	var taken []string
+	for _, e := range changes {
+		held := columnsHeldBy(columns, e.entry.Principal)
+		verb, opts := permTransition(e.orig, e.current)
+		opts = db.CascadeOverColumns(verb, opts, e.entry.Permission, held)
+		if lost := db.ColumnEntriesTaken(verb, opts, e.entry.Permission, held); len(lost) > 0 {
+			taken = append(taken, e.entry.Principal+": "+db.ColumnEntriesText(lost, opts, columnsTakenLimit))
+		}
+	}
+	return columnsTakenWarning(taken)
+}
+
+// buildPermissionsMatrix is permissionsMatrix and the page's apply, wired to
+// applyFn for whichever scope (server-, database-, schema- or object-level
 // GRANT/DENY/REVOKE) the caller needs.
 func buildPermissionsMatrix(
 	principals []permPrincipal, catalog []string, entries []permEntry,
 	applyFn permApplyFn,
 ) (*propsheet.Form, propApply) {
+	f, changes := permissionsMatrix(principals, catalog, entries)
+	return f, applyPermEdits(changes, applyFn)
+}
+
+// applyPermEdits is a matrix page's apply: applyFn for each of changes,
+// stopping at the first failure.
+func applyPermEdits(changes func() []*permEdit, applyFn permApplyFn) propApply {
+	return func(ctx context.Context) error {
+		for _, e := range changes() {
+			if err := applyPermChange(ctx, applyFn, e.orig, e.current, e.entry.Permission, e.entry.Principal); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// permissionsMatrix builds the Permissions page's two-pane editor: a
+// principal list (top grid) and, for the selected principal, the full catalog
+// of grantable permissions at this scope (bottom grid), not just those with an
+// existing GRANT/DENY entry, so a principal with no ACL rows still shows every
+// permission it could be granted. Tab switches focus between the grids; the
+// bottom grid's State column cycles Grant -> Grant With Grant -> Deny -> (none)
+// on activation. A filter box above each grid narrows it live. changes is the
+// edits that differ from the server, in principal-list order.
+func permissionsMatrix(
+	principals []permPrincipal, catalog []string, entries []permEntry,
+) (f *propsheet.Form, changes func() []*permEdit) {
 	type entryKey struct{ principal, permission string }
 	existing := make(map[entryKey]permEntry, len(entries))
 	for _, e := range entries {
@@ -195,7 +254,7 @@ func buildPermissionsMatrix(
 		permissions.Refresh()
 	}
 
-	f := propsheet.NewForm(
+	f = propsheet.NewForm(
 		propsheet.Section("Principals"),
 		principalList.Filter,
 		principalList.Row,
@@ -205,22 +264,23 @@ func buildPermissionsMatrix(
 		propsheet.Note(permStateCycleNote+" Tab switches between the principal list and its permissions. The filter boxes narrow each grid as you type; a hidden row keeps whatever edit it already had."),
 	)
 
-	apply := func(ctx context.Context) error {
+	changes = func() []*permEdit {
 		// Walked over principals, not editsByPrincipal: ranging a map picks a different
 		// order every run, so which statements landed before a mid-apply failure isn't
 		// reproducible and Script Changes would reorder its output between presses.
 		// editsFor is only called with a principal from this slice, so nothing is
 		// missed.
+		var out []*permEdit
 		for _, p := range principals {
 			for _, e := range editsByPrincipal[p.Name] {
-				if err := applyPermChange(ctx, applyFn, e.orig, e.current, e.entry.Permission, e.entry.Principal); err != nil {
-					return err
+				if e.current != e.orig {
+					out = append(out, e)
 				}
 			}
 		}
-		return nil
+		return out
 	}
-	return f, apply
+	return f, changes
 }
 
 // withEntryPrincipals returns principals plus, in first-seen order, every

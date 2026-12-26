@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 )
@@ -275,5 +276,75 @@ func TestSecurablesShowAViewsExistingColumnGrant(t *testing.T) {
 
 	if got := cols.Grid.Row(permRowIndex(t, cols, "Total"))[1]; got != "Grant" {
 		t.Errorf("the view's Total column reads %q, want the server's Grant", got)
+	}
+}
+
+// TestSecurablesAskBeforeTakingColumnEntries: a statement on the table clears
+// the same permission's column entries (probed on 13 and 17), which this page
+// shows only after Load Columns. Apply names them first.
+func TestSecurablesAskBeforeTakingColumnEntries(t *testing.T) {
+	load := func(t *testing.T) (*propsheet.Form, *propsheet.GridRow) {
+		t.Helper()
+		responses := securableResponses()
+		for i := range responses {
+			if responses[i].match == "dp.minor_id > 0" {
+				responses[i].rows = [][]driver.Value{
+					{"appwriter", "SQL_USER", "dbo", "sales", "Orders", "U", "Total", "SELECT", "DENY"},
+					{"appwriter", "SQL_USER", "dbo", "sales", "Orders", "U", "OrderID", "SELECT", "GRANT"},
+					{"appwriter", "SQL_USER", "dbo", "sales", "Orders", "U", "Total", "UPDATE", "DENY"},
+				}
+			}
+		}
+		sc, inst := newGConn(t, responses...)
+		d, _ := newFakeDialog(t)
+		principal := "appwriter"
+		form, _ := loadPageG(t, pageDatabasePrincipalSecurables(d, sc, secDatabase, &principal), inst)
+		secs, perms, _ := securableGrids(t, form)
+		selectGridRow(t, secs, 0, "[sales].[Orders]")
+		return form, perms
+	}
+	for _, tc := range []struct{ permission, state, want string }{
+		{"SELECT", "(none)", "[sales].[Orders]: GRANT SELECT on [OrderID]; DENY SELECT on [Total]."},
+		{"SELECT", "Deny", "[sales].[Orders]: GRANT SELECT on [OrderID]."},
+		{"UPDATE", "Grant", "[sales].[Orders]: DENY UPDATE on [Total]."},
+		{"DELETE", "Grant", ""},
+	} {
+		t.Run(tc.permission+" "+tc.state, func(t *testing.T) {
+			form, perms := load(t)
+			if w := form.ApplyConfirm(); w != "" {
+				t.Fatalf("an untouched page asks %q", w)
+			}
+			cyclePermTo(t, perms, permRowIndex(t, perms, tc.permission), tc.state)
+			if w := form.ApplyConfirm(); (w == "") != (tc.want == "") || !strings.HasSuffix(w, tc.want) {
+				t.Errorf("asks %q, want it to end %q", w, tc.want)
+			}
+		})
+	}
+}
+
+// TestSecurablesColumnEditsAreNotAskedAbout: an entry edited in the same Apply
+// is written after the table's statement, so it is not lost — but for Grant
+// With Grant to Grant, whose statement only takes the option away.
+func TestSecurablesColumnEditsAreNotAskedAbout(t *testing.T) {
+	table := securable{Type: gosmo.SecurableTable, Schema: "sales", Name: "Orders"}
+	for _, tc := range []struct {
+		orig, current gosmo.PermissionState
+		asks          bool
+	}{
+		{permStateDeny, permStateDeny, true},
+		{permStateDeny, permStateGrant, false},
+		{permStateDeny, permStateNone, false},
+		{permStateGrantWith, permStateGrant, true},
+	} {
+		p := &securablesMatrix{
+			securables: []securable{table},
+			// Grant With Grant to none: the REVOKE carries CASCADE.
+			editsBySecurable: map[string][]*securableEdit{table.key(): {{sec: table, permission: "SELECT", orig: permStateGrantWith}}},
+			colEdits: map[string]*columnEdit{columnEditKey(table, "SELECT", "Total"): {
+				sec: table, permission: "SELECT", column: "Total", orig: tc.orig, current: tc.current}},
+		}
+		if w := p.columnsTaken(); (w != "") != tc.asks {
+			t.Errorf("%q to %q: asks %q", tc.orig, tc.current, w)
+		}
 	}
 }

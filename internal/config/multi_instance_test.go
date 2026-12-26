@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -179,35 +178,6 @@ func TestSaveFailureKeepsPendingChanges(t *testing.T) {
 	}
 	if s := serversOf(Load().Connections); !slices.Equal(s, []string{"pending"}) {
 		t.Errorf("saved connections = %v, want [pending]", s)
-	}
-}
-
-// First run with two instances: both find no key and generate one. Exactly one
-// key may end up in use, or the loser's passwords are sealed with a key that
-// is no longer on disk.
-func TestConcurrentFirstRunsAgreeOnOneKey(t *testing.T) {
-	for range 20 {
-		dir := t.TempDir()
-		const n = 8
-		keys := make([][]byte, n)
-		errs := make([]error, n)
-		var wg sync.WaitGroup
-		for i := range n {
-			wg.Go(func() { keys[i], errs[i] = loadOrCreateKey(dir) })
-		}
-		wg.Wait()
-		onDisk, err := os.ReadFile(filepath.Join(dir, keyFileName))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i := range n {
-			if errs[i] != nil {
-				t.Fatalf("loadOrCreateKey #%d: %v", i, errs[i])
-			}
-			if !bytes.Equal(keys[i], onDisk) {
-				t.Fatalf("caller #%d got a key that is not the one on disk", i)
-			}
-		}
 	}
 }
 

@@ -80,6 +80,7 @@ func pageDatabaseFilegroups(sc *db.ServerConn, dbName string) propPage {
 			}
 
 			nameField := propsheet.Text("New filegroup name", "", 24)
+			nameField.SetValidate(propsheet.NotAdded("filegroup", "Add"))
 			hint := propsheet.Hint()
 			var addBtn, removeBtn *widgets.Button
 			addBtn = widgets.NewButton("Add", func() {

@@ -64,12 +64,13 @@ func TestDatabaseIconsDistinguishFabricWarehouse(t *testing.T) {
 				for _, offline := range []bool{false, true} {
 					n := &explorerNode{data: nodeData{Type: NodeDatabase, conn: tt.conn, IsOffline: offline}}
 					want := tt.want
-					if style == config.IconStyleEmoji {
+					switch style {
+					case config.IconStyleEmoji:
 						want = '🛢'
 						if tt.name == "Fabric Warehouse" {
 							want = '🏦'
 						}
-					} else if style == config.IconStyleNone {
+					case config.IconStyleNone:
 						want = 0
 					}
 					row := a.explorer.row(n, 1)
@@ -93,9 +94,10 @@ func TestFabricMasterKeepsOrdinaryDatabaseIcon(t *testing.T) {
 		for _, style := range config.AllIconStyles() {
 			qp.app.cfg.IconStyle = style
 			want := '⛁'
-			if style == config.IconStyleEmoji {
+			switch style {
+			case config.IconStyleEmoji:
 				want = '🛢'
-			} else if style == config.IconStyleNone {
+			case config.IconStyleNone:
 				want = 0
 			}
 			node := &explorerNode{data: nodeData{Type: NodeDatabase, DBName: name, conn: qp.conn}}
