@@ -81,9 +81,12 @@ func (a *App) compareShowplan() {
 // captured now, not looked up when the file is chosen: a query re-run behind the
 // dialog would otherwise swap side A for a plan the user never asked to compare.
 func (a *App) compareShowplanFrom(from openPlan) {
+	// The folder of the plan on screen, with its trailing separator (Split, not
+	// Dir): without one FileDialog opens the parent and puts the folder's name in
+	// the File field.
 	start := ""
-	if pp, ok := from.panel.(*PlanPanel); ok && pp.filePath != "" {
-		start = filepath.Dir(pp.filePath)
+	if pp, ok := from.panel.(*PlanPanel); ok {
+		start, _ = filepath.Split(pp.filePath)
 	}
 	a.fileDialog().ShowOpen("Compare Showplan", start, func(path string) {
 		data, err := os.ReadFile(path)

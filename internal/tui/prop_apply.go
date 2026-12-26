@@ -118,10 +118,12 @@ func (p applyProgress) anyCommitted() bool {
 //
 // Which steps reached the server comes from gosmo's statement observer, so a
 // write on some other context is invisible to it. Under Script Changes nothing
-// executes and no step counts as committed.
+// executes and no step counts as committed. The server's warnings on the way are
+// noted for the success report (noteWarnings).
 func runApplySteps(ctx context.Context, fns []propApply) (applyProgress, error) {
 	var wrote atomic.Bool
 	ctx = gosmo.WithStatementObserver(ctx, func(gosmo.ScriptEntry) { wrote.Store(true) })
+	ctx = noteWarnings(ctx)
 	p := applyProgress{scripted: gosmo.Scripting(ctx)}
 	for i, fn := range fns {
 		if fn == nil {

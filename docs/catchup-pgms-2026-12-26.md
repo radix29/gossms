@@ -14,15 +14,11 @@ The other direction is the plan of the same date in pgms's `docs/`.
   refuses it through the new `propsheet.NotAdded`, also used by every gossms page with an Add field of its own; the
   other fields an Add button reads use `refuseUnadded`. Extended Properties no longer writes a new property's value
   over the selected one. pgms can drop its wrapper (W104).
-- **C21 Compare Showplan starts one folder too high** (code; pgms `plan_compare_open.go:90`)
-  - `filepath.Dir` has no trailing separator, so `FileDialog` opens the parent and puts the folder's name in the File field.
-  - Fix at `plan_compare_open.go:86`: add the separator.
-- **C22 The server's warnings on a write are lost** (code; pgmo `d4e3acd`, pgms `c3c5383`)
-  - gosmo writes through plain `ExecContext`, which returns no informational message. Case to reproduce: New Index on
-    a key wider than 1,700 bytes succeeds with only a warning that later inserts can fail.
-  - gosmo: a `WithMessages(ctx, fn)` like pgmo's `WithNotices`, read through `sqlexp` as `backup.go` does.
-  - gossms: Apply and the New dialogs add the first two to the success line with `noteApply`. Choose which
-    numbers count: severity 10 also carries plain chatter (`sp_rename`, `sp_configure`).
+- **C21 Compare Showplan starts one folder too high**: done 2026-12-26, uncommitted. The start path is now
+  `filepath.Split`'s folder, which keeps the separator.
+- **C22 The server's warnings on a write are lost**: done 2026-12-26, uncommitted (gosmo and gossms). gosmo's new
+  `WithMessages` delivers a write's informational messages; Apply and the New dialogs add the first two to the success
+  line. Which numbers count is a list (`serverWarnings`), as severity 10 also carries plain chatter.
 - **C23 A table-level REVOKE may take column grants with it** (ask the server; pgms `6ee83da`)
   - Try GRANT, DENY and REVOKE on a table holding a column grant and a column DENY of the same permission, 2016 and 2025.
   - If any goes: Securables and `security grant/deny/revoke` name the columns and ask first. If none does, record it in `docs/decisions.md`.
@@ -60,10 +56,9 @@ The other direction is the plan of the same date in pgms's `docs/`.
 
 ## Order
 
-1. C21.
-2. C23 on the test server: its answer may close it.
-3. C22, then C24: gosmo first, then gossms.
-4. C25, C26, C27.
+1. C23 on the test server: its answer may close it.
+2. C24: gosmo first, then gossms.
+3. C25, C26, C27.
 
 ## Checks
 

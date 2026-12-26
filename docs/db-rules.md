@@ -264,8 +264,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   behind (17, 2026-11-27). Back Up, Restore's tail log and standby file, the
   CLI's backup default and gosmo's sparse files all do this now.
 
-- **A statement the server ignores answers with a warning, and gosmo's exec
-  drops warnings** — a nil error is not "it happened". `ALTER FULLTEXT INDEX
+- **A statement the server ignores answers with a warning, which only
+  `gosmo.WithMessages` delivers** — a nil error is not "it happened". Apply and
+  the New dialogs report the numbers in `serverWarnings`
+  (`internal/tui/server_warnings.go`); a write anywhere else still drops them. `ALTER FULLTEXT INDEX
   … STOP POPULATION` under AUTO/MANUAL tracking and `START … POPULATION`
   while one runs both return cleanly and do nothing (17, 2026-10-07); so does
   START FULL/INCREMENTAL under AUTO tracking, where the "running" population
