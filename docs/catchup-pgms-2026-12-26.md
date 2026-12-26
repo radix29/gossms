@@ -22,10 +22,10 @@ The other direction is the plan of the same date in pgms's `docs/`.
 - **C23 A table-level REVOKE may take column grants with it** (ask the server; pgms `6ee83da`)
   - Try GRANT, DENY and REVOKE on a table holding a column grant and a column DENY of the same permission, 2016 and 2025.
   - If any goes: Securables and `security grant/deny/revoke` name the columns and ask first. If none does, record it in `docs/decisions.md`.
-- **C24 DROP And CREATE loses a module's signatures and startup flag** (code; pgmo `0e8ddac`)
-  - The module scripter restores trigger order and disabled state, but mentions neither `ADD SIGNATURE` nor `sp_procoption`.
-  - Startup: restate it. Signatures: a comment naming each signer, since signing again needs the private key.
-    Check whether ALTER loses them too.
+- **C24 DROP And CREATE loses a module's signatures and startup flag**: done 2026-12-26, uncommitted (gosmo; a test fake
+  in gossms). A module's script now ends with `sp_procoption` for a startup procedure and a comment giving the
+  `ADD SIGNATURE` for each signer. On 2016 and 2025 ALTER keeps the startup flag but loses every signature, so its script
+  carries the comment too.
 
 ## Checks worth copying
 
@@ -57,8 +57,7 @@ The other direction is the plan of the same date in pgms's `docs/`.
 ## Order
 
 1. C23 on the test server: its answer may close it.
-2. C24: gosmo first, then gossms.
-3. C25, C26, C27.
+2. C25, C26, C27.
 
 ## Checks
 

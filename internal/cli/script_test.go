@@ -20,7 +20,7 @@ func runScript(t *testing.T, s *scriptServer, argv ...string) runResult {
 func scriptReads(s *scriptServer) []string {
 	var out []string
 	for _, q := range s.Queries() {
-		for _, mark := range []string{"sys.sql_modules", "temporal_type", "OBJECT_ID(@p1)", "sys.extended_properties",
+		for _, mark := range []string{"sys.sql_modules", "temporal_type", "OBJECT_ID(@p1)", "sys.extended_properties", "sys.crypt_properties",
 			"sys.parameters", "sys.sequences", "sys.synonyms", "sys.sql_expression_dependencies"} {
 			if strings.Contains(q.Text, mark) {
 				out = append(out, q.String())
