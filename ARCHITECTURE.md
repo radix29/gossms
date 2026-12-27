@@ -395,6 +395,7 @@ gossms/
 │       ├── completion_candidates.go # schema/table/column and scalar-function candidate lookup against the cached inventory
 │       ├── completion_variables.go  # @name completion: the batch's variables and parameters (sqlparse.ScanVariables, VariableUseAt) and the common @@ functions, no inventory
 │       ├── completion_parameters.go # "@name = " for a procedure call's next argument (sqlparse.ProcedureCallAt), each procedure's parameters read on first use and cached with its inventory
+│       ├── completion_system_parameters.go # common sys procedures' parameters by name (sp_help, sp_executesql, ...), grouped by the platforms that run them, no catalog read
 │       ├── completion_column_lists.go # whole column lists: a select list's "*"/"q.*" expanded, an INSERT's columns; exact or not offered (resolveCtx.doubt)
 │       ├── completion_return.go     # operands of a scalar function's RETURN (sqlparse.ReturnValueAt): built-ins, schemas, scalar UDFs
 │       ├── completion_joins.go      # whole conditions after a join's ON, from the foreign keys between its two sides (sqlparse.Query.Joins)

@@ -338,6 +338,12 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	}
 	inv := p.app.ensureCompletionInventory(p.conn, p.database)
 	if inv.loading {
+		// The common sys procedures need no catalog: offered at once, the
+		// placeholder says the rest are on the way.
+		known := &completionInventory{systemProcedures: knownSystemProcedures(systemProcedureGroups(p.conn))}
+		if items, ok := p.procedureCallCandidates(pos, known); ok && len(items) > 0 {
+			return append(items, loadingCompletionItem), pos.replaceFrom, post
+		}
 		return []editor.CompletionItem{loadingCompletionItem}, pos.replaceFrom, post
 	}
 	if inv.err != nil || inv.catalog == nil {
@@ -669,6 +675,12 @@ func (p *QueryPanel) catalogCandidates(pos *completionPosition, inv *completionI
 	}
 	post.tvf, post.tvfApply, post.tvfWhere = true, pos.cc.apply, pos.cc.clause
 	post.callBuf, post.callFrom = pos.stmt, pos.forwardFrom
+	return p.procedureCallCandidates(pos, inv)
+}
+
+// procedureCallCandidates answers a statement's procedure-name position from
+// inv's user and system procedures, passing on anywhere else.
+func (p *QueryPanel) procedureCallCandidates(pos *completionPosition, inv *completionInventory) ([]editor.CompletionItem, bool) {
 	if statementProcedureContext(pos.buf, pos.tokens, pos.at, len(pos.chain)) {
 		tokens := pos.tokens
 		procStart := pos.at
@@ -682,10 +694,12 @@ func (p *QueryPanel) catalogCandidates(pos *completionPosition, inv *completionI
 		if !explicit && keywordNextToken(pos.buf, pos.pre.GoStart).Start < procStart {
 			return nil, true
 		}
-		items := p.procedureCandidates(inv, pos.chain, pos.prefix)
+		items := procedureItems(inv, pos.chain, pos.prefix, false)
+		items = append(items, procedureItems(inv, pos.chain, pos.prefix, true)...)
 		if explicit && len(pos.chain) == 0 && inv.catalog != nil {
 			items = append(items, p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix))...)
 		}
+		sortCompletionItemsInContext(items, false, false, false)
 		return items, true
 	}
 	return nil, false

@@ -54,9 +54,10 @@ type completionInventory struct {
 	loading bool
 	err     error
 
-	catalog         *gosmo.Catalog
-	procedures      []*gosmo.StoredProcedure
-	scalarFunctions []*gosmo.UserDefinedFunction
+	catalog          *gosmo.Catalog
+	procedures       []*gosmo.StoredProcedure
+	systemProcedures []*gosmo.StoredProcedure
+	scalarFunctions  []*gosmo.UserDefinedFunction
 
 	// collation is the database's catalog collation (databaseCollation, not the
 	// data collation, which a contained database does not compare names under). It
@@ -345,18 +346,20 @@ func (p *QueryPanel) refreshCompletionCache() {
 // itself.
 func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, inv *completionInventory) {
 	type result struct {
-		cat           *gosmo.Catalog
-		schema        string
-		collation     string
-		compatibility gosmo.CompatibilityLevel
-		procedures    []*gosmo.StoredProcedure
-		functions     []*gosmo.UserDefinedFunction
-		tableNames    []gosmo.CatalogName
-		foreignKeys   []*gosmo.ForeignKey
-		constraints   []gosmo.CatalogConstraint
+		cat              *gosmo.Catalog
+		schema           string
+		collation        string
+		compatibility    gosmo.CompatibilityLevel
+		procedures       []*gosmo.StoredProcedure
+		systemProcedures []*gosmo.StoredProcedure
+		functions        []*gosmo.UserDefinedFunction
+		tableNames       []gosmo.CatalogName
+		foreignKeys      []*gosmo.ForeignKey
+		constraints      []gosmo.CatalogConstraint
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
+	groups := systemProcedureGroups(sc)
 	startCompletionLoad(a, sc, inventoryLoad(a.completion.inventories, key, inv, completionInventoryTimeout,
 		"loading the autocomplete catalog",
 		func(ctx context.Context) (r result, err error) {
@@ -378,6 +381,16 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			// Procedure suggestions are optional; a refused read must not
 			// disable table/column completion.
 			r.procedures, _ = srv.DatabaseRef(database).StoredProcedures(ctx, gosmo.ObjectFilter{})
+			// Fabric's catalog lists every sys procedure, its server refuses
+			// most: its few come from the known groups alone.
+			if fabric {
+				r.systemProcedures = knownSystemProcedures(groups)
+			} else {
+				r.systemProcedures, _ = srv.DatabaseRef(database).SystemExecutableProcedures(ctx, gosmo.ObjectFilter{})
+				r.systemProcedures = slices.DeleteFunc(r.systemProcedures, func(sp *gosmo.StoredProcedure) bool {
+					return !supportedSystemProcedure(groups, sp.Name)
+				})
+			}
 			r.functions, _ = srv.DatabaseRef(database).UserDefinedFunctions(ctx, gosmo.ObjectFilter{})
 			if fabric {
 				external, _ := srv.DatabaseRef(database).ExternalFunctions(ctx, gosmo.ObjectFilter{})
@@ -405,6 +418,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures
+			inv.systemProcedures = r.systemProcedures
 			inv.setScalarFunctions(r.functions)
 			a.setStatus(fmt.Sprintf("Autocomplete ready for %s (%d tables/views)", database, len(r.cat.Objects)))
 		}))

@@ -218,7 +218,7 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 
 // ddlRoutineItems is the procedures and functions named, not called.
 func (p *QueryPanel) ddlRoutineItems(inv *completionInventory, chain []string, prefix string) []editor.CompletionItem {
-	items := p.procedureCandidates(inv, chain, prefix)
+	items := procedureItems(inv, chain, prefix, false)
 	pl := strings.ToLower(prefix)
 	add := func(schema, name string) {
 		ok, partial := nameMatch(name, pl)
