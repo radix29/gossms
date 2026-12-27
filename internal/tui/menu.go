@@ -7,7 +7,7 @@ import (
 	gosmoversion "github.com/radix29/gosmo/version"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/tui/sqledit"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/version"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -44,6 +44,8 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: a.canSaveActivePanel},
 			{Label: "Save As...", Action: func() { a.saveQuery(true) },
 				Enabled: a.canSaveActivePanel},
+			{Label: "Reopen as Windows-1252", Action: func() { a.reopenAsWindows1252() },
+				Enabled: a.canReopenAsWindows1252},
 			{Label: "Save Execution Plan As...", Action: func() { a.saveExecutionPlanAs() },
 				Enabled: func() bool { return a.activePlan() != nil }},
 			exportResultsMenu(a.activeQueryPanel),
@@ -55,16 +57,22 @@ func (a *App) buildMenus() []controls.Menu {
 		}},
 		{Label: "Edit", Items: []controls.MenuItem{
 			{Label: "Undo", Shortcut: "Ctrl+Z", Action: func() { a.editorUndo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(*editor.Editor); return ok }},
+				Enabled: func() bool { t, ok := a.activeClipboardTarget().(undoTarget); return ok && t.CanUndo() }},
 			{Label: "Redo", Shortcut: "Ctrl+Y", Action: func() { a.editorRedo() },
-				Enabled: func() bool { _, ok := a.activeClipboardTarget().(*editor.Editor); return ok }},
+				Enabled: func() bool { t, ok := a.activeClipboardTarget().(undoTarget); return ok && t.CanRedo() }},
 			{Divider: true},
 			{Label: "Cut", Shortcut: "Ctrl+X", Action: func() { a.cutSelection() },
-				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.HasSelection() }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return t != nil && (t.CanCut() || t.CanPaste() && lineClipboardTarget(t) != nil)
+				}},
 			{Label: "Copy", Shortcut: "Ctrl+C", Action: func() { a.copySelection() },
-				Enabled: func() bool { return core.ClipboardCanCopy(a.activeClipboardTarget()) }},
+				Enabled: func() bool {
+					t := a.activeClipboardTarget()
+					return core.ClipboardCanCopy(t) || lineClipboardTarget(t) != nil
+				}},
 			{Label: "Paste", Shortcut: "Ctrl+V", Action: func() { a.pasteFromClipboard() },
-				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
+				Enabled: func() bool { t := a.activeClipboardTarget(); return t != nil && t.CanPaste() }},
 			{Divider: true},
 			{Label: "Select All", Shortcut: "Ctrl+A", Action: func() { a.selectAllInTarget() },
 				Enabled: func() bool { return a.activeClipboardTarget() != nil }},
@@ -77,6 +85,8 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: a.hasEditorSearch},
 			{Label: "Find Previous", Shortcut: "Shift+F3", Action: func() { a.findNextInEditor(-1) },
 				Enabled: a.hasEditorSearch},
+			{Label: "Go to Line...", Shortcut: "Ctrl+G", Global: true, Action: func() { a.promptGoToLine() },
+				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Divider: true},
 			{Label: "Duplicate Line", Shortcut: "Ctrl+D", Action: func() { a.editorAction(func(e *editor.Editor) { e.DuplicateLines() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
@@ -87,7 +97,7 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Move Line Down", Shortcut: "Ctrl+Shift+Down", Action: func() { a.editorAction(func(e *editor.Editor) { e.MoveLinesDown() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Comment/Uncomment Line", Shortcut: "Ctrl+/", Action: func() { a.editorAction(func(e *editor.Editor) { e.ToggleLineComments() }) },
-				Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				Enabled: a.activePanelIsSQL},
 			{Label: "Uppercase Selection", Shortcut: "Ctrl+Shift+U", Action: func() { a.editorAction(func(e *editor.Editor) { e.UppercaseSelection() }) },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Lowercase Selection", Shortcut: "Ctrl+U", Action: func() { a.editorAction(func(e *editor.Editor) { e.LowercaseSelection() }) },
@@ -120,8 +130,8 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Execute", Shortcut: "F5", Action: func() { a.executeActiveQuery() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Label: "Execute at Cursor", Shortcut: "Ctrl+Enter", Action: func() {
-				a.editorAction(func(e *editor.Editor) { sqledit.SelectStatementAtCursor(e) })
-			}, Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				a.withQueryPanel(func(qp *QueryPanel) { qp.selectStatementAtCursor() })
+			}, Enabled: a.activePanelIsSQL},
 			{Label: "Cancel Executing Query", Action: func() { a.cancelExecutingQuery() },
 				Enabled: func() bool { qp := a.activeQueryPanel(); return qp != nil && qp.cancellable() }},
 			{Label: "Reconnect", Action: func() { a.reconnectActiveQuery() },
@@ -213,9 +223,16 @@ func (a *App) reportDisabledShortcut(path []string, note string) {
 	a.setStatus(what + " is not available")
 }
 
+// activePanelIsSQL gates the entries that act on T-SQL text: the active panel is
+// a query panel whose language is SQL.
+func (a *App) activePanelIsSQL() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && qp.lang == format.LangSQL
+}
+
 // editorAction runs fn against the active query panel's editor, if any. For
 // entries meaningful only for the SQL editor (Duplicate/Delete Line, Move Line,
-// Comment/Uncomment, Uppercase/Lowercase, Execute at Cursor), unlike
+// Comment/Uncomment, Uppercase/Lowercase), unlike
 // Cut/Copy/Paste/Select All, which also work on dialog input fields via
 // activeClipboardTarget.
 func (a *App) editorAction(fn func(e *editor.Editor)) {
@@ -224,18 +241,26 @@ func (a *App) editorAction(fn func(e *editor.Editor)) {
 	}
 }
 
-// editorUndo and editorRedo act on whichever *editor.Editor Cut/Copy/Paste
-// would act on (the query editor, or a dialog's connection-string Editor)
-// rather than going through editorAction, which is query-editor-only.
-// InputField keeps no undo history, so a focused one has no effect here.
+// undoTarget is a clipboard target with an undo history: editor.Editor and
+// widgets.InputField.
+type undoTarget interface {
+	Undo()
+	Redo()
+	CanUndo() bool
+	CanRedo() bool
+}
+
+// editorUndo and editorRedo act on whichever text Cut/Copy/Paste would act on
+// (the query editor, a panel's Find or Filter field) rather than going through
+// editorAction, which is query-editor-only.
 func (a *App) editorUndo() {
-	if e, ok := a.activeClipboardTarget().(*editor.Editor); ok {
+	if e, ok := a.activeClipboardTarget().(undoTarget); ok {
 		e.Undo()
 	}
 }
 
 func (a *App) editorRedo() {
-	if e, ok := a.activeClipboardTarget().(*editor.Editor); ok {
+	if e, ok := a.activeClipboardTarget().(undoTarget); ok {
 		e.Redo()
 	}
 }

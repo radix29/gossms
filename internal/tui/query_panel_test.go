@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -1608,6 +1609,14 @@ func TestQueryPanelDirtyCachesPerVersion(t *testing.T) {
 	if qp.Dirty() {
 		t.Error("Dirty after a save at the same version; markSaved didn't clear the cache")
 	}
+
+	// A save in the middle of a word is a stop for Undo: the word typed on after
+	// it must not take the saved half back with it.
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModNone))
+	qp.editor.Undo()
+	if qp.Dirty() {
+		t.Errorf("undo after a save mid-word left %q, want the saved %q", qp.editor.Text(), qp.savedText)
+	}
 }
 
 // docEquals stands in for Text() == s, so it must agree with it on line
@@ -1710,6 +1719,43 @@ func TestScriptToRunStartsOnTheSelectionsLine(t *testing.T) {
 	qp.editor.HandleKey(shiftUp) // select upwards to row 2
 	if text, first := qp.scriptToRun(); first != 2 || text != "select 3\n" {
 		t.Errorf("backward selection: scriptToRun = %q, %d; want %q, 2", text, first, "select 3\n")
+	}
+}
+
+// Running a column selection reads it without copying it: a column copied before
+// the run must still paste as a column, not as plain lines.
+func TestRunningAColumnSelectionKeepsAColumnCopy(t *testing.T) {
+	for name, run := range map[string]func(*QueryPanel){
+		"execute or estimated plan": func(qp *QueryPanel) { qp.scriptToRun() },
+		"execute selection":         (*QueryPanel).ExecuteSelection,
+	} {
+		t.Run(name, func(t *testing.T) {
+			qp := NewQueryPanel(newTestApp(), "Query 1")
+			qp.SetBounds(0, 0, 80, 24)
+			qp.editor.SetText("ab\ncd")
+			block := tcell.ModAlt | tcell.ModShift
+			selectColumn := func() {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", block))
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", block))
+			}
+			selectColumn()
+			clip := qp.editor.SelectedText()
+			if clip != "a\nc" {
+				t.Fatalf("setup: column copy %q", clip)
+			}
+			qp.editor.GoToLine(0)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", tcell.ModNone))
+			selectColumn()
+			if !qp.editor.HasBlockSelection() {
+				t.Fatal("setup: no second column selected")
+			}
+			run(qp)
+			qp.editor.GoToLine(0)
+			qp.editor.Paste(clip)
+			if got := qp.editor.Text(); got != "aab\nccd" {
+				t.Errorf("Text() = %q, want the first column pasted as a column", got)
+			}
+		})
 	}
 }
 
@@ -1993,5 +2039,25 @@ func TestMessagesGutterFollowsPalette(t *testing.T) {
 		if indented := x > qp.messages.Bounds().X; indented == p.HideOutputLineNumbers {
 			t.Errorf("HideOutputLineNumbers=%v: message at x=%d, pane at x=%d", p.HideOutputLineNumbers, x, qp.messages.Bounds().X)
 		}
+	}
+}
+
+// The editor ends a line at a lone CR and a CRLF too: split at LF alone, the
+// error colour and go-to-line maps fell behind the text after PRINT
+// 'a'+CHAR(13)+'b'.
+func TestMessageLineMapsFollowEveryLineEnding(t *testing.T) {
+	qp := NewQueryPanel(newTestApp(), "Query 1")
+	qp.setMessages([]query.Message{
+		{Text: "a\rb\r\nc\nd"},
+		{Text: "boom", IsError: true, Line: 7},
+	})
+	if got, want := qp.messages.Text(), "a\nb\nc\nd\nboom"; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	if got, want := qp.messageErrorLines, []bool{false, false, false, false, true}; !slices.Equal(got, want) {
+		t.Errorf("messageErrorLines = %v, want %v", got, want)
+	}
+	if got, want := qp.messageLines, []int{0, 0, 0, 0, 7}; !slices.Equal(got, want) {
+		t.Errorf("messageLines = %v, want %v", got, want)
 	}
 }

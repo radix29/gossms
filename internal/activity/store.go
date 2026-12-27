@@ -3,7 +3,7 @@ package activity
 import (
 	"time"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // Retention is how far back the store keeps samples; older ones are pruned on

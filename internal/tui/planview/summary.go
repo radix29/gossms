@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/showplan"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 

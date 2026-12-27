@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"
 )
@@ -80,7 +80,7 @@ func (a *App) confirmDeleteObjectsWhen(sc *db.ServerConn, objs []nodeData, after
 	ops := make([]*objectOp, len(objs))
 	for i, n := range objs {
 		op := objectOpFor(n.Type)
-		if op == nil || (op.drop == nil && op.dropWithOption == nil) || n.IsSystem {
+		if op == nil || (op.drop == nil && op.dropWithOption == nil) || n.IsSystem || n.IndexOwned {
 			return
 		}
 		ops[i] = op

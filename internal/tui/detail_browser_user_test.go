@@ -521,9 +521,10 @@ func TestUserDetailsInertMousePressOwnsTheGesture(t *testing.T) {
 				browser.DrawContent(tuikittest.NewScreen(100, 25))
 				body := browser.bodyRect()
 				startX, startY := body.X+1, body.Y
-				if origin == "info" {
+				switch origin {
+				case "info":
 					startY = body.Y + 2
-				} else if origin == "title" {
+				case "title":
 					startY = browser.frame.Bounds().Y
 				}
 				bar := p.group.BarView()

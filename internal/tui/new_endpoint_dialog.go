@@ -310,6 +310,7 @@ func (d *NewEndpointDialog) instanceRows() ([]propsheet.Row, func()) {
 	grid.SetCellCursor(true)
 
 	addNameRow := propsheet.Text("Instance name", "", 30)
+	addNameRow.SetValidate(propsheet.NotAdded("instance", "Add Instance"))
 	hint := propsheet.Hint()
 
 	addBtn := widgets.NewButton("Add Instance", func() {

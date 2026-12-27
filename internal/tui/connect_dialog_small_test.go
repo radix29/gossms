@@ -14,8 +14,9 @@ import (
 // connectMinTestHeight is the shortest terminal the dialog must be usable on.
 const connectMinTestHeight = 12
 
-// Every field, and Custom Properties, can be reached and seen on a short
-// terminal. At 80x12 the tab had no rows left for any field.
+// Every field, Custom Properties and Theme can be reached and seen on a short
+// terminal. At 80x12 the tab had no rows left for any field; now it keeps one,
+// which scrolls, after giving two rows to Appearance.
 func TestConnectDialogSmallTerminalShowsEveryField(t *testing.T) {
 	for _, w := range []int{80, 120} {
 		for h := connectMinTestHeight; h <= connectDialogHeight; h++ {
@@ -28,8 +29,8 @@ func TestConnectDialogSmallTerminalShowsEveryField(t *testing.T) {
 				st.Sync()
 				d.focusWidget(d.fServer)
 				st.Draw(s)
-				if n := d.properties.Bounds().H; n < 2 {
-					t.Errorf("the tab shows %d field rows, want at least 2", n)
+				if n := d.properties.Bounds().H; n < 1 {
+					t.Errorf("the tab shows %d field rows, want at least 1", n)
 				}
 				if got := screenRow(s, d.fServer.Bounds().Y, 0, w); !strings.Contains(got, "Server Name") {
 					t.Errorf("Server Name is not drawn: %q", got)
@@ -53,8 +54,23 @@ func TestConnectDialogSmallTerminalShowsEveryField(t *testing.T) {
 				if got := screenRow(s, b.Y-1, 0, w); !strings.Contains(got, "Custom Properties") {
 					t.Errorf("Custom Properties has no heading: %q", got)
 				}
-				if last := d.ButtonRowY() - 2; b.Bottom()-1 > last {
-					t.Errorf("Custom Properties ends on row %d, past %d", b.Bottom()-1, last)
+				if b.Bottom()-1 >= d.themeLabelY {
+					t.Errorf("Custom Properties ends on row %d, at or past Appearance %d", b.Bottom()-1, d.themeLabelY)
+				}
+
+				st.HandleKey(key(tcell.KeyTab))
+				st.Draw(s)
+				if d.focusedWidget() != focusable(d.ddTheme) {
+					t.Fatal("Tab from Custom Properties did not reach Theme")
+				}
+				if got := screenRow(s, d.themeLabelY, 0, w); !strings.Contains(got, "Appearance") {
+					t.Errorf("Theme has no Appearance heading: %q", got)
+				}
+				if got := screenRow(s, d.ddTheme.Bounds().Y, 0, w); !strings.Contains(got, "Theme") {
+					t.Errorf("Theme is not drawn: %q", got)
+				}
+				if last := d.ButtonRowY() - 2; d.ddTheme.Bounds().Y > last {
+					t.Errorf("Theme is on row %d, past %d", d.ddTheme.Bounds().Y, last)
 				}
 
 				d.focusWidget(d.fServer)

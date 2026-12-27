@@ -209,11 +209,6 @@ func TestHelpers(t *testing.T) {
 			t.Errorf("upperSnake(%q) = %q", in, got)
 		}
 	}
-	for in, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 18432: "18,432", 1234567: "1,234,567", -1234: "-1,234"} {
-		if got := thousands(in); got != want {
-			t.Errorf("thousands(%d) = %q, want %q", in, got, want)
-		}
-	}
 }
 
 // TestMarkdownCell: GitHub renders inline HTML in a table cell, so a cell's

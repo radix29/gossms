@@ -4,7 +4,8 @@
 // parentheses and BEGIN/CASE/END at the caret, the word rules completion uses
 // and which tabs are data. Each is plugged into the Editor through its generic hooks
 // (SetHighlighter, editor.LineStateAt, SelectRange, SetIndentRule,
-// SetPairFinder, SetWordStart, SetCompletionTrigger, SetTabExpansion), so tuikit knows no T-SQL.
+// SetPairFinder, SetWordStart, SetWordRune, SetCompletionTrigger,
+// SetTabExpansion), so tuikit knows no T-SQL.
 //
 // All of it lexes with internal/sqltext, gossms's one T-SQL lexer
 // (docs/decisions.md § T-SQL lexing). Completion itself — what to offer — is

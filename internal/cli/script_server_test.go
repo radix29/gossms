@@ -131,4 +131,6 @@ func (s *scriptServer) rules() {
 	// A securable's own extended properties (a synonym's): none.
 	s.on(func(gosmotest.Query) [][]any { return nil },
 		"FROM   sys.extended_properties ep", "WHERE  ep.class = @p1 AND ep.major_id = @p2")
+	// A module's signatures: none.
+	s.on(func(gosmotest.Query) [][]any { return nil }, "FROM   sys.crypt_properties cp", "cp.major_id = @p1")
 }

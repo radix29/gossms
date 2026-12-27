@@ -54,11 +54,19 @@ Object Explorer filters, query execution. Each is a bug that shipped.
 - **Fixed-role contents vary by version**: db_ddladmin has ALTER ANY EXTERNAL
   DATA SOURCE / FILE FORMAT on major 17, not 13/14. A right's `role` must
   confer it on every supported major; one version's probe doesn't settle it.
+- **`ALTER` on a table, view, procedure, function, sequence or synonym renames
+  it and does not drop it** (Msg 3701; the drop needs CONTROL on it or ALTER on
+  its schema): Delete asks `objectDropRightGroups` (`gate.ClassOneDropRights`),
+  Rename `objectDataRightGroups`. DENY ALTER on the object withholds the rename
+  only. A column, key, constraint, index, statistic or trigger is dropped under
+  ALTER on its *table*: name the table to the gate, never the trigger.
+  `TestLiveObjectOpsGateMatchesTheServer` runs every Delete, Rename, Move and
+  Script As against the server; add a new family or right there.
 - **ALTER and DROP can take different rights — then they get different
   entries.** A Service Broker queue (majors 13, 14, 17): `ALTER ON
   OBJECT::<queue>` alters but can't drop (Msg 15151; drop needs CONTROL on the
   queue or ALTER on its schema), so `gate.QueueAlterRights` gates Properties and
-  `gate.QueueDropRights` Delete; Move to Schema is a third set
+  `gate.ClassOneDropRights` Delete; Move to Schema is a third set
   (`gate.ClassOneTransferRights`). Probe per verb, not per family.
 - **`gate.AlterOnObject` means ALTER *or* CONTROL; `gate.ControlOnObject` means
   CONTROL** (object owner included). gosmo's object block matches `CONTROL`
@@ -111,8 +119,9 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   15151; 13, 14, 17). Two sets, one per class: types and XML schema
   collections (class 6/10) use `securableTransferRights`; every other
   transferable family — table, view, procedure, function, sequence, synonym,
-  rule, default, queue — is a class-1 `sys.objects` row sharing
-  `gate.ClassOneTransferRights`. **A DENY of ALTER does not withhold the move**
+  queue — is a class-1 `sys.objects` row sharing
+  `gate.ClassOneTransferRights`. A rule or default needs nothing on itself, only
+  ALTER on the target schema, so its item is not gated. **A DENY of ALTER does not withhold the move**
   (CONTROL granted + ALTER denied reads `O:ALTER` 0, `O:CONTROL` 1 and
   transfers; probed 2026-09-17), a DENY of CONTROL does. ALTER-denial tests
   exempt Move to Schema, pointing at
@@ -174,6 +183,16 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   filter the snapshot. Both the snapshot and fresh termination lookup require
   `s.database_id=DB_ID()`. Preserve a raw blocker ID that refers outside that
   membership; do not broaden termination scope to retrieve its head.
+
+- **A statement on a whole table, view or TVF clears the same permission's
+  column entries**, whoever granted them, with no message (13 and 17,
+  2026-12-26): REVOKE all, DENY and GRANT too, except that a plain GRANT
+  leaves a column's Grant With Grant. Statements on the schema or database,
+  and CONTROL on the object, clear none. One column held WITH GRANT OPTION
+  makes a DENY or REVOKE without CASCADE fail (Msg 4611), nothing lost. Any
+  code issuing such a statement asks first through `db.ColumnEntriesTaken`; the
+  TUI adds the CASCADE itself (`db.CascadeOverColumns`), the CLI wants
+  `--cascade`.
 
 ## T-SQL and filters
 
@@ -255,8 +274,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   behind (17, 2026-11-27). Back Up, Restore's tail log and standby file, the
   CLI's backup default and gosmo's sparse files all do this now.
 
-- **A statement the server ignores answers with a warning, and gosmo's exec
-  drops warnings** — a nil error is not "it happened". `ALTER FULLTEXT INDEX
+- **A statement the server ignores answers with a warning, which only
+  `gosmo.WithMessages` delivers** — a nil error is not "it happened". Apply and
+  the New dialogs report the numbers in `serverWarnings`
+  (`internal/tui/server_warnings.go`); a write anywhere else still drops them. `ALTER FULLTEXT INDEX
   … STOP POPULATION` under AUTO/MANUAL tracking and `START … POPULATION`
   while one runs both return cleanly and do nothing (17, 2026-10-07); so does
   START FULL/INCREMENTAL under AUTO tracking, where the "running" population

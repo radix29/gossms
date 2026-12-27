@@ -273,9 +273,11 @@ func (p *PolicyHistoryPanel) export() {
 // exportText renders the shown rows as the tab-separated file's contents.
 func (p *PolicyHistoryPanel) exportText() string {
 	var b strings.Builder
-	b.WriteString(strings.Join(policyHistoryExportColumns, "\t") + "\n")
+	b.WriteString(strings.Join(policyHistoryExportColumns, "\t"))
+	b.WriteByte('\n')
 	for _, r := range p.shown {
-		b.WriteString(strings.Join(r.cells, "\t") + "\n")
+		b.WriteString(strings.Join(r.cells, "\t"))
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

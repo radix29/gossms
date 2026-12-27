@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -290,6 +290,9 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			// what Apply will send rather than its loaded name, type and database.
 			commit := func() { panel.read(current) }
 			propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
+			onDetailEdit([]propsheet.Row{panel.nameField, panel.databaseSelect}, func() {
+				previewEdit(current, commit, func() { redrawGrid(grid, cols, rowsFor()) })
+			})
 
 			var newBtn, deleteBtn *widgets.Button
 			newBtn = widgets.NewButton("New", func() {

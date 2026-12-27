@@ -496,3 +496,23 @@ func BenchmarkFormatSQL(b *testing.B) {
 		}
 	}
 }
+
+// TOP $(n) is one operand, a sqlcmd variable: read as "$" it put the first
+// select item at "(n)", so an alias moved in between ("top $ b = (n) a") and a
+// list broke the line there. Any other punctuation after TOP is malformed, and
+// no alias is moved.
+func TestSQLTopOperand(t *testing.T) {
+	for _, tc := range []struct{ style, src, want string }{
+		{"lowercase", "select top $(n) a as b", "select top $(n) b = a"},
+		{"lowercase", "select top $(n) percent a as b", "select top $(n) percent b = a"},
+		{"standard", "select top $(n) a, c", "SELECT TOP $(n)\n  a\n, c"},
+		{"lowercase", "select top - 1 a as b", "select top - 1 a as b"},
+		{"lowercase", "select top::::::::as o", "select top::::::::as o"},
+		{"lowercase", "select top >= x as o", "select top >= x as o"},
+	} {
+		got, err := Format(t.Context(), LangSQL, tc.style, tc.src, Options{IndentWidth: 2})
+		if err != nil || got != tc.want {
+			t.Errorf("%s %q = %q, %v; want %q", tc.style, tc.src, got, err, tc.want)
+		}
+	}
+}

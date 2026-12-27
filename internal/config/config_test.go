@@ -256,11 +256,38 @@ func TestLoadMissingFileReturnsEmptyConfig(t *testing.T) {
 	if len(cfg.Connections) != 0 {
 		t.Errorf("len(Connections) = %d, want 0", len(cfg.Connections))
 	}
+	if cfg.Theme != ThemeClassic {
+		t.Errorf("Theme = %s, want Classic", ColorThemeName(cfg.Theme))
+	}
 	if cfg.MaxCellLength != DefaultMaxCellLength {
 		t.Errorf("MaxCellLength = %d, want default %d", cfg.MaxCellLength, DefaultMaxCellLength)
 	}
 	if cfg.MaxTextColumnLength != DefaultMaxTextColumnLength {
 		t.Errorf("MaxTextColumnLength = %d, want default %d", cfg.MaxTextColumnLength, DefaultMaxTextColumnLength)
+	}
+}
+
+func TestLoadThemeFromExistingConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want ColorTheme
+	}{
+		{"missing", `{}`, ThemeClassic},
+		{"dark", `{"theme":0}`, ThemeDark},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(scratchConfigDir(t), "config.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := Load().Theme; got != tc.want {
+				t.Errorf("Theme = %s, want %s", ColorThemeName(got), ColorThemeName(tc.want))
+			}
+		})
 	}
 }
 

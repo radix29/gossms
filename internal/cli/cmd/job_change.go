@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
-	"unicode/utf16"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
@@ -113,12 +111,9 @@ func jobChanges(inv *spec.Invocation) (gosmo.JobChanges, error) {
 	}
 	if inv.Given[optNewName] {
 		// msdb trims the name, and takes an empty one as "no change".
-		name := strings.Trim(inv.Values[optNewName].(string), " ")
-		if name == "" {
-			return ch, usageError("--new-name is empty", "Give the job's new name, or leave --new-name out.")
-		}
-		if n := len(utf16.Encode([]rune(name))); n > maxSysname {
-			return ch, usageError(fmt.Sprintf("--new-name is %d characters long: a job's name has at most %d", n, maxSysname), "")
+		name, err := agentName("--"+optNewName, inv.Values[optNewName].(string))
+		if err != nil {
+			return ch, err
 		}
 		ch.Name = &name
 	}

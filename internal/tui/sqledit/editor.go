@@ -15,14 +15,18 @@ const LineComment = "--"
 // Configure gives e T-SQL's word rules for completion: where a name starts
 // (sqltext.WordStart, so Price$ and t#1 are one name) and which keystrokes may
 // open the popup (CompletionTrigger), its line-comment prefix (LineComment) and
-// which tabs are data (TabData). The highlighter and the indent rule are
+// which tabs are data (TabData), has a double-click and Ctrl+F3 take @id, #tmp
+// and Price$ whole (sqltext.IsWordContinue), and has it mark invisible characters, which SQL
+// Server reports as a syntax error near nothing. The highlighter and the indent rule are
 // separate, as not every SQL editor wants both: pass Highlighter to
-// NewEditor/SetHighlighter and IndentRule to SetIndentRule.
+// NewEditor/SetHighlighter and IndentRule(e) to SetIndentRule.
 func Configure(e *editor.Editor) {
 	e.SetWordStart(sqltext.WordStart)
 	e.SetCompletionTrigger(CompletionTrigger)
 	e.SetLineComment(LineComment)
 	e.SetTabExpansion(TabData)
+	e.SetWordRune(sqltext.IsWordContinue)
+	e.SetMarkInvisibles(true)
 }
 
 // TabData is T-SQL's editor.DataSpans: the string literals and quoted
@@ -47,7 +51,7 @@ func TabData(doc *editor.Document, row int) []editor.LineSpan {
 
 // CompletionTrigger reports whether the text left of col begins a name being
 // typed, so a typed character may open the completion popup. The fragment
-// touching col must start with a letter or follow a sigil a name can open
+// touching col must start with a letter or '_', or follow a sigil a name can open
 // with: '[' for a quoted identifier, '#' or '@' for a name the provider may
 // bind. Each sigil also opens the popup on its own, as a name has no other
 // first keystroke. A space, '.', a digit starting a numeric literal or an
@@ -63,7 +67,7 @@ func CompletionTrigger(line []rune, col int) bool {
 	if start == col {
 		return isNameSigil(line[col-1])
 	}
-	return unicode.IsLetter(line[start]) || (start > 0 && isNameSigil(line[start-1]))
+	return !unicode.IsDigit(line[start]) || (start > 0 && isNameSigil(line[start-1]))
 }
 
 // isNameSigil reports whether r can introduce a name the provider might know: a
@@ -76,13 +80,45 @@ func isNameSigil(r rune) bool { return r == '[' || r == '#' || r == '@' }
 // half-done one indents wrongly more often than not.
 var indentKeywords = map[string]bool{"select": true, "from": true, "where": true}
 
-// IndentRule is T-SQL's smart indent, for editor.Editor.SetIndentRule: one
+// IndentRule returns T-SQL's smart indent for e, to pass to e.SetIndentRule: one
 // extra level when the text left of the cursor ends with an open parenthesis or
 // with one of indentKeywords as its last token. "Last token" keeps indentation
 // from drifting right across a query: `SELECT` alone indents the column list
 // that follows, `SELECT a, b` does not, so the next clause starts at the same
 // column as the one above.
-func IndentRule(left string) int {
+//
+// Text ending in a comment, literal or quoted identifier adds nothing: it is not
+// code, so "-- copied from" opens no block. The rule needs e because the cursor's
+// line may begin inside one left open above, which left alone cannot show.
+func IndentRule(e *editor.Editor) func(left string) int {
+	return func(left string) int {
+		row, _ := e.CursorPos()
+		if !endsInCode([]rune(left), LineState(e.Document(), row)) {
+			return 0
+		}
+		return indentLevels(left)
+	}
+}
+
+// endsInCode reports whether the last token of line, which begins in st, is
+// something other than a comment, string literal or quoted identifier.
+func endsInCode(line []rune, st sqltext.State) bool {
+	last := sqltext.KindEnd
+	for i := 0; ; {
+		var t sqltext.Token
+		t, st = sqltext.Next(line, i, len(line), st)
+		switch t.Kind {
+		case sqltext.KindEnd:
+			return last != sqltext.KindComment && last != sqltext.KindString && last != sqltext.KindQuotedIdent
+		default:
+			last = t.Kind
+		}
+		i = t.End
+	}
+}
+
+// indentLevels is IndentRule for a left known to end in code.
+func indentLevels(left string) int {
 	if strings.HasSuffix(left, "(") {
 		return 1
 	}

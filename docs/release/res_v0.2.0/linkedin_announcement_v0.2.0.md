@@ -94,7 +94,7 @@ Integrity is covered by `checksums.txt`, published with every release and signed
 - 💻 [GitHub repository](https://github.com/radix29/gossms) — source code and issues
 - ⭐ **Star and watch** the repo on GitHub (Watch > Custom > Releases) to get notified about new releases
 - 📖 [Command Line guide on the wiki](https://github.com/radix29/gossms/wiki/Command-Line) and [screenshots](https://github.com/radix29/gossms/wiki)
-- 💬 [Join the Discord](https://discord.gg/7YVKzB3vZ) — questions, feedback and release announcements
+- 💬 [Join the Discord](https://discord.gg/KX3JS7jYP) — questions, feedback and release announcements
 - 📜 [License: GPL-3.0-or-later](https://github.com/radix29/gossms/blob/main/LICENSE) — free to use, study, modify and share
 - 📋 [Release notes](https://github.com/radix29/gossms/blob/main/RELEASE.md)
 

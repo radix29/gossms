@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/radix29/gokit/fileutil"
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/version"
 )
 
@@ -150,7 +150,7 @@ func AllIconStyles() []IconStyle {
 	return []IconStyle{IconStyleEmoji, IconStyleSymbols, IconStylePortable, IconStyleNone}
 }
 
-// ColorTheme selects the UI palette; the zero value is the default.
+// ColorTheme selects the UI palette. Keep the saved values stable.
 type ColorTheme int
 
 const (
@@ -673,6 +673,7 @@ func defaultConfig() *Config {
 	cfg.MaxTextColumnLength = DefaultMaxTextColumnLength
 	cfg.IndentWidth = DefaultIndentWidth
 	cfg.XEventStoreCapacity = DefaultXEventStoreCapacity
+	cfg.Theme = ThemeClassic
 	return cfg
 }
 
@@ -720,10 +721,10 @@ func isTypeError(err error) bool {
 // bad setting hide every saved connection, and the next Save wrote the file
 // back without them.
 func decodeConfig(data []byte) (*Config, error) {
-	cfg := new(Config)
+	cfg := defaultConfig()
 	err := json.Unmarshal(data, cfg)
 	if err != nil && !isTypeError(err) {
-		cfg = new(Config)
+		cfg = defaultConfig()
 	}
 	if cfg.MaxCellLength <= 0 {
 		cfg.MaxCellLength = DefaultMaxCellLength

@@ -59,9 +59,16 @@ func (w *fidelityObserver) observe(e gosmo.ScriptEntry) {
 		n, _ := strconv.ParseInt(m[1], 10, 64)
 		w.loaded = append(w.loaded, n)
 	default:
+		e.SQL = addedScheduleID.ReplaceAllString(e.SQL, "$1")
 		w.script.Add(e)
 	}
 }
+
+// addedScheduleID is what gosmo's Job.AddSchedule wraps sp_add_jobschedule in
+// on a real run to read the new schedule_id back. Its script leaves it out: it
+// changes nothing on the server.
+var addedScheduleID = regexp.MustCompile(`(?s)^DECLARE @schedule_id int;\n(EXEC msdb\.dbo\.sp_add_jobschedule .*), ` +
+	`@schedule_id = @schedule_id OUTPUT;\nSELECT @schedule_id;$`)
 
 func newFidelityObserver(t *testing.T, dry bool) *fidelityObserver {
 	return &fidelityObserver{t: t, dry: dry, script: new(gosmo.ScriptCollector)}
@@ -107,6 +114,9 @@ var fidelityCases = []fidelityCase{
 	{"job start", "Backup --step backup --allow admin", jobFakes},
 	{"job start", "Backup --allow admin", jobFakes},
 	{"job stop", "busy --allow admin", jobFakes},
+	{"job create", "O'Load --sql-base64 RVhFQyBkYm8uUnVu --description d --owner sa --no-enabled --allow admin", jobFakes},
+	{"job create", "Load --sql-base64 RVhFQyBkYm8uUnVu --schedule weekly --days mon,fri --every 2 --at 01:30 --repeat-minutes 15 " +
+		"--schedule-name twice --allow admin", jobFakes},
 	{"job set", "Backup --enabled --new-name O'Backup --allow admin", jobFakes},
 	{"job delete", "busy --confirm busy --allow admin", jobFakes},
 	{"maint backup", "app --compression --checksum --allow admin", backupFakes},

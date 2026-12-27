@@ -5,7 +5,7 @@ import (
 
 	"github.com/radix29/gokit/export"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // ExportKind is the export.Kind of a column of SQL Server type t ("int",

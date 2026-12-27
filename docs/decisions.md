@@ -187,13 +187,16 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
     gate would have to cover every READ_ONLY database. SSMS does the same.
 - **System Data Types has no Properties dialog** (SSMS has none; `int` says it
   all). Folder and Detail Browser listing exist; the menu omits the item.
+- **Two pgms features are not taken over.** Author's call, 2026-12-25, after
+  comparing the two programs: a backup history list (C17) and a Locks tab
+  (C18).
 
 ## Permission gating: what is settled — do not re-raise
 
 - **A queue's Properties and Delete use different rights** (rule and probe:
   `docs/db-rules.md`). Knowingly excluded: the owner is withheld Delete.
 - **Move to Schema on every class-1 family is gated on CONTROL on the object;
-  one set serves all nine** (rule: `docs/db-rules.md`). `TRANSFER` needs CONTROL
+  one set serves all seven** (rule: `docs/db-rules.md`). `TRANSFER` needs CONTROL
   plus ALTER on the target schema. Probed twice on 17 (queue, table), one
   `WITHOUT LOGIN` user per right, identical:
 
@@ -208,12 +211,12 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 
   So `objectTransferRights` falls back to `gate.ClassOneTransferRights` (CONTROL on
   the object or database) for table, view, procedure, function, sequence,
-  synonym, rule, default and queue — never `objectDataRights`, which offered
+  synonym and queue — never `objectDataRights`, which offered
   rows one and five. Row three is why three ALTER-denial menu tests exempt Move
   to Schema. Knowingly excluded: CONTROL on the source schema reads through
   gosmo's schema probe as ALTER (indistinguishable from ALTER alone), so such a
   principal isn't offered a move the server would allow — the same trade as
-  `gate.QueueDropRights`.
+  `gate.ClassOneDropRights`.
 
 **Classes 0, 1, 3, 4, 5, 6, 10, 24, 25, 26, 23, 29, 31, 101, 105 and 108 are gated** (23, 29, 31: § Full-Text Search; 24–26: § Keys and certificates). Each row below is
 a *wrong* gate if assumed the other way round.
@@ -364,9 +367,11 @@ declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
   Login, User, Role and Server Role Properties pass the name the dialog opened
   with to `withRequiresOn`, not the `namePtr` box a rename updates. The gate
   reads the capability probe, which is keyed by name and re-run only by a
-  server-node Refresh (or, for databases, a Refresh or state change of the
-  database or its folder, or a Details state recheck) — none of which the
-  user can start while the modal dialog is open — so the old name is the one it can answer for. For a login or user, the DENY that
+  Refresh, a database state change or an Apply that changed rights
+  (`adoptRights`). Only the last can happen while the modal dialog is open, so
+  until then the old name is the one it can answer for; a rights change after a
+  rename loses the old name's DENY, the gate fails open, and the server
+  refuses. For a login or user, the DENY that
   would make the page read-only also refuses the rename (Msg 15151), so the
   new name can never carry one the old didn't. For a role or server role, the
   DENY on the role withholds ADD/DROP MEMBER but not the rename, and reading
@@ -1441,8 +1446,8 @@ Unverified on Managed Instance and on non-Enterprise editions:
   navigation in any text field. Lexing and the completion trigger use
   `sqltext.IsWordRune` for a word's first rune and `sqltext.IsWordContinue`
   (which adds `$`, `#`, `@`, as T-SQL's identifier rule does) for the rest, so
-  `Price$` is one word to them and two to Ctrl+arrow. Nothing requires the two
-  rules to agree.
+  `Price$` is one word to them and two to Ctrl+arrow. A double-click and Ctrl+F3 follow the T-SQL rule
+  (`Editor.SetWordRune`). Nothing requires the two rules to agree.
 - **`GO 0` skips its batch with no message**, as SSMS 22 does (checked: `select 1` / `GO 0` / `select 2` shows only the second result
   and "(1 row affected)"; ODBC `sqlcmd` does the same). The "Batch execution
   completed n times." notice is for counts above 1 only
@@ -1648,8 +1653,10 @@ Query Store metric across views) each state their reason.
   `prop_grid_helpers.go`'s `sqlBodyRow`, `type_props.go`'s XML schema Documents
   box, `agent_job_step_panel.go`'s Command box). Read-only editors reject
   `Ctrl+Z` (`controls.readOnlySafeKey`), so it falls to `RevertPage`.
-  `widgets.InputField` takes `Ctrl+A`/`Ctrl+U`, not `Ctrl+Z`. A new
-  `EditorRow` inherits this; a new row type with its own `Ctrl+Z` and no
+  **A `widgets.InputField` undoes too, once edited** (2026-12-25; it used to
+  leave the key to Revert). It keeps the key when its history is used up, so
+  one press too many can't discard the page; an unedited field still reverts.
+  A new `EditorRow` inherits this; a new row type with its own `Ctrl+Z` and no
   `KeyHandler` needs a different key.
 - **Hand-rolled dialogs share one focus ring.** Find/Replace, Log Search,
   Filter, Options, Connect, Back Up, Restore and Profile use the
@@ -2072,8 +2079,8 @@ Query Store metric across views) each state their reason.
   `savesInFlight` (spans Apps; FlushSaves and tests wait on it),
   tuikit `clipboard`'s `methodOnce` (OS lookup); gosmo `browserReplies`
   (mutex; per host, not per pool), `version.Version/Commit/Date` (`init`);
-  tuikit `theme.active` and `editor.defaultIndentWidth` (UI goroutine, read
-  per frame/construction). Moving them into an owning struct would thread a
+  tuikit `theme.active`, `editor.defaultIndentWidth` and `editor.blockClip`
+  (UI goroutine; read per frame/construction/paste). Moving them into an owning struct would thread a
   handle through every caller for no fix.
 - **Contrast floor holds in every palette, exemptions only for fidelity** (MC Retro's
   menu pairs at 3.18; Classic's white-on-#3399FF selection (tree, grid, dialog
@@ -2467,9 +2474,11 @@ down.
   without `--replace` — restoring a database over itself overwrites it
   without REPLACE — but not a differential or log restore onto a database
   left RESTORING, which continues a chain and overwrites nothing; `maint
-  backup --init`, which overwrites the media. Not grant/deny/revoke, role
-  membership or `job start/stop`: each is reversible, and `--dry-run` is
-  their safeguard. `--close-connections` never stands in for `--confirm`.
+  backup --init`, which overwrites the media; and `security
+  grant/deny/revoke` only when the statement would take the principal's column
+  entries with it, which no opposite statement restores (2026-12-26). Not any
+  other grant/deny/revoke, role membership or `job start/stop`: each is
+  reversible, and `--dry-run` is their safeguard. `--close-connections` never stands in for `--confirm`.
 - **`maint restore` restores one backup set per call.** No restore
   chains or point-in-time (`PlanRestore`): `--norecovery` lets an agent
   chain calls itself, each one checked. A media holding several sets without

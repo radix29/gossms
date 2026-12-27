@@ -199,7 +199,9 @@ func TestASysadminIsNotWithheldByAnObjectDeny(t *testing.T) {
 // 2026-09-17 — a user granted CONTROL on the table and denied ALTER on it
 // reads O:ALTER 0, O:CONTROL 1 and transfers the table — so withholding it
 // here would be the gate refusing what the server allows. Its own denial is
-// TestTheClassOneTransferGateMatchesWhatTheServerAllowed's last row.
+// TestTheClassOneTransferGateMatchesWhatTheServerAllowed's last row. Delete is
+// exempt for the same reason: DROP asks CONTROL on the object or ALTER on its
+// schema, and went through under the DENY (13 and 17, 2026-12-25).
 func TestTheObjectOpMenuItemsFollowTheObjectDeny(t *testing.T) {
 	sc := deniedObjectConn(t, "appdb", []string{"Sales.Orders"}, false)
 	app := &App{}
@@ -213,7 +215,10 @@ func TestTheObjectOpMenuItemsFollowTheObjectDeny(t *testing.T) {
 		t.Fatal("the object-ops menu is empty; the test is addressing the wrong node type")
 	}
 	for i, it := range denied {
-		if it.Label == "Move to Schema..." {
+		if it.Label != "Rename..." {
+			if !itemEnabled(it) {
+				t.Errorf("%s was withheld by a DENY of ALTER, which the server lets past", it.Label)
+			}
 			continue // asks CONTROL; see the comment above
 		}
 		if itemEnabled(it) {

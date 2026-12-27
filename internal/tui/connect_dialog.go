@@ -35,7 +35,7 @@ const (
 	connectOnePaneWidth = connectRightWidth + 4
 	// border + history pane + rule + gap + right pane + border.
 	connectTwoPaneWidth = connectHistoryPane + connectRightWidth + 5
-	connectDialogHeight = 24
+	connectDialogHeight = 27
 	connectDialogTitle  = "Connect to Server"
 
 	// The tab's own rows above its fields: tabs, separator, caption.
@@ -68,8 +68,8 @@ const (
 // dialogs.ModalDialog and composing tuikit/widgets controls for its fields.
 //
 // The layout follows SSMS 21: a History list on the left, and on the right
-// a tabbed pane (properties or the built connection string) over a Custom
-// Properties section both tabs share.
+// a tabbed pane (properties or the built connection string) over the Custom
+// Properties and Appearance (Theme) sections both tabs share.
 type ConnectDialog struct {
 	dialogs.ModalDialog
 	app *App
@@ -92,9 +92,11 @@ type ConnectDialog struct {
 	cbTrust    *widgets.CheckBox
 	ddEncrypt  *widgets.DropDown
 	fHostCert  *widgets.InputField
+	ddTheme    *widgets.DropDown
 
 	authChoice    *widgets.DropDownBinding[config.AuthMethod]
 	encryptChoice *widgets.DropDownBinding[config.EncryptMode]
+	themeChoice   *widgets.DropDownBinding[config.ColorTheme]
 
 	// fExtraProps holds extra "key=value" driver parameters separated by ';',
 	// '&' or line breaks (db.ParseExtraProperties). A key a dialog field
@@ -114,13 +116,13 @@ type ConnectDialog struct {
 	historyConns []config.Connection
 
 	// Layout, computed by layoutFields and read back by Draw. rightX is the
-	// left edge of the tabbed pane; paneRuleX is the vertical rule's column,
-	// or -1 in one-pane mode.
+	// left edge of the tabbed pane; paneRuleX is the vertical rule's column in
+	// two-pane mode.
 	twoPane          bool
 	rightX           int
 	paneRuleX        int
-	historyHeaderY   int
 	extraPropsLabelY int
+	themeLabelY      int
 	layoutRect       core.Rect
 
 	// focusIdx == len(focusable) is the button row, the stop after the last
@@ -179,6 +181,8 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	d.setEncryptMode(config.EncryptMandatory)
 	d.cbTrust = widgets.NewCheckBox("Trust Server Certificate (skip validation)")
 	d.fHostCert = widgets.NewInputField(label("Host Name In Certificate"), connectValueWidth, false)
+	d.ddTheme = widgets.NewDropDown(label("Theme"), nil, connectValueWidth)
+	d.themeChoice = widgets.BindDropDown(d.ddTheme, config.AllColorThemes(), config.ColorThemeName)
 
 	d.fExtraProps = editor.NewEditor(nil)
 	d.fExtraProps.SetGutterVisible(false)
@@ -211,6 +215,18 @@ func NewConnectDialog(app *App) *ConnectDialog {
 		d.refreshConnStrPreview()
 	}
 	d.encryptChoice.OnChange = func(config.EncryptMode) { d.refreshConnStrPreview() }
+	// The app's theme, not part of the connection: applied and saved as
+	// Options applies it, rebuild included (the tree's style follows it).
+	d.themeChoice.OnChange = func(t config.ColorTheme) {
+		app.cfg.Theme = t
+		applyColorTheme(app.screen, t)
+		app.explorer.rebuild()
+		app.saveConfig(func(err error) {
+			if err != nil {
+				app.logStatus("save config: %v", err)
+			}
+		})
+	}
 	d.cbRemember.OnChange = func(bool) { d.refreshConnStrPreview() }
 	d.cbTrust.OnChange = func(bool) { d.refreshConnStrPreview() }
 
@@ -232,7 +248,7 @@ func NewConnectDialog(app *App) *ConnectDialog {
 // across an open dialog switches modes.
 func (d *ConnectDialog) applySize() {
 	w := connectOnePaneWidth
-	if d.app != nil && d.app.screen != nil {
+	if d.app.screen != nil {
 		if sw, _ := d.app.screen.Size(); sw >= connectTwoPaneWidth {
 			w = connectTwoPaneWidth
 		}
@@ -248,7 +264,7 @@ func (d *ConnectDialog) Relayout() { d.applySize() }
 // historyStop reports whether History takes focus: only while it shows rows.
 // A list with none would still move and activate an unseen selection.
 func (d *ConnectDialog) historyStop() bool {
-	return d.twoPane && d.history.Bounds().H > 0
+	return d.history.Bounds().H > 0
 }
 
 // rebuildFocusable maintains only the outer stops; TabGroup and Form own the
@@ -260,7 +276,7 @@ func (d *ConnectDialog) rebuildFocusable() {
 	if d.historyStop() {
 		list = append(list, d.history)
 	}
-	list = append(list, d.tabs, d.fExtraProps)
+	list = append(list, d.tabs, d.fExtraProps, d.ddTheme)
 	d.focusable = list
 	if onButtons {
 		// A resize switching the pane mode is no reason to leave the buttons.
@@ -454,6 +470,7 @@ func (d *ConnectDialog) Show() {
 	// succeeded or was cancelled closed the dialog with it still there, so Enter
 	// would close instead of connecting.
 	d.ButtonGroup().SetFocusedID(connectBtnConnect)
+	d.themeChoice.Select(d.app.cfg.Theme)
 	d.reloadHistory()
 	// Open on the most recent connection (as SSMS does), but only into an empty
 	// form: fields persist across Show/Hide and a half-typed server name must
@@ -561,15 +578,15 @@ func (d *ConnectDialog) showConnStrMenu(x, y int) {
 // An empty port is 0 (unspecified; a named instance gets its port from SQL
 // Browser). A non-numeric trailing port stays in the host per
 // gosmo.ParseServerAddress and the driver's error surfaces. A numeric port
-// outside 1-65535 is rejected, not defaulted to 1433, which would look like the
-// typo worked.
+// above 65535 is rejected, not defaulted to 1433, which would look like the
+// typo worked; a written 0 reads as no port.
 func (d *ConnectDialog) serverParts() (server string, port int, ok bool) {
 	host, instance, port := gosmo.ParseServerAddress(strings.TrimSpace(d.fServer.Value()))
 	server = host
 	if instance != "" {
 		server = host + `\` + instance
 	}
-	if port != 0 && (port < 1 || port > 65535) {
+	if port > 65535 {
 		return server, 0, false
 	}
 	return server, port, true
@@ -582,10 +599,7 @@ func (d *ConnectDialog) serverParts() (server string, port int, ok bool) {
 // whatever it holds, so a password typed before switching to Managed
 // Identity is not saved. The widget keeps its text.
 func (d *ConnectDialog) currentOptions() config.Connection {
-	server, port, ok := d.serverParts()
-	if !ok {
-		port = 0
-	}
+	server, port, _ := d.serverParts()
 	authMethod := d.authMethod()
 	encrypt, _ := d.encryptChoice.Selected()
 	f := config.FieldsFor(authMethod)
@@ -642,7 +656,7 @@ func (d *ConnectDialog) FocusClipboardTargetAt(x, y int) bool {
 	if d.connecting {
 		return false
 	}
-	if d.tabs.OverlayActive() {
+	if d.tabs.OverlayActive() || d.ddTheme.OverlayActive() {
 		return false
 	}
 	if d.tabs.ActiveContent() == d.properties && d.properties.FocusCopyableAt(x, y) {

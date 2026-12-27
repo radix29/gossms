@@ -108,11 +108,21 @@ var agGroupColumns = []string{
 	"Replicas", "Databases", "Issues",
 }
 
+// agDashboardName is a group's name in the grids. A distributed group is marked:
+// its primary and replicas are group names, in columns that otherwise hold
+// servers.
+func agDashboardName(ag *gosmo.AvailabilityGroup) string {
+	if ag.IsDistributed {
+		return agLabel(ag.Name, "", false, true)
+	}
+	return ag.Name
+}
+
 func agGroupRows(groups []agGroupRollup) [][]string {
 	rows := make([][]string, len(groups))
 	for i, g := range groups {
 		rows[i] = []string{
-			g.group.Name,
+			agDashboardName(g.group),
 			orDefault(g.group.PrimaryReplicaServerName, "(none visible)"),
 			orDefault(string(g.group.ClusterType), "WSFC (implied)"),
 			orDefault(titleWord(g.group.SynchronizationHealth), "—"),
@@ -169,7 +179,7 @@ func agAllReplicaRows(groups []agGroupRollup) [][]string {
 	var rows [][]string
 	for _, g := range groups {
 		for _, r := range agReplicaRows(g.replicas, g.dbs) {
-			rows = append(rows, append([]string{g.group.Name}, r...))
+			rows = append(rows, append([]string{agDashboardName(g.group)}, r...))
 		}
 	}
 	return rows

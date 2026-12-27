@@ -2266,9 +2266,10 @@ func testColumnDeleteInvalidatesTableSummary(t *testing.T, fromTree bool) {
 	drainUntil(t, a, func() bool { return db.run.Idle() && len(db.base.rows) == 2 }, "standalone Columns")
 	selectPaneRows(db, 1, 1)
 	for i := range responses {
-		if responses[i].match == "FROM   sys.all_columns c" {
+		switch responses[i].match {
+		case "FROM   sys.all_columns c":
 			responses[i].rows = responses[i].rows[:1]
-		} else if responses[i].match == "SELECT COUNT(*) FROM [appdb].sys.columns" {
+		case "SELECT COUNT(*) FROM [appdb].sys.columns":
 			responses[i].rows[0][0] = int64(1)
 		}
 	}
@@ -2670,13 +2671,14 @@ func testTableDeleteBatchesRefresh(t *testing.T, partial bool) {
 	columnsBefore := len(inst.Reads("FROM   sys.all_columns c"))
 	summaryBefore := len(inst.Reads("SELECT SUM(p.rows)"))
 	for i := range responses {
-		if responses[i].match == "FROM   sys.all_columns c" {
+		switch responses[i].match {
+		case "FROM   sys.all_columns c":
 			if partial {
 				responses[i].rows = responses[i].rows[1:]
 			} else {
 				responses[i].rows = responses[i].rows[:1]
 			}
-		} else if responses[i].match == "SELECT COUNT(*) FROM [appdb].sys.columns" {
+		case "SELECT COUNT(*) FROM [appdb].sys.columns":
 			responses[i].rows[0][0] = int64(1)
 		}
 	}
@@ -2949,9 +2951,10 @@ func TestReviewGenericChildTransientRecovery(t *testing.T) {
 					responses := tablePaneResponses()
 					for i := range responses {
 						if responses[i].match == target.query {
-							if mode == "transient" {
+							switch mode {
+							case "transient":
 								responses[i].err = mssql.Error{Number: 1205}
-							} else if mode == "permanent" {
+							case "permanent":
 								responses[i].err = mssql.Error{Number: 229}
 							}
 						}

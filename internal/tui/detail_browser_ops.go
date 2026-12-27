@@ -177,8 +177,8 @@ func pluralNoun(noun string) string {
 
 // gateDeleteSelection withholds Delete unless every selected object may be
 // deleted: the rights objectOpsMenuItems gates the tree's Delete on, asked per
-// object, plus the system-object rule the tree applies through
-// nodeData.IsSystem.
+// object, plus the two rules the tree applies through nodeData.IsSystem and
+// nodeData.IndexOwned.
 //
 // Per object rather than once for the folder: gate.AlterOnSchema and
 // gate.AlterOnObject answer about a named securable, so a selection spanning two
@@ -189,10 +189,10 @@ func pluralNoun(noun string) string {
 func gateDeleteSelection(item controls.MenuItem, sc *dbconn.ServerConn, objs []nodeData) controls.MenuItem {
 	firstDenied := func() (nodeData, bool) {
 		for _, n := range objs {
-			if n.IsSystem {
+			if n.IsSystem || n.IndexOwned {
 				return n, true
 			}
-			if !gate.AllowsAllOn(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDataRightGroups(n)...) {
+			if !gate.AllowsAllOn(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDropRightGroups(n)...) {
 				return n, true
 			}
 		}
@@ -202,8 +202,10 @@ func gateDeleteSelection(item controls.MenuItem, sc *dbconn.ServerConn, objs []n
 	if n, denied := firstDenied(); denied {
 		if n.IsSystem {
 			item.Note = objectDataName(n) + " is a system object"
+		} else if n.IndexOwned {
+			item.Note = objectDataName(n) + " " + indexOwnedNote
 		} else {
-			r, _ := gate.Missing(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDataRightGroups(n)...)
+			r, _ := gate.Missing(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDropRightGroups(n)...)
 			item.Note = objectDataName(n) + " needs " + gate.NoteName(r)
 		}
 	}
@@ -228,7 +230,9 @@ func objectDataSchema(n nodeData) string {
 
 func objectDataObject(n nodeData) string {
 	switch n.Type {
-	case NodeColumn, NodeIndex, NodeStatistic, NodeKey, NodeForeignKey, NodeCheck:
+	// A trigger is a sys.objects row, but its rights are its table's or view's: no
+	// permission can be granted on the trigger itself.
+	case NodeColumn, NodeIndex, NodeStatistic, NodeKey, NodeForeignKey, NodeCheck, NodeTrigger:
 		return n.TableName
 	case NodeSchema:
 		return ""

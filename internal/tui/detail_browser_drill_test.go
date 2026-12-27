@@ -666,9 +666,10 @@ func TestDetailsFixedFolderPrefixFollowsPaletteWithoutChangingData(t *testing.T)
 				t.Errorf("raw row = %q, want %q", got, row[0])
 			}
 			want := theme.StyleGridRow().GetForeground()
-			if i == 4 {
+			switch i {
+			case 4:
 				want = theme.StyleGridItem().GetForeground()
-			} else if i == 5 {
+			case 5:
 				want = theme.StyleGridEmphasis().GetForeground()
 			}
 			for col, x := range []int{b.X + 1, b.X + pane.grid.ColumnWidth(0) + 1} {

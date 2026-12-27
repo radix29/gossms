@@ -174,11 +174,17 @@ var objectOps = map[NodeType]objectOp{
 	},
 
 	NodeIndex: {
-		noun: "Index",
+		noun:    "Index",
+		warning: "The index of a primary key or unique constraint is dropped with its constraint.",
 		drop: func(ctx context.Context, sc *db.ServerConn, n nodeData) error {
 			idx, err := findIndex(ctx, sc, n.DBName, n.Schema, n.TableName, n.Name)
 			if err != nil {
 				return err
+			}
+			// A key's index is refused DROP INDEX (Msg 3723): it goes with its
+			// constraint, as SSMS's Delete on it does.
+			if idx.IsPrimaryKey || idx.IsUniqueConstraint {
+				return dropConstraint(ctx, sc, n)
 			}
 			return idx.Drop(ctx)
 		},

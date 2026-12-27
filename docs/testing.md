@@ -119,15 +119,15 @@ or dialog behaviour.
 
 ### Connect dialog
 
-- From 96 columns it has a History pane, and opens focused there: Enter
+- From 97 columns it has a History pane, and opens focused there: Enter
   connects. `Ctrl+PgUp`/`PgDn` switch its two tabs.
 - Ring: history, server, auth, user, password, remember, tenant ID, client ID,
-  database, encrypt, trust, host cert, extra properties. Greyed fields are
-  skipped: History to Server is 1 Tab, Server to Password 3.
+  database, encrypt, trust, host cert, extra properties, theme. Greyed fields
+  are skipped: History to Server is 1 Tab, Server to Password 3.
 - The port is part of Server Name (`host,1500`). Enter on a checkbox toggles
   it. Trust Server Certificate is off by default.
-- The button row (Delete; Reset, Connect, Cancel) is one Tab past either end of
-  the ring; Backtab, arrows, Enter is more reliable than clicking.
+- The button row (Delete, Profile...; New, Connect, Cancel) is one Tab past
+  either end of the ring; Backtab, arrows, Enter is more reliable than clicking.
 - `F4` opens a dropdown. `send-keys` can't type `;`, so use `&` in Custom
   Properties.
 

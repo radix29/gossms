@@ -6,7 +6,7 @@ import (
 
 	"github.com/radix29/gosmo/tsql"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // missingIndexNamePlaceholder is SSMS's template token for a name to choose.

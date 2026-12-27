@@ -31,6 +31,7 @@ const (
 	msgAffected
 	msgLastInsertID // sqlexp's sixth type; go-mssqldb never sends one
 	msgBreak        // breaks the connection, as a killed session or a failover does
+	msgLost         // the link is lost here: nothing more is queued, and only the rows return errLinkLost
 	msgDone         // a statement's DONE with count and no set: MsgRowsAffected, then MsgNextResultSet
 )
 
@@ -56,6 +57,9 @@ type fakeMsg struct {
 	// NextResultSet, as go-mssqldb does for a statement still running when the
 	// client asks for its result: the call returns once they are all queued.
 	holdRest bool
+	// cut, on a msgSet followed by msgLost, loses the link after its rows, before
+	// the set's end: its MsgNextResultSet is never queued.
+	cut bool
 }
 
 // fakeMsgConn replays one scripted batch per QueryContext call carrying a
@@ -172,7 +176,7 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 	}
 	// A batch with no result set still yields one empty zero-column set, as TDS
 	// does for an INSERT.
-	if len(rows.sets) == 0 {
+	if len(rows.sets) == 0 && !slices.ContainsFunc(script, func(m fakeMsg) bool { return m.kind == msgLost }) {
 		rows.sets = append(rows.sets, fakeMsg{})
 	}
 
@@ -191,7 +195,7 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 				if err == nil && m.counted {
 					err = enqueue(sqlexp.MsgRowsAffected{Count: m.count})
 				}
-				if err == nil {
+				if err == nil && !m.cut {
 					err = enqueue(sqlexp.MsgNextResultSet{})
 				}
 			case msgNotice:
@@ -209,6 +213,10 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 				}
 			case msgBreak:
 				c.invalid = true
+			case msgLost:
+				c.invalid = true
+				rows.lost = errLinkLost
+				return nil
 			}
 			if err != nil {
 				return err
@@ -237,7 +245,13 @@ type fakeMsgRows struct {
 	set  int
 	i    int
 	held func() error // sends the messages after a holdRest set
+	// started: sets[set] has been reached. As in the driver, the rows begin ahead
+	// of the first set or DONE, and Next or NextResultSet moves onto it.
+	started bool
+	lost    error // what advancing past the last set returns, for io.EOF
 }
+
+var errLinkLost = errors.New("fakeMsgConn: read: EOF")
 
 func (r *fakeMsgRows) Columns() []string { return r.sets[r.set].cols }
 func (r *fakeMsgRows) Close() error      { return nil }
@@ -264,8 +278,12 @@ func (r *fakeMsgRows) ColumnTypeLength(int) (int64, bool) {
 }
 
 func (r *fakeMsgRows) Next(dest []driver.Value) error {
+	r.started = true
 	s := r.sets[r.set]
 	if r.i >= len(s.rows) {
+		if s.cut {
+			return errLinkLost
+		}
 		return io.EOF
 	}
 	copy(dest, s.rows[r.i])
@@ -273,7 +291,9 @@ func (r *fakeMsgRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-func (r *fakeMsgRows) HasNextResultSet() bool { return r.set+1 < len(r.sets) }
+// HasNextResultSet is always true, as in the driver: the rows stay open for the
+// message loop to end.
+func (r *fakeMsgRows) HasNextResultSet() bool { return true }
 
 func (r *fakeMsgRows) NextResultSet() error {
 	if held := r.held; held != nil {
@@ -282,7 +302,14 @@ func (r *fakeMsgRows) NextResultSet() error {
 			return err
 		}
 	}
-	if !r.HasNextResultSet() {
+	if !r.started && len(r.sets) > 0 {
+		r.started = true
+		return nil
+	}
+	if r.set+1 >= len(r.sets) {
+		if r.lost != nil {
+			return r.lost
+		}
 		return io.EOF
 	}
 	r.set++

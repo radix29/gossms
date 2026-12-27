@@ -311,8 +311,8 @@ func TestConnectDialogTabBarClickSwitchesPanes(t *testing.T) {
 }
 
 // The dialog's own geometry must fit what it lays out: every field row, the
-// tab bar and the Custom Properties section sit above the separator, and the
-// widest label is exactly connectLabelWidth.
+// tab bar, the Custom Properties section and the Appearance section with Theme
+// sit above the separator, and the widest label is exactly connectLabelWidth.
 func TestConnectDialogRowsFitAboveTheButtonRow(t *testing.T) {
 	d := twoPaneConnectDialog(t)
 	bottom := d.ButtonRowY() - 2
@@ -321,6 +321,8 @@ func TestConnectDialogRowsFitAboveTheButtonRow(t *testing.T) {
 		"Server Name":       d.fServer.Bounds().Y,
 		"Host Name In Cert": d.fHostCert.Bounds().Y,
 		"Custom Properties": d.extraPropsLabelY,
+		"Appearance":        d.themeLabelY,
+		"Theme":             d.ddTheme.Bounds().Y,
 	}
 	for name, y := range rows {
 		if y < d.InnerRect().Y || y > bottom {

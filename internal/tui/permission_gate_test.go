@@ -890,7 +890,8 @@ func TestObjectOpsOnASchemaNodeIgnoreItsOwnObjectName(t *testing.T) {
 // The grant here is ALTER on the object, so Move to Schema is left out for the
 // third time: ALTER on the object was refused the transfer live (Msg 15151,
 // win10cli 2026-09-17) and the item is correctly withheld from this principal.
-// See TestTheClassOneTransferGateMatchesWhatTheServerAllowed.
+// See TestTheClassOneTransferGateMatchesWhatTheServerAllowed. Delete is withheld
+// too: ALTER on the object is refused the drop (Msg 3701, 13 and 17).
 func TestTheObjectOpMenuItemsFollowTheObjectGrant(t *testing.T) {
 	sc := objectProbedConn(t, "appdb", []string{"Sales.Orders"}, nil)
 	app := &App{}
@@ -909,7 +910,10 @@ func TestTheObjectOpMenuItemsFollowTheObjectGrant(t *testing.T) {
 		t.Fatal("the object-ops menu is empty; the test is addressing the wrong node type")
 	}
 	for label, ok := range granted {
-		if label == "Move to Schema..." {
+		if label != "Rename..." {
+			if ok {
+				t.Errorf("%s was offered under ALTER on the object, which the server refuses it to", label)
+			}
 			continue // asks CONTROL on the object; see the comment above
 		}
 		if !ok {

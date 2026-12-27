@@ -210,10 +210,12 @@ func buildNewDatabaseFilegroupsPage(sc *db.ServerConn, pf *ndbPrefetch, dbName, 
 	}
 
 	nameField := propsheet.Text("New filegroup name", "", 24)
+	nameField.SetValidate(propsheet.NotAdded("filegroup", "Add"))
 	fileNameField := propsheet.Text("First file logical name", "", 24)
 	filePathField := propsheet.Text("First file path", "", 40)
 	fileSizeField := propsheet.Int("First file initial size", 0, 0, 16777216, "MB")
 	fileGrowthField := propsheet.Int("First file growth", 0, 0, 2097151, "MB")
+	refuseUnadded("Add", fileNameField, filePathField, fileSizeField, fileGrowthField)
 
 	hint := propsheet.Hint()
 	var addBtn, removeBtn *widgets.Button

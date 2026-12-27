@@ -56,6 +56,8 @@ func TestTablesSharedRoleMembersSaveRetiresVisibility(t *testing.T) {
 				}
 				if outcome == "cancelled" {
 					responses = append([]fakeResponse{{match: "ADD MEMBER [carol]", blockExec: make(chan struct{})}}, responses...)
+					// A cancelled write may have changed any right: the server's are read again.
+					responses = append(responses, capabilityResponses(true, nil, nil, nil, nil)...)
 				}
 				sc, inst := newGConn(t, responses...)
 				other, _ := newGConn(t, responses...)

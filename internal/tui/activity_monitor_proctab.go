@@ -654,14 +654,15 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 	}
 	set := res.Sets[0]
 	var rows controls.RowSource = set
-	if pt.proc == activity.BlockProc {
+	switch pt.proc {
+	case activity.BlockProc:
 		source := newBlockGridRows(blockDisplaySet(set))
 		set, rows = source.ResultSet, source
 		display := *res
 		display.Sets = slices.Clone(res.Sets)
 		display.Sets[0] = set
 		pt.result = &display
-	} else if pt.proc == activity.WhoIsActiveProc {
+	case activity.WhoIsActiveProc:
 		rows = sessionGridRows{ResultSet: set, sqlCol: slices.Index(set.Columns, "sql_text")}
 	}
 	// Re-applied per result, like QueryPanel.renderActiveTab, so Options' max

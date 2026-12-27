@@ -11,7 +11,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // policy_condition_clauses.go is the model behind the condition editor
