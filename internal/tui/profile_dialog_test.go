@@ -428,3 +428,57 @@ func TestProfileDialogRetiresNameDragOnResizeAndHidesClipboard(t *testing.T) {
 		t.Fatal("hidden profile retained a clipboard target")
 	}
 }
+
+// New then Profile... names the connection being typed, never the saved one
+// that was highlighted: it once renamed that one (localhost's "SqlServer"
+// profile became the name meant for 127.0.0.1). The name is saved with the
+// connection once it succeeds, and choosing a saved row leaves New.
+func TestConnectProfileAfterNewNamesTheNewConnection(t *testing.T) {
+	scratchConfigHome(t)
+	d := twoPaneConnectDialog(t, config.Connection{Server: `localhost\SQLEXPRESS`, User: "rust"})
+	if err := d.app.cfg.SetProfile(d.historyConns[0].GeneratedName(), "SqlServer", config.AllowAdmin); err != nil {
+		t.Fatal(err)
+	}
+	d.ButtonGroup().Run(connectBtnNew)
+	d.fServer.SetValue(`127.0.0.1\SQLEXPRESS`)
+	d.fUser.SetValue("rust")
+	d.ButtonGroup().Run(connectBtnProfile)
+	pd := d.app.profileDialog()
+	if pd.connection.Text() != `127.0.0.1\SQLEXPRESS,1433,,rust` || pd.fName.Value() != "" {
+		t.Fatalf("Profile... opened on %q named %q, want the new connection, unnamed", pd.connection.Text(), pd.fName.Value())
+	}
+	typeProfileName(pd, "sqlserver")
+	pd.HandleKey(key(tcell.KeyEnter))
+	if !pd.Visible() || !strings.Contains(pd.status.Text(), "already used") {
+		t.Fatalf("a name the saved connection has was taken: visible %v, %q", pd.Visible(), pd.status.Text())
+	}
+	pd.fName.SetValue("Loopback")
+	pd.HandleKey(key(tcell.KeyEnter))
+	if pd.Visible() || !d.newRow(d.history.Selected()) {
+		t.Fatalf("OK: visible %v, selected row %d", pd.Visible(), d.history.Selected())
+	}
+	if l := d.historyItems[0]; l != "[Loopback]" {
+		t.Errorf("[NEW] row reads %q, want the profile name alone", l)
+	}
+	d.newAttemptFailed(d.connectOptions()) // what a failed Connect reports
+	if l := d.historyItems[0]; !strings.HasPrefix(l, "[Loopback] ") || !strings.HasSuffix(l, ",1433,,rust") || !d.isNew {
+		t.Errorf("after a failed Connect the row reads %q (isNew %v), want the name then the connection", l, d.isNew)
+	}
+	if c := d.app.cfg.Connections[0]; c.Profile != "SqlServer" {
+		t.Fatalf("the saved connection was renamed to %q", c.Profile)
+	}
+	d.app.rememberConnection(d.connectOptions()) // what a successful Connect saves
+	if got, err := d.app.cfg.ProfileByName("Loopback"); err != nil || got.Server != `127.0.0.1\SQLEXPRESS` {
+		t.Fatalf("ProfileByName(Loopback) = %+v, %v", got, err)
+	}
+	if got, err := d.app.cfg.ProfileByName("SqlServer"); err != nil || got.Server != `localhost\SQLEXPRESS` {
+		t.Fatalf("ProfileByName(SqlServer) = %+v, %v", got, err)
+	}
+
+	d.reloadHistory()
+	d.history.SetSelected(2)
+	d.applyHistory(2)
+	if d.isNew || d.fServer.Value() != `localhost\SQLEXPRESS` || d.historyConns[d.history.Selected()].Profile != "SqlServer" {
+		t.Fatalf("choosing a saved row: isNew %v, form %q, highlight %+v", d.isNew, d.fServer.Value(), d.historyConns[d.history.Selected()])
+	}
+}

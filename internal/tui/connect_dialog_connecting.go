@@ -3,6 +3,7 @@ package tui
 // The Connect dialog's connection attempt, spinner and cancellation.
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -47,12 +48,15 @@ func (d *ConnectDialog) startConnect(opts config.Connection) {
 		}
 		d.stopConnecting()
 		if err == nil {
+			// The [NEW] row is now a saved connection, its name with it.
+			d.isNew = false
 			d.Hide()
 			return true
 		}
 		// Back onto Connect: startConnect moved focus to Cancel, and leaving it
 		// would let the Enter dismissing the error alert close the dialog.
 		d.ButtonGroup().SetFocusedID(connectBtnConnect)
+		d.newAttemptFailed(opts)
 		return true
 	}
 	if d.forPeer {
@@ -61,7 +65,7 @@ func (d *ConnectDialog) startConnect(opts config.Connection) {
 	}
 	if qp := d.target; qp != nil {
 		then := d.targetThen
-		d.app.dialQueryPanel(ctx, qp, opts, d.app.profileOf(opts), phase, done, func() {
+		d.app.dialQueryPanel(ctx, qp, opts, cmp.Or(opts.Profile, d.app.profileOf(opts)), phase, done, func() {
 			d.app.rememberConnection(opts)
 			if then != nil {
 				then()
