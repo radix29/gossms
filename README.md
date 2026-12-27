@@ -10,7 +10,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/radix29/gossms.svg)](https://pkg.go.dev/github.com/radix29/gossms)
 [![Minimum Go version](https://img.shields.io/github/go-mod/go-version/radix29/gossms?label=Go%20%E2%89%A5)](go.mod)
 [![Latest release](https://img.shields.io/github/v/release/radix29/gossms?sort=semver)](https://github.com/radix29/gossms/releases)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/7YVKzB3vZ)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat&logo=discord&logoColor=white)](https://discord.gg/KX3JS7jYP)
 
 
 goSSMS is a terminal-based SQL Server management application. It is distributed
@@ -135,7 +135,7 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
 - [Releases and downloads](https://github.com/radix29/gossms/releases)
 - [Release notes](https://github.com/radix29/gossms/blob/main/RELEASE.md)
 - [Report an issue](https://github.com/radix29/gossms/issues)
-- [Discord server](https://discord.gg/7YVKzB3vZ)
+- [Discord server](https://discord.gg/KX3JS7jYP)
 
 ## Co-Author
 
