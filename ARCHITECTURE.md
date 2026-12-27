@@ -108,7 +108,11 @@ Reconnect opens a new one); closing, reconnecting or quitting with
 `@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`). A run whose
 state read failed leaves the count *unknown* (`QueryPanel.tranUnknown`), never
 the stale one: the prompt re-reads it (`Session.ReadState`, the script is never
-re-run) and asks conservatively if the session still won't say.
+re-run) and asks conservatively if the session still won't say. The same count
+is the header's and tab list's `TRAN n` / `TRAN ?` mark (`tranMark`), and Query >
+Commit/Rollback Transaction (`settleTransactions`) act on it. There the session
+goes on, so a rollback is confirmed by a state read too (`endTransactions` with
+a nil `then`).
 
 ## How a CLI call runs
 

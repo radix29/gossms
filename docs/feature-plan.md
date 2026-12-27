@@ -1,7 +1,7 @@
 # Implementation plan: five features
 
 Items 1, 2, 3, 7 and 10 of `docs/feature-suggestions.md`. Written 2026-12-26;
-nothing is built. Names of new files, functions and keys are proposals.
+A is built (2026-12-27). Names of new files, functions and keys are proposals.
 
 ## Order
 
@@ -20,7 +20,7 @@ Every phase ends with: `gofmt`, `go vet`, `staticcheck`, `deadcode -test`,
 package tests (`-race` where goroutines are crossed), a drive of the built
 binary (`docs/testing.md`), and F1 help for new keys or menu items.
 
-## A. Open-transaction state
+## A. Open-transaction state (built)
 
 `QueryPanel.tranCount` and `tranUnknown` are already kept
 (`noteSessionState`); only the close, reconnect and quit prompts read them.

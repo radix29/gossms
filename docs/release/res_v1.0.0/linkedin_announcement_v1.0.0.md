@@ -79,7 +79,7 @@ The direct-download Windows binaries are not code-signed, so SmartScreen may war
 - 💻 [GitHub repository](https://github.com/radix29/gossms): source code and issues
 - ⭐ **Star and watch** the repo on GitHub (Watch > Custom > Releases) to get notified about new releases
 - 📖 [Wiki and screenshots](https://github.com/radix29/gossms/wiki)
-- 💬 [Join the Discord](https://discord.gg/KX3JS7jYP): questions, feedback and release announcements
+- 💬 [Join the Discord](https://discord.gg/JKdf7NQucR): questions, feedback and release announcements
 - 📜 [License: GPL-3.0-or-later](https://github.com/radix29/gossms/blob/main/LICENSE)
 - 📋 [Release notes](https://github.com/radix29/gossms/blob/main/RELEASE.md)
 

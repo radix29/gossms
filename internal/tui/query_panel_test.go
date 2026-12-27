@@ -1335,7 +1335,7 @@ func TestExecuteWhileConnectingSaysConnecting(t *testing.T) {
 		t.Error(`results grid replaced with "No active connection" while connecting`)
 	}
 	qp.updateConnectionHeader()
-	if h := qp.connectionHeader; h.Left != "Connecting to t-qmi-01..." || h.ActionLabel != "" || h.Right != "" {
+	if h := qp.connectionHeader; h.Left != "Connecting to t-qmi-01..." || h.ActionLabel != "" || h.Badge != "" {
 		t.Errorf("header = %+v, want only the connecting notice", h)
 	}
 
