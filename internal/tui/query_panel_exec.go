@@ -374,10 +374,18 @@ func (p *QueryPanel) clearResults() {
 // In Results To File mode it asks for the destination first, then runs through
 // query.Session.ExecuteToSink, streaming rows to the file as they are scanned.
 // firstLine is the 0-based editor line queryText starts on (scriptToRun).
+//
+// With Options' "Confirm destructive statements" on, a script holding one is
+// asked about before either (confirmDestructive).
 func (p *QueryPanel) runQuery(queryText string, firstLine int) {
 	if p.runRefused(queryText, func() { p.runQuery(queryText, firstLine) }) {
 		return
 	}
+	p.confirmDestructive(queryText, firstLine, func() { p.runConfirmed(queryText, firstLine) })
+}
+
+// runConfirmed is runQuery past its checks and its question.
+func (p *QueryPanel) runConfirmed(queryText string, firstLine int) {
 	// Snapshotted here rather than read inside the closures below: the Query menu can
 	// switch modes while the save dialog is open or the query is running. See
 	// QueryPanel.runMode.
