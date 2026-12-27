@@ -78,6 +78,7 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 		d.tabs.HandleMouseWithFresh(ev, false)
 		d.history.HandleMouse(ev)
 		d.fExtraProps.HandleMouse(ev)
+		d.ddTheme.HandleMouse(ev)
 		return true
 	}
 	if d.connecting {
@@ -86,6 +87,13 @@ func (d *ConnectDialog) HandleMouse(ev *tcell.EventMouse) bool {
 	}
 	if d.gesture.Route(ev, d.routeMouse) {
 		return true
+	}
+	if d.ddTheme.OverlayActive() {
+		d.gesture.Arm(ev, d.ddTheme)
+		// The list ignores right-clicks; the preview underneath must too.
+		if d.ddTheme.HandleMouse(ev) || ev.Buttons() == tcell.Button2 {
+			return true
+		}
 	}
 	// The preview has its own menu; other fields use the app's clipboard route.
 	if ev.Buttons() == tcell.Button2 && !d.tabs.OverlayActive() &&

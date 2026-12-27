@@ -72,8 +72,8 @@ which owns them; the entries here say how goSSMS applies them.
   Recreate popup button bindings before painting after invalidation; retained
   retired tickets leave controls disabled after an owner round trip.
   Keep timers, SQL, eligibility, same-value policy and reloads in the host.
-  Connect Authentication/Encrypt, Profile Allowed Operations and Backup/Restore
-  database/compression/history choices use
+  Connect Authentication/Encrypt/Theme, Profile Allowed Operations and
+  Backup/Restore database/compression/history choices use
   `widgets.BindDropDown` on their actual persistent fields. Native binding owns
   option labels and typed index/event mapping; the child owns the only selected
   index and immediate browsing. Keep auth gates, unknown encryption/default
@@ -890,10 +890,12 @@ which owns them; the entries here say how goSSMS applies them.
   retained `propsheet.Form` of borrowed native fields and its preview editor.
   The group owns page focus, geometry, overlays and capture; Form owns field
   navigation and scrolling. Connect's outer ring contains History when visible,
-  the group, the shared Custom Properties editor and the button row. Shared
-  focus survives tab changes; hidden pages expose no clipboard target. Offer
-  right-clicks to the group's open Form overlay instead of guarding them in
-  Connect; only the preview's application-specific menu needs a separate route.
+  the group, the shared Custom Properties editor, the shared Theme dropdown
+  (Connect routes and draws its open list, above the buttons) and the button
+  row. Shared focus survives tab changes; hidden pages expose no clipboard
+  target. Offer right-clicks to the group's open Form overlay instead of
+  guarding them in Connect; only the preview's application-specific menu needs
+  a separate route.
 - **A dialog sized from the terminal re-decides its layout in `Show` and
   `Relayout`**, not only the constructor — `ModalDialog.Relayout` recentres at
   the last requested size, so override it to recompute and `SetSize`.
