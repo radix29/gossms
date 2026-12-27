@@ -671,6 +671,14 @@ func TestCompletionInventoryLoadsProcedureSuggestions(t *testing.T) {
 			f.OnFunc(func(q gosmotest.Query) bool {
 				return q.Database == "testdb" && strings.Contains(q.Text, "sys.procedures")
 			}, procedures)
+			f.OnFunc(func(q gosmotest.Query) bool {
+				return q.Database == "testdb" && strings.Contains(q.Text, "sys.all_objects") &&
+					strings.Contains(q.Text, "o.type IN ('P','PC','X')")
+			}, gosmotest.Rows(
+				[]any{int64(20), "sys", "sp_help", time.Unix(0, 0), time.Unix(0, 0)},
+				[]any{int64(21), "sys", "sp_describe_first_result_set", time.Unix(0, 0), time.Unix(0, 0)},
+				[]any{int64(22), "sys", "xp_msver", time.Unix(0, 0), time.Unix(0, 0)},
+			))
 			f.OnFunc(func(gosmotest.Query) bool { return true }, gosmotest.Fail(errors.New("optional metadata unavailable")))
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
 			qp.conn.Server = srv
@@ -682,6 +690,10 @@ func TestCompletionInventoryLoadsProcedureSuggestions(t *testing.T) {
 			}
 			lines, row, col := linesAndCursor(t, "|")
 			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			if !containsLabel(items, "sys.sp_help") || !containsLabel(items, "sys.sp_describe_first_result_set") ||
+				containsLabel(items, "sys.xp_msver") {
+				t.Errorf("items %v: want both system sp_ procedures, but not xp_msver", labels(items))
+			}
 			if got := containsLabel(items, "dbo.GetCustomers"); got == tt.denied {
 				t.Fatalf("items %v: procedure present = %v, want %v", labels(items), got, !tt.denied)
 			}

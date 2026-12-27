@@ -103,6 +103,29 @@ never reached, so parallel-worker coverage is unproven.
 - AI and BULK argument suggestions never executed against Fabric/Azure. Fabric
   OPENROWSET `DATA_SOURCE` is omitted per the docs' limitations.
 
+## System procedure groups: unprobed platforms
+
+`completion_system_parameters.go`'s groups were probed live on SQL Server 2022,
+Azure SQL Database and Fabric Warehouse only. Managed Instance is taken to run
+all but `sqlServerOnlyProcedures` (`sp_detach_db`: MI does not detach), Fabric
+SQL database to match Azure SQL Database. Other instance procedures MI may lack
+are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
+15247 (permission), not 2812: kept instance-only, unproven.
+
+## Status bar does not follow the active tab
+
+The status bar is a message line (`App.setStatus`, drawn in `app.go`) plus the
+"N servers connected" count. "Connected to <server> | <edition> <version>"
+(`app_connections.go`) is a one-off connect message, so after connecting to a
+second server it keeps naming that server while a query tab on the first is
+active: a Fabric query read as "Connected to localhost\SQLEXPRESS". Only the
+query header (`QueryPanel.connInfoParts`) shows the tab's own context.
+Options: (1) a persistent segment naming the active tab's server, database
+and edition, beside the message rather than replacing it; (2) re-post the
+connect message on tab activation, which clobbers a pending error (still in
+the status history); (3) reword the connect message as clearly one-off.
+Undecided.
+
 ## IntelliSense in DDL: not offered
 
 - Names of index, trigger, sequence, synonym, statistic, principal, filegroup;

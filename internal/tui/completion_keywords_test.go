@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1745,6 +1746,54 @@ func TestSQLCompletionStoredProceduresAtStatementStart(t *testing.T) {
 				t.Fatalf("items %v missing procedure %q", labels(items), tt.label)
 			}
 		})
+	}
+}
+
+func TestSQLCompletionSystemAndUserProcedureOrder(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	inv := qp.currentInventory()
+	inv.procedures = []*gosmo.StoredProcedure{{Schema: "dbo", Name: "sp_AppReport"}}
+	inv.systemProcedures = []*gosmo.StoredProcedure{
+		{Schema: "sys", Name: "sp_help"},
+		{Schema: "sys", Name: "not_a_public_sp"},
+	}
+	for _, sql := range []string{"|", "sp_|", "EXEC |", "EXECUTE |", "EXEC @rc = sp_|"} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		names := labels(items)
+		system, user := slices.Index(names, "sys.sp_help"), slices.Index(names, "dbo.sp_AppReport")
+		if system < 0 || user <= system || slices.Contains(names, "sys.not_a_public_sp") {
+			t.Errorf("%s: expected system sp_ before user procedure, got %v", sql, names)
+		}
+		if (sql == "EXEC |" || sql == "EXECUTE |") && !slices.Contains(names, "dbo") {
+			t.Errorf("%s: schema missing from %v", sql, names)
+		}
+	}
+	lines, row, col := linesAndCursor(t, "EXEC sys.sp_he|")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	if len(items) != 1 || items[0].Text != "sp_help" {
+		t.Errorf("qualified procedure completion: got %v", items)
+	}
+}
+
+func TestSQLCompletionKnownSystemProceduresWhileLoading(t *testing.T) {
+	a := newTestApp()
+	qp := NewQueryPanel(a, "Query 1")
+	qp.conn, qp.database = addTestConn(a, "testserver"), "testdb"
+	a.completion.inventories = map[string]*completionInventory{completionInventoryKey(qp.conn.Opts, qp.database): {loading: true}}
+	for sql, want := range map[string][]string{
+		"EXEC sp_helpt|":     {"sys.sp_helptext", "sys.sp_helptrigger", loadingCompletionItem.Label},
+		"EXEC sys.sp_helpt|": {"sys.sp_helptext", "sys.sp_helptrigger", loadingCompletionItem.Label},
+		"SELECT * FROM |":    nil,
+	} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if want != nil && !slices.Equal(labels(items), want) {
+			t.Errorf("%s: got %v, want %v", sql, labels(items), want)
+		}
+		if want == nil && slices.ContainsFunc(labels(items), func(s string) bool { return strings.HasPrefix(s, "sys.sp_") }) {
+			t.Errorf("%s: system procedures offered outside a call: %v", sql, labels(items))
+		}
 	}
 }
 

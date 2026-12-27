@@ -15,9 +15,10 @@ import (
 // ---------------------------------------------------------------------------
 // Procedure parameters: "EXEC dbo.Proc @cust| " offers "@customer = "
 //
-// Only a procedure the inventory lists is looked up, so a typo costs no query.
-// Its parameters are read on first use and live as long as the catalog they
-// belong to: applyCatalog drops them.
+// A shipped sys procedure's come from systemParameters, or the catalog for one
+// it does not list. A user procedure is looked up only when the inventory
+// lists it, so a typo costs no query; its parameters are read on first use and
+// live as long as the catalog they belong to: applyCatalog drops them.
 // ---------------------------------------------------------------------------
 
 // procedureParametersTimeout bounds one procedure's read: a popup is waiting.
@@ -80,71 +81,120 @@ func (p *QueryPanel) callParameterCandidates(pos *completionPosition) ([]editor.
 // name. resolved reports that the procedure's parameters are known, pending
 // that they, or an inventory on the way to them, are still loading.
 func (p *QueryPanel) parameterItems(call sqlparse.ProcedureCall, prefix string) (items []editor.CompletionItem, resolved, pending bool) {
-	inv, proc, pending := p.calledProcedure(call.Name)
-	if proc == nil {
-		return nil, false, pending
-	}
-	params := p.ensureProcedureParameters(inv, proc)
-	if params.loading {
-		return nil, false, true
+	params, positional, sameName, pending := p.calledParameters(call.Name)
+	rest := params[min(call.Positional, len(params)):]
+	if positional {
+		// EXEC sp_executesql @params = N'', @stmt = N'SELECT 1' binds N'' to
+		// @stmt: an extended procedure takes names as labels only.
+		rest = params[min(call.Before, len(params)):]
+		rest = rest[:min(1, len(rest))]
 	}
 	pl := strings.ToLower(prefix)
-	for _, param := range params.list[min(call.Positional, len(params.list)):] {
-		// The server binds an argument's name under the procedure's database
-		// collation, though a variable's follows the instance's.
-		if slices.ContainsFunc(call.Named, func(name string) bool { return inv.sameName(name, param.Name) }) {
+	for _, param := range rest {
+		name, typ, _ := strings.Cut(param, " ")
+		if !positional && slices.ContainsFunc(call.Named, func(n string) bool { return sameName(n, name) }) {
 			continue
 		}
-		ok, partial := nameMatch(param.Name, pl)
+		ok, partial := nameMatch(name, pl)
 		if !ok {
 			continue
 		}
-		item := editor.CompletionItem{
-			Text: param.Name, Label: param.Name + " =", Detail: param.TypeString(), Icon: p.columnIcon(), Partial: partial,
-		}
-		if param.IsOutput {
-			item.Detail += " OUTPUT"
-		}
+		item := editor.CompletionItem{Text: name, Label: name + " =", Detail: typ, Icon: p.columnIcon(), Partial: partial}
 		if !call.Assigned {
-			item.Text, item.AppendSpace = param.Name+" =", true
+			item.Text, item.AppendSpace = name+" =", true
 		}
 		items = append(items, item)
 	}
-	return items, len(params.list) > 0, false
+	return items, len(params) > 0, pending
 }
 
-// calledProcedure resolves a call's dotted name to a user procedure and the
-// inventory listing it: in the panel's database, or for a three-part name in
-// the one it names. A four-part name, a system or temporary procedure and a
-// synonym resolve to nothing.
-func (p *QueryPanel) calledProcedure(name []string) (inv *completionInventory, proc *gosmo.StoredProcedure, pending bool) {
+// calledParameters resolves a call's dotted name, as the server does, to the
+// procedure's parameters as "@name type": an unqualified name is a shipped
+// sys procedure first (a user procedure named sp_help never runs
+// unqualified), then the default schema's and dbo's user procedure, in the
+// panel's database or the one a three-part name names; dbo.sp_help still
+// reaches sys.sp_help when dbo has none, though dbo.xp_msver is Msg 2812.
+// positional reports a procedure that binds arguments by position, and
+// sameName how its database compares their names. A four-part name, a
+// temporary procedure and a synonym resolve to nothing.
+func (p *QueryPanel) calledParameters(name []string) (params []string, positional bool, sameName func(a, b string) bool, pending bool) {
+	sameName = strings.EqualFold
 	if len(name) > 3 {
-		return nil, nil, false
+		return nil, false, sameName, false
 	}
-	inv = p.app.ensureCompletionInventory(p.conn, p.database)
-	if inv.loading {
-		return nil, nil, true
-	}
-	if inv.err != nil || inv.catalog == nil {
-		return nil, nil, false
-	}
-	schema := ""
+	proc, schema := name[len(name)-1], ""
 	if len(name) > 1 {
 		schema = name[len(name)-2]
 	}
-	if len(name) == 3 {
-		if inv, pending = p.databaseInventory(inv, name[0]); inv == nil {
-			return nil, nil, pending
+	sys, groups := schema == "" || strings.EqualFold(schema, "sys"), systemProcedureGroups(p.conn)
+	if sys {
+		if params, positional, ok := systemParameters(groups, proc); ok {
+			return params, positional, sameName, false
 		}
 	}
+	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	if inv.loading {
+		return nil, false, sameName, true
+	}
+	if inv.err != nil || inv.catalog == nil {
+		return nil, false, sameName, false
+	}
+	if len(name) == 3 {
+		if inv, pending = p.databaseInventory(inv, name[0]); inv == nil {
+			return nil, false, sameName, pending
+		}
+	}
+	if sp := inv.systemProcedure(proc); sys && (sp != nil || schema != "") {
+		return p.catalogSystemParameters(inv, sp)
+	}
 	for _, s := range inv.qualifierSchemas(schema) {
-		for _, proc := range inv.procedures {
-			if inv.sameName(proc.Schema, s) && inv.sameName(proc.Name, name[len(name)-1]) {
-				return inv, proc, false
+		for _, sp := range inv.procedures {
+			if inv.sameName(sp.Schema, s) && inv.sameName(sp.Name, proc) {
+				c := p.ensureProcedureParameters(inv, sp)
+				return parameterSignatures(c.list), false, inv.sameName, c.loading
 			}
 		}
 	}
-	return nil, nil, false
+	if inv.sameName(schema, "dbo") && len(proc) > 3 && strings.EqualFold(proc[:3], "sp_") {
+		if params, positional, ok := systemParameters(groups, proc); ok {
+			return params, positional, sameName, false
+		}
+		return p.catalogSystemParameters(inv, inv.systemProcedure(proc))
+	}
+	return nil, false, sameName, false
+}
+
+// systemProcedure is the inventory's sys procedure called name, or nil.
+func (inv *completionInventory) systemProcedure(name string) *gosmo.StoredProcedure {
+	for _, sp := range inv.systemProcedures {
+		if strings.EqualFold(sp.Name, name) {
+			return sp
+		}
+	}
+	return nil
+}
+
+// catalogSystemParameters is calledParameters for a sys procedure
+// systemParameters does not list (sys.sp_addlogin): read from the catalog
+// and cached like a user procedure's. An extended one lists none.
+func (p *QueryPanel) catalogSystemParameters(inv *completionInventory, sp *gosmo.StoredProcedure) ([]string, bool, func(a, b string) bool, bool) {
+	if sp == nil {
+		return nil, false, strings.EqualFold, false
+	}
+	c := p.ensureProcedureParameters(inv, sp)
+	return parameterSignatures(c.list), false, strings.EqualFold, c.loading
+}
+
+// parameterSignatures renders a user procedure's parameters as "@name type".
+func parameterSignatures(list []*gosmo.Parameter) []string {
+	out := make([]string, len(list))
+	for i, param := range list {
+		out[i] = param.Name + " " + param.TypeString()
+		if param.IsOutput {
+			out[i] += " OUTPUT"
+		}
+	}
+	return out
 }
 
 // ensureProcedureParameters returns proc's cached parameters, starting their

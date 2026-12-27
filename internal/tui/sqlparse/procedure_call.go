@@ -12,6 +12,8 @@ type ProcedureCall struct {
 	Name []string
 	// Positional counts the arguments before the cursor passed without a name.
 	Positional int
+	// Before counts every argument before the cursor, named or not.
+	Before int
 	// Named holds the @names already given a value, on either side of the cursor.
 	Named []string
 	// NamedOnly reports a named argument before the cursor: the server takes
@@ -65,6 +67,7 @@ func ProcedureCallAt(buf []rune, tokens []Token, at, upTo int) (call ProcedureCa
 		}
 		r.next()
 	}
+	call.Before = call.Positional + len(call.Named)
 
 	r = newCallReader(buf, upTo, len(buf))
 	switch {

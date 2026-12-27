@@ -84,7 +84,7 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 	}
 	if action != "CREATE" {
 		if objectType == "PROCEDURE" {
-			items = append(items, p.procedureCandidates(inv, chain, prefix)...)
+			items = append(items, procedureItems(inv, chain, prefix, false)...)
 		} else {
 			objects := inv.catalog.Objects
 			if objectType == "FUNCTION" {
@@ -123,17 +123,26 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 	return items, false
 }
 
-func (p *QueryPanel) procedureCandidates(inv *completionInventory, chain []string, prefix string) []editor.CompletionItem {
-	if len(chain) > 1 {
+func procedureItems(inv *completionInventory, chain []string, prefix string, system bool) []editor.CompletionItem {
+	if inv == nil || len(chain) > 1 {
 		return nil
 	}
 	schema := ""
 	if len(chain) == 1 {
 		schema = chain[0]
 	}
+	detail := "stored procedure"
+	procedures := inv.procedures
+	if system {
+		detail = "system stored procedure"
+		procedures = inv.systemProcedures
+	}
 	var items []editor.CompletionItem
 	pl := strings.ToLower(prefix)
-	for _, proc := range inv.procedures {
+	for _, proc := range procedures {
+		if system && !strings.HasPrefix(strings.ToLower(proc.Name), "sp_") {
+			continue
+		}
 		if schema != "" && !inv.sameName(proc.Schema, schema) {
 			continue
 		}
@@ -153,7 +162,7 @@ func (p *QueryPanel) procedureCandidates(inv *completionInventory, chain []strin
 			text = gosmo.QuoteNameIfNeeded(proc.Schema) + "." + text
 		}
 		items = append(items, editor.CompletionItem{
-			Text: text, Label: label, Detail: "stored procedure", Partial: partial, AppendSpace: true,
+			Text: text, Label: label, Detail: detail, Partial: partial, AppendSpace: true,
 		})
 	}
 	sortCompletionItemsInContext(items, false, false, false)
@@ -606,7 +615,7 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 		return 2
 	}
 	switch item.Detail {
-	case "table reference":
+	case "table reference", "system stored procedure":
 		return 0
 	case "function", "table-valued function", "expression", "predicate":
 		return 3
