@@ -97,7 +97,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 		{"Results", []propsheet.Field{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
 		{"Extended Events", []propsheet.Field{d.fXECapacity}},
 	} {
-		form.Add(propsheet.Section(section.title))
+		form.Add(propsheet.Note(""), propsheet.Section(section.title))
 		for _, field := range section.fields {
 			form.Add(propsheet.NewFieldRow(field))
 		}
@@ -190,7 +190,7 @@ func (d *OptionsDialog) showTreeStyle() {
 // optionsLabelWidth, so the input boxes and dropdowns line up in one column.
 const (
 	optionsWidth         = 60
-	optionsHeight        = 30
+	optionsHeight        = 34
 	optionsLabelWidth    = 33 // "Max characters per column (text):", the longest
 	optionsDropDownWidth = 16
 	optionsFieldWidth    = 9
