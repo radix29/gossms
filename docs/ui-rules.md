@@ -48,6 +48,12 @@ which owns them; the entries here say how goSSMS applies them.
   Activity Monitor supplies a StateFrame snapshot through TabGroup.HeaderNote.
   Native controls own the reserved row and clipping; collector state stays here.
 
+- **Global status separates the query target from the last event.** Read the
+  active query tab's profile or server and database on each draw, or show that
+  it is connecting or not connected. When both do not fit, the event takes
+  priority; the query header still shows the connection. Tab changes must not
+  replace the last status message or add an entry to status history.
+
 - **Properties selection bindings belong to tuikit.** Use `StaticBlock.BindGrid`
   for selected-record readouts and `BindGridSelection` for composite readouts;
   project source indices, and clear composite content on `-1`.
