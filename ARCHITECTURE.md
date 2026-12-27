@@ -566,7 +566,7 @@ gossms/
 │       ├── go_to_line.go         # Edit > Go to Line (Ctrl+G): the shared line prompt over the active query editor
 │       ├── filter_dialog.go      # Object Explorer > Filter Settings (a propsheet.FormDialog) — one propsheet.FieldsRow operator/value row per filterable property
 │       ├── styled_lines_row.go   # styledLinesRow: an unfocusable propsheet.Row of fixed styled text lines, Filter Settings' header
-│       ├── options_dialog.go     # Tools > Options — Form/FieldRow settings, saved to config.json
+│       ├── options_dialog.go     # Tools > Options — a propsheet.PropertySheet, one page per settings group, saved to config.json
 │       ├── query_list_dialog.go  # Tools > Query List — switch between open query panels (a dialogs.ListDialog)
 │       ├── object_search_dialog.go # View > Search Objects (Ctrl+P): names, columns or definitions in one database or all, debounced or on Enter; script or select from a result
 │       ├── object_search_goto.go # Search Objects' Go To: the folders leading to each kind of object, and the walk that loads them, re-reads a stale one and offers to clear a filter in the way

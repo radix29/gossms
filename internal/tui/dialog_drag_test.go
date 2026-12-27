@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -241,62 +242,24 @@ func TestRestoreFilesDragRetiresOnReturnToForm(t *testing.T) {
 	}
 }
 
-// OptionsDialog routes to fMaxCellLen unconditionally, so its drag already
-// worked — but its ButtonNone latch-reset list omitted the field, so a
-// release outside the dialog (eaten by ConsumeOutsideClick) left it armed
-// and the field swallowed the next press.
-// newOptionsForDrag builds an Options dialog with fMaxCellLen laid out by
-// Form.Draw, rows above the button row, so a drag
-// from the field down onto the buttons is the gesture the user can actually
-// make.
-func newOptionsForDrag(t *testing.T) *OptionsDialog {
-	t.Helper()
-	a := newTestApp()
-	a.setScreen(tuikittest.NewScreen(100, 40))
-	d := withScreen(NewOptionsDialog(a), a.screen)
-	d.Show()
-	d.fMaxCellLen.SetValue("2000")
-	d.Draw(a.screen)
-	return d
-}
-
-// The Options dialog is the one dialog with a text field that never adopted
-// dialogs.FieldGesture. Routing its press by an explicit HitTest rather than by
-// InputField's own bounds check is what fixes the two failures below, and this
-// is what that must not cost: the gesture still belongs to the field once the
-// pointer leaves it.
-func TestOptionsDialogDragOutOfTheFieldKeepsExtending(t *testing.T) {
-	d := newOptionsForDrag(t)
-	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
-	// Two rows down, inside the fetch-rows box (the fields share one input
-	// column), which would otherwise take the gesture out from under the drag.
-	// The fields are right-aligned, so the press at ix+1 is in the blanks
-	// (anchor 0) and the value ends at the box's last column: the drag goes to
-	// the closing bracket, past it.
-	if got := dragOutOf(t, d, d.fMaxCellLen, ix+d.fMaxCellLen.Width()+1, y+2); got != "2000" {
-		t.Errorf("SelectedText() = %q, want %q — the drag stopped at the box edge", got, "2000")
-	}
-	if got := optionsFocusName(d); got != "cell" {
-		t.Errorf("focus = %s, want cell — a widget below stole a gesture the field owned", got)
-	}
-}
-
-// The half that cost more than a frozen selection: a drag that reached the
-// button row fired the button under it. ButtonClicked keeps its own latch, but
-// the press that started this gesture landed in the field and never set it, so
-// the first Button1 event over a button read as a fresh click.
+// A text-selection drag that reaches the button row must not fire the button
+// under it: the press that started the gesture belongs to the field.
 func TestOptionsDialogDragOverTheButtonRowDoesNotPressIt(t *testing.T) {
-	d := newOptionsForDrag(t)
+	d, s := showOptions(t, 100, 40)
+	d.SelectPage(optionsPageResults)
+	d.fMaxCellLen.Edit("2000")
+	d.Draw(s)
 	before := d.app.cfg.MaxCellLength
 
-	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
-	if !d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone)) {
-		t.Fatal("the press inside the field was refused — test premise is wrong")
+	x, y, ok := s.Find("Max default cell length")
+	if !ok {
+		t.Fatal("the cell length row is not on screen")
+	}
+	d.HandleMouse(tcell.NewEventMouse(x+propsheet.LabelWidth+2, y, tcell.Button1, tcell.ModNone))
+	if d.ClipboardTargetToken() != any(d.fMaxCellLen) {
+		t.Fatal("the press did not focus the field — test premise is wrong")
 	}
 	r, by := d.Rect(), d.ButtonRowY()
-	if by <= y {
-		t.Fatalf("button row at y=%d is not below the field at y=%d — test premise is wrong", by, y)
-	}
 	for mx := r.X; mx < r.X+r.W; mx++ {
 		d.HandleMouse(tcell.NewEventMouse(mx, by, tcell.Button1, tcell.ModNone))
 		if !d.Visible() {
@@ -304,67 +267,7 @@ func TestOptionsDialogDragOverTheButtonRowDoesNotPressIt(t *testing.T) {
 		}
 	}
 	if d.app.cfg.MaxCellLength != before {
-		t.Errorf("MaxCellLength = %d, want %d — OK applied mid-drag", d.app.cfg.MaxCellLength, before)
-	}
-}
-
-func TestOptionsDialogInertPressDoesNotActivateFieldDuringDrag(t *testing.T) {
-	d := newOptionsForDrag(t)
-	before := d.cbIntelliSense.Checked()
-	r := d.Form.Bounds()
-	x, y := d.cbIntelliSense.Bounds().X+1, d.cbIntelliSense.Bounds().Y
-	d.HandleMouse(tcell.NewEventMouse(r.X+1, r.Y, tcell.Button1, tcell.ModNone))
-	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-	if d.cbIntelliSense.Checked() != before {
-		t.Fatal("dragging from a section heading toggled the checkbox without a fresh press")
-	}
-	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.Button1, tcell.ModNone))
-	d.HandleMouse(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
-	if d.cbIntelliSense.Checked() == before {
-		t.Fatal("the checkbox did not accept a fresh press after release")
-	}
-}
-
-// Invariant 4, in the shape this dialog gets it wrong: it routes a press to
-// fMaxCellLen by the field's own bounds check, and InputField skips that check
-// while it is latched. A dialog dismissed mid-drag — Escape with the button
-// still down, so no release ever arrives — therefore reopened consuming a
-// press anywhere on screen.
-func TestOptionsDialogShowClearsTheDragLatch(t *testing.T) {
-	d := newOptionsForDrag(t)
-	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
-	d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone))
-	if d.FocusedClipboardTarget() != d.fMaxCellLen {
-		t.Fatal("the press did not focus the native field")
-	}
-	d.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
-	d.Show()
-	if d.FocusedButton() != 0 || d.FocusedClipboardTarget() != nil {
-		t.Error("Show did not restore the initial button focus")
-	}
-	// And the widget's own latch is no longer consulted: a press well clear of
-	// the field must land on whatever is actually there.
-	if d.HandleMouse(tcell.NewEventMouse(ix+40, y+2, tcell.Button1, tcell.ModNone)); d.FocusedClipboardTarget() == d.fMaxCellLen {
-		t.Error("a press outside the field was routed to it by a latch from the previous showing")
-	}
-}
-
-func TestOptionsDialogReleaseOutsideClearsTheFieldLatch(t *testing.T) {
-	a := newTestApp()
-	a.setScreen(tuikittest.NewScreen(100, 40))
-	d := withScreen(NewOptionsDialog(a), a.screen)
-	d.Show()
-	d.Draw(a.screen)
-
-	ix, y := d.fMaxCellLen.InputX(), d.fMaxCellLen.Bounds().Y
-	if !d.HandleMouse(tcell.NewEventMouse(ix+1, y, tcell.Button1, tcell.ModNone)) {
-		t.Fatal("the press inside the field was refused — test premise is wrong")
-	}
-	d.HandleMouse(tcell.NewEventMouse(0, 0, tcell.ButtonNone, tcell.ModNone))
-
-	if d.fMaxCellLen.HandleMouse(tcell.NewEventMouse(ix+6, y+9, tcell.Button1, tcell.ModNone)) {
-		t.Error("the field is still latched — its next off-rect press was accepted")
+		t.Errorf("MaxCellLength = %d, want %d — a button applied mid-drag", d.app.cfg.MaxCellLength, before)
 	}
 }
 

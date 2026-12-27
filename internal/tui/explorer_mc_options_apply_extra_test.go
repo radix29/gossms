@@ -29,7 +29,7 @@ func TestOptionsCancelKeepsClassicExplorerAndConfig(t *testing.T) {
 	d.Show()
 	d.ddTheme.SetSelected(slices.Index(config.AllColorThemes(), config.ThemeMC))
 	d.ddIconStyle.SetSelected(1)
-	d.doButton(1)
+	pressOptionsButton(d, optionsCancel)
 
 	if a.cfg.Theme != config.ThemeDark || a.cfg.IconStyle != config.IconStylePortable {
 		t.Fatalf("cancel changed cfg: %v/%v", a.cfg.Theme, a.cfg.IconStyle)
