@@ -568,6 +568,8 @@ gossms/
 │       ├── styled_lines_row.go   # styledLinesRow: an unfocusable propsheet.Row of fixed styled text lines, Filter Settings' header
 │       ├── options_dialog.go     # Tools > Options — Form/FieldRow settings, saved to config.json
 │       ├── query_list_dialog.go  # Tools > Query List — switch between open query panels (a dialogs.ListDialog)
+│       ├── object_search_dialog.go # View > Search Objects (Ctrl+P): names, columns or definitions in one database or all, debounced or on Enter; script or select from a result
+│       ├── object_search_goto.go # Search Objects' Go To: the folders leading to each kind of object, and the walk that loads them, re-reads a stale one and offers to clear a filter in the way
 │       ├── tasks_dialog.go       # Tools > Background Tasks — live task list + Cancel (a dialogs.ListDialog)
 │       ├── help_dialog.go        # F1 help modal — helpLines in a dialogs.TextDialog
 │       ├── status_history_dialog.go  # running, timestamped, capped log of status-bar messages

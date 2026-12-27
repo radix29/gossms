@@ -1,7 +1,7 @@
 # Implementation plan: five features
 
 Items 1, 2, 3, 7 and 10 of `docs/feature-suggestions.md`. Written 2026-12-26;
-A and B are built (2026-12-27). Names of new files, functions and keys are proposals.
+A, B and D are built (2026-12-27); C is cancelled. Names of new files, functions and keys are proposals.
 
 ## Order
 
@@ -9,7 +9,7 @@ A and B are built (2026-12-27). Names of new files, functions and keys are propo
 |---|---|---|---|
 | A | 1. Open-transaction state | S | none |
 | B | 10. Destructive-statement warning | S | none |
-| C | 3. Query history and session restore | M | none expected (gokit for files) |
+| C | 3. Query history and session restore | cancelled | |
 | D | 2. Object search | M | gosmo |
 | E | 7. Generate Scripts: selection and data | L | gosmo |
 
@@ -71,7 +71,10 @@ Tests: a table covering subquery `WHERE` only, CTE + `DELETE`,
 `WHERE CURRENT OF`, `UPDATE … FROM … JOIN`, keywords in comments and literals,
 `GO` batches, `IF … DELETE`. Dynamic SQL is not seen; say so in the help.
 
-## C. Query history and session restore
+## C. Query history and session restore (cancelled)
+
+Cancelled by the author on 2026-12-27. Do not build it; the design is kept
+for the record.
 
 ### History
 
@@ -114,7 +117,7 @@ written or restored, and the existing crash recovery works as today.
 Tests: round trip; two instances; a corrupt or newer-format file is ignored and
 kept; a missing source file; secret batches never reach disk.
 
-## D. Object search
+## D. Object search (built)
 
 `gossms object search` uses gosmo's `Search`, `SearchColumns` and
 `SearchDefinitions`. `Search` covers tables, views, procedures, functions and
@@ -186,8 +189,8 @@ and data keeps selection and data scripting out of `script db`.
 
 ## Decided (2026-12-26, author)
 
-1. Query history is off by default.
-2. Session restore is off by default.
+1. Query history is off by default (moot: C is cancelled).
+2. Session restore is off by default (moot: C is cancelled).
 3. The destructive-statement warning is off by default.
 4. The warning covers `DROP` as well as `UPDATE`, `DELETE` and `TRUNCATE`.
 5. Object search is on `Ctrl+P`.

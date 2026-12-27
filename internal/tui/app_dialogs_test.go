@@ -102,6 +102,7 @@ func everyDialog(a *App) []Dialog {
 		a.newSnapshotDialog(),
 		a.fileDialog(),
 		a.queryListDialog(),
+		a.objectSearchDialog(),
 		a.optionsDialog(),
 		a.filterDialog(),
 		a.logSearchDialog(),

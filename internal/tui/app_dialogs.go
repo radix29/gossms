@@ -190,12 +190,13 @@ func (a *App) shrinkFilesDialog() *ShrinkFilesDialog { return dialogOf(a, NewShr
 func (a *App) attachDatabaseDialog() *AttachDatabaseDialog {
 	return dialogOf(a, NewAttachDatabaseDialog)
 }
-func (a *App) newSnapshotDialog() *NewSnapshotDialog { return dialogOf(a, NewNewSnapshotDialog) }
-func (a *App) fileDialog() *dialogs.FileDialog       { return dialogOf(a, newAppFileDialog) }
-func (a *App) queryListDialog() *QueryListDialog     { return dialogOf(a, NewQueryListDialog) }
-func (a *App) optionsDialog() *OptionsDialog         { return dialogOf(a, NewOptionsDialog) }
-func (a *App) filterDialog() *FilterDialog           { return dialogOf(a, NewFilterDialog) }
-func (a *App) logSearchDialog() *LogSearchDialog     { return dialogOf(a, NewLogSearchDialog) }
+func (a *App) newSnapshotDialog() *NewSnapshotDialog   { return dialogOf(a, NewNewSnapshotDialog) }
+func (a *App) fileDialog() *dialogs.FileDialog         { return dialogOf(a, newAppFileDialog) }
+func (a *App) queryListDialog() *QueryListDialog       { return dialogOf(a, NewQueryListDialog) }
+func (a *App) objectSearchDialog() *ObjectSearchDialog { return dialogOf(a, NewObjectSearchDialog) }
+func (a *App) optionsDialog() *OptionsDialog           { return dialogOf(a, NewOptionsDialog) }
+func (a *App) filterDialog() *FilterDialog             { return dialogOf(a, NewFilterDialog) }
+func (a *App) logSearchDialog() *LogSearchDialog       { return dialogOf(a, NewLogSearchDialog) }
 func (a *App) promptDialog() *dialogs.PromptDialog {
 	return dialogOf(a, appless(dialogs.NewPromptDialog))
 }
