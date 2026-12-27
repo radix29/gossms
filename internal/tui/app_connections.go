@@ -66,7 +66,7 @@ func (a *App) connectServer(ctx context.Context, opts config.Connection, phase f
 			// Expanded immediately, as SSMS opens a new connection.
 			a.explorer.ExpandNode(a.addServerRoot(sc))
 			info := sc.Server.Info()
-			a.setStatus(fmt.Sprintf("Connected to %s  |  %s %s", opts.Server, info.Edition, info.ProductVersion))
+			a.setStatus(fmt.Sprintf("Opened Object Explorer connection to %s  |  %s %s", opts.Server, info.Edition, info.ProductVersion))
 			a.warnIfUnsupported(info)
 			a.ensureSysCompletionInventory(sc)
 			a.ensureCompletionDirectory(sc)
@@ -378,7 +378,7 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 			qp.session = sess
 			qp.tranCount, qp.tranUnknown = state.TranCount, false
 			qp.database = state.Database
-			a.setStatus(fmt.Sprintf("Connected to %s (SPID %d)", opts.Server, sess.SPID()))
+			a.setStatus(fmt.Sprintf("Opened query session %d on %s", sess.SPID(), opts.Server))
 			a.ensureSysCompletionInventory(newConn)
 			a.ensureCompletionDirectory(newConn)
 			if onConnected != nil {

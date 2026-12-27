@@ -66,7 +66,7 @@ func (a *App) openQueryWithTextAndExecute(sc *db.ServerConn, database, text stri
 
 // openQueryWithTextThen is openQueryWithText running onConnected (if not nil)
 // once the panel's connection is up. A status message meant to outlast the
-// open goes there: set before, the connect's own "Connected to …" replaces it.
+// open goes there: set before, the connection's success message replaces it.
 func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, onConnected func()) *QueryPanel {
 	qp := NewQueryPanel(a, a.nextQueryTitle())
 	qp.editor.SetText(text)

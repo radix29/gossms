@@ -84,6 +84,22 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 	return prefix, p.database + " ▾"
 }
 
+func (p *QueryPanel) statusConnection() string {
+	var server, database string
+	switch {
+	case p.connectingTo != "":
+		server, database = "Connecting to "+p.connectingTo, p.connectingDB
+	case p.connected():
+		server, database = p.shortServerName(headerProfileMax), p.database
+	default:
+		return "Not connected"
+	}
+	if database != "" {
+		return server + " / " + database
+	}
+	return server
+}
+
 // headerProfileMax caps the profile (or server) name on the connection row, so a
 // long one cannot push the user and database picker off it.
 const headerProfileMax = 20
