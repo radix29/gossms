@@ -121,7 +121,8 @@ Settings and the 30 most recent connections are saved automatically:
 - Windows: `%APPDATA%\gossms\config.json` (the Store build keeps its own copy
   under `%LOCALAPPDATA%\Packages\radix29.goSSMS_<id>\`)
 
-Tools > Options sets theme, SQL format style, column widths, max fetch rows,
+Classic is the default theme. Change it in Tools > Options or on the Connect
+dialog. Options also sets SQL format style, column widths, max fetch rows,
 IntelliSense and more. Saved passwords are encrypted with AES-256-GCM using
 `gossms.key` beside the config.
 

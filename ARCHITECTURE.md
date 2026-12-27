@@ -549,7 +549,7 @@ gossms/
 │       ├── connect_dialog_buttons.go # Native split action group, live gates and connection-form validation
 │       ├── connect_dialog_connecting.go # Connect dialog — the attempt: connecting state, spinner, cancel
 │       ├── connect_dialog_history.go # Connect dialog — History pane: pre-fill, highlight sync, Delete/Profile, reload, row labels
-│       ├── connect_dialog_draw.go  # Connect dialog — responsive outer layout, hosted pages, History pane and shared section
+│       ├── connect_dialog_draw.go  # Connect dialog — responsive outer layout, hosted pages, History pane and shared sections
 │       ├── connect_dialog_input.go # Connect dialog — modal keys/buttons and scope capture; children route their own input
 │       ├── profile_dialog.go     # Connection Profile: native FormDialog over retained fields; profile name, operation ceiling and acceptance policy stay here
 │       ├── device_code_dialog.go # Microsoft Entra Device Code sign-in: the code + URL, open for exactly as long as the sign-in

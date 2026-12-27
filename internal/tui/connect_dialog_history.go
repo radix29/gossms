@@ -38,7 +38,7 @@ func (d *ConnectDialog) syncHistorySelection() {
 // dialog_stack.go), so the selection cannot move under the callback.
 func (d *ConnectDialog) deleteSelectedHistory() {
 	i := d.history.Selected()
-	if i < 0 || i >= len(d.historyConns) || d.app == nil || d.app.cfg == nil {
+	if i < 0 || i >= len(d.historyConns) {
 		return
 	}
 	name := d.historyConns[i].GeneratedName()
@@ -74,7 +74,7 @@ func (d *ConnectDialog) deleteSelectedHistory() {
 // which reloadHistory may renumber.
 func (d *ConnectDialog) profileSelectedHistory() {
 	i := d.history.Selected()
-	if i < 0 || i >= len(d.historyConns) || d.app == nil || d.app.cfg == nil {
+	if i < 0 || i >= len(d.historyConns) {
 		return
 	}
 	conn := d.historyConns[i]
@@ -111,10 +111,7 @@ func (d *ConnectDialog) refreshConnectionTitles() {
 // reloadHistory refills the History pane from the saved connections, most
 // recent first (MatchByServer with an empty prefix).
 func (d *ConnectDialog) reloadHistory() {
-	d.historyConns = nil
-	if d.app != nil && d.app.cfg != nil {
-		d.historyConns = d.app.cfg.MatchByServer("")
-	}
+	d.historyConns = d.app.cfg.MatchByServer("")
 	items := slicex.Map(d.historyConns, matchLabel)
 	d.history.SetItems(items)
 }
