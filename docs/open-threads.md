@@ -19,6 +19,9 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `TestWaitersOnAStaleLockTakeTurns` (once "Access is denied" on
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
+- `TestExportPolicyWritesTheFile` (full suite, Windows): `readPolicyFile`
+  failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
+  reruns pass.
 
 ## Object Explorer: Fabric Users folder delay
 

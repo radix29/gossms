@@ -14,7 +14,10 @@ func (d *ConnectDialog) setButtons() {
 	group := widgets.NewButtonGroup([]widgets.ButtonAction{
 		{ID: connectBtnDelete, Label: "Delete", Enabled: func() bool { return historyEnabled() && !d.newRow(d.history.Selected()) },
 			Run: d.deleteSelectedHistory},
-		{ID: connectBtnProfile, Label: "Profile...", Enabled: historyEnabled, Run: d.profileSelectedHistory},
+		// On [NEW], once there is a server to name: the connection it saves.
+		{ID: connectBtnProfile, Label: "Profile...", Run: d.profileSelectedHistory, Enabled: func() bool {
+			return historyEnabled() && !(d.newRow(d.history.Selected()) && strings.TrimSpace(d.fServer.Value()) == "")
+		}},
 		{ID: connectBtnNew, Label: "New", Enabled: func() bool { return !d.connecting }, Run: d.startNew},
 		{ID: connectBtnConnect, Label: "Connect", Enabled: func() bool { return !d.connecting && d.canConnect() },
 			Run: d.connectFromForm, OnDisabledPress: func() {
@@ -37,7 +40,32 @@ func (d *ConnectDialog) connectFromForm() {
 				strings.TrimSpace(d.fServer.Value())))
 		return
 	}
-	d.startConnect(d.connectOptions())
+	opts := d.connectOptions()
+	if d.isNew && opts.Profile != "" {
+		if err := d.newProfileClash(opts.Profile, opts.GeneratedName()); err != nil {
+			d.app.alertDialog().ShowAlert("Connect", err.Error())
+			return
+		}
+	}
+	d.startConnect(opts)
+}
+
+// newProfileClash refuses the name Profile... gave a new connection when a
+// saved one has it, or when the connection (key, "" while not yet known) is
+// already saved under another name: saving would rename that profile, the
+// overwrite New is there to avoid.
+func (d *ConnectDialog) newProfileClash(name, key string) error {
+	for _, e := range d.app.cfg.Connections {
+		saved := key != "" && (e.Name == key || e.GeneratedName() == key)
+		switch {
+		case e.Profile == "":
+		case strings.EqualFold(e.Profile, name) && !saved:
+			return fmt.Errorf("the profile name %q is already used by %s", e.Profile, e.GeneratedName())
+		case saved && !strings.EqualFold(e.Profile, name):
+			return fmt.Errorf("%s is already saved as the profile %q: choose that row to use it", key, e.Profile)
+		}
+	}
+	return nil
 }
 
 // connectOptions is what Connect dials and, on success, saves: the form, plus

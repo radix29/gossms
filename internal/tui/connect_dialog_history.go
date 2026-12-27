@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/radix29/gokit/slicex"
@@ -136,14 +135,10 @@ func (d *ConnectDialog) profileNew() {
 	conn := d.currentOptions()
 	conn.Profile, conn.MaxAllow = d.newProfile, d.newAllow
 	d.app.profileDialog().ShowProfile(conn, func(name string, allow config.AllowClass) error {
-		if name != "" {
-			for _, e := range d.app.cfg.Connections {
-				if strings.EqualFold(e.Profile, name) {
-					return fmt.Errorf("the profile name %q is already used by %s", e.Profile, e.GeneratedName())
-				}
-			}
-		} else {
+		if name == "" {
 			allow = ""
+		} else if err := d.newProfileClash(name, ""); err != nil {
+			return err
 		}
 		d.newProfile, d.newAllow = name, allow
 		d.historyItems[0] = d.newRowLabel()

@@ -5,6 +5,8 @@ package tui
 import (
 	"context"
 	"flag"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +162,99 @@ func TestLiveConnectNewNamesTheNewConnection(t *testing.T) {
 	d.Show()
 	if !d.isNew || d.history.Selected() != 0 || d.fServer.Value() != "half-typed" || len(d.historyConns) != 3 {
 		t.Fatalf("reopened after a half-typed New: isNew %v, selected %d, rows %q", d.isNew, d.history.Selected(), d.historyItems)
+	}
+
+	// New typed as the saved profile's own connection, then named otherwise:
+	// Connect would rename that profile, so it is refused before dialling.
+	d.ButtonGroup().Run(connectBtnNew)
+	if d.ButtonGroup().Enabled(connectBtnProfile) {
+		t.Fatal("Profile... is enabled on an empty [NEW] form")
+	}
+	d.fServer.SetValue(config.ResolveServer(saved.Server, saved.Port))
+	d.fUser.SetValue(saved.User)
+	d.ButtonGroup().Run(connectBtnProfile)
+	pd.fName.SetValue(name + "B")
+	pd.accept()
+	d.ButtonGroup().Run(connectBtnConnect)
+	if d.connecting || !a.alertDialog().Visible() {
+		t.Fatalf("New named over %s: connecting %v, alert %v; want refused", saved.Profile, d.connecting, a.alertDialog().Visible())
+	}
+	if kept, err := a.cfg.ProfileByName(saved.Profile); err != nil || kept.Server != saved.Server {
+		t.Fatalf("after the refused Connect, ProfileByName(%s) = %q, %v", saved.Profile, kept.Name, err)
+	}
+	a.alertDialog().Hide()
+
+	// An incomplete New left for the saved profile, connected for real: the
+	// [NEW] row is gone on reopening, and nothing was saved for it (the
+	// profile's entry in HealthClinic is an ordinary recent connection).
+	d.ButtonGroup().Run(connectBtnNew)
+	d.fServer.SetValue("incomplete")
+	row := slices.IndexFunc(d.historyConns, func(c config.Connection) bool { return c.Profile == saved.Profile })
+	d.history.SetSelected(row)
+	d.applyHistory(row)
+	d.fDatabase.SetValue("HealthClinic")
+	d.ButtonGroup().Run(connectBtnConnect)
+	for d.Visible() || len(a.connections) < 2 {
+		if ctx.Err() != nil {
+			t.Fatalf("did not connect the saved %s profile: %s", saved.Profile, a.statusText)
+		}
+		a.drainPending()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := a.connections[1].Server.DB().QueryRowContext(ctx, "SELECT DB_NAME()").Scan(&database); err != nil || database != "HealthClinic" {
+		t.Fatalf("DB_NAME() = %q, %v", database, err)
+	}
+	d.Show()
+	if d.newRowShown || d.savedCount() != len(d.historyConns) || slices.ContainsFunc(a.cfg.Connections, func(c config.Connection) bool {
+		return strings.Contains(c.Server, "incomplete") || c.Server == ""
+	}) {
+		t.Fatalf("after connecting the saved row: [NEW] shown %v, rows %q", d.newRowShown, d.historyItems)
+	}
+	if kept, err := a.cfg.ProfileByName(saved.Profile); err != nil || kept.Server != saved.Server {
+		t.Fatalf("after connecting it, ProfileByName(%s) = %q, %v", saved.Profile, kept.Name, err)
+	}
+	d.Hide()
+
+	// From a query window with no connection: New, Profile..., Connect names the
+	// window's connection and saves it under that name. The machine name is a
+	// third address of the instance, a key neither earlier connection has.
+	machine, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if instance != "" {
+		machine += `\` + instance
+	}
+	qp := NewQueryPanel(a, "LiveNew")
+	a.panels.AddPanel(qp)
+	d.ShowForQueryPanel(qp, nil)
+	d.ButtonGroup().Run(connectBtnNew)
+	d.fServer.SetValue(config.ResolveServer(machine, saved.Port))
+	d.authChoice.Select(saved.AuthMethod)
+	d.applyAuthFields()
+	d.fUser.SetValue(saved.User)
+	d.fPassword.SetValue(saved.Password)
+	d.fDatabase.SetValue("HealthClinic")
+	d.cbTrust.SetChecked(saved.TrustServerCertificate)
+	d.setEncryptMode(saved.Encrypt)
+	d.ButtonGroup().Run(connectBtnProfile)
+	pd.fName.SetValue(name + "Q")
+	pd.accept()
+	d.ButtonGroup().Run(connectBtnConnect)
+	for d.Visible() || qp.conn == nil {
+		if ctx.Err() != nil || a.alertDialog().Visible() {
+			t.Fatalf("the query window did not connect to %s: %s", machine, a.statusText)
+		}
+		a.drainPending()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := qp.conn.Server.DB().QueryRowContext(ctx, "SELECT DB_NAME()").Scan(&database); err != nil || database != "HealthClinic" {
+		t.Fatalf("query window DB_NAME() = %q, %v", database, err)
+	}
+	if got, err := a.cfg.ProfileByName(name + "Q"); err != nil || qp.profile != name+"Q" || !strings.EqualFold(got.Server, machine) {
+		t.Fatalf("query window profile %q, ProfileByName = %q, %v", qp.profile, got.Name, err)
+	}
+	if kept, err := a.cfg.ProfileByName(saved.Profile); err != nil || kept.Server != saved.Server {
+		t.Fatalf("after the query window connected, ProfileByName(%s) = %q, %v", saved.Profile, kept.Name, err)
 	}
 }

@@ -500,8 +500,14 @@ func (d *ConnectDialog) Show() {
 	if d.isNew && strings.TrimSpace(d.fServer.Value()) == "" {
 		d.isNew = false
 	}
+	// Dropping the [NEW] row moves every saved row up one: the highlight with
+	// them, or a form edited off its row would reopen on the next connection.
+	sel, dropped := d.history.Selected(), d.newRowShown && !d.isNew
 	d.newRowShown = d.isNew
 	d.reloadHistory()
+	if dropped {
+		d.history.SetSelected(max(0, sel-1))
+	}
 	if len(d.historyConns) > 0 && strings.TrimSpace(d.fServer.Value()) == "" {
 		d.history.SetSelected(0)
 		d.applyHistory(0)
