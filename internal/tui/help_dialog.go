@@ -288,6 +288,7 @@ var helpLines = []string{
 	"  Read-only   On a read-only page Tab reaches only its grids: they",
 	"              scroll and select (the rows beside them follow) but",
 	"              edit nothing",
+	"  Options     Tools > Options works the same way, without F5",
 	"",
 	"Progress Dialog (a confirmed Delete, Rename, Offline, failover, ...)",
 	"  Esc/Enter   Cancel the statement running; the dialog stays up until",

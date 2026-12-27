@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,155 +13,169 @@ import (
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/tuikit/controls/editor"
-	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 )
 
-// OptionsDialog is the application's Options/Settings dialog, reachable
-// from Tools > Options.
+// OptionsDialog is the application's Options dialog, reachable from Tools >
+// Options: a property sheet with a page per group of settings.
 type OptionsDialog struct {
-	*propsheet.FormDialog
+	*propsheet.PropertySheet
 	app *App
 
-	ddTheme        *widgets.DropDown
-	ddTreeStyle    *widgets.DropDown // config.AllTreeStyles, in that order; ddTheme's theme's
-	ddIconStyle    *widgets.DropDown // config.AllIconStyles, in that order
-	ddSQLStyle     *widgets.DropDown // format.Styles(LangSQL), in registry order
-	fMaxCellLen    *widgets.InputField
-	fMaxTextLen    *widgets.InputField
-	fIndentWidth   *widgets.InputField
-	fScriptFolder  *widgets.InputField
+	// The rows and the page forms holding them, rebuilt from the config by
+	// buildPages. All pages are built together: apply reads every row, whether or
+	// not its page was visited.
+	forms          []*propsheet.Form
+	ddTheme        *propsheet.SelectRow
+	ddTreeStyle    treeStyleRow         // config.AllTreeStyles, in that order; ddTheme's theme's
+	ddIconStyle    *propsheet.SelectRow // config.AllIconStyles, in that order
+	ddSQLStyle     *propsheet.SelectRow // format.Styles(LangSQL), in registry order
+	fMaxCellLen    *propsheet.TextRow
+	fMaxTextLen    *propsheet.TextRow
+	fIndentWidth   *propsheet.TextRow
+	fScriptFolder  *propsheet.TextRow
 	btnFolder      *widgets.Button
-	fXECapacity    *widgets.InputField
-	fMaxFetchRows  *widgets.InputField
-	cbIntelliSense *widgets.CheckBox
-	cbUnknown      *widgets.CheckBox
-	cbDestructive  *widgets.CheckBox
-	cbNeutralize   *widgets.CheckBox
+	fXECapacity    *propsheet.TextRow
+	fMaxFetchRows  *propsheet.TextRow
+	cbIntelliSense *propsheet.CheckRow
+	cbUnknown      *propsheet.CheckRow
+	cbDestructive  *propsheet.CheckRow
+	cbNeutralize   *propsheet.CheckRow
 
 	// treeStyles is each theme's tree style as edited so far: ddTreeStyle shows
-	// the one for ddTheme's selection, and apply saves them all. Show fills it
-	// from the config.
+	// the one for ddTheme's selection, and apply saves them all. buildPages fills
+	// it from the config.
 	treeStyles map[config.ColorTheme]config.TreeStyle
+}
+
+// optionsPages is the page list; the optionsPage constants index it.
+var optionsPages = []string{"Appearance", "Query Editor", "Results", "Extended Events"}
+
+const (
+	optionsPageAppearance = iota
+	optionsPageEditor
+	optionsPageResults
+	optionsPageXEvents
+)
+
+// optionsHints is the sheet's default hint line without F5 Refresh: the pages
+// come from the config in memory, so there is nothing to re-read.
+const optionsHints = "Tab Move focus  ↑↓ Navigate  Ctrl+Z Revert  Ctrl+C Copy  Esc Cancel"
+
+// treeStyleRow is the Tree style row. It edits one style per theme but shows
+// only the selected theme's, so Dirty and Revert cover the hidden ones too.
+type treeStyleRow struct {
+	*propsheet.SelectRow
+	d *OptionsDialog
+}
+
+func (r treeStyleRow) Dirty() bool {
+	for t, ts := range r.d.treeStyles {
+		if ts != r.d.app.cfg.TreeStyleFor(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// Revert runs after the theme row's, which is above it on the page.
+func (r treeStyleRow) Revert() {
+	r.d.loadTreeStyles()
+	r.d.showTreeStyle()
 }
 
 // NewOptionsDialog creates the Options dialog.
 func NewOptionsDialog(app *App) *OptionsDialog {
-	d := &OptionsDialog{app: app}
-
-	themes := config.AllColorThemes()
-	themeLabels := slicex.Map(themes, config.ColorThemeName)
-	d.ddTheme = widgets.NewDropDown(optionsLabel("Color theme:"), themeLabels, optionsDropDownWidth)
-	d.ddTheme.OnChange = func(int) { d.showTreeStyle() }
-
-	treeStyles := config.AllTreeStyles()
-	treeLabels := slicex.Map(treeStyles, config.TreeStyleName)
-	d.ddTreeStyle = widgets.NewDropDown(optionsLabel("Tree style:"), treeLabels, optionsDropDownWidth)
-	d.ddTreeStyle.OnChange = func(i int) {
-		if t, ok := d.selectedTheme(); ok && i >= 0 && i < len(treeStyles) {
-			d.treeStyles[t] = treeStyles[i]
+	d := &OptionsDialog{app: app, PropertySheet: propsheet.NewPropertySheet("Options")}
+	d.SetScriptChanges(false)
+	d.SetHints(optionsHints)
+	d.SetHeader("Application settings", "")
+	// F5 lands here too and gets the same form back, edits kept.
+	d.OnLoadPage = func(page, seq int) { d.SetPageForm(page, seq, d.forms[page]) }
+	d.OnOK = func() {
+		if d.commit() {
+			d.Dismiss()
 		}
 	}
-
-	styles := config.AllIconStyles()
-	iconLabels := slicex.Map(styles, config.IconStyleName)
-	d.ddIconStyle = widgets.NewDropDown(optionsLabel("Object Explorer icons:"), iconLabels, optionsDropDownWidth)
-
-	sqlStyles := format.Styles(format.LangSQL)
-	sqlStyleLabels := slicex.Map(sqlStyles, func(st format.Style) string { return st.Name })
-	d.ddSQLStyle = widgets.NewDropDown(optionsLabel("SQL format style:"), sqlStyleLabels, optionsDropDownWidth)
-
-	d.fIndentWidth = widgets.NewInputField(optionsLabel("Indent size (spaces):"), optionsFieldWidth, false)
-	d.cbIntelliSense = widgets.NewCheckBox("Enable IntelliSense (autocomplete)")
-	d.cbUnknown = widgets.NewCheckBox("Underline unknown table names")
-	d.cbDestructive = widgets.NewCheckBox("Confirm destructive statements")
-	d.fMaxCellLen = widgets.NewInputField(optionsLabel("Max default cell length:"), optionsFieldWidth, false)
-	d.fMaxTextLen = widgets.NewInputField(optionsLabel("Max characters per column (text):"), optionsFieldWidth, false)
-	d.fMaxFetchRows = widgets.NewInputField(optionsLabel("Max fetch rows (0 = unlimited):"), optionsFieldWidth, false)
-	d.cbNeutralize = widgets.NewCheckBox("Neutralize spreadsheet formulas on export")
-	d.fXECapacity = widgets.NewInputField(optionsLabel("Viewer holds (events):"), optionsFieldWidth, false)
-	// Every field is a non-negative whole number: digits only, which also sets
-	// them against the right bracket.
-	for _, f := range []*widgets.InputField{d.fIndentWidth, d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.fXECapacity} {
-		f.SetInputKind(widgets.InputDigits)
-	}
-	form := propsheet.NewForm()
-	d.fScriptFolder = widgets.NewInputField("", 36, false)
-	d.btnFolder = widgets.NewButton("Browse...", d.browseScriptFolder)
-	for _, section := range []struct {
-		title  string
-		fields []propsheet.Field
-	}{
-		{"Appearance", []propsheet.Field{d.ddTheme, d.ddTreeStyle, d.ddIconStyle}},
-		{"Query Editor", []propsheet.Field{d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense, d.cbUnknown, d.cbDestructive}},
-		{"Results", []propsheet.Field{d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize}},
-		{"Extended Events", []propsheet.Field{d.fXECapacity}},
-	} {
-		form.Add(propsheet.Note(""), propsheet.Section(section.title))
-		for _, field := range section.fields {
-			form.Add(propsheet.NewFieldRow(field))
-		}
-		if section.title == "Query Editor" {
-			form.Add(propsheet.Label("SQL script folder (blank = working directory):"))
-			form.Add(propsheet.Columns(
-				propsheet.FormColumn{MinWidth: 20, Rows: []propsheet.Row{propsheet.NewFieldRow(d.fScriptFolder)}},
-				propsheet.FormColumn{Width: d.btnFolder.Width(), Rows: []propsheet.Row{propsheet.NewFieldRow(d.btnFolder)}},
-			))
+	d.OnApply = func() {
+		if d.commit() {
+			d.buildPages()
+			d.InvalidateAll()
 		}
 	}
-	d.FormDialog = propsheet.NewFormDialog("Options", optionsWidth, optionsHeight, form, optionsButtons)
-	d.InitialButton = 0
-	d.PaddingX, d.PaddingTop = 3, 0
-	d.OnButton = d.doButton
-	d.StatusLine = true
-	d.StatusError = true
 	return d
 }
 
-// Show opens the dialog with OK focused, pre-filling every
-// control from the current config.
+// Show opens the dialog on its first page, pre-filling every control from the
+// current config.
 func (d *OptionsDialog) Show() {
-	d.Status = ""
-	d.fScriptFolder.SetValue(d.app.cfg.SQLScriptFolder)
-	for i, st := range config.AllIconStyles() {
-		if st == d.app.cfg.IconStyle {
-			d.ddIconStyle.SetSelected(i)
-			break
+	d.buildPages()
+	d.SetPages(optionsPages)
+	d.PropertySheet.Show()
+}
+
+// buildPages builds every page's rows from the current config.
+func (d *OptionsDialog) buildPages() {
+	cfg := d.app.cfg
+
+	themes := config.AllColorThemes()
+	d.ddTheme = propsheet.Select("Color theme", slicex.Map(themes, config.ColorThemeName), max(slices.Index(themes, cfg.Theme), 0))
+	d.ddTheme.SetOnChange(func(string) { d.showTreeStyle() })
+
+	treeStyles := config.AllTreeStyles()
+	d.ddTreeStyle = treeStyleRow{propsheet.Select("Tree style", slicex.Map(treeStyles, config.TreeStyleName), 0), d}
+	d.ddTreeStyle.SetOnChange(func(string) {
+		if t, ok := d.selectedTheme(); ok {
+			d.treeStyles[t] = treeStyles[d.ddTreeStyle.Selected()]
 		}
-	}
-	for i, t := range config.AllColorThemes() {
-		if t == d.app.cfg.Theme {
-			d.ddTheme.SetSelected(i)
-			break
-		}
-	}
-	d.treeStyles = make(map[config.ColorTheme]config.TreeStyle)
-	for _, t := range config.AllColorThemes() {
-		d.treeStyles[t] = d.app.cfg.TreeStyleFor(t)
-	}
+	})
+	d.loadTreeStyles()
 	d.showTreeStyle()
+
+	icons := config.AllIconStyles()
+	d.ddIconStyle = propsheet.Select("Object Explorer icons", slicex.Map(icons, config.IconStyleName), max(slices.Index(icons, cfg.IconStyle), 0))
+
 	// StyleByID resolves an empty or unknown ID to the default, so a stale value
 	// shows the style Format Document will actually use.
-	if cur, ok := format.StyleByID(format.LangSQL, d.app.cfg.SQLFormatStyle); ok {
-		for i, st := range format.Styles(format.LangSQL) {
-			if st.ID == cur.ID {
-				d.ddSQLStyle.SetSelected(i)
-				break
-			}
-		}
+	sqlStyles := format.Styles(format.LangSQL)
+	sqlStyle := 0
+	if cur, ok := format.StyleByID(format.LangSQL, cfg.SQLFormatStyle); ok {
+		sqlStyle = max(slices.IndexFunc(sqlStyles, func(st format.Style) bool { return st.ID == cur.ID }), 0)
 	}
-	d.fMaxCellLen.SetValue(strconv.Itoa(d.app.cfg.MaxCellLength))
-	d.fMaxTextLen.SetValue(strconv.Itoa(d.app.cfg.MaxTextColumnLength))
-	d.fIndentWidth.SetValue(strconv.Itoa(d.app.cfg.IndentWidth))
-	d.fXECapacity.SetValue(strconv.Itoa(config.ClampXEventStoreCapacity(d.app.cfg.XEventStoreCapacity)))
-	d.fMaxFetchRows.SetValue(strconv.Itoa(max(d.app.cfg.MaxFetchRows, 0)))
-	d.cbIntelliSense.SetChecked(!d.app.cfg.IntelliSenseDisabled)
-	d.cbUnknown.SetChecked(d.app.cfg.MarkUnknownTables)
-	d.cbDestructive.SetChecked(d.app.cfg.ConfirmDestructive)
-	d.cbNeutralize.SetChecked(!d.app.cfg.ExportKeepFormulas)
-	d.FormDialog.Show()
+	d.ddSQLStyle = propsheet.Select("SQL format style", slicex.Map(sqlStyles, func(st format.Style) string { return st.Name }), sqlStyle)
+
+	// The number rows' ranges are not enforced: apply turns an out-of-range value
+	// into the setting's default.
+	number := func(label string, value int, unit string) *propsheet.TextRow {
+		return propsheet.Int(label, int64(value), 0, math.MaxInt32, unit)
+	}
+	d.fIndentWidth = number("Indent size", cfg.IndentWidth, "spaces")
+	d.cbIntelliSense = propsheet.Check("Enable IntelliSense (autocomplete)", !cfg.IntelliSenseDisabled)
+	d.cbUnknown = propsheet.Check("Underline unknown table names", cfg.MarkUnknownTables)
+	d.cbDestructive = propsheet.Check("Confirm destructive statements", cfg.ConfirmDestructive)
+	d.fScriptFolder = propsheet.Text("SQL script folder", cfg.SQLScriptFolder, 45)
+	d.btnFolder = widgets.NewButton("Browse...", d.browseScriptFolder)
+
+	d.fMaxCellLen = number("Max default cell length", cfg.MaxCellLength, "")
+	d.fMaxTextLen = number("Max column characters (text)", cfg.MaxTextColumnLength, "")
+	d.fMaxFetchRows = number("Max fetch rows (0 = unlimited)", max(cfg.MaxFetchRows, 0), "")
+	d.cbNeutralize = propsheet.Check("Neutralize spreadsheet formulas on export", !cfg.ExportKeepFormulas)
+
+	d.fXECapacity = number("Viewer holds", config.ClampXEventStoreCapacity(cfg.XEventStoreCapacity), "events")
+
+	d.forms = make([]*propsheet.Form, len(optionsPages))
+	d.forms[optionsPageAppearance] = propsheet.NewForm(d.ddTheme, d.ddTreeStyle, d.ddIconStyle)
+	d.forms[optionsPageEditor] = propsheet.NewForm(
+		d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense, d.cbUnknown, d.cbDestructive,
+		propsheet.Section("Files"),
+		d.fScriptFolder,
+		propsheet.Buttons(d.btnFolder),
+		propsheet.Note("Blank uses the working directory."),
+	)
+	d.forms[optionsPageResults] = propsheet.NewForm(d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize)
+	d.forms[optionsPageXEvents] = propsheet.NewForm(d.fXECapacity)
 }
 
 // selectedTheme is ddTheme's selection.
@@ -171,58 +187,38 @@ func (d *OptionsDialog) selectedTheme() (config.ColorTheme, bool) {
 	return 0, false
 }
 
+// loadTreeStyles resets every theme's tree style to the config's.
+func (d *OptionsDialog) loadTreeStyles() {
+	d.treeStyles = make(map[config.ColorTheme]config.TreeStyle)
+	for _, t := range config.AllColorThemes() {
+		d.treeStyles[t] = d.app.cfg.TreeStyleFor(t)
+	}
+}
+
 // showTreeStyle points ddTreeStyle at the selected theme's tree style.
 func (d *OptionsDialog) showTreeStyle() {
-	t, ok := d.selectedTheme()
+	if t, ok := d.selectedTheme(); ok {
+		d.ddTreeStyle.SetSelected(slices.Index(config.AllTreeStyles(), d.treeStyles[t]))
+	}
+}
+
+// commit is what OK and Apply share: it applies and saves every page, or shows
+// why it can't and reports false.
+func (d *OptionsDialog) commit() bool {
+	folder, ok := scriptFolderPath(d.fScriptFolder.Value())
+	// A saved folder since deleted stays as it is (Open and Save fall back to
+	// the working directory): it must not block the other settings' OK.
+	if strings.TrimSpace(d.fScriptFolder.Value()) == d.app.cfg.SQLScriptFolder {
+		folder, ok = d.app.cfg.SQLScriptFolder, true
+	}
 	if !ok {
-		return
+		d.SelectPage(optionsPageEditor)
+		d.SetMessage("SQL script folder must be an existing directory.", true)
+		return false
 	}
-	cur := d.treeStyles[t]
-	for i, ts := range config.AllTreeStyles() {
-		if ts == cur {
-			d.ddTreeStyle.SetSelected(i)
-			return
-		}
-	}
-}
-
-// The Options dialog's geometry. Every labelled control pads its label to
-// optionsLabelWidth, so the input boxes and dropdowns line up in one column.
-const (
-	optionsWidth         = 60
-	optionsHeight        = 34
-	optionsLabelWidth    = 33 // "Max characters per column (text):", the longest
-	optionsDropDownWidth = 16
-	optionsFieldWidth    = 9
-)
-
-// optionsLabel pads a control label to the shared label column.
-func optionsLabel(s string) string {
-	return s + strings.Repeat(" ", max(optionsLabelWidth-core.DisplayWidth(s), 0))
-}
-
-// optionsButtons is the button row, drawn and hit-tested alike.
-var optionsButtons = []string{"OK", "Cancel"}
-
-func (d *OptionsDialog) doButton(btn int) {
-	switch btn {
-	case 0: // OK
-		folder, ok := scriptFolderPath(d.fScriptFolder.Value())
-		// A saved folder since deleted stays as it is (Open and Save fall back to
-		// the working directory): it must not block the other settings' OK.
-		if strings.TrimSpace(d.fScriptFolder.Value()) == d.app.cfg.SQLScriptFolder {
-			folder, ok = d.app.cfg.SQLScriptFolder, true
-		}
-		if !ok {
-			d.Status = "SQL script folder must be an existing directory."
-			return
-		}
-		d.app.cfg.SQLScriptFolder = folder
-		d.apply()
-		d.Hide()
-	case 1: // Cancel
-		d.Hide()
-	}
+	d.app.cfg.SQLScriptFolder = folder
+	d.apply()
+	return true
 }
 
 // scriptFolderPath resolves an SQL script folder setting: "" (the working
@@ -246,8 +242,8 @@ func (d *OptionsDialog) browseScriptFolder() {
 		dir, _ = os.Getwd()
 	}
 	d.app.fileDialog().ShowNativeFolder(d.app.runner(), "SQL Script Folder", dir, func(path string) {
-		d.fScriptFolder.SetValue(path)
-		d.Status = ""
+		d.fScriptFolder.Edit(path)
+		d.SetMessage("", false)
 	}, d.Visible)
 }
 
