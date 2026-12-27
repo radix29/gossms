@@ -140,6 +140,11 @@ func (a *App) buildMenus() []controls.Menu {
 					return qp != nil && qp.conn != nil && !qp.executing && qp.connectingTo == ""
 				}},
 			{Divider: true},
+			{Label: "Commit Transaction", Action: func() { a.commitActiveTransaction() },
+				Enabled: a.activeHasOpenTransaction},
+			{Label: "Rollback Transaction", Action: func() { a.rollbackActiveTransaction() },
+				Enabled: a.activeHasOpenTransaction},
+			{Divider: true},
 			{Label: "Refresh IntelliSense Cache", Shortcut: "Ctrl+R", Action: func() { a.refreshCompletionCache() },
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Divider: true},

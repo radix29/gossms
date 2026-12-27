@@ -2,7 +2,7 @@
 
 What changed in the current goSSMS release. Detail, and every earlier release,
 is in [CHANGELOG.md](CHANGELOG.md). Questions and feedback:
-[goSSMS on Discord](https://discord.gg/KX3JS7jYP).
+[goSSMS on Discord](https://discord.gg/JKdf7NQucR).
 
 ## v1.0.3 — 2026-12-22
 
