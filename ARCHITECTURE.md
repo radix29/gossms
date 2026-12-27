@@ -33,6 +33,9 @@ cd internal/cli && go list -deps ./... ../scripting | grep -E 'internal/tui|radi
 ```
 
 and fails on any match, naming the import chain.
+The other direction is allowed for the T-SQL classifier only: `internal/tui`
+imports `internal/cli/safety` for its destructive-statement warning
+(`safety.Destructive`), and nothing else under `internal/cli`.
 `internal/scripting` is a root of its own there: it is the Script As table the
 TUI and the command line's script commands share, held headless on its own
 account.
@@ -108,7 +111,11 @@ Reconnect opens a new one); closing, reconnecting or quitting with
 `@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`). A run whose
 state read failed leaves the count *unknown* (`QueryPanel.tranUnknown`), never
 the stale one: the prompt re-reads it (`Session.ReadState`, the script is never
-re-run) and asks conservatively if the session still won't say.
+re-run) and asks conservatively if the session still won't say. The same count
+is the header's and tab list's `TRAN n` / `TRAN ?` mark (`tranMark`), and Query >
+Commit/Rollback Transaction (`settleTransactions`) act on it. There the session
+goes on, so a rollback is confirmed by a state read too (`endTransactions` with
+a nil `then`).
 
 ## How a CLI call runs
 
@@ -235,7 +242,7 @@ gossms/
 │   │   ├── args/                # the parser over spec: options, response files, did-you-mean; no I/O (ReadFile/Getenv injected)
 │   │   ├── connect/             # a command line → a connection: the connection options, profile + overrides + password sources (Resolve; drops a saved password an override would redirect), the dial as db.RoleCLI and its failure → exit code (Open, Classify)
 │   │   ├── audit/               # the audit log: one JSON line per call above read or refused (Logged), args rebuilt from the parse with spec.Option.Audit's hash/omit marks applied (Args), Check before a change, Append under fileutil.WithLock; audit.jsonl beside config.json, 0600
-│   │   ├── safety/              # the T-SQL statement classifier (Classify: read|write|ddl|admin per statement, fails closed) over internal/sqltext, its flags, and Check: the refusals of a run (class vs --allow and the ceiling — Policy.Refuse, which a writing command's gate shares —, mode options, what a transaction or --max-rows-affected cannot hold)
+│   │   ├── safety/              # the T-SQL statement classifier (Classify: read|write|ddl|admin per statement, fails closed) over internal/sqltext, its flags, and Check: the refusals of a run (class vs --allow and the ceiling — Policy.Refuse, which a writing command's gate shares —, mode options, what a transaction or --max-rows-affected cannot hold); destructive.go is Destructive, the whole-table UPDATE/DELETE, TRUNCATE and DROP the query window asks about (the TUI's only import from cli), apart from the classes
 │   │   ├── clitest/             # test support only: gosmo's catalog reads as positional gosmotest rows (DatabaseRow, ObjectInfoRow, TableRow, ViewRow, ColumnRow, IndexRow, ParameterRow, StatisticRow, and the security reads' LoginRow, RoleRow, UserRow, PermissionRow, …, and maint's DatabaseOf, BackupHeaderSet, BackupInfoRows, DatabaseFragmentationRow, …), and the storage, size, access, error-log and capability reads' DatabaseFileRow, MasterFileRow, FileVolumeRow, SpaceReportRow, LogSpaceRow, TableSizeRow, DatabaseAccessRow, ErrorLogEntryRow, ServerCapabilityRows, …), shared by the cli and cmd test packages' gosmotest servers; and CheckNoEqualFold, the cmd and safety packages' strings.EqualFold guard
 │   │   ├── cmd/                 # the command handlers, one file per group; Deps injects the config load, the dial and the query session; every handler reads and writes through the connection's gosmo Server
 │   │   │   ├── common.go            # what the discovery commands share: the connection options, connectServer and connectDatabase (the connection, and its database read from the catalog), resolveObject (one-part names across schemas, NOT_FOUND's did-you-mean), readError (a read's failure → exit code and hint)
@@ -375,6 +382,7 @@ gossms/
 │       ├── query_panel_draw.go   # editor/results composition and status data; TabGroup draws its actual child/footer
 │       ├── query_panel_input.go  # QueryPanel HandleKey/HandleMouse, incl. the results-side drag zones
 │       ├── query_panel_exec.go   # Execute/Execute Selection/Cancel, plan-capture wiring
+│       ├── query_panel_destructive.go # confirmDestructive: the question before a run (option, off by default) over safety.Destructive
 │       ├── query_panel_names.go  # unknown table names underlined (option, off by default): sqlparse.TableNames read after a pause in typing, checked on Draw against the inventories already loaded
 │       ├── query_panel_database.go # Use Database for the active query session: Object Explorer's action (matching its connection identity) and the header picker (the shared database directory)
 │       ├── query_panel_tabs.go   # persistent TabGroup bindings for shared Grid/Text results, Messages and PlanView

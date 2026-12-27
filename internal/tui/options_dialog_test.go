@@ -255,6 +255,8 @@ func optionsFocusName(d *OptionsDialog) string {
 		return "intellisense"
 	case d.cbUnknown:
 		return "unknown"
+	case d.cbDestructive:
+		return "destructive"
 	case d.fScriptFolder:
 		return "folder"
 	case d.btnFolder:
@@ -288,8 +290,8 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	left, right := key{"Left", tcell.KeyLeft}, key{"Right", tcell.KeyRight}
 	enter, esc, f5 := key{"Enter", tcell.KeyEnter}, key{"Esc", tcell.KeyEscape}, key{"F5", tcell.KeyF5}
 	keys := []key{
-		tab,                                                                       // from the default OK button to the first field
-		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
+		tab,                                                                            // from the default OK button to the first field
+		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
 		backtab, right, left, left, tab, backtab, // the row: Tab off resets OK
 		up, up, down, down, f5, // Up/Down leave the row as Backtab/Tab; it swallows the rest
 		backtab, up, up, down, // fields: Up/Down move focus
@@ -310,7 +312,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 		t.Fatalf("Escape on an open list closed the dialog")
 	}
 	const want = "button0 Tab>theme(true,false) Tab>tree(true,false) Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
-		"Tab>intellisense(true,false) Tab>unknown(true,false) Tab>folder(true,true) Tab>browse(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
+		"Tab>intellisense(true,false) Tab>unknown(true,false) Tab>destructive(true,false) Tab>folder(true,true) Tab>browse(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
 		"Tab>neutralize(true,false) Tab>xecap(true,true) " +
 		"Tab>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
 		"Left>button0(true,false) Left>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) " +

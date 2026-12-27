@@ -497,12 +497,12 @@ func TestLostSessionDisconnectsThePanel(t *testing.T) {
 }
 
 // The connection row carries the SPID, while transaction warnings go to the
-// header's right side rather than adding another connection-row field.
+// header's badge rather than adding another connection-row field.
 func TestConnInfoShowsSPIDAndOpenTransactions(t *testing.T) {
 	a := newTestApp()
 	qp, _ := hostedSessionPanel(t, a, 0)
 	qp.updateConnectionHeader()
-	if qp.connectionHeader.Left != "fake | sa (61) |" || qp.connectionHeader.ActionLabel != "master ▾" || qp.connectionHeader.Right != "" {
+	if qp.connectionHeader.Left != "fake | sa (61) |" || qp.connectionHeader.ActionLabel != "master ▾" || qp.connectionHeader.Badge != "" {
 		t.Errorf("header = %+v, want the connection identity and database action", qp.connectionHeader)
 	}
 	qp.noteSessionState(&query.Result{State: &query.SessionState{Database: "master", TranCount: 2}})
@@ -510,13 +510,13 @@ func TestConnInfoShowsSPIDAndOpenTransactions(t *testing.T) {
 	if qp.connectionHeader.Left != "fake | sa (61) |" || qp.connectionHeader.ActionLabel != "master ▾" {
 		t.Errorf("transaction warning changed the connection header: %+v", qp.connectionHeader)
 	}
-	if got := qp.connectionHeader.Right; got != "2 open transactions" {
-		t.Errorf("HeaderBar right = %q, want the open transactions called out", got)
+	if got := qp.connectionHeader.Badge; got != "TRAN 2" {
+		t.Errorf("HeaderBar badge = %q, want the open transactions called out", got)
 	}
 	qp.connectingTo = "other" // a replacement dial: the old session's count no longer applies
 	qp.updateConnectionHeader()
-	if got := qp.connectionHeader.Right; got != "" {
-		t.Errorf("HeaderBar right while connecting = %q, want none", got)
+	if got := qp.connectionHeader.Badge; got != "" {
+		t.Errorf("HeaderBar badge while connecting = %q, want none", got)
 	}
 }
 
@@ -536,7 +536,7 @@ func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
 		a.dialQueryPanel(ctx, qp, config.Connection{Server: "elsewhere", Database: "OtherDB"}, "",
 			nil, func(error) bool { answered = true; return wanted }, nil)
 		qp.updateConnectionHeader()
-		if h, want := qp.connectionHeader, "Connecting to elsewhere | OtherDB..."; h.Left != want || h.ActionLabel != "" || h.Right != "" {
+		if h, want := qp.connectionHeader, "Connecting to elsewhere | OtherDB..."; h.Left != want || h.ActionLabel != "" || h.Badge != "" {
 			t.Errorf("header while dialling = %+v, want only %q", h, want)
 		}
 		drainUntil(t, a, func() bool { return answered && qp.connectingTo == "" }, "the dial to come back")
@@ -545,7 +545,7 @@ func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
 		}
 		qp.updateConnectionHeader()
 		if h := qp.connectionHeader; !strings.HasPrefix(h.Left, "fake |") || !strings.HasSuffix(h.Left, "| master (disconnected)") ||
-			h.ActionLabel != "" || h.Right != "" {
+			h.ActionLabel != "" || h.Badge != "" {
 			t.Errorf("wanted = %v: header = %+v, want the previous server and database", wanted, h)
 		}
 	}
@@ -662,7 +662,7 @@ func TestCloseAfterUnreadableStateRechecksAndPrompts(t *testing.T) {
 			qp.markSaved()
 			runWithUnreadableState(t, a, inst, qp, failed)
 			qp.updateConnectionHeader()
-			if got := qp.connectionHeader.Right; got != "transactions unknown" {
+			if got := qp.connectionHeader.Badge; got != "TRAN ?" {
 				t.Errorf("HeaderBar = %+v, want the unknown state called out", qp.connectionHeader)
 			}
 			inst.Rescript(nil)

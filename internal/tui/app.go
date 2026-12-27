@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -453,17 +454,6 @@ func (a *App) draw() {
 	// Status bar
 	statusStyle := theme.StyleStatusBar()
 	core.FillRect(s, a.statusRect, ' ', statusStyle)
-	connInfo := ""
-	if n := len(a.connections); n > 0 {
-		connInfo = fmt.Sprintf("  |  %d server%s connected", n, pluralSuffix(n))
-	}
-	if n := a.tasks.Running(); n > 0 {
-		connInfo += fmt.Sprintf("  |  %d task%s running", n, pluralSuffix(n))
-	}
-	// DrawTextLine, not DrawTextClipped: a status can carry an error joined
-	// from several (a write's, then the failed repair after it — see
-	// taskRepairNote), and DrawTextClipped drops the line break, running the
-	// second message into the first without a space.
 	textW := w - 2
 	if pos := a.caretPosition(); pos != "" {
 		// On a narrow terminal the message needs the row more.
@@ -472,7 +462,29 @@ func (a *App) draw() {
 			textW -= posW + 2
 		}
 	}
-	core.DrawTextLine(s, 1, a.statusRect.Y, textW, statusStyle, a.statusText+connInfo)
+	const separator = "  |  "
+	var status []string
+	if qp := a.activeQueryPanel(); qp != nil {
+		target := "Query: " + qp.statusConnection()
+		message := core.TruncateLine(a.statusText, textW)
+		if message == "" || core.DisplayWidth(target+separator+message) <= textW {
+			status = append(status, target)
+		}
+	}
+	if a.statusText != "" {
+		status = append(status, a.statusText)
+	}
+	if n := len(a.connections); n > 0 {
+		status = append(status, fmt.Sprintf("%d server%s connected", n, pluralSuffix(n)))
+	}
+	if n := a.tasks.Running(); n > 0 {
+		status = append(status, fmt.Sprintf("%d task%s running", n, pluralSuffix(n)))
+	}
+	// DrawTextLine, not DrawTextClipped: a status can carry an error joined
+	// from several (a write's, then the failed repair after it — see
+	// taskRepairNote), and DrawTextClipped drops the line break, running the
+	// second message into the first without a space.
+	core.DrawTextLine(s, 1, a.statusRect.Y, textW, statusStyle, strings.Join(status, separator))
 	a.drawStatusMenu(s)
 	a.panels.DrawContent(s)
 	// After both frames: the bar joins the edges they each drew on it, its

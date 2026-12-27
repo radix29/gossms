@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -174,7 +176,7 @@ func (p *QueryPanel) closeConnection() {
 }
 
 // endTransactionsTimeout bounds the COMMIT or ROLLBACK a close/reconnect/quit
-// prompt issues.
+// prompt or the Query menu issues.
 const endTransactionsTimeout = 30 * time.Second
 
 // endTransactions commits or rolls back the session's open transactions in the
@@ -185,10 +187,14 @@ const endTransactionsTimeout = 30 * time.Second
 // the server rolled the work back. A failed rollback goes on to then regardless
 // (ending the session rolls back anyway).
 //
+// A nil then is the Query menu's Commit or Rollback: the session goes on, so a
+// rollback is confirmed by re-reading the state and its failure is alerted too.
+//
 // The run latch is held throughout, so nothing else reaches the session.
 func (p *QueryPanel) endTransactions(commit bool, then func()) {
 	sess := p.session
-	ctx, cancel := context.WithTimeout(p.conn.Server.Context(), endTransactionsTimeout)
+	serverCtx := p.conn.Server.Context()
+	ctx, cancel := context.WithTimeout(serverCtx, endTransactionsTimeout)
 	verb := "Rolling back"
 	if commit {
 		verb = "Committing"
@@ -199,22 +205,28 @@ func (p *QueryPanel) endTransactions(commit bool, then func()) {
 	p.app.safegoRepair("ending a query window's transactions", p.execPanicked, func() {
 		defer cancel()
 		err := sess.EndTransactions(ctx, commit)
+		var st query.SessionState
+		var stErr error
+		if (err != nil && commit || then == nil) && !sess.Lost() {
+			// What the panel shows from here: a failed COMMIT can still have ended the
+			// transaction, and a ROLLBACK can have been compiled, not run (NOEXEC). Not on
+			// ctx, whose deadline may be what failed it.
+			sctx, scancel := context.WithTimeout(serverCtx, transactionCheckTimeout)
+			defer scancel()
+			st, stErr = sess.ReadState(sctx)
+			if err == nil && errors.Is(stErr, sql.ErrNoRows) {
+				err = errors.New("it did not run: the session returned no transaction count, " +
+					"as it does under SET NOEXEC ON or SET PARSEONLY ON; switch that off and try again")
+			} else if err == nil && stErr != nil {
+				err = fmt.Errorf("could not confirm it: reading @@TRANCOUNT failed: %w", stErr)
+			} else if err == nil && st.TranCount > 0 {
+				err = fmt.Errorf("@@TRANCOUNT is still %d", st.TranCount)
+			}
+		}
 		p.app.postAndWake(func() {
 			p.executing, p.ending = false, ""
-			if err != nil && commit && sess.Lost() {
-				// The connection went with the commit: the server rolled the transaction back, so
-				// there is nothing left to retry, and the panel shows as disconnected like any run
-				// that lost its session.
-				p.closeConnection()
-				p.app.setStatus("Connection lost — the session's state is gone; use Query > Reconnect")
-				p.app.alertDialog().ShowAlert("Commit Failed",
-					fmt.Sprintf("The open transactions in %s could not be committed: %v\n\nThe connection to the server was lost, and the server rolled the transactions back. The window was left open; use Query > Reconnect to start a new session.", p.Title(), err))
-				return
-			}
-			if err != nil && commit {
-				p.app.setStatus("Commit failed — " + p.Title() + " was left open")
-				p.app.alertDialog().ShowAlert("Commit Failed",
-					fmt.Sprintf("The open transactions in %s could not be committed: %v\n\nThe window was left open; the transaction is still there to deal with.", p.Title(), err))
+			if err != nil && (commit || then == nil) {
+				p.endTransactionsFailed(sess, commit, st, stErr, err)
 				return
 			}
 			p.tranCount, p.tranUnknown = 0, false
@@ -223,8 +235,72 @@ func (p *QueryPanel) endTransactions(commit bool, then func()) {
 				done = "Committed"
 			}
 			p.app.setStatus(fmt.Sprintf("%s the open transactions in %s", done, p.Title()))
-			then()
+			if then != nil {
+				then()
+			}
 		})
+	})
+}
+
+// endTransactionsFailed reports a COMMIT or ROLLBACK that failed with err and
+// left the window open, and takes in the state st read after it (stErr when that
+// read failed too).
+func (p *QueryPanel) endTransactionsFailed(sess *query.Session, commit bool, st query.SessionState, stErr, err error) {
+	title, noun, past := "Rollback Failed", "Rollback", "rolled back"
+	if commit {
+		title, noun, past = "Commit Failed", "Commit", "committed"
+	}
+	if p.session != sess {
+		// Closed meanwhile, which ended the session: there is no window to deal with it in.
+		p.app.setStatus(fmt.Sprintf("%s was closed — its open transactions could not be %s", p.Title(), past))
+		return
+	}
+	alert := func(rest string) {
+		p.app.alertDialog().ShowAlert(title,
+			fmt.Sprintf("The open transactions in %s could not be %s: %v\n\n%s", p.Title(), past, err, rest))
+	}
+	if sess.Lost() {
+		// The connection went with the statement: the server rolled the transaction back, so
+		// there is nothing left to retry, and the panel shows as disconnected like any run
+		// that lost its session.
+		p.closeConnection()
+		p.app.setStatus("Connection lost — the session's state is gone; use Query > Reconnect")
+		alert("The connection to the server was lost, and the server rolled the transactions back. The window was left open; use Query > Reconnect to start a new session.")
+		return
+	}
+	p.app.setStatus(noun + " failed — " + p.Title() + " was left open")
+	if stErr != nil {
+		p.tranUnknown = true
+		alert("The window was left open; the transaction may still be there to deal with.")
+		return
+	}
+	p.tranCount, p.tranUnknown = st.TranCount, false
+	if st.TranCount == 0 {
+		alert("The window was left open; the session has no open transaction any more.")
+		return
+	}
+	alert("The window was left open; the transaction is still there to deal with.")
+}
+
+// settleTransactions is the Query menu's Commit or Rollback Transaction: it ends
+// every open transaction and keeps the session. An unknown count is read again
+// first (recheckTransactions); one that still won't answer is acted on anyway,
+// since both statements do nothing without a transaction and are confirmed.
+func (p *QueryPanel) settleTransactions(commit bool) {
+	if !p.hasOpenTransaction() {
+		return // the session was lost, or a run started, behind the question
+	}
+	if !p.tranUnknown {
+		p.endTransactions(commit, nil)
+		return
+	}
+	p.recheckTransactions(func() {
+		switch {
+		case p.hasOpenTransaction():
+			p.endTransactions(commit, nil)
+		case p.connected():
+			p.app.setStatus("No open transaction in " + p.Title())
+		}
 	})
 }
 
@@ -298,10 +374,18 @@ func (p *QueryPanel) clearResults() {
 // In Results To File mode it asks for the destination first, then runs through
 // query.Session.ExecuteToSink, streaming rows to the file as they are scanned.
 // firstLine is the 0-based editor line queryText starts on (scriptToRun).
+//
+// With Options' "Confirm destructive statements" on, a script holding one is
+// asked about before either (confirmDestructive).
 func (p *QueryPanel) runQuery(queryText string, firstLine int) {
 	if p.runRefused(queryText, func() { p.runQuery(queryText, firstLine) }) {
 		return
 	}
+	p.confirmDestructive(queryText, firstLine, func() { p.runConfirmed(queryText, firstLine) })
+}
+
+// runConfirmed is runQuery past its checks and its question.
+func (p *QueryPanel) runConfirmed(queryText string, firstLine int) {
 	// Snapshotted here rather than read inside the closures below: the Query menu can
 	// switch modes while the save dialog is open or the query is running. See
 	// QueryPanel.runMode.
@@ -489,10 +573,15 @@ func (p *QueryPanel) launchSession(what, status string, prog *query.Progress,
 				p.app.setStatus(closedPanelResultStatus(p.Title(), cancelled))
 				return
 			}
+			hadTran := p.tranCount > 0
 			lost := p.noteSessionState(res)
 			finish(res, cancelled)
-			if lost {
+			switch {
+			case lost:
 				p.app.setStatus("Connection lost — the session's state is gone; use Query > Reconnect")
+			case !hadTran && p.tranCount > 0:
+				// First, so a narrow status bar cuts the run's summary and not this.
+				p.app.setStatus("Transaction left open — " + p.app.statusText)
 			}
 		})
 	})

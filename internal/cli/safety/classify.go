@@ -157,8 +157,23 @@ func Classify(script string) *Script {
 
 // classifyBatch classifies one GO batch's statements.
 func classifyBatch(text string, startLine int) []Statement {
-	toks, cuts := lexBatch(text, startLine)
 	var out []Statement
+	eachStatement(text, startLine, func(toks []token, first, module bool) {
+		if module {
+			out = append(out, moduleStatement(toks))
+		} else if st, ok := classifyStatement(toks, first); ok {
+			out = append(out, st)
+		}
+	})
+	return out
+}
+
+// eachStatement calls do with the tokens of each statement of one GO batch, as
+// Classify and Destructive both read it. first says the statement opens the
+// batch; module that it creates or alters a module, whose toks run to the
+// batch's end.
+func eachStatement(text string, startLine int, do func(toks []token, first, module bool)) {
+	toks, cuts := lexBatch(text, startLine)
 	// Inside CREATE SCHEMA, CREATE VIEW is a schema element: its body ends at the
 	// next element (CREATE TABLE/VIEW, GRANT, REVOKE, DENY), and every element
 	// runs now, so each cut is classified on its own (a GRANT after the view was
@@ -177,14 +192,11 @@ func classifyBatch(text string, startLine int) []Statement {
 			// CREATE/ALTER PROCEDURE, FUNCTION, TRIGGER or VIEW is alone in its batch:
 			// everything after its header is its body, which runs when the module is
 			// called, not now. One ddl statement, no flags from the body.
-			out = append(out, moduleStatement(toks[from:]))
+			do(toks[from:], ci == 0, true)
 			break
 		}
-		if st, ok := classifyStatement(toks[from:to], ci == 0); ok {
-			out = append(out, st)
-		}
+		do(toks[from:to], ci == 0, false)
 	}
-	return out
 }
 
 // isModule reports whether toks begins CREATE [OR ALTER] or ALTER of a module.

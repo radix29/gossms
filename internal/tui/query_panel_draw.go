@@ -38,15 +38,22 @@ func (p *QueryPanel) updateConnectionHeader() {
 	// The connection bar marks where keys go: lit only while the editor, not the
 	// results, holds the panel's focus.
 	header.Active = p.editorHasFocus()
-	header.Right = ""
+	header.Badge = p.tranMark()
+}
+
+// tranMark is the open-transaction mark of the connection row and the tab
+// drop-down: "TRAN 2" (@@TRANCOUNT), "TRAN ?" when the last run's state read
+// failed, "" with none open and while connecting or disconnected.
+func (p *QueryPanel) tranMark() string {
 	switch {
 	case p.connectingTo != "" || !p.connected():
-		// No transaction state while connecting or disconnected.
+		return ""
 	case p.tranUnknown:
-		header.Right = "transactions unknown"
+		return "TRAN ?"
 	case p.tranCount > 0:
-		header.Right = fmt.Sprintf("%d open transaction%s", p.tranCount, pluralSuffix(p.tranCount))
+		return fmt.Sprintf("TRAN %d", p.tranCount)
 	}
+	return ""
 }
 
 // connInfoParts builds the single connection row above the editor. The database
@@ -82,6 +89,22 @@ func (p *QueryPanel) connInfoParts() (text, action string) {
 		return prefix + " " + p.database, ""
 	}
 	return prefix, p.database + " ▾"
+}
+
+func (p *QueryPanel) statusConnection() string {
+	var server, database string
+	switch {
+	case p.connectingTo != "":
+		server, database = "Connecting to "+p.connectingTo, p.connectingDB
+	case p.connected():
+		server, database = p.shortServerName(headerProfileMax), p.database
+	default:
+		return "Not connected"
+	}
+	if database != "" {
+		return server + " / " + database
+	}
+	return server
 }
 
 // headerProfileMax caps the profile (or server) name on the connection row, so a
@@ -140,7 +163,8 @@ const listProfileMax = 14
 
 // ListTitle is the panel's label in the tab bar's drop-down (layout.ListTitled):
 // its short tab title alone says nothing there, so it adds what the connection
-// header shows first — the session id and the profile or server, shortened.
+// header shows first — the session id and the profile or server, shortened. An
+// open transaction's mark goes before the server, which is cut off first.
 func (p *QueryPanel) ListTitle() string {
 	if p.conn == nil {
 		return ""
@@ -148,6 +172,9 @@ func (p *QueryPanel) ListTitle() string {
 	title := p.Title()
 	if p.session != nil {
 		title += fmt.Sprintf(" (%d)", p.session.SPID())
+	}
+	if mark := p.tranMark(); mark != "" {
+		title += " " + mark
 	}
 	return title + " " + p.shortServerName(listProfileMax)
 }

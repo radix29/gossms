@@ -268,3 +268,38 @@ func (a *App) writeQueryFile(qp *QueryPanel, path string) bool {
 	a.setStatus("Saved to " + path)
 	return true
 }
+
+// activeHasOpenTransaction enables Query > Commit and Rollback Transaction: the
+// active query panel is idle and its session has, or may have, a transaction.
+func (a *App) activeHasOpenTransaction() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && qp.connectingTo == "" && qp.hasOpenTransaction()
+}
+
+// commitActiveTransaction runs Query > Commit Transaction.
+func (a *App) commitActiveTransaction() {
+	a.withQueryPanel(func(qp *QueryPanel) { qp.settleTransactions(true) })
+}
+
+// rollbackActiveTransaction runs Query > Rollback Transaction, which asks first:
+// the work cannot be had back.
+func (a *App) rollbackActiveTransaction() {
+	a.withQueryPanel(func(qp *QueryPanel) {
+		if !qp.hasOpenTransaction() {
+			a.setStatus("No open transaction in " + qp.Title())
+			return
+		}
+		msg := fmt.Sprintf("Roll back the open transaction in %s? Its uncommitted changes are lost.", qp.Title())
+		switch {
+		case qp.tranUnknown:
+			msg = fmt.Sprintf("The transaction state of %s could not be read after its last run. Roll back any open transaction? Its uncommitted changes are lost.", qp.Title())
+		case qp.tranCount > 1:
+			msg = fmt.Sprintf("Roll back all %d nested transactions in %s? Their uncommitted changes are lost.", qp.tranCount, qp.Title())
+		}
+		a.confirmDialog().ShowConfirmDefaultNo("Rollback Transaction", msg, func(confirmed bool) {
+			if confirmed {
+				qp.settleTransactions(false)
+			}
+		})
+	})
+}
