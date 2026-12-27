@@ -445,6 +445,9 @@ type Config struct {
 	// unknown means the first registered style (format.StyleByID owns the
 	// fallback; config does not import format).
 	SQLFormatStyle string `json:"sql_format_style,omitempty"`
+	// SQLScriptFolder is the starting directory for opening and saving new
+	// queries. Empty keeps the process working directory.
+	SQLScriptFolder string `json:"sql_script_folder,omitempty"`
 	// XEventStoreCapacity is how many events an Extended Events viewer holds
 	// before dropping the oldest. Outside Min..MaxXEventStoreCapacity means
 	// DefaultXEventStoreCapacity.

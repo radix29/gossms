@@ -482,6 +482,48 @@ func TestOpenQueryFileKeyboardPicksFilesApart(t *testing.T) {
 	}
 }
 
+func TestSQLScriptFolderOpenAndSave(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	root := writeQueryFiles(t, map[string]string{"existing.sql": "SELECT 1"})
+	if err := os.WriteFile(filepath.Join(cwd, "existing.sql"), []byte("SELECT 2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, setting, dir string }{
+		{"unset", "", cwd},
+		{"configured", root, root},
+		{"deleted", filepath.Join(root, "gone"), cwd},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newStatusTestApp(t, 120, 40)
+			a.cfg.SQLScriptFolder = tc.setting
+			// unset and deleted both save in cwd: start each without query.sql.
+			if err := os.Remove(filepath.Join(tc.dir, "query.sql")); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			a.openQueryFile()
+			a.handleEvent(tuikittest.Key(tcell.KeyDown))
+			a.handleEvent(tuikittest.Key(tcell.KeyEnter))
+			qp := a.activeQueryPanel()
+			if want := filepath.Join(tc.dir, "existing.sql"); qp == nil || qp.filePath != want {
+				t.Fatalf("Open did not load %q: %s", want, a.statusText)
+			}
+			a.saveQuery(false)
+			if a.fileDialog().Visible() {
+				t.Fatal("Save of an existing file prompted for a destination")
+			}
+			fresh := a.openQueryWithTextThen(nil, "", "SELECT 3", nil)
+			a.saveQuery(false)
+			a.handleEvent(tuikittest.Key(tcell.KeyEnter))
+			want := filepath.Join(tc.dir, "query.sql")
+			data, err := os.ReadFile(want)
+			if err != nil || string(data) != "SELECT 3" || fresh.filePath != want {
+				t.Fatalf("Save to %q: data=%q err=%v status=%q", want, data, err, a.statusText)
+			}
+		})
+	}
+}
+
 // Choosing many files again stats each file once per Open, not every open
 // panel's file once per chosen file (1,000 already-open files took 28s).
 func TestOpenQueryFileManyAlreadyOpenIsNotQuadratic(t *testing.T) {

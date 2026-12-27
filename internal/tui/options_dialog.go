@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -28,6 +30,8 @@ type OptionsDialog struct {
 	fMaxCellLen    *widgets.InputField
 	fMaxTextLen    *widgets.InputField
 	fIndentWidth   *widgets.InputField
+	fScriptFolder  *widgets.InputField
+	btnFolder      *widgets.Button
 	fXECapacity    *widgets.InputField
 	fMaxFetchRows  *widgets.InputField
 	cbIntelliSense *widgets.CheckBox
@@ -80,6 +84,8 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 		f.SetInputKind(widgets.InputDigits)
 	}
 	form := propsheet.NewForm()
+	d.fScriptFolder = widgets.NewInputField("", 36, false)
+	d.btnFolder = widgets.NewButton("Browse...", d.browseScriptFolder)
 	for _, section := range []struct {
 		title  string
 		fields []propsheet.Field
@@ -93,17 +99,28 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 		for _, field := range section.fields {
 			form.Add(propsheet.NewFieldRow(field))
 		}
+		if section.title == "Query Editor" {
+			form.Add(propsheet.Label("SQL script folder (blank = working directory):"))
+			form.Add(propsheet.Columns(
+				propsheet.FormColumn{MinWidth: 20, Rows: []propsheet.Row{propsheet.NewFieldRow(d.fScriptFolder)}},
+				propsheet.FormColumn{Width: d.btnFolder.Width(), Rows: []propsheet.Row{propsheet.NewFieldRow(d.btnFolder)}},
+			))
+		}
 	}
 	d.FormDialog = propsheet.NewFormDialog("Options", optionsWidth, optionsHeight, form, optionsButtons)
 	d.InitialButton = 0
 	d.PaddingX, d.PaddingTop = 3, 0
 	d.OnButton = d.doButton
+	d.StatusLine = true
+	d.StatusError = true
 	return d
 }
 
 // Show opens the dialog with OK focused, pre-filling every
 // control from the current config.
 func (d *OptionsDialog) Show() {
+	d.Status = ""
+	d.fScriptFolder.SetValue(d.app.cfg.SQLScriptFolder)
 	for i, st := range config.AllIconStyles() {
 		if st == d.app.cfg.IconStyle {
 			d.ddIconStyle.SetSelected(i)
@@ -170,7 +187,7 @@ func (d *OptionsDialog) showTreeStyle() {
 // optionsLabelWidth, so the input boxes and dropdowns line up in one column.
 const (
 	optionsWidth         = 60
-	optionsHeight        = 25
+	optionsHeight        = 29
 	optionsLabelWidth    = 33 // "Max characters per column (text):", the longest
 	optionsDropDownWidth = 16
 	optionsFieldWidth    = 9
@@ -187,11 +204,48 @@ var optionsButtons = []string{"OK", "Cancel"}
 func (d *OptionsDialog) doButton(btn int) {
 	switch btn {
 	case 0: // OK
+		folder, ok := scriptFolderPath(d.fScriptFolder.Value())
+		// A saved folder since deleted stays as it is (Open and Save fall back to
+		// the working directory): it must not block the other settings' OK.
+		if strings.TrimSpace(d.fScriptFolder.Value()) == d.app.cfg.SQLScriptFolder {
+			folder, ok = d.app.cfg.SQLScriptFolder, true
+		}
+		if !ok {
+			d.Status = "SQL script folder must be an existing directory."
+			return
+		}
+		d.app.cfg.SQLScriptFolder = folder
 		d.apply()
 		d.Hide()
 	case 1: // Cancel
 		d.Hide()
 	}
+}
+
+// scriptFolderPath resolves an SQL script folder setting: "" (the working
+// directory) or an existing directory, made absolute.
+func scriptFolderPath(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", true
+	}
+	path, err := filepath.Abs(value)
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(path)
+	return path, err == nil && info.IsDir()
+}
+
+func (d *OptionsDialog) browseScriptFolder() {
+	dir, valid := scriptFolderPath(d.fScriptFolder.Value())
+	if !valid || dir == "" {
+		dir, _ = os.Getwd()
+	}
+	d.app.fileDialog().ShowNativeFolder(d.app.runner(), "SQL Script Folder", dir, func(path string) {
+		d.fScriptFolder.SetValue(path)
+		d.Status = ""
+	}, d.Visible)
 }
 
 // editorIndentHost is a dialog holding Editors that Options' indent size has to
@@ -200,7 +254,7 @@ func (d *OptionsDialog) doButton(btn int) {
 // sheets host a writable EditorRow changes with the pages.
 type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 
-// apply commits all twelve settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
+// apply commits the editor and display settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
 // length, indent size, the Extended Events viewer's event limit, max fetch rows,
 // IntelliSense enabled, unknown tables underlined, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
 // icon change shows immediately. The theme needs only the palette swapped: every

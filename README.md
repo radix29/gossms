@@ -123,7 +123,8 @@ Settings and the 30 most recent connections are saved automatically:
 
 Classic is the default theme. Change it in Tools > Options or on the Connect
 dialog. Options also sets SQL format style, column widths, max fetch rows,
-IntelliSense and more. Saved passwords are encrypted with AES-256-GCM using
+IntelliSense and the SQL script folder for Open and first Save (blank uses the
+working directory). Saved passwords are encrypted with AES-256-GCM using
 `gossms.key` beside the config.
 
 ## Documentation

@@ -2,9 +2,11 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
@@ -17,6 +19,45 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 	"github.com/radix29/tuikit/widgets"
 )
+
+func TestOptionsSQLScriptFolder(t *testing.T) {
+	scratchConfigHome(t)
+	a := newTestApp()
+	d := withScreen(NewOptionsDialog(a), a.screen)
+	root := t.TempDir()
+	for _, tc := range []struct {
+		value, want string
+		button      int
+		refused     bool
+	}{
+		{root, "", 1, false},
+		{filepath.Join(root, "missing"), "", 0, true},
+		{root, root, 0, false},
+		{"", "", 0, false},
+	} {
+		d.Show()
+		if got := d.fScriptFolder.Value(); got != a.cfg.SQLScriptFolder {
+			t.Fatalf("Options opened with %q, want %q", got, a.cfg.SQLScriptFolder)
+		}
+		d.fScriptFolder.SetValue(tc.value)
+		d.doButton(tc.button)
+		a.FlushSaves(5 * time.Second)
+		if d.Visible() != tc.refused || a.cfg.SQLScriptFolder != tc.want {
+			t.Fatalf("input %q: visible=%v, configured=%q", tc.value, d.Visible(), a.cfg.SQLScriptFolder)
+		}
+		if saved := config.Load().SQLScriptFolder; saved != tc.want {
+			t.Fatalf("saved folder = %q, want %q", saved, tc.want)
+		}
+	}
+	// A saved folder deleted since is kept, not a reason to refuse OK.
+	gone := filepath.Join(root, "gone")
+	a.cfg.SQLScriptFolder = gone
+	d.Show()
+	d.doButton(0)
+	if d.Visible() || a.cfg.SQLScriptFolder != gone {
+		t.Fatalf("unchanged missing folder: visible=%v, configured=%q", d.Visible(), a.cfg.SQLScriptFolder)
+	}
+}
 
 // internal/config can't import tuikit, so it carries its own copy of the
 // indent-width default and ceiling. This package imports both and is where
@@ -191,11 +232,7 @@ func optionsFocusName(d *OptionsDialog) string {
 	if i := d.FocusedButton(); i >= 0 {
 		return fmt.Sprintf("button%d", i)
 	}
-	row, ok := d.Form.FocusedRow().(*propsheet.FieldRow)
-	if !ok {
-		return "?"
-	}
-	switch row.Field {
+	switch d.Form.FocusedField() {
 	case d.ddTheme:
 		return "theme"
 	case d.ddTreeStyle:
@@ -218,6 +255,10 @@ func optionsFocusName(d *OptionsDialog) string {
 		return "intellisense"
 	case d.cbUnknown:
 		return "unknown"
+	case d.fScriptFolder:
+		return "folder"
+	case d.btnFolder:
+		return "browse"
 	case d.cbNeutralize:
 		return "neutralize"
 	}
@@ -237,6 +278,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	a.setScreen(tuikittest.NewScreen(100, 40))
 	d := withScreen(NewOptionsDialog(a), a.screen)
 	d.Show()
+	d.Draw(a.screen)
 	type key struct {
 		n string
 		k tcell.Key
@@ -246,8 +288,8 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 	left, right := key{"Left", tcell.KeyLeft}, key{"Right", tcell.KeyRight}
 	enter, esc, f5 := key{"Enter", tcell.KeyEnter}, key{"Esc", tcell.KeyEscape}, key{"F5", tcell.KeyF5}
 	keys := []key{
-		tab,                                                             // from the default OK button to the first field
-		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
+		tab,                                                                       // from the default OK button to the first field
+		tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, tab, // every stop, round to theme
 		backtab, right, left, left, tab, backtab, // the row: Tab off resets OK
 		up, up, down, down, f5, // Up/Down leave the row as Backtab/Tab; it swallows the rest
 		backtab, up, up, down, // fields: Up/Down move focus
@@ -268,7 +310,7 @@ func TestOptionsDialogKeyboardWalk(t *testing.T) {
 		t.Fatalf("Escape on an open list closed the dialog")
 	}
 	const want = "button0 Tab>theme(true,false) Tab>tree(true,false) Tab>icons(true,false) Tab>sqlstyle(true,false) Tab>indent(true,true) " +
-		"Tab>intellisense(true,false) Tab>unknown(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
+		"Tab>intellisense(true,false) Tab>unknown(true,false) Tab>folder(true,true) Tab>browse(true,false) Tab>cell(true,true) Tab>text(true,true) Tab>fetchrows(true,true) " +
 		"Tab>neutralize(true,false) Tab>xecap(true,true) " +
 		"Tab>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) Right>button1(true,false) " +
 		"Left>button0(true,false) Left>button0(true,false) Tab>theme(true,false) Backtab>button0(true,false) " +
