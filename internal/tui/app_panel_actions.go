@@ -86,7 +86,17 @@ func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, on
 // panel or raises the panel already showing it, and the last one opened or
 // raised is active. More than manyFilesToOpen ask first (openChosenFiles).
 func (a *App) openQueryFile() {
-	a.fileDialog().ShowOpenMulti("Open Query File", "", a.openChosenFiles)
+	a.fileDialog().ShowOpenMulti("Open Query File", a.scriptFolder(), a.openChosenFiles)
+}
+
+// scriptFolder is where File > Open and a new query's first Save start: the
+// Options setting, or "" (the working directory) when it is unset or no longer
+// an existing directory.
+func (a *App) scriptFolder() string {
+	if dir, ok := scriptFolderPath(a.cfg.SQLScriptFolder); ok {
+		return dir
+	}
+	return ""
 }
 
 // manyFilesToOpen is the most files File > Open opens without asking: each

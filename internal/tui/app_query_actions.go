@@ -205,7 +205,7 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 	if initial == "" {
 		// The panel's own extension, not always .sql: a JSON cell value
 		// offered as query.sql would turn SQL on the save (writeQueryFile).
-		initial = "query" + qp.lang.Ext()
+		initial = filepath.Join(a.scriptFolder(), "query"+qp.lang.Ext())
 	}
 	title := "Save Query"
 	if saveAs {

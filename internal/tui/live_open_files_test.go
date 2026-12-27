@@ -6,6 +6,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,15 +15,17 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/layout"
+	"github.com/radix29/tuikit/tuikittest"
 )
 
 var liveOpenFilesProfile = flag.String("live-open-files-profile", "", "saved profile for the live File > Open test")
 
-// File > Open of several real scripts while a server is connected: each
-// opens in its own panel with its own session on the connected database,
-// and choosing the same files again opens no second panel and no second
-// session. Closing the panels ends their sessions, checked gone on the
-// server.
+// File > Open of several real scripts, starting in the configured SQL script
+// folder, while a server is connected: each opens in its own panel with its
+// own session on the connected database, and choosing the same files again
+// opens no second panel and no second session. A new query's first Save
+// offers that folder. Closing the panels ends their sessions, checked gone on
+// the server.
 //
 //	go test -tags livedb ./internal/tui -run TestLiveOpenSeveralFiles -v -live-open-files-profile SqlServer
 func TestLiveOpenSeveralFiles(t *testing.T) {
@@ -62,12 +65,17 @@ func TestLiveOpenSeveralFiles(t *testing.T) {
 			a.closePanelAt(a.panels.Count() - 1)
 		}
 	})
-	dir, err := filepath.Abs(filepath.Join("..", "..", "todo", "sql"))
-	if err != nil {
-		t.Fatal(err)
+	names := []string{"a.sql", "b.sql", "c.sql"}
+	dir := writeQueryFiles(t, map[string]string{
+		names[0]: "SELECT 1", names[1]: "SELECT 2", names[2]: "SELECT 3",
+	})
+	a.cfg.SQLScriptFolder = dir
+	a.openQueryFile()
+	a.handleEvent(tuikittest.Key(tcell.KeyCtrlA))
+	a.handleEvent(tuikittest.Key(tcell.KeyEnter))
+	if a.fileDialog().Visible() {
+		t.Fatal("Open did not select scripts from the configured folder")
 	}
-	names := []string{"healthclinic_database.sql", "healthclinic_domains.sql", "test_sql.sql"}
-	openThroughDialog(t, a, dir, names...)
 	if a.statusText != "Opened 3 files" {
 		t.Fatalf("status %q", a.statusText)
 	}
@@ -148,6 +156,13 @@ func TestLiveOpenSeveralFiles(t *testing.T) {
 		t.Fatalf("probe.sql returned %v, want HealthClinic on SPID %d", rows, qp.session.SPID())
 	}
 	t.Logf("probe.sql ran on SPID %d: %v", qp.session.SPID(), rows.Row(0))
+	fresh := a.openQueryWithTextThen(nil, "", "SELECT DB_NAME()", nil)
+	a.saveQuery(false)
+	a.handleEvent(tuikittest.Key(tcell.KeyEnter))
+	saved := filepath.Join(dir, "query.sql")
+	if data, err := os.ReadFile(saved); err != nil || string(data) != "SELECT DB_NAME()" || fresh.filePath != saved {
+		t.Fatalf("save to configured folder: path=%q, data=%q, err=%v", fresh.filePath, data, err)
+	}
 	panels = append(panels, qp)
 	_, login, ok := sessionOf(qp.session.SPID())
 	if !ok {

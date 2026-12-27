@@ -298,6 +298,14 @@ Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 `TestLiveScriptDatabaseRoleHiddenMembers` (`livedb`); it creates and drops one
 database and one login.
 
+## SQL script folder: native picker gaps
+
+Options' Browse (tuikit `ShowNativeFolder`) was driven only on Windows. The
+macOS `osascript` and Linux `zenity` paths, the zenity display-failure fallback
+and its SSH/DISPLAY rules are unit-tested, never run. The race detector was not
+run (no cgo toolchain on the Windows box). On macOS and Linux a desktop
+picker left open survives goSSMS's exit (Windows closes it ~2 s after).
+
 ## Fix order
 
 Outstanding work by priority. **IDs are permanent, never reused** (commits cite
