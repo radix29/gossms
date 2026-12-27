@@ -361,7 +361,8 @@ gossms/
 │       ├── explorer_object_actions.go # the flows themselves: confirmation (incl. the cascade checkbox), script-instead-of-run, the prompt, and the parent-folder refresh
 │       ├── scripting.go          # Object Explorer's "Script <Noun> as ▸" cascade over internal/scripting: NodeType → family + noun, the verb labels, the read-right gate, and the three destinations
 │       ├── database_security_script.go # database node's "Script Database Security": gosmo's ScriptDatabaseSecurity (owner, roles, users, schemas, memberships, permissions), read in the background and opened unexecuted
-│       ├── generate_scripts_dialog.go   # database node's "Generate Scripts...": script-only sheet (permissions, query window or file) over scripting.DatabaseObjects — every user object in dependency order, run as a Background Task (progress, Cancel, no timeout), opened or saved, never executed
+│       ├── generate_scripts_dialog.go   # database node's "Generate Scripts...": script-only sheet — General (schema, data or both; permissions; query window or file) and Objects (a checklist read when opened, everything ticked)
+│       ├── generate_scripts_run.go # its run and a table's "Script Data as INSERT": a Background Task (progress, Cancel, no timeout) over scripting.WriteDatabase/WriteTableData, streamed to an atomic temp file or a size-capped query window; never executed
 │       ├── system_principals.go  # which of the principals SQL Server creates for itself count as built-in (no Delete, no Rename)
 │       ├── db_scan.go            # eachDatabase / onlineDatabases: the shared per-database fetch a page runs over every database it can query
 │       ├── tasks.go              # background tasks: Task = loop.Task, wireTasks (App.tasks = tuikit loop.Tasks), the status/Tasks-dialog wording

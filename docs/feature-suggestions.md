@@ -27,7 +27,7 @@ not in administration.
 4. Filter and find in the results grid (M)
 5. Go to definition and object info from the editor (M)
 6. Edit table data in a grid (L)
-7. Generate Scripts with object selection and data (M)
+7. Generate Scripts with object selection and data (M) — built
 8. Import data from a file in the UI (M)
 9. Table designer, or at least New-object templates (S to L)
 10. Guard against `UPDATE`/`DELETE` without `WHERE` (S)
@@ -73,8 +73,7 @@ not in administration.
 | P1 | M | **Search for objects** by name, column name or module text, across databases, jumping to the node. `gossms object search` can be the starting point. | SSMS, DataGrip |
 | P1 | M | **New Table / View / Procedure / Function / Trigger** open a template script. Cheapest answer to "how do I create a table". | SSMS |
 | P1 | L | **Table designer**: columns, types, nullability, identity, defaults, keys, checks; always shows the script; warns when it must rebuild the table. | SSMS, pgAdmin |
-| P2 | M | **Generate Scripts choices**: pick objects and types, schema and/or data, DROP options, one file per object. Today it scripts everything. | SSMS |
-| P2 | M | **Script table data** as INSERT (part of the above, also on a table's menu). | SSMS |
+| P2 | S | **Generate Scripts choices** left: DROP options, one file per object. | SSMS |
 | P2 | L | **Schema compare** of two databases with a synchronisation script. gosmo's scripter is most of the way there. | pgAdmin Schema Diff, DBeaver PRO |
 | P2 | M | **Dependency tree** in both directions, expandable. | SSMS |
 | P3 | L | **Data compare** of two tables with a sync script. | DBeaver PRO |

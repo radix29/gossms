@@ -241,6 +241,9 @@ func (a *App) contextMenuItemsForNode(node *explorerNode) []controls.MenuItem {
 			a.scriptDatabaseSecurity(sc, node.data.DBName)
 		}})
 	}
+	if sc := resolveConn(node); node.data.Type == NodeTable && !node.data.IsSystem && !sc.IsFabricDW() {
+		scripts = append(scripts, a.scriptTableDataItem(sc, node.data))
+	}
 	items = insertBeforeRefresh(items, scripts)
 	items = insertBeforeRefresh(items, a.objectOpsMenuItems(node))
 	return insertBeforeRefresh(items, a.filterMenuItems(node))

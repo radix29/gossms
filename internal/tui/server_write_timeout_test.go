@@ -118,6 +118,8 @@ var readTimeoutSites = map[string]int{
 	"restore_dialog_files.go": 1,
 	"restore_dialog_ops.go":   6,
 	"scripting.go":            1,
+	// The Objects page's checklist.
+	"generate_scripts_dialog.go": 1,
 }
 
 // TestOnlyReadsUseTheReadTimeout pins readTimeoutSites against the package.

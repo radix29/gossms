@@ -1,7 +1,7 @@
 # Implementation plan: five features
 
 Items 1, 2, 3, 7 and 10 of `docs/feature-suggestions.md`. Written 2026-12-26;
-A, B and D are built (2026-12-27); C is cancelled. Names of new files, functions and keys are proposals.
+A, B, D and E are built (2026-12-27); C is cancelled. Names of new files, functions and keys are proposals.
 
 ## Order
 
@@ -145,10 +145,13 @@ dialog should not preclude becoming the command palette later.
 Tests: every result kind reaches its node (table-driven); case-sensitive
 collation; a login with limited visibility; a database of thousands of objects.
 
-## E. Generate Scripts with selection and data
+## E. Generate Scripts with selection and data (built)
 
-Today: every user object, CREATE only, built as one string
-(`generate_scripts_dialog.go`, `scripting.DatabaseObjects`).
+Built as gosmo's `ListDatabaseObjects`, `ObjectScriptOptions.Select`,
+`WriteTableData` and `WriteDatabaseObjectsWithData`, under
+`scripting.WriteDatabase` and `generate_scripts_*.go`. What differs from the
+text below: `docs/decisions.md` § Command-line plans, scripting
+and data (Generate Scripts).
 
 ### E1. Object selection
 
