@@ -116,6 +116,8 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "Prev Panel", Shortcut: "Ctrl+Shift+Left", Global: true, Action: func() { a.prevPanel() },
 				Enabled: func() bool { return a.panels.Count() > 1 }},
 			{Divider: true},
+			{Label: "Search Objects...", Shortcut: "Ctrl+P", Global: true, Action: func() { a.showObjectSearch() },
+				Enabled: func() bool { return a.activeServerConn() != nil }, Note: "not connected"},
 			{Label: "Group by Schema", Shortcut: "Alt+G", Global: true, Action: func() { a.toggleGroupBySchema() },
 				Checked: func() bool { return a.groupBySchema }},
 			{Divider: true},

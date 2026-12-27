@@ -25,6 +25,7 @@ type drillHint struct {
 	parent             *explorerNode
 	match              func(*explorerNode) bool
 	next               func(*explorerNode)
+	miss               func()
 	source             *DetailBrowser
 	sourceRow          int
 	sourceRevision     uint64
@@ -151,6 +152,12 @@ func (oe *ObjectExplorer) DrillInto(parent *explorerNode, match func(*explorerNo
 }
 
 func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode)) {
+	oe.drillIntoOr(parent, match, next, nil)
+}
+
+// drillIntoOr is drillInto running miss when parent's children are in the tree
+// and match picks none of them.
+func (oe *ObjectExplorer) drillIntoOr(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode), miss func()) {
 	oe.drill = nil
 	if parent.data.Type == NodeSchemaGroup && parent.Parent != nil && parent.Parent.detailsStale &&
 		listingProviderFor(parent.data.GroupOf) != nil {
@@ -167,11 +174,11 @@ func (oe *ObjectExplorer) drillInto(parent *explorerNode, match func(*explorerNo
 		oe.tree.Reload(parent)
 	}
 	if parent.Loaded {
-		oe.selectDrillChild(parent, match, next)
+		oe.selectDrillChild(parent, match, next, miss)
 		return
 	}
 	oe.drill = &drillHint{
-		parent: parent, match: match, next: next,
+		parent: parent, match: match, next: next, miss: miss,
 		panel: oe.app.panels.ActivePanel(), panelsFocused: oe.app.panels.Focused(),
 		suppressActivation: oe.suppressDetailActivation,
 	}
@@ -199,12 +206,15 @@ func (oe *ObjectExplorer) landDrill(n *explorerNode) {
 	previous := oe.suppressDetailActivation
 	oe.suppressDetailActivation = h.suppressActivation || oe.app.panels.ActivePanel() != h.panel
 	defer func() { oe.suppressDetailActivation = previous }()
-	oe.selectDrillChild(n, h.match, h.next)
+	oe.selectDrillChild(n, h.match, h.next, h.miss)
 }
 
-func (oe *ObjectExplorer) selectDrillChild(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode)) {
+func (oe *ObjectExplorer) selectDrillChild(parent *explorerNode, match func(*explorerNode) bool, next func(*explorerNode), miss func()) {
 	c := drillChild(parent, match)
 	if c == nil {
+		if miss != nil {
+			miss()
+		}
 		return
 	}
 	parent.Expanded = true
