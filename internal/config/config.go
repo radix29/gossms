@@ -438,6 +438,10 @@ type Config struct {
 	// MarkUnknownTables underlines table names the IntelliSense cache does not
 	// hold. Off by default: a stale cache marks names that exist.
 	MarkUnknownTables bool `json:"mark_unknown_tables,omitempty"`
+	// ConfirmDestructive asks before a query window runs a script with an UPDATE
+	// or DELETE of a whole table, a TRUNCATE TABLE, DROP TABLE or DROP DATABASE.
+	// Off by default.
+	ConfirmDestructive bool `json:"confirm_destructive,omitempty"`
 	// IndentWidth is the query editor's indent in spaces. Zero or outside
 	// 1..MaxIndentWidth means DefaultIndentWidth.
 	IndentWidth int `json:"indent_width"`

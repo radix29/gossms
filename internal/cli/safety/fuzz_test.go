@@ -51,6 +51,11 @@ func FuzzClassify(f *testing.F) {
 			}
 			top = maxClass(top, st.Class)
 		}
+		for _, d := range Destructive(script) {
+			if d.Line < 1 || d.Line > lines {
+				t.Fatalf("destructive line %d outside 1..%d: %+v", d.Line, lines, d)
+			}
+		}
 		if sc.Class != top {
 			t.Fatalf("script class %s, highest statement %s", sc.Class, top)
 		}
@@ -115,4 +120,6 @@ var fuzzSeeds = []string{
 	"SELECT $1e5DELETE FROM t", "SELECT 0x1DELETE FROM t", "SELECT 1.2.3e+DROP TABLE t",
 	"a:", ":", "[", "EXEC", "EXEC @", "EXEC @x =", "SET", "UPDATE TOP (", "CREATE OR", "DROP X IF",
 	"USE Sales;\nDELETE dbo.t;\nUSE sales;\nDELETE dbo.t;", "DELETE t FROM dbo.Other T", "DELETE X FROM dbo.Other x",
+	"WITH c AS (SELECT * FROM t) DELETE c FROM c LEFT JOIN (SELECT 1 a) x ON 1=1, u CROSS APPLY f(", "DELETE t FROM", "DELETE t FROM (", "WITH c AS",
+	"DROP TABLE a,", "TRUNCATE TABLE", "UPDATE t SET a = 1 FROM t JOIN",
 }

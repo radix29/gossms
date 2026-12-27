@@ -155,9 +155,12 @@ func dmlTargetIndex(toks []token) int {
 // common table expression called name: WITH name [(cols)] AS (…), compared
 // without case, as the server compares identifiers under a case-insensitive
 // collation. Unlike aliasOf it may fold: a false match only refuses more.
-func cteNamed(toks []token, name string) bool {
+func cteNamed(toks []token, name string) bool { return cteAs(toks, name) >= 0 }
+
+// cteAs is cteNamed's search: the index of the matching definition's AS, or -1.
+func cteAs(toks []token, name string) int {
 	if len(toks) == 0 || !toks[0].is("WITH") {
-		return false
+		return -1
 	}
 	d := toks[0].depth
 	for j := 1; j < len(toks); j++ {
@@ -166,7 +169,7 @@ func cteNamed(toks []token, name string) bool {
 			continue
 		}
 		if t.kind == sqltext.KindWord && writeVerbs[t.word] || t.is("SELECT") {
-			return false // the main statement: the CTE list is over
+			return -1 // the main statement: the CTE list is over
 		}
 		if !(toks[j-1].is("WITH") || toks[j-1].punct(",")) {
 			continue
@@ -177,10 +180,10 @@ func cteNamed(toks []token, name string) bool {
 			}
 		}
 		if k < len(toks) && toks[k].is("AS") && strings.EqualFold(t.word, name) {
-			return true
+			return k
 		}
 	}
-	return false
+	return -1
 }
 
 // aliasResult is what aliasOf found for an alias.

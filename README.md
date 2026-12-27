@@ -65,7 +65,7 @@ object, schema, login, user, database role and server role details, and Microsof
 Data Warehouse support. A footer
 function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. A query
 window marks its open transactions; **Query > Commit/Rollback Transaction** end
-them. Details are in the wiki.
+them. An option asks before a destructive statement runs. Details are in the wiki.
 
 Execution plans offer Plan, Tree, XML and Summary views with shared operator
 properties ([UI rules](docs/ui-rules.md)).

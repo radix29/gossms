@@ -1,7 +1,7 @@
 # Implementation plan: five features
 
 Items 1, 2, 3, 7 and 10 of `docs/feature-suggestions.md`. Written 2026-12-26;
-A is built (2026-12-27). Names of new files, functions and keys are proposals.
+A and B are built (2026-12-27). Names of new files, functions and keys are proposals.
 
 ## Order
 
@@ -44,12 +44,12 @@ Tests: header text for 0, n and unknown; menu enablement; a live
 Left out: the doomed state (`XACT_STATE() = -1`), which needs another column in
 `stateQuery`; add it only if wanted.
 
-## B. Destructive-statement warning
+## B. Destructive-statement warning (built)
 
 `internal/cli/safety.Classify` already splits and classifies a script with
 gossms's own lexer. It does not report a missing `WHERE`.
 
-1. **Detector** in `safety`: a `Destructive(sc *Script)` returning line, verb
+1. **Detector** in `safety`: a `Destructive(script string)` returning line, verb
    and object for:
    - `UPDATE` or `DELETE` with no `WHERE` and no join condition on its target;
    - `TRUNCATE TABLE`, `DROP TABLE`, `DROP DATABASE`.
