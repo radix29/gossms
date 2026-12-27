@@ -3,9 +3,9 @@ package tui
 import (
 	"context"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 )
 
 // The rule for which databases a dropdown offers, in one place rather than decided

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -63,8 +64,8 @@ type AGDashboard struct {
 	// databases or replicas.
 	topGrid    *controls.DataGrid
 	bottomGrid *controls.DataGrid
-	// topRows/bottomRows back the grids. Same-shape refreshes rewrite them in
-	// place instead of SetData, which resets scroll and selection every poll.
+	// topRows/bottomRows back the grids. A refresh that finds the same rows
+	// rewrites them in place (setRows), keeping scroll and selection.
 	topRows    [][]string
 	bottomRows [][]string
 
@@ -138,9 +139,9 @@ func NewAGDashboard(app *App, conn *db.ServerConn, agName string) *AGDashboard {
 	d.rateIdx.Store(agDashboardDefaultRate)
 	d.topGrid.SetFrameEdges(true, true) // flush in the panel frame: docs/ui-rules.md § Panels
 	d.bottomGrid.SetFrameEdges(true, true)
-	d.topGrid.SetData(d.topColumns(), nil)
+	d.topGrid.SetView(agGridData(d.topColumns(), nil, agTopKeyCols))
 	d.topGrid.SetStatus("Loading...")
-	d.bottomGrid.SetData(d.bottomColumns(), nil)
+	d.bottomGrid.SetView(agGridData(d.bottomColumns(), nil, agBottomKeyCols))
 	d.bottomGrid.SetStatus("Loading...")
 	d.initRegions()
 
@@ -321,8 +322,8 @@ func (d *AGDashboard) apply(snap agSnapshot, err error) {
 	}
 	d.peerOffered = false
 	d.snap = snap
-	d.setRows(d.topGrid, &d.topRows, d.topColumns(), d.topRowsFrom(snap))
-	d.setRows(d.bottomGrid, &d.bottomRows, d.bottomColumns(), d.bottomRowsFrom(snap))
+	d.setRows(d.topGrid, &d.topRows, d.topColumns(), d.topRowsFrom(snap), agTopKeyCols)
+	d.setRows(d.bottomGrid, &d.bottomRows, d.bottomColumns(), d.bottomRowsFrom(snap), agBottomKeyCols)
 	// Re-split now that the top grid's row count is known.
 	d.SetBounds(d.rect.X, d.rect.Y, d.rect.W, d.rect.H)
 }
@@ -344,14 +345,32 @@ func (d *AGDashboard) offerPeerConnect(err error) {
 	})
 }
 
-// setRows updates a grid, calling SetData (which resets scroll and selection)
-// only when the row count changes.
-func (d *AGDashboard) setRows(g *controls.DataGrid, held *[][]string, columns []string, rows [][]string) {
-	if len(rows) != len(*held) {
+// The leading columns that name a row, in either view: a replica or a group on
+// top; a database and its replica, or a group and its replica, below.
+const (
+	agTopKeyCols    = 1
+	agBottomKeyCols = 2
+)
+
+// agRowKey is a row's identity across refreshes. Compared exactly: database
+// names can differ only by case.
+func agRowKey(row []string, keyCols int) string { return strings.Join(row[:keyCols], "\x00") }
+
+// agGridData is rows as a grid view whose cursor follows agRowKey.
+func agGridData(columns []string, rows [][]string, keyCols int) controls.GridData {
+	return controls.GridData{Columns: columns, Rows: controls.SliceRowSource(rows),
+		RowKey: func(i int) any { return agRowKey(rows[i], keyCols) }}
+}
+
+// setRows updates a grid. The same rows in the same order are rewritten in
+// place, so a multi-row selection survives a poll. Otherwise the view is
+// replaced and the cursor follows its row by name, or keeps its place when that
+// row is gone.
+func (d *AGDashboard) setRows(g *controls.DataGrid, held *[][]string, columns []string, rows [][]string, keyCols int) {
+	same := slices.EqualFunc(*held, rows, func(a, b []string) bool { return agRowKey(a, keyCols) == agRowKey(b, keyCols) })
+	if !same {
 		*held = rows
-		// resetGrid rather than SetData: fixed columns, so dragged widths
-		// survive; the cursor resets since the rows differ.
-		resetGrid(g, columns, rows, 0)
+		g.SetView(agGridData(columns, rows, keyCols))
 		return
 	}
 	for i := range rows {

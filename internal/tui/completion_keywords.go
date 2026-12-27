@@ -227,12 +227,13 @@ func (p *QueryPanel) completionIndent(buf []rune, from int) (indent, unit string
 	unit = strings.Repeat(" ", p.editor.IndentWidth())
 	var b strings.Builder
 	for _, r := range buf[lineStart:from] {
-		if r == '\t' {
+		switch r {
+		case '\t':
 			b.WriteString(unit)
-		} else if r == ' ' {
+		case ' ':
 			b.WriteByte(' ')
-		} else {
-			break
+		default:
+			return b.String(), unit
 		}
 	}
 	return b.String(), unit

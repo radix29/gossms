@@ -15,8 +15,8 @@ import (
 )
 
 // The job group (phase 8, D8): SQL Server Agent's jobs read from msdb, and
-// started, stopped, changed or deleted through its procedures. Every time a job read answers
-// is the server's local wall clock, as msdb records it with no zone; gosmo
+// started, stopped, created, changed or deleted through its procedures. Every
+// time a job read answers is the server's local wall clock, as msdb records it with no zone; gosmo
 // carries it stamped UTC, and gridTime prints that wall clock as it is.
 
 // The job commands' own options.
@@ -54,7 +54,7 @@ func JobCommands(d Deps) []*spec.Command {
 	return append([]*spec.Command{
 		{
 			Path:    []string{"job"},
-			Summary: "List SQL Server Agent jobs, show one with its steps and schedules, read its run history; start, stop, change and delete a job",
+			Summary: "List SQL Server Agent jobs, show one with its steps and schedules, read its run history; start, stop, create, change and delete a job",
 			Class:   spec.ClassRead,
 		},
 		{
@@ -121,7 +121,7 @@ func JobCommands(d Deps) []*spec.Command {
 				"gossms job history \"Nightly ETL\" --failed --since 2026-10-27 -p prod-ro -o json",
 			},
 		},
-	}, slices.Concat(jobWriteCommands(d), jobChangeCommands(d))...)
+	}, slices.Concat(jobWriteCommands(d), []*spec.Command{jobCreateCommand(d)}, jobChangeCommands(d))...)
 }
 
 // --- shared -----------------------------------------------------------------

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 )
 
 // log_viewer_load.go is the read: which files the panel is pointed at, the

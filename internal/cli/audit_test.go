@@ -73,7 +73,7 @@ func noDial(t *testing.T) cmd.Deps {
 // TestAuditLogsEveryWritersRefusal runs every command that changes the
 // server — query run, and each command with --dry-run — from its first
 // example that passes --allow, with --allow and --dry-run taken out so the
-// gate refuses it: every one must leave one line naming it, BLOCKED, with
+// gate refuses it, and -d so the target is the profile's: every one must leave one line naming it, BLOCKED, with
 // the profile's target and login and no secret.
 func TestAuditLogsEveryWritersRefusal(t *testing.T) {
 	tree := newCommandTree(noDial(t))
@@ -92,7 +92,7 @@ func TestAuditLogsEveryWritersRefusal(t *testing.T) {
 			case words[i] == "--allow":
 				i++
 			case words[i] == "--dry-run":
-			case words[i] == "-p" || words[i] == "--profile":
+			case words[i] == "-p" || words[i] == "--profile" || words[i] == "-d":
 				i++
 			default:
 				argv = append(argv, words[i])

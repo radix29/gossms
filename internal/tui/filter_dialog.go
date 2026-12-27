@@ -9,7 +9,7 @@ import (
 	"github.com/radix29/tuikit/theme"
 	"github.com/radix29/tuikit/widgets"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // FilterDialog is Object Explorer's "Filter Settings" dialog: one row per

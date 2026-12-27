@@ -7,8 +7,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/activity"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/gossms/internal/tui/dashboard"
 	"github.com/radix29/tuikit/charts"
 )

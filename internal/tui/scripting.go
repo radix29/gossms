@@ -213,6 +213,9 @@ func (a *App) scriptMenuItems(node *explorerNode) []controls.MenuItem {
 		if editionRefusesScriptVerb(node.data.Type, v.label) {
 			item = gateAzure(item, sc)
 		}
+		if v.label != statisticUpdateVerb.label {
+			item = withholdIndexOwned(item, node.data)
+		}
 		verbs = append(verbs, item)
 	}
 	item := controls.MenuItem{Label: "Script " + s.noun + " as", Sub: verbs}

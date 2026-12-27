@@ -8,7 +8,7 @@ import (
 	"github.com/radix29/gokit/export"
 	"github.com/radix29/gokit/textutil"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // The keys of jsonl's two non-row lines. A column whose key would equal one is

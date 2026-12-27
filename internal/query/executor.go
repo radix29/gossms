@@ -493,8 +493,17 @@ func runScript(ctx context.Context, conn *sql.Conn, script string, capture planC
 // SQL errors are messages, not early returns: later statements may still
 // produce output. firstLine is the 0-based editor line the batch starts on, which
 // the batch's SQL errors count their lines from (batchErrorMessages).
+//
+// The rows, not the stream, say when the batch ended: a connection lost while a
+// statement runs queues no message, and only advancing the rows returns the
+// error. Waiting on the stream alone hung the query until the user cancelled it.
+// So NextResultSet is always under way while no set is being read. Each statement
+// ends with one MsgNextResultSet, and each announced set comes with one MsgNext:
+// either claims the call that reached it, and the next call starts once that
+// statement is done with.
 func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int, r *run, sink RowSink) {
 	res := r.res
+	msgsBefore := len(res.Messages)
 	retmsg := &sqlexp.ReturnMessage{}
 	rows, err := conn.QueryContext(ctx, sqlText, retmsg)
 	if err != nil {
@@ -502,16 +511,43 @@ func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int
 		return
 	}
 	defer rows.Close()
-	pumpCtx, stopPump := context.WithCancel(ctx)
+	// Not ctx's own: streamEnd must arrive after a cancel too.
+	pumpCtx, stopPump := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopPump()
 	msgs := startMessagePump(pumpCtx, retmsg)
+
+	var advanced chan bool // the NextResultSet under way, nil while a set is read
+	advance := func() {
+		done := make(chan bool, 1)
+		advanced = done
+		go func() {
+			more := rows.NextResultSet()
+			if !more {
+				// The driver queues a statement's messages ahead of its end, so
+				// everything is ahead of this.
+				_ = sqlexp.ReturnMessageEnqueue(pumpCtx, retmsg, streamEnd{})
+			}
+			done <- more
+		}()
+	}
+	// claim waits for the NextResultSet under way, if any, and reports whether the
+	// rows go on.
+	ended := false
+	claim := func() bool {
+		if advanced != nil {
+			ended = !<-advanced
+			advanced = nil
+		}
+		return !ended
+	}
+	advance()
 
 	// afterSet mirrors the driver's own colsReceived: a set was announced since the
 	// last DONE token, each of which the driver follows with MsgNextResultSet. A
 	// count arriving meanwhile closes the statement that returned the set.
 	afterSet, afterPlan := false, false
 	for active := true; active; {
-		switch m := msgs.next(ctx).(type) {
+		switch m := msgs.next().(type) {
 		case sqlexp.MsgNotice:
 			res.addNotice(m.Message.String())
 		case sqlexp.MsgError:
@@ -523,6 +559,9 @@ func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int
 			}
 			res.Messages = append(res.Messages, Message{Text: text, RowsAffected: &RowCount{N: m.Count, AfterSet: afterSet, AfterPlan: afterPlan}})
 		case sqlexp.MsgNext:
+			if !claim() {
+				continue
+			}
 			afterSet = true
 			plans := len(res.PlanXML)
 			abandoned := scanNext(rows, r, sink)
@@ -538,9 +577,18 @@ func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int
 				for rows.Next() {
 				}
 			}
+			if rows.Err() != nil {
+				// The rows broke off inside the set, whose MsgNextResultSet may
+				// never come.
+				advance()
+			}
 		case sqlexp.MsgNextResultSet:
 			afterSet, afterPlan = false, false
-			active = rows.NextResultSet()
+			if claim() {
+				advance()
+			}
+		case streamEnd:
+			active = false
 		case sqlexp.MsgLastInsertID:
 			// Never enqueued by go-mssqldb (identity comes via SCOPE_IDENTITY()).
 			// Listed so only an unknown type reaches default.
@@ -553,7 +601,11 @@ func runBatch(ctx context.Context, conn *sql.Conn, sqlText string, firstLine int
 		}
 	}
 	if err := rows.Err(); err != nil && ctx.Err() == nil {
-		res.addBatchError(err, firstLine)
+		// A link lost mid-reply is in the stream as well.
+		reported := slices.ContainsFunc(res.Messages[msgsBefore:], func(m Message) bool { return m.IsError && m.Text == err.Error() })
+		if !reported {
+			res.addBatchError(err, firstLine)
+		}
 	}
 }
 

@@ -596,17 +596,20 @@ which owns them; the entries here say how goSSMS applies them.
   into U+FFFD-laden UTF-8. Text files go through `decodeTextFile`/
   `encodeTextFile` (`text_encoding.go`, over gokit's `textenc`, the decoder
   the command line's `--file` shares): encoding **from a BOM only** (never
-  guessed), and the *majority* line ending preserved (`textenc.DetectEOL`:
+  guessed: Windows-1252 is the user's pick, File > Reopen as Windows-1252, and
+  `QueryPanel.fileLossy` makes Save ask before replacing undecodable bytes), and the *majority* line ending preserved (`textenc.DetectEOL`:
   LF, CRLF or CR) — the editor folds CRLF and lone CR on load, and testing
   mere CRLF presence rewrote a mostly-LF file over one stray CR.
 - **Auto-indent lives in the `KeyEnter` branch of `editor_input.go`, never in
   `insertNewline`** — `Paste`/`blockPaste` call `insertNewline` per line, so
   indenting there staircases a paste. The branch reads `blockEditing()`
   *before* `deleteSelection` (which clears it), and the spaces go under the
-  existing `pushUndoLocal` so one Ctrl+Z undoes the Enter. `SetSmartIndent`
-  adds a level when the text left of the cursor ends with `(` or has
+  existing `pushUndoLocal` so one Ctrl+Z undoes the Enter. T-SQL's rule
+  (`SetIndentRule(sqledit.IndentRule(e))`) adds a level when the text left of the cursor ends with `(` or has
   `select`/`from`/`where` as its **last token** (not "line starts with", which
-  drifts right per clause); on only for T-SQL editors.
+  drifts right per clause), never when it ends in a comment, literal or quoted
+  identifier; on only for T-SQL editors
+  (`QueryPanel.setLanguage`, with the other T-SQL-only editing rules).
 - **Call `Editor.SetIndentWidth` at construction, before any `SetText`** —
   `SetText` expands tabs at the current width and `savedText` is seeded after,
   so a later width change reads as an edit. A runtime change (Options > OK)
@@ -658,6 +661,12 @@ which owns them; the entries here say how goSSMS applies them.
   the UI half is tuikit's `propsheet.ListEditor` (selection, commit before
   the cursor moves, the Add/Remove/Revert flow and its hint) — Resource
   Governor pools and groups, Database Mail accounts and profiles.
+- **A detail field with a column in the grid above follows each edit**, through
+  `onDetailEdit` (`prop_detail_edit.go`): `BindGridDetail` and `ListEditor`
+  redraw only when the selection moves. Use `previewEdit`, which leaves the item
+  alone, where the name field also names what Add makes (Files, Job Steps:
+  committing each key renames the selected row and Add finds the name taken)
+  or where a field holds a number (typing 7 and clearing it left 7 behind).
 - **A read-only page's grids browse, so their `OnSelectRow` runs there too.**
   `Form.SetReadOnly` leaves grids focusable and browse-only, and flat rows
   focusable only to be copied; everything else is inert, and the form reports
@@ -825,7 +834,8 @@ which owns them; the entries here say how goSSMS applies them.
   feature**, not debug scaffolding — never trim it. It separates app bugs from
   terminal limits.
 - **An open dialog owns the clipboard — `activeClipboardTarget` never falls past
-  `modals.Top()`.** Ctrl+C/X/V are handled centrally in `App.handleKey`; the
+  `modals.Top()`.** Ctrl+C/X/V (and Ctrl+Insert, Shift+Delete, Shift+Insert)
+  are handled centrally in `App.handleKey`; the
   target is the frontmost dialog's focused field via `core.ClipboardHost`. The
   old switch named 3 of 30 dialogs and fell through, so Ctrl+X in Find cut the
   editor behind it. Dialogs without text entry are deliberately not hosts —

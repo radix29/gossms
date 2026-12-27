@@ -52,7 +52,10 @@ type jobServer struct {
 	stopped   []string
 	updated   []string // sp_update_job's text
 	deleted   []string
+	added     []string // the sp_add_job* statements, bound
 	err       error
+	failOn    string // when set, err fails only the writes holding it
+	failReads bool   // a failed sp_add_job* fails every later job read too
 
 	// states is Agent's live state per lower-cased job id, as of the job
 	// rows last served.
@@ -74,6 +77,8 @@ func argAt(q gosmotest.Query, n string) any {
 }
 
 func (s *jobServer) rules() {
+	// sp_add_jobschedule reads its new id back, so it is a query, not an Exec.
+	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "sp_add_jobschedule") }, s.addSchedule)
 	s.OnFunc(func(q gosmotest.Query) bool { return q.Exec }, s.applyWrite)
 	read := func(rows func(q gosmotest.Query) [][]any, subs ...string) {
 		s.OnFunc(func(q gosmotest.Query) bool { return has(q, subs...) }, func(q gosmotest.Query) gosmotest.Result {
@@ -119,6 +124,24 @@ func (s *jobServer) rules() {
 		}
 		return rows
 	}, "JOIN   msdb.dbo.sysjobschedules js ON", "WHERE  js.job_id = @p1")
+	read(func(q gosmotest.Query) [][]any {
+		for _, st := range s.steps[argString(q, 0)] {
+			if st.Name == argString(q, 1) {
+				return [][]any{clitest.JobStepRow(st)}
+			}
+		}
+		return nil
+	}, "FROM   msdb.dbo.sysjobsteps s", "WHERE  j.name = @p1 AND s.step_name = @p2")
+	read(func(q gosmotest.Query) [][]any {
+		for _, schs := range s.schedules {
+			for _, sch := range schs {
+				if int64(sch.ID) == q.Arg(0).(int64) {
+					return [][]any{clitest.ScheduleRow(sch)}
+				}
+			}
+		}
+		return nil
+	}, "FROM   msdb.dbo.sysschedules sch", "WHERE sch.schedule_id = @p1")
 	read(func(q gosmotest.Query) [][]any {
 		var rows [][]any
 		for _, j := range s.jobs {
@@ -253,9 +276,82 @@ func (s *jobServer) applyChange(q gosmotest.Query) bool {
 	return false
 }
 
+var agentParam = regexp.MustCompile(`@(\w+) = (N'(?:[^']|'')*'|\d+)`)
+
+// agentParams is a bound sp_add_job* statement's parameters, strings
+// unquoted; a name passed to two procedures keeps the last value.
+func agentParams(q gosmotest.Query) map[string]string {
+	p := map[string]string{}
+	for _, m := range agentParam.FindAllStringSubmatch(q.Bound(), -1) {
+		p[m[1]] = m[2]
+		if v, ok := strings.CutPrefix(m[2], "N'"); ok {
+			p[m[1]] = strings.ReplaceAll(strings.TrimSuffix(v, "'"), "''", "'")
+		}
+	}
+	return p
+}
+
+// addErr records an sp_add_job* statement and is the error it fails with.
+func (s *jobServer) addErr(q gosmotest.Query) error {
+	s.added = append(s.added, q.Bound())
+	if s.failOn == "" || has(q, s.failOn) {
+		if s.failReads {
+			s.readErr = s.err
+		}
+		return s.err
+	}
+	return nil
+}
+
+func (s *jobServer) addSchedule(q gosmotest.Query) gosmotest.Result {
+	if err := s.addErr(q); err != nil {
+		return gosmotest.Result{Err: err}
+	}
+	p := agentParams(q)
+	n := func(name string) int { v, _ := strconv.Atoi(p[name]); return v }
+	start := agentDate("2026-11-03 00:00:00") // the server's today
+	if d := n("active_start_date"); d != 0 {
+		start = time.Date(d/10000, time.Month(d%10000/100), d%100, 0, 0, 0, 0, time.UTC)
+	}
+	s.schedules[p["job_name"]] = append(s.schedules[p["job_name"]], &gosmo.Schedule{ID: 99, Name: p["name"], Enabled: true,
+		FreqType: gosmo.ScheduleFreqType(n("freq_type")), FreqInterval: n("freq_interval"),
+		FreqSubdayType: gosmo.ScheduleSubdayType(n("freq_subday_type")), FreqSubdayInterval: n("freq_subday_interval"),
+		FreqRecurrenceFactor: n("freq_recurrence_factor"), ActiveStartDate: start, ActiveStartTime: n("active_start_time"),
+		ActiveEndTime: 235959})
+	return gosmotest.Result{Sets: []gosmotest.Set{{Rows: [][]any{{99}}}}}
+}
+
+// addJob is the server taking sp_add_job or sp_add_jobstep; it reports
+// whether q is one.
+func (s *jobServer) addJob(q gosmotest.Query) (gosmotest.Result, bool) {
+	step := has(q, "sp_add_jobstep ")
+	if !step && !has(q, "sp_add_job ", "sp_add_jobserver ") {
+		return gosmotest.Result{}, false
+	}
+	if err := s.addErr(q); err != nil {
+		return gosmotest.Result{Err: err}, true
+	}
+	p := agentParams(q)
+	if step {
+		s.steps[p["job_name"]] = append(s.steps[p["job_name"]], &gosmo.JobStep{StepID: 1, Name: p["step_name"],
+			Subsystem: p["subsystem"], Command: p["command"], Database: p["database_name"], OnSuccessAction: 1, OnFailAction: 2})
+		return gosmotest.Result{}, true
+	}
+	owner := p["owner_login_name"]
+	if owner == "" {
+		owner = "sa"
+	}
+	s.jobs = append(s.jobs, &gosmo.Job{JobID: "6F1C0000-0000-0000-0000-000000000009", Name: p["job_name"], Description: p["description"],
+		Category: p["category_name"], IsEnabled: p["enabled"] == "1", OwnerLoginName: owner, StartStepID: 1, CurrentState: gosmo.JobStateIdle})
+	return gosmotest.Result{}, true
+}
+
 // applyWrite is the server taking one of the job procedures: recorded, then
 // failed with err.
 func (s *jobServer) applyWrite(q gosmotest.Query) gosmotest.Result {
+	if r, ok := s.addJob(q); ok {
+		return r
+	}
 	if s.applyChange(q) {
 		return gosmotest.Result{Err: s.err}
 	}

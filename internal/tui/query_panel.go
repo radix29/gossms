@@ -11,6 +11,7 @@ import (
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/planview"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
@@ -97,11 +98,12 @@ type QueryPanel struct {
 
 	filePath    string      // last path used by Save; "" if never saved
 	savedText   string      // editor text as of the last save/load; compared by Dirty; set only by markSaved
+	fileStamp   fileStamp   // filePath on disk as last read or written; see saveQueryPanel
 	resultsMode ResultsMode // Grid/Text/File — set via Query menu
 
-	// lang is what the editor's text is written in: it picks the highlighter and
-	// Edit > Format Document's formatter. Set only through setLanguage, so the
-	// two never disagree; the zero value, SQL, matches NewQueryPanel's editor.
+	// lang is what the editor's text is written in: it picks the highlighter,
+	// Edit > Format Document's formatter and whether T-SQL's editing rules apply
+	// (setLanguage). Set only through setLanguage, so they never disagree; the zero value, SQL, matches NewQueryPanel's editor.
 	lang format.Language
 
 	// dirty caches Dirty's answer for document version dirtyVer; dirtyValid
@@ -115,6 +117,9 @@ type QueryPanel struct {
 	// Zero values suit a panel with no file. See decodeTextFile.
 	fileEnc textenc.Encoding
 	fileEOL textenc.EOL
+	// fileLossy says filePath holds bytes that could not be decoded, shown as
+	// U+FFFD: saving over it destroys them, so saveQueryPanel asks.
+	fileLossy bool
 
 	// runMode is the resultsMode the in-flight or most recent execution started
 	// under, snapshotted by runQuery. Anything that must agree with how that run went
@@ -279,7 +284,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// Before anything sets text: SetText expands code tabs at the editor's current width,
 	// and savedText is seeded from Text() afterwards; see controls.SetIndentWidth.
 	p.editor.SetIndentWidth(app.cfg.IndentWidth)
-	p.editor.SetIndentRule(sqledit.IndentRule)
+	p.editor.SetIndentRule(sqledit.IndentRule(p.editor))
 	sqledit.Configure(p.editor)
 	p.editor.SetWrapMode(app.wordWrap)
 	p.editor.SetCurrentLineHighlight(true)
@@ -330,23 +335,34 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// A triple-click, or a double-click on a line number, selects the statement
 	// there, as Ctrl+Enter does at the cursor. A single click on a line number
 	// selects the line (the editor's own); one on the text only places the cursor.
-	p.editor.OnBlockClick = func(row, col int) bool { return sqledit.SelectStatementAt(p.editor, row, col) }
+	// Declined outside SQL rather than unset there: unset, a line number would
+	// no longer select its line.
+	p.editor.OnBlockClick = func(row, col int) bool {
+		return p.lang == format.LangSQL && sqledit.SelectStatementAt(p.editor, row, col)
+	}
 	p.editor.SetCompletionProvider(p.newCompletionProvider())
 	return p
 }
 
 // setLanguage makes l the panel's language and gives the editor l's highlighter
-// (none for plain text) and, for SQL, its paired-token marks and tab expansion
-// (the other languages keep every tab, so set the language before the text). A fresh highlighter each time: the built-ins carry
-// per-Editor comment state and must not be shared (controls.SetHighlighter).
+// (none for plain text) and, for SQL, its paired-token marks, smart indent, line
+// comment and tab expansion (the other languages keep every tab, so set the
+// language before the text). Completion and statement selection check p.lang
+// when asked. A fresh highlighter each time: the built-ins carry per-Editor
+// comment state and must not be shared (controls.SetHighlighter).
 func (p *QueryPanel) setLanguage(l format.Language) {
 	p.lang = l
 	var h editor.Highlighter
 	var pairs editor.PairFinder
 	var tabs editor.DataSpans
+	var indent func(left string) int
+	var comment string
+	var word func(r rune) bool
 	switch l {
 	case format.LangSQL:
 		h, pairs, tabs = sqledit.Highlighter(theme.Active()), sqledit.PairAt, sqledit.TabData
+		indent, comment = sqledit.IndentRule(p.editor), sqledit.LineComment
+		word = sqltext.IsWordContinue
 	case format.LangXML:
 		h = editor.XMLHighlighter(theme.Active())
 	case format.LangJSON:
@@ -355,6 +371,18 @@ func (p *QueryPanel) setLanguage(l format.Language) {
 	p.editor.SetHighlighter(h)
 	p.editor.SetPairFinder(pairs)
 	p.editor.SetTabExpansion(tabs)
+	p.editor.SetIndentRule(indent)
+	p.editor.SetLineComment(comment)
+	p.editor.SetWordRune(word)
+	p.editor.CloseCompletion()
+}
+
+// selectStatementAtCursor is Ctrl+Enter and Query > Execute at Cursor: it selects
+// the T-SQL statement at the cursor. Other languages have none.
+func (p *QueryPanel) selectStatementAtCursor() {
+	if p.lang == format.LangSQL {
+		sqledit.SelectStatementAtCursor(p.editor)
+	}
 }
 
 // Title returns the panel's tab title: the file's base name once associated with
@@ -391,8 +419,10 @@ func (p *QueryPanel) Dirty() bool {
 
 // markSaved records the editor's current text as the saved state. Every write of
 // savedText goes through here, so the Dirty cache never answers for the old
-// baseline.
+// baseline. It ends the undo step being typed, so that Undo stops at the saved
+// text (and the panel reads clean there).
 func (p *QueryPanel) markSaved() {
+	p.editor.BreakUndoRun()
 	p.savedText = p.editor.Text()
 	p.dirtyValid = false
 }

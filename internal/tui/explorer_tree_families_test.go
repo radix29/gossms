@@ -112,8 +112,8 @@ func TestNewFamiliesSitWhereSSMSPutsThem(t *testing.T) {
 		}
 	}
 
-	// External Resources is a sibling of Views, not something under
-	// Programmability — SSMS's own placement.
+	// External Resources is a sibling of Programmability, not something under
+	// it, and follows it: Programmability comes directly after Views.
 	dbChildren, err := childLoaders[NodeDatabase](l,
 		&explorerNode{data: nodeData{Type: NodeDatabase, DBName: "appdb", conn: sc}})
 	if err != nil {
@@ -124,8 +124,8 @@ func TestNewFamiliesSitWhereSSMSPutsThem(t *testing.T) {
 	if ext < 0 {
 		t.Fatalf("a database's folders = %v, with no External Resources", labels)
 	}
-	if got, want := ext, slices.Index(labels, "Views")+1; got != want {
-		t.Errorf("External Resources is at %d, want %d — directly after Views", got, want)
+	if got, want := ext, slices.Index(labels, "Programmability")+1; got != want {
+		t.Errorf("External Resources is at %d, want %d — directly after Programmability", got, want)
 	}
 	if dbChildren[ext].data.Type != NodeExternalResources || dbChildren[ext].data.DBName != "appdb" {
 		t.Errorf("the External Resources folder = %+v", dbChildren[ext].data)
@@ -217,7 +217,7 @@ func TestFabricDWExternalDataSourcesAreDirectDatabaseChildren(t *testing.T) {
 		}})
 	sc, _ := newGConnFabric(t, true, responses...)
 	children := loadFamily(t, sc, NodeDatabase)
-	want := []string{"Tables", "Views", "External Data Sources", "Programmability", "Query Insights", "Security"}
+	want := []string{"Tables", "Views", "Programmability", "External Data Sources", "Query Insights", "Security"}
 	if got := labelsOfNodes(children); !slices.Equal(got, want) {
 		t.Fatalf("Fabric DW database folders = %v, want %v", got, want)
 	}

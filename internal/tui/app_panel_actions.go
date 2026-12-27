@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/showplan"
@@ -128,12 +129,12 @@ func (a *App) openPaths(paths []string) {
 			already++
 			continue
 		}
-		data, err := os.ReadFile(p)
+		data, stamp, err := readFileStamped(p)
 		if err != nil {
 			firstErr = cmp.Or(firstErr, err)
 			continue
 		}
-		_, isLossy, err := a.openFileData(p, data)
+		_, isLossy, err := a.openFileData(p, data, stamp)
 		if err != nil {
 			firstErr = cmp.Or(firstErr, err)
 			continue
@@ -171,8 +172,23 @@ func (a *App) openPaths(paths []string) {
 // by one File > Open's files, so each file is stat'ed once per Open, not
 // once per open panel per chosen file.
 func (a *App) activateOpenFile(path string, stats fileStats) bool {
+	i := a.panelShowingFile(path, stats, nil)
+	if i < 0 {
+		return false
+	}
+	a.panels.SetActiveIndex(i)
+	a.focusPanels()
+	return true
+}
+
+// panelShowingFile returns the index of the panel other than except that shows
+// path, -1 for none.
+func (a *App) panelShowingFile(path string, stats fileStats, except layout.Panel) int {
 	same := sameFileAs(path, stats)
-	i := a.panels.FindIndex(func(p layout.Panel) bool {
+	return a.panels.FindIndex(func(p layout.Panel) bool {
+		if p == except {
+			return false
+		}
 		var open string
 		switch p := p.(type) {
 		case *QueryPanel:
@@ -184,11 +200,21 @@ func (a *App) activateOpenFile(path string, stats fileStats) bool {
 		}
 		return open != "" && same(open)
 	})
+}
+
+// refuseSaveOverOpenFile reports, with an alert, that path is open in a panel
+// other than saving, whose next save would overwrite what is about to be written
+// there. Every save to a path the user chose asks it first; saving is nil when
+// the written text is not the panel's own document (a query panel's plan), so
+// that panel's file is protected too.
+func (a *App) refuseSaveOverOpenFile(path string, saving layout.Panel) bool {
+	i := a.panelShowingFile(path, fileStats{}, saving)
 	if i < 0 {
 		return false
 	}
-	a.panels.SetActiveIndex(i)
-	a.focusPanels()
+	a.alertDialog().ShowAlert("File Is Open",
+		fmt.Sprintf("Not saved: %s is open in the panel %q. Close that panel first, or save under another name.",
+			path, a.panels.PanelAt(i).Title()))
 	return true
 }
 
@@ -250,24 +276,24 @@ func (a *App) openPath(path string) *QueryPanel {
 		qp, _ := a.panels.ActivePanel().(*QueryPanel)
 		return qp
 	}
-	data, err := os.ReadFile(path)
+	data, stamp, err := readFileStamped(path)
 	if err != nil {
 		a.setStatus(fmt.Sprintf("Open failed: %v", err))
 		return nil
 	}
-	qp, _, _ := a.openFileData(path, data)
+	qp, _, _ := a.openFileData(path, data, stamp)
 	return qp
 }
 
 // lossyWarning is what the status line adds for a file that is not valid
 // UTF-8, opened alone or among several.
-const lossyWarning = "undecodable bytes shown as � and saving will replace them"
+const lossyWarning = "unreadable bytes shown as � (File > Reopen as Windows-1252)"
 
 // openFileData is openPath once the file is read: a plan, a picture or a
 // query panel by its content. lossy reports text that is not valid UTF-8,
-// which saving rewrites. The error is a plan that does not parse, which
+// which saving rewrites. stamp is the file's as it was read. The error is a plan that does not parse, which
 // opens nothing.
-func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool, err error) {
+func (a *App) openFileData(path string, data []byte, stamp fileStamp) (qp *QueryPanel, lossy bool, err error) {
 	if strings.EqualFold(filepath.Ext(path), sqlPlanExt) {
 		return nil, false, a.openPlanFile(path, data)
 	}
@@ -289,12 +315,13 @@ func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool
 	// dirty the moment it opens, and closing it then prompts to save,
 	// rewriting a file the user never touched.
 	qp.markSaved()
-	qp.filePath = path
-	qp.fileEnc, qp.fileEOL = enc, eol
+	qp.filePath, qp.fileStamp = path, stamp
+	qp.fileEnc, qp.fileEOL, qp.fileLossy = enc, eol, lossy
 	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
 	a.focusPanels()
 	if lossy {
-		a.setStatus("Opened " + path + " — not valid UTF-8; " + lossyWarning)
+		// The path last: the status bar cuts a long line's end.
+		a.setStatus("Not valid UTF-8: " + lossyWarning + ". Opened " + path)
 	} else {
 		a.setStatus("Opened " + path)
 	}
@@ -302,6 +329,53 @@ func (a *App) openFileData(path string, data []byte) (qp *QueryPanel, lossy bool
 		a.connectForQueryPanel(qp, sc, database, nil)
 	}
 	return qp, lossy, nil
+}
+
+// canReopenAsWindows1252 gates File > Reopen as Windows-1252: a file read as
+// UTF-8 without a byte-order mark, the one kind whose encoding is an assumption.
+func (a *App) canReopenAsWindows1252() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && qp.filePath != "" && qp.fileEnc == textenc.UTF8
+}
+
+// reopenAsWindows1252 reads the active panel's file again as Windows-1252, which
+// Save then writes it back in. The encoding is only ever the user's pick: a wrong
+// guess would run or rewrite a script nobody wrote. Unsaved changes are asked
+// about first (No focused).
+func (a *App) reopenAsWindows1252() {
+	if !a.canReopenAsWindows1252() {
+		return
+	}
+	qp := a.activeQueryPanel()
+	reopen := func() {
+		path := qp.filePath
+		data, stamp, err := readFileStamped(path)
+		if err != nil {
+			a.setStatus(fmt.Sprintf("Reopen failed: %v", err))
+			return
+		}
+		if _, enc, _ := textenc.Decode(data); enc != textenc.UTF8 {
+			a.setStatus("Not reopened: the file now has a byte-order mark, which says it is Unicode")
+			return
+		}
+		text := textenc.DecodeWindows1252(data)
+		qp.editor.SetText(text)
+		qp.markSaved()
+		qp.fileStamp = stamp
+		qp.fileEnc, qp.fileEOL, qp.fileLossy = textenc.Windows1252, textenc.DetectEOL(text), false
+		a.setStatus("Reopened as Windows-1252 (Save keeps it): " + path)
+	}
+	if !qp.Dirty() {
+		reopen()
+		return
+	}
+	a.confirmDialog().ShowConfirmDefaultNo("Reopen as Windows-1252",
+		qp.Title()+" has unsaved changes. Discard them and read the file again?",
+		func(ok bool) {
+			if ok {
+				reopen()
+			}
+		})
 }
 
 // OpenAtStartup names a file for Run to open before its first frame: what
@@ -397,7 +471,11 @@ func (a *App) savePlanPanel(pp *PlanPanel, saveAs bool) {
 	if initial == "" {
 		initial = "plan" + sqlPlanExt
 	}
-	a.fileDialog().ShowSave("Save Execution Plan", initial, write)
+	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+		if !a.refuseSaveOverOpenFile(path, pp) {
+			write(path)
+		}
+	})
 }
 
 // saveExecutionPlanAs runs File > Save Execution Plan As..., which works from a
@@ -415,7 +493,9 @@ func (a *App) saveExecutionPlanAs() {
 func (a *App) saveExecutionPlanSource(from openPlan) {
 	initial := core.SafeFileName(from.panel.Title()) + sqlPlanExt
 	pp, detached := from.panel.(*PlanPanel)
+	var saving layout.Panel
 	if detached {
+		saving = pp
 		initial = pp.filePath
 		if initial == "" {
 			initial = "plan" + sqlPlanExt
@@ -423,6 +503,9 @@ func (a *App) saveExecutionPlanSource(from openPlan) {
 	}
 	xml := from.plan.XML
 	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+		if a.refuseSaveOverOpenFile(path, saving) {
+			return
+		}
 		if a.writePlanFile(path, xml) && detached && pp.planView.Plan() == from.plan {
 			pp.filePath = path
 		}

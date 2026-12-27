@@ -340,6 +340,11 @@ type nodeData struct {
 	IndexType      gosmo.IndexType
 	IsHypothetical bool
 
+	// IndexOwned is whether a NodeStatistic is the one an index keeps for itself,
+	// which the server neither creates nor drops without the index: Delete and
+	// the CREATE and DROP scripts are withheld (withholdIndexOwned).
+	IndexOwned bool
+
 	// HasPrivateKey is whether a NodeCertificate or NodeAsymmetricKey holds its
 	// private key, read at load time: Remove Private Key is withheld without one,
 	// and the label does not say.
@@ -367,6 +372,10 @@ type nodeData struct {
 	// plays for table-scoped nodes: Name on a leaf is the replica or listener, so
 	// the group would be lost once the folder above is flattened away.
 	AGName string
+
+	// AGDistributed is set beside AGName under a distributed group, whose
+	// "replicas" are availability groups and which the tree only shows (agItem).
+	AGDistributed bool
 
 	// UnregisteredPeer is, on a NodeError note, the instance a read could not
 	// follow to because it has no registered connection (agView.unregistered).

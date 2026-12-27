@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -297,6 +297,7 @@ func pageRGGroups(sc *db.ServerConn, model *rgModel, focus rgFocus) propPage {
 				list.Reselect(0)
 				warnRemoved()
 			})
+			onDetailEdit(d.gridRows, func() { previewEdit(list.Current(), list.Commit, list.Redraw) })
 			d.moveRow.SetOnChange(func(to string) {
 				cur := list.Current()
 				if cur == nil {
@@ -357,9 +358,11 @@ func rgGroupColumns(tempdb bool) ([]string, func(*rgGroupEdit) []string) {
 // group may move to and the external pools, which the pool pages change.
 type rgGroupDetail struct {
 	moveRow *propsheet.SelectRow
-	rows    []propsheet.Row
-	show    func(e *rgGroupEdit, movable, externalNames []string)
-	commit  func(e *rgGroupEdit)
+	// gridRows are the rows with a column in the grid.
+	gridRows []propsheet.Row
+	rows     []propsheet.Row
+	show     func(e *rgGroupEdit, movable, externalNames []string)
+	commit   func(e *rgGroupEdit)
 }
 
 // newRGGroupDetail builds the Workload Groups detail form; fractional allows
@@ -461,6 +464,10 @@ func newRGGroupDetail(fractional, tempdb bool, movable, externalNames []string) 
 		tempdbPctRow.SetValue(v.tempdbPercent)
 		tempdbMBRow.SetValue(v.tempdbMB)
 	}
+	gridRows := []propsheet.Row{importanceRow, externalRow}
+	for _, row := range textRows {
+		gridRows = append(gridRows, row)
+	}
 	rows := []propsheet.Row{
 		propsheet.Section("Selected workload group"),
 		selectedRow,
@@ -471,7 +478,7 @@ func newRGGroupDetail(fractional, tempdb bool, movable, externalNames []string) 
 		rows = append(rows, tempdbPctRow, tempdbMBRow,
 			propsheet.Note("Tempdb data limits: blank is no limit."))
 	}
-	return &rgGroupDetail{moveRow: moveRow, rows: rows, show: show, commit: commit}
+	return &rgGroupDetail{moveRow: moveRow, gridRows: gridRows, rows: rows, show: show, commit: commit}
 }
 
 // rgGroupsApply plans the Workload Groups page's creates, drops and alters.

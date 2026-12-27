@@ -46,9 +46,10 @@ func loadAvailabilityGroupsChildren(l loaderCtx, node *explorerNode) ([]*explore
 			return l.sc.Server.AvailabilityGroups(l.ctx)
 		},
 		func(ag *gosmo.AvailabilityGroup) *explorerNode {
-			n := l.node(agLabel(ag.Name, ag.PrimaryReplicaServerName, ag.IsLocalPrimary()),
+			n := l.node(agLabel(ag.Name, ag.PrimaryReplicaServerName, ag.IsLocalPrimary(), ag.IsDistributed),
 				NodeAvailabilityGroup, "", ag.Name, "")
 			n.data.AGName = ag.Name
+			n.data.AGDistributed = ag.IsDistributed
 			return n
 		})
 }
@@ -57,13 +58,16 @@ func loadAvailabilityGroupsChildren(l loaderCtx, node *explorerNode) ([]*explore
 // does. A group whose primary this instance cannot see is marked so explicitly:
 // an empty primaryReplica means "unknown from here" (a resolving or
 // disconnected group), and calling that "Secondary" would claim a healthy
-// group.
+// group. A distributed group has groups for replicas, so this instance has no
+// role in it to name.
 //
-// Takes the three values rather than the group because IsLocalPrimary depends
+// Takes the values rather than the group because IsLocalPrimary depends
 // on gosmo's unexported server back-pointer, which no test outside gosmo can
 // populate.
-func agLabel(name, primaryReplica string, isLocalPrimary bool) string {
+func agLabel(name, primaryReplica string, isLocalPrimary, distributed bool) string {
 	switch {
+	case distributed:
+		return name + " (Distributed)"
 	case primaryReplica == "":
 		return name + " (Not synchronizing)"
 	case isLocalPrimary:
@@ -88,6 +92,7 @@ func loadAvailabilityGroupChildren(l loaderCtx, node *explorerNode) ([]*explorer
 	for _, f := range folders {
 		n := l.node(f.label, f.typ, "", ag, "")
 		n.data.AGName = ag
+		n.data.AGDistributed = node.data.AGDistributed
 		out = append(out, n)
 	}
 	return out, nil
@@ -118,17 +123,20 @@ type agView struct {
 // A failure to reach the primary is deliberately not an error: the local view is
 // incomplete but still worth showing, and an unreachable peer must not make the
 // whole branch unexpandable. Callers surface view.unreachable instead.
+//
+// A distributed group is always read locally: its primary is the name of a
+// group, and following it offered to connect to a server called that.
 func resolveAGView(l loaderCtx, name string) (agView, error) {
 	ag, err := l.sc.Server.AvailabilityGroupByName(l.ctx, name)
 	if err != nil {
 		return agView{}, err
 	}
-	if ag.IsLocalPrimary() || ag.PrimaryReplicaServerName == "" {
+	if ag.IsDistributed || ag.IsLocalPrimary() || ag.PrimaryReplicaServerName == "" {
 		return agView{ag: ag}, nil
 	}
 
 	primary := ag.PrimaryReplicaServerName
-	peer, err := l.sc.Peer(l.ctx, primary)
+	peer, err := agPeer(l.sc, l.ctx, primary)
 	if err != nil {
 		_, unregistered := errors.AsType[*db.PeerNotRegisteredError](err)
 		return agView{ag: ag, unreachable: primary, unregistered: unregistered}, nil
@@ -178,6 +186,7 @@ func loadAvailabilityReplicasChildren(l loaderCtx, node *explorerNode) ([]*explo
 	for _, r := range replicas {
 		n := l.node(replicaLabel(r), NodeAvailabilityReplica, "", r.ReplicaServerName, "")
 		n.data.AGName = node.data.AGName
+		n.data.AGDistributed = node.data.AGDistributed
 		n.data.AGIsPrimary = r.Role == gosmo.ReplicaPrimary
 		out = append(out, n)
 	}

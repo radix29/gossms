@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gokit/textutil"
 )
 
@@ -113,19 +114,16 @@ func (f jsonFields) MarshalJSON() ([]byte, error) {
 func renderJSON(w io.Writer, r *Result, o Options) error {
 	env := newEnvelope(r)
 	for _, s := range r.Sets {
+		k := kinds(s.Columns)
 		js := jsonSet{
 			Name:          textutil.Nullable(s.Name),
 			Columns:       jsonColumns(s.Columns),
-			Rows:          [][]any{},
+			Rows:          slicex.Map(s.Rows, func(row []*string) []any { return jsonRow(row, k, o.MaxColWidth) }),
 			RowCount:      len(s.Rows),
 			TotalRowCount: s.TotalRowCount,
 			Truncated:     s.Truncated,
 			TruncatedBy:   textutil.Nullable(s.TruncatedBy),
 			RowsAffected:  s.RowsAffected,
-		}
-		k := kinds(s.Columns)
-		for _, row := range s.Rows {
-			js.Rows = append(js.Rows, jsonRow(row, k, o.MaxColWidth))
 		}
 		env.ResultSets = append(env.ResultSets, js)
 	}
@@ -145,15 +143,12 @@ func newEnvelope(r *Result) jsonEnvelope {
 		OutFile:       textutil.Nullable(r.OutFile),
 		Data:          jsonFields(r.Fields),
 		ResultSets:    []any{},
-		Messages:      []jsonMessage{},
+		Messages:      slicex.Map(r.Messages, func(m Message) jsonMessage { return jsonMessage(m) }),
 		Warnings:      r.Warnings,
 		Errors:        []any{},
 	}
 	if env.Warnings == nil {
 		env.Warnings = []string{}
-	}
-	for _, m := range r.Messages {
-		env.Messages = append(env.Messages, jsonMessage(m))
 	}
 	for _, e := range r.Errors {
 		if q := e.SQL; q != nil {
@@ -167,11 +162,9 @@ func newEnvelope(r *Result) jsonEnvelope {
 }
 
 func jsonColumns(cols []Column) []jsonColumn {
-	out := []jsonColumn{}
-	for _, c := range cols {
-		out = append(out, jsonColumn{Name: c.Name, Type: textutil.Nullable(c.Type), Nullable: c.Nullable})
-	}
-	return out
+	return slicex.Map(cols, func(c Column) jsonColumn {
+		return jsonColumn{Name: c.Name, Type: textutil.Nullable(c.Type), Nullable: c.Nullable}
+	})
 }
 
 // jsonRow is one row's cells as JSON values; a short row is padded with

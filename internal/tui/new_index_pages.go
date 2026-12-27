@@ -10,7 +10,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // new_index_pages.go builds New Index's pages. Which exist is nidxPagesFor's
@@ -287,6 +287,10 @@ func (d *NewIndexDialog) keyColumnRows(pf *nidxPrefetch, ordered bool) []propshe
 		}
 	}
 	reload := propsheet.BindGridDetail(grid, headers, rowsFor, commit, sync)
+	onDetailEdit([]propsheet.Row{sortRow}, func() {
+		commit()
+		redrawGrid(grid, headers, rowsFor())
+	})
 	d.rows.commitKeyColumn = commit
 
 	move := propsheet.BindGridMove(grid, headers, rowsFor, commit, sync, func(from, to int) bool {

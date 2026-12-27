@@ -153,6 +153,16 @@ func newRGAffinityEditor(word, header string, targets []rgAffinityTarget, err er
 	return a
 }
 
+// onEdit runs fn after the user changes the affinity.
+func (a *rgAffinityEditor) onEdit(fn func()) {
+	onDetailEdit([]propsheet.Row{a.auto}, fn)
+	ticked := a.grid.OnToggle
+	a.grid.OnToggle = func(row, col int, on bool) {
+		ticked(row, col, on)
+		fn()
+	}
+}
+
 // rows are the editor's rows, under their own section.
 func (a *rgAffinityEditor) rows() []propsheet.Row {
 	rows := []propsheet.Row{propsheet.Section("Affinity"), a.auto, a.grid}

@@ -532,7 +532,7 @@ func sortCompletionItems(items []editor.CompletionItem) {
 // Prefix matches stay ahead of partial matches so automatic selection never
 // commits a substring match when a prefix match is available.
 func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggregatesFirst, windowsFirst bool) {
-	group := func(item editor.CompletionItem) int {
+	group := func(item *editor.CompletionItem) int {
 		if aggregatesFirst && item.Detail == "function" &&
 			completionBuiltins[strings.ToUpper(item.Label)].kind&(builtinAggregate|builtinFabricAggregate) != 0 {
 			return -1
@@ -548,21 +548,42 @@ func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggrega
 		}
 		return rank
 	}
-	slices.SortStableFunc(items, func(a, b editor.CompletionItem) int {
-		if a.Partial != b.Partial {
-			if a.Partial {
+	// The keys are sorted, not the items: an item is large to swap, and a label
+	// lowered and ranked in every comparison cost 42 ms a keystroke against a
+	// 50k-object catalog in name order, 218 ms out of it.
+	type ranked struct {
+		label   string // lowered
+		at      int    // in items, which breaks ties: stable without SortStableFunc's cost
+		group   int
+		partial bool
+	}
+	keys := make([]ranked, len(items))
+	for i := range items {
+		it := &items[i]
+		keys[i] = ranked{label: strings.ToLower(it.Label), at: i, group: group(it), partial: it.Partial}
+	}
+	slices.SortFunc(keys, func(a, b ranked) int {
+		if a.partial != b.partial {
+			if a.partial {
 				return 1
 			}
 			return -1
 		}
-		if ag, bg := group(a), group(b); ag != bg {
-			return ag - bg
+		if a.group != b.group {
+			return a.group - b.group
 		}
-		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+		if c := strings.Compare(a.label, b.label); c != 0 {
+			return c
+		}
+		return a.at - b.at
 	})
+	unsorted := slices.Clone(items)
+	for i, k := range keys {
+		items[i] = unsorted[k.at]
+	}
 }
 
-func completionGroup(item editor.CompletionItem, source bool) int {
+func completionGroup(item *editor.CompletionItem, source bool) int {
 	if item.Placeholder {
 		return 8
 	}

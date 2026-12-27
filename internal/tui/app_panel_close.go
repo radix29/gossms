@@ -196,12 +196,12 @@ func (a *App) queryPanelsToAskBeforeQuit() []*QueryPanel {
 // transaction and then its unsaved changes, and quitting once it runs off the
 // end. Recursion through the dialogs' callbacks rather than a loop, since each
 // prompt must be answered (and a Yes must finish committing or writing) before
-// the next is asked. Panels are re-checked as reached: an earlier Save As may
-// have targeted a file another panel also shows, and a panel may have been
-// closed from the prompt chain itself.
+// the next is asked. Panels are re-checked as reached: one may have been closed
+// from the prompt chain itself.
 //
-// A cancelled prompt, a failed commit, or a Save backed out of at the file
-// dialog stops the walk and leaves the app open.
+// A cancelled prompt, a failed commit, or a Save refused or backed out of (at the
+// file dialog, or at the changed-on-disk question) stops the walk and leaves the
+// app open.
 func (a *App) askBeforeQuit(panels []*QueryPanel, i int) {
 	for i < len(panels) && (!a.panelHosted(panels[i]) || !panels[i].needsQuitPrompt()) {
 		i++

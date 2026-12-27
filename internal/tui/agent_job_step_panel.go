@@ -3,6 +3,7 @@ package tui
 import (
 	"strconv"
 
+	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
@@ -59,7 +60,7 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	// would be read from two places for one editor. Options pushes a later
 	// change in through the sheet (SetEditorIndentWidth). Ctrl+/ comments
 	// with T-SQL's prefix, as in the query editor.
-	editor.SetIndentRule(sqledit.IndentRule)
+	editor.SetIndentRule(sqledit.IndentRule(editor))
 	editor.SetLineComment(sqledit.LineComment)
 	editor.SetIndentWidth(indentWidth)
 	p := &jobStepPanel{
@@ -82,19 +83,23 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	return p
 }
 
-// setTSQL gives the command editor T-SQL's highlighting, paired-token marks and
-// tab expansion, or none: colouring a PowerShell step as T-SQL would claim it is.
-// Call it before write, whose text the expansion applies to.
+// setTSQL gives the command editor T-SQL's highlighting, paired-token marks,
+// tab expansion, word rule and invisible-character marks, or none: colouring a
+// PowerShell step as T-SQL would claim it is. Call it before write, whose text
+// the expansion applies to.
 func (p *jobStepPanel) setTSQL(on bool) {
 	if on {
 		p.commandEditor.SetHighlighter(p.sqlHighlight)
 		p.commandEditor.SetPairFinder(sqledit.PairAt)
 		p.commandEditor.SetTabExpansion(sqledit.TabData)
+		p.commandEditor.SetWordRune(sqltext.IsWordContinue)
 	} else {
 		p.commandEditor.SetHighlighter(nil)
 		p.commandEditor.SetPairFinder(nil)
 		p.commandEditor.SetTabExpansion(nil)
+		p.commandEditor.SetWordRune(nil)
 	}
+	p.commandEditor.SetMarkInvisibles(on)
 }
 
 // rows returns the rows in both pages' order.
@@ -220,7 +225,8 @@ func (p *jobStepPanel) addStep(grid *controls.DataGrid, hint *propsheet.HintRow,
 	if i := edits.Index(name); i >= 0 {
 		// Already present: say so and select it.
 		hint.Set("A step named " + name + " is already listed — its row is selected below.")
-		grid.SetSelectedRow(i)
+		// resetGrid: the row left was showing the name typed over it.
+		resetGrid(grid, cols, rowsFor(), i)
 		sync()
 		return
 	}

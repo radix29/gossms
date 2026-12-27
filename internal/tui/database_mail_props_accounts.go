@@ -267,7 +267,12 @@ func pageMailAccounts(sc *db.ServerConn, model *mailModel) propPage {
 				// selection move as well.
 				Changed: publish,
 			})
-			d.authRow.SetOnChange(func(i int) { d.credFieldsFor(list.Current() != nil, gosmo.MailAuthentication(i)) })
+			preview := func() { previewEdit(list.Current(), list.Commit, list.Redraw) }
+			onDetailEdit(d.gridRows, preview)
+			d.authRow.SetOnChange(func(i int) {
+				d.credFieldsFor(list.Current() != nil, gosmo.MailAuthentication(i))
+				preview()
+			})
 			// A new account's name is what the Profiles page lists it by, so
 			// a rename of one is published as typed. An existing account is
 			// listed there by its stored name until Apply.
@@ -276,7 +281,9 @@ func pageMailAccounts(sc *db.ServerConn, model *mailModel) propPage {
 					list.Commit()
 					list.Redraw()
 					publish()
+					return
 				}
+				preview()
 			})
 
 			rows := []propsheet.Row{
@@ -300,8 +307,10 @@ func pageMailAccounts(sc *db.ServerConn, model *mailModel) propPage {
 // mailAccountDetail is the Accounts page's selected account: its rows, and
 // what moves an edit into them and back.
 type mailAccountDetail struct {
-	nameRow       *propsheet.TextRow
-	authRow       *propsheet.RadioRow
+	nameRow *propsheet.TextRow
+	authRow *propsheet.RadioRow
+	// gridRows are the other rows with a column in the grid.
+	gridRows      []propsheet.Row
 	rows          []propsheet.Row
 	show          func(*mailAccountEdit)
 	commit        func(*mailAccountEdit)
@@ -382,8 +391,9 @@ func newMailAccountDetail(credsAllowed bool) *mailAccountDetail {
 		credFieldsFor(true, v.auth)
 	}
 	return &mailAccountDetail{
-		nameRow: nameRow,
-		authRow: authRow,
+		nameRow:  nameRow,
+		authRow:  authRow,
+		gridRows: []propsheet.Row{emailRow, serverRow, portRow, sslRow},
 		rows: []propsheet.Row{
 			propsheet.Section("Selected account"),
 			nameRow, descRow,

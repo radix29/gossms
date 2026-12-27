@@ -9,7 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 
-	"github.com/radix29/gossms/internal/slicex"
+	"github.com/radix29/gokit/slicex"
 )
 
 // Family is one kind of object Script As covers.

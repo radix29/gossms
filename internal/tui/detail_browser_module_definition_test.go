@@ -35,11 +35,12 @@ func TestFabricFunctionDetailsParametersBeforeUsedBy(t *testing.T) {
 					{"@count", int64(2), "int", int64(4), int64(10), int64(0), true, true,
 						"sys", false, "", "", false, int64(0), "", false},
 				}}
-			if state == "empty" {
+			switch state {
+			case "empty":
 				parameters.rows = nil
-			} else if state == "failed" {
+			case "failed":
 				parameters.err = context.DeadlineExceeded
-			} else if state == "server error" {
+			case "server error":
 				parameters.err = errors.New("parameter metadata denied")
 			}
 			sc, inst := newGConnFabric(t, true, moduleDetailsResponses(
@@ -275,9 +276,10 @@ func TestFabricFunctionDetailsReturnTypeInHeading(t *testing.T) {
 			result := fakeResponse{match: "p.parameter_id = 0", arg: "Example", db: idxDatabase, cols: 16,
 				rows: [][]driver.Value{{"", int64(0), "decimal", int64(9), int64(18), int64(4),
 					false, false, "sys", false, "", "", false, int64(0), "", false}}}
-			if state == "empty" {
+			switch state {
+			case "empty":
 				result.rows = nil
-			} else if state == "failed" {
+			case "failed":
 				result.err = context.DeadlineExceeded
 			}
 			responses := func() []fakeResponse {

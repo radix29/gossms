@@ -167,9 +167,8 @@ func pagePolicyCategories(sc *db.ServerConn) propPage {
 				},
 				Revert: edits.Revert,
 			})
-			mandateRow.SetOnChange(func(bool) {
-				list.Commit()
-				list.Redraw()
+			onDetailEdit([]propsheet.Row{nameRow, mandateRow}, func() {
+				previewEdit(list.Current(), list.Commit, list.Redraw)
 			})
 
 			rows := []propsheet.Row{

@@ -179,7 +179,7 @@ race. Background work has one shape:
 A panic on the UI goroutine itself is not recovered in place: `cmd/gossms/main.go`'s
 `run` catches it after `Fini`, logs it, and calls **`App.EmergencySave`**
 (`emergency_save.go`), writing every dirty query panel to
-`<config dir>/recovered/<time>-<title>.sql` and printing the paths. Resuming
+`<config dir>/recovered/<time>-<title>.<sql|xml|json|txt>` and printing the paths. Resuming
 the loop was rejected — half-mutated state is worse than a clean exit with the
 text saved. SIGHUP/SIGTERM take the same save via **`App.SaveOnSignal`**
 (relayed by `cmd/gossms`'s `watchTermSignals`) as a `postAndWake` callback that
@@ -214,7 +214,7 @@ gossms/
 │   ├── config/              # saved connections (JSON, in $XDG_CONFIG_HOME/gossms/); profile.go: a profile is a saved connection named in the TUI (Profile, MaxAllow; SetProfile, ProfileByName) and LoadReadOnly, the command line's load that writes nothing; tracked.go is the Query Store panel's pinned-query sets, its own file beside config.json; address.go is the one address fold (DialPort, ResolveServer, InstanceKey, ConnectionAddress, Connection.IdentityKey) that peers, saved credentials, tracked queries and the per-identity IntelliSense and OE-filter caches key by
 │   ├── db/                  # gosmo connection wrapper: config.Connection → gosmo.ConnectionOptions (toGosmoOptions), per-role application name, masked preview
 │   │                        #   peer.go: cached connections to other instances (Always On: read the group from its primary), reached with that instance's own saved credentials
-│   │                        #   capabilities.go: the connect-time capability probe (what this login may do) + the lazy per-database one, cached on ServerConn (a server Refresh clears all database answers; a database or database-folder Refresh, or a Details state/access recheck, evicts single answers)
+│   │                        #   capabilities.go: the connect-time capability probe (what this login may do) + the lazy per-database one, cached on ServerConn (a server Refresh clears all database answers; a database or database-folder Refresh, a Details state/access recheck, or an Apply that changed that database's rights (tui rights_written.go) evicts single answers)
 │   │                        #   flight.go: the keyed single-flight both share (a probe or dial in progress; later callers wait on it)
 │   │                        #   entra.go: the process-wide gosmo.EntraCache every Entra connection shares, the device-code prompt hook, and the sign-in phase (SignIn) run before the dial
 │   ├── fabricdw/            # Fabric Warehouse Query Insights and read-only blocking: UTC windows, snapshots, numeric formatting, warehouse-scoped SQL reads and source aggregation; sql/ embeds the Fabric blocking batches; gosmo + stdlib, no db wrapper or TUI dependency
@@ -224,7 +224,7 @@ gossms/
 │   ├── query/               # SSMS-style script executor: GO batches (split by internal/sqltext, the editor's own rule), result sets, message stream, plan capture
 │   │                        #   arena.go: chunk-packed cell storage for a retained result set; coltype.go: SSMS-style declared type names; cells.go: each type's cell text as SSMS's grid shows it; cellparse.go: the inverse for a bulk load — NewCellParser reads a cell's date/time and binary text (refusing fractional digits the column would round) and hands every value to gosmo's BulkColumn.Converter, which owns the range, scale, length and code-page checks
 │   │                        #   for the command line, structured halves of the messages (Message.SQL, Message.RowsAffected), TypedRowSink, WithStopOnError, WithoutSinkNotices
-│   ├── showplan/            # parses ShowPlanXML (estimated/actual) into a navigable operator tree; compare.go pairs two plans of one query (Compare Showplan); live.go merges per-thread query-profile rows into Live Query Statistics counters and progress. No TUI/DB deps
+│   ├── showplan/            # parses ShowPlanXML (estimated/actual) into a navigable operator tree; compare.go pairs two plans of one query (Compare Showplan); cut_short.go finds the operators a merge join above may have stopped reading (the CLI's misestimate); live.go merges per-thread query-profile rows into Live Query Statistics counters and progress. No TUI/DB deps
 │   ├── scripting/           # Script As without a screen: per object family (Family), the verbs it offers in SSMS order and each one's generator over gosmo's Scripter/ServerScripter (USE prefix except on a database, DefaultScriptOptions), the system-object and Azure refusals (Offered, AzureRefuses), Collect (a gosmo write under WithScript). Shared by Object Explorer's Script as and the command line's script commands, so both script an object alike. gosmo + stdlib only (TestNoTUIImports)
 │   ├── xevent/              # Extended Events viewer's event store: bounded ring, column registry, ring_buffer dedupe, the client-side filter expression, grouping and aggregation. No TUI/DB deps
 │   ├── format/              # Edit > Format Document's engine: Language (what a query panel's text is written in; picks its highlighter, and by extension only, never content), the per-language Style registry, the SQL Standard style (sql*.go: a layout pass over sqltext's tokens with a block/paren frame stack, not a parser; statements it has no rules for keep their line breaks), JSON and XML delegated to gokit/format (whose Options, SyntaxError and ErrGuard it re-exports), and the SQL token-equivalence guard every SQL result passes. Pure text, stdlib + gokit + internal/sqltext only
@@ -262,6 +262,7 @@ gossms/
 │   │   │   ├── security_role_members.go # security role add-member/remove-member: role and member read first (missing → exit 8, hint naming the other scope), wasMember/isMember warnings, one gosmo AddMember/RemoveMember, read back
 │   │   │   ├── job.go               # job list/show/history (read): gosmo Jobs/JobByName/Steps/Schedules/SearchJobHistory; msdb's zoneless times kept as the server's wall clock, a zoned --since/--failed-since converted through CurrentTime's zone; --failed-since from the run history, not LastRunOutcome
 │   │   │   ├── job_change.go        # job set (enable/disable/rename in one Job.Alter, change set read back) and job delete (admin, --confirm; lists the schedules sp_delete_job takes with the job)
+│   │   │   ├── job_create.go        # job create (admin): one T-SQL step in the connection's database and at most one schedule, three gosmo writes (CreateJob, AddStep, AddSchedule); the job read back, after a failure too, with a warning saying what was created
 │   │   │   ├── job_start.go         # job start/stop (admin, no --confirm): the job read first (missing 8, already running 7, Agent stopped 11), --step by id or name, --wait polls JobByName every 2 s for a newer recorded run (TIMEOUT at the bound, Ctrl+C leaves the job running); a stop of an idle job is ok, stopped false
 │   │   │   ├── maint_backup.go      # maint group; maint backup (admin, --confirm with --init only): gosmo Server.Backup through the write layer, STATS = 10 to log.Printf (stderr under --verbose), the default file in DefaultBackupPath (JoinServerPath, named by backupNow), refused before sending for tempdb/snapshots/log on SIMPLE/--compression without the edition/Azure SQL Database, the new set read back with BackupHeaders; backupError hints the server refusals (writeError reports the cause before Msg 3013); maint backup-history (read): BackupHistory per database, or LastBackups for --last (one row per database × type, warnings for no full / no log backup)
 │   │   │   ├── maint_restore.go     # maint restore (admin): the media read first (BackupHeaders; a failed read reports its cause, mediaReadError), one set (--file-number, required on media holding several), --verify-only = Server.VerifyBackup only; else BackupFileList, the files placed by --with-move / --move-to-default (gosmo RestoreRelocation + FromHeader) / the existing target's own paths / the recorded ones, a path another database holds (InstanceFiles) BLOCKED; --confirm over an existing database (not a log/diff onto RESTORING), system databases, AG members refused; Server.Restore, state read back; restoreError hints the server refusals
@@ -280,8 +281,6 @@ gossms/
 │   │   │   ├── data_import_file.go  # data import's readers: .csv/.tsv over export.RecordReader (header row, one set; a UTF-8 BOM dropped from the stream by textenc.SkipUTF8BOM before any reader) and gossms's .jsonl (_resultSet keys, typed cells back to grid text)
 │   │   │   └── param.go             # query run --param: name/type checked against closed forms, the script wrapped in sp_executesql
 │   │   └── output/              # the result envelope (Result), the error model and exit-code table (ExitCodes), the Sink (rows kept, streamed or sent to --out-file) and one renderer per --output format (text, json, jsonl, csv, tsv, markdown); the --max-output-bytes cap
-│   │
-│   ├── slicex/              # Map and IndexOr: the slice helpers the standard library's slices leaves out; standard library only
 │   │
 │   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; kind.go's ExportKind, a SQL Server type's gokit export.Kind (Export Results, the command line's json/jsonl/csv/tsv); standard library + gokit only
 │   │
@@ -306,6 +305,7 @@ gossms/
 │       ├── app_panel_close.go    # closing a panel and quitting: Disposable release, the open-transaction commit prompt, the unsaved-query prompts quit walks, activeQueryPanel/withQueryPanel
 │       ├── app_saves.go          # config.json and tracked_queries.json saves off the UI goroutine: saveConfig (Config.BeginSave → SaveJob.Run on safegoRepair → EndSave, one job at a time, later asks queued behind it), saveTracked, and FlushSaves, which cmd/gossms calls after Run returns so a save still out at quit is not lost
 │       ├── emergency_save.go     # App.EmergencySave / SaveOnSignal: after a UI-goroutine panic or on SIGHUP/SIGTERM, writes every dirty query panel to <config dir>/recovered/
+│       ├── file_stamp.go         # fileStamp: a query file's size and mtime as last read or written, for Save's changed-on-disk question
 │       ├── app_query_actions.go  # what the toolbar and Query menu do to the active query panel: execute/cancel, estimated + actual plan, reconnect, results mode, save its text
 │       ├── app_show_panels.go    # opens the non-query panels: Object Explorer Details, query list, Activity Monitor, Log Viewer, Query Store — reusing one already open for the same target
 │       ├── app_show_properties.go # one entry point per Properties and per New dialog, taking the connection and the names its page needs
@@ -554,6 +554,7 @@ gossms/
 │       ├── profile_dialog.go     # Connection Profile: native FormDialog over retained fields; profile name, operation ceiling and acceptance policy stay here
 │       ├── device_code_dialog.go # Microsoft Entra Device Code sign-in: the code + URL, open for exactly as long as the sign-in
 │       ├── find_replace_dialog.go # Edit > Find/Replace — tuikit's dialogs.FindReplaceDialog aimed at the active query editor; F3/Shift+F3/Ctrl+F3 and the XEvent viewer redirect
+│       ├── go_to_line.go         # Edit > Go to Line (Ctrl+G): the shared line prompt over the active query editor
 │       ├── filter_dialog.go      # Object Explorer > Filter Settings (a propsheet.FormDialog) — one propsheet.FieldsRow operator/value row per filterable property
 │       ├── styled_lines_row.go   # styledLinesRow: an unfocusable propsheet.Row of fixed styled text lines, Filter Settings' header
 │       ├── options_dialog.go     # Tools > Options — Form/FieldRow settings, saved to config.json
@@ -568,6 +569,9 @@ gossms/
 │       │  ── Properties dialogs (propsheet-based) ──
 │       ├── prop_dialog.go        # PropDialog — app orchestration for propsheet.PropertySheet on an existing object (show, lazy per-page loads and their runs, page actions, read-only gating)
 │       ├── prop_apply.go         # PropDialog's write path: dirty-diff Apply and Script Changes, the commit-tracking step runner, commitRename, and applyPlan for a dialog whose pages' writes are ordered across pages
+│       ├── server_warnings.go    # Which of the server's informational messages an Apply or New dialog adds to its success line (serverWarnings), fed by gosmo.WithMessages
+│       ├── prop_detail_edit.go   # onDetailEdit/previewEdit: a list's grid row follows the detail fields below it as they are edited
+│       ├── rights_written.go     # after an Apply that changed a grant, an owner or a role membership: which cached rights to forget, and the re-probe the menus and banners wait on
 │       ├── new_object_dialog.go  # newObjectDialog — the shell behind the New <object> dialogs (one prefetch, all pages built at once, ordered create pipeline, Script Changes)
 │       ├── name_set.go           # nameSet/nameMap: name sets and maps keyed by gosmo.NameKey under the scope's collation (server, database or msdb), so they agree with gosmo.SameName
 │       ├── pending_edits.go      # newPendingEdits: the master-detail pages' pending-edit list (tuikit's propsheet.PendingEdits) comparing names under the scope's collation; pendingNamesRefusal (pendingRefusal over a list): their pre-Apply check of renames and of names a removal frees only on Apply
@@ -600,10 +604,11 @@ gossms/
 │       ├── ag_dashboard.go                  # Always On dashboard panel: refresh loop, estimated data loss / recovery time, replica issues
 │       ├── ag_dashboard_draw.go             # Always On dashboard: layout and drawing
 │       ├── ag_dashboard_all.go              # Always On dashboard's all-groups view (the Always On root's Show Dashboard): per-group rollup and its issues column
+│       ├── ag_delete.go                     # Delete Availability Group: the whole group through its primary, or only this instance's stale entry
 │       ├── ag_props.go                      # Availability Group Properties: page set, General page, agOnPrimary (every page reads and writes through the primary)
 │       ├── ag_props_backup.go               # Availability Group Properties > Backup Preferences page
 │       ├── ag_props_routing.go              # Availability Group Properties > Read-Only Routing page; routing-list text parser and the three-phase apply order
-│       ├── alwayson_menu.go                 # Always On context menus and operations: add/remove database, suspend/resume, listener, remove replica, delete group, failover (with the cluster-type refusal)
+│       ├── alwayson_menu.go                 # Always On context menus and operations: add/remove database, suspend/resume, listener, remove replica, failover (with the cluster-type refusal)
 │       ├── ag_add_database_dialog.go        # Add Database to Availability Group: eligibility split and the reason each database was left out
 │       ├── ag_add_replica_dialog.go         # Add Replica: the endpoint URL read through Connect (the instance's own @@SERVERNAME), then made editable
 │       ├── ag_add_listener_dialog.go        # New Availability Group Listener: DNS name, port, DHCP or one address per subnet
@@ -1085,7 +1090,7 @@ Direct requires in `go.mod`:
 | [github.com/gdamore/tcell/v3](https://github.com/gdamore/tcell) | Terminal rendering, keyboard & mouse events |
 | [github.com/radix29/gosmo](https://github.com/radix29/gosmo) | SQL Server management objects |
 | [github.com/radix29/tuikit](https://github.com/radix29/tuikit) | Widgets, dialogs, layout, charts — the TUI library under `internal/tui`; sibling checkout via `replace`, as gosmo |
-| [github.com/radix29/gokit](https://github.com/radix29/gokit) | Standard-library-only helpers, sibling checkout via `replace`: `fileutil` (WriteAtomic, WithLock — config.json, gossms.key, tracked queries, saved scripts, the audit log; OpenLog — gossms.log's startup rotation and owner-only mode), `secret` (gossms.key and AES-GCM Seal/Open — saved passwords; the per-connection AAD and its v2–v4 prefixes stay in `config/secret.go`), `textenc` (the one BOM-driven text decoder: File > Open/Save, `--file`, data import, .sqlplan), `textutil` (OneLine/Collapse/Visible, Nullable, AllDigits), `export` (CSV/TSV RecordWriter and its inverse RecordReader, JSON/XML result writers; gossms maps SQL Server types to its Kinds with `sqltext.ExportKind`), `format` (the JSON and XML formatters behind `internal/format`) |
+| [github.com/radix29/gokit](https://github.com/radix29/gokit) | Standard-library-only helpers, sibling checkout via `replace`: `fileutil` (WriteAtomic, WithLock — config.json, gossms.key, tracked queries, saved scripts, the audit log; OpenLog — gossms.log's startup rotation and owner-only mode), `secret` (gossms.key and AES-GCM Seal/Open — saved passwords; the per-connection AAD and its v2–v4 prefixes stay in `config/secret.go`), `textenc` (the one BOM-driven text decoder: File > Open/Save, `--file`, data import, .sqlplan), `textutil` (OneLine/Collapse/Visible, Nullable, AllDigits), `slicex` (Map, IndexOr: the slice helpers the standard library's `slices` leaves out), `export` (CSV/TSV RecordWriter and its inverse RecordReader, JSON/XML result writers; gossms maps SQL Server types to its Kinds with `sqltext.ExportKind`), `format` (the JSON and XML formatters behind `internal/format`) |
 | [github.com/microsoft/go-mssqldb](https://github.com/microsoft/go-mssqldb) | The SQL Server driver, which gosmo connects through; `internal/query` imports it only for `NullUniqueIdentifier` (a GUID's grid text). `GO` splitting is `sqltext.SplitBatches` |
 | [github.com/golang-sql/sqlexp](https://github.com/golang-sql/sqlexp) | Interleaved result-set/message stream, so PRINT and errors arrive in order — `internal/query` |
 | [github.com/clipperhouse/displaywidth](https://github.com/clipperhouse/displaywidth) | Terminal column width: `core.DisplayWidth` wraps it, and `internal/cli` calls it directly (no tcell there) |

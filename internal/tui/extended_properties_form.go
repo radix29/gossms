@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -80,6 +82,7 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	grid.SetData(extendedPropertyColumns, rowsFor())
 
 	nameField := propsheet.Text("Name", "", 24)
+	nameField.SetValidate(propsheet.NotAdded("property", "Add"))
 	valueField := propsheet.Text("Value", "", 30)
 	selected := func() *extPropEdit {
 		vis := visible()
@@ -95,11 +98,21 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	// OnSelectRow callback only tells us the *new* selection, not which
 	// edit the still-visible field text belongs to).
 	var current *extPropEdit
+	// Another name typed over the selected one makes the value the new
+	// property's, for Add: committing it would overwrite the selected
+	// property's, which OK did before refusing the name.
 	commitCurrent := func() {
-		if current != nil {
+		if current != nil && (!nameField.Dirty() || strings.TrimSpace(nameField.Value()) == "") {
 			current.value = valueField.Value()
 		}
 	}
+	// With nothing selected only Add reads the value.
+	valueField.SetValidate(func(v string) error {
+		if current == nil && strings.TrimSpace(v) != "" {
+			return fmt.Errorf("%s %q is typed but not added: press Add, or clear the field", valueField.Label(), v)
+		}
+		return nil
+	})
 	syncFieldsFromSelection := func() {
 		current = selected()
 		if current != nil {
@@ -114,6 +127,9 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	// redraws after the commit, so the row moved off shows what Apply will
 	// send rather than its loaded value.
 	propsheet.BindGridDetail(grid, extendedPropertyColumns, rowsFor, commitCurrent, syncFieldsFromSelection)
+	onDetailEdit([]propsheet.Row{nameField, valueField}, func() {
+		previewEdit(current, commitCurrent, func() { redrawGrid(grid, extendedPropertyColumns, rowsFor()) })
+	})
 
 	hint := propsheet.Hint()
 	var addBtn, removeBtn *widgets.Button
@@ -134,7 +150,8 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 			// Already present — say so and select it, rather than
 			// leaving the button looking broken.
 			hint.Set("A property named " + name + " is already listed — its row is selected below.")
-			grid.SetSelectedRow(i)
+			// resetGrid: the row left was showing the value typed over it.
+			resetGrid(grid, extendedPropertyColumns, rowsFor(), i)
 			syncFieldsFromSelection()
 			return
 		}
@@ -161,6 +178,7 @@ func buildExtendedPropertiesForm(sc *db.ServerConn, dbName, collation string, le
 	gridRow.RevertFn = func() {
 		edits.Revert()
 		resetGrid(grid, extendedPropertyColumns, rowsFor(), 0)
+		syncFieldsFromSelection()
 	}
 
 	f := propsheet.NewForm(

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/gossms/internal/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/propsheet"
@@ -128,6 +128,10 @@ func (d *AttachDatabaseDialog) buildPages(pf *attachPrefetch) {
 		pathRow.SetValue(current.PhysicalName)
 	}
 	reloadGrid := propsheet.BindGridDetail(grid, headers, fileRows, commitCurrent, syncFromSelection)
+	onDetailEdit([]propsheet.Row{pathRow}, func() {
+		commitCurrent()
+		redrawGrid(grid, headers, fileRows())
+	})
 
 	// readFiles is both Browse's continuation and the Read File List button:
 	// a path can be typed as well as picked, and either way the file list has

@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,6 +144,31 @@ func TestCompareShowplanComparesAgainstTheChosenFile(t *testing.T) {
 	cp.openOperator(pcPickB, cp.planB.Statements[cp.stmtB].Root)
 	if got := a.panels.ActivePanel().Title(); got != "Plan B: actual.sqlplan" {
 		t.Errorf("the opened side's title = %q", got)
+	}
+}
+
+// Compare Showplan... starts in the folder the plan on screen was opened from,
+// with no file named: the folder's own name in the File field meant the dialog
+// had opened its parent.
+func TestCompareShowplanStartsInThePlansFolder(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewFileDialog())
+	dir := t.TempDir()
+	from := addPlanPanel(t, a, "saved.sqlplan", comparePlanXML("IX_date", 10, 1))
+	from.filePath = filepath.Join(dir, "saved.sqlplan")
+
+	a.compareShowplan()
+
+	var fields []string
+	for range 5 {
+		if f := a.fileDialog().FocusedField(); f != nil && !slices.Contains(fields, f.Value()) {
+			fields = append(fields, f.Value())
+		}
+		a.fileDialog().HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	}
+	slices.Sort(fields)
+	if want := []string{"", dir + string(filepath.Separator)}; !slices.Equal(fields, want) {
+		t.Errorf("the File and folder fields hold %q, want %q", fields, want)
 	}
 }
 

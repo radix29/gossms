@@ -9,8 +9,9 @@
 //   - --name value and --name=value are the same; a short alias is -x value or
 //     -x=value. A bool is --name, or --no-name for false, and takes no value.
 //   - A list option may repeat and/or take comma-separated items.
-//   - "-" is a value or positional token (stdin), never an option; "--" ends
-//     the options, so every later token is positional.
+//   - "-" is a value or positional token (stdin), never an option, and so is a
+//     negative number (-1); "--" ends the options, so every later token is
+//     positional.
 //   - @file is replaced by the file's lines, one option per line (§ Response
 //     files). No recursion.
 //   - Every error is a usage error and carries a did-you-mean where one is
@@ -26,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/spec"
 )
@@ -284,11 +286,7 @@ func hasChildren(tree *spec.Tree, path []string) bool { return len(tree.Children
 // childNames is the last word of every command one level below path, in tree
 // order.
 func childNames(tree *spec.Tree, path []string) []string {
-	var names []string
-	for _, c := range tree.Children(path) {
-		names = append(names, c.Path[len(path)])
-	}
-	return names
+	return slicex.Map(tree.Children(path), func(c *spec.Command) string { return c.Path[len(path)] })
 }
 
 func findGlobal(tree *spec.Tree, name string) (spec.Option, bool) {
@@ -296,8 +294,15 @@ func findGlobal(tree *spec.Tree, name string) (spec.Option, bool) {
 }
 
 // isOption reports whether tok is spelled as an option. "-" alone is a value
-// (stdin), "--" the end of options.
-func isOption(tok string) bool { return len(tok) > 1 && tok[0] == '-' && tok != "--" }
+// (stdin), "--" the end of options, and a negative number is a value: no
+// option's short name is a digit.
+func isOption(tok string) bool {
+	if len(tok) < 2 || tok[0] != '-' || tok == "--" {
+		return false
+	}
+	_, err := strconv.ParseFloat(tok, 64)
+	return err != nil || tok[1] > '9' // -inf parses too, but is spelled as an option
+}
 
 // --- Options and positionals ------------------------------------------------
 
@@ -376,10 +381,7 @@ func (p *parser) resolve(name string) (o spec.Option, negated bool, err error) {
 	}
 	hint := ""
 	if long, ok := strings.CutPrefix(name, "--"); ok {
-		var names []string
-		for _, o := range all {
-			names = append(names, o.Name)
-		}
+		names := slicex.Map(all, func(o spec.Option) string { return o.Name })
 		if s := Suggest(long, names); s != "" {
 			hint = fmt.Sprintf("Did you mean --%s?", s)
 		}

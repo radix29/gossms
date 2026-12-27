@@ -280,6 +280,14 @@ func (s *secServer) applyWrite(q gosmotest.Query) gosmotest.Result {
 		}
 		return gosmotest.Result{}
 	}
+	// On the whole object: the same permission's column entries go too, but
+	// for a GRANT WITH GRANT OPTION under a plain GRANT (probed on 13 and 17).
+	s.colPerms[principal] = slices.DeleteFunc(s.colPerms[principal], func(e *gosmo.ColumnPermissionEntry) bool {
+		if e.ObjectType != sc || e.Schema != schema || e.Object != name || string(e.Permission) != perm || optionOnly {
+			return false
+		}
+		return state != gosmo.PermissionGrant || verb == "REVOKE" || e.State != gosmo.PermissionGrantWithGrantOption
+	})
 	s.dbPerms[principal] = slices.DeleteFunc(s.dbPerms[principal], func(e *gosmo.PrincipalSecurable) bool {
 		return e.SecurableType == sc && e.Schema == schema && e.Name == name && e.Permission == perm
 	})
