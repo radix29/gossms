@@ -58,7 +58,7 @@ do not commit or tag anything to git.
 
 fix go.mod before, reference the new :
 
-prepare gossms for release v1.0.3. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. Show all changes since last release. The texts should be short an concise, the long explanation is in the changelog.md
+prepare gossms for release v1.1.0. Update readme.md, release.md, changelog.md, and all other documentations and diagramms. the release document should contain only the changes from the last release, delete the old release information. they should be summarized as bullet points and splitted in three cantegories. New, Fixes and Changes. Show all changes since last release. The texts should be short an concise, the long explanation is in the changelog.md
 do not commit or tag anything to git. 
 make the text in the RELEASE.md shorter and conciser. the long explanation is in CHANGELOG.md
 update the docs/dicord.md file for this release. it should be below 2000 characters.

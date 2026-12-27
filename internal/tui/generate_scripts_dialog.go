@@ -1,32 +1,43 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/scripting"
-	"github.com/radix29/tuikit/loop"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/propsheet"
+	"github.com/radix29/tuikit/widgets"
 )
 
-// generate_scripts_dialog.go is a database's "Generate Scripts...": every user
-// object as one script that replays into an empty database, in dependency
-// order (gosmo's ScriptDatabaseObjectList, through scripting.DatabaseObjects —
-// the same call as `gossms script db --objects`). A one-page script-only
-// sheet: the choices are whether to add the database's security, and whether
-// the script opens in a query window or is saved to a file. The script is
-// opened or written, never executed.
-//
-// The script is at least one round trip per object, so a large database
-// takes minutes (~25 ms an object on a LAN). The dialog closes at Script and
-// the run is a Background Task with progress and Cancel, under no timeout:
-// it went through generateScript once, whose 30 s childFetchTimeout failed
-// any database past about 1,200 modules and threw the work away.
+// generate_scripts_dialog.go is a database's "Generate Scripts...": its
+// objects, its tables' rows, or both, as one script that replays into an
+// empty database (scripting.WriteDatabase). A script-only sheet of two pages:
+// General holds the choices, Objects a checklist. Everything is ticked, and
+// the Objects page is not read unless opened, so Script at once is the whole
+// schema. The script is opened or written, never executed;
+// generate_scripts_run.go runs it.
+
+// Content choices of the Content row, in row order.
+const (
+	genScriptsSchema = iota
+	genScriptsData
+	genScriptsBoth
+)
 
 // Output choices of the Output row, in row order.
 const (
 	genScriptsToQuery = iota
 	genScriptsToFile
+)
+
+// The sheet's pages.
+const (
+	genScriptsGeneralPage = iota
+	genScriptsObjectsPage
 )
 
 // GenerateScriptsDialog is the Generate Scripts dialog.
@@ -37,9 +48,18 @@ type GenerateScriptsDialog struct {
 	sc     *db.ServerConn
 	dbName string
 
-	// perms and output are the page's rows; nil until it has built.
-	perms  *propsheet.CheckRow
-	output *propsheet.RadioRow
+	// content, perms and output are the General page's rows; nil until it has
+	// built.
+	content *propsheet.RadioRow
+	perms   *propsheet.CheckRow
+	output  *propsheet.RadioRow
+
+	// objects is the Objects page; nil until it has loaded.
+	objects *genScriptsObjects
+	// cancelLoad stops the Objects page's read when the sheet closes; nil when
+	// none is running.
+	cancelLoad context.CancelFunc
+	loadSeq    int
 }
 
 // NewGenerateScriptsDialog creates the dialog and wires its callbacks.
@@ -49,6 +69,7 @@ func NewGenerateScriptsDialog(app *App) *GenerateScriptsDialog {
 	d.SetScriptOnly(true)
 	d.OnLoadPage = d.onLoadPage
 	d.OnScript = d.script
+	d.OnClose = d.stopLoad
 	return d
 }
 
@@ -61,86 +82,246 @@ func (a *App) showGenerateScriptsFor(sc *db.ServerConn, dbName string) {
 }
 
 func (d *GenerateScriptsDialog) show(sc *db.ServerConn, dbName string) {
+	d.stopLoad()
 	d.sc, d.dbName = sc, dbName
-	d.perms, d.output = nil, nil
+	d.content, d.perms, d.output, d.objects = nil, nil, nil, nil
 	d.SetHeader("Database: "+dbName, "Server: "+sc.Opts.Server)
-	d.SetPages([]string{"General"})
+	d.SetPages([]string{"General", "Objects"})
 	d.Show()
 }
 
-// onLoadPage builds the page at once: there is nothing to read before the
-// choices.
+func (d *GenerateScriptsDialog) stopLoad() {
+	if d.cancelLoad != nil {
+		d.cancelLoad()
+		d.cancelLoad = nil
+	}
+}
+
 func (d *GenerateScriptsDialog) onLoadPage(page, seq int) {
+	if page == genScriptsObjectsPage {
+		d.loadObjects(seq)
+		return
+	}
+	d.content = propsheet.Radio("Content", []string{"Schema", "Data", "Schema and data"}, genScriptsSchema)
 	d.perms = propsheet.Check("Include permissions", false)
 	d.output = propsheet.Radio("Output", []string{"New query window", "File"}, genScriptsToQuery)
+	if d.sc.IsFabricDW() { // gosmo has no data script for a warehouse
+		d.content.SetOptionEnabled(genScriptsData, false)
+		d.content.SetOptionEnabled(genScriptsBoth, false)
+	}
+	// Data goes to a file unless the user says otherwise, before or after.
+	chosen := false
+	d.output.SetOnChange(func(int) { chosen = true })
+	d.content.SetOnChange(func(i int) {
+		d.perms.SetEnabled(i != genScriptsData)
+		if chosen {
+			return
+		}
+		if i == genScriptsSchema {
+			d.output.SetSelected(genScriptsToQuery)
+		} else {
+			d.output.SetSelected(genScriptsToFile)
+		}
+	})
 	d.SetPageForm(page, seq, propsheet.NewForm(
-		propsheet.Section("Objects"),
+		propsheet.Section("Script"),
 		propsheet.Static("Database", d.dbName),
-		propsheet.Note("Every user object, in an order a replay into an empty database accepts: "+
-			"schemas, rules, defaults and types, tables without their foreign keys and edge constraints, views, "+
-			"functions and procedures by dependency, then foreign keys, edge constraints and DML triggers; "+
-			"database triggers last."),
-		propsheet.Section("Options"),
+		d.content,
 		d.perms,
-		propsheet.Note("Adds the owner, users, roles, role memberships and every GRANT/DENY — "+
-			"principals first, permissions after the objects but before the database triggers, "+
-			"so the triggers do not fire on the script's own GRANTs."),
 		propsheet.Section("Destination"),
 		d.output,
-		propsheet.Note("Not scripted: data, server-level objects, system objects, "+
+		propsheet.Note(fmt.Sprintf("A script with data opens in a query window up to %d MB.", maxQueryScriptMB)),
+		propsheet.Section("Notes"),
+		propsheet.Note("Schema: every user object, or those ticked under Objects, in an order a replay into an "+
+			"empty database accepts. Permissions add the owner, users, roles, memberships and every GRANT/DENY."),
+		propsheet.Note("Data: INSERT statements. Tables are read one after another, so a busy database can give "+
+			"rows that disagree between tables. Data alone expects the tables to exist."),
+		propsheet.Note("Not scripted: server-level objects, system objects, "+
 			"CLR assemblies, full-text and Service Broker objects, external objects, credentials, "+
 			"certificates and keys, and dependencies across databases."),
 	))
 }
 
-// script is the Script button: close, script as a Background Task, then
-// open or save the result.
-func (d *GenerateScriptsDialog) script() {
-	if d.perms == nil || d.output == nil {
-		d.SetMessage("Still loading — try again in a moment.", true)
-		return
-	}
+// loadObjects reads the checklist in the background.
+func (d *GenerateScriptsDialog) loadObjects(seq int) {
+	d.stopLoad()
 	sc, dbName := d.sc, d.dbName
-	perms, toFile := d.perms.Checked(), d.output.Selected() == genScriptsToFile
-	d.Dismiss()
-	a := d.app
-	if !a.requireConn(sc) {
-		return
-	}
-
-	// Parented on the connection, so a disconnect cancels it.
-	task, ctx := a.tasks.Start(sc.Server.Context(), "Generate Scripts: "+dbName)
-	task.Message = "reading the catalog"
-	a.setStatus(task.Label + " started — Tools > Background Tasks to follow or cancel it")
-	// safegoRepair: only the posted tasks.Finish finishes the task, and a
-	// panic past it would leave one the status bar counts as running forever.
-	a.safegoRepair("generating scripts", func() { a.tasks.Finish(task, loop.ErrTaskPanicked) }, func() {
-		// Whole-percent steps only: one postAndWake per object would queue
-		// thousands of redraws on a large database.
-		last := -1
-		progress := func(done, total int) {
-			pct := 100
-			if total > 0 {
-				pct = done * 100 / total
-			}
-			if pct != last {
-				last = pct
-				a.tasks.Progress(task, pct, fmt.Sprintf("%d of %d objects", done, total))
-			}
+	ctx, cancel := context.WithTimeout(sc.Server.Context(), childFetchTimeout)
+	d.objects, d.cancelLoad = nil, cancel
+	d.loadSeq = seq
+	done := func() {
+		if d.loadSeq == seq { // not a newer read's
+			d.stopLoad()
 		}
-		r, err := scripting.DatabaseObjects(ctx, sc.Server, dbName, perms, progress)
-		a.postAndWake(func() {
-			a.tasks.Finish(task, err)
+	}
+	d.app.safegoRepair("listing objects to script", func() {
+		done()
+		d.SetPageError(genScriptsObjectsPage, seq, errors.New("the object list could not be read"))
+	}, func() {
+		list, err := scripting.SelectableObjects(ctx, sc.Server, dbName)
+		d.app.postAndWake(func() {
+			done()
 			if err != nil {
+				d.SetPageError(genScriptsObjectsPage, seq, err)
 				return
 			}
-			msg := fmt.Sprintf("Scripted %d objects", r.Objects) + r.StatusSuffix()
-			if toFile {
-				a.saveScriptAs(nodeData{Type: NodeDatabase, DBName: dbName, Name: dbName}, r.Text)
-				a.setStatus(msg)
-			} else {
-				a.openQueryWithTextThen(sc, dbName, r.Text, func() { a.setStatus(msg) })
+			p := newGenScriptsObjects(list)
+			if d.SetPageForm(genScriptsObjectsPage, seq, p.form()) {
+				d.objects = p
 			}
 		})
 	})
+}
+
+// request is the script the pages describe, or a message for what is missing.
+func (d *GenerateScriptsDialog) request() (scripting.DatabaseScript, string) {
+	content := d.content.Selected()
+	req := scripting.DatabaseScript{
+		Schema:      content != genScriptsData,
+		Data:        content != genScriptsSchema,
+		Permissions: content != genScriptsData && d.perms.Checked(),
+	}
+	if d.objects == nil {
+		return req, ""
+	}
+	picked, all := d.objects.picked()
+	if all {
+		return req, "" // nil: also what was created since the list was read
+	}
+	need := "an object"
+	if !req.Schema {
+		need = "a table"
+	}
+	for _, o := range picked {
+		if req.Schema || o.Kind == gosmo.ScriptedTable {
+			req.Select = scripting.Selection(picked)
+			return req, ""
+		}
+	}
+	return req, "Tick " + need + " under Objects."
+}
+
+// script is the Script button: ask for the file, if one is wanted, over the
+// sheet, so that Cancel there returns to the choices; then close and run.
+func (d *GenerateScriptsDialog) script() {
+	// A list being read again would lose the ticks made in the last one.
+	if d.content == nil || d.cancelLoad != nil {
+		d.SetMessage("Still loading — try again in a moment.", true)
+		return
+	}
+	req, missing := d.request()
+	if missing != "" {
+		d.SetMessage(missing, true)
+		return
+	}
+	a, sc, dbName := d.app, d.sc, d.dbName
+	run := func(path string) {
+		d.Dismiss()
+		if a.requireConn(sc) {
+			a.runDatabaseScript(sc, dbName, req, path)
+		}
+	}
+	if d.output.Selected() == genScriptsToFile {
+		a.fileDialog().ShowSave("Script To File", scriptFileName(nodeData{Type: NodeDatabase, Name: dbName}), run)
+		return
+	}
+	run("")
+}
+
+// genScriptsObjects is the Objects page: every object that can be picked, a
+// filter, and all or none of what the filter shows.
+type genScriptsObjects struct {
+	items []*genScriptsObject
+	grid  *propsheet.FilterGrid[*genScriptsObject]
+	kinds *propsheet.SelectRow
+	count *propsheet.HintRow
+}
+
+type genScriptsObject struct {
+	obj    gosmo.ScriptedObject
+	ticked bool
+}
+
+func (o *genScriptsObject) label() string {
+	if o.obj.Schema == "" {
+		return o.obj.Name
+	}
+	return o.obj.Schema + "." + o.obj.Name
+}
+
+const genScriptsAllKinds = "All kinds"
+
+func newGenScriptsObjects(list []gosmo.ScriptedObject) *genScriptsObjects {
+	p := &genScriptsObjects{count: propsheet.Hint()}
+	kinds := []string{genScriptsAllKinds}
+	for _, o := range list {
+		p.items = append(p.items, &genScriptsObject{obj: o, ticked: true})
+		// The list is grouped by kind.
+		if k := string(o.Kind); kinds[len(kinds)-1] != k {
+			kinds = append(kinds, k)
+		}
+	}
+	p.kinds = propsheet.Select("Kind", kinds, 0)
+	p.kinds.SetDirtyTracked(false)
+	p.kinds.SetOnChange(func(string) { p.grid.SetItems(p.items) })
+	p.grid = propsheet.NewFilterGrid(propsheet.FilterGridSpec[*genScriptsObject]{
+		Headers: []string{"Script", "Kind", "Object"}, Height: 14,
+		FilterLabel: "Filter", FilterWidth: 28,
+		Match: p.shows,
+		Cells: func(o *genScriptsObject) []string {
+			return []string{mapCell(o.ticked), string(o.obj.Kind), o.label()}
+		},
+	})
+	p.grid.BindCellToggle(0, func(o *genScriptsObject) {
+		o.ticked = !o.ticked
+		p.showCount()
+	})
+	p.grid.SetItems(p.items)
+	p.showCount()
+	return p
+}
+
+func (p *genScriptsObjects) form() *propsheet.Form {
+	return propsheet.NewForm(
+		p.kinds,
+		p.grid.Filter,
+		propsheet.Buttons(
+			widgets.NewButton("Tick Shown", func() { p.tickShown(true) }),
+			widgets.NewButton("Untick Shown", func() { p.tickShown(false) })),
+		p.grid.Row,
+		p.count,
+		propsheet.Note("Foreign keys and triggers follow their table, and a schema follows what is ticked in it. "+
+			"The script's header warns of each ticked object that needs an unticked one. Data uses the ticked tables."),
+	)
+}
+
+// shows reports whether the Kind row and the filter term let o through.
+func (p *genScriptsObjects) shows(o *genScriptsObject, term string) bool {
+	k := p.kinds.Value()
+	return (k == genScriptsAllKinds || k == string(o.obj.Kind)) && core.MatchesAny(term, o.label())
+}
+
+func (p *genScriptsObjects) tickShown(v bool) {
+	for _, o := range p.items {
+		if p.shows(o, p.grid.Filter.Value()) {
+			o.ticked = v
+		}
+	}
+	p.grid.Refresh()
+	p.showCount()
+}
+
+func (p *genScriptsObjects) showCount() {
+	picked, _ := p.picked()
+	p.count.Set(fmt.Sprintf("%d of %d objects ticked", len(picked), len(p.items)))
+}
+
+// picked is the ticked objects, and whether that is all of them.
+func (p *genScriptsObjects) picked() (out []gosmo.ScriptedObject, all bool) {
+	for _, o := range p.items {
+		if o.ticked {
+			out = append(out, o.obj)
+		}
+	}
+	return out, len(out) == len(p.items)
 }

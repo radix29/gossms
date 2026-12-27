@@ -2376,6 +2376,16 @@ The contract is `docs/cli.md` § Execution plans, § Scripting, § Data and
   scripting lives in gosmo (`ScriptDatabaseObjectList`); `--objects
   [--include-permissions]` is its CREATE-only front end. No per-object
   selection, data scripting or DROP form on the command line.
+- **Generate Scripts (dialog) streams data and names what it leaves out.**
+  A selected object that needs an unselected one is scripted with a warning,
+  not dropped or auto-added: the target may hold it. Foreign keys and triggers
+  follow their table, a schema what is ticked in it. The dialog asks for a file
+  before every file run. Edge tables, history rows, Always Encrypted columns
+  and columns the login sees masked are left out by name, never written wrong.
+  Values are exact except a `float32` vector component below 0.01, which no
+  server conversion gives in full. Line breaks are `NCHAR` terms, not raw: the
+  query editor and git rewrite them inside a literal. Not offered: a
+  snapshot-isolation read across tables, triggers disabled for the load.
 - **`--where`/`--order-by` are spliced fragments, then the whole statement is
   classified.** Each ends at a line break (so a trailing `--` comment
   cannot swallow the rest), and the composed text must classify as one read

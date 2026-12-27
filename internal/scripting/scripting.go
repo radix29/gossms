@@ -752,7 +752,8 @@ func serverDDL(v gosmo.ScriptVerb, f serverScriptFn) Generator {
 	}
 }
 
-// DatabaseObjectsResult is what DatabaseObjects returns.
+// DatabaseObjectsResult is what DatabaseObjects, WriteDatabase and
+// WriteTableData return.
 type DatabaseObjectsResult struct {
 	// Text is the script: the database context, a header naming what is not
 	// scripted, the warnings as comments, then the objects in creation order.
@@ -763,7 +764,11 @@ type DatabaseObjectsResult struct {
 	// lists.
 	Objects int
 	Notes   []string
-	// Warnings is gosmo's DatabaseObjectScript.Warnings — a degraded
+	// Rows counts the rows scripted, and DataTables the tables they are of.
+	Rows       int64
+	DataTables int
+	// Warnings is gosmo's DatabaseObjectScript.Warnings, then its
+	// DataScript.Warnings — a degraded
 	// dependency source, each dependency cycle broken, each module naming an
 	// object the script leaves out — also in Text's header.
 	Warnings []string
@@ -831,5 +836,7 @@ func countScripted(objs []gosmo.ScriptedObject) (objects int, notes []string) {
 // DatabaseObjectsHeader states what a database-objects script leaves out, so
 // a reader of the file does not take it for a complete copy.
 const DatabaseObjectsHeader = "-- Not scripted: data, server-level objects, system objects, CLR assemblies,\n" +
-	"-- full-text and Service Broker objects, external objects, credentials,\n" +
+	notScriptedTail
+
+const notScriptedTail = "-- full-text and Service Broker objects, external objects, credentials,\n" +
 	"-- certificates and keys, and dependencies across databases.\n"
