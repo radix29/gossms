@@ -97,16 +97,145 @@ func TestConnectNewClearsTheFormAndKeepsHistory(t *testing.T) {
 	if got := config.AllEncryptModes()[d.ddEncrypt.Selected()]; got != config.EncryptMandatory {
 		t.Errorf("Encrypt = %v after New, want Mandatory", got)
 	}
-	if len(d.historyConns) != 1 {
-		t.Errorf("New changed History: %d rows, want 1", len(d.historyConns))
+	if !d.newRow(0) || d.savedCount() != 1 || d.history.Selected() != 0 || d.historyItems[0] != "[NEW]" {
+		t.Errorf("after New: row 0 %q (new %v), %d saved, selected %d; want [NEW] selected over the 1 saved",
+			d.historyItems[0], d.newRow(0), d.savedCount(), d.history.Selected())
+	}
+	if d.ButtonGroup().Enabled(connectBtnProfile) {
+		t.Error("Profile... is enabled on an empty [NEW] form")
+	}
+	d.fServer.SetValue("typed")
+	d.fUser.SetValue("sa")
+	d.refreshConnStrPreview() // as leaving the field does
+	if !d.ButtonGroup().Enabled(connectBtnProfile) {
+		t.Error("Profile... stayed disabled once [NEW] had a server")
+	}
+	if d.historyItems[0] != "[NEW]" {
+		t.Errorf("[NEW] row reads %q while typing, want it unchanged until a Connect", d.historyItems[0])
+	}
+	d.newAttemptFailed(d.connectOptions()) // what a failed Connect reports
+	if d.historyItems[0] != "[NEW] typed,1433,,sa" {
+		t.Errorf("[NEW] row reads %q after a failed Connect", d.historyItems[0])
+	}
+	d.fServer.SetValue("")
+	d.fUser.SetValue("")
+	// A second New reuses the one [NEW] row, back to a clean slate.
+	d.newProfile = "half"
+	d.ButtonGroup().Run(connectBtnNew)
+	if !d.newRow(0) || d.savedCount() != 1 || len(d.historyConns) != 2 || d.historyItems[0] != "[NEW]" {
+		t.Errorf("second New: rows %q, %d saved", d.historyItems, d.savedCount())
+	}
+	if d.ButtonGroup().Enabled(connectBtnDelete) {
+		t.Error("Delete is enabled on the [NEW] row")
 	}
 	// An emptied Server field is what Show reads to pre-fill, so a reset
 	// dialog reopens on the most recent connection rather than staying blank.
 	d.Hide()
 	d.Show()
-	if d.fServer.Value() != "srv" {
-		t.Errorf("reopening after New left Server Name %q, want the most recent connection",
-			d.fServer.Value())
+	if d.fServer.Value() != "srv" || d.isNew || d.savedCount() != len(d.historyConns) {
+		t.Errorf("reopening after New: Server Name %q, isNew %v; want the most recent connection and no [NEW] row",
+			d.fServer.Value(), d.isNew)
+	}
+}
+
+// In New, choosing a saved row must not move the rows under it: dropping the
+// [NEW] row from OnSelect put the next connection under a double-click's
+// second press (which then only selected it), and made Down from [NEW] read
+// as unused, sending focus out of History.
+func TestConnectLeavingNewKeepsTheRowsInPlace(t *testing.T) {
+	d := twoPaneConnectDialog(t,
+		config.Connection{Server: "first", User: "sa"},
+		config.Connection{Server: "second", User: "sa"},
+	)
+	d.ButtonGroup().Run(connectBtnNew)
+	want := d.historyConns[1].Server
+	activated := ""
+	d.history.OnActivate = func(i int) { activated = d.historyConns[i].Server }
+	r := d.history.Bounds()
+	for range 2 {
+		d.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+1, tcell.Button1, 0))
+		d.HandleMouse(tcell.NewEventMouse(r.X+2, r.Y+1, tcell.ButtonNone, 0))
+	}
+	if activated != want || d.fServer.Value() != want || d.isNew {
+		t.Errorf("double-click on %s in New activated %q, form %q, isNew %v", want, activated, d.fServer.Value(), d.isNew)
+	}
+	if !d.newRow(0) || d.historyItems[0] != "[NEW]" || d.history.Selected() != 1 {
+		t.Errorf("after leaving New: rows %q, selected %d; want [NEW] kept and the chosen row highlighted",
+			d.historyItems, d.history.Selected())
+	}
+
+	d.ButtonGroup().Run(connectBtnNew)
+	d.setFocus(0)
+	d.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+	if d.focusedWidget() != d.history || d.fServer.Value() != want || d.history.Selected() != 1 {
+		t.Errorf("Down from [NEW]: focus %T, form %q, selected %d", d.focusedWidget(), d.fServer.Value(), d.history.Selected())
+	}
+	// Back up onto [NEW] is New again: an empty form, History keeping focus.
+	d.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModNone))
+	if !d.isNew || d.fServer.Value() != "" || d.focusedWidget() != d.history {
+		t.Errorf("Up onto [NEW]: isNew %v, form %q, focus %T", d.isNew, d.fServer.Value(), d.focusedWidget())
+	}
+}
+
+// A New connection typed to match a saved profile's server, port, database
+// and login is that profile's key: connecting it under another Profile... name
+// would rename the saved profile, so Connect refuses it and dials nothing.
+func TestConnectNewNamedLikeASavedConnectionIsRefused(t *testing.T) {
+	d := twoPaneConnectDialog(t, config.Connection{Server: "srv", User: "sa", Profile: "Saved"})
+	d.ButtonGroup().Run(connectBtnNew)
+	d.fServer.SetValue("srv")
+	d.fUser.SetValue("sa")
+	d.newProfile = "Other"
+	d.connectFromForm()
+	if d.connecting || !d.app.alertDialog().Visible() {
+		t.Fatalf("connecting %v, alert shown %v; want refused with an alert", d.connecting, d.app.alertDialog().Visible())
+	}
+	if p := d.app.cfg.Connections[0].Profile; p != "Saved" {
+		t.Errorf("saved profile renamed to %q", p)
+	}
+	// Another database on the same server is another connection: allowed.
+	d.app.alertDialog().Hide()
+	d.fDatabase.SetValue("other")
+	if err := d.newProfileClash("Other", d.connectOptions().GeneratedName()); err != nil {
+		t.Errorf("a new profile for another database was refused: %v", err)
+	}
+}
+
+// A New left for a saved row leaves nothing behind: reopening drops the [NEW]
+// row (no orphan, nothing saved for it) and the highlight stays on the row the
+// form came from even once edited, not the next one up the shortened list.
+func TestConnectLeavingNewLeavesNoOrphan(t *testing.T) {
+	d := twoPaneConnectDialog(t,
+		config.Connection{Server: "first", User: "sa"},
+		config.Connection{Server: "second", User: "sa"},
+	)
+	saved := len(d.app.cfg.Connections)
+	d.ButtonGroup().Run(connectBtnNew)
+	d.fServer.SetValue("half-typed")
+	d.history.SetSelected(1)
+	d.applyHistory(1)
+	want := d.historyConns[1].Server
+	d.fDatabase.SetValue("edited")
+	d.Hide()
+	d.Show()
+	if d.newRowShown || len(d.historyConns) != saved || len(d.app.cfg.Connections) != saved {
+		t.Fatalf("reopened: [NEW] shown %v, %d rows, %d saved; want the %d saved alone", d.newRowShown, len(d.historyConns), len(d.app.cfg.Connections), saved)
+	}
+	if got := d.historyConns[d.history.Selected()].Server; got != want || d.fServer.Value() != want {
+		t.Errorf("reopened on %q highlighted, form %q; want %q", got, d.fServer.Value(), want)
+	}
+}
+
+// A profiled entry saved without a Name (legacy or hand-edited) is no key a
+// new connection's name can clash with before the form has one.
+func TestConnectNewProfileIgnoresUnnamedEntries(t *testing.T) {
+	d := twoPaneConnectDialog(t)
+	d.app.cfg.Connections = append(d.app.cfg.Connections, config.Connection{Server: "x", Profile: "Prod"})
+	if err := d.newProfileClash("MyProfile", ""); err != nil {
+		t.Errorf("naming a new connection beside an unnamed profiled entry: %v", err)
+	}
+	if err := d.newProfileClash("prod", ""); err == nil {
+		t.Error("the name the unnamed entry has was taken")
 	}
 }
 

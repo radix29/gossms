@@ -114,6 +114,21 @@ type ConnectDialog struct {
 	// behind its rows, most recent first (config.Config.MatchByServer("")).
 	history      *controls.ListBox
 	historyConns []config.Connection
+	historyItems []string // history's labels, historyConns' in order
+
+	// isNew is set by New: the form is a connection not yet saved, and History
+	// leads with a [NEW] row (historyConns[0], a zero Connection; newRowShown)
+	// standing for it, so Profile... names the connection being typed instead
+	// of the saved one still highlighted. newProfile and newAllow are that name
+	// and ceiling, saved with the connection once it succeeds
+	// (config.Config.AddOrUpdate); newTried is the last attempt that failed,
+	// which the row then names. Choosing a saved row, or any PreFill, leaves
+	// the mode; the row itself stays until the next Show or New (applyHistory).
+	isNew       bool
+	newRowShown bool
+	newProfile  string
+	newAllow    config.AllowClass
+	newTried    config.Connection
 
 	// Layout, computed by layoutFields and read back by Draw. rightX is the
 	// left edge of the tabbed pane; paneRuleX is the vertical rule's column in
@@ -400,6 +415,7 @@ func (d *ConnectDialog) setEncryptMode(m config.EncryptMode) {
 // dialled. Remember Password is ticked for an entry carrying a password (or
 // an unreadable one) so older entries keep it until deliberately unticked.
 func (d *ConnectDialog) PreFill(c *config.Connection) {
+	d.isNew = false
 	d.fServer.SetValue(config.ResolveServer(c.Server, c.Port))
 	d.fDatabase.SetValue(c.Database)
 	d.fUser.SetValue(c.User)
@@ -439,6 +455,14 @@ func (d *ConnectDialog) PreFill(c *config.Connection) {
 // pre-fill, so a reset-and-dismissed dialog reopens on the latest
 // connection.
 func (d *ConnectDialog) resetForm() {
+	d.clearForm()
+	d.ButtonGroup().SetFocusedID(connectBtnConnect)
+	d.focusWidget(d.fServer)
+}
+
+// clearForm is resetForm leaving focus where it is (choosing the [NEW] row
+// from the History list keeps the list focused).
+func (d *ConnectDialog) clearForm() {
 	d.fServer.SetValue("")
 	d.fDatabase.SetValue("")
 	d.fUser.SetValue("")
@@ -452,8 +476,7 @@ func (d *ConnectDialog) resetForm() {
 	d.authChoice.Select(config.AuthSQLServer)
 	d.setEncryptMode(config.EncryptMandatory)
 	d.applyAuthFields()
-	d.ButtonGroup().SetFocusedID(connectBtnConnect)
-	d.focusWidget(d.fServer)
+	d.refreshConnStrPreview()
 }
 
 // Show opens the dialog: re-decides the pane mode against the terminal size
@@ -471,10 +494,20 @@ func (d *ConnectDialog) Show() {
 	// would close instead of connecting.
 	d.ButtonGroup().SetFocusedID(connectBtnConnect)
 	d.themeChoice.Select(d.app.cfg.Theme)
-	d.reloadHistory()
 	// Open on the most recent connection (as SSMS does), but only into an empty
 	// form: fields persist across Show/Hide and a half-typed server name must
-	// not be replaced.
+	// not be replaced. An empty New form is nothing to come back to either.
+	if d.isNew && strings.TrimSpace(d.fServer.Value()) == "" {
+		d.isNew = false
+	}
+	// Dropping the [NEW] row moves every saved row up one: the highlight with
+	// them, or a form edited off its row would reopen on the next connection.
+	sel, dropped := d.history.Selected(), d.newRowShown && !d.isNew
+	d.newRowShown = d.isNew
+	d.reloadHistory()
+	if dropped {
+		d.history.SetSelected(max(0, sel-1))
+	}
 	if len(d.historyConns) > 0 && strings.TrimSpace(d.fServer.Value()) == "" {
 		d.history.SetSelected(0)
 		d.applyHistory(0)
@@ -482,6 +515,15 @@ func (d *ConnectDialog) Show() {
 		d.syncHistorySelection()
 	}
 	d.setFocus(0)
+}
+
+// startNew is New: an empty form on a [NEW] History row of its own (isNew).
+func (d *ConnectDialog) startNew() {
+	d.resetForm()
+	d.isNew, d.newRowShown = true, true
+	d.newProfile, d.newAllow, d.newTried = "", "", config.Connection{}
+	d.reloadHistory()
+	d.history.SetSelected(0)
 }
 
 // ShowForQueryPanel opens the dialog to connect qp (an Execute in a window

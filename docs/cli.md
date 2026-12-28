@@ -240,7 +240,9 @@ change is meant).
 ## Profiles
 
 A profile is a saved connection the user has named in the TUI: the Connect
-dialog's **Profile...** button, on the History row selected, sets
+dialog's **Profile...** button, on the History row selected, sets the following.
+On the **[NEW]** row that **New** adds, it names the connection being typed
+instead, saved under that name once it connects:
 
 - **Profile Name** — letters, digits, `-`, `_`, `.`, starting with a letter or
   digit (a leading `-` would read as an option), at most 64 characters, unique
