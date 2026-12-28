@@ -787,6 +787,12 @@ gosmo holds model, DDL, scripter, readers (`EventSession`, `XEvents.ReadFile`,
   fatal.
 - **Export to Table is a script** (CREATE TABLE with inferred types, 1 000-row
   INSERTs, ≤ 10 000 events to a query window), not a write.
+- **Deadlocks is the viewer on `system_health`'s deadlock events alone**, one
+  read in time order with the newest selected; F5 reads again. Its columns
+  (victims, processes, databases, objects) are made from the graph and saved
+  under their own key. The Deadlock section of the details pane is on every
+  `xml_deadlock_report`, whichever session recorded it. A report that does not
+  decode stays listed, saying why. Text, not a drawn graph.
 - Merge reads server-side files by wildcard (no local `.xel` decoder), sorts by
   timestamp, drops oldest past twice capacity (counted). Ungated.
 - **Azure SQL Database sessions hang off each database** (database-scoped; no

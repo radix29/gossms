@@ -23,6 +23,12 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
   reruns pass.
 
+## `monitor deadlocks`: truncated ring_buffer
+
+`deadlock.Read` reports a truncated `ring_buffer` and the Deadlocks viewer says
+so; the CLI ignores it, so the oldest deadlocks can be missing without a
+warning. Only a `system_health` without its event_file is affected.
+
 ## Object Explorer: Fabric Users folder delay
 
 Reported live, unexplained. Measure pool acquisition/login, SQL execution and UI

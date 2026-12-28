@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/deadlock"
 )
 
 // The monitor deadlocks options (D6). --since and --until are server log's
@@ -30,13 +32,8 @@ const (
 	deadlockXML     = "xml"
 )
 
-// systemHealth is the event session every SQL Server runs from startup; it
-// records each deadlock as an xml_deadlock_report event.
-const (
-	systemHealth        = "system_health"
-	xmlDeadlockReport   = "xml_deadlock_report"
-	deadlockDefaultSpan = 24 * time.Hour
-)
+// deadlockDefaultSpan is the window when --since is not given.
+const deadlockDefaultSpan = 24 * time.Hour
 
 func monitorDeadlocksCommand(d Deps) *spec.Command {
 	return &spec.Command{
@@ -148,8 +145,8 @@ func emptyDeadlockWindow(since, until time.Time) *output.Error {
 		"Give a --since before --until.")
 }
 
-// deadlock is one xml_deadlock_report event, decoded.
-type deadlock struct {
+// foundDeadlock is one xml_deadlock_report event, decoded.
+type foundDeadlock struct {
 	Time   time.Time // UTC
 	XML    string    // the <deadlock> graph, as the server wrote it
 	Report *gosmo.DeadlockReport
@@ -182,22 +179,23 @@ func (d Deps) monitorDeadlocks(ctx context.Context, inv *spec.Invocation) (*outp
 		return res, emptyDeadlockWindow(r.Since, r.Until)
 	}
 
-	events, source, err := readDeadlockEvents(ctx, sc.Server)
+	read, err := deadlock.Read(ctx, sc.Server)
 	if err != nil {
-		return res, err
+		return res, deadlockReadError(err)
 	}
-	found := decodeDeadlocks(events, r.Since, r.Until, &res.Warnings)
+	found := decodeDeadlocks(read.Events, r.Since, r.Until, &res.Warnings)
 	inWindow := len(found)
 	if len(found) > r.Top {
 		found = found[:r.Top]
 	}
 
 	res.Fields = []output.Field{
-		{Key: "source", Value: source},
+		{Key: "source", Value: read.Source},
 		{Key: "from", Value: gridTime(r.Since)}, {Key: "to", Value: gridTime(r.Until)},
 		{Key: "deadlocksInWindow", Value: strconv.Itoa(inWindow)},
 	}
-	names := deadlockDatabaseNames(ctx, sc.Server, found)
+	names := deadlock.DatabaseNames(ctx, sc.Server,
+		slicex.Map(found, func(dl foundDeadlock) *gosmo.DeadlockReport { return dl.Report }))
 	res.Sets = []output.Set{deadlocksSet(found, names)}
 	if r.Format == deadlockXML {
 		for i, dl := range found {
@@ -216,147 +214,59 @@ func (d Deps) monitorDeadlocks(ctx context.Context, inv *spec.Invocation) (*outp
 	return res, nil
 }
 
-// readDeadlockEvents reads system_health's xml_deadlock_report events from
-// its event_file target, the server filtering out every other event, or from
-// its ring_buffer when it has no file. source names the target read.
-func readDeadlockEvents(ctx context.Context, s *gosmo.Server) (events []gosmo.XEvent, source string, err error) {
-	es, err := s.XEvents().SessionByName(ctx, systemHealth)
-	if errors.Is(err, gosmo.ErrNotFound) {
-		return nil, "", output.NewError(output.CodeNotFound, "the system_health event session does not exist",
-			"It is created with the server; it may have been dropped. It can be recreated from the server's "+
-				"Install\\u_tables.sql script.")
+// deadlockReadError is a failed deadlock.Read: a system_health with nothing
+// to read is not found, its hint naming the fix.
+func deadlockReadError(err error) *output.Error {
+	if e, ok := errors.AsType[*deadlock.SessionError](err); ok {
+		return output.NewError(output.CodeNotFound, e.Msg, e.Hint)
 	}
-	if err != nil {
-		return nil, "", readError(err)
-	}
-	if !es.IsRunning {
-		return nil, "", output.NewError(output.CodeNotFound, "the system_health event session is not running",
-			"Start it: ALTER EVENT SESSION system_health ON SERVER STATE = START.")
-	}
-	if _, ok := es.Target(gosmo.XETargetEventFile); ok {
-		pattern, err := es.EventFilePattern()
-		if err != nil {
-			return nil, "", readError(err)
-		}
-		events, _, err = s.XEvents().ReadFileEvents(ctx, pattern, gosmo.EventFileCursor{}, 0, []string{xmlDeadlockReport})
-		if err != nil {
-			return nil, "", readError(err)
-		}
-		return events, gosmo.XETargetEventFile, nil
-	}
-	if _, ok := es.Target(gosmo.XETargetRingBuffer); ok {
-		data, err := es.ReadRingBuffer(ctx)
-		if err != nil {
-			return nil, "", readError(err)
-		}
-		for _, e := range data.Events {
-			if e.Name == xmlDeadlockReport {
-				events = append(events, e)
-			}
-		}
-		return events, gosmo.XETargetRingBuffer, nil
-	}
-	return nil, "", output.NewError(output.CodeNotFound, "the system_health event session has no event_file or ring_buffer target",
-		"Its targets have been altered; add one: ALTER EVENT SESSION system_health ON SERVER ADD TARGET package0.ring_buffer.")
+	return readError(err)
 }
 
 // decodeDeadlocks is events' deadlocks in [since, until), newest first. A
 // report that does not decode is a warning, not the
 // command's failure: the others still answer.
-func decodeDeadlocks(events []gosmo.XEvent, since, until time.Time, warnings *[]string) []deadlock {
-	var out []deadlock
+func decodeDeadlocks(events []gosmo.XEvent, since, until time.Time, warnings *[]string) []foundDeadlock {
+	var out []foundDeadlock
 	for _, e := range events {
-		if e.Name != xmlDeadlockReport || e.Timestamp.Before(since) || !e.Timestamp.Before(until) {
+		if e.Name != deadlock.EventName || e.Timestamp.Before(since) || !e.Timestamp.Before(until) {
 			continue
 		}
 		at := e.Timestamp.UTC()
-		f, ok := e.Field("xml_report")
-		if !ok || !f.IsXML {
+		rep, err := deadlock.Decode(e)
+		if errors.Is(err, deadlock.ErrNoReport) {
 			*warnings = append(*warnings, fmt.Sprintf("the deadlock at %s (UTC) has no xml_report; left out.", gridTime(at)))
 			continue
 		}
-		rep, err := gosmo.DecodeDeadlockReport([]byte(f.Value))
 		if err != nil {
 			*warnings = append(*warnings, fmt.Sprintf("the deadlock at %s (UTC) could not be read (%v); left out.", gridTime(at), err))
 			continue
 		}
-		out = append(out, deadlock{Time: at, XML: f.Value, Report: rep})
+		f, _ := e.Field(deadlock.ReportField)
+		out = append(out, foundDeadlock{Time: at, XML: f.Value, Report: rep})
 	}
 	// Stable, so two deadlocks in the same millisecond keep the file's
 	// order, reversed with the rest.
 	slices.Reverse(out)
-	slices.SortStableFunc(out, func(a, b deadlock) int { return b.Time.Compare(a.Time) })
+	slices.SortStableFunc(out, func(a, b foundDeadlock) int { return b.Time.Compare(a.Time) })
 	return out
-}
-
-// deadlockDatabaseNames maps the database ids the processes name without a
-// name — 2017 RTM writes none (gosmo.DeadlockProcess.Database) — to the
-// catalog's names. It reads the catalog only when one is missing, and a
-// failed read leaves the names out rather than failing the command.
-func deadlockDatabaseNames(ctx context.Context, s *gosmo.Server, found []deadlock) map[int]string {
-	missing := false
-	for _, dl := range found {
-		for _, p := range dl.Report.Processes {
-			missing = missing || (p.Database == "" && p.DatabaseID > 0)
-		}
-	}
-	if !missing {
-		return nil
-	}
-	dbs, err := s.Databases(ctx)
-	if err != nil {
-		return nil
-	}
-	names := make(map[int]string, len(dbs))
-	for _, db := range dbs {
-		names[db.ID] = db.Name
-	}
-	return names
-}
-
-// processDatabase is p's database name: the report's, else the catalog's
-// for its id.
-func processDatabase(p *gosmo.DeadlockProcess, names map[int]string) string {
-	if p.Database != "" {
-		return p.Database
-	}
-	return names[p.DatabaseID]
 }
 
 // listCell is values joined with ", ", NULL when there are none.
 func listCell(values []string) *string { return textOrNull(strings.Join(values, ", ")) }
 
-// appendNew appends s to list unless it is empty or already there.
-func appendNew(list []string, s string) []string {
-	if s == "" || slices.Contains(list, s) {
-		return list
-	}
-	return append(list, s)
-}
-
 // deadlocksSet is monitor deadlocks' deadlocks set: one row per deadlock.
-func deadlocksSet(found []deadlock, names map[int]string) output.Set {
+func deadlocksSet(found []foundDeadlock, names map[int]string) output.Set {
 	set := output.Set{Name: "deadlocks", Columns: []output.Column{
 		{Name: "n", Type: "int"}, {Name: "time_utc", Type: "datetime"},
 		{Name: "victims", Type: "nvarchar(max)", Nullable: true}, {Name: "processes", Type: "int"},
 		{Name: "databases", Type: "nvarchar(max)", Nullable: true}, {Name: "objects", Type: "nvarchar(max)", Nullable: true},
 	}}
 	for i, dl := range found {
-		var victims, databases, objects []string
-		for _, id := range dl.Report.Victims {
-			if p, ok := dl.Report.Process(id); ok {
-				victims = appendNew(victims, strconv.Itoa(p.SessionID))
-			}
-		}
-		for j := range dl.Report.Processes {
-			databases = appendNew(databases, processDatabase(&dl.Report.Processes[j], names))
-		}
-		for _, res := range dl.Report.Resources {
-			objects = appendNew(objects, res.ObjectName)
-		}
+		sum := deadlock.Summarize(dl.Report, names)
 		set.Rows = append(set.Rows, []*string{
-			ptr(strconv.Itoa(i + 1)), ptr(gridTime(dl.Time)), listCell(victims),
-			ptr(strconv.Itoa(len(dl.Report.Processes))), listCell(databases), listCell(objects),
+			ptr(strconv.Itoa(i + 1)), ptr(gridTime(dl.Time)), listCell(sum.Victims),
+			ptr(strconv.Itoa(len(dl.Report.Processes))), listCell(sum.Databases), listCell(sum.Objects),
 		})
 	}
 	set.TotalRowCount = len(set.Rows)
@@ -367,7 +277,7 @@ func deadlocksSet(found []deadlock, names map[int]string) output.Set {
 // of each deadlock, in the report's order. The server ends a page's
 // wait_resource with a space, trimmed here. ecid is beside spid (not in D6):
 // a parallel plan's workers share the spid.
-func deadlockProcessesSet(found []deadlock, names map[int]string) output.Set {
+func deadlockProcessesSet(found []foundDeadlock, names map[int]string) output.Set {
 	set := output.Set{Name: "processes", Columns: []output.Column{
 		{Name: "n", Type: "int"}, {Name: "spid", Type: "smallint"}, {Name: "ecid", Type: "int"},
 		{Name: "victim", Type: "bit"}, {Name: "login", Type: "nvarchar(128)", Nullable: true},
@@ -386,7 +296,7 @@ func deadlockProcessesSet(found []deadlock, names map[int]string) output.Set {
 			set.Rows = append(set.Rows, []*string{
 				ptr(strconv.Itoa(i + 1)), ptr(strconv.Itoa(p.SessionID)), ptr(strconv.Itoa(p.ExecutionContextID)),
 				ptr(victim), textOrNull(p.Login), textOrNull(p.Host), textOrNull(p.ClientApp),
-				textOrNull(processDatabase(p, names)), textOrNull(p.IsolationLevel), textOrNull(p.LockMode),
+				textOrNull(deadlock.Database(p, names)), textOrNull(p.IsolationLevel), textOrNull(p.LockMode),
 				textOrNull(strings.TrimSpace(p.WaitResource)), textOrNull(p.TransactionName), textOrNull(p.Statement()),
 			})
 		}
@@ -406,7 +316,7 @@ func deadlockFileName(t time.Time) string {
 // writeDeadlockFiles writes each deadlock's graph to r.Dir, creating it.
 // Every name is checked before any file is written, so a refusal writes
 // none. Two deadlocks in one millisecond get _2, _3 … after the first.
-func writeDeadlockFiles(r deadlockRequest, found []deadlock) *output.Error {
+func writeDeadlockFiles(r deadlockRequest, found []foundDeadlock) *output.Error {
 	if len(found) == 0 {
 		return nil
 	}

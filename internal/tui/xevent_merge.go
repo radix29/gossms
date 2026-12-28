@@ -47,9 +47,12 @@ const xeMergeHelpAzure = "Reads every Extended Events file matching a pattern an
 
 // extendedEventsMenuItems is the Extended Events folder's menu.
 func extendedEventsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
-	return folderMenu(newQuery, refresh,
-		controls.MenuItem{Label: "Merge Extended Event Files...", Action: func() { a.promptMergeXEventFiles(sc) }},
-	)
+	merge := controls.MenuItem{Label: "Merge Extended Event Files...", Action: func() { a.promptMergeXEventFiles(sc) }}
+	// A database's own folder has no system_health.
+	if databaseScopedXEvents(sc) {
+		return folderMenu(newQuery, refresh, merge)
+	}
+	return folderMenu(newQuery, refresh, a.deadlocksMenuItem(sc), merge)
 }
 
 // promptMergeXEventFilesActive is File > Merge Extended Event Files, on the
@@ -101,10 +104,14 @@ func (a *App) openMergedXEventFiles(sc *db.ServerConn, pattern string) {
 
 // columnsKey is the name the Choose Columns state is saved under: the
 // session's, or for merged files one name for all of them, since the files a
-// pattern matches change.
+// pattern matches change. Deadlocks has one too: its columns are not
+// system_health's.
 func (v *XEventViewer) columnsKey() string {
 	if v.files != "" {
 		return "(merged event files)"
+	}
+	if v.deadlocks {
+		return "(deadlocks)"
 	}
 	return v.session
 }

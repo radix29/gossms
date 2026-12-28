@@ -1,7 +1,7 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-28)
 
 Compared: pgms `03da7f9..b6cd0ff` and pgmo `0f3a31c..ad8326c`, against gossms `f842eab4` and gosmo
-`4366e2c`. C28 to C38 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
+`4366e2c`. C28 to C39 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
 file when the last item lands. The other direction is the plan `catchup-2026-12-28` in pgms's `docs/`.
 
 **Evidence.** *test* = shown by a throwaway test on the current tree; *code* = read, not driven: reproduce it
@@ -9,19 +9,15 @@ first; *ask the server* = depends on SQL Server behaviour not checked yet.
 
 ## Features worth porting
 
-pgms built these since the last review; gossms has none of them. C39 is accepted (the author,
-2026-12-28); C40 and C41 are not decided (§ To decide).
+pgms built these since the last review; gossms has neither. Not decided (§ To decide).
 
 | ID | Feature | Size | What is already here |
 |---|---|---|---|
-| C39 | **Deadlock viewer**: who waited for which lock, held by whom, running what | M | gosmo's `DecodeDeadlockReport`, `monitor deadlocks` |
 | C40 | **Health Report** panel and `maint health` | L | Only the shell ports; every check is new T-SQL |
 | C41 | **SSH tunnel** on the Connect dialog | L | gosmo's `ConnectionOptions.Dialer` |
 
 Notes for the larger ones:
 
-- **C39**: a details pane for `xml_deadlock_report` events in the XEvent viewer, plus an entry point that reads
-  `system_health`. Reuse `readDeadlockEvents` and `decodeDeadlocks`, moved out of `cli/cmd`.
 - **C40**: pgms's rules carry over: a check that could not run is a result of its own, a fix opens as a script and
   never runs, thresholds are not options. Checks to start with: missing, unused and duplicate indexes, foreign keys
   without one, stale statistics, last backup and CHECKDB, VLF count, percentage autogrowth, identity columns near
@@ -50,11 +46,6 @@ Notes for the larger ones:
 - C40 Health Report and C41 SSH tunnel: build or decline. Recommended: both, after v1.1.0. Neither is started
   until the author says so.
 
-## Order
-
-1. C39.
-
 ## Checks
 
-- C39: a real deadlock made on a throwaway database, compared with `monitor deadlocks`.
-- Then `go vet`, `staticcheck`, `deadcode`, the full suite once, and a drive of the built binary.
+- `go vet`, `staticcheck`, `deadcode`, the full suite once, and a drive of the built binary.

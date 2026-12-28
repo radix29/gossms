@@ -203,6 +203,9 @@ func (v *XEventViewer) applyBatch(b xeBatch) {
 	v.feed.rolledOver = v.feed.rolledOver || b.rolledOver
 	v.feed.discarded += b.discarded
 	v.feed.err = nil
+	if v.deadlocks {
+		v.databaseNames = b.databaseNames
+	}
 	if len(b.events) == 0 {
 		v.updateStatus()
 		return
@@ -251,6 +254,10 @@ func (v *XEventViewer) applyBatch(b xeBatch) {
 		v.Grid.RefreshColumnWidths()
 	}
 	v.followTail(atEnd)
+	if v.deadlocks && before == 0 && len(v.shown) > 0 {
+		// The latest deadlock is the one being looked into.
+		v.Grid.SetSelectedRow(len(v.shown) - 1)
+	}
 	v.updateStatus()
 }
 
@@ -366,10 +373,14 @@ func (v *XEventViewer) summary() string {
 	if v.feed.paused {
 		parts = append(parts, fmt.Sprintf("%d new since the pause", v.feed.pending))
 	}
+	noun := "event"
+	if v.deadlocks {
+		noun = "deadlock"
+	}
 	if v.filter != nil {
-		parts = append(parts, fmt.Sprintf("%d of %d events match the filter", len(v.shown), v.store.Len()))
+		parts = append(parts, fmt.Sprintf("%d of %d %ss match the filter", len(v.shown), v.store.Len(), noun))
 	} else {
-		parts = append(parts, fmt.Sprintf("%d event%s", v.store.Len(), pluralSuffix(v.store.Len())))
+		parts = append(parts, fmt.Sprintf("%d %s%s", v.store.Len(), noun, pluralSuffix(v.store.Len())))
 	}
 	if v.grouped() {
 		parts = append(parts, fmt.Sprintf("%d group%s", len(v.groups), pluralSuffix(len(v.groups))))

@@ -51,8 +51,8 @@ func (v *XEventViewer) detailLines(e *xevent.Event, w int) []string {
 	return v.eventLines(e, w)
 }
 
-// eventLines renders e as the details pane shows it — the event, then its
-// fields and its actions as name/value rows, each value wrapped under its
+// eventLines renders e as the details pane shows it — the event, a deadlock's
+// account of itself (xevent_deadlocks.go), then its fields and its actions as name/value rows, each value wrapped under its
 // name. w <= 0 renders unwrapped and uncut, for Copy Event Details.
 func (v *XEventViewer) eventLines(e *xevent.Event, w int) []string {
 	lines := []string{
@@ -73,6 +73,7 @@ func (v *XEventViewer) eventLines(e *xevent.Event, w int) []string {
 			lines = append(lines, xeValueLines(val, nameW, w)...)
 		}
 	}
+	lines = append(lines, deadlockLines(e, v.databaseNames, w)...)
 	section(xeFieldsHeading, e.Fields)
 	section(xeActionsHeading, e.Actions)
 	return lines

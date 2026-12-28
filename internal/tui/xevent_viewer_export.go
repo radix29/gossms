@@ -63,6 +63,9 @@ func (v *XEventViewer) exportBaseName() string {
 	if v.files != "" {
 		name = "merged"
 	}
+	if v.deadlocks {
+		name = "deadlocks"
+	}
 	return core.SafeFileName(strings.NewReplacer(" ", "_", "*", "", "?", "").Replace(name))
 }
 

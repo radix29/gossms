@@ -180,6 +180,8 @@ func (a *App) buildMenus() []controls.Menu {
 				}},
 			{Label: "Activity Monitor", Action: a.showActivityMonitor, Enabled: a.activityMonitorEnabled},
 			a.xeProfilerMenu(),
+			{Label: "Deadlocks", Action: func() { a.showDeadlocks(a.activeServerConn()) },
+				Enabled: func() bool { return deadlocksAvailable(a.activeServerConn()) }},
 			{Label: "Replication Monitor", Action: func() { a.showReplicationMonitor() },
 				Enabled: func() bool {
 					sc := a.activeServerConn()
