@@ -1,2550 +1,1397 @@
 # Decisions
 
-Settled decisions and deliberate exclusions — what stops a settled question
-being reopened. Each entry names what was decided and why re-raising it costs.
-Work knowingly left undone is in `docs/open-threads.md`.
+Settled decisions and deliberate exclusions: do not re-raise. Work knowingly
+left undone is in `docs/open-threads.md`.
 
 ## Azure SQL Managed Instance
 
 Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 
-- **MI reports `ProductVersion` `12.0.2000.8`** while running engine 18.0, so
-  `VersionMajor` is not a feature level on Azure. Version gates go through
-  `ServerInfo.AtLeast` (Azure counts as newest, `docs/db-rules.md`); what an
-  edition refuses is gated on `EngineEdition` — `internal/tui/edition_gate.go`
-  is the edition counterpart of `internal/tui/gate/gate.go`.
-- **Database Properties > Resource Governance is read-only and Azure-only.**
-  Every value changes only by resizing (control plane). It pairs
-  `sys.dm_db_resource_stats` (reading) with
-  `sys.dm_user_db_resource_governance` (the limit it's a percentage of). Missing
-  rights fail differently — Msg 262 vs zero rows — and both become a note
-  (`pageDatabaseResourceGovernance`'s doc comment).
+- **MI reports `ProductVersion` `12.0.2000.8`** on engine 18.0, so
+  `VersionMajor` isn't a feature level on Azure. Version gates use
+  `ServerInfo.AtLeast` (Azure counts as newest, `docs/db-rules.md`); edition
+  refusals gate on `EngineEdition` (`internal/tui/edition_gate.go`, the
+  counterpart of `internal/tui/gate/gate.go`).
+- **Database Properties > Resource Governance is read-only, Azure-only** (values
+  change only by resizing). Pairs `sys.dm_db_resource_stats` with
+  `sys.dm_user_db_resource_governance` (the limit). Missing rights (Msg 262 or
+  zero rows) become a note (`pageDatabaseResourceGovernance`).
 - **Activity Monitor's tab bar is a slice**: `visibleTabs()` filters
-  `amAllTabs`; `amTabLabels` and per-tab scroll arrays stay indexed by `amTab`,
-  sized `amTabCount`. `setTab` is the one gate, so a new conditional tab needs
-  only a skip in `visibleTabs`.
-- **The Activity Monitor's DMV reads live in gosmo**: `Server.PerformanceCounters`, `WaitStats`,
-  `FileIOStats`, `MemoryClerks`, `Schedulers`, `RequestActivity`, `HostCPU`
-  and the four `TempDB*` reads, behind `internal/activity.Source`. Chosen over a
-  gossms-side live sweep so `TestLiveVersionSweep` runs them on every major.
-  What stays in gossms is everything that is a monitoring opinion: which
-  counters, the benign-wait list (filtered in Go now; gosmo returns every
-  wait), the wait categories, rates and the stores. The Block and Sessions
-  helper procedures stay too (§ Command-line monitoring and Extended Events).
-- **The Instance tab's charts scale by the server's 15-second window**, not the
-  refresh rate, and `internal/activity.Poller` keeps pre-aggregated sources out
-  of `rates.go` (see `drawInterval`'s and `Poller`'s doc comments). IO ceilings
-  are section-bar KPIs, not axes — MI reports a fixed limit, not a series.
-  The tab and its poller are offered only on Managed Instance, not Azure SQL
-  Database: their history source, `sys.server_resource_stats`, is MI-only.
-- **`WITH INIT` is hardcoded on a URL device** — no "append to media set"
-  (`TestBackupOptionsBuildTheExpectedStatement`, "init is always set"). Changing
-  it for URL alone would change every on-prem backup.
-- **`RESTORE ... WITH MOVE` isn't gated on MI**, though MI places files itself
-  (why `CREATE DATABASE` file clauses fail Msg 41918). Withholding a working
-  option is the worse error.
-- **Restore's Backup History source drops entries with no device.** MI's
-  automated backups have NULL `physical_device_name` (`device_type` 9 — all 102
-  of msdb's rows on `t-qmi-01`) and restore only via control-plane PITR.
-  `restorableHistory` (`restore_dialog_ops.go`) filters them *before* the
-  `maxHistorySets` cap, and says so when nothing's left. Filtered in the dialog,
-  not gosmo — history viewers show them as true history.
-- **`URL` is the right device keyword**: MI answers `RESTORE VERIFYONLY FROM
-  DISK = N'https://…'` with Msg 41902, and `FROM URL` with Msg 3078 about the
-  blob.
-- **Entra**: a failed Service Principal secret isn't served from `EntraCache` —
-  correcting it in the same dialog connects. A deleted-and-recreated account
-  fails 18456 "Could not find a user matching the name provided" *after* a good
-  token (the login's SID is the old object id) — recreate the login.
-- **An expiring token renews silently.** A window opened within
-  `entraTokenMargin` (5 min) of expiry fetches one new token, connects as
-  FEDERATED without prompting; later windows and expands reuse it. Connected
-  sessions are unaffected (tokens are checked only at login). gosmo's part is
-  method-independent (`TestEntraCacheRenewsAnExpiringToken`).
-- **With TenantID blank, MFA and Device Code sign in to the server's tenant.**
-  azidentity's default `organizations` refuses a personal account that is a
-  member of the server's tenant (SSMS accepts it). The tenant is only in the STS
-  URL the server announces mid-login, so gosmo's `Warm` opens a login, abandons
-  it once SPN and STS URL are named, signs in to that tenant, and caches it per
-  server in `EntraCache`. On `t-qmi-01`: ~0.25 s, SPN
-  `https://database.windows.net/`. Each probe logs one **Error 33155, severity
-  20** on MI; on-prem without Entra it's an immediate 18456. Don't "optimise"
-  back to a DNS-suffix guess — it can't know the tenant. `TestLiveEntraProbe`
-  (gosmo, `-tags livedb`).
+  `amAllTabs`; `amTabLabels` and scroll arrays stay indexed by `amTab` (size
+  `amTabCount`). `setTab` is the one gate; a conditional tab only needs a skip
+  in `visibleTabs`.
+- **Activity Monitor DMV reads live in gosmo** (`Server.PerformanceCounters`,
+  `WaitStats`, `FileIOStats`, `MemoryClerks`, `Schedulers`, `RequestActivity`,
+  `HostCPU`, four `TempDB*`), behind `internal/activity.Source`, so
+  `TestLiveVersionSweep` runs them on every major. gossms keeps the monitoring
+  opinions (counters, benign-wait list, categories, rates, stores) and the
+  Block/Sessions helper procedures (§ Command-line monitoring and Extended
+  Events).
+- **The Instance tab charts scale by the server's 15 s window**, not the refresh
+  rate; `activity.Poller` keeps pre-aggregated sources out of `rates.go`. IO
+  ceilings are section-bar KPIs (MI reports a fixed limit, not a series). Tab
+  and poller are MI-only: `sys.server_resource_stats` isn't on SQL Database.
+- **`WITH INIT` is hardcoded on a URL device** (no append to media set):
+  changing it for URL alone would change every on-prem backup
+  (`TestBackupOptionsBuildTheExpectedStatement`).
+- **`RESTORE ... WITH MOVE` isn't gated on MI**, though MI places files itself:
+  withholding a working option is the worse error (MI refuses `CREATE DATABASE`
+  file clauses, Msg 41918).
+- **Restore's Backup History source drops entries with no device**: MI's
+  automated backups (NULL `physical_device_name`, `device_type` 9) restore only
+  via PITR. `restorableHistory` (`restore_dialog_ops.go`) filters *before*
+  `maxHistorySets` and says when nothing's left. In the dialog, not gosmo:
+  history viewers show them as real history.
+- **`URL` is the right device keyword**: `FROM DISK = N'https://…'` gives MI Msg
+  41902.
+- **Entra**: a failed Service Principal secret isn't served from `EntraCache`. A
+  recreated account fails 18456 "Could not find a user matching the name
+  provided" after a good token (login holds the old SID): recreate the login.
+- **An expiring token renews silently**: a window opened within
+  `entraTokenMargin` (5 min) fetches one new token, no prompt; connected
+  sessions are unaffected (`TestEntraCacheRenewsAnExpiringToken`).
+- **Blank TenantID: MFA and Device Code sign in to the server's tenant.**
+  azidentity's `organizations` refuses a personal account that's a tenant
+  member. gosmo's `Warm` opens a login, abandons it once SPN and STS URL are
+  named, signs in to that tenant, caches per server (~0.25 s). Each probe logs
+  one **Error 33155, severity 20** on MI. Don't go back to a DNS-suffix guess.
+  `TestLiveEntraProbe` (gosmo, `-tags livedb`).
 
 ## Fabric Activity Monitor
 
-- **Fabric Query Insights is the narrow monitoring-SQL exception**:
-  `internal/fabricdw` owns its clock/context read and two parameterized aggregate
-  queries, using existing gosmo pinned `database/sql` access (including its
-  connection-context checks). The reader needs no new gosmo API.
-  Fabric's Block tab adds a second monitoring-read exception: its embedded batches in
-  `internal/fabricdw/sql` read supported session/request DMVs on the selected
-  warehouse, and `internal/tui/fabricdw` builds chains client-side. Connections
-  metadata supplies optional idle SQL text; denied enrichment never hides the
-  chain. Visibility follows the workspace role, and request-level data does not
-  claim native parallel-worker completeness.
-  Shared tuikit controls supply age units, pin captions and styled tool rows;
-  chart primitives remain library-owned; Fabric presentation lives in
-  `internal/tui/fabricdw`. `internal/fabricdw` owns complete UTC windows and
-  `internal/activity` supplies polling; actual reads enforce independent
-  source permissions, never a fake `VIEW SERVER STATE` result. Native DMV
-  ownership and default refresh rates are unchanged. All feeds share
-  completion-based intervals and immediate reads on resume. Fabric shows its
-  two Query Insights tabs and a manually refreshed Block grid, never starts
-  native collectors or procedures, and offers no Install/Update or native
-  plan actions on that grid. Kill Process uses a supported warehouse-scoped
-  identity read, explicit confirmation and gosmo's KILL; Fabric enforces its
-  Monitor/workspace permission, not SQL Server's ALTER ANY CONNECTION probe.
-  Successful KILL closes the progress popup and refreshes the server snapshot;
-  rollback may keep a row visible. SQL Server's procedure path is unchanged.
-  Block wait resources stay raw in both engines, without a tooltip, metadata
-  action or name cache: even an explicit object-name lookup can wait behind
-  schema changes. Copy and Show Value retain the full resource. Wait-type
-  tooltips briefly describe the requested lock and its compatibility; they
-  identify the blocking session without guessing which lock it holds.
-  Activity Monitor has
-  no engine-availability flag; non-Fabric server-state permission gates remain.
-- **Fabric's clicked axis callout, popup and Details identify the same source
-  bucket**, not the geometric time of a compressed display column. The physical
-  click instant is retained only for pin positioning and refresh/resize tracking;
-  using it as a displayed clock can disagree with the source by several buckets.
-  Displayed clocks are local, with an additional UTC row in the readouts.
+- **Monitoring-SQL exceptions.** `internal/fabricdw` owns the Query Insights
+  clock/context read and two parameterized aggregates, over gosmo's pinned
+  `database/sql` access. The Block tab's batches (`internal/fabricdw/sql`) read
+  session/request DMVs on the selected warehouse; `internal/tui/fabricdw` builds
+  chains client-side and holds Fabric presentation. Connection metadata adds
+  optional idle SQL text; denial never hides the chain. Visibility follows the
+  workspace role; no claim of native parallel-worker completeness.
+- `internal/fabricdw` owns complete UTC windows, `internal/activity` polls;
+  reads enforce each source's permissions, never a fake `VIEW SERVER STATE`.
+  Shared tuikit controls give age units, pin captions and styled tool rows. All
+  feeds share completion-based intervals and immediate reads on resume.
+- Fabric shows two Query Insights tabs and a manually refreshed Block grid: no
+  native collectors/procedures, no Install/Update or plan actions. Kill Process
+  uses a warehouse-scoped identity read, confirmation and gosmo's KILL; Fabric
+  enforces its own permission (no ALTER ANY CONNECTION probe). Success closes
+  the popup and refreshes (rollback may keep the row).
+- Block wait resources stay raw in both engines (no tooltip, metadata action or
+  name cache: a name lookup can wait behind schema changes); Copy and Show Value
+  give the full resource. Wait-type tooltips describe the requested lock without
+  guessing the blocker's. No engine-availability flag; non-Fabric server-state
+  gates remain.
+- **A clicked axis callout, popup and Details show the same source bucket**, not
+  the geometric time of a compressed column (which can be off by several
+  buckets); the click instant only positions the pin. Clocks are local, plus a
+  UTC row.
 
 ## Deferred scope (repeatedly, deliberately)
 
-- **No CI, by decision.** No `ci.yml` and no tag-only guard against an
-  uncommented `replace`: a spare-time single-author project keeps mechanical
-  checks as local discipline (`CLAUDE.md` § Build & verify; `staticcheck` is
-  zero-output on both repos). The one thing only CI would catch — gosmo needing
-  a tag first — is a release step (`CLAUDE.md` § What this is). Re-raising needs a new reason.
-- **`DatabaseByName` calls in `internal/tui` stay.** Many loaders could use
-  `Server.DatabaseRef(name)` and save a round trip per expansion, but that's
-  unmeasured and not mechanical — the `Ref` leaves `id` 0, so `IsSystem()`/
-  `IsSnapshot()` answer `false`. Reopen only with a measured real expand (MI's
-  ~41 ms round trip would decide it).
-- **Login authentication kind isn't editable** in Login Properties (static
-  row). New Login creates all five kinds, but `ALTER LOGIN` can't change it —
-  drop-and-recreate loses the SID and orphans mapped users. Deliberate.
-- **No principal-browse picker** — Windows logins are typed `DOMAIN\name`.
-- **The schema-object tree families listed here are read-only** — no create, no edit; they still
-  have Script as, Delete, and (where SQL Server has it) Rename and Move to
-  Schema:
-  - **Rules and Defaults**: deprecated since 2008, no ALTER. Use CHECK/DEFAULT
-    constraints.
-  - **Assemblies**: need the compiled binary; `PERMISSION_SET`/`VISIBILITY` are
-    scripted instead.
-  - **Alias, table and CLR types**: no ALTER; dropping is refused while
-    anything declares the type.
-  - **External data sources**: `ALTER EXTERNAL DATA SOURCE` exists (parses on
-    17; 2016 without PolyBase rejects even CREATE), but editing isn't offered.
-    **External file formats**: no ALTER.
-    **External libraries**: `ALTER EXTERNAL LIBRARY` replaces a binary package.
-  - Exception: **Plan Guides**' General page enables/disables
-    (`sp_control_plan_guide`, gated on ALTER DATABASE) — a disabled guide is
-    invisible but for its label suffix. Nothing else is editable (no ALTER;
-    query text matches character for character).
-- **Five of seven Service Broker families are read-only — a deferral, not the
-  Rules/Defaults refusal** (six have an ALTER). Each props file argues its own
-  reason: message type and service ALTERs change a running application's wire
-  contract; a contract has no ALTER; a binding's ALTER needs a user already
-  owning the remote certificate (an import left to a query window, § Keys and
-  certificates); a broker priority's write can't be gated on any published
-  right but ALTER on the database, which would show read-only to everyone
-  able. Queue and Route are editable (their settings change in operation).
-  **No New-X dialogs for any of the seven**: each needs the others first, and
-  services/contracts are authored with their application.
-  Details easy to undo:
-  - No rename in the family (no `sp_rename` class for any of the seven).
+- **No CI**, including no guard against an uncommented `replace`: spare-time
+  single-author project; checks are local discipline (`CLAUDE.md` § Build &
+  verify). The one thing only CI would catch (gosmo needing a tag first) is a
+  release step. Re-raising needs a new reason.
+- **`DatabaseByName` calls in `internal/tui` stay.** `DatabaseRef` would save a
+  round trip but leaves `id` 0 (`IsSystem()`/`IsSnapshot()` false), and the gain
+  is unmeasured. Reopen only with a measured expand.
+- **Login authentication kind isn't editable**: `ALTER LOGIN` can't, and
+  drop-and-recreate orphans users.
+- **No principal-browse picker**: Windows logins are typed `DOMAIN\name`.
+- **Read-only schema-object families** (no create/edit; still Script as, Delete,
+  and Rename/Move to Schema where SQL Server has them):
+  - Rules and Defaults: deprecated, no ALTER (use constraints).
+  - Assemblies: need the binary; `PERMISSION_SET`/`VISIBILITY` are scripted.
+  - Alias, table, CLR types: no ALTER.
+  - External data sources (ALTER exists, editing not offered), file formats (no
+    ALTER), libraries (ALTER replaces a binary).
+  - Exception: **Plan Guides**' General enables/disables
+    (`sp_control_plan_guide`, needs ALTER on the database).
+- **Five of seven Service Broker families are read-only (a deferral)**, each
+  props file giving its reason: message type/service ALTERs change a live wire
+  contract; contract has no ALTER; a binding's ALTER needs a user owning the
+  remote certificate (§ Keys and certificates); broker priority writes can only
+  be gated on ALTER database. Queue and Route are editable. **No New-X dialogs
+  for any of the seven** (they're authored with the application). Easy to undo:
+  - No rename in the family.
   - `scripting.azureRefused` withholds the remote service binding's CREATE and
-    DROP And CREATE on Azure (compile-time Msg 41906), not its DROP. Withheld
-    verbs draw greyed with `N/A`, no submenu arrow, unreachable by key or mouse.
-    `TestTheBindingsCreateIsWithheldOnAzure` (`service_broker_ops_test.go`).
-  - **Route Msg 41943 is not gated** (runtime refusal, `docs/db-rules.md`).
-    Only user text typed into Route Properties hits it, and gets the server's
-    clear message; gating one value of a free-text field per edition isn't a
-    shape `edition_gate.go` has.
-  - Both writable pages (and any future New-X) respect: nil field = leave
-    alone, only changes are sent; `QueueChanges.Activation` is restated in full
-    (the server refuses a partial ACTIVATION on a queue without one), so an
-    emptied procedure name maps to `ACTIVATION (DROP)` and is an error on a
-    queue with no activation; **`RouteChanges` can change but never clear** a
-    setting (`= NULL` doesn't parse, empty is refused — drop and recreate), so
-    Route Properties refuses an emptied row with a message.
-- **Refusals on state that changes under an open tree are not gated.** The
-  gate answers what the *login* may do; state another session can change
-  between load and click is read at the click instead. State that is the
-  object's own and stable, or that makes the action impossible until the user
-  changes it, may withhold an item: Remove Private Key without a private key,
-  Send Test E-Mail while Database Mail is stopped.
-  - *Start/Stop Job* aren't greyed: they read state first and refuse in the
-    app's words ("Job X is already running"/"is not running"), refreshing the
-    node — the read is free, and gating would hide a legit Stop for a job
-    started since the folder loaded.
-  - *A snapshot's subtree* offers writes the server refuses. It gets Tables,
-    Views, Programmability (not Query Store, Storage, Security — none apply);
-    Delete/Rename inside is offered and refused "read-only". A read-only-database
-    gate would have to cover every READ_ONLY database. SSMS does the same.
-- **System Data Types has no Properties dialog** (SSMS has none; `int` says it
-  all). Folder and Detail Browser listing exist; the menu omits the item.
-- **Two pgms features are not taken over.** Author's call, 2026-12-25, after
-  comparing the two programs: a backup history list (C17) and a Locks tab
-  (C18).
+    DROP And CREATE on Azure (Msg 41906), not DROP; drawn greyed `N/A`, no
+    submenu (`TestTheBindingsCreateIsWithheldOnAzure`).
+  - **Route Msg 41943 isn't gated** (only hand-typed text hits it).
+  - Writable pages: nil field = leave alone, only changes sent;
+    `QueueChanges.Activation` is restated in full (partial ACTIVATION is
+    refused), so an empty procedure = `ACTIVATION (DROP)`, an error if there is
+    none; **`RouteChanges` can't clear a setting**, so Route Properties refuses
+    an emptied row.
+- **State that changes under an open tree isn't gated**: the gate answers what
+  the *login* may do; other state is read at click. Only the object's own stable
+  state, or state making the action impossible until the user changes it, may
+  withhold an item (Remove Private Key without one; Send Test E-Mail while
+  Database Mail is stopped).
+  - *Start/Stop Job* aren't greyed: they read state first and refuse ("Job X is
+    already running"), refreshing the node; gating would hide Stop for a job
+    started since load.
+  - *A snapshot's subtree* (Tables, Views, Programmability) offers Delete/Rename,
+    refused "read-only", as SSMS does.
+- **System Data Types has no Properties dialog** (nor does SSMS).
+- **A Locks tab is not built.** Author's call.
 
 ## Permission gating: what is settled — do not re-raise
 
-- **A queue's Properties and Delete use different rights** (rule and probe:
-  `docs/db-rules.md`). Knowingly excluded: the owner is withheld Delete.
-- **Move to Schema on every class-1 family is gated on CONTROL on the object;
-  one set serves all seven** (rule: `docs/db-rules.md`). `TRANSFER` needs CONTROL
-  plus ALTER on the target schema. Probed twice on 17 (queue, table), one
-  `WITHOUT LOGIN` user per right, identical:
+- **A queue's Properties and Delete use different rights** (`docs/db-rules.md`).
+  Knowingly excluded: the owner is withheld Delete.
+- **Move to Schema on every class-1 family gates on CONTROL on the object** (one
+  set for all seven, `docs/db-rules.md`). `TRANSFER` needs CONTROL plus ALTER on
+  the target schema. Probed on 17:
 
   | right held | `O:ALTER` | `O:CONTROL` | transfer |
   |---|---|---|---|
-  | ALTER on the object | 1 | 0 | refused, Msg 15151 |
-  | CONTROL on the object, or its ownership | 1 | 1 | went through |
-  | CONTROL on the object, DENY ALTER on it | 0 | 1 | **went through** |
-  | CONTROL on the database | 1 | 1 | went through |
-  | db_ddladmin | 1 | 0 | refused, Msg 15151 |
-  | CONTROL on the database, DENY CONTROL on the object | 0 | 0 | refused, Msg 15151 |
+  | ALTER on the object | 1 | 0 | refused, 15151 |
+  | CONTROL on the object, or ownership | 1 | 1 | works |
+  | CONTROL on the object, DENY ALTER on it | 0 | 1 | **works** |
+  | CONTROL on the database | 1 | 1 | works |
+  | db_ddladmin | 1 | 0 | refused, 15151 |
+  | CONTROL on the database, DENY CONTROL on the object | 0 | 0 | refused, 15151 |
 
-  So `objectTransferRights` falls back to `gate.ClassOneTransferRights` (CONTROL on
-  the object or database) for table, view, procedure, function, sequence,
-  synonym and queue — never `objectDataRights`, which offered
-  rows one and five. Row three is why three ALTER-denial menu tests exempt Move
-  to Schema. Knowingly excluded: CONTROL on the source schema reads through
-  gosmo's schema probe as ALTER (indistinguishable from ALTER alone), so such a
-  principal isn't offered a move the server would allow — the same trade as
-  `gate.ClassOneDropRights`.
+  So `objectTransferRights` falls back to `gate.ClassOneTransferRights` (CONTROL
+  on object or database) for table, view, procedure, function, sequence, synonym
+  and queue, never `objectDataRights`. Row three is why three ALTER-denial menu
+  tests exempt Move to Schema. Knowingly excluded: CONTROL on the source schema
+  reads as ALTER through gosmo's probe, so it isn't offered the move (as with
+  `gate.ClassOneDropRights`).
 
-**Classes 0, 1, 3, 4, 5, 6, 10, 24, 25, 26, 23, 29, 31, 101, 105 and 108 are gated** (23, 29, 31: § Full-Text Search; 24–26: § Keys and certificates). Each row below is
-a *wrong* gate if assumed the other way round.
+**Gated classes: 0, 1, 3, 4, 5, 6, 10, 23, 24, 25, 26, 29, 31, 101, 105, 108**
+(23, 29, 31: § Full-Text Search; 24–26: § Keys and certificates).
 
 **Every schemaless database-level family has an explicit set**
-(`dbScopedOpRights`, probed on 13/14/17 — see its comment);
-`TestSchemalessDatabaseOpsAreGated` fails a new one without. The OBJECT-scope
-plan guide is answered by the routine (`planGuideRights`) for Delete,
-Enable/Disable and Properties.
+(`dbScopedOpRights`, probed 13/14/17); `TestSchemalessDatabaseOpsAreGated` fails
+a new one without. The OBJECT-scope plan guide is answered by the routine
+(`planGuideRights`).
 
-**A security policy's Delete and Disable/Enable ask both halves**: ALTER ANY
-SECURITY POLICY **and** ALTER on its schema (Msg 3701/33268 otherwise). Probed
-on 13 and 17, 17 cases: with the policy right, both worked exactly
-when `HAS_PERMS_BY_NAME(schema, 'SCHEMA', 'ALTER')` was 1 (which folds in schema
-CONTROL/ownership, ALTER ANY SCHEMA, db_ddladmin, database ALTER/CONTROL); a
-schema DENY beat database ALTER; CONTROL on the policy permits neither. So the
-schema half is `gate.AlterOnSchema` alone (`conjoinedOpRights`), via
-`gate.ItemOnAll`/`gate.AllowsAllOn`, whose note names the first failing group.
+**A security policy's Delete and Disable/Enable need both** ALTER ANY SECURITY
+POLICY and ALTER on its schema (Msg 3701/33268; probed 13/17). The schema half
+is `gate.AlterOnSchema` alone (`conjoinedOpRights`, via
+`gate.ItemOnAll`/`gate.AllowsAllOn`; the note names the first failing group).
+CONTROL on the policy permits neither; a schema DENY beats database ALTER.
 
 ### The behaviour table, probed live
 
-Majors 13/17 for server classes, 13/14/17 for database ones, the Pacemaker
-cluster for 108 (win10cli has no HADR). Identical everywhere, so a future
-difference is a behaviour change.
+13/17 for server classes, 13/14/17 for database ones, the Pacemaker cluster for
+108. Identical everywhere.
 
 | DENY ALTER on | withholds | does **not** withhold |
 |---|---|---|
 | `USER::u` (4) | `ALTER USER ... WITH NAME`, `DROP USER` | `ALTER ROLE ... ADD/DROP MEMBER u` |
-| `ROLE::r` (4) | `ALTER ROLE r ADD/DROP MEMBER` | rename (`WITH NAME`), `DROP ROLE` |
-| `LOGIN::x` (101) | `ALTER LOGIN` (rename, password), `DROP LOGIN` | being *added* to a server role |
-| `SERVER ROLE::r` (101) | `ALTER SERVER ROLE ... ADD/DROP MEMBER` | rename (`WITH NAME`), `DROP SERVER ROLE` |
+| `ROLE::r` (4) | `ALTER ROLE r ADD/DROP MEMBER` | rename, `DROP ROLE` |
+| `LOGIN::x` (101) | `ALTER LOGIN`, `DROP LOGIN` | being *added* to a server role |
+| `SERVER ROLE::r` (101) | `ALTER SERVER ROLE ... ADD/DROP MEMBER` | rename, `DROP SERVER ROLE` |
 | `ENDPOINT::e` (105) | `ALTER ENDPOINT` | — |
-| `AVAILABILITY GROUP::g` (108) | every `ALTER AVAILABILITY GROUP` — options `SET`, `ADD`/`REMOVE DATABASE`, `MODIFY REPLICA`, `FAILOVER` | `ALTER DATABASE ... SET HADR` (suspend, resume, join) |
+| `AVAILABILITY GROUP::g` (108) | every `ALTER AVAILABILITY GROUP` (`SET`, `ADD`/`REMOVE DATABASE`, `MODIFY REPLICA`, `FAILOVER`) | `ALTER DATABASE ... SET HADR` |
 
-Refusals are Msg 15151, except the endpoint's **Msg 6004**. `HAS_PERMS_BY_NAME`
-reads 0 for the denied ALTER in every row, including actions the server allows
-— so the arm is asked **per action, not per object** (the paired rights
-`gate.AlterAnyDBRole`/`gate.AlterAnyDBRoleMembers`,
-`gate.AlterAnyServerRole`/`gate.AlterAnyServerRoleMembers`).
+Refusals are Msg 15151 (endpoint: **6004**). `HAS_PERMS_BY_NAME` reads 0 even for
+actions the server allows, so ask **per action, not per object**
+(`gate.AlterAnyDBRole`/`…Members`, `gate.AlterAnyServerRole`/`…Members`).
 
-- **Membership checks the role, never the member, at both scopes.** With ALTER ANY ROLE, a user carrying DENY ALTER or DENY CONTROL
-  (to the principal or to public) is added to and dropped from an undenied
-  user-defined role on 13, 14 and 17; a class-101-denied login likewise. Don't
-  probe this with `db_datareader`, which refuses everyone but db_owner with or
-  without the DENY. So neither Database User > Membership nor
-  Login > Server Roles carries the arm (`TestUserMembershipDeclaresNoUserDenialArm`).
-- **There is no class 110.** Logins and server roles are both class **101**,
-  told apart by the principal's `type_desc` (as class 4 splits users from
-  roles).
-- **Class 108 can't be read from the catalog** — `sys.server_permissions`'
-  `major_id` is an internal AG id no view maps to a name. gosmo asks
-  `HAS_PERMS_BY_NAME` per group (`ProbedAvailabilityGroupPermissions`; groups
-  are few). A 0 counts as a *denial* only while `ALTER ANY AVAILABILITY GROUP`
-  is held; otherwise it means "holds nothing"
+- **Membership checks the role, never the member**, at both scopes: a user or
+  login carrying DENY ALTER/CONTROL is still added to and dropped from an
+  undenied role. Don't probe with `db_datareader` (refuses all but db_owner). So
+  Database User > Membership and Login > Server Roles have no arm
+  (`TestUserMembershipDeclaresNoUserDenialArm`).
+- **There is no class 110.** Logins and server roles are both **101**, split by
+  `type_desc`.
+- **Class 108 can't be read from the catalog** (`major_id` maps to no name):
+  gosmo asks `HAS_PERMS_BY_NAME` per group
+  (`ProbedAvailabilityGroupPermissions`). A 0 is a *denial* only while `ALTER
+  ANY AVAILABILITY GROUP` is held
   (`TestAGroupIsNotDeniedWhenTheWideRightIsMissing`).
-- **Who may change a role's members is answered per role, not by one right.**
-  Probed on 13, 14 and 17, identical, ADD and DROP alike,
-  every refusal Msg 15151:
+- **Changing a role's members is answered per role** (13/14/17, refusals Msg
+  15151):
 
   | Role | takes | does **not** suffice |
   |---|---|---|
-  | fixed server role | membership in that same role, or sysadmin | ALTER ANY SERVER ROLE, CONTROL SERVER |
-  | user-defined server role | ALTER on the role (its owner has it) | securityadmin, TAKE OWNERSHIP on the role, membership in it |
-  | fixed database role | db_owner | ALTER ANY ROLE, db_securityadmin, ALTER or CONTROL on the database, CONTROL SERVER, membership in the role |
-  | user-defined database role | ALTER on the role (its owner has it), or db_owner even past a DENY on it | db_accessadmin, membership in the role |
+  | fixed server role | membership in that role, or sysadmin | ALTER ANY SERVER ROLE, CONTROL SERVER |
+  | user-defined server role | ALTER on the role (owner has it) | securityadmin, TAKE OWNERSHIP, membership |
+  | fixed database role | db_owner | ALTER ANY ROLE, db_securityadmin, ALTER/CONTROL on database, CONTROL SERVER, membership |
+  | user-defined database role | ALTER on the role (owner has it), or db_owner even past a DENY | db_accessadmin, membership |
 
-  `HAS_PERMS_BY_NAME(role, …, 'ALTER')` reads 1 for the fixed roles the server
-  refuses, so it can't gate those. For a user-defined role it is the exact
-  answer, a DENY and ownership included, so gosmo probes it per role
-  (`ServerRolePermissions`, `DatabaseSecurableRole`). The server's `public` refuses everyone
-  (Msg 15081) and has `is_fixed_role` 0. The gate is
-  `gate.MayChangeServerRoleMembers` / `MayChangeDatabaseRoleMembers`.
-- `ALTER AUTHORIZATION` proves nothing: it's refused on an *undenied* role at
-  both scopes (needs CONTROL on the role plus IMPERSONATE on the new owner).
+  `HAS_PERMS_BY_NAME(role, …, 'ALTER')` reads 1 for fixed roles the server
+  refuses; for user-defined roles it is exact, so gosmo probes per role
+  (`ServerRolePermissions`, `DatabaseSecurableRole`). Server `public` refuses
+  everyone (15081), `is_fixed_role` 0. Gate:
+  `gate.MayChangeServerRoleMembers`/`MayChangeDatabaseRoleMembers`.
 
-**Classes 5, 6 and 10 are answered by effective CONTROL, with no DENY arm.**
-Probed on 13/14/17, `WITHOUT LOGIN` user per case, identical;
-"CONTROL" = gosmo's `SecurablePermissions` (`HAS_PERMS_BY_NAME(...,
-'CONTROL')`); ALTER on the target schema held for every transfer:
+**Classes 5, 6, 10 are answered by effective CONTROL, no DENY arm** (13/14/17;
+CONTROL = gosmo `SecurablePermissions`; ALTER on target schema held):
 
 | Held | CONTROL | DROP | `ALTER SCHEMA ... TRANSFER` |
 |---|---|---|---|
-| CONTROL on the securable, or its ownership | 1 | yes | yes |
-| CONTROL on, or ownership of, the schema (types, collections) | 1 | yes | yes |
+| CONTROL on securable, or ownership | 1 | yes | yes |
+| CONTROL on/ownership of the schema (types, collections) | 1 | yes | yes |
 | CONTROL on the database | 1 | yes | yes |
-| ALTER on the database, db_ddladmin | 0 | yes | **no** |
-| ALTER ANY SCHEMA, ALTER on the schema (types, collections) | 0 | yes | **no** |
+| ALTER on database, db_ddladmin | 0 | yes | **no** |
+| ALTER ANY SCHEMA, ALTER on schema (types, collections) | 0 | yes | **no** |
 | ALTER ANY ASSEMBLY (assemblies) | 0 | yes | — |
-| ALTER on the securable alone | 0 (ALTER reads 1) | no | no |
-| db_ddladmin or ALTER ANY ASSEMBLY + DENY ALTER on the securable (assemblies, collections; a type has no ALTER) | 0 | yes | no |
-| ALTER or CONTROL on the database, db_ddladmin, ALTER ANY ASSEMBLY or ALTER on the schema + DENY CONTROL on the securable (db_ddladmin also with the DENY to public) | 0 | no | no |
+| ALTER on the securable alone | 0 (ALTER 1) | no | no |
+| db_ddladmin or ALTER ANY ASSEMBLY + DENY ALTER on securable (assemblies, collections) | 0 | yes | no |
+| any of the database/schema/assembly rights above + DENY CONTROL on securable (db_ddladmin also with DENY to public) | 0 | no | no |
 
-An alias type's rename (sp_rename `USERDATATYPE`) matched DROP in every grant
-row on 13 and 17, so Rename shares Delete's set. Move to Schema asks CONTROL
-alone (`securableTransferRights`); Delete/Rename ask it beside the wider rights
-(`securableOpRights`, `dbScopedOpRights`). DENY CONTROL needs no gate: it
-removes VIEW DEFINITION and the securable vanishes from `sys.assemblies`/
-`sys.types`/`sys.xml_schema_collections` — no node exists. Hence gosmo reads no
-DENY rows at these classes. DENY ALTER withholds nothing gossms offers while
-reading ALTER 0 — ALTER is the wrong question here.
+An alias type's rename matched DROP (13/17), so Rename shares Delete's set. Move
+to Schema asks CONTROL alone (`securableTransferRights`); Delete/Rename ask it
+beside the wider rights (`securableOpRights`, `dbScopedOpRights`). DENY CONTROL
+needs no gate (the securable disappears from the catalog), so gosmo reads no
+DENY rows at these classes. ALTER is the wrong question here.
 
 ### Per-row role membership: where it is stated
 
-A banner wrong for some rows is never shown. Login > **User Mapping**
-(`ALTER ANY USER` per mapped database) declares nothing. Login > **Server
-Roles** and Database User > **Membership** say it on the row instead: a role the login may not change draws ✓/✗ in place of the checkbox,
-with a note under the grid (`role_row_locks.go`); an unknown answer stays
-editable. Neither page declares a right: a member of one fixed role, or the
-owner of one role, holds none and may still change that role. Role Properties
-and Server Role Properties > **Members** edit one role, so the page asks about
-it (`propPage.refusal`). Login > **User Mapping**, New Login > **Server Roles** and
-**User Mapping**, and New User > **Membership**, lock the same rows. Server Role > **Owned Roles** also
-declares no arm — `ALTER AUTHORIZATION` is refused on undenied roles too.
+A banner wrong for some rows is never shown. Login > **User Mapping** (`ALTER
+ANY USER` per mapped database) declares nothing. Login > **Server Roles** and
+Database User > **Membership** mark it per row: an unchangeable role draws ✓/✗
+for the checkbox, with a note (`role_row_locks.go`); unknown stays editable.
+Neither declares a page right (a member or owner of one role may change it with
+none). Role and Server Role Properties > **Members** edit one role, so the page
+asks about it (`propPage.refusal`). Login > User Mapping, New Login > Server
+Roles and User Mapping, and New User > Membership lock the same rows. Server
+Role > **Owned Roles** has no arm: `ALTER AUTHORIZATION` is refused on an
+*undenied* role at both scopes (needs CONTROL on the role plus IMPERSONATE on
+the new owner), so it proves nothing.
 
 ### The rest
 
-- **No other class is reachable.** Full-text catalogs, stoplists and property
-  lists (23, 29, 31): § Full-Text Search. Certificates and keys (25, 26, 24):
-  § Keys and certificates. Service Broker families gate on their database-wide
-  `ALTER ANY …` rights (`internal/tui/gate/gate.go`); column master/encryption
-  keys, partition functions and schemes have no securable class.
-- **The column path is dormant — do not re-raise.** `ProbedObjectPermissions`
-  is `ALTER` (not column-grantable), so `ColumnPermissions` is always empty and
-  `DeniedOnAnyColumn` never fires. Adding `SELECT` wouldn't help:
-  `gate.ObjectDenial` asks columns only for rights an action lists, and the only
-  object rights declared are `gate.AlterOnObject` and `gate.ControlOnObject`.
-  Firing it needs an action gated
-  on object `SELECT`; Select Top 1000 Rows runs ungated and leaves a
-  missing `SELECT` to the server's own error. The machinery
-  stays, T-SQL-verified. For whoever picks it up: `SELECT` in the probe brings
-  public's catalog-view grants into `ObjectPermissions` (232 rows on
-  HealthClinic), which must **not** be filtered by `is_ms_shipped`; and
-  `internal/tui/gate/names_test.go` checks object rights against
-  `ProbedDatabasePermissions`, not `ProbedObjectPermissions`, so a new one would
-  silently gate nothing.
-- **A read-only Properties page's grids browse; its other rows take focus only
-  to be copied** (rule: `docs/ui-rules.md`). Why: a grid shows *which* row the
-  detail rows describe, so grids refusing focus would show only the first
-  event, target or role. `Form.SetReadOnly` makes `propsheet.Browsable` grids
-  browse-only (`controls.DataGrid.SetBrowseOnly`) — the gate is the grid's,
-  not a key filter in `GridRow`, since the grid knows which keys edit; the
-  host's `OnMenuItems` stay off the menu. A read-only form is **never**
-  `Dirty()`: a browsing grid runs commit-the-detail-back `OnSelectRow`
-  handlers, and a lossy round trip must not turn a look into a write. Flat
-  rows are `Browsable` so `Ctrl+C` copies them; every edit path is refused
-  and a long flat value wraps (`drawFlat`).
-- **A renamed principal's page gate keeps asking about the old name.**
-  Login, User, Role and Server Role Properties pass the name the dialog opened
-  with to `withRequiresOn`, not the `namePtr` box a rename updates. The gate
-  reads the capability probe, which is keyed by name and re-run only by a
-  Refresh, a database state change or an Apply that changed rights
-  (`adoptRights`). Only the last can happen while the modal dialog is open, so
-  until then the old name is the one it can answer for; a rights change after a
-  rename loses the old name's DENY, the gate fails open, and the server
-  refuses. For a login or user, the DENY that
-  would make the page read-only also refuses the rename (Msg 15151), so the
-  new name can never carry one the old didn't. For a role or server role, the
-  DENY on the role withholds ADD/DROP MEMBER but not the rename, and reading
-  the box would ask the stale probe about a name it never saw and open the
-  Members page editable under that DENY.
-- **A schema *node* is excluded from the schema-scoped gate** — `objectOpRights`
-  names `gate.AlterOnSchema` beside the three database-wide rights, but ALTER
-  on a schema doesn't permit dropping or renaming the schema itself.
+- **No other class is reachable.** Service Broker families gate on their
+  database-wide `ALTER ANY …` rights (`gate.go`); column master/encryption keys,
+  partition functions and schemes have no securable class.
+- **The column path is dormant.** `ProbedObjectPermissions` is `ALTER` (not
+  column-grantable), so `DeniedOnAnyColumn` never fires, and
+  `gate.ObjectDenial` asks columns only for listed rights (only
+  `gate.AlterOnObject`/`ControlOnObject`). Firing needs an action gated on object
+  `SELECT`; Select Top 1000 runs ungated. The machinery stays, T-SQL-verified. If
+  picked up: `SELECT` brings public's catalog-view grants (don't filter by
+  `is_ms_shipped`), and `gate/names_test.go` checks object rights against
+  `ProbedDatabasePermissions`, so a new one would silently gate nothing.
+- **A read-only Properties page's grids browse; other rows focus only to copy**
+  (`docs/ui-rules.md`): a grid picks which row the details describe.
+  `Form.SetReadOnly` makes `propsheet.Browsable` grids browse-only
+  (`DataGrid.SetBrowseOnly`, gated in the grid, `OnMenuItems` off). A read-only
+  form is **never** `Dirty()`, so a lossy commit-back can't turn a look into a
+  write. Flat rows are copyable; edits refused; long values wrap (`drawFlat`).
+- **A renamed principal's page gate keeps asking about the old name** (Login,
+  User, Role, Server Role: `withRequiresOn` gets the opening name, not
+  `namePtr`). The capability probe is keyed by name; only an Apply that changed
+  rights (`adoptRights`) re-runs it while the dialog is open. For login/user, a
+  DENY making the page read-only also refuses rename; for roles, reading the new
+  name would open Members editable under a DENY.
+- **A schema *node* is excluded from the schema-scoped gate**: ALTER on a schema
+  doesn't permit dropping or renaming it.
 
-Three facts the object-scope gate rests on: **db_owner is not exempt** from an
-object DENY but **sysadmin is**, and the probe includes `public`, so a DENY to
-public is recorded for sysadmin too — hence the explicit sysadmin bypass.
-**Ownership needs no exception**: SQL Server refuses a DENY to an owner, and
-`ALTER AUTHORIZATION` deletes existing DENY rows. Schema scope needs its own
-catalog read (`explicitSchemaCapabilityQuery`, `E:` rows) because
-`HAS_PERMS_BY_NAME` returns 0 alike for never-granted and denied — withholding
-on that would empty menus for everyone working through a database-wide grant.
+Object-scope facts: **db_owner isn't exempt** from an object DENY, **sysadmin
+is**, and the probe includes `public`, hence the explicit sysadmin bypass.
+**Ownership needs no exception** (DENY to an owner is refused; `ALTER
+AUTHORIZATION` deletes DENY rows). Schema scope needs its own read
+(`explicitSchemaCapabilityQuery`, `E:` rows): `HAS_PERMS_BY_NAME` returns 0 for
+never-granted and denied alike.
 
 ## gosmo: deliberate API decisions
 
-- **No `Drop*` write method carries `IF EXISTS`** — "deleted" means deleted;
-  idempotence is the caller's choice (`TestDropStatementsAreNotIdempotent`).
-  Scripter's DROP-and-CREATE *scripts* keep `IF EXISTS`, being made to re-run.
-- **`CertificateByName`/`AsymmetricKeyByName` return `ErrNotFound` on absence**
-  like every `*ByName`. Callers treating absence as ordinary test `errors.Is(err,
-  gosmo.ErrNotFound)` (the endpoint pipeline's `findCertificateIfAny`). The
-  remaining conventions are on `ErrNotFound`;
-  `TestLiveCertificateNotFoundIsErrNotFound` pins both directions.
-- **Missing and invisible principals are the same `ErrNotFound` — SQL Server's
-  doing, not gosmo's to fix.** Metadata visibility returns zero rows, not an
-  error, without `VIEW ANY DEFINITION`
-  (`TestLiveNotFoundCannotSeePastMetadataVisibility`). The answer is
-  idempotence at the write. `gosmo.IsAlreadyExists` matches error numbers
-  only (15025 logins, 15023 users among them, on the error and every entry of
-  its `All`); a non-SQL-Server error is never "already exists".
-- **`JobState` follows Agent's real encoding** (`xp_sqlagent_enum_jobs`): 1
-  Executing, 2 WaitingForWorker, 3 BetweenRetries, 4 Idle, 5 Suspended, 6
-  WaitingForStepToFinish, 7 PerformingCompletionActions, 0 = not run by Agent.
-  No Cancelling or Running state.
-- **Lookup-free handles carry `Ref`; `*ByName` lookups keep their names, and
-  `Database`'s catalog state is exported fields** (rules: `CLAUDE.md`,
-  `~/go/gosmo/CLAUDE.md`). Rejected: giving the lookup the plain name (splits
-  it from every other `*ByName`); a handle type with `Load(ctx)` (not worth
-  changing every call site). Reopen only with a bug the suffix failed to
-  prevent. `Server.Name()` stays a method (it reads `s.info.Name`).
-- **`Server.InTransaction(ctx, fn)` binds one transaction into ctx**, the way `WithScript` threads a collector: every
-  chokepoint, reads included, runs on it, never retried. Observers hear after
-  COMMIT and nothing on a rollback; a nested call on the same Server joins;
-  under `WithScript` it only runs `fn`, adding no BEGIN TRANSACTION (a
-  GO-split script without XACT_ABORT would be atomic in name only). Paths
-  needing their own session (Backup/Restore with progress, `BulkInsert`, the
-  effective-permission impersonations) refuse inside it with
-  `ErrUnsupported`. A rollback does not undo receiver mirroring
-  (`setIfApplied`): re-read after one.
-- **Module listings carry no text; `Definition(ctx)` reads it by name**.
-  `StoredProcedure`, `View`, `UserDefinedFunction`, `Trigger` (DML), `Rule`
-  and `Default` have no `Definition` field — Go
-  cannot have a field and a method of one name, and a field set by `*ByName`
-  but zero from a listing is the `Ref` trap again. The method works on a
-  `Ref`, answers `""` for an encrypted or CLR module and `ErrNotFound` for a
-  missing one or one of another kind. A caller wanting a folder's texts pays
-  one read per row (gossms's Rules/Defaults folders do; both are legacy and
-  few).
-- **Secrets are redacted in gosmo, by default, from captures and observers**.
-  Every password, credential secret, key source and
-  identity value goes through `execSecret`; `WithScript` captures and
-  statement observers carry `gosmo.PasswordPlaceholder` and its siblings.
-  `gosmo.WithScriptSecrets(ctx)` opts a *capture* back into the real values
-  (a script a machine runs); observers are never opted in. **Rejected:**
-  always redacting with no opt-in (narrows a capability gosmo had), and
-  redacting observers only (leaves every caller's Script Changes to redact
-  for itself). One
-  placeholder text everywhere, Database Mail included.
-- **azidentity deprecated `UsernamePasswordCredential`** (no MFA), used by
-  `AuthEntraPassword`/ROPC in `entra.go` (options literal and
-  `NewUsernamePasswordCredential`). **Kept** — a supported mode verified live on
-  MI; both sites carry `//lint:ignore SA1019`. Watch for *removal*
+- **No `Drop*` method carries `IF EXISTS`** (`TestDropStatementsAreNotIdempotent`);
+  DROP-and-CREATE *scripts* keep it.
+- **`CertificateByName`/`AsymmetricKeyByName` return `ErrNotFound`** like every
+  `*ByName`; test with `errors.Is` (`findCertificateIfAny`,
+  `TestLiveCertificateNotFoundIsErrNotFound`).
+- **Missing and invisible principals are the same `ErrNotFound`** (SQL Server's
+  metadata visibility; `TestLiveNotFoundCannotSeePastMetadataVisibility`). The
+  answer is idempotent writes. `IsAlreadyExists` matches error numbers only
+  (15025, 15023 among them, across `All`); non-SQL errors never match.
+- **`JobState` follows Agent's encoding**: 1 Executing, 2 WaitingForWorker, 3
+  BetweenRetries, 4 Idle, 5 Suspended, 6 WaitingForStepToFinish, 7
+  PerformingCompletionActions, 0 not run by Agent.
+- **Lookup-free handles carry `Ref`; lookups are `*ByName`; `Database` catalog
+  state is exported fields** (`CLAUDE.md`, `~/go/gosmo/CLAUDE.md`). Rejected:
+  plain name for the lookup; a handle with `Load(ctx)`. `Server.Name()` stays a
+  method.
+- **`Server.InTransaction(ctx, fn)` binds a transaction into ctx** (like
+  `WithScript`): every read and write runs on it, never retried; observers hear
+  after COMMIT only; nested calls join; under `WithScript` it just runs `fn` (no
+  BEGIN TRANSACTION). Paths needing their own session (Backup/Restore progress,
+  `BulkInsert`, impersonation probes) return `ErrUnsupported`. Rollback doesn't
+  undo receiver mirroring (`setIfApplied`): re-read.
+- **Module listings carry no text; `Definition(ctx)` reads by name**
+  (`StoredProcedure`, `View`, `UserDefinedFunction`, DML `Trigger`, `Rule`,
+  `Default` have no field: a listing-zero field is the `Ref` trap). Works on a
+  `Ref`; `""` for encrypted/CLR, `ErrNotFound` if missing or another kind. One
+  read per row.
+- **Secrets are redacted in gosmo by default** (captures and observers carry
+  `PasswordPlaceholder` and siblings, via `execSecret`).
+  `WithScriptSecrets(ctx)` opts a *capture* in; observers never. Rejected: no
+  opt-in (narrows capability); redacting observers only.
+- **Deprecated `UsernamePasswordCredential` is kept** (`AuthEntraPassword` in
+  `entra.go`, verified on MI, `//lint:ignore SA1019`). Watch for removal
   (`~/go/gosmo/OPEN-THREADS.md` § azidentity).
 - **One permission write: `ApplyPermission(ctx, verb, Securable, perm,
-  principal, opts)`**, `Server`'s for `SecurableServer` and `Database`'s for
-  every other class. There are no per-class `Grant`/`Deny`/`Revoke…Permission`
-  methods or `User.Grant`/`Deny`/`Revoke` wrappers. Each
-  class has its own allowlist, set by probing SQL Server 2016 and 2025 rather
-  than from the documentation, which is wrong three ways (a procedure takes
-  REFERENCES, a synonym ALTER, a view refuses VIEW CHANGE TRACKING). gossms
-  calls it through `securablePermApply`/`serverPermApply` (`perm_state.go`),
-  and a grid's permission list is `SecurableClass.PermissionNames()`.
-- **`ScriptDatabase` honours `Verb`**: DROP is a guarded `DROP DATABASE`
-  after `USE [master]`, and Script Database as offers CREATE, DROP and DROP
-  And CREATE. Its CREATE carries the file layout, collation, containment
-  and FILESTREAM options, followed by the database options that differ from
-  a new database's, Query Store and the owner; what it still leaves out is
-  in `~/go/gosmo/OPEN-THREADS.md` § Scripter fidelity: what `ScriptDatabase`
-  still leaves out.
-- **A write is a method on its handle**: `Table.SetChangeTracking`/
-  `ChangeTracking`, and `AddSignature`/`DropSignature` on `StoredProcedure`,
-  `UserDefinedFunction` and `Trigger`; `Database` has no such forms.
-- **gosmo stays one package; features are facets, not sub-packages.** Moving
-  families such as Agent, Mail or XEvents into `agent/`, `mail/`, `xevents/`
-  would mean exporting `exec`, `query`, `Scripting`, `createdObject` and the
-  retry/observer plumbing through an `internal/` package, and moving every
-  family's tests away from the shared fakes. The facets (`d.QueryStore()`,
-  `d.ServiceBroker()`, `d.FullText()`, `s.Mail()`, `s.XEvents()`/`d.XEvents()`;
-  rule in `~/go/gosmo/CLAUDE.md` § Conventions) give the same discoverability
-  without that. Resource Governor, Backup and `Server.FullTextInfo` stay
-  unprefixed on `Server`: RG's singleton already owns
-  the name, Backup is operations rather than a family, and a one-method
-  facet adds nothing.
+  principal, opts)`** on `Server` (`SecurableServer`) or `Database` (the rest);
+  no per-class `Grant`/`Deny`/`Revoke` methods or `User` wrappers. Per-class
+  allowlists come from probing 2016 and 2025 (docs are wrong: a procedure takes
+  REFERENCES, a synonym ALTER, a view refuses VIEW CHANGE TRACKING). gossms uses
+  `securablePermApply`/`serverPermApply`; grids use
+  `SecurableClass.PermissionNames()`.
+- **`ScriptDatabase` honours `Verb`** (DROP guarded after `USE [master]`; Script
+  as offers CREATE, DROP, DROP And CREATE). CREATE carries file layout,
+  collation, containment, FILESTREAM, non-default options, Query Store, owner;
+  omissions in `~/go/gosmo/OPEN-THREADS.md` § Scripter fidelity.
+- **A write is a method on its handle** (`Table.SetChangeTracking`,
+  `AddSignature`/`DropSignature` on procedure/function/trigger); no `Database`
+  forms.
+- **gosmo stays one package; features are facets** (`d.QueryStore()`,
+  `d.ServiceBroker()`, `d.FullText()`, `s.Mail()`, `XEvents()`), not
+  sub-packages, which would force exporting the exec/query/script/retry plumbing
+  and moving tests off shared fakes. Resource Governor, Backup and
+  `FullTextInfo` stay unprefixed on `Server`.
 
-The job-state read, load-bearing:
+Job-state read, load-bearing:
 
-- **The `INSERT ... EXECUTE` table matches the extended procedure's 13 columns
-  exactly** — `jobStateColumns` is copied from `sp_get_composite_job_info`, not
-  trimmed to the two gosmo reads.
-- **A failed state read isn't a failed listing**: `applyJobStates` swallows the
-  error and keeps the `sysjobactivity` derivation (Agent stopped →
-  `xp_sqlagent_enum_jobs` returns zero rows). The derivation uses the same
-  encoding (`THEN 1 ELSE 4`).
-- **gosmo's `JobState.Running` answers "unknown" for `JobStateUnknown` and
-  `JobStateSuspended`; `jobStateRefusal` (TUI) and `job start`/`stop` (CLI)
-  then refuse nothing.** Suspended is ambiguous (sp_help_job calls it idle;
-  it still holds a session). Let the server answer.
+- **The `INSERT ... EXECUTE` table matches the procedure's 13 columns exactly**
+  (`jobStateColumns`, from `sp_get_composite_job_info`); don't trim.
+- **A failed state read isn't a failed listing**: `applyJobStates` swallows it
+  and keeps the `sysjobactivity` derivation (same encoding; Agent stopped = zero
+  rows).
+- **`JobState.Running` is "unknown" for Unknown and Suspended** (ambiguous), so
+  `jobStateRefusal` and `job start`/`stop` refuse nothing.
 
 ## FILESTREAM: what the live run settled — do not re-raise
 
-`internal/tui/live_filestream_test.go` (`livedb`) runs Database Properties >
-Files against a real FILESTREAM database on win10cli.
+`internal/tui/live_filestream_test.go` (`livedb`), win10cli.
 
-- **`FileGroups` returns a FILESTREAM filegroup like any other**, so the picker
-  lists it; `propsheet.PreservingItems`' widening isn't needed.
-- **The filegroup alone makes a file FILESTREAM** — `ADD FILE` has no type
-  keyword (a file added to PRIMARY with an extensionless path came back ROWS).
-  So the Type picker offers nothing more; `addableFileTypes` stays two items.
-- **SIZE and FILEGROWTH are refused on a FILESTREAM file (Msg 5509); MAXSIZE is
-  accepted** — both measured. The page omits both clauses there, greys the two
-  spinners, and records the type as FILESTREAM.
-- `gosmo.FileGroup.Type` (`type_desc`) and `IsFileStream()` carry it.
-  `is_default` is per filegroup *type* (two defaults, both true). Fakes report
-  `max_size` -1 for a FILESTREAM file.
+- `FileGroups` returns FILESTREAM filegroups like any other (no
+  `PreservingItems` widening needed).
+- **The filegroup alone makes a file FILESTREAM** (`ADD FILE` has no type
+  keyword), so `addableFileTypes` stays two items.
+- **SIZE and FILEGROWTH are refused (Msg 5509), MAXSIZE accepted**: the page
+  omits them, greys the spinners, records FILESTREAM.
+- `gosmo.FileGroup.Type`/`IsFileStream()` carry it; `is_default` is per filegroup
+  type; fakes report `max_size` -1.
 
-**Enabling FILESTREAM on win10cli needs an OS admin** (RsFx0800 driver and
-share, via Configuration Manager); registry `EnableLevel` + `sp_configure` from
-`xp_cmdshell` succeed and do nothing. The live test skips when the effective
-level is 0.
+Enabling FILESTREAM on win10cli needs an OS admin (Configuration Manager);
+registry + `sp_configure` via `xp_cmdshell` silently do nothing. The test skips
+at effective level 0.
 
 ## Always On: what is deliberately out of scope
 
-- **New Availability Group and Add Replica don't roll back a group whose CREATE
-  succeeded.** Every ordinary JOIN failure is checked *before* CREATE (peer
-  reachable, Always On enabled, endpoint present/STARTED/at the recorded
-  address, join rights), refusing with nothing created. Only a peer dying
-  between check and JOIN remains, and then the group is left: a rollback would
-  destroy what was asked for over one unreachable instance, and couldn't be
-  complete (the secondary keeps it in `sys.availability_groups` and needs a
-  local DROP).
-- **No Read-Only Routing page in the create dialog** — AG Properties covers it.
-- **The endpoint dialog assumes a full mesh and one shared master-key
-  password** (used for instances without a database master key).
-- **Add Replica offers no initial data sync.** AUTOMATIC seeding covers SSMS's
-  share route; MANUAL means restore by hand, then Join to Availability Group
-  (in the tree).
-- **A listener address can't be removed, nor a listener renamed** — `MODIFY
-  LISTENER` has neither; both mean REMOVE + ADD LISTENER, and Listener
-  Properties says so. Under EXTERNAL an added address is recorded OFFLINE.
-- **No T-SQL failover under `cluster_type = EXTERNAL`** — handled:
-  `agFailoverRefusal` explains and names Pacemaker. EXTERNAL rejects both
-  `FAILOVER` and `FORCE_FAILOVER_ALLOW_DATA_LOSS` (Msg 47104); NONE rejects only
-  the lossless form (Msg 47122).
-- **New AG offers no backup from inside the dialog.** `ADD DATABASE` and `FOR
-  DATABASE` refuse an unbacked-up database (Msg 1475), so the page applies that
-  rule and its "Not offered" line names the Backup dialog. Backup history is
-  wrong both ways (deleted msdb history still joins; a SIMPLE round-trip doesn't
-  though history shows a full backup).
+- **New AG and Add Replica don't roll back a group whose CREATE succeeded.** JOIN
+  preconditions are all checked before CREATE; only a peer dying in between
+  remains, and a rollback would destroy the group and couldn't be complete.
+- No Read-Only Routing page in the create dialog (AG Properties has it).
+- The endpoint dialog assumes a full mesh and one shared master-key password.
+- **Add Replica offers no initial data sync**: AUTOMATIC seeding, or restore by
+  hand and Join.
+- A listener address can't be removed nor a listener renamed (needs REMOVE +
+  ADD; the dialog says so). Under EXTERNAL an added address is recorded OFFLINE.
+- No T-SQL failover under `cluster_type = EXTERNAL` (`agFailoverRefusal` names
+  Pacemaker; Msg 47104). NONE rejects only lossless (47122).
+- **New AG offers no backup**: unbacked-up databases (Msg 1475) show under "Not
+  offered", naming the Backup dialog. Backup history is wrong both ways.
 
 Peer credentials, easy to undo:
 
-- **Peer credentials come from connections already made.**
-  `ServerConn.SetPeerCredentials` installs a resolver `peerOptions` consults
-  for each peer — connecting to a replica once via File >
-  Connect gives it its own login/port/auth/TLS. A saved connection is taken
-  whole (so new `config.Connection` fields aren't dropped). Keyed by
-  `config.InstanceKey` (case, port, instance spelling); since `@@SERVERNAME` is the
-  short name, a saved connection is also registered under its short host at
-  strictly lower priority. An alias shared by different instance keys is
-  refused; an exact registered name still wins.
-- **A peer never retargets registered credentials.** The registered address,
-  port, auth and TLS options are kept intact, even for short-name metadata.
-  Unregistered or ambiguous destinations are refused
-  (`db.PeerNotRegisteredError`). A failed peer login reports its own error,
-  never retries with the parent's credentials. This is a security boundary.
-  `loadPeerCredentials` skips entries whose password can't be decrypted.
-- **A refused peer is prompted for, SSMS-style — never silently dialled.**
-  Where a refusal lands on the UI goroutine with the user present
-  (`newObjectDialog.probe`, `runAGOperation`, the Object Explorer note, a
-  property-sheet page load — `offerPeerConnectForSheet`, the AG Dashboard —
-  latched once per showing, since it re-reads on a timer),
-  `App.offerPeerConnect` opens Connect pre-filled from the parent
-  (`peerConnectTemplate`: its sign-in, the refused name, no database, no
-  Host Name In Certificate, the port only for the parent's own instance).
-  Pressing Connect is the approval; success registers it like File > Connect.
-  A probe re-runs after, and a sheet reloads its errored pages (same showing
-  only); a confirmed AG write does not (the user repeats it).
-- **`ServerConn.Peer` blanks `Opts.Database`** — a named database fails the
-  connect at ping, and everything `Peer` reaches is server-scoped. The other
-  three `sc.Opts` clones (query panel, Activity Monitor ×2) keep it.
-- **The peer failure cache is short on purpose.** `recordPeerFailureLocked`
-  keeps the last dial failure per registered destination's `InstanceKey` for
-  `peerFailureTTL` (30 s) so a blackholed primary doesn't cost the 15 s connect
-  timeout per expansion.
-  Invalidated by a successful direct File > Connect to it and by Refresh
-  anywhere in the Always On subtree (both recurse into cached peers, where
-  chained reads record failures). The 15 s timeout stays (WAN peers).
-- **A closed parent's `Peer` answers `db.ErrServerConnClosed`** — before
-  `isSelf` and the caches, and again under `peerMu` (Close marks `closed`
-  before `closePeers` takes it). It wraps `context.Canceled`, so callers that
-  silence a superseded load still do.
-- **An unknown saved auth method is refused, not dialled as SQL auth.**
-  `db.toGosmoAuth` errors (a hand-edited or newer-gossms config.json), so
-  Connect and the preview refuse it alike; a peer using that entry reports the
-  error without trying another login. The Connect dialog opens such an entry on
-  its first method — picking one and connecting is the repair. config.json is
+- **Come from connections already made** (`ServerConn.SetPeerCredentials`
+  resolver in `peerOptions`). A saved connection is taken whole. Keyed by
+  `config.InstanceKey`; a saved connection is also registered under its short
+  host at lower priority (`@@SERVERNAME`). An alias shared by different keys is
+  refused; exact names win.
+- **A peer never retargets registered credentials** (address, port, auth, TLS
+  kept). Unregistered/ambiguous: refused (`db.PeerNotRegisteredError`). A failed
+  peer login never retries with the parent's. **Security boundary.**
+  Undecryptable entries are skipped (`loadPeerCredentials`).
+- **A refused peer is prompted for, never silently dialled.** Where the user is
+  present (`newObjectDialog.probe`, `runAGOperation`, OE note, property-sheet
+  load via `offerPeerConnectForSheet`, AG Dashboard latched once per showing),
+  `App.offerPeerConnect` opens Connect pre-filled (`peerConnectTemplate`:
+  sign-in, refused name, no database or Host Name In Certificate, port only for
+  the parent's instance). Connect is the approval. A probe re-runs and a sheet
+  reloads errored pages; a confirmed AG write isn't repeated.
+- **`ServerConn.Peer` blanks `Opts.Database`** (a named one fails at ping). The
+  other `sc.Opts` clones (query panel, Activity Monitor ×2) keep it.
+- **Peer failure cache is short** (`peerFailureTTL` 30 s, per `InstanceKey`),
+  invalidated by a successful File > Connect or a Refresh in the Always On
+  subtree. The 15 s connect timeout stays.
+- **A closed parent's `Peer` answers `db.ErrServerConnClosed`** (checked before
+  `isSelf`/caches and again under `peerMu`); it wraps `context.Canceled`.
+- **An unknown saved auth method is refused, not dialled as SQL auth**
+  (`db.toGosmoAuth`); the dialog opens it on the first method. config.json is
   never rewritten for it.
-- **A hand-edited non-canonical `encrypt_mode` is refused**, like an unknown
-  auth method. gossms only writes `optional`/`mandatory`/`strict`; anything else
-  fails Connect and the preview instead of being shown as Mandatory or handed
-  to go-mssqldb's synonyms. config.json is never rewritten for it.
-  `db.encryptString` refuses it (Connect, the preview and peers alike; `""`, an
-  entry built in memory, still dials as Optional); the Connect dialog shows it
-  as-is on an extra Encrypt row, and picking a listed mode is the repair.
+- **A non-canonical `encrypt_mode` is likewise refused** (only `optional`,
+  `mandatory`, `strict`; `db.encryptString`; `""` from memory dials Optional);
+  the dialog shows it on an extra Encrypt row. config.json not rewritten.
 
 ## Always Encrypted: what the two create dialogs leave out
 
-- **Key material is pasted, never computed** — the CMK signature and CEK
-  `ENCRYPTED_VALUE` come from a private key in a Windows store, CNG/CSP or Key
-  Vault, unreachable from a portable no-CGO build. Both dialogs take the `0x…`
-  SSMS or the `SqlColumnMasterKey`/`SqlColumnEncryptionKey` cmdlets print. A
-  signature with "Allow enclave computations" unticked is *refused*, not
-  dropped (the key would be the wrong one).
-- **One encrypted value per create**; rotation's second value is Column
-  Encryption Key Properties' `AddValue`/`DropValue`.
-- **`RSA_OAEP` is a static row** — the only algorithm SQL Server accepts.
+- **Key material is pasted, never computed** (the private key is in a Windows
+  store/CNG/Key Vault, unreachable without CGO): paste `0x…` from SSMS or the
+  cmdlets. A signature with "Allow enclave computations" unticked is refused.
+- One encrypted value per create; rotate with `AddValue`/`DropValue`.
+- `RSA_OAEP` is a static row (the only algorithm).
 
 ## Log File Viewer: what is deliberately out of it
 
-- **No Windows event log** — needs WMI. The merged view (**Select Files...**)
-  doesn't reopen this.
-- **A merged selection can span both families; the selectors can't.** **Select
-  Files...** lists SQL Server and Agent logs together; a mixed set labels files
-  with their family ("Agent Current") since archive numbers aren't comparable.
-  The family selector, file list and Recycle address one family — a mixed
-  selection leaves them, a single-family one moves them. A cycle of either
-  family re-anchors a mixed selection. Every read enumerates both families (no
-  round trip behind a keypress); an unenumerable family is left out.
-- **A cycle re-anchors a merged selection to the current log**, since
-  renumbering would silently change a numbered set. A single-file view keeps
-  its number ("Archive #1" is whatever is now #1).
-- **A cycle from outside gossms refuses the read instead**, single file or
-  merged: a listed archive carries its date and size (`logFileRef.Stamp`), and
-  `Load` checks them against a fresh list before reading. On a mismatch, F5
-  included, it falls back to the current log unread and asks for another pick.
-- **Filter and "Search..." are different features — don't merge.** Filter
-  narrows what was read, instantly ("N of M match"). Search edits
-  `xp_readerrorlog` arguments 3-6 and changes what the server returns (for logs
-  too big to read); the status line names it so "no entries" isn't read as an
-  empty log. They compose. Live-only facts: date bounds go as **text**
-  (`YYYY-MM-DD HH:MM:SS`; typed datetime is rejected), and the two strings are
-  **AND**-ed.
-- The busy latch is taken **before** the cycle confirmation is shown (F5 still
-  reaches the panel while it's up, and would clear `busy` under the cycle); after
-  a tree-started cycle an open viewer gets `Refresh`, never `Load` (`Load`
-  re-enumerates only the family on screen, leaving the other's pre-cycle
-  numbering).
+- No Windows event log (needs WMI).
+- **A merged selection (Select Files...) can span both families; selectors
+  can't.** Mixed sets label files by family; the family selector, list and
+  Recycle address one family. A cycle of either re-anchors a mixed selection.
+  Every read enumerates both; an unenumerable family is left out.
+- **A cycle re-anchors a merged selection to the current log**; a single-file
+  view keeps its number.
+- **A cycle from outside gossms refuses the read**: `Load` checks
+  `logFileRef.Stamp` (date, size) against a fresh list, falls back to the current
+  log unread.
+- **Filter and Search... differ; don't merge.** Filter narrows what was read;
+  Search changes `xp_readerrorlog` args 3–6 (named in the status line). Date
+  bounds go as **text** (`YYYY-MM-DD HH:MM:SS`); the two strings are AND-ed.
+- The busy latch is taken **before** the cycle confirmation (F5 would clear it);
+  after a tree-started cycle an open viewer gets `Refresh`, never `Load` (which
+  re-enumerates only one family).
 
 ## Query Store: what is deliberately out of it
 
-- **Plan comparison is two grids, not two graphs** (a tile is 18 columns).
-  Operators pair on physical operator + object without the index (an index
-  change is one changed row; seek→scan stays two one-sided rows). Out: comparing
-  against a saved `.sqlplan`, and plans of *different* queries (refused).
-- **No "Configure" button** — settings are a Database Properties page (folder
-  menu opens it), as in SSMS.
-- **Plot History doesn't dim Top or the execution floor.** gosmo's
+- Plan comparison is two grids, not graphs. Operators pair on physical operator +
+  object without index. No saved `.sqlplan` or cross-query comparison.
+- No "Configure" button (a Database Properties page, as SSMS).
+- Plot History doesn't dim Top or the execution floor, though
   `QueryStore.TrackedQuery` ignores `Top`, `MinExecCount`, `MinRegressionPct`,
-  `QueryIDs`, but the report grid below still honours them. The chart title
-  names the metric and statistic, the two that reach it.
-- **Reads on demand only** — no auto-refresh; each read is one-shot and bounded.
-- **One metric and statistic across all seven views.** Each report opens on its
-  own default (Total for the two cost rankings, Avg otherwise), but switching
-  keeps the user's choice (SSMS keeps per view).
-- **Regressed Queries' baseline stays inside the reported window.** gosmo's
-  default (the equal window before `From`) would need twice the history before
-  showing a row.
+  `QueryIDs`.
+- Reads on demand only.
+- One metric and statistic across all seven views (defaults per report; the
+  user's choice persists).
+- Regressed Queries' baseline stays inside the reported window.
 
 ## Object Explorer folder filter: what is deliberately out of it
 
-- **Only seven families push down** — Tables, Views, Stored Procedures,
-  Functions and their three System variants (gosmo listings
-  taking an `ObjectFilter`). The rest (sequences, synonyms, both trigger families,
-  databases, logins, users, roles, schemas, partition functions/schemes, AE
-  keys, security policies) stay client-side: small, and the clause builder is
-  family-agnostic if that changes. Push-down rules: `docs/db-rules.md`.
-- **No Owner or Durability Type filter on Tables** — each is a per-table
-  `TableDetail` query, i.e. a folder-wide fetch before the first row. Do not
-  re-raise.
-- **Filters are per-session** (`App.savedFilters`, keyed by `filterKey`, survive
-  reconnects). Not saved to `config.json`, as in SSMS. Rule: transient scope
-  (what a tree shows right now) is per-session; display preferences a user
-  re-applies every time (the XEvent viewer's hidden columns and saved view
-  settings) are saved to config.
+- **Only seven families push down** (Tables, Views, Procedures, Functions, three
+  System variants; `ObjectFilter`). The rest filter client-side
+  (`docs/db-rules.md`).
+- **No Owner or Durability Type filter on Tables** (a `TableDetail` query per
+  table).
+- Filters are per-session (`App.savedFilters`, survive reconnects), as SSMS.
+  Rule: transient scope is per-session; display preferences re-applied each time
+  (XEvent hidden columns, view settings) go to config.
 
 ## Delete/Rename: what is deliberately out of it
 
-- **No partition or filegroup Delete from the tree** — neither has a node
-  (partition functions/schemes do and are deletable; filegroups via Database
-  Properties > Filegroups).
-- **A trigger is never offered Move to Schema** — it moves with its table and
-  `TRANSFER` refuses it. Same for indexes, statistics, keys, constraints.
-- **Agent objects keep their own Delete** (`agent_menu.go`, per-type wording);
-  only Rename is shared. Likewise AGs. **A system Agent job still offers
-  `Delete Job...`** (SSMS does; msdb allows) though Rename is off every system
-  object, **and asks for the name to be typed**: nothing in goSSMS recreates it
-  (`deleteAgentJob`; `TestDeletingASystemJobNeedsItsNameTyped`).
-- **Neither audit object offers tree Rename.** A server audit specification has
-  no `MODIFY NAME` (parse error). An audit renames only while disabled, so it
-  lives on Properties, where the disable shows in Script Changes.
-- **Multi-select delete is only in the Object Explorer Details pane**
-  (`controls.TreeView` is single-select). Only schema-scoped objects delete as a
-  set; a database, login, server role, user, database role or AE key deletes
-  alone (`objectOp.solo` — a typed confirmation names one object, and principal
-  drops reach further than one warning can say). The solo rule is about the
-  selection: one login selected still deletes. Rename and Move to Schema stay in
-  the tree. Views whose rows aren't objects offer nothing — correct.
+- No partition or filegroup Delete from the tree (no node; filegroups via
+  Database Properties).
+- Triggers, indexes, statistics, keys, constraints: never Move to Schema.
+- Agent objects and AGs keep their own Delete; only Rename is shared. **A system
+  Agent job offers `Delete Job...`** (SSMS does) but no Rename, **with the name
+  typed** (`TestDeletingASystemJobNeedsItsNameTyped`).
+- No tree Rename for audit objects: a server audit specification has no `MODIFY
+  NAME`; an audit renames only while disabled, on Properties.
+- **Multi-select delete only in the OE Details pane.** Only schema-scoped objects
+  delete as a set; database, login, server role, user, database role, AE key
+  delete alone (`objectOp.solo`, about the selection). Rename/Move stay in the
+  tree. Non-object views offer nothing.
 
 ## Clipboard in a dialog: what is deliberately out of it
 
-- **A dialog with no text entry has an inert clipboard** (Help, About/Object
-  Dependencies, Confirm, Query List, Background Tasks aren't
-  `core.ClipboardHost`) rather than copying the panel behind it.
-- **Key Diagnostics' and Status History's sync prepends (tuikit's
-  `dialogs.LogDialog.Sync`: `editor.LogFeed` → `Editor.PrependLines`), never
-  `SetText`** — Key Diagnostics logs the very
-  `Ctrl+A` used to copy, Status History the "Copied to clipboard" of its own
-  `Ctrl+C`, and a `SetText` on the next frame drops the selection (and the
-  scroll) before the next Copy. Only `Show` rebuilds with `SetText`.
+- A dialog with no text entry has an inert clipboard (not `core.ClipboardHost`).
+- **Key Diagnostics and Status History prepend (`dialogs.LogDialog.Sync`), never
+  `SetText`**: they log the very copy, and `SetText` would drop the selection.
+  Only `Show` uses `SetText`.
 
 ## Server-level families: what is deliberately out of them
 
-- **No viewing audit records** — `sys.fn_get_audit_file` is a Log-Viewer-sized
-  feature; "View Audit Logs" isn't offered rather than offered empty.
-- **No registering cryptographic providers** — `CREATE CRYPTOGRAPHIC PROVIDER`
-  takes a server-side DLL path. The folder is read-only: no New, Delete or
-  Script, no rights declared.
-- **No creating TSQL, Service Broker or SOAP endpoints** — New Database
-  Mirroring Endpoint is the only creation path.
-- **Tape and virtual backup devices** are listed, scripted and dropped, not
-  created (disk only, as SSMS).
-- **Audit Properties is one page** (SSMS: General + Filter). `ALTER SERVER
-  AUDIT` replaces everything, so a second page's apply would revert the first or
-  need an unopened page's value.
-- **An audit's destination is editable** (SSMS greys it): `ALTER SERVER AUDIT`
-  accepts a new `TO` on a disabled audit, and apply already runs in a disable
-  window. Cost, stated in the page note: leaving FILE discards the file block;
-  a resumed FILE audit starts a new file. File rows are gated on the dropdown,
-  and an empty FILE path is refused before disabling (Msg 33072 arrives only
-  after).
-- **Database audit specification actions aren't edited in place** — only ADD
-  and DROP exist, so an edit would be drop + add that can fail between. The page
-  unticks to drop and adds via its own four fields.
-- **One specification per audit per database** (Msg 33230), so New and
-  Properties list only free audits; Properties keeps its own.
-- **All six filterable folders filter client-side.** Credentials, Audits,
-  Server Audit Specifications, Server DDL Triggers: Name + Creation Date; Backup
-  Devices and Endpoints: Name only (no creation date; a zero
-  `nodeData.CreateDate` rejects every row). Cryptographic Providers: no filter.
+- No viewing audit records (`fn_get_audit_file`): not offered rather than empty.
+- No registering cryptographic providers (server-side DLL); folder read-only.
+- Only Database Mirroring endpoints can be created.
+- Tape/virtual backup devices: listed, scripted, dropped; only disk created.
+- **Audit Properties is one page**: `ALTER SERVER AUDIT` replaces everything.
+- **An audit's destination is editable** (SSMS greys it) on a disabled audit.
+  Leaving FILE discards the file block; resuming starts a new file. Empty FILE
+  path refused before disabling (Msg 33072 comes after).
+- Database audit specification actions aren't edited in place (drop + add could
+  fail between): untick to drop, add via four fields.
+- One specification per audit per database (Msg 33230): only free audits listed.
+- **All six filterable folders filter client-side**: Credentials, Audits, Server
+  Audit Specifications, Server DDL Triggers on Name + Creation Date; Backup
+  Devices, Endpoints on Name only (zero `CreateDate` would reject all).
+  Cryptographic Providers: none.
 
 ## Policy Management: what the design settled — do not re-raise
 
-What SSMS does, each departure and the server's rules: `docs/policy-management.md`.
+Details and departures from SSMS: `docs/policy-management.md`.
 
-- **Evaluate is gosmo's own evaluator and only reads**. The server
-  has no T-SQL call for it. It covers a list of facets
-  (`docs/policy-management.md` § Evaluate) and says "Not supported" for any
-  other, never "Passed"; "No targets" and "Does not apply" are not "Passed"
-  either, as they are in SSMS. Nothing is written to the policy history.
-- **Out for good: applying a policy to fix its targets, and evaluating
-  `ExecuteSql()`/`ExecuteWql()` conditions.**
-- **Database subscriptions to a category are counted, not edited.**
-- **The facets come from a catalogue embedded in gosmo**, not from the server,
-  which stores their names only and refuses even those to a policy
-  administrator (Msg 229).
-- **An expression gossms does not fully know is shown and stored back unchanged**,
-  never dropped or rewritten.
-- **System policies and conditions are read-only in gossms**, although the
-  server would change or delete them.
-- **Import leaves policies disabled unless told otherwise** (SSMS preserves the
-  file's state): an imported "On change: prevent" policy acts server-wide the
-  moment it is enabled.
+- **Evaluate is gosmo's own, read-only** (no T-SQL call). Unsupported facets say
+  "Not supported"; "No targets" and "Does not apply" aren't "Passed". No history
+  written.
+- **Out for good**: applying a policy to fix targets; evaluating
+  `ExecuteSql()`/`ExecuteWql()`.
+- Database category subscriptions are counted, not edited.
+- Facets come from a catalogue embedded in gosmo (server refuses names to policy
+  admins, Msg 229).
+- An unknown expression is shown and stored unchanged.
+- System policies/conditions are read-only in gossms.
+- **Import leaves policies disabled unless told otherwise** (an "On change:
+  prevent" policy acts server-wide at once).
 
 ## Full-Text Search: what the writes leave out — settled, do not re-raise
 
-- **No population schedules** SSMS's per-index and per-catalog
-  population schedules are SQL Agent jobs it writes for you; gossms starts,
-  stops and follows populations from the table's Full-Text index menu, and a
-  schedule is an Agent job anyone can make with New Job. No Schedules page on
-  Full-Text Index Properties, no Population Schedule page on the catalog.
-- **No Repopulate catalog action.** SSMS's catalog action of that name starts
-  a full population of every index in the catalog, which needs ALTER on each
-  table rather than on the catalog — a page cannot declare that. Each table's
-  Start Full Population does it, gated per table.
-- **Owners are set on create only** (keys and certificates differ, on purpose:
-  § Keys and certificates). The New dialogs take AUTHORIZATION; the
-  Properties pages show the owner. `ALTER AUTHORIZATION` needs TAKE OWNERSHIP
-  or IMPERSONATE on the new owner — neither probed — and a change of owner
-  drops the object's explicit permissions.
-- **A loaded index column is removed and re-added, not edited.** ALTER
-  FULLTEXT INDEX has no form that changes a column's language, type column or
-  statistical semantics; the Columns page says so.
-- **The gates** (probed on 14 and 17 with a WITHOUT LOGIN user per
-  right, identical — gosmo `ProbedSecurablePermissions`): the three New items
-  on `CREATE FULLTEXT CATALOG`; catalog General (AS DEFAULT) on `ALTER ANY
-  FULLTEXT CATALOG` — `ALTER` on the catalog is refused it; catalog
-  Maintenance, Stopwords and Properties on the effective `ALTER` on the
-  object; index pages and Define on `ALTER` on the table. Define also needs
-  `REFERENCES` on the catalog, and a user stoplist or property list named
-  needs `REFERENCES` on it — asked in preflight / page validation once chosen,
-  because the menu cannot know which. `ALTER` on the database and `ALTER ANY
-  FULLTEXT CATALOG` hold no `REFERENCES` and are refused (Msg 7666, 30023,
-  30025); `CONTROL` on the database, `db_ddladmin` and `REFERENCES`/`CONTROL`
-  on the object hold it.
-- **Delete** (catalogs, stoplists, property lists): `ALTER ANY FULLTEXT
-  CATALOG` (one right for all three), database `ALTER`/`CONTROL`, or `CONTROL`
-  on the object (per-securable probe — offers it to the owner). Script as is
-  ungated; no Rename (no statement). Probed on 14 and 17, identical:
-  `db_ddladmin` drops; `CREATE FULLTEXT CATALOG`, `ALTER ANY SCHEMA`, and
-  `ALTER` or `TAKE OWNERSHIP` on the object drop nothing; DENY `ALTER` refuses
-  nothing; DENY `CONTROL` hides the object. A catalog holding an index, or a
-  stoplist or list an index uses, is refused whoever asks (Msg 7668, 30034,
-  30036).
+- **No population schedules** (they're Agent jobs; make one with New Job).
+- **No Repopulate catalog** (needs ALTER on each table, which a page can't
+  declare); use each table's Start Full Population.
+- Owners are set on create only (`ALTER AUTHORIZATION` rights unprobed, and it
+  drops explicit permissions). Differs from § Keys and certificates on purpose.
+- A loaded index column is removed and re-added, not edited.
+- **Gates** (probed 14/17, gosmo `ProbedSecurablePermissions`): New items on
+  `CREATE FULLTEXT CATALOG`; catalog General (AS DEFAULT) on `ALTER ANY FULLTEXT
+  CATALOG` (catalog `ALTER` is refused); Maintenance, Stopwords, Properties on
+  effective object `ALTER`; index pages and Define on table `ALTER`. Define also
+  needs `REFERENCES` on the catalog and on any named user stoplist/property list
+  (checked in preflight/validation). Database `ALTER` and `ALTER ANY FULLTEXT
+  CATALOG` hold no `REFERENCES` (Msg 7666, 30023, 30025); database `CONTROL`,
+  `db_ddladmin`, object `REFERENCES`/`CONTROL` do.
+- **Delete** (catalogs, stoplists, property lists): `ALTER ANY FULLTEXT CATALOG`,
+  database `ALTER`/`CONTROL`, or object `CONTROL`. Script as ungated; no Rename.
+  Probed: `db_ddladmin` drops; `CREATE FULLTEXT CATALOG`, `ALTER ANY SCHEMA`,
+  object `ALTER`/`TAKE OWNERSHIP` don't; DENY `ALTER` refuses nothing; DENY
+  `CONTROL` hides. An in-use one is refused (Msg 7668, 30034, 30036).
 
 ## Replication: read-only — settled, do not re-raise
 
-- **Replication is browsed, never configured**. No
-  create/alter/drop of a distributor, publication, article or subscription; no
-  reinitialize, no start/stop of an agent, no tracer tokens, no Generate
-  Scripts. Publication Properties (General, Articles, Filter Rows, Snapshot,
-  Subscription Options, Subscriptions) and Subscription Properties (General,
-  Agent, Synchronization) show SSMS's pages with no apply
-  (`replication_props.go`, all in `pagesThatOnlyRead`), and nothing in the
-  folder has Delete. Setting replication up is a script job (`sp_adddistributor`
-  and friends, gosmo `testdata/replication/setup.sql` is an example); a wizard
-  would need the agent accounts, snapshot share and security a terminal can't
-  check. Replication Monitor reads, too: no start/stop of an agent, no
-  tracer tokens, no threshold changes, no reinitialize from the monitor.
-- **Replication Monitor reads through the procedures SSMS uses, never the
-  `MS*` tables** (`sp_replmonitorhelp*`, `sp_MSenum_*`, `sp_MSget_repl_error`):
-  `replmonitor` may run them but has no SELECT on `MS*_agents`/`_history`,
-  and msdb's distributor tables are sysadmin's alone. It monitors the
-  distribution databases on the instance it is opened on; a publisher with a
-  remote distributor is told to connect there. Not gated on a probed right:
-  the panel measures `CanMonitor` and says what is missing.
-- **A subscription is named by publisher, publisher database and publication**,
-  compared without regard to case (`findLocalSubscription`): one database can
-  subscribe to two publishers' same-named publication, and the subscriber stores
-  one publisher name in two cases (`WIN10CLI` / `win10cli`).
-
-- **Live replication coverage is closed as it stands** — no
-  further runs on 2016/2017. Publisher-side and merge reads and Replication
-  Monitor met real rows on 17 only (the gosmo `testdata/replication` fixture);
-  win10cli\SQL2016/SQL2017 have the Replication feature not installed (Msg
-  21028), so there only the not-configured path and, on 2016, the
-  subscriber-side read (tables from `sp_MScreate_sub_tables`) ran. Every column
-  read predates 2016, so no gate is needed. Also accepted unverified: the
-  Replication folder on Managed Instance (shown, `replicationHidden`), Linux
-  beyond the not-configured path, and the monitor's remote-distributor note
-  (unit-tested only).
+- **Browsed, never configured**: no create/alter/drop, reinitialize, agent
+  start/stop, tracer tokens or Generate Scripts. Publication and Subscription
+  Properties are SSMS's pages with no apply (`replication_props.go`, in
+  `pagesThatOnlyRead`); no Delete. A wizard would need accounts and shares a
+  terminal can't check (example script: gosmo
+  `testdata/replication/setup.sql`). Replication Monitor is read-only too.
+- **Replication Monitor uses SSMS's procedures, never `MS*` tables**
+  (`sp_replmonitorhelp*`, `sp_MSenum_*`, `sp_MSget_repl_error`): `replmonitor`
+  can't SELECT them. It monitors the local distribution databases (remote
+  distributor: told to connect there). Not gated; the panel measures
+  `CanMonitor` and says what's missing.
+- A subscription is named by publisher, publisher database and publication,
+  case-insensitively (`findLocalSubscription`).
+- **Live coverage is closed**: publisher/merge reads and Monitor met real rows on
+  17 only; 2016/2017 lack the feature (Msg 21028). Columns predate 2016.
+  Accepted unverified: the folder on MI (`replicationHidden`), Linux beyond
+  not-configured, the remote-distributor note.
 
 ## Database-scoped credentials: what the design settled
 
-- **CONTROL on the database is the whole right set; `ALTER` is deliberately
-  not beside it** (`gate.DBScopedCredentialRights`; probe: `docs/db-rules.md`
-  § Permission gating). CREATE/ALTER/DROP work under `GRANT CONTROL ON DATABASE`, all
-  refused under `GRANT ALTER`.
-- **No ALTER script verb, no rename.** The secret is unreadable, so scripts
-  carry `<insert secret here>` — an ALTER verb would silently overwrite the
-  secret with the placeholder. No `WITH NAME` and no `sp_rename` class.
-- **An identity change with a blank password is refused** — `ALTER` resets both
-  halves and an omitted `SECRET` sets NULL. Same rule and wording as server
-  Credential Properties.
-- **A SAS credential bound to an active database file can't change identity**
-  (Msg 33253). The binding isn't visible in `sys.database_scoped_credentials`,
-  so the page just surfaces the server's message.
+- **CONTROL on the database is the whole right set, not `ALTER`**
+  (`gate.DBScopedCredentialRights`, `docs/db-rules.md`).
+- **No ALTER script verb** (it would overwrite the secret with the placeholder),
+  **no rename**.
+- An identity change with a blank password is refused (`ALTER` would NULL the
+  secret), as server Credential Properties.
+- A SAS credential bound to an active file can't change identity (Msg 33253);
+  the server's message is surfaced.
 
 ## Keys and certificates: what the design settled — do not re-raise
 
-A database's Security folder holds Asymmetric Keys, Certificates, Symmetric
-Keys (in that order, after Schemas), on every database including `master`.
-Every result below was probed with `WITHOUT LOGIN` users on 13, 14,
-17 and MI — identical on all four.
+A database's Security folder holds Asymmetric Keys, Certificates, Symmetric Keys
+(after Schemas), on every database including `master`. All probes: `WITHOUT
+LOGIN` users on 13, 14, 17 and MI, identical.
 
-- **Keys are generated, never imported from a file.** `FROM FILE`, `EXECUTABLE
-  FILE`, `ASSEMBLY` and `WITH PRIVATE KEY (FILE = …)` read the *server's*
-  filesystem, which a client dialog can't browse. Import is a query window's
-  job.
-- **EKM (`FROM PROVIDER`) is offered only with an *enabled* cryptographic
-  provider** (`providerKeyFields`, `key_actions.go`; a failed read counts as
-  none). Never run against a real provider — follows documented grammar.
-- **No Rename, no Move to Schema** — no `WITH NAME`, no `sp_rename` class, not
-  schema-scoped.
-- **The owner is the one General-page write**, gated on object `CONTROL`
-  (effective, folding in database `CONTROL`). `ALTER AUTHORIZATION` drops
-  explicit permissions (the note says so). `IMPERSONATE` on the new owner is
-  left to the server (Msg 15151). Certificates and asymmetric keys can't be
-  role-owned (Msg 15345), so only the symmetric key's picker lists roles;
-  every key picker lists application roles, which all three accept (probed on
-  13 and 17). The current owner stays listed even if no picker
-  offers it (a certificate-mapped user).
-- **Nothing else on a certificate or asymmetric key is a Properties row** —
-  other ALTERs are private-key operations (filesystem or irreversible → own
-  context-menu actions) or `ACTIVE FOR BEGIN_DIALOG` (left to a scripted ALTER).
-- **Signatures page**: `ADD SIGNATURE` needs `CONTROL` on the signer + `ALTER`
-  on the module; `DROP` only `ALTER` on the module. Gated on signer `CONTROL`
-  or database-wide rights carrying module `ALTER`; the module half is the
-  server's (Msg 15151). Counter signatures listed and removable, not addable.
-- **Back Up Certificate is an ungated dialog.** The public cert backs up for
-  anyone who sees it (`db_securityadmin` too); the private key needs `CONTROL`
-  (Msg 15247), stated and server-enforced. Paths are server-side, written by the
-  service account (Msg 15240 if it can't), never overwritten, readable only by
-  that account. A password-protected key's password is checked before sending.
-  No asymmetric-key backup (no such statement).
-- **Remove Private Key is a confirmation**, gated on effective object `ALTER`
-  (`gate.AlterOnCertificate`/`AlterOnAsymmetricKey`, per object; Msg 15151 to
-  `db_securityadmin`), withheld with "no private key" when
-  `nodeData.HasPrivateKey` is false. Only the certificate's warning mentions a
-  prior backup.
-- **Certificate Script as ▸ CREATE emits `FROM BINARY` on every version** (works
-  on 13+, so no `WITH SUBJECT` fallback); the private key isn't scripted and the
-  script says so. Asymmetric and symmetric key CREATE scripts make a *new* key
-  and say so (`KEY_SOURCE`/`IDENTITY_VALUE` are the only way to recreate a
-  symmetric key).
-- **Expired certificates show `(Expired)`**, like `(Disabled)`. SSMS lacking it
-  is a gap, not a decision.
-- **The database master key is a node** — first child of Symmetric Keys, only
-  when it exists and is visible (`MasterKey` nil otherwise). Properties: read-only
-  General + Encryption (add/drop service-master-key and password encryptions);
-  Regenerate and Back Up are dialogs. Every write needs database `CONTROL`
-  (database `ALTER`, `ALTER ANY SYMMETRIC KEY` etc. are refused, Msg 15151
-  "Cannot find the symmetric key 'master key'"); a key the SMK no longer
-  encrypts must be opened by password first (Msg 15581) — page and dialogs ask.
-  **No Delete** (Msg 15580 while anything depends on it; otherwise a query
-  window's job). New Certificate/New Asymmetric Key create it on demand
-  (gosmo's `EnsureMasterKey`); New Symmetric Key doesn't need it.
-- **New Symmetric Key doesn't offer encryption by another symmetric key** (the
-  parent must be open — the Encryption page's decryptor does that). Create with
-  a password and add it there. `KEY_SOURCE` and `IDENTITY_VALUE` are required
-  together.
-- **The Encryption page's decryptor is a section, not a modal**; symmetric
-  chains resolve only when every link opens without a password (password-only
-  parents → query window). Removing a password encryption needs the password
-  (found by value, Msg 15313). Remove disabled on the last encryption is a
-  convenience; the server refuses anyway (Msg 15558).
-- **Classify key encryptions by `crypt_type_desc` prefix, never `crypt_type`**
-  — codes vary by major (password `ESKP` on 13, `ESP2` on 14/17; certificate
-  `EPUC` on 13/14, `C256` on 17) and MI shows 13/14 codes while reporting 12.
+- **Keys are generated, never imported**: `FROM FILE`/`EXECUTABLE FILE`/
+  `ASSEMBLY`/`PRIVATE KEY (FILE=…)` read the server's filesystem (query window).
+- EKM (`FROM PROVIDER`) offered only with an *enabled* provider
+  (`providerKeyFields`, `key_actions.go`; failed read = none). Never run live.
+- No Rename, no Move to Schema.
+- **Owner is the one General-page write**, gated on effective object `CONTROL`;
+  `ALTER AUTHORIZATION` drops explicit permissions (noted). `IMPERSONATE` is left
+  to the server. Certificates and asymmetric keys can't be role-owned (Msg
+  15345), so only the symmetric picker lists roles; all list application roles.
+  The current owner stays listed.
+- No other Properties rows: other ALTERs are private-key operations
+  (context-menu actions) or `ACTIVE FOR BEGIN_DIALOG` (scripted ALTER).
+- **Signatures**: `ADD SIGNATURE` needs signer `CONTROL` + module `ALTER`;
+  `DROP` only module `ALTER`. Gated on signer `CONTROL` or database-wide rights
+  carrying module `ALTER`. Counter signatures listed and removable, not addable.
+- **Back Up Certificate is ungated** (public cert backs up for anyone who sees
+  it; private key needs `CONTROL`, Msg 15247). Server paths, service account,
+  never overwritten; password checked first. No asymmetric-key backup.
+- **Remove Private Key is a confirmation**, gated on object `ALTER`
+  (`gate.AlterOnCertificate`/`AlterOnAsymmetricKey`), withheld "no private key"
+  when `!HasPrivateKey`. Only the certificate warning mentions a prior backup.
+- **Certificate CREATE script emits `FROM BINARY`** (13+), no private key, and
+  says so. Key CREATE scripts make a *new* key and say so.
+- Expired certificates show `(Expired)`.
+- **The database master key is a node** (first child of Symmetric Keys, only when
+  visible; else `MasterKey` nil). Properties: General (read-only) + Encryption
+  (add/drop SMK and password encryptions); Regenerate and Back Up are dialogs.
+  Writes need database `CONTROL` (Msg 15151 otherwise); a key not encrypted by
+  the SMK must be opened by password (15581). **No Delete** (15580). New
+  Certificate/Asymmetric Key create it on demand (`EnsureMasterKey`).
+- New Symmetric Key offers no encryption by another symmetric key (create with a
+  password, add it on Encryption). `KEY_SOURCE` and `IDENTITY_VALUE` go together.
+- The Encryption decryptor is a section, not a modal; chains resolve only if
+  every link opens without password. Removing a password encryption needs the
+  password (15313). Remove is disabled on the last one (15558).
+- **Classify encryptions by `crypt_type_desc` prefix, never `crypt_type`** (codes
+  vary by major; MI shows 13/14 codes).
 
-**Rights, per verb** (identical for the three families):
+**Rights, per verb** (all three families):
 
 | Holder | CREATE | DROP | Sees others' rows | Sym key ADD/DROP ENCRYPTION |
 |---|---|---|---|---|
-| `CREATE X` | yes | only its own | no | only its own |
-| `ALTER ANY X`, `ALTER`/`CONTROL` on the database, `db_ddladmin` | yes | yes | yes | yes |
+| `CREATE X` | yes | own only | no | own only |
+| `ALTER ANY X`, `ALTER`/`CONTROL` on database, `db_ddladmin` | yes | yes | yes | yes |
 | `db_securityadmin` | no | no | yes | no |
 | `ALTER` on the object | no | **no** | yes | yes |
-| `CONTROL` on the object, or its owner | no | yes | yes | yes |
+| `CONTROL` on the object, or owner | no | yes | yes | yes |
 | `VIEW DEFINITION` on the object | no | no | yes | no |
 
-- **Gate sets follow the table.** New: `CREATE X`, `ALTER ANY X`, database
-  `ALTER`/`CONTROL`. Delete: `ALTER ANY X`, database `ALTER`/`CONTROL`, or
-  object `CONTROL` from gosmo's per-securable probe (classes 25/26/24 — which
-  offers Delete to a `CREATE X`-only owner). `dbScopedOpRights` in
-  `explorer_object_rights.go`. Script as is ungated.
-- **The symmetric key's Encryption page is gated on effective key `ALTER`
-  alone** (`gate.AlterOnSymmetricKey`). Live on 13 and 17: works exactly when it
-  reads 1 (including `ALTER`-without-`CONTROL`), refused (Msg 15151) for
-  `CONTROL` with `ALTER` denied — the Delete set is wrong both ways.
-- **The second securable is the server's call.** Encrypting by a certificate
-  needs `VIEW DEFINITION`/`REFERENCES`/`ALTER` on it; dropping that or opening
-  with it needs `CONTROL`. Pickers can't know; Msg 15151 comes back.
-- **Passed through, not pre-checked**: Msg 15559 (dropping a cert/key a
-  principal is mapped to), 15352 (dropping one that encrypts a symmetric key),
-  15581 (master-key-protected key without a master key — New dialogs prevent
-  it). No right on a key = no row, not an error.
-- **`HasMasterKey` also reads `sys.databases.is_master_key_encrypted_by_server`**
-  — a `CREATE X`-only principal can't see the master key in
-  `sys.symmetric_keys` and was asked to create one that existed. One whose SMK
-  encryption was dropped stays invisible to them (documented on the method).
+- **Gates follow the table.** New: `CREATE X`, `ALTER ANY X`, database
+  `ALTER`/`CONTROL`. Delete: `ALTER ANY X`, database `ALTER`/`CONTROL`, or object
+  `CONTROL` (per-securable probe, classes 25/26/24), `dbScopedOpRights` in
+  `explorer_object_rights.go`. Script as ungated.
+- **Symmetric Encryption page gates on effective key `ALTER` alone**
+  (`gate.AlterOnSymmetricKey`, 13/17); the Delete set is wrong both ways.
+- The second securable is the server's call (encrypt needs `VIEW
+  DEFINITION`/`REFERENCES`/`ALTER`; drop/open needs `CONTROL`).
+- Passed through: Msg 15559, 15352, 15581. No right on a key = no row.
+- `HasMasterKey` also reads `sys.databases.is_master_key_encrypted_by_server`
+  (`CREATE X`-only principals can't see it); with SMK encryption dropped it
+  stays invisible to them.
 
 ## Database-scope DDL triggers: what the design settled
 
-- **No flat database Triggers folder, deliberately.** DML triggers are listed
-  under their table/view (as SSMS); a roll-up would list them twice beside
-  "Database Triggers" (DDL, `parent_class = 0`). `Database.Triggers` is gosmo's
-  database-wide read; gossms has no folder for it.
-- **A view isn't a leaf** — it carries INSTEAD OF triggers, so `NodeView` has a
-  Triggers folder, beside its Columns (`NodeViewColumns`/`NodeViewColumn`, own
-  types so no table-column Delete/Rename is offered; issue #2), Indexes and
-  Statistics. Those two reuse the table's `NodeIndexes`/`NodeStatistics`
-  marked `nodeData.OnView` (the DDL is the same; OnView picks the extended-
-  property level and the New Index kinds); pages and dialogs, handed names
-  only, resolve table-then-view (`findIndexed`). gosmo models it SMO-style:
-  `View.Indexes`/`Statistics`/…, `Index.View()`, `Table()` nil on a view's.
-  New Index on a view offers Clustered/Non-Clustered only, no Filter page, and
-  preflights Msg 1939/1940/1941; New Statistics preflights 1940. `Database.ObjectTriggers` serves both (gosmo's `View` has no
-  database back-pointer for a method of its own).
-- **The DDL family is read/enable/disable/script/drop — no New dialog**, like
-  Server Triggers; a trigger body isn't form-buildable. Edit via Script Database
-  Trigger as > ALTER To.
-- **Its filter is client-side, Name + Creation Date**, like Server DDL
-  Triggers.
+- **No flat database Triggers folder** (DML triggers sit under table/view);
+  `Database.Triggers` is gosmo's, unused.
+- **A view isn't a leaf**: `NodeView` has Triggers, Columns (own
+  `NodeViewColumns`/`Column` types, so no table-column Delete/Rename), Indexes
+  and Statistics (reuse the table's types marked `nodeData.OnView`, which picks
+  the property level and New Index kinds). Pages/dialogs resolve table-then-view
+  (`findIndexed`). gosmo: `View.Indexes`…, `Index.View()`, `Table()` nil. New
+  Index on a view: Clustered/Non-Clustered, no Filter page, preflights Msg
+  1939/1940/1941; New Statistics 1940. `Database.ObjectTriggers` serves both.
+- DDL triggers: read/enable/disable/script/drop, no New; edit via Script as >
+  ALTER To.
+- Filter is client-side, Name + Creation Date.
 
 ## Connection settings: what the live run settled
 
-Encrypt modes, Custom Properties, the Entra mapping, IPv6.
-`internal/db/live_connect_test.go` is the repeatable part (passes on 13, 17.0,
-MI).
+Repeatable part: `internal/db/live_connect_test.go` (13, 17, MI).
 
-- **Strict (TDS 8.0) verified on MI only** (validated cert, and with Trust
-  Server Certificate). On win10cli every Strict attempt fails `TLS Handshake
-  failed: EOF` — only SQL Server's self-signed fallback cert, which TDS 8.0
-  refuses. Server config, not a defect; don't chase without a real cert.
-- **Trust Server Certificate defaults off beside Mandatory**, as in SSMS 20+: on by
-  default let anyone on the network path impersonate the server and collect a
-  SQL login's password. The cost is
-  known: Mandatory with Trust off fails on every on-prem instance here (`x509:
-  certificate is not valid for any names` — SQL Server's self-signed fallback
-  cert), so those need the box ticked, which the label marks as skipping
-  validation. Saved connections keep their setting.
-- **`net_packet_size` reads 58 bytes high when encrypted** (4154 for 4096, 17.0
-  and MI); 8192 is capped to 8000. The live test asks 16000 and allows 58.
-- **Azure encrypts every session** (Optional reads `encrypt_option` TRUE); the
-  test checks Optional only off Azure.
-- **On MI a `packet size` below 4096 can't connect** (`invalid packet size, it
-  is longer than buffer size`, Optional and Mandatory) — go-mssqldb sizes its
-  handshake buffer from it. Driver limit via Custom Properties; 17.0 takes
-  2048.
-- **Entra per-method mapping is pinned for every method** — to the driver by
-  `TestEveryEntraMethodBuildsADriverConnector` (real DSN through
-  `azuread.NewConnector`).
-- **IPv6 literal + named instance needs an explicit port**
-  (`fe80::1\INST,1500`); gosmo refuses without — the driver keeps the brackets
-  in the Browser probe address.
-- **Custom Properties separate on `;`, `&` and line breaks, not spaces**
-  (`packet size=8192 database=foo` is one bad entry). Enter is Connect, so in
-  practice `;` or `&`.
-- **A downgrade loses saved passwords until the next upgrade.** Older releases
-  read the current sealing prefix (`v4:` since Entra tenant/client binding;
-  `v3:` before) as unprefixed and keep it sealed. Pre-v3 also drops
-  `encrypt_mode` on save (Strict → Mandatory, a different AAD, so re-enter).
-  The upgrade side is immediate: the first launch re-seals every older-format
-  password (`Config.NeedsReseal`), so even a newer release that was only
-  started once leaves passwords an older one cannot open. The `encrypt` boolean is still written so old releases can read
-  the file.
+- **Strict verified on MI only.** win10cli has only the self-signed fallback cert
+  (`TLS Handshake failed: EOF`); server config, not a defect.
+- **Trust Server Certificate defaults off beside Mandatory** (SSMS 20+; on would
+  allow MITM of SQL passwords). Cost: every on-prem instance here needs the box
+  ticked. Saved connections keep their setting.
+- `net_packet_size` reads 58 high when encrypted; 8192 caps to 8000 (test asks
+  16000).
+- Azure encrypts every session; Optional is checked only off Azure.
+- MI can't connect with `packet size` below 4096 (go-mssqldb handshake buffer).
+- Every Entra method's driver mapping is pinned
+  (`TestEveryEntraMethodBuildsADriverConnector`).
+- IPv6 literal + named instance needs an explicit port; gosmo refuses without.
+- Custom Properties separate on `;`, `&`, line breaks, not spaces.
+- **A downgrade loses saved passwords until the next upgrade** (current prefix
+  `v4:`, older `v3:`; pre-v3 also drops `encrypt_mode`). First launch re-seals
+  everything (`Config.NeedsReseal`). The `encrypt` boolean is still written.
 
 ## Connect dialog: what the SSMS 21 redesign settled — do not re-raise
 
-A History pane plus a two-tab form (Connection Properties / Connection
-String). Not to be reopened without asking the author:
+History pane + two tabs (Connection Properties / Connection String). Ask the
+author before reopening.
 
-- **A password is stored only with Remember Password ticked (off for new
-  connections).** `Config.AddOrUpdate` blanks `Password` when
-  `!RememberPassword`, dropping existing ciphertext but keeping the entry (the
-  History pane lists it). It takes the connection by value, so
-  `App.rememberPeerCredentials` still works for live peer connects. An entry
-  with a password pre-fills ticked, so pre-checkbox entries keep working.
-- **`RememberPassword` isn't in `connectionAAD`** — toggling must not
-  invalidate a sealed password (as `secret.go` says of `Database` and
-  `ExtraProperties`).
-- **The port folds into Server Name for display only; `config.Connection.Port`
-  stays stored.** It's bound into `connectionAAD`, part of `GeneratedName` (the
-  dedup key), and `config.DialPort` drops 1433 so named instances resolve via
-  Browser; it reaches gosmo as `ConnectionOptions.Port`. `currentOptions`
-  splits with `gosmo.ParseServerAddress`; `PreFill` re-joins with
-  `config.ResolveServer`, the same fold as gosmo's (what's shown is what's
-  dialled). `TestConnectDialogFoldingThePortKeepsTheConnectionIdentity`
-  guards the round trip. No hand-rolled string surgery.
-- **The History pane is the connection picker (no autocomplete overlay); no filter box.**
-  `config.Config.MatchByServer("")` remains the most-recent-first ordering the
-  pane depends on. The dialog opens on the first row, but only into an empty
-  form (fields persist across Show/Hide).
-- **Below ~96 columns the History pane is dropped**, not clipped or scrolled;
-  only the most recent connection pre-fills, others are typed. The author's
-  call — no narrow-mode picker without asking.
-- **Out by the author's decision**: Browse tab, Favorites, Copy/Paste/Apply/
-  Reset under the connection string, Name/Color custom-property rows. The
-  connection string stays a live masked preview. The "Server Type" line is
-  dropped (one fixed value).
-- **The button row is a Tab stop, not F1** (rule: `docs/ui-rules.md`). A
-  modifier chord was rejected: Ctrl+Tab and Ctrl+digit arrive without their
-  modifier in VTE terminals. Enter in a field still fires the highlighted
-  default button, and leaving the row puts the highlight back on it.
+- **A password is stored only with Remember Password ticked (off for new).**
+  `Config.AddOrUpdate` blanks it otherwise, keeping the entry; it takes the
+  connection by value, so live peer connects still work. Entries with a password
+  pre-fill ticked.
+- `RememberPassword` isn't in `connectionAAD`.
+- **Port folds into Server Name for display only**; `config.Connection.Port`
+  stays stored (in `connectionAAD` and `GeneratedName`; `config.DialPort` drops
+  1433 so named instances use Browser). Split with `gosmo.ParseServerAddress`,
+  re-join with `config.ResolveServer`; no string surgery
+  (`TestConnectDialogFoldingThePortKeepsTheConnectionIdentity`).
+- History is the picker (no autocomplete, no filter box), ordered by
+  `MatchByServer("")`; first row opens only into an empty form.
+- **Below ~96 columns the History pane is dropped** (author's call; no narrow
+  picker without asking).
+- **Out by author's decision**: Browse, Favorites, connection-string
+  Copy/Paste/Apply/Reset, Name/Color rows, Server Type line. The string stays a
+  masked preview.
+- The button row is a Tab stop, not F1 (`docs/ui-rules.md`); modifier chords
+  lose their modifier in VTE. Enter in a field fires the default button.
 
 ## Extended Events: what the design settled — do not re-raise
 
-gosmo holds the model, DDL, scripter and readers
-(`EventSession`, `XEvents.ReadFile`, `ReadRingBuffer`, `DecodeEventXML`).
+gosmo holds model, DDL, scripter, readers (`EventSession`, `XEvents.ReadFile`,
+`ReadRingBuffer`, `DecodeEventXML`).
 
-- **Live data is polled from a target, never read from the XE stream.**
-  SSMS's Watch Live Data uses `sys.fn_MSxe_read_event_stream`, undocumented
-  and returning an undocumented binary format — reverse engineering with no
-  spec and no version guarantee. An `event_file` is read incrementally with
-  `fn_xe_file_target_read_file`'s (file, offset) cursor; a `ring_buffer` is
-  re-read whole and deduped on the `package0.event_sequence` action. The cost
-  is 1–3 s of lag against SSMS, accepted.
-- **Event timestamps come from the event XML**, never
-  `fn_xe_file_target_read_file`'s `timestamp_utc` column, which 2016 lacks.
-- **`Alter` stops a running session around option changes.** Every WITH
-  option but `STARTUP_STATE` is refused on a running session (Msg 25707,
-  verified on 17), so gosmo stops, applies and restarts — on the failure path
-  too, as the audit's disable window does. The price is that a `ring_buffer`
-  loses its contents; a caller doing it by hand would get the failure path
-  wrong instead.
-- **`XEvents.Objects` carries `OPTION (HASH JOIN)`.** The `sys.dm_xe_*` DMVs have no
-  indexes; the plan the optimizer picks unhinted took 7 s for the event list,
-  the hinted one 0.4 s (17 and 13).
-- **A session verb's right is the wide name with the 2022 granular one as
-  `Alt`** (`gate.EventSessionStart`/`Stop`/`Drop`), and a server-scope `Alt`
-  counts only when *granted* (`Has`), never when unknown. 2016–2019 answer
-  NULL for the granular names; read with `Allows`, that unknown offered every
-  verb to a login the wide name had refused. The same change stops
-  `gate.ViewServerState`'s two 2022 alternates failing open on 2016–2019.
-- **SQL Server's own sessions (`system_health`, `AlwaysOn_health`,
-  `telemetry_xevents`) are listed, started, stopped and scripted like any
-  other, and Delete asks for the name to be typed** (`objectOp.typedFor`)
-  rather than a second Yes: the typed confirmation is the tree's existing
-  "more than one click" idiom, and it keeps them out of a batch delete.
-  SSMS deletes them on one click.
-- **A session's state is the glyph alone** (hollow when stopped), as SSMS
-  shows it — no "(Stopped)" label suffix, since most sessions on a server are
-  stopped. The Sessions folder's Details grid has a State column.
-- **Watch Live Data on an `event_file` starts at the file the session is
-  writing now** (`dm_xe_session_targets`' current file), read whole, then
-  follows the cursor across rollovers. Not the oldest file — `system_health`
-  keeps hundreds of MB, and a live view that replays days first is not live —
-  and not empty either: the current file's minutes are the context the view
-  was opened for. SSMS's stream shows only events after opening.
-- **Pause freezes the grid; the reader keeps reading into the store.** Stop
-  Data Feed ends the reader but keeps its cursor, so Start resumes where it
-  stopped (an `event_file` loses nothing across a stop). Both, like the
-  reader itself, run on the viewer's own `goSSMS - XEvent Profiler`
-  connection and are listed in Background Tasks.
-- **The viewer's filter is one line of text, not SSMS's Filters grid** —
-  `column op value` terms joined by AND/OR (AND binding tighter, no
-  parentheses), anything else free text. An event without the column is NULL
-  to every operator but IS NULL, `<>` included. Filter by This Value ANDs its
-  term onto every OR branch rather than needing parentheses.
-- **Filter by This Group filters by the group's whole path** — one term per
-  enclosing group plus its own (`xevent.Group.Terms`, walking `Group.Parent`),
-  `is null` for a "(no value)" group, ANDed onto every OR branch like Filter
-  by This Value — so the grid shows exactly the group's events, and the text
-  shows every term to edit. A field sharing its name with an action is
-  written `field:x`: the bare name reaches the action on an event lacking the
-  field, which grouping put under "(no value)".
-- **Choose Columns saves the *hidden* columns per session name**
-  (`config.XEventHiddenColumns`), not the shown ones: a field the session
-  starts collecting later still gets a column.
-- **The XEvent Profiler's sessions are gossms's own** (`gossms_QuickSessionStandard`
-  / `_TSQL`), SSMS's events, actions and predicate plus a target — an
-  `event_file` of four 20 MB files, a `ring_buffer` on a Managed Instance —
-  and a 3 s dispatch latency. SSMS creates `QuickSession*` with no target (it
-  reads the stream), so reusing SSMS's copies would leave nothing to read, and
-  altering them would change a session that isn't ours. An existing gossms copy
-  is reused as it is. Launch is gated on creating **and** starting a session
-  (on 2022+ `CREATE ANY EVENT SESSION` alone created it and was refused the
-  START, live), though a running one needs no right: which case applies is known only after asking the server,
-  and a login that can only watch has Watch Live Data on the session itself.
-- **Closing the Profiler's viewer asks whether to stop the session, No
-  focused**, and Escape answers No — SSMS leaves the session running, and the
-  next launch picks it up. Quitting doesn't ask. Other viewers never ask.
-- **XEvent Profiler sits under Extended Events, beside Sessions**, not off the
-  server node as in SSMS — beside the sessions it creates.
-- **View Target Data reads an `event_file` set newest file first** when the
-  files can be listed (`gosmo.XEvents.Files`), going back until the store's
-  capacity is covered, and says how many older files it didn't read. Measured
-  on 2016's `system_health`: counting events per file first costs ~60 s of the
-  102 s full read (the server parses every buffer to count), and a byte offset
-  can't be guessed (Msg 25722), so whole files by exact path it is. Where the
-  listing is empty (2016 non-sysadmin, a blob URL) it reads oldest-first as
-  before.
-- **A live `event_file` whose file rollover deleted carries on from the oldest
-  file left** (`gosmo.ErrEventFileGone`) and says events may be missing,
-  rather than stopping.
-- **Session Properties' pages each ALTER on their own.** A page reads the
-  session afresh, replaces its own part (events, targets, options) and hands
-  the whole definition to gosmo's `Alter`, which writes only the difference —
-  so the parts a page did not touch diff to nothing, pages stay independent
-  like every other Properties dialog, and Script Changes is the minimal ALTER.
-  The price: General's causality and Advanced's options both changed on a
-  running session are two stop/start windows, not one. New Session writes one
-  CREATE from all four pages, since the statement takes everything at once.
-- **An event's filter is text, as the catalog stores it; the clause builder
-  only appends to it.** SSMS's Filter grid can't hold parentheses or a
-  pred_compare it doesn't list, and a grid ↔ text round trip would rewrite a
-  predicate the user never touched (the diff compares predicate text). The
-  builder quotes by the field's XE type — N'…' for a string, (n) otherwise —
-  and offers the two sqlserver LIKE comparators by name.
-- **New Session's templates are gosmo's, reconstructed rather than SSMS's
-  files** (`gosmo.XESessionTemplates`): the two Profiler sessions plus
+- **Live data is polled from a target**, never the undocumented
+  `fn_MSxe_read_event_stream`: `event_file` by (file, offset) cursor,
+  `ring_buffer` re-read and deduped on `event_sequence`. 1–3 s lag accepted.
+- Timestamps come from event XML (2016 lacks `timestamp_utc`).
+- **`Alter` stops a running session around option changes** (Msg 25707; all but
+  `STARTUP_STATE`) and restarts, even on failure; ring_buffer contents are lost.
+- `XEvents.Objects` uses `OPTION (HASH JOIN)` (7 s → 0.4 s).
+- **Session verb rights: wide name, 2022 granular as `Alt`**
+  (`gate.EventSessionStart`/`Stop`/`Drop`); a server-scope `Alt` counts only when
+  granted (`Has`; 2016–2019 answer NULL). Same for `gate.ViewServerState`.
+- System sessions are handled like any other; Delete needs the name typed
+  (`objectOp.typedFor`), excluding them from batch delete.
+- State is the glyph alone; the Sessions Details grid has a State column.
+- **Watch Live Data on `event_file` starts at the current file**, read whole,
+  then follows rollovers.
+- Pause freezes the grid while reading continues; Stop Data Feed ends the reader,
+  keeping its cursor. Both on the `goSSMS - XEvent Profiler` connection, listed
+  in Background Tasks.
+- **Filter is one text line**: `column op value` with AND/OR (AND tighter, no
+  parentheses), else free text. A missing column is NULL to all but IS NULL.
+  Filter by This Value ANDs onto every OR branch.
+- Filter by This Group adds one term per group on the path (`Group.Terms`),
+  `is null` for "(no value)"; a field sharing an action's name is `field:x`.
+- Choose Columns saves *hidden* columns per session name
+  (`config.XEventHiddenColumns`).
+- **Profiler sessions are gossms's own** (`gossms_QuickSessionStandard`/`_TSQL`):
+  SSMS's events/actions/predicate plus a target (four 20 MB `event_file`s;
+  `ring_buffer` on MI), 3 s latency. SSMS's have no target, and altering them
+  would change someone else's session. Existing copies are reused as is. Launch
+  gates on create **and** start (2022 CREATE ANY alone fails START); watch-only
+  logins use Watch Live Data.
+- Closing the Profiler viewer asks to stop the session (No focused, Esc = No);
+  quitting and other viewers don't ask.
+- XEvent Profiler sits under Extended Events, beside Sessions.
+- **View Target Data reads newest file first** when `XEvents.Files` lists them,
+  up to capacity, reporting unread files (counting events first costs ~60 s; byte
+  offsets can't be guessed, Msg 25722). Else oldest-first.
+- A live file deleted by rollover resumes at the oldest left
+  (`ErrEventFileGone`), warning of loss.
+- **Each Session Properties page ALTERs on its own** (re-reads, replaces its
+  part, `Alter` sends the diff; minimal Script Changes). Cost: two stop/starts if
+  both General and Advanced change. New Session is one CREATE.
+- An event filter is the catalog's text; the builder only appends (a grid round
+  trip would rewrite predicates). Quoting follows XE type (N'…' or (n)); both
+  LIKE comparators offered.
+- **Templates are gosmo's reconstructions** (`XESessionTemplates`: Profiler ×2,
   Connection Tracking, Count Query Locks, Deadlocks, Query Batch/Detail
-  Tracking and Query Wait Statistics, each created and read back unchanged on
-  majors 13, 14 and 17. Applying one drops what the server's catalog lacks and
-  says so, rather than failing the CREATE.
-- **The Events and Data Storage pages are editable with either granular half
-  on 2022+** (`gate.EventSessionEvents`: ADD EVENT or DROP EVENT;
-  `EventSessionTargets` likewise) — each lets the page do part of its work,
-  and the server refuses the half a login lacks. A page right can't say "both".
-- **"Start the session after creation" and "Watch live data" are read-only
-  for a login that may create but not start** (2022's CREATE ANY EVENT SESSION
-  alone), so the dialog never creates a session and then fails its START.
-  Watching counts only with starting; a session created without a target gets
-  the viewer's offer of one.
-- **Grouping is a regroup of the filtered events on every read, not an
-  incremental update**, and the selection is kept by identity (a group's Key,
-  an event's ID) rather than by row index: a new event can land in any group,
-  and a group opening above the cursor moves every row below it. Regrouping
-  100 000 events is milliseconds; MIN and MAX are not decrementable, so an
-  incremental tree would still rebuild whenever events aged out.
-- **Group rows are a tuikit `RowKindSource` capability (`RowGroup`), with
-  expand/collapse the host's rebuild** — the grid draws the label from the
-  left edge, unscrolled, spilling across the empty cells to the first
-  non-empty one, leaves the label (not the other cells) out of width
-  sampling, and knows nothing of trees. Groups
-  open collapsed, sort by value (numbers numerically), with the events lacking
-  the column last as "(no value)".
-- **Aggregates show on group rows only, as in SSMS, under their columns**:
-  Aggregation is inert until the events are grouped. A group row's cells are
-  `[label, "", …, agg, …]`; several aggregates on one column share its cell
-  (`SUM 275068 · MAX 44955`). The label spills across the empty cells as a
-  spreadsheet's text does and is clipped with `…` at the first non-empty cell
-  on screen. The rule for which aggregates get a cell is fixed, not measured:
-  **an aggregate stays in the label (`SUM(duration) = 125`) when its column is
-  hidden or is the first column** (whose cell the label is), and goes under
-  its column otherwise — even when that clips the label. A width-measured
-  rule (keep it in the label when it would clip the label below its value and
-  count) was rejected: the host doesn't know the widths, and an aggregate
-  would jump between the label and its cell as columns resized or scrolled.
-  Accepted cost: scrolled so an aggregate's column comes first on screen, the
-  label has no room and the rows show only the aggregates — scroll back to
-  see which group is which.
-- **Find and bookmarks walk events in grid order, collapsed groups
-  included, and open the group holding a hit** — a Find that skipped
-  collapsed groups would say "not found" of an event the grid holds. Ctrl+F /
-  F3 reach the viewer through the Edit menu's routing (`activeXEventViewer`),
-  so the query editor's Find keeps its keys. Bookmarks go with their events
-  when they age out, and with Clear Data.
-- **Saved display settings are named entries in config
-  (`XEventViewSettings`), not `.viewsetting` files**: hidden columns, filter,
-  grouping and aggregates, applied to any viewer. Columns and aggregates are
-  saved by key (`field:duration`, `SUM:field:duration`), and an entry this
-  build can't read is left out and named rather than failing the apply.
-- **Export to Table is a script, not a write**: a CREATE TABLE (types
-  inferred — bigint/float where every value is a plain number, datetime2 for
-  the local-time timestamp, nvarchar sized to the longest value) and INSERTs
-  of 1 000 rows, to a file or a new query window (≤ 10 000 events), run where
-  the user chooses. SSMS writes the table itself; a script leaves the database
-  and the table name to the user, and needs no write right in the viewer.
-- **Merge Extended Event Files reads server-side files matching a wildcard
-  pattern**, never a local `.xel` (no public decoder), lists them
-  (`XEvents.Files`), reads each whole and posts all events once sorted by
-  timestamp — files of different sessions interleave in time. Past twice the
-  store's capacity the oldest are dropped as it goes and counted, so memory
-  stays bounded. No right is gated: reading needs VIEW SERVER STATE, which the
-  server enforces.
-- **Azure SQL Database's sessions hang off each database, not Management.**
-  They are database-scoped (`ON DATABASE`, `sys.database_event_sessions`) and
-  the server has none, so on EngineEdition 5 Management loses Extended Events
-  and every database gains one holding Sessions alone — where SSMS files
-  them. The same node types serve both scopes; a node's `DBName` is the scope
-  (`xeScope`: empty = server), which picks the gosmo handle, the ON clause
-  and the right. Every verb there needs `ALTER ANY DATABASE EVENT SESSION`
-  (`gate.DatabaseEventSession`), the one right SQL Database has — no
-  per-verb split.
-- **No XEvent Profiler on Azure SQL Database.** Its sessions are
-  server-scoped; the Tools items and Alt+P say so rather than create one in a
-  database the user did not pick.
-- **An Azure event_file is a blob URL, checked before sending.** A Managed
-  Instance (and SQL Database) refuses a path with Msg 40538 — also for an
-  `https://` URL whose storage account does not resolve (verified on
-  t-qmi-01). CREATE with a real account succeeds without a usable credential;
-  START then fails 25602 "Access is denied", so the dialog cannot know a
-  session will start and does not try. Data Storage offers the credentials
-  whose names are container URLs (server credentials on MI, database-scoped
-  on SQL Database) as `account/container` — the URLs differ at their ends,
-  past any control's width — and fills `<container>/<session>.xel`. A target
-  the session already had is exempt: MI's `system_health` writes a local
-  file, which the server may and a user may not.
-- **The Profiler and the add-a-target offer use a ring_buffer on Azure, not
-  an event_file**: a blob needs a container and a credential
-  gossms cannot assume.
-- **On Azure a local event file is read only by its session's wildcard**
-  (`xeReadsOnlyByPattern`, `xevent_viewer_feed.go`). MI's
-  `fn_xe_file_target_read_file` accepts `system_health*.xel` and nothing else
-  local — a full path, a bare file name, `system_health_0*.xel`, `*.xel`,
-  `AlwaysOn_health*.xel` are all Msg 40538, sysadmin or not (probed on
-  t-qmi-01); a cursor naming the file by full path is accepted
-  beside the wildcard. So on Azure Watch Live Data does not start at the
-  current file (it reads the wildcard from the start — MI's system_health is
-  one file), View Target Data and Merge do not list and read file by file,
-  and Merge's prompt starts on `system_health*.xel` (`*.xel` lists 149
-  internal files and refuses the first). A URL is read as given.
+  Tracking, Query Wait Statistics; verified 13/14/17). What the server lacks is
+  dropped and reported.
+- On 2022+, Events/Storage pages are editable with either granular half
+  (`EventSessionEvents`, `EventSessionTargets`).
+- "Start after creation" and "Watch live data" are read-only for create-only
+  logins; watching requires starting.
+- **Grouping regroups on every read**, selection kept by identity (group Key,
+  event ID).
+- Group rows are a tuikit `RowKindSource` capability (`RowGroup`); the host
+  rebuilds on expand/collapse. Label spills across empty cells, excluded from
+  width sampling. Groups open collapsed, sorted by value, "(no value)" last.
+- **Aggregates show on group rows only, under their columns** (inert ungrouped;
+  several share a cell, `SUM 275068 · MAX 44955`). An aggregate stays in the
+  label (`SUM(duration) = 125`) only if its column is hidden or first. The
+  width-measured alternative was rejected (host doesn't know widths; cells would
+  jump). Accepted: scrolled so an aggregate column is first, the label has no
+  room.
+- Find and bookmarks walk all events including collapsed groups, opening the
+  hit's group; Ctrl+F/F3 route via Edit menu (`activeXEventViewer`). Bookmarks
+  age out with events.
+- Display settings are named config entries (`XEventViewSettings`), keyed
+  `field:duration`, `SUM:field:duration`; unreadable entries are named, not
+  fatal.
+- **Export to Table is a script** (CREATE TABLE with inferred types, 1 000-row
+  INSERTs, ≤ 10 000 events to a query window), not a write.
+- Merge reads server-side files by wildcard (no local `.xel` decoder), sorts by
+  timestamp, drops oldest past twice capacity (counted). Ungated.
+- **Azure SQL Database sessions hang off each database** (database-scoped; no
+  Management node on edition 5). Same node types, `DBName` = scope (`xeScope`).
+  Every verb needs `ALTER ANY DATABASE EVENT SESSION`
+  (`gate.DatabaseEventSession`).
+- No XEvent Profiler on SQL Database (menu and Alt+P say so).
+- **Azure event_file is a blob URL, checked before send** (path: Msg 40538, also
+  for unresolvable storage accounts; a bad credential fails only at START,
+  25602). Data Storage offers container-URL credentials as `account/container`
+  and fills `<container>/<session>.xel`. An existing target is exempt
+  (`system_health` uses a local file).
+- **On Azure a local file is read only by the session wildcard**
+  (`xeReadsOnlyByPattern`; only `system_health*.xel` works, else 40538). So Watch
+  Live reads from the start, View Target/Merge don't list files, Merge prompts
+  `system_health*.xel`. URLs read as given.
 
 ## Resource Governor and Database Mail: what the design settled — do not re-raise
 
-gosmo holds the model, writes and scripter
-(`resource_governor*.go`, `database_mail*.go`, `ErrorLogDatabaseMail`).
-Unverified on Managed Instance and on non-Enterprise editions:
-`docs/open-threads.md` V4, V5.
+gosmo: `resource_governor*.go`, `database_mail*.go`, `ErrorLogDatabaseMail`.
+Unverified on MI and non-Enterprise (`docs/open-threads.md` V4, V5).
 
-- **Database Mail is one leaf with a Properties dialog**, not folders of
-  Accounts / Profiles. SSMS has no tree below it either, and the parts are not
-  independent objects: a profile is an ordered list of accounts, its security
-  a (principal, profile, default) triple. Folders would need cross-node
-  refresh for every edit. The dialog replaces SSMS's Configure Database Mail
-  wizard; its pages see each other's unapplied edits (`mailModel`), so
-  account + profile + grant from nothing is one Apply.
-- **Resource Governor nests workload groups under their pool**, as SSMS does,
-  and lists External Resource Pools on every supported major (≥ 13) with no
-  ML Services probe. The Workload Groups page picks its pool from a dropdown,
-  not from the Pools page's selection; the dropdown offers the pool pages'
-  unapplied pools (`rgModel`), so pool + group in it is one Apply.
-- **Pool affinity is an Automatic box and a tick per scheduler** (CPU for an
-  external pool), listed from `Server.Schedulers` with each one's NUMA node —
-  no separate NUMA picker: AFFINITY NUMANODE is stored as the node's
-  schedulers and would read back as ticks anyway, so a node is chosen by
-  ticking its schedulers. Writes are always AFFINITY SCHEDULER/CPU by id.
-  **Processor group 0 only**: the catalog's per-group masks map to ids only
-  there (gosmo's scripter limit), so a pool pinned beyond it, or to a
-  scheduler no longer listed, is shown and not edited rather than having
-  the unshown part dropped on Apply. Unchecking Automatic with nothing
-  ticked is refused on Apply. Without VIEW SERVER STATE the list is
-  unreadable and affinity read-only, with a note.
-- **The classifier is a picker of schema-bound, parameterless functions in
-  master plus New classifier...**, which closes the dialog (confirming when
-  dirty) and opens a template — every dialog is modal, so a query window
-  opened behind one cannot be used (`docs/ui-rules.md`).
-- **Gate presence on `EngineEdition`, never `serverIsAzure`**: 5 (Azure SQL
-  Database) hides both nodes; 8 (Managed Instance) behaves like on-prem,
-  shown and ungated. RG's edition rule — Enterprise/Developer on 13–16, plus
-  Standard on 17 — is a presence gate (the node expands to "not supported on
-  this edition"), not a greyed menu. MI's
-  `AzureManagedInstance_dbmail_profile` is a Note, not a rule.
-- **Resource Governor writes are applied at once, and disabled stays
-  disabled.** RECONFIGURE on a disabled governor *enables* it, so every
-  Properties Apply and every tree Delete ends in RECONFIGURE when enabled and
-  DISABLE when disabled — never RECONFIGURE + DISABLE, which would classify
-  logins for a moment. gosmo's writes never reconfigure; the caller does.
-  A per-object script ends in a comment, not RECONFIGURE, for the same reason.
-- **A Resource Governor or Database Mail Apply is a phase-ordered plan**
-  (`PropDialog.applyPlan`). Page order cannot express the dependencies (a pool
-  is dropped after its groups move on another page).
-  - **Resource Governor's plan is one transaction** (gosmo
-    `Server.InTransaction`): a failure part-way stores nothing and the pages
-    keep their edits. RECONFIGURE/DISABLE cannot run in a user transaction
-    (Msg 574), so they follow the COMMIT; a failure there is a committed one
-    and every page reloads.
-  - **So is Database Mail's**: every `sysmail_*` write,
-    the credential a Basic account's password creates included, runs and
-    rolls back inside a user transaction (probed on 13, 14 and 17). 'Database
-    Mail XPs' is sp_configure + RECONFIGURE (Msg 574), so it runs in the last
-    phase and follows the COMMIT; a failure there is a committed one.
-- **Nothing in Database Mail is sysadmin-only.** Configuration is
-  `gate.DatabaseMailConfigRights()` = {msdb `db_owner`, CONTROL SERVER};
-  sending is `DatabaseMailSendRights()`, adding `DatabaseMailUserRole`. A
-  Basic-auth account also needs ALTER ANY CREDENTIAL — without it the procs
-  silently unlink or orphan the credential (`docs/db-rules.md`), so an
-  existing Basic account is refused on Apply and on Remove, not merely its
-  password fields.
-- **A blank account password means "keep the credential"**
-  (`@no_credential_change = 1`) only while the user name is unchanged; a new
-  user name needs the password again, and Anonymous/Windows drop the
-  credential. `sysmail_update_account_sp`'s `@username` has no NULL
-  fallback, so the obvious "send only what changed" call would silently turn
-  Basic into anonymous.
-- **Send Test E-Mail is withheld while Database Mail is stopped**: a stopped
-  Database Mail refuses mail (Msg 14641), it does not queue it. The dialog
-  follows the item's *event log*, not only `sent_status` — Windows logs the
-  SMTP error while the item still reads `retrying`, and a 30 s wait for
-  `failed` would never report one.
-- **Mail items and the mail log are read from the base tables below
-  sysadmin** (the views filter on sysadmin: `docs/db-rules.md`), so CONTROL
-  SERVER and msdb db_owner — who configure everything — would otherwise see
-  only their own items. gosmo reads the undocumented `sysmail_mailitems`/`sysmail_log` when the
-  caller is not sysadmin and `HAS_PERMS_BY_NAME` grants SELECT on them
-  (msdb db_owner or db_datareader, CONTROL SERVER), the views otherwise, in
-  one server-side `IF … ELSE` batch; the tables are unchanged 13 through 17
-  (live there). A DatabaseMailUserRole member still reads its
-  own items only, and Details ("Your failed items") and the Log Viewer's
-  status line ("only your mail items' entries") say so from
-  `Mail.Visibility`, the same test the reads branch on — not from role
-  probes, which a DENY on the table would contradict.
-- **The Database Mail log is a third Log Viewer family**, with **Delete...**
-  (rows older than a date) in place of Recycle — the log has no files to
-  cycle.
-- **Agent's mail profile is gated sysadmin or msdb `db_owner`, not
-  CONTROL SERVER** (`gate.AgentPropertiesRights()`; why: `docs/db-rules.md`
-  § Permission gating). SQLAgent* roles and public get Msg 229 (probed on 17).
-  The read (`xp_instance_regread`) works for public, so every login sees the
-  settings.
-- **SQL Server Agent Properties is one page, Alert System's mail profile.**
-  `@email_profile`/`@email_save_in_sent_folder` are the obsolete SQL Mail
-  settings and are not offered. Enabling with no profile is refused on Apply.
-  On Linux the page is a note naming `mssql-conf set
-  sqlagent.databasemailprofile`: the emulated registry accepts the write and
-  keeps nothing, so gosmo refuses both halves there
-  (`ErrAgentSettingsInMssqlConf`). General/Advanced/Job System/Connection/
-  History pages and fail-safe operator/token replacement are not built, not
-  defects.
+- **Database Mail is one leaf with a Properties dialog** replacing SSMS's wizard
+  (parts aren't independent objects). Pages see each other's unapplied edits
+  (`mailModel`): one Apply.
+- RG nests workload groups under pools and lists External Pools on every major
+  (≥ 13), no ML probe. Workload Groups picks the pool from a dropdown including
+  unapplied ones (`rgModel`).
+- **Pool affinity: Automatic box + a tick per scheduler** (CPU for external),
+  from `Server.Schedulers` with NUMA node; no NUMA picker. Writes AFFINITY
+  SCHEDULER/CPU by id. **Processor group 0 only**: beyond it, or unlisted
+  schedulers, shown not edited. Unticked-all is refused on Apply. No VIEW SERVER
+  STATE: read-only with note.
+- **Classifier picker**: schema-bound parameterless master functions plus New
+  classifier..., which closes the dialog and opens a template (modal dialogs,
+  `docs/ui-rules.md`).
+- **Gate presence on `EngineEdition`, not `serverIsAzure`**: 5 hides both; 8 as
+  on-prem. RG needs Enterprise/Developer on 13–16, plus Standard on 17
+  (presence gate, node says so). `AzureManagedInstance_dbmail_profile` is a Note.
+- **RG writes apply at once; disabled stays disabled**: every Apply/Delete ends
+  in RECONFIGURE if enabled, DISABLE if not (never both). gosmo writes never
+  reconfigure; per-object scripts end in a comment.
+- **Apply is a phase-ordered plan** (`PropDialog.applyPlan`).
+  - RG: one transaction (`InTransaction`); RECONFIGURE/DISABLE follow the COMMIT
+    (Msg 574), failure there reloads every page.
+  - Mail: likewise, credentials included; 'Database Mail XPs' runs last, after
+    COMMIT.
+- **Nothing in Database Mail is sysadmin-only**: config
+  `gate.DatabaseMailConfigRights()` = {msdb `db_owner`, CONTROL SERVER}; sending
+  adds `DatabaseMailUserRole`. Basic accounts also need ALTER ANY CREDENTIAL, or
+  procs silently orphan the credential, so existing Basic accounts are refused on
+  Apply and Remove.
+- **Blank password keeps the credential** (`@no_credential_change = 1`) only with
+  the same user name; `@username` has no NULL fallback, so "send only changes"
+  would turn Basic anonymous.
+- **Send Test E-Mail is withheld while stopped** (Msg 14641). It follows the
+  item's *event log*, not only `sent_status` (errors appear while `retrying`).
+- **Below sysadmin, mail items/log are read from base tables** (views filter on
+  sysadmin): gosmo reads `sysmail_mailitems`/`sysmail_log` when SELECT is
+  granted, else views, in one `IF … ELSE` batch. DatabaseMailUserRole sees only
+  its own, and the UI says so from `Mail.Visibility`, not role probes.
+- The mail log is a third Log Viewer family, with **Delete...** (older than a
+  date) instead of Recycle.
+- Agent's mail profile gates on sysadmin or msdb `db_owner`, not CONTROL SERVER
+  (`AgentPropertiesRights()`); everyone reads it.
+- **Agent Properties is one page, Alert System's mail profile.** Obsolete SQL
+  Mail settings not offered; enabling with no profile refused. On Linux it's a
+  note naming `mssql-conf set sqlagent.databasemailprofile`
+  (`ErrAgentSettingsInMssqlConf`). Other pages and fail-safe operator aren't
+  built.
 
 ## IntelliSense: linked-server four-part names — what the design settled
 
-`internal/tui/completion_linked.go`; reads in gosmo (`linked_server.go`).
+`internal/tui/completion_linked.go`; gosmo `linked_server.go`.
 
-- **The remote's own catalog views, through `OPENQUERY`** — not
-  `sp_catalogs`/`sp_tables_ex`/`sp_columns_ex`. Probed live (2025 → 2016 over
-  MSOLEDBSQL): `sp_columns_ex` reports `decimal` as `numeric` and `nchar` as
-  `nvarchar`, and silently drops CLR-typed columns (`geography`,
-  `hierarchyid`) — a wrong or short list, which IntelliSense never shows.
-  `OPENQUERY` runs the whole query remotely, needs only data access (on by
-  default, unlike RPC Out for `EXEC … AT`), and sees what the mapped remote
-  login sees — what the query itself will see. Cost: **SQL Server remotes
-  only**; any other product fails the read and answers nothing.
-- **Three lazy loads, each latest-only with a 10 s bound**
-  (`linkedLoadTimeout`): the local linked-server list (`sys.servers`,
-  `is_data_access_enabled = 1`), one remote's ONLINE databases the mapped login
-  can open (`HAS_DBACCESS` evaluated remotely), and one remote database's
-  tables/views with columns. A slow or dead remote shows the loading row until
-  the bound, then nothing; the failure is cached (status line says why) until
-  Ctrl+R, so a dead remote is not re-dialled per keystroke. The bound is the
-  context's: go-mssqldb then waits up to 5 s more for the server to acknowledge
-  the cancel, which it does only once the provider's own login gives up —
-  ~15 s measured against an unroutable address. The editor never waits.
-- **The local reading of a chain always wins.** While typing, `X.Y.` could be
-  schema.object, database.schema or server.database; the linked reading is
-  tried only when the local ones name nothing, as T-SQL's own part count would
-  decide once the name is complete.
-- **An omitted part (`LS..s.t`, `LS.db..t`, `LS...t`) answers nothing** —
-  SQL Server refuses the name itself: Msg 7313, "an invalid schema or catalog
-  was specified for the provider", probed (2025 → 2017 over
-  MSOLEDBSQL19, also with the linked server's `@catalog` set), though
-  `OPENQUERY`'s `DB_NAME()`/`SCHEMA_NAME()` would have named the remote
-  login's defaults. A list for a name that cannot run is a wrong list.
-- **No remote table-valued functions or `sys` schema** — four-part names
-  cannot call a function, and the remote's `sys` views are not inventoried.
+- **Remote catalog views via `OPENQUERY`**, not `sp_columns_ex` (misreports
+  types, drops CLR columns). Needs only data access and sees what the mapped
+  login sees. **SQL Server remotes only.**
+- Three lazy latest-only loads, 10 s bound (`linkedLoadTimeout`): linked servers
+  (`is_data_access_enabled = 1`), remote ONLINE databases with `HAS_DBACCESS`,
+  tables/views with columns. Failure is cached until Ctrl+R. go-mssqldb may take
+  ~15 s to cancel; the editor never waits.
+- **The local reading of a chain wins**; linked is tried only if local names
+  nothing.
+- An omitted part (`LS..s.t` etc.) answers nothing (server refuses, Msg 7313).
+- No remote TVFs or `sys`.
 
 ## T-SQL lexing: one lexer, two statement splitters — settled, do not re-raise
 
-`internal/sqltext` (outside tuikit, which knows no T-SQL; the editor's SQL pieces are
-`internal/tui/sqledit`).
+`internal/sqltext` (editor SQL pieces: `internal/tui/sqledit`).
 
-- **One lexer.** `sqltext.Next` is the only T-SQL lexer: the executor's
-  `SplitBatches`, Ctrl+Enter's `StatementAt`, the SQL highlighter and
-  IntelliSense's `sqlparse.lexSQL` all walk text with it. A comment, literal,
-  quoted-identifier or `GO` rule changes there, once.
-- **Two splitters, on purpose.** Ctrl+Enter splits on every statement verb,
-  because its selection is what F5 runs and a missed boundary runs the next
-  statement too. IntelliSense keeps its DML splitter (`sqlparse/statement.go`):
-  it scopes completion to DML statements, its golden sweep and the
-  `PrefixCache`/`BatchCache` resume rules are built on that splitter's state
-  depending on a start keyword alone, and the full splitter's pending
-  WITH-name and permission-list states would break that. Both read one set of
-  verb tables (`sqltext.IsDMLLeader`, `sqltext.EndsDML`, and
-  `statementLeaders` built from them).
-- **`core.IsWordRune` is not the T-SQL word rule.** It drives Ctrl+arrow word
-  navigation in any text field. Lexing and the completion trigger use
-  `sqltext.IsWordRune` for a word's first rune and `sqltext.IsWordContinue`
-  (which adds `$`, `#`, `@`, as T-SQL's identifier rule does) for the rest, so
-  `Price$` is one word to them and two to Ctrl+arrow. A double-click and Ctrl+F3 follow the T-SQL rule
-  (`Editor.SetWordRune`). Nothing requires the two rules to agree.
-- **`GO 0` skips its batch with no message**, as SSMS 22 does (checked: `select 1` / `GO 0` / `select 2` shows only the second result
-  and "(1 row affected)"; ODBC `sqlcmd` does the same). The "Batch execution
-  completed n times." notice is for counts above 1 only
-  (`TestExecuteRunsGoBatchesByTheEditorsRule`).
+- **One lexer**, `sqltext.Next`: `SplitBatches`, `StatementAt`, highlighter,
+  `sqlparse.lexSQL`.
+- **Two splitters on purpose**: Ctrl+Enter splits on every verb (F5 runs the
+  selection); IntelliSense keeps its DML splitter (`sqlparse/statement.go`),
+  whose sweep and `PrefixCache`/`BatchCache` resume depend on start keywords.
+  Both share verb tables (`IsDMLLeader`, `EndsDML`, `statementLeaders`).
+- **`core.IsWordRune` isn't the T-SQL word rule** (it drives Ctrl+arrow).
+  Lexing/completion use `sqltext.IsWordRune`/`IsWordContinue` (`$#@`);
+  double-click and Ctrl+F3 follow T-SQL (`Editor.SetWordRune`).
+- **`GO 0` skips the batch silently** (SSMS 22); the "completed n times" notice
+  is for n > 1 (`TestExecuteRunsGoBatchesByTheEditorsRule`).
 
 ## SQL NULL in results: what each consumer writes — settled, do not re-raise
 
-A NULL's text is "NULL" everywhere a result is held;
-`query.ResultSet`'s null bitmap (and `RowSink.Row`'s `isNull`) is what tells
-it from the string 'NULL'.
+NULL's text is "NULL" wherever a result is held; `query.ResultSet`'s bitmap
+(`RowSink.Row`'s `isNull`) distinguishes the string.
 
-- **Grid:** dims only a marked cell (`controls.NullSource`), never by text.
-  Show Value of a NULL opens the plain popup, never an XML/JSON tab.
-- **Copy (Ctrl+C, Copy, Copy All):** "NULL", as SSMS copies it. The user's
-  call: pasting into a query or a sheet reads as before.
-- **Results To File (CSV):** NULL is an empty field, an empty string `""`,
-  the string 'NULL' is `NULL` — PostgreSQL COPY CSV's convention, lossless.
-  The format's one limit: a one-column NULL row is written `""` (an empty line
-  is skipped by readers and is the separator between sets), so NULL and an
-  empty string are the same for that one shape.
-- **Results to Text:** "NULL", as SSMS shows it.
-- **Export Results (grid menus, File menu):** CSV/TSV as Results To File
-  (both neutralize formulas by default, § CSV/TSV formula neutralization);
-  JSON `null` (int/float numbers (an integer beyond ±2^53−1 a string), bit true/false, decimal and money strings —
-  the command line's json rules, `sqltext.ExportKind`); XML an empty element with
-  `xsi:nil="true"`, FOR XML ELEMENTS XSINIL's shape, column names encoded as
-  FOR XML encodes them (`Unit_x0020_Price`) and made unique like JSON keys.
-  An xml column is escaped text, not nested markup, so the document is always
-  well formed. It writes the active set only, in the order the grid shows it
-  (`internal/tui/query_panel_export.go`).
+- **Grid**: dims only marked cells (`controls.NullSource`); Show Value of NULL is
+  the plain popup.
+- **Copy**: "NULL" (user's call, as SSMS).
+- **Results To File (CSV)**: NULL empty, empty string `""`, 'NULL' `NULL`. Limit:
+  a one-column NULL row is `""`, same as empty string.
+- **Results to Text**: "NULL".
+- **Export Results**: CSV/TSV as above; JSON `null` (int/float numbers, integers
+  beyond ±2^53−1 strings, bit boolean, decimal/money strings;
+  `sqltext.ExportKind`); XML empty element `xsi:nil="true"`, FOR XML name
+  encoding, unique names, xml columns escaped. Active set, grid order
+  (`query_panel_export.go`).
 
 ## CSV/TSV formula neutralization — settled, do not re-raise
 
-A CSV or TSV cell starting `=`, `+`, `-` or `@` is a formula once the file is
-opened in Excel or LibreOffice (CWE-1236), so a database value an attacker
-controls could run in a DBA's spreadsheet. Quoting does not help (a quoted
-`"=1+1"` is still a formula); the text must change, and that breaks the
-lossless round trip with `data import`. Hence a switch,
-`export.RecordWriter.NeutralizeFormulas`, rather than a new default:
+Cells starting `=+-@` execute in spreadsheets (CWE-1236); quoting doesn't help,
+and changing text breaks the `data import` round trip, so it's a switch
+(`export.RecordWriter.NeutralizeFormulas`).
 
-- **What it does:** OWASP's rule. A text cell, header included, starting
-  with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`.
-  Numeric columns (`sqltext.ExportKind`'s KindNumber and KindDecimal: int,
-  float, decimal, numeric, money, smallmoney) are exempt by declared type, so `-5` stays a number. NULL and
-  the empty string are untouched. JSON and XML never change.
-- **TUI: on by default.** Export Results and Results To File produce a file
-  a person opens in a spreadsheet. Tools > Options > Results > "Neutralize
-  spreadsheet formulas on export" turns it off (`config.ExportKeepFormulas`,
-  inverted so a missing key keeps it on).
-- **CLI: off by default.** `--csv-neutralize-formulas` turns it on. CLI csv
-  feeds pipes and `data import`, where the bytes must round-trip exactly.
-- **Not done:** stripping the `'` on `data import` (it cannot tell a
-  neutralized cell from a value that really starts with `'`), and the
-  full-width or other look-alike characters some spreadsheets also accept.
+- Text cells (headers too) starting `= + - @`, tab or CR get a leading `'`.
+  Numeric types (`KindNumber`, `KindDecimal`) exempt; NULL, empty, JSON, XML
+  untouched.
+- **TUI: on** (Tools > Options > Results; `config.ExportKeepFormulas`, inverted).
+- **CLI: off** (`--csv-neutralize-formulas`): feeds pipes and import.
+- Not done: stripping on import; full-width look-alikes.
 
 ## Format Document: how each language is formatted — settled, do not re-raise
 
-`internal/format`; Edit > Format Document is `internal/tui/format_document.go`.
+`internal/format`; `internal/tui/format_document.go`.
 
-- **Formatting moves only whitespace between tokens** (plus SQL keyword case),
-  with one exception: the SQL Lowercase style writes a select-list
-  `expr AS name` as `name = expr` (the author's choice;
-  `internal/format/sql_alias.go`). The guard accepts that move only for an
-  item it finds itself, from the lexer tokens and the statement cutter rather
-  than the layout's frames, so any other reordering is still refused.
-  Comments, literals, quoted identifiers, `GO` lines, XML tags and JSON
-  values come out byte-for-byte. A parse failure leaves the text untouched and
-  says where; there is no partial output.
-- **A sqlcmd script is refused whole**, naming its first command line (`:r`,
-  `:setvar`, `!!dir`): sqlcmd reads those lines as written. Only sqlcmd's own
-  commands count, not any `:word`, since `JSON_OBJECT('a' :value)` can break
-  its line at the colon. A selection of the SQL around one still formats.
-- **A runtime token guard, not just tests.** `verify` re-lexes input and output
-  and compares the non-whitespace token streams on every run (SQL keywords
-  case-insensitively, `GO` lines by trimmed text); a mismatch refuses the
-  edit with `ErrGuard`, so a formatter bug costs the user nothing. A language
-  with no `verify` case fails closed — a new formatter can't ship without its
-  guard. The XML guard re-derives ignorable whitespace from the token stream,
-  not from the formatter's tree, so the two can't share a mistake.
-- **JSON: `json.Indent`, never `Unmarshal`/`MarshalIndent`.** Indent
-  re-indents tokens without decoding values, so key order, number spelling
-  (`1.0`, `1e5`, big integers) and string escapes survive; Marshal reorders
-  maps and rewrites numbers. `json.Valid` runs first because Indent builds
-  every level's indentation before it errors (200 MB on 10 001 `[`).
-- **XML: an own raw-text re-indenter, never `encoding/xml`'s `Encoder`.** The
-  Encoder rewrites namespace prefixes, turns CDATA into escaped text and
-  normalises attribute quoting — meaning-preserving in theory, surprising on a
-  showplan, XE event data or a `FOR XML` result. Each tag's original text is
-  emitted verbatim. Well-formedness still comes from `xml.Decoder.RawToken`
-  (strict), run alongside the own lexer, which matches end tags (RawToken
-  doesn't). An element with any non-whitespace text or CDATA child,
-  whitespace-only content or `xml:space="preserve"` is left verbatim —
-  re-indenting it changes its value. Fragments (several top-level elements,
-  `FOR XML` without `ROOT`) are accepted.
-- **SQL styles are switches over one layout, not engines**: `sqlStyle` in
-  `sql_rules.go`. Standard (the default) upper-cases keywords; Lowercase
-  lower-cases the same words, moves aliases as above, and puts FROM,
-  WHERE, GROUP BY, HAVING and ORDER BY alone on their lines with the joins
-  one level under FROM (`clauseAlone`, `indentJoins`).
-- **SQL Standard is a layout pass over `sqltext.Next`'s tokens, not a
-  parser** (§ T-SQL lexing). Statements it has no rules for (EXEC, ALTER
-  TABLE, CREATE INDEX, GRANT, BACKUP, …) keep their line breaks rather than
-  be guessed at. Keywords are upper-cased only where they can't be a name;
-  identifiers are never re-cased. A built-in function's name is a call only
-  if `(` follows *and* it isn't in a name position (`sqlLayout.namePos`:
-  after INTO/TABLE/REFERENCES/…, a CTE name, FROM/JOIN/APPLY bar
-  `sqlTableFunctions`, an index/statistics/GRANT `ON`), so `INSERT INTO log
-  (msg)` keeps `log`; a missed name position fails safe. Leading commas. `;` is never added or
-  removed, and long lines never wrap.
-- **Format Document upper-cases table hints only inside `WITH (…)`**: the
-  legacy `JOIN log (nolock)` form stays as typed, since `(…)` after an
-  unqualified name there may be a TVF's arguments (`CROSS APPLY f(nolock)`
-  can pass a column).
-- **Language comes from the extension or origin only**, never content
-  sniffing; Save As to `.sql`/`.xml`/`.json` re-derives it.
-- **One undo step** (`Editor.ReplaceText`/`ReplaceSelectedLines`; `SetText`
-  resets history). A selection formats its whole lines, re-indented at the
-  first line's indent *before* the guard (`Options.LineIndent`) so the guard
-  sees the re-indent too. The guard then runs again on the whole document
-  with the lines replaced (`format.Verify`), because lines cut out of a
-  literal, comment or CDATA section lex as code; SQL refuses such a selection
-  up front from `sqledit.LineState`. Block selection and read-only viewers:
-  disabled.
+- **Only whitespace between tokens moves** (plus keyword case). Exception:
+  Lowercase style rewrites `expr AS name` as `name = expr` (author's choice,
+  `sql_alias.go`). Comments, literals, quoted identifiers, `GO`, XML tags, JSON
+  values are byte-exact. Parse failure: untouched, position reported.
+- **A sqlcmd script is refused whole** (naming the first `:r`/`:setvar`/`!!`
+  line; only sqlcmd's commands count); a surrounding SQL selection still formats.
+- **Runtime token guard** (`verify`, `ErrGuard`): re-lexes and compares token
+  streams; a language without a case fails closed. The XML guard is independent
+  of the formatter's tree.
+- **JSON: `json.Indent`**, never Unmarshal/Marshal (order, number spelling,
+  escapes); `json.Valid` first (Indent can use 200 MB before erroring).
+- **XML: own raw-text re-indenter**, never `encoding/xml`'s Encoder (rewrites
+  prefixes, CDATA, quoting). `RawToken` checks well-formedness; own lexer matches
+  end tags. Mixed-text, whitespace-only and `xml:space="preserve"` elements are
+  verbatim. Fragments accepted.
+- **SQL styles are switches over one layout** (`sqlStyle`, `sql_rules.go`):
+  Standard upper-cases; Lowercase also moves aliases and puts main clauses alone
+  (`clauseAlone`, `indentJoins`).
+- **A layout pass over tokens, not a parser**: unknown statements (EXEC, ALTER
+  TABLE, GRANT, …) keep line breaks. Keywords upper-cased only where they can't
+  be names; identifiers never re-cased; built-ins are calls only if followed by
+  `(` and not in a name position (`sqlLayout.namePos`, `sqlTableFunctions`).
+  Leading commas; `;` never added/removed; no wrapping.
+- Table hints upper-cased only inside `WITH (…)` (bare `(nolock)` may be TVF
+  args).
+- Language from extension/origin only; Save As re-derives.
+- **One undo step.** A selection formats whole lines, re-indented before the
+  guard (`Options.LineIndent`), then `format.Verify` on the whole document
+  (selected lines may be inside a literal; SQL refuses via `sqledit.LineState`).
+  Disabled for block selection and read-only.
 
 ## By design — not issues, do not re-raise
 
 **SSMS parity rule:** match SSMS unless that loses data or safety, or a stated
-usability reason outweighs it. Entries in this file that keep a harmless SSMS
-wart (a log's 2097152 MB) or break parity (float digits, Results To File on
-error, typed confirmation for system objects, the XEvent Profiler's place, one
-Query Store metric across views) each state their reason.
+usability reason outweighs it.
 
 ### Explorer, Details pane and dialogs
 
-- **Definition-only Details views get no artificial tabs.** Table/Schema shares
-  source Details' native lower-page TabGroup; a view with nothing to page
-  keeps its conditionals rather than gaining a tab to remove them.
-- **An embedded Details child does not cancel its host TabGroup's press on row
-  replacement.** Its own `discardMouseGesture` (`dismissRowMenu`,
-  `detail_browser_sort.go`) swallows the held press the TabGroup keeps routing
-  to it. A `hostedTabs.CancelPageInput` call there is not
-  needed: 16 held-input sequences behaved identically with and without it.
-- **The Details pane caches every node it has shown, for the connection's
-  life, with no cap or age limit.** `db.cache[node]`
-  (`internal/tui/detail_browser_runs.go`) makes reselecting a node instant, as
-  in SSMS; a revisited node shows data as old as its first fetch until Refresh
-  (`Invalidate`, the title bar's refresh button), a write that calls
-  `Invalidate`/`InvalidateWhere`, a Reload (`Forget`) or disconnect
-  (`PurgeConn`). Arrowing through a large server holds every grid seen; that
-  memory is accepted.
-- **The Databases folder reads sizes once, never per database.** Allocated
-  Total/Data/Log come from one server-wide `sys.master_files` read
-  (`Server.DatabaseSizes`), made only when a user database is listed; a
-  database it misses, or a failed read, shows `N/A`. Free space is not
-  shown: `FILEPROPERTY` reports only on the current database, so it needs a
-  query per database. Azure SQL Database, Fabric SQL Database and Synapse
-  have no documented `sys.master_files` and show `N/A` without a read; Fabric DW shows Name,
-  Created, Collation and Compatibility instead of sizes.
-- **A tree-only Databases listing is not reused** by a later Details
-  selection (a second `sys.databases` read), matching Tables.
-- **Dialog prefetches read serially; parallelising was measured and
-  declined.** On SQL2017 (~0.05 s login), the 2025 instance (~0.6 s) and
-  ubusql1, parallel reads cost more than serial (e.g. 14/30 ms serial vs
-  400/633 ms parallel; with idle connections pre-opened it saved ~5 ms): each
-  extra concurrent read needs its own pooled connection, and a new TCP+TLS+login
-  costs far more than the round trips it overlaps (the `eachDatabase` finding,
-  `db_scan.go`). A WAN link raises both sides. Gating on `sql.DB.Stats().Idle`
-  was not pursued: racy, for milliseconds.
-- **On a narrow terminal the main toolbar hides buttons; it never overlaps
-  the menu labels.** `Toolbar.SetBounds` takes `MenuBar.LabelsEnd()` as a
-  hard left limit and hides by `ToolbarButton.DropRank`, highest first:
-  Meta, Live, Act.Plan, Est.Plan, Activity Monitor, Execute Selection, New
-  Query, Stop — Execute last. Optional toggles go before the run controls
-  because every hidden button keeps a menu entry or key; a divider left
-  leading, trailing or doubled is hidden with them. All buttons show from
-  ~140 columns.
-- **Which databases a dropdown offers** is settled in
-  `internal/tui/database_list.go`, by when the name is resolved: stored for
-  later (job step, alert, login default database, restore history) → every
-  database incl. system and non-ONLINE; acted on now → only what the action
-  accepts. Backup is the only dialog in the second class (tempdb and OFFLINE
-  both fail "BACKUP DATABASE is terminating abnormally"). Don't unify. Trap:
-  Backup opened *on* a database swaps its dropdown asynchronously, so
-  `setDatabaseItems` keeps a selection missing from the new list at the front —
-  else Back Up on an OFFLINE database silently retargets. Any future narrowed
-  dropdown a dialog opens on needs the same.
-- **`indexOf` against a sentinel list** is right for fixed vocabularies
-  (recovery model, page verify, Query Store state/capture mode, compatibility
-  level — written in the page, written back as `items[row.Selected()]`) and for
-  New-X defaults; wrong for server-supplied names against a separately read
-  list (they vanish if dropped between reads or invisible) — use
-  `PreservedValue`/`ChangedTo`. `TestIndexOfSentinelListFallsBackToSentinel`.
-- **Merging the two user-mapping page builders is a non-goal** — the
-  duplication that caused a bug was in the grid-detail binding, now shared
-  (`propsheet.BindGridDetail`); merging the builders costs six injection
-  points, two row structs, two applies.
-- **`Form.Revert()` is exposed.** `Ctrl+Z` on a `PropertySheet` →
-  `RevertPage` → `Form.Revert`, every row's `Revert` and `RevertFn`.
-  **`Ctrl+Z` is handled before the zone switch, beside `F5`** (works from page
-  list and buttons), but `PropertySheet.HandleKey` gives the focused row first
-  refusal via `focusedRowHandles`, so undo in a job step's T-SQL box doesn't
-  discard the page. That refusal exists for `propsheet.EditorRow` (three sites:
-  `prop_grid_helpers.go`'s `sqlBodyRow`, `type_props.go`'s XML schema Documents
-  box, `agent_job_step_panel.go`'s Command box). Read-only editors reject
-  `Ctrl+Z` (`controls.readOnlySafeKey`), so it falls to `RevertPage`.
-  **A `widgets.InputField` undoes too, once edited** (2026-12-25; it used to
-  leave the key to Revert). It keeps the key when its history is used up, so
-  one press too many can't discard the page; an unedited field still reverts.
-  A new `EditorRow` inherits this; a new row type with its own `Ctrl+Z` and no
-  `KeyHandler` needs a different key.
-- **Hand-rolled dialogs share one focus ring.** Find/Replace, Log Search,
-  Filter, Options, Connect, Back Up, Restore and Profile use the
-  `propsheet.Form`/`ButtonRowKey` model: the button row is one Tab stop with
-  Left/Right inside it, full wrap, and the focused widget gets every key first
-  (Up/Down move focus only when it declines; Enter toggles a checkbox, opens a
-  closed dropdown or adds an editor line, and only what the widget declines
-  presses the default button). Consequences taken knowingly: Enter on a
-  checkbox in Find/Replace toggles it rather than pressing Find Next, and
-  Up/Down leave a button row as Backtab/Tab do in every `ButtonRowKey` dialog
-  (`ListDialog` keeps them for its list). Rule: `docs/ui-rules.md` § Dialogs and
-  the clipboard. Options, Log Search, Filter Settings and Connection Profile
-  delegate this body/footer composition to `propsheet.FormDialog`, including
-  its focus and mouse ownership.
-- **A combining mark does not shift a row; a tmux capture only looks like
-  it.** Arabic stopwords ending in a shadda (`إنّ`, U+0651) seem to push the
-  grid's and dialog's right border one column, but tcell emits base and mark in
-  one cell write with no cursor move and tmux's cell grid keeps every separator
-  in the header's column; the shift is `capture-pane -p` text read by a viewer
-  that counts the mark as a column. `TestGridCombiningMarkKeepsSeparatorColumn`
-  pins the emitted bytes and separator columns.
-- **Object Explorer keeps SQL database in Fabric (EngineEdition 12) apart from
-  Azure SQL Database (5).** `explorerSupport` applies the Azure exclusions
-  (instance folders, Back Up/Restore/Backup History, Activity Monitor, SQL
-  Server Log, New Server Role, Service Broker, CLR, FileTables, ML libraries,
-  database audits) to edition 5 only; edition 12 gets just the
-  `IsDatabaseScoped` branch (no Resource Governor, Database Mail,
-  Replication or server XEvents). Folding edition 12 into the Azure branch
-  on gosmo's `IsDatabaseScoped` doc alone was declined: no edition-12 server
-  has ever been connected (`docs/open-threads.md` § Environment); change it
-  only on a live walk by Jovan Popovic (Fabric DW author). Pinned by the `fabric-sql-database` rows in
+- Definition-only Details views get no artificial tabs.
+- An embedded Details child needs no `hostedTabs.CancelPageInput` on row
+  replacement: its `discardMouseGesture` (`detail_browser_sort.go`) suffices.
+- **The Details pane caches every node shown, uncapped** (`db.cache`), until
+  Refresh, `Invalidate`/`InvalidateWhere`, `Forget` or `PurgeConn`.
+- **Databases folder reads sizes once** (`Server.DatabaseSizes`, only with user
+  databases listed); misses show `N/A`. No free space (`FILEPROPERTY` is per
+  database). Azure SQL DB, Fabric SQL DB, Synapse: `N/A`; Fabric DW shows Name,
+  Created, Collation, Compatibility.
+- A tree-only Databases listing isn't reused by Details.
+- **Dialog prefetches are serial**: parallel was measured slower (each needs a
+  new TCP+TLS+login). Gating on idle connections not pursued.
+- **Narrow terminal: toolbar hides buttons, never overlaps menus**
+  (`MenuBar.LabelsEnd()`, `ToolbarButton.DropRank`): Meta, Live, Act.Plan,
+  Est.Plan, Activity Monitor, Execute Selection, New Query, Stop, Execute last.
+- **Dropdown database lists** (`database_list.go`): stored for later → all,
+  incl. system and offline; acted on now → only acceptable (only Backup). Don't
+  unify. Backup opened on a database swaps the list asynchronously, so
+  `setDatabaseItems` keeps a missing selection at the front; any future narrowed
+  dropdown needs the same.
+- `indexOf` with a sentinel suits fixed vocabularies and New-X defaults; for
+  server-supplied names use `PreservedValue`/`ChangedTo`
+  (`TestIndexOfSentinelListFallsBackToSentinel`).
+- Merging the two user-mapping page builders is a non-goal (shared part is
+  `propsheet.BindGridDetail`).
+- **`Ctrl+Z` on a PropertySheet reverts the page** (`RevertPage`,
+  `Form.Revert`), handled before the zone switch, but the focused row gets first
+  refusal (`focusedRowHandles`) for `propsheet.EditorRow`
+  (`prop_grid_helpers.go`, `type_props.go`, `agent_job_step_panel.go`). An edited
+  `InputField` undoes and keeps the key when history is spent. A new row type
+  with its own `Ctrl+Z` and no `KeyHandler` needs another key.
+- **Hand-rolled dialogs share one focus ring** (`ButtonRowKey`): button row is
+  one Tab stop, the focused widget gets keys first. Accepted: Enter on a
+  Find/Replace checkbox toggles; Up/Down leave the button row (not in
+  `ListDialog`). Options, Log Search, Filter Settings, Connection Profile use
+  `propsheet.FormDialog`.
+- A combining mark doesn't shift rows; only `tmux capture-pane -p` text looks so
+  (`TestGridCombiningMarkKeepsSeparatorColumn`).
+- **Fabric SQL database (edition 12) is kept apart from Azure SQL DB (5).**
+  `explorerSupport` applies Azure exclusions to 5 only; 12 gets just the
+  `IsDatabaseScoped` branch. No edition-12 server has been connected: change only
+  on a live walk by Jovan Popovic (`docs/open-threads.md` § Environment). Pinned
+  by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
 
 ### Objects, scripting and Restore
 
-- **Hypothetical (Tuning Advisor) indexes are scripted as a comment and shown
-  marked.** gosmo's scripter writes `-- hypothetical index [x] on [t] (tuning
-  advisor) not scripted` rather than CREATE INDEX —
-  no documented DDL recreates one, and a real build is what a deployed script
-  would otherwise do. The explorer, Table Properties and Index Properties show
-  them marked, not hidden, and Delete still works: dropping DTA leftovers is
-  the usual cleanup. The full-text key-index picker leaves them out.
-- **Shrink Database's unticked "Reorganize files" scripts the bare
-  `DBCC SHRINKDATABASE (N'db')`** (checked against SSMS 21).
-  Ticked with N% it scripts `(N'db', N)`; neither form adds `TRUNCATEONLY` or
-  `NOTRUNCATE`, so both move pages, and the box only adds the free-space
-  target. Microsoft's dialog page, which equates unticked with
-  `TRUNCATEONLY`, is wrong; gosmo's `ShrinkDatabaseOptions` zero value is
-  right. SSMS 21 has no WAIT_AT_LOW_PRIORITY option there — gossms's Locking
-  rows (SQL 2022+) are an extra.
-- **A log's UNLIMITED max size shows as 2097152 MB, not Unlimited**
-  (checked against SSMS 21). SQL Server stores a log's unlimited
-  `max_size` as 268435456 pages (2 TB), not -1, both for the default and
-  after `MODIFY FILE (… MAXSIZE = UNLIMITED)`; only data files keep -1.
-  gosmo's `normalizeFileGrowth` maps only -1 to `MaxSizeKB = -1`, so
-  Database Properties ▸ Files shows "2097152 MB", and choosing Unlimited for
-  a log reopens as Limited to 2097152 MB. SSMS 21 shows the same. Mapping
-  LOG/268435456 to Unlimited would lose nothing (2 TB is the log ceiling), but
-  it would break parity.
-- **`masterMappableNames` swallows its two reads' errors** — `sys.certificates`/
-  `sys.asymmetric_keys` need master permission, and ordinary SQL/Windows logins
-  must still be creatable; an empty picker becomes a refusal naming what's
-  missing. Also settled live: `DEFAULT_DATABASE`/`DEFAULT_LANGUAGE` can't be set
-  for certificate- or key-mapped logins (CREATE or ALTER), so the page refuses
-  them up front.
-- **Per-file Restore destinations (SSMS's "Restore As") aren't built** — the
-  folder-level choice covers it. Rules (gosmo's `restore_plan.go`):
-  the backup set number comes only from `BackupHeader.SetNumber` /
-  `BackupInfo.SetNumber` for the restore, the MOVE clauses and Files Included —
-  deriving it separately gave "Logical file 'x' is not part of database 'y'" on
-  appended `.bak`s; the relocation preview and MOVE clauses share
-  `RestoreRelocation.Moves`, and `RestoreOptions.FromHeader` sets both halves
-  from one set.
-- **Server-scope GRANT/DENY/REVOKE's `USE master;` prefix doesn't strand the
-  pooled connection** (gosmo `permission_options.go`, via `server_security.go`).
-  A live A/B showed eight pooled connections on the right database after a
-  GRANT: `database/sql` calls `ResetSession`, which go-mssqldb implements as a
-  TDS reset restoring the connection-string database. A pinned
-  read-switch-restore would cost three round trips for nothing.
+- **Hypothetical indexes are scripted as a comment and shown marked**; Delete
+  works; the full-text key picker omits them.
+- **Shrink Database unticked scripts bare `DBCC SHRINKDATABASE (N'db')`**, ticked
+  `(N'db', N)`; no TRUNCATEONLY/NOTRUNCATE (SSMS 21; Microsoft's doc is wrong).
+  WAIT_AT_LOW_PRIORITY rows (2022+) are a gossms extra.
+- **A log's UNLIMITED shows as 2097152 MB** (stored as 268435456 pages), as SSMS
+  21.
+- **`masterMappableNames` swallows read errors** (needs master permission); an
+  empty picker becomes a refusal. `DEFAULT_DATABASE`/`LANGUAGE` are refused for
+  cert/key-mapped logins.
+- No per-file Restore destinations. gosmo `restore_plan.go` rules: set number
+  only from `BackupHeader`/`BackupInfo.SetNumber`; preview and MOVE share
+  `RestoreRelocation.Moves`; `RestoreOptions.FromHeader` sets both.
+- Server GRANT's `USE master;` doesn't strand pooled connections (TDS
+  `ResetSession`).
 
 ### SQL Agent
 
-- **Agent ▸ Job History shows the 100 most recent job-level runs across all
-  jobs, not each job's latest run.** One job on a
-  frequent schedule can crowd the others out of the list; the Jobs folder
-  already shows each job's last outcome, so a per-job read would duplicate it.
-- **A job with a dropped owner login can't be made by dropping the login** —
-  SQL Server refuses to drop a job owner. A **schedule's** owner can be dropped
-  (`SUSER_SNAME(owner_sid)` goes NULL). Orphaned job owners come only from a
-  foreign msdb restore or a Windows principal removed from AD.
-- **`sp_delete_jobstep` isn't symmetrical with `sp_add_jobstep`** — it resets
-  references to steps at/after the deleted one to "quit with success", hence
-  `ReorderSteps`' repair pass. A test moving the *last* step can't see it; the
-  live test moves a middle one.
-- **Job Properties ▸ Steps is one transaction**: its update, delete and add
-  passes and the reorder (whose own BEGIN/COMMIT batch nests) commit together,
-  so a failure part-way never leaves the steps renumbered under the page.
+- **Job History shows the 100 latest job-level runs** across all jobs, not each
+  job's latest.
+- Dropping a login can't orphan a job (refused); a schedule's owner can be
+  dropped. Orphaned job owners come from restored msdb or removed AD principals.
+- `sp_delete_jobstep` resets references to later steps to "quit with success",
+  hence `ReorderSteps`' repair; the live test moves a middle step.
+- Job Properties > Steps is one transaction.
 
 ### Query windows and results
 
-- **A query window's session is SSMS-like, with three deliberate
-  differences.** A panel closed *mid-run* isn't asked about its transaction —
-  the run is cancelled and the session ended (rollback), since its
-  `@@TRANCOUNT` predates the run. A lost session (killed SPID, network drop,
-  failover, a plan capture whose `SET … OFF` failed) disconnects the panel
-  rather than silently reconnecting on F5, since the new session lacks the temp
-  tables and transaction. The commit-on-close loop is bounded by the starting
-  `@@TRANCOUNT`, so a doomed transaction reports and leaves the window open.
-  A run whose post-run state read fails (deadline, `SET NOEXEC ON`'s empty
-  answer) leaves the count unknown: close/reconnect/quit re-read only the state
-  and, failing that, ask "may have uncommitted transactions". The script is
-  never retried and a session that answers is never ended for uncertainty.
-- **A query window's session runs with `ARITHABORT ON`, as SSMS's does.**
-  go-mssqldb logs in with it OFF (`@@OPTIONS` 5432 against SSMS's 5496); `query.Open` sets it before its state read. Results
-  are the same either way (ANSI_WARNINGS ON implies it), but `set_options`
-  keys the plan cache, so OFF would compile and reuse plans an SSMS window
-  never sees — and match an ADO.NET application's instead. Matching SSMS is the
-  choice; `TestLiveSessionOpensWithArithAbortOn` pins it.
-- **A `sql_variant` cell is rendered from its value, not its inner type**.
-  go-mssqldb v1.12.0 (checked) decodes the inner type and drops
-  it, so `query.appendVariant` infers: a `[]byte` spelling a decimal literal is
-  decimal/money digits (a `varbinary` variant that happens to spell one shows
-  as text too — accepted), a nameless fixed zone is a `datetimeoffset`, and
-  fractions show at least three digits. A `date` still shows as a datetime at
-  midnight, a `time` on 0001-01-01, a GUID as its wire bytes in hex, and money
-  with four decimals where SSMS shows `#0.00##` (a money *column* is right —
-  `query.appendMoney`, by its column type) — the driver must return a typed
-  value (or the base type) before those can be right; `TestLiveVariantCells`
-  pins today's text. The complete fix is upstream, not a heuristic here.
-- **A Grid/Text result is unlimited by default and can exhaust memory** — as
-  SSMS ("you get what you asked for"). Storage is already compact
-  (`internal/query/arena.go`; the floor is the 16-byte string header per cell
-  of `ResultSet.Rows [][]string`). The one bound is opt-in: Tools > Options'
-  Max fetch rows (`config.MaxFetchRows`, `query.WithMaxRows`) keeps at most N
-  rows per result set in every results mode and cancels the rest of the script
-  (docs/db-rules.md § Query execution). Results To File retains nothing, so its
-  memory is bounded whatever the cap. Don't make the cap a default.
-- **The `Meta` (Output Column Metadata) block is grid-only** — it reads
-  `Result.Sets`, which `ExecuteToSink` leaves empty (and `RowSink.BeginSet`
-  lacks types); it takes effect on the *next* run. Don't thread `ColumnTypes`
-  through the sink.
-- **Results To File writes the destination only for a clean run** — a run
-  that is stopped, or reports any error (one failing statement among many, or
-  the last batch), discards everything streamed and leaves the file as it was
-  (`csvSink.finish`, `internal/tui/query_panel_export.go`;
-  `TestCSVSinkFinishKeepsTheFileOnStopOrError`), unlike SSMS, which keeps what
-  it wrote. The user agreed to overwrite with *the results*, and a
-  partial CSV looks complete to whatever reads it next. The Max fetch rows cap is a notice,
-  not an error, so a capped run is still written. Don't make finish commit on
-  error or on Stop.
-- **The DataGrid cell-viewer popup is unhighlighted.** Values bracketed by
-  `<>`, `{}` or JSON-shaped `[]` open in their own panel with
-  `XMLHighlighter`/`JSONHighlighter` (`internal/tui/cell_value.go`); the rest
-  get the plain 60-column popup. In wrap mode each drawn column resolves via
-  `styleAt` (`editor_draw.go`), a linear scan of the line's runs — fine for
-  SQL's coarse runs, not per-token over a whole XML value. The panel draws
-  unwrapped; with Word Wrap (Alt+Z) `drawWrapped` passes only runs overlapping
-  each visual row (`runsInSpan`).
-- **The editor's redo stack is uncapped in bytes, and `applyStep`'s slice is
-  unguarded, deliberately** (`maxUndoSteps`/`applyStep` in
-  tuikit's `controls/editor/editor_undo.go`; `TestEditorRedoStackBound`).
-  Redo is bounded by count (cleared on any edit); `maxUndoBytes` can't reach it
-  because the inverse carries replaced lines (48.4 MB redo vs 46.5 MB undo,
-  measured) — the undo cap bounds it to within one document, and a `redoBytes`
-  cap would silently drop the deepest redo. `applyStep` slicing
-  `[st.row : st.row+st.newLen]` unchecked is intended: a violated
-  `pushUndoSpan` promise means corruption, and a clamp would quietly restore the
-  wrong text. Don't add one.
-- **The editor expands tabs in code, never in data** (`sqledit.TabData` through
-  tuikit's `Editor.SetTabExpansion`, `controls/editor/editor_tabs.go`; on
-  `SetText`, `Paste`, Replace and completion). **Author's call** (pgms
-  issue 32). A tab
-  in a string literal or quoted identifier reaches the server and the file as a
-  tab; elsewhere in T-SQL, comments included, Save writes spaces. An editor with
-  no T-SQL in it (XML, JSON, a non-T-SQL job step, plain text boxes, Results to
-  Text, the value viewer) keeps every tab. A kept tab is drawn as a fixed
-  indent width of blanks: no tab-stop rendering. The Tab key still types spaces.
-- **`appendValue`'s `case float32` is unreachable but kept** (go-mssqldb returns
-  `float64` for `REAL` and `FLOAT`); correct if that changes.
-- **float/real cells keep shortest round-trip digits, not SSMS's 15**
-  (`appendFloat`). SSMS 21/22 shows `123456789012345.6` as `123456789012346`
-  and `0.1e0+0.2e0` as `0.3`; gossms shows every digit needed to reparse the
-  same float64, so copied grid text doesn't silently change the value
-  (`TestFormatFloatRoundTrips`). The exponent form and its cut-offs (`>= 1e15`,
-  `< 1e-4`, `1E+300`, `1E-05`) do match SSMS, probed.
-- **`scanPlanXML`'s per-set append isn't live-testable**: every showplan result
-  set holds one row (seven batch shapes, both SET options,
-  `TestLivePlanEveryShowplanSetHoldsOneRow`), so only
-  `TestScanNextKeepsEveryShowplanRow` (scripted driver) kills an overwriting
-  mutant.
-- **A columnstore scan is labelled "Columnstore Scan"**, not the docs'
-  "Columnstore Index Scan" (`showplan.Node.DisplayOp`). A plan tile is 20
-  columns, so the 22-column name would clip on every tile. The label is
-  display-only: `PhysicalOp`, plan-compare matching and CLI output keep the
-  XML's "Clustered Index Scan"/"Index Scan".
-- **Completion's Enter breaks the line where committing would change nothing;
-  Tab always commits.** A non-keyword candidate the typed span already equals
-  under the database's collation is `CompletionItem.Soft`
-  (`softenExactMatches`, `completion_provider.go`): `FROM sys.tables⏎` is a
-  newline. Under a case-sensitive collation `orders` is not `Orders`, so Enter
-  commits the catalog's spelling. A started keyword is not Soft anywhere a new
-  alias could be typed: `FROM mytable WH⏎` gives `WHERE `, and `FROM Orders o⏎`
-  takes `OUTER APPLY` rather than keeping the alias. Accepted cost: an alias
-  typed without `AS` at the end of a line needs Escape before Enter. Only the
-  nothing-typed position stays Soft for keywords (`WHERE Name ⏎` is a newline,
-  not `=`), and a fully typed `from⏎` still commits `FROM `
+- **Session differs from SSMS three ways**: closing mid-run cancels and ends the
+  session unasked; a lost session disconnects rather than reconnecting on F5;
+  commit-on-close loop is bounded by starting `@@TRANCOUNT`. If the post-run
+  state read fails, close/reconnect/quit re-read only state, else ask "may have
+  uncommitted transactions". Scripts are never retried.
+- **`ARITHABORT ON` as SSMS** (`query.Open`), so plan cache keys match
+  (`TestLiveSessionOpensWithArithAbortOn`).
+- **`sql_variant` renders from its value** (go-mssqldb drops the inner type;
+  `query.appendVariant` infers). Accepted: decimal-looking varbinary shows as
+  text; `date`/`time` show as datetimes, GUID as wire hex, money 4 decimals
+  (`TestLiveVariantCells`). Fix belongs upstream.
+- **Grid/Text results are unlimited by default** (as SSMS). Opt-in cap
+  `config.MaxFetchRows`/`query.WithMaxRows` (`docs/db-rules.md` § Query
+  execution). Don't make it default.
+- Meta block is grid-only, applies next run; don't thread `ColumnTypes` through
+  the sink.
+- **Results To File writes only on a clean run** (stop or any error discards,
+  `csvSink.finish`; `TestCSVSinkFinishKeepsTheFileOnStopOrError`), unlike SSMS.
+  The row cap is a notice, so capped runs are written.
+- Cell-viewer popup is unhighlighted; `<>`, `{}`, `[]` values open in a panel
+  with XML/JSON highlighting (`cell_value.go`).
+- **Redo stack is uncapped in bytes, `applyStep`'s slice unguarded, on purpose**
+  (`editor_undo.go`, `TestEditorRedoStackBound`): a redo cap would drop history
+  (undo cap bounds it); a clamp would hide corruption.
+- **Editor expands tabs in code, never in data** (`sqledit.TabData`,
+  `editor_tabs.go`). **Author's call.** Tabs in literals/quoted identifiers stay;
+  non-T-SQL editors keep all; kept tabs draw as fixed blanks; Tab types spaces.
+- `appendValue`'s `case float32` is unreachable but kept.
+- **float/real keep shortest round-trip digits, not SSMS's 15**
+  (`TestFormatFloatRoundTrips`); exponent form matches SSMS.
+- `scanPlanXML`'s append isn't live-testable (one row per showplan set,
+  `TestLivePlanEveryShowplanSetHoldsOneRow`):
+  `TestScanNextKeepsEveryShowplanRow`.
+- "Columnstore Scan", not "Columnstore Index Scan" (`DisplayOp`, tile width);
+  display only.
+- **Completion Enter breaks the line where committing changes nothing; Tab always
+  commits.** A non-keyword already equal under collation is `Soft`
+  (`softenExactMatches`). Enter commits a keyword at an alias position (`FROM t
+  WH⏎` → `WHERE `; alias without `AS` needs Esc first). With nothing typed
+  keywords are Soft; full `from⏎` commits `FROM `
   (`TestSQLKeywordCompletionKeepsFullyTypedKeywords`,
-  `TestSQLKeywordCompletionEnterCommitsAtAliasPosition`). Exceptions, where
-  committing would only add a space or expand a block: a fully typed word that
-  ends a statement (a SET option's `ON`/`OFF`, `TRAN`, `END`, `GO`, `COMMIT`, …:
-  `statementFinalWords`) and a fully typed template keyword (`BEGIN`, `PIVOT`,
-  `OFFSET`, …) are Soft; Tab still commits and expands them.
-- **Completion brackets a name when it needs it or the user typed `[`.** After
-  an open `[` every part the commit inserts is bracketed (`[Cus` gives
-  `[dbo].[Customers]`, `bracketNameParts`); parts already typed are left as they
-  are, and a table variable is never bracketed. Before an existing `]` no
-  candidate is Soft: Enter would split the name.
-- **DDL offers the kind of object the place takes, or nothing** (`sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
-  table of this database only, an index's table may be a view, `NOCHECK
-  CONSTRAINT` lists checks and foreign keys. A place whose kind completion has
-  no names of never offers tables instead. A
-  constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
-  index's `WHERE` gets columns and the operators it takes, no functions. An
-  index or database trigger is inserted with its `ON`, unless one follows, which
-  then limits the names to that table's; `DROP INDEX` leaves out the indexes
-  behind a key or unique constraint (the server refuses them), `ALTER INDEX`
-  lists them. Statistics, principals, schemas, filegroups and server triggers are read
-  when first asked for, not with the catalog (`completion_ddl_names.go`); the
-  ones the server refuses in that place are left out (`ddlRefused`, probed on
-  2025), non-empty schemas in `DROP SCHEMA` are not: the script may empty them.
-  `CREATE`, `GRANT ... ON SCHEMA::` and `ALTER AUTHORIZATION` list empty schemas
-  too, bar the fixed roles' own; a name in a query does not, as nothing could
-  follow it. `ALTER
-  AUTHORIZATION` (`completion_authorization.go`) leaves out what has a fixed
-  owner; a fixed server role there kills the session on 2025 (error 17310), so
-  do not probe it again.
-  After a statement with no `;`, `ENABLE`/`DISABLE TRIGGER` gets no names: the
-  server reads the word as an alias there.
-- **`SET` options come from tables in the code** (`sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
-  SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
-  2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no
-  such server was at hand. `=` is part of a name where the server refuses the
-  option without it. `SET A, B ON` lists only `ON`/`OFF` options, `STATISTICS`
-  only with itself. A number or a language is never offered.
-  `SCOPED CONFIGURATION` and the options inside parentheses
-  (`sqlparse/option_list.go`, `completion_option_lists.go`) are probed the same
-  way; `FOR SECONDARY` leaves out what the server refuses there. A rebuild lists
-  row and columnstore compression both, as the index's kind is not looked up.
-  `QUERY_STORE = OFF (FORCED)` is not offered: the 2017 GDR branch refuses it.
-- **A catalog name holding a control character is not offered.**
-  `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
-  or DEL (`hasControlChar`): its popup label draws without the character and a
-  CR is lost to the editor's CRLF normalisation, so the insert would name a
-  different object. Typing such a name by hand still works.
+  `TestSQLKeywordCompletionEnterCommitsAtAliasPosition`). Statement-final words
+  (`statementFinalWords`) and fully typed template keywords (`BEGIN`, `PIVOT`,
+  …) are Soft.
+- Completion brackets when needed or after a typed `[` (`bracketNameParts`;
+  typed parts and table variables untouched). Before a `]` nothing is Soft.
+- **DDL offers the kind the place takes, or nothing** (`sqlparse/ddl.go`,
+  `completion_ddl_positions.go`): FK targets local tables; index may be on a
+  view; `NOCHECK CONSTRAINT` lists checks and FKs; no-name places never offer
+  tables; `CREATE TABLE` constraints see later columns; filtered-index `WHERE`
+  gets columns and operators; index/trigger insertion adds `ON` unless present;
+  `DROP INDEX` omits key-backing indexes. Other name kinds load lazily
+  (`completion_ddl_names.go`), omitting what the server refuses (`ddlRefused`;
+  non-empty schemas stay in `DROP SCHEMA`). `CREATE`, `GRANT ON SCHEMA::`, `ALTER
+  AUTHORIZATION` list empty schemas. `ALTER AUTHORIZATION` omits fixed owners; a
+  fixed server role there kills the session on 2025 (17310): don't probe.
+  `ENABLE`/`DISABLE TRIGGER` without preceding `;` gets no names.
+- **`SET` options come from code tables** (`sqlparse/setting.go`,
+  `completion_settings.go`), run on 2016/2017/2025; other gates follow docs. `=`
+  is part of the name where required; no numbers or languages offered.
+  `SCOPED CONFIGURATION` and parenthesised options (`option_list.go`,
+  `completion_option_lists.go`) likewise. Rebuild lists both compressions.
+  `QUERY_STORE = OFF (FORCED)` omitted (2017 GDR refuses).
+- Catalog names with control characters aren't offered (`hasControlChar`).
 
 ### Activity Monitor
 
-- **The Block tab listing its own session is intended** — `sp_block` drops only
-  idle *and* non-blocking sessions, so an unblocked server shows one row: the
-  monitor. `and spr.spid <> @@spid` is **rejected — author's call**.
-- **`sp_block`'s `cross apply sys.dm_exec_sql_text` and no `ecid = 0` filter
-  are intended.** The proposed `outer apply` + `spid > 50 and ecid = 0` fixes
-  weren't reproducible (sleeping blockers keep a handle; `DBCC FREEPROCCACHE`
-  doesn't evict a live transaction's text), and `cross apply` keeps system
-  sessions out. **Author's call: as is.**
-- **Native Activity Monitor probes `VIEW SERVER STATE` once per collector** (twice per
-  open) — Retry starts a new collector, and a cached answer would fail without
-  asking. One extra round trip is cheaper.
-- **`counterInstances` (`""`, `_Total`, `internal/activity/counters.go`) drops
-  no counter the panels read**, NULL notwithstanding: Windows has no NULL rows; Linux has
-  five (`SQLPAL:Host/Guest Memory`), not in `counterNames`. All 33 names resolve
-  on both. No `OR instance_name IS NULL` arm.
-- **Both cache hit ratios are `cntr_value / base`, neither a delta** (live on
-  win10cli 17.0.1135.8). `cntrFraction` in
-  `internal/activity/counters.go` not using `prev` (unlike
-  `cntrAverageBulk`) looks like an oversight and isn't:
-  - **Buffer cache hit ratio is a window over recent lookups**, not cumulative —
-    across `DBCC DROPCLEANBUFFERS` and a 1.5 GB scan the base read 104, 3728,
-    33057, 29511, 87411, 21375, 126, 218. `cur/base` is already live; a delta
-    read 100.09% on 29511 → 87411.
-  - **Plan Cache's `_Total` Cache Hit Ratio sums five cache stores** (Bound
-    Trees, Extended Stored Procedures, Object Plans, SQL Plans, Temporary
-    Tables & Table Variables), each resetting when trimmed; churn steps the sum
-    backwards (-1229 value vs -1717 base) and a delta read 104% and 672%. Not
-    frozen either: 90.68% → 54.24% over one ad-hoc burst.
-
-  "Buffer cache hit ratio is always 99.9%" is the engine's counting, not this
-  arithmetic. `TestNeitherCacheHitRatioIsReadAsADelta` pins the readings. Don't
-  re-propose a `prev` arm.
+- Block tab listing its own session is intended; `spid <> @@spid` **rejected
+  (author's call)**.
+- `sp_block`'s `cross apply dm_exec_sql_text` and no `ecid = 0` filter stay
+  (**author's call**; proposed fixes not reproducible).
+- `VIEW SERVER STATE` is probed once per collector, so Retry asks again.
+- `counterInstances` (`""`, `_Total`) drops no read counter; no `IS NULL` arm.
+- **Cache hit ratios are `cntr_value / base`, no delta** (`cntrFraction`): the
+  buffer ratio is already a window, plan cache `_Total` sums resetting stores
+  (deltas read 100%+). "Always 99.9%" is the engine.
+  `TestNeitherCacheHitRatioIsReadAsADelta`. No `prev` arm.
 
 ### Code and dependency hygiene
 
-- **Splitting `internal/tui` into packages is closed**; no split candidates
-  outstanding. The `agent_*`/
-  `database_props_*`/`new_*` families cut through the `App` dependency, and a
-  `props` package would need a fourth package for what the `propPage` files
-  share. Splitting an oversized *file* is separate and
-  governed by `CLAUDE.md` § Coding conventions.
-- **`mssql.ServerError` is fatal-only, so gosmo's `IsRetryable` treating it as
-  retryable is right.** go-mssqldb v1.12.0 (checked): its doc says
-  fatal/severs the connection, and both rows loops routing token errors through
-  `Conn.checkBadConn` still "Ignore non-fatal server errors". Cited by symbol —
-  lines move.
-- **`App.fanOut` (`safego.go`) is the one pool outside
-  `safego`/`safegoRepair`**, labelling and recovering its own workers through
-  `loop.Runner.FanOut` (Detail Browser backfill, Log File Viewer
-  `readLogFiles`).
-- **`charts.StackedHistoryChart.Draw` stays though unreached** — `doc.go`
-  advertises `Draw` on all six chart types; the dashboard uses `DrawFrame` for
-  the time row. `Plot`/`TimeRow` mirror `HistoryChart`'s pair.
-- **`widgets.SpinnerByName` stays in a production file** though only tests
-  reach it (`deadcode ./cmd/gossms`) — documented tuikit API.
-  `config.UseTrackedQueries` likewise (another package's tests can't see a
-  `config` `_test.go`).
-- **Five `staticcheck` U1000 findings in `clipboard_host_test.go` and
-  `dialog_gesture_test.go` are suppressed, not deleted** — the reflection walk
-  reads them; they *are* the fixture. Each has `//lint:ignore U1000` naming the
-  reader.
-- **`gate.AlterAnyLinkedSrv` and `gate.CreateTable` read as unused**,
-  deliberately (the reason is at `AlterAnyLinkedSrv`, `gate/gate.go`).
-- **`fileutil.WithLock` is portable O_EXCL files, no flock, no GOOS branch.**
-  - *Stale locks:* a `.lock` older than `lockStale` (10 s) is removed only while
-    holding `.lock.break` and after re-checking staleness inside it; release
-    removes the lock only while it still holds the holder's token. A crash
-    inside the microsecond break window leaves a stale `.break`, removed
-    outright (`breakStaleLock`).
-  - *Starvation:* a waiter that has lost for `lockPriorityAfter` (100 ms)
-    creates `.lock.wait` and everyone else stands back; one waiter is
-    prioritised at a time, not FIFO. The cause was barging (a holder saving
-    again retakes the lock before the waiter's next poll); a jittered backoff
-    made it worse and a FIFO ticket queue was declined as more crash cases.
-  - *Timeout:* `lockWait` (2 s) is how long the lock file may stay unchanged
-    (stat only: reading the token opens handles that block the holder's remove
-    on Windows); past `lockMaxWait` (10 s) a moving queue gives a distinct
-    "busy" error. Raising `lockWait` was declined (a wedged live holder would
-    stall every saver); ageing the marker was declined (same handle problem).
-    So a live holder that runs past `lockWait` under load fails its waiters
-    as "locked" — from outside it is a stuck holder. A
-    lock seen absent is progress, and release retries a failed remove for up to
-    `lockWait` because antivirus can hold the new lock open.
-- **`widgets.InputField.HandleKey` keeps its exception to the `HandleKey`
-  rule**. It claims every key it binds, Left at column 0
-  and Right at the end included, where grid/editor/tree/list hand edge keys to
-  their host: caret keys in a text field never move focus (a property-sheet
-  field's Left-at-start does not jump to the page list). tuikit's
-  `ARCHITECTURE.md` § Widgets and grids names it.
-- **An open Show Value popup swallows clicks anywhere, Object Explorer and
-  the menu row included, until Esc or Close**. Since panels
-  report their overlay (`layout.OverlayPanel`), `App.handleMouse` offers it
-  every press first, and `controls.ValueViewer` takes every press while open,
-  as it already did on its own panel — the `core.Overlay` contract, kept modal.
-- **`sqlparse.unquoteIdent` keeps its own unquoter.**
-  `safety.unquote` goes through gosmo's `tsql.Spans`/`Span.Unescape`,
-  which reads an unterminated identifier to the end where `tsql.UnquoteName`
-  returns it unchanged. `sqlparse` is a leaf (only `tuikit` + stdlib,
-  `ARCHITECTURE.md` § Package map), it unquotes closed identifiers only (the
-  unclosed one at the cursor is no token), and the function is a dozen lines
-  over runes: widening the leaf rule for it does not pay.
-- **Duplication left on purpose** (`dupl -t 90`). Re-flagging any of
-  these costs a re-read for the same answer:
-  - *View vs stored-procedure Object Explorer menus*
-    (`explorer_objects.go`) differ in one item; the `…MenuItems` builders
-    already take `newQuery`/`refresh`. Merge only if a third kind lands.
-  - *Dashboard chart sections* (`dashboard/history.go`, `tempdb.go`,
-    `instance.go`): the shared part is the two-line `TimeLabel`/`Interval`
-    pair. Sections split 3 or 2 ways, CPU is conditional, one column is a bar
-    panel, charts mix stacked/overlaid with their own `Scale`/`LegendRows`, and
-    a table would detach the "why stacked" comments from their charts.
-  - *Max-size text*: the CLI's (`cli/cmd/db_files.go`, unit-aware, says
-    "unlimited") and Database Properties › Files' (whole-MB-else-KB,
-    "Unlimited") are different formats, not one.
-  - *The remaining near-twins*: full-text list pages and rule/default pages
-    already share their form builder; the key-signature pair shares
-    `keySignaturesPage`; the detail-browser pairs are the `filterObjects` +
-    rows loop used ~45 times with different columns. Each helper would need
-    more than 4 parameters (the user-mapping precedent above).
-  - *LogViewer vs XEventViewer beyond `newViewerPanel`*: key/mouse handling, drag
-    zones, `SetActive`, details text and cache, More-cell dimming all diverge.
-  - *gosmo*: the struct scans around `scanRows` (Resource Governor, Service
-    Broker, activity/config) list distinct columns — a reflection scanner would
-    cost type safety; the Add/Drop twins (`symmetric_key.go`,
-    `database_mail_service.go`, `fulltext_write.go`, `scripter_module_clr.go`,
-    index/statistics) differ in statement *and* error wording; each `Create*`'s
-    exec + error wrap stays at its call site (six exec forms, ~6 message
-    shapes), only the read-back is shared (`createdByName`).
-  - *tuikit*: the Default vs Light palettes and `vgaColors`/`tangoColors` are
-    RGB data tables (the latter already share `mcSkin`); a builder would hide
-    the table. `newTestEditor` stays in both repos: tuikittest importing
-    `controls/editor` is an import cycle.
-- **Shared mechanics live in tuikit; the calls that stay settled.** Only the author's
-  choices and the declined alternatives are kept here.
-  - *Declined, do not re-raise:* planview's tree diagram and tree-with-guides
-    as `controls.TreeDiagram`/`TreeView` options (one consumer each);
-    `core.AlignKV` (Plan view's one padding loop); `BarChart.Legend` (one bar
-    host, revisit with a second); a per-caller section-bar style override; a
-    `lastAbsorbs` flag on `core.SplitColumns`; a whole `layout.Shell` router;
-    `Viewport.StartPan`/`PanTo` (the Picture panel's grab-and-drag pan has one
-    consumer); a clamping `LinePane.Wheel` (hosts' line counts wrap the
-    selected item); a stable-permutation helper and a host-injected
-    placeholder set for text-cell sorting (the set is fixed: `""`, `…`, `...`,
-    `N/A`, `-`, `—`); "Enter always presses the default button" (two Enter
-    rules in one app; Back Up's Verify checkbox started the backup).
-  - *Author's calls:* End in canvas scroll keeps the column (SSMS text views);
-    Shift+Wheel stays vertical over a `LinePane`; menu toggles are a light
-    `✓`-or-blank column (`controls.MenuTick`) and toolbar toggles bold
-    `StyleMenuSelected` only, so hovering an off button looks like an on one
-    but for the bold; Restore's section headings are bold like
-    `dialogs.DrawSectionHeading`; the AG dashboard uses the shared section bar
-    (`ChartHeading`, not bold); a panic finishes a background task with
-    `loop.ErrTaskPanicked`; `Task` keeps exported fields documented as
-    UI-goroutine-only.
-  - *Rules the shared code carries, each a shipped bug:* an open dropdown gets
-    first refusal before `ConsumeOutsideClick` and a non-`Button1` event inside
-    a dialog answers `false` (`dialogs.RingMouse`); Tab skips greyed controls
-    and Up/Down move focus only once the widget declines them
-    (`FieldRingKey`/`ButtonRowKey`); a buttons-only dialog's keys wrap and
-    clamp on every key (`ButtonsKey`); a task is `Cancelled` only if it failed
-    after a Cancel asked for while it ran, never when it panicked
-    (`dialogs.ProgressDialog.Run`, `loop.Tasks`); a panic must release a
-    single-flight button's latch and stop its spinner clock
-    (`Runner.GoOnce`/`Tick`); a late result for a closed or reopened showing is
-    dropped (`goPageActionOnce`); a shown but unregistered dialog is never
-    drawn (`dialogs.Lazy`); Ctrl+Enter is `KeyEnter`+`ModCtrl` or a bare LF
-    (`core.IsCtrlEnter`, not folded into `NormalizeKey`, which would break
-    hosts binding Ctrl+J); `core.FormatBytes` rounds before choosing the unit.
-  - *Stays in gossms:* which widget is the clipboard target, the menus and
-    status wording; Group by Schema, filters, `followHint`/`drillHint` and the
-    per-node `latest` in Object Explorer; `isDraggableNode` and drop messages;
-    bucket-time meaning per Activity Monitor tab; the Apply-order rules behind
-    `pendingNamesRefusal`; Query Store's `ReasonOnly` tool-row status; the
-    wording of task and progress messages.
-- **Package-level `var`s are not mutable state to refactor** Every one is a sentinel error, regexp, lookup table, or a
-  test seam (func or timing written only by `_test.go`: `lockWait`, `jobNow`,
-  `releaseFetcher`, …), except the few written at run time — each documented as
-  process-wide on purpose and safe for its callers: gossms `config.Tracked`
-  (shared by Query Store panel and Detail Browser), `db.entraCache`/
-  `entraUsed`/`deviceCodePrompt` (one Entra sign-in for every pool),
-  `savesInFlight` (spans Apps; FlushSaves and tests wait on it),
-  tuikit `clipboard`'s `methodOnce` (OS lookup); gosmo `browserReplies`
-  (mutex; per host, not per pool), `version.Version/Commit/Date` (`init`);
-  tuikit `theme.active`, `editor.defaultIndentWidth` and `editor.blockClip`
-  (UI goroutine; read per frame/construction/paste). Moving them into an owning struct would thread a
-  handle through every caller for no fix.
-- **Contrast floor holds in every palette, exemptions only for fidelity** (MC Retro's
-  menu pairs at 3.18; Classic's white-on-#3399FF selection (tree, grid, dialog
-  lists, the open combo list) at 2.9, its #5F6673 dim menu text at 3.3 and its
-  chart plot, all measured from SSMS 2012; Norton's VGA pairs (white/yellow on
-  light grey and cyan) at 2.17–3.3 — both copy the original over WCAG,
-  `paletteStyleFloor` in tuikit). Default: DialogAccent
-  is the editor keyword blue 86,156,214, DialogError VS Code dark's
-  244,135,113. Light: DialogAccent 0,106,177, both dim greys 105. mc skins:
-  MenuTextDim is Black, as mc's own `menuinactive = black;cyan`;
-  `mcColors.DialogDim`/`DialogRed` are Tango's Gray/Red unchanged and VGA's
-  60,60,60/128,0,0 — off the 16 colours, like `PanelShade`, because no VGA
-  colour reads on LightGray as dim or red text (mc draws neither in a grey
-  dialog).
+- **Splitting `internal/tui` into packages is closed** (`App` dependency cuts
+  through). File splitting is `CLAUDE.md` § Coding conventions.
+- `mssql.ServerError` is fatal-only, so `IsRetryable` treating it as retryable is
+  right.
+- `App.fanOut` (`safego.go`) is the one pool outside `safego`, via
+  `loop.Runner.FanOut`.
+- `StackedHistoryChart.Draw` stays (advertised API). `widgets.SpinnerByName`
+  (tuikit API) and `config.UseTrackedQueries` stay in production files.
+- Five U1000 suppressions in `clipboard_host_test.go`/`dialog_gesture_test.go`
+  are reflection fixtures.
+- `gate.AlterAnyLinkedSrv`, `gate.CreateTable` unused deliberately.
+- **`fileutil.WithLock`: portable O_EXCL files**, no flock/GOOS.
+  - Stale `.lock` (> `lockStale` 10 s) removed only under `.lock.break` after
+    re-check; release removes only its own token.
+  - Starvation: after `lockPriorityAfter` (100 ms) a waiter creates `.lock.wait`
+    (one at a time). Jitter and FIFO declined.
+  - `lockWait` (2 s) is time unchanged (stat only; reading blocks remove on
+    Windows); `lockMaxWait` (10 s) gives "busy". Raising/ageing declined. Release
+    retries removal (antivirus).
+- `InputField.HandleKey` claims all its keys, edges included (tuikit
+  `ARCHITECTURE.md` § Widgets and grids).
+- **An open Show Value popup swallows all clicks until Esc/Close** (modal
+  `core.Overlay`).
+- `sqlparse.unquoteIdent` keeps its own unquoter (leaf package; closed
+  identifiers only).
+- **Duplication left on purpose** (`dupl -t 90`):
+  - View vs procedure OE menus (`explorer_objects.go`), until a third kind.
+  - Dashboard chart sections (`history.go`, `tempdb.go`, `instance.go`).
+  - Max-size text: CLI (`db_files.go`) vs Database Properties differ in format.
+  - Full-text/rule/default pages, key-signature pair, detail-browser
+    `filterObjects` loops: helpers would need > 4 parameters.
+  - LogViewer vs XEventViewer beyond `newViewerPanel`.
+  - gosmo: struct scans, Add/Drop twins, `Create*` exec+wrap (only read-back
+    shared, `createdByName`).
+  - tuikit: palette tables; `newTestEditor` in both repos (import cycle).
+- **Shared mechanics live in tuikit.**
+  - *Declined:* planview trees as `TreeDiagram`/`TreeView` options;
+    `core.AlignKV`; `BarChart.Legend`; per-caller section-bar style;
+    `lastAbsorbs` on `SplitColumns`; `layout.Shell`; `Viewport.StartPan`/`PanTo`;
+    clamping `LinePane.Wheel`; stable-permutation helper and host placeholder set
+    (fixed: `""`, `…`, `...`, `N/A`, `-`, `—`); "Enter always presses default".
+  - *Author's calls:* End in canvas keeps column; Shift+Wheel vertical over
+    `LinePane`; menu toggles `✓`/blank (`MenuTick`), toolbar toggles bold
+    `StyleMenuSelected`; Restore headings bold; AG dashboard uses
+    `ChartHeading`; panics finish a task with `loop.ErrTaskPanicked`; `Task`
+    fields exported, UI-goroutine-only.
+  - *Rules (each a shipped bug):* open dropdown before `ConsumeOutsideClick`;
+    non-`Button1` in dialog returns false (`RingMouse`); Tab skips greyed,
+    Up/Down move only if declined; buttons-only dialogs wrap/clamp
+    (`ButtonsKey`); `Cancelled` only for failure after Cancel, never panic;
+    panic releases single-flight latch and spinner (`GoOnce`/`Tick`); late result
+    for a reopened showing dropped (`goPageActionOnce`); unregistered dialog
+    never drawn (`dialogs.Lazy`); Ctrl+Enter is `KeyEnter`+`ModCtrl` or bare LF
+    (`IsCtrlEnter`, not in `NormalizeKey`: Ctrl+J); `FormatBytes` rounds before
+    choosing unit.
+  - *Stays in gossms:* clipboard target, menus/status wording, Group by Schema,
+    filters, hints, per-node `latest`, drag rules, bucket-time meaning, Apply
+    order, Query Store `ReasonOnly`, task messages.
+- **Package-level `var`s aren't state to refactor**: sentinels, regexps, tables,
+  test seams, plus documented process-wide ones (`config.Tracked`,
+  `db.entraCache`/`entraUsed`/`deviceCodePrompt`, `savesInFlight`,
+  `clipboard.methodOnce`, gosmo `browserReplies`, `version.*`, tuikit
+  `theme.active`, `defaultIndentWidth`, `blockClip`).
+- **Contrast floor holds in every palette; exemptions only for fidelity** (MC
+  Retro menu 3.18; Classic selection 2.9, dim text 3.3, chart, from SSMS 2012;
+  Norton 2.17–3.3; `paletteStyleFloor`). Default DialogAccent 86,156,214,
+  DialogError 244,135,113; Light 0,106,177, dim 105; mc skins MenuTextDim Black,
+  `DialogDim`/`DialogRed` off-palette where no VGA colour reads.
 
 ### Distribution
 
-- **Distribution credentials.** Homebrew: `HOMEBREW_TAP_DEPLOY_KEY` on
-  `radix29/gossms`, a write deploy key on `radix29/homebrew-tap` (not a PAT).
-  APT: `APT_REPO_DEPLOY_KEY` (write deploy key on `radix29/apt`, GitHub Pages at
-  https://radix29.github.io/apt) and `APT_REPO_GPG_KEY` (RSA-4096, fingerprint
-  `468B0CE5FFDEE82439741EC393F25CAB61497D93`; public half `gossms.asc` in the
-  repo root). `.github/workflows/release.yml` is the reference.
-- **A Launchpad PPA is rejected:** builders have no network, and Ubuntu's Go is
-  1.22 (24.04) / 1.26 (26.04) vs `go.mod`'s 1.27. Measured: `go mod vendor`
-  fully resolves `replace ../gosmo` (+23 MB, builds with `GOPROXY=off` and no
-  sibling).
+- Credentials: Homebrew `HOMEBREW_TAP_DEPLOY_KEY` (write deploy key on
+  `radix29/homebrew-tap`); APT `APT_REPO_DEPLOY_KEY` (on `radix29/apt`, Pages
+  https://radix29.github.io/apt) and `APT_REPO_GPG_KEY` (RSA-4096,
+  `468B0CE5FFDEE82439741EC393F25CAB61497D93`; public `gossms.asc`). See
+  `.github/workflows/release.yml`.
+- **Launchpad PPA rejected**: no network in builders, Ubuntu Go too old.
+  (`go mod vendor` does resolve `replace ../gosmo`.)
 
 ## Release workflow
 
-Both publishing jobs guard against going green having pushed nothing: the
-`homebrew` job stages first and compares against the index (`git diff --quiet`
-sees no diff for an untracked path), as `apt` did. Each ends in a **Verify**
-step that fetches the *remote* and fails unless it carries this tag — the tap:
-every archive URL in `origin/<branch>:Formula/gossms.rb` on
-`releases/download/<tag>/`; apt: both `.deb`s in `pool/`, a `Version:` line in
-each architecture's `Packages`, and `Release`, `InRelease`, `Release.gpg`.
+`homebrew` and `apt` jobs guard against pushing nothing (stage first, compare to
+index) and end in a **Verify** step against the remote: tap — every URL in
+`Formula/gossms.rb` points at `releases/download/<tag>/`; apt — both `.deb`s in
+`pool/`, `Version:` in each `Packages`, `Release`, `InRelease`, `Release.gpg`.
 
-- **Verify reads the remote with `git`, never HTTP** —
-  `raw.githubusercontent.com` and the Pages site serve stale copies for minutes.
-- **Verify is a separate step after the push** — the push step's guard `exit
-  0`s when there's nothing to do, which would skip a folded-in verify in exactly
-  the case it exists for.
-
-The formula has **no `version` line** (Homebrew scans the URL; `brew audit
---strict` flags it), so Verify checks the four URLs' tag. The formula is
-**binary**, not from source: it installs the release archives.
+- Verify uses `git`, never HTTP (stale caches).
+- Verify is a separate step: the push step `exit 0`s when nothing to do.
+- The formula is binary, with no `version` line (`brew audit --strict`).
 
 ## Progress dialog: what is deliberately out of it
 
-Every confirmed write from Object Explorer, the Details pane, Always On, Agent,
-Log File Viewer, Query Store and Activity Monitor runs behind
-`dialogs.ProgressDialog` (`App.runWithProgress`). Not:
-
-- **Properties and New …** — keep their spinner and live Cancel on the sheet;
-  closing the sheet would hide the pages and message line (the only account of
-  a partial apply).
-- **Back Up and Restore** — keep their percentage progress view; Restore's
-  overwrite confirmation hands off to it.
-- **Script** — runs nothing.
-
-Also: **the unconfirmed half of a toggle** (Enable, Bring Online, Start
-Endpoint, Join, Resume) runs behind it too, sharing the confirmed half's run
-function; the 250 ms reveal delay hides fast ones. Likewise Agent writes SSMS
-never confirms (Enable/Disable job, schedule, alert, operator; Start/Stop Job).
+Confirmed writes from OE, Details, Always On, Agent, Log Viewer, Query Store and
+Activity Monitor run behind `dialogs.ProgressDialog` (`App.runWithProgress`), as
+do the unconfirmed half of toggles and unconfirmed Agent writes (250 ms reveal
+delay). Not: Properties and New … (own spinner/Cancel; closing would hide partial
+apply results), Back Up and Restore (percentage view), Script.
 
 ## Details pane: the "Not connected" branch — settled, do not re-raise
 
-`ShowNodeDetails`'s "Not connected" branch (`detail_browser.go`) is **defensive,
-unreachable through the UI today, and kept**:
-
-- Every node's connection is its root's (`explorer_loaders.go`'s `l.node` sets
-  `conn: l.sc`); peers from `resolveAGView`/`alwayson_menu.go` are only read
-  through, never carried by a node.
-- `App.disconnect` is the only `ServerConn.Close` on a tree connection: close,
-  purge (`PurgeConn` nils `currentNode`, calls `showEmpty`), then
-  `RemoveRootByConn`. Other `Close` calls are on connections no node references.
-
-Staged, the pane keeps the title, shows one `Status | Not connected` row, and
-drops the previous node's rows, chart strip, pinned tooltip and menu verbs
-(`TestShowNodeDetailsNotConnectedDropsThePreviousNode`). Not dead code.
+`ShowNodeDetails`' branch (`detail_browser.go`) is defensive, unreachable today,
+kept: nodes use their root's connection, and `App.disconnect` closes, purges and
+removes the root. Staged, it shows one `Status | Not connected` row and drops
+previous state
+(`TestShowNodeDetailsNotConnectedDropsThePreviousNode`).
 
 ## Agent schedules: identity is the id — settled, do not re-raise
 
-`msdb.dbo.sysschedules.name` is not unique; SSMS's New Job ▸ Schedules makes
-one schedule per job, so several jobs scheduled "Daily" leave several
-schedules named Daily. Probed on win10cli (17): by a shared name,
-`sp_attach_schedule`, `sp_update_schedule` and `sp_delete_schedule` all fail
-Msg 14371 ("There are two or more schedules named …"); `sp_detach_schedule`
-succeeds, because it resolves the name within the job.
+Schedule names aren't unique; by a shared name attach/update/delete fail Msg
+14371 (detach works).
 
-- **Every schedule action works by `schedule_id`.** The Object Explorer node
-  carries it (`nodeData.AgentScheduleID`); Enable/Disable, Delete, Rename,
-  the detail pane and Schedule Properties read it with `ScheduleByID`
-  (`findAgentSchedule`). Job Properties ▸ Schedules decides "Attached" by id
-  and attaches/detaches the listed `*gosmo.Schedule`; New Job attaches the
-  listed one; New Schedule attaches the one its create step handed off
-  (`withCreatedHandoff`, `new_object_dialog.go`). gosmo's `ScheduleByName`
-  refuses a shared name with `ErrAmbiguous`.
-- **Duplicate labels stay identical in Object Explorer**, as SSMS shows them.
-  No id suffix, no disambiguating text: the detail pane (frequency, "Used by
-  jobs") tells two apart, and each node acts on its own id.
-- **New Schedule still refuses a taken name** (its preflight). SSMS allows it;
-  gossms keeps the refusal because an identical name is almost always a
-  mistake.
+- **Everything works by `schedule_id`** (`nodeData.AgentScheduleID`,
+  `ScheduleByID`, `findAgentSchedule`; New Schedule uses `withCreatedHandoff`).
+  `ScheduleByName` returns `ErrAmbiguous`.
+- Duplicate labels stay identical in OE; the detail pane distinguishes.
+- New Schedule still refuses a taken name (SSMS allows it).
 
 ## Command-line argument parser: hand-written — settled, do not re-raise
 
-`internal/cli/args` is a small parser over `internal/cli/spec`, not Cobra or
-another library. The command definitions it reads are the same data help and
-`agent schema` print, so the grammar, the help and the schema cannot drift
-apart, and no dependency tree arrives whose flag model would still need mapping
-onto the schema. The grammar is `docs/cli.md` § Syntax.
+`internal/cli/args` over `internal/cli/spec`, not Cobra: help and `agent schema`
+print the same data, so they can't drift (`docs/cli.md` § Syntax).
 
 ## Command-line safety and output — settled, do not re-raise
 
-The contract is `docs/cli.md`; these are the alternatives turned down.
+Contract: `docs/cli.md`. Turned down alternatives:
 
-- **Classifier = leader rule + keyword floor.** A statement's class
-  comes from its leading keywords, then is raised to the highest class of any
-  word token in it found in a floor table (`INSERT/UPDATE/DELETE/MERGE` →
-  write, `CREATE/ALTER/DROP/TRUNCATE/DISABLE/ENABLE` → ddl, `KILL`, `BACKUP`,
-  `GRANT`, … → admin), outside literals, comments and quoted identifiers.
-  The statement splitter (`StatementCutter`) cuts only at known leaders, so
-  `SELECT 1` and a `DISABLE TRIGGER` on the next line are one statement: by
-  leader alone the classifier would fail *open*. Over-classification (a
-  column named `kill`) is accepted, and the output names the word. Not
-  done: extending `statementLeaders` — it would change Ctrl+Enter selection
-  and Format Document too. `LOGIN` is not a bare floor word (a common column
-  name); `CREATE/ALTER/DROP` before an administration object is admin
-  wherever it stands.
-  - **`master.dbo.xp_…` stays `read`; `dbo.xp_…` elsewhere is `write`.**
-    Probed on win10cli (17): in a user database `EXEC
-    dbo.xp_msver` runs the database's own `dbo.xp_msver` (while `dbo.sp_who`
-    still runs the system one). In master, `CREATE PROCEDURE
-    dbo.xp_fixeddrives` succeeds beside `sys.xp_fixeddrives`, yet `EXEC
-    master.dbo.xp_fixeddrives` (from master or tempdb) and `EXEC
-    dbo.xp_fixeddrives` in master run the system one. So master is special
-    and `master.dbo.` is kept as a read form (`readProcedure`).
-- **The rollback hole is reported, not refused.** `--transaction
-  rollback` cannot stop a called procedure's `COMMIT` from ending the
-  wrapping transaction. After the run, `@@TRANCOUNT 0` with a clean run or
-  Msg 266 is `SQL_ERROR` "the script ended the wrapping transaction".
-  Refusing every `EXEC` under `--transaction rollback` would make it useless
-  for testing procedures; the guarantee is stated as covering the script's
-  own statements.
-- **csv/tsv carry no envelope.** stdout gets rows only, so it pipes into
-  any CSV reader; the summary — errors, truncation notes — goes to stderr in
-  full, and the exit code carries the status. csv/tsv write every result set
-  in Results To File's layout (§ SQL NULL in results), not the first only, so
-  the CLI's file and the TUI's compare byte for byte when both use the same
-  formula-neutralization setting (their defaults differ: § CSV/TSV formula
-  neutralization). TSV is CSV's quoting
-  with a tab separator, not PostgreSQL TEXT's `\t` escapes — spreadsheets do
-  not read those.
-- **`--out-file`.** Its format comes from the extension (`.csv .tsv
-  .jsonl .json .md .txt`, anything else exit 2), independent of `-o`, which
-  governs the stdout summary. The file has no row or column limits — exports
-  are lossless. It is written through a temporary file and discarded on error
-  or cancel, as Results To File is, so the destination is never half
-  written; an existing file is refused without `--force`, since the command
-  line never prompts.
+- **Classifier = leader rule + keyword floor** (class raised by any word token
+  outside literals/comments/quotes: DML → write, DDL → ddl, `KILL`, `BACKUP`,
+  `GRANT`… → admin), since the splitter cuts only at known leaders and would fail
+  open. Over-classification accepted, word named. `statementLeaders` not extended
+  (affects Ctrl+Enter, Format). `LOGIN` isn't a floor word; CREATE/ALTER/DROP of
+  an administration object is admin anywhere.
+  - `master.dbo.xp_…` stays `read`, `dbo.xp_…` elsewhere `write` (a user
+    database's `dbo.xp_msver` runs its own; master runs the system one;
+    `readProcedure`).
+- **The rollback hole is reported, not refused**: a proc's `COMMIT` ends the
+  wrapping transaction → `SQL_ERROR` "the script ended the wrapping transaction".
+  Refusing `EXEC` would make rollback useless for testing procedures.
+- **csv/tsv carry no envelope**: stdout rows only, summary to stderr, status via
+  exit code; all sets in Results To File layout. TSV uses CSV quoting with tabs.
+- **`--out-file`**: format from extension (`.csv .tsv .jsonl .json .md .txt`),
+  independent of `-o`; no limits; temp file, discarded on error; existing file
+  needs `--force`.
 
 ## Command-line discovery and the agent guide — settled, do not re-raise
 
-The contract is `docs/cli.md` § Discovery, § Commands and § Agent guide;
-these are the alternatives turned down.
+Contract: `docs/cli.md` § Discovery, § Commands, § Agent guide.
 
-- **A one-part name is resolved across schemas, never as `dbo`.**
-  Exactly one match is that object; several is exit 2 listing every
-  `schema.name`; none is NOT_FOUND with similar names. Assuming `dbo` would
-  be silently wrong in any `Sales.Customer`-style database — an agent would
-  describe the wrong object, or get NOT_FOUND for one that exists. Names
-  compare by the catalog collation server-side, never case-folded in Go.
-- **`object definition` is a record with one verbatim field.** The
-  module text prints after the record as `=== DEFINITION (n lines) ===` and
-  exactly n lines, never single-lined or cut by `--max-col-width`; JSON a
-  string. A one-row result set was turned down: the column-width cap would
-  cut the text and the text format flattens line breaks. The line count is
-  there because a definition can hold a line that looks like a marker. An
-  encrypted or CLR module is `definition: null` with a warning, exit 0 — the
-  object exists, its text is just not available.
-- **The guide's format is `--output`, not a `--format` of its own.**
-  Markdown by default, `-o text` the same content without markup. `-o json`
-  is a JSON document **outside the envelope** (`sections[]{id, title,
-  body}`), like `agent schema`: the envelope's `data` holds only strings, and
-  a result set of sections would be clipped by `--max-col-width`. Keeping a
-  `--format` and rejecting `-o` would be two spellings of one idea.
+- **One-part names resolve across schemas, not as `dbo`**: several = exit 2
+  listing them; none = NOT_FOUND with suggestions; catalog collation, no Go
+  case-folding.
+- **`object definition` is a record with one verbatim field** (`=== DEFINITION (n
+  lines) ===`), not a result set (would clip/flatten). Encrypted/CLR:
+  `definition: null` + warning, exit 0.
+- Guide format is `--output` (markdown default, `-o text`); `-o json` is
+  `sections[]{id,title,body}` outside the envelope. No `--format`.
 
 ## Command-line storage reporting — settled, do not re-raise
 
-The contract is `docs/cli.md` § Storage and § Commands; these are the
-alternatives turned down.
+Contract: `docs/cli.md` § Storage.
 
-- **`db space` and `db table-sizes` reproduce `sp_spaceused`, not the TUI's
-  figures.** gosmo's `Database.SpaceReport` and `Database.TableSizes`
-  follow the procedure's arithmetic as read from its source on 13, 14 and 17
-  (in-row `data_pages`, LOB and overflow into data, the rest of `used_pages`
-  into index, internal tables added to reserved/index; 2017+ over
-  `sys.system_internals_partitions` with the memory-optimized checkpoint
-  files). Reusing `SpaceUsed`/`DiskUsage`/`TableSpaceUsedAll` was cheaper,
-  but an agent cross-checking with `sp_spaceused` would see other numbers and
-  no reason. `TableSpaceUsedAll` stays for the TUI's Tables pane; the two
-  differ by design.
-- **Log figures come from `sys.dm_db_log_space_usage` and
-  `sys.dm_db_log_info`, one read inside each database** — not
-  `DBCC SQLPERF(LOGSPACE)` (one call for all databases, but no reuse wait or
-  VLFs, and a used % that is not the DMV's) nor `DBCC LOGINFO` (undocumented,
-  sysadmin). VLFs need 2016 SP2 (13.0.5026); before it they are NULL with a
-  warning. Both DMVs need **VIEW SERVER STATE**, not VIEW DATABASE STATE
-  (checked live: Msg 300 on 13 and 17 with the database permission), so
-  `db log-usage` fails exit 9 without it.
-- **Warning thresholds are fixed, with no options:** file free < 10 %
-  (data and log), size ≥ 90 % of a capped `max_size`, percentage autogrowth,
-  volume free < 10 %, `log_reuse_wait_desc` ≠ `NOTHING` (transient waits
-  included — a fact, not a judgement). One warning per (row, reason), for the
-  rows the filters keep. A `--warn-free-pct` was an option nobody asked for;
-  `--max-free-pct` is the filter that answers "which files are nearly full".
+- **`db space`/`table-sizes` reproduce `sp_spaceused`** (`Database.SpaceReport`,
+  `TableSizes`), differing by design from the TUI's `TableSpaceUsedAll`.
+- **Log figures from `dm_db_log_space_usage` and `dm_db_log_info`** per database,
+  not DBCC. VLFs need 13.0.5026 (else NULL + warning). Both need **VIEW SERVER
+  STATE** (else exit 9).
+- Warning thresholds are fixed (file free < 10 %, ≥ 90 % of `max_size`, percent
+  autogrowth, volume free < 10 %, `log_reuse_wait_desc` ≠ NOTHING), one per row
+  and reason. `--max-free-pct` filters; no `--warn-free-pct`.
 
 ## Command-line writes and server configuration — settled, do not re-raise
 
-The contract is `docs/cli.md` § Server configuration, § Writes and
-§ Commands; these are the alternatives turned down.
+Contract: `docs/cli.md` § Server configuration, § Writes.
 
-- **`--allow` and `--dry-run` belong to the writing commands, not the global
-  options.** `writeOptions()` adds them to `server config set/reset`,
-  `server traceflag on/off`, `db set` and `db scoped-config set` (and
-  `query run` has its own), and the gate runs before connecting with
-  `query run`'s refusal wording — `BLOCKED`, exit 7, `detectedClass`/
-  `allowedClass`. Global flags would make every read command accept one that
-  does nothing, and `agent schema` would advertise it there. A dry run is
-  gated too: it reads the server, so it still needs `--allow admin`.
-- **A dry run is `STATUS: OK` with `dryRun: "true"`, not a new status.**
-  The T-SQL is one verbatim `tsql` field — gosmo's exact batch, captured by
-  `WithScript` — and the planned change a `planned_change` set. A
-  `DRY_RUN` status would touch every renderer and the schema's status enum,
-  and `query run --dry-run` (status ok) would disagree with it. Every writing
-  run carries `dryRun` (`"false"` on a real one) so a caller reads one shape;
-  data fields are strings, so it is `"true"`, not `true`.
-- **The risky-value override is `--accept-risk` on `server config
-  set/reset`, not `--force`.** `--force` is already global, "replace an
-  existing `--out-file`"; one flag lifting two unrelated checks is how an
-  agent overwrites a file it only meant to accept a memory value for. A
-  blocked value is `BLOCKED` (exit 7), not a new `RISKY_VALUE` code.
-- **Defaults are the engine's, from a per-major table in gosmo** —
-  `ConfigurationOption.Default`/`HasDefault`, built from Microsoft's
-  `sp_configure` reference and checked against the 13, 14 and 17 instances —
-  not Setup's recommendation (MAXDOP and max server memory since 2019,
-  `mssql-conf` on Linux) and not a table in gossms (gosmo-first; the TUI can
-  share it). An option the table lacks (a CU's, the version parts, Azure) has
-  `default` NULL with one warning, is left out of `--non-default`, and
-  `reset` refuses it (exit 11). `--non-default` compares the configured value,
-  so `min server memory` 0 running 16 is not reported.
-- **`db set` maps each key to its gosmo call through a fixed table** —
-  `SetDatabaseOption`'s 21 keys, `RECOVERY`, `COMPATIBILITY_LEVEL`,
-  `READ_ONLY` and `QUERY_STORE` (its options read and re-sent with the new
-  state, a no-op for the rest on 13, 14 and 17) — not `KEY=VALUE` passed
-  through as raw `ALTER DATABASE … SET` text, which bypasses gosmo's
-  allowlists and `WithScript`. Keys apply in order, one statement each, no
-  transaction (ALTER DATABASE cannot run in one); the first failure stops the
-  run (exit 5) with what landed reported. Exclusive-access keys wait, bounded
-  by `--timeout`; `--rollback-immediate` kills sessions, so it needs
-  `--confirm <db>`. `USER_ACCESS`, `OFFLINE` and `ONLINE` are left to the
-  administration commands.
+- **`--allow`/`--dry-run` are per writing command** (`writeOptions()`), not
+  global; gated before connecting (`BLOCKED`, exit 7). Dry run needs `--allow
+  admin` too.
+- **Dry run is `STATUS: OK` + `dryRun: "true"`**, not a new status; `tsql` is
+  gosmo's exact `WithScript` batch plus `planned_change`. Writes always carry
+  `dryRun`.
+- **Risky override is `--accept-risk`**, not `--force` (which means overwrite
+  `--out-file`).
+- **Defaults are the engine's, per major, in gosmo**
+  (`ConfigurationOption.Default`/`HasDefault`), not Setup recommendations.
+  Unknown options: NULL + warning, excluded from `--non-default`, `reset` exit
+  11. `--non-default` compares configured values.
+- **`db set` maps keys to gosmo calls through a fixed table**, never raw `ALTER
+  DATABASE … SET` passthrough. In order, no transaction, first failure exit 5.
+  `--rollback-immediate` needs `--confirm <db>`. `USER_ACCESS`, `OFFLINE`,
+  `ONLINE` not offered.
 
 ## Command-line plans, scripting and data — settled, do not re-raise
 
-The contract is `docs/cli.md` § Execution plans, § Scripting, § Data and
-§ Commands; these are the alternatives turned down.
+Contract: `docs/cli.md` § Execution plans, § Scripting, § Data.
 
-- **`plan actual` is `query run` with the plan captured, and counts rows
-  instead of returning them.** It takes `query run`'s whole gate
-  (`--allow`, `--transaction`, `--max-rows-affected`, `--param`,
-  `--continue-on-error`, `--timeout`, `--dry-run`) through the same run core,
-  not a copy. Set `result_sets` gives each set's columns and row count:
-  returning rows under `--max-rows` too would double every answer for a
-  caller that asked for the plan, and `query run` is there for the rows.
-  `plan estimated` has no `--param`: SHOWPLAN_XML plans an `sp_executesql`
-  call as the `EXEC` alone (found live on 17).
-- **One Script As, in the headless `internal/scripting`.** The family →
-  gosmo binding, each family's verbs, the `USE` prefix rule, the default
-  script options and the system-object and Azure refusals live there; the TUI
-  keeps its menus and maps `NodeType` → family, the CLI maps the resolved
-  object's type → family. Parity with the TUI holds by construction. Calling
-  gosmo directly from the CLI with a parity test was turned down: two tables
-  to keep in step, and the test would sit in `tui` importing `cli`. `script
-  object` takes no script options — its output is exactly Script As — and
-  writes a file through `--script-file`, not the global `--out-file`
-  (which is for rows). `create-or-alter` and `--include-indexes/-triggers/-fk`
-  have nothing behind them in gosmo's `ScriptOptions` and are not offered.
-- **`script db` is Script Database As; `--objects` adds the whole database,
-  not the Generate Scripts wizard's choices.** Dependency-ordered
-  scripting lives in gosmo (`ScriptDatabaseObjectList`); `--objects
-  [--include-permissions]` is its CREATE-only front end. No per-object
-  selection, data scripting or DROP form on the command line.
-- **Generate Scripts (dialog) streams data and names what it leaves out.**
-  A selected object that needs an unselected one is scripted with a warning,
-  not dropped or auto-added: the target may hold it. Foreign keys and triggers
-  follow their table, a schema what is ticked in it. The dialog asks for a file
-  before every file run. Edge tables, history rows, Always Encrypted columns
-  and columns the login sees masked are left out by name, never written wrong.
-  Values are exact except a `float32` vector component below 0.01, which no
-  server conversion gives in full. Line breaks are `NCHAR` terms, not raw: the
-  query editor and git rewrite them inside a literal. Not offered: a
-  snapshot-isolation read across tables, triggers disabled for the load.
-- **`--where`/`--order-by` are spliced fragments, then the whole statement is
-  classified.** Each ends at a line break (so a trailing `--` comment
-  cannot swallow the rest), and the composed text must classify as one read
-  SELECT in one batch — a `;`, a second statement, `GO` or dynamic SQL is
-  `BLOCKED`, exit 7, before connecting. `--columns` is parsed as identifiers
-  and matched to the catalog, never spliced as written. Parsing the
-  fragments into an expression grammar was turned down: the classifier is
-  already the guardrail, and the login's permissions the boundary.
-- **`data import` is bulk copy with KEEPNULLS and CHECK_CONSTRAINTS on.**
-  KEEPNULLS always, or a NULL becomes the column's default and the export →
-  import round trip fails; constraints checked by default (bcp's default is
-  off, but an agent should not admit rows an INSERT would reject — and it
-  leaves them untrusted), off only with `--no-check-constraints`. `.csv`,
-  `.tsv` and `.jsonl` only: `.json` is a whole document read into memory, and
-  `.jsonl` is its streaming form. The format comes from the extension, as
-  for `--out-file` — no `--format` (`--in-format` only names stdin's).
-  Computed, `rowversion` and `GENERATED ALWAYS` columns in the file are
-  skipped so an export loads back. The load is one batch, all or nothing;
-  `--truncate-first` cannot share it (TRUNCATE and a bulk load share no
-  transaction), so it is `ddl`, needs `--confirm`, and the hint says a
-  failed load leaves the table empty.
-- **`agent context` does not list the table rights the `data` commands
-  need.** The database-scope probe (`HAS_PERMS_BY_NAME` on the database)
-  reads 0 for a login granted SELECT or INSERT per schema or per table, so a
-  0 is not a known lack, and probing every table would cost a query per
-  object. The commands' help states the rights, and the server's refusal is
-  `PERMISSION_DENIED`, exit 9. SHOWPLAN (`plan estimated/actual`) and VIEW
-  DEFINITION (`script object`) are database-wide and are listed.
+- **`plan actual` is `query run` with plan capture**, same gate and core, counts
+  rows (`result_sets`) instead of returning them. `plan estimated` has no
+  `--param` (SHOWPLAN plans only the EXEC).
+- **One Script As in headless `internal/scripting`** (TUI and CLI map onto it; no
+  parity test). `script object` takes no options, writes via `--script-file`.
+  `create-or-alter`, `--include-*` not offered.
+- **`script db` is Script Database As**; `--objects [--include-permissions]` is
+  CREATE-only over `ScriptDatabaseObjectList`, no selection/data/DROP.
+- **Generate Scripts dialog streams data and names omissions**: unselected
+  dependencies warned, not added; FKs/triggers follow tables; asks for a file;
+  edge tables, history rows, AE and masked columns omitted by name. Exact except
+  `float32` vector components < 0.01. Line breaks as `NCHAR`. No snapshot read or
+  disabled triggers.
+- **`--where`/`--order-by` are spliced then the whole statement classified** (one
+  read SELECT, one batch, else exit 7; each ends at a line break). `--columns`
+  matched to the catalog. No expression parser.
+- **`data import`: bulk copy, KEEPNULLS always, CHECK_CONSTRAINTS on**
+  (`--no-check-constraints` off). `.csv .tsv .jsonl` only (`--in-format` for
+  stdin). Computed, rowversion, GENERATED ALWAYS skipped. One batch;
+  `--truncate-first` can't share it, so `ddl` + `--confirm`, and a failed load
+  leaves it empty.
+- `agent context` omits table rights for `data` (database probe can't know them;
+  refusal is exit 9). SHOWPLAN and VIEW DEFINITION are listed.
 
 ## Command-line monitoring and Extended Events — settled, do not re-raise
 
-The contract is `docs/cli.md` § Monitoring, § Extended Events and
-§ Commands; these are the alternatives turned down.
+Contract: `docs/cli.md` § Monitoring, § Extended Events.
 
-- **`monitor sessions` and `monitor blocking` read gosmo's `ActiveSessions`,
-  never the TUI's helper procedures.** The Sessions and Block tabs run
-  `sp_WhoIsActive` and `sp_block`, which the TUI installs into tempdb or
-  master, and which stay in gossms, not gosmo: sp_WhoIsActive is GPL-3.0 and
-  does not belong in a library. A `read`
-  command must not install a procedure, and calling one only when it is
-  already there was
-  turned down too: the columns would then depend on the server, and the agent
-  guide could not describe them. `ActiveSession` gained what the procedures
-  showed (open transactions, reads/writes, command, wait resource, the
-  connection's most recent batch for an idle head blocker). The chains are a
-  pure function of that one read, built and unit-tested in gossms, not a
-  gosmo `BlockingChains`.
-- **`monitor waits` has no `--reset-baseline`.** It would be
-  `DBCC SQLPERF('sys.dm_os_wait_stats', CLEAR)`, a server-wide `admin` write
-  that wipes the baseline of every other monitoring tool on the server.
-  `--interval <sec>` takes two reads and reports the difference, which
-  answers "what is it waiting on now" with no side effect. The benign-wait
-  list and the categories stay gossms's (`internal/activity`, exported for
-  the CLI), shared with the TUI's Waits chart.
-- **`monitor top-queries` ranks, `plan cached <plan_handle>` fetches one
-  plan** — a list of N plan digests in one
-  answer is mostly noise, and an agent picks one statement and then asks for
-  its plan.
-  The plan is read through `dm_exec_text_query_plan` (`dm_exec_query_plan`
-  fails past 128 nesting levels) and digested as `plan estimated` does.
-- **`xevent capture` is `admin`.** It creates a server object, which
-  `query run` classes as `admin` (`docs/cli.md` § Safety), so a profile capped
-  at `read` cannot capture. A rule "temporary diagnostics are `read`" was
-  turned down: a session left behind by `kill -9` is a lasting change.
-- **`xevent capture` makes its own session per run, ring_buffer only,
-  dropped on every exit path** — not the TUI Profiler's persistent
-  `gossms_QuickSession*`, and not an event_file (files to clean up on the
-  server, not readable on every platform). The buffer's
-  `max_events_limit` is `--max-events`, so it keeps the newest; truncation is
-  reported, not hidden. Templates are gosmo's SSMS list by name plus
-  `errors` (severity ≥ 11), a gossms opinion that stays out of gosmo's list;
-  Count Query Locks is left out (a histogram target). Filters go into the
-  server-side predicate; a client-side filter language (`internal/xevent`'s)
-  is not offered.
+- **`monitor sessions`/`blocking` read `ActiveSessions`, never the TUI procs**
+  (`sp_WhoIsActive` is GPL-3.0, so gossms-only; a read command must not install,
+  and using one only if present would vary columns). Chains are a pure gossms
+  function.
+- **No `monitor waits --reset-baseline`** (server-wide wipe); `--interval` diffs
+  two reads. Benign list/categories from `internal/activity`.
+- `monitor top-queries` ranks; `plan cached <handle>` fetches one plan via
+  `dm_exec_text_query_plan`.
+- **`xevent capture` is `admin`** (creates a server object).
+- It makes its own ring_buffer session per run, dropped on every exit;
+  `max_events_limit` = `--max-events`, truncation reported. gosmo templates plus
+  gossms `errors` (severity ≥ 11), minus Count Query Locks. Server-side predicate
+  only.
 
 ## Command-line administration — settled, do not re-raise
 
-The contract is `docs/cli.md` § Security, § Agent jobs, § Maintenance,
-§ Writes, § Audit log and § Commands; these are the alternatives turned
-down.
+Contract: `docs/cli.md` § Security, § Agent jobs, § Maintenance, § Writes,
+§ Audit log.
 
-- **A command's class is the class `query run` gives the T-SQL it sends.** So `maint backup`, `restore` (`--verify-only` too), `checkdb`,
-  `security grant/deny/revoke` and role membership, `job start/stop` and
-  `db create/drop` are `admin`; `index-rebuild` and `update-stats` are
-  `ddl`, and the classifier matches: `UPDATE STATISTICS` is `ddl` wherever
-  it stands (inside a merged statement too), and so are `sp_updatestats` and
-  `sp_createstats` (`ddlProcs`). The rule "classes
-  follow what the server changes" was turned down here: it would make
-  `checkdb` and VERIFYONLY `read`, the two routes would disagree (an agent
-  could lower its class by picking the other one), and a `read` profile
-  could start hours of I/O on production. `update-stats` as `write` (where
-  the `UPDATE` floor word first put it) was turned down too: it changes
-  optimizer state, not rows.
-- **`--confirm <name>` is for what overwrites or destroys:** `db drop`
-  always; `maint restore` whenever the target database exists, with or
-  without `--replace` — restoring a database over itself overwrites it
-  without REPLACE — but not a differential or log restore onto a database
-  left RESTORING, which continues a chain and overwrites nothing; `maint
-  backup --init`, which overwrites the media; and `security
-  grant/deny/revoke` only when the statement would take the principal's column
-  entries with it, which no opposite statement restores (2026-12-26). Not any
-  other grant/deny/revoke, role membership or `job start/stop`: each is
-  reversible, and `--dry-run` is their safeguard. `--close-connections` never stands in for `--confirm`.
-- **`maint restore` restores one backup set per call.** No restore
-  chains or point-in-time (`PlanRestore`): `--norecovery` lets an agent
-  chain calls itself, each one checked. A media holding several sets without
-  `--file-number` is exit 2, not RESTORE's silent choice of set 1, the
-  oldest. `--move-to-default` names files `<db>_<logical><ext>`, gosmo's
-  rule shared with the TUI's Restore dialog, not a numbered `<db>[_<n>]`.
-  The system databases are refused (single-user-mode work), and so is a
-  planned path another database's file holds, before anything is sent.
-  No REPAIR option on `checkdb`, ever: it needs SINGLE_USER and can lose
-  data — a human decision. A corrupt database is exit 0 with a warning
-  naming the minimum repair level: the command did its job.
-- **The audit log is always on, and a write it cannot record is not made.** One JSON line per call above `read` and per refusal; reads are not
-  logged (noise — the log is for changes). An opt-in profile field was turned
-  down: the CLI never writes `config.json`, and an off-by-default audit
-  protects nobody. So was an opt-out flag or environment variable: an agent
-  could set either. T-SQL and data values are hashed, never stored; no
-  option carries a secret, since passwords never reach argv. Rotated by
-  size (10 MiB) to one `.1` generation under the append lock; a failed
-  rename fails the append rather than letting the log outgrow its cap
-  unnoticed (`docs/cli.md` § Audit log).
+- **Class is what `query run` gives the T-SQL**: backup, restore (incl.
+  verify-only), checkdb, grant/deny/revoke, role membership, job start/stop, db
+  create/drop are `admin`; index-rebuild, update-stats (`sp_updatestats`,
+  `sp_createstats`, `ddlProcs`) are `ddl`. "Class follows server change"
+  rejected (a `read` profile could run hours of I/O).
+- **`--confirm <name>` for what overwrites or destroys:** `db drop`, `job delete`,
+  `monitor kill` (takes spid), `db set --rollback-immediate`, `data import
+  --truncate-first`; `maint restore` whenever the target exists, `--replace` or
+  not (except diff/log onto RESTORING); `backup --init`; grant/deny/revoke only
+  when it would drop column entries no opposite statement restores. Not other
+  grants, role membership or job start/stop (reversible; use `--dry-run`).
+  `--close-connections` never substitutes.
+- **`maint restore` restores one set per call** (no chains/PITR; chain with
+  `--norecovery`). Multiple sets without `--file-number` is exit 2.
+  `--move-to-default` names `<db>_<logical><ext>`. System databases and occupied
+  paths refused. **No REPAIR on `checkdb`, ever**; corruption is exit 0 with a
+  warning naming the repair level.
+- **Audit log is always on; an unrecordable write isn't made.** One JSON line per
+  call above `read` and per refusal. No opt-in or opt-out (an agent could set
+  it). T-SQL and values hashed. Rotates at 10 MiB to `.1` under the append lock;
+  failed rename fails the append.
 
 ## File modes: new files honour the umask — settled, do not re-raise
 
-- **A new file from `fileutil.WriteAtomic`/`CreateAtomic` gets `perm &^
-  umask`**, as `os.WriteFile` would; an existing file keeps its own mode,
-  capped at `perm` (`modeFor`). No explicit chmod after `CreateTemp`: it would
-  bypass the umask (under umask 077 every new script would be 0644). The umask is probed once by creating a file at 0777
-  (`probeUmask`), not read with `syscall.Umask`: that is POSIX-only (a
-  `runtime.GOOS`/build-tag split) and sets the mask to read it, racing every
-  concurrent create. A failed probe means no mask.
-- **`fileutil.RemoveStaleTemps` may delete a user's own `x.sql.tmp123`**
-  older than `StaleTempAge` beside a file gossms saves: the name is exactly
-  the `CreateTemp` pattern a crashed save leaves, and the two can't be told
-  apart. Not tracked as a bug: such a name is vanishingly rare, while each
-  leftover of `config.json` is a full copy with encrypted passwords.
+- New files from `fileutil.WriteAtomic`/`CreateAtomic` get `perm &^ umask`;
+  existing keep their mode capped at `perm` (`modeFor`). No chmod after
+  `CreateTemp`. The umask is probed by creating a file (`probeUmask`), not
+  `syscall.Umask` (POSIX-only, racy); failed probe = no mask.
+- **`RemoveStaleTemps` may delete a user's `x.sql.tmp123`** older than
+  `StaleTempAge`; accepted, since leftovers of `config.json` hold encrypted
+  passwords.
 
 ## Go version
 
-Declined: lowering the `go` directive so distro Go can build from source. It
-would freeze both modules on older APIs; the directive tracks the latest release.
+Declined: lowering the `go` directive for distro Go.

@@ -292,9 +292,8 @@ Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 ## Desktop file pickers: gaps
 
 Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
-`ShowNative*`) were driven on Windows 11 (all four modes) and on Linux with
-zenity 4.2 (multi-open, save, overwrite, the fallback on a dead display and over
-SSH). The macOS `osascript` scripts are never run, nor zenity 3. On macOS and
+`ShowNative*`): the macOS `osascript` scripts are never run, nor zenity 3 on
+Linux. On macOS and
 Linux a desktop picker left open survives goSSMS's exit (Windows closes it ~2 s
 after).
 
