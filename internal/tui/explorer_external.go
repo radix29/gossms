@@ -29,7 +29,9 @@ func loadExternalResourcesChildren(l loaderCtx, node *explorerNode) ([]*explorer
 func loadExternalDataSourcesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	return listDatabaseChildren(l, node, (*gosmo.Database).ExternalDataSources,
 		func(s *gosmo.ExternalDataSource) *explorerNode {
-			return l.node(s.Name, NodeExternalDataSource, "", s.Name, node.data.DBName)
+			n := l.node(s.Name, NodeExternalDataSource, "", s.Name, node.data.DBName)
+			_, n.data.LocalFolder = serverLocalRoot(l.sc, s)
+			return n
 		})
 }
 

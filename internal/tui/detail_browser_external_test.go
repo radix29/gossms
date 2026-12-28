@@ -4,11 +4,14 @@ import (
 	"database/sql/driver"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
+	"github.com/radix29/gossms/internal/config"
 )
 
 func dataSourceRow(location, credential string) fakeResponse {
@@ -65,7 +68,9 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 		fakeResponse{match: "sys.dm_os_enumerate_filesystem", arg: `C:\data\In`, cols: 5, rows: [][]driver.Value{
 			dirRow(`C:\data\In`, "a.parquet", false, 10)}},
 		// The server node's Details, once /.. selects it.
-		fakeResponse{match: "sys.dm_os_sys_memory", cols: 4})
+		fakeResponse{match: "sys.dm_os_sys_memory", cols: 4},
+		fakeResponse{match: "sys.dm_os_sys_info", cols: 2},
+		fakeResponse{match: "sys.dm_os_volume_stats", cols: 4})
 	a := newTestApp()
 	addTestConnOf(a, sc)
 	root := a.explorer.Selected()
@@ -73,6 +78,7 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 	node := &explorerNode{label: "Files", data: nodeData{Type: NodeExternalDataSource, DBName: propTypeDB, Name: "Files", conn: sc}}
 	a.explorer.SetChildren(root, []*explorerNode{node})
 	db := a.newDetailBrowser()
+	db.SetBounds(0, 0, 80, 20)
 	a.detailBrowser = db
 	rowsAre := func(want ...string) func() bool {
 		return func() bool {
@@ -95,6 +101,43 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 	if db.OnRowEnter(1) {
 		t.Error("Enter on a file drilled")
 	}
+	db.grid.SetSelectedRow(0)
+	if items := a.detailMenuItems(db); len(items) != 0 {
+		t.Errorf("a folder offers %v", items)
+	}
+	db.grid.SetSelectedRow(1)
+	items := a.detailMenuItems(db)
+	if len(items) != 1 || items[0].Label != "Query" {
+		t.Fatalf("a file offers %v, want Query", items)
+	}
+	items[0].Action()
+	if qp := a.activeQueryPanel(); qp == nil || !strings.Contains(qp.editor.Text(), `OPENROWSET(BULK N'C:\data\z.csv', SINGLE_CLOB)`) {
+		t.Errorf("Query opened %v", qp)
+	}
+	db.grid.SetSelectedRow(0)
+	db.grid.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModShift))
+	if items := a.detailMenuItems(db); len(items) != 0 {
+		t.Errorf("several rows offer %v", items)
+	}
+	// Ctrl+click marks the file, Ctrl+click again unmarks it: the cursor stays
+	// on the file, but only the folder is selected.
+	db.grid.SetSelectedRow(0)
+	b := db.grid.Bounds()
+	y := b.Y
+	for !db.grid.ParentRowAt(b.X+1, y) && y < b.Y+b.H {
+		y++
+	}
+	for range 2 {
+		db.grid.HandleMouse(tcell.NewEventMouse(b.X+1, y+2, tcell.Button1, tcell.ModCtrl))
+		db.grid.HandleMouse(tcell.NewEventMouse(b.X+1, y+2, tcell.ButtonNone, tcell.ModCtrl))
+	}
+	if rows := db.grid.SelectedRows(); !slices.Equal(rows, []int{0}) || db.grid.SelectedRow() != 1 {
+		t.Fatalf("selected %v, cursor %d: the setup did not hold", rows, db.grid.SelectedRow())
+	}
+	if items := a.detailMenuItems(db); len(items) != 0 {
+		t.Errorf("a selected folder offers %v", items)
+	}
+	db.grid.SetSelectedRow(0)
 	if !db.OnRowEnter(0) {
 		t.Fatal("Enter on a folder did not drill")
 	}
@@ -102,6 +145,24 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 		t.Errorf("while drilling row 0 is %v, want an inert Loading... label", r)
 	}
 	drainUntil(t, a, rowsAre("a.parquet"), "the subfolder's listing")
+	up := func() {
+		for _, act := range a.detailsStatusActions(db) {
+			if act.key == "up" {
+				act.Action()
+			}
+		}
+	}
+	db.RefreshCurrent(a)
+	up() // while C:\data\In reloads: must not climb above the Location
+	up()
+	if db.extDir != `C:\data\In` {
+		t.Errorf("Up while loading moved to %q", db.extDir)
+	}
+	drainUntil(t, a, func() bool { return db.run.Idle() }, "the reload")
+	up()
+	drainUntil(t, a, rowsAre("In", "z.csv"), "status-bar Up back at the Location")
+	db.OnRowEnter(0)
+	drainUntil(t, a, rowsAre("a.parquet"), "the subfolder's listing again")
 	db.grid.OnParentClick()
 	drainUntil(t, a, rowsAre("In", "z.csv"), "/.. back at the Location")
 	if db.extDir != "" || !db.grid.CanNavigateParent() {
@@ -136,6 +197,41 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 		failed := len(db.base.rows) > 1 && db.base.rows[0][0] == "Status" && db.base.rows[0][1] == "The content cannot be listed"
 		if failed == c.listed || db.grid.ShowParentRow != c.listed {
 			t.Errorf("%s: rows %v, /.. shown %v", c.name, db.base.rows, db.grid.ShowParentRow)
+		}
+	}
+}
+
+func TestOpenrowsetQueryChoosesOptionsByExtension(t *testing.T) {
+	for name, want := range map[string]string{
+		"a.CSV": "SINGLE_CLOB)", "a.tsv": "SINGLE_CLOB)", "a.parquet": "SINGLE_BLOB)",
+		"a.json": "SINGLE_CLOB)", "a.xlsx": "SINGLE_BLOB)", "README": "SINGLE_BLOB)", "it's.txt": "N'C:\\it''s.txt', SINGLE_CLOB)",
+	} {
+		if got := openrowsetQuery(`C:\`+name, name); !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A data source whose Details list a folder shows a folder in the tree.
+func TestLocalDataSourceIsAFolderInTheTree(t *testing.T) {
+	sc := newFamilyConn(t, fakeResponse{match: "FROM   sys.external_data_sources", cols: 10, rows: [][]driver.Value{
+		{"Files", int64(1), `C:\data`, "BLOB_STORAGE", "", "", "", "", "", ""},
+		{"Blob", int64(2), "https://a.blob.core.windows.net/c", "BLOB_STORAGE", "", "", "", "", "", ""},
+	}})
+	got := loadFamily(t, sc, NodeExternalDataSources)
+	folder := folderIcon(config.IconStyleEmoji, false)
+	if len(got) != 2 || !got[0].data.LocalFolder || got[1].data.LocalFolder ||
+		nodeIcon(got[0].data, config.IconStyleEmoji, false) != folder ||
+		nodeIcon(got[1].data, config.IconStyleEmoji, false) == folder {
+		t.Fatalf("nodes %+v", got)
+	}
+	// Where the tree marks folders with "/" instead of an icon, so is this one.
+	a := newTestApp()
+	for _, style := range []config.IconStyle{config.IconStylePortable, config.IconStyleSymbols} {
+		a.cfg.Theme, a.cfg.IconStyle = config.ThemeMC, style
+		local, blob := a.explorer.row(got[0], 3), a.explorer.row(got[1], 3)
+		if local.Label != "/Files" || local.Icon != 0 || blob.Label != "Blob" {
+			t.Errorf("%v: rows %+v, %+v", style, local, blob)
 		}
 	}
 }
