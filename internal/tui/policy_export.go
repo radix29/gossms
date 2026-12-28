@@ -39,7 +39,7 @@ func (a *App) exportPolicy(sc *db.ServerConn, name string) {
 				return
 			}
 			a.setStatus("")
-			a.fileDialog().ShowSave("Export Policy", core.SafeFileName(name)+".xml", func(path string) { a.writePolicyFile(name, path, data) })
+			a.chooseSaveFile("Export Policy", core.SafeFileName(name)+".xml", func(path string) { a.writePolicyFile(name, path, data) }, nil)
 		})
 	})
 }

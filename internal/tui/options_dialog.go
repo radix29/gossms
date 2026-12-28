@@ -42,6 +42,7 @@ type OptionsDialog struct {
 	cbIntelliSense *propsheet.CheckRow
 	cbUnknown      *propsheet.CheckRow
 	cbDestructive  *propsheet.CheckRow
+	cbBuiltInFiles *propsheet.CheckRow
 	cbNeutralize   *propsheet.CheckRow
 
 	// treeStyles is each theme's tree style as edited so far: ddTreeStyle shows
@@ -156,6 +157,7 @@ func (d *OptionsDialog) buildPages() {
 	d.cbUnknown = propsheet.Check("Underline unknown table names", cfg.MarkUnknownTables)
 	d.cbDestructive = propsheet.Check("Confirm destructive statements", cfg.ConfirmDestructive)
 	d.fScriptFolder = propsheet.Text("SQL script folder", cfg.SQLScriptFolder, 45)
+	d.cbBuiltInFiles = propsheet.Check("Always use the built-in file dialog", cfg.BuiltInFileDialog)
 	d.btnFolder = widgets.NewButton("Browse...", d.browseScriptFolder)
 
 	d.fMaxCellLen = number("Max default cell length", cfg.MaxCellLength, "")
@@ -166,13 +168,15 @@ func (d *OptionsDialog) buildPages() {
 	d.fXECapacity = number("Viewer holds", config.ClampXEventStoreCapacity(cfg.XEventStoreCapacity), "events")
 
 	d.forms = make([]*propsheet.Form, len(optionsPages))
-	d.forms[optionsPageAppearance] = propsheet.NewForm(d.ddTheme, d.ddTreeStyle, d.ddIconStyle)
+	d.forms[optionsPageAppearance] = propsheet.NewForm(d.ddTheme, d.ddTreeStyle, d.ddIconStyle, d.cbBuiltInFiles)
 	d.forms[optionsPageEditor] = propsheet.NewForm(
 		d.ddSQLStyle, d.fIndentWidth, d.cbIntelliSense, d.cbUnknown, d.cbDestructive,
-		propsheet.Section("Files"),
+		propsheet.Note(""), // a blank line sets off every group but a page's first
+		// The hint is in the heading, not a Note below: this page exactly fills an
+		// 80x24 screen.
+		propsheet.Section("Files (blank uses the working directory)"),
 		d.fScriptFolder,
 		propsheet.Buttons(d.btnFolder),
-		propsheet.Note("Blank uses the working directory."),
 	)
 	d.forms[optionsPageResults] = propsheet.NewForm(d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize)
 	d.forms[optionsPageXEvents] = propsheet.NewForm(d.fXECapacity)
@@ -241,7 +245,7 @@ func (d *OptionsDialog) browseScriptFolder() {
 	if !valid || dir == "" {
 		dir, _ = os.Getwd()
 	}
-	d.app.fileDialog().ShowNativeFolder(d.app.runner(), "SQL Script Folder", dir, func(path string) {
+	d.app.chooseFolder("SQL Script Folder", dir, func(path string) {
 		d.fScriptFolder.Edit(path)
 		d.SetMessage("", false)
 	}, d.Visible)
@@ -255,13 +259,13 @@ type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 
 // apply commits the editor and display settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
 // length, indent size, the Extended Events viewer's event limit, max fetch rows,
-// IntelliSense enabled, unknown tables underlined, destructive statements confirmed, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
+// IntelliSense enabled, unknown tables underlined, destructive statements confirmed, built-in file dialog, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
 // icon change shows immediately. The theme needs only the palette swapped: every
 // style is read from it at draw time.
 //
 // The indent size needs one step the others don't: MaxCellLength,
 // MaxTextColumnLength, IntelliSenseDisabled, MarkUnknownTables,
-// ConfirmDestructive and ExportKeepFormulas are read from cfg where used, but
+// ConfirmDestructive, BuiltInFileDialog and ExportKeepFormulas are read from cfg where used, but
 // the width lives in each Editor, so it is pushed into the open query panels and
 // property sheets (and the default new editors are seeded from) here.
 func (d *OptionsDialog) apply() {
@@ -324,6 +328,7 @@ func (d *OptionsDialog) apply() {
 	d.app.cfg.MarkUnknownTables = d.cbUnknown.Checked()
 	// Read when a query window starts a run.
 	d.app.cfg.ConfirmDestructive = d.cbDestructive.Checked()
+	d.app.cfg.BuiltInFileDialog = d.cbBuiltInFiles.Checked()
 	// Read when an export or a Results To File run starts.
 	d.app.cfg.ExportKeepFormulas = !d.cbNeutralize.Checked()
 	d.app.saveConfig(func(err error) {

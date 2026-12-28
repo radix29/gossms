@@ -19,6 +19,14 @@ which owns them; the entries here say how goSSMS applies them.
   Restore retires its separate Files capture on mode changes and releases it
   before native form dispatch.
 
+- **A path on this machine goes through `App.chooseSaveFile`/`chooseOpenFile`/
+  `chooseOpenFiles`/`chooseFolder`**, never `fileDialog().ShowSave` directly: they
+  open the desktop's picker and fall back to the File dialog (SSH, no display, no
+  zenity, or Options' "Always use the built-in file dialog"). A path on the SQL Server host (backup, restore, attach, certificate and
+  key files) keeps `ShowOpenOn`/`ShowSaveOn`. The desktop's picker is not modal to
+  the TUI: re-check in the callback whatever can change meanwhile, and pass
+  `wanted` when the asking dialog can close. It asks about an overwrite itself.
+
 - **Follow-up fixes preserve component ownership.** Reusable UI mechanics are
   fixed in tuikit, not patched around in App. SQL, permissions, loading and
   application policy remain in goSSMS.

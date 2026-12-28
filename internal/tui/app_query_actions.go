@@ -211,7 +211,7 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 	if saveAs {
 		title = "Save Query As"
 	}
-	a.fileDialog().ShowSave(title, initial, func(path string) {
+	a.chooseSaveFile(title, initial, func(path string) {
 		if a.refuseSaveOverOpenFile(path, qp) {
 			return
 		}
@@ -220,7 +220,7 @@ func (a *App) saveQueryPanel(qp *QueryPanel, saveAs bool, then func()) {
 			return
 		}
 		write(path)
-	})
+	}, nil)
 }
 
 // confirmStep runs next, after a question with No focused when ask is set.

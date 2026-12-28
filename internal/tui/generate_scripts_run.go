@@ -58,7 +58,7 @@ func (a *App) scriptTableDataItem(sc *db.ServerConn, n nodeData) controls.MenuIt
 	}
 	return controls.MenuItem{Label: "Script Data as INSERT", Sub: []controls.MenuItem{
 		{Label: "New Query Editor Window", Action: func() { run("") }},
-		{Label: "File...", Action: func() { a.fileDialog().ShowSave("Script To File", scriptFileName(n), run) }},
+		{Label: "File...", Action: func() { a.chooseSaveFile("Script To File", scriptFileName(n), run, nil) }},
 	}}
 }
 

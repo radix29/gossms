@@ -416,9 +416,9 @@ func showOptions(t *testing.T, w, h int) (*OptionsDialog, *tuikittest.Screen) {
 func TestOptionsPagesFitAnEightyColumnScreen(t *testing.T) {
 	d, s := showOptions(t, 80, 24)
 	for i, rows := range [][]string{
-		{"Color theme", "Tree style", "Object Explorer icons"},
+		{"Color theme", "Tree style", "Object Explorer icons", "Always use the built-in file dialog"},
 		{"SQL format style", "Indent size", "Enable IntelliSense", "Underline unknown", "Confirm destructive",
-			"SQL script folder", "Browse...", "Blank uses the working directory."},
+			"Files (blank uses the working directory)", "SQL script folder", "Browse..."},
 		{"Max default cell length", "Max column characters (text)", "Max fetch rows (0 = unlimited)", "Neutralize spreadsheet formulas"},
 		{"Viewer holds"},
 	} {
@@ -573,5 +573,19 @@ func TestOptionsOpenSQLStyleListTakesTheClick(t *testing.T) {
 	if d.ddSQLStyle.OverlayActive() || d.ddSQLStyle.Selected() != 1 || d.cbIntelliSense.Checked() != before {
 		t.Errorf("after clicking item 2: open %v, selected %d, checkbox changed %v",
 			d.ddSQLStyle.OverlayActive(), d.ddSQLStyle.Selected(), d.cbIntelliSense.Checked() != before)
+	}
+}
+
+// The box is off by default, and OK records it for the next local file prompt.
+func TestOptionsBuiltInFileDialog(t *testing.T) {
+	d, _ := showOptions(t, 100, 40)
+	a := d.app
+	if d.cbBuiltInFiles.Checked() || a.localFileDialog().NoNative {
+		t.Fatal("the built-in file dialog is forced by default")
+	}
+	d.cbBuiltInFiles.Edit(true)
+	d.OnOK()
+	if !a.cfg.BuiltInFileDialog || !a.localFileDialog().NoNative {
+		t.Error("checking the box did not turn the desktop's file window off")
 	}
 }

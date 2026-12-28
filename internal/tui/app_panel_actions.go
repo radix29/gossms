@@ -86,7 +86,7 @@ func (a *App) openQueryWithTextThen(sc *db.ServerConn, database, text string, on
 // panel or raises the panel already showing it, and the last one opened or
 // raised is active. More than manyFilesToOpen ask first (openChosenFiles).
 func (a *App) openQueryFile() {
-	a.fileDialog().ShowOpenMulti("Open Query File", a.scriptFolder(), a.openChosenFiles)
+	a.chooseOpenFiles("Open Query File", a.scriptFolder(), a.openChosenFiles)
 }
 
 // scriptFolder is where File > Open and a new query's first Save start: the
@@ -481,11 +481,11 @@ func (a *App) savePlanPanel(pp *PlanPanel, saveAs bool) {
 	if initial == "" {
 		initial = "plan" + sqlPlanExt
 	}
-	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+	a.chooseSaveFile("Save Execution Plan", initial, func(path string) {
 		if !a.refuseSaveOverOpenFile(path, pp) {
 			write(path)
 		}
-	})
+	}, nil)
 }
 
 // saveExecutionPlanAs runs File > Save Execution Plan As..., which works from a
@@ -512,14 +512,14 @@ func (a *App) saveExecutionPlanSource(from openPlan) {
 		}
 	}
 	xml := from.plan.XML
-	a.fileDialog().ShowSave("Save Execution Plan", initial, func(path string) {
+	a.chooseSaveFile("Save Execution Plan", initial, func(path string) {
 		if a.refuseSaveOverOpenFile(path, saving) {
 			return
 		}
 		if a.writePlanFile(path, xml) && detached && pp.planView.Plan() == from.plan {
 			pp.filePath = path
 		}
-	})
+	}, nil)
 }
 
 // activePlan returns the plan the active panel is showing — a detached plan

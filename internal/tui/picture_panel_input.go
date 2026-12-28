@@ -185,9 +185,9 @@ func (a *App) savePicturePanel(pp *PicturePanel, saveAs bool) {
 			initial += ext
 		}
 	}
-	a.fileDialog().ShowSave("Save Picture", initial, func(path string) {
+	a.chooseSaveFile("Save Picture", initial, func(path string) {
 		if !a.refuseSaveOverOpenFile(path, pp) {
 			write(path)
 		}
-	})
+	}, nil)
 }

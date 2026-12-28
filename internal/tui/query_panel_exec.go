@@ -400,8 +400,11 @@ func (p *QueryPanel) runConfirmed(queryText string, firstLine int) {
 				p.app.setStatus("A query is already executing in this panel")
 				return
 			}
-			// Re-checked rather than carried over: the save dialog is modal but the
-			// connection isn't frozen behind it, and a disconnect between opening and
+			// Set again: a desktop picker leaves the panel usable, and a run started
+			// under it in another results mode has replaced it.
+			p.runMode = ResultsModeFile
+			// Re-checked rather than carried over: the
+			// connection isn't frozen behind the save dialog, and a disconnect between opening and
 			// confirming would start a run on a session that is gone.
 			if !p.connected() {
 				p.app.setStatus(p.notConnectedMessage())

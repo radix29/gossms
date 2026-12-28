@@ -40,6 +40,11 @@ func TestMain(m *testing.M) {
 	for _, env := range configHomeEnv {
 		os.Setenv(env, dir)
 	}
+	// An SSH session with no display: every file prompt opens the File dialog, and
+	// no test puts a picker on the desktop of whoever runs it.
+	os.Setenv("SSH_CONNECTION", "test")
+	os.Unsetenv("DISPLAY")
+	os.Unsetenv("WAYLAND_DISPLAY")
 	config.UseTrackedQueries(config.LoadTrackedQueriesFrom(filepath.Join(dir, "tracked_queries.json")))
 	code := m.Run()
 	savesInFlight.Wait() // a Track Query's save may still be writing there

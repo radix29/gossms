@@ -442,6 +442,10 @@ type Config struct {
 	// or DELETE of a whole table, a TRUNCATE TABLE, DROP TABLE or DROP DATABASE.
 	// Off by default.
 	ConfirmDestructive bool `json:"confirm_destructive,omitempty"`
+	// BuiltInFileDialog makes prompts for a local file or folder use goSSMS's own
+	// File dialog even where the desktop's file window could be shown. Off by
+	// default.
+	BuiltInFileDialog bool `json:"builtin_file_dialog,omitempty"`
 	// IndentWidth is the query editor's indent in spaces. Zero or outside
 	// 1..MaxIndentWidth means DefaultIndentWidth.
 	IndentWidth int `json:"indent_width"`
