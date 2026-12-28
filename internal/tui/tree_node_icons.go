@@ -38,7 +38,7 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 	if d.Type == NodeSchemaGroup {
 		return objectIcon(NodeSchema, style)
 	}
-	if isContainerNode(d.Type) {
+	if isContainerNode(d.Type) || listsFolder(d) {
 		return folderIcon(style, expanded)
 	}
 	if d.Type == NodeColumn && d.IsPrimaryKey {
@@ -68,6 +68,13 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 		return publicationIcon(d.ReplPubType, style)
 	}
 	return objectIcon(d.Type, style)
+}
+
+// listsFolder reports whether d's Details list a folder (an External Data
+// Source on a local Location): the tree draws it as a folder, though it is a
+// leaf.
+func listsFolder(d nodeData) bool {
+	return d.Type == NodeExternalDataSource && d.LocalFolder
 }
 
 // nodeIconText requests emoji presentation for text-default pictographs.

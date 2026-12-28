@@ -115,7 +115,7 @@ func (s detailRowSource) isFixedFolder(row int) bool {
 		return false
 	}
 	if len(s.objs) == s.Len() {
-		return isFixedExplorerFolder(s.objs[row].Type)
+		return isFixedExplorerFolder(s.objs[row].Type) || listsFolder(s.objs[row])
 	}
 	cells := s.Row(row)
 	if s.extListing {

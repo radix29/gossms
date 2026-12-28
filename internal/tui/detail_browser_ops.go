@@ -55,6 +55,9 @@ func (db *DetailBrowser) selectedRowObjects() []nodeData {
 // (DataGrid.OnMenuItems), rebuilt every time the menu opens so it describes the
 // selection in force rather than the one current when the view loaded.
 func (a *App) detailMenuItems(db *DetailBrowser) []controls.MenuItem {
+	if db.extRoot != "" {
+		return a.extQueryItems(db)
+	}
 	objs := db.selectedRowObjects()
 	if len(objs) == 0 || !db.sourceLive() {
 		return nil

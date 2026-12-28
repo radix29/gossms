@@ -9,6 +9,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -36,7 +37,8 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 			return nil, nil, err
 		}
 		rows := folderRows(n.Filter, srcs, objs, func(s *gosmo.ExternalDataSource) ([]string, nodeData) {
-			return []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName}, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name}
+			_, local := serverLocalRoot(sc, s)
+			return []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName}, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name, LocalFolder: local}
 		})
 		return []string{"Name", "Type", "Location", "Credential", "Database"}, rows, nil
 
@@ -244,10 +246,11 @@ func (db *DetailBrowser) enterExtFolder(a *App, row int) bool {
 	return true
 }
 
-// extUp lists the folder above the one shown, never above the Location.
+// extUp lists the folder above the one shown, never above the Location: while
+// a folder loads extRoot is unknown, so it does nothing.
 func (db *DetailBrowser) extUp(a *App) {
 	fs, ok := newServerFS(resolveConn(db.currentNode))
-	if !ok {
+	if !ok || db.extRoot == "" {
 		return
 	}
 	db.extDir = fs.Parent(db.extDir)
@@ -255,4 +258,45 @@ func (db *DetailBrowser) extUp(a *App) {
 		db.extDir = ""
 	}
 	db.ShowNodeDetails(a, db.currentNode)
+}
+
+// extQueryItems is a folder listing's cell-menu entry: Query on a file opens
+// a query panel reading it with OPENROWSET(BULK) by its absolute path — the
+// form SQL Server reads a local file in; DATA_SOURCE takes no local Location.
+func (a *App) extQueryItems(db *DetailBrowser) []controls.MenuItem {
+	// The selection, not the cursor: a Ctrl+click that unmarks a row leaves the
+	// cursor on it.
+	rows := db.grid.SelectedRows()
+	if len(rows) != 1 {
+		return nil
+	}
+	cells := db.grid.Row(rows[0])
+	node := db.currentNode
+	sc := resolveConn(node)
+	fs, ok := newServerFS(sc)
+	if len(cells) < 2 || cells[1] != "File" || !ok {
+		return nil
+	}
+	path := fs.Join(cmp.Or(db.extDir, db.extRoot), cells[0])
+	return []controls.MenuItem{{Label: "Query", Action: func() {
+		a.openQueryWithText(sc, node.data.DBName, openrowsetQuery(path, cells[0]))
+	}}}
+}
+
+// openrowsetQuery reads the file name at path whole: SINGLE_CLOB for a text
+// extension, SINGLE_BLOB for anything else. Those are the only forms SQL Server
+// 2017–2025 reads a local file in without a format file: FORMAT = 'CSV' wants
+// one (Msg 472), and FIELDTERMINATOR, WITH and FORMAT = 'PARQUET' are refused
+// for a local path (Msgs 102 on 2022, 5369/5374/5371 on 2025).
+func openrowsetQuery(path, name string) string {
+	opts := "SINGLE_BLOB"
+	ext := ""
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		ext = strings.ToLower(name[i:])
+	}
+	switch ext {
+	case ".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson", ".xml", ".log", ".sql", ".ini", ".md":
+		opts = "SINGLE_CLOB"
+	}
+	return "SELECT TOP 10 *\nFROM OPENROWSET(BULK " + gosmo.QuoteLiteral(path) + ", " + opts + ") AS r;\n"
 }
