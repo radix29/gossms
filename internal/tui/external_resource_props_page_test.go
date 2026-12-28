@@ -41,7 +41,7 @@ func TestExternalDataSourceGeneralShowsItsConnection(t *testing.T) {
 		t.Errorf("Database is %q — a HADOOP source names none, and blank reads as a failed load", got)
 	}
 	if apply != nil {
-		t.Error("the page has an apply, but CREATE EXTERNAL DATA SOURCE has no ALTER")
+		t.Error("external data source properties must stay read-only")
 	}
 }
 
