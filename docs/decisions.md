@@ -1878,14 +1878,18 @@ Query Store metric across views) each state their reason.
 - **DDL offers the kind of object the place takes, or nothing** (`sqlparse/ddl.go`, `completion_ddl_positions.go`): a foreign key references a
   table of this database only, an index's table may be a view, `NOCHECK
   CONSTRAINT` lists checks and foreign keys. A place whose kind completion has
-  no names of never offers tables instead (the missing names are open work:
-  `docs/open-threads.md` § IntelliSense in DDL). A
+  no names of never offers tables instead. A
   constraint in a `CREATE TABLE` sees the columns typed below it too. A filtered
   index's `WHERE` gets columns and the operators it takes, no functions. An
   index or database trigger is inserted with its `ON`, unless one follows, which
   then limits the names to that table's; `DROP INDEX` leaves out the indexes
   behind a key or unique constraint (the server refuses them), `ALTER INDEX`
-  lists them.
+  lists them. Statistics, principals, schemas, filegroups and server triggers are read
+  when first asked for, not with the catalog (`completion_ddl_names.go`); the
+  ones the server refuses in that place are left out (`ddlRefused`, probed on
+  2025), non-empty schemas in `DROP SCHEMA` are not: the script may empty them.
+  After a statement with no `;`, `ENABLE`/`DISABLE TRIGGER` gets no names: the
+  server reads the word as an alias there.
 - **`SET` options come from tables in the code** (`sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every
   SQL Server entry was run on 2016, 2017 and 2025; gates between those (2019,
   2022), and Azure SQL and Fabric Warehouse, follow Microsoft's pages, since no

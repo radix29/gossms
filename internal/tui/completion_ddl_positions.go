@@ -14,7 +14,8 @@ import (
 // view or routine (catalogCandidates) and outside a column's type
 // (completion_ddl.go): the objects of the kind named there, the table's columns
 // or constraints, an expression. sqlparse.DDLAt tells which. Where completion
-// has no names of the kind, a statistic or a login, nothing is offered.
+// has no names of the kind, a certificate or a full-text catalog, nothing is
+// offered. The kinds the catalog leaves out are in completion_ddl_names.go.
 
 // ddlPositionCandidates answers for a position sqlparse.DDLAt knows.
 func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
@@ -26,6 +27,9 @@ func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *comple
 	d, ok := sqlparse.DDLAt(before)
 	if !ok {
 		return nil, false
+	}
+	if d.Assigned && !strings.HasSuffix(strings.TrimSpace(string(pos.buf[before[len(before)-1].Start:pos.at])), "=") {
+		return nil, true // WITH DEFAULT_SCHEMA, its '=' to come
 	}
 	qualified := pos.hasQualifier || pos.memberAccess || len(pos.chain) > 0
 	if d.Place == sqlparse.DDLExpression {
@@ -89,7 +93,7 @@ func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.
 		})
 	}
 	last := before[len(before)-1]
-	if pos.prefix != "" && !d.Open && d.Place != sqlparse.DDLObject && last.Kind != sqlparse.TokenComma &&
+	if pos.prefix != "" && !d.Open && (d.Place != sqlparse.DDLObject || d.Optional) && last.Kind != sqlparse.TokenComma &&
 		slices.Contains(pos.buf[last.Start:pos.at], '\n') {
 		for _, w := range statementKeywordChoices(p.conn.IsFabricDW()) {
 			if !slices.Contains(words, w) {
@@ -176,6 +180,9 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 	if d.Kinds&(sqlparse.DDLIndex|sqlparse.DDLTrigger|sqlparse.DDLSequence|sqlparse.DDLSynonym) != 0 {
 		return p.ddlNamedItems(pos, inv, d)
 	}
+	if d.Kinds&ddlLazyKinds != 0 {
+		return p.ddlLazyItems(pos, inv, d)
+	}
 	if d.Local && len(chain) > 0 &&
 		(len(chain) > 1 || !slices.ContainsFunc(inv.catalog.Schemas, func(s string) bool { return inv.sameName(s, chain[0]) }) && d.Kinds != sqlparse.DDLType) {
 		return nil, false
@@ -183,14 +190,11 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 	switch d.Kinds {
 	case sqlparse.DDLType:
 		return p.ddlTypeItems(inv, chain, pl), false
-	case sqlparse.DDLSchema, sqlparse.DDLDatabase:
+	case sqlparse.DDLDatabase:
 		if len(chain) > 0 {
 			return nil, false
 		}
-		items = p.schemaItems(inv.catalog.Schemas, pl)
-		if d.Kinds == sqlparse.DDLDatabase {
-			items = p.databaseItems(pl)
-		}
+		items = p.databaseItems(pl)
 		sortCompletionItems(items)
 		return items, false
 	}
@@ -261,83 +265,6 @@ func (p *QueryPanel) scalarFunctionNames(inv *completionInventory, chain []strin
 		}
 	}
 	return items
-}
-
-// ddlNamedItems is the indexes, triggers, sequences or synonyms d takes. An
-// index, and a database's trigger, brings the ON it cannot do without, unless
-// the statement has one already, which then limits the names to its table's.
-func (p *QueryPanel) ddlNamedItems(pos *completionPosition, inv *completionInventory, d sqlparse.DDL) (items []editor.CompletionItem, wait bool) {
-	var after []sqlparse.Token
-	for i, tok := range pos.stmtTokens {
-		if tok.Start >= pos.upTo {
-			after = pos.stmtTokens[i:]
-			break
-		}
-	}
-	target, on := sqlparse.DDLOnTarget(after)
-	ofTable := len(d.Table) > 0 // ALTER TABLE t DISABLE TRIGGER
-	onDatabase := on && len(target) == 1 && d.Kinds == sqlparse.DDLTrigger && strings.EqualFold(target[0], "DATABASE")
-	if on && !onDatabase {
-		d.Table = target
-	}
-	var table *gosmo.CatalogObject
-	if ofTable || on && !onDatabase {
-		if _, inv, table, wait = p.ddlTable(pos, inv, d); table == nil {
-			return nil, wait
-		}
-	}
-	// "[IX" is closed around what is inserted, so nothing may follow the name.
-	nameOnly := on || pos.state != sqlparse.LexNormal
-	pl := strings.ToLower(pos.prefix)
-	unqualified := func(name, detail, onWhat string) {
-		ok, partial := nameMatch(name, pl)
-		if !ok || len(pos.chain) > 0 {
-			return
-		}
-		item := editor.CompletionItem{Text: gosmo.QuoteNameIfNeeded(name), Label: name, Detail: detail, Partial: partial, AppendSpace: !ofTable}
-		if onWhat != "" {
-			item.Label += " ON " + onWhat
-			if !nameOnly {
-				item.Text += " ON " + onWhat
-			}
-		}
-		items = append(items, item)
-	}
-	for _, o := range inv.named {
-		if table != nil && (o.Schema != table.Schema || o.Parent != table.Name) ||
-			slices.ContainsFunc(d.Listed, func(name string) bool { return inv.sameName(name, o.Name) }) {
-			continue
-		}
-		detail := ""
-		switch {
-		case o.Kind == gosmo.CatalogIndex && d.Kinds == sqlparse.DDLIndex:
-			if d.Dropped && o.Constraint {
-				continue
-			}
-			unqualified(o.Name, "index", gosmo.QuoteNameIfNeeded(o.Schema)+"."+gosmo.QuoteNameIfNeeded(o.Parent))
-			continue
-		case o.Kind == gosmo.CatalogDatabaseTrigger && d.Kinds == sqlparse.DDLTrigger:
-			unqualified(o.Name, "database trigger", "DATABASE")
-			continue
-		case o.Kind == gosmo.CatalogTrigger && d.Kinds == sqlparse.DDLTrigger && !onDatabase:
-			if ofTable {
-				unqualified(o.Name, "trigger", "")
-				continue
-			}
-			detail = "trigger"
-		case o.Kind == gosmo.CatalogSequence && d.Kinds == sqlparse.DDLSequence:
-			detail = "sequence"
-		case o.Kind == gosmo.CatalogSynonym && d.Kinds == sqlparse.DDLSynonym:
-			detail = "synonym"
-		default:
-			continue
-		}
-		if item, ok := ddlNameItem(inv, o.Schema, o.Name, detail, pos.chain, pos.prefix); ok {
-			items = append(items, item)
-		}
-	}
-	sortCompletionItems(items)
-	return items, false
 }
 
 // ddlTypeItems is the user-defined types, after their schema when typed.

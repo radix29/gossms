@@ -6,11 +6,12 @@ import (
 )
 
 // ddl.go reads what a CREATE, ALTER or DROP takes at the cursor: an object of
-// some kind, a column or a constraint of its table, an expression. Those
-// statements have no query for ScopeAt to find.
+// some kind, a column or a constraint of its table, an expression. ENABLE and
+// DISABLE TRIGGER and UPDATE STATISTICS, which name objects too, are read here
+// as well. Those statements have no query for ScopeAt to find.
 
 // DDLKind is a set of kinds of object.
-type DDLKind uint16
+type DDLKind uint32
 
 const (
 	DDLTable DDLKind = 1 << iota
@@ -23,6 +24,28 @@ const (
 	DDLTrigger
 	DDLSequence
 	DDLSynonym
+	DDLStatistic
+	DDLUser
+	DDLRole
+	DDLApplicationRole
+	DDLLogin
+	DDLServerRole
+	DDLFileGroup       // of rows
+	DDLOtherFileGroup  // of FILESTREAM or memory-optimized data
+	DDLPartitionScheme // takes a filegroup's place
+)
+
+// DDLUse is what a statement does with the object named, which decides the ones
+// the server refuses there: a fixed role is altered but not dropped.
+type DDLUse uint8
+
+const (
+	DDLAltered DDLUse = iota
+	DDLDropped
+	DDLMember // of a role
+	DDLOwner  // after AUTHORIZATION, or ALTER AUTHORIZATION ... TO
+	DDLMapped // the login of a user
+	DDLNamed  // as a value alone: a default schema
 )
 
 // DDLPlace is what a position of such a statement takes.
@@ -42,13 +65,19 @@ type DDL struct {
 	Kinds DDLKind
 	// Local reports that the object must be in this database.
 	Local bool
-	// Dropped excludes the indexes behind a primary key or unique constraint,
-	// which DROP INDEX refuses.
-	Dropped bool
+	Use   DDLUse
+	// Optional reports a name that may be left out, so that the statement may be
+	// over; Assigned one that is an option's value, written after an '='.
+	Optional, Assigned bool
+	// Toggled is ENABLE or DISABLE TRIGGER, where a table's trigger needs an ON
+	// too.
+	Toggled bool
+	// Database is the one whose filegroup is named, "" for the current one.
+	Database string
 	// Table is the dotted name of the table the position is about, "" for an
 	// omitted part. Created is set when that is the table the statement
-	// creates, whose columns CreatedColumns has. A DDLTrigger position with a
-	// Table takes that table's triggers alone.
+	// creates, whose columns CreatedColumns has. A DDLTrigger or
+	// DDLStatistic position with a Table takes that table's alone.
 	Table   []string
 	Created bool
 	// Listed holds the names already given in the cursor's list.
@@ -70,12 +99,18 @@ type DDL struct {
 	Open bool
 }
 
-const ddlRelations = DDLTable | DDLView
+const (
+	ddlRelations   = DDLTable | DDLView
+	ddlPrincipals  = DDLUser | DDLRole | DDLApplicationRole
+	ddlServerOwner = DDLLogin | DDLServerRole
+	ddlFileGroups  = DDLFileGroup | DDLOtherFileGroup
+)
 
 var (
-	ddlIfExists = []string{"IF EXISTS"}
-	ddlOn       = []string{"ON"}
-	ddlSortTail = []string{"ASC", "DESC"}
+	ddlIfExists  = []string{"IF EXISTS"}
+	ddlOn        = []string{"ON"}
+	ddlTriggerOn = []string{"DATABASE", "ALL SERVER"}
+	ddlSortTail  = []string{"ASC", "DESC"}
 
 	ddlAlterTable = []string{"ADD", "ALTER COLUMN", "DROP COLUMN", "DROP CONSTRAINT", "WITH CHECK", "WITH NOCHECK",
 		"CHECK CONSTRAINT", "NOCHECK CONSTRAINT", "ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET"}
@@ -100,6 +135,9 @@ var (
 // text, a trigger's body, a column's type.
 func DDLAt(tokens []Token) (d DDL, ok bool) {
 	tokens = withoutQualifier(tokens)
+	if len(tokens) == 1 && isWord(tokens[0], "ENABLE", "DISABLE") {
+		return DDL{Keywords: []string{"TRIGGER"}}, true
+	}
 	if len(tokens) < 2 {
 		return d, false
 	}
@@ -111,6 +149,10 @@ func DDLAt(tokens []Token) (d DDL, ok bool) {
 		d, ok = r.alter()
 	case isWord(tokens[0], "DROP"):
 		d, ok = r.drop()
+	case isWord(tokens[0], "ENABLE", "DISABLE") && r.skip("TRIGGER"):
+		d, ok = r.toggleTrigger(), true
+	case isWord(tokens[0], "UPDATE") && r.skip("STATISTICS"):
+		d, ok = r.updateStatistics(), true
 	}
 	d.Open = openParen(tokens) >= 0
 	return d, ok
@@ -129,14 +171,19 @@ func withoutQualifier(tokens []Token) []Token {
 }
 
 // DDLOnTarget is the name after ON where tokens, those past an index's or a
-// trigger's name, start with it: a table's, or DATABASE or ALL. on is false
-// without the ON.
-func DDLOnTarget(tokens []Token) (name []string, on bool) {
+// trigger's name, start with it: a table's, or DATABASE; server is ALL SERVER.
+// on is false without the ON. A list of triggers has one, after its last name:
+// list passes the names before it.
+func DDLOnTarget(tokens []Token, list bool) (name []string, server, on bool) {
 	r := &ddlReader{toks: tokens}
-	if !r.skip("ON") {
-		return nil, false
+	for list && !r.done() && r.toks[r.i].Kind == TokenComma {
+		r.i++
+		r.name()
 	}
-	return r.name(), true
+	if !r.skip("ON") {
+		return nil, false, false
+	}
+	return r.name(), r.is("ALL"), true
 }
 
 // lastItem is the part of tokens after its last comma outside parentheses.
@@ -221,6 +268,20 @@ func (r *ddlReader) group() (inner []Token, closed bool) {
 	return inner, false
 }
 
+// ends reports whether the last tokens are words.
+func (r *ddlReader) ends(words ...string) bool {
+	at := len(r.toks) - len(words)
+	if at < r.i {
+		return false
+	}
+	for i, w := range words {
+		if !isWord(r.toks[at+i], w) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *ddlReader) atGroup() bool { return !r.done() && r.toks[r.i].Kind == TokenParenOpen }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +324,27 @@ func (r *ddlReader) create() (d DDL, ok bool) {
 	if r.skip("STATISTICS") {
 		return r.index(false), true
 	}
+	if r.skip("USER") {
+		return r.user(), true
+	}
+	if r.skip("PARTITION") {
+		if at := openParen(r.toks); r.skip("SCHEME") && at > 0 && isWord(r.toks[at-1], "TO") {
+			if last := r.toks[len(r.toks)-1]; last.Kind == TokenParenOpen || last.Kind == TokenComma {
+				return DDL{Place: DDLObject, Kinds: ddlFileGroups}, true
+			}
+		}
+		return d, true
+	}
+	if r.ends("AUTHORIZATION") {
+		d = DDL{Place: DDLObject, Kinds: ddlPrincipals, Use: DDLOwner}
+		switch {
+		case r.is("SERVER"):
+			d.Kinds = ddlServerOwner
+		case r.is("ENDPOINT"):
+			d.Kinds = DDLLogin
+		}
+		return d, true
+	}
 	from := r.i
 	r.skipAll(ddlIndexWords...)
 	switch {
@@ -275,6 +357,32 @@ func (r *ddlReader) create() (d DDL, ok bool) {
 		return r.index(!special), true
 	}
 	return d, true
+}
+
+// user reads on from CREATE or ALTER USER.
+func (r *ddlReader) user() DDL {
+	r.name()
+	switch {
+	case r.ends("FOR", "LOGIN"), r.ends("FROM", "LOGIN"):
+		return DDL{Place: DDLObject, Kinds: DDLLogin, Use: DDLMapped}
+	case r.ends("DEFAULT_SCHEMA"):
+		return DDL{Place: DDLObject, Kinds: DDLSchema, Use: DDLNamed, Assigned: true}
+	case r.ends("LOGIN") && !r.ends("WITHOUT", "LOGIN"):
+		return DDL{Place: DDLObject, Kinds: DDLLogin, Use: DDLMapped, Assigned: true}
+	}
+	return DDL{}
+}
+
+// ddlStorage is what the clause word, ON or one of its kin, takes.
+func ddlStorage(word Token) DDL {
+	d := DDL{Place: DDLObject, Kinds: DDLFileGroup}
+	switch {
+	case isWord(word, "ON"):
+		d.Kinds |= DDLPartitionScheme
+	case isWord(word, "FILESTREAM_ON"):
+		d.Kinds = DDLOtherFileGroup | DDLPartitionScheme
+	}
+	return d
 }
 
 // createTable reads on from CREATE TABLE.
@@ -300,6 +408,9 @@ func (r *ddlReader) createTable() (d DDL, ok bool) {
 	for !r.done() {
 		if r.skip("ON", "TEXTIMAGE_ON", "FILESTREAM_ON", "CLUSTER") {
 			// ON scheme (column), and Fabric's CLUSTER BY (columns).
+			if clause := r.toks[r.i-1]; r.done() && !isWord(clause, "CLUSTER") {
+				return ddlStorage(clause), true
+			}
 			if !r.skip("BY") {
 				r.name()
 			}
@@ -336,7 +447,7 @@ func (r *ddlReader) trigger() (d DDL, ok bool) {
 		return d, true
 	}
 	if r.done() {
-		return DDL{Place: DDLObject, Kinds: ddlRelations, Local: true, Keywords: []string{"DATABASE", "ALL SERVER"}}, true
+		return DDL{Place: DDLObject, Kinds: ddlRelations, Local: true, Keywords: ddlTriggerOn}, true
 	}
 	if r.name() != nil && r.done() {
 		return DDL{Keywords: []string{"AFTER", "INSTEAD OF", "FOR", "WITH"}}, true
@@ -404,7 +515,11 @@ func (r *ddlReader) indexTail(d DDL, plain bool) DDL {
 			if _, closed := r.group(); !closed {
 				return DDL{}
 			}
-		case r.skip("ON"):
+		case r.skip("ON", "FILESTREAM_ON"):
+			// A full-text index's is a catalog, not a filegroup.
+			if r.done() && !isWord(r.toks[min(1, len(r.toks)-1)], "FULLTEXT") {
+				return ddlStorage(r.toks[r.i-1])
+			}
 			r.name() // a filegroup, or a scheme and its column
 		default:
 			r.i++
@@ -529,6 +644,9 @@ func (r *ddlReader) constraint(d DDL, table bool) DDL {
 			if group, closed := r.group(); !closed {
 				return columnList(group, d, ddlSortTail)
 			}
+		}
+		if r.ends("ON") && openParen(r.rest()) < 0 {
+			return ddlStorage(r.toks[len(r.toks)-1])
 		}
 	case isWord(word, "FOREIGN"):
 		if !r.skip("KEY") {
@@ -655,8 +773,52 @@ func CreatedColumns(tokens []Token) []string {
 // ---------------------------------------------------------------------------
 
 func (r *ddlReader) alter() (d DDL, ok bool) {
-	if r.done() || r.is("VIEW", "PROC", "PROCEDURE", "FUNCTION", "AUTHORIZATION") {
+	if r.done() || r.is("VIEW", "PROC", "PROCEDURE", "FUNCTION") {
 		return d, false
+	}
+	if r.skip("AUTHORIZATION") {
+		return r.authorization()
+	}
+	if r.skip("USER") {
+		if r.done() {
+			return DDL{Place: DDLObject, Kinds: DDLUser}, true
+		}
+		return r.user(), true
+	}
+	if r.skip("LOGIN") {
+		if r.done() {
+			d.Place, d.Kinds = DDLObject, DDLLogin
+		}
+		return d, true
+	}
+	if r.skip("APPLICATION") {
+		if r.skip("ROLE") && r.done() {
+			return DDL{Place: DDLObject, Kinds: DDLApplicationRole}, true
+		}
+		if r.name(); r.ends("DEFAULT_SCHEMA") {
+			return DDL{Place: DDLObject, Kinds: DDLSchema, Use: DDLNamed, Assigned: true}, true
+		}
+		return d, true
+	}
+	if r.skip("ROLE") {
+		return r.alterRole(DDLRole, ddlPrincipals), true
+	}
+	if r.skip("SERVER") {
+		if r.skip("ROLE") {
+			return r.alterRole(DDLServerRole, ddlServerOwner), true
+		}
+		return d, true
+	}
+	if r.skip("PARTITION") {
+		if r.skip("SCHEME") {
+			if r.done() {
+				return DDL{Place: DDLObject, Kinds: DDLPartitionScheme}, true
+			}
+			if r.name() != nil && r.ends("NEXT", "USED") {
+				return DDL{Place: DDLObject, Kinds: ddlFileGroups}, true
+			}
+		}
+		return d, true
 	}
 	if r.skip("TABLE") {
 		table := r.name()
@@ -708,10 +870,136 @@ func (r *ddlReader) alter() (d DDL, ok bool) {
 		}
 		return d, true
 	}
-	if r.skip("DATABASE") && r.done() {
-		return DDL{Place: DDLObject, Kinds: DDLDatabase, Keywords: []string{"CURRENT"}}, true
+	if r.skip("DATABASE") {
+		if r.done() {
+			return DDL{Place: DDLObject, Kinds: DDLDatabase, Keywords: []string{"CURRENT"}}, true
+		}
+		group := DDL{Place: DDLObject, Kinds: ddlFileGroups}
+		if !r.skip("CURRENT") {
+			if name := r.name(); name != nil {
+				group.Database = name[0]
+			}
+		}
+		switch {
+		case r.is("MODIFY") && r.ends("MODIFY", "FILEGROUP"), r.is("ADD") && r.ends("TO", "FILEGROUP"):
+			return group, true
+		case r.is("REMOVE") && r.ends("REMOVE", "FILEGROUP"):
+			group.Use = DDLDropped
+			return group, true
+		}
 	}
 	return d, true
+}
+
+// authorization reads on from ALTER AUTHORIZATION: ON class::name TO owner. ok
+// is false for the name, which has no completion of its own.
+func (r *ddlReader) authorization() (d DDL, ok bool) {
+	if r.done() {
+		return DDL{Keywords: ddlOn}, true
+	}
+	if !r.skip("ON") || !slices.ContainsFunc(r.rest(), func(t Token) bool { return isWord(t, "TO") }) {
+		return d, false
+	}
+	if !r.ends("TO") || r.is("TO") {
+		return d, true
+	}
+	d = DDL{Place: DDLObject, Kinds: ddlPrincipals, Use: DDLOwner}
+	class := r.toks[r.i]
+	r.i++
+	if r.is("TO") || r.toks[r.i].Kind == TokenDot {
+		class = Token{} // a name: the object's
+	}
+	switch {
+	case isWord(class, "DATABASE", "ENDPOINT", "AVAILABILITY"):
+		d.Kinds = DDLLogin
+	case isWord(class, "SERVER"):
+		d.Kinds = ddlServerOwner
+	case class.Text == "", isWord(class, "OBJECT", "TYPE", "XML"):
+		d.Keywords = []string{"SCHEMA OWNER"}
+	}
+	return d, true
+}
+
+// alterRole reads on from ALTER ROLE or ALTER SERVER ROLE, a role of kind.
+func (r *ddlReader) alterRole(kind, members DDLKind) DDL {
+	if r.done() {
+		return DDL{Place: DDLObject, Kinds: kind}
+	}
+	role := r.name()
+	switch {
+	case role == nil:
+	case r.done():
+		return DDL{Keywords: []string{"ADD MEMBER", "DROP MEMBER", "WITH NAME ="}}
+	case r.skip("ADD", "DROP"):
+		if r.done() {
+			return DDL{Keywords: []string{"MEMBER"}}
+		}
+		if r.skip("MEMBER") && r.done() {
+			return DDL{Place: DDLObject, Kinds: members, Use: DDLMember, Listed: role[:1]}
+		}
+	}
+	return DDL{}
+}
+
+// toggleTrigger reads on from ENABLE or DISABLE TRIGGER: names, or ALL, ON
+// table, DATABASE or ALL SERVER.
+func (r *ddlReader) toggleTrigger() DDL {
+	d := DDL{Place: DDLObject, Kinds: DDLTrigger, Local: true, Toggled: true, Keywords: []string{"ALL"}}
+	for !r.done() {
+		if name := r.name(); name != nil {
+			d.Listed = append(d.Listed, name[len(name)-1])
+		} else if len(d.Listed) > 0 || !r.skip("ALL") {
+			return DDL{}
+		}
+		switch {
+		case r.done():
+			return DDL{Keywords: ddlOn}
+		case r.skip("ON"):
+			if r.done() {
+				return DDL{Place: DDLObject, Kinds: ddlRelations, Local: true, Keywords: ddlTriggerOn}
+			}
+			if r.skip("ALL") && r.done() {
+				return DDL{Keywords: []string{"SERVER"}}
+			}
+			return DDL{}
+		case r.toks[r.i].Kind != TokenComma || len(d.Listed) == 0:
+			return DDL{}
+		}
+		r.i++
+		d.Keywords = nil
+	}
+	return d
+}
+
+// updateStatistics reads on from UPDATE STATISTICS: table, then a statistic or
+// a parenthesised list of them.
+func (r *ddlReader) updateStatistics() DDL {
+	if r.done() {
+		return DDL{Place: DDLObject, Kinds: ddlRelations}
+	}
+	table := r.name()
+	if table == nil {
+		return DDL{}
+	}
+	d := DDL{Place: DDLObject, Kinds: DDLStatistic, Table: table}
+	if r.done() {
+		d.Optional, d.Keywords = true, []string{"WITH"}
+		return d
+	}
+	if r.atGroup() {
+		if group, closed := r.group(); !closed {
+			if d = columnList(group, d, nil); d.Place == DDLColumn {
+				d.Place = DDLObject
+			}
+			return d
+		}
+	} else if r.name() == nil {
+		return DDL{}
+	}
+	if r.done() {
+		return DDL{Keywords: []string{"WITH"}}
+	}
+	return DDL{}
 }
 
 // alterTable reads on from ALTER TABLE name, d.Table.
@@ -841,6 +1129,11 @@ func (r *ddlReader) drop() (d DDL, ok bool) {
 	}
 	object := r.toks[r.i]
 	r.i++
+	if isWord(object, "APPLICATION", "SERVER", "PARTITION") {
+		if !r.skip("ROLE", "SCHEME") {
+			return d, true
+		}
+	}
 	if isWord(object, ddlDropIfExists...) {
 		d.Keywords = ddlIfExists
 		if r.skip("IF") && !r.skip("EXISTS") {
@@ -849,22 +1142,37 @@ func (r *ddlReader) drop() (d DDL, ok bool) {
 			d.Keywords = nil
 		}
 	}
-	d.Place = DDLObject
+	d.Place, d.Use = DDLObject, DDLDropped
+	single := false // it drops one
 	switch {
 	case isWord(object, "TYPE"):
 		d.Kinds, d.Local = DDLType, true
 	case isWord(object, "DATABASE"):
 		d.Kinds = DDLDatabase
 	case isWord(object, "STATISTICS"):
-		d.Kinds = ddlRelations // ahead of the statistic's own name
+		d.Kinds, d.Local = DDLStatistic, true
 	case isWord(object, "INDEX"):
-		d.Kinds, d.Local, d.Dropped = DDLIndex, true, true
+		d.Kinds, d.Local = DDLIndex, true
 	case isWord(object, "TRIGGER"):
 		d.Kinds, d.Local = DDLTrigger, true
 	case isWord(object, "SEQUENCE"):
 		d.Kinds, d.Local = DDLSequence, true
 	case isWord(object, "SYNONYM"):
-		d.Kinds, d.Local = DDLSynonym, true
+		d.Kinds, d.Local, single = DDLSynonym, true, true
+	case isWord(object, "SCHEMA"):
+		d.Kinds, single = DDLSchema, true
+	case isWord(object, "USER"):
+		d.Kinds, single = DDLUser, true
+	case isWord(object, "ROLE"):
+		d.Kinds, single = DDLRole, true
+	case isWord(object, "APPLICATION"):
+		d.Kinds, single = DDLApplicationRole, true
+	case isWord(object, "LOGIN"):
+		d.Kinds, single = DDLLogin, true
+	case isWord(object, "SERVER"):
+		d.Kinds, single = DDLServerRole, true
+	case isWord(object, "PARTITION"):
+		d.Kinds, single = DDLPartitionScheme, true
 	default:
 		d.Place = DDLNothing
 	}
@@ -886,7 +1194,7 @@ func (r *ddlReader) drop() (d DDL, ok bool) {
 				}
 			}
 		}
-		if r.done() || r.toks[r.i].Kind != TokenComma || isWord(object, "SYNONYM") { // which takes one
+		if r.done() || r.toks[r.i].Kind != TokenComma || single {
 			return DDL{}, true
 		}
 		r.i++

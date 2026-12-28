@@ -415,6 +415,7 @@ gossms/
 │       ├── completion_follow.go     # fixed words after a leading keyword or set operator (COMMIT TRAN, MERGE INTO, UNION ALL) and clause templates
 │       ├── completion_pivot.go      # inside a half-typed PIVOT/UNPIVOT clause: aggregates, the source's columns, FOR and IN
 │       ├── completion_ddl.go        # CREATE/ALTER/DROP headers: table column types, routine signatures and their first body keywords
+│       ├── completion_ddl_names.go # the names only DDL takes: indexes, triggers, sequences, synonyms; statistics, schemas, principals, filegroups, server triggers (read when first asked for)
 │       ├── completion_ddl_positions.go # past the name: a CREATE/ALTER/DROP's table, columns, constraints, CHECK/DEFAULT/filter expressions (sqlparse.DDLAt)
 │       ├── completion_settings.go   # SET and ALTER DATABASE ... SET: the option tables (values, version, platform) and what goes at each place (sqlparse.SettingAt)
 │       ├── completion_datatypes.go  # data-type positions elsewhere: DECLARE, CAST/CONVERT, ALTER TABLE columns, CREATE TYPE … FROM

@@ -38,6 +38,29 @@ func newDDLTestPanel(t *testing.T) *QueryPanel {
 		{Kind: gosmo.CatalogSequence, Schema: "seqs", Name: "Seq"},
 		{Kind: gosmo.CatalogSynonym, Schema: "dbo", Name: "Syn"},
 	}
+	qp.app.completion.security = make(map[string]*securityInventory)
+	seed := func(database, kind string, names ...securityName) {
+		qp.app.completion.security[securityInventoryKey(qp.conn, database, kind)] = &securityInventory{
+			serverKey: sysCompletionInventoryKey(qp.conn.Opts), database: database, kind: kind, names: names,
+		}
+	}
+	login, sa := securityName{class: "LOGIN", name: `DOM\ann`}, securityName{class: "LOGIN", name: "sa", fixed: true}
+	seed("", "server-logins", login, sa)
+	seed("", "server-principals", login, sa, securityName{class: "SERVER ROLE", name: "ops"},
+		securityName{class: "SERVER ROLE", name: "public"}, securityName{class: "SERVER ROLE", name: "sysadmin", fixed: true})
+	seed("", "server-triggers", securityName{class: "SERVER TRIGGER", name: "srv_audit"})
+	seed("testdb", "database-principals", securityName{class: "USER", name: "dbo"}, securityName{class: "USER", name: "guest"},
+		securityName{class: "USER", name: "sys"}, securityName{class: "USER", name: "bob"},
+		securityName{class: "ROLE", name: "public"}, securityName{class: "ROLE", name: "db_owner", fixed: true},
+		securityName{class: "ROLE", name: "team"}, securityName{class: "APPLICATION ROLE", name: "app"})
+	seed("testdb", "schemas", securityName{class: "SCHEMA", name: "dbo"}, securityName{class: "SCHEMA", name: "empty"},
+		securityName{class: "SCHEMA", name: "sales"}, securityName{class: "SCHEMA", name: "sys"})
+	seed("testdb", "filegroups", securityName{class: "FILEGROUP", name: "PRIMARY", fixed: true}, securityName{class: "FILEGROUP", name: "FG1"},
+		securityName{class: "FILESTREAM FILEGROUP", name: "FS"}, securityName{class: "PARTITION SCHEME", name: "ps"})
+	seed("testdb", "statistics", securityName{class: "INDEX STATISTIC", schema: "dbo", parent: "Customers", name: "IX_Email"},
+		securityName{class: "STATISTIC", schema: "dbo", parent: "Customers", name: "st_a"},
+		securityName{class: "AUTO-CREATED STATISTIC", schema: "dbo", parent: "Orders", name: "_WA_Sys_1"},
+		securityName{class: "STATISTIC", schema: "sales", parent: "Region", name: "st r"})
 	return qp
 }
 
@@ -50,7 +73,9 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		relations = "dbo, sales, dbo.Customers, dbo.Orders, dbo.vActiveCustomers, sales.Region"
 		inDBO     = "dbo.Customers, dbo.Orders, dbo.vActiveCustomers"
 		indexes   = "IX my ON dbo.Orders, IX_Email ON dbo.Customers"
-		triggers  = "dbo.tr_c1, dbo.tr_c2, ddl_audit ON DATABASE, sales.tr_r"
+		triggers  = "dbo.tr_c1, dbo.tr_c2, ddl_audit ON DATABASE, sales.tr_r, srv_audit ON ALL SERVER"
+		toggled   = "dbo.tr_c1 ON dbo.Customers, dbo.tr_c2 ON dbo.Customers, ddl_audit ON DATABASE, sales.tr_r ON sales.Region, srv_audit ON ALL SERVER"
+		owners    = "app, bob, db_owner, dbo, guest, team"
 	)
 	for _, tt := range []struct{ sql, want string }{
 		// ALTER TABLE: columns and constraints.
@@ -136,7 +161,7 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"DROP TYPE |", "IF EXISTS, dbo.Phone, sales.Ids"},
 		{"DROP TYPE sales.|", "sales.Ids"},
 		{"DROP DATABASE IF EXISTS |", "testdb"},
-		{"ALTER SCHEMA |", "dbo, sales"},
+		{"ALTER SCHEMA |", "dbo, empty, sales"},
 		{"ALTER SCHEMA sales TRANSFER dbo.|", inDBO + ", dbo.GetCustomers, dbo.ScalarValue, dbo.TableValue"},
 		{"DROP FUNCTION |", "IF EXISTS, dbo.ScalarValue, dbo.TableValue, dbo, sales"},
 		{"DROP FUNCTION IF EXISTS dbo.sc|", "dbo.ScalarValue"},
@@ -150,16 +175,82 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"DROP TRIGGER |", "IF EXISTS, " + triggers},
 		{"DROP TRIGGER dbo.tr_c1, sales.|", "sales.tr_r"},
 		{"DROP TRIGGER | ON DATABASE", "IF EXISTS, ddl_audit ON DATABASE"},
-		{"DROP TRIGGER | ON ALL SERVER", "IF EXISTS"},
+		{"DROP TRIGGER | ON ALL SERVER", "IF EXISTS, srv_audit ON ALL SERVER"},
 		{"ALTER TRIGGER |", triggers},
 		{"ALTER TRIGGER | ON sales.Region AFTER INSERT AS RETURN", "sales.tr_r"},
 		{"CREATE TRIGGER t ON |", "DATABASE, ALL SERVER, " + relations},
+		// ENABLE and DISABLE TRIGGER.
+		{"DISABLE |", "TRIGGER"},
+		{"DISABLE TRIGGER |", "ALL, " + toggled},
+		{"ENABLE TRIGGER dbo.|", "dbo.tr_c1 ON dbo.Customers, dbo.tr_c2 ON dbo.Customers"},
+		{"ENABLE TRIGGER dbo.tr_c1, | ON dbo.Customers", "dbo.tr_c2 ON dbo.Customers"},
+		{"ENABLE TRIGGER |, tr_c1 ON dbo.Customers", "ALL, dbo.tr_c1 ON dbo.Customers, dbo.tr_c2 ON dbo.Customers"},
+		{"ENABLE TRIGGER | ON DATABASE", "ALL, ddl_audit ON DATABASE"},
+		{"ENABLE TRIGGER | ON ALL SERVER", "ALL, srv_audit ON ALL SERVER"},
+		{"ENABLE TRIGGER ALL |", "ON"},
+		{"ENABLE TRIGGER ALL, |", ""},
+		{"ENABLE TRIGGER a, b ON |", "DATABASE, ALL SERVER, " + relations},
+		{"ENABLE TRIGGER a ON ALL |", "SERVER"},
+		{"SELECT 1;\nENABLE TRIGGER srv_audit, |", "dbo.tr_c1 ON dbo.Customers, dbo.tr_c2 ON dbo.Customers, ddl_audit ON DATABASE, sales.tr_r ON sales.Region"},
+		// Statistics.
+		{"DROP STATISTICS |", "dbo.Customers.st_a, dbo.Orders._WA_Sys_1, sales.Region.st r"},
+		{"DROP STATISTICS cust|", "dbo.Customers.st_a"},
+		{"DROP STATISTICS dbo.|", "dbo.Customers.st_a, dbo.Orders._WA_Sys_1"},
+		{"DROP STATISTICS Orders.|", "_WA_Sys_1"},
+		{"DROP STATISTICS dbo.Customers.st_a, sales.Region.|", "st r"},
+		{"DROP STATISTICS dbo.Nope.|", ""},
+		{"UPDATE STATISTICS dbo.|", inDBO},
+		{"UPDATE STATISTICS dbo.Customers |", "WITH, IX_Email, st_a"},
+		{"UPDATE STATISTICS Customers (st_a, |)", "IX_Email"},
+		{"UPDATE STATISTICS dbo.Customers st_a |", "WITH"},
+		{"UPDATE STATISTICS dbo.Customers\nSEL|", "SELECT"},
+		// Schemas, the empty ones too.
+		{"DROP SCHEMA |", "IF EXISTS, empty, sales"},
+		{"DROP SCHEMA IF EXISTS e|", "empty, sales"},
+		{"CREATE USER u WITH DEFAULT_SCHEMA = |", "dbo, empty, sales, sys"},
+		{"ALTER USER u WITH DEFAULT_SCHEMA |", ""},
+		// Principals: not those the server refuses there.
+		{"DROP USER |", "IF EXISTS, bob"},
+		{"ALTER USER |", "bob, guest"},
+		{"ALTER USER bob WITH LOGIN = |", `DOM\ann`},
+		{"CREATE USER u FOR LOGIN |", `DOM\ann`},
+		{"CREATE USER u WITHOUT LOGIN |", ""},
+		{"DROP ROLE |", "IF EXISTS, team"},
+		{"ALTER ROLE |", "db_owner, team"},
+		{"ALTER ROLE team |", "ADD MEMBER, DROP MEMBER, WITH NAME ="},
+		{"ALTER ROLE team ADD MEMBER |", "app, bob, guest"},
+		{"DROP APPLICATION ROLE |", "app"},
+		{"DROP LOGIN |", `DOM\ann`},
+		{"ALTER LOGIN |", `DOM\ann, sa`},
+		{"DROP SERVER ROLE |", "ops"},
+		{"ALTER SERVER ROLE |", "ops, sysadmin"},
+		{"ALTER SERVER ROLE ops DROP MEMBER |", `DOM\ann`},
+		{"CREATE SCHEMA s AUTHORIZATION |", owners},
+		{"CREATE SERVER ROLE r AUTHORIZATION |", `DOM\ann, ops, sa, sysadmin`},
+		{"ALTER AUTHORIZATION ON SCHEMA::sales TO |", owners},
+		{"ALTER AUTHORIZATION ON dbo.Orders TO |", "SCHEMA OWNER, " + owners},
+		{"ALTER AUTHORIZATION ON DATABASE::testdb TO |", `DOM\ann, sa`},
+		// Filegroups, and the partition schemes that take their place.
+		{"CREATE TABLE dbo.x (a int) ON |", "FG1, PRIMARY, ps"},
+		{"CREATE TABLE dbo.x (a int) ON p|", "PRIMARY, ps"},
+		{"CREATE TABLE dbo.x (a int) ON FG1 TEXTIMAGE_ON |", "FG1, PRIMARY"},
+		{"CREATE TABLE dbo.x (a int) FILESTREAM_ON |", "FS, ps"},
+		{"CREATE TABLE dbo.x (a int PRIMARY KEY ON |)", "FG1, PRIMARY, ps"},
+		{"ALTER TABLE dbo.Orders ADD CONSTRAINT x PRIMARY KEY (Id) WITH (FILLFACTOR = 90) ON |", "FG1, PRIMARY, ps"},
+		{"CREATE INDEX i ON dbo.Orders (Id) WHERE Id > 1 ON |", "FG1, PRIMARY, ps"},
+		{"CREATE FULLTEXT INDEX ON dbo.Orders (Id) KEY INDEX i ON |", ""},
+		{"CREATE PARTITION SCHEME s AS PARTITION f TO (FG1, |)", "FG1, FS, PRIMARY"},
+		{"ALTER PARTITION SCHEME ps NEXT USED |", "FG1, FS, PRIMARY"},
+		{"DROP PARTITION SCHEME |", "ps"},
+		{"ALTER DATABASE testdb MODIFY FILEGROUP |", "FG1, FS, PRIMARY"},
+		{"ALTER DATABASE CURRENT REMOVE FILEGROUP |", "FG1, FS"},
+		{"ALTER DATABASE testdb ADD FILE (NAME = a) TO FILEGROUP |", "FG1, FS, PRIMARY"},
+		{"ALTER DATABASE other MODIFY FILEGROUP |", ""},
 		// No names of the kind: nothing.
 		{"DROP SCHEMA dbo.|", ""},
-		{"DROP LOGIN |", ""},
 		{"CREATE USER |", ""},
 		{"CREATE SEQUENCE |", ""},
-		{"ALTER ROLE |", ""},
+		{"DROP CERTIFICATE |", ""},
 		{"DROP TRIGGER t ON |", ""},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
@@ -176,15 +267,24 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 // one follows already or an open '[' is closed around the name.
 func TestSQLDDLNamesInsertTheirTarget(t *testing.T) {
 	for sql, want := range map[string]string{
-		"DROP INDEX ix_e|":                  "IX_Email ON dbo.Customers",
-		"DROP INDEX my|":                    "[IX my] ON dbo.Orders",
-		"DROP INDEX ix_e| ON dbo.Customers": "IX_Email",
-		"DROP INDEX [ix_e|":                 "[IX_Email]",
-		"DROP INDEX [ix_e|]":                "[IX_Email]",
-		"DROP TRIGGER ddl|":                 "ddl_audit ON DATABASE",
-		"DROP TRIGGER ddl| ON DATABASE":     "ddl_audit",
-		"DROP TRIGGER tr_r|":                "sales.tr_r",
-		"DROP TRIGGER sales.tr_r|":          "tr_r",
+		"DROP INDEX ix_e|":                         "IX_Email ON dbo.Customers",
+		"DROP INDEX my|":                           "[IX my] ON dbo.Orders",
+		"DROP INDEX ix_e| ON dbo.Customers":        "IX_Email",
+		"DROP INDEX [ix_e|":                        "[IX_Email]",
+		"DROP INDEX [ix_e|]":                       "[IX_Email]",
+		"DROP TRIGGER ddl|":                        "ddl_audit ON DATABASE",
+		"DROP TRIGGER ddl| ON DATABASE":            "ddl_audit",
+		"DROP TRIGGER tr_r|":                       "sales.tr_r",
+		"DROP TRIGGER sales.tr_r|":                 "tr_r",
+		"DROP TRIGGER srv|":                        "srv_audit ON ALL SERVER",
+		"DISABLE TRIGGER tr_r|":                    "sales.tr_r ON sales.Region",
+		"DISABLE TRIGGER sales.tr_r|":              "tr_r ON sales.Region",
+		"DISABLE TRIGGER tr_r|, b ON sales.Region": "sales.tr_r",
+		"DROP STATISTICS regi|":                    "sales.Region.[st r]",
+		"DROP STATISTICS [regi|]":                  "[sales].[Region].[st r]",
+		"DROP STATISTICS sales.regi|":              "Region.[st r]",
+		"DROP LOGIN ann|":                          `[DOM\ann]`,
+		"CREATE TABLE dbo.x (a int) ON pri|":       "[PRIMARY]",
 	} {
 		lines, row, col := linesAndCursor(t, sql)
 		items, _ := newDDLTestPanel(t).sqlCompletionCandidates(completionReq(lines, row, col))
@@ -255,6 +355,69 @@ func TestSQLDDLPositionsWhileLoading(t *testing.T) {
 		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 		if got := strings.Join(labels(items), ", "); got != want {
 			t.Errorf("%s: got %s, want %s", sql, got, want)
+		}
+	}
+}
+
+// Server objects are not named where the engine has none, nor filegroups on
+// Fabric Warehouse; users and roles are.
+func TestSQLDDLNamesByPlatform(t *testing.T) {
+	for _, tt := range []struct {
+		engine gosmo.EngineEdition
+		sql    string
+		want   string
+	}{
+		{gosmo.EngineAzureSQLDatabase, "DROP LOGIN |", ""},
+		{gosmo.EngineAzureSQLDatabase, "DROP TRIGGER srv|", ""},
+		{gosmo.EngineAzureSQLDatabase, "DROP USER IF EXISTS |", "bob"},
+		{gosmo.EngineAzureSynapseSrvls, "DROP USER IF EXISTS |", "bob"},
+		{gosmo.EngineAzureSynapseSrvls, "ALTER DATABASE testdb MODIFY FILEGROUP |", ""},
+	} {
+		f := gosmotest.New(t)
+		f.Info.EngineEdition = tt.engine
+		qp := newDDLTestPanel(t)
+		qp.conn.Server = f.Server()
+		lines, row, col := linesAndCursor(t, tt.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if got := strings.Join(labels(items), ", "); got != tt.want {
+			t.Errorf("%v %s: got %q, want %q", tt.engine, tt.sql, got, tt.want)
+		}
+	}
+}
+
+// The names only DDL takes are read when first asked for, and say so meanwhile.
+func TestSQLDDLNamesLoadWhenAsked(t *testing.T) {
+	for _, tt := range []struct {
+		sql, read string
+		rows      gosmotest.Responder
+		want      string
+	}{
+		{"DROP STATISTICS |", "sys.stats", gosmotest.Rows([]any{"dbo", "Orders", "st", false, false}), "dbo.Orders.st"},
+		{"DROP SCHEMA IF EXISTS |", "sys.schemas", gosmotest.Rows([]any{"dbo", 1, "dbo"}, []any{"empty", 7, "dbo"}), "empty"},
+	} {
+		f := gosmotest.New(t)
+		f.On(tt.read, tt.rows)
+		qp := newDDLTestPanel(t)
+		qp.conn.Server = f.Server()
+		clear(qp.app.completion.security)
+		ask := func() string {
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			return strings.Join(labels(items), ", ")
+		}
+		if got := ask(); got != loadingCompletionItem.Label {
+			t.Errorf("%s while loading: got %q", tt.sql, got)
+		}
+		drainUntil(t, qp.app, func() bool {
+			for _, inv := range qp.app.completion.security {
+				if inv.loading {
+					return false
+				}
+			}
+			return true
+		}, "names")
+		if got := ask(); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.sql, got, tt.want)
 		}
 	}
 }

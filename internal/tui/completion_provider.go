@@ -483,7 +483,11 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		action, objectType, tail := ddlCompletionTarget(current, pos.at)
 		if action == "CREATE" && objectType == "TABLE" {
 			depth, closed := 0, false
+			storage := false // the last word is ON or its kin, which takes a filegroup
 			for _, tok := range tail {
+				if tok.Start < pos.at {
+					storage = keywordIs(tok, "ON") || keywordIs(tok, "TEXTIMAGE_ON") || keywordIs(tok, "FILESTREAM_ON")
+				}
 				switch tok.Kind {
 				case sqlparse.TokenParenOpen:
 					depth++
@@ -492,7 +496,7 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 					closed = closed || depth == 0
 				}
 			}
-			if closed && depth == 0 && (pos.prefix == "" || slices.ContainsFunc(
+			if closed && depth == 0 && !storage && (pos.prefix == "" || slices.ContainsFunc(
 				[]string{"CREATE", "ALTER", "DROP", "TRUNCATE", "SELECT", "INSERT", "UPDATE", "DELETE", "EXEC", "EXECUTE", "DECLARE"},
 				func(word string) bool { return strings.HasPrefix(word, strings.ToUpper(pos.prefix)) },
 			)) {

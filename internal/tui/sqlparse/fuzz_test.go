@@ -34,6 +34,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("CREATE TABLE a..x (a int, INDEX i (a) INCLUDE (b) WHERE b > 1 WITH (x = 1) ON [f], PRIMARY KEY (a DESC, ) ON ps(a) DROP INDEX IF EXISTS i ON t, ")
 	f.Add("INSERT TOP (1) INTO [a b]..t WITH (TABLOCK) (x, [y], ) SELECT a.*, 'x' b, *, FROM a, (SELECT *) d (z)")
 	f.Add("ALTER DATABASE [a b] SET QUERY_STORE = ON (x = (1), y), RECOVERY FULL WITH ROLLBACK AFTER 5 SET a..b, , c.")
+	f.Add("DISABLE TRIGGER a..[b c], ALL ON ALL UPDATE STATISTICS t (s, ALTER USER u WITH LOGIN = l, DEFAULT_SCHEMA = s ALTER AUTHORIZATION ON TO TO")
 	f.Add("SELECT*")
 	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
 	f.Add("USE a; WITH c AS (SELECT 1 x) INSERT dbo.t OUTPUT 1 INTO u SELECT * FROM c, [d e]..f WHERE EXISTS (FROM g)\nGO\nSELECT 1 FROM")

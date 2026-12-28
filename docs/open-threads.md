@@ -115,10 +115,9 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- Names of statistic, principal, filegroup and server trigger (`ON ALL
-  SERVER`); the schema of `DROP SCHEMA` (catalog lists only non-empty ones).
-- `ENABLE`/`DISABLE TRIGGER` as statements (`sqlparse.DDLAt` reads only `ALTER
-  TABLE`'s).
+- The securable of `ALTER AUTHORIZATION ON class::name`.
+- Empty schemas outside DDL's own schema positions: `GRANT ... ON SCHEMA::` and
+  a `schema.` qualifier use the catalog, which lists only non-empty ones.
 - Options inside parentheses, after `ALTER TABLE`/`ALTER INDEX ... SET`, and of
   `ALTER DATABASE SCOPED CONFIGURATION SET`.
 
