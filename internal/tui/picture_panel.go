@@ -353,14 +353,16 @@ func (pp *PicturePanel) render() *gotuipic.Art {
 
 // maxZoomCols is the widest a zoom-in goes: four times the picture's own
 // pixels per subpixel is already blocky, and gotuipic refuses more than
-// DefaultMaxCells cells in all.
+// DefaultMaxCells cells in all. Never less than the view, which Fit enlarges a
+// small picture to, nor than the width already zoomed to in another mode or a
+// wider view: a zoom-in clamped to less would shrink the art.
 func (pp *PicturePanel) maxZoomCols() int {
 	if !pp.ready() {
 		return pictureMinCols
 	}
 	b := pp.flat.Bounds()
 	pw, _ := pp.cellPixels()
-	byPixels := 4 * max(b.Dx()/pw, 1)
+	byPixels := max(4*max(b.Dx()/pw, 1), pp.viewRect.W, pp.zoomCols)
 	// rows ≈ cols · h/w · 0.5 (gotuipic's default cell aspect), so the cell
 	// budget allows cols² ≤ budget · 2w/h.
 	byCells := int(math.Sqrt(float64(gotuipic.DefaultMaxCells) * 2 * float64(b.Dx()) / float64(b.Dy())))
@@ -407,9 +409,13 @@ func (pp *PicturePanel) setZoom(cols int) {
 	pp.viewport().ScrollTo(int(fx*float64(art.Cols)-float64(area.W)/2), int(fy*float64(art.Rows)-float64(area.H)/2))
 }
 
-// zoomBy steps the zoom in (dir > 0) or out, by at least one column.
+// zoomBy steps the zoom in (dir > 0) or out, by at least one column. Fit may
+// show a tall picture narrower than a zoom-out goes: that stays as it is.
 func (pp *PicturePanel) zoomBy(dir int) {
 	cur := pp.currentCols()
+	if dir < 0 && cur <= pictureMinCols {
+		return
+	}
 	next := int(math.Round(float64(cur) * pictureZoomStep))
 	if dir < 0 {
 		next = int(math.Round(float64(cur) / pictureZoomStep))
