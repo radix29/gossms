@@ -78,6 +78,7 @@ func FuzzScope(f *testing.F) {
 			InsertColumnsAt(buf, pre, upTo, upTo)
 			DDLAt(pre)
 			SettingAt(buf, 0, upTo)
+			OptionListAt(buf, 0, upTo)
 			CreatedColumns(all)
 			if start, ok := ReturnValueAt(buf, pre, upTo); ok && (start < 0 || start > upTo) {
 				t.Fatalf("ReturnValueAt(%q, %d) = %d: out of range", text, upTo, start)

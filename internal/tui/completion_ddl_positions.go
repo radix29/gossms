@@ -86,10 +86,11 @@ func (p *QueryPanel) ddlInventory(post *completionPost) (*completionInventory, [
 func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.Token, d sqlparse.DDL) []editor.CompletionItem {
 	words := slices.Clone(d.Keywords)
 	if p.conn.IsFabricDW() {
-		// No CHECK, FOREIGN KEY action, trigger or index there.
+		// No CHECK, FOREIGN KEY action, trigger, index or scoped configuration there.
 		words = slices.DeleteFunc(words, func(w string) bool {
 			return slices.Contains([]string{"CHECK", "WITH CHECK", "WITH NOCHECK", "CHECK CONSTRAINT", "NOCHECK CONSTRAINT",
-				"ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET", "ON DELETE", "ON UPDATE", "DEFAULT"}, w)
+				"ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET", "ON DELETE", "ON UPDATE", "DEFAULT",
+				"SCOPED CONFIGURATION", "CONFIGURATION", "FOR SECONDARY", "SECONDARY", "CLEAR PROCEDURE_CACHE", "PROCEDURE_CACHE"}, w)
 		})
 	}
 	last := before[len(before)-1]

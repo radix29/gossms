@@ -872,7 +872,10 @@ func (r *ddlReader) alter() (d DDL, ok bool) {
 	}
 	if r.skip("DATABASE") {
 		if r.done() {
-			return DDL{Place: DDLObject, Kinds: DDLDatabase, Keywords: []string{"CURRENT"}}, true
+			return DDL{Place: DDLObject, Kinds: DDLDatabase, Keywords: []string{"CURRENT", "SCOPED CONFIGURATION"}}, true
+		}
+		if r.skip("SCOPED") {
+			return r.scopedConfiguration(), true
 		}
 		group := DDL{Place: DDLObject, Kinds: ddlFileGroups}
 		if !r.skip("CURRENT") {
@@ -889,6 +892,28 @@ func (r *ddlReader) alter() (d DDL, ok bool) {
 		}
 	}
 	return d, true
+}
+
+// scopedConfiguration reads on from ALTER DATABASE SCOPED, up to the SET whose
+// options SettingAt reads.
+func (r *ddlReader) scopedConfiguration() DDL {
+	switch {
+	case r.done():
+		return DDL{Keywords: []string{"CONFIGURATION"}}
+	case !r.skip("CONFIGURATION"):
+	case r.done():
+		return DDL{Keywords: []string{"SET", "FOR SECONDARY", "CLEAR PROCEDURE_CACHE"}}
+	case r.skip("CLEAR") && r.done():
+		return DDL{Keywords: []string{"PROCEDURE_CACHE"}}
+	case r.skip("FOR"):
+		if r.done() {
+			return DDL{Keywords: []string{"SECONDARY"}}
+		}
+		if r.skip("SECONDARY") && r.done() {
+			return DDL{Keywords: []string{"SET"}}
+		}
+	}
+	return DDL{}
 }
 
 // authorization reads on from ALTER AUTHORIZATION: ON class::name TO owner. ok

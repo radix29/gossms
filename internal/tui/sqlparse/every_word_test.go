@@ -19,6 +19,13 @@ func TestStatementsReadAtEveryWord(t *testing.T) {
 		"ALTER TABLE t SWITCH PARTITION 1 TO a . b PARTITION 2",
 		"ALTER TABLE t NOCHECK CONSTRAINT k , l",
 		"ALTER INDEX i ON a . b REBUILD PARTITION = 1 WITH ( ONLINE = ON )",
+		"ALTER INDEX ALL ON a . . b SET ( ALLOW_ROW_LOCKS = ON )",
+		"ALTER TABLE a . b SET ( SYSTEM_VERSIONING = ON ( HISTORY_TABLE = c . d ) )",
+		"ALTER TABLE t WITH CHECK ADD x int , CONSTRAINT k UNIQUE ( x ) WITH ( ONLINE = ON )",
+		"ALTER DATABASE d SET RECOVERY FULL , QUERY_STORE = ON ( QUERY_CAPTURE_POLICY = ( EXECUTION_COUNT = 1 ) )",
+		"ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET MAXDOP = PRIMARY",
+		"ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE",
+		"CREATE TABLE t ( x int PRIMARY KEY WITH ( FILLFACTOR = 1 ) ) WITH ( LEDGER = ON ( LEDGER_VIEW = a . b ( c = d ) ) )",
 		"ALTER SCHEMA s TRANSFER OBJECT :: a . b",
 		"ALTER AUTHORIZATION ON SCHEMA :: s TO r",
 		"CREATE TABLE a . b ( x int NOT NULL DEFAULT ( 1 ) , y AS ( x + 1 ) , CONSTRAINT k CHECK ( x > 1 ) , INDEX i ( x DESC ) INCLUDE ( y ) WHERE x > 1 ) ON s ( x )",
@@ -68,6 +75,7 @@ func TestStatementsReadAtEveryWord(t *testing.T) {
 				tokens, _, semi, _ := TokenizeRange(buf, 0, at, false)
 				DDLAt(tokens)
 				SettingAt(buf, 0, at)
+				OptionListAt(buf, 0, at)
 				CreatedColumns(tokens)
 				InsertColumnsAt(buf, tokens, at, at)
 				ProcedureCallAt(buf, tokens, at, at)

@@ -5,11 +5,11 @@ Object Explorer filters, query execution. Each is a bug that shipped.
 
 ## Permission gating
 
-- **DML trigger toggles retain the selected parent.** Pass the node's captured
-  table/view name to `Trigger.SetEnabledOn`, so SQL Server checks that parent
-  in the actual statement. Do not look up a replacement trigger's parent after
-  gating or confirmation. This is not an object-id guard against recreation
-  on the same parent.
+- **A DML trigger's toggle, Delete and Rename name the selected parent.** Pass
+  the node's captured table/view name to `Trigger.SetEnabledOn`, `DropOn` and
+  `RenameOn`, so the write itself checks that parent. Do not look up a
+  replacement trigger's parent after gating or confirmation. This is not an
+  object-id guard against recreation on the same parent.
 - **Every writable Properties page declares the rights its writes need — per
   page, not per dialog.** `withRequires` on the `[]propPage` constructor, or
   `withRequiresOn` when any right is schema- or object-scoped: an object right

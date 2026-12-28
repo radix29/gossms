@@ -283,15 +283,16 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a routine's RETURN value and routine signatures (both
-// read from the un-narrowed prefix), the option a SET sets
-// (settingCandidates), an @name (variableCandidates), an empty procedure argument
-// (callParameterCandidates), a select list's star (starCandidates), an INSERT's
-// column list (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
+// or passing on: a routine's RETURN value and routine signatures (both read
+// from the un-narrowed prefix), an option inside parentheses
+// (optionListCandidates), the option a SET sets (settingCandidates), an @name
+// (variableCandidates), an empty procedure argument (callParameterCandidates),
+// a select list's star (starCandidates), an INSERT's column list
+// (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
 // (ddlPositionCandidates), the positional answers that need no inventory, the
-// catalog answers (DDL targets, procedures), then the relation answers. They arm
-// post as they go, so moving a phase changes which steps a return carries (see
-// completionPost).
+// catalog answers (DDL targets, procedures), then the relation answers. They
+// arm post as they go, so moving a phase changes which steps a return carries
+// (see completionPost).
 func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (items []editor.CompletionItem, replaceCol int, post completionPost) {
 	if p.app.cfg.IntelliSenseDisabled || p.lang != format.LangSQL {
 		return nil, req.Col, post
@@ -310,6 +311,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	p.scopeCompletionPosition(pos)
+	if items, done := p.optionListCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
 	if items, done := p.settingCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}

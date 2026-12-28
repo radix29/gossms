@@ -1902,6 +1902,11 @@ Query Store metric across views) each state their reason.
   such server was at hand. `=` is part of a name where the server refuses the
   option without it. `SET A, B ON` lists only `ON`/`OFF` options, `STATISTICS`
   only with itself. A number or a language is never offered.
+  `SCOPED CONFIGURATION` and the options inside parentheses
+  (`sqlparse/option_list.go`, `completion_option_lists.go`) are probed the same
+  way; `FOR SECONDARY` leaves out what the server refuses there. A rebuild lists
+  row and columnstore compression both, as the index's kind is not looked up.
+  `QUERY_STORE = OFF (FORCED)` is not offered: the 2017 GDR branch refuses it.
 - **A catalog name holding a control character is not offered.**
   `sqlCompletionCandidates` drops any candidate whose Label has a C0 character
   or DEL (`hasControlChar`): its popup label draws without the character and a

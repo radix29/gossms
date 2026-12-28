@@ -86,8 +86,10 @@ contract.
 
 - B24, deferred by user: targeted temporal-history invalidation once the SDK
   exposes the relationship.
-- I12: only Enable/Disable checks the parent (`Trigger.SetEnabledOn`); not
-  Drop/Rename or replacement on the same parent.
+- I12: Enable/Disable, Drop and Rename check the parent
+  (`Trigger.SetEnabledOn`/`DropOn`/`RenameOn`). Open: replacement on the same
+  parent, and a natively compiled trigger's Drop/Rename, which checks just before
+  the write because the server refuses both in a transaction.
 
 ## Parallel-blocker live test gets no parallel request
 
@@ -115,8 +117,10 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- Options inside parentheses, after `ALTER TABLE`/`ALTER INDEX ... SET`, and of
-  `ALTER DATABASE SCOPED CONFIGURATION SET`.
+- Options of XML, spatial, full-text, JSON and vector indexes, of a FileTable
+  and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
+- `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
+  executed: no test database has a memory-optimized filegroup.
 
 ## Fabric DW: live verification
 

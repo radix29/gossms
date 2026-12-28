@@ -132,7 +132,6 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"CREATE INDEX i ON dbo.Orders (Id) WHERE |", orders},
 		{"CREATE INDEX i ON dbo.Orders (Id) WHERE Total > 1 |", "AND, WITH, ON"},
 		{"CREATE INDEX i ON dbo.Orders (Id) WHERE Total > 1 AND |", orders},
-		{"CREATE INDEX i ON dbo.Orders (Id) WITH (|)", ""},
 		{"CREATE INDEX i ON dbo.Orders (Id)\nsel|", "SELECT"},
 		{"CREATE CLUSTERED COLUMNSTORE INDEX i ON dbo.Orders ORDER (|)", orders},
 		{"CREATE STATISTICS s ON dbo.Orders (|)", orders},

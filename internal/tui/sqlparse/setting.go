@@ -7,13 +7,14 @@ import (
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
-// setting.go reads the statements that set an option: SET, and ALTER DATABASE
-// ... SET. Which options there are, and their values, is the caller's to know.
+// setting.go reads the statements that set an option: SET, ALTER DATABASE ...
+// SET and ALTER DATABASE SCOPED CONFIGURATION ... SET. Which options there are, and their values, is the caller's to know.
 
 // Setting is a position in such a statement.
 type Setting struct {
-	// Database reports an ALTER DATABASE's option, not the session's.
-	Database bool
+	// Database reports an ALTER DATABASE's option, not the session's; Scoped an
+	// ALTER DATABASE SCOPED CONFIGURATION's, and Secondary its FOR SECONDARY.
+	Database, Scoped, Secondary bool
 	// Items are the comma-separated parts after SET, the last ending at the
 	// cursor. Each is its words upper-cased, one per token: a number is
 	// SettingNumber, a parenthesised group SettingGroup, a quoted name keeps its
@@ -41,12 +42,15 @@ func SettingAt(buf []rune, start, at int) (s Setting, ok bool) {
 		}
 	}
 	alter := len(words) > 3 && words[0] == "ALTER" && words[1] == "DATABASE" && words[3] == "SET"
+	scoped := scopedSet(words)
 	switch {
+	case scoped > 0 && set == scoped:
+		s.Scoped, s.Secondary = true, words[set-1] == "SECONDARY"
 	case set < 0:
 		return s, false
 	case alter && set == 3:
 		s.Database = true
-	case set == 0, alter: // ALTER DATABASE has one SET: this is the next statement's
+	case set == 0, alter, scoped > 0: // ALTER DATABASE has one SET: this is the next statement's
 	case words[set-1] != "AS": // CREATE PROCEDURE p AS SET
 		return s, false
 	}
@@ -54,19 +58,46 @@ func SettingAt(buf []rune, start, at int) (s Setting, ok bool) {
 	if len(rest) > 0 && strings.HasPrefix(rest[0], "@") {
 		return Setting{}, false
 	}
-	// The name being typed may follow "a.b.".
-	for n := len(rest); n > 0 && rest[n-1] == "."; n = len(rest) {
-		rest = rest[:max(0, n-2)]
-	}
 	s.Open = open
+	s.Items = splitItems(withoutQualifierWords(rest))
+	return s, true
+}
+
+// scopedSet is where the SET of ALTER DATABASE SCOPED CONFIGURATION [FOR
+// SECONDARY] SET is in words, or 0.
+func scopedSet(words []string) int {
+	lead := []string{"ALTER", "DATABASE", "SCOPED", "CONFIGURATION"}
+	if len(words) <= len(lead) || !slices.Equal(words[:len(lead)], lead) {
+		return 0
+	}
+	at := len(lead)
+	if len(words) > at+2 && words[at] == "FOR" && words[at+1] == "SECONDARY" {
+		at += 2
+	}
+	if words[at] != "SET" {
+		return 0
+	}
+	return at
+}
+
+// withoutQualifierWords is words without the "a.b." the name being typed may
+// follow.
+func withoutQualifierWords(words []string) []string {
+	for n := len(words); n > 0 && words[n-1] == "."; n = len(words) {
+		words = words[:max(0, n-2)]
+	}
+	return words
+}
+
+// splitItems cuts words at the commas: at least one item, the last may be empty.
+func splitItems(words []string) (items [][]string) {
 	for {
-		comma := slices.Index(rest, ",")
+		comma := slices.Index(words, ",")
 		if comma < 0 {
-			s.Items = append(s.Items, rest)
-			return s, true
+			return append(items, words)
 		}
-		s.Items = append(s.Items, rest[:comma])
-		rest = rest[comma+1:]
+		items = append(items, words[:comma])
+		words = words[comma+1:]
 	}
 }
 
@@ -81,21 +112,30 @@ func settingWords(buf []rune, start, at int) (words []string, open bool) {
 			break
 		}
 		pos = tok.End
-		text := string(buf[tok.Start:tok.End])
+		word, ok := settingWord(buf, tok)
 		switch {
-		case tok.Kind == sqltext.KindNewline || tok.Kind == sqltext.KindComment:
-		case text == "(":
+		case !ok:
+		case word == "(":
 			if depth++; depth == 1 {
 				words = append(words, SettingGroup)
 			}
-		case text == ")":
+		case word == ")":
 			depth = max(0, depth-1)
-		case depth > 0:
-		case tok.Kind == sqltext.KindNumber:
-			words = append(words, SettingNumber)
-		default:
-			words = append(words, strings.ToUpper(text))
+		case depth == 0:
+			words = append(words, word)
 		}
 	}
 	return words, depth > 0
+}
+
+// settingWord is tok as Setting.Items has it; ok is false for one that is no
+// word, a comment or a line's end.
+func settingWord(buf []rune, tok sqltext.Token) (word string, ok bool) {
+	switch tok.Kind {
+	case sqltext.KindNewline, sqltext.KindComment:
+		return "", false
+	case sqltext.KindNumber:
+		return SettingNumber, true
+	}
+	return strings.ToUpper(string(buf[tok.Start:tok.End])), true
 }
