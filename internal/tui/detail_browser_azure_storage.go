@@ -93,9 +93,13 @@ var azureDFSSuffixes = []string{
 // one of Azure's. The Location is whatever the database's owner wrote and the
 // listing sends the user's token there: a ".dfs." anywhere in the name gave it
 // to acct.dfs.example.com, whose 401 could also name the resource of the next
-// token the SDK asks for.
+// token the SDK asks for. Only a name and a numeric port pass: in
+// acct.dfs.core.windows.net:443@example.com the host is example.com.
 func isAzureDFSHost(host string) bool {
-	host, _, _ = strings.Cut(host, ":")
+	host, port, _ := strings.Cut(host, ":")
+	if strings.Trim(port, "0123456789") != "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-") != "" {
+		return false
+	}
 	return slices.ContainsFunc(azureDFSSuffixes, func(s string) bool { return strings.HasSuffix(host, s) })
 }
 
