@@ -88,7 +88,7 @@ func (a *App) compareShowplanFrom(from openPlan) {
 	if pp, ok := from.panel.(*PlanPanel); ok {
 		start, _ = filepath.Split(pp.filePath)
 	}
-	a.fileDialog().ShowOpen("Compare Showplan", start, func(path string) {
+	a.chooseOpenFile("Compare Showplan", start, func(path string) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			a.setStatus(fmt.Sprintf("Open failed: %v", err))
@@ -100,7 +100,7 @@ func (a *App) compareShowplanFrom(from openPlan) {
 			return
 		}
 		a.openShowplanComparison(from, filepath.Base(path), plan)
-	})
+	}, nil)
 }
 
 // compareWithItem is the Compare with > cascade for from: one entry per other

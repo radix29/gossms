@@ -301,13 +301,15 @@ Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 `TestLiveScriptDatabaseRoleHiddenMembers` (`livedb`); it creates and drops one
 database and one login.
 
-## SQL script folder: native picker gaps
+## Desktop file pickers: gaps
 
-Options' Browse (tuikit `ShowNativeFolder`) was driven only on Windows. The
-macOS `osascript` and Linux `zenity` paths, the zenity display-failure fallback
-and its SSH/DISPLAY rules are unit-tested, never run. The race detector was not
-run (no cgo toolchain on the Windows box). On macOS and Linux a desktop
-picker left open survives goSSMS's exit (Windows closes it ~2 s after).
+Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
+`ShowNative*`) were driven on Windows 11 (all four modes) and on Linux with
+zenity 4.2 (multi-open, save, overwrite, the fallback on a dead display and over
+SSH). The macOS `osascript` scripts are never run, nor zenity 3. On macOS and
+Linux a desktop picker left open survives goSSMS's exit (Windows closes it ~2 s
+after). Quitting asks again about panels edited while a save picker was up, but
+not about a transaction opened then on a panel it had already asked about.
 
 ## Fix order
 

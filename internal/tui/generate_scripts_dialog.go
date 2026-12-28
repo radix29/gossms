@@ -222,7 +222,8 @@ func (d *GenerateScriptsDialog) script() {
 		}
 	}
 	if d.output.Selected() == genScriptsToFile {
-		a.fileDialog().ShowSave("Script To File", scriptFileName(nodeData{Type: NodeDatabase, Name: dbName}), run)
+		a.chooseSaveFile("Script To File", scriptFileName(nodeData{Type: NodeDatabase, Name: dbName}), run,
+			func() bool { return d.Visible() && d.sc == sc && d.dbName == dbName })
 		return
 	}
 	run("")

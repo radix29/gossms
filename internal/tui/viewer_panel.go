@@ -57,7 +57,7 @@ func viewerHandleKey(v *containers.GridDetailView, ev *tcell.EventKey, refreshCe
 // exportRows asks for a file, under title and suggesting name, and writes a
 // viewer's rows to it; render returns the text and how many rows it holds.
 func (a *App) exportRows(title, name string, render func() (text string, n int)) {
-	a.fileDialog().ShowSave(title, name, func(path string) {
+	a.chooseSaveFile(title, name, func(path string) {
 		// Rendered on the UI goroutine, with only the write off it: a viewer's filter
 		// may reuse its rows' backing array, so a slice snapshot would be rewritten
 		// under the goroutine by the next filter keystroke.
@@ -75,5 +75,5 @@ func (a *App) exportRows(title, name string, render func() (text string, n int))
 			})
 		})
 		a.setStatus(fmt.Sprintf("Exporting %d entries to %s...", n, path))
-	})
+	}, nil)
 }

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"runtime/debug"
+	"slices"
 
 	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/layout"
@@ -94,7 +95,14 @@ func (a *App) requestClosePanel(i int) {
 			func(answer dialogs.ConfirmAnswer) {
 				switch answer {
 				case dialogs.ConfirmYes:
-					a.saveQueryPanel(qp, false, func() { a.closePanelByPointer(qp) })
+					// Through the checks again, not straight to the close: a desktop
+					// save picker leaves the panel usable, so it may hold a new
+					// transaction by now.
+					a.saveQueryPanel(qp, false, func() {
+						if i := a.panels.FindIndex(func(p layout.Panel) bool { return p == qp }); i >= 0 {
+							a.requestClosePanel(i)
+						}
+					})
 				case dialogs.ConfirmNo:
 					a.closePanelByPointer(qp)
 				}
@@ -171,7 +179,7 @@ func (a *App) requestQuit() (quitting bool) {
 		a.quit()
 		return true
 	}
-	a.askBeforeQuit(pending, 0)
+	a.askBeforeQuit(pending, 0, map[*QueryPanel]bool{})
 	return false
 }
 
@@ -202,16 +210,26 @@ func (a *App) queryPanelsToAskBeforeQuit() []*QueryPanel {
 // A cancelled prompt, a failed commit, or a Save refused or backed out of (at the
 // file dialog, or at the changed-on-disk question) stops the walk and leaves the
 // app open.
-func (a *App) askBeforeQuit(panels []*QueryPanel, i int) {
+//
+// A desktop save picker leaves the app usable while it is up, so panels are
+// looked for again at the end: one edited meanwhile is asked about too, unless
+// its changes were already declined (discard).
+func (a *App) askBeforeQuit(panels []*QueryPanel, i int, discard map[*QueryPanel]bool) {
 	for i < len(panels) && (!a.panelHosted(panels[i]) || !panels[i].needsQuitPrompt()) {
 		i++
 	}
 	if i >= len(panels) {
-		a.quit()
-		return
+		late := slices.DeleteFunc(a.queryPanelsToAskBeforeQuit(), func(qp *QueryPanel) bool {
+			return slices.Contains(panels, qp) && (discard[qp] || !qp.Dirty())
+		})
+		if len(late) == 0 {
+			a.quit()
+			return
+		}
+		panels = append(panels, late...)
 	}
 	qp := panels[i]
-	next := func() { a.askBeforeQuit(panels, i+1) }
+	next := func() { a.askBeforeQuit(panels, i+1, discard) }
 	a.confirmOpenTransactions(qp, "exiting", func() {
 		if !qp.Dirty() {
 			next()
@@ -224,6 +242,7 @@ func (a *App) askBeforeQuit(panels []*QueryPanel, i int) {
 				case dialogs.ConfirmYes:
 					a.saveQueryPanel(qp, false, next)
 				case dialogs.ConfirmNo:
+					discard[qp] = true
 					next()
 				}
 				// ConfirmCancel: abandon the quit; every panel stays as it is.

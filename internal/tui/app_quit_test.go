@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -169,5 +170,48 @@ func TestCloseQueryCancelKeepsThePanel(t *testing.T) {
 
 	if a.panels.Count() != 1 {
 		t.Error("Cancel closed the panel anyway")
+	}
+}
+
+// A desktop save picker leaves the app usable, so a panel can be edited after
+// the walk passed it or was started: quitting must ask about that too, and not
+// again about changes already declined.
+func TestQuitAsksAboutPanelsEditedDuringTheSave(t *testing.T) {
+	a := newTestApp()
+	declined := dirtyPanel(a, "Query 1", "SELECT 1")
+	clean := dirtyPanel(a, "Query 2", "SELECT 2")
+	clean.markSaved()
+	dirtyPanel(a, "Query 3", "SELECT 3")
+
+	a.requestQuit()
+	answer(a, 1) // Query 1: No
+	answer(a, 0) // Query 3: Yes, which asks where
+	clean.editor.SetText("SELECT 2 -- edited")
+	path := filepath.Join(t.TempDir(), "q.sql")
+	a.fileDialog().Hide()
+	a.fileDialog().OnChoose(path)
+
+	if a.wake.Closed() || !a.confirmDialog().Visible() {
+		t.Fatal("quit without asking about the panel edited during the save")
+	}
+	answer(a, 1) // Query 2: No
+	if !a.wake.Closed() || !declined.Dirty() {
+		t.Error("did not quit once every panel was answered")
+	}
+}
+
+// The same for closing one panel: edits are saved with it, and a transaction
+// opened meanwhile is asked about rather than rolled back.
+func TestCloseAsksAboutATransactionOpenedDuringTheSave(t *testing.T) {
+	a := newTestApp()
+	qp, _ := hostedSessionPanel(t, a, 0)
+	qp.editor.SetText("SELECT 1")
+	a.requestClosePanel(0)
+	answer(a, 0)
+	qp.tranCount = 1
+	a.fileDialog().Hide()
+	a.fileDialog().OnChoose(filepath.Join(t.TempDir(), "q.sql"))
+	if !a.panelHosted(qp) || !a.confirmDialog().Visible() {
+		t.Error("closed a panel holding an open transaction without asking")
 	}
 }

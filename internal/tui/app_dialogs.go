@@ -72,6 +72,47 @@ func newAppFileDialog(a *App) *dialogs.FileDialog {
 	return d
 }
 
+// chooseSaveFile, chooseOpenFile, chooseOpenFiles and chooseFolder ask for a path
+// on this machine: the desktop's own picker, or the File dialog where none can be
+// shown or Options turns it off (tuikit's FileDialog.ShowNative*). A path on the SQL Server host goes to
+// ShowOpenOn/ShowSaveOn instead: no desktop picker can browse that.
+//
+// The desktop's picker does not block the TUI, so panels close, queries run and
+// dialogs are dismissed under it. onChoose must allow for that; wanted (nil for
+// always) returning false drops the choice, for a dialog that has gone.
+
+func (a *App) chooseSaveFile(title, start string, onChoose func(path string), wanted func() bool) {
+	a.pickerStarted(a.localFileDialog().ShowNativeSave(a.runner(), title, start, onChoose, wanted))
+}
+
+func (a *App) chooseOpenFile(title, start string, onChoose func(path string), wanted func() bool) {
+	a.pickerStarted(a.localFileDialog().ShowNativeOpen(a.runner(), title, start, onChoose, wanted))
+}
+
+func (a *App) chooseOpenFiles(title, start string, onChoose func(paths []string)) {
+	a.pickerStarted(a.localFileDialog().ShowNativeOpenMulti(a.runner(), title, start, onChoose, nil))
+}
+
+func (a *App) chooseFolder(title, start string, onChoose func(path string), wanted func() bool) {
+	a.pickerStarted(a.localFileDialog().ShowNativeFolder(a.runner(), title, start, onChoose, wanted))
+}
+
+// localFileDialog is the File dialog with Options' "Always use the built-in file
+// dialog" applied, read at each prompt.
+func (a *App) localFileDialog() *dialogs.FileDialog {
+	d := a.fileDialog()
+	d.NoNative = a.cfg.BuiltInFileDialog
+	return d
+}
+
+// pickerStarted says why nothing happened when a picker was already up, perhaps
+// behind the terminal's window.
+func (a *App) pickerStarted(ok bool) {
+	if !ok {
+		a.setStatus("A file window is already open: finish or cancel it first")
+	}
+}
+
 // newAppProgressDialog is the progress dialog runWithProgress drives.
 func newAppProgressDialog(a *App) *dialogs.ProgressDialog {
 	d := dialogs.NewProgressDialog()

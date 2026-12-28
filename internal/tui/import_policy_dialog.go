@@ -129,10 +129,11 @@ func (d *ImportPolicyDialog) buildPages() {
 			})
 	}
 	browse := widgets.NewButton("Browse...", func() {
-		d.app.fileDialog().ShowOpen("Import Policy", strings.TrimSpace(pathRow.Value()), func(path string) {
+		ctx := d.ctx // this showing's
+		d.app.chooseOpenFile("Import Policy", strings.TrimSpace(pathRow.Value()), func(path string) {
 			pathRow.SetValue(path)
 			readFile()
-		})
+		}, func() bool { return d.Visible() && d.ctx == ctx && !d.Applying() })
 	})
 
 	d.forms[0] = propsheet.NewForm(
