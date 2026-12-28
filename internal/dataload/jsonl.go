@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"unicode/utf8"
 
 	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/output"
@@ -67,7 +68,9 @@ func newJSONLImport(r io.Reader) (*jsonlImport, error) {
 
 func (j *jsonlImport) Columns() []string { return j.cols }
 
-// readLine is the next line that is not blank, without its line break.
+// readLine is the next line that is not blank, without its line break. One
+// that is not UTF-8 is an error: encoding/json reads each such byte as U+FFFD,
+// which would load in place of the text.
 func (j *jsonlImport) readLine() ([]byte, error) {
 	for {
 		b, err := j.r.ReadBytes('\n')
@@ -79,6 +82,9 @@ func (j *jsonlImport) readLine() ([]byte, error) {
 		}
 		j.line++
 		if b = bytes.TrimRight(b, "\r\n"); len(bytes.TrimSpace(b)) > 0 {
+			if !utf8.Valid(b) {
+				return nil, &FileError{Line: j.line, Err: encodingError(UTF8)}
+			}
 			return b, nil
 		}
 		if err == io.EOF {

@@ -1282,8 +1282,9 @@ names its base object).
   Excel's quoted header loads. `.json` is
   refused: export to `.jsonl`. `--in-format` names the format for `--in-file
   -` (stdin, not with `--password-stdin`) or another extension. A blank line
-  followed by more rows (a second set), a row with the wrong field count, or
-  a malformed field is exit 2 naming the line.
+  followed by more rows (a second set), a row with the wrong field count, a
+  malformed field, or a `.jsonl` line that is not UTF-8 is exit 2 naming the
+  line.
   - **A whole file.** A `.jsonl` that is not the whole result is exit 2,
     naming the line: its `_summary` has a `status` other than `ok` or a set
     with `truncated` true, or a cell ends in `--max-col-width`'s marker
