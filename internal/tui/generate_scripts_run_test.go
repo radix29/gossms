@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,6 +121,70 @@ func TestGenerateScriptsAsksForTheFileFirst(t *testing.T) {
 	if !a.fileDialog().Visible() || !d.Visible() || len(a.tasks.All()) != 0 {
 		t.Errorf("save prompt %v, sheet %v, %d tasks; want the prompt over the sheet and nothing running",
 			a.fileDialog().Visible(), d.Visible(), len(a.tasks.All()))
+	}
+}
+
+// The desktop's picker leaves the sheet usable: the choices scripted are those it
+// shows when the file is picked.
+func TestGenerateScriptsUsesTheChoicesUnderThePicker(t *testing.T) {
+	// reads is what the script asked appdb for, whose every answer is an error.
+	reads := func(before, under int) []string {
+		z := newFakeZenity(t)
+		sc, inst := newGConn(t, dbByNameResp("appdb", 7), fakeResponse{db: "appdb", err: errors.New("stop here")})
+		a := newTestApp()
+		d := NewGenerateScriptsDialog(a)
+		d.show(sc, "appdb")
+		d.content.Edit(before)
+		d.output.Edit(genScriptsToFile)
+		d.script()
+		d.content.Edit(under)
+		z.pick(t, a, filepath.Join(t.TempDir(), "out.sql"))
+		if d.Visible() || len(a.tasks.All()) != 1 {
+			t.Fatalf("sheet up = %v, %d tasks; want it closed and one", d.Visible(), len(a.tasks.All()))
+		}
+		drainUntil(t, a, func() bool { return a.tasks.All()[0].Done }, "the task to finish")
+		var out []string
+		for _, q := range inst.Queries() {
+			if q.Database == "appdb" {
+				out = append(out, q.Text)
+			}
+		}
+		return out
+	}
+	schema, data := reads(genScriptsSchema, genScriptsSchema), reads(genScriptsData, genScriptsData)
+	if len(schema) == 0 || slices.Equal(schema, data) {
+		t.Fatalf("the reads do not tell Schema from Data: %q", schema)
+	}
+	if got := reads(genScriptsSchema, genScriptsData); !slices.Equal(got, data) {
+		t.Errorf("Data chosen under the picker read\n%q\nwant\n%q", got, data)
+	}
+}
+
+func TestGenerateScriptsRefusesUnderThePicker(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		under func(a *App, d *GenerateScriptsDialog)
+	}{
+		{"sheet reopened", func(_ *App, d *GenerateScriptsDialog) {
+			d.Dismiss()
+			d.show(d.sc, "appdb")
+			d.content.Edit(genScriptsData)
+		}},
+		{"everything unticked", func(_ *App, d *GenerateScriptsDialog) { d.objects.tickShown(false) }},
+		{"objects being read again", func(_ *App, d *GenerateScriptsDialog) { d.cancelLoad = func() {} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			z := newFakeZenity(t)
+			a, d := genScriptsOpen(t)
+			d.objects = newGenScriptsObjects(genScriptsList())
+			d.output.Edit(genScriptsToFile)
+			d.script()
+			tc.under(a, d)
+			z.pick(t, a, filepath.Join(t.TempDir(), "out.sql"))
+			if !d.Visible() || len(a.tasks.All()) != 0 {
+				t.Errorf("sheet up = %v, %d tasks; want it still up and none", d.Visible(), len(a.tasks.All()))
+			}
+		})
 	}
 }
 

@@ -49,6 +49,10 @@ type OptionsDialog struct {
 	// the one for ddTheme's selection, and apply saves them all. buildPages fills
 	// it from the config.
 	treeStyles map[config.ColorTheme]config.TreeStyle
+
+	// showing counts the Shows. The rows can't tell one from the next, as Apply
+	// rebuilds them too.
+	showing int
 }
 
 // optionsPages is the page list; the optionsPage constants index it.
@@ -112,6 +116,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 // Show opens the dialog on its first page, pre-filling every control from the
 // current config.
 func (d *OptionsDialog) Show() {
+	d.showing++
 	d.buildPages()
 	d.SetPages(optionsPages)
 	d.PropertySheet.Show()
@@ -245,10 +250,13 @@ func (d *OptionsDialog) browseScriptFolder() {
 	if !valid || dir == "" {
 		dir, _ = os.Getwd()
 	}
+	// A desktop picker can outlive the showing that asked: its folder landed in the
+	// next one, for OK to save.
+	showing := d.showing
 	d.app.chooseFolder("SQL Script Folder", dir, func(path string) {
 		d.fScriptFolder.Edit(path)
 		d.SetMessage("", false)
-	}, d.Visible)
+	}, func() bool { return d.Visible() && d.showing == showing })
 }
 
 // editorIndentHost is a dialog holding Editors that Options' indent size has to

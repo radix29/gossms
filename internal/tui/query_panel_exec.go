@@ -395,14 +395,12 @@ func (p *QueryPanel) runConfirmed(queryText string, firstLine int) {
 		// The destination must exist before the first row is scanned, so the prompt comes
 		// first and the run starts from its callback. Cancelling runs nothing, and the
 		// panel keeps its previous results.
+		sess, database := p.session, p.database
 		p.promptResultsFile(func(path string) {
 			if p.executing {
 				p.app.setStatus("A query is already executing in this panel")
 				return
 			}
-			// Set again: a desktop picker leaves the panel usable, and a run started
-			// under it in another results mode has replaced it.
-			p.runMode = ResultsModeFile
 			// Re-checked rather than carried over: the
 			// connection isn't frozen behind the save dialog, and a disconnect between opening and
 			// confirming would start a run on a session that is gone.
@@ -410,6 +408,20 @@ func (p *QueryPanel) runConfirmed(queryText string, firstLine int) {
 				p.app.setStatus(p.notConnectedMessage())
 				return
 			}
+			// A desktop picker leaves the panel usable: a DELETE confirmed for one
+			// database ran in the one switched to under it, or on another server.
+			if p.session != sess {
+				p.app.setStatus("Not executed — this window's connection changed while the file was being chosen")
+				return
+			}
+			if p.database != database {
+				p.app.setStatus(fmt.Sprintf("Not executed — this window's database changed from %s to %s while the file was being chosen",
+					database, p.database))
+				return
+			}
+			// Set again: a run started under the picker in another results mode has
+			// replaced it. Only now, as a refusal leaves that run's results on screen.
+			p.runMode = ResultsModeFile
 			p.startRun(queryText, firstLine, path)
 		})
 		return

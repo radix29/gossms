@@ -589,3 +589,33 @@ func TestOptionsBuiltInFileDialog(t *testing.T) {
 		t.Error("checking the box did not turn the desktop's file window off")
 	}
 }
+
+// The desktop's picker leaves Options usable: a folder picked for one showing
+// must not land in a later one, whose OK would save it.
+func TestOptionsBrowsedFolderLandsInItsOwnShowing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		under func(d *OptionsDialog)
+		lands bool
+	}{
+		{"same showing", func(*OptionsDialog) {}, true},
+		{"after Apply", func(d *OptionsDialog) { d.OnApply() }, true}, // which rebuilds the rows
+		{"closed", func(d *OptionsDialog) { d.Dismiss() }, false},
+		{"reopened", func(d *OptionsDialog) { d.Dismiss(); d.Show() }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			z := newFakeZenity(t)
+			d, _ := showOptions(t, 100, 40)
+			d.browseScriptFolder()
+			tc.under(d)
+			folder, want := t.TempDir(), ""
+			if tc.lands {
+				want = folder
+			}
+			z.pick(t, d.app, folder)
+			if got := d.fScriptFolder.Value(); got != want {
+				t.Errorf("SQL script folder = %q, want %q", got, want)
+			}
+		})
+	}
+}
