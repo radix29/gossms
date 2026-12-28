@@ -30,7 +30,8 @@ func findSymmetricKey(ctx context.Context, sc *db.ServerConn, dbName, name strin
 
 func symmetricKeyPropPages(sc *db.ServerConn, dbName, name string) []propPage {
 	general := propPage{
-		title: "General",
+		title:     "General",
+		givesAway: true,
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			k, err := findSymmetricKey(ctx, sc, dbName, name)
 			if err != nil {

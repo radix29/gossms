@@ -36,6 +36,9 @@ type newObjectConfig[P any] struct {
 	verb string
 	// pages are the page names, in order; forms and applyFns share the indexing.
 	pages []string
+	// lastStep names, for a failure message, a step build adds to applyFns after
+	// the last page's. Empty when there is none.
+	lastStep string
 	// scriptDatabase is the database Script Changes opens its query window in:
 	// "msdb" for Agent objects, "" (connection default) otherwise.
 	scriptDatabase string
@@ -483,12 +486,12 @@ func createdFrom[T any](ctx context.Context) (T, bool) {
 	return v, ok
 }
 
-// stepName names applyFns[i]'s page for a message.
+// stepName names applyFns[i]'s page, or the step after the pages, for a message.
 func (d *newObjectDialog[P]) stepName(i int) string {
 	if i >= 0 && i < len(d.pages) {
 		return d.pages[i]
 	}
-	return "a later page"
+	return orDefault(d.lastStep, "a later page")
 }
 
 func (d *newObjectDialog[P]) runApply(hideOnSuccess bool) {

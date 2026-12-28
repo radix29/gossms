@@ -1,19 +1,11 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-28)
 
 Compared: pgms `03da7f9..b6cd0ff` and pgmo `0f3a31c..ad8326c`, against gossms `f842eab4` and gosmo
-`4366e2c`. C28 to C32 and C34 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
+`4366e2c`. C28 to C34 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
 file when the last item lands. The other direction is the plan `catchup-2026-12-28` in pgms's `docs/`.
 
 **Evidence.** *test* = shown by a throwaway test on the current tree; *code* = read, not driven: reproduce it
 first; *ask the server* = depends on SQL Server behaviour not checked yet.
-
-## Bugs
-
-- **C33 The owner is changed before the rest of the page** (*code*, *ask the server*; pgms `6d44e92`)
-  - Database Properties sets the owner, then the recovery model (`database_props.go:211`). A role sets the owner, then
-    renames (`role_general_page.go:128`). A login whose rights came from ownership may lose the second write.
-  - Check pages too: General runs before Permissions. But a new owner can drop explicit permissions, so moving the
-    owner last may undo grants just made: settle the order on 2016 and 2025 before changing any.
 
 ## Features worth porting
 
@@ -70,16 +62,13 @@ Notes for the larger ones:
 
 ## Order
 
-1. C33 after the server checks.
-2. C35, C36, C37: small and independent.
-3. C38: the headless package first, with the CLI moved onto it and its output unchanged; then Export Data, then
+1. C35, C36, C37: small and independent.
+2. C38: the headless package first, with the CLI moved onto it and its output unchanged; then Export Data, then
    Import Data.
-4. C39.
+3. C39.
 
 ## Checks
 
-- A failing test first for C33.
-- C33: live on win10cli's 2016 and 2025 instances with throwaway logins and databases, dropped afterwards.
 - C35: paste the copied INSERT and `IN` list back into a query window and run them, over every type.
 - C38: the CLI's import and export tests pass unchanged after the move; round trip a table through both dialogs.
 - C39: a real deadlock made on a throwaway database, compared with `monitor deadlocks`.

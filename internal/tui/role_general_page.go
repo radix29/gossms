@@ -124,6 +124,8 @@ func roleGeneralPage(roleName *string,
 					if err != nil {
 						return err
 					}
+					// Before the rename, which needs ALTER ANY ROLE (or ANY SERVER ROLE): owning
+					// the role never allowed it, so giving the role away takes nothing from it.
 					if owner, ok := ownerRow.ChangedTo(); ok {
 						if err := role.SetOwner(ctx, owner); err != nil {
 							return err

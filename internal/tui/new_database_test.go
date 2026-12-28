@@ -13,7 +13,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// New Database driven through its real prefetch and all three applies.
+// New Database driven through its real prefetch and its applies.
 //
 // This dialog's risk is not the CREATE statement — gosmo builds and tests that
 // — but the three things only this layer decides:
@@ -231,16 +231,40 @@ func TestNewDatabaseAppliesOnlyTheMaintenanceRowsThatMoved(t *testing.T) {
 		// model is SIMPLE at 160 in the fixture, so both of these moved.
 		editSelect(t, form, "Recovery model", "BULK_LOGGED")
 		editSelect(t, form, "Compatibility level", "150")
-		// Neither is the first login in the list.
-		editSelect(t, form, "Owner", "otheruser")
-
 		if err := apply(context.Background()); err != nil {
 			t.Fatalf("apply: %v", err)
 		}
 		assertStatementHas(t, onlyStatementWith(t, inst, "SET RECOVERY"), "ALTER DATABASE [AppDB] SET RECOVERY BULK_LOGGED")
 		assertStatementHas(t, onlyStatementWith(t, inst, "COMPATIBILITY_LEVEL"), "SET COMPATIBILITY_LEVEL = 150")
-		assertStatementHas(t, onlyStatementWith(t, inst, "ALTER AUTHORIZATION"), "ON DATABASE::[AppDB] TO [otheruser]")
 	})
+}
+
+// A login with CREATE ANY DATABASE alone may set the options and add the
+// filegroups only while it owns the new database, so the owner is the run's
+// last statement.
+func TestNewDatabaseChangesTheOwnerLast(t *testing.T) {
+	d, inst := newDatabaseDialog(t)
+	general, _ := d.page(t, "General")
+	editText(t, general, "Database name", newDatabaseName)
+	// Not the first login in the list.
+	editSelect(t, general, "Owner", "otheruser")
+	options, _ := d.page(t, "Options")
+	editSelect(t, options, "Auto shrink", "ON")
+
+	for i, apply := range d.applyFns {
+		if err := apply(context.Background()); err != nil {
+			t.Fatalf("step %d (%s): %v", i, d.stepName(i), err)
+		}
+	}
+	stmts := inst.Statements()
+	if len(stmts) != 3 || !strings.HasPrefix(stmts[0], "CREATE DATABASE [AppDB]") ||
+		!strings.Contains(stmts[1], "AUTO_SHRINK ON") ||
+		stmts[2] != "ALTER AUTHORIZATION ON DATABASE::[AppDB] TO [otheruser]" {
+		t.Errorf("want CREATE, the option, then the owner, got:\n%s", strings.Join(stmts, "\n"))
+	}
+	if got := d.stepName(len(d.applyFns) - 1); got != "setting the owner" {
+		t.Errorf("a refused owner change is reported as %q", got)
+	}
 }
 
 // The Options page's apply targets the name typed on General, through a

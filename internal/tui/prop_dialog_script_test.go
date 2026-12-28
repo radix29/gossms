@@ -8,6 +8,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/tuikittest"
 )
@@ -218,6 +219,44 @@ func TestDirtyApplyFnsRunsRenamingPageLast(t *testing.T) {
 	}
 	if fmt.Sprint(titles) != fmt.Sprint(want) {
 		t.Errorf("pages = %v, want %v", titles, want)
+	}
+}
+
+// Giving an object away ends the rights its owner had by owning it, so the
+// page that does it runs after every other page: a database's, certificate's
+// or key's old owner is refused the rest (Msg 5011, 15151; 13 and 17). A
+// schema is the exception that stays first: its transfer drops the grants the
+// Permissions page of the same run would have just made.
+func TestOwnerChangeRunsAfterTheOtherPagesExceptForASchema(t *testing.T) {
+	sc := &db.ServerConn{}
+	for _, tc := range []struct {
+		name  string
+		pages []propPage
+		last  bool
+	}{
+		{"Database", databasePropPages(sc, "appdb"), true},
+		{"Certificate", certificatePropPages(sc, "appdb", "c"), true},
+		{"Asymmetric Key", asymmetricKeyPropPages(sc, "appdb", "k"), true},
+		{"Symmetric Key", symmetricKeyPropPages(sc, "appdb", "k"), true},
+		{"Schema", schemaPropPages(sc, "appdb", "s"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			applies := map[int]propApply{}
+			for i := range tc.pages {
+				applies[i] = func(context.Context) error { return nil }
+			}
+			order, _ := newSheetDialog(t, tc.pages, applies, nil).dirtyApplyFns()
+			if len(order) != len(tc.pages) || len(order) < 2 {
+				t.Fatalf("%d of %d pages apply", len(order), len(tc.pages))
+			}
+			at := 0
+			if tc.last {
+				at = len(order) - 1
+			}
+			if got := tc.pages[order[at]].title; got != "General" {
+				t.Errorf("position %d of the run is %q, want General (order %v)", at, got, order)
+			}
+		})
 	}
 }
 

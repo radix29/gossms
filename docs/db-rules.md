@@ -77,6 +77,15 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   permissions.** A script that grants CONTROL to several users then transfers
   once finds every later grantee refused, which looks like "CONTROL is not
   enough" (a wrong answer on 2026-09-16). Recreate or re-grant between cases.
+  A database's own transfer keeps them (13 and 17, 2026-12-28).
+- **An owner change is a run's last statement, except a schema's.** A login
+  that could alter a database, certificate or key only as its owner is refused
+  every later write once it is another's (Msg 5011, 916, 15151), so its page
+  sets `propPage.givesAway`, and New Database sets the owner after Options and
+  Filegroups. A schema's transfer drops its grants, so its General page stays
+  ahead of Permissions. A role's order does not matter: the rename needs ALTER
+  ANY ROLE / ANY SERVER ROLE, which owning the role does not give. Probed on 13
+  and 17; `TestLiveOwnerChangedLast`.
 - **Probing trap: a procedure that reads a visibility-filtered catalog
   succeeds and does the wrong thing.** As msdb db_owner,
   `sysmail_update_account_sp` (even with `@no_credential_change = 1`) and
