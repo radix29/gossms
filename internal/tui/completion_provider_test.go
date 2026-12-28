@@ -578,6 +578,105 @@ func TestSQLCompletionFromFirst(t *testing.T) {
 	}
 }
 
+// What a nested query reads of the queries around it, and what each side of a
+// parenthesised join or a MERGE's WHEN clauses can name.
+func TestSQLCompletionNestedScopes(t *testing.T) {
+	const merge = "MERGE dbo.Customers t USING dbo.Orders s ON t.Id = s.CustomerId "
+	for _, tc := range []struct {
+		sql          string
+		want, absent []string
+	}{
+		// C29: APPLY reads its left operand, a derived table the queries around
+		// its own; the alias is offered as well as its columns.
+		{"SELECT * FROM dbo.Customers outr CROSS APPLY (SELECT outr.| FROM dbo.Orders o) s", []string{"Name", "Email"}, []string{"Total"}},
+		{"SELECT * FROM dbo.Customers outr OUTER APPLY (SELECT ou| FROM dbo.Orders o) s", []string{"outr"}, nil},
+		{"SELECT * FROM dbo.Customers outr CROSS APPLY (SELECT ou|) s", []string{"outr"}, nil},
+		{"SELECT * FROM dbo.Customers outr CROSS APPLY (SELECT 1 a UNION ALL SELECT outr.| FROM dbo.Orders) s", []string{"Name"}, nil},
+		{"SELECT * FROM dbo.Customers outr CROSS APPLY (SELECT * FROM (SELECT outr.| FROM dbo.Orders o) i) s", []string{"Name"}, nil},
+		{"SELECT (SELECT z FROM (SELECT outr.| AS z FROM dbo.Orders) s) FROM dbo.Customers outr", []string{"Name"}, nil},
+		{"SELECT * FROM dbo.Customers outr WHERE EXISTS (SELECT 1 FROM dbo.Orders i WHERE ou|)", []string{"outr"}, nil},
+		{"SELECT * FROM dbo.Customers outr JOIN (SELECT ou| FROM dbo.Orders o) s ON 1 = 1", nil, []string{"outr"}},
+		{"SELECT * FROM dbo.Orders o CROSS APPLY (SELECT late.| FROM dbo.Orders) s JOIN dbo.Customers late ON 1 = 1", nil, []string{"Name"}},
+		{"SELECT * FROM dbo.Customers outr, dbo.Orders b CROSS APPLY (SELECT ou|) s", nil, []string{"outr"}},
+		{"SELECT * FROM dbo.Customers outr JOIN dbo.Orders b CROSS APPLY (SELECT ou|) s ON 1 = 1", nil, []string{"outr"}},
+		{"SELECT * FROM dbo.Customers outr JOIN (dbo.Orders b CROSS APPLY (SELECT ou|) s) ON 1 = 1", nil, []string{"outr"}},
+		{"SELECT * FROM dbo.Customers outr JOIN dbo.Orders b ON 1 = 1 CROSS APPLY (SELECT ou|) s", []string{"outr"}, nil},
+		{"SELECT * FROM dbo.Customers outr CROSS JOIN dbo.Orders b CROSS APPLY (SELECT ou|) s", []string{"outr"}, nil},
+		{"SELECT * FROM dbo.Orders a CROSS APPLY (SELECT 1 q) outr CROSS APPLY (SELECT outr.|) s", []string{"q"}, nil},
+		{"SELECT * FROM (dbo.Customers outr JOIN dbo.Orders b ON 1 = 1) CROSS APPLY (SELECT ou|) s", []string{"outr"}, nil},
+		{"WITH c AS (SELECT ou| FROM dbo.Orders o) SELECT * FROM dbo.Customers outr", nil, []string{"outr"}},
+
+		// C30
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.|)", []string{"Name"}, []string{"Total"}},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.|", []string{"Name"}, []string{"Total"}},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.| WHERE c.Id = 1", []string{"Name"}, []string{"Total"}},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON |)", []string{"Name", "Total", "c", "o"}, nil},
+		{"SELECT * FROM (dbo.Customers c JOIN |)", []string{"dbo.Orders"}, []string{"Name"}},
+		{"SELECT * FROM (dbo.Cu|)", []string{"dbo.Customers"}, nil},
+		{"SELECT * FROM (S|)", []string{"SELECT", "sales"}, nil},
+		{"SELECT * FROM dbo.Orders o JOIN (se|", []string{"SELECT"}, nil},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o |", []string{"ON"}, []string{"dbo.Orders"}},
+		{"SELECT * FROM ((dbo.Customers c JOIN dbo.Orders o ON 1 = 1) JOIN dbo.Orders x |", []string{"ON"}, []string{"dbo.Orders"}},
+		{"SELECT * FROM ((SELECT Id AS a FROM dbo.Orders) a JOIN dbo.Customers c ON a.|)", []string{"a"}, []string{"Name"}},
+		{"SELECT * FROM ((SELECT Id AS a FROM dbo.Orders) a JOIN dbo.Customers c ON c.|)", []string{"Name"}, nil},
+		{"SELECT c.| FROM (dbo.Customers c JOIN dbo.Orders o ON 1 = 1) JOIN dbo.Orders x ON 1 = 1", []string{"Name"}, []string{"Total"}},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON 1 = 1) WHERE o.|", []string{"Total"}, []string{"Name"}},
+		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON EXISTS (SELECT c.|))", []string{"Name"}, nil},
+
+		// C31
+		{merge + "WHEN NOT MATCHED THEN INSERT (|", []string{"Name", "Email"}, []string{"Total", "CustomerId", "s"}},
+		{merge + "WHEN NOT MATCHED THEN INSERT (|) VALUES (s.Id)", []string{"Name"}, []string{"Total"}},
+		{merge + "WHEN NOT MATCHED THEN INSERT (Id) VALUES (|", []string{"Total", "s"}, []string{"Name", "t"}},
+		{merge + "WHEN NOT MATCHED THEN INSERT (Id) VALUES ((SELECT t|))", nil, []string{"t"}},
+		{merge + "WHEN NOT MATCHED BY TARGET AND |", []string{"Total", "s"}, []string{"Name", "t"}},
+		{merge + "WHEN NOT MATCHED BY SOURCE AND |", []string{"Name", "t"}, []string{"Total", "s"}},
+		{merge + "WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED AND |", []string{"Name", "Total", "t", "s"}, nil},
+		{merge + "WHEN NOT MATCHED THEN INSERT (Id) VALUES (1) OUTPUT s.|", []string{"Total"}, []string{"Name"}},
+		{merge + "WHEN NOT MATCHED BY SOURCE THEN UPDATE SET Name = 'x' OUTPUT s.|", []string{"Total"}, []string{"Name"}},
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, tc.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		for _, w := range tc.want {
+			if !containsLabel(items, w) {
+				t.Errorf("%s:\n missing %q in %d items %.300q", tc.sql, w, len(items), labels(items))
+			}
+		}
+		for _, w := range tc.absent {
+			if containsLabel(items, w) {
+				t.Errorf("%s:\n offers %q", tc.sql, w)
+			}
+		}
+	}
+}
+
+// WITHIN GROUP's GROUP is part of its item: read as the clause it ended the
+// select list, losing the item's alias and every column after it.
+func TestSQLCompletionWithinGroupInSelectList(t *testing.T) {
+	const agg = "STRING_AGG(Name, ',') WITHIN GROUP (ORDER BY Name)"
+	for _, tc := range []struct {
+		sql  string
+		want []string
+	}{
+		{"SELECT d.| FROM (SELECT " + agg + " AS agg, Id FROM dbo.Customers) d", []string{"Id", "agg"}},
+		{"SELECT d.| FROM (SELECT Id, " + agg + " agg, Email FROM dbo.Customers) d", []string{"Email", "Id", "agg"}},
+		{"SELECT d.| FROM (SELECT " + agg + ", Id FROM dbo.Customers) d", []string{"Id"}},
+		{"SELECT d.| FROM (SELECT Id, PERCENTILE_CONT(0.5) within group (ORDER BY Id) OVER (PARTITION BY Name) AS med, Name FROM dbo.Customers) d", []string{"Id", "Name", "med"}},
+		{"WITH c AS (SELECT " + agg + " AS agg, Id FROM dbo.Customers GROUP BY Id) SELECT c.| FROM c", []string{"Id", "agg"}},
+		// Still the clause.
+		{"SELECT d.| FROM (SELECT COUNT(*) within GROUP BY Id) d", []string{"within"}},
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, tc.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		got := labels(items)
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s:\n got %q, want %q", tc.sql, got, tc.want)
+		}
+	}
+}
+
 func TestSQLCompletionAliasDotResolvesWhenFromTypedAfterCursor(t *testing.T) {
 	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
 	lines, row, col := linesAndCursor(t, "SELECT c.|\nFROM dbo.Customers c")

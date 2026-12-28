@@ -214,14 +214,22 @@ func CurrentClause(tokens []Token) Clause {
 	depth := 0
 	merge := false
 	var joins JoinComma
+	var around []JoinComma // the state outside each open parenthesised join
 	for i, t := range tokens {
 		switch t.Kind {
 		case TokenParenOpen:
+			// "FROM (a JOIN b ON |": the join's clauses are this query's.
+			if depth == 0 && clause == ClauseTable && opensJoin(tokens, i) {
+				around, joins = append(around, joins), JoinComma{}
+				continue
+			}
 			depth++
 			continue
 		case TokenParenClose:
-			if depth > 0 {
+			if n := len(around); depth > 0 {
 				depth--
+			} else if n > 0 {
+				clause, joins, around = ClauseTable, around[n-1], around[:n-1]
 			}
 			continue
 		}

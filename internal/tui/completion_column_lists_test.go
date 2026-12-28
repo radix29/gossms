@@ -82,6 +82,8 @@ func TestSQLStarExpansion(t *testing.T) {
 		{"SELECT *| FROM (SELECT ValidFrom, Sp, Cs FROM dbo.[Full]) d", "ValidFrom, Sp, Cs"},
 
 		{"WITH c AS (SELECT Id, COUNT(*) n, 'x' + Name AS y FROM dbo.Customers GROUP BY Id) SELECT *| FROM c", "Id, n, y"},
+		{"SELECT *| FROM (SELECT Id, STRING_AGG(Name, ',') WITHIN GROUP (ORDER BY Name) AS agg FROM dbo.Customers GROUP BY Id) d", "Id, agg"},
+		{"SELECT *| FROM (SELECT Id, STRING_AGG(Name, ',') WITHIN GROUP (ORDER BY Name) FROM dbo.Customers GROUP BY Id) d", ""},
 		{"WITH c (a, b) AS (SELECT x = Id, 1 FROM dbo.Nope) SELECT *| FROM c", "a, b"},
 		{"WITH c AS (SELECT Id AS a FROM dbo.Nope) SELECT *| FROM c", "a"},
 		{"WITH Orders AS (SELECT Id AS a FROM dbo.Nope) INSERT INTO dbo.Ship SELECT *| FROM Orders", "a"},

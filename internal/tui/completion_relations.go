@@ -561,8 +561,8 @@ func cteColumns(rc resolveCtx, cte sqlparse.CTE) []gosmo.CatalogColumn {
 }
 
 // queryColumns computes the columns one query produces: its select list
-// resolved against its own FROM refs, or, for a query with no select list (what
-// a parenthesised join parses as), the union of those refs' columns.
+// resolved against its own FROM refs, or, for a query with no select list
+// (Fabric's "FROM t" alone), the union of those refs' columns.
 //
 // A column the select list names but nothing in scope can type becomes a
 // synthetic gosmo.CatalogColumn with an empty DataType; formatColumnType

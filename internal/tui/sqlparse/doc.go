@@ -16,11 +16,12 @@
 // statement. ScopeAt parses the same tokens into a shallow Query tree, so
 // parenthesised content is structure, not a gap: WITH bindings (explicit column
 // list, a CTE referencing an earlier one), derived tables in FROM/JOIN/APPLY,
-// sub-SELECTs anywhere, UNION/EXCEPT/INTERSECT chains, PIVOT/UNPIVOT reshaping
-// the reference it follows, and the WITH column list of an OPENJSON,
+// sub-SELECTs anywhere, UNION/EXCEPT/INTERSECT chains, parenthesised joins
+// (paren_join.go), PIVOT/UNPIVOT reshaping the reference it follows, and the WITH column list of an OPENJSON,
 // OPENROWSET or OPENXML call (rowset.go). Given a cursor offset it reports the
-// innermost containing query, the CTE definitions visible from there, and the
-// clause state within that query. The tree is only structure: resolving names
+// innermost containing query, the refs an expression there can read (merge.go
+// narrows a MERGE's), the CTE definitions and outer queries visible from there,
+// and the clause state within that query. The tree is only structure: resolving names
 // to columns is the caller's job.
 //
 // ScanBindings is the one scan reaching past a statement: temp tables and table

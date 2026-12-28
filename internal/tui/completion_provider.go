@@ -557,7 +557,7 @@ func (p *QueryPanel) scopeCompletionPosition(pos *completionPosition) {
 	// statement the parser can make nothing of leaves Query nil, and the flat
 	// FROM-scope scan answers for it.
 	pos.scope = sqlparse.ScopeAt(pos.stmtTokens, pos.upTo)
-	pos.refs, pos.clause = pos.scope.Query.FromRefs(), pos.scope.Clause
+	pos.refs, pos.clause = pos.scope.Refs, pos.scope.Clause
 	if pos.scope.Query == nil {
 		pos.refs, pos.clause = sqlparse.ParseFromScope(pos.stmtTokens), sqlparse.CurrentClause(pos.tokens)
 	}
@@ -755,7 +755,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		if !qualifiedRelation {
 		outerScopes:
 			for _, outer := range scope.Outer {
-				for _, ref := range outer.Query.FromRefs() {
+				for _, ref := range outer.Refs {
 					if matches(ref) {
 						qualifiedRelation = true
 						outerRC := rc
@@ -781,7 +781,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		if cc.parenthesized && !cc.scalar && !cc.only && p.conn.IsFabricDW() {
 			start := 0
 			if scope.Query != nil {
-				start = scope.Query.Start
+				start = scope.Query.StartAt(at)
 			}
 			stack, _ := completionFrames(pos.stmt, pos.stmtTokens, start, at, true)
 			if len(stack) > 1 {
@@ -853,9 +853,10 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	case len(rels) == 0 && pos.cc.clause != "GROUP":
 		// Column context but nothing resolvable FROM'd yet: no columns to
 		// pull, so fall back to the object list.
-		return append(p.tableCandidates(inv, sysInv, nil, bindings, prefix), scalarFunctions...)
+		items := append(p.tableCandidates(inv, sysInv, nil, bindings, prefix), scalarFunctions...)
+		return append(p.scopedColumnCandidates(outerRelations(scope, inv.collation), inv.collation, prefix), items...)
 	default:
-		items := p.scopedColumnCandidates(rels, inv.collation, prefix)
+		items := p.scopedColumnCandidates(append(rels, outerRelations(scope, inv.collation)...), inv.collation, prefix)
 		if scalarContext || pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
 			pl := strings.ToLower(prefix)
 			items = append(items, p.schemaItems(inv.catalog.Schemas, pl)...)
@@ -866,6 +867,25 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		items = append(items, scalarFunctions...)
 		return append(p.joinConditionCandidates(pos, rc), items...)
 	}
+}
+
+// outerRelations is the references of the queries around s's that no nearer
+// one hides, by name alone: their columns come after "alias.".
+func outerRelations(s sqlparse.Scope, collation string) []relation {
+	seen := newNameSet(collation)
+	for _, ref := range s.Refs {
+		seen.Add(refName(ref))
+	}
+	var rels []relation
+	for _, outer := range s.Outer {
+		for _, ref := range outer.Refs {
+			if name := refName(ref); name != "" && !seen.Has(name) {
+				seen.Add(name)
+				rels = append(rels, relation{name: name})
+			}
+		}
+	}
+	return rels
 }
 
 // bindingsWanted reports whether this keystroke's answer can depend on the batch's
