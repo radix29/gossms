@@ -112,13 +112,30 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 		t.Error("/.. at the Location did not select the tree parent")
 	}
 
-	sc2, _ := newTypePropConn(t, dataSourceRow(`C:\gone`, ""),
-		fakeResponse{match: "sys.dm_os_enumerate_filesystem", err: errors.New("Access is denied")})
-	addTestConnOf(a, sc2)
-	gone := &explorerNode{label: "Files", data: nodeData{Type: NodeExternalDataSource, DBName: propTypeDB, Name: "Files", conn: sc2}}
-	db.ShowNodeDetails(a, gone)
-	drainUntil(t, a, func() bool { return db.run.Idle() && len(db.base.rows) > 1 }, "the failure view")
-	if r := db.grid.Row(0); r[0] != "Status" || r[1] != "The content cannot be listed" || db.grid.ShowParentRow {
-		t.Errorf("row 0 %v, /.. shown %v", r, db.grid.ShowParentRow)
+	// A failing read and a missing path show the properties under a status
+	// line; an empty folder that exists lists empty.
+	listing := fakeResponse{match: "sys.dm_os_enumerate_filesystem", cols: 5}
+	exists := func(file, dir int64) fakeResponse {
+		return fakeResponse{match: "xp_fileexist", cols: 3, rows: [][]driver.Value{{file, dir, int64(1)}}}
+	}
+	for _, c := range []struct {
+		name      string
+		responses []fakeResponse
+		listed    bool
+	}{
+		{"read fails", []fakeResponse{{match: "sys.dm_os_enumerate_filesystem", err: errors.New("Access is denied")}}, false},
+		{"missing", []fakeResponse{listing, exists(0, 0)}, false},
+		{"a file", []fakeResponse{listing, exists(1, 0)}, false},
+		{"empty folder", []fakeResponse{listing, exists(0, 1)}, true},
+	} {
+		sc2, _ := newTypePropConn(t, append([]fakeResponse{dataSourceRow(`C:\gone`, "")}, c.responses...)...)
+		addTestConnOf(a, sc2)
+		gone := &explorerNode{label: "Files", data: nodeData{Type: NodeExternalDataSource, DBName: propTypeDB, Name: "Files", conn: sc2}}
+		db.ShowNodeDetails(a, gone)
+		drainUntil(t, a, func() bool { return db.run.Idle() && db.grid.Status() != "Loading..." }, c.name)
+		failed := len(db.base.rows) > 1 && db.base.rows[0][0] == "Status" && db.base.rows[0][1] == "The content cannot be listed"
+		if failed == c.listed || db.grid.ShowParentRow != c.listed {
+			t.Errorf("%s: rows %v, /.. shown %v", c.name, db.base.rows, db.grid.ShowParentRow)
+		}
 	}
 }

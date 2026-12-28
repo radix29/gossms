@@ -159,7 +159,13 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 	if err == nil {
 		err = legacyListingRefusal(sc, found)
 	}
-	if err != nil {
+	// The DMF lists a missing path, or a file, as an empty folder.
+	missing := false
+	if err == nil && len(found) == 0 {
+		exists, isDir, xerr := sc.Server.FileSystemExists(ctx, path)
+		missing = xerr == nil && !(exists && isDir)
+	}
+	if err != nil || missing {
 		var objs []nodeData
 		cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
 		if err == nil {

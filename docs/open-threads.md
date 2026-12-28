@@ -93,12 +93,13 @@ contract.
 
 ## External Data Source folder listing: deferred
 
-Phase 1 lists only a credentialless local Location (`research-data-source.md`).
+Phase 1 lists only a credentialless local Location on the SQL Server host.
 Deferred: ADLS/OneLake (phase 2), UNC paths, a credential the login cannot see
-(looks like none), an ALTER of the Location while in a subfolder. A missing or
-unreadable folder lists empty: `sys.dm_os_enumerate_filesystem` raises no error
-(verified on 2022), so "cannot be listed" shows only for a failing read, e.g. a
-login without the DMF's permission — not verified live.
+(looks like none), an ALTER of the Location while in a subfolder. The DMF lists
+a missing path or a file as an empty folder, so an empty listing asks
+`xp_fileexist` (verified on 2022 as sysadmin). An unreadable folder still lists
+empty, and whether `xp_fileexist` answers a non-sysadmin is not verified: if it
+answers 0, an empty folder shows "cannot be listed".
 
 ## Parallel-blocker live test gets no parallel request
 
