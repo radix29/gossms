@@ -247,7 +247,7 @@ func isFixedExplorerFolder(t NodeType) bool {
 func (oe *ObjectExplorer) icon(data nodeData, expanded bool) rune {
 	style := oe.app.cfg.IconStyle
 	if oe.connectedBranches() && style != config.IconStyleEmoji &&
-		(style != config.IconStyleSymbols || isFixedExplorerFolder(data.Type)) {
+		(style != config.IconStyleSymbols || isFixedExplorerFolder(data.Type) || listsFolder(data)) {
 		return 0
 	}
 	return nodeIcon(data, style, expanded)
@@ -706,8 +706,8 @@ func (oe *ObjectExplorer) row(n *explorerNode, depth int) controls.TreeNode {
 		label = "/ " + label
 		icon = 0
 	} else if mc && (style == config.IconStyleSymbols || style == config.IconStylePortable) {
-		if (style == config.IconStyleSymbols && isFixedExplorerFolder(n.data.Type)) ||
-			(style == config.IconStylePortable && hasKids) {
+		if (style == config.IconStyleSymbols && (isFixedExplorerFolder(n.data.Type) || listsFolder(n.data))) ||
+			(style == config.IconStylePortable && (hasKids || listsFolder(n.data))) {
 			label = "/" + label
 		}
 		if style == config.IconStylePortable && n.data.Type == NodeEventSession && !n.data.IsEnabled {

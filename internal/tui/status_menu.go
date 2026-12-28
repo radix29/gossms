@@ -271,9 +271,12 @@ func (a *App) detailsStatusActions(d *DetailBrowser) []statusAction {
 		}, nil).abbreviated("New"),
 	}
 	if a.detailParent(d) != nil {
+		// In a data source's folder listing Up goes up one folder, as /.. does.
 		actions = append(actions,
 			statusCommand("up", "Up", func() {
-				if parent := a.detailParent(d); parent != nil {
+				if d.extDir != "" {
+					d.extUp(a)
+				} else if parent := a.detailParent(d); parent != nil {
 					a.explorer.tree.Select(parent)
 				}
 			}, func() bool { return a.detailParent(d) != nil }),

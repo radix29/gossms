@@ -333,6 +333,9 @@ type nodeData struct {
 	// LoginDisabled is a NodeLogin's ALTER LOGIN … DISABLE state (gosmo
 	// Login.IsDisabled); see dimmed.
 	LoginDisabled bool
+	// LocalFolder marks a NodeExternalDataSource whose Details list its
+	// Location's folder (serverLocalRoot); nodeIcon draws it as a folder.
+	LocalFolder bool
 
 	// IndexType and IsHypothetical are a NodeIndex's kind as read: a clustered
 	// index's Disable takes its data offline, and a hypothetical or hash index
