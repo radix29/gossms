@@ -184,7 +184,8 @@ const endTransactionsTimeout = 30 * time.Second
 // leaves the panel open with the transaction and an alert, since then would close
 // the session and roll back the work the user asked to keep. A commit that failed
 // because the session was lost leaves the panel open too, but disconnected, saying
-// the server rolled the work back. A failed rollback goes on to then regardless
+// the server rolled the work back, or to check the data when the COMMIT went
+// unanswered (query.ErrCommitUnknown). A failed rollback goes on to then regardless
 // (ending the session rolls back anyway).
 //
 // A nil then is the Query menu's Commit or Rollback: the session goes on, so a
@@ -250,22 +251,32 @@ func (p *QueryPanel) endTransactionsFailed(sess *query.Session, commit bool, st 
 	if commit {
 		title, noun, past = "Commit Failed", "Commit", "committed"
 	}
+	failed := "could not be " + past
+	unknown := errors.Is(err, query.ErrCommitUnknown)
+	if unknown {
+		failed = "may not have been committed"
+	}
 	if p.session != sess {
 		// Closed meanwhile, which ended the session: there is no window to deal with it in.
-		p.app.setStatus(fmt.Sprintf("%s was closed — its open transactions could not be %s", p.Title(), past))
+		p.app.setStatus(fmt.Sprintf("%s was closed — its open transactions %s", p.Title(), failed))
 		return
 	}
 	alert := func(rest string) {
 		p.app.alertDialog().ShowAlert(title,
-			fmt.Sprintf("The open transactions in %s could not be %s: %v\n\n%s", p.Title(), past, err, rest))
+			fmt.Sprintf("The open transactions in %s %s: %v\n\n%s", p.Title(), failed, err, rest))
 	}
+	const checkData = "the transactions may have been committed or rolled back: check the data."
 	if sess.Lost() {
-		// The connection went with the statement: the server rolled the transaction back, so
-		// there is nothing left to retry, and the panel shows as disconnected like any run
-		// that lost its session.
+		// The connection went with the statement: there is nothing left to retry, and the
+		// panel shows as disconnected like any run that lost its session. The server rolled
+		// the transaction back, unless what was lost is the answer to a COMMIT.
 		p.closeConnection()
 		p.app.setStatus("Connection lost — the session's state is gone; use Query > Reconnect")
-		alert("The connection to the server was lost, and the server rolled the transactions back. The window was left open; use Query > Reconnect to start a new session.")
+		fate := "and the server rolled the transactions back."
+		if unknown {
+			title, fate = "Commit Not Confirmed", "so "+checkData
+		}
+		alert("The connection to the server was lost, " + fate + " The window was left open; use Query > Reconnect to start a new session.")
 		return
 	}
 	p.app.setStatus(noun + " failed — " + p.Title() + " was left open")
@@ -275,6 +286,11 @@ func (p *QueryPanel) endTransactionsFailed(sess *query.Session, commit bool, st 
 		return
 	}
 	p.tranCount, p.tranUnknown = st.TranCount, false
+	if st.TranCount == 0 && unknown {
+		title = "Commit Not Confirmed"
+		alert("The window was left open; the session has no open transaction any more, so " + checkData)
+		return
+	}
 	if st.TranCount == 0 {
 		alert("The window was left open; the session has no open transaction any more.")
 		return
@@ -602,8 +618,9 @@ func (p *QueryPanel) launchSession(what, status string, prog *query.Progress,
 	})
 }
 
-// sessionLostMessage closes the Messages pane of a run that lost its session.
-const sessionLostMessage = "The connection to the server was lost. This session's temp tables, " +
+// sessionLostMessage closes the Messages pane of a run that lost its session. The
+// statement in flight, a COMMIT too, may have ended unheard.
+const sessionLostMessage = "The connection to the server was lost; the statement that was running may have finished. This session's temp tables, " +
 	"SET options and any open transaction are gone; use Query > Reconnect to start a new session."
 
 // noteSessionState takes in what a finished run says about the session, reporting

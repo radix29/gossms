@@ -84,6 +84,12 @@ type fakeMsgConn struct {
 	dbAfterBatch string
 	invalid      bool
 	failExec     string
+	// cutOn is text whose statement's answer never comes: the connection breaks
+	// with cutErr, on an ExecContext or, being stateQuery, on the state read.
+	cutOn  string
+	cutErr error
+	// onExec, when set, answers every ExecContext that nothing above fails.
+	onExec func(q string) error
 	// stateErr fails the post-run state read (not Open's) with it, as a
 	// deadline does; stateNoRows answers it with no row, as SET NOEXEC ON does.
 	stateErr    error
@@ -127,6 +133,15 @@ func (c *fakeMsgConn) ExecContext(_ context.Context, q string, _ []driver.NamedV
 	if c.failExec != "" && strings.Contains(q, c.failExec) {
 		return nil, errors.New("fakeMsgConn: scripted exec failure")
 	}
+	if c.cutOn != "" && strings.Contains(q, c.cutOn) {
+		c.invalid = true
+		return nil, c.cutErr
+	}
+	if c.onExec != nil {
+		if err := c.onExec(q); err != nil {
+			return nil, err
+		}
+	}
 	if strings.Contains(q, " TRANSACTION") && !c.stateNoRows && !c.keepTranCount {
 		c.tranCount = 0
 	}
@@ -139,6 +154,10 @@ func (c *fakeMsgConn) QueryContext(ctx context.Context, q string, _ []driver.Nam
 		// that forgot to detach fails here.
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if q == stateQuery && q == c.cutOn {
+			c.invalid = true
+			return nil, c.cutErr
 		}
 		if q == stateQuery && c.stateErr != nil {
 			return nil, c.stateErr

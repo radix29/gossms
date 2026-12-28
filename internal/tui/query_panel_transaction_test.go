@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -195,6 +196,36 @@ func TestRunThatOpensATransactionSaysSoOnce(t *testing.T) {
 		if got := run(c.count); strings.HasPrefix(got, note) != c.want {
 			t.Errorf("run %d (count %d): status = %q, noted want %v", i, c.count, got, c.want)
 		}
+	}
+}
+
+// A session already known to be gone was never sent the COMMIT: that one the
+// server did roll back.
+func TestCommitOnASessionAlreadyLostSaysRolledBack(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewAlertDialog())
+	qp, _ := hostedSessionPanel(t, a, 1)
+	qp.session.Close()
+	qp.settleTransactions(true)
+	drainUntil(t, a, func() bool { return !qp.executing }, "the commit to come back")
+	if msg := a.alertDialog().Message(); !strings.Contains(msg, "the server rolled the transactions back") || qp.connected() {
+		t.Errorf("alert = %q, connected = %v; want it called rolled back and disconnected", msg, qp.connected())
+	}
+}
+
+// A COMMIT cut short with the session alive and nothing left open may have
+// landed; the window does not call it failed.
+func TestCommitCutShortWithNothingLeftOpenIsUnknown(t *testing.T) {
+	a := newTestApp()
+	installDialog(a, dialogs.NewAlertDialog())
+	qp, _ := hostedSessionPanel(t, a, 1)
+	qp.endTransactionsFailed(qp.session, true, query.SessionState{}, nil, fmt.Errorf("%w: timeout", query.ErrCommitUnknown))
+	msg := a.alertDialog().Message()
+	if !strings.Contains(msg, "may have been committed or rolled back: check the data") || strings.Contains(msg, "could not be committed") {
+		t.Errorf("alert = %q, want the outcome called unknown", msg)
+	}
+	if !qp.connected() || qp.tranMark() != "" {
+		t.Errorf("connected = %v, mark = %q; want the session kept with nothing open", qp.connected(), qp.tranMark())
 	}
 }
 

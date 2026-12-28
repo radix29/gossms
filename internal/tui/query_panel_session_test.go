@@ -552,8 +552,9 @@ func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
 }
 
 // L9: a COMMIT that failed because the connection dropped cannot be retried —
-// the server rolled the transaction back — so the panel goes disconnected and
-// the alert says so, instead of "the transaction is still there".
+// the session is gone — so the panel goes disconnected, instead of "the
+// transaction is still there". The answer was lost, not the COMMIT, so the alert
+// sends the user to the data rather than calling it rolled back (C32).
 func TestCommitFailedOnALostSessionDisconnectsThePanel(t *testing.T) {
 	a := newTestApp()
 	installDialog(a, dialogs.NewAlertDialog())
@@ -574,8 +575,9 @@ func TestCommitFailedOnALostSessionDisconnectsThePanel(t *testing.T) {
 		t.Fatal("a failed commit was not reported")
 	}
 	msg := a.alertDialog().Message()
-	if !strings.Contains(msg, "rolled the transactions back") || strings.Contains(msg, "still there") {
-		t.Errorf("alert = %q, want it to say the server rolled the work back", msg)
+	if !strings.Contains(msg, "may have been committed or rolled back: check the data") ||
+		strings.Contains(msg, "server rolled") || strings.Contains(msg, "still there") {
+		t.Errorf("alert = %q, want it to say the outcome is unknown", msg)
 	}
 }
 

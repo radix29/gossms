@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +28,7 @@ type fakeSession struct {
 	withPlan func(ctx context.Context, script string, mode gosmo.PlanMode, sink query.RowSink) *query.Result
 	executed []string // every script, setup batches included, in order
 	ended    []bool   // EndTransactions' commit arguments
+	endErr   error    // EndTransactions' answer
 	closed   bool
 }
 
@@ -62,7 +65,7 @@ func (f *fakeSession) ExecuteToSinkWithPlan(ctx context.Context, script string, 
 
 func (f *fakeSession) EndTransactions(_ context.Context, commit bool) error {
 	f.ended = append(f.ended, commit)
-	return nil
+	return f.endErr
 }
 
 func (f *fakeSession) Close() { f.closed = true }
@@ -421,6 +424,38 @@ func TestQueryRunSessionLost(t *testing.T) {
 	r := runQuery(t, d, "query", "run", "-p", "dev", "--sql", "SELECT 1")
 	if r.exit != 3 || !strings.Contains(r.stdout, "connection reset by peer") || strings.Contains(r.stdout, "GENERAL_ERROR") {
 		t.Errorf("exit %d\n%s", r.exit, r.stdout)
+	}
+}
+
+// A lost connection says what is known of the script's changes: a wrapped run's
+// were rolled back, unless it was the COMMIT that got no answer.
+func TestQueryRunConnectionLostOutcome(t *testing.T) {
+	lost := func(context.Context, string, query.RowSink) *query.Result {
+		return &query.Result{Batches: 1, SessionLost: true, Messages: []query.Message{{Text: "unexpected EOF", IsError: true}}}
+	}
+	for _, tc := range []struct {
+		name, mode string
+		run        func(context.Context, string, query.RowSink) *query.Result
+		endErr     error
+		exit       int
+		outcome    any
+		hint       string
+	}{
+		{"plain", "auto", lost, nil, 3, nil, "check the data before running it again"},
+		{"wrapped", "commit", lost, nil, 3, "rolled-back", "was not committed"},
+		{"in the COMMIT", "commit", rowsThenUpdate(1), fmt.Errorf("%w: EOF", query.ErrCommitUnknown), 3, "unknown", "check the data before running the script again"},
+		{"COMMIT refused", "commit", rowsThenUpdate(1), errors.New("refused"), 1, "rolled-back", "rolls back what is still open"},
+	} {
+		sess := &fakeSession{t: t, run: tc.run, endErr: tc.endErr}
+		d, _ := queryDeps(t, sess)
+		r := runQuery(t, d, "query", "run", "-p", "dev", "--sql", "UPDATE dbo.t SET a = 1", "--allow", "write",
+			"--transaction", tc.mode, "-o", "json")
+		env := envelope(t, r.stdout)
+		data, _ := env["data"].(map[string]any)
+		hint, _ := firstError(t, env)["hint"].(string)
+		if r.exit != tc.exit || data["transaction"] != tc.outcome || !strings.Contains(hint, tc.hint) {
+			t.Errorf("%s: exit %d, transaction %v, hint %q\n%s", tc.name, r.exit, data["transaction"], hint, r.stdout)
+		}
 	}
 }
 

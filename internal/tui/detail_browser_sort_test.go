@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"database/sql/driver"
 	"fmt"
 	"slices"
@@ -580,5 +581,79 @@ func TestDetailBrowserEmptyRefreshKeepsColumnWidths(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCompareVersionText(t *testing.T) {
+	ordered := []string{"1.0", "1.0-1", "1.0.1", "1.5", "1.5dev", "1.10", "1.13", "3.4.2", "3.10",
+		"99999999999999999999.1", "100000000000000000000.0", "unpackaged"}
+	for i, a := range ordered {
+		for j, b := range ordered {
+			if got, want := compareVersionText(a, b), cmp.Compare(i, j); got != want {
+				t.Errorf("compareVersionText(%q, %q) = %d, want %d", a, b, got, want)
+			}
+		}
+	}
+	for _, p := range [][2]string{{"1.01", "1.1"}, {"1.0-RC1", "1.0-rc1"}, {" 1.0 ", "1.0"}} {
+		if got := compareVersionText(p[0], p[1]); got != 0 {
+			t.Errorf("compareVersionText(%q, %q) = %d, want 0", p[0], p[1], got)
+		}
+	}
+}
+
+// Cryptographic Providers' Version sorts as versions, not text or decimals,
+// both ways and across a Refresh, and draws left-aligned even when it reads as
+// a number; the same header on another list keeps the defaults.
+func TestDetailBrowserVersionColumnSortsAsVersions(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		node     NodeType
+		versions []string
+		asc      []string
+		left     bool
+	}{
+		{"four parts", NodeCryptographicProviders, []string{"1.10.0.0", "2.1.0.0", "", "1.5.0.0"},
+			[]string{"1.5.0.0", "1.10.0.0", "2.1.0.0", ""}, true},
+		{"two parts", NodeCryptographicProviders, []string{"1.13", "2.1", "", "1.5"},
+			[]string{"1.5", "1.13", "2.1", ""}, true},
+		{"another list", NodeTables, []string{"1.13", "2.1", "", "1.5"},
+			[]string{"1.13", "1.5", "2.1", ""}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := NewDetailBrowser("test")
+			db.SetBounds(0, 0, 100, 30)
+			db.currentNode = &explorerNode{data: nodeData{Type: tc.node, conn: &dbconn.ServerConn{}}}
+			show := func() {
+				var rows [][]string
+				for i, v := range tc.versions {
+					rows = append(rows, []string{"n" + strconv.Itoa(i), "Enabled", v, "p.dll"})
+				}
+				db.applyResult(&detailResult{cols: []string{"Name", "State", "Version", "DLL path"}, rows: rows})
+			}
+			show()
+			clickHeader(db, 2)
+			if got := gridColumn(db, 2); !slices.Equal(got, tc.asc) {
+				t.Fatalf("ascending = %q, want %q", got, tc.asc)
+			}
+			s := tuikittest.NewMockScreen(t, 100, 30)
+			db.Draw(s)
+			b := db.grid.Bounds()
+			x := b.X + db.grid.ColumnWidth(0) + db.grid.ColumnWidth(1) + 1
+			cell, _, _ := s.Get(x, b.Y+2)
+			if left := cell == tc.asc[0][:1]; left != tc.left {
+				t.Errorf("first cell of the Version column = %q, want left-aligned %v", cell, tc.left)
+			}
+			db.reload = db.currentNode
+			show()
+			if got := gridColumn(db, 2); !slices.Equal(got, tc.asc) {
+				t.Errorf("after a Refresh = %q, want %q", got, tc.asc)
+			}
+			clickHeader(db, 2)
+			desc := slices.Clone(tc.asc[:3])
+			slices.Reverse(desc)
+			if got, want := gridColumn(db, 2), append(desc, ""); !slices.Equal(got, want) {
+				t.Errorf("descending = %q, want %q", got, want)
+			}
+		})
 	}
 }

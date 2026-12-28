@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/config"
@@ -154,7 +156,71 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 			queryStore: node != nil && node.data.Type == NodeQueryStore, icons: &db.icons},
 		RowKey:   func(row int) any { return detailRowIDOf(node, rows, objs, row) },
 		Sortable: !isPropertyValueColumns(cols), FillLastColumn: isPropertyValueColumns(cols),
+		Compare: func(col int) func(a, b string) int {
+			if isVersionColumn(node, cols, col) {
+				return compareVersionText
+			}
+			return nil
+		},
 	})
+	// A two-part version reads as a number to listAutoAlign too. A list with a
+	// version column has no numeric one, so all of its columns stay left; nil
+	// hands back to the classifier.
+	var aligns []controls.ColumnAlign
+	for col := range cols {
+		if isVersionColumn(node, cols, col) {
+			aligns = make([]controls.ColumnAlign, len(cols))
+		}
+	}
+	db.grid.SetColumnAlignments(aligns)
+}
+
+// isVersionColumn reports a list's column of versions, which are neither
+// decimals nor plain text: 1.10 comes after 1.5.
+func isVersionColumn(node *explorerNode, cols []string, col int) bool {
+	return node != nil && node.data.Type == NodeCryptographicProviders && cols[col] == "Version"
+}
+
+// compareVersionText orders two versions of any shape: runs of ASCII digits by
+// value and ahead of text, the text between them case-insensitively, and a
+// version before its own extension ("1.0", "1.0-1"). Not compareVersions, which
+// reads goSSMS's semver tags.
+func compareVersionText(a, b string) int {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	for a != "" && b != "" {
+		runA, numA := versionRun(a)
+		runB, numB := versionRun(b)
+		a, b = a[len(runA):], b[len(runB):]
+		var c int
+		switch {
+		case numA && numB:
+			// By length first: a run may be too long for an integer.
+			runA, runB = strings.TrimLeft(runA, "0"), strings.TrimLeft(runB, "0")
+			c = cmp.Or(cmp.Compare(len(runA), len(runB)), strings.Compare(runA, runB))
+		case numA:
+			c = -1
+		case numB:
+			c = 1
+		default:
+			c = strings.Compare(runA, runB)
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(a), len(b))
+}
+
+// versionRun is the leading run of s, not empty, that is all ASCII digits or
+// has none, and which of the two it is.
+func versionRun(s string) (run string, digits bool) {
+	isDigit := func(c byte) bool { return c >= '0' && c <= '9' }
+	digits = isDigit(s[0])
+	end := 1
+	for end < len(s) && isDigit(s[end]) == digits {
+		end++
+	}
+	return s[:end], digits
 }
 
 // detailRowID is what a list-view row stands for across a reload: its object,

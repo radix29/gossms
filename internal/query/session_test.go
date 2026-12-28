@@ -1,13 +1,17 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	mssql "github.com/microsoft/go-mssqldb"
 )
 
 type stateCompletionConnector struct{ conn *stateCompletionConn }
@@ -420,5 +424,58 @@ func TestSessionReadStateOnALostSession(t *testing.T) {
 	s.Close()
 	if _, err := s.ReadState(context.Background()); !errors.Is(err, ErrSessionLost) {
 		t.Errorf("ReadState on a closed session = %v, want ErrSessionLost", err)
+	}
+}
+
+// A COMMIT whose answer never comes may have committed, whether the connection
+// broke or ctx ended first: ErrCommitUnknown, never a plain failure the caller
+// reads as rolled back. One known not to have been sent, one the server
+// refused, and a ROLLBACK are not in doubt.
+func TestSessionEndTransactionsLostAnswer(t *testing.T) {
+	refused := mssql.Error{Number: 3930, Class: 16, Message: "cannot be committed"}
+	for name, c := range map[string]struct {
+		commit        bool
+		cutOn         string
+		cutErr        error
+		cancelled     bool
+		failWith      error
+		unknown, lost bool
+	}{
+		"commit cut":                  {commit: true, cutOn: "COMMIT TRANSACTION", cutErr: io.ErrUnexpectedEOF, unknown: true, lost: true},
+		"confirming read cut":         {commit: true, cutOn: stateQuery, cutErr: io.ErrUnexpectedEOF, unknown: true, lost: true},
+		"commit never sent":           {commit: true, cutOn: "COMMIT TRANSACTION", cutErr: driver.ErrBadConn, lost: true},
+		"rollback cut":                {cutOn: "ROLLBACK TRANSACTION", cutErr: io.ErrUnexpectedEOF, lost: true},
+		"commit cancelled":            {commit: true, cancelled: true, failWith: context.Canceled, unknown: true},
+		"commit refused":              {commit: true, failWith: refused},
+		"commit refused as cancelled": {commit: true, cancelled: true, failWith: refused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _ := openFakeSession(t)
+			defer s.Close()
+			fc.conn.tranCount = 1
+			fc.conn.cutOn, fc.conn.cutErr = c.cutOn, c.cutErr
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if c.failWith != nil {
+				fc.conn.onExec = func(string) error {
+					if c.cancelled {
+						cancel()
+					}
+					return c.failWith
+				}
+			}
+			err := s.EndTransactions(ctx, c.commit)
+			if err == nil || errors.Is(err, ErrCommitUnknown) != c.unknown || s.Lost() != c.lost {
+				t.Fatalf("EndTransactions = %v, lost %v; want unknown %v, lost %v", err, s.Lost(), c.unknown, c.lost)
+			}
+			if cause := cmp.Or(c.cutErr, c.failWith); !strings.Contains(err.Error(), cause.Error()) {
+				t.Errorf("EndTransactions = %v, want it to name the cause %v", err, cause)
+			}
+			if c.lost {
+				if err := s.EndTransactions(t.Context(), true); !errors.Is(err, ErrSessionLost) || errors.Is(err, ErrCommitUnknown) {
+					t.Errorf("COMMIT on a lost session = %v, want only ErrSessionLost", err)
+				}
+			}
+		})
 	}
 }
