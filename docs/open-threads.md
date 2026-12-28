@@ -115,9 +115,6 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- The securable of `ALTER AUTHORIZATION ON class::name`.
-- Empty schemas outside DDL's own schema positions: `GRANT ... ON SCHEMA::` and
-  a `schema.` qualifier use the catalog, which lists only non-empty ones.
 - Options inside parentheses, after `ALTER TABLE`/`ALTER INDEX ... SET`, and of
   `ALTER DATABASE SCOPED CONFIGURATION SET`.
 
@@ -290,11 +287,6 @@ Fix one at a time, each with a failing regression first.
 
 Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 `TestProgressDialogCancelAsksOnceAndStaysOpen`).
-
-## gosmo: hidden role members, live test not run
-
-`TestLiveScriptDatabaseRoleHiddenMembers` (`livedb`); it creates and drops one
-database and one login.
 
 ## Desktop file pickers: gaps
 

@@ -17,7 +17,8 @@ type securityName struct {
 	class, schema, name string
 	objectClass         gosmo.SecurableClass
 	parent              string // the table or view a statistic is on
-	// fixed is a fixed role, sa, or the PRIMARY filegroup (ddlRefused).
+	// fixed is a fixed role, sa, or the PRIMARY filegroup (ddlRefused), or a
+	// fixed role's schema.
 	fixed bool
 }
 
@@ -220,14 +221,26 @@ func (p *QueryPanel) securityNamesInDatabase(database, class string) ([]security
 		return []securityName{{class: class, name: database}}, false
 	}
 	if class == "SCHEMA" {
+		// The catalog knows only the schemas that hold something: they stand in
+		// until the read is done, and when it failed. The fixed roles' schemas,
+		// nine ahead of dbo, are left out unless they do too.
+		all := p.app.ensureSecurityInventory(p.conn, database, "schemas")
 		inv := p.app.ensureCompletionInventory(p.conn, database)
 		var names []securityName
+		if len(all.names) > 0 {
+			for _, name := range all.names {
+				if !name.fixed || inv.catalog != nil && slices.Contains(inv.catalog.Schemas, name.name) {
+					names = append(names, name)
+				}
+			}
+			return names, all.loading
+		}
 		if inv.catalog != nil {
 			for _, schema := range inv.catalog.Schemas {
 				names = append(names, securityName{class: class, name: schema})
 			}
 		}
-		return names, inv.loading
+		return names, all.loading || inv.loading
 	}
 	if !slices.Contains(securityClasses, class) && !slices.Contains(securityDDLKinds, class) &&
 		!slices.Contains([]string{"database-principals", "server-principals", "server-logins"}, class) {
@@ -357,7 +370,13 @@ func loadSecurityNames(ctx context.Context, sc *db.ServerConn, database, class s
 		}
 		return names, err
 	case "schemas":
-		return readSecurityNames(ctx, "SCHEMA", d.Schemas, func(x *gosmo.Schema) string { return x.Name })
+		schemas, err := d.Schemas(ctx)
+		var names []securityName
+		for _, x := range schemas {
+			// The IDs of the fixed roles, public's being 0.
+			names = append(names, securityName{class: "SCHEMA", name: x.Name, fixed: x.ID >= 16384 && x.ID < 16400})
+		}
+		return names, err
 	case "statistics":
 		stats, err := d.StatisticNames(ctx)
 		var names []securityName

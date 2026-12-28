@@ -1888,6 +1888,12 @@ Query Store metric across views) each state their reason.
   when first asked for, not with the catalog (`completion_ddl_names.go`); the
   ones the server refuses in that place are left out (`ddlRefused`, probed on
   2025), non-empty schemas in `DROP SCHEMA` are not: the script may empty them.
+  `CREATE`, `GRANT ... ON SCHEMA::` and `ALTER AUTHORIZATION` list empty schemas
+  too, bar the fixed roles' own; a name in a query does not, as nothing could
+  follow it. `ALTER
+  AUTHORIZATION` (`completion_authorization.go`) leaves out what has a fixed
+  owner; a fixed server role there kills the session on 2025 (error 17310), so
+  do not probe it again.
   After a statement with no `;`, `ENABLE`/`DISABLE TRIGGER` gets no names: the
   server reads the word as an alias there.
 - **`SET` options come from tables in the code** (`sqlparse/setting.go`, `completion_settings.go`): no catalog lists them. Every

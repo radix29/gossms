@@ -96,7 +96,11 @@ func (p *QueryPanel) securityTargetAt(buf []rune, tokens []sqltext.Token) securi
 	if on < 0 || !p.securityPermissionHeader(buf, tokens[:on]) {
 		return securityTarget{}
 	}
-	tail := tokens[on+1:]
+	return securityTargetIn(buf, tokens[on+1:])
+}
+
+// securityTargetIn is the securable tail, the tokens after an ON, starts with.
+func securityTargetIn(buf []rune, tail []sqltext.Token) securityTarget {
 	if end := securityClauseAt(buf, tail, "TO", "FROM"); end >= 0 {
 		tail = tail[:end]
 	}
@@ -194,6 +198,10 @@ func (p *QueryPanel) securityCompletionCandidates(pos *completionPosition, post 
 		return nil, false
 	}
 	buf := pos.stmt
+	if items, handled := p.authorizationCandidates(pos, all); handled {
+		post.collation = p.securityCollation(false)
+		return items, true
+	}
 	verb := securityWords(buf, all[:1])
 	if !slices.Contains([]string{"GRANT", "DENY", "REVOKE"}, verb) {
 		return nil, false
@@ -436,7 +444,8 @@ func (p *QueryPanel) securityTargetCandidates(pos *completionPosition, tokens []
 	} else {
 		current := securityWords(pos.stmt, tokens)
 		for _, class := range securityClasses {
-			if !p.securityClassSupported(class) || !p.securityClassAllows(class, permissions) {
+			if !p.securityClassSupported(class) || !p.securityClassAllows(class, permissions) ||
+				verb == authorizationVerb && !p.authorizationClass(class) {
 				continue
 			}
 			suffix := class
@@ -466,7 +475,8 @@ func (p *QueryPanel) securityTargetCandidates(pos *completionPosition, tokens []
 		}
 		return securityKeywordItems(pos, choices)
 	}
-	if !p.securityClassAllows(target.class, permissions) {
+	if !p.securityClassSupported(target.class) || !p.securityClassAllows(target.class, permissions) ||
+		verb == authorizationVerb && !p.authorizationClass(target.class) {
 		return securityKeywordItems(pos, choices)
 	}
 	database := p.database
@@ -479,6 +489,9 @@ func (p *QueryPanel) securityTargetCandidates(pos *completionPosition, tokens []
 		parts = parts[1:]
 	}
 	names, loading := p.securityNamesInDatabase(database, target.class)
+	if verb == authorizationVerb {
+		names = p.authorizationNames(target.class, names)
+	}
 	if target.class == "OBJECT" {
 		names = slices.DeleteFunc(slices.Clone(names), func(name securityName) bool {
 			return slices.ContainsFunc(permissions, func(permission string) bool {

@@ -76,8 +76,13 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 		inv, schemas = other, other.qualifierSchemas(chain[1])
 	}
 	var items []editor.CompletionItem
+	loading := false
 	if len(chain) == 0 {
-		items = p.databaseSchemaItems(inv, nil, prefix)
+		if action == "CREATE" {
+			items, loading = p.createSchemaItems(prefix)
+		} else {
+			items = p.databaseSchemaItems(inv, nil, prefix)
+		}
 		if otherDatabase {
 			items = append(items, p.databaseItems(strings.ToLower(prefix))...)
 		}
@@ -123,7 +128,23 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 		}
 	}
 	sortCompletionItems(items)
+	if loading {
+		items = append(items, loadingCompletionItem)
+	}
 	return items, false
+}
+
+// createSchemaItems is the schemas a new object can go in, the empty ones too:
+// a new schema's first table is where they matter.
+func (p *QueryPanel) createSchemaItems(prefix string) ([]editor.CompletionItem, bool) {
+	names, loading := p.securityNames("SCHEMA")
+	var schemas []string
+	for _, name := range names {
+		if !ddlRefused(sqlparse.DDLAltered, name) {
+			schemas = append(schemas, name.name)
+		}
+	}
+	return p.schemaItems(schemas, strings.ToLower(prefix)), loading
 }
 
 func procedureItems(inv *completionInventory, chain []string, prefix string, system bool) []editor.CompletionItem {
