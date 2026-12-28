@@ -61,7 +61,8 @@ func (p *QueryPanel) showResultSet(set query.ResultSet) {
 	if !ok {
 		s.col = -1
 	}
-	p.results.SetSortedView(controls.GridData{Columns: set.Columns, Rows: set, Sortable: true},
+	// FillLastColumn: MaxCellLength would truncate it beside empty grid width.
+	p.results.SetSortedView(controls.GridData{Columns: set.Columns, Rows: set, Sortable: true, FillLastColumn: true},
 		s.col, s.desc, s.perm)
 	if p.sorting() {
 		p.results.SetPendingSort(p.sortRunKey.col, p.sortRunKey.desc)
