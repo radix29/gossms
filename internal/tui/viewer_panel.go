@@ -33,14 +33,14 @@ func newViewerPanel(app *App, title string, ratio float64) *containers.GridDetai
 }
 
 // viewerHandleKey keeps a viewer's own keys ahead of its children's: F5 runs
-// the toolbar's refresh cell, and Escape in the filter field clears it
+// the toolbar's cell refreshID, and Escape in the filter field clears it
 // (applyFilter then rebuilds the rows) or, empty, passes on.
-func viewerHandleKey(v *containers.GridDetailView, ev *tcell.EventKey, refreshCell int, applyFilter func()) bool {
+func viewerHandleKey(v *containers.GridDetailView, ev *tcell.EventKey, refreshID string, applyFilter func()) bool {
 	if v.OverlayActive() {
 		return v.HandleKey(ev)
 	}
 	if ev.Key() == tcell.KeyF5 {
-		v.Tools.RunCell(refreshCell)
+		v.Tools.RunID(refreshID)
 		return true
 	}
 	if v.FieldFocused() && ev.Key() == tcell.KeyEscape {

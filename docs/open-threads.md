@@ -272,9 +272,6 @@ Fix one at a time, each with a failing regression first.
 
 - Unkeyed More items are positional, so an in-place replacement can lend its
   Disabled state. Give cells an ID if a row starts replacing them in place.
-- Keys bypassing cell ID (no gate skipped today): Detail Browser F5
-  (`detail_browser.go`, `detail_browser_object_pane.go`), XE F7, Log and QS F5
-  (by index), Picture's 10 `RunCell(index)` keys (`picture_panel_input.go`).
 - Painted vs live dispatch: Header Refresh (AM, Replication, Detail Browser)
   acts on the live target; footer toggles, Execute, Stop, Properties resolve
   live (`status_menu.go`); after an unpainted relayout, ToolRow press/Enter

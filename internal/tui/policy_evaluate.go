@@ -27,6 +27,9 @@ import (
 // names reads every database.
 const policyEvaluateTimeout = 5 * time.Minute
 
+// peIDEvaluate is the Evaluate cell's ID, which F5 runs.
+const peIDEvaluate = "evaluate"
+
 // Toolbar cell indexes, in the order NewPolicyEvaluationPanel builds them.
 const (
 	peToolPolicies = iota
@@ -100,7 +103,7 @@ func NewPolicyEvaluationPanel(app *App, sc *db.ServerConn) *PolicyEvaluationPane
 	p.Tools.Cells = []controls.ToolCell{
 		{Action: p.showPolicyChecklist},
 		{Action: p.showResultsMenu},
-		{Label: "Evaluate", Action: p.Evaluate},
+		{ID: peIDEvaluate, Label: "Evaluate", Action: p.Evaluate},
 		{Label: "Stop", Action: p.Stop},
 		{Label: "Export...", Action: p.export},
 	}
@@ -143,7 +146,7 @@ func (p *PolicyEvaluationPanel) Draw(s tcell.Screen) {
 }
 
 func (p *PolicyEvaluationPanel) HandleKey(ev *tcell.EventKey) bool {
-	return viewerHandleKey(p.GridDetailView, ev, peToolEvaluate, p.applyFilter)
+	return viewerHandleKey(p.GridDetailView, ev, peIDEvaluate, p.applyFilter)
 }
 
 func (p *PolicyEvaluationPanel) labelTools() {

@@ -14,6 +14,9 @@ import (
 // is disabled and why, and the labels naming the file(s) on screen (shared with
 // the grid's File column and summary line).
 
+// logIDRefresh is the Refresh cell's ID, which F5 and the status menu run.
+const logIDRefresh = "refresh"
+
 // Toolbar cell indexes, in buildTools' layout order. popMenu anchors a
 // selector's list under its cell, and HandleKey runs the Refresh cell for F5.
 const (
@@ -31,7 +34,7 @@ func (lv *LogViewer) buildTools() {
 	lv.Tools.Cells = []controls.ToolCell{
 		{Action: lv.showLogTypeMenu},
 		{LiveID: func() string { return "file:" + lv.logType.String() }, Action: lv.showLogFileMenu},
-		{Label: "Refresh", Action: lv.Refresh},
+		{ID: logIDRefresh, Label: "Refresh", Action: lv.Refresh},
 		{Label: "Search...", Action: lv.showSearch},
 		// The ID lets an open More item name the live refusal, and the family in
 		// it keeps an item or painted cell off another family's log

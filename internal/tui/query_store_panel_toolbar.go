@@ -40,6 +40,9 @@ const (
 	qsActPlot
 )
 
+// qsIDRefresh is the Refresh cell's ID, which F5 and the status menu run.
+const qsIDRefresh = "refresh"
+
 // buildTools defines the two toolbar rows in the order the qsTool*/qsAct*
 // constants name. refreshToolLabels rebuilds the selector labels every draw, since
 // each shows what it points at.
@@ -51,7 +54,7 @@ func (p *QueryStorePanel) buildTools() {
 		{},
 		{},
 		{},
-		{Label: "Refresh", Action: p.Refresh},
+		{ID: qsIDRefresh, Label: "Refresh", Action: p.Refresh},
 	}
 	p.acts.Cells = []controls.ToolCell{
 		{},
