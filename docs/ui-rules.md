@@ -23,9 +23,22 @@ which owns them; the entries here say how goSSMS applies them.
   `chooseOpenFiles`/`chooseFolder`**, never `fileDialog().ShowSave` directly: they
   open the desktop's picker and fall back to the File dialog (SSH, no display, no
   zenity, or Options' "Always use the built-in file dialog"). A path on the SQL Server host (backup, restore, attach, certificate and
-  key files) keeps `ShowOpenOn`/`ShowSaveOn`. The desktop's picker is not modal to
-  the TUI: re-check in the callback whatever can change meanwhile, and pass
-  `wanted` when the asking dialog can close. It asks about an overwrite itself.
+  key files) keeps `ShowOpenOn`/`ShowSaveOn`. The desktop's picker asks about an
+  overwrite itself.
+
+- **A picker callback re-checks what it captured.** The desktop's picker is not
+  modal to the TUI, so anything can change while it is up:
+  - Capture what the user agreed to (session, database) before the prompt; if it
+    differs in the callback, do nothing and say so in the status bar. Still being
+    connected is not enough: a confirmed DELETE ran in the database switched to
+    under the picker (`QueryPanel.runConfirmed`).
+  - Read a dialog's choices in the callback, not before the prompt, and repeat
+    their validation there (`GenerateScriptsDialog.script`).
+  - Pass `wanted` when the asking dialog can close, and make it identify the
+    *showing*, not just `d.Visible`: a sheet closed and reopened under the picker
+    is visible too. Compare something each `Show` replaces
+    (`import_policy_dialog.go`'s `d.ctx` is the model), or a counter it bumps
+    where Apply rebuilds the rows as well (`OptionsDialog.showing`).
 
 - **Follow-up fixes preserve component ownership.** Reusable UI mechanics are
   fixed in tuikit, not patched around in App. SQL, permissions, loading and

@@ -213,14 +213,16 @@ func (a *App) queryPanelsToAskBeforeQuit() []*QueryPanel {
 //
 // A desktop save picker leaves the app usable while it is up, so panels are
 // looked for again at the end: one edited meanwhile is asked about too, unless
-// its changes were already declined (discard).
+// its changes were already declined (discard), and so is one holding a
+// transaction, even if it was asked about before. The walk ends every transaction
+// it asks about, so that one is new, and quitting rolled it back without a word.
 func (a *App) askBeforeQuit(panels []*QueryPanel, i int, discard map[*QueryPanel]bool) {
 	for i < len(panels) && (!a.panelHosted(panels[i]) || !panels[i].needsQuitPrompt()) {
 		i++
 	}
 	if i >= len(panels) {
 		late := slices.DeleteFunc(a.queryPanelsToAskBeforeQuit(), func(qp *QueryPanel) bool {
-			return slices.Contains(panels, qp) && (discard[qp] || !qp.Dirty())
+			return discard[qp] && !qp.hasOpenTransaction()
 		})
 		if len(late) == 0 {
 			a.quit()
@@ -231,7 +233,7 @@ func (a *App) askBeforeQuit(panels []*QueryPanel, i int, discard map[*QueryPanel
 	qp := panels[i]
 	next := func() { a.askBeforeQuit(panels, i+1, discard) }
 	a.confirmOpenTransactions(qp, "exiting", func() {
-		if !qp.Dirty() {
+		if !qp.Dirty() || discard[qp] {
 			next()
 			return
 		}

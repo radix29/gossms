@@ -308,8 +308,7 @@ Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
 zenity 4.2 (multi-open, save, overwrite, the fallback on a dead display and over
 SSH). The macOS `osascript` scripts are never run, nor zenity 3. On macOS and
 Linux a desktop picker left open survives goSSMS's exit (Windows closes it ~2 s
-after). Quitting asks again about panels edited while a save picker was up, but
-not about a transaction opened then on a panel it had already asked about.
+after).
 
 ## Fix order
 
