@@ -125,6 +125,12 @@ type DetailBrowser struct {
 	run     detailRuns
 	listing *listingLease
 	closed  bool
+
+	// extDir is the folder an External Data Source listing shows, "" for its
+	// Location; extRoot is the cleaned Location of the listing on screen, ""
+	// when none is (detail_browser_external.go).
+	extDir  string
+	extRoot string
 }
 
 // detailResult is a cached or in-flight-result payload for one node.
@@ -145,6 +151,8 @@ type detailResult struct {
 	tableColumns *tableColumnsResult
 	raw          *listingRaw
 	rawOnly      bool
+	// extRoot marks an External Data Source folder listing: its root.
+	extRoot string
 }
 
 // NewDetailBrowser creates a detail browser.
@@ -298,7 +306,12 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	var reload *explorerNode
 	if prev == node {
 		reload = node
+	} else {
+		db.extDir = ""
 	}
+	// A same-node refetch of a folder listing (a drill, /.., F5) keeps /.. on
+	// screen but not the rows of the folder being left.
+	relist := prev == node && db.grid.ShowParentRow
 	db.currentNode = node
 	if db.preparePrincipalPane(app, node) {
 		db.title = detailTitle(app, node)
@@ -337,6 +350,7 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 		// closed under a node still in the tree, or a selection change queued behind
 		// one. File > Disconnect goes to showEmpty.
 		db.resetForNewNode()
+		db.extDir = ""
 		db.grid.SetFillLastColumn(true)
 		db.grid.SetData([]string{"Property", "Value"}, [][]string{{"Status", "Not connected"}})
 		if db.objectPane != nil {
@@ -358,7 +372,7 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	// the previous node's objects on this node's server). A Refresh of the node on
 	// screen keeps its rows but not their objects, as nothing pins which of them
 	// the reload removes.
-	if prev == node {
+	if prev == node && !relist {
 		// Before resetForNewNode, which drops the rows this reads.
 		db.reload = reload
 	}
@@ -366,6 +380,13 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	if prev != node {
 		db.grid.SetFillLastColumn(false)
 		db.grid.SetData(nil, nil)
+		if node.data.Type == NodeExternalDataSource {
+			db.grid.SetData([]string{"Property", "Value"}, [][]string{{"Status", "Loading..."}})
+		}
+	}
+	if relist {
+		db.grid.SetData(extColumns, [][]string{{"Loading..."}})
+		db.grid.ShowParentRow = true
 	}
 	db.grid.SetStatus("Loading...")
 	ctx, seq := db.run.begin(sc.Server.Context(), node)
@@ -398,6 +419,7 @@ func (db *DetailBrowser) showEmpty() {
 	db.grid.SetFillLastColumn(false)
 	db.grid.SetData([]string{"Name", "Type"}, nil)
 	db.resetForNewNode()
+	db.extDir = ""
 }
 
 // resetForNewNode drops everything that described the node leaving the screen.
@@ -412,10 +434,21 @@ func (db *DetailBrowser) resetForNewNode() {
 	db.rowObjs, db.rowObjsNode = nil, nil
 	db.clearRows()
 	db.setCharts(nil)
+	db.extRoot = ""
+	db.grid.ShowParentRow = false
 }
 
 // applyResult renders a completed (cached or freshly finished) result.
 func (db *DetailBrowser) applyResult(r *detailResult) {
+	// extRoot before showRows, which reads it; a result that is no listing ends
+	// the folder navigation.
+	db.extRoot = r.extRoot
+	defer func() {
+		db.grid.ShowParentRow = r.extRoot != ""
+		if r.extRoot == "" {
+			db.extDir = ""
+		}
+	}()
 	if r.err != nil {
 		db.reload = nil
 		db.resetForNewNode()
@@ -992,9 +1025,17 @@ func (a *App) newDetailBrowser() *DetailBrowser {
 	db := NewDetailBrowser("Object Explorer Details")
 	db.detailIcons = a.detailIconStyle
 	db.OnRefresh = func() { db.RefreshCurrent(a) }
-	db.OnRowEnter = func(row int) bool { return a.enterDetailRow(db, row) }
-	db.grid.CanNavigateParent = func() bool { return a.detailParent(db) != nil }
+	db.OnRowEnter = func(row int) bool { return db.enterExtFolder(a, row) || a.enterDetailRow(db, row) }
+	// A folder listing navigates its folders first; while one loads (/.. shown,
+	// no root yet) /.. does nothing.
+	db.grid.CanNavigateParent = func() bool {
+		return !(db.grid.ShowParentRow && db.extRoot == "") && (db.extDir != "" || a.detailParent(db) != nil)
+	}
 	db.grid.OnParentClick = func() {
+		if db.extDir != "" {
+			db.extUp(a)
+			return
+		}
 		if parent := a.detailParent(db); parent != nil {
 			a.explorer.tree.Select(parent)
 		}
@@ -1002,6 +1043,9 @@ func (a *App) newDetailBrowser() *DetailBrowser {
 	// A double-click navigates into the row's child node, as in SSMS; a row
 	// standing for none shows the clicked cell's value (detail_browser_drill.go).
 	db.grid.OnRowDoubleClick = func(row int) {
+		if db.enterExtFolder(a, row) {
+			return
+		}
 		if !a.enterDetailRow(db, row) {
 			db.grid.ShowValue()
 		}

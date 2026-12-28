@@ -149,9 +149,14 @@ func (db *DetailBrowser) fetch(fetchCtx context.Context, app *App, sc *dbconn.Se
 		// node stays as the identity postFinal and panicRepair key off, both on the UI
 		// goroutine.
 		snap := node.snapshot()
+		dir := db.extDir
 		app.safegoRepair("loading Object Explorer details", db.panicRepair(node, seq), func() {
 			ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 			defer cancel()
+			if r, ok := externalDataSourceListing(ctx, sc, snap, dir); ok {
+				db.postFinalResult(app, node, seq, r)
+				return
+			}
 			var objs []nodeData
 			cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
 			db.postFinalResult(app, node, seq, &detailResult{

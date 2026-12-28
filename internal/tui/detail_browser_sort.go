@@ -30,6 +30,8 @@ type detailRowSource struct {
 	cols       []string
 	objs       []nodeData
 	queryStore bool
+	// extListing is an External Data Source folder listing (Type column).
+	extListing bool
 	// icons points at the owning browser's DetailBrowser.icons, read at draw
 	// time so an Options change reaches rows already on screen; nil is none.
 	icons *config.IconStyle
@@ -84,6 +86,9 @@ func (s detailRowSource) CellPrefix(row, col int) string {
 			return text + " "
 		}
 	}
+	if folder && s.extListing {
+		return "/"
+	}
 	if folder {
 		return theme.Active().GridFolderPrefix
 	}
@@ -113,6 +118,9 @@ func (s detailRowSource) isFixedFolder(row int) bool {
 		return isFixedExplorerFolder(s.objs[row].Type)
 	}
 	cells := s.Row(row)
+	if s.extListing {
+		return len(cells) > 1 && cells[1] == detailFolderValue
+	}
 	if isPropertyValueColumns(s.cols) && len(cells) > 1 && cells[1] == detailFolderValue {
 		for t, kind := range nodeKinds {
 			if isFixedExplorerFolder(NodeType(t)) && kind.name == cells[0] {
@@ -153,7 +161,7 @@ func (db *DetailBrowser) showRows(cols []string, rows [][]string, objs []nodeDat
 	node := db.currentNode
 	db.grid.SetView(controls.GridData{
 		Columns: cols, Rows: detailRowSource{SliceRowSource: rows, cols: cols, objs: objs,
-			queryStore: node != nil && node.data.Type == NodeQueryStore, icons: &db.icons},
+			queryStore: node != nil && node.data.Type == NodeQueryStore, extListing: db.extRoot != "", icons: &db.icons},
 		RowKey:   func(row int) any { return detailRowIDOf(node, rows, objs, row) },
 		Sortable: !isPropertyValueColumns(cols), FillLastColumn: isPropertyValueColumns(cols),
 		Compare: func(col int) func(a, b string) int {

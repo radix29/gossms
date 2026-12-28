@@ -1,11 +1,15 @@
 package tui
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strconv"
+	"strings"
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/core"
 )
 
 // detail_browser_external.go is the Detail Browser's view of the External
@@ -123,4 +127,132 @@ func externalDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNo
 			"Owner", l.Owner,
 		)
 	}
+}
+
+// extColumns are an External Data Source folder listing's columns.
+var extColumns = []string{"Name", "Type", "Size", "Last Modified"}
+
+// externalDataSourceListing lists the folder dir ("" for the Location) of an
+// External Data Source whose Location is a folder on the SQL Server host, the
+// one BULK INSERT and OPENROWSET read relative paths from. ok is false for any
+// other node or data source, which keep their Property/Value view.
+//
+// The listing is the server's, through the connection: the disk BULK INSERT
+// reads, not the one gossms runs on (see serverFS). One that fails shows the
+// data source's properties under a status line instead.
+func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap *explorerNode, dir string) (*detailResult, bool) {
+	if snap.data.Type != NodeExternalDataSource {
+		return nil, false
+	}
+	s, err := findExternalDataSource(ctx, sc, snap.data.DBName, snap.data.Name)
+	if err != nil {
+		// Not the fallback: its own read could succeed and cache Property/Value
+		// for a source that lists.
+		return &detailResult{err: err, uncacheable: true}, true
+	}
+	root, ok := serverLocalRoot(sc, s)
+	if !ok {
+		return nil, false
+	}
+	path := cmp.Or(dir, root)
+	found, err := sc.Server.EnumFileSystem(ctx, path)
+	if err == nil {
+		err = legacyListingRefusal(sc, found)
+	}
+	// The DMF lists a missing path, or a file, as an empty folder.
+	missing := false
+	if err == nil && len(found) == 0 {
+		exists, isDir, xerr := sc.Server.FileSystemExists(ctx, path)
+		missing = xerr == nil && !(exists && isDir)
+	}
+	if err != nil || missing {
+		var objs []nodeData
+		cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
+		if err == nil {
+			rows = append([][]string{{"Status", "The content cannot be listed"}}, rows...)
+		}
+		return &detailResult{cols: cols, rows: rows, err: err, uncacheable: true}, true
+	}
+	sizeUnknown := sc.Server.EnumFileSystemIsLegacy()
+	slices.SortFunc(found, func(a, b *gosmo.FileSystemEntry) int {
+		if a.IsDirectory != b.IsDirectory {
+			if a.IsDirectory {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	var rows [][]string
+	for _, e := range found {
+		if e.Name == "." || e.Name == ".." {
+			continue
+		}
+		kind, size := "File", core.FormatBytes(e.Size)
+		if e.IsDirectory {
+			kind, size = detailFolderValue, ""
+		}
+		if sizeUnknown {
+			size = ""
+		}
+		rows = append(rows, []string{e.Name, kind, size, formatSQLDate(e.LastModified)})
+	}
+	// Uncacheable: the cache is per node, not per folder.
+	return &detailResult{cols: extColumns, rows: rows, extRoot: root, uncacheable: true}, true
+}
+
+// serverLocalRoot is s's Location cleaned by the server's path rules, when it
+// is a folder on a Windows (drive letter) or Linux (/...) SQL Server host and s
+// has no credential.
+func serverLocalRoot(sc *dbconn.ServerConn, s *gosmo.ExternalDataSource) (string, bool) {
+	fs, ok := newServerFS(sc)
+	if !ok || s.Credential != "" {
+		return "", false
+	}
+	loc := s.Location
+	switch sc.Server.Info().Platform {
+	case "Windows":
+		ok = len(loc) >= 3 && loc[1] == ':' && (loc[2] == '\\' || loc[2] == '/') &&
+			('A' <= loc[0] && loc[0] <= 'Z' || 'a' <= loc[0] && loc[0] <= 'z')
+	case "Linux":
+		ok = strings.HasPrefix(loc, "/")
+	default:
+		ok = false
+	}
+	if !ok {
+		return "", false
+	}
+	return fs.Clean(loc), true
+}
+
+// enterExtFolder lists the folder row row names, when the pane shows a folder
+// listing, and reports whether it did.
+func (db *DetailBrowser) enterExtFolder(a *App, row int) bool {
+	if db.extRoot == "" || row < 0 || row >= len(db.base.rows) {
+		return false
+	}
+	cells := db.grid.Row(row)
+	if len(cells) < 2 || cells[1] != detailFolderValue {
+		return false
+	}
+	fs, ok := newServerFS(resolveConn(db.currentNode))
+	if !ok {
+		return false
+	}
+	db.extDir = fs.Join(cmp.Or(db.extDir, db.extRoot), cells[0])
+	db.ShowNodeDetails(a, db.currentNode)
+	return true
+}
+
+// extUp lists the folder above the one shown, never above the Location.
+func (db *DetailBrowser) extUp(a *App) {
+	fs, ok := newServerFS(resolveConn(db.currentNode))
+	if !ok {
+		return
+	}
+	db.extDir = fs.Parent(db.extDir)
+	if len(db.extDir) <= len(db.extRoot) {
+		db.extDir = ""
+	}
+	db.ShowNodeDetails(a, db.currentNode)
 }
