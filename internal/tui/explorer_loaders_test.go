@@ -165,9 +165,9 @@ func TestFabricDWTableMenuHidesUnsupportedActions(t *testing.T) {
 	a := newTestApp()
 	fabric := fabricConn(t)
 	sql := &db.ServerConn{}
-	standard := []string{"New Query", "|", "Select Top 1000 Rows", "|",
+	standard := []string{"New Query", "|", "Select Top 1000 Rows", "|", "Import Data...", "Export Data", "|",
 		"Rebuild All Indexes", "View Dependencies", "|", "Full-Text index", "|", "Refresh", "Properties..."}
-	fabricMenu := []string{"New Query", "|", "Select Top 1000 Rows", "|",
+	fabricMenu := []string{"New Query", "|", "Select Top 1000 Rows", "|", "Export Data", "|",
 		"View Dependencies", "|", "Refresh", "Properties..."}
 	for _, sc := range []*db.ServerConn{sql, fabric, sql, nil} {
 		node := &explorerNode{data: nodeData{Type: NodeTable, DBName: "AppDB", Schema: "dbo", Name: "Orders", conn: sc}}

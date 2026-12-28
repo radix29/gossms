@@ -1,7 +1,7 @@
 # Catch up gossms and gosmo with pgms and pgmo (2026-12-28)
 
 Compared: pgms `03da7f9..b6cd0ff` and pgmo `0f3a31c..ad8326c`, against gossms `f842eab4` and gosmo
-`4366e2c`. C28 to C37 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
+`4366e2c`. C28 to C38 are done. IDs continue from the 2026-12-26 plan (C20 to C27, closed). Delete this
 file when the last item lands. The other direction is the plan `catchup-2026-12-28` in pgms's `docs/`.
 
 **Evidence.** *test* = shown by a throwaway test on the current tree; *code* = read, not driven: reproduce it
@@ -9,22 +9,17 @@ first; *ask the server* = depends on SQL Server behaviour not checked yet.
 
 ## Features worth porting
 
-pgms built these since the last review; gossms has none of them. C38 and C39 are accepted (the author,
+pgms built these since the last review; gossms has none of them. C39 is accepted (the author,
 2026-12-28); C40 and C41 are not decided (§ To decide).
 
 | ID | Feature | Size | What is already here |
 |---|---|---|---|
-| C38 | **Import Data** and **Export Data** from Object Explorer | M | `data import` and `data export` do the loading |
 | C39 | **Deadlock viewer**: who waited for which lock, held by whom, running what | M | gosmo's `DecodeDeadlockReport`, `monitor deadlocks` |
 | C40 | **Health Report** panel and `maint health` | L | Only the shell ports; every check is new T-SQL |
 | C41 | **SSH tunnel** on the Connect dialog | L | gosmo's `ConnectionOptions.Dialer` |
 
 Notes for the larger ones:
 
-- **C38**: move the CLI's file reader and column plan to a headless package, as pgms's `internal/dataload`, so the
-  dialog and `data import` share them. **The first version loads into existing tables only** (the author, 2026-12-28): no
-  type guessing. The encoding is never guessed, as in pgms. Import into a new table and pgms's Copy Table To are
-  left out; record them in `docs/open-threads.md` when C38 lands.
 - **C39**: a details pane for `xml_deadlock_report` events in the XEvent viewer, plus an entry point that reads
   `system_health`. Reuse `readDeadlockEvents` and `decodeDeadlocks`, moved out of `cli/cmd`.
 - **C40**: pgms's rules carry over: a check that could not run is a result of its own, a fix opens as a script and
@@ -57,12 +52,9 @@ Notes for the larger ones:
 
 ## Order
 
-1. C38: the headless package first, with the CLI moved onto it and its output unchanged; then Export Data, then
-   Import Data.
-2. C39.
+1. C39.
 
 ## Checks
 
-- C38: the CLI's import and export tests pass unchanged after the move; round trip a table through both dialogs.
 - C39: a real deadlock made on a throwaway database, compared with `monitor deadlocks`.
 - Then `go vet`, `staticcheck`, `deadcode`, the full suite once, and a drive of the built binary.

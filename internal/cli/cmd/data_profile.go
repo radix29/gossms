@@ -11,6 +11,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/dataload"
 	"github.com/radix29/gossms/internal/query"
 )
 
@@ -135,7 +136,7 @@ func maxLenAlias(i int) string   { return "max_len_" + strconv.Itoa(i) }
 // [rows], then each column's aggregates, aliased by its index in cols.
 // Nulls are COUNT_BIG(CASE WHEN c IS NULL …), which every type allows —
 // COUNT(c) refuses text, ntext and image.
-func profileStatement(cols []profiledColumn, object string, f fragments) string {
+func profileStatement(cols []profiledColumn, object string, f dataload.Fragments) string {
 	var b strings.Builder
 	b.WriteString("SELECT COUNT_BIG(*) AS [rows]")
 	agg := func(expr, alias string) {
@@ -157,21 +158,21 @@ func profileStatement(cols []profiledColumn, object string, f fragments) string 
 			agg("MAX("+pc.agg.length+"("+c+"))", maxLenAlias(i))
 		}
 	}
-	return b.String() + "\nFROM " + object + f.compose()
+	return b.String() + "\nFROM " + object + f.Compose()
 }
 
 // topValuesStatement is --top-values's SELECT for one column: its n most
 // frequent values, ties in value order. The value is ordered by position: a
 // bare name in ORDER BY is an output alias first, so a column named count would
 // name the count twice (Msg 169).
-func topValuesStatement(c *gosmo.Column, n int, object string, f fragments) string {
+func topValuesStatement(c *gosmo.Column, n int, object string, f dataload.Fragments) string {
 	q := gosmo.QuoteName(c.Name)
-	return fmt.Sprintf("SELECT TOP (%d) %s AS [value], COUNT_BIG(*) AS [count]\nFROM %s", n, q, object) + f.compose() +
+	return fmt.Sprintf("SELECT TOP (%d) %s AS [value], COUNT_BIG(*) AS [count]\nFROM %s", n, q, object) + f.Compose() +
 		"\nGROUP BY " + q + "\nORDER BY COUNT_BIG(*) DESC, 1"
 }
 
 // profileStatements splits cols into statements of maxProfileColumns each.
-func profileStatements(cols []profiledColumn, object string, f fragments) []string {
+func profileStatements(cols []profiledColumn, object string, f dataload.Fragments) []string {
 	if len(cols) == 0 {
 		return []string{profileStatement(nil, object, f)}
 	}
@@ -226,9 +227,9 @@ func (d Deps) dataProfile(ctx context.Context, inv *spec.Invocation) (*output.Re
 		})
 		all = named
 	}
-	aliases, err := s.aliasTypes(ctx, all)
+	aliases, err := dataload.AliasTypes(ctx, s.dbase, all)
 	if err != nil {
-		return res, err
+		return res, readError(err)
 	}
 	cols := profiledColumns(all, aliases)
 
@@ -285,24 +286,6 @@ func (d Deps) dataProfile(ctx context.Context, inv *spec.Invocation) (*output.Re
 		res.Sets = append(res.Sets, topValuesSet(cols, answers[len(stmts):]))
 	}
 	return res, nil
-}
-
-// aliasTypes maps each alias type among cols' types, "schema.name", to its
-// base type; nil when no column has a visible user-defined type, so only a
-// profile that needs them reads the database's types.
-func (s *dataSource) aliasTypes(ctx context.Context, cols []*gosmo.Column) (map[string]string, error) {
-	if !slices.ContainsFunc(cols, func(c *gosmo.Column) bool { return c.IsUserDefinedType && !c.IsTypeHidden }) {
-		return nil, nil
-	}
-	types, err := s.dbase.UserDefinedDataTypes(ctx)
-	if err != nil {
-		return nil, readError(err)
-	}
-	m := make(map[string]string, len(types))
-	for _, t := range types {
-		m[t.Schema+"."+t.Name] = t.BaseType
-	}
-	return m, nil
 }
 
 // profileSet is set columns: one row per column, from the aggregate

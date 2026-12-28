@@ -17,7 +17,6 @@ var equalFoldAllowed = map[string]string{
 	// spelling, not a comparison.
 	"matchName":              "matchName convenience: exact first, unique fold",
 	"matchColumns":           "matchName convenience: exact first, unique fold",
-	"matchFileColumn":        "matchName convenience: exact first, unique fold",
 	"resolveStep":            "matchName convenience: exact first, unique fold",
 	"resolveType":            "matchName convenience: exact first, then fold",
 	"explicitMoves":          "matchName convenience: exact first, then fold",

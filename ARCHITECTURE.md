@@ -33,9 +33,11 @@ cd internal/cli && go list -deps ./... ../scripting | grep -E 'internal/tui|radi
 ```
 
 and fails on any match, naming the import chain.
-The other direction is allowed for the T-SQL classifier only: `internal/tui`
-imports `internal/cli/safety` for its destructive-statement warning
-(`safety.Destructive`), and nothing else under `internal/cli`.
+The other direction is allowed for two leaves only: `internal/tui` imports
+`internal/cli/safety` for its destructive-statement warning
+(`safety.Destructive`), and `internal/cli/output` for the `.jsonl` Export Data
+writes. `internal/dataload`, which both sides share, imports those two and
+`spec` as well, and nothing else under `internal/cli`.
 `internal/scripting` is a root of its own there: it is the Script As table the
 TUI and the command line's script commands share, held headless on its own
 account.
@@ -232,6 +234,7 @@ gossms/
 │   │                        #   arena.go: chunk-packed cell storage for a retained result set; coltype.go: SSMS-style declared type names; cells.go: each type's cell text as SSMS's grid shows it; cellparse.go: the inverse for a bulk load — NewCellParser reads a cell's date/time and binary text (refusing fractional digits the column would round) and hands every value to gosmo's BulkColumn.Converter, which owns the range, scale, length and code-page checks
 │   │                        #   for the command line, structured halves of the messages (Message.SQL, Message.RowsAffected), TypedRowSink, WithStopOnError, WithoutSinkNotices
 │   ├── showplan/            # parses ShowPlanXML (estimated/actual) into a navigable operator tree; compare.go pairs two plans of one query (Compare Showplan); cut_short.go finds the operators a merge join above may have stopped reading (the CLI's misestimate); live.go merges per-thread query-profile rows into Live Query Statistics counters and progress. No TUI/DB deps
+│   ├── dataload/            # a file's rows into a table by bulk copy, and an export's SELECT; shared by the CLI's data commands and the TUI's Import Data / Export Data. file.go: .csv/.tsv over export.RecordReader (one set per file); jsonl.go: gossms's .jsonl and whether it is whole; options.go: another program's delimiter, encoding, no header (never guessed but for a BOM); plan.go: file columns onto the table's (computed/rowversion/generated skipped), query.NewCellParser per column, so a bad cell names its file line; sample.go: the first rows; load.go: the TUI's load (the CLI drives its own); select.go: WHERE/ORDER BY fragments and the one-read check
 │   ├── scripting/           # Script As without a screen: per object family (Family), the verbs it offers in SSMS order and each one's generator over gosmo's Scripter/ServerScripter (USE prefix except on a database, DefaultScriptOptions), the system-object and Azure refusals (Offered, AzureRefuses), Collect (a gosmo write under WithScript). Shared by Object Explorer's Script as and the command line's script commands, so both script an object alike. gosmo + stdlib only (TestNoTUIImports)
 │   ├── xevent/              # Extended Events viewer's event store: bounded ring, column registry, ring_buffer dedupe, the client-side filter expression, grouping and aggregation. No TUI/DB deps
 │   ├── format/              # Edit > Format Document's engine: Language (what a query panel's text is written in; picks its highlighter, and by extension only, never content), the per-language Style registry, the SQL Standard style (sql*.go: a layout pass over sqltext's tokens with a block/paren frame stack, not a parser; statements it has no rules for keep their line breaks), JSON and XML delegated to gokit/format (whose Options, SyntaxError and ErrGuard it re-exports), and the SQL token-equivalence guard every SQL result passes. Pure text, stdlib + gokit + internal/sqltext only
@@ -284,8 +287,7 @@ gossms/
 │   │   │   ├── data.go              # data top / sample / count: the table or view resolved as object describe does, one SELECT composed (* or --columns matched to the catalog's columns, --where/--order-by spliced each ending at a line break) and checked as one read SELECT (safety.Classify, no ';', one batch; BLOCKED before connecting), run on a query session to the sink (top; sample = top ORDER BY NEWID()) or into a record (count); --approximate = the table's gosmo RowCount
 │   │   │   ├── data_profile.go      # data profile: the aggregates each column's type admits (profileAggFor, an alias type by its base type; bit via tinyint, LEN for strings, DATALENGTH for binary, none for xml/text/CLR/encrypted), one aggregate SELECT per 100 columns pivoted into set columns, --top-values one GROUP BY per column into set top_values
 │   │   │   ├── data_export.go       # data export: --out-file required; an object's SELECT * (data.go's selectRows, no TOP) or a T-SQL script run as query run's runScript held at read, every row to the sink's --out-file
-│   │   │   ├── data_import.go       # data import: the gate (write; ddl and --confirm with --truncate-first), the file's columns mapped onto the table's (computed/rowversion/generated skipped), query.NewCellParser per column over a gosmo.BulkColumn (code pages via gosmo's CollationCodePage), so a bad cell names its file line before BulkInsert checks it again, dry run, Database.BulkInsert with KEEPNULLS, refusals mapped (1088 / 5304 → exit 9)
-│   │   │   ├── data_import_file.go  # data import's readers: .csv/.tsv over export.RecordReader (header row, one set; a UTF-8 BOM dropped from the stream by textenc.SkipUTF8BOM before any reader) and gossms's .jsonl (_resultSet keys, typed cells back to grid text)
+│   │   │   ├── data_import.go       # data import: the gate (write; ddl and --confirm with --truncate-first), --in-file and stdin, the answers over internal/dataload's plan and rows, dry run, Database.BulkInsert with KEEPNULLS, refusals mapped (1088 / 5304 → exit 9)
 │   │   │   └── param.go             # query run --param: name/type checked against closed forms, the script wrapped in sp_executesql
 │   │   └── output/              # the result envelope (Result), the error model and exit-code table (ExitCodes), the Sink (rows kept, streamed or sent to --out-file) and one renderer per --output format (text, json, jsonl, csv, tsv, markdown); the --max-output-bytes cap
 │   │
@@ -363,6 +365,9 @@ gossms/
 │       ├── database_security_script.go # database node's "Script Database Security": gosmo's ScriptDatabaseSecurity (owner, roles, users, schemas, memberships, permissions), read in the background and opened unexecuted
 │       ├── generate_scripts_dialog.go   # database node's "Generate Scripts...": script-only sheet — General (schema, data or both; permissions; query window or file) and Objects (a checklist read when opened, everything ticked)
 │       ├── generate_scripts_run.go # its run and a table's "Script Data as INSERT": a Background Task (progress, Cancel, no timeout) over scripting.WriteDatabase/WriteTableData, streamed to an atomic temp file or a size-capped query window; never executed
+│       ├── export_data.go        # a table's or view's "Export Data" cascade: a Background Task streaming SELECT * to a file on its own session, in Export Results' formats or the command line's .jsonl; also the table menu's Import Data item
+│       ├── export_data_dialog.go # its "Choose Rows and Columns...": WHERE, ORDER BY, the columns ticked, the format
+│       ├── import_data_dialog.go # a table's "Import Data...": the file first, then General (delimiter, encoding, truncate, bulk options), Columns (what each file column loads into) and Preview; OK runs one dataload.Load
 │       ├── system_principals.go  # which of the principals SQL Server creates for itself count as built-in (no Delete, no Rename)
 │       ├── db_scan.go            # eachDatabase / onlineDatabases: the shared per-database fetch a page runs over every database it can query
 │       ├── tasks.go              # background tasks: Task = loop.Task, wireTasks (App.tasks = tuikit loop.Tasks), the status/Tasks-dialog wording

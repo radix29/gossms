@@ -1,126 +1,19 @@
-package cmd
+package dataload
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"os"
 
-	"github.com/radix29/gokit/export"
+	"github.com/radix29/gokit/textenc"
 	"github.com/radix29/gossms/internal/cli/output"
 )
 
-// The files data import reads: what data export (or --out-file) writes as
-// .csv, .tsv and .jsonl, one result set per file.
-
-// importFormat is an --in-file's format.
-type importFormat string
-
-const (
-	importCSV   importFormat = "csv"
-	importTSV   importFormat = "tsv"
-	importJSONL importFormat = "jsonl"
-)
-
-// importFormats is --in-format's enum and the extensions that name each.
-var importFormats = []string{string(importCSV), string(importTSV), string(importJSONL)}
-
-// importFile is an input file's columns, then its rows.
-type importFile interface {
-	// Columns is the file's column names, from its header row or its
-	// _resultSet line.
-	Columns() []string
-	// Next is the next row: one cell per column, isNull marking a NULL, and
-	// the line the row began on. io.EOF at the end; any other error is an
-	// *importError.
-	Next() (cells []string, isNull []bool, line int, err error)
-}
-
-// importError is a file that cannot be read or a cell that cannot be
-// converted: where, and why. Its answer is USAGE_ERROR naming them.
-type importError struct {
-	line   int
-	column string // "" when the fault is the row's, not a cell's
-	err    error
-	hint   string // what to do about it, when there is more to say than "fix the file"
-}
-
-func (e *importError) Error() string {
-	if e.column == "" {
-		return fmt.Sprintf("line %d: %v", e.line, e.err)
-	}
-	return fmt.Sprintf("line %d, column %s: %v", e.line, e.column, e.err)
-}
-
-func (e *importError) Unwrap() error { return e.err }
-
-func fileErrorf(line int, format string, args ...any) *importError {
-	return &importError{line: line, err: fmt.Errorf(format, args...)}
-}
-
-// recordError is an export.RecordReader failure as an *importError.
-func recordError(err error) error {
-	if pe, ok := errors.AsType[*export.ParseError](err); ok {
-		return &importError{line: pe.Line, err: pe.Err}
-	}
-	return err
-}
-
-// csvImport reads a .csv or .tsv: a header row naming the columns, then the
-// rows, with RecordReader's NULL convention (an empty field NULL, "" the
-// empty string).
-type csvImport struct {
-	rr   *export.RecordReader
-	cols []string
-}
-
-func newCSVImport(r io.Reader, sep rune) (*csvImport, error) {
-	rr := export.NewRecordReader(r, sep)
-	cells, _, err := rr.Read()
-	switch {
-	case err == io.EOF:
-		return nil, fileErrorf(1, "the file is empty: it needs a header row naming the columns")
-	case err != nil:
-		return nil, recordError(err)
-	case len(cells) == 0:
-		return nil, fileErrorf(1, "a blank line where the header row naming the columns belongs")
-	}
-	for i, c := range cells {
-		if c == "" {
-			return nil, fileErrorf(1, "header field %d is empty: every column needs a name", i+1)
-		}
-	}
-	return &csvImport{rr: rr, cols: cells}, nil
-}
-
-func (c *csvImport) Columns() []string { return c.cols }
-
-func (c *csvImport) Next() ([]string, []bool, int, error) {
-	cells, isNull, err := c.rr.Read()
-	if err != nil {
-		return nil, nil, 0, recordError(err)
-	}
-	line := c.rr.Line()
-	if len(cells) == 0 {
-		// A blank line separates result sets: only blank lines may follow.
-		for {
-			more, _, err := c.rr.Read()
-			if err != nil {
-				return nil, nil, 0, recordError(err)
-			}
-			if len(more) > 0 {
-				return nil, nil, 0, fileErrorf(c.rr.Line(),
-					"a second result set after the blank line on line %d: import one set per file", line)
-			}
-		}
-	}
-	if len(cells) != len(c.cols) {
-		return nil, nil, 0, fileErrorf(line, "%d fields, and the header row has %d", len(cells), len(c.cols))
-	}
-	return cells, isNull, line, nil
-}
+// jsonl.go reads gossms's own .jsonl.
 
 // jsonlImport reads gossms's jsonl: a _resultSet line naming the columns
 // and their keys, then one object per row; a _summary line ends it. A file
@@ -231,12 +124,12 @@ func (j *jsonlImport) Next() ([]string, []bool, int, error) {
 		}
 		var err error
 		if cells[i], isNull[i], err = jsonCellText(raw); err != nil {
-			return nil, nil, 0, &importError{line: j.line, column: j.cols[i], err: err}
+			return nil, nil, 0, &FileError{Line: j.line, Column: j.cols[i], Err: err}
 		}
 		if raw[0] == '"' && output.Clipped(cells[i]) {
-			return nil, nil, 0, &importError{line: j.line, column: j.cols[i],
-				err:  errors.New("the value was cut by --max-col-width: it ends in the …[+n chars] marker"),
-				hint: exportAgain + " If the marker is the value's own text, export to .csv, which is not checked for it."}
+			return nil, nil, 0, &FileError{Line: j.line, Column: j.cols[i],
+				Err:  errors.New("the value was cut by --max-col-width: it ends in the …[+n chars] marker"),
+				Hint: exportAgain + " If the marker is the value's own text, export to .csv, which is not checked for it."}
 		}
 	}
 	return cells, isNull, j.line, nil
@@ -259,7 +152,7 @@ func (j *jsonlImport) checkSummary(raw json.RawMessage) error {
 	}
 	incomplete := func(format string, args ...any) error {
 		e := fileErrorf(j.line, format, args...)
-		e.hint = exportAgain
+		e.Hint = exportAgain
 		return e
 	}
 	if sum.Status != output.StatusOK {
@@ -298,4 +191,57 @@ func jsonCellText(raw json.RawMessage) (text string, null bool, err error) {
 		return "", false, errors.New("an object or array, not a cell value")
 	}
 	return string(raw), false, nil
+}
+
+// CheckJSONL reads r to the end as the load will and returns it to be read
+// again from the start: a TRUNCATE before the load cannot be undone, and what says a
+// .jsonl is incomplete is its last line. A regular file is rewound; anything
+// else (stdin, a pipe) reads once, so it is copied to a temporary file that
+// closing removes.
+func CheckJSONL(ctx context.Context, r io.Reader) (_ io.ReadCloser, err error) {
+	var again io.ReadSeekCloser
+	f, ok := r.(*os.File)
+	if ok {
+		fi, err := f.Stat()
+		ok = err == nil && fi.Mode().IsRegular()
+	}
+	if ok {
+		// The caller's closer closes f.
+		again = struct {
+			io.ReadSeeker
+			io.Closer
+		}{f, io.NopCloser(nil)}
+	} else {
+		tmp, err := os.CreateTemp("", "gossms-import-*")
+		if err != nil {
+			return nil, err
+		}
+		again = tempFile{tmp}
+		r = io.TeeReader(r, tmp)
+	}
+	defer func() {
+		if err != nil {
+			again.Close()
+		}
+	}()
+	j, err := newJSONLImport(textenc.SkipUTF8BOM(r))
+	for err == nil {
+		if err = ctx.Err(); err == nil {
+			_, _, _, err = j.Next()
+		}
+	}
+	if err != io.EOF {
+		return nil, err
+	}
+	if _, err = again.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return again, nil
+}
+
+// tempFile is a temporary file removed when closed.
+type tempFile struct{ *os.File }
+
+func (t tempFile) Close() error {
+	return errors.Join(t.File.Close(), os.Remove(t.Name()))
 }

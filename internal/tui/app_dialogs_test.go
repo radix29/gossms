@@ -77,6 +77,8 @@ func everyDialog(a *App) []Dialog {
 		a.newPolicyConditionDialog(),
 		a.newPolicyDialog(),
 		a.importPolicyDialog(),
+		a.importDataDialog(),
+		a.exportDataDialog(),
 		a.agAddDatabaseDialog(),
 		a.agAddListenerDialog(),
 		a.agAddReplicaDialog(),

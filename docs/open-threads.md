@@ -220,6 +220,16 @@ Starvation past the 10 s cap is possible (#56). On recurrence, record each
 failing waiter's marker tries/wins before revisiting the ticket queue
 `docs/decisions.md` declined (user's call).
 
+## Import Data and Export Data: left out
+
+- Import into a new table (needs types guessed from the values) and pgms's Copy
+  Table To (rows to another table, database or server): left out of the first
+  version by the author, 2026-12-28.
+- Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
+  never run there. `data import` does not refuse one.
+- A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),
+  so a load the server refuses after it leaves the table empty.
+
 ## Command line
 
 - Kerberos off Windows never dialled with `go-krb5/krb5` (no KDC); only

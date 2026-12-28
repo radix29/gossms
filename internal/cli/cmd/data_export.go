@@ -8,6 +8,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/safety"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/dataload"
 	"github.com/radix29/gossms/internal/query"
 )
 
@@ -50,12 +51,6 @@ func dataExportCommand(d Deps) *spec.Command {
 	}
 }
 
-// exportStatement is data export's SELECT of an object: data top's without
-// TOP.
-func exportStatement(cols []string, object string, f fragments) string {
-	return "SELECT " + selectList(cols) + "\nFROM " + object + f.compose()
-}
-
 func (d Deps) dataExport(ctx context.Context, inv *spec.Invocation) (*output.Result, error) {
 	if !inv.Given[optOutFile] {
 		return nil, usageError("data export needs --out-file",
@@ -84,7 +79,7 @@ func (d Deps) dataExport(ctx context.Context, inv *spec.Invocation) (*output.Res
 		return nil, usageError("an object and "+strings.Join(sqlGiven, ", ")+" both given",
 			"Export either the object or the T-SQL's result.")
 	}
-	return d.selectRows(ctx, inv, exportStatement)
+	return d.selectRows(ctx, inv, dataload.SelectStatement)
 }
 
 // exportScript is data export's T-SQL form: query run held at read.

@@ -180,6 +180,8 @@ func (a *App) newFullTextStoplistDialog() *NewFullTextStoplistDialog {
 }
 func (a *App) newPolicyDialog() *NewPolicyDialog       { return dialogOf(a, NewNewPolicyDialog) }
 func (a *App) importPolicyDialog() *ImportPolicyDialog { return dialogOf(a, NewImportPolicyDialog) }
+func (a *App) importDataDialog() *ImportDataDialog     { return dialogOf(a, NewImportDataDialog) }
+func (a *App) exportDataDialog() *ExportDataDialog     { return dialogOf(a, NewExportDataDialog) }
 func (a *App) newPolicyConditionDialog() *NewPolicyConditionDialog {
 	return dialogOf(a, NewNewPolicyConditionDialog)
 }

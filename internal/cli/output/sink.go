@@ -88,9 +88,17 @@ func openOutFile(o Options) (*outFile, error) {
 				"Add --force to replace it, or choose another path.")
 		}
 	}
-	st, err := fileutil.CreateStream(path, 0o644)
+	f, err := newOutFile(path, format, o)
 	if err != nil {
 		return nil, NewError(CodeUsageError, fmt.Sprintf("--out-file %s: %v", path, err), "")
+	}
+	return f, nil
+}
+
+func newOutFile(path string, format Format, o Options) (*outFile, error) {
+	st, err := fileutil.CreateStream(path, 0o644)
+	if err != nil {
+		return nil, err
 	}
 	f := &outFile{path: path, format: format, st: st}
 	switch format {
@@ -100,6 +108,18 @@ func openOutFile(o Options) (*outFile, error) {
 		f.jsonl = newJSONLWriter(st, 0, 0)
 	}
 	return f, nil
+}
+
+// NewFileSink is a Sink writing every row to path in format, whatever path's
+// extension, and replacing an existing file at Finish: the TUI's Export Data,
+// which has asked about both.
+func NewFileSink(path string, format Format) (*Sink, error) {
+	o := Options{Format: format}
+	f, err := newOutFile(path, format, o)
+	if err != nil {
+		return nil, err
+	}
+	return &Sink{o: o, file: f}, nil
 }
 
 // BeginSet starts a set whose column types are unknown: every column reads
