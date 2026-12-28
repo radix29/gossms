@@ -83,6 +83,7 @@ its name, as SSMS 2012 does. **Databases** lists each database's state, recovery
 model and allocated sizes. Fabric Warehouse databases show **Query Insights** in
 place of **Query Store**. Tables, views, procedures and functions have a
 read-only **Used by** folder listing referencing objects.
+An **External Data Source** whose Location is a folder on the SQL Server host or in Azure Storage (ADLS Gen2/OneLake) lists it in Details: Enter opens a subfolder, **/..** or Up goes up one, and right-click **Query** on a file opens an OPENROWSET over it (Azure Storage: Fabric DW only) ([limits](docs/open-threads.md)).
 Table and Schema Details show full-width Properties above folder tabs ([layout](docs/ui-rules.md)).
 Principal General and Login Status tabs use property readouts; list tabs retain grids ([UI rules](docs/ui-rules.md)).
 View, procedure and function Details show full-width SQL above lower results

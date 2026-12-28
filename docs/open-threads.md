@@ -114,9 +114,12 @@ hierarchy listing), s3://, UNC paths, a credential the login cannot see
 (looks like none). An ALTER of the Location while in a subfolder lists the
 new Location on refresh. The DMF lists
 a missing path or a file as an empty folder, so an empty listing asks
-`xp_fileexist` (verified on 2022 as sysadmin). An unreadable folder still lists
-empty, and whether `xp_fileexist` answers a non-sysadmin is not verified: if it
-answers 0, an empty folder shows "cannot be listed".
+`xp_fileexist` (verified on 2022 as sysadmin). A subfolder found missing
+(`xp_fileexist` 0, or a storage 404) lists the Location; any other failure
+shows "The content cannot be listed" (storage: with its status) above the
+properties. An unreadable folder still lists empty, and whether `xp_fileexist`
+answers a non-sysadmin is not verified: if it answers 0, an empty Location shows
+"cannot be listed" and an empty subfolder goes back to the Location.
 
 ## Emoji tree icons draw over a popup menu's left edge
 

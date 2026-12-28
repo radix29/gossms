@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/config"
 	"github.com/radix29/gossms/internal/db"
@@ -35,6 +36,31 @@ func newTestResult(sets int, withError bool) *query.Result {
 		r.Messages = append(r.Messages, query.Message{Text: "boom", IsError: true})
 	}
 	return r
+}
+
+// The cell cap must not truncate the last column beside empty grid width.
+func TestQueryResultsLastColumnFillsGrid(t *testing.T) {
+	a := newTestApp()
+	a.cfg.MaxCellLength = config.DefaultMaxCellLength
+	qp := NewQueryPanel(a, "Query 1")
+	qp.SetBounds(0, 0, 100, 30)
+	scr, err := tcell.NewTerminfoScreenFromTty(vt.NewMockTerm(vt.MockOptSize{X: 100, Y: 30}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scr.Fini)
+	long := strings.Repeat("x", 80)
+	qp.setResult(&query.Result{Sets: []query.ResultSet{{Columns: []string{"id", "xml"}, Rows: [][]string{{"1", long}}}}}, false)
+	qp.Draw(scr) // the grid is sized by the panel's layout in Draw
+	if w, capped := qp.results.ColumnWidth(1), config.DefaultMaxCellLength+2; w <= capped {
+		t.Errorf("last column width = %d, want wider than the %d cap", w, capped)
+	}
+	if w := qp.results.ColumnWidth(0); w > config.DefaultMaxCellLength+2 {
+		t.Errorf("first column width = %d, want within the cap", w)
+	}
 }
 
 func TestQueryResultsTabGroupHostsAllViewsThroughApp(t *testing.T) {

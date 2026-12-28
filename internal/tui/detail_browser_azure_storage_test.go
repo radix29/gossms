@@ -22,7 +22,7 @@ import (
 func TestStorageRootMapsLocations(t *testing.T) {
 	for _, c := range []struct{ typ, location, credential, want string }{
 		{"NONE", "abfss://samples@Acct.dfs.core.windows.net/tpch1tb/", "", "https://acct.dfs.core.windows.net/samples/tpch1tb"},
-		{"NONE", "abfss://c@acct.dfs.core.windows.net/my%20dir/", "", "https://acct.dfs.core.windows.net/c/my dir"},
+		{"NONE", "abfss://c@acct.dfs.core.windows.net/my%20dir/", "", "https://acct.dfs.core.windows.net/c/my%20dir"},
 		{"NONE", "https://acct.dfs.core.windows.net/fs?sv=1&sig=x", "", "https://acct.dfs.core.windows.net/fs"},
 		{"NONE", "https://acct.dfs.core.windows.net/fs/dir#frag", "", "https://acct.dfs.core.windows.net/fs/dir"},
 		{"NONE", "https://acct.blob.core.windows.net/public/curated/", "", "https://acct.dfs.core.windows.net/public/curated"},
@@ -120,6 +120,27 @@ func TestStorageListingFallsBackToAnonymous(t *testing.T) {
 	}
 }
 
+// A listing the service pages (x-ms-continuation) lists every page.
+func TestStorageListingReadsEveryPage(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("continuation") == "" {
+			w.Header().Set("x-ms-continuation", "next")
+			w.Write([]byte(`{"paths":[{"name":"p/a.csv","contentLength":"1"}]}`))
+			return
+		}
+		w.Write([]byte(`{"paths":[{"name":"p/b.csv","contentLength":"1"}]}`))
+	}))
+	defer srv.Close()
+	storageClientOptions = &filesystem.ClientOptions{ClientOptions: azcore.ClientOptions{Transport: srv.Client()}}
+	defer func() { storageClientOptions = nil }()
+
+	rows, err := listStoragePaths(context.Background(), srv.URL+"/fs", nil, &filesystem.ListPathsOptions{})
+	if err != nil || len(rows) != 2 || rows[1][0] != "b.csv" {
+		t.Errorf("rows %v, err %v", rows, err)
+	}
+}
+
 // A claims challenge is answered by gosmo's credential with ErrUnsupported,
 // after the storage has refused the first token: the container still lists
 // anonymously.
@@ -187,7 +208,7 @@ func (t toServer) Do(r *http.Request) (*http.Response, error) {
 	return t.srv.Client().Do(r)
 }
 
-// A Fabric data source in storage lists its Location (unescaped once), drills
+// A Fabric data source in storage lists its Location (escaped once), drills
 // into a folder, queries a file by its path relative to the Location, and /..
 // returns to the Location.
 func TestExternalDataSourceListsStorage(t *testing.T) {
@@ -201,6 +222,12 @@ func TestExternalDataSourceListsStorage(t *testing.T) {
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch dir {
+		case "my dir/gone":
+			w.Header().Set("x-ms-error-code", "PathNotFound")
+			w.WriteHeader(http.StatusNotFound)
+		case "my dir/denied":
+			w.Header().Set("x-ms-error-code", "AuthorizationPermissionMismatch")
+			w.WriteHeader(http.StatusForbidden)
 		case "my dir":
 			w.Write([]byte(`{"paths":[{"name":"my dir/a.csv","contentLength":"1"},{"name":"my dir/sub","isDirectory":"true"}]}`))
 		default:
@@ -211,7 +238,7 @@ func TestExternalDataSourceListsStorage(t *testing.T) {
 	storageClientOptions = &filesystem.ClientOptions{ClientOptions: azcore.ClientOptions{Transport: toServer{srv}}}
 	defer func() { storageClientOptions = nil }()
 
-	sc, _ := newGConnFabric(t, true, propTypeDBRow(), dataSourceRow("abfss://fs@acct.dfs.core.windows.net/my%20dir/", ""))
+	sc, _ := newGConnFabric(t, true, propTypeDBRow(), dataSourceRow("abfss://fs@acct.dfs.core.windows.net/my dir/", ""))
 	a := newTestApp()
 	addTestConnOf(a, sc)
 	root := a.explorer.Selected()
@@ -235,6 +262,9 @@ func TestExternalDataSourceListsStorage(t *testing.T) {
 	drainUntil(t, a, rowsAre("sub", "a.csv"), "the Location's listing, folders first")
 	if !db.OnRowEnter(0) {
 		t.Fatal("Enter on a folder did not drill")
+	}
+	if w := db.grid.ColumnWidth(len(storageColumns) - 1); w == 0 {
+		t.Error("the loading placeholder dropped the storage columns")
 	}
 	drainUntil(t, a, rowsAre("b.parquet"), "the subfolder")
 	if asked := listed(); !slices.Equal(asked, []string{"my dir", "my dir/sub"}) {
@@ -265,6 +295,21 @@ func TestExternalDataSourceListsStorage(t *testing.T) {
 	drainUntil(t, a, func() bool { return rowsAre("sub", "a.csv")() && len(listed()) == 4 }, "the Location again")
 	if asked := listed(); db.extDir != "" || asked[3] != "my dir" {
 		t.Errorf("after the move: extDir %q, listed %q", db.extDir, asked)
+	}
+	// A folder deleted since it was listed (404) lists the Location.
+	db.extDir = db.extRoot + "/gone"
+	db.ShowNodeDetails(a, node)
+	drainUntil(t, a, func() bool { return rowsAre("sub", "a.csv")() && len(listed()) == 6 }, "the Location after a 404")
+	if asked := listed(); db.extDir != "" || asked[4] != "my dir/gone" {
+		t.Errorf("after a 404: extDir %q, listed %q", db.extDir, asked)
+	}
+	// A folder the user may not read (403) says so rather than listing the
+	// Location.
+	db.extDir = db.extRoot + "/denied"
+	db.ShowNodeDetails(a, node)
+	drainUntil(t, a, func() bool { return db.run.Idle() && db.grid.Status() != "Loading..." }, "a 403")
+	if r := db.grid.Row(0); r[0] != "Status" || !strings.Contains(r[1], "Forbidden") {
+		t.Errorf("after a 403: row 0 %v", r)
 	}
 }
 
