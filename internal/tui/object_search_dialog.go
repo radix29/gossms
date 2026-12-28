@@ -8,10 +8,13 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/scripting"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/controls/editor"
+	"github.com/radix29/tuikit/dialogs"
 	"github.com/radix29/tuikit/loop"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -19,7 +22,8 @@ import (
 
 // object_search_dialog.go is View > Search Objects (Ctrl+P): find an object of
 // one database or of all by its name, a column's name or its definition, then go
-// to it in Object Explorer, script it or select from it.
+// to it in Object Explorer, script it, select from it or open its Properties. A
+// definition search's results open at the text found.
 
 const (
 	objectSearchW = 100
@@ -99,7 +103,33 @@ type ObjectSearchDialog struct {
 	statusErr bool
 }
 
-var objectSearchButtons = []string{"Go To", "Script CREATE", "Script ALTER", "Top 1000", "Close"}
+// objectSearchAction is what a button does with the selected result.
+type objectSearchAction int
+
+const (
+	searchGoTo objectSearchAction = iota
+	searchOpen
+	searchScriptCreate
+	searchScriptAlter
+	searchTop
+	searchProperties
+	searchClose
+)
+
+var objectSearchLabels = map[objectSearchAction]string{
+	searchGoTo: "Go To", searchOpen: "Open Definition", searchScriptCreate: "Script CREATE",
+	searchScriptAlter: "Script ALTER", searchTop: "Top 1000", searchProperties: "Properties", searchClose: "Close",
+}
+
+// objectSearchActions are a scope's buttons, Enter's and a double-click's
+// first. What a definition search finds is always a module, so Open Definition
+// takes the place of Script CREATE, whose script it is.
+func objectSearchActions(scope gosmo.ObjectSearchScope) []objectSearchAction {
+	if scope == gosmo.SearchModuleText {
+		return []objectSearchAction{searchOpen, searchGoTo, searchScriptAlter, searchTop, searchProperties, searchClose}
+	}
+	return []objectSearchAction{searchGoTo, searchScriptCreate, searchScriptAlter, searchTop, searchProperties, searchClose}
+}
 
 // NewObjectSearchDialog creates the dialog.
 func NewObjectSearchDialog(app *App) *ObjectSearchDialog {
@@ -111,20 +141,21 @@ func NewObjectSearchDialog(app *App) *ObjectSearchDialog {
 		labels[i] = s.label
 	}
 	d.ddScope = widgets.NewDropDown("", labels, 12)
-	d.ddScope.OnChange = func(int) { d.criteriaChanged() }
+	d.ddScope.OnChange = func(int) { d.setButtons(); d.criteriaChanged() }
 	d.ddWhere = widgets.NewDropDown("", []string{allDatabasesLabel}, 32)
 	d.ddWhere.OnChange = func(int) { d.criteriaChanged() }
 
 	d.grid = controls.NewDataGrid()
 	d.grid.SetFillLastColumn(true)
-	d.grid.OnRowDoubleClick = func(int) { d.goTo() }
+	d.grid.OnRowDoubleClick = func(int) { d.act(d.actions()[0]) }
 	d.grid.OnCopyRequest = app.copyWithStatus
 
 	d.FormDialog = propsheet.NewFormDialog("Search Objects", objectSearchW, objectSearchH, propsheet.NewForm(
 		propsheet.NewFieldRow(d.fText),
 		propsheet.NewFieldsRow("Look in:", 9, d.ddScope, d.ddWhere),
 		propsheet.NewGridRow(d.grid, objectSearchH-12),
-	), objectSearchButtons)
+	), nil)
+	d.setButtons()
 	d.StatusRows = 2
 	d.StatusFrame = func() widgets.StateFrame {
 		frame := widgets.StateFrame{Text: d.status}
@@ -175,6 +206,7 @@ func (d *ObjectSearchDialog) show(sc *db.ServerConn, database string) {
 		d.ddWhere.SetItems(where)
 		d.ddWhere.SetSelected(0)
 		d.ddScope.SetSelected(0)
+		d.setButtons()
 		d.fText.SetValue("")
 		d.clearResults()
 		d.setStatus("Type part of a name; Up/Down picks a result, Enter goes to it.", false)
@@ -202,7 +234,7 @@ func (d *ObjectSearchDialog) clearResults() {
 }
 
 func (d *ObjectSearchDialog) request() objectSearchRequest {
-	req := objectSearchRequest{text: d.fText.Value(), scope: objectSearchScopes[max(0, d.ddScope.Selected())].scope}
+	req := objectSearchRequest{text: d.fText.Value(), scope: d.scope()}
 	// Spaces around a name are a paste's; in a definition they are part of
 	// what is looked for.
 	if trimmed := strings.TrimSpace(req.text); trimmed == "" || req.scope != gosmo.SearchModuleText {
@@ -427,22 +459,38 @@ func (d *ObjectSearchDialog) HandleKey(ev *tcell.EventKey) bool {
 	return d.FormDialog.HandleKey(ev)
 }
 
+func (d *ObjectSearchDialog) scope() gosmo.ObjectSearchScope {
+	return objectSearchScopes[max(0, d.ddScope.Selected())].scope
+}
+
+func (d *ObjectSearchDialog) actions() []objectSearchAction { return objectSearchActions(d.scope()) }
+
+func (d *ObjectSearchDialog) setButtons() {
+	d.Buttons = slicex.Map(d.actions(), func(a objectSearchAction) string { return objectSearchLabels[a] })
+}
+
 func (d *ObjectSearchDialog) pressButton(i int) {
-	switch i {
-	case 0:
-		// Enter in the fields: search first when the results are not for what
-		// the fields say.
-		if req := d.request(); !d.grid.Focused() && (!d.hasShown || req != d.shown) {
-			d.searchNow(req)
-			return
-		}
+	// Enter in the fields: search first when the results are not for what the
+	// fields say.
+	if req := d.request(); i == 0 && !d.grid.Focused() && (!d.hasShown || req != d.shown) {
+		d.searchNow(req)
+		return
+	}
+	d.act(d.actions()[i])
+}
+
+func (d *ObjectSearchDialog) act(a objectSearchAction) {
+	switch a {
+	case searchGoTo:
 		d.goTo()
-	case 1:
+	case searchOpen, searchScriptCreate:
 		d.script(scripting.Create)
-	case 2:
+	case searchScriptAlter:
 		d.script(scripting.Alter)
-	case 3:
+	case searchTop:
 		d.selectTop()
+	case searchProperties:
+		d.properties()
 	default:
 		d.close()
 	}
@@ -477,13 +525,13 @@ func (d *ObjectSearchDialog) goTo() {
 }
 
 // script opens the selected object's script at v in a query window; a column
-// match scripts its table or view.
+// match scripts its table or view. A definition match opens at the text found.
 func (d *ObjectSearchDialog) script(v scripting.Verb) {
 	h, ok := d.selected()
 	if !ok {
 		return
 	}
-	sc := d.sc
+	sc, found := d.sc, d.shown
 	n, ok := h.nodeData(sc)
 	family := scriptFamilies[n.Type]
 	if !ok || scripting.For(family.family, v) == nil || !scripting.Offered(family.family, n.IsSystem) {
@@ -492,8 +540,72 @@ func (d *ObjectSearchDialog) script(v scripting.Verb) {
 	}
 	d.close()
 	d.app.generateScript(sc, n, scriptVerbFor(family.family, v), func(text string) {
-		d.app.openQueryWithText(sc, n.DBName, text)
+		if found.scope != gosmo.SearchModuleText {
+			d.app.openQueryWithText(sc, n.DBName, text)
+			return
+		}
+		var status string
+		// Said again once connected, whose own message replaces it.
+		qp := d.app.openQueryWithTextThen(sc, n.DBName, text, func() { d.app.setStatus(status) })
+		status = d.app.selectDefinitionMatch(qp.editor, found.text)
+		d.app.setStatus(status)
 	})
+}
+
+// properties opens the selected object's Properties, the dialog its node's menu
+// opens; a column match, its table's.
+func (d *ObjectSearchDialog) properties() {
+	h, ok := d.selected()
+	if !ok {
+		return
+	}
+	if !d.app.requireConn(d.sc) {
+		d.setStatus(notConnectedMessage, true)
+		return
+	}
+	n, ok := h.nodeData(d.sc)
+	if ok {
+		var item statusAction
+		if item, ok = d.app.statusProperties(&explorerNode{label: objectHitLabel(h), data: n}); ok {
+			d.close()
+			item.Action()
+			return
+		}
+	}
+	d.setStatus(fmt.Sprintf("%s: a %s has no Properties dialog.", objectHitLabel(h), strings.ToLower(objectHitRow(h)[1])), true)
+}
+
+// selectDefinitionMatch selects the first match of text in the module ed holds
+// the script of, and returns the status line for it. It becomes the editor's
+// search, so F3 goes to the next. The USE and SET lines above the definition
+// are not what the search looked in.
+func (a *App) selectDefinitionMatch(ed *editor.Editor, text string) string {
+	// Any case, as the search. No error is possible: the text is literal.
+	opts := editor.SearchOptions{Query: text, Replace: a.findDialog().Fields().Replace}
+	_ = ed.SetSearch(opts)
+	a.findDialog().AdoptSearch(opts)
+	row := definitionRow(ed.Text())
+	ed.SelectRange(row, 0, row, 0)
+	if !ed.FindNext(1) || ed.SearchWrapped() {
+		ed.SelectRange(row, 0, row, 0)
+		return fmt.Sprintf("%q is not in the definition as scripted", text)
+	}
+	return dialogs.MatchStatus(ed)
+}
+
+// definitionRow is the line a module's definition starts on in its script,
+// under internal/scripting's USE and gosmo's SET batches.
+func definitionRow(script string) int {
+	row := 0
+	for line := range strings.Lines(script) {
+		switch word, _, _ := strings.Cut(strings.TrimSpace(line), " "); word {
+		case "", "GO", "USE", "SET":
+			row++
+			continue
+		}
+		return row
+	}
+	return 0
 }
 
 func (d *ObjectSearchDialog) selectTop() {

@@ -105,6 +105,7 @@ func (am *ActivityMonitor) buildTools() {
 	case am.conn.IsFabricDW() && am.tab == amTabBlock:
 		am.toolPrefix = ""
 		refresh.Disabled = am.blk.busy
+		am.tools.Cells = append(am.tools.Cells, controls.ToolCell{ID: amFilterID, Label: "Filter...", Action: am.blk.openFilter})
 	default:
 		pt := am.procTab()
 		am.toolPrefix = ""
@@ -120,6 +121,7 @@ func (am *ActivityMonitor) buildTools() {
 				Action:   func() { pt.toggleOption(i) },
 			})
 		}
+		am.tools.Cells = append(am.tools.Cells, controls.ToolCell{ID: amFilterID, Label: "Filter...", Action: pt.openFilter})
 		// Installing into master needs sysadmin; a db_owner gets "Cannot alter the
 		// procedure 'sp_block'...". CONTROL SERVER rather than a role test, since
 		// HAS_PERMS_BY_NAME answers 1 for sysadmin while IS_SRVROLEMEMBER doesn't.

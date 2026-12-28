@@ -906,6 +906,9 @@ NULL's text is "NULL" wherever a result is held; `query.ResultSet`'s bitmap
   `sqltext.ExportKind`); XML empty element `xsi:nil="true"`, FOR XML name
   encoding, unique names, xml columns escaped. Active set, grid order
   (`query_panel_export.go`).
+- **Copy As** (`query_panel_copy_as.go`): INSERT writes NULL, IN leaves it out
+  (it never matches) and says so. sql_variant values go as text: the driver
+  drops their base type. A real in an IN list is cast, a bare 0.1 being a float.
 
 ## CSV/TSV formula neutralization — settled, do not re-raise
 

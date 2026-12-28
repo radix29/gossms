@@ -390,6 +390,7 @@ gossms/
 │       ├── query_panel_plan.go   # Estimated/Actual Execution Plan tabs, backed by planview.PlanView
 │       ├── query_panel_live.go   # Live Query Statistics: the toggle's run, DMV poller, live tab → actual plan
 │       ├── query_panel_export.go # Results To File (Text/Grid/File modes); Export Results (CSV/TSV/JSON/XML of the active set, grid menus and File menu)
+│       ├── query_panel_copy_as.go # Copy As on the results grid's cell menu: the selected rows as INSERT statements, an IN list or a Markdown table (literals: gosmo.ValueLiteral)
 │       ├── query_panel_sort.go   # native DataGrid sort binding, SQL-typed comparison and per-result async order cache
 │       ├── column_meta.go        # the Output Column Metadata block folded into a result's Messages
 │       ├── cell_value.go         # classifies a grid cell as plain/XML/JSON/picture and routes all but plain to their own panel
@@ -445,6 +446,7 @@ gossms/
 │       ├── activity_monitor_tooltip.go # click-pinned chart readout: each tab's bucket times for tuikit charts.Pin, which owns the pin (identity, drift, drop) and draws charts.DrawReadout (shared with the Detail Browser strip) and charts.DrawAxisCallout
 │       ├── activity_monitor_toolbar.go # toolbar cells per tab (rate, Pause/Continue, Refresh), overflow menu, and the collection-state summary and dashboard header
 │       ├── activity_monitor_proctab.go # Block and Sessions result grids: own connection, native procedure lookup/install, Refresh + Install in master, procedure options and Kill Process; Fabric Block bypasses procedures and native row actions
+│       ├── activity_monitor_filter.go # the / filter of Sessions and Block: terms and column:term over the read on screen, Block keeping each found session's chain, and its field over the status bar; Sessions' header sort
 │       ├── activity_monitor_block.go # Block-only logical SPIDs with display-only branches and documented lock-wait hints
 │       │
 │       │  ── Log File Viewer ──
@@ -572,7 +574,7 @@ gossms/
 │       ├── styled_lines_row.go   # styledLinesRow: an unfocusable propsheet.Row of fixed styled text lines, Filter Settings' header
 │       ├── options_dialog.go     # Tools > Options — a propsheet.PropertySheet, one page per settings group, saved to config.json
 │       ├── query_list_dialog.go  # Tools > Query List — switch between open query panels (a dialogs.ListDialog)
-│       ├── object_search_dialog.go # View > Search Objects (Ctrl+P): names, columns or definitions in one database or all, debounced or on Enter; script or select from a result
+│       ├── object_search_dialog.go # View > Search Objects (Ctrl+P): names, columns or definitions in one database or all, debounced or on Enter; script, select from or open the Properties of a result, a definition's at the text found
 │       ├── object_search_goto.go # Search Objects' Go To: the folders leading to each kind of object, and the walk that loads them, re-reads a stale one and offers to clear a filter in the way
 │       ├── tasks_dialog.go       # Tools > Background Tasks — live task list + Cancel (a dialogs.ListDialog)
 │       ├── help_dialog.go        # F1 help modal — helpLines in a dialogs.TextDialog

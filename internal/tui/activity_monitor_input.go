@@ -15,6 +15,14 @@ const amRefreshID = "refresh"
 // HandleKey routes keys for the active tab. Unhandled keys return false,
 // including a scroll key at its boundary, so the keyboard can always leave.
 func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
+	// An open filter comes before the tabs' keys and shortcuts, but not before
+	// a menu or popup opened over it.
+	pt := am.procTab()
+	if pt != nil && pt.filterEditing && !am.OverlayActive() {
+		if handled, done := pt.handleFilterKey(ev); done {
+			return handled
+		}
+	}
 	if am.tabBar().HandleKey(ev) {
 		return true
 	}
@@ -25,6 +33,12 @@ func (am *ActivityMonitor) HandleKey(ev *tcell.EventKey) bool {
 		if !am.OverlayActive() {
 			am.refreshTools.RunID(amRefreshID)
 		}
+		return true
+	case tcell.KeyEscape:
+		if pt == nil || pt.filterText == "" {
+			return false
+		}
+		pt.setFilter("")
 		return true
 	case tcell.KeyRune:
 		if ev.Modifiers()&tcell.ModCtrl != 0 || ev.Modifiers()&tcell.ModAlt != 0 {
@@ -45,6 +59,12 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 		}
 	}
 	switch r {
+	case '/':
+		if am.procTab() == nil {
+			return false
+		}
+		am.tools.RunID(amFilterID)
+		return true
 	case 'v', 'V':
 		if am.tab != amTabFabricPools {
 			return false
@@ -76,5 +96,12 @@ func (am *ActivityMonitor) handleRune(r rune) bool {
 
 // HandleMouse delegates chrome, child routing and captured input to the group.
 func (am *ActivityMonitor) HandleMouse(ev *tcell.EventMouse) bool {
-	return am.tabBar().HandleMouse(ev)
+	bar := am.tabBar()
+	// A press outside an open filter applies it, as Enter does, and then does
+	// what it does.
+	if pt := am.procTab(); pt != nil && pt.filterEditing && !bar.MouseCaptured() && !am.OverlayActive() &&
+		ev.Buttons()&(tcell.Button1|tcell.Button2) != 0 && !pt.filter.Bounds().Contains(ev.Position()) {
+		pt.closeFilter()
+	}
+	return bar.HandleMouse(ev)
 }

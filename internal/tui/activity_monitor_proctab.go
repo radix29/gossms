@@ -24,6 +24,7 @@ import (
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // procRunTimeout bounds one procedure run. Both read sysprocesses or request
@@ -59,10 +60,28 @@ type amProcTab struct {
 	creditBar controls.HeaderBar
 	frame     *layout.TitleFrame
 
-	conn   *db.ServerConn
-	grid   *controls.DataGrid
-	result *query.Result // kept only for the column types the XML handoff needs
-	loc    activity.ProcLocation
+	conn *db.ServerConn
+	grid *controls.DataGrid
+	// result's first set is the rows on screen; read is the whole read behind
+	// them, shown the rows of it the filter keeps (matched of them found, the
+	// rest their blockers), and depths and branches its tree on Block
+	// (activity_monitor_filter.go).
+	result   *query.Result
+	read     query.ResultSet
+	depths   []int
+	branches []string
+	shown    []int
+	matched  int
+	// sortCol is the column Sessions is sorted by, "" for the server's order.
+	sortCol  string
+	sortDesc bool
+	// filter is the field that edits filterText while filterEditing, and
+	// filterBefore what Esc brings back.
+	filter        *widgets.InputField
+	filterText    string
+	filterBefore  string
+	filterEditing bool
+	loc           activity.ProcLocation
 	// masterStale is set when loc is ProcMaster and master's copy is not this
 	// build's (activity.Proc.Current), which offers Update in master.
 	masterStale bool
@@ -86,6 +105,7 @@ type amProcTab struct {
 // shown.
 func (am *ActivityMonitor) newProcTab(proc *activity.Proc, credit string) *amProcTab {
 	pt := &amProcTab{am: am, proc: proc, credit: credit, on: make([]bool, len(proc.Options))}
+	pt.filter = pt.newFilter()
 	pt.frame = layout.NewTitleFrame(procTabGrid{pt})
 	pt.frame.SetHeader(&pt.creditBar)
 	return pt
@@ -196,6 +216,7 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 		return pt.am.app.openCellValuePanel(pt.columnType(col), column, value)
 	}
 	g.OnMenuItems = pt.menuItems
+	g.OnSortRequest = pt.sortBy // Block's rows are a tree, never Sortable
 	return g
 }
 
@@ -652,35 +673,10 @@ func (pt *amProcTab) applyResult(res *query.Result) {
 		pt.setStatus("No result returned")
 		return
 	}
-	set := res.Sets[0]
-	var rows controls.RowSource = set
-	switch pt.proc {
-	case activity.BlockProc:
-		source := newBlockGridRows(blockDisplaySet(set))
-		set, rows = source.ResultSet, source
-		display := *res
-		display.Sets = slices.Clone(res.Sets)
-		display.Sets[0] = set
-		pt.result = &display
-	case activity.WhoIsActiveProc:
-		rows = sessionGridRows{ResultSet: set, sqlCol: slices.Index(set.Columns, "sql_text")}
-	}
-	// Re-applied per result, like QueryPanel.renderActiveTab, so Options' max
-	// cell length reaches this grid.
-	pt.grid.SetMaxCellWidth(pt.am.app.cfg.MaxCellLength + 2)
-	// Preserving the view, not SetSource: keep dragged widths and the sort
-	// arrow; different sessions, so don't keep the cursor row. The source
-	// preserves NULLs and keeps Block tree decoration separate from SPIDs.
-	// An option can change the
-	// columns (Additional Info adds one mid-row); the grid keeps each
-	// column's state by name, so the others keep theirs.
-	pt.grid.SetSourcePreservingView(set.Columns, rows)
-	// Re-derived each time: a changed column set (an option toggled) has its
-	// numeric columns elsewhere.
-	pt.grid.SetColumnAlignments(resultColumnAligns(set))
-	pt.grid.SetSelectedRow(0)
-	pt.setStatus(fmt.Sprintf("%d row(s)  %s  (%s)",
-		len(set.Rows), pt.sampleAt.Format("15:04:05"), qualified))
+	pt.setRead(res.Sets[0])
+	pt.showRows()
+	pt.grid.SetSelectedRow(0) // different sessions, so don't keep the cursor row
+	pt.setStatus(pt.summary())
 }
 
 func blockDisplaySet(set query.ResultSet) query.ResultSet {
@@ -816,6 +812,7 @@ func (pt *amProcTab) SetBounds(x, y, w, h int) {
 	pt.frame.SetTitleRow(pt.credit != "" && h > 1)
 	pt.frame.SetBounds(x, y, w, h)
 	pt.gridRect = pt.frame.Body()
+	pt.placeFilter()
 }
 
 // procTabGrid is the frame's body: the grid, once the tab has one.
@@ -845,12 +842,16 @@ func (pt *amProcTab) Focused() bool { return pt.focused }
 
 func (pt *amProcTab) Focus(v bool) {
 	pt.focused = v
+	pt.filter.Focus(v && pt.filterEditing)
 	if pt.grid != nil {
-		pt.grid.Focus(v)
+		pt.grid.Focus(v && !pt.filterEditing)
 	}
 }
 
 func (pt *amProcTab) FocusedClipboardTarget() core.ClipboardTarget {
+	if pt.filterEditing && !pt.OverlayActive() {
+		return pt.filter
+	}
 	return gridClipboardTarget(pt.grid)
 }
 
@@ -868,6 +869,9 @@ func (pt *amProcTab) DrawContent(s tcell.Screen) {
 	pt.creditBar.Style = theme.StylePanel()
 	pt.creditBar.LeftStyle = theme.StylePanel().Foreground(theme.Active().TextDim)
 	pt.frame.DrawContent(s, "")
+	if pt.filterEditing {
+		pt.drawFilter(s)
+	}
 }
 
 func (pt *amProcTab) DrawOverlay(s tcell.Screen) { pt.frame.DrawOverlay(s) }
@@ -881,6 +885,9 @@ func (pt *amProcTab) HandleKey(ev *tcell.EventKey) bool {
 }
 
 func (pt *amProcTab) HandleMouse(ev *tcell.EventMouse) bool {
+	if !pt.OverlayActive() && pt.handleFilterMouse(ev) {
+		return true
+	}
 	return pt.grid != nil && pt.grid.HandleMouse(ev)
 }
 

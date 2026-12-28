@@ -73,7 +73,8 @@ properties ([UI rules](docs/ui-rules.md)).
 ## Object Explorer
 
 Browse servers, databases and their objects as a tree. **View > Search Objects**
-(**Ctrl+P**) finds one by name, column or definition and goes to it. **Tools > Options >
+(**Ctrl+P**) finds one by name, column or definition and goes to it, or opens
+its definition at the text found. **Tools > Options >
 Tree style** switches between **[+]** boxes and classic **lines**, per theme.
 The Details pane lists the selected node's children and properties; Enter
 opens the selected item; the Classic theme puts each object's tree icon before

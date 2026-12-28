@@ -492,6 +492,7 @@ func (p *QueryPanel) actualPlanSupported() bool {
 // memory.
 func (p *QueryPanel) startRun(queryText string, firstLine int, exportPath string) {
 	p.clearResults()
+	p.runText = queryText
 	// Snapshot now, not read from the goroutine below: the "Include Actual Execution
 	// Plan" toggle can change while it runs. Live Query Statistics rides on the actual
 	// plan's profiling and has nothing to watch in a Results To File run, which

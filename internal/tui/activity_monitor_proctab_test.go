@@ -884,7 +884,7 @@ func TestActivityMonitorSessionsOptionSwitches(t *testing.T) {
 
 	pt.busy = true
 	am.buildTools()
-	for _, c := range am.tools.Cells[1 : 1+len(pt.proc.Options)] {
+	for _, c := range am.tools.Cells[:len(pt.proc.Options)] {
 		if !c.Disabled {
 			t.Errorf("%q stays live while a run is in flight", c.Label)
 		}

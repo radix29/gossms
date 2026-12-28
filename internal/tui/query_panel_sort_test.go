@@ -242,8 +242,9 @@ func TestResultsNativeSortThroughAppHeaderAndMenu(t *testing.T) {
 	if qp.tabs.ActiveIndex() != 0 {
 		t.Fatal("result tab navigation escaped the native sort menu")
 	}
-	a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
-	a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	for range 3 { // past Export Results and Copy As
+		a.handleKey(tcell.NewEventKey(tcell.KeyUp, "", 0))
+	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, "", 0))
 	a.draw()
 	if qp.results.OverlayActive() || qp.results.Row(0)[0] != "10" {

@@ -133,6 +133,9 @@ type QueryPanel struct {
 	// click or the cell menu (query_panel_sort.go).
 	sorts resultSorts
 
+	// runText is the script last run, whose table Copy As INSERT names.
+	runText string
+
 	// textMemo is the last Results to Text rendering and what it was rendered from,
 	// so switching back to a set already seen reuses it (formatting is a pass over
 	// every cell). A result's sets never change once setResult installs it, so
@@ -330,7 +333,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 		_, ok := p.activeResultSet()
 		return ok && p.resultsMode != ResultsModeText
 	}
-	results.OnMenuItems = p.gridExportMenuItems
+	results.OnMenuItems = p.gridCellMenuItems
 	results.OnGridMenuItems = p.gridExportMenuItems
 	p.editor.OnRightClick = func(x, y int) { app.showClipboardMenu(p.editor, x, y) }
 	// A triple-click, or a double-click on a line number, selects the statement

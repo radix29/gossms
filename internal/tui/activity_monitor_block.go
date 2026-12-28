@@ -118,17 +118,20 @@ func blockSQLText(raw string) (string, bool) {
 	return body, true
 }
 
+// blockTreePrefixes draws the Block tree's branches from its rows' depths.
+var blockTreePrefixes = core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}
+
 func compactBlockPrefixes(prefixes []string) {
 	depths := make([]int, len(prefixes))
 	legacy := make([]bool, len(prefixes))
 	for row, prefix := range prefixes {
-		depths[row] = core.DisplayWidth(prefix) / 3
+		depths[row] = core.DisplayWidth(prefix) / blockTreePrefixes.LevelWidth
 		if stem, ok := strings.CutSuffix(prefix, "|------  "); ok &&
 			strings.ReplaceAll(stem, "|         ", "") == "" {
 			depths[row], legacy[row] = len(stem)/len("|         ")+1, true
 		}
 	}
-	compact := (core.TreePrefixLayout{ChildLeaf: 3, LevelWidth: 3}).Prefixes(depths)
+	compact := blockTreePrefixes.Prefixes(depths)
 	for row := range prefixes {
 		if legacy[row] {
 			prefixes[row] = compact[row]
