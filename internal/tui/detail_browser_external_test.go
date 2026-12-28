@@ -57,6 +57,11 @@ func TestServerLocalRootAcceptsOnlyCredentiallessHostFolders(t *testing.T) {
 			t.Errorf("linux=%v %q cred=%q: got %q %v, want %q", c.linux, c.location, c.credential, got, ok, c.want)
 		}
 	}
+	// Fabric DW reads no host disk, and has no SINGLE_CLOB to read it with.
+	fabric, _ := newGConnFabric(t, true)
+	if got, ok := serverLocalRoot(fabric, &gosmo.ExternalDataSource{Location: `C:\data`}); ok {
+		t.Errorf("Fabric DW lists %q", got)
+	}
 }
 
 // Listing, drill into a folder, /.. back to the Location and /.. to the tree;
@@ -111,7 +116,7 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 		t.Fatalf("a file offers %v, want Query", items)
 	}
 	items[0].Action()
-	if qp := a.activeQueryPanel(); qp == nil || !strings.Contains(qp.editor.Text(), `OPENROWSET(BULK N'C:\data\z.csv', SINGLE_CLOB)`) {
+	if qp := a.activeQueryPanel(); qp == nil || !strings.Contains(qp.editor.Text(), "OPENROWSET(BULK N'C:\\data\\z.csv',\n                SINGLE_CLOB)") {
 		t.Errorf("Query opened %v", qp)
 	}
 	db.grid.SetSelectedRow(0)
@@ -204,7 +209,7 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 func TestOpenrowsetQueryChoosesOptionsByExtension(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.CSV": "SINGLE_CLOB)", "a.tsv": "SINGLE_CLOB)", "a.parquet": "SINGLE_BLOB)",
-		"a.json": "SINGLE_CLOB)", "a.xlsx": "SINGLE_BLOB)", "README": "SINGLE_BLOB)", "it's.txt": "N'C:\\it''s.txt', SINGLE_CLOB)",
+		"a.json": "SINGLE_CLOB)", "a.xlsx": "SINGLE_BLOB)", "README": "SINGLE_BLOB)", "it's.txt": "N'C:\\it''s.txt',\n                SINGLE_CLOB)",
 	} {
 		if got := openrowsetQuery(`C:\`+name, name); !strings.Contains(got, want) {
 			t.Errorf("%s: %q, want %q", name, got, want)
@@ -216,11 +221,12 @@ func TestOpenrowsetQueryChoosesOptionsByExtension(t *testing.T) {
 func TestLocalDataSourceIsAFolderInTheTree(t *testing.T) {
 	sc := newFamilyConn(t, fakeResponse{match: "FROM   sys.external_data_sources", cols: 10, rows: [][]driver.Value{
 		{"Files", int64(1), `C:\data`, "BLOB_STORAGE", "", "", "", "", "", ""},
-		{"Blob", int64(2), "https://a.blob.core.windows.net/c", "BLOB_STORAGE", "", "", "", "", "", ""},
+		{"S3", int64(2), "s3://bucket/p", "", "", "", "", "", "", ""},
+		{"Lake", int64(3), "abfss://c@a.dfs.core.windows.net/p", "NONE", "", "", "", "", "", ""},
 	}})
 	got := loadFamily(t, sc, NodeExternalDataSources)
 	folder := folderIcon(config.IconStyleEmoji, false)
-	if len(got) != 2 || !got[0].data.LocalFolder || got[1].data.LocalFolder ||
+	if len(got) != 3 || !got[0].data.LocalFolder || got[1].data.LocalFolder || !got[2].data.LocalFolder ||
 		nodeIcon(got[0].data, config.IconStyleEmoji, false) != folder ||
 		nodeIcon(got[1].data, config.IconStyleEmoji, false) == folder {
 		t.Fatalf("nodes %+v", got)
@@ -230,7 +236,7 @@ func TestLocalDataSourceIsAFolderInTheTree(t *testing.T) {
 	for _, style := range []config.IconStyle{config.IconStylePortable, config.IconStyleSymbols} {
 		a.cfg.Theme, a.cfg.IconStyle = config.ThemeMC, style
 		local, blob := a.explorer.row(got[0], 3), a.explorer.row(got[1], 3)
-		if local.Label != "/Files" || local.Icon != 0 || blob.Label != "Blob" {
+		if local.Label != "/Files" || local.Icon != 0 || blob.Label != "S3" {
 			t.Errorf("%v: rows %+v, %+v", style, local, blob)
 		}
 	}

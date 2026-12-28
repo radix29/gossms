@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 )
@@ -120,4 +121,18 @@ func withSignInCanceller(ctx context.Context, cancel context.CancelFunc) context
 func SignInCanceller(ctx context.Context) context.CancelFunc {
 	cancel, _ := ctx.Value(signInCancelKey{}).(context.CancelFunc)
 	return cancel
+}
+
+// StorageCredential is sc's Entra identity for Azure Storage — the user
+// Fabric's OPENROWSET reads as — from the sign-in sc connected with; nil for a
+// connection with no Entra identity (SQL, Windows, an access token).
+func (sc *ServerConn) StorageCredential(ctx context.Context) (azcore.TokenCredential, error) {
+	if !config.IsEntraMethod(sc.Opts.AuthMethod) {
+		return nil, nil
+	}
+	co, err := toGosmoOptions(sc.Opts, sc.role)
+	if err != nil {
+		return nil, err
+	}
+	return entraCache.Credential(ctx, co)
 }

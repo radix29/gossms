@@ -37,7 +37,7 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 			return nil, nil, err
 		}
 		rows := folderRows(n.Filter, srcs, objs, func(s *gosmo.ExternalDataSource) ([]string, nodeData) {
-			_, local := serverLocalRoot(sc, s)
+			_, local := listingRoot(sc, s)
 			return []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName}, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name, LocalFolder: local}
 		})
 		return []string{"Name", "Type", "Location", "Credential", "Database"}, rows, nil
@@ -152,11 +152,26 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 		// for a source that lists.
 		return &detailResult{err: err, uncacheable: true}, true
 	}
-	root, ok := serverLocalRoot(sc, s)
+	root, ok := listingRoot(sc, s)
 	if !ok {
 		return nil, false
 	}
+	// A folder the Location no longer holds (an ALTER moved it) lists the Location.
+	if !underRoot(dir, root) {
+		dir = ""
+	}
 	path := cmp.Or(dir, root)
+	if isStorageURL(root) {
+		// Half the budget: a storage that never answers (a firewall dropping
+		// packets) still leaves cannotList time to read the properties.
+		sctx, cancel := context.WithTimeout(ctx, childFetchTimeout/2)
+		defer cancel()
+		rows, err := storageListing(sctx, sc, path)
+		if err != nil {
+			return cannotList(ctx, sc, snap, "The content cannot be listed: "+storageError(err)), true
+		}
+		return &detailResult{cols: storageColumns, rows: rows, extRoot: root, extDir: dir, uncacheable: true}, true
+	}
 	found, err := sc.Server.EnumFileSystem(ctx, path)
 	if err == nil {
 		err = legacyListingRefusal(sc, found)
@@ -168,12 +183,7 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 		missing = xerr == nil && !(exists && isDir)
 	}
 	if err != nil || missing {
-		var objs []nodeData
-		cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
-		if err == nil {
-			rows = append([][]string{{"Status", "The content cannot be listed"}}, rows...)
-		}
-		return &detailResult{cols: cols, rows: rows, err: err, uncacheable: true}, true
+		return cannotList(ctx, sc, snap, "The content cannot be listed"), true
 	}
 	sizeUnknown := sc.Server.EnumFileSystemIsLegacy()
 	slices.SortFunc(found, func(a, b *gosmo.FileSystemEntry) int {
@@ -200,7 +210,44 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 		rows = append(rows, []string{e.Name, kind, size, formatSQLDate(e.LastModified)})
 	}
 	// Uncacheable: the cache is per node, not per folder.
-	return &detailResult{cols: extColumns, rows: rows, extRoot: root, uncacheable: true}, true
+	return &detailResult{cols: extColumns, rows: rows, extRoot: root, extDir: dir, uncacheable: true}, true
+}
+
+// underRoot reports whether dir is root or a folder under it (\ or / paths).
+func underRoot(dir, root string) bool {
+	rest, ok := strings.CutPrefix(dir, root)
+	return dir == "" || ok && (rest == "" || strings.ContainsAny(rest[:1], `/\`) || strings.ContainsAny(root[len(root)-1:], `/\`))
+}
+
+// cannotList is a data source's properties under a status line, for a
+// Location that does not list.
+func cannotList(ctx context.Context, sc *dbconn.ServerConn, snap *explorerNode, status string) *detailResult {
+	var objs []nodeData
+	cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
+	if err == nil {
+		rows = append([][]string{{"Status", status}}, rows...)
+	}
+	return &detailResult{cols: cols, rows: rows, err: err, uncacheable: true}
+}
+
+// listingRoot is the folder s's Details list: in Azure Storage (storageRoot)
+// or on the SQL Server host (serverLocalRoot).
+func listingRoot(sc *dbconn.ServerConn, s *gosmo.ExternalDataSource) (string, bool) {
+	if root, ok := storageRoot(s); ok {
+		return root, true
+	}
+	return serverLocalRoot(sc, s)
+}
+
+// extPaths are the path rules of the folder listing shown.
+func (db *DetailBrowser) extPaths() (interface {
+	Join(dir, name string) string
+	Parent(dir string) string
+}, bool) {
+	if isStorageURL(db.extRoot) {
+		return storagePaths{}, true
+	}
+	return newServerFS(resolveConn(db.currentNode))
 }
 
 // serverLocalRoot is s's Location cleaned by the server's path rules, when it
@@ -208,7 +255,8 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 // has no credential.
 func serverLocalRoot(sc *dbconn.ServerConn, s *gosmo.ExternalDataSource) (string, bool) {
 	fs, ok := newServerFS(sc)
-	if !ok || s.Credential != "" {
+	// Fabric DW has no host disk to read, and no SINGLE_CLOB/SINGLE_BLOB.
+	if !ok || s.Credential != "" || sc.IsFabricDW() {
 		return "", false
 	}
 	loc := s.Location
@@ -237,7 +285,7 @@ func (db *DetailBrowser) enterExtFolder(a *App, row int) bool {
 	if len(cells) < 2 || cells[1] != detailFolderValue {
 		return false
 	}
-	fs, ok := newServerFS(resolveConn(db.currentNode))
+	fs, ok := db.extPaths()
 	if !ok {
 		return false
 	}
@@ -246,11 +294,11 @@ func (db *DetailBrowser) enterExtFolder(a *App, row int) bool {
 	return true
 }
 
-// extUp lists the folder above the one shown, never above the Location: while
-// a folder loads extRoot is unknown, so it does nothing.
+// extUp lists the folder above the one shown, never above the Location: at
+// the Location, or while a folder loads (extRoot unknown), it does nothing.
 func (db *DetailBrowser) extUp(a *App) {
-	fs, ok := newServerFS(resolveConn(db.currentNode))
-	if !ok || db.extRoot == "" {
+	fs, ok := db.extPaths()
+	if !ok || db.extRoot == "" || db.extDir == "" {
 		return
 	}
 	db.extDir = fs.Parent(db.extDir)
@@ -273,13 +321,19 @@ func (a *App) extQueryItems(db *DetailBrowser) []controls.MenuItem {
 	cells := db.grid.Row(rows[0])
 	node := db.currentNode
 	sc := resolveConn(node)
-	fs, ok := newServerFS(sc)
+	fs, ok := db.extPaths()
 	if len(cells) < 2 || cells[1] != "File" || !ok {
 		return nil
 	}
 	path := fs.Join(cmp.Or(db.extDir, db.extRoot), cells[0])
+	text := openrowsetQuery(path, cells[0])
+	if isStorageURL(db.extRoot) {
+		if text, ok = fabricOpenrowsetQuery(sc, strings.TrimPrefix(path, db.extRoot+"/"), node.data.Name); !ok {
+			return nil
+		}
+	}
 	return []controls.MenuItem{{Label: "Query", Action: func() {
-		a.openQueryWithText(sc, node.data.DBName, openrowsetQuery(path, cells[0]))
+		a.openQueryWithText(sc, node.data.DBName, text)
 	}}}
 }
 
@@ -298,5 +352,5 @@ func openrowsetQuery(path, name string) string {
 	case ".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson", ".xml", ".log", ".sql", ".ini", ".md":
 		opts = "SINGLE_CLOB"
 	}
-	return "SELECT TOP 10 *\nFROM OPENROWSET(BULK " + gosmo.QuoteLiteral(path) + ", " + opts + ") AS r;\n"
+	return "SELECT TOP 10 *\nFROM OPENROWSET(BULK " + gosmo.QuoteLiteral(path) + ",\n" + openrowsetIndent + opts + ") AS r;\n"
 }

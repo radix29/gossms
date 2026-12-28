@@ -99,13 +99,33 @@ contract.
 
 ## External Data Source folder listing: deferred
 
-Phase 1 lists only a credentialless local Location on the SQL Server host.
-Deferred: ADLS/OneLake (phase 2), UNC paths, a credential the login cannot see
-(looks like none), an ALTER of the Location while in a subfolder. The DMF lists
+Lists a credentialless local Location on the SQL Server host and, from the
+client, an Azure Storage Location (ADLS Gen2/OneLake DFS: abfss, adls, abs,
+wasbs, https dfs/blob) as the connection's Entra user, anonymously without one
+or when the storage refuses that user. Query on a storage file is offered on
+Fabric DW only (verified there); elsewhere no form is verified. An interactive
+(MFA, device code) identity lists only while its sign-in is cached: after Clear
+sign-ins it lists anonymously, never starting a sign-in. A storage token that
+needs one (consent, Conditional Access) fails and lists anonymously too: only
+a connection's login opens the browser or shows a device code.
+Deferred: a non-HNS (flat) Blob account (DFS refuses it; needs `azblob`
+hierarchy listing), s3://, UNC paths, a credential the login cannot see
+(looks like none). An ALTER of the Location while in a subfolder lists the
+new Location on refresh. The DMF lists
 a missing path or a file as an empty folder, so an empty listing asks
 `xp_fileexist` (verified on 2022 as sysadmin). An unreadable folder still lists
 empty, and whether `xp_fileexist` answers a non-sysadmin is not verified: if it
 answers 0, an empty folder shows "cannot be listed".
+
+## Emoji tree icons draw over a popup menu's left edge
+
+Seen on Windows Terminal with Emoji icons: a context menu opened over Object
+Explorer (e.g. on External Data Sources) whose left border falls on the second
+cell of a two-column emoji icon (🌐 on the data sources below) leaves the
+emoji drawn over the border. Not specific to data sources: any wide icon
+under an overlay's edge. Likely tuikit's overlay/blit compositing a wide glyph
+straddling the edge (`core.Buffer` already blanks one on Blit), or the terminal
+redrawing the cluster; not yet reproduced in a test.
 
 ## Parallel-blocker live test gets no parallel request
 

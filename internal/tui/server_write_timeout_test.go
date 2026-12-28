@@ -92,7 +92,9 @@ var readTimeoutSites = map[string]int{
 	// own properties-plus-disk-usage fetch.
 	"detail_browser_databases.go":    2,
 	"detail_browser_dependencies.go": 1,
-	"detail_browser_logins.go":       1,
+	// A storage folder listing's half of the node-detail budget.
+	"detail_browser_external.go": 1,
+	"detail_browser_logins.go":   1,
 	// 2: a schema group's narrowed folder listing, a grouped folder's schema counts.
 	"detail_browser_group_schema.go": 2,
 	// The node-detail fetch — see DetailBrowser.fetch.

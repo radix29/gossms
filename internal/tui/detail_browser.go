@@ -151,8 +151,10 @@ type detailResult struct {
 	tableColumns *tableColumnsResult
 	raw          *listingRaw
 	rawOnly      bool
-	// extRoot marks an External Data Source folder listing: its root.
+	// extRoot marks an External Data Source folder listing: its root; extDir
+	// is the folder listed, "" for the root.
 	extRoot string
+	extDir  string
 }
 
 // NewDetailBrowser creates a detail browser.
@@ -441,13 +443,12 @@ func (db *DetailBrowser) resetForNewNode() {
 // applyResult renders a completed (cached or freshly finished) result.
 func (db *DetailBrowser) applyResult(r *detailResult) {
 	// extRoot before showRows, which reads it; a result that is no listing ends
-	// the folder navigation.
+	// the folder navigation, and a listing says which folder it is (not the one
+	// asked for when the Location changed under it).
 	db.extRoot = r.extRoot
 	defer func() {
 		db.grid.ShowParentRow = r.extRoot != ""
-		if r.extRoot == "" {
-			db.extDir = ""
-		}
+		db.extDir = r.extDir
 	}()
 	if r.err != nil {
 		db.reload = nil
