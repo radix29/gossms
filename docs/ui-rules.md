@@ -429,7 +429,10 @@ which owns them; the entries here say how goSSMS applies them.
   Details; never prepend navigation into rows or fetch Details a second time.
   Server-root, retired and disconnected clicks are inert. The grid owns the
   parent press through synchronous and asynchronous source resets to release,
-  including release taken by an overlay.
+  including release taken by an overlay. Exception: an External Data Source
+  folder listing sets the grid's ShowParentRow in every theme; /.. goes up one
+  folder (extUp) until the Location, then selects the tree Parent. While a
+  folder loads (no extRoot yet) /.. is inert.
   Outer input owners call `ResetParentClickPair` for keys and fresh presses
   consumed outside the grid. `ParentRowAt` shares the rendered hit area with
   App, so inert root chrome does not steal Explorer focus.

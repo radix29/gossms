@@ -3,10 +3,13 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
@@ -135,13 +138,14 @@ func externalDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNo
 var extColumns = []string{"Name", "Type", "Size", "Last Modified"}
 
 // externalDataSourceListing lists the folder dir ("" for the Location) of an
-// External Data Source whose Location is a folder on the SQL Server host, the
-// one BULK INSERT and OPENROWSET read relative paths from. ok is false for any
+// External Data Source whose Location listingRoot accepts. ok is false for any
 // other node or data source, which keep their Property/Value view.
 //
-// The listing is the server's, through the connection: the disk BULK INSERT
-// reads, not the one gossms runs on (see serverFS). One that fails shows the
-// data source's properties under a status line instead.
+// A folder on the SQL Server host is listed by the server, through the
+// connection: the disk BULK INSERT reads, not the one gossms runs on (see
+// serverFS). One in Azure Storage is listed from the client (storageListing).
+// A subfolder that no longer exists lists the Location; any other failure shows
+// the data source's properties under a status line instead.
 func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap *explorerNode, dir string) (*detailResult, bool) {
 	if snap.data.Type != NodeExternalDataSource {
 		return nil, false
@@ -167,6 +171,10 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 		sctx, cancel := context.WithTimeout(ctx, childFetchTimeout/2)
 		defer cancel()
 		rows, err := storageListing(sctx, sc, path)
+		if re, ok := errors.AsType[*azcore.ResponseError](err); ok && dir != "" && re.StatusCode == http.StatusNotFound {
+			// The folder went away: list the Location, not its properties.
+			return externalDataSourceListing(ctx, sc, snap, "")
+		}
 		if err != nil {
 			return cannotList(ctx, sc, snap, "The content cannot be listed: "+storageError(err)), true
 		}
@@ -181,6 +189,10 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 	if err == nil && len(found) == 0 {
 		exists, isDir, xerr := sc.Server.FileSystemExists(ctx, path)
 		missing = xerr == nil && !(exists && isDir)
+	}
+	if missing && dir != "" {
+		// The folder went away: list the Location, not its properties.
+		return externalDataSourceListing(ctx, sc, snap, "")
 	}
 	if err != nil || missing {
 		return cannotList(ctx, sc, snap, "The content cannot be listed"), true
@@ -309,8 +321,11 @@ func (db *DetailBrowser) extUp(a *App) {
 }
 
 // extQueryItems is a folder listing's cell-menu entry: Query on a file opens
-// a query panel reading it with OPENROWSET(BULK) by its absolute path — the
-// form SQL Server reads a local file in; DATA_SOURCE takes no local Location.
+// a query panel reading it with OPENROWSET(BULK): a host file by its absolute
+// path (openrowsetQuery; DATA_SOURCE takes no local Location), a storage file
+// relative to the Location with DATA_SOURCE on Fabric DW only
+// (fabricOpenrowsetQuery), and nothing for a storage file elsewhere or with an
+// unknown extension.
 func (a *App) extQueryItems(db *DetailBrowser) []controls.MenuItem {
 	// The selection, not the cursor: a Ctrl+click that unmarks a row leaves the
 	// cursor on it.

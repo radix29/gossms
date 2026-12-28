@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -60,10 +59,8 @@ func storageRoot(s *gosmo.ExternalDataSource) (string, bool) {
 	default:
 		return "", false
 	}
-	// The listing's Prefix is escaped again: unescape a Location's %20.
-	if p, err := url.PathUnescape(path); err == nil {
-		path = p
-	}
+	// Fabric reads the Location's path literally (a %20 is not a space), and so
+	// does the listing, which escapes its Prefix itself.
 	host = strings.Replace(strings.ToLower(host), ".blob.", ".dfs.", 1)
 	if !strings.Contains(host, ".dfs.") {
 		return "", false
@@ -158,9 +155,10 @@ func listFileSystems(ctx context.Context, serviceURL string, cred azcore.TokenCr
 // at a local server.
 var storageServiceOptions *service.ClientOptions
 
-// listStorageAs lists as cred's identity — or, when the storage refuses it, as
-// anyone may: a public container refuses a user with no role on its account
-// (another tenant's) that it serves anonymously.
+// listStorageAs lists as cred's identity — or as anyone may when the storage
+// refuses it (401/403: a public container refuses a user with no role on its
+// account, another tenant's, that it serves anonymously) or when its token needs
+// a sign-in Credential never starts (AuthenticationRequiredError).
 func listStorageAs(ctx context.Context, fsURL string, cred azcore.TokenCredential, opts *filesystem.ListPathsOptions) ([][]string, error) {
 	rows, err := listStoragePaths(ctx, fsURL, cred, opts)
 	_, signIn := errors.AsType[*azidentity.AuthenticationRequiredError](err)

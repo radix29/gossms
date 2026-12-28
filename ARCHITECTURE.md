@@ -529,7 +529,7 @@ gossms/
 │       ├── detail_browser_security.go   # server Security families that are not logins: Credentials, Audits, Server Audit Specifications
 │       ├── detail_browser_programmability.go # Programmability families: the Types folders and members, Assemblies, Rules, Defaults, Plan Guides
 │       ├── detail_browser_external.go   # External Resources: external data sources, file formats, libraries
-│       ├── detail_browser_azure_storage.go # an External Data Source's Azure Storage (ADLS/OneLake) folder listing, as the connection's Entra user
+│       ├── detail_browser_azure_storage.go # an External Data Source's Azure Storage (ADLS/OneLake) folder listing, as the connection's Entra user or anonymously, and the Fabric DW OPENROWSET for a listed file
 │       ├── detail_browser_snapshots.go  # Database Snapshots folder and one snapshot
 │       ├── detail_browser_fulltext.go # full-text catalogs (population status), one catalog's indexed tables, stoplists and one stoplist's words, search property lists and one list's properties
 │       ├── detail_browser_replication.go # Replication folder (distributor config), Local Publications/Subscriptions, one publication (articles + subscriptions), one subscription

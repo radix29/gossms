@@ -71,8 +71,8 @@ func nodeIcon(d nodeData, style config.IconStyle, expanded bool) rune {
 }
 
 // listsFolder reports whether d's Details list a folder (an External Data
-// Source on a local Location): the tree draws it as a folder, though it is a
-// leaf.
+// Source whose Location listingRoot lists: a host folder or Azure Storage): the
+// tree draws it as a folder, though it is a leaf.
 func listsFolder(d nodeData) bool {
 	return d.Type == NodeExternalDataSource && d.LocalFolder
 }
