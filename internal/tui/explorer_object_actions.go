@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/radix29/gokit/slicex"
@@ -167,6 +169,7 @@ func (a *App) scriptDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp,
 	a.safego("scripting deletes", func() {
 		ctx, cancel := serverWriteContext(sc)
 		defer cancel()
+		objs, ops := dropOrder(ctx, sc, objs, ops)
 		scriptCtx, script := gosmo.WithScript(ctx)
 		var err error
 		for i, n := range objs {
@@ -198,6 +201,34 @@ func (a *App) scriptDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp,
 			}
 		})
 	})
+}
+
+// dropOrder is a selection in the order to drop it, with its ops: as given, but
+// an index that others hang on after them. Dropping an indexed view's clustered
+// index drops its other indexes, and dropping a primary XML index its secondary
+// ones, so the batch would stop at the first one already gone; a table's
+// clustered primary key is refused while it has an XML or spatial index.
+func dropOrder(ctx context.Context, sc *db.ServerConn, objs []nodeData, ops []*objectOp) ([]nodeData, []*objectOp) {
+	if len(objs) < 2 {
+		return objs, ops
+	}
+	order, rank := make([]int, len(objs)), make([]int, len(objs))
+	for i, n := range objs {
+		order[i] = i
+		switch {
+		case n.Type != NodeIndex:
+		case indexClustered(n.IndexType):
+			rank[i] = 2
+		case n.IndexType == gosmo.IndexTypeXML:
+			// The listing does not say which XML index is a primary one. A failed
+			// read is left to the drop, which reads the index again, to report.
+			if idx, err := findIndex(ctx, sc, n.DBName, n.Schema, n.TableName, n.Name); err == nil && idx.PrimaryXMLIndex == "" {
+				rank[i] = 1
+			}
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank[a], rank[b]) })
+	return slicex.Map(order, func(i int) nodeData { return objs[i] }), slicex.Map(order, func(i int) *objectOp { return ops[i] })
 }
 
 // maxDeleteListNames caps how many object names the multi-object confirmation
@@ -274,6 +305,7 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 		job.message = fmt.Sprintf("Deleting %s %q...", strings.ToLower(ops[0].noun), objectDataName(objs[0]))
 	}
 	a.runWithProgress(job, func(ctx context.Context, report progressReport) error {
+		objs, ops = dropOrder(ctx, sc, objs, ops)
 		for i, n := range objs {
 			if err := ctx.Err(); err != nil {
 				failed = n
