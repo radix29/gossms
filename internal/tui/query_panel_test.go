@@ -2042,6 +2042,32 @@ func TestMessagesGutterFollowsPalette(t *testing.T) {
 	}
 }
 
+// A theme switch reaches the Messages pane of a query already open, before the
+// next draw.
+func TestThemeSwitchUpdatesOpenMessagesGutter(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.Default)
+	a, screen := newStatusTestApp(t, 120, 30)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	qp.setEstimatedPlan(&query.Result{Messages: []query.Message{{Text: "Commands completed successfully."}}}, false)
+	for _, tc := range []struct {
+		theme  config.ColorTheme
+		gutter bool
+	}{{config.ThemeClassic, false}, {config.ThemeDark, true}} {
+		a.setColorTheme(tc.theme)
+		a.draw()
+		x, _, ok := screen.Find("Commands completed")
+		if !ok {
+			t.Fatal("message not drawn")
+		}
+		if got := x > qp.messages.Bounds().X; got != tc.gutter {
+			t.Errorf("theme %v: gutter = %v, want %v", tc.theme, got, tc.gutter)
+		}
+	}
+}
+
 // The editor ends a line at a lone CR and a CRLF too: split at LF alone, the
 // error colour and go-to-line maps fell behind the text after PRINT
 // 'a'+CHAR(13)+'b'.

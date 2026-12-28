@@ -33,8 +33,6 @@ list.
 
 Deferred:
 
-- A selected database's Refresh reads `DatabaseByName` twice (state, then
-  Details); pass the row to the Details load.
 - System Databases and Database Snapshots are not shared listings.
 - RECOVERING is not retried until reselect or refresh.
 - Per-row reads remain: AG labels (members per group), dependency-list
@@ -256,10 +254,9 @@ Behaviour is correct.
 - Move goSSMS-only "Host hints" palette flags (`EditorKeywordPlain`,
   `EditorOperatorWordsAsOperators`, `ShowGridItemIcons`,
   `HideOutputLineNumbers`) out of tuikit into a host-side theme extension.
-- Pin `ChartGrid` in Classic instead of `otherWaitColor`/`abs32`
-  (`activity_monitor_history.go`).
-- `sqledit/highlighter.go`: `isDBCC` repeats `foldedIn`; `orColor` copies
-  `theme.or`.
+- `otherWaitColor`/`abs32` (`activity_monitor_history.go`) exist only because
+  Classic's `ChartGrid` (#008200, SSMS's own) is too close to the CPU green.
+  Removing them changes a colour on screen or needs a palette role: user's call.
 - Classic not drawn: hotkey letters, shadows, double frames, gradients, menu
   icon gutter, hovered-item border, completion-popup border, red `N` of `N'…'`.
   Norton: hotkey letters, shadows, double frames.
@@ -267,8 +264,6 @@ Behaviour is correct.
 - Classic highlighter: one run per punctuation token.
 - Bold current database rebuilds the tree per database change (~7 ms at 33k
   rows). Snapshots are not bolded.
-- `QueryPanel.DrawContent` sets Messages gutter visibility while drawing,
-  against ui-rules.
 
 ## Toolbar and menu stale-command safety
 

@@ -268,8 +268,8 @@ type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 // apply commits the editor and display settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
 // length, indent size, the Extended Events viewer's event limit, max fetch rows,
 // IntelliSense enabled, unknown tables underlined, destructive statements confirmed, built-in file dialog, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
-// icon change shows immediately. The theme needs only the palette swapped: every
-// style is read from it at draw time.
+// icon change shows immediately. The theme goes through
+// setColorTheme: every style is read from the palette at draw time.
 //
 // The indent size needs one step the others don't: MaxCellLength,
 // MaxTextColumnLength, IntelliSenseDisabled, MarkUnknownTables,
@@ -282,8 +282,7 @@ func (d *OptionsDialog) apply() {
 		d.app.cfg.IconStyle = styles[i]
 	}
 	if t, ok := d.selectedTheme(); ok {
-		d.app.cfg.Theme = t
-		applyColorTheme(d.app.screen, d.app.cfg.Theme)
+		d.app.setColorTheme(t)
 	}
 	for t, ts := range d.treeStyles {
 		d.app.cfg.SetTreeStyle(t, ts)
@@ -345,6 +344,19 @@ func (d *OptionsDialog) apply() {
 		}
 	})
 	d.app.explorer.rebuild()
+}
+
+// setColorTheme switches the running app to t: the config, the palette, and the
+// open query panels' state that follows the palette. The caller rebuilds the
+// Object Explorer and saves the config.
+func (a *App) setColorTheme(t config.ColorTheme) {
+	a.cfg.Theme = t
+	applyColorTheme(a.screen, t)
+	for i := range a.panels.Count() {
+		if qp, ok := a.panels.PanelAt(i).(*QueryPanel); ok {
+			qp.syncMessagesGutter()
+		}
+	}
 }
 
 // applyColorTheme makes t's palette the active one, and s's default style its

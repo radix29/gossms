@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gdamore/tcell/v3"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/config"
 	dbconn "github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
@@ -57,6 +58,10 @@ type DetailBrowser struct {
 	currentNode       *explorerNode
 	invalidationDepth int
 	invalidatedNode   *explorerNode
+	// freshRow is a sys.databases row its Refresh has just read, for
+	// freshNode's load to use instead of reading it again (withDatabaseRow).
+	freshNode *explorerNode
+	freshRow  *gosmo.Database
 
 	// cache holds the last successful fetch per node, so reselecting a node
 	// already shown doesn't re-hit the network. Only a Refresh or a fresh node

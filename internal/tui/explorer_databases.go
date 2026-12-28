@@ -204,10 +204,15 @@ func (a *App) refreshDatabaseState(n *explorerNode) {
 			if a.explorer.Selected() == n {
 				a.primeDatabaseCapabilities(n)
 			}
-			a.explorer.reload(n, func() {
-				if changed {
-					a.invalidateDatabaseParent(n)
-				}
+			if err != nil {
+				d = nil
+			}
+			a.detailBrowser.withDatabaseRow(n, d, func() {
+				a.explorer.reload(n, func() {
+					if changed {
+						a.invalidateDatabaseParent(n)
+					}
+				})
 			})
 			if changed && !n.Expanded {
 				// A collapsed node loads no children, whose arrival would
