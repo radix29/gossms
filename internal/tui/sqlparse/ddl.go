@@ -10,7 +10,7 @@ import (
 // statements have no query for ScopeAt to find.
 
 // DDLKind is a set of kinds of object.
-type DDLKind uint8
+type DDLKind uint16
 
 const (
 	DDLTable DDLKind = 1 << iota
@@ -19,6 +19,10 @@ const (
 	DDLType
 	DDLSchema
 	DDLDatabase
+	DDLIndex
+	DDLTrigger
+	DDLSequence
+	DDLSynonym
 )
 
 // DDLPlace is what a position of such a statement takes.
@@ -38,9 +42,13 @@ type DDL struct {
 	Kinds DDLKind
 	// Local reports that the object must be in this database.
 	Local bool
+	// Dropped excludes the indexes behind a primary key or unique constraint,
+	// which DROP INDEX refuses.
+	Dropped bool
 	// Table is the dotted name of the table the position is about, "" for an
 	// omitted part. Created is set when that is the table the statement
-	// creates, whose columns CreatedColumns has.
+	// creates, whose columns CreatedColumns has. A DDLTrigger position with a
+	// Table takes that table's triggers alone.
 	Table   []string
 	Created bool
 	// Listed holds the names already given in the cursor's list.
@@ -118,6 +126,17 @@ func withoutQualifier(tokens []Token) []Token {
 		}
 	}
 	return tokens[:n]
+}
+
+// DDLOnTarget is the name after ON where tokens, those past an index's or a
+// trigger's name, start with it: a table's, or DATABASE or ALL. on is false
+// without the ON.
+func DDLOnTarget(tokens []Token) (name []string, on bool) {
+	r := &ddlReader{toks: tokens}
+	if !r.skip("ON") {
+		return nil, false
+	}
+	return r.name(), true
 }
 
 // lastItem is the part of tokens after its last comma outside parentheses.
@@ -647,11 +666,17 @@ func (r *ddlReader) alter() (d DDL, ok bool) {
 		return r.alterTable(DDL{Table: table})
 	}
 	if r.skip("TRIGGER") {
+		if r.done() {
+			return DDL{Place: DDLObject, Kinds: DDLTrigger, Local: true}, true
+		}
 		return r.trigger()
+	}
+	if r.skip("SEQUENCE") && r.done() {
+		return DDL{Place: DDLObject, Kinds: DDLSequence, Local: true}, true
 	}
 	if r.skip("INDEX") {
 		if r.done() {
-			return DDL{Keywords: []string{"ALL"}}, true
+			return DDL{Place: DDLObject, Kinds: DDLIndex, Local: true, Keywords: []string{"ALL"}}, true
 		}
 		if r.name(); r.done() {
 			return DDL{Keywords: ddlOn}, true
@@ -737,8 +762,14 @@ func (r *ddlReader) alterTable(d DDL) (_ DDL, ok bool) {
 		switch {
 		case r.done():
 			return DDL{Keywords: []string{"TRIGGER"}}, true
-		case r.skip("TRIGGER") && r.done():
-			return DDL{Keywords: []string{"ALL"}}, true
+		case r.skip("TRIGGER"):
+			if d = r.nameList(d); d.Place == DDLConstraint {
+				d.Place, d.Kinds, d.Local = DDLObject, DDLTrigger, true
+				if len(d.Listed) == 0 {
+					d.Keywords = []string{"ALL"}
+				}
+			}
+			return d, true
 		}
 	case r.skip("SWITCH"):
 		if isWord(r.toks[len(r.toks)-1], "TO") {
@@ -749,7 +780,7 @@ func (r *ddlReader) alterTable(d DDL) (_ DDL, ok bool) {
 	return DDL{}, true
 }
 
-// nameList reads the constraint names after CONSTRAINT.
+// nameList reads the names after CONSTRAINT, or a table's after TRIGGER.
 func (r *ddlReader) nameList(d DDL) DDL {
 	for {
 		if r.done() {
@@ -826,6 +857,14 @@ func (r *ddlReader) drop() (d DDL, ok bool) {
 		d.Kinds = DDLDatabase
 	case isWord(object, "STATISTICS"):
 		d.Kinds = ddlRelations // ahead of the statistic's own name
+	case isWord(object, "INDEX"):
+		d.Kinds, d.Local, d.Dropped = DDLIndex, true, true
+	case isWord(object, "TRIGGER"):
+		d.Kinds, d.Local = DDLTrigger, true
+	case isWord(object, "SEQUENCE"):
+		d.Kinds, d.Local = DDLSequence, true
+	case isWord(object, "SYNONYM"):
+		d.Kinds, d.Local = DDLSynonym, true
 	default:
 		d.Place = DDLNothing
 	}
@@ -847,7 +886,7 @@ func (r *ddlReader) drop() (d DDL, ok bool) {
 				}
 			}
 		}
-		if r.done() || r.toks[r.i].Kind != TokenComma {
+		if r.done() || r.toks[r.i].Kind != TokenComma || isWord(object, "SYNONYM") { // which takes one
 			return DDL{}, true
 		}
 		r.i++

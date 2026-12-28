@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/radix29/gosmo"
+	"github.com/radix29/gosmo/gosmotest"
 )
 
 func newDDLTestPanel(t *testing.T) *QueryPanel {
@@ -24,6 +26,18 @@ func newDDLTestPanel(t *testing.T) *QueryPanel {
 		{Schema: "dbo", Table: "Orders", Name: "PK_Orders", Kind: gosmo.CatalogPrimaryKey},
 		{Schema: "dbo", Table: "Gone", Name: "PK_Gone", Kind: gosmo.CatalogPrimaryKey},
 	})
+	inv.catalog.Functions = []gosmo.CatalogObject{{Schema: "dbo", Name: "TableValue", Type: gosmo.CatalogFunction}}
+	inv.named = []gosmo.CatalogNamedObject{
+		{Kind: gosmo.CatalogDatabaseTrigger, Name: "ddl_audit"},
+		{Kind: gosmo.CatalogIndex, Schema: "dbo", Parent: "Customers", Name: "IX_Email"},
+		{Kind: gosmo.CatalogIndex, Schema: "dbo", Parent: "Customers", Name: "PK_Customers", Constraint: true},
+		{Kind: gosmo.CatalogIndex, Schema: "dbo", Parent: "Orders", Name: "IX my"},
+		{Kind: gosmo.CatalogTrigger, Schema: "dbo", Parent: "Customers", Name: "tr_c1"},
+		{Kind: gosmo.CatalogTrigger, Schema: "dbo", Parent: "Customers", Name: "tr_c2"},
+		{Kind: gosmo.CatalogTrigger, Schema: "sales", Parent: "Region", Name: "tr_r"},
+		{Kind: gosmo.CatalogSequence, Schema: "seqs", Name: "Seq"},
+		{Kind: gosmo.CatalogSynonym, Schema: "dbo", Name: "Syn"},
+	}
 	return qp
 }
 
@@ -35,6 +49,8 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		tables    = "dbo, sales, dbo.Customers, dbo.Orders, sales.Region"
 		relations = "dbo, sales, dbo.Customers, dbo.Orders, dbo.vActiveCustomers, sales.Region"
 		inDBO     = "dbo.Customers, dbo.Orders, dbo.vActiveCustomers"
+		indexes   = "IX my ON dbo.Orders, IX_Email ON dbo.Customers"
+		triggers  = "dbo.tr_c1, dbo.tr_c2, ddl_audit ON DATABASE, sales.tr_r"
 	)
 	for _, tt := range []struct{ sql, want string }{
 		// ALTER TABLE: columns and constraints.
@@ -54,7 +70,10 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"ALTER TABLE dbo.Nope DROP COLUMN |", "IF EXISTS"},
 		{"ALTER TABLE dbo.Orders NOCHECK CONSTRAINT |", "ALL, FK_Orders"},
 		{"ALTER TABLE dbo.Customers WITH CHECK CHECK CONSTRAINT |", "ALL, CK_Email"},
-		{"ALTER TABLE dbo.Customers DISABLE TRIGGER |", "ALL"},
+		{"ALTER TABLE dbo.Customers DISABLE TRIGGER |", "ALL, tr_c1, tr_c2"},
+		{"ALTER TABLE dbo.Customers ENABLE TRIGGER tr_c1, |", "tr_c2"},
+		{"ALTER TABLE dbo.Customers ENABLE TRIGGER dbo.|", ""},
+		{"ALTER TABLE dbo.Nope ENABLE TRIGGER |", "ALL"},
 		{"ALTER TABLE dbo.Customers ADD CONSTRAINT |", ""},
 		{"ALTER TABLE dbo.Customers ADD CONSTRAINT x |", "PRIMARY KEY, UNIQUE, FOREIGN KEY, CHECK, DEFAULT"},
 		{"ALTER TABLE dbo.Customers ADD CONSTRAINT x PRIMARY KEY CLUSTERED (|", customers},
@@ -93,11 +112,18 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"CREATE CLUSTERED COLUMNSTORE INDEX i ON dbo.Orders ORDER (|)", orders},
 		{"CREATE STATISTICS s ON dbo.Orders (|)", orders},
 		{"CREATE TABLE #t (a int, b int); CREATE INDEX i ON #t (|)", "a, b"},
-		{"ALTER INDEX |", "ALL"},
+		{"ALTER INDEX |", "ALL, " + indexes + ", PK_Customers ON dbo.Customers"},
+		{"ALTER INDEX pk|", "PK_Customers ON dbo.Customers"},
+		{"ALTER INDEX | ON dbo.Customers REBUILD", "ALL, IX_Email ON dbo.Customers, PK_Customers ON dbo.Customers"},
+		{"ALTER INDEX | ON Customers REBUILD", "ALL, IX_Email ON dbo.Customers, PK_Customers ON dbo.Customers"},
 		{"ALTER INDEX ALL ON dbo.|", inDBO},
-		{"DROP INDEX |", "IF EXISTS"},
+		{"DROP INDEX |", "IF EXISTS, " + indexes},
+		{"DROP INDEX IF EXISTS |", indexes},
+		{"DROP INDEX ix_e| ON dbo.Customers", "IX_Email ON dbo.Customers"},
+		{"DROP INDEX | ON dbo.Nope", "IF EXISTS"},
+		{"DROP INDEX dbo.|", ""},
 		{"DROP INDEX i ON dbo.|", inDBO},
-		{"DROP INDEX i ON dbo.Orders, |", ""},
+		{"DROP INDEX i ON dbo.Orders, |", indexes},
 		// CREATE TABLE's own columns, those below the cursor too.
 		{"CREATE TABLE dbo.x (a int, b int, PRIMARY KEY (|))", "a, b"},
 		{"CREATE TABLE dbo.x (a int, PRIMARY KEY (|), b int)", "a, b"},
@@ -111,10 +137,24 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"DROP TYPE sales.|", "sales.Ids"},
 		{"DROP DATABASE IF EXISTS |", "testdb"},
 		{"ALTER SCHEMA |", "dbo, sales"},
-		{"ALTER SCHEMA sales TRANSFER dbo.|", inDBO + ", dbo.GetCustomers, dbo.ScalarValue"},
+		{"ALTER SCHEMA sales TRANSFER dbo.|", inDBO + ", dbo.GetCustomers, dbo.ScalarValue, dbo.TableValue"},
+		{"DROP FUNCTION |", "IF EXISTS, dbo.ScalarValue, dbo.TableValue, dbo, sales"},
+		{"DROP FUNCTION IF EXISTS dbo.sc|", "dbo.ScalarValue"},
+		{"ALTER FUNCTION dbo.|", "dbo.ScalarValue, dbo.TableValue"},
+		{"DROP SEQUENCE |", "IF EXISTS, seqs.Seq"},
+		{"DROP SEQUENCE IF EXISTS seqs.|", "seqs.Seq"},
+		{"ALTER SEQUENCE |", "seqs.Seq"},
+		{"ALTER SEQUENCE seqs.Seq |", ""},
+		{"DROP SYNONYM |", "IF EXISTS, dbo.Syn"},
+		{"DROP SYNONYM dbo.Syn, |", ""}, // it takes one
+		{"DROP TRIGGER |", "IF EXISTS, " + triggers},
+		{"DROP TRIGGER dbo.tr_c1, sales.|", "sales.tr_r"},
+		{"DROP TRIGGER | ON DATABASE", "IF EXISTS, ddl_audit ON DATABASE"},
+		{"DROP TRIGGER | ON ALL SERVER", "IF EXISTS"},
+		{"ALTER TRIGGER |", triggers},
+		{"ALTER TRIGGER | ON sales.Region AFTER INSERT AS RETURN", "sales.tr_r"},
 		{"CREATE TRIGGER t ON |", "DATABASE, ALL SERVER, " + relations},
 		// No names of the kind: nothing.
-		{"DROP SEQUENCE IF EXISTS |", ""},
 		{"DROP SCHEMA dbo.|", ""},
 		{"DROP LOGIN |", ""},
 		{"CREATE USER |", ""},
@@ -129,6 +169,28 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
 			}
 		})
+	}
+}
+
+// An index, or a database's trigger, is inserted with the ON it needs, unless
+// one follows already or an open '[' is closed around the name.
+func TestSQLDDLNamesInsertTheirTarget(t *testing.T) {
+	for sql, want := range map[string]string{
+		"DROP INDEX ix_e|":                  "IX_Email ON dbo.Customers",
+		"DROP INDEX my|":                    "[IX my] ON dbo.Orders",
+		"DROP INDEX ix_e| ON dbo.Customers": "IX_Email",
+		"DROP INDEX [ix_e|":                 "[IX_Email]",
+		"DROP INDEX [ix_e|]":                "[IX_Email]",
+		"DROP TRIGGER ddl|":                 "ddl_audit ON DATABASE",
+		"DROP TRIGGER ddl| ON DATABASE":     "ddl_audit",
+		"DROP TRIGGER tr_r|":                "sales.tr_r",
+		"DROP TRIGGER sales.tr_r|":          "tr_r",
+	} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := newDDLTestPanel(t).sqlCompletionCandidates(completionReq(lines, row, col))
+		if len(items) != 1 || items[0].Text != want {
+			t.Errorf("%s: got %+v, want %q", sql, items, want)
+		}
 	}
 }
 
@@ -194,5 +256,42 @@ func TestSQLDDLPositionsWhileLoading(t *testing.T) {
 		if got := strings.Join(labels(items), ", "); got != want {
 			t.Errorf("%s: got %s, want %s", sql, got, want)
 		}
+	}
+}
+
+// The names come with the catalog. Fabric Warehouse has none of these kinds and
+// is not asked.
+func TestInventoryLoadsNamedObjects(t *testing.T) {
+	for _, fabric := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fabric=%v", fabric), func(t *testing.T) {
+			f := gosmotest.New(t)
+			if fabric {
+				f.Info.EngineEdition = gosmo.EngineAzureSynapseSrvls
+			}
+			srv := f.Server()
+			asked := false
+			f.OnFunc(func(q gosmotest.Query) bool {
+				match := strings.Contains(q.Text, "o.type IN ('TR','TA','SO','SN')")
+				asked = asked || match
+				return match
+			}, gosmotest.Rows([]any{"SO", "dbo", "", "Loaded", false}))
+			empty := gosmotest.Set{Columns: []string{"unused"}}
+			f.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "o.type IN ('U','V')") },
+				gosmotest.Sets(empty, empty, empty, empty, empty, empty))
+			f.OnFunc(func(gosmotest.Query) bool { return true }, gosmotest.Rows())
+			qp := newTestQueryPanelWithInventory(t, "testdb", nil)
+			qp.conn.Server = srv
+			inv := qp.currentInventory()
+			qp.app.refreshCompletionInventory(qp.conn, qp.database)
+			drainUntil(t, qp.app, func() bool { return !inv.loading }, "inventory")
+			if inv.err != nil {
+				t.Fatal(inv.err)
+			}
+			lines, row, col := linesAndCursor(t, "ALTER SEQUENCE |")
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			if got := containsLabel(items, "dbo.Loaded"); got == fabric || asked == fabric {
+				t.Errorf("offered = %v, asked = %v", got, asked)
+			}
+		})
 	}
 }

@@ -117,6 +117,9 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 					}
 				}
 			}
+			if objectType == "FUNCTION" {
+				items = append(items, p.scalarFunctionNames(inv, chain, prefix)...)
+			}
 		}
 	}
 	sortCompletionItems(items)

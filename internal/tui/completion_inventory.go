@@ -90,6 +90,10 @@ type completionInventory struct {
 	// ALTER TABLE ... DROP CONSTRAINT. Empty when the read failed.
 	constraints map[*gosmo.CatalogObject][]gosmo.CatalogConstraint
 
+	// named is the indexes, triggers, sequences and synonyms, for the DDL that
+	// names one. Empty when the read failed, and on Fabric Warehouse.
+	named []gosmo.CatalogNamedObject
+
 	// parameters caches the parameters of each procedure a call has named
 	// (completion_parameters.go), until the next catalog.
 	parameters map[string]*procedureParameters
@@ -356,6 +360,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		tableNames       []gosmo.CatalogName
 		foreignKeys      []*gosmo.ForeignKey
 		constraints      []gosmo.CatalogConstraint
+		named            []gosmo.CatalogNamedObject
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
@@ -398,6 +403,9 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			}
 			r.tableNames, _ = srv.DatabaseRef(database).TableSourceNames(ctx)
 			r.constraints, _ = srv.DatabaseRef(database).TableConstraints(ctx)
+			if !fabric {
+				r.named, _ = srv.DatabaseRef(database).NamedObjects(ctx)
+			}
 			// Optional like the procedures, and last: no other read waits behind it.
 			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
 			defer cancel()
@@ -415,6 +423,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			inv.setTableNames(r.tableNames)
 			inv.setForeignKeys(r.foreignKeys)
 			inv.setConstraints(r.constraints)
+			inv.named = r.named
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures
