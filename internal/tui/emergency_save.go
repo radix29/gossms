@@ -149,9 +149,15 @@ func saveRecoveredPanel(dir, stamp string, qp *QueryPanel) (path string, err err
 	}
 }
 
+// recoveredStemMax is how many bytes of the title a recovered file's name
+// keeps. A file's name can be the longest its file system takes (255 bytes on
+// most), which the stamp, the counter and the extension would pass.
+const recoveredStemMax = 120
+
 // recoveredFileStem makes a tab title safe as a file name on every platform:
 // anything other than a letter, a digit, '.', '-' and '_' becomes '_', and a
-// trailing ext, in any case, is dropped since one is added back.
+// trailing ext, in any case, is dropped since one is added back. A long one is
+// cut to recoveredStemMax.
 func recoveredFileStem(title, ext string) string {
 	if n := len(title) - len(ext); n >= 0 && strings.EqualFold(title[n:], ext) {
 		title = title[:n]
@@ -165,6 +171,9 @@ func recoveredFileStem(title, ext string) string {
 	}, title)
 	if stem == "" || strings.Trim(stem, ".") == "" {
 		return "query"
+	}
+	if len(stem) > recoveredStemMax {
+		stem = strings.ToValidUTF8(stem[:recoveredStemMax], "") // whole characters
 	}
 	return stem
 }
