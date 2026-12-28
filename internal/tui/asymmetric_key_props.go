@@ -33,7 +33,8 @@ func findAsymmetricKey(ctx context.Context, sc *db.ServerConn, dbName, name stri
 
 func asymmetricKeyPropPages(sc *db.ServerConn, dbName, name string) []propPage {
 	general := propPage{
-		title: "General",
+		title:     "General",
+		givesAway: true,
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			k, err := findAsymmetricKey(ctx, sc, dbName, name)
 			if err != nil {

@@ -39,7 +39,8 @@ func findCertificate(ctx context.Context, sc *db.ServerConn, dbName, name string
 
 func certificatePropPages(sc *db.ServerConn, dbName, name string) []propPage {
 	general := propPage{
-		title: "General",
+		title:     "General",
+		givesAway: true,
 		load: func(ctx context.Context) (*propsheet.Form, propApply, error) {
 			c, err := findCertificate(ctx, sc, dbName, name)
 			if err != nil {

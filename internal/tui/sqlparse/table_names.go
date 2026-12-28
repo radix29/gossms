@@ -288,6 +288,9 @@ func (s *tableNameScan) add(r FromRef) {
 	if c := runeBefore(s.buf, r.Start); strings.ContainsRune("<{$%:", c) || c == ',' && inTemplateParameter(s.buf, r.Start) {
 		return
 	}
+	if r.Start >= 2 && string(s.buf[r.Start-2:r.Start]) == "$(" {
+		return
+	}
 	s.names = append(s.names, TableName{Database: r.Database, Schema: r.Schema, Name: r.Name,
 		Start: r.Start, End: last.End, Use: s.use})
 }

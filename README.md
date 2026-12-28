@@ -60,7 +60,8 @@ specifics are in the wiki.
 
 Highlights: query editor with context-aware IntelliSense (including scalar UDFs)
 and results grid, Object Explorer,
-Activity Monitor (including blocking trees and Kill Process), reports, read-only
+Activity Monitor (including blocking trees and Kill Process), a deadlock viewer
+(**Tools > Deadlocks**), reports, read-only
 object, schema, login, user, database role and server role details, and Microsoft Fabric
 Data Warehouse support. A footer
 function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. A query
@@ -73,7 +74,8 @@ properties ([UI rules](docs/ui-rules.md)).
 ## Object Explorer
 
 Browse servers, databases and their objects as a tree. **View > Search Objects**
-(**Ctrl+P**) finds one by name, column or definition and goes to it. **Tools > Options >
+(**Ctrl+P**) finds one by name, column or definition and goes to it, or opens
+its definition at the text found. **Tools > Options >
 Tree style** switches between **[+]** boxes and classic **lines**, per theme.
 The Details pane lists the selected node's children and properties; Enter
 opens the selected item; the Classic theme puts each object's tree icon before

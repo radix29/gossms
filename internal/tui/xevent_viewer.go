@@ -56,6 +56,11 @@ type XEventViewer struct {
 	// files is the pattern of a Merge Extended Event Files viewer, which reads
 	// those files and no session (session is empty); see xevent_merge.go.
 	files string
+	// deadlocks marks the viewer on system_health's deadlocks alone, and
+	// databaseNames names the databases their reports give only by id; see
+	// xevent_deadlocks.go.
+	deadlocks     bool
+	databaseNames map[int]string
 	// profiler marks a viewer the XEvent Profiler opened: closing it offers
 	// to stop the session, which the Profiler started (D2).
 	profiler bool
@@ -137,7 +142,7 @@ func NewXEventViewer(app *App, host *db.ServerConn, session, target string, live
 	}
 	v.Details.Style = func(line string) tcell.Style {
 		style := theme.StyleContent()
-		if line == xeFieldsHeading || line == xeActionsHeading {
+		if line == xeFieldsHeading || line == xeActionsHeading || line == xeDeadlockHeading {
 			return style.Foreground(theme.Active().TextDim)
 		}
 		return style
@@ -163,6 +168,9 @@ func (v *XEventViewer) Title() string {
 	}
 	if v.files != "" {
 		return "Merged: " + v.files
+	}
+	if v.deadlocks {
+		return "Deadlocks"
 	}
 	session := v.session
 	if v.scope.db != "" {

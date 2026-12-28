@@ -15,6 +15,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/safety"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/dataload"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/gossms/internal/sqltext"
@@ -234,22 +235,17 @@ func (d Deps) dataSession(ctx context.Context, s *dataSource) (Session, error) {
 	return sess, nil
 }
 
-// fragments is a data command's --where and --order-by, checked.
-type fragments struct {
-	where, orderBy string
-}
-
 // readFragments reads --where and, for a command that has it, --order-by.
 // Each must be something to splice: not blank, and closing every string,
 // quoted name and block comment it opens — an open one would swallow the
 // rest of the statement (D9). A trailing -- comment is fine: a line break
 // follows each fragment.
-func readFragments(inv *spec.Invocation) (fragments, error) {
-	var f fragments
+func readFragments(inv *spec.Invocation) (dataload.Fragments, error) {
+	var f dataload.Fragments
 	for _, o := range []struct {
 		name string
 		to   *string
-	}{{optWhere, &f.where}, {optOrderBy, &f.orderBy}} {
+	}{{optWhere, &f.Where}, {optOrderBy, &f.OrderBy}} {
 		if !inv.Given[o.name] {
 			continue
 		}
@@ -257,7 +253,7 @@ func readFragments(inv *spec.Invocation) (fragments, error) {
 		if strings.TrimSpace(v) == "" {
 			return f, usageError("--"+o.name+": empty", "")
 		}
-		if open := openToken(v); open != "" {
+		if open := dataload.OpenToken(v); open != "" {
 			return f, usageError(fmt.Sprintf("--%s: %s is not closed", o.name, open),
 				"Close it inside the fragment: the fragment is spliced into a statement, and an open one would run into the rest.")
 		}
@@ -266,64 +262,14 @@ func readFragments(inv *spec.Invocation) (fragments, error) {
 	return f, nil
 }
 
-// openToken names what s leaves open at its end — a string, a quoted name, a
-// block comment — or "".
-func openToken(s string) string {
-	buf := []rune(s)
-	st := sqltext.State{}
-	for i := 0; i < len(buf); {
-		var t sqltext.Token
-		t, st = sqltext.Next(buf, i, len(buf), st)
-		if t.Kind == sqltext.KindEnd {
-			break
-		}
-		i = t.End
-	}
-	switch st.Mode {
-	case sqltext.ModeString:
-		return "a string literal"
-	case sqltext.ModeBracket, sqltext.ModeQuoted:
-		return "a quoted name"
-	case sqltext.ModeBlockComment:
-		return "a /* comment"
-	}
-	return ""
-}
-
-// compose is the clauses after FROM: WHERE (<where>\n) and ORDER BY
-// <order-by>\n. Each fragment ends at a line break, so a trailing -- comment
-// ends there and cannot swallow what follows (D9).
-func (f fragments) compose() string {
-	var b strings.Builder
-	if f.where != "" {
-		b.WriteString("\nWHERE (" + f.where + "\n)")
-	}
-	if f.orderBy != "" {
-		b.WriteString("\nORDER BY " + f.orderBy + "\n")
-	}
-	return b.String()
-}
-
 // checkOneRead refuses stmt, a composed SELECT, unless it classifies as one
 // read statement in one batch with no flag and no ';' outside a literal or
 // comment: what a fragment spliced in can then add is a condition or an
 // ordering, never another statement (D9). The answer is query run's refusal:
 // BLOCKED, exit 7, with the record naming what was found.
 func checkOneRead(stmt string) (*output.Result, error) {
-	sc := safety.Classify(stmt)
-	var why string
-	switch {
-	case batchCount(stmt) != 1:
-		why = "a GO line splits it into batches"
-	case hasSemicolon(stmt):
-		why = "a ';' ends the SELECT early"
-	case len(sc.Statements) != 1:
-		why = fmt.Sprintf("it holds %d statements", len(sc.Statements))
-	case sc.Class != spec.ClassRead || sc.Statements[0].Leader != "SELECT":
-		why = "it is not a read"
-	case sc.Flags != 0:
-		why = "it has " + strings.Join(sc.Flags.Names(), ", ")
-	default:
+	sc, why := dataload.NotOneRead(stmt)
+	if why == "" {
 		return nil, nil
 	}
 	descs := slicex.Map(sc.Statements, func(st safety.Statement) string { return st.Describe() })
@@ -333,24 +279,6 @@ func checkOneRead(stmt string) (*output.Result, error) {
 	}}, output.NewError(output.CodeBlocked,
 		"--where and --order-by must leave the statement one SELECT: "+why,
 		"Give a search condition and an ORDER BY list alone; for anything more, use gossms query run.")
-}
-
-// hasSemicolon reports a ';' in s outside literals, quoted names and comments.
-func hasSemicolon(s string) bool {
-	buf := []rune(s)
-	st := sqltext.State{}
-	for i := 0; i < len(buf); {
-		var t sqltext.Token
-		t, st = sqltext.Next(buf, i, len(buf), st)
-		if t.Kind == sqltext.KindEnd {
-			return false
-		}
-		if t.Kind == sqltext.KindPunct && buf[t.Start] == ';' {
-			return true
-		}
-		i = t.End
-	}
-	return false
 }
 
 // parseColumnList splits --columns into column names, each unquoted: names
@@ -454,32 +382,22 @@ func columnNotFound(name string, cols []*gosmo.Column, object string) *output.Er
 	return output.NewError(output.CodeNotFound, fmt.Sprintf("--columns: %s has no column %s", object, gosmo.QuoteName(name)), hint)
 }
 
-// selectList is the SELECT list: every column (*), or the columns named,
-// each bracketed.
-func selectList(cols []string) string {
-	if len(cols) == 0 {
-		return "*"
-	}
-	q := slicex.Map(cols, gosmo.QuoteName)
-	return strings.Join(q, ", ")
-}
-
 // topStatement is data top's SELECT: the TUI's Select Top 1000 Rows
 // (SELECT TOP 1000 *\nFROM fqn), with --rows, --columns and the fragments.
-func topStatement(rows int, cols []string, object string, f fragments) string {
-	return fmt.Sprintf("SELECT TOP (%d) %s\nFROM %s", rows, selectList(cols), object) + f.compose()
+func topStatement(rows int, cols []string, object string, f dataload.Fragments) string {
+	return fmt.Sprintf("SELECT TOP (%d) %s\nFROM %s", rows, dataload.SelectList(cols), object) + f.Compose()
 }
 
 // sampleStatement is data sample's SELECT: data top's ordered by NEWID(),
 // so TOP keeps a uniformly random n of the rows --where keeps.
-func sampleStatement(rows int, cols []string, object string, f fragments) string {
-	f.orderBy = "NEWID()"
+func sampleStatement(rows int, cols []string, object string, f dataload.Fragments) string {
+	f.OrderBy = "NEWID()"
 	return topStatement(rows, cols, object, f)
 }
 
 // countStatement is data count's exact SELECT.
-func countStatement(object string, f fragments) string {
-	return "SELECT COUNT_BIG(*) AS [rows]\nFROM " + object + f.compose()
+func countStatement(object string, f dataload.Fragments) string {
+	return "SELECT COUNT_BIG(*) AS [rows]\nFROM " + object + f.Compose()
 }
 
 // placeholderObject stands in for the object in the check that runs before
@@ -498,12 +416,12 @@ func (d Deps) dataSample(ctx context.Context, inv *spec.Invocation) (*output.Res
 // dataRows is data top and data sample: --rows read and checked, then
 // selectRows.
 func (d Deps) dataRows(ctx context.Context, inv *spec.Invocation,
-	compose func(rows int, cols []string, object string, f fragments) string) (*output.Result, error) {
+	compose func(rows int, cols []string, object string, f dataload.Fragments) string) (*output.Result, error) {
 	rows := inv.Values[optRows].(int)
 	if rows < 0 {
 		return nil, usageError(fmt.Sprintf("--rows: %d is negative", rows), "Give the rows to select, or 0 for the columns alone.")
 	}
-	return d.selectRows(ctx, inv, func(cols []string, object string, f fragments) string {
+	return d.selectRows(ctx, inv, func(cols []string, object string, f dataload.Fragments) string {
 		return compose(rows, cols, object, f)
 	})
 }
@@ -512,7 +430,7 @@ func (d Deps) dataRows(ctx context.Context, inv *spec.Invocation,
 // fragments read and checked, the object resolved, and compose's SELECT run
 // to the sink.
 func (d Deps) selectRows(ctx context.Context, inv *spec.Invocation,
-	compose func(cols []string, object string, f fragments) string) (*output.Result, error) {
+	compose func(cols []string, object string, f dataload.Fragments) string) (*output.Result, error) {
 	names, err := readColumnNames(inv)
 	if err != nil {
 		return nil, err
@@ -596,7 +514,7 @@ func (d Deps) dataCount(ctx context.Context, inv *spec.Invocation) (*output.Resu
 		return nil, err
 	}
 	approximate := inv.Values[optApproximate].(bool)
-	if approximate && frag.where != "" {
+	if approximate && frag.Where != "" {
 		return nil, usageError("--approximate and --where both given",
 			"Partition statistics count every row; drop --approximate to count the rows --where keeps.")
 	}

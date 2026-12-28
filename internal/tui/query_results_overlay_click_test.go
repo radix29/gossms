@@ -69,7 +69,7 @@ func TestQueryResultsOverlayOutsidePressThroughApp(t *testing.T) {
 				t.Fatal("results overlay did not open")
 			}
 			msgIndex := qp.messagesTabIndex()
-			const targetRow = 10
+			const targetRow = 11 // clear of the menu
 			if tc.target == "messages-tab" {
 				seg := qp.tabs.Segments()[msgIndex][0]
 				x, y = seg.X+1, qp.tabs.BarView().Bounds().Y

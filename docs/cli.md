@@ -846,7 +846,8 @@ whatever `--max-rows` keeps, so a later `UPDATE` still runs and
   `NOT_FOUND` is for what the command line names. With
   `--continue-on-error`, some batches failing and some succeeding is
   `PARTIAL` (exit 10), listed first. A connection lost mid-run is
-  `CONNECTION_FAILED` (exit 3).
+  `CONNECTION_FAILED` (exit 3); the statement that was running may have
+  finished.
 - **Rows affected.** `rowsAffected` sums the counts of statements that
   returned no rows (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `SELECT INTO`,
   triggers' statements). A `SELECT`'s count is not a change, and neither —
@@ -955,6 +956,7 @@ commit on their own). The record's `transaction` says how it ended:
 | `rolled-back` | `rollback`; any error; `--max-rows-affected` exceeded; a timeout or Ctrl+C |
 | `committed` | `commit`, or `--max-rows-affected` within the limit, and every batch succeeded |
 | `ended-by-script` | The transaction was gone when the script finished: a procedure or dynamic SQL committed or rolled it back (Msg 266) |
+| `unknown` | The `COMMIT` was sent and its answer never came (connection lost, or Ctrl+C): all of it was kept or none, so check the data. `CONNECTION_FAILED`, exit 3 (130 on Ctrl+C) |
 
 - The check refuses (exit 7) a script that controls transactions itself
   (`BEGIN TRAN`, `COMMIT`, `ROLLBACK`, `SAVE TRAN`, `SET

@@ -34,6 +34,8 @@ func findSchema(ctx context.Context, sc *db.ServerConn, dbName, schemaName strin
 	return inDB(ctx, sc, dbName, schemaName, (*gosmo.Database).SchemaByName)
 }
 
+// pageSchemaGeneral is not marked propPage.givesAway: the transfer drops every
+// grant on the schema, so it has to run before the Permissions page's.
 func pageSchemaGeneral(sc *db.ServerConn, dbName, schemaName string) propPage {
 	return propPage{
 		title: "General",

@@ -119,8 +119,8 @@ func TestExportResultsIsOfferedOnlyOnAResultSetTab(t *testing.T) {
 	}
 	qp.results.SetSelectedCell(0, 0)
 	cell := qp.results.OnMenuItems()
-	if n := len(cell); n != 1 || cell[0].Label != "Export Results" {
-		t.Fatalf("application cell menu = %+v, want Export Results", cell)
+	if n := len(cell); n != 2 || cell[0].Label != "Copy As" || cell[1].Label != "Export Results" {
+		t.Fatalf("application cell menu = %+v, want Copy As, Export Results", cell)
 	}
 	if items := qp.results.SortMenuItems(); len(items) != 2 {
 		t.Fatal("native result view omitted its sort menu actions")

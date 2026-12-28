@@ -464,6 +464,7 @@ func TestObjectSearchRefusesWhatAnObjectCannotDo(t *testing.T) {
 		{gosmo.ObjectMatch{Schema: "dbo", Name: "t", Type: "U", TableKind: gosmo.TableKindSystem},
 			func() { d.script(scripting.Create) }, "cannot be scripted as CREATE"},
 		{gosmo.ObjectMatch{Schema: "dbo", Name: "r", Type: "R"}, func() { d.script(scripting.Alter) }, "cannot be scripted as ALTER"},
+		{gosmo.ObjectMatch{Schema: "dbo", Name: "v", Type: "V"}, d.properties, "a view has no Properties"},
 	} {
 		d.finish(d.request(), objectSearchResult{hits: []objectHit{{ObjectMatch: &tc.match, database: "app"}}}, nil)
 		tc.act()
@@ -484,5 +485,80 @@ func TestSearchObjectsMenuItem(t *testing.T) {
 	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlP, "", tcell.ModCtrl))
 	if d, ok := builtDialog[*ObjectSearchDialog](a); !ok || !d.Visible() || d.sc != sc {
 		t.Error("Ctrl+P did not open Search Objects on the connection")
+	}
+}
+
+// Properties opens for every kind whose node has the dialog, and for no other.
+func TestObjectSearchProperties(t *testing.T) {
+	for _, tc := range []struct {
+		match gosmo.ObjectMatch
+		title string
+	}{
+		{gosmo.ObjectMatch{Type: "U", TableKind: gosmo.TableKindUser, Column: "c"}, "Table Properties"},
+		{gosmo.ObjectMatch{Type: "SO"}, "Sequence Properties"},
+		{gosmo.ObjectMatch{TypeDesc: gosmo.TypeDescTableType}, "Table Type Properties"},
+		{gosmo.ObjectMatch{Type: "P"}, ""},
+		{gosmo.ObjectMatch{Type: "FN"}, ""},
+		{gosmo.ObjectMatch{Type: "SN"}, ""},
+		{gosmo.ObjectMatch{Type: "TR", ParentName: "t"}, ""},
+	} {
+		a, sc, inst := newSearchApp(t)
+		inst.Rescript([]fakeResponse{{match: "", err: errors.New("not read here")}})
+		tc.match.Schema, tc.match.Name = "dbo", "x"
+		d := a.objectSearchDialog()
+		d.show(sc, "app")
+		d.finish(d.request(), objectSearchResult{hits: []objectHit{{ObjectMatch: &tc.match, database: "app"}}}, nil)
+		d.act(searchProperties)
+		if tc.title == "" {
+			if !d.Visible() || !strings.Contains(d.status, "has no Properties dialog") {
+				t.Errorf("%+v: visible %v, status %q", tc.match, d.Visible(), d.status)
+			}
+			continue
+		}
+		p := a.propDialog()
+		if d.Visible() || !p.Visible() || !strings.Contains(p.Title(), tc.title) {
+			t.Errorf("%+v: search visible %v, Properties visible %v, title %q", tc.match, d.Visible(), p.Visible(), p.Title())
+		}
+		drainUntil(t, a, func() bool { return len(p.pageRuns) == 0 }, "the page's load")
+	}
+}
+
+// Enter on a definition search's result opens the module at the text found,
+// past the same text in the lines the script adds above it.
+func TestObjectSearchOpensDefinitionAtTheMatch(t *testing.T) {
+	a, _, inst := newSearchApp(t)
+	inst.Rescript([]fakeResponse{dbByNameResp("app", 5), searchResp("app", searchProc("p1")),
+		{match: "FROM   sys.procedures p", db: "app", cols: 5, rows: [][]driver.Value{
+			{"-- p1\nCREATE PROCEDURE dbo.p1 AS\n\tSET NOCOUNT on;\n\tSELECT 1 /* set nocount on */", true, true, false, int64(9)}}},
+		{match: "", cols: 1}})
+	d := a.objectSearchDialog()
+	d.show(a.connections[0], "app")
+	if d.Buttons[0] != "Go To" {
+		t.Errorf("buttons %q", d.Buttons)
+	}
+	d.ddScope.SetSelected(2)
+	d.ddScope.OnChange(2)
+	if d.Buttons[0] != "Open Definition" || slices.Contains(d.Buttons, "Script CREATE") {
+		t.Errorf("a definition search's buttons %q", d.Buttons)
+	}
+	d.fText.SetValue("SET ")
+	searchKey(d, tcell.KeyEnter)
+	drainUntil(t, a, func() bool { return len(d.hits) == 1 }, "the result")
+	searchKey(d, tcell.KeyEnter)
+	drainUntil(t, a, func() bool { return a.activeQueryPanel() != nil }, "the definition")
+	ed := a.activeQueryPanel().editor
+	if d.Visible() || ed.SelectionText() != "SET " || !strings.Contains(ed.Text(), "SET QUOTED_IDENTIFIER") {
+		t.Fatalf("visible %v, selected %q in\n%s", d.Visible(), ed.SelectionText(), ed.Text())
+	}
+	line := strings.Split(ed.Text(), "\n")[ed.SelectionTopRow()]
+	if !strings.Contains(line, "NOCOUNT on;") {
+		t.Errorf("opened at %q", line)
+	}
+	a.findNextInEditor(1)
+	if line := strings.Split(ed.Text(), "\n")[ed.SelectionTopRow()]; !strings.Contains(line, "SELECT 1") {
+		t.Errorf("F3 went to %q", line)
+	}
+	if got := a.selectDefinitionMatch(ed, "QUOTED_IDENTIFIER"); !strings.Contains(got, "not in the definition") || ed.HasSelection() {
+		t.Errorf("a match above the definition: %q, selected %q", got, ed.SelectionText())
 	}
 }

@@ -55,7 +55,7 @@ func (p *QueryPanel) analyzeCompletionContext(buf []rune, tokens []sqlparse.Toke
 	}
 	start := 0
 	if query != nil {
-		start = query.Start
+		start = query.StartAt(from)
 	}
 	fabric := p.conn.IsFabricDW()
 	stack, queryDepth := completionFrames(buf, tokens, start, from, fabric)
@@ -246,7 +246,7 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 			c.clause, c.clauseStart, c.apply = "FROM", tok.Start+1, false
 			continue
 		}
-		if tok.Quoted || sqlparse.IsDistinctFrom(f.tokens, i) {
+		if tok.Quoted || sqlparse.IsDistinctFrom(f.tokens, i) || sqlparse.IsWithinGroup(f.tokens, i) {
 			continue
 		}
 		word := strings.ToUpper(tok.Text)

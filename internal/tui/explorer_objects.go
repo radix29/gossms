@@ -548,6 +548,7 @@ func tableMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, ref
 		}},
 		{Divider: true},
 	}
+	items = append(append(items, a.dataMenuItems(sc, node)...), controls.MenuItem{Divider: true})
 	features := explorerSupport(sc)
 	if features.has(oeTableIndexes) {
 		items = append(items, rebuildAllIndexesItem(a, sc, node.data))
@@ -575,6 +576,8 @@ func viewMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refr
 		{Label: "Select Top 1000 Rows", Action: func() {
 			a.openQueryWithTextAndExecute(sc, node.data.DBName, "SELECT TOP 1000 *\nFROM "+viewFQN)
 		}},
+		{Divider: true},
+		a.exportDataMenuItem(sc, node.data),
 		{Divider: true},
 		{Label: "View Dependencies", Action: func() { a.showDependencies(node) }},
 		{Divider: true},

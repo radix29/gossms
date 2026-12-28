@@ -36,6 +36,9 @@ type newObjectConfig[P any] struct {
 	verb string
 	// pages are the page names, in order; forms and applyFns share the indexing.
 	pages []string
+	// lastStep names, for a failure message, a step build adds to applyFns after
+	// the last page's. Empty when there is none.
+	lastStep string
 	// scriptDatabase is the database Script Changes opens its query window in:
 	// "msdb" for Agent objects, "" (connection default) otherwise.
 	scriptDatabase string
@@ -357,15 +360,21 @@ func pipelineLabel(runCtx context.Context) string {
 	return "Applying..."
 }
 
-// runPipeline validates the dialog and, if it passes, runs every page's apply in
-// order on a background goroutine, stopping at the first error. runCtx is d.ctx
-// for a real Apply/OK and a gosmo.WithScript context for Script Changes, the only
-// difference between the paths. onSuccess gets what the steps noted (noteApply),
-// "" for nothing.
-func (d *newObjectDialog[P]) runPipeline(runCtx context.Context, onSuccess func(notes string)) {
+// pageError is a preflight refusal about another page than the first.
+type pageError struct {
+	page int
+	err  error
+}
+
+func (e *pageError) Error() string { return e.err.Error() }
+func (e *pageError) Unwrap() error { return e.err }
+
+// ready validates the dialog, selecting the page at fault and saying why when
+// it does not pass.
+func (d *newObjectDialog[P]) ready() bool {
 	if d.prefetch == nil {
 		d.SetMessage("Still loading — try again in a moment.", true)
-		return
+		return false
 	}
 	// Here on the UI goroutine: the apply functions run on the pipeline's, so a
 	// page's editor fields must reach its model now (propsheet.Form.SetCommit).
@@ -377,14 +386,30 @@ func (d *newObjectDialog[P]) runPipeline(runCtx context.Context, onSuccess func(
 		}
 	}
 	if err := d.preflight(); err != nil {
-		// preflight only checks the identity fields, always on the first page.
-		d.SelectPage(0)
+		// Most check only the identity fields, on the first page.
+		page := 0
+		if pe, ok := errors.AsType[*pageError](err); ok {
+			page = pe.page
+		}
+		d.SelectPage(page)
 		d.SetMessage(err.Error(), true)
-		return
+		return false
 	}
 	if page, err := d.Validate(); err != nil {
 		d.SelectPage(page)
 		d.SetMessage(err.Error(), true)
+		return false
+	}
+	return true
+}
+
+// runPipeline validates the dialog and, if it passes, runs every page's apply in
+// order on a background goroutine, stopping at the first error. runCtx is d.ctx
+// for a real Apply/OK and a gosmo.WithScript context for Script Changes, the only
+// difference between the paths. onSuccess gets what the steps noted (noteApply),
+// "" for nothing.
+func (d *newObjectDialog[P]) runPipeline(runCtx context.Context, onSuccess func(notes string)) {
+	if !d.ready() {
 		return
 	}
 
@@ -483,12 +508,12 @@ func createdFrom[T any](ctx context.Context) (T, bool) {
 	return v, ok
 }
 
-// stepName names applyFns[i]'s page for a message.
+// stepName names applyFns[i]'s page, or the step after the pages, for a message.
 func (d *newObjectDialog[P]) stepName(i int) string {
 	if i >= 0 && i < len(d.pages) {
 		return d.pages[i]
 	}
-	return "a later page"
+	return orDefault(d.lastStep, "a later page")
 }
 
 func (d *newObjectDialog[P]) runApply(hideOnSuccess bool) {

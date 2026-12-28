@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,13 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/radix29/gokit/slicex"
-	"github.com/radix29/gokit/textenc"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/connect"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
-	"github.com/radix29/gossms/internal/query"
+	"github.com/radix29/gossms/internal/dataload"
 )
 
 // data import's options.
@@ -63,7 +60,7 @@ func dataImportCommand(d Deps) *spec.Command {
 			Format: "schema.name", Required: true}},
 		Options: slices.Concat(ConnectOptions(), writeOptions(), []spec.Option{
 			{Name: optInFile, Type: spec.TypeString, Help: "The file to load: .csv, .tsv or .jsonl; - reads stdin (with --in-format)"},
-			{Name: optInFormat, Type: spec.TypeEnum, Enum: importFormats,
+			{Name: optInFormat, Type: spec.TypeEnum, Enum: dataload.Formats,
 				Help: "The file's format when its extension does not name one, or for stdin"},
 			{Name: optTruncateFirst, Type: spec.TypeBool,
 				Help: "TRUNCATE TABLE before loading: ddl, needs ALTER on the table and --confirm"},
@@ -88,7 +85,7 @@ func dataImportCommand(d Deps) *spec.Command {
 // importInput is --in-file and its format.
 type importInput struct {
 	path   string // "-" is stdin
-	format importFormat
+	format dataload.Format
 }
 
 // readImportInput checks --in-file and settles its format: --in-format, or
@@ -103,15 +100,17 @@ func readImportInput(inv *spec.Invocation) (importInput, error) {
 		return in, usageError("--in-file: empty path", "")
 	}
 	if inv.Given[optInFormat] {
-		in.format = importFormat(inv.Values[optInFormat].(string))
+		in.format = dataload.Format(inv.Values[optInFormat].(string))
 		return in, nil
 	}
 	if in.path == "-" {
 		return in, usageError("--in-file -: stdin has no extension to name its format", "Add --in-format csv, tsv or jsonl.")
 	}
-	switch ext := strings.ToLower(filepath.Ext(in.path)); ext {
-	case ".csv", ".tsv", ".jsonl":
-		in.format = importFormat(ext[1:])
+	if f, ok := dataload.FormatOf(in.path); ok {
+		in.format = f
+		return in, nil
+	}
+	switch strings.ToLower(filepath.Ext(in.path)) {
 	case ".json":
 		return in, usageError("--in-file "+in.path+": .json is not imported",
 			"Export to .jsonl instead — the same rows, one per line, which a load streams.")
@@ -119,13 +118,12 @@ func readImportInput(inv *spec.Invocation) (importInput, error) {
 		return in, usageError("--in-file "+in.path+": the extension names no format",
 			"Use .csv, .tsv or .jsonl, or add --in-format.")
 	}
-	return in, nil
 }
 
 // openImportFile opens in and reads its header. The caller closes the
 // returned closer. checkWhole reads a .jsonl to its end first, so that one
 // that is not the whole result is refused here.
-func openImportFile(ctx context.Context, inv *spec.Invocation, in importInput, checkWhole bool) (importFile, io.Closer, error) {
+func openImportFile(ctx context.Context, inv *spec.Invocation, in importInput, checkWhole bool) (dataload.File, io.Closer, error) {
 	var r io.Reader
 	var closer io.Closer = io.NopCloser(nil)
 	if in.path == "-" {
@@ -144,8 +142,8 @@ func openImportFile(ctx context.Context, inv *spec.Invocation, in importInput, c
 		}
 		r, closer = f, f
 	}
-	if checkWhole && in.format == importJSONL {
-		checked, err := checkJSONL(ctx, r)
+	if checkWhole && in.format == dataload.JSONL {
+		checked, err := dataload.CheckJSONL(ctx, r)
 		if err != nil {
 			closer.Close()
 			if ctx.Err() != nil {
@@ -155,75 +153,12 @@ func openImportFile(ctx context.Context, inv *spec.Invocation, in importInput, c
 		}
 		r, closer = checked, closers{checked, closer}
 	}
-	r = textenc.SkipUTF8BOM(r)
-	var file importFile
-	var err error
-	switch in.format {
-	case importCSV:
-		file, err = newCSVImport(r, ',')
-	case importTSV:
-		file, err = newCSVImport(r, '\t')
-	default:
-		file, err = newJSONLImport(r)
-	}
+	file, err := dataload.NewFile(r, in.format, dataload.Options{Encoding: dataload.UTF8})
 	if err != nil {
 		closer.Close()
 		return nil, io.NopCloser(nil), importFileError(in, err)
 	}
 	return file, closer, nil
-}
-
-// checkJSONL reads r to the end as the load will and returns it to be read
-// again from the start: --truncate-first cannot be undone, and what says a
-// .jsonl is incomplete is its last line. A regular file is rewound; anything
-// else (stdin, a pipe) reads once, so it is copied to a temporary file that
-// closing removes.
-func checkJSONL(ctx context.Context, r io.Reader) (_ io.ReadCloser, err error) {
-	var again io.ReadSeekCloser
-	f, ok := r.(*os.File)
-	if ok {
-		fi, err := f.Stat()
-		ok = err == nil && fi.Mode().IsRegular()
-	}
-	if ok {
-		// The caller's closer closes f.
-		again = struct {
-			io.ReadSeeker
-			io.Closer
-		}{f, io.NopCloser(nil)}
-	} else {
-		tmp, err := os.CreateTemp("", "gossms-import-*")
-		if err != nil {
-			return nil, err
-		}
-		again = tempFile{tmp}
-		r = io.TeeReader(r, tmp)
-	}
-	defer func() {
-		if err != nil {
-			again.Close()
-		}
-	}()
-	j, err := newJSONLImport(textenc.SkipUTF8BOM(r))
-	for err == nil {
-		if err = ctx.Err(); err == nil {
-			_, _, _, err = j.Next()
-		}
-	}
-	if err != io.EOF {
-		return nil, err
-	}
-	if _, err = again.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	return again, nil
-}
-
-// tempFile is a temporary file removed when closed.
-type tempFile struct{ *os.File }
-
-func (t tempFile) Close() error {
-	return errors.Join(t.File.Close(), os.Remove(t.Name()))
 }
 
 // closers closes each in turn.
@@ -239,8 +174,8 @@ func (cs closers) Close() error {
 
 // importFileError is a failure reading the file: USAGE_ERROR naming where.
 func importFileError(in importInput, err error) *output.Error {
-	if ie, ok := errors.AsType[*importError](err); ok {
-		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), ie.hint)
+	if ie, ok := errors.AsType[*dataload.FileError](err); ok {
+		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), ie.Hint)
 	}
 	return usageError(fmt.Sprintf("--in-file %s: %v", in.path, err), "")
 }
@@ -270,174 +205,54 @@ func readTruncate(inv *spec.Invocation) (bool, error) {
 	return true, nil
 }
 
-// importColumn is one file column and what the load does with it.
-type importColumn struct {
-	file  string
-	col   *gosmo.Column // the table's column it names
-	skip  string        // why it is not loaded: "computed", "rowversion", "generated always"
-	parse func(string) (any, error)
-}
-
-// importPlan is the file's columns mapped onto the table's.
-type importPlan struct {
-	cols     []importColumn  // in file order
-	load     []int           // the file columns loaded, in load order
-	defaults []*gosmo.Column // the table's columns the file does not name
-}
-
-// loadColumns is the destination columns of the load, in load order.
-func (p *importPlan) loadColumns() []string {
-	return slicex.Map(p.load, func(fi int) string { return p.cols[fi].col.Name })
-}
-
-// skipReason is why a file column naming c is not loaded: the server writes
-// c itself, so an exported value cannot go back. "" for a loadable column.
-func skipReason(c *gosmo.Column, base string) string {
-	switch {
-	case c.IsComputed:
-		return "computed"
-	case base == "timestamp" || base == "rowversion":
-		return "rowversion"
-	case c.GeneratedAlwaysType != 0:
-		return "generated always"
-	}
-	return ""
-}
-
-// matchFileColumn is the table column a file column names: exactly, else
-// the one that matches ignoring case.
-func matchFileColumn(name string, cols []*gosmo.Column) *gosmo.Column {
-	var folded []*gosmo.Column
-	for _, c := range cols {
-		if c.Name == name {
-			return c
-		}
-		if strings.EqualFold(c.Name, name) {
-			folded = append(folded, c)
-		}
-	}
-	if len(folded) == 1 {
-		return folded[0]
-	}
-	return nil
-}
-
-// planImport maps the file's columns onto the table's (cols) and builds each
-// loaded column's parser. A file column the table lacks, or two naming one
-// column, is USAGE_ERROR; a loaded column of a type with no text form is
-// UNSUPPORTED — both before anything is loaded.
-func (s *dataSource) planImport(ctx context.Context, fileCols []string, cols []*gosmo.Column) (*importPlan, error) {
-	aliases, err := s.aliasTypes(ctx, cols)
-	if err != nil {
-		return nil, err
-	}
-	base := func(c *gosmo.Column) string {
-		b := string(c.DataType)
-		if c.IsUserDefinedType && !c.IsTypeHidden {
-			b = aliases[c.TypeSchema+"."+b]
-		}
-		if b = strings.ToLower(b); b == "sysname" {
-			b = "nvarchar"
-		}
-		return b
-	}
-	codePages := map[string]int{}
-	codePage := func(collation string) (int, error) {
-		if cp, ok := codePages[collation]; ok {
-			return cp, nil
-		}
-		if collation == "" {
-			return 0, output.NewError(output.CodeGeneralError, "a char column's collation, or the database's, was not read", "")
-		}
-		cp, err := s.dbase.Server().CollationCodePage(ctx, collation)
-		if err != nil {
-			return 0, readError(err)
-		}
-		codePages[collation] = cp
-		return cp, nil
-	}
-
-	p := &importPlan{}
+// planImport maps the file's columns onto t's and builds each loaded column's
+// parser. A file column the table lacks, or two naming one column, is
+// USAGE_ERROR; a loaded column of a type with no text form is UNSUPPORTED —
+// both before anything is loaded.
+func (s *dataSource) planImport(ctx context.Context, fileCols []string, t *dataload.Target) (*dataload.Plan, error) {
+	p := &dataload.Plan{}
 	named := map[*gosmo.Column]string{}
 	for _, name := range fileCols {
-		c := matchFileColumn(name, cols)
+		c := t.Match(name)
 		if c == nil {
 			return nil, usageError(fmt.Sprintf("the file's column %s is not a column of %s", gosmo.QuoteName(name), s.name()),
-				columnNotFound(name, cols, s.name()).Hint+" Remove the column from the file, or rename it.")
+				columnNotFound(name, t.Columns, s.name()).Hint+" Remove the column from the file, or rename it.")
 		}
 		if other, ok := named[c]; ok {
 			return nil, usageError(fmt.Sprintf("the file's columns %s and %s both name %s",
 				gosmo.QuoteName(other), gosmo.QuoteName(name), gosmo.QuoteName(c.Name)), "")
 		}
 		named[c] = name
-		ic := importColumn{file: name, col: c, skip: skipReason(c, base(c))}
-		if ic.skip == "" {
-			if ic.parse, err = s.cellParser(c, base(c), codePage); err != nil {
-				return nil, err
+		if err := p.Add(ctx, t, name, c); err != nil {
+			if ue, ok := errors.AsType[*dataload.UnsupportedError](err); ok {
+				return nil, output.NewError(output.CodeUnsupported, ue.Error(),
+					"Leave the column out of the file (it then takes its default), or load it with gossms query run.")
 			}
-			p.load = append(p.load, len(p.cols))
+			return nil, readError(err)
 		}
-		p.cols = append(p.cols, ic)
 	}
-	if len(p.load) == 0 {
+	if len(p.Load) == 0 {
 		return nil, usageError("no column of the file can be loaded: each is one the server computes", "")
 	}
-	for _, c := range cols {
-		if _, ok := named[c]; !ok && c.GraphType == 0 && !c.IsDroppedLedgerColumn {
-			p.defaults = append(p.defaults, c)
-		}
-	}
+	p.SetDefaults(t)
 	return p, nil
-}
-
-// cellParser is query.NewCellParser for c, whose system type is base; a
-// type with no text form is UNSUPPORTED naming the column.
-func (s *dataSource) cellParser(c *gosmo.Column, base string, codePage func(string) (int, error)) (func(string) (any, error), error) {
-	unsupported := func(why string) error {
-		return output.NewError(output.CodeUnsupported,
-			fmt.Sprintf("column %s (%s): %s", gosmo.QuoteName(c.Name), c.TypeString(), why),
-			"Leave the column out of the file (it then takes its default), or load it with gossms query run.")
-	}
-	if c.ColumnEncryptionKey != "" {
-		return nil, unsupported("an Always Encrypted column is loaded only by a client holding its key")
-	}
-	tc := gosmo.BulkColumn{Type: base, Length: c.MaxLength, Precision: c.Precision, Scale: c.Scale}
-	switch base {
-	case "nchar", "nvarchar":
-		if tc.Length > 0 {
-			tc.Length /= 2 // max_length is bytes; the parser counts UTF-16 units
-		}
-	case "char", "varchar", "text":
-		var err error
-		if tc.CodePage, err = codePage(c.Collation); err != nil {
-			return nil, err
-		}
-		if tc.DatabaseCodePage, err = codePage(s.dbase.Collation); err != nil {
-			return nil, err
-		}
-	}
-	parse, err := query.NewCellParser(tc)
-	if errors.Is(err, query.ErrUnsupportedType) {
-		return nil, unsupported("no text form a bulk load can send (" + err.Error() + ")")
-	}
-	return parse, err
 }
 
 // mappingSet is set columns: the file's columns and what each loads into,
 // then the table's columns left to their defaults.
-func (p *importPlan) mappingSet() output.Set {
+func mappingSet(p *dataload.Plan) output.Set {
 	set := output.Set{Name: "columns", Columns: []output.Column{
 		{Name: "file_column", Nullable: true}, {Name: "column"}, {Name: "type"}, {Name: "action"},
 	}}
 	str := func(s string) *string { return &s }
-	for _, ic := range p.cols {
+	for _, ic := range p.Columns {
 		action := "load"
-		if ic.skip != "" {
-			action = "skipped (" + ic.skip + ")"
+		if ic.Skip != "" {
+			action = "skipped (" + ic.Skip + ")"
 		}
-		set.Rows = append(set.Rows, []*string{str(ic.file), str(ic.col.Name), str(ic.col.TypeString()), str(action)})
+		set.Rows = append(set.Rows, []*string{str(ic.File), str(ic.Col.Name), str(ic.Col.TypeString()), str(action)})
 	}
-	for _, c := range p.defaults {
+	for _, c := range p.Defaults {
 		set.Rows = append(set.Rows, []*string{nil, str(c.Name), str(c.TypeString()), str("default")})
 	}
 	set.TotalRowCount = len(set.Rows)
@@ -445,11 +260,11 @@ func (p *importPlan) mappingSet() output.Set {
 }
 
 // skippedWarning names the file columns the load leaves out, or "".
-func (p *importPlan) skippedWarning() string {
+func skippedWarning(p *dataload.Plan) string {
 	var skipped []string
-	for _, ic := range p.cols {
-		if ic.skip != "" {
-			skipped = append(skipped, gosmo.QuoteName(ic.file)+" ("+ic.skip+")")
+	for _, ic := range p.Columns {
+		if ic.Skip != "" {
+			skipped = append(skipped, gosmo.QuoteName(ic.File)+" ("+ic.Skip+")")
 		}
 	}
 	if len(skipped) == 0 {
@@ -457,43 +272,6 @@ func (p *importPlan) skippedWarning() string {
 	}
 	return "Not loaded — the server writes these columns itself, so the file's values are ignored: " +
 		strings.Join(skipped, ", ") + "."
-}
-
-// importRows is the load's rows: each file row's loaded cells converted.
-// count is the rows yielded so far, and emptyCells the empty strings read
-// (a one-column CSV cannot tell them from NULL).
-func (p *importPlan) rows(file importFile, count, emptyCells *int64) iter.Seq2[[]any, error] {
-	return func(yield func([]any, error) bool) {
-		for {
-			cells, isNull, line, err := file.Next()
-			if err == io.EOF {
-				return
-			}
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			vals := make([]any, len(p.load))
-			for i, fi := range p.load {
-				if isNull[fi] {
-					continue
-				}
-				if cells[fi] == "" {
-					*emptyCells++
-				}
-				v, err := p.cols[fi].parse(cells[fi])
-				if err != nil {
-					yield(nil, &importError{line: line, column: gosmo.QuoteName(p.cols[fi].file), err: err})
-					return
-				}
-				vals[i] = v
-			}
-			*count++
-			if !yield(vals, nil) {
-				return
-			}
-		}
-	}
 }
 
 func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Result, error) {
@@ -548,18 +326,18 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 	if err != nil {
 		return res, readError(err)
 	}
-	cols, err := table.Columns(ctx)
+	target, err := dataload.ReadTarget(ctx, s.dbase, table)
 	if err != nil {
 		return res, readError(err)
 	}
-	plan, err := s.planImport(ctx, file.Columns(), cols)
+	plan, err := s.planImport(ctx, file.Columns(), target)
 	if err != nil {
 		return res, err
 	}
-	if w := plan.skippedWarning(); w != "" {
+	if w := skippedWarning(plan); w != "" {
 		res.Warnings = append(res.Warnings, w)
 	}
-	res.Sets = []output.Set{plan.mappingSet()}
+	res.Sets = []output.Set{mappingSet(plan)}
 	format := in.format
 	dry := dryRun(inv)
 	rowsField := output.Field{Key: "rows", Value: "0"}
@@ -571,20 +349,9 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 		res.Fields = append(res.Fields, rowsField, output.Field{Key: "dryRun", Value: strconv.FormatBool(dry)})
 	}
 
-	var count, empty int64
-	rows := plan.rows(file, &count, &empty)
-	oneColumnCSV := len(file.Columns()) == 1 && format != importJSONL
-	warnFile := func() {
-		if j, ok := file.(*jsonlImport); ok && j.noSummary {
-			res.Warnings = append(res.Warnings, "The file has no _summary line, which gossms writes last: it may have been "+
-				"cut short, and nothing in it says whether these are all the rows.")
-		}
-		if oneColumnCSV && empty > 0 {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("A one-column %s file writes a NULL as \"\", the same as "+
-				"an empty string: its %d \"\" cells were read as empty strings, none as NULL. Export to .jsonl to keep NULLs.",
-				format, empty))
-		}
-	}
+	read := &dataload.Rows{}
+	rows := read.Read(plan, file)
+	warnFile := func() { res.Warnings = append(res.Warnings, read.Warnings(file, format)...) }
 
 	if dry {
 		var tsql string
@@ -602,7 +369,7 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 				return res, importLoadError(in, err, plan, false)
 			}
 		}
-		rowsField.Value = strconv.FormatInt(count, 10)
+		rowsField.Value = strconv.FormatInt(read.Count, 10)
 		finish()
 		if truncate {
 			res.Fields = append(res.Fields, output.Field{Key: "tsql", Value: tsql, Verbatim: true})
@@ -621,7 +388,7 @@ func (d Deps) dataImport(ctx context.Context, inv *spec.Invocation) (*output.Res
 	}
 	rctx, cancel := withTimeout(ctx, timeout)
 	defer cancel()
-	bc := gosmo.BulkCopy{Schema: s.obj.Schema, Table: s.obj.Name, Columns: plan.loadColumns(),
+	bc := gosmo.BulkCopy{Schema: s.obj.Schema, Table: s.obj.Name, Columns: plan.LoadColumns(),
 		Options: gosmo.BulkOptions{
 			KeepNulls:        true,
 			CheckConstraints: !inv.Values[optNoCheckConstraints].(bool),
@@ -658,11 +425,11 @@ func truncatedNote(truncated bool) string {
 // but the table was resolved just before, so it is the permission; and Msg
 // 5304 for a missing ALTER when constraints go unchecked. Nothing was loaded
 // either way: the load is one batch.
-func importLoadError(in importInput, err error, plan *importPlan, truncated bool) *output.Error {
-	if ie, ok := errors.AsType[*importError](err); ok {
+func importLoadError(in importInput, err error, plan *dataload.Plan, truncated bool) *output.Error {
+	if ie, ok := errors.AsType[*dataload.FileError](err); ok {
 		hint := "Fix the file and run again: nothing was loaded."
-		if ie.hint != "" {
-			hint = ie.hint + " Nothing was loaded."
+		if ie.Hint != "" {
+			hint = ie.Hint + " Nothing was loaded."
 		}
 		return usageError(fmt.Sprintf("--in-file %s: %v", in.path, ie), hint+truncatedNote(truncated))
 	}
@@ -673,26 +440,12 @@ func importLoadError(in importInput, err error, plan *importPlan, truncated bool
 		e = writeError(err)
 	}
 	if e.Code == output.CodePermissionDenied {
-		e.Hint = "A bulk load needs INSERT on the table, and ALTER on it to keep the file's identity values"
-		if id := plan.identityColumn(); id != "" {
-			e.Hint += " (the file has identity column " + gosmo.QuoteName(id) + ")"
-		}
-		e.Hint += ", to leave constraints unchecked or triggers unfired on a table that has them. Nothing was loaded."
+		e.Hint = plan.PermissionHint() + " Nothing was loaded."
 	} else {
 		e.Hint = strings.TrimSpace(e.Hint + " Nothing was loaded: the load is all or nothing.")
 	}
 	e.Hint += truncatedNote(truncated)
 	return e
-}
-
-// identityColumn is the loaded identity column, or "".
-func (p *importPlan) identityColumn() string {
-	for _, fi := range p.load {
-		if c := p.cols[fi].col; c.IsIdentity {
-			return c.Name
-		}
-	}
-	return ""
 }
 
 func loadTimeoutError(d time.Duration, truncated bool) *output.Error {

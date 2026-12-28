@@ -600,3 +600,41 @@ func TestClauseAfterJoinComma(t *testing.T) {
 		}
 	}
 }
+
+// A parenthesised join binds its names in the query around it, and is one side
+// of the join it stands in.
+func TestParenthesisedJoin(t *testing.T) {
+	for _, c := range []struct {
+		sql, refs, joins string
+		clause           Clause
+	}{
+		{"SELECT * FROM (a JOIN b ON |)", "a, b", "0+1", ClauseColumn},
+		{"SELECT * FROM (a JOIN b ON (a.x = |))", "a, b", "0+1", ClauseColumn},
+		{"SELECT * FROM (a JOIN |)", "a", "", ClauseTable},
+		{"SELECT * FROM (a JOIN b ON 1 = 1) JOIN |", "a, b", "0+1", ClauseTable},
+		{"SELECT * FROM (a JOIN b ON 1 = 1), |", "a, b", "0+1", ClauseTable},
+		{"SELECT * FROM c JOIN (a JOIN b ON 1 = 1) ON |", "c, a, b", "1+2 0+12", ClauseColumn},
+		{"SELECT * FROM ((a x CROSS JOIN b) JOIN c ON 1 = 1) JOIN d ON |", "a x, b, c, d", "01+2 012+3", ClauseColumn},
+		{"SELECT * FROM (a LEFT JOIN (SELECT 1 x) s ON 1 = 1 CROSS APPLY f(1) y) WHERE |", "a, (derived) s, f y", "0+1", ClauseColumn},
+		{"SELECT * FROM ((SELECT 1 x) s JOIN b ON |)", "(derived) s, b", "0+1", ClauseColumn},
+		{"SELECT | FROM (((SELECT 1 x)) s JOIN b ON 1 = 1) JOIN c ON 1 = 1", "(derived) s, b, c", "0+1 01+2", ClauseColumn},
+		{"SELECT | FROM ((VALUES (1)) v CROSS JOIN b)", "(derived) v, b", "", ClauseColumn},
+		{"SELECT * FROM (a JOIN b ON 1 IS DISTINCT FROM 2 JOIN c ON |)", "a, b, c", "0+1 01+2", ClauseColumn},
+		{"SELECT * FROM (a JOIN b ON | WHERE a.x = 1", "a, b", "0+1", ClauseColumn},
+		{"MERGE t USING (a JOIN b ON 1 = 1) ON |", "t, a, b", "1+2", ClauseColumn},
+		// Queries, not joins.
+		{"SELECT | FROM ((SELECT 1 x)) d", "(derived) d", "", ClauseColumn},
+		{"SELECT | FROM ((SELECT 1 x) UNION (SELECT 2)) d", "(derived) d", "", ClauseColumn},
+		{"SELECT | FROM (VALUES (1)) d (x)", "(derived) d", "", ClauseColumn},
+	} {
+		s := scopeAtCursor(t, c.sql)
+		var joins []string
+		side := func(refs []int) string { return strings.Trim(strings.ReplaceAll(fmt.Sprint(refs), " ", ""), "[]") }
+		for _, j := range s.Query.Joins {
+			joins = append(joins, side(j.Left)+"+"+side(j.Right))
+		}
+		if got := strings.Join(joins, " "); refNames(s.Query) != c.refs || got != c.joins || s.Clause != c.clause {
+			t.Errorf("%s:\n got %q, joins %q, clause %d\nwant %q, joins %q, clause %d", c.sql, refNames(s.Query), got, s.Clause, c.refs, c.joins, c.clause)
+		}
+	}
+}

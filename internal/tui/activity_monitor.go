@@ -771,6 +771,7 @@ func (am *ActivityMonitor) setTab(t amTab) {
 	}
 	am.killLookup.Abandon()
 	if pt := am.procTab(); pt != nil && pt.grid != nil {
+		pt.closeFilter()
 		pt.grid.ClearCellTooltip()
 	}
 	am.tab = t

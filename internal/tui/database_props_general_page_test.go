@@ -97,6 +97,24 @@ func TestDatabaseGeneralRecoveryModelWritesTheKeyword(t *testing.T) {
 	}
 }
 
+// TestDatabaseGeneralChangesTheOwnerLast. A login that may alter the database
+// only because it owns it may not once it has given it away (Msg 5011).
+func TestDatabaseGeneralChangesTheOwnerLast(t *testing.T) {
+	inst, apply, form := loadDatabaseGeneral(t, "appuser")
+
+	editSelect(t, form, "Owner", "otheruser")
+	editSelect(t, form, "Recovery model", "SIMPLE")
+
+	if err := apply(context.Background()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	stmts := inst.Statements()
+	if len(stmts) != 2 || !strings.Contains(stmts[0], "SET RECOVERY SIMPLE") ||
+		!strings.Contains(stmts[1], "ALTER AUTHORIZATION ON DATABASE::[appdb] TO [otheruser]") {
+		t.Errorf("want the recovery model, then the owner, got:\n%s", strings.Join(stmts, "\n"))
+	}
+}
+
 // TestDatabaseGeneralKeepsAnOwnerTheLoginListDoesNotHave. An owner with no
 // matching login — a Windows principal removed from AD, an msdb restored from
 // another instance — must not be reported as one of the logins that *is*

@@ -12,11 +12,12 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/cli/output"
+	"github.com/radix29/gossms/internal/deadlock"
 )
 
 // systemHealthSession is a running system_health with the given targets.
 func systemHealthSession(targets ...string) *gosmo.EventSession {
-	es := &gosmo.EventSession{Name: systemHealth, IsRunning: true}
+	es := &gosmo.EventSession{Name: deadlock.Session, IsRunning: true}
 	for _, t := range targets {
 		tg := gosmo.SessionTarget{Package: "package0", Name: t}
 		if t == gosmo.XETargetEventFile {
@@ -48,7 +49,7 @@ func deadlockGraph(a, b int, dbName string) string {
 }
 
 func deadlockEvent(at time.Time, graph string) gosmo.XEvent {
-	return gosmo.XEvent{Name: xmlDeadlockReport, Package: "sqlserver", Timestamp: at,
+	return gosmo.XEvent{Name: deadlock.EventName, Package: "sqlserver", Timestamp: at,
 		Fields: []gosmo.XEValue{{Name: "xml_report", Value: graph, IsXML: true}}}
 }
 
@@ -99,7 +100,7 @@ func TestMonitorDeadlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pattern, events := fileArgs(srv); pattern != "system_health*.xel" || !slices.Equal(events, []string{xmlDeadlockReport}) || ringReads(srv) != 0 {
+	if pattern, events := fileArgs(srv); pattern != "system_health*.xel" || !slices.Equal(events, []string{deadlock.EventName}) || ringReads(srv) != 0 {
 		t.Errorf("read %q %q, ring reads %d", pattern, events, ringReads(srv))
 	}
 	if field(res, "source") != "event_file" || field(res, "from") != "2026-10-29 10:00:00.000" ||

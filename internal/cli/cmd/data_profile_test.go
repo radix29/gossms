@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/dataload"
 )
 
 // Each type family gets the aggregates SQL Server accepts on it (verified
@@ -77,7 +78,7 @@ func TestProfileStatementsChunk(t *testing.T) {
 	for i := range 2*maxProfileColumns + 1 {
 		cols = append(cols, profiledColumn{col: &gosmo.Column{Name: "c" + string(rune('a'+i%26))}, agg: profileAgg{}})
 	}
-	stmts := profileStatements(cols, "[dbo].[t]", fragments{where: "x = 1"})
+	stmts := profileStatements(cols, "[dbo].[t]", dataload.Fragments{Where: "x = 1"})
 	if len(stmts) != 3 {
 		t.Fatalf("%d statements", len(stmts))
 	}
@@ -90,7 +91,7 @@ func TestProfileStatementsChunk(t *testing.T) {
 	if !strings.Contains(stmts[2], "[nulls_0]") || strings.Contains(stmts[2], "[nulls_1]") {
 		t.Errorf("last chunk:\n%s", stmts[2])
 	}
-	if got := profileStatements(nil, "[dbo].[t]", fragments{}); len(got) != 1 || got[0] != "SELECT COUNT_BIG(*) AS [rows]\nFROM [dbo].[t]" {
+	if got := profileStatements(nil, "[dbo].[t]", dataload.Fragments{}); len(got) != 1 || got[0] != "SELECT COUNT_BIG(*) AS [rows]\nFROM [dbo].[t]" {
 		t.Errorf("no columns: %q", got)
 	}
 }
@@ -129,7 +130,7 @@ func TestProfileMaxColumnsAreLengthOnly(t *testing.T) {
 		{Name: "b", DataType: "varbinary", MaxLength: -1},
 		{Name: "s", DataType: "varchar", MaxLength: 20},
 	}, nil)
-	sql := profileStatement(cols, "[dbo].[t]", fragments{})
+	sql := profileStatement(cols, "[dbo].[t]", dataload.Fragments{})
 	for _, bad := range []string{"DISTINCT [v]", "MIN([v])", "MAX([n])", "DISTINCT [b]", "MIN([b])"} {
 		if strings.Contains(sql, bad) {
 			t.Errorf("statement reads a MAX value (%s):\n%s", bad, sql)
@@ -150,7 +151,7 @@ func TestProfileMaxColumnsAreLengthOnly(t *testing.T) {
 // ORDER BY takes a bare name as an output alias first, so a column named count
 // would be the count again (Msg 169): ties are ordered by position.
 func TestTopValuesStatementColumnNamedCount(t *testing.T) {
-	got := topValuesStatement(&gosmo.Column{Name: "count"}, 3, "[dbo].[t]", fragments{})
+	got := topValuesStatement(&gosmo.Column{Name: "count"}, 3, "[dbo].[t]", dataload.Fragments{})
 	want := "SELECT TOP (3) [count] AS [value], COUNT_BIG(*) AS [count]\nFROM [dbo].[t]" +
 		"\nGROUP BY [count]\nORDER BY COUNT_BIG(*) DESC, 1"
 	if got != want {

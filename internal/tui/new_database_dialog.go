@@ -74,8 +74,9 @@ func fetchNewDatabasePrefetch(ctx context.Context, sc *db.ServerConn) (*ndbPrefe
 // and "Databases" folder). Unlike PropDialog (prop_dialog.go) it doesn't diff
 // dirty pages against a loaded baseline: there is no existing object. General's
 // apply always runs first, unconditionally, since it creates the database before
-// Options'/Filegroups' applies can target it: a fixed three-step sequence, not
-// a discovered dirty set. One instance is reused for every invocation.
+// Options'/Filegroups' applies can target it, and the owner is set last, after
+// everything the creating login may do only as owner: a fixed four-step
+// sequence, not a discovered dirty set. One instance is reused for every invocation.
 type NewDatabaseDialog struct {
 	newObjectDialog[ndbPrefetch]
 }
@@ -87,6 +88,7 @@ func NewNewDatabaseDialog(app *App) *NewDatabaseDialog {
 		title:          "New Database",
 		noun:           "Database",
 		pages:          []string{"General", "Options", "Filegroups"},
+		lastStep:       "setting the owner",
 		scriptDatabase: "",
 		fetch:          fetchNewDatabasePrefetch,
 		build:          d.buildPages,
@@ -98,13 +100,13 @@ func NewNewDatabaseDialog(app *App) *NewDatabaseDialog {
 func (d *NewDatabaseDialog) buildPages(pf *ndbPrefetch) {
 	sc := d.sc
 
-	generalForm, generalApply, nameField, collation := buildNewDatabaseGeneralPage(sc, pf)
+	generalForm, generalApply, ownerApply, nameField, collation := buildNewDatabaseGeneralPage(sc, pf)
 	dbName := func() string { return strings.TrimSpace(nameField.Value()) }
 	optionsForm, optionsApply := buildNewDatabaseOptionsPage(sc, pf, dbName)
 	filegroupsForm, filegroupsApply := buildNewDatabaseFilegroupsPage(sc, pf, dbName, collation)
 
 	d.forms = []*propsheet.Form{generalForm, optionsForm, filegroupsForm}
-	d.applyFns = []propApply{generalApply, optionsApply, filegroupsApply}
+	d.applyFns = []propApply{generalApply, optionsApply, filegroupsApply, ownerApply}
 	d.objectName = dbName
 	d.preflight = func() error {
 		name := dbName()

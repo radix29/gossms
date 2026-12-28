@@ -116,7 +116,7 @@ func TestFabricBlockLoadsReadOnlyAndKeepsLastSnapshotOnFailure(t *testing.T) {
 		t.Fatalf("Fabric Block lost its warehouse identity or idle head text: status=%q rows=%v",
 			pt.status, amRender(am, 110, 30))
 	}
-	if items := pt.menuItems(); len(am.tools.Cells) != 0 || len(items) != 1 || items[0].Label != "Kill Process..." {
+	if items := pt.menuItems(); len(am.tools.Cells) != 1 || am.tools.Cells[0].ID != amFilterID || len(items) != 1 || items[0].Label != "Kill Process..." {
 		t.Fatal("Fabric Block did not offer just its supported session action")
 	}
 	for _, branch := range []string{"└─ 100", "   └─ 101"} {
@@ -396,7 +396,7 @@ func TestFabricBlockRequiresWarehouseBeforeDialling(t *testing.T) {
 		t.Fatalf("Fabric Block attempted an implicit master connection: %q", am.blk.status)
 	}
 
-	if len(am.tools.Cells) != 0 {
+	if len(am.tools.Cells) != 1 || am.tools.Cells[0].ID != amFilterID {
 		t.Fatal("unbound Fabric Block offered procedure installation")
 	}
 }

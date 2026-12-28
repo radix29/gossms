@@ -40,8 +40,11 @@ func buildFileSpec(nameRow, pathRow *propsheet.TextRow, sizeRow, growthRow *prop
 // collation), maintenance (recovery model, compatibility level, seeded from
 // model as a bare CREATE DATABASE inherits), and the initial data/log file. It
 // returns the Name field alongside form/apply so the dialog can read it back for
-// the Options/Filegroups pages' dbName lookups and the uniqueness preflight.
-func buildNewDatabaseGeneralPage(sc *db.ServerConn, pf *ndbPrefetch) (*propsheet.Form, propApply, *propsheet.TextRow, func() string) {
+// the Options/Filegroups pages' dbName lookups and the uniqueness preflight, and
+// the owner change as an apply of its own: a login with CREATE ANY DATABASE alone
+// may not set options or add filegroups once the database is another's (Msg 5011,
+// 916), so the dialog runs it after those pages.
+func buildNewDatabaseGeneralPage(sc *db.ServerConn, pf *ndbPrefetch) (form *propsheet.Form, create, setOwner propApply, name *propsheet.TextRow, collationName func() string) {
 	nameField := propsheet.Text("Database name", "", 30)
 	ownerRow := propsheet.Select("Owner", pf.loginNames, indexOf(pf.loginNames, pf.defaultOwner))
 	collationField := propsheet.Text("Collation", "", 30)
@@ -112,15 +115,14 @@ func buildNewDatabaseGeneralPage(sc *db.ServerConn, pf *ndbPrefetch) (*propsheet
 			compatN, _ := strconv.Atoi(compatItems[compatRow.Selected()])
 			opts.CompatLevel = gosmo.CompatibilityLevel(compatN)
 		}
-		if _, err := sc.Server.CreateDatabase(ctx, *opts); err != nil {
-			return err
+		_, err := sc.Server.CreateDatabase(ctx, *opts)
+		return err
+	}
+	applyOwner := func(ctx context.Context) error {
+		if !ownerRow.Dirty() {
+			return nil
 		}
-		if ownerRow.Dirty() {
-			if err := sc.Server.DatabaseRef(name).SetOwner(ctx, ownerRow.Value()); err != nil {
-				return err
-			}
-		}
-		return nil
+		return sc.Server.DatabaseRef(strings.TrimSpace(nameField.Value())).SetOwner(ctx, ownerRow.Value())
 	}
 	// collation is the one the database will be created with: the typed one, else
 	// the server's, which CREATE DATABASE without COLLATE takes.
@@ -130,7 +132,7 @@ func buildNewDatabaseGeneralPage(sc *db.ServerConn, pf *ndbPrefetch) (*propsheet
 		}
 		return serverCollation(sc)
 	}
-	return f, apply, nameField, collation
+	return f, apply, applyOwner, nameField, collation
 }
 
 // buildNewDatabaseOptionsPage builds databaseOptionRows from model's current

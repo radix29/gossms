@@ -23,6 +23,12 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
   reruns pass.
 
+## `monitor deadlocks`: truncated ring_buffer
+
+`deadlock.Read` reports a truncated `ring_buffer` and the Deadlocks viewer says
+so; the CLI ignores it, so the oldest deadlocks can be missing without a
+warning. Only a `system_health` without its event_file is affected.
+
 ## Object Explorer: Fabric Users folder delay
 
 Reported live, unexplained. Measure pool acquisition/login, SQL execution and UI
@@ -219,6 +225,16 @@ blocked by it.
 Starvation past the 10 s cap is possible (#56). On recurrence, record each
 failing waiter's marker tries/wins before revisiting the ticket queue
 `docs/decisions.md` declined (user's call).
+
+## Import Data and Export Data: left out
+
+- Import into a new table (needs types guessed from the values) and pgms's Copy
+  Table To (rows to another table, database or server): left out of the first
+  version by the author, 2026-12-28.
+- Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
+  never run there. `data import` does not refuse one.
+- A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),
+  so a load the server refuses after it leaves the table empty.
 
 ## Command line
 

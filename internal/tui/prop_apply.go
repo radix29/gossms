@@ -293,7 +293,8 @@ func (d *PropDialog) validateDirty() bool {
 }
 
 // dirtyApplyFns returns the apply closures for every dirty page in page order,
-// except that a renaming page's apply moves to the end (propPage.renames).
+// except that the apply of a page that renames the object or gives it away moves
+// to the end (propPage.renames, propPage.givesAway).
 // pages[i] is the page fns[i] belongs to.
 func (d *PropDialog) dirtyApplyFns() (pages []int, fns []propApply) {
 	var lastPages []int
@@ -303,7 +304,7 @@ func (d *PropDialog) dirtyApplyFns() (pages []int, fns []propApply) {
 		if fn == nil {
 			continue
 		}
-		if page < len(d.pages) && d.pages[page].renames != nil {
+		if page < len(d.pages) && (d.pages[page].renames != nil || d.pages[page].givesAway) {
 			lastPages, last = append(lastPages, page), append(last, fn)
 			continue
 		}

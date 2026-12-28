@@ -699,7 +699,7 @@ futureScan:
 			}
 			depth--
 		default:
-			if depth == 0 && !tok.Quoted && !sqlparse.IsDistinctFrom(tokens, i) {
+			if depth == 0 && !tok.Quoted && !sqlparse.IsDistinctFrom(tokens, i) && !sqlparse.IsWithinGroup(tokens, i) {
 				future[strings.ToUpper(tok.Text)] = true
 			}
 		}

@@ -46,6 +46,16 @@ type propPage struct {
 	// after a save (PropDialog.headerName).
 	renames *string
 
+	// givesAway marks the page whose apply can change the object's owner, in a
+	// dialog where that ends a right the other pages' writes may rest on: an owner
+	// with nothing else is refused them once the object is another's. Sorted last
+	// like renames.
+	//
+	// Only for an object whose transfer keeps what the other pages wrote. A
+	// schema's drops every grant on it, so Schema Properties leaves General first.
+	// Both probed on 13 and 17, 2026-12-28 (docs/db-rules.md § Permission gating).
+	givesAway bool
+
 	// requires are the rights this page's *writes* need; any one is enough. When the
 	// server has denied every one, the page still loads and reads but comes up
 	// read-only with a note naming them. Nil for a read-only page, or one whose write

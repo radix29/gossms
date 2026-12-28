@@ -787,6 +787,12 @@ gosmo holds model, DDL, scripter, readers (`EventSession`, `XEvents.ReadFile`,
   fatal.
 - **Export to Table is a script** (CREATE TABLE with inferred types, 1 000-row
   INSERTs, ≤ 10 000 events to a query window), not a write.
+- **Deadlocks is the viewer on `system_health`'s deadlock events alone**, one
+  read in time order with the newest selected; F5 reads again. Its columns
+  (victims, processes, databases, objects) are made from the graph and saved
+  under their own key. The Deadlock section of the details pane is on every
+  `xml_deadlock_report`, whichever session recorded it. A report that does not
+  decode stays listed, saying why. Text, not a drawn graph.
 - Merge reads server-side files by wildcard (no local `.xel` decoder), sorts by
   timestamp, drops oldest past twice capacity (counted). Ungated.
 - **Azure SQL Database sessions hang off each database** (database-scoped; no
@@ -906,6 +912,9 @@ NULL's text is "NULL" wherever a result is held; `query.ResultSet`'s bitmap
   `sqltext.ExportKind`); XML empty element `xsi:nil="true"`, FOR XML name
   encoding, unique names, xml columns escaped. Active set, grid order
   (`query_panel_export.go`).
+- **Copy As** (`query_panel_copy_as.go`): INSERT writes NULL, IN leaves it out
+  (it never matches) and says so. sql_variant values go as text: the driver
+  drops their base type. A real in an IN list is cast, a bare 0.1 being a float.
 
 ## CSV/TSV formula neutralization — settled, do not re-raise
 
