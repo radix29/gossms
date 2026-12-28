@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -31,7 +32,17 @@ func TestStorageRootMapsLocations(t *testing.T) {
 		{"HADOOP", "wasbs://c@acct.blob.core.windows.net/", "", ""},
 		{"NONE", "abfss://c@acct.dfs.core.windows.net/", "cred", ""},
 		{"NONE", "https://acct.dfs.core.windows.net/", "", "https://acct.dfs.core.windows.net"},
+		{"NONE", "https://acct.z01.blob.storage.azure.net/c", "", "https://acct.z01.dfs.storage.azure.net/c"},
+		{"NONE", "https://acct.dfs.core.windows.net:443/c", "", "https://acct.dfs.core.windows.net:443/c"},
 		{"NONE", "https://example.com/c/p", "", ""},
+		// Not Azure's: the listing would send these the user's token.
+		{"NONE", "https://acct.dfs.example.com/c", "", ""},
+		{"NONE", "abfss://c@acct.dfs.core.windows.net.example.com/p", "", ""},
+		{"NONE", "abfss://c@example.com:1.dfs.core.windows.net/p", "", ""},
+		{"NONE", "https://acct.blob.example.com/c", "", ""},
+		{"NONE", "https://acct.dfs.core.windows.net:443@example.com/c", "", ""},
+		{"NONE", "abfss://c@acct.dfs.core.windows.net:443@example.com/p", "", ""},
+		{"NONE", "abfss://c@user@acct.dfs.core.windows.net/p", "", ""},
 		{"NONE", "s3://bucket/p", "", ""},
 		{"NONE", "asdsda", "", ""},
 		{"BLOB_STORAGE", `C:\data`, "", ""},
@@ -128,6 +139,40 @@ func TestStorageListingReadsEveryPage(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows[1][0] != "b.csv" {
 		t.Errorf("rows %v, err %v", rows, err)
 	}
+}
+
+// A claims challenge is answered by gosmo's credential with ErrUnsupported,
+// after the storage has refused the first token: the container still lists
+// anonymously.
+func TestStorageListingFallsBackOnAClaimsChallenge(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			w.Header().Set("WWW-Authenticate", `Bearer authorization_uri="https://login.microsoftonline.com/t/oauth2/authorize", `+
+				`error="insufficient_claims", claims="eyJhY2Nlc3NfdG9rZW4iOnt9fQ=="`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"paths":[{"name":"a.csv","contentLength":"1"}]}`))
+	}))
+	defer srv.Close()
+	storageClientOptions = &filesystem.ClientOptions{ClientOptions: azcore.ClientOptions{Transport: srv.Client()}}
+	defer func() { storageClientOptions = nil }()
+
+	rows, err := listStorageAs(context.Background(), srv.URL+"/fs", claimsCred{}, &filesystem.ListPathsOptions{})
+	if err != nil || len(rows) != 1 || rows[0][0] != "a.csv" {
+		t.Errorf("rows %v, err %v", rows, err)
+	}
+}
+
+// claimsCred refuses a claims challenge as gosmo's silentCredential does.
+type claimsCred struct{}
+
+func (claimsCred) GetToken(ctx context.Context, o policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	if o.Claims != "" {
+		return azcore.AccessToken{}, fmt.Errorf("a new sign-in is needed: %w", gosmo.ErrUnsupported)
+	}
+	return staticCred{}.GetToken(ctx, o)
 }
 
 type signInCred struct{}

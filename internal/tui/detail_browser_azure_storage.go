@@ -62,7 +62,7 @@ func storageRoot(s *gosmo.ExternalDataSource) (string, bool) {
 	// Fabric reads the Location's path literally (a %20 is not a space), and so
 	// does the listing, which escapes its Prefix itself.
 	host = strings.Replace(strings.ToLower(host), ".blob.", ".dfs.", 1)
-	if !strings.Contains(host, ".dfs.") {
+	if !isAzureDFSHost(host) {
 		return "", false
 	}
 	// No file system: the account, whose Details list its file systems.
@@ -74,6 +74,30 @@ func storageRoot(s *gosmo.ExternalDataSource) (string, bool) {
 		root += "/" + path
 	}
 	return root, true
+}
+
+// azureDFSSuffixes end the names of Azure's own DFS endpoints: each cloud's
+// accounts, those in a DNS zone (acct.z01.dfs.storage.azure.net), and OneLake.
+var azureDFSSuffixes = []string{
+	".dfs.core.windows.net",
+	".dfs.core.usgovcloudapi.net",
+	".dfs.core.chinacloudapi.cn",
+	".dfs.storage.azure.net",
+	".dfs.fabric.microsoft.com",
+}
+
+// isAzureDFSHost reports whether host, lower case and maybe with a port, is
+// one of Azure's. The Location is whatever the database's owner wrote and the
+// listing sends the user's token there: a ".dfs." anywhere in the name gave it
+// to acct.dfs.example.com, whose 401 could also name the resource of the next
+// token the SDK asks for. Only a name and a numeric port pass: in
+// acct.dfs.core.windows.net:443@example.com the host is example.com.
+func isAzureDFSHost(host string) bool {
+	host, port, _ := strings.Cut(host, ":")
+	if strings.Trim(port, "0123456789") != "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-") != "" {
+		return false
+	}
+	return slices.ContainsFunc(azureDFSSuffixes, func(s string) bool { return strings.HasSuffix(host, s) })
 }
 
 // isStorageURL reports whether a listing root is storageRoot's, not a folder
@@ -158,10 +182,12 @@ var storageServiceOptions *service.ClientOptions
 // listStorageAs lists as cred's identity — or as anyone may when the storage
 // refuses it (401/403: a public container refuses a user with no role on its
 // account, another tenant's, that it serves anonymously) or when its token needs
-// a sign-in Credential never starts (AuthenticationRequiredError).
+// a sign-in Credential never starts: AuthenticationRequiredError, or
+// ErrUnsupported to a claims challenge (Conditional Access).
 func listStorageAs(ctx context.Context, fsURL string, cred azcore.TokenCredential, opts *filesystem.ListPathsOptions) ([][]string, error) {
 	rows, err := listStoragePaths(ctx, fsURL, cred, opts)
 	_, signIn := errors.AsType[*azidentity.AuthenticationRequiredError](err)
+	signIn = signIn || errors.Is(err, gosmo.ErrUnsupported)
 	if re, ok := errors.AsType[*azcore.ResponseError](err); signIn || ok && cred != nil &&
 		(re.StatusCode == http.StatusUnauthorized || re.StatusCode == http.StatusForbidden) {
 		if anon, aerr := listStoragePaths(ctx, fsURL, nil, opts); aerr == nil {

@@ -101,8 +101,9 @@ contract.
 
 Lists a credentialless local Location on the SQL Server host and, from the
 client, an Azure Storage Location (ADLS Gen2/OneLake DFS: abfss, adls, abs,
-wasbs, https dfs/blob) as the connection's Entra user, anonymously without one
-or when the storage refuses that user. Query on a storage file is offered on
+wasbs, https dfs/blob; Azure's own hosts only, as the user's token goes there)
+as the connection's Entra user, anonymously without one or when the storage
+refuses that user. Query on a storage file is offered on
 Fabric DW only (verified there); elsewhere no form is verified. An interactive
 (MFA, device code) identity lists only while its sign-in is cached: after Clear
 sign-ins it lists anonymously, never starting a sign-in. A storage token that
