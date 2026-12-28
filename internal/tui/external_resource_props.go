@@ -13,11 +13,11 @@ import (
 // Resources families: external data sources, external file formats and external
 // libraries.
 //
-// None of the three writes. CREATE EXTERNAL DATA SOURCE and CREATE EXTERNAL FILE
-// FORMAT have no ALTER at all on any supported major, and CREATE EXTERNAL
-// LIBRARY's ALTER replaces the package *content* — an R or Python binary a form
-// cannot supply, the same wall assembly_props.go hits. All pages here are named in
-// prop_page_requires_test.go's pagesThatOnlyRead.
+// None of the three writes. External data source edits stay in the query window
+// and file formats have no ALTER. An external library's ALTER replaces package
+// content — an R or Python binary a form cannot supply, the same wall
+// assembly_props.go hits. All pages here are named in prop_page_requires_test.go's
+// pagesThatOnlyRead.
 //
 // Several fields below arrived in SQL Server 2019 and are absent from the catalog
 // on 13 and 14, where gosmo reads them as empty or zero rather than failing — the
@@ -72,7 +72,7 @@ func externalDataSourcePropPages(sc *db.ServerConn, dbName, name string) []propP
 					propsheet.Static("Pushdown enabled", boolStr(s.PushdownEnabled)),
 				)
 			}
-			f.Add(propsheet.Note("An external data source has no ALTER. Changing one means dropping it, which every external table built on it refuses, and creating it again."))
+			f.Add(propsheet.Note("Use ALTER EXTERNAL DATA SOURCE in a query window to change supported settings."))
 			return f, nil, nil
 		},
 	}}

@@ -671,6 +671,7 @@ func TestSQLKeywordCompletionSuppressesInvalidContexts(t *testing.T) {
 		"CREATE TABLE dbo.NewTable (Id INT NOT NULL nu|)",
 		"CREATE TABLE dbo.NewTable (Id INT nu| NOT NULL)",
 		"CREATE TABLE dbo.NewTable (Id INT not| NULL)",
+		"CREATE OR ALTER ext|",
 		"CREATE FUNCTION dbo.f(@id INT ret|)",
 		"CREATE FUNCTION dbo.f() RETURNS VARCHAR(as|)",
 		"CREATE FUNCTION dbo.f() RETURNS @r TABLE (Id as|)",
@@ -710,6 +711,25 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"", "create", "", "CREATE "},
 		{"CREATE ", "ta", "", "CREATE TABLE "},
 		{"CREATE ", "vi", " dbo.NewView AS SELECT 1 AS Id", "CREATE VIEW dbo.NewView AS SELECT 1 AS Id"},
+		{"CREATE ", "ext", "", "CREATE EXTERNAL DATA SOURCE "},
+		{"CREATE EXTERNAL ", "da", "", "CREATE EXTERNAL DATA SOURCE "},
+		{"CREATE EXTERNAL DATA ", "so", "", "CREATE EXTERNAL DATA SOURCE "},
+		{"CREATE ", "ext", " DATA SOURCE RemoteData", "CREATE EXTERNAL DATA SOURCE RemoteData"},
+		{"CREATE ", "ext", " FILE FORMAT MyFmt", "CREATE EXTERNAL FILE FORMAT MyFmt"},
+		{"CREATE ", "ext", " FORMAT MyFmt", "CREATE EXTERNAL FILE FORMAT MyFmt"},
+		{"CREATE ", "ext", " /* keep */ DATA", "CREATE EXTERNAL /* keep */ DATA SOURCE "},
+		{"CREATE EXTERNAL ", "da", " DATA SOURCE RemoteData", "CREATE EXTERNAL DATA SOURCE RemoteData"},
+		{"CREATE EXTERNAL DATA ", "so", " SOURCE RemoteData", "CREATE EXTERNAL DATA SOURCE RemoteData"},
+		{"CREATE EXTERNAL ", "da", " Source WITH (LOCATION = 'x')", "CREATE EXTERNAL DATA SOURCE Source WITH (LOCATION = 'x')"},
+		{"CREATE EXTERNAL ", "da", " Data WITH (LOCATION = 'x')", "CREATE EXTERNAL DATA SOURCE Data WITH (LOCATION = 'x')"},
+		{"DROP EXTERNAL ", "fi", " FILE", "DROP EXTERNAL FILE FORMAT "},
+		{"CREATE EXTERNAL ", "fi", "", "CREATE EXTERNAL FILE FORMAT "},
+		{"ALTER EXTERNAL ", "da", "", "ALTER EXTERNAL DATA SOURCE "},
+		{"DROP ", "ext", "", "DROP EXTERNAL DATA SOURCE "},
+		{"DROP ", "ext", " Data;", "DROP EXTERNAL DATA SOURCE Data;"},
+		{"DROP EXTERNAL ", "da", " Data", "DROP EXTERNAL DATA SOURCE Data"},
+		{"DROP EXTERNAL ", "da", " DATA SOURCE RemoteData", "DROP EXTERNAL DATA SOURCE RemoteData"},
+		{"DROP EXTERNAL FILE ", "fo", "", "DROP EXTERNAL FILE FORMAT "},
 		{"ALTER ", "proc", "", "ALTER PROCEDURE "},
 		{"CREATE OR ALTER ", "fun", "", "CREATE OR ALTER FUNCTION "},
 		{"CREATE ", "or", "", "CREATE OR ALTER "},
@@ -789,6 +809,43 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 				qp.editor.HandleKey(tcell.NewEventKey(accept.key, "", tcell.ModNone))
 				if got := qp.editor.Text(); got != tt.want {
 					t.Fatalf("Text() = %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+func TestSQLExternalCompletionContinuesAfterExistingKeywords(t *testing.T) {
+	for _, tt := range []struct{ before, typed, after, want string }{
+		{"CREATE ", "ext", " DATA /* keep */ SOURCE", "CREATE EXTERNAL DATA /* keep */ SOURCE Src"},
+		{"DROP ", "ext", " FILE FORMAT", "DROP EXTERNAL FILE FORMAT Src"},
+		{"CREATE EXTERNAL ", "fi", " FORMAT", "CREATE EXTERNAL FILE FORMAT Src"},
+		{"CREATE EXTERNAL ", "da", " SOURCE", "CREATE EXTERNAL DATA SOURCE Src"},
+		{"CREATE ", "ext", " SOURCE", "CREATE EXTERNAL DATA SOURCE Src"},
+	} {
+		for _, accept := range []struct {
+			name string
+			key  tcell.Key
+		}{{"Tab", tcell.KeyTab}, {"Enter", tcell.KeyEnter}} {
+			t.Run(tt.want+"/"+accept.name, func(t *testing.T) {
+				qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+				qp.editor.SetText(tt.before + tt.after)
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+				for range []rune(tt.after) {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+				}
+				for _, r := range tt.typed {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+				}
+				if !qp.editor.OverlayActive() {
+					t.Fatal("keyword popup did not open")
+				}
+				qp.editor.HandleKey(tcell.NewEventKey(accept.key, "", tcell.ModNone))
+				for _, r := range "Src" {
+					qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+				}
+				if got := qp.editor.Text(); got != tt.want {
+					t.Errorf("Text() = %q, want %q", got, tt.want)
 				}
 			})
 		}
@@ -902,6 +959,7 @@ func TestSQLCompletionDDLDialects(t *testing.T) {
 // CREATE OR ALTER (2016 SP1) and DROP … IF EXISTS (2016) are at the supported
 // floor, so they are offered whatever version the server reports — below the
 // floor too, where gossms warns at connect rather than trimming completions.
+// EXTERNAL headers are syntax suggestions, not a server capability check.
 func TestSQLCompletionDDLSyntaxVersions(t *testing.T) {
 	for _, version := range []string{"12.0.2000.0", "13.0.1601.5", "13.0.4001.0", "14.0.1000.169"} {
 		t.Run(version, func(t *testing.T) {
@@ -911,6 +969,8 @@ func TestSQLCompletionDDLSyntaxVersions(t *testing.T) {
 			for _, syntax := range []struct{ sql, label string }{
 				{"CREATE or|", "OR ALTER"},
 				{"DROP TABLE if|", "IF EXISTS"},
+				{"CREATE ext|", "EXTERNAL FILE FORMAT"},
+				{"DROP EXTERNAL fi|", "FILE FORMAT"},
 			} {
 				lines, row, col := linesAndCursor(t, syntax.sql)
 				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))

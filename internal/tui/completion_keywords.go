@@ -149,6 +149,12 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if !strings.HasPrefix(strings.ToUpper(label), prefixUpper) || !function && (blocked[word] || nextIsWord) {
 			continue
 		}
+		if label == "EXTERNAL DATA SOURCE" || label == "EXTERNAL FILE FORMAT" {
+			if item, ok := externalDDLKeyword(buf, cursor, prefix, label, keywordIs(s.last, "DROP")); ok {
+				items = append(items, item)
+			}
+			continue
+		}
 		text := label
 		if cc.apply && label == "VALUES" {
 			// A derived table needs its alias, and VALUES its column names.
@@ -468,6 +474,10 @@ func ddlObjectTypeChoices(s *keywordScope) []string {
 	}
 	if keywordIs(s.last, "CREATE") {
 		choices = append(choices, "OR ALTER")
+	}
+	choices = append(choices, "EXTERNAL DATA SOURCE")
+	if !keywordIs(s.last, "ALTER") {
+		choices = append(choices, "EXTERNAL FILE FORMAT")
 	}
 	return choices
 }

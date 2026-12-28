@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
@@ -25,7 +27,13 @@ func stampFile(path string) fileStamp {
 // readFileStamped reads path with its stamp. The stamp is taken first: a write
 // landing between the two then costs a needless question at Save, where the other
 // order would hide it.
+//
+// A device, a named pipe or a socket is refused: the read is on the UI
+// goroutine, and one of those can block for good or never end.
 func readFileStamped(path string) ([]byte, fileStamp, error) {
+	if info, err := os.Stat(path); err == nil && info.Mode()&(fs.ModeDevice|fs.ModeNamedPipe|fs.ModeSocket) != 0 {
+		return nil, fileStamp{}, fmt.Errorf("%s is a device, pipe or socket, not a file", path)
+	}
 	stamp := stampFile(path)
 	data, err := os.ReadFile(path)
 	return data, stamp, err

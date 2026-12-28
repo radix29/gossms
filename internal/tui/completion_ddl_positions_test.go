@@ -78,6 +78,11 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		owners    = "app, bob, db_owner, dbo, guest, team"
 	)
 	for _, tt := range []struct{ sql, want string }{
+		{"CREATE ext|", "EXTERNAL DATA SOURCE, EXTERNAL FILE FORMAT"},
+		{"DROP ext|", "EXTERNAL DATA SOURCE, EXTERNAL FILE FORMAT"},
+		{"ALTER ext|", "EXTERNAL DATA SOURCE"},
+		{"ALTER EXTERNAL |", "DATA SOURCE"},
+		{"ALTER EXTERNAL FILE fo|", ""},
 		// ALTER TABLE: columns and constraints.
 		{"ALTER TABLE dbo.Customers DROP COLUMN |", "IF EXISTS, " + customers},
 		{"ALTER TABLE dbo.Customers DROP COLUMN IF |", "EXISTS"},

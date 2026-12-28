@@ -97,6 +97,8 @@ type DDL struct {
 	Keywords []string
 	// Open reports a position inside parentheses, where no statement starts.
 	Open bool
+	// ExternalHeader marks the unfinished EXTERNAL DATA SOURCE / FILE FORMAT header.
+	ExternalHeader bool
 }
 
 const (
@@ -143,6 +145,21 @@ func DDLAt(tokens []Token) (d DDL, ok bool) {
 	}
 	r := &ddlReader{toks: tokens, i: 1}
 	switch {
+	case len(tokens) <= 3 && isWord(tokens[0], "CREATE", "ALTER", "DROP") && r.skip("EXTERNAL"):
+		d.ExternalHeader = true
+		alter := isWord(tokens[0], "ALTER")
+		switch {
+		case r.done():
+			d.Keywords = []string{"DATA SOURCE"}
+			if !alter {
+				d.Keywords = append(d.Keywords, "FILE FORMAT")
+			}
+		case r.is("DATA"):
+			d.Keywords = []string{"SOURCE"}
+		case !alter && r.is("FILE"):
+			d.Keywords = []string{"FORMAT"}
+		}
+		ok = true
 	case isWord(tokens[0], "CREATE"):
 		d, ok = r.create()
 	case isWord(tokens[0], "ALTER"):

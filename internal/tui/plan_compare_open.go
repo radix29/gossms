@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/radix29/gossms/internal/showplan"
@@ -89,7 +88,7 @@ func (a *App) compareShowplanFrom(from openPlan) {
 		start, _ = filepath.Split(pp.filePath)
 	}
 	a.chooseOpenFile("Compare Showplan", start, func(path string) {
-		data, err := os.ReadFile(path)
+		data, _, err := readFileStamped(path)
 		if err != nil {
 			a.setStatus(fmt.Sprintf("Open failed: %v", err))
 			return

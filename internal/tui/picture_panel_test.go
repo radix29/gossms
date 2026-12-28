@@ -243,6 +243,45 @@ func TestPicturePanelFitsTheView(t *testing.T) {
 	}
 }
 
+// Zooming in never narrows the art, nor zooming out widens it: an icon Fit has
+// already enlarged past the cap, one zoomed before the mode or the panel's size
+// changed, and a picture so tall that Fit is narrower than a zoom goes.
+func TestPicturePanelZoomKeepsItsDirection(t *testing.T) {
+	for _, size := range []image.Point{{16, 16}, {8, 8}, {10, 400}} {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewNRGBA(image.Rectangle{Max: size})); err != nil {
+			t.Fatal(err)
+		}
+		pp := newPicturePanelShell(newTestApp(), "icon.png")
+		pp.setDecoded(decodePictureBytes(b.Bytes()))
+		pp.SetBounds(0, 0, 120, 45)
+		step := func(what string, dir int) {
+			t.Helper()
+			before := pp.currentCols()
+			pp.zoomBy(dir)
+			if after := pp.currentCols(); (after-before)*dir < 0 {
+				t.Errorf("%v, %s: from %d columns to %d", size, what, before, after)
+			}
+		}
+		fit := pp.currentCols()
+		step("zoom in from Fit", 1)
+		if pp.currentCols() <= fit {
+			t.Errorf("%v: zoom in from Fit stayed at %d columns", size, fit)
+		}
+		pp.setZoom(0)
+		step("zoom out from Fit", -1)
+
+		pp.ascii = true
+		for range 20 {
+			pp.zoomBy(1)
+		}
+		pp.ascii = false
+		step("zoom in after the mode changed", 1)
+		pp.SetBounds(0, 0, 30, 45)
+		step("zoom in on a narrower panel", 1)
+	}
+}
+
 func TestPicturePanelZoomAndPan(t *testing.T) {
 	pp := readyPicturePanel(t, newTestApp(), 40, 20)
 	fitCols := pp.render().Cols
