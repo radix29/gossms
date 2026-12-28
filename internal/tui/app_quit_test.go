@@ -2,6 +2,7 @@ package tui
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -213,5 +214,75 @@ func TestCloseAsksAboutATransactionOpenedDuringTheSave(t *testing.T) {
 	a.fileDialog().OnChoose(filepath.Join(t.TempDir(), "q.sql"))
 	if !a.panelHosted(qp) || !a.confirmDialog().Visible() {
 		t.Error("closed a panel holding an open transaction without asking")
+	}
+}
+
+// A transaction opened under the picker is asked about too, on a panel the walk
+// had already dealt with or on the one being saved: quitting rolled it back
+// without a word. Changes already declined are not asked about again.
+func TestQuitAsksAboutATransactionOpenedDuringTheSave(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first int // the answer for the panel's own unsaved changes, 0 Yes, 1 No
+	}{
+		{"panel being saved", 0},
+		{"panel whose changes were declined", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			qp, inst := hostedSessionPanel(t, a, 0)
+			qp.editor.SetText("SELECT 1")
+			if tc.first == 1 {
+				dirtyPanel(a, "Query 2", "SELECT 2")
+			}
+			a.requestQuit()
+			answer(a, tc.first)
+			if tc.first == 1 {
+				answer(a, 0) // Query 2: Yes, which asks where
+			}
+			inst.tranCount.Store(1)
+			qp.tranCount = 1
+			a.fileDialog().Hide()
+			a.fileDialog().OnChoose(filepath.Join(t.TempDir(), "q.sql"))
+
+			if a.wake.Closed() || !a.confirmDialog().Visible() {
+				t.Fatal("quit without asking about the transaction opened during the save")
+			}
+			if msg := a.confirmDialog().Message(); !strings.Contains(msg, "uncommitted transactions in "+qp.Title()) {
+				t.Fatalf("prompt = %q, want the transaction asked about", msg)
+			}
+			answer(a, 0)
+			drainUntil(t, a, func() bool { return a.wake.Closed() || a.confirmDialog().Visible() }, "the commit")
+			if !a.wake.Closed() {
+				t.Errorf("asked again after the commit: %q", a.confirmDialog().Message())
+			}
+			if !sentStatement(inst, "COMMIT TRANSACTION") {
+				t.Errorf("statements = %q, want the transaction committed before quitting", inst.Statements())
+			}
+		})
+	}
+}
+
+// The same for a panel whose first transaction the walk had already ended.
+func TestQuitAsksAboutASecondTransactionOpenedDuringTheSave(t *testing.T) {
+	a := newTestApp()
+	qp, inst := hostedSessionPanel(t, a, 1)
+	qp.markSaved()
+	dirtyPanel(a, "Query 2", "SELECT 2")
+	a.requestQuit()
+	answer(a, 0) // Query 1's transaction: commit
+	drainUntil(t, a, func() bool { return !qp.executing }, "the first commit")
+	answer(a, 0) // Query 2: Yes, which asks where
+	inst.tranCount.Store(1)
+	qp.tranCount = 1
+	a.fileDialog().Hide()
+	a.fileDialog().OnChoose(filepath.Join(t.TempDir(), "q.sql"))
+
+	if a.wake.Closed() || !a.confirmDialog().Visible() {
+		t.Fatal("quit without asking about the second transaction")
+	}
+	answer(a, 2) // Cancel
+	if a.wake.Closed() || !qp.connected() || qp.tranCount != 1 {
+		t.Error("Cancel did not keep the app and the transaction")
 	}
 }

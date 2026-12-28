@@ -77,6 +77,8 @@ func newTestQueryPanelWithInventory(t testing.TB, database string, objects []gos
 	a.completion.directories = map[string]*completionDirectory{sysKey: dir}
 	// And an empty linked-server list: an unresolved qualifier asks it last.
 	a.completion.linked = map[string]*linkedDirectory{sysKey: {byName: map[string]*linkedServer{}}}
+	// And the schemas DROP SCHEMA asks for.
+	a.completion.security = map[string]*securityInventory{securityInventoryKey(sc, database, "schemas"): {}}
 	return qp
 }
 

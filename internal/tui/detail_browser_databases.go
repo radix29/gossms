@@ -140,14 +140,18 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 	// goroutine may write node.data — see explorerNode.snapshot.
 	name := node.data.DBName
 	snap := node.snapshot()
+	fresh := db.takeDatabaseRow(node)
 	app.safegoRepair("loading database details", db.panicRepair(node, seq), func() {
 		ctx, cancel := context.WithTimeout(fetchCtx, childFetchTimeout)
 		defer cancel()
 
-		d, err := sc.Server.DatabaseByName(ctx, name)
-		if err != nil {
-			db.postFinal(app, node, seq, nil, nil, err)
-			return
+		d := fresh
+		if d == nil {
+			var err error
+			if d, err = sc.Server.DatabaseByName(ctx, name); err != nil {
+				db.postFinal(app, node, seq, nil, nil, err)
+				return
+			}
 		}
 		// The fresh row decides, not the tree's: a database gone offline since
 		// its listing offers no folders to drill, and the tree adopts the
@@ -232,6 +236,31 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"},
 			rows: append(rows, sizeRows(sizeStr, dataStr, logStr, availDataStr, availLogStr)...), charts: cs})
 	})
+}
+
+// withDatabaseRow runs reload, and has a Details load of node it starts use d,
+// the row node's Refresh has just read. The load owns d from then on (it may
+// fill in the collation). d is nil after a failed read, and a RECOVERING row is
+// transient: Details reads its own then. Nil-safe.
+func (db *DetailBrowser) withDatabaseRow(node *explorerNode, d *gosmo.Database, reload func()) {
+	if db == nil || d == nil || d.State == gosmo.DatabaseRecovering {
+		reload()
+		return
+	}
+	db.freshNode, db.freshRow = node, d
+	defer func() { db.freshNode, db.freshRow = nil, nil }()
+	reload()
+}
+
+// takeDatabaseRow is the row withDatabaseRow offers node's load, once; nil
+// means read it.
+func (db *DetailBrowser) takeDatabaseRow(node *explorerNode) *gosmo.Database {
+	if db.freshNode != node {
+		return nil
+	}
+	d := db.freshRow
+	db.freshNode, db.freshRow = nil, nil
+	return d
 }
 
 // forgetStaleDenial drops the cached access answer of a database or snapshot

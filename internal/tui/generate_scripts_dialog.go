@@ -201,29 +201,45 @@ func (d *GenerateScriptsDialog) request() (scripting.DatabaseScript, string) {
 	return req, "Tick " + need + " under Objects."
 }
 
-// script is the Script button: ask for the file, if one is wanted, over the
-// sheet, so that Cancel there returns to the choices; then close and run.
-func (d *GenerateScriptsDialog) script() {
+// readyRequest is request once the pages can answer it. It says on the sheet
+// why they can't, and reports false.
+func (d *GenerateScriptsDialog) readyRequest() (scripting.DatabaseScript, bool) {
 	// A list being read again would lose the ticks made in the last one.
 	if d.content == nil || d.cancelLoad != nil {
 		d.SetMessage("Still loading — try again in a moment.", true)
-		return
+		return scripting.DatabaseScript{}, false
 	}
 	req, missing := d.request()
 	if missing != "" {
 		d.SetMessage(missing, true)
-		return
+		return req, false
+	}
+	return req, true
+}
+
+// script is the Script button: ask for the file, if one is wanted, over the
+// sheet, so that Cancel there returns to the choices; then close and run.
+func (d *GenerateScriptsDialog) script() {
+	if _, ok := d.readyRequest(); !ok {
+		return // no file is worth asking for yet
 	}
 	a, sc, dbName := d.app, d.sc, d.dbName
 	run := func(path string) {
+		// Read here, not before the prompt: a desktop picker leaves the sheet
+		// usable, and what it shows now is what the user expects scripted.
+		req, ok := d.readyRequest()
+		if !ok {
+			return
+		}
 		d.Dismiss()
 		if a.requireConn(sc) {
 			a.runDatabaseScript(sc, dbName, req, path)
 		}
 	}
 	if d.output.Selected() == genScriptsToFile {
+		content := d.content // this showing's: a sheet reopened under the picker has its own
 		a.chooseSaveFile("Script To File", scriptFileName(nodeData{Type: NodeDatabase, Name: dbName}), run,
-			func() bool { return d.Visible() && d.sc == sc && d.dbName == dbName })
+			func() bool { return d.Visible() && d.content == content })
 		return
 	}
 	run("")

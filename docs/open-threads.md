@@ -33,8 +33,6 @@ list.
 
 Deferred:
 
-- A selected database's Refresh reads `DatabaseByName` twice (state, then
-  Details); pass the row to the Details load.
 - System Databases and Database Snapshots are not shared listings.
 - RECOVERING is not retried until reselect or refresh.
 - Per-row reads remain: AG labels (members per group), dependency-list
@@ -88,8 +86,10 @@ contract.
 
 - B24, deferred by user: targeted temporal-history invalidation once the SDK
   exposes the relationship.
-- I12: only Enable/Disable checks the parent (`Trigger.SetEnabledOn`); not
-  Drop/Rename or replacement on the same parent.
+- I12: Enable/Disable, Drop and Rename check the parent
+  (`Trigger.SetEnabledOn`/`DropOn`/`RenameOn`). Open: replacement on the same
+  parent, and a natively compiled trigger's Drop/Rename, which checks just before
+  the write because the server refuses both in a transaction.
 
 ## Parallel-blocker live test gets no parallel request
 
@@ -117,11 +117,10 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- Names of index, trigger, sequence, synonym, statistic, principal, filegroup;
-  the schema of `DROP SCHEMA` (catalog lists only non-empty ones).
-- Scalar functions for `DROP`/`ALTER FUNCTION` (`ddlTargetCandidates`).
-- Options inside parentheses, after `ALTER TABLE`/`ALTER INDEX ... SET`, and of
-  `ALTER DATABASE SCOPED CONFIGURATION SET`.
+- Options of XML, spatial, full-text, JSON and vector indexes, of a FileTable
+  and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
+- `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
+  executed: no test database has a memory-optimized filegroup.
 
 ## Fabric DW: live verification
 
@@ -256,10 +255,9 @@ Behaviour is correct.
 - Move goSSMS-only "Host hints" palette flags (`EditorKeywordPlain`,
   `EditorOperatorWordsAsOperators`, `ShowGridItemIcons`,
   `HideOutputLineNumbers`) out of tuikit into a host-side theme extension.
-- Pin `ChartGrid` in Classic instead of `otherWaitColor`/`abs32`
-  (`activity_monitor_history.go`).
-- `sqledit/highlighter.go`: `isDBCC` repeats `foldedIn`; `orColor` copies
-  `theme.or`.
+- `otherWaitColor`/`abs32` (`activity_monitor_history.go`) exist only because
+  Classic's `ChartGrid` (#008200, SSMS's own) is too close to the CPU green.
+  Removing them changes a colour on screen or needs a palette role: user's call.
 - Classic not drawn: hotkey letters, shadows, double frames, gradients, menu
   icon gutter, hovered-item border, completion-popup border, red `N` of `N'…'`.
   Norton: hotkey letters, shadows, double frames.
@@ -267,8 +265,6 @@ Behaviour is correct.
 - Classic highlighter: one run per punctuation token.
 - Bold current database rebuilds the tree per database change (~7 ms at 33k
   rows). Snapshots are not bolded.
-- `QueryPanel.DrawContent` sets Messages gutter visibility while drawing,
-  against ui-rules.
 
 ## Toolbar and menu stale-command safety
 
@@ -276,9 +272,6 @@ Fix one at a time, each with a failing regression first.
 
 - Unkeyed More items are positional, so an in-place replacement can lend its
   Disabled state. Give cells an ID if a row starts replacing them in place.
-- Keys bypassing cell ID (no gate skipped today): Detail Browser F5
-  (`detail_browser.go`, `detail_browser_object_pane.go`), XE F7, Log and QS F5
-  (by index), Picture's 10 `RunCell(index)` keys (`picture_panel_input.go`).
 - Painted vs live dispatch: Header Refresh (AM, Replication, Detail Browser)
   acts on the live target; footer toggles, Execute, Stop, Properties resolve
   live (`status_menu.go`); after an unpainted relayout, ToolRow press/Enter
@@ -296,11 +289,6 @@ Fix one at a time, each with a failing regression first.
 Failover dialogs (need the cluster) and "Cancelling …" (covered only by
 `TestProgressDialogCancelAsksOnceAndStaysOpen`).
 
-## gosmo: hidden role members, live test not run
-
-`TestLiveScriptDatabaseRoleHiddenMembers` (`livedb`); it creates and drops one
-database and one login.
-
 ## Desktop file pickers: gaps
 
 Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
@@ -308,8 +296,7 @@ Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
 zenity 4.2 (multi-open, save, overwrite, the fallback on a dead display and over
 SSH). The macOS `osascript` scripts are never run, nor zenity 3. On macOS and
 Linux a desktop picker left open survives goSSMS's exit (Windows closes it ~2 s
-after). Quitting asks again about panels edited while a save picker was up, but
-not about a transaction opened then on a panel it had already asked about.
+after).
 
 ## Fix order
 

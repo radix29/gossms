@@ -1386,4 +1386,6 @@ func TestCursorHiddenOnceTheEditorLosesFocus(t *testing.T) {
 // but has no terminal to present to (Show).
 type presentingScreen struct{ *tuikittest.Screen }
 
-func (presentingScreen) Show() {}
+func (presentingScreen) Show()                {}
+func (presentingScreen) Sync()                {}
+func (presentingScreen) SetStyle(tcell.Style) {}

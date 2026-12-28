@@ -19,6 +19,13 @@ func TestStatementsReadAtEveryWord(t *testing.T) {
 		"ALTER TABLE t SWITCH PARTITION 1 TO a . b PARTITION 2",
 		"ALTER TABLE t NOCHECK CONSTRAINT k , l",
 		"ALTER INDEX i ON a . b REBUILD PARTITION = 1 WITH ( ONLINE = ON )",
+		"ALTER INDEX ALL ON a . . b SET ( ALLOW_ROW_LOCKS = ON )",
+		"ALTER TABLE a . b SET ( SYSTEM_VERSIONING = ON ( HISTORY_TABLE = c . d ) )",
+		"ALTER TABLE t WITH CHECK ADD x int , CONSTRAINT k UNIQUE ( x ) WITH ( ONLINE = ON )",
+		"ALTER DATABASE d SET RECOVERY FULL , QUERY_STORE = ON ( QUERY_CAPTURE_POLICY = ( EXECUTION_COUNT = 1 ) )",
+		"ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET MAXDOP = PRIMARY",
+		"ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE",
+		"CREATE TABLE t ( x int PRIMARY KEY WITH ( FILLFACTOR = 1 ) ) WITH ( LEDGER = ON ( LEDGER_VIEW = a . b ( c = d ) ) )",
 		"ALTER SCHEMA s TRANSFER OBJECT :: a . b",
 		"ALTER AUTHORIZATION ON SCHEMA :: s TO r",
 		"CREATE TABLE a . b ( x int NOT NULL DEFAULT ( 1 ) , y AS ( x + 1 ) , CONSTRAINT k CHECK ( x > 1 ) , INDEX i ( x DESC ) INCLUDE ( y ) WHERE x > 1 ) ON s ( x )",
@@ -31,6 +38,20 @@ func TestStatementsReadAtEveryWord(t *testing.T) {
 		"CREATE FUNCTION f ( @a int ) RETURNS @r TABLE ( x int ) AS BEGIN INSERT INTO @r ( x ) VALUES ( @a ) RETURN END",
 		"DROP INDEX IF EXISTS i ON a . b , j ON c",
 		"DROP TRIGGER IF EXISTS a . t ON DATABASE",
+		"DISABLE TRIGGER a . t , u ON ALL SERVER",
+		"ENABLE TRIGGER ALL ON a . b",
+		"UPDATE STATISTICS a . b ( s , t ) WITH FULLSCAN",
+		"DROP STATISTICS a . b . s , c . t",
+		"DROP SERVER ROLE r",
+		"ALTER AUTHORIZATION ON TO TO r",
+		"ALTER AUTHORIZATION ON SERVER ROLE :: s TO r",
+		"ALTER SERVER ROLE r ADD MEMBER m",
+		"ALTER USER u WITH NAME = v , DEFAULT_SCHEMA = s , LOGIN = l",
+		"CREATE USER u FOR LOGIN l WITH DEFAULT_SCHEMA = s",
+		"CREATE PARTITION SCHEME p AS PARTITION f ALL TO ( [PRIMARY] , g )",
+		"ALTER PARTITION SCHEME p NEXT USED g",
+		"ALTER DATABASE CURRENT ADD FILE ( NAME = a ) TO FILEGROUP g",
+		"CREATE FULLTEXT INDEX ON t ( a ) KEY INDEX i ON c",
 		"SELECT p . x FROM a . b AS t PIVOT ( SUM ( v ) FOR y IN ( [2005] , [2006] ) ) AS p WHERE p . x = 1",
 		"SELECT u . x FROM t UNPIVOT ( v FOR y IN ( a , b ) ) AS u ORDER BY u . x",
 		"SELECT * FROM t AS a CROSS APPLY dbo . f ( a . x ) AS b OUTER APPLY ( SELECT TOP ( 1 ) * FROM c WHERE c . x = b . x ) AS d",
@@ -54,6 +75,7 @@ func TestStatementsReadAtEveryWord(t *testing.T) {
 				tokens, _, semi, _ := TokenizeRange(buf, 0, at, false)
 				DDLAt(tokens)
 				SettingAt(buf, 0, at)
+				OptionListAt(buf, 0, at)
 				CreatedColumns(tokens)
 				InsertColumnsAt(buf, tokens, at, at)
 				ProcedureCallAt(buf, tokens, at, at)

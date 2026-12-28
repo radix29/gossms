@@ -22,11 +22,15 @@ func (p *QueryPanel) Draw(s tcell.Screen) {
 
 func (p *QueryPanel) DrawContent(s tcell.Screen) {
 	p.updateConnectionHeader()
-
-	// Per draw: the palette can change at run time.
-	p.messages.SetGutterVisible(!theme.Active().HideOutputLineNumbers)
 	p.scanTableNames()
 	p.frame.DrawContent(s, "")
+}
+
+// syncMessagesGutter shows Messages' line numbers unless the palette hides
+// them. Run when the panel is built and on a theme change (App.setColorTheme),
+// not in Draw: clicks are hit-tested against the gutter.
+func (p *QueryPanel) syncMessagesGutter() {
+	p.messages.SetGutterVisible(!theme.Active().HideOutputLineNumbers)
 }
 
 func (p *QueryPanel) DrawOverlay(s tcell.Screen) { p.frame.DrawOverlay(s) }

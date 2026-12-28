@@ -14,7 +14,8 @@ import (
 // view or routine (catalogCandidates) and outside a column's type
 // (completion_ddl.go): the objects of the kind named there, the table's columns
 // or constraints, an expression. sqlparse.DDLAt tells which. Where completion
-// has no names of the kind, an index or a login, nothing is offered.
+// has no names of the kind, a certificate or a full-text catalog, nothing is
+// offered. The kinds the catalog leaves out are in completion_ddl_names.go.
 
 // ddlPositionCandidates answers for a position sqlparse.DDLAt knows.
 func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
@@ -26,6 +27,9 @@ func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *comple
 	d, ok := sqlparse.DDLAt(before)
 	if !ok {
 		return nil, false
+	}
+	if d.Assigned && !strings.HasSuffix(strings.TrimSpace(string(pos.buf[before[len(before)-1].Start:pos.at])), "=") {
+		return nil, true // WITH DEFAULT_SCHEMA, its '=' to come
 	}
 	qualified := pos.hasQualifier || pos.memberAccess || len(pos.chain) > 0
 	if d.Place == sqlparse.DDLExpression {
@@ -82,14 +86,15 @@ func (p *QueryPanel) ddlInventory(post *completionPost) (*completionInventory, [
 func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.Token, d sqlparse.DDL) []editor.CompletionItem {
 	words := slices.Clone(d.Keywords)
 	if p.conn.IsFabricDW() {
-		// No CHECK, FOREIGN KEY action, trigger or index there.
+		// No CHECK, FOREIGN KEY action, trigger, index or scoped configuration there.
 		words = slices.DeleteFunc(words, func(w string) bool {
 			return slices.Contains([]string{"CHECK", "WITH CHECK", "WITH NOCHECK", "CHECK CONSTRAINT", "NOCHECK CONSTRAINT",
-				"ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET", "ON DELETE", "ON UPDATE", "DEFAULT"}, w)
+				"ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET", "ON DELETE", "ON UPDATE", "DEFAULT",
+				"SCOPED CONFIGURATION", "CONFIGURATION", "FOR SECONDARY", "SECONDARY", "CLEAR PROCEDURE_CACHE", "PROCEDURE_CACHE"}, w)
 		})
 	}
 	last := before[len(before)-1]
-	if pos.prefix != "" && !d.Open && d.Place != sqlparse.DDLObject && last.Kind != sqlparse.TokenComma &&
+	if pos.prefix != "" && !d.Open && (d.Place != sqlparse.DDLObject || d.Optional) && last.Kind != sqlparse.TokenComma &&
 		slices.Contains(pos.buf[last.Start:pos.at], '\n') {
 		for _, w := range statementKeywordChoices(p.conn.IsFabricDW()) {
 			if !slices.Contains(words, w) {
@@ -173,6 +178,12 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 	if len(chain) == 0 && (pos.hasQualifier || pos.memberAccess) {
 		return nil, false
 	}
+	if d.Kinds&(sqlparse.DDLIndex|sqlparse.DDLTrigger|sqlparse.DDLSequence|sqlparse.DDLSynonym) != 0 {
+		return p.ddlNamedItems(pos, inv, d)
+	}
+	if d.Kinds&ddlLazyKinds != 0 {
+		return p.ddlLazyItems(pos, inv, d)
+	}
 	if d.Local && len(chain) > 0 &&
 		(len(chain) > 1 || !slices.ContainsFunc(inv.catalog.Schemas, func(s string) bool { return inv.sameName(s, chain[0]) }) && d.Kinds != sqlparse.DDLType) {
 		return nil, false
@@ -180,14 +191,11 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 	switch d.Kinds {
 	case sqlparse.DDLType:
 		return p.ddlTypeItems(inv, chain, pl), false
-	case sqlparse.DDLSchema, sqlparse.DDLDatabase:
+	case sqlparse.DDLDatabase:
 		if len(chain) > 0 {
 			return nil, false
 		}
-		items = p.schemaItems(inv.catalog.Schemas, pl)
-		if d.Kinds == sqlparse.DDLDatabase {
-			items = p.databaseItems(pl)
-		}
+		items = p.databaseItems(pl)
 		sortCompletionItems(items)
 		return items, false
 	}
@@ -218,25 +226,44 @@ func (p *QueryPanel) ddlObjectCandidates(pos *completionPosition, inv *completio
 
 // ddlRoutineItems is the procedures and functions named, not called.
 func (p *QueryPanel) ddlRoutineItems(inv *completionInventory, chain []string, prefix string) []editor.CompletionItem {
-	items := procedureItems(inv, chain, prefix, false)
-	pl := strings.ToLower(prefix)
-	add := func(schema, name string) {
-		ok, partial := nameMatch(name, pl)
-		if !ok || len(chain) == 1 && !inv.sameName(schema, chain[0]) {
-			return
-		}
-		text := gosmo.QuoteNameIfNeeded(name)
-		if len(chain) == 0 {
-			text = gosmo.QuoteNameIfNeeded(schema) + "." + text
-		}
-		items = append(items, editor.CompletionItem{Text: text, Label: schema + "." + name, Detail: "function",
-			Icon: p.tableIcon(gosmo.CatalogFunction), Partial: partial, AppendSpace: true})
+	items := append(procedureItems(inv, chain, prefix, false), p.functionNameItems(inv, inv.catalog.Functions, chain, prefix)...)
+	return append(items, p.scalarFunctionNames(inv, chain, prefix)...)
+}
+
+// ddlNameItem is one schema-scoped object named in DDL, not called: qualified
+// unless its schema is typed. ok is false when prefix or chain is not its.
+func ddlNameItem(inv *completionInventory, schema, name, detail string, chain []string, prefix string) (item editor.CompletionItem, ok bool) {
+	ok, partial := nameMatch(name, strings.ToLower(prefix))
+	if !ok || len(chain) > 1 || len(chain) == 1 && !inv.sameName(schema, chain[0]) {
+		return item, false
 	}
-	for _, f := range inv.catalog.Functions {
-		add(f.Schema, f.Name)
+	text := gosmo.QuoteNameIfNeeded(name)
+	if len(chain) == 0 {
+		text = gosmo.QuoteNameIfNeeded(schema) + "." + text
 	}
+	return editor.CompletionItem{Text: text, Label: schema + "." + name, Detail: detail, Partial: partial, AppendSpace: true}, true
+}
+
+// functionNameItems is the table-valued functions named in DDL.
+func (p *QueryPanel) functionNameItems(inv *completionInventory, functions []gosmo.CatalogObject, chain []string, prefix string) []editor.CompletionItem {
+	var items []editor.CompletionItem
+	for _, f := range functions {
+		if item, ok := ddlNameItem(inv, f.Schema, f.Name, "function", chain, prefix); ok {
+			item.Icon = p.tableIcon(gosmo.CatalogFunction)
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+// scalarFunctionNames is functionNameItems for the scalar functions.
+func (p *QueryPanel) scalarFunctionNames(inv *completionInventory, chain []string, prefix string) []editor.CompletionItem {
+	var items []editor.CompletionItem
 	for _, f := range inv.scalarFunctions {
-		add(f.Schema, f.Name)
+		if item, ok := ddlNameItem(inv, f.Schema, f.Name, "function", chain, prefix); ok {
+			item.Icon = p.tableIcon(gosmo.CatalogFunction)
+			items = append(items, item)
+		}
 	}
 	return items
 }

@@ -49,6 +49,10 @@ type OptionsDialog struct {
 	// the one for ddTheme's selection, and apply saves them all. buildPages fills
 	// it from the config.
 	treeStyles map[config.ColorTheme]config.TreeStyle
+
+	// showing counts the Shows. The rows can't tell one from the next, as Apply
+	// rebuilds them too.
+	showing int
 }
 
 // optionsPages is the page list; the optionsPage constants index it.
@@ -112,6 +116,7 @@ func NewOptionsDialog(app *App) *OptionsDialog {
 // Show opens the dialog on its first page, pre-filling every control from the
 // current config.
 func (d *OptionsDialog) Show() {
+	d.showing++
 	d.buildPages()
 	d.SetPages(optionsPages)
 	d.PropertySheet.Show()
@@ -245,10 +250,13 @@ func (d *OptionsDialog) browseScriptFolder() {
 	if !valid || dir == "" {
 		dir, _ = os.Getwd()
 	}
+	// A desktop picker can outlive the showing that asked: its folder landed in the
+	// next one, for OK to save.
+	showing := d.showing
 	d.app.chooseFolder("SQL Script Folder", dir, func(path string) {
 		d.fScriptFolder.Edit(path)
 		d.SetMessage("", false)
-	}, d.Visible)
+	}, func() bool { return d.Visible() && d.showing == showing })
 }
 
 // editorIndentHost is a dialog holding Editors that Options' indent size has to
@@ -260,8 +268,8 @@ type editorIndentHost interface{ SetEditorIndentWidth(n int) }
 // apply commits the editor and display settings (icon style, color theme, each theme's tree style, SQL format style, max cell length, max text column
 // length, indent size, the Extended Events viewer's event limit, max fetch rows,
 // IntelliSense enabled, unknown tables underlined, destructive statements confirmed, built-in file dialog, export formula neutralization) to the config, persists it, and rebuilds the Object Explorer so the
-// icon change shows immediately. The theme needs only the palette swapped: every
-// style is read from it at draw time.
+// icon change shows immediately. The theme goes through
+// setColorTheme: every style is read from the palette at draw time.
 //
 // The indent size needs one step the others don't: MaxCellLength,
 // MaxTextColumnLength, IntelliSenseDisabled, MarkUnknownTables,
@@ -274,8 +282,7 @@ func (d *OptionsDialog) apply() {
 		d.app.cfg.IconStyle = styles[i]
 	}
 	if t, ok := d.selectedTheme(); ok {
-		d.app.cfg.Theme = t
-		applyColorTheme(d.app.screen, d.app.cfg.Theme)
+		d.app.setColorTheme(t)
 	}
 	for t, ts := range d.treeStyles {
 		d.app.cfg.SetTreeStyle(t, ts)
@@ -337,6 +344,19 @@ func (d *OptionsDialog) apply() {
 		}
 	})
 	d.app.explorer.rebuild()
+}
+
+// setColorTheme switches the running app to t: the config, the palette, and the
+// open query panels' state that follows the palette. The caller rebuilds the
+// Object Explorer and saves the config.
+func (a *App) setColorTheme(t config.ColorTheme) {
+	a.cfg.Theme = t
+	applyColorTheme(a.screen, t)
+	for i := range a.panels.Count() {
+		if qp, ok := a.panels.PanelAt(i).(*QueryPanel); ok {
+			qp.syncMessagesGutter()
+		}
+	}
 }
 
 // applyColorTheme makes t's palette the active one, and s's default style its

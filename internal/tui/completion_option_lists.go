@@ -1,0 +1,223 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/tui/sqlparse"
+	"github.com/radix29/tuikit/controls/editor"
+)
+
+// completion_option_lists.go is the options inside parentheses: an index's and
+// a table's WITH (...) and SET (...), and the groups of ALTER DATABASE ... SET's
+// options. sqlparse.OptionListAt reads the statement. As in
+// completion_settings.go, SQL Server's entries were run on 2016, 2017 and 2025.
+
+// The options with their own group in databaseOptions.
+var (
+	versionStoreOptions = []setOption{{name: "PERSISTENT_VERSION_STORE_FILEGROUP =", on: settingBoxed}}
+	incrementalOptions  = []setOption{{name: "INCREMENTAL =", on: settingSQLServer, values: settingOnOff}}
+	logBufferOptions    = []setOption{{name: "DIRECTORY_NAME =", on: settingBoxed}}
+
+	tuningOptions = []setOption{
+		{name: "CREATE_INDEX =", on: settingAzureDB, values: tuningValues},
+		{name: "DROP_INDEX =", on: settingAzureDB, values: tuningValues},
+		{name: "FORCE_LAST_GOOD_PLAN =", on: settingAzure, values: tuningValues},
+		{name: "FORCE_LAST_GOOD_PLAN =", on: settingBoxed, since: gosmo.SQLServer2019, values: tuningValues},
+		{name: "FORCE_LAST_GOOD_PLAN =", on: settingBoxed, values: settingOnOff},
+	}
+	tuningValues = []string{"DEFAULT", "ON", "OFF"}
+
+	changeTrackingOptions = []setOption{
+		{name: "AUTO_CLEANUP =", on: settingSQLServer, values: settingOnOff},
+		{name: "CHANGE_RETENTION =", on: settingSQLServer, values: []string{"# DAYS", "# HOURS", "# MINUTES"}},
+	}
+	filestreamOptions = []setOption{
+		{name: "DIRECTORY_NAME =", on: settingBoxed},
+		{name: "NON_TRANSACTED_ACCESS =", on: settingBoxed, values: []string{"OFF", "READ_ONLY", "FULL"}},
+	}
+	queryStoreOptions = []setOption{
+		{name: "CLEANUP_POLICY =", on: settingSQLServer, inside: []setOption{
+			{name: "STALE_QUERY_THRESHOLD_DAYS =", on: settingSQLServer},
+		}},
+		{name: "DATA_FLUSH_INTERVAL_SECONDS =", on: settingSQLServer},
+		{name: "INTERVAL_LENGTH_MINUTES =", on: settingSQLServer},
+		{name: "MAX_PLANS_PER_QUERY =", on: settingSQLServer},
+		{name: "MAX_STORAGE_SIZE_MB =", on: settingSQLServer},
+		{name: "OPERATION_MODE =", on: settingSQLServer, values: []string{"READ_WRITE", "READ_ONLY"}},
+		{name: "QUERY_CAPTURE_MODE =", on: settingSQLServer, since: gosmo.SQLServer2019, values: []string{"ALL", "AUTO", "CUSTOM", "NONE"}},
+		{name: "QUERY_CAPTURE_MODE =", on: settingSQLServer, values: []string{"ALL", "AUTO", "NONE"}},
+		{name: "QUERY_CAPTURE_POLICY =", on: settingSQLServer, since: gosmo.SQLServer2019, inside: []setOption{
+			{name: "EXECUTION_COUNT =", on: settingSQLServer},
+			{name: "STALE_CAPTURE_POLICY_THRESHOLD =", on: settingSQLServer, values: []string{"# DAYS", "# HOURS"}},
+			{name: "TOTAL_COMPILE_CPU_TIME_MS =", on: settingSQLServer},
+			{name: "TOTAL_EXECUTION_CPU_TIME_MS =", on: settingSQLServer},
+		}},
+		{name: "SIZE_BASED_CLEANUP_MODE =", on: settingSQLServer, values: []string{"AUTO", "OFF"}},
+		{name: "WAIT_STATS_CAPTURE_MODE =", on: settingSQLServer, since: gosmo.SQLServer2017, values: settingOnOff},
+	}
+)
+
+// The options several lists share.
+var (
+	optAllowPageLocks   = setOption{name: "ALLOW_PAGE_LOCKS =", on: settingSQLServer, values: settingOnOff}
+	optAllowRowLocks    = setOption{name: "ALLOW_ROW_LOCKS =", on: settingSQLServer, values: settingOnOff}
+	optBucketCount      = setOption{name: "BUCKET_COUNT =", on: settingSQLServer}
+	optCompressionDelay = setOption{name: "COMPRESSION_DELAY =", on: settingSQLServer, values: []string{"# MINUTES"}}
+	optDropExisting     = setOption{name: "DROP_EXISTING =", on: settingSQLServer, values: settingOnOff}
+	optFillFactor       = setOption{name: "FILLFACTOR =", on: settingSQLServer}
+	optIgnoreDupKey     = setOption{name: "IGNORE_DUP_KEY =", on: settingSQLServer, values: settingOnOff}
+	optMaxDOP           = setOption{name: "MAXDOP =", on: settingSQLServer}
+	optMemoryOptimized  = setOption{name: "MEMORY_OPTIMIZED =", on: settingSQLServer, values: []string{"ON"}}
+	optOnline           = setOption{name: "ONLINE =", on: settingSQLServer, values: settingOnOff}
+	optPadIndex         = setOption{name: "PAD_INDEX =", on: settingSQLServer, values: settingOnOff}
+	optSequentialKey    = setOption{name: "OPTIMIZE_FOR_SEQUENTIAL_KEY =", on: settingSQLServer, since: gosmo.SQLServer2019, values: settingOnOff}
+	optSortInTempdb     = setOption{name: "SORT_IN_TEMPDB =", on: settingSQLServer, values: settingOnOff}
+	optStatsIncremental = setOption{name: "STATISTICS_INCREMENTAL =", on: settingSQLServer, values: settingOnOff}
+	optStatsNoRecompute = setOption{name: "STATISTICS_NORECOMPUTE =", on: settingSQLServer, values: settingOnOff}
+	optLowPriority      = setOption{name: "WAIT_AT_LOW_PRIORITY", on: settingSQLServer, bare: true, inside: []setOption{
+		{name: "ABORT_AFTER_WAIT =", on: settingSQLServer, values: []string{"NONE", "SELF", "BLOCKERS"}},
+		optMaxDuration(0),
+	}}
+	// The wait of an online rebuild; CREATE INDEX has it since 2022.
+	optOnlineWait = setOption{name: "ONLINE =", on: settingSQLServer, values: settingOnOff, inside: []setOption{optLowPriority}}
+	optCreateWait = setOption{name: "ONLINE =", on: settingSQLServer, since: gosmo.SQLServer2022, values: settingOnOff,
+		inside: []setOption{optLowPriority}}
+
+	rowCompression    = []string{"NONE", "ROW", "PAGE"}
+	columnCompression = []string{"COLUMNSTORE", "COLUMNSTORE_ARCHIVE"}
+	anyCompression    = slices.Concat(rowCompression, columnCompression)
+	onPartitions      = []string{"ON PARTITIONS"}
+)
+
+func optMaxDuration(since gosmo.ServerVersion) setOption {
+	return setOption{name: "MAX_DURATION =", on: settingSQLServer, since: since, values: []string{"# MINUTES"}}
+}
+
+func optResumable(since gosmo.ServerVersion) setOption {
+	return setOption{name: "RESUMABLE =", on: settingSQLServer, since: since, values: settingOnOff}
+}
+
+func optCompression(values, then []string) setOption {
+	return setOption{name: "DATA_COMPRESSION =", on: settingSQLServer, values: values, then: then}
+}
+
+func optXMLCompression(then []string) setOption {
+	return setOption{name: "XML_COMPRESSION =", on: settingSQLServer, since: gosmo.SQLServer2022, values: settingOnOff, then: then}
+}
+
+func optSystemVersioning(values ...string) setOption {
+	return setOption{name: "SYSTEM_VERSIONING =", on: settingSQLServer, values: values, inside: []setOption{
+		{name: "DATA_CONSISTENCY_CHECK =", on: settingSQLServer, values: settingOnOff},
+		{name: "HISTORY_RETENTION_PERIOD =", on: settingSQLServer, since: gosmo.SQLServer2017,
+			values: []string{"INFINITE", "# DAYS", "# WEEKS", "# MONTHS", "# YEARS"}},
+		{name: "HISTORY_TABLE =", on: settingSQLServer},
+	}}
+}
+
+// optionLists are the options of each list but a database's, which has them in
+// databaseOptions.
+var optionLists = [sqlparse.OptionOwners][]setOption{
+	sqlparse.OptionsIndex: {optAllowPageLocks, optAllowRowLocks, optCompression(rowCompression, onPartitions), optDropExisting,
+		optFillFactor, optIgnoreDupKey, optMaxDuration(gosmo.SQLServer2019), optMaxDOP, optCreateWait, optOnline, optSequentialKey,
+		optPadIndex, optResumable(gosmo.SQLServer2019), optSortInTempdb, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
+	sqlparse.OptionsColumnstore: {optCompressionDelay, optCompression(columnCompression, onPartitions), optDropExisting, optMaxDOP,
+		optCreateWait, {name: "ONLINE =", on: settingSQLServer, since: gosmo.SQLServer2017, values: settingOnOff}},
+	sqlparse.OptionsRebuild: {optAllowPageLocks, optAllowRowLocks, optCompression(anyCompression, onPartitions), optFillFactor,
+		optIgnoreDupKey, optMaxDuration(gosmo.SQLServer2017), optMaxDOP, optOnlineWait, optPadIndex, optResumable(gosmo.SQLServer2017),
+		optSortInTempdb, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
+	sqlparse.OptionsRebuildPartition: {optCompression(anyCompression, nil), optMaxDuration(gosmo.SQLServer2017), optMaxDOP,
+		optOnlineWait, optResumable(gosmo.SQLServer2017), optSortInTempdb, optXMLCompression(nil)},
+	sqlparse.OptionsReorganize: {
+		{name: "COMPRESS_ALL_ROW_GROUPS =", on: settingSQLServer, values: settingOnOff},
+		{name: "LOB_COMPACTION =", on: settingSQLServer, values: settingOnOff},
+	},
+	sqlparse.OptionsResume: {optMaxDuration(gosmo.SQLServer2017), optMaxDOP, optLowPriority},
+	sqlparse.OptionsIndexSet: {optAllowPageLocks, optAllowRowLocks, optCompressionDelay, optIgnoreDupKey, optSequentialKey,
+		optStatsNoRecompute},
+	sqlparse.OptionsDropIndex: {optMaxDOP, {name: "MOVE TO", on: settingSQLServer}, optOnline},
+	sqlparse.OptionsAddConstraint: {optAllowPageLocks, optAllowRowLocks, optCompression(rowCompression, onPartitions), optFillFactor,
+		optIgnoreDupKey, optMaxDuration(gosmo.SQLServer2022), optMaxDOP, optOnline, optSequentialKey, optPadIndex,
+		optResumable(gosmo.SQLServer2022), optSortInTempdb, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
+	sqlparse.OptionsInline: {optAllowPageLocks, optAllowRowLocks, optCompression(rowCompression, onPartitions), optFillFactor,
+		optIgnoreDupKey, optSequentialKey, optPadIndex, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
+	sqlparse.OptionsInlineColumnstore: {optCompressionDelay, optCompression(columnCompression, onPartitions)},
+	sqlparse.OptionsTypeKey:           {optIgnoreDupKey},
+	sqlparse.OptionsHash:              {optBucketCount},
+	sqlparse.OptionsTable: {
+		optCompression(rowCompression, onPartitions),
+		{name: "DURABILITY =", on: settingSQLServer, values: []string{"SCHEMA_AND_DATA", "SCHEMA_ONLY"}},
+		{name: "LEDGER =", on: settingSQLServer, since: gosmo.SQLServer2022, values: settingOnOff, inside: []setOption{
+			{name: "APPEND_ONLY =", on: settingSQLServer, values: settingOnOff},
+			{name: "LEDGER_VIEW =", on: settingSQLServer, inside: []setOption{
+				{name: "OPERATION_TYPE_COLUMN_NAME =", on: settingSQLServer},
+				{name: "OPERATION_TYPE_DESC_COLUMN_NAME =", on: settingSQLServer},
+				{name: "SEQUENCE_NUMBER_COLUMN_NAME =", on: settingSQLServer},
+				{name: "TRANSACTION_ID_COLUMN_NAME =", on: settingSQLServer},
+			}},
+		}},
+		optMemoryOptimized, optSystemVersioning("ON"), optXMLCompression(onPartitions),
+	},
+	sqlparse.OptionsTableType: {optMemoryOptimized},
+	sqlparse.OptionsTableSet: {
+		{name: "FILESTREAM_ON =", on: settingBoxed},
+		{name: "LOCK_ESCALATION =", on: settingSQLServer, values: []string{"AUTO", "TABLE", "DISABLE"}},
+		optSystemVersioning("ON", "OFF"),
+	},
+	sqlparse.OptionsTableRebuild: {optAllowPageLocks, optAllowRowLocks, optCompression(anyCompression, onPartitions), optFillFactor,
+		optIgnoreDupKey, optMaxDOP, optOnlineWait, optPadIndex, optSortInTempdb, optStatsIncremental, optStatsNoRecompute,
+		optXMLCompression(onPartitions)},
+	sqlparse.OptionsTableRebuildPartition: {optCompression(anyCompression, nil), optMaxDOP, optOnlineWait, optSortInTempdb,
+		optXMLCompression(nil)},
+	sqlparse.OptionsAlterColumn:    {optOnline},
+	sqlparse.OptionsSwitch:         {optLowPriority},
+	sqlparse.OptionsChangeTracking: {{name: "TRACK_COLUMNS_UPDATED =", on: settingSQLServer, values: settingOnOff}},
+}
+
+// optionListCandidates answers inside the parentheses of an option list: the
+// options it takes on this server, the values of the one typed.
+func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
+	if sqlparse.HasSigil(pos.prefix) || !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
+		return tok.Start < pos.at && tok.Kind == sqlparse.TokenParenOpen
+	}) {
+		return nil, false
+	}
+	start := keywordStatementStart(pos.buf, pos.tokens[0].Start, pos.at)
+	for i, tok := range pos.tokens[:len(pos.tokens)-1] {
+		// The first statement of a routine: CREATE PROCEDURE p AS ALTER INDEX.
+		if next := pos.tokens[i+1]; tok.Start >= start && next.Start < pos.at && keywordIs(tok, "AS") &&
+			(keywordIs(next, "ALTER") || keywordIs(next, "CREATE") || keywordIs(next, "DROP") || keywordIs(next, "DECLARE")) {
+			start = next.Start
+		}
+	}
+	l, ok := sqlparse.OptionListAt(pos.buf, start, pos.at)
+	if !ok {
+		return nil, false
+	}
+	table := optionLists[l.Owner]
+	if l.Owner == sqlparse.OptionsDatabase {
+		table = databaseOptions
+	}
+	options := p.serverOptions(table)
+	for _, item := range l.Path {
+		options = p.serverOptions(insideOption(options, item))
+	}
+	words, _ := optionWords(options, l.Items, false)
+	return securityKeywordItems(pos, words), true
+}
+
+// insideOption is the options of the group after item, one of options with what
+// is typed of its value. OFF takes none.
+func insideOption(options []setOption, item []string) []setOption {
+	if len(item) == 0 || item[len(item)-1] == "OFF" {
+		return nil
+	}
+	for _, o := range options {
+		// "CHANGE_TRACKING (" is its "CHANGE_TRACKING =" too.
+		if name := strings.Fields(strings.TrimSuffix(o.name, " =")); len(item) >= len(name) && slices.Equal(item[:len(name)], name) {
+			return o.inside
+		}
+	}
+	return nil
+}

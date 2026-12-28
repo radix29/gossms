@@ -151,8 +151,18 @@ var objectOps = map[NodeType]objectOp{
 	NodeStoredProcedure: schemaObjectOp("Stored Procedure", (*gosmo.Database).StoredProcedureRef),
 	NodeFunction:        schemaObjectOp("Function", (*gosmo.Database).UserDefinedFunctionRef),
 	// A trigger belongs to its table and moves with it; ALTER SCHEMA TRANSFER
-	// refuses one, so gosmo's Trigger has no Transfer.
-	NodeTrigger:  {noun: "Trigger", drop: dropIn((*gosmo.Database).TriggerRef), rename: renameIn((*gosmo.Database).TriggerRef)},
+	// refuses one, so gosmo's Trigger has no Transfer. Both writes name the
+	// table or view the node was listed under, as toggleTrigger does: a trigger
+	// recreated on another object since is refused, not dropped or renamed.
+	NodeTrigger: {
+		noun: "Trigger",
+		drop: func(ctx context.Context, sc *db.ServerConn, n nodeData) error {
+			return dbOf(sc, n).TriggerRef(n.Schema, n.Name).DropOn(ctx, n.TableName)
+		},
+		rename: func(ctx context.Context, sc *db.ServerConn, n nodeData, newName string) error {
+			return dbOf(sc, n).TriggerRef(n.Schema, n.Name).RenameOn(ctx, n.TableName, newName)
+		},
+	},
 	NodeSequence: schemaObjectOp("Sequence", (*gosmo.Database).SequenceRef),
 	NodeSynonym:  schemaObjectOp("Synonym", (*gosmo.Database).SynonymRef),
 

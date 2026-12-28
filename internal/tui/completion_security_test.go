@@ -38,6 +38,9 @@ func newSecurityCompletionPanel(t *testing.T) *QueryPanel {
 		securityName{class: "OBJECT", schema: "dbo", name: "Orders", objectClass: gosmo.SecurableTable},
 		securityName{class: "OBJECT", schema: "dbo", name: "MessageQueue", objectClass: securityQueueClass},
 		securityName{class: "OBJECT", schema: "dbo", name: "RunReport", objectClass: gosmo.SecurableProcedure})
+	seed(p.database, "schemas", securityName{class: "SCHEMA", name: "dbo"}, securityName{class: "SCHEMA", name: "empty"},
+		securityName{class: "SCHEMA", name: "db_owner", fixed: true}, securityName{class: "SCHEMA", name: "sales"},
+		securityName{class: "SCHEMA", name: "sys"})
 	seed(p.database, "database-principals",
 		securityName{class: "USER", name: "reader"}, securityName{class: "ROLE", name: "report role"},
 		securityName{class: "USER", name: "odd] user"},
@@ -80,7 +83,7 @@ func TestSecurityCompletionGrammar(t *testing.T) {
 		{"GRANT SELECT ON |", []string{"OBJECT::", "SCHEMA::", "DATABASE::", "dbo.Customers"}, []string{"COUNT", "SERVER::"}},
 		{"GRANT CONTROL ON SERVER |", []string{"ROLE::"}, nil},
 		{"GRANT SELECT ON OBJECT::dbo.Cus|", []string{"Customers"}, []string{"COUNT"}},
-		{"GRANT SELECT ON SCHEMA::|", []string{"dbo", "sales"}, nil},
+		{"GRANT SELECT ON SCHEMA::|", []string{"dbo", "empty", "sales", "sys"}, nil},
 		{"GRANT SELECT ON DATABASE::|", []string{"testdb"}, nil},
 		{"GRANT SELECT ON dbo.Customers |", []string{"TO"}, []string{"FROM", "WHERE"}},
 		{"REVOKE SELECT ON dbo.Customers |", []string{"TO", "FROM"}, nil},

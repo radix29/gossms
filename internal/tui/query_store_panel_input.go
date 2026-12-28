@@ -8,7 +8,7 @@ func (p *QueryStorePanel) HandleKey(ev *tcell.EventKey) bool {
 
 func (p *QueryStorePanel) handleReportKey(ev *tcell.EventKey) bool {
 	if ev.Key() == tcell.KeyF5 {
-		p.sel.RunCell(qsToolRefresh)
+		p.sel.RunID(qsIDRefresh)
 		return true
 	}
 	if p.regions.Selected() == qsFocusReport {

@@ -31,6 +31,9 @@ const policyHistoryLimit = 1000
 // allPolicies is the policy selector's first entry.
 const allPolicies = "All policies"
 
+// phIDRefresh is the Refresh cell's ID, which F5 runs.
+const phIDRefresh = "refresh"
+
 // Toolbar cell indexes, in the order NewPolicyHistoryPanel builds them.
 const (
 	phToolPolicy = iota
@@ -99,7 +102,7 @@ func NewPolicyHistoryPanel(app *App, sc *db.ServerConn, policy string) *PolicyHi
 	p.Tools.Cells = []controls.ToolCell{
 		{Action: p.showPolicyMenu},
 		{Action: p.showResultsMenu},
-		{Label: "Refresh", Action: p.Load},
+		{ID: phIDRefresh, Label: "Refresh", Action: p.Load},
 		{Label: "Export...", Action: p.export},
 	}
 	p.Tools.Disabled = func(int) bool { return p.busy }
@@ -127,7 +130,7 @@ func (p *PolicyHistoryPanel) Draw(s tcell.Screen) {
 }
 
 func (p *PolicyHistoryPanel) HandleKey(ev *tcell.EventKey) bool {
-	return viewerHandleKey(p.GridDetailView, ev, phToolRefresh, p.applyFilter)
+	return viewerHandleKey(p.GridDetailView, ev, phIDRefresh, p.applyFilter)
 }
 
 // labelTools names the two selectors by what they are on.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/db"
 )
@@ -762,14 +763,14 @@ func TestSchemaScopedObjectOpsSendTheirOwnStatement(t *testing.T) {
 	var cases []opCase
 	for nt, kw := range map[NodeType]string{
 		NodeView: "VIEW", NodeStoredProcedure: "PROCEDURE", NodeFunction: "FUNCTION",
-		NodeTrigger: "TRIGGER", NodeSequence: "SEQUENCE", NodeSynonym: "SYNONYM",
+		NodeSequence: "SEQUENCE", NodeSynonym: "SYNONYM",
 		NodeRule: "RULE", NodeDefault: "DEFAULT", NodeBrokerQueue: "QUEUE",
 		NodeUserDefinedDataType: "TYPE", NodeUserDefinedTableType: "TYPE", NodeUserDefinedType: "TYPE",
 		NodeXMLSchemaCollection: "XML SCHEMA COLLECTION",
 	} {
 		cases = append(cases, opCase{nt: nt, op: "drop", want: "DROP " + kw + " [sales].[obj]"})
 	}
-	for _, nt := range []NodeType{NodeTable, NodeView, NodeStoredProcedure, NodeFunction, NodeTrigger,
+	for _, nt := range []NodeType{NodeTable, NodeView, NodeStoredProcedure, NodeFunction,
 		NodeSequence, NodeSynonym, NodeRule, NodeDefault} {
 		cases = append(cases, opCase{nt: nt, op: "rename", want: "sp_rename", objtype: "OBJECT"})
 	}
@@ -814,6 +815,49 @@ func TestSchemaScopedObjectOpsSendTheirOwnStatement(t *testing.T) {
 			}
 			if !strings.Contains(stmts[0], "@objtype = N'"+tc.objtype+"'") {
 				t.Errorf("statement = %q, want @objtype %s", stmts[0], tc.objtype)
+			}
+		})
+	}
+}
+
+// A trigger's drop and rename name the table or view its node was listed
+// under, so the server refuses one recreated on another object since. No
+// catalog read looks the parent up again.
+func TestTriggerDropAndRenameNameTheListedParent(t *testing.T) {
+	n := nodeData{Type: NodeTrigger, DBName: "appdb", Schema: "Sales", Name: "trg_guard", TableName: "Orders"}
+	op := objectOps[NodeTrigger]
+	for _, tc := range []struct {
+		name string
+		run  func(sc *db.ServerConn, n nodeData) error
+		want []string
+	}{
+		{"drop", func(sc *db.ServerConn, n nodeData) error { return op.drop(t.Context(), sc, n) },
+			[]string{"DISABLE TRIGGER [Sales].[trg_guard] ON [Sales].[Orders];\nDROP TRIGGER [Sales].[trg_guard]"}},
+		{"rename", func(sc *db.ServerConn, n nodeData) error { return op.rename(t.Context(), sc, n, "trg_new") },
+			[]string{"EXEC sp_rename @objname = N'[Sales].[trg_guard]', @newname = N'trg_new', @objtype = N'OBJECT'",
+				"object_id = OBJECT_ID(N'[Sales].[trg_new]') AND parent_id = OBJECT_ID(N'[Sales].[Orders]')"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, inst := newGConn(t)
+			if err := tc.run(sc, n); err != nil {
+				t.Fatal(err)
+			}
+			stmts := inst.StatementsIn("appdb")
+			if len(stmts) != 1 {
+				t.Fatalf("statements = %q, want one", stmts)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stmts[0], want) {
+					t.Errorf("statement = %q, want it to contain %q", stmts[0], want)
+				}
+			}
+			if len(inst.Reads("sys.triggers")) != 0 {
+				t.Error("the parent was looked up")
+			}
+			unlisted := n
+			unlisted.TableName = ""
+			if err := tc.run(sc, unlisted); !errors.Is(err, gosmo.ErrInvalidRequest) {
+				t.Errorf("with no parent: %v, want ErrInvalidRequest", err)
 			}
 		})
 	}

@@ -283,15 +283,16 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a routine's RETURN value and routine signatures (both
-// read from the un-narrowed prefix), the option a SET sets
-// (settingCandidates), an @name (variableCandidates), an empty procedure argument
-// (callParameterCandidates), a select list's star (starCandidates), an INSERT's
-// column list (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
+// or passing on: a routine's RETURN value and routine signatures (both read
+// from the un-narrowed prefix), an option inside parentheses
+// (optionListCandidates), the option a SET sets (settingCandidates), an @name
+// (variableCandidates), an empty procedure argument (callParameterCandidates),
+// a select list's star (starCandidates), an INSERT's column list
+// (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
 // (ddlPositionCandidates), the positional answers that need no inventory, the
-// catalog answers (DDL targets, procedures), then the relation answers. They arm
-// post as they go, so moving a phase changes which steps a return carries (see
-// completionPost).
+// catalog answers (DDL targets, procedures), then the relation answers. They
+// arm post as they go, so moving a phase changes which steps a return carries
+// (see completionPost).
 func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (items []editor.CompletionItem, replaceCol int, post completionPost) {
 	if p.app.cfg.IntelliSenseDisabled || p.lang != format.LangSQL {
 		return nil, req.Col, post
@@ -310,6 +311,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	p.scopeCompletionPosition(pos)
+	if items, done := p.optionListCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
 	if items, done := p.settingCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
@@ -483,7 +487,11 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		action, objectType, tail := ddlCompletionTarget(current, pos.at)
 		if action == "CREATE" && objectType == "TABLE" {
 			depth, closed := 0, false
+			storage := false // the last word is ON or its kin, which takes a filegroup
 			for _, tok := range tail {
+				if tok.Start < pos.at {
+					storage = keywordIs(tok, "ON") || keywordIs(tok, "TEXTIMAGE_ON") || keywordIs(tok, "FILESTREAM_ON")
+				}
 				switch tok.Kind {
 				case sqlparse.TokenParenOpen:
 					depth++
@@ -492,7 +500,7 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 					closed = closed || depth == 0
 				}
 			}
-			if closed && depth == 0 && (pos.prefix == "" || slices.ContainsFunc(
+			if closed && depth == 0 && !storage && (pos.prefix == "" || slices.ContainsFunc(
 				[]string{"CREATE", "ALTER", "DROP", "TRUNCATE", "SELECT", "INSERT", "UPDATE", "DELETE", "EXEC", "EXECUTE", "DECLARE"},
 				func(word string) bool { return strings.HasPrefix(word, strings.ToUpper(pos.prefix)) },
 			)) {

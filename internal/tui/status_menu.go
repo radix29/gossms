@@ -352,9 +352,9 @@ func (a *App) reportStatusActions(panel layout.Panel) []statusAction {
 	}
 	switch p := panel.(type) {
 	case *QueryStorePanel:
-		addRefresh(func() { p.sel.RunCell(qsToolRefresh) }, func() bool { return !p.selDisabled(qsToolRefresh) })
+		addRefresh(func() { p.sel.RunID(qsIDRefresh) }, func() bool { return !p.selDisabled(qsToolRefresh) })
 	case *LogViewer:
-		addRefresh(func() { p.Tools.RunCell(logToolRefresh) }, func() bool { return !p.toolDisabled(logToolRefresh) })
+		addRefresh(func() { p.Tools.RunID(logIDRefresh) }, func() bool { return !p.toolDisabled(logToolRefresh) })
 	case *PolicyHistoryPanel:
 		addRefresh(p.Load, func() bool { return !p.busy })
 	case *PolicyEvaluationPanel:

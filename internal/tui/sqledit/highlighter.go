@@ -1,9 +1,9 @@
 package sqledit
 
 import (
+	"cmp"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/theme"
@@ -306,6 +306,9 @@ var sqlOperatorWords = map[string]bool{
 	"OR": true, "OUTER": true, "RIGHT": true, "SOME": true,
 }
 
+// dbccKeyword is the word a DBCC command name (dbccCommands) follows.
+var dbccKeyword = map[string]bool{"DBCC": true}
+
 // dbccCommands are the documented DBCC command names, which SSMS colours as
 // built-ins (teal) in the word after DBCC.
 var dbccCommands = map[string]bool{
@@ -338,15 +341,16 @@ func Highlighter(p *theme.Palette) editor.Highlighter {
 		// Built per call, not once: p is the live palette, so a theme switch
 		// recolours an open editor.
 		kwStyle := theme.On(p.EditorBg, p.EditorKeyword).Bold(!p.EditorKeywordPlain)
-		fnStyle := theme.On(p.EditorBg, orColor(p.EditorSystemFunction, p.EditorKeyword)).Bold(!p.EditorKeywordPlain)
+		fnStyle := theme.On(p.EditorBg, cmp.Or(p.EditorSystemFunction, p.EditorKeyword)).Bold(!p.EditorKeywordPlain)
 		strStyle := theme.On(p.EditorBg, p.EditorString)
 		cmtStyle := theme.On(p.EditorBg, p.EditorComment)
 		numStyle := theme.On(p.EditorBg, p.EditorNumber)
 		// Operators and DBCC command names are plain text unless the palette
 		// gives them a colour of their own; a run in plain text would change
-		// nothing on screen, so none is emitted.
-		opColor, builtinColor := orColor(p.EditorOperator, p.Text), orColor(p.EditorBuiltin, p.Text)
-		sysColor, procColor := orColor(p.EditorSystemObject, p.Text), orColor(p.EditorStoredProc, p.Text)
+		// nothing on screen, so none is emitted. An unset colour is
+		// tcell.ColorDefault, the zero value.
+		opColor, builtinColor := cmp.Or(p.EditorOperator, p.Text), cmp.Or(p.EditorBuiltin, p.Text)
+		sysColor, procColor := cmp.Or(p.EditorSystemObject, p.Text), cmp.Or(p.EditorStoredProc, p.Text)
 		colorOps, colorBuiltins, colorSys := opColor != p.Text, builtinColor != p.Text, sysColor != p.Text
 		colorProcs := procColor != p.Text
 		procStyle := theme.On(p.EditorBg, procColor)
@@ -462,7 +466,7 @@ func (s scanState) next(line []rune, i int) (sqltext.Token, scanState) {
 		case t.End < len(line) && line[t.End] == '.' && foldedIn(word, systemSchemas):
 			after.sysPart = 1
 		default:
-			after.afterDBCC = isDBCC(word)
+			after.afterDBCC = foldedIn(word, dbccKeyword)
 		}
 	}
 	return t, after
@@ -497,26 +501,4 @@ func foldedIn(word []rune, set map[string]bool) bool {
 		scratch[i] = byte(c)
 	}
 	return set[string(scratch[:len(word)])]
-}
-
-// isDBCC reports whether word is DBCC, in any case: the word after it is a
-// DBCC command name (dbccCommands).
-func isDBCC(word []rune) bool {
-	if len(word) != 4 {
-		return false
-	}
-	for i, c := range word {
-		if c|0x20 != rune("dbcc"[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// orColor is c, or fallback when the palette leaves c unset.
-func orColor(c, fallback tcell.Color) tcell.Color {
-	if c == tcell.ColorDefault {
-		return fallback
-	}
-	return c
 }

@@ -16,7 +16,15 @@ import (
 type securityName struct {
 	class, schema, name string
 	objectClass         gosmo.SecurableClass
+	parent              string // the table or view a statistic is on
+	// fixed is a fixed role, sa, or the PRIMARY filegroup (ddlRefused), or a
+	// fixed role's schema.
+	fixed bool
 }
+
+// securityDDLKinds are the names only DDL takes (completion_ddl_names.go),
+// loaded when first asked for: a database can have a statistic per column.
+var securityDDLKinds = []string{"schemas", "statistics", "filegroups", "server-triggers"}
 
 type securityInventory struct {
 	loading                   bool
@@ -60,7 +68,7 @@ func (a *App) loadSecurityInventory(sc *db.ServerConn, key string, inv *security
 		permissions []gosmo.BuiltinPermission
 	}
 	startCompletionLoad(a, sc, completionLoad[result]{
-		what: "loading security autocomplete metadata", timeout: completionInventoryTimeout, load: &inv.load,
+		what: "loading autocomplete metadata", timeout: completionInventoryTimeout, load: &inv.load,
 		owned: func() bool { return a.completion.security[key] == inv },
 		evict: func() { delete(a.completion.security, key) },
 		fetch: func(ctx context.Context) (r result, err error) {
@@ -83,7 +91,7 @@ func (a *App) loadSecurityInventory(sc *db.ServerConn, key string, inv *security
 				seen := newNameSet(collation)
 				names := make([]securityName, 0, len(r.names)+len(inv.names))
 				for _, name := range append(slices.Clone(r.names), inv.names...) {
-					key := name.class + "\x00" + name.schema + "\x00" + name.name
+					key := name.class + "\x00" + name.schema + "\x00" + name.parent + "\x00" + name.name
 					if !seen.Has(key) {
 						seen.Add(key)
 						names = append(names, name)
@@ -92,7 +100,7 @@ func (a *App) loadSecurityInventory(sc *db.ServerConn, key string, inv *security
 				inv.names = names
 			}
 			if err != nil {
-				a.setStatus(fmt.Sprintf("Security autocomplete metadata unavailable: %v (Ctrl+R retries)", err))
+				a.setStatus(fmt.Sprintf("Autocomplete metadata unavailable: %v (Ctrl+R retries)", err))
 			}
 		},
 	})
@@ -213,20 +221,32 @@ func (p *QueryPanel) securityNamesInDatabase(database, class string) ([]security
 		return []securityName{{class: class, name: database}}, false
 	}
 	if class == "SCHEMA" {
+		// The catalog knows only the schemas that hold something: they stand in
+		// until the read is done, and when it failed. The fixed roles' schemas,
+		// nine ahead of dbo, are left out unless they do too.
+		all := p.app.ensureSecurityInventory(p.conn, database, "schemas")
 		inv := p.app.ensureCompletionInventory(p.conn, database)
 		var names []securityName
+		if len(all.names) > 0 {
+			for _, name := range all.names {
+				if !name.fixed || inv.catalog != nil && slices.Contains(inv.catalog.Schemas, name.name) {
+					names = append(names, name)
+				}
+			}
+			return names, all.loading
+		}
 		if inv.catalog != nil {
 			for _, schema := range inv.catalog.Schemas {
 				names = append(names, securityName{class: class, name: schema})
 			}
 		}
-		return names, inv.loading
+		return names, all.loading || inv.loading
 	}
-	if !slices.Contains(securityClasses, class) &&
+	if !slices.Contains(securityClasses, class) && !slices.Contains(securityDDLKinds, class) &&
 		!slices.Contains([]string{"database-principals", "server-principals", "server-logins"}, class) {
 		return nil, false
 	}
-	if slices.Contains([]string{"LOGIN", "SERVER ROLE", "ENDPOINT", "AVAILABILITY GROUP", "server-principals", "server-logins"}, class) {
+	if slices.Contains([]string{"LOGIN", "SERVER ROLE", "ENDPOINT", "AVAILABILITY GROUP", "server-principals", "server-logins", "server-triggers"}, class) {
 		database = ""
 	}
 	inv := p.app.ensureSecurityInventory(p.conn, database, class)
@@ -322,7 +342,7 @@ func loadSecurityNames(ctx context.Context, sc *db.ServerConn, database, class s
 		}
 		if class == "ROLE" || class == "database-principals" {
 			for _, role := range principals.Roles {
-				names = append(names, securityName{class: "ROLE", name: role.Name})
+				names = append(names, securityName{class: "ROLE", name: role.Name, fixed: role.IsFixedRole})
 			}
 		}
 		if class == "APPLICATION ROLE" || class == "database-principals" {
@@ -332,14 +352,64 @@ func loadSecurityNames(ctx context.Context, sc *db.ServerConn, database, class s
 		}
 		return names, nil
 	case "LOGIN", "server-logins", "server-principals":
-		names, err := readSecurityNames(ctx, "LOGIN", s.Logins, func(x *gosmo.Login) string { return x.Name })
+		logins, err := s.Logins(ctx)
+		var names []securityName
+		for _, x := range logins {
+			names = append(names, securityName{class: "LOGIN", name: x.Name, fixed: slices.Equal(x.SID, []byte{1})})
+		}
 		if err != nil || class != "server-principals" {
 			return names, err
 		}
-		roles, err := readSecurityNames(ctx, "SERVER ROLE", s.ServerRoles, func(x *gosmo.ServerRole) string { return x.Name })
+		roles, err := loadSecurityNames(ctx, sc, database, "SERVER ROLE")
 		return append(names, roles...), err
 	case "SERVER ROLE":
-		return readSecurityNames(ctx, class, s.ServerRoles, func(x *gosmo.ServerRole) string { return x.Name })
+		roles, err := s.ServerRoles(ctx)
+		var names []securityName
+		for _, x := range roles {
+			names = append(names, securityName{class: class, name: x.Name, fixed: x.IsFixedRole})
+		}
+		return names, err
+	case "schemas":
+		schemas, err := d.Schemas(ctx)
+		var names []securityName
+		for _, x := range schemas {
+			// The IDs of the fixed roles, public's being 0.
+			names = append(names, securityName{class: "SCHEMA", name: x.Name, fixed: x.ID >= 16384 && x.ID < 16400})
+		}
+		return names, err
+	case "statistics":
+		stats, err := d.StatisticNames(ctx)
+		var names []securityName
+		for _, x := range stats {
+			kind := "STATISTIC"
+			if x.Index {
+				kind = "INDEX STATISTIC"
+			} else if x.AutoCreated {
+				kind = "AUTO-CREATED STATISTIC"
+			}
+			names = append(names, securityName{class: kind, schema: x.Schema, parent: x.Parent, name: x.Name})
+		}
+		return names, err
+	case "filegroups":
+		groups, err := d.FileGroups(ctx)
+		var names []securityName
+		for _, x := range groups {
+			kind := "FILEGROUP"
+			switch x.Type {
+			case gosmo.FileStreamFileGroup:
+				kind = "FILESTREAM FILEGROUP"
+			case gosmo.MemoryOptimizedFileGroup:
+				kind = "MEMORY-OPTIMIZED FILEGROUP"
+			}
+			names = append(names, securityName{class: kind, name: x.Name, fixed: x.Name == "PRIMARY"})
+		}
+		if err != nil {
+			return names, err
+		}
+		schemes, err := readSecurityNames(ctx, "PARTITION SCHEME", d.PartitionSchemes, func(x *gosmo.PartitionScheme) string { return x.Name })
+		return append(names, schemes...), err
+	case "server-triggers":
+		return readSecurityNames(ctx, "SERVER TRIGGER", s.ServerTriggers, func(x *gosmo.ServerTrigger) string { return x.Name })
 	case "ENDPOINT":
 		return readSecurityNames(ctx, class, s.Endpoints, func(x *gosmo.Endpoint) string { return x.Name })
 	case "AVAILABILITY GROUP":

@@ -225,6 +225,62 @@ func TestDatabaseRefreshRereadsItsOfflineState(t *testing.T) {
 	})
 }
 
+// Refreshing the database Details shows reads its row once: the state read's row
+// serves the Details load too. A RECOVERING row is transient and is not handed
+// over, and a later load reads its own.
+func TestSelectedDatabaseRefreshReadsItsRowOnce(t *testing.T) {
+	for _, tc := range []struct {
+		state string
+		want  int
+	}{{"ONLINE", 1}, {"OFFLINE", 1}, {"RECOVERING", 2}} {
+		t.Run(tc.state, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				usage := fakeResponse{match: "f.data_files_mb", cols: 7,
+					rows: [][]driver.Value{{100.0, 50.0, 40.0, 30.0, 40.0, 10.0, 10.0}}}
+				sc, inst := newGConn(t, databasesListResp(databaseRow(7, "appdb", 0)), usage)
+				a := newTestApp()
+				root := a.explorer.AddRoot("server", sc)
+				root.Expanded = true
+				node := &explorerNode{label: "appdb", data: nodeData{Type: NodeDatabase, DBName: "appdb", conn: sc,
+					DBState: gosmo.DatabaseOnline}}
+				a.explorer.SetChildren(root, []*explorerNode{node})
+				a.explorer.view.SelectID(node.ID())
+				// Last, so selecting the server node loads no server Details.
+				db := NewDetailBrowser("Details")
+				a.detailBrowser = db
+				settle := func() {
+					for range 4 {
+						synctest.Wait()
+						a.drainPending()
+					}
+				}
+				db.ShowNodeDetails(a, node)
+				settle()
+
+				fresh := databaseRow(7, "appdb", 0)
+				fresh[2] = tc.state
+				inst.Rescript([]fakeResponse{databasesListResp(fresh), usage})
+				before := len(inst.Reads(databasesListMatch))
+				a.explorer.Reload(node)
+				settle()
+				if got := len(inst.Reads(databasesListMatch)) - before; got != tc.want {
+					t.Errorf("Refresh read the row %d times, want %d", got, tc.want)
+				}
+				if !slices.ContainsFunc(db.base.rows, func(r []string) bool { return r[0] == "State" && r[1] == tc.state }) {
+					t.Errorf("Details rows = %v, want State %s", db.base.rows, tc.state)
+				}
+
+				before = len(inst.Reads(databasesListMatch))
+				db.RefreshCurrent(a)
+				settle()
+				if got := len(inst.Reads(databasesListMatch)) - before; got != 1 {
+					t.Errorf("a later Details load read the row %d times, want 1", got)
+				}
+			})
+		})
+	}
+}
+
 // A database Refresh that finds a new state drops the Databases folder's
 // cached Details too: revisiting the folder shows the new state, not the row
 // its first listing read.

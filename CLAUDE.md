@@ -74,6 +74,9 @@ go test -race -count=1 ./internal/<pkg>/...  # a change crossing goroutines (doc
 scripts/wintest.sh [go args]   # sync tree to win11cli over ssh and run go there (default: test ./...)
 ```
 
+**Run lint, test and live-database jobs one after another**, never backgrounded
+together: doing so swapped the dev VM to a standstill.
+
 **Green tests are not verification** — nearly every real bug was caught by
 driving the built binary. Read `docs/testing.md` before writing a test or
 calling a change done.

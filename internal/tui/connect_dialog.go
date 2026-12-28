@@ -233,8 +233,7 @@ func NewConnectDialog(app *App) *ConnectDialog {
 	// The app's theme, not part of the connection: applied and saved as
 	// Options applies it, rebuild included (the tree's style follows it).
 	d.themeChoice.OnChange = func(t config.ColorTheme) {
-		app.cfg.Theme = t
-		applyColorTheme(app.screen, t)
+		app.setColorTheme(t)
 		app.explorer.rebuild()
 		app.saveConfig(func(err error) {
 			if err != nil {
