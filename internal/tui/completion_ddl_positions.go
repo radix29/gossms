@@ -28,6 +28,9 @@ func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *comple
 	if !ok {
 		return nil, false
 	}
+	if d.ExternalHeader {
+		return externalDDLKeywords(pos, d.Keywords, keywordIs(before[0], "DROP")), true
+	}
 	if d.Assigned && !strings.HasSuffix(strings.TrimSpace(string(pos.buf[before[len(before)-1].Start:pos.at])), "=") {
 		return nil, true // WITH DEFAULT_SCHEMA, its '=' to come
 	}
@@ -103,6 +106,75 @@ func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.
 		}
 	}
 	return securityKeywordItems(pos, words)
+}
+
+func externalDDLKeywords(pos *completionPosition, choices []string, drop bool) (items []editor.CompletionItem) {
+	if pos.state != sqlparse.LexNormal || pos.hasQualifier || pos.memberAccess {
+		return nil
+	}
+	prefix := strings.ToUpper(pos.prefix)
+	for _, choice := range choices {
+		if strings.HasPrefix(choice, prefix) {
+			if item, ok := externalDDLKeyword(pos.stmt, pos.upTo, pos.prefix, choice, drop); ok {
+				items = append(items, item)
+			}
+		}
+	}
+	return items
+}
+
+func externalDDLKeyword(buf []rune, cursor int, prefix, label string, drop bool) (editor.CompletionItem, bool) {
+	item := editor.CompletionItem{Text: label, Label: label, Detail: "keyword", AppendSpace: true, Soft: prefix == ""}
+	tok := keywordNextToken(buf, cursor)
+	if tok.Kind != sqltext.KindWord {
+		return item, true
+	}
+	word := strings.ToUpper(string(buf[tok.Start:tok.End]))
+	switch word {
+	case "DATA", "FILE", "SOURCE", "FORMAT":
+	default:
+		return item, true
+	}
+	kindStart := word == "DATA" || word == "FILE"
+	if kindStart && !strings.Contains(label, " ") {
+		return item, true
+	}
+	next := keywordNextToken(buf, tok.End)
+	// A bare DATA ending a DROP is the object name.
+	if drop && word == "DATA" && next.Kind != sqltext.KindWord && next.Kind != sqltext.KindQuotedIdent {
+		return item, true
+	}
+	nextWord := ""
+	if next.Kind == sqltext.KindWord {
+		nextWord = strings.ToUpper(string(buf[next.Start:next.End]))
+	}
+	// Treat a word before the option clause as the object name, not a keyword.
+	if nextWord == "WITH" || nextWord == "SET" {
+		return item, true
+	}
+	// A keyword already on the right selects the object kind. Preserve it
+	// and any intervening comments, even if the rest of the phrase is missing.
+	head, tail, matches := strings.Cut(" "+label+" ", " "+word+" ")
+	if !matches {
+		return item, false
+	}
+	head, tail = strings.TrimPrefix(head, " "), strings.TrimSuffix(tail, " ")
+	end := tok.End
+	if tail != "" && nextWord == tail {
+		end, tail = next.End, ""
+	}
+	if head == "" && tail == "" && prefix == "" {
+		return item, false
+	}
+	existing := string(buf[cursor:end])
+	if head == "" {
+		existing = strings.TrimLeft(existing, " \t")
+	}
+	item.Text, item.ReplaceAfter = head+existing, end-cursor
+	if tail != "" {
+		item.Text += " " + tail
+	}
+	return item, true
 }
 
 // ddlTable is the columns of the table d is about, and the object with the
