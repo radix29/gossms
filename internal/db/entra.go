@@ -125,7 +125,9 @@ func SignInCanceller(ctx context.Context) context.CancelFunc {
 
 // StorageCredential is sc's Entra identity for Azure Storage — the user
 // Fabric's OPENROWSET reads as — from the sign-in sc connected with; nil for a
-// connection with no Entra identity (SQL, Windows, an access token).
+// connection with no Entra identity (SQL, Windows, an access token) and for an
+// interactive or device-code one with no cached sign-in (after Clear sign-ins):
+// it never starts a sign-in.
 func (sc *ServerConn) StorageCredential(ctx context.Context) (azcore.TokenCredential, error) {
 	if !config.IsEntraMethod(sc.Opts.AuthMethod) {
 		return nil, nil

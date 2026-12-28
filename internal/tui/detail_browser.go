@@ -378,6 +378,12 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 		// Before resetForNewNode, which drops the rows this reads.
 		db.reload = reload
 	}
+	// The listing's own columns, for its placeholder: resetForNewNode forgets
+	// which listing it was.
+	relistCols := extColumns
+	if isStorageURL(db.extRoot) {
+		relistCols = storageColumns
+	}
 	db.resetForNewNode()
 	if prev != node {
 		db.grid.SetFillLastColumn(false)
@@ -387,7 +393,7 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 		}
 	}
 	if relist {
-		db.grid.SetData(extColumns, [][]string{{"Loading..."}})
+		db.grid.SetData(relistCols, [][]string{{"Loading..."}})
 		db.grid.ShowParentRow = true
 	}
 	db.grid.SetStatus("Loading...")

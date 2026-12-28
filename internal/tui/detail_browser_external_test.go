@@ -204,6 +204,32 @@ func TestExternalDataSourceListsItsFolder(t *testing.T) {
 			t.Errorf("%s: rows %v, /.. shown %v", c.name, db.base.rows, db.grid.ShowParentRow)
 		}
 	}
+	// A subfolder deleted since it was listed lists the Location again.
+	sc3, _ := newTypePropConn(t, dataSourceRow(`C:\data`, ""),
+		fakeResponse{match: "sys.dm_os_enumerate_filesystem", arg: `C:\data`, cols: 5, rows: [][]driver.Value{dirRow(`C:\data`, "In", true, 0)}},
+		fakeResponse{match: "sys.dm_os_enumerate_filesystem", arg: `C:\data\In`, cols: 5}, exists(0, 0))
+	addTestConnOf(a, sc3)
+	moved := &explorerNode{label: "Files", data: nodeData{Type: NodeExternalDataSource, DBName: propTypeDB, Name: "Files", conn: sc3}}
+	db.ShowNodeDetails(a, moved)
+	drainUntil(t, a, func() bool { return db.run.Idle() && db.extRoot != "" }, "the Location")
+	db.OnRowEnter(0)
+	drainUntil(t, a, func() bool { return db.run.Idle() && db.extRoot != "" }, "the deleted folder")
+	if db.extDir != "" || len(db.base.rows) != 1 || db.grid.Row(0)[0] != "In" {
+		t.Errorf("a deleted folder: extDir %q, rows %v", db.extDir, db.base.rows)
+	}
+	// One the server may not read says so.
+	sc4, _ := newTypePropConn(t, dataSourceRow(`C:\data`, ""),
+		fakeResponse{match: "sys.dm_os_enumerate_filesystem", arg: `C:\data`, cols: 5, rows: [][]driver.Value{dirRow(`C:\data`, "In", true, 0)}},
+		fakeResponse{match: "sys.dm_os_enumerate_filesystem", arg: `C:\data\In`, err: errors.New("Access is denied")})
+	addTestConnOf(a, sc4)
+	denied := &explorerNode{label: "Files", data: nodeData{Type: NodeExternalDataSource, DBName: propTypeDB, Name: "Files", conn: sc4}}
+	db.ShowNodeDetails(a, denied)
+	drainUntil(t, a, func() bool { return db.run.Idle() && db.extRoot != "" }, "the Location")
+	db.OnRowEnter(0)
+	drainUntil(t, a, func() bool { return db.run.Idle() && db.grid.Status() != "Loading..." }, "the denied folder")
+	if r := db.grid.Row(0); r[0] != "Status" {
+		t.Errorf("a denied folder: row 0 %v", r)
+	}
 }
 
 func TestOpenrowsetQueryChoosesOptionsByExtension(t *testing.T) {

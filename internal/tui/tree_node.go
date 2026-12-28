@@ -334,7 +334,8 @@ type nodeData struct {
 	// Login.IsDisabled); see dimmed.
 	LoginDisabled bool
 	// LocalFolder marks a NodeExternalDataSource whose Details list its
-	// Location's folder (serverLocalRoot); nodeIcon draws it as a folder.
+	// Location's folder, on the server host or in Azure Storage (listingRoot);
+	// nodeIcon draws it as a folder.
 	LocalFolder bool
 
 	// IndexType and IsHypothetical are a NodeIndex's kind as read: a clustered
