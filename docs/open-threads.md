@@ -91,6 +91,15 @@ contract.
 - I12: only Enable/Disable checks the parent (`Trigger.SetEnabledOn`); not
   Drop/Rename or replacement on the same parent.
 
+## External Data Source folder listing: deferred
+
+Phase 1 lists only a credentialless local Location (`research-data-source.md`).
+Deferred: ADLS/OneLake (phase 2), UNC paths, a credential the login cannot see
+(looks like none), an ALTER of the Location while in a subfolder. A missing or
+unreadable folder lists empty: `sys.dm_os_enumerate_filesystem` raises no error
+(verified on 2022), so "cannot be listed" shows only for a failing read, e.g. a
+login without the DMF's permission — not verified live.
+
 ## Parallel-blocker live test gets no parallel request
 
 `TestLiveBlockProcShowsAParallelBlocker`, parallel case, times out on the 2022
