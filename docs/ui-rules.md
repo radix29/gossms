@@ -748,7 +748,7 @@ which owns them; the entries here say how goSSMS applies them.
   be written at all. Mixing the two on one page made a switched-off select look
   like a heading beside greyed text boxes.
 - **A busy indicator is a function of elapsed time.** `widgets.Spinner` has no
-  start time or goroutine: `Frame(elapsed)`/`FrameSince(start)`, redrawn from
+  start time or goroutine: `Frame(elapsed)`/`DrawSince(…, start)`, redrawn from
   the host's clock. Don't add a goroutine.
 - **`SetBounds` does nothing when the rect hasn't changed** — hosts lay out in
   `Draw`, every frame. A `ListBox` re-running `ensureVisible` there snapped the
@@ -977,6 +977,10 @@ which owns them; the entries here say how goSSMS applies them.
   replacement and resize. Wheel over the strip is consumed without scrolling
   the dashboard. Do not force charts into `GridTabs` or restore a second
   application-level tab/content router.
+  Waits is the one mixed page: a `ReportRegions` of its chart canvas and two
+  grids. Tab still cycles the monitor's tabs; F6 moves between its panes. Its
+  grids refresh on a timer: a grid with a hover, menu, drag or block selection
+  keeps its rows until let go (`amWaitsPane.held`), and says so in its status.
   Procedure pages use a persistent `HeaderBar` for their credit line. Keep SQL
   column mapping and millisecond interpretation in the App; render clock values
   with `core.FormatClockSeconds` without narrowing them to `time.Duration`.

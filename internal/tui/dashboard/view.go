@@ -166,3 +166,28 @@ type SessionRow struct {
 	InternalMB  string
 	TotalMB     string
 }
+
+// WaitsView is what the Waits tab's chart pane draws: wait time over the
+// retained history by category and by type, and the resource/signal split. The
+// tab's ranked types and waiting tasks are grids, not part of this view.
+//
+// Every field may be empty, and an empty one blanks only its own panel.
+type WaitsView struct {
+	Header Header
+
+	// Interval and Times describe the plotted buckets, as on HistoryView.
+	Interval time.Duration
+	Times    []string
+
+	// WAIT TIME section.
+	Categories []charts.Series // wait categories — stacked
+	TopTypes   []charts.Series // the largest wait types plus the rest — stacked
+	TimeKPIs   []charts.KPI
+
+	// CPU OR RESOURCE section: each bar is one category split into its
+	// resource and signal parts.
+	Split       BarPanel
+	SplitLegend []charts.LegendItem
+	Signal      []charts.Series
+	SplitKPIs   []charts.KPI
+}

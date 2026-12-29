@@ -73,6 +73,9 @@ func (am *ActivityMonitor) bucketTimes() []string {
 	if am.tab == amTabTempDB {
 		return am.tempdb.Times
 	}
+	if am.tab == amTabWaits {
+		return am.waits.Times
+	}
 	return am.history.Times
 }
 

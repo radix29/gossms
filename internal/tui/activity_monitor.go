@@ -29,6 +29,7 @@ const (
 	amTabHistory amTab = iota
 	amTabSample
 	amTabTempDB
+	amTabWaits
 	amTabSessions
 	amTabBlock
 	amTabInstance
@@ -38,17 +39,17 @@ const (
 )
 
 // amTabLabels are the tab-bar labels, indexed by amTab.
-var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Sessions", "Block", "Instance", "Pool Activity", "Warehouse Activity"}
+var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block", "Instance", "Pool Activity", "Warehouse Activity"}
 
 // amAllTabs is every tab in bar order. Per-tab arrays stay indexed by amTab and
 // sized amTabCount (an unoffered tab just keeps an unreachable scroll
 // position); only the bar is a slice.
-var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabSessions, amTabBlock, amTabInstance, amTabFabricPools, amTabFabricWarehouse}
+var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabSessions, amTabBlock, amTabInstance, amTabFabricPools, amTabFabricWarehouse}
 
 // dashboardTab reports whether t is fed by the shared activity collector
-// (History and Sample, one rate and Pause). TempDB and Instance have their own
+// (History, Sample and Waits, one rate and Pause). TempDB and Instance have their own
 // feeds.
-func (t amTab) dashboardTab() bool { return t == amTabHistory || t == amTabSample }
+func (t amTab) dashboardTab() bool { return t == amTabHistory || t == amTabSample || t == amTabWaits }
 
 func (t amTab) fabricTab() bool { return t == amTabFabricPools || t == amTabFabricWarehouse }
 
@@ -95,12 +96,12 @@ var amTempDBRateLabels = []string{"10 s", "30 s", "60 s"}
 const defaultTempDBRateIdx = 1
 
 // ActivityMonitor is a multi-tab view of one server's live activity, hosted by
-// layout.PanelManager. History, Sample and TempDB render internal/tui/dashboard
+// layout.PanelManager. History, Sample, TempDB and Waits render internal/tui/dashboard
 // into a fixed-size off-screen canvas scrolled by a viewport; Sessions and
 // Block are grids over sp_WhoIsActive and sp_block (read-only DMV SQL on Fabric).
 //
-// One collector feeds History and Sample (Sample draws History's newest
-// sample), so one rate and Pause govern both. TempDB has its own collector,
+// One collector feeds History, Sample (which draws History's newest sample) and
+// Waits, so one rate and Pause govern all three. TempDB has its own collector,
 // store and rate.
 type ActivityMonitor struct {
 	app  *App
@@ -130,6 +131,10 @@ type ActivityMonitor struct {
 
 	history dashboard.HistoryView
 	sample  dashboard.SampleView
+	waits   dashboard.WaitsView
+
+	// waitsPane is the Waits tab: its charts over two grids.
+	waitsPane *amWaitsPane
 
 	// The TempDB tab's own store (slow ticks, hours retained).
 	tdStore activity.TempDBStore
@@ -313,6 +318,7 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 	if sc.IsFabricDW() {
 		am.initFabric()
 	}
+	am.waitsPane = newAMWaitsPane(am)
 	am.blk = am.newProcTab(activity.BlockProc, "")
 	am.sess = am.newProcTab(activity.WhoIsActiveProc, whoIsActiveCredit())
 	if sc.IsFabricDW() {
@@ -426,6 +432,7 @@ func (am *ActivityMonitor) Close() {
 	am.inst.sample = amInstanceSample{}
 	am.history = dashboard.HistoryView{}
 	am.sample = dashboard.SampleView{}
+	am.waits = dashboard.WaitsView{}
 	am.tempdb = dashboard.TempDBView{}
 	am.instance = dashboard.InstanceView{}
 	am.fabric.State.Close()
@@ -463,7 +470,7 @@ func (am *ActivityMonitor) feeds() []*amFeed {
 	return []*amFeed{&am.act, &am.td, &am.inst.amFeed}
 }
 
-// startActivityCollector starts the History/Sample collector.
+// startActivityCollector starts the History/Sample/Waits collector.
 func (am *ActivityMonitor) startActivityCollector() {
 	conn := am.feedConn
 	if conn == nil || conn.Server == nil {
@@ -654,22 +661,25 @@ func (am *ActivityMonitor) applyTempDBSample(s activity.TempDBSample) {
 	am.invalidateView()
 }
 
-// applySample stores a tick and rebuilds both dashboards. UI goroutine, via
+// applySample stores a tick and rebuilds its dashboards. UI goroutine, via
 // postAndWake.
 func (am *ActivityMonitor) applySample(s activity.Sample) {
 	if !am.app.panelHosted(am) {
 		return
 	}
+	am.waitsPane.setTasks(s.Waiting)
+	s.Waiting = activity.WaitingTasks{}
 	am.store.Append(s)
 	am.act.setSampleTime(s.At)
 	am.act.status = ""
 	am.rebuild()
 }
 
-// rebuild refreshes both dashboards' view models.
+// rebuild refreshes the activity feed's view models.
 func (am *ActivityMonitor) rebuild() {
 	am.history = am.buildHistoryView()
 	am.sample = am.buildSampleView()
+	am.waits = am.buildWaitsView()
 	am.invalidateView()
 }
 
@@ -714,6 +724,8 @@ func (am *ActivityMonitor) canvasSizeFor(tab amTab, view core.Rect) (int, int) {
 		cw, ch = dashboard.SampleCanvasW, dashboard.SampleCanvasH-1
 	case amTabTempDB:
 		cw, ch = dashboard.TempDBCanvasW, dashboard.TempDBHeight(am.tempdb)
+	case amTabWaits:
+		cw, ch = dashboard.WaitsCanvasW, dashboard.WaitsHeight(am.waits)
 	case amTabInstance:
 		cw, ch = dashboard.InstanceCanvasW, dashboard.InstanceCanvasH
 	case amTabHistory:
@@ -774,6 +786,8 @@ func (am *ActivityMonitor) setTab(t amTab) {
 		pt.closeFilter()
 		pt.grid.ClearCellTooltip()
 	}
+	am.waitsPane.types.ClearCellTooltip()
+	am.waitsPane.tasks.ClearCellTooltip()
 	am.tab = t
 	am.rateChoice.Invalidate()
 	am.fabric.PoolPicker.Choice.Invalidate()

@@ -55,6 +55,8 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 				content = am.sess
 			case amTabBlock:
 				content = am.blk
+			case amTabWaits:
+				content = am.waitsPane
 			default:
 				content = newAMCanvasPage(am, tab)
 			}
@@ -127,6 +129,11 @@ func (am *ActivityMonitor) drawDashboard(s tcell.Screen, r core.Rect, key amCanv
 		v.Header = key.header
 		v.Interval = key.interval
 		return dashboard.DrawTempDB(s, r, v)
+	case amTabWaits:
+		v := am.waits
+		v.Header = key.header
+		v.Interval = key.interval
+		return dashboard.DrawWaits(s, r, v)
 	case amTabInstance:
 		v := am.instance
 		v.Header = key.header

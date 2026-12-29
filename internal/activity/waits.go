@@ -32,7 +32,16 @@ type waitRow struct {
 	waitMs   int64
 	signalMs int64
 	tasks    int64
+	// ongoingMs is what the tasks waiting now have waited so far, which waitMs
+	// takes in only when their waits end.
+	ongoingMs int64
+	// owed says the total fell below base, the total already counted; see
+	// waitTypeRates.
+	owed bool
+	base int64
 }
+
+func (r waitRow) totalMs() int64 { return r.waitMs + r.ongoingMs }
 
 // waitSet is one sample of sys.dm_os_wait_stats, keyed by wait type.
 type waitSet map[string]waitRow
@@ -128,40 +137,81 @@ func WaitCategoryOf(waitType string) WaitCategory {
 	}
 }
 
-// waitDeltas turns two cumulative samples into per-second wait time by category,
-// the signal part by category, and the overall signal share (time runnable
-// after the resource was ready: the DMV's view of CPU pressure).
+// WaitTypeRate is one wait type's activity over a sample's interval.
+type WaitTypeRate struct {
+	Type string
+	// MsSec is wait time per second, SignalMsSec the signal part of it.
+	MsSec, SignalMsSec float64
+	// WaitsSec is how many waits began per second.
+	WaitsSec float64
+}
+
+// waitTypeRates turns two cumulative samples into per-second rates, one per
+// wait type that moved, by name.
 //
-// wait_time_ms includes signal_wait_time_ms, so resource time = byCategory -
-// signalByCategory. Keeping signal per category (not folded into WaitCPU) lets
-// one bar show both halves; a mostly-signal category is queueing for CPU.
+// Wait time is counted as it accrues: the total is the DMV's plus the waits
+// still going on, so a session blocked for minutes adds a second per second and
+// nothing more when it ends. The two are read one after the other, statistics
+// first, so a wait ending in between is in neither and the total dips by its
+// whole length. The dip is owed for one sample: the next one counts from the
+// total before it, or takes the lower total as the new start if it stays.
 //
 // A wait type absent from prev contributes nothing (restart or new type): its
 // cumulative total isn't a delta.
-func waitDeltas(prev, cur waitSet, elapsed float64) (byCategory, signalByCategory [waitCategoryCount]float64, signalPct float64) {
+func waitTypeRates(prev, cur waitSet, elapsed float64) []WaitTypeRate {
 	if elapsed <= 0 {
-		return byCategory, signalByCategory, 0
+		return nil
 	}
-	var totalMs, signalMs float64
+	var rates []WaitTypeRate
 	for name, c := range cur {
 		p, ok := prev[name]
 		if !ok {
 			continue
 		}
-		d := float64(c.waitMs - p.waitMs)
 		s := float64(c.signalMs - p.signalMs)
-		if d < 0 || s < 0 {
+		n := float64(c.tasks - p.tasks)
+		if c.waitMs < p.waitMs || s < 0 || n < 0 {
 			continue
 		}
-		s = min(s, d)
-		cat := WaitCategoryOf(name)
-		byCategory[cat] += d / elapsed
-		signalByCategory[cat] += s / elapsed
-		totalMs += d
-		signalMs += s
+		base := p.totalMs()
+		if p.owed {
+			base = p.base
+		}
+		d := float64(c.totalMs() - base)
+		if d < 0 {
+			if !p.owed {
+				c.owed, c.base = true, base
+				cur[name] = c
+			}
+			d = 0
+		}
+		if d == 0 && n == 0 {
+			continue
+		}
+		rates = append(rates, WaitTypeRate{Type: name, MsSec: d / elapsed, SignalMsSec: min(s, d) / elapsed, WaitsSec: n / elapsed})
 	}
-	if totalMs > 0 {
-		signalPct = signalMs / totalMs * 100
+	slices.SortFunc(rates, func(a, b WaitTypeRate) int { return strings.Compare(a.Type, b.Type) })
+	return rates
+}
+
+// sumWaitRates totals the rates by category, their signal part by category, and
+// the overall signal share (time runnable after the resource was ready: the
+// DMV's view of CPU pressure).
+//
+// wait_time_ms includes signal_wait_time_ms, so resource time = byCategory -
+// signalByCategory. Keeping signal per category (not folded into WaitCPU) lets
+// one bar show both halves; a mostly-signal category is queueing for CPU.
+func sumWaitRates(rates []WaitTypeRate) (byCategory, signalByCategory [waitCategoryCount]float64, signalPct float64) {
+	var total, signal float64
+	for _, r := range rates {
+		cat := WaitCategoryOf(r.Type)
+		byCategory[cat] += r.MsSec
+		signalByCategory[cat] += r.SignalMsSec
+		total += r.MsSec
+		signal += r.SignalMsSec
+	}
+	if total > 0 {
+		signalPct = signal / total * 100
 	}
 	return byCategory, signalByCategory, signalPct
 }

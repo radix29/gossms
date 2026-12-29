@@ -106,7 +106,7 @@ func BenchmarkActivityMonitorDraw(b *testing.B) {
 // colourless one (a column gutter, the corner under a Y axis) showed the
 // screen's default ground as a strip, and DimArea skipped it behind a dialog.
 func TestActivityMonitorCanvasLeavesNoCellColourless(t *testing.T) {
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabInstance} {
 		am := newTestActivityMonitor(amBenchWidth, 40)
 		amWithSamples(am, 30)
 		am.tab = tab

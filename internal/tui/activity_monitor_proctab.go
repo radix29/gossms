@@ -1,11 +1,7 @@
 package tui
 
 import (
-	"cmp"
 	"context"
-	"errors"
-	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,13 +9,10 @@ import (
 	"unicode"
 
 	"github.com/gdamore/tcell/v3"
-	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
 	"github.com/radix29/gossms/internal/db"
-	fabricdata "github.com/radix29/gossms/internal/fabricdw"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
-	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
@@ -32,8 +25,6 @@ import (
 // troubled server; giving up beats never returning. Also bounds the install
 // (sp_WhoIsActive is a 5,500-line CREATE).
 const procRunTimeout = 60 * time.Second
-
-var errKillIdentityChanged = errors.New("session identity changed since confirmation")
 
 // whoIsActiveCredit is the Sessions tab's header line. sp_WhoIsActive is
 // someone else's GPL-3.0 work, so it's credited author first on the tab that
@@ -51,6 +42,7 @@ func whoIsActiveCredit() string {
 // Each tab has its own connection so a slow procedure doesn't delay the
 // 2-second sample tick.
 type amProcTab struct {
+	*sessionKiller
 	am   *ActivityMonitor
 	proc *activity.Proc
 
@@ -105,6 +97,8 @@ type amProcTab struct {
 // shown.
 func (am *ActivityMonitor) newProcTab(proc *activity.Proc, credit string) *amProcTab {
 	pt := &amProcTab{am: am, proc: proc, credit: credit, on: make([]bool, len(proc.Options))}
+	pt.sessionKiller = &sessionKiller{am: am, killConn: func() *db.ServerConn { return pt.conn },
+		killFabric: pt.fabricBlock, killed: pt.refreshAfterSessionChange}
 	pt.filter = pt.newFilter()
 	pt.frame = layout.NewTitleFrame(procTabGrid{pt})
 	pt.frame.SetHeader(&pt.creditBar)
@@ -223,180 +217,15 @@ func (pt *amProcTab) newGrid() *controls.DataGrid {
 // Block puts Kill Process immediately after the grid's Copy and Show Value.
 // Live plans remain native-only; Fabric uses its warehouse-scoped session read.
 func (pt *amProcTab) menuItems() []controls.MenuItem {
-	spid, ok := pt.selectedSession()
-	plan := controls.MenuItem{Label: "Show Live Execution Plan"}
-	kill := controls.MenuItem{Label: "Kill Process..."}
-	sc := pt.am.conn
-	if !ok || sc == nil || sc.Server == nil {
-		for _, it := range []*controls.MenuItem{&plan, &kill} {
-			it.Enabled = func() bool { return false }
-			it.Note = "no session"
-		}
-	} else {
-		kill.Action = func() { pt.lookUpSessionToKill(spid) }
-		if !pt.fabricBlock() {
-			plan.Action = func() { pt.am.app.openLivePlanPanel(sc, spid) }
-			// Native permission probes belong to the panel's original connection.
-			// Fabric's Monitor/workspace permission is enforced by its KILL command.
-			kill = gate.Item(kill, sc, "", gate.AlterAnyConnection)
-		}
-	}
+	items := pt.sessionKiller.menuItems(pt.selectedSession())
+	plan, kill := items[0], items[1]
 	if pt.fabricBlock() {
 		return []controls.MenuItem{kill}
 	}
 	if pt.proc == activity.BlockProc {
 		return []controls.MenuItem{kill, plan}
 	}
-	return []controls.MenuItem{plan, kill}
-}
-
-// lookUpSessionToKill reads the session afresh before asking: the grid may be
-// minutes old and a session id is reused once its session ends, so the
-// confirmation names its current login, host and database. Those are checked
-// again after Yes because the confirmation can also be left open.
-// Block's grid has no login or database column anyway. It runs on the tab's
-// own connection, which is also the one the KILL is sent on.
-func (pt *amProcTab) lookUpSessionToKill(spid int) {
-	conn, app := pt.conn, pt.am.app
-	if conn == nil || conn.Server == nil || app.confirmDialog().Visible() {
-		return
-	}
-	app.setStatus(fmt.Sprintf("Reading session %d...", spid))
-	fabric, warehouse := pt.fabricBlock(), pt.am.warehouse
-	ctx, token := pt.am.killLookup.BeginTimeout(conn.Server.Context(), procRunTimeout)
-	app.safegoRepair("reading session "+strconv.Itoa(spid), func() {
-		pt.am.killLookup.Done(token)
-	}, func() {
-		as, err := readKillSession(ctx, conn, fabric, warehouse, spid)
-		app.postAndWake(func() {
-			if pt.am.killLookup.Done(token) && pt.conn == conn && pt.am.warehouse == warehouse &&
-				!app.confirmDialog().Visible() {
-				pt.confirmKill(spid, as, err)
-			}
-		})
-	})
-}
-
-func readKillSession(ctx context.Context, conn *db.ServerConn, fabric bool, warehouse string, spid int) (*gosmo.ActiveSession, error) {
-	var session *gosmo.ActiveSession
-	var err error
-	if fabric {
-		session, err = fabricdata.ReadSessionForKill(ctx, conn.Server, warehouse, spid)
-	} else {
-		session, err = conn.Server.SessionByID(ctx, spid)
-	}
-	if err == nil && (session == nil || session.SessionID != spid) {
-		return nil, fmt.Errorf("session identity mismatch for requested session %d", spid)
-	}
-	return session, err
-}
-
-// confirmKill asks before the KILL, or says why there is none to ask about.
-func (pt *amProcTab) confirmKill(spid int, as *gosmo.ActiveSession, err error) {
-	if !pt.am.app.panelHosted(pt.am) || pt.conn == nil {
-		return
-	}
-	app := pt.am.app
-	app.setStatus("")
-	switch {
-	case errors.Is(err, gosmo.ErrNotFound):
-		app.alertDialog().ShowAlert("Kill Process", fmt.Sprintf("Session %d was not found or is no longer visible in this scope.", spid))
-		pt.refreshAfterSessionChange()
-		return
-	case err != nil:
-		app.alertDialog().ShowAlert("Kill Process", fmt.Sprintf("Session %d could not be read: %v", spid, err))
-		return
-	case isOwnActivityMonitorSession(as):
-		// Every Activity Monitor connection of this process, not only the one
-		// the KILL would go out on: the server refuses that one (Msg 6104), and
-		// killing another leaves a tab or the dashboard failing on its next run.
-		app.alertDialog().ShowAlert("Kill Process", fmt.Sprintf(
-			"Session %d is this Activity Monitor's own connection and cannot be killed from here.", spid))
-		return
-	}
-	conn, warehouse := pt.conn, pt.am.warehouse
-	app.confirmDialog().ShowConfirmDefaultNo("Kill Process", killPrompt(as), func(confirmed bool) {
-		if confirmed && pt.conn == conn && pt.am.warehouse == warehouse && app.panelHosted(pt.am) {
-			pt.kill(spid, as)
-		}
-	})
-}
-
-// isOwnActivityMonitorSession reports whether as is one of this process's
-// Activity Monitor connections: the program name the role reports, from this
-// process id on the reading connection's own host (gosmo.BlockedRequests
-// identifies a client process the same way).
-func isOwnActivityMonitorSession(as *gosmo.ActiveSession) bool {
-	return as.ProgramName == db.RoleActivityMonitor.ApplicationName() &&
-		as.HostProcessID == os.Getpid() && as.FromCallerHost
-}
-
-// killPrompt names what is about to be killed. A system session (no login)
-// says so rather than showing blanks.
-func killPrompt(as *gosmo.ActiveSession) string {
-	orNone := func(s string) string {
-		return cmp.Or(s, "(none)")
-	}
-	return fmt.Sprintf("Kill session %d?\n\nLogin: %s\nHost: %s\nProgram: %s\nDatabase: %s\n\n"+
-		"Any open transaction it has is rolled back, which can take as long as the work it undoes.",
-		as.SessionID, orNone(as.LoginName), orNone(as.HostName), orNone(as.ProgramName), orNone(as.DatabaseName))
-}
-
-// sameKillIdentity excludes volatile requests and counters, which can change
-// normally while the user reads the confirmation.
-func sameKillIdentity(a, b *gosmo.ActiveSession) bool {
-	return a != nil && b != nil &&
-		a.SessionID == b.SessionID && a.LoginName == b.LoginName &&
-		a.HostName == b.HostName && a.ProgramName == b.ProgramName &&
-		a.DatabaseName == b.DatabaseName && a.HostProcessID == b.HostProcessID &&
-		a.FromCallerHost == b.FromCallerHost && a.IsUserProcess == b.IsUserProcess
-}
-
-// kill rechecks the confirmed identity, sends KILL, then refreshes the tab.
-func (pt *amProcTab) kill(spid int, confirmed *gosmo.ActiveSession) {
-	conn := pt.conn
-	if conn == nil || conn.Server == nil || confirmed == nil {
-		return
-	}
-	expected := *confirmed
-	fabric, warehouse := pt.fabricBlock(), pt.am.warehouse
-	pt.am.app.runWithProgress(progressJob{
-		title:   "Kill Process",
-		message: fmt.Sprintf("Checking session %d...", spid),
-		what:    "killing session " + strconv.Itoa(spid),
-		sc:      conn,
-	}, func(ctx context.Context, report progressReport) error {
-		lookupCtx, stopLookup := context.WithTimeout(ctx, procRunTimeout)
-		current, err := readKillSession(lookupCtx, conn, fabric, warehouse, spid)
-		stopLookup()
-		if err != nil {
-			return fmt.Errorf("session identity recheck: %w", err)
-		}
-		if !sameKillIdentity(&expected, current) {
-			return errKillIdentityChanged
-		}
-		report(fmt.Sprintf("Killing session %d...", spid))
-		return conn.Server.KillSession(ctx, spid)
-	}, func(err error, cancelled bool) {
-		if !pt.am.app.panelHosted(pt.am) || pt.conn != conn || pt.am.warehouse != warehouse {
-			return
-		}
-		switch {
-		case cancelled:
-			// The KILL may have reached the server before the cancel; the
-			// refresh shows which.
-			pt.am.app.setStatus(fmt.Sprintf("Kill of session %d cancelled", spid))
-		case errors.Is(err, errKillIdentityChanged):
-			pt.am.app.setStatus(fmt.Sprintf("Session %d changed since confirmation; not killed", spid))
-		case errors.Is(err, gosmo.ErrNotFound):
-			pt.am.app.setStatus(fmt.Sprintf("Session %d not found or no longer visible; not killed", spid))
-		case err != nil:
-			pt.am.app.setStatus(fmt.Sprintf("Failed to kill session %d: %v", spid, err))
-		default:
-			pt.am.app.setStatus(fmt.Sprintf("Session %d killed", spid))
-		}
-		pt.refreshAfterSessionChange()
-	})
+	return items
 }
 
 // selectedSession is the session id of the grid's sole selected row: Sessions'

@@ -295,7 +295,7 @@ gossms/
 │   ├── sqltext/             # The one T-SQL lexer (Next) and the rules built on it, shared by the editor (tui/sqledit), internal/query and sqlparse: the "GO" separator line rule, SplitBatches, StatementAt (Ctrl+Enter's statement select) and its leader rule for a caller's own tokens (StatementCutter, Format Document's SQL layout), the statement-verb sets; kind.go's ExportKind, a SQL Server type's gokit export.Kind (Export Results, the command line's json/jsonl/csv/tsv); standard library + gokit only
 │   │
 │   └── tui/                  # goSSMS application layer (built on tuikit)
-│       ├── dashboard/            # Activity Monitor metric views; History/Sample/TempDB declare native ChartSections, Instance retains its specialized arrangement; no App, no connection
+│       ├── dashboard/            # Activity Monitor metric views; History/Sample/TempDB/Waits declare native ChartSections, Instance retains its specialized arrangement; no App, no connection
 │       ├── fabricdw/             # Fabric monitor UI: view/state, blocking-chain result rows, pool and refresh controls, source-bucket pin resolution, peak-preserving fitting and visibility-bound load animation; imports internal/fabricdw and dashboard, never App or internal/db
 │       ├── gate/                 # the permission gate: gate.RightsAllow — the right(s) each action needs (server-, database-, schema- or object-scoped), the object/column/schema DENY asked first, and the fail-open rule that withholds a menu/toolbar/context item only on a measured "no". The banner's check and the menus' gate are this one function
 │       ├── planview/             # parsed-plan UI: native TabGroup hosts shared Plan/Tree operators, XML editor and Summary grid
@@ -449,9 +449,12 @@ gossms/
 │       ├── activity_monitor_tempdb.go # TempDB tab: space stack, per-file bars, top-session usage grid, configuration advisory
 │       ├── activity_monitor_instance.go # Instance tab (Managed Instance only): the server's own pre-aggregated resource history, governor limits, job object
 │       ├── activity_monitor_sources.go # App/warehouse binding and Fabric integration with the common feed lifecycle; feature state, controls, rendering and pin resolution live in fabricdw/
+│       ├── activity_monitor_waits.go # Waits tab: charts and ranking from the activity store
+│       ├── activity_monitor_waits_pane.go # Waits tab: chart canvas over the wait-type grid over the waiting-tasks grid it filters (ReportRegions)
 │       ├── activity_monitor_tooltip.go # click-pinned chart readout: each tab's bucket times for tuikit charts.Pin, which owns the pin (identity, drift, drop) and draws charts.DrawReadout (shared with the Detail Browser strip) and charts.DrawAxisCallout
 │       ├── activity_monitor_toolbar.go # toolbar cells per tab (rate, Pause/Continue, Refresh), overflow menu, and the collection-state summary and dashboard header
-│       ├── activity_monitor_proctab.go # Block and Sessions result grids: own connection, native procedure lookup/install, Refresh + Install in master, procedure options and Kill Process; Fabric Block bypasses procedures and native row actions
+│       ├── activity_monitor_kill.go # Kill Process and Show Live Execution Plan for the tabs that list sessions (Waits, Block, Sessions): fresh lookup, confirm, identity recheck, KILL
+│       ├── activity_monitor_proctab.go # Block and Sessions result grids: own connection, native procedure lookup/install, Refresh + Install in master, procedure options; Fabric Block bypasses procedures and native row actions
 │       ├── activity_monitor_filter.go # the / filter of Sessions and Block: terms and column:term over the read on screen, Block keeping each found session's chain, and its field over the status bar; Sessions' header sort
 │       ├── activity_monitor_block.go # Block-only logical SPIDs with display-only branches and documented lock-wait hints
 │       │

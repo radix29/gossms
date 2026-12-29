@@ -175,7 +175,7 @@ func TestActivityMonitorRefreshIconAndSpacerAreSharedAcrossEngines(t *testing.T)
 }
 
 func TestActivityMonitorNativeHeadingPrecedesTabsWithoutFabricControls(t *testing.T) {
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabSessions, amTabBlock, amTabInstance} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabSessions, amTabBlock, amTabInstance} {
 		t.Run(amTabLabels[tab], func(t *testing.T) {
 			am := newTestActivityMonitor(130, 40)
 			am.tab = tab
@@ -260,7 +260,7 @@ func TestActivityMonitorDrawsTabsAndDashboard(t *testing.T) {
 	am := newTestActivityMonitor(100, 30)
 	rows := amRender(am, 100, 30)
 
-	for _, want := range []string{"History", "Sample", "TempDB", "Sessions", "Block"} {
+	for _, want := range []string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block"} {
 		if !strings.Contains(rows[am.tabRect.Y], want) {
 			t.Errorf("tab row = %q, missing the %s tab", rows[am.tabRect.Y], want)
 		}
@@ -297,7 +297,7 @@ func TestActivityMonitorToolbarFollowsTheActiveTab(t *testing.T) {
 
 func TestActivityMonitorCollectorErrorHasFixedNote(t *testing.T) {
 	for _, width := range []int{32, 80} {
-		for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB} {
+		for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits} {
 			t.Run(fmt.Sprintf("%s/width=%d", amTabLabels[tab], width), func(t *testing.T) {
 				a, _ := newStatusTestApp(t, width, 24)
 				am := NewActivityMonitor(a, &db.ServerConn{Opts: config.Connection{Server: "SQLDEMO01"}})
@@ -367,7 +367,7 @@ func TestActivityMonitorSharedRefreshTargetsOnlyTheActiveFeed(t *testing.T) {
 		f.runner, f.started, f.collecting, f.paused = runners[i], true, true, true
 		f.setSampleTime(time.Now())
 	}
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabInstance} {
 		am.tab = tab
 		am.SetBounds(3, 2, 100, 30)
 		before := []int{runners[0].triggers, runners[1].triggers, runners[2].triggers}
@@ -463,7 +463,7 @@ func TestActivityMonitorToolbarShowsOnlyCollectorMessages(t *testing.T) {
 	defer native.Close()
 	fabric := newFabricActivityMonitor(t)
 	for _, am := range []*ActivityMonitor{native, fabric} {
-		tabs := []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance}
+		tabs := []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabInstance}
 		if am == fabric {
 			tabs = []amTab{amTabFabricPools, amTabFabricWarehouse}
 		}
@@ -779,6 +779,9 @@ func TestActivityMonitorAppHostsMixedPagesAndOverlays(t *testing.T) {
 		want := "SQL SERVER ACTIVITY"
 		if tab == amTabTempDB {
 			want = "TEMPDB SPACE"
+		}
+		if tab == amTabWaits {
+			want = "WAIT TIME"
 		}
 		if pt := am.procTab(); pt != nil {
 			want = "hosted " + amTabLabels[tab] + " row"
