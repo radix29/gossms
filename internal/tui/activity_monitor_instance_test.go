@@ -17,7 +17,7 @@ import (
 
 // The Instance tab reads MI views, so these tests ask which connections see it.
 // The tab bar is a filtered slice, scroll arrays stay amTabCount-sized,
-// and setTab is the gate (docs/decisions.md § Azure SQL Managed Instance).
+// and setTab is the gate (docs/decisions.md § Activity Monitor).
 
 // newAzureActivityMonitor is newTestActivityMonitor against a Managed Instance;
 // the fake answers a real MI's connect-time row.

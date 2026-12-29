@@ -16,21 +16,6 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
   change only by resizing). Pairs `sys.dm_db_resource_stats` with
   `sys.dm_user_db_resource_governance` (the limit). Missing rights (Msg 262 or
   zero rows) become a note (`pageDatabaseResourceGovernance`).
-- **Activity Monitor's tab bar is a slice**: `visibleTabs()` filters
-  `amAllTabs`; `amTabLabels` and scroll arrays stay indexed by `amTab` (size
-  `amTabCount`). `setTab` is the one gate; a conditional tab only needs a skip
-  in `visibleTabs`.
-- **Activity Monitor DMV reads live in gosmo** (`Server.PerformanceCounters`,
-  `WaitStats`, `FileIOStats`, `MemoryClerks`, `Schedulers`, `RequestActivity`,
-  `HostCPU`, four `TempDB*`), behind `internal/activity.Source`, so
-  `TestLiveVersionSweep` runs them on every major. gossms keeps the monitoring
-  opinions (counters, benign-wait list, categories, rates, stores) and the
-  Block/Sessions helper procedures (§ Command-line monitoring and Extended
-  Events).
-- **The Instance tab charts scale by the server's 15 s window**, not the refresh
-  rate; `activity.Poller` keeps pre-aggregated sources out of `rates.go`. IO
-  ceilings are section-bar KPIs (MI reports a fixed limit, not a series). Tab
-  and poller are MI-only: `sys.server_resource_stats` isn't on SQL Database.
 - **`WITH INIT` is hardcoded on a URL device** (no append to media set):
   changing it for URL alone would change every on-prem backup
   (`TestBackupOptionsBuildTheExpectedStatement`).
@@ -87,10 +72,11 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 
 ## Deferred scope (repeatedly, deliberately)
 
-- **No CI**, including no guard against an uncommented `replace`: spare-time
-  single-author project; checks are local discipline (`CLAUDE.md` § Build &
-  verify). The one thing only CI would catch (gosmo needing a tag first) is a
-  release step. Re-raising needs a new reason.
+- **No CI on push or PR** (the release workflow runs the tests on a tag),
+  including no guard against an uncommented `replace`: spare-time single-author
+  project; checks are local discipline (`CLAUDE.md` § Build & verify). The one
+  thing only CI would catch (gosmo needing a tag first) is a release step.
+  Re-raising needs a new reason.
 - **`DatabaseByName` calls in `internal/tui` stay.** `DatabaseRef` would save a
   round trip but leaves `id` 0 (`IsSystem()`/`IsSnapshot()` false), and the gain
   is unmeasured. Reopen only with a measured expand.
@@ -125,8 +111,8 @@ Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
 - **State that changes under an open tree isn't gated**: the gate answers what
   the *login* may do; other state is read at click. Only the object's own stable
   state, or state making the action impossible until the user changes it, may
-  withhold an item (Remove Private Key without one; Send Test E-Mail while
-  Database Mail is stopped).
+  withhold an item (Remove Private Key without one; Send Test E-Mail, § Resource
+  Governor and Database Mail).
   - *Start/Stop Job* aren't greyed: they read state first and refuse ("Job X is
     already running"), refreshing the node; gating would hide Stop for a job
     started since load.
@@ -297,8 +283,9 @@ never-granted and denied alike.
   `*ByName`; test with `errors.Is` (`findCertificateIfAny`,
   `TestLiveCertificateNotFoundIsErrNotFound`).
 - **Missing and invisible principals are the same `ErrNotFound`** (SQL Server's
-  metadata visibility; `TestLiveNotFoundCannotSeePastMetadataVisibility`). The
-  answer is idempotent writes. `IsAlreadyExists` matches error numbers only
+  metadata visibility; `TestLiveNotFoundCannotSeePastMetadataVisibility`). A
+  caller wanting an idempotent write ignores the server's error.
+  `IsAlreadyExists` matches error numbers only
   (15025, 15023 among them, across `All`); non-SQL errors never match.
 - **`JobState` follows Agent's encoding**: 1 Executing, 2 WaitingForWorker, 3
   BetweenRetries, 4 Idle, 5 Suspended, 6 WaitingForStepToFinish, 7
@@ -463,8 +450,9 @@ Peer credentials, easy to undo:
 ## Object Explorer folder filter: what is deliberately out of it
 
 - **Only seven families push down** (Tables, Views, Procedures, Functions, three
-  System variants; `ObjectFilter`). The rest filter client-side
-  (`docs/db-rules.md`).
+  System variants; `ObjectFilter`). Every other filterable folder filters
+  client-side (`docs/db-rules.md`), on Name + Creation Date unless its family's
+  section says otherwise.
 - **No Owner or Durability Type filter on Tables** (a `TableDetail` query per
   table).
 - Filters are per-session (`App.savedFilters`, survive reconnects), as SSMS.
@@ -506,10 +494,8 @@ Peer credentials, easy to undo:
 - Database audit specification actions aren't edited in place (drop + add could
   fail between): untick to drop, add via four fields.
 - One specification per audit per database (Msg 33230): only free audits listed.
-- **All six filterable folders filter client-side**: Credentials, Audits, Server
-  Audit Specifications, Server DDL Triggers on Name + Creation Date; Backup
-  Devices, Endpoints on Name only (zero `CreateDate` would reject all).
-  Cryptographic Providers: none.
+- **Folder filters**: Backup Devices and Endpoints on Name only (zero
+  `CreateDate` would reject all); Cryptographic Providers has none.
 
 ## Policy Management: what the design settled — do not re-raise
 
@@ -549,6 +535,31 @@ Details and departures from SSMS: `docs/policy-management.md`.
   Probed: `db_ddladmin` drops; `CREATE FULLTEXT CATALOG`, `ALTER ANY SCHEMA`,
   object `ALTER`/`TAKE OWNERSHIP` don't; DENY `ALTER` refuses nothing; DENY
   `CONTROL` hides. An in-use one is refused (Msg 7668, 30034, 30036).
+
+## External Data Source folder listing: how it behaves
+
+- Lists a credentialless local Location on the SQL Server host and, from the
+  client, an Azure Storage Location (ADLS Gen2/OneLake DFS: abfss, adls, abs,
+  wasbs, https dfs/blob; Azure's own hosts only, as the user's token goes there)
+  as the connection's Entra user, anonymously without one or when the storage
+  refuses that user.
+- Listing never starts a sign-in: an interactive (MFA, device code) identity
+  lists only while its sign-in is cached, else anonymously, as does a storage
+  token that needs one (consent, Conditional Access). Only a connection's login
+  opens the browser or shows a device code.
+- Query on a storage file is offered on Fabric DW only (verified there).
+- An ALTER of the Location while in a subfolder lists the new Location on
+  refresh.
+- The DMF lists a missing path or a file as an empty folder, so an empty listing
+  asks `xp_fileexist` (verified on 2022 as sysadmin). A subfolder found missing
+  (`xp_fileexist` 0, or a storage 404) lists the Location; any other failure
+  shows "The content cannot be listed" (storage: with its status) above the
+  properties. An unreadable folder still lists empty.
+- A OneLake file's Query is offered although the Msit Fabric DW fails every
+  OneLake OPENROWSET with Msg 13840: a server/tenant limit, not a query-shape bug.
+- A Location naming one file (`…/multi/a.b.c.csv`) lists it, but its Query
+  (`BULK N'a.b.c.csv'` + DATA_SOURCE) fails, and only the full URL without
+  DATA_SOURCE reads it. A user error Fabric allows; left as is.
 
 ## Replication: read-only — settled, do not re-raise
 
@@ -662,7 +673,6 @@ LOGIN` users on 13, 14, 17 and MI, identical.
   1939/1940/1941; New Statistics 1940. `Database.ObjectTriggers` serves both.
 - DDL triggers: read/enable/disable/script/drop, no New; edit via Script as >
   ALTER To.
-- Filter is client-side, Name + Creation Date.
 
 ## Connection settings: what the live run settled
 
@@ -1116,6 +1126,21 @@ usability reason outweighs it.
 
 ### Activity Monitor
 
+- **Activity Monitor's tab bar is a slice**: `visibleTabs()` filters
+  `amAllTabs`; `amTabLabels` and scroll arrays stay indexed by `amTab` (size
+  `amTabCount`). `setTab` is the one gate; a conditional tab only needs a skip
+  in `visibleTabs`.
+- **Activity Monitor DMV reads live in gosmo** (`Server.PerformanceCounters`,
+  `WaitStats`, `FileIOStats`, `MemoryClerks`, `Schedulers`, `RequestActivity`,
+  `HostCPU`, four `TempDB*`), behind `internal/activity.Source`, so
+  `TestLiveVersionSweep` runs them on every major. gossms keeps the monitoring
+  opinions (counters, benign-wait list, categories, rates, stores) and the
+  Block/Sessions helper procedures (§ Command-line monitoring and Extended
+  Events).
+- **The Instance tab charts scale by the server's 15 s window**, not the refresh
+  rate; `activity.Poller` keeps pre-aggregated sources out of `rates.go`. IO
+  ceilings are section-bar KPIs (MI reports a fixed limit, not a series). Tab
+  and poller are MI-only: `sys.server_resource_stats` isn't on SQL Database.
 - Block tab listing its own session is intended; `spid <> @@spid` **rejected
   (author's call)**.
 - `sp_block`'s `cross apply dm_exec_sql_text` and no `ecid = 0` filter stay

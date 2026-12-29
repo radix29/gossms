@@ -19,9 +19,6 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `TestWaitersOnAStaleLockTakeTurns` (once "Access is denied" on
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
-- `TestExportPolicyWritesTheFile` (full suite, Windows): `readPolicyFile`
-  failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
-  reruns pass.
 
 ## Availability groups: not verified on WSFC
 
@@ -99,48 +96,22 @@ contract.
 
 ## External Data Source folder listing: deferred
 
-Lists a credentialless local Location on the SQL Server host and, from the
-client, an Azure Storage Location (ADLS Gen2/OneLake DFS: abfss, adls, abs,
-wasbs, https dfs/blob; Azure's own hosts only, as the user's token goes there)
-as the connection's Entra user, anonymously without one or when the storage
-refuses that user. Query on a storage file is offered on
-Fabric DW only (verified there); elsewhere no form is verified. An interactive
-(MFA, device code) identity lists only while its sign-in is cached: after Clear
-sign-ins it lists anonymously, never starting a sign-in. A storage token that
-needs one (consent, Conditional Access) fails and lists anonymously too: only
-a connection's login opens the browser or shows a device code.
-Deferred: a non-HNS (flat) Blob account (DFS refuses it; needs `azblob`
-hierarchy listing), s3://, UNC paths, a credential the login cannot see
-(looks like none). An ALTER of the Location while in a subfolder lists the
-new Location on refresh. The DMF lists
-a missing path or a file as an empty folder, so an empty listing asks
-`xp_fileexist` (verified on 2022 as sysadmin). A subfolder found missing
-(`xp_fileexist` 0, or a storage 404) lists the Location; any other failure
-shows "The content cannot be listed" (storage: with its status) above the
-properties. An unreadable folder still lists empty, and whether `xp_fileexist`
-answers a non-sysadmin is not verified: if it answers 0, an empty Location shows
-"cannot be listed" and an empty subfolder goes back to the Location.
-A storage folder is listed whole, every page, within half of
-`childFetchTimeout` (15 s): one with tens of thousands of entries times out
-and shows "cannot be listed: timed out" instead of a first page.
-A OneLake Location lists and drills fine (the client token reads it), but on
-the Msit Fabric DW every OneLake OPENROWSET fails server-side with Msg 13840
-("Access token couldn't be fetched … unsupported URL"): the generated Query,
-a hand-written full https/abfss/blob URL, a wildcard and a Lakehouse `Files`
-path alike, while an ADLS Location's Query runs. A server/tenant limit, not a
-query-shape bug; the Query item is still offered for OneLake files.
-A Location naming one file (`…/multi/a.b.c.csv`), which Fabric DW accepts,
-lists that file, but its Query (`BULK N'a.b.c.csv'` + DATA_SOURCE) reads
-`…/a.b.c.csv/a.b.c.csv` and fails; no relative path reads it ('' is refused,
-'/' and '.' hang past 60 s), only the full URL without DATA_SOURCE. A user
-error Fabric allows; left as is.
+- A non-HNS (flat) Blob account (DFS refuses it; needs `azblob` hierarchy
+  listing), s3://, UNC paths.
+- A credential the login cannot see looks like none.
+- Whether `xp_fileexist` answers a non-sysadmin is not verified: if it answers 0,
+  an empty Location shows "cannot be listed" and an empty subfolder goes back to
+  the Location.
+- A storage folder is listed whole within half of `childFetchTimeout` (15 s):
+  tens of thousands of entries time out instead of showing a first page.
 
-## Parallel-blocker live test gets no parallel request
+Current behaviour: `docs/decisions.md` § External Data Source folder listing.
 
-`TestLiveBlockProcShowsAParallelBlocker`, parallel case, times out on the 2022
-instance: the blocked reader (`LCK_M_S`) runs DOP 1 despite 8 schedulers and
-MAXDOP 0; prebuilt statistics did not help. Diagnose the plan. The assertion is
-never reached, so parallel-worker coverage is unproven.
+## Parallel-blocker live test: no parallel request on 2022
+
+`TestLiveBlockProcShowsAParallelBlocker`, parallel case, passes on 13, 14 and 17
+but timed out on a 2022 instance: the blocked reader (`LCK_M_S`) ran DOP 1
+despite 8 schedulers and MAXDOP 0. Needs a 2022 instance to diagnose the plan.
 
 ## Built-in completion: service prerequisites
 
@@ -263,15 +234,15 @@ blocked by it.
 
 ## File lock (`fileutil.WithLock`)
 
-Starvation past the 10 s cap is possible (#56). On recurrence, record each
+Starvation past the 10 s cap is possible. On recurrence, record each
 failing waiter's marker tries/wins before revisiting the ticket queue
 `docs/decisions.md` declined (user's call).
 
 ## Import Data and Export Data: left out
 
 - Import into a new table (needs types guessed from the values) and pgms's Copy
-  Table To (rows to another table, database or server): left out of the first
-  version by the author, 2026-12-28.
+  Table To (rows to another table, database or server): deferred by the
+  author.
 - Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
   never run there. `data import` does not refuse one.
 - A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),

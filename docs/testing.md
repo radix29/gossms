@@ -302,6 +302,11 @@ reload, a showing's several loads), wait on the outcome with
 `drainUntil(t, a, cond, what)` instead — two `-race`-only flakes came from
 this.
 
+**Wait for a background write's result, not for its file.** On Windows
+`os.Stat` sees a file that `fileutil.WriteAtomic` is still renaming, and opening
+it then fails with a sharing violation. Poll the callback's outcome (the status
+text) before reading the file.
+
 **Opening a Properties dialog starts its first page's load on a goroutine**,
 even in a test that never looks at the page. Script its reads (or fail them
 all with a catch-all rule) and wait for the load to finish
