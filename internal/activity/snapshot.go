@@ -11,6 +11,7 @@ type Snapshot struct {
 	At       time.Time
 	Counters counterSet
 	Waits    waitSet
+	Waiting  WaitingTasks
 	Files    fileSet
 	Memory   []MemoryComponent
 	Sched    SchedStats
@@ -31,6 +32,11 @@ func Collect(ctx context.Context, src Source) (*Snapshot, error) {
 	if s.Waits, err = collectWaits(ctx, src); err != nil {
 		return nil, err
 	}
+	// Right after the statistics it completes, in that order: see waitTypeRates.
+	if s.Waiting, err = collectWaitingTasks(ctx, src); err != nil {
+		return nil, err
+	}
+	s.Waits.addOngoing(s.Waiting)
 	if s.Files, err = collectFileIO(ctx, src); err != nil {
 		return nil, err
 	}
