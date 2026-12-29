@@ -136,16 +136,6 @@ lists that file, but its Query (`BULK N'a.b.c.csv'` + DATA_SOURCE) reads
 '/' and '.' hang past 60 s), only the full URL without DATA_SOURCE. A user
 error Fabric allows; left as is.
 
-## Emoji tree icons draw over a popup menu's left edge
-
-Seen on Windows Terminal with Emoji icons: a context menu opened over Object
-Explorer (e.g. on External Data Sources) whose left border falls on the second
-cell of a two-column emoji icon (🌐 on the data sources below) leaves the
-emoji drawn over the border. Not specific to data sources: any wide icon
-under an overlay's edge. Likely tuikit's overlay/blit compositing a wide glyph
-straddling the edge (`core.Buffer` already blanks one on Blit), or the terminal
-redrawing the cluster; not yet reproduced in a test.
-
 ## Parallel-blocker live test gets no parallel request
 
 `TestLiveBlockProcShowsAParallelBlocker`, parallel case, times out on the 2022
