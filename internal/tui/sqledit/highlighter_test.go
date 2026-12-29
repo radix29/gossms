@@ -128,6 +128,8 @@ func TestSQLHighlighterFabricAggregatesAndOrderByAll(t *testing.T) {
 	for _, fn := range []struct{ name, args string }{
 		{"MEDIAN", "x"}, {"QUANTILE", "0.5, x"},
 		{"APPROX_MEDIAN", "x"}, {"APPROX_QUANTILE", "0.5, x"},
+		{"CORR", "x, y"}, {"COVAR", "x, y"}, {"COVARP", "x, y"}, {"KURTOSIS", "x"}, {"SKEWNESS", "x"},
+		{"MIN_BY", "x, y, 2"}, {"MAX_BY", "x, y"},
 	} {
 		for _, over := range []string{"", " OVER (PARTITION BY k)"} {
 			sql := "SELECT " + fn.name + "(" + fn.args + ")" + over + " FROM t"

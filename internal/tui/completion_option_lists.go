@@ -245,18 +245,124 @@ var optionLists = [sqlparse.OptionOwners][]setOption{
 		{name: "SAMPLE", on: settingSQLServer, values: []string{"# PERCENT", "# ROWS"}},
 		{name: "SAMPLE", on: settingWarehouse, values: []string{"# PERCENT"}},
 	},
+	// Module headers, as SQL Server 2022 takes them and the Warehouse's
+	// CREATE VIEW, PROCEDURE and FUNCTION reference documents them.
+	// SCHEMABINDING of a procedure or trigger is NATIVE_COMPILATION's.
+	sqlparse.OptionsView: {optEncryption(settingSQLServer), optSchemaBinding(settingAll),
+		{name: "VIEW_METADATA", on: settingSQLServer, bare: true}},
+	sqlparse.OptionsProcedure: {optEncryption(settingAll), optExecuteAs, optNativeCompilation,
+		{name: "RECOMPILE", on: settingAll, bare: true}, optSchemaBinding(settingSQLServer)},
+	sqlparse.OptionsScalarFunction: {optCalledOnNull, optEncryption(settingSQLServer), optExecuteAs,
+		{name: "INLINE =", on: settingSQLServer, since: gosmo.SQLServer2019, values: settingOnOff},
+		{name: "INLINE =", on: settingWarehouse, values: []string{"AUTO"}},
+		optNativeCompilation, optReturnsNull, optSchemaBinding(settingAll)},
+	sqlparse.OptionsInlineFunction: {optEncryption(settingSQLServer), optSchemaBinding(settingAll)},
+	sqlparse.OptionsTableFunction:  {optEncryption(settingSQLServer), optExecuteAs, optSchemaBinding(settingSQLServer)},
+	sqlparse.OptionsTrigger:        {optEncryption(settingSQLServer), optExecuteAs, optNativeCompilation, optSchemaBinding(settingSQLServer)},
+	sqlparse.OptionsDDLTrigger: {optEncryption(settingSQLServer),
+		{name: "EXECUTE AS", on: settingSQLServer, values: []string{"CALLER", "SELF"}}},
+}
+
+var (
+	optExecuteAs         = setOption{name: "EXECUTE AS", on: settingSQLServer, values: []string{"CALLER", "SELF", "OWNER"}}
+	optNativeCompilation = setOption{name: "NATIVE_COMPILATION", on: settingSQLServer, bare: true}
+	optCalledOnNull      = setOption{name: "CALLED ON NULL INPUT", on: settingAll, bare: true}
+	optReturnsNull       = setOption{name: "RETURNS NULL ON NULL INPUT", on: settingAll, bare: true}
+
+	// moduleBodyWords follow a module header's complete WITH options.
+	moduleBodyWords = map[sqlparse.OptionOwner][]string{
+		sqlparse.OptionsView:           {"AS"},
+		sqlparse.OptionsProcedure:      {"AS", "FOR REPLICATION"},
+		sqlparse.OptionsScalarFunction: {"AS"},
+		sqlparse.OptionsInlineFunction: {"AS"},
+		sqlparse.OptionsTableFunction:  {"AS"},
+		sqlparse.OptionsTrigger:        {"FOR", "AFTER", "INSTEAD OF"},
+		sqlparse.OptionsDDLTrigger:     {"FOR", "AFTER"},
+	}
+)
+
+func optEncryption(on settingPlatform) setOption {
+	return setOption{name: "ENCRYPTION", on: on, bare: true}
+}
+
+func optSchemaBinding(on settingPlatform) setOption {
+	return setOption{name: "SCHEMABINDING", on: on, bare: true}
+}
+
+// moduleOptionCandidates answers in a view's, routine's or trigger's WITH
+// options, before routineSignatureCandidates reads the header as a signature:
+// the options this kind of module takes on this server, then what follows
+// them.
+func (p *QueryPanel) moduleOptionCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
+	if sqlparse.HasSigil(pos.prefix) || len(pos.tokens) == 0 {
+		return nil, false
+	}
+	l, ok := sqlparse.ModuleOptionsAt(pos.buf, optionStatementStart(pos), pos.at)
+	if !ok {
+		return nil, false
+	}
+	for _, item := range l.Items {
+		if len(item) > 0 && item[0] == "EXEC" {
+			item[0] = "EXECUTE" // EXEC AS is EXECUTE AS
+		}
+	}
+	last := l.Items[len(l.Items)-1]
+	if len(last) > 0 && last[0] == "FOR" {
+		words, whole := phraseRests(last, []string{"FOR REPLICATION"})
+		if whole {
+			words = []string{"AS"}
+		}
+		return securityKeywordItems(pos, words), true
+	}
+	if len(last) >= 3 && last[0] == "EXECUTE" && strings.HasPrefix(last[len(last)-1], "'") &&
+		(len(last) == 3 || len(last) == 4 && last[2] == "N") {
+		l.Items[len(l.Items)-1] = []string{"EXECUTE", "AS", "CALLER"} // a user's name ends it as CALLER does
+	}
+	options := p.serverOptions(optionLists[l.Owner])
+	if slices.ContainsFunc(l.Items[:len(l.Items)-1], func(item []string) bool {
+		return len(item) > 0 && (item[0] == "RETURNS" || item[0] == "CALLED")
+	}) {
+		// One of them: both is Msg 1052.
+		options = slices.DeleteFunc(options, func(o setOption) bool { return o.name == optCalledOnNull.name || o.name == optReturnsNull.name })
+	}
+	words, complete := optionWords(options, l.Items, false)
+	if complete {
+		for _, w := range moduleBodyWords[l.Owner] {
+			if w != "FOR REPLICATION" || !p.conn.IsFabricDW() {
+				words = append(words, w)
+			}
+		}
+	}
+	return securityKeywordItems(pos, words), true
+}
+
+// optionsCutShort reports the statement cut at a WITH whose next word is the
+// one being typed: "WITH R" reads as a CTE until R grows into RECOMPILE
+// (sqlparse's withOptionWords).
+func optionsCutShort(pos *completionPosition) bool {
+	return len(pos.tokens) > 0 && len(pos.tokens) <= 2 && keywordIs(pos.tokens[0], "WITH")
+}
+
+// optionStatementStart is where the statement whose options the cursor is in
+// starts, looked for from the batch's start when the WITH was cut short.
+func optionStatementStart(pos *completionPosition) int {
+	from := pos.tokens[0].Start
+	if optionsCutShort(pos) {
+		from = pos.pre.BatchStart
+	}
+	return keywordStatementStart(pos.buf, from, pos.at)
 }
 
 // optionListCandidates answers inside the parentheses of an option list, or
 // after the WITH of CREATE STATISTICS or CREATE FULLTEXT INDEX: the options it takes on this server, the
 // values of the one typed.
 func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
-	if sqlparse.HasSigil(pos.prefix) || !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
+	if sqlparse.HasSigil(pos.prefix) || !optionsCutShort(pos) && !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
 		return tok.Start < pos.at && tok.Kind == sqlparse.TokenParenOpen
 	}) {
 		return nil, false
 	}
-	start := keywordStatementStart(pos.buf, pos.tokens[0].Start, pos.at)
+	start := optionStatementStart(pos)
 	for i, tok := range pos.tokens[:len(pos.tokens)-1] {
 		// The first statement of a routine: CREATE PROCEDURE p AS ALTER INDEX.
 		if next := pos.tokens[i+1]; tok.Start >= start && next.Start < pos.at && keywordIs(tok, "AS") &&

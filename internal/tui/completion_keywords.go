@@ -72,6 +72,9 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	} else if len(f.tokens) == 0 {
 		if f.window {
 			s.choices = []string{"PARTITION BY", "ORDER BY"}
+			if f.partitionOnly {
+				s.choices = s.choices[:1]
+			}
 		} else if !f.predicate {
 			s.choices = statementKeywordChoices(fabric)
 		}
@@ -622,7 +625,7 @@ func nextClauseChoices(s *keywordScope) []string {
 		}
 		return []string{"ASC", "DESC", "OFFSET"}
 	case "PARTITION":
-		if s.f.window {
+		if s.f.window && !s.f.partitionOnly {
 			return []string{"ORDER BY"}
 		}
 	}
