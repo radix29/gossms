@@ -290,6 +290,9 @@ func (a *App) showAbout() {
 		{Key: "Co-Author", Value: "Jovan Popovic"},
 		{Key: "Repository", Value: "github.com/radix29/gossms"},
 
+		PropertySection("Contributors"),
+		{Key: "Claudio Ferrari", Value: "https://github.com/cferr72"},
+
 		PropertySection("License"),
 		{Key: "License", Value: version.License},
 		{Key: "Copyright", Value: version.Copyright},

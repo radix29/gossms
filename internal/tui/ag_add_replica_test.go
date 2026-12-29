@@ -2,10 +2,12 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/propsheet"
 )
 
 func addReplicaPrefetch() *agAddReplicaPrefetch {
@@ -168,5 +170,54 @@ func TestAddReplicaSpecCarriesEveryValue(t *testing.T) {
 	}
 	if spec.BackupPriority != 50 || spec.SessionTimeout != 10 {
 		t.Errorf("numbers lost: %+v", spec)
+	}
+}
+
+// A configuration-only replica passes without a legal failover mode, which it
+// has none of, and is added with only the options the server takes for one.
+func TestAddConfigurationOnlyReplica(t *testing.T) {
+	r := resolvedReplica()
+	r.availabilityMode, r.failoverMode = "CONFIGURATION_ONLY", "MANUAL"
+	if err := validateAddReplica(r, addReplicaPrefetch()); err != nil {
+		t.Errorf("rejected: %v", err)
+	}
+	got := scriptAddReplica(t, r)
+	if want := "ADD REPLICA ON N'ubusql2' WITH (ENDPOINT_URL = N'TCP://ubusql2.fritz.box:5022', AVAILABILITY_MODE = CONFIGURATION_ONLY, SESSION_TIMEOUT = 10)"; !strings.Contains(got, want) {
+		t.Errorf("script lacks %s:\n%s", want, got)
+	}
+	if strings.Contains(got, "GRANT CREATE ANY DATABASE") {
+		t.Errorf("granted CREATE ANY DATABASE to a replica with no databases:\n%s", got)
+	}
+}
+
+// The mode is offered only under EXTERNAL (Msg 47114), and choosing it greys
+// every setting but the session timeout.
+func TestAddReplicaOffersConfigurationOnlyUnderExternal(t *testing.T) {
+	for clusterType, want := range map[string]bool{"EXTERNAL": true, "NONE": false, "WSFC": false, "": false} {
+		pf := addReplicaPrefetch()
+		pf.clusterType = clusterType
+		pf.defaults = resolvedReplica()
+		d := NewAGAddReplicaDialog(newTestApp())
+		d.forms, d.applyFns = make([]*propsheet.Form, 1), make([]propApply, 1)
+		d.buildPages(pf)
+		form := d.forms[0]
+		mode := selectRow(t, form, "Availability mode")
+		if got := slices.Contains(mode.Items(), "CONFIGURATION_ONLY"); got != want {
+			t.Errorf("cluster type %q offers CONFIGURATION_ONLY = %v, want %v", clusterType, got, want)
+		}
+		if !want {
+			continue
+		}
+		for _, m := range []string{"CONFIGURATION_ONLY", "SYNCHRONOUS_COMMIT"} {
+			mode.Edit(slices.Index(mode.Items(), m))
+			for _, label := range []string{"Failover mode", "Seeding mode", "Connections in primary role", "Readable secondary"} {
+				if got := selectRow(t, form, label).Focusable(); got != (m == "SYNCHRONOUS_COMMIT") {
+					t.Errorf("%s: %q focusable = %v", m, label, got)
+				}
+			}
+			if !textRow(t, form, "Session timeout").Enabled() {
+				t.Errorf("%s: the session timeout is disabled", m)
+			}
+		}
 	}
 }

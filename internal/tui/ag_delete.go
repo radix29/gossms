@@ -47,7 +47,10 @@ type agDrop struct {
 
 // sameAs reports whether d still does what asked's confirmation said.
 func (d agDrop) sameAs(asked agDrop) bool {
-	return d.refusal == "" && strings.EqualFold(d.primary, asked.primary)
+	return d.refusal == "" && strings.EqualFold(d.primary, asked.primary) &&
+		// A local-only delete names the connected instance, which a listener can
+		// move while the question is open.
+		(d.primary != "" || strings.EqualFold(agLocalName(d.ag), agLocalName(asked.ag)))
 }
 
 // resolveAGDrop decides what deleting local, the group as sc sees it, may do.
@@ -55,14 +58,14 @@ func resolveAGDrop(ctx context.Context, sc *db.ServerConn, local *gosmo.Availabi
 	if local.IsDistributed {
 		return agDrop{refusal: agDistributedRefusal(local.Name) + "."}, nil
 	}
-	here := sc.Server.Name()
+	here := agLocalName(local)
 	replicas, err := local.Replicas(ctx)
 	if err != nil {
 		return agDrop{}, err
 	}
-	// The replica's own role as well as IsLocalPrimary, which compares a server
-	// name read at connect: through a listener that name is stale after a
-	// failover, and a "local" delete would then drop the live group.
+	// The replica's own role as well as IsLocalPrimary, which compares names: a
+	// primary mistaken for a member would have its live group dropped by a
+	// "local" delete.
 	isPrimary := local.IsLocalPrimary()
 	for _, r := range replicas {
 		isPrimary = isPrimary || r.IsLocal && r.Role == gosmo.ReplicaPrimary
@@ -191,7 +194,7 @@ func (a *App) confirmAGDrop(sc *db.ServerConn, node *explorerNode, drop agDrop) 
 		}
 		return
 	}
-	title, message, done := drop.confirmation(agName, sc.Server.Name())
+	title, message, done := drop.confirmation(agName, agLocalName(drop.ag))
 	a.confirmTypedDialog().ShowTypedConfirm(title, message, agName, func(confirmed bool) {
 		if !confirmed {
 			return

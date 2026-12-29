@@ -88,11 +88,36 @@ func agOnPrimaryFollowed(ctx context.Context, sc *db.ServerConn, name string) (*
 // (like Database Properties' recovery model).
 var (
 	agAvailabilityModeItems = []string{"SYNCHRONOUS_COMMIT", "ASYNCHRONOUS_COMMIT", "CONFIGURATION_ONLY"}
+	agCommitModeItems       = agAvailabilityModeItems[:2]
 	agFailoverModeItems     = []string{"MANUAL", "AUTOMATIC", "EXTERNAL"}
 	agSeedingModeItems      = []string{"AUTOMATIC", "MANUAL"}
 	agPrimaryRoleItems      = []string{"ALL", "READ_WRITE"}
 	agSecondaryRoleItems    = []string{"NO", "READ_ONLY", "ALL"}
 )
+
+// agConfigurationOnly is the availability mode of a replica that holds no
+// databases and only votes on the group's configuration. It is chosen when the
+// replica is added (Msg 47113 refuses a change to it), only under cluster type
+// EXTERNAL (Msg 47114) and never for the primary (Msg 47121).
+const agConfigurationOnly = string(gosmo.AvailabilityConfigurationOnly)
+
+// agAvailabilityModesFor is the modes a replica being added to a group of this
+// cluster type may take.
+func agAvailabilityModesFor(clusterType string) []string {
+	if strings.EqualFold(clusterType, string(gosmo.ClusterTypeExternal)) {
+		return agAvailabilityModeItems
+	}
+	return agCommitModeItems
+}
+
+// agEnableReplicaSettings greys the settings a configuration-only replica has
+// none of. The server takes only its session timeout: Msg 47110 on create,
+// 47112 on alter.
+func agEnableReplicaSettings(mode string, rows ...interface{ SetEnabled(bool) }) {
+	for _, r := range rows {
+		r.SetEnabled(mode != agConfigurationOnly)
+	}
+}
 
 // agUnknownItem stands for a setting the server version doesn't report
 // (SeedingMode before 2016); indexOf's 0 would show "AUTOMATIC" as fact.
@@ -237,7 +262,7 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 			// already-illegal stored value so it can be seen and fixed.
 			failoverModeItems, clusterWhy := agFailoverModesFor(string(ag.ClusterType))
 
-			modeRow := agSelect("Availability mode", agAvailabilityModeItems)
+			modeRow := agSelect("Availability mode", agCommitModeItems)
 			failoverRow := agSelect("Failover mode", failoverModeItems)
 			primaryRoleRow := agSelect("Connections in primary role", agPrimaryRoleItems)
 			secondaryRoleRow := agSelect("Readable secondary", agSecondaryRoleItems)
@@ -272,12 +297,15 @@ func pageAGGeneral(sc *db.ServerConn, agName string) propPage {
 				if current == nil {
 					return
 				}
-				modeRow.SetChoices(agAvailabilityModeItems, current.availabilityMode)
+				// CONFIGURATION_ONLY shows on a replica that has it and is never
+				// offered: neither changing to it nor from it is allowed.
+				modeRow.SetChoices(agCommitModeItems, current.availabilityMode)
 				failoverRow.SetChoices(failoverModeItems, current.failoverMode)
 				primaryRoleRow.SetChoices(agPrimaryRoleItems, current.primaryRole)
 				secondaryRoleRow.SetChoices(agSecondaryRoleItems, current.secondaryRole)
 				seedingRow.SetChoices(agSeedingModeItems, current.seedingMode)
 				timeoutRow.SetValue(strconv.Itoa(current.sessionTimeout))
+				agEnableReplicaSettings(current.origAvailabilityMode, modeRow, failoverRow, primaryRoleRow, secondaryRoleRow, seedingRow)
 			}
 			reload := propsheet.BindGridDetail(grid, replicaHeaders, replicaRows, commitCurrent, syncFromSelection)
 			detail := []propsheet.Row{modeRow, failoverRow, primaryRoleRow, secondaryRoleRow, seedingRow, timeoutRow}

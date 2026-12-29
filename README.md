@@ -61,7 +61,7 @@ specifics are in the wiki.
 Highlights: query editor with context-aware IntelliSense (including scalar UDFs)
 and results grid, Object Explorer,
 Activity Monitor (including blocking trees and Kill Process), a deadlock viewer
-(**Tools > Deadlocks**), reports, read-only
+(**Tools > Deadlocks**), reports, table data import and export, data scripting, read-only
 object, schema, login, user, database role and server role details, and Microsoft Fabric
 Data Warehouse support. A footer
 function-key bar (**Alt+1..9**, **Alt+0**) follows the focused pane. A query
@@ -101,7 +101,7 @@ show only SQL and add **Used by** when dependencies are found.
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and
-Linux, and **Azure SQL Managed Instance**. Features unavailable on the connected
+Linux, **Azure SQL Database** and **Azure SQL Managed Instance**. Features unavailable on the connected
 version or engine edition are hidden or disabled. An older instance still
 connects, with a warning that some folders and dialogs will fail.
 
@@ -152,6 +152,10 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
   goSSMS, [gosmo](https://github.com/radix29/gosmo) and
   [tuikit](https://github.com/radix29/tuikit); main author of the Microsoft
   Fabric Data Warehouse support
+
+## Contributors
+
+- [Claudio Ferrari](https://github.com/cferr72)
 
 ## License
 

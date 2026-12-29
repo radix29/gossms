@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -128,6 +129,9 @@ func (c *capTestConn) QueryContext(ctx context.Context, q string, args []driver.
 	case strings.Contains(q, "dm_os_sys_info"):
 		return &capTestRows{cols: 2, rows: [][]driver.Value{{int64(1), int64(1)}}}, nil
 	}
+	if strings.TrimSpace(q) == "SELECT SERVERPROPERTY('ServerName')" { // Server.CurrentName
+		return &capTestRows{cols: 1, rows: [][]driver.Value{{cmp.Or(currentTestName, "FAKE")}}}, nil
+	}
 	// gosmo.NewServer's SERVERPROPERTY read; only the version and login are
 	// used. s is nil for a connection built outside a capability test.
 	var login string
@@ -157,6 +161,10 @@ func (r *capTestRows) Next(dest []driver.Value) error {
 	r.i++
 	return nil
 }
+
+// currentTestName is what the fake answers Server.CurrentName, when set: a
+// listener that has moved since the connect.
+var currentTestName string
 
 func init() { sql.Register("captestdb", capTestDriver{}) }
 

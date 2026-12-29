@@ -46,8 +46,7 @@ func loadAvailabilityGroupsChildren(l loaderCtx, node *explorerNode) ([]*explore
 			return l.sc.Server.AvailabilityGroups(l.ctx)
 		},
 		func(ag *gosmo.AvailabilityGroup) *explorerNode {
-			n := l.node(agLabel(ag.Name, ag.PrimaryReplicaServerName, ag.IsLocalPrimary(), ag.IsDistributed),
-				NodeAvailabilityGroup, "", ag.Name, "")
+			n := l.node(agGroupLabel(ag), NodeAvailabilityGroup, "", ag.Name, "")
 			n.data.AGName = ag.Name
 			n.data.AGDistributed = ag.IsDistributed
 			return n
@@ -75,6 +74,78 @@ func agLabel(name, primaryReplica string, isLocalPrimary, distributed bool) stri
 	default:
 		return name + " (Secondary)"
 	}
+}
+
+// agGroupLabel is agLabel for a group as read.
+func agGroupLabel(ag *gosmo.AvailabilityGroup) string {
+	return agLabel(ag.Name, ag.PrimaryReplicaServerName, ag.IsLocalPrimary(), ag.IsDistributed)
+}
+
+// refreshAGRole re-reads the role in a group node's label, then runs reload.
+// The label belongs to the folder above, so reloading only what is under the
+// group left "(Secondary)" over a replica list naming this instance the
+// primary. The label is written before reload, so both change together; a group
+// that cannot be read keeps the one it has.
+func (a *App) refreshAGRole(n *explorerNode, reload func()) {
+	sc := resolveConn(n)
+	if sc == nil || sc.Server == nil {
+		reload()
+		return
+	}
+	name := n.data.AGName
+	ctx, seq := n.stateLoad.BeginTimeout(sc.Server.Context(), childFetchTimeout)
+	a.safegoRepair("refreshing an availability group's role", func() { n.stateLoad.Done(seq) }, func() {
+		ag, err := sc.Server.AvailabilityGroupByName(ctx, name)
+		a.postAndWake(func() {
+			if !n.stateLoad.Done(seq) || n.Retired() {
+				return
+			}
+			if err == nil && n.label != agGroupLabel(ag) {
+				n.label = agGroupLabel(ag)
+				a.explorer.rebuild()
+				a.detailBrowser.Retitle(a, n)
+				if n.Parent != nil {
+					// The folder's Details rows carry the old label.
+					a.detailBrowser.Invalidate(a, n.Parent)
+				}
+			}
+			reload()
+		})
+	})
+}
+
+// reloadAfterFailover shows a failover of agName in sc's tree: the group's
+// role, and its folders in place, so an expanded one stays expanded.
+func (a *App) reloadAfterFailover(sc *db.ServerConn, agName string) {
+	folders := func() {
+		a.explorer.ReloadFolders(sc, func(d nodeData) bool {
+			return d.AGName == agName &&
+				(d.Type == NodeAvailabilityReplicas || d.Type == NodeAvailabilityDatabases || d.Type == NodeAGListeners)
+		})
+	}
+	for _, r := range a.explorer.tree.Roots() {
+		if r.data.conn != sc {
+			continue
+		}
+		if n := findAGNode(r, agName); n != nil {
+			a.refreshAGRole(n, folders)
+			return
+		}
+	}
+	folders()
+}
+
+// findAGNode is the node of group agName below n, or nil when not loaded.
+func findAGNode(n *explorerNode, agName string) *explorerNode {
+	for _, c := range n.Children {
+		if c.data.Type == NodeAvailabilityGroup && c.data.AGName == agName {
+			return c
+		}
+		if found := findAGNode(c, agName); found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 // loadAvailabilityGroupChildren returns one group's three folders.
@@ -245,73 +316,85 @@ func loadAvailabilityDatabasesChildren(l loaderCtx, node *explorerNode) ([]*expl
 		return nil, err
 	}
 
-	localSecondary, joined := agLocalDatabaseJoinState(l, view, dbs, node.data.AGName)
+	localSecondary, copies := agLocalDatabaseCopies(l, view, dbs, node.data.AGName)
 
 	summaries := summarizeAGDatabases(dbs)
 	out := make([]*explorerNode, 0, len(summaries)+1)
 	for _, s := range summaries {
-		n := l.node(agDatabaseLabel(s.Name, s.States, s.Suspended, s.Unhealthy), NodeAvailabilityDatabase, "", s.Name, s.Name)
+		n := l.node(agDatabaseLabel(s.Name, s.States, s.suspendedOn(), s.Unhealthy), NodeAvailabilityDatabase, "", s.Name, s.Name)
 		n.data.AGName = node.data.AGName
-		n.data.AGSuspended = s.Suspended
+		held, _ := copies.Get(s.Name)
+		n.data.AGSuspended = held.suspended
 		n.data.AGLocalSecondary = localSecondary
-		n.data.AGLocalJoined, _ = joined.Get(s.Name)
+		n.data.AGLocalJoined = localSecondary && held.joined
 		out = append(out, n)
 	}
 	return view.appendNote(l, out), nil
 }
 
-// agLocalDatabaseJoinState reports whether the instance the tree is connected
-// to is a secondary for this group, and which of the group's databases its own
-// copy has joined.
+// agLocalCopy is the state of the copy of an availability database that the
+// connected instance holds.
+type agLocalCopy struct {
+	joined, suspended bool
+}
+
+// agLocalName is the instance that answered ag's read, falling back to the
+// connection's name for a group carrying none.
+func agLocalName(ag *gosmo.AvailabilityGroup) string {
+	if ag.LocalServerName != "" || ag.Server() == nil {
+		return ag.LocalServerName
+	}
+	return ag.Server().Name()
+}
+
+// agLocalDatabaseCopies reports whether the instance the tree is connected to
+// is a secondary for this group, and the state of its own copy of each of the
+// group's databases.
 //
 // Read from the local connection even when the folder was read from the
-// primary: joining is an ALTER DATABASE against one copy, so what matters is
-// what *this* instance holds. A database is in the group cluster-wide from the
+// primary: joining, suspending and resuming are each an ALTER DATABASE against
+// one copy, so what matters is what *this* instance holds. Offering Resume
+// because some replica was suspended reported success on the primary and left
+// the suspended secondary as it was. A database is in the group cluster-wide from the
 // moment ADD DATABASE runs on the primary and appears here regardless; the
 // local copy having no row in sys.dm_hadr_database_replica_states is what
 // "restored but not joined yet" looks like.
 //
 // Both return values are the safe-and-silent ones on failure: a nil map gates
 // Join and Unjoin off.
-func agLocalDatabaseJoinState(l loaderCtx, view agView, dbs []*gosmo.AvailabilityDatabase, agName string) (localSecondary bool, joined *nameMap[bool]) {
-	local := dbs
+func agLocalDatabaseCopies(l loaderCtx, view agView, dbs []*gosmo.AvailabilityDatabase, agName string) (localSecondary bool, copies *nameMap[agLocalCopy]) {
+	ag, local := view.ag, dbs
 	if view.followed {
 		// dbs came from the primary's connection, whose rows describe the
 		// primary's view; re-read from this instance.
-		ag, err := l.sc.Server.AvailabilityGroupByName(l.ctx, agName)
-		if err != nil {
-			return false, nil
-		}
-		if ag.IsLocalPrimary() {
+		var err error
+		if ag, err = l.sc.Server.AvailabilityGroupByName(l.ctx, agName); err != nil {
 			return false, nil
 		}
 		if local, err = ag.Databases(l.ctx); err != nil {
 			return false, nil
 		}
-	} else if view.ag.IsLocalPrimary() {
-		return false, nil
 	}
-
-	return true, agJoinedCopies(local, l.sc.Server.Name(), serverCollation(l.sc))
+	return !ag.IsLocalPrimary(), agCopiesOn(local, agLocalName(ag), serverCollation(l.sc))
 }
 
-// agJoinedCopies maps a database name, under collation, to whether localName's own
-// copy has joined the group. The replica name is a host name and compares
-// case-insensitively whatever the collation.
+// agCopiesOn maps a database name, under collation, to the state of localName's
+// own copy. The replica name is a host name and compares case-insensitively
+// whatever the collation.
 //
-// The test is having a synchronization state at all. AvailabilityGroup.Databases
+// The test for joined is having a synchronization state at all. AvailabilityGroup.Databases
 // cross-joins the cluster-wide database list with the replica list, so a database
 // the local copy hasn't joined still produces a row, with every
 // sys.dm_hadr_database_replica_states column empty. An empty state is "not joined
 // here", not "unknown".
-func agJoinedCopies(dbs []*gosmo.AvailabilityDatabase, localName, collation string) *nameMap[bool] {
-	joined := newNameMap[bool](collation)
+func agCopiesOn(dbs []*gosmo.AvailabilityDatabase, localName, collation string) *nameMap[agLocalCopy] {
+	copies := newNameMap[agLocalCopy](collation)
 	for _, d := range dbs {
 		if strings.EqualFold(d.ReplicaServerName, localName) {
-			joined.Set(d.DatabaseName, d.SynchronizationState != "")
+			copies.Set(d.DatabaseName, agLocalCopy{joined: d.SynchronizationState != "", suspended: d.IsSuspended})
 		}
 	}
-	return joined
+	return copies
 }
 
 // agDatabaseSummary is one database of an availability group, collapsed across
@@ -325,6 +408,18 @@ type agDatabaseSummary struct {
 	States    []string
 	Suspended bool
 	Unhealthy bool
+
+	// SuspendedReplicas is every replica whose own copy is suspended. Each is
+	// resumed only from itself.
+	SuspendedReplicas []string
+}
+
+// suspendedOn is the label's "Suspended on ubusql2", or "" when no copy is.
+func (s agDatabaseSummary) suspendedOn() string {
+	if !s.Suspended {
+		return ""
+	}
+	return "Suspended on " + strings.Join(s.SuspendedReplicas, ", ")
 }
 
 // summarizeAGDatabases collapses AvailabilityGroup.Databases' one row per
@@ -343,6 +438,7 @@ func summarizeAGDatabases(dbs []*gosmo.AvailabilityDatabase) []agDatabaseSummary
 		s := &out[i]
 		if d.IsSuspended {
 			s.Suspended = true
+			s.SuspendedReplicas = append(s.SuspendedReplicas, d.ReplicaServerName)
 		}
 		if d.SynchronizationHealth != "" && d.SynchronizationHealth != gosmo.SyncHealthy {
 			s.Unhealthy = true
@@ -356,16 +452,17 @@ func summarizeAGDatabases(dbs []*gosmo.AvailabilityDatabase) []agDatabaseSummary
 
 // agDatabaseLabel renders "testdb_1 (Synchronized)". Distinct states across
 // replicas are all shown — "(Synchronized, Synchronizing)" — since collapsing
-// them hides exactly the replica that is behind.
-func agDatabaseLabel(name string, states []string, suspended, unhealthy bool) string {
+// them hides exactly the replica that is behind. suspended is the wording for a
+// suspended database, "" for one that is not.
+func agDatabaseLabel(name string, states []string, suspended string, unhealthy bool) string {
 	parts := make([]string, 0, len(states)+1)
 	for _, s := range states {
 		parts = append(parts, titleWord(s))
 	}
-	if suspended {
-		parts = append(parts, "Suspended")
+	if suspended != "" {
+		parts = append(parts, suspended)
 	}
-	if unhealthy && !suspended {
+	if unhealthy && suspended == "" {
 		parts = append(parts, "Not healthy")
 	}
 	if len(parts) == 0 {
@@ -428,7 +525,11 @@ func agLabelForDatabase(name string, states *nameMap[agDatabaseSummary]) string 
 	if !ok {
 		return name
 	}
-	return agDatabaseLabel(name, s.States, s.Suspended, s.Unhealthy)
+	suspended := ""
+	if s.Suspended {
+		suspended = "Suspended" // this instance's own copy: no replica to name
+	}
+	return agDatabaseLabel(name, s.States, suspended, s.Unhealthy)
 }
 
 func loadAGListenersChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {

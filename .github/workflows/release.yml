@@ -26,12 +26,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -168,7 +168,7 @@ jobs:
           sha256sum * > checksums.txt
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign checksums with cosign
         shell: bash
@@ -180,7 +180,7 @@ jobs:
             dist/checksums.txt
 
       - name: Create GitHub release and upload assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.VERSION }}
           name: gossms ${{ env.VERSION }}
@@ -201,7 +201,7 @@ jobs:
 
     steps:
       - name: Check out the tap
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: radix29/homebrew-tap
           # GITHUB_TOKEN cannot write to another repository. This is the
@@ -384,7 +384,7 @@ jobs:
 
     steps:
       - name: Check out the apt repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: radix29/apt
           # Write-enabled deploy key on radix29/apt; GITHUB_TOKEN cannot write

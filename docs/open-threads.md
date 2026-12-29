@@ -23,6 +23,13 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
   reruns pass.
 
+## Availability groups: not verified on WSFC
+
+No WSFC instance exists here. Suspected, unconfirmed: General's Apply writes a
+replica's availability mode before its failover mode (`applyAGReplicaEdits`), so
+going from synchronous/automatic to asynchronous/manual in one Apply should be
+refused, since asynchronous commit does not allow automatic failover.
+
 ## `monitor deadlocks`: truncated ring_buffer
 
 `deadlock.Read` reports a truncated `ring_buffer` and the Deadlocks viewer says
@@ -127,15 +134,22 @@ a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing, not a permission
 message, until its role is known. A file with no extension offers no Query.
 A storage file name with `*` offers no Query: Fabric reads `*` in the `BULK`
 path as a wildcard (it would read other files too), and no escape is known.
-A storage subfolder that 404s and then a slow
-Location re-list can spend the whole detail budget, leaving the properties
-fallback a timeout error. Storage listing pages without a cap: a folder of
-hundreds of thousands of entries pages until the budget runs out and shows
-"timed out" instead of a partial listing (5,000+ entries list fine, ~15 s).
-A Query on a Fabric Warehouse's own OneLake `Tables/` file fails in the engine
-(13840, "Access token couldn't be fetched"), the same as a hand-written BULK.
-A Location naming a file (not a folder) lists that file, but its Query
-(`BULK N'name'`) fails on Fabric; only `BULK N'../name'` reads it.
+A storage subfolder that 404s and then a slow Location re-list can spend the
+whole detail budget, leaving the properties fallback a timeout error.
+A storage folder is listed whole, every page, within half of
+`childFetchTimeout` (15 s): one with tens of thousands of entries times out
+and shows "cannot be listed: timed out" instead of a first page.
+A OneLake Location lists and drills fine (the client token reads it), but on
+the Msit Fabric DW every OneLake OPENROWSET fails server-side with Msg 13840
+("Access token couldn't be fetched … unsupported URL"): the generated Query,
+a hand-written full https/abfss/blob URL, a wildcard and a Lakehouse `Files`
+path alike, while an ADLS Location's Query runs. A server/tenant limit, not a
+query-shape bug; the Query item is still offered for OneLake files.
+A Location naming one file (`…/multi/a.b.c.csv`), which Fabric DW accepts,
+lists that file, but its Query (`BULK N'a.b.c.csv'` + DATA_SOURCE) reads
+`…/a.b.c.csv/a.b.c.csv` and fails; no relative path reads it ('' is refused,
+'/' and '.' hang past 60 s), only the full URL without DATA_SOURCE. A user
+error Fabric allows; left as is.
 
 ## Value tree (Show Value on JSON/XML): deferred
 
@@ -194,6 +208,16 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
+- `expr AT |` offers the object list (an alias reading), not `TIME ZONE`.
+- `OUTPUT Cust|` in an UPDATE without FROM offers the target table as a table
+  reference; only `inserted`/`deleted` qualify there.
+- The DML splitter sees no `;`: `optionsWith` (statistics, BACKUP/RESTORE,
+  module headers) reads a WITH followed by an option word as options, so a CTE
+  named `NAME`, `FILE` or the like right after such a statement in the same
+  batch is not split there.
+- Typing `.` with the popup open does not commit the selection (SSMS does):
+  `FROM sa.` keeps `sa`. Only Tab/Enter commit; a tuikit commit-character
+  feature.
 
 ## Fabric DW: live verification
 

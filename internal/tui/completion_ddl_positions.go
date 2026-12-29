@@ -29,7 +29,8 @@ func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *comple
 		return nil, false
 	}
 	if d.ExternalHeader {
-		return externalDDLKeywords(pos, d.Keywords, keywordIs(before[0], "DROP")), true
+		_, unit := p.completionIndent(pos.buf, pos.upTo)
+		return externalDDLKeywords(pos, d.Keywords, keywordIs(before[0], "DROP"), keywordIs(before[0], "CREATE"), unit), true
 	}
 	if d.Assigned && !strings.HasSuffix(strings.TrimSpace(string(pos.buf[before[len(before)-1].Start:pos.at])), "=") {
 		return nil, true // WITH DEFAULT_SCHEMA, its '=' to come
@@ -95,6 +96,9 @@ func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.
 				"ENABLE TRIGGER", "DISABLE TRIGGER", "REBUILD", "SWITCH", "SET", "ON DELETE", "ON UPDATE", "DEFAULT",
 				"SCOPED CONFIGURATION", "CONFIGURATION", "FOR SECONDARY", "SECONDARY", "CLEAR PROCEDURE_CACHE", "PROCEDURE_CACHE"}, w)
 		})
+		if len(before) > 1 && keywordIs(before[1], "STATISTICS") {
+			words = slices.DeleteFunc(words, func(w string) bool { return w == "WHERE" }) // no filtered statistics
+		}
 	}
 	last := before[len(before)-1]
 	if pos.prefix != "" && !d.Open && (d.Place != sqlparse.DDLObject || d.Optional) && last.Kind != sqlparse.TokenComma &&
@@ -108,14 +112,14 @@ func (p *QueryPanel) ddlKeywordItems(pos *completionPosition, before []sqlparse.
 	return securityKeywordItems(pos, words)
 }
 
-func externalDDLKeywords(pos *completionPosition, choices []string, drop bool) (items []editor.CompletionItem) {
+func externalDDLKeywords(pos *completionPosition, choices []string, drop, create bool, unit string) (items []editor.CompletionItem) {
 	if pos.state != sqlparse.LexNormal || pos.hasQualifier || pos.memberAccess {
 		return nil
 	}
 	prefix := strings.ToUpper(pos.prefix)
 	for _, choice := range choices {
 		if strings.HasPrefix(choice, prefix) {
-			if item, ok := externalDDLKeyword(pos.stmt, pos.upTo, pos.prefix, choice, drop); ok {
+			if item, ok := externalDDLKeyword(pos.stmt, pos.upTo, pos.prefix, choice, drop, create, unit); ok {
 				items = append(items, item)
 			}
 		}
@@ -123,10 +127,25 @@ func externalDDLKeywords(pos *completionPosition, choices []string, drop bool) (
 	return items
 }
 
-func externalDDLKeyword(buf []rune, cursor int, prefix, label string, drop bool) (editor.CompletionItem, bool) {
+// externalDDLKeyword completes label, an object kind of an EXTERNAL header. A
+// CREATE's kind ending the line expands to the whole header, the caret on the
+// name: unit indents FORMAT_TYPE under a file format's WITH (.
+func externalDDLKeyword(buf []rune, cursor int, prefix, label string, drop, create bool, unit string) (editor.CompletionItem, bool) {
 	item := editor.CompletionItem{Text: label, Label: label, Detail: "keyword", AppendSpace: true, Soft: prefix == ""}
 	tok := keywordNextToken(buf, cursor)
 	if tok.Kind != sqltext.KindWord {
+		if create && externalLineTailEmpty(buf, cursor) {
+			indent, with := externalLineIndent(buf, cursor), ""
+			switch {
+			case strings.HasSuffix(label, "SOURCE"):
+				with = "\n" + indent + "WITH (LOCATION='')"
+			case strings.HasSuffix(label, "FORMAT"):
+				with = "\n" + indent + "WITH (\n" + indent + unit + "FORMAT_TYPE = )"
+			}
+			if with != "" {
+				item.Text, item.AppendSpace, item.CursorOffset = label+" "+with, false, -len(with)
+			}
+		}
 		return item, true
 	}
 	word := strings.ToUpper(string(buf[tok.Start:tok.End]))
@@ -175,6 +194,46 @@ func externalDDLKeyword(buf []rune, cursor int, prefix, label string, drop bool)
 		item.Text += " " + tail
 	}
 	return item, true
+}
+
+// externalKindFollows reports an EXTERNAL header's kind word (DATA, FILE,
+// SOURCE, FORMAT) right of cursor.
+func externalKindFollows(buf []rune, cursor int) bool {
+	tok := keywordNextToken(buf, cursor)
+	if tok.Kind != sqltext.KindWord {
+		return false
+	}
+	switch strings.ToUpper(string(buf[tok.Start:tok.End])) {
+	case "DATA", "FILE", "SOURCE", "FORMAT":
+		return true
+	}
+	return false
+}
+
+// externalLineTailEmpty reports whether only blanks follow cursor on its line.
+func externalLineTailEmpty(buf []rune, cursor int) bool {
+	for _, r := range buf[cursor:] {
+		if r == '\n' || r == '\r' {
+			return true
+		}
+		if r != ' ' && r != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+// externalLineIndent is the leading blanks of cursor's line.
+func externalLineIndent(buf []rune, cursor int) string {
+	start := cursor
+	for start > 0 && buf[start-1] != '\n' {
+		start--
+	}
+	end := start
+	for end < cursor && (buf[end] == ' ' || buf[end] == '\t') {
+		end++
+	}
+	return string(buf[start:end])
 }
 
 // ddlTable is the columns of the table d is about, and the object with the

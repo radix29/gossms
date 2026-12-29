@@ -53,7 +53,18 @@ type newAGReplica struct {
 	isPrimary bool
 }
 
+// spec is r as gosmo writes it. A configuration-only replica carries only what
+// the server takes for one; in particular no seeding mode, so neither pipeline
+// grants it CREATE ANY DATABASE.
 func (r *newAGReplica) spec() gosmo.AvailabilityReplicaSpec {
+	if r.availabilityMode == agConfigurationOnly {
+		return gosmo.AvailabilityReplicaSpec{
+			ServerName:       r.name,
+			EndpointURL:      r.endpointURL,
+			AvailabilityMode: gosmo.AvailabilityConfigurationOnly,
+			SessionTimeout:   r.sessionTimeout,
+		}
+	}
 	return gosmo.AvailabilityReplicaSpec{
 		ServerName:                    r.name,
 		EndpointURL:                   r.endpointURL,

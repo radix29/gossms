@@ -8,6 +8,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/tui/sqlparse"
 	"github.com/radix29/tuikit/controls/editor"
 )
 
@@ -277,10 +278,10 @@ func (p *QueryPanel) linkedDatabaseItems(ls *linkedServer, prefix string) []edit
 	var items []editor.CompletionItem
 	for _, name := range ls.databases {
 		if ok, partial := nameMatch(name, pl); ok {
-			items = append(items, editor.CompletionItem{
+			items = append(items, qualifierItem(editor.CompletionItem{
 				Text: gosmo.QuoteNameIfNeeded(name), Label: name, Detail: "database — " + ls.name,
 				Icon: nodeIcon(nodeData{Type: NodeDatabase}, p.app.cfg.IconStyle, false), Partial: partial,
-			})
+			}))
 		}
 	}
 	sortCompletionItems(items)
@@ -296,13 +297,47 @@ func (p *QueryPanel) linkedServerItems(pl string) []editor.CompletionItem {
 	var items []editor.CompletionItem
 	for _, ls := range d.byName {
 		if ok, partial := nameMatch(ls.name, pl); ok {
-			items = append(items, editor.CompletionItem{
+			items = append(items, qualifierItem(editor.CompletionItem{
 				Text: gosmo.QuoteNameIfNeeded(ls.name), Label: ls.name, Detail: "linked server",
 				Icon: nodeIcon(nodeData{Type: NodeLinkedServer}, p.app.cfg.IconStyle, false), Partial: partial,
-			})
+			}))
 		}
 	}
 	return items
+}
+
+// openQueryServer reports a position that names a linked server whole:
+// OPENQUERY's first argument, or EXEC ('...') AT's server.
+func openQueryServer(pos *completionPosition) bool {
+	if pos.hasQualifier || len(pos.chain) > 0 {
+		return false
+	}
+	end := 0
+	for end < len(pos.tokens) && pos.tokens[end].Start < pos.at {
+		end++
+	}
+	if end < 2 || pos.tokens[end-2].Quoted {
+		return false
+	}
+	last, before := pos.tokens[end-1], pos.tokens[end-2]
+	if last.Kind == sqlparse.TokenParenOpen {
+		return strings.EqualFold(before.Text, "OPENQUERY")
+	}
+	if last.Quoted || !strings.EqualFold(last.Text, "AT") || before.Kind != sqlparse.TokenParenClose {
+		return false
+	}
+	depth := 0 // EXEC's group, not an expression's (x AT TIME ZONE)
+	for i := end - 2; i > 0; i-- {
+		switch pos.tokens[i].Kind {
+		case sqlparse.TokenParenClose:
+			depth++
+		case sqlparse.TokenParenOpen:
+			if depth--; depth == 0 {
+				return keywordIs(pos.tokens[i-1], "EXEC") || keywordIs(pos.tokens[i-1], "EXECUTE")
+			}
+		}
+	}
+	return false
 }
 
 // linkedObject resolves a four-part FROM ref to the remote table or view,

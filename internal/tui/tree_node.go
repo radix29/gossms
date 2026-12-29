@@ -387,8 +387,9 @@ type nodeData struct {
 	UnregisteredPeer string
 
 	// AGSuspended and AGIsPrimary carry the two pieces of availability state the
-	// Always On context menus gate on: whether this database's data movement is
-	// suspended, and whether this replica is currently the primary. Both are known
+	// Always On context menus gate on: whether the connected instance's own copy
+	// of this database is suspended (another replica's is only in the label, as
+	// neither SUSPEND nor RESUME here reaches it), and whether this replica is currently the primary. Both are known
 	// when the node is built and not recoverable from the rendered label.
 	AGSuspended bool
 	AGIsPrimary bool

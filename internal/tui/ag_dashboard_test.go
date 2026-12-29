@@ -417,26 +417,51 @@ func TestComputeDatabaseMetricsDataLossEdgeCases(t *testing.T) {
 	}
 }
 
+// A synchronized secondary has every commit hardened; last_commit_time follows
+// redo, so with redo blocked it trails without anything being at risk.
+func TestSynchronizedReplicaHasNoDataLoss(t *testing.T) {
+	base := time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
+	loss := func(state gosmo.SynchronizationState, commit time.Time) agDatabaseMetrics {
+		return agComputeDatabaseMetrics([]*gosmo.AvailabilityDatabase{
+			{DatabaseName: "db1", ReplicaServerName: "p", IsPrimaryReplica: true, SynchronizationState: "SYNCHRONIZED", LastCommitTime: base},
+			{DatabaseName: "db1", ReplicaServerName: "s", SynchronizationState: state, LastCommitTime: commit},
+		})[1]
+	}
+	for _, commit := range []time.Time{base.Add(-time.Minute), {}} {
+		if m := loss("SYNCHRONIZED", commit); !m.HasDataLoss || m.DataLoss != 0 {
+			t.Errorf("synchronized, last commit %v: loss = %v, known %v; want a known zero", commit, m.DataLoss, m.HasDataLoss)
+		}
+	}
+	if m := loss("SYNCHRONIZING", base.Add(-time.Minute)); m.DataLoss != time.Minute {
+		t.Errorf("synchronizing: loss = %v, want the minute it trails by", m.DataLoss)
+	}
+}
+
 func TestComputeDatabaseMetricsRecoveryTime(t *testing.T) {
 	tests := []struct {
 		name      string
+		state     gosmo.SynchronizationState
 		redoQueue int64
 		redoRate  int64
 		want      time.Duration
 		known     bool
 	}{
-		{"draining", 1000, 250, 4 * time.Second, true},
+		{"draining", "SYNCHRONIZING", 1000, 250, 4 * time.Second, true},
 		// Caught up (rate 0, queue 0) is a known zero; blank would look like a
 		// stall.
-		{"nothing queued", 0, 0, 0, true},
+		{"nothing queued", "SYNCHRONIZED", 0, 0, 0, true},
+		{"nothing queued, asynchronous", "SYNCHRONIZING", 0, 0, 0, true},
+		// Its queue is empty because no log ever arrived.
+		{"never connected", "NOT SYNCHRONIZING", 0, 0, 0, false},
+		{"not seeded", "", 0, 0, 0, false},
 		// A queue with no rate can't be turned into a time: unknown, not
 		// instant.
-		{"queued but no rate", 5000, 0, 0, false},
+		{"queued but no rate", "SYNCHRONIZED", 5000, 0, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := agComputeDatabaseMetrics([]*gosmo.AvailabilityDatabase{
-				{DatabaseName: "db1", ReplicaServerName: "s", RedoQueueKB: tt.redoQueue, RedoRateKBps: tt.redoRate},
+				{DatabaseName: "db1", ReplicaServerName: "s", SynchronizationState: tt.state, RedoQueueKB: tt.redoQueue, RedoRateKBps: tt.redoRate},
 			})[0]
 			if got.HasRecoveryTime != tt.known {
 				t.Fatalf("known = %v, want %v", got.HasRecoveryTime, tt.known)

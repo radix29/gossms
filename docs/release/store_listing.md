@@ -1,7 +1,7 @@
 # Microsoft Store listing text
 
 Paste-ready text for the Partner Center listing (`windows_store.md` § 4).
-Drafted 2026-12-02 for v1.0.0, refreshed 2026-12-22 for v1.0.3; refresh "What's new" from `RELEASE.md` on each
+Drafted 2026-12-02 for v1.0.0, refreshed 2026-12-29 for v1.1.0; refresh "What's new" from `RELEASE.md` on each
 submission. Limits are Partner Center's: verify them on the live form.
 
 ## Product name
@@ -33,7 +33,7 @@ Automate
 
 Private by design
 - No telemetry, no analytics, no account. Connections and settings stay on your computer, and saved passwords are encrypted.
-- goSSMS contacts only the servers you choose. The Store handles updates.
+- goSSMS contacts only your servers, Microsoft sign-in for Entra ID, and Azure Storage when you browse a data source there. The Store handles updates.
 
 Open source
 - goSSMS is free software under the GPL-3.0-or-later licence. Source code: https://github.com/radix29/gossms
@@ -42,13 +42,16 @@ For the best display, run goSSMS in Windows Terminal. You need network access to
 
 goSSMS is an independent project. It is not affiliated with or endorsed by Microsoft. SQL Server, Azure and Microsoft Fabric are trademarks of Microsoft Corporation.
 
-## What's new in this version (v1.0.3, max 1500 characters)
+## What's new in this version (v1.1.0, max 1500 characters)
 
-- New execution plan Summary view, operator properties pane and toolbar.
-- Triple-click selects the statement under the mouse.
-- Table and Schema Details use folder tabs.
-- Faster Databases, Indexes and Keys views.
-- Fixes for database state, connection timeouts, cancellation and mouse input.
+- Policy Management, including SSMS policy files.
+- Search Objects (Ctrl+P).
+- Import and export table data, and script data.
+- Deadlocks viewer.
+- Commit and rollback, with open transactions shown.
+- Much wider IntelliSense.
+- Classic is now the default theme.
+- Fixes for file handling, availability groups and replication.
 
 ## Search terms (max 7)
 
@@ -88,4 +91,4 @@ Partner Center shows the first screenshot first, so upload `03_query_results.png
 
 ## Notes for certification
 
-goSSMS is a terminal (console) UI for Microsoft SQL Server. It starts in a console window and is launched by typing `gossms` in a shell (Windows Terminal or PowerShell) or from its Start-menu tile. It needs a SQL Server to connect to for anything beyond the Connect dialog. To test: run `gossms`, press F1 for help, use File > Connect (or the dialog shown at startup), and connect to a SQL Server such as the free 2022 Developer edition or the `mcr.microsoft.com/mssql/server` container image. Command-line mode: run `gossms help` from any shell. The package declares `runFullTrust` because it is a packaged desktop console executable that opens network connections to the SQL Server the user names; it makes no other network connections. No test server is provided: goSSMS is a client only and ships no server component. To exercise it, install the free SQL Server 2022 Developer edition, or run `docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<strong password> -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest`, then connect to `localhost,1433` with the `sa` login (tick Trust server certificate). Without a server the app still launches and shows the Connect dialog, F1 help and the `gossms help` command-line mode.
+goSSMS is a terminal (console) UI for Microsoft SQL Server. It starts in a console window and is launched by typing `gossms` in a shell (Windows Terminal or PowerShell) or from its Start-menu tile. It needs a SQL Server to connect to for anything beyond the Connect dialog. To test: run `gossms`, press F1 for help, use File > Connect (or the dialog shown at startup), and connect to a SQL Server such as the free 2022 Developer edition or the `mcr.microsoft.com/mssql/server` container image. Command-line mode: run `gossms help` from any shell. The package declares `runFullTrust` because it is a packaged desktop console executable that opens network connections to the SQL Server the user names; besides that it contacts Microsoft Entra sign-in and, when the user browses an external data source in Azure Storage, that storage account. No test server is provided: goSSMS is a client only and ships no server component. To exercise it, install the free SQL Server 2022 Developer edition, or run `docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<strong password> -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest`, then connect to `localhost,1433` with the `sa` login (tick Trust server certificate). Without a server the app still launches and shows the Connect dialog, F1 help and the `gossms help` command-line mode.

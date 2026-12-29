@@ -135,7 +135,7 @@ func TestGridRowFollowsTheDetailFields(t *testing.T) {
 		checkRow(t, f, "Include the selected database").Edit(true)
 		wantCells(t, g, 1, map[int]string{1: boolStr(true)})
 
-		rows, _ := d.replicaRows()
+		rows, _ := d.replicaRows(true)
 		f = propsheet.NewForm(rows...)
 		g = plainGrid(t, f)
 		gridKey(t, g, tcell.KeyDown)

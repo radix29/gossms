@@ -1,24 +1,32 @@
-# **🚀 goSSMS v1.0.3**
-Rebuilt execution plan views and faster Object Explorer Details.
+# **🚀 goSSMS v1.1.0**
+Policy Management, object search, data import/export and much wider IntelliSense.
 
 ## ✨ New
-- Plan **Summary** view, Operator Properties pane, plan toolbar
-- Triple-click or line-number click selects a statement
-- Ctrl+C on Activity Monitor Sessions and Block
-- Query Store report header
+- Policy Management, with SSMS policy files
+- Search Objects (Ctrl+P)
+- Import/Export Data and data scripting
+- Deadlocks viewer
+- Commit/Rollback and open-transaction marker
+- Optional destructive-statement confirmation
+- IntelliSense for DDL, SET, joins, parameters, variables
+- Bracket matching, Go to Line, Copy As
+- Activity Monitor filter
+- Azure Storage and host folder listing
+- Desktop file dialogs
+- AG configuration-only replicas
+- CLI `job create/set/delete`
 
 ## 🔧 Fixes
-- Database state sync in Object Explorer and Details
-- Connection timeout no longer limits queries
-- Cancelled reads no longer look successful
-- Slow reads on large or wide databases
-- Mouse input, trigger toggle, config and CLI fixes
+- Text damaged or lost in files and imports
+- Availability groups: failover, suspend/resume, and a stale delete that dropped the live group
+- Replication views
+- Statement selection, permissions, DBCC CHECKDB hang
 
 ## ⚡ Changes
-- Plan single-key shortcuts removed (see F1)
-- Table and Schema Details use folder tabs
-- Faster Databases, Indexes and Keys
-- `gosmo` v0.6.2, `tuikit` v0.3.0, `gokit` v0.0.3
+- Classic is the default theme
+- Query tabs named Q1, Q2
+- Delete confirmations default to No
+- `gosmo` v0.7.2, `tuikit` v0.3.1, `gokit` v0.0.4
 
 ## 📦 Install or upgrade
 ```
@@ -27,4 +35,4 @@ brew install radix29/tap/gossms
 APT, downloads, checksums: <https://github.com/radix29/gossms#installation>
 
 📋 Notes — <https://github.com/radix29/gossms/blob/main/RELEASE.md>
-⬇️ Downloads — <https://github.com/radix29/gossms/releases/tag/v1.0.3>
+⬇️ Downloads — <https://github.com/radix29/gossms/releases/tag/v1.1.0>

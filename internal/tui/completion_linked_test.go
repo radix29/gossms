@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/tuikit/controls/editor"
 )
 
 // newLinkedPanel is newCrossDBPanel's panel whose server also has the linked
@@ -89,6 +90,31 @@ func TestSQLCompletionLinkedServer(t *testing.T) {
 				t.Errorf("labels = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// OPENQUERY's first argument is a linked server named whole: no '.', no
+// reopen, and nothing else is offered there.
+func TestSQLCompletionOpenQueryServerIsBare(t *testing.T) {
+	qp := newLinkedPanel(t)
+	for _, sql := range []string{"SELECT * FROM OPENQUERY(Remo|", "SELECT * FROM OPENQUERY (|", "EXEC ('SELECT 1') AT Remo|", "EXECUTE ('SELECT ?', 1) AT |"} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		i := slices.IndexFunc(items, func(it editor.CompletionItem) bool { return it.Label == "Remote" })
+		if i < 0 || items[i].Text != "Remote" || items[i].Reopen {
+			t.Errorf("%s: items = %+v, want a bare Remote", sql, items)
+		}
+		if slices.ContainsFunc(items, func(it editor.CompletionItem) bool { return it.Detail != "linked server" }) {
+			t.Errorf("%s: labels = %q, want linked servers only", sql, labels(items))
+		}
+	}
+	// AT after an expression's parentheses is AT TIME ZONE's, no EXEC AT's.
+	for _, sql := range []string{"SELECT (GETDATE()) AT |", "SELECT CAST(x AS datetimeoffset) AT |"} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if slices.ContainsFunc(items, func(it editor.CompletionItem) bool { return it.Detail == "linked server" && !it.Reopen }) {
+			t.Errorf("%s: items = %+v, want no EXEC AT server", sql, items)
+		}
 	}
 }
 

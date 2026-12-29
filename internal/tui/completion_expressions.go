@@ -90,6 +90,13 @@ func (p *QueryPanel) completionTypeChoices(buf []rune, tokens []sqlparse.Token, 
 			return choices, datatype, true
 		}
 	}
+	if action != "DROP" && objectType == "VIEW" && len(tail) > 1 &&
+		slices.IndexFunc(tail, func(t sqlparse.Token) bool { return keywordIs(t, "AS") }) == len(tail)-1 {
+		if p.conn.IsFabricDW() {
+			return []string{"SELECT", "WITH", "FROM"}, false, true // and Fabric DW's FROM-first query
+		}
+		return []string{"SELECT", "WITH"}, false, true // the view's query, maybe with a CTE
+	}
 	return dataTypeChoices(buf, tokens, from, types)
 }
 

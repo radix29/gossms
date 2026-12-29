@@ -480,6 +480,11 @@ func (oe *ObjectExplorer) Reload(n *explorerNode) {
 		oe.app.refreshDatabaseState(n)
 		return
 	}
+	// A group node likewise carries its role in its label.
+	if n.data.Type == NodeAvailabilityGroup {
+		oe.app.refreshAGRole(n, func() { oe.reload(n, nil) })
+		return
+	}
 	oe.reload(n, nil)
 }
 

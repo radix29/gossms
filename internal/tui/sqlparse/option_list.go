@@ -36,6 +36,8 @@ const (
 	OptionsAlterColumn                              // ALTER TABLE ... ALTER COLUMN ... WITH (
 	OptionsSwitch                                   // ALTER TABLE ... SWITCH ... WITH (
 	OptionsChangeTracking                           // ALTER TABLE ... ENABLE CHANGE_TRACKING WITH (
+	OptionsExternalFileFormat                       // CREATE EXTERNAL FILE FORMAT ... WITH (
+	OptionsStatistics                               // CREATE STATISTICS ... WITH, unparenthesised
 	OptionOwners                                    // how many there are
 )
 
@@ -54,6 +56,11 @@ type OptionList struct {
 // is false outside every option list it knows.
 func OptionListAt(buf []rune, start, at int) (l OptionList, ok bool) {
 	groups := optionGroups(buf, start, at)
+	if lead := groups[0]; len(groups) == 1 && len(lead) > 3 && lead[0] == "CREATE" && lead[1] == "STATISTICS" {
+		if with := slices.Index(lead, "WITH"); with >= 0 {
+			return OptionList{Owner: OptionsStatistics, Items: splitItems(withoutQualifierWords(lead[with+1:]))}, true
+		}
+	}
 	if len(groups) < 2 {
 		return l, false
 	}
@@ -127,6 +134,9 @@ func optionOwner(lead []string, inner [][]string) (owner OptionOwner, from int, 
 	case "DROP":
 		return OptionsDropIndex, 1, lead[1] == "INDEX" && last == "WITH"
 	case "CREATE":
+		if lead[1] == "EXTERNAL" {
+			return OptionsExternalFileFormat, 1, len(lead) > 5 && lead[2] == "FILE" && lead[3] == "FORMAT" && last == "WITH"
+		}
 		if lead[1] != "TABLE" && lead[1] != "TYPE" {
 			owner, ok = createIndexOptions(lead)
 			return owner, 1, ok

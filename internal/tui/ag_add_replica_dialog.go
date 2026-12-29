@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,13 +149,18 @@ func (d *AGAddReplicaDialog) buildPages(pf *agAddReplicaPrefetch) {
 	// is the fix.
 	endpointRow := propsheet.Text("Endpoint URL", "", 40)
 
-	modeRow := propsheet.Select("Availability mode", agAvailabilityModeItems, indexOf(agAvailabilityModeItems, pf.defaults.availabilityMode))
+	modes := agAvailabilityModesFor(pf.clusterType)
+	modeRow := propsheet.Select("Availability mode", modes, indexOf(modes, pf.defaults.availabilityMode))
 	failoverRow := propsheet.Select("Failover mode", agFailoverModeItems, indexOf(agFailoverModeItems, pf.defaults.failoverMode))
 	seedingRow := propsheet.Select("Seeding mode", agSeedingModeItems, indexOf(agSeedingModeItems, pf.defaults.seedingMode))
 	primaryRoleRow := propsheet.Select("Connections in primary role", agPrimaryRoleItems, indexOf(agPrimaryRoleItems, pf.defaults.primaryRole))
 	secondaryRoleRow := propsheet.Select("Readable secondary", agSecondaryRoleItems, indexOf(agSecondaryRoleItems, pf.defaults.secondaryRole))
 	timeoutRow := propsheet.Int("Session timeout", int64(pf.defaults.sessionTimeout), 5, 3600, "s")
 	priorityRow := propsheet.Int("Backup priority", int64(pf.defaults.backupPriority), 0, 100, "")
+
+	modeRow.SetOnChange(func(mode string) {
+		agEnableReplicaSettings(mode, failoverRow, seedingRow, primaryRoleRow, secondaryRoleRow, priorityRow)
+	})
 
 	d.commit = func() {
 		// The row wins over what Connect read. Clearing it clears resolved,
@@ -189,7 +195,7 @@ func (d *AGAddReplicaDialog) buildPages(pf *agAddReplicaPrefetch) {
 		})
 	})
 
-	d.forms[0] = propsheet.NewForm(
+	rows := []propsheet.Row{
 		propsheet.Section("Replica to add"),
 		nameRow,
 		propsheet.Buttons(connectBtn),
@@ -203,7 +209,11 @@ func (d *AGAddReplicaDialog) buildPages(pf *agAddReplicaPrefetch) {
 			strings.Join(agAllowedFailoverModes(pf.clusterType), " or "))),
 		propsheet.Note("AUTOMATIC seeding copies every database in the group over the endpoint once the replica joins; the replica is granted CREATE ANY DATABASE for it. MANUAL means restoring each one there WITH NORECOVERY and joining it afterwards."),
 		propsheet.Note("Priority runs 1 (lowest) to 100 (highest) for automated backups. 0 excludes the replica entirely."),
-	)
+	}
+	if len(modes) == len(agAvailabilityModeItems) {
+		rows = append(rows, propsheet.Note("CONFIGURATION_ONLY adds a witness: it stores the group's configuration and no databases, and has only a session timeout to set."))
+	}
+	d.forms[0] = propsheet.NewForm(rows...)
 
 	d.objectName = func() string { return d.resolved.name }
 	// The replica is copied here, on the UI goroutine, and the step captures
@@ -227,9 +237,10 @@ func validateEndpointURL(u string) error {
 	if !ok {
 		return fmt.Errorf("endpoint URL %q has to start with tcp:// — the form is tcp://host:port", u)
 	}
-	host, port, ok := strings.Cut(rest, ":")
-	if !ok || host == "" {
-		return fmt.Errorf("endpoint URL %q needs a host and a port — the form is tcp://host:port", u)
+	// SplitHostPort, not the first colon: an IPv6 address has its own.
+	host, port, err := net.SplitHostPort(rest)
+	if err != nil || host == "" {
+		return fmt.Errorf("endpoint URL %q needs a host and a port — the form is tcp://host:port, with an IPv6 address in brackets: tcp://[address]:port", u)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
@@ -256,6 +267,9 @@ func validateAddReplica(r newAGReplica, pf *agAddReplicaPrefetch) error {
 	}
 	if pf.existing[strings.ToLower(r.name)] {
 		return fmt.Errorf("%s is already a replica of this availability group", r.name)
+	}
+	if r.availabilityMode == agConfigurationOnly {
+		return nil // offered only where the cluster type takes it, and it has no failover mode
 	}
 	allowed, why := agFailoverModesFor(pf.clusterType)
 	if !slices.ContainsFunc(allowed, func(m string) bool { return strings.EqualFold(m, r.failoverMode) }) {
@@ -334,7 +348,7 @@ func (d *AGAddReplicaDialog) addReplica(ctx context.Context, r newAGReplica) err
 	if err := joined.Join(joinCtx, ag.ClusterType); err != nil {
 		return fmt.Errorf("replica %s was added to %q, but could not join it: %w", r.name, agName, err)
 	}
-	if strings.EqualFold(r.seedingMode, "AUTOMATIC") {
+	if strings.EqualFold(string(spec.SeedingMode), string(gosmo.SeedingAutomatic)) {
 		if err := joined.GrantCreateAnyDatabase(joinCtx); err != nil {
 			return fmt.Errorf("replica %s was added to %q and joined it, but granting it CREATE ANY DATABASE failed — automatic seeding will silently seed nothing until that is granted: %w", r.name, agName, err)
 		}

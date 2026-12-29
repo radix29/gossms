@@ -1100,8 +1100,7 @@ The `dev-with-local-gosmo` skill and `CLAUDE.md` own this. In short: `go.mod`'s
 `replace github.com/radix29/gosmo => ../gosmo`,
 `replace github.com/radix29/tuikit => ../tuikit` and
 `replace github.com/radix29/gokit => ../gokit` are **active** in development
-and `require` is only a floor (gokit's is a `v0.0.0-…` placeholder until its
-first tag), so a clone without the siblings does not build, and odd behaviour
+and `require` is only a floor, so a clone without the siblings does not build, and odd behaviour
 may come from uncommitted or untagged library code (`git -C ../gosmo
 status`/`log`, likewise `../tuikit` and `../gokit`). At release: tag and push each library,
 bump its `require`, comment out its `replace`, build and test clean, then tag

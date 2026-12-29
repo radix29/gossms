@@ -69,7 +69,7 @@ jobs:
       # template — the binaries come from the release, not from a build here.
       # The ref is explicit: a manual run's github.ref is main, not the tag.
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
@@ -127,7 +127,7 @@ jobs:
       # itself, which Partner Center accepts directly for a manual submission
       # (Packages -> upload). The .msixupload wrapper exists only for the CLI.
       - name: Keep the MSIX bundle as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msix-store-${{ inputs.tag }}
           path: dist/gossms.msixbundle
