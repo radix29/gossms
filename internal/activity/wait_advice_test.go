@@ -11,14 +11,17 @@ func TestWaitAdviceForPrefersTheNameThenTheLongestFamily(t *testing.T) {
 		"LCK_M_SCH_M":               "LCK_M_SCH_M",
 		"PAGEIOLATCH_SH":            "PAGEIOLATCH_*",
 		"PREEMPTIVE_OS_GETADDRINFO": "PREEMPTIVE_OS_*",
-		"HTBUILD":                   "HT*",
+		"HTBUILD":                   "HTBUILD*",
+		"HTBUILD_AGG":               "HTBUILD*",
 	} {
 		if got, ok := WaitAdviceFor(wait); !ok || got != waitAdvice[key] {
 			t.Errorf("%s = %+v, want the advice of %s", wait, got, key)
 		}
 	}
-	if a, ok := WaitAdviceFor("SOMETHING_BRAND_NEW"); ok {
-		t.Errorf("an unknown wait got %+v", a)
+	for _, wait := range []string{"SOMETHING_BRAND_NEW", "HTTP_STORAGE_CONNECTION"} {
+		if a, ok := WaitAdviceFor(wait); ok {
+			t.Errorf("%s, which has no advice, got %+v", wait, a)
+		}
 	}
 }
 

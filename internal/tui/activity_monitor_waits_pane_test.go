@@ -351,3 +351,96 @@ func TestWaitsDividersDrag(t *testing.T) {
 		}
 	}
 }
+
+// A pointer slipping along the row during the clearing click selected every row
+// from the total down, and filtered again.
+func TestWaitsClearingClickSurvivesASlip(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	p := am.waitsPane
+	clickWaitsType(t, am, "WRITELOG")
+	b := p.types.Bounds()
+	y := b.Y + 2 + waitsTypeRow(t, p, "WRITELOG")
+	am.HandleMouse(tcell.NewEventMouse(b.X+3, y, tcell.Button1, 0))
+	am.HandleMouse(tcell.NewEventMouse(b.X+4, y, tcell.Button1, 0))
+	am.HandleMouse(tcell.NewEventMouse(b.X+4, y, tcell.ButtonNone, 0))
+	if p.selected != waitsAllTypes || p.types.SelectedRowCount() != 1 {
+		t.Fatalf("filter %s with %d rows selected, want none and the total row", p.selected, p.types.SelectedRowCount())
+	}
+}
+
+func TestWaitsMenuKeyKeepsTheFilter(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	clickWaitsType(t, am, "WRITELOG")
+	if !am.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl)) || !am.waitsPane.types.OverlayActive() || am.waitsPane.selected != "WRITELOG" {
+		t.Fatalf("Ctrl+Space: menu %v, filter %s", am.waitsPane.types.OverlayActive(), am.waitsPane.selected)
+	}
+}
+
+// The ranking that arrives while the grid is held may lack the type then clicked.
+func TestWaitsFilterOnATypeGoneFromTheHeldRanking(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	p := am.waitsPane
+	b := p.types.Bounds()
+	y := b.Y + 2 + waitsTypeRow(t, p, "THREADPOOL")
+	menu := func(btn tcell.ButtonMask) { am.HandleMouse(tcell.NewEventMouse(b.X+3, y, btn, 0)) }
+	menu(tcell.Button2) // opens the menu, and selects the type
+	menu(tcell.ButtonNone)
+	p.selected = waitsAllTypes // as if chosen only after the reading below
+	p.setTasks(waitsReading())
+	if got := p.types.Status(); got != "3 wait types (held while in use)" {
+		t.Fatalf("status = %q", got)
+	}
+	p.selectType(p.types.SelectedRow())
+	p.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+	amRender(am, 150, 50)
+	if got := p.types.Row(p.types.SelectedRow())[0]; got != "THREADPOOL" || p.selected != "THREADPOOL" || p.typesDirty {
+		t.Fatalf("the highlight is on %s, the filter on %s", got, p.selected)
+	}
+}
+
+func TestWaitsSortsRatiosAsNumbers(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	for n := range 10 {
+		am.applySample(waitsSample(2+2*n, activity.WaitTypeRate{Type: "WRITELOG", MsSec: 100}))
+	}
+	am.applySample(waitsSample(22, activity.WaitTypeRate{Type: "WRITELOG", MsSec: 300}, activity.WaitTypeRate{Type: "BACKUPIO", MsSec: 9000}))
+	p := am.waitsPane
+	p.types.SortByColumn(slices.Index(waitTypeSet.Columns, waitsRatioCol))
+	if w, b := waitsTypeRow(t, p, "WRITELOG"), waitsTypeRow(t, p, "BACKUPIO"); w > b {
+		t.Fatalf("%s sorts after %s", p.types.Row(w)[6], p.types.Row(b)[6])
+	}
+}
+
+// The collector replaces the rows every few seconds, which threw a scrolled grid
+// back to its selected row.
+func TestWaitsRefreshKeepsTheScroll(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	var many []activity.WaitTypeRate
+	for i := range 40 {
+		many = append(many, activity.WaitTypeRate{Type: "TYPE_" + string(rune('A'+i)), MsSec: float64(1000 - i)})
+	}
+	am.applySample(waitsSample(2, many...))
+	amRender(am, 150, 50)
+	g := am.waitsPane.types
+	am.HandleMouse(tcell.NewEventMouse(g.Bounds().X+3, g.Bounds().Y+3, tcell.WheelDown, 0))
+	at := g.ScrollRow()
+	am.applySample(waitsSample(4, many...))
+	if at == 0 || g.ScrollRow() != at {
+		t.Fatalf("a refresh scrolled the wait types from row %d to %d", at, g.ScrollRow())
+	}
+}
+
+func TestWaitsFollowTheMaxCellLengthOption(t *testing.T) {
+	a, am := newWaitsMonitor(t)
+	g := am.waitsPane.tasks
+	col := slices.Index(waitTaskSet.Columns, "application")
+	read := waitsReading(gosmo.WaitingTaskGroup{SessionID: 71, WaitType: "LCK_M_X", ProgramName: strings.Repeat("p", 60)})
+	a.cfg.MaxCellLength = 40
+	am.waitsPane.setTasks(read)
+	before := g.ColumnWidth(col)
+	a.cfg.MaxCellLength = 10
+	am.waitsPane.setTasks(read)
+	if after := g.ColumnWidth(col); after >= before {
+		t.Fatalf("application stays %d wide, was %d, after the option went to 10", after, before)
+	}
+}

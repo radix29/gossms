@@ -8,6 +8,11 @@ type WaitAdvice struct {
 	Check   string
 }
 
+// batchHashAdvice is by operation, not HT*: the HTTP_ waits are calls to a web
+// service, such as Azure storage.
+var batchHashAdvice = WaitAdvice{"Parallel batch-mode hash work",
+	"columnstore and batch-mode queries with uneven rows between threads, MAXDOP."}
+
 // waitAdvice covers the wait types a busy server shows; an entry ending in *
 // covers a family, the longest matching prefix first.
 var waitAdvice = map[string]WaitAdvice{
@@ -37,8 +42,11 @@ var waitAdvice = map[string]WaitAdvice{
 		"usually harmless; if high, uneven rows between threads in the longest parallel queries."},
 	"CXSYNC_*": {"Parallel threads synchronizing",
 		"cost threshold for parallelism, MAXDOP, uneven rows between threads, stale statistics."},
-	"HT*": {"Parallel batch-mode hash work",
-		"columnstore and batch-mode queries with uneven rows between threads, MAXDOP."},
+	"HTBUILD*":       batchHashAdvice,
+	"HTDELETE*":      batchHashAdvice,
+	"HTMEMO*":        batchHashAdvice,
+	"HTREINIT*":      batchHashAdvice,
+	"HTREPARTITION*": batchHashAdvice,
 	"SOS_SCHEDULER_YIELD": {"Long-running work giving up its CPU turn",
 		"top CPU queries, scans of cached tables, CPU use and Load Factor on the Sample tab."},
 	"THREADPOOL": {"No worker thread free: requests cannot start",

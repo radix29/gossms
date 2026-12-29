@@ -36,9 +36,12 @@ const waitsAllTypes = "(All waits)"
 // waitsStatementCol is the task grid's column that hovers and opens as SQL.
 const waitsStatementCol = "statement"
 
+// waitsRatioCol is the wait-type grid's rate now as a multiple of its average.
+const waitsRatioCol = "now/avg"
+
 var (
 	waitTypeSet = query.ResultSet{
-		Columns:     []string{"wait type", "category", "waiting", "avg ms/s", "% total", "now ms/s", "now/avg", "waits/s", "ms/wait", "signal %", "what it means"},
+		Columns:     []string{"wait type", "category", "waiting", "avg ms/s", "% total", "now ms/s", waitsRatioCol, "waits/s", "ms/wait", "signal %", "what it means"},
 		ColumnTypes: []string{"nvarchar", "nvarchar", "int", "int", "decimal", "int", "decimal", "decimal", "decimal", "int", "nvarchar"},
 	}
 	waitTaskSet = query.ResultSet{
@@ -65,13 +68,13 @@ type amWaitsPane struct {
 	// selected is the filtering wait type, waitsAllTypes for none. Kept by name:
 	// the ranking moves under the highlight as samples arrive.
 	selected string
-	// stats, all and seconds are the newest ranking, which rankTypes turns into
-	// typeRows with the tasks in read, the newest reading of those; the
-	// dirty flags say a grid does not show its own yet. view is the reading the task grid shows, older than
-	// read while it is held, and shown the grid's rows of it.
+	// stats, all and seconds are the newest statistics, which rankTypes turns
+	// into rows with the tasks in read, the newest reading of those; the dirty
+	// flags say a grid does not show its own yet. view is the reading the task
+	// grid shows, older than read while it is held, and shown the grid's rows of
+	// it.
 	stats                 []*waitTypeStat
 	all                   *waitTypeStat
-	typeRows              [][]string
 	seconds               float64
 	read, view            activity.WaitingTasks
 	typesDirty, taskDirty bool
@@ -126,7 +129,6 @@ func (p *amWaitsPane) newGrid() *controls.DataGrid {
 	g.SetFrameEdges(true, true)
 	g.SetFrameBottom(true)
 	g.SetStatusStyle(theme.StyleGridStatus)
-	g.SetMaxCellWidth(p.am.app.cfg.MaxCellLength + 2)
 	g.OnCopyRequest = p.am.app.copyWithStatus
 	g.OnShowValue = func(_ int, column, value string) bool {
 		if column == waitsStatementCol && strings.TrimSpace(value) != "" {
@@ -149,7 +151,8 @@ func (p *amWaitsPane) HandleKey(ev *tcell.EventKey) bool {
 			p.Select((p.Selected() + 1) % waitsFocusCount)
 			return true
 		}
-		if p.Selected() == waitsFocusTypes && (ev.Key() == tcell.KeyEnter || core.EvRune(ev) == ' ') {
+		if p.Selected() == waitsFocusTypes && (ev.Key() == tcell.KeyEnter || core.EvRune(ev) == ' ') &&
+			!core.IsContextMenuKey(ev) { // Ctrl+Space opens the grid's menu
 			p.clearFilter()
 			return true
 		}
@@ -173,25 +176,22 @@ func (p *amWaitsPane) DrawContent(s tcell.Screen) {
 
 // setTypes takes the wait types' newest statistics and their total.
 func (p *amWaitsPane) setTypes(stats []*waitTypeStat, all *waitTypeStat, seconds float64) {
-	p.stats, p.all, p.seconds = stats, all, seconds
-	p.rankTypes()
+	p.stats, p.all, p.seconds, p.typesDirty = stats, all, seconds, true
 	p.sync()
 }
 
 // setTasks takes a new reading of what waits now.
 func (p *amWaitsPane) setTasks(w activity.WaitingTasks) {
 	p.read, p.taskDirty = w, true
-	p.rankTypes()
+	p.typesDirty = p.all != nil // their waiting counts
 	p.sync()
 }
 
 // rankTypes ranks the wait types by the time waited, then by the tasks waiting
 // now: on the first sample no time is known yet. A selected type with neither
-// stays, rather than leave the filter without its row.
-func (p *amWaitsPane) rankTypes() {
-	if p.all == nil {
-		return
-	}
+// stays, rather than leave the filter without its row; so it is ranked when
+// shown, by the selection of that moment.
+func (p *amWaitsPane) rankTypes() [][]string {
 	waiting := map[string]int{}
 	total := 0
 	stats := slices.Clone(p.stats)
@@ -209,13 +209,13 @@ func (p *amWaitsPane) rankTypes() {
 	slices.SortStableFunc(stats, func(a, b *waitTypeStat) int {
 		return cmp.Or(cmp.Compare(b.ms, a.ms), cmp.Compare(waiting[b.name], waiting[a.name]), cmp.Compare(a.name, b.name))
 	})
-	p.typeRows = [][]string{p.all.row("", "Every wait type, idle waits left out", total, p.all.ms, p.seconds)}
+	rows := [][]string{p.all.row("", "Every wait type, idle waits left out", total, p.all.ms, p.seconds)}
 	for _, st := range stats {
 		a, _ := activity.WaitAdviceFor(st.name)
-		p.typeRows = append(p.typeRows, st.row(activity.WaitCategoryNames[activity.WaitCategoryOf(st.name)], a.Meaning,
+		rows = append(rows, st.row(activity.WaitCategoryNames[activity.WaitCategoryOf(st.name)], a.Meaning,
 			waiting[st.name], p.all.ms, p.seconds))
 	}
-	p.typesDirty = true
+	return rows
 }
 
 // held reports whether replacing g's rows would take something from the user: a
@@ -234,17 +234,19 @@ func (p *amWaitsPane) sync() {
 	if p.taskDirty && !p.held(p.tasks) {
 		p.showTasks()
 	}
+	p.types.SetStatus(p.typesStatus())
 	p.tasks.SetStatus(p.tasksStatus())
 }
 
 func (p *amWaitsPane) showTypes() {
-	set, rows := waitTypeSet, p.typeRows
+	set, rows := waitTypeSet, p.rankTypes()
 	set.Rows = rows
+	p.types.SetMaxCellWidth(p.am.app.cfg.MaxCellLength + 2)
 	p.types.SetView(controls.GridData{
 		Columns: set.Columns, Rows: set, RowKey: func(i int) any { return rows[i][0] }, Sortable: true, FillLastColumn: true,
+		Compare: waitTypeCompare,
 	})
 	p.types.SetColumnAlignments(resultColumnAligns(set))
-	p.types.SetStatus(fmt.Sprintf("%d wait types", len(rows)-1))
 	p.typesDirty = false
 }
 
@@ -284,6 +286,7 @@ func (p *amWaitsPane) showTasks() {
 		}
 	}
 	shown := p.shown
+	p.tasks.SetMaxCellWidth(p.am.app.cfg.MaxCellLength + 2)
 	p.tasks.SetView(controls.GridData{
 		Columns: set.Columns, Rows: waitTaskRows{set}, Sortable: true, FillLastColumn: true,
 		RowKey: func(i int) any {
@@ -324,6 +327,33 @@ func (p *amWaitsPane) selectedSession() (int, bool) {
 	return p.shown[i].SessionID, true
 }
 
+// waitTypeCompare orders the now/avg column, whose "10.0x" is no number to the
+// grid's own order.
+func waitTypeCompare(col int) func(a, b string) int {
+	if waitTypeSet.Columns[col] != waitsRatioCol {
+		return nil
+	}
+	ratio := func(s string) float64 {
+		v, _ := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
+		return v
+	}
+	return func(a, b string) int { return cmp.Compare(ratio(a), ratio(b)) }
+}
+
+// waitsHeld is what a grid's status adds while newer rows wait for it.
+const waitsHeld = " (held while in use)"
+
+func (p *amWaitsPane) typesStatus() string {
+	if p.types.Data().Rows == nil {
+		return ""
+	}
+	status := fmt.Sprintf("%d wait types", p.types.Data().Rows.Len()-1)
+	if p.typesDirty {
+		status += waitsHeld
+	}
+	return status
+}
+
 // tasksStatus is the task grid's status: how many wait and when that was read. A
 // failed read is the collector's, reported above the tabs' content.
 func (p *amWaitsPane) tasksStatus() string {
@@ -342,7 +372,7 @@ func (p *amWaitsPane) tasksStatus() string {
 	}
 	status += " at " + p.view.At.Format("15:04:05")
 	if p.taskDirty {
-		status += " (held while in use)"
+		status += waitsHeld
 	}
 	return status
 }
