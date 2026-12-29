@@ -25,10 +25,9 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
 
 ## Availability groups: not verified on WSFC
 
-No WSFC instance exists here. Suspected, unconfirmed: General's Apply writes a
-replica's availability mode before its failover mode (`applyAGReplicaEdits`), so
-going from synchronous/automatic to asynchronous/manual in one Apply should be
-refused, since asynchronous commit does not allow automatic failover.
+No WSFC instance exists here, so AUTOMATIC failover mode has never been written
+live. General's Apply takes a replica out of AUTOMATIC before making it
+asynchronous (`applyAGReplicaModes`): pinned offline, from the documented rule.
 
 ## Object Explorer: Fabric Users folder delay
 
@@ -176,7 +175,7 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## Fabric DW: live verification
 
-No live warehouse has been used.
+Not run on a live warehouse:
 
 - IntelliSense: discovery of `queryinsights` views/columns via
   `sys.all_objects`/`sys.all_columns`, per role.
