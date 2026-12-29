@@ -16,6 +16,7 @@ type completionFrame struct {
 	window, predicate, subquery bool
 	having                      bool
 	aggregate, analytic         bool
+	columns                     bool // a TABLE's column definitions
 }
 
 type completionContext struct {
@@ -49,6 +50,11 @@ type completionCaseArm struct {
 // Keep the existing structural parser; inspect raw spans only where its
 // reduced tokens omit expression operands, literals or operators.
 func (p *QueryPanel) analyzeCompletionContext(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, from int) (c completionContext) {
+	defer func() {
+		if choices := c.timeZoneChoices(buf, from); len(choices) > 0 {
+			c.choices, c.only, c.scalar, c.condition, c.aggregate, c.analytic = choices, true, false, false, false, false
+		}
+	}()
 	if choices, datatype, handled := p.completionTypeChoices(buf, tokens, from); handled {
 		c.choices, c.datatype, c.only = choices, datatype, true
 		return
@@ -126,6 +132,7 @@ func completionFrames(buf []rune, tokens []sqlparse.Token, start, from int, fabr
 		case sqlparse.TokenParenOpen:
 			child := completionFrame{start: tok.Start + 1, predicate: f.predicate && len(f.tokens) == 0, aggregate: f.aggregate, analytic: f.analytic, having: f.having}
 			child.subquery = predicateSubquery(buf, f.tokens, f.start, tok.Start)
+			child.columns = opensTableColumns(f.tokens)
 			if len(f.tokens) > 0 {
 				last := f.tokens[len(f.tokens)-1]
 				child.window = keywordIs(last, "OVER")
@@ -378,6 +385,93 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		c.aggregate = c.scalar && (c.clause == "HAVING" || f.aggregate)
 	}
 	c.analytic = c.scalar && f.analytic
+}
+
+// timeZoneChoices finishes AT TIME ZONE after an expression ("OrderDate AT ‸").
+// It leaves a table's alias and a column definition's type alone.
+func (c *completionContext) timeZoneChoices(buf []rune, from int) []string {
+	if c.only || !c.parenthesized && c.caseDepth == 0 && !c.expressionClause() {
+		return nil
+	}
+	toks := c.frame.tokens
+	phrase, at := timeZonePhrase(buf, toks, c.frame.start, from)
+	if phrase == "" {
+		return nil
+	}
+	if c.frame.columns && (at == 1 || at > 1 && toks[at-2].Kind == sqlparse.TokenComma) {
+		return nil // "(Id AT": a column and its type
+	}
+	if c.clause == "SELECT" && at > 0 && len(keywordProjection(toks[c.selectStart:at+1])) == 1 {
+		// AT starts the projection ("TOP (5) AT"), unless a literal, which the
+		// tokens omit, does.
+		if _, operand := keywordExpressionComplete(buf, toks[at-1].Start, toks[at].Start, "VALUE"); operand.Kind != sqltext.KindString {
+			return nil
+		}
+	}
+	return []string{phrase}
+}
+
+// timeZonePhrase returns what is left of AT TIME ZONE at from, "" where toks
+// (from offset start) do not end in an operand and AT [TIME], and AT's index.
+// AT is a legal alias too ("SELECT Id AT FROM t"), so a word begun at from
+// that is not the phrase's is "" as well.
+func timeZonePhrase(buf []rune, toks []sqlparse.Token, start, from int) (phrase string, at int) {
+	phrase, at = "TIME ZONE", len(toks)-1
+	if at > 0 && keywordIs(toks[at], "TIME") {
+		phrase, at = "ZONE", at-1
+	}
+	if at < 0 || !keywordIs(toks[at], "AT") {
+		return "", 0
+	}
+	end := from
+	for end < len(buf) && sqltext.IsWordContinue(buf[end]) {
+		end++
+	}
+	if !strings.HasPrefix(phrase, strings.ToUpper(string(buf[from:end]))) {
+		return "", 0
+	}
+	// The reduced tokens omit a string operand and an operator before AT.
+	if at > 0 {
+		start = toks[at-1].Start
+	}
+	complete, operand := keywordExpressionComplete(buf, start, toks[at].Start, "VALUE")
+	// A number is no date: "TOP 5 AT" names a column.
+	if !complete || operand.Kind == sqltext.KindNumber {
+		return "", 0
+	}
+	if operand.Kind == sqltext.KindWord {
+		switch strings.ToUpper(string(buf[operand.Start:operand.End])) {
+		case "ALL", "CASE", "DECLARE", "RETURN", "SET":
+			return "", 0
+		}
+	}
+	return phrase, at
+}
+
+// expressionClause reports a clause whose operands are expressions, not the
+// table references of FROM and JOIN.
+func (c *completionContext) expressionClause() bool {
+	switch c.clause {
+	case "SELECT", "SET", "GROUP", "ORDER", "PARTITION", "DECLARE", "PRINT":
+		return true
+	}
+	// RETURN is no clause to clauseScan.
+	return predicateClause(c.clause) || c.clause == "" &&
+		slices.ContainsFunc(c.frame.tokens, func(tok sqlparse.Token) bool { return keywordIs(tok, "RETURN") })
+}
+
+// opensTableColumns reports whether a '(' after tokens opens the column list
+// of CREATE TABLE name, DECLARE @t TABLE or RETURNS @t TABLE.
+func opensTableColumns(tokens []sqlparse.Token) bool {
+	for i := len(tokens) - 1; i >= 0; i-- {
+		if keywordIs(tokens[i], "TABLE") {
+			return true
+		}
+		if tokens[i].Kind != sqlparse.TokenIdent && tokens[i].Kind != sqlparse.TokenDot {
+			return false
+		}
+	}
+	return false
 }
 
 // controlLeader reports whether tokens[i] is the IF, WHILE or PRINT of a
@@ -845,10 +939,35 @@ func keywordExpressionTailComplete(buf []rune, last sqltext.Token, clause string
 			"OVER", "PARTITION", "ORDER", "GROUP", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "ASC", "DESC",
 			"IF", "WHILE", "PRINT":
 			return false
+		case "ZONE":
+			return !endsAtTimeZone(buf, last.End)
 		}
 		return true
 	}
 	return false
+}
+
+// endsAtTimeZone reports whether AT TIME ZONE ends at end: its zone is still
+// due. It reads backward, since callers lex from the last word only; a comment
+// between the words is not seen through.
+func endsAtTimeZone(buf []rune, end int) bool {
+	for i, word := range []string{"ZONE", "TIME", "AT"} {
+		if i > 0 {
+			gap := end
+			for end > 0 && keywordWhitespace(buf[end-1]) {
+				end--
+			}
+			if end == gap {
+				return false
+			}
+		}
+		start := end - len(word)
+		if start < 0 || !strings.EqualFold(string(buf[start:end]), word) {
+			return false
+		}
+		end = start
+	}
+	return end == 0 || !sqltext.IsWordContinue(buf[end-1]) && !strings.ContainsRune(".[\"", buf[end-1])
 }
 
 func keywordWhitespace(r rune) bool {

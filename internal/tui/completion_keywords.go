@@ -98,7 +98,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	}
 
 	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
-	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control {
+	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control && !(cc.only && len(cc.choices) > 0) {
 		var only bool
 		s.choices, _, only = predicateChoices(buf, cc.clauseStart, from, s.choices)
 		s.sourceComplete = s.sourceComplete || only

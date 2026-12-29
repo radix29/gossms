@@ -580,7 +580,11 @@ func ddlRoutineBlockChoices(buf []rune, tail, body []sqlparse.Token, returns, fr
 	}
 	if function && cases == 0 && parens == 0 && lastReturn >= 0 &&
 		keywordStatementStart(buf, body[lastReturn].Start, from) == body[lastReturn].Start {
-		complete, _ := keywordExpressionComplete(buf, body[lastReturn].Start+len("RETURN"), from, "VALUE")
+		value := body[lastReturn].Start + len("RETURN")
+		if phrase, _ := timeZonePhrase(buf, body[lastReturn+1:], value, from); phrase != "" {
+			return []string{phrase}, true
+		}
+		complete, _ := keywordExpressionComplete(buf, value, from, "VALUE")
 		if complete || returns+1 < len(tail) && sqlparse.HasSigil(tail[returns+1].Text) {
 			return []string{"END"}, true
 		}

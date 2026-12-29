@@ -166,7 +166,6 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
-- `expr AT |` offers the object list (an alias reading), not `TIME ZONE`.
 - `OUTPUT Cust|` in an UPDATE without FROM offers the target table as a table
   reference; only `inserted`/`deleted` qualify there.
 - The DML splitter sees no `;`: `optionsWith` (statistics, BACKUP/RESTORE,

@@ -306,7 +306,8 @@ func VariableUseAt(buf []rune, tokens []Token, at int) VariableUse {
 	case TokenIdent:
 		switch {
 		case isWord(prev, "IF", "WHILE", "PRINT", "RETURN", "THROW", "OF", "OFFSET", "ESCAPE", "DELAY", "TIME", "TO"),
-			isKeyword(before(1), "TOP"):
+			isKeyword(before(1), "TOP"),
+			isWord(prev, "ZONE") && isWord(before(1), "TIME") && isWord(before(2), "AT"):
 			return VariableValue
 		case isWord(prev, "OPEN", "CLOSE", "DEALLOCATE", "TRAN", "TRANSACTION"):
 			return VariableLocal
