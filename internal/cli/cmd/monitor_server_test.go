@@ -379,6 +379,7 @@ func (s *monitorServer) qsRules() {
 type dlServer struct {
 	session *gosmo.EventSession
 	events  []gosmo.XEvent
+	cut     bool // the ring_buffer reports its contents truncated
 }
 
 func newDLServer() *dlServer {
@@ -440,6 +441,10 @@ func (s *monitorServer) dlRules() {
 		if es := session(q); es == nil || !es.IsRunning {
 			return nil
 		}
-		return [][]any{{clitest.RingBufferXML(dl.events)}}
+		x := clitest.RingBufferXML(dl.events)
+		if dl.cut {
+			x = strings.Replace(x, `truncated="0"`, `truncated="1"`, 1)
+		}
+		return [][]any{{x}}
 	}, ringRead)
 }

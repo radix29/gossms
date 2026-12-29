@@ -218,6 +218,33 @@ func TestMonitorDeadlocksRingBuffer(t *testing.T) {
 	}
 }
 
+// A ring_buffer the server cut is a warning, even with no deadlock left in it;
+// a whole one is none.
+func TestMonitorDeadlocksTruncatedRingBuffer(t *testing.T) {
+	dl := deadlockEvent(dlNow.Add(-time.Hour), deadlockGraph(51, 52, "Sales"))
+	for _, tc := range []struct {
+		name   string
+		cut    bool
+		events []gosmo.XEvent
+	}{
+		{"whole", false, []gosmo.XEvent{dl}},
+		{"cut", true, []gosmo.XEvent{dl}},
+		{"cut, no deadlocks", true, []gosmo.XEvent{{Name: "error_reported", Timestamp: dlNow.Add(-time.Hour)}}},
+	} {
+		srv := deadlockServer(t, tc.events...)
+		srv.dl.session = systemHealthSession(gosmo.XETargetRingBuffer)
+		srv.dl.cut = tc.cut
+		res, err := runMonitor(t, srv, "deadlocks")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		warned := len(res.Warnings) == 1 && strings.Contains(res.Warnings[0], "ring_buffer")
+		if warned != tc.cut || !tc.cut && len(res.Warnings) != 0 {
+			t.Errorf("%s: warnings %q", tc.name, res.Warnings)
+		}
+	}
+}
+
 // A report that does not decode is a warning; the others still answer.
 func TestMonitorDeadlocksBadReport(t *testing.T) {
 	srv := deadlockServer(t, deadlockEvent(dlNow.Add(-time.Hour), "<deadlock-list><victim/></deadlock-list>"),
