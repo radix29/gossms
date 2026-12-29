@@ -30,6 +30,7 @@ type completionContext struct {
 	apply                        bool
 	datatype                     bool
 	choices                      []string
+	output                       *sqlparse.Output // the OUTPUT clause the cursor is in
 }
 
 // completionCaseArm is one open CASE in clauseScan: when is where the
@@ -66,6 +67,9 @@ func (p *QueryPanel) analyzeCompletionContext(buf []rune, tokens []sqlparse.Toke
 	fabric := p.conn.IsFabricDW()
 	stack, queryDepth := completionFrames(buf, tokens, start, from, fabric)
 	c.frame, c.selectStart, c.queryDepth = stack[len(stack)-1], -1, queryDepth
+	if out, ok := sqlparse.OutputAt(buf, tokens, query, from); ok {
+		c.output = &out
+	}
 	f := c.frame
 	if len(stack) > 1 && !f.window && !f.predicate && !f.subquery && p.parenthesizedPosition(buf, stack, from, fabric, &c) {
 		return
@@ -78,6 +82,10 @@ func (p *QueryPanel) analyzeCompletionContext(buf []rune, tokens []sqlparse.Toke
 		return
 	}
 	cases := c.clauseScan(buf)
+	if c.output != nil && len(stack) == 1 {
+		// No keyword to clauseScan: OUTPUT is a legal name.
+		c.clause, c.clauseStart, c.apply = "OUTPUT", c.output.Start, false
+	}
 	if c.caseArmPosition(buf, from, cases) || c.parenthesized {
 		return
 	}
@@ -364,6 +372,9 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		if c.clause == "SELECT" && last.Kind == sqlparse.TokenStar {
 			expressionStart = c.clauseStart
 		}
+		if c.clause == "OUTPUT" {
+			expressionStart = max(expressionStart, c.clauseStart)
+		}
 		complete, _ := keywordExpressionComplete(buf, expressionStart, from, c.clause)
 		switch c.clause {
 		case "SELECT":
@@ -376,7 +387,7 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		case "DECLARE":
 			value, done := assignmentValue(buf, c.clauseStart, from)
 			c.scalar = value && !done
-		case "PRINT":
+		case "PRINT", "OUTPUT":
 			c.scalar = !complete
 		}
 	}
@@ -452,7 +463,7 @@ func timeZonePhrase(buf []rune, toks []sqlparse.Token, start, from int) (phrase 
 // table references of FROM and JOIN.
 func (c *completionContext) expressionClause() bool {
 	switch c.clause {
-	case "SELECT", "SET", "GROUP", "ORDER", "PARTITION", "DECLARE", "PRINT":
+	case "SELECT", "SET", "GROUP", "ORDER", "PARTITION", "DECLARE", "PRINT", "OUTPUT":
 		return true
 	}
 	// RETURN is no clause to clauseScan.

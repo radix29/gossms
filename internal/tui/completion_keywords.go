@@ -87,6 +87,9 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if clause == "SELECT" && s.last.Kind == sqlparse.TokenStar {
 			expressionStart = cc.clauseStart
 		}
+		if clause == "OUTPUT" {
+			expressionStart = max(expressionStart, cc.clauseStart)
+		}
 		s.complete, s.tail = keywordExpressionComplete(buf, expressionStart, from, clause)
 		s.sourceComplete = s.complete && (clause == "FROM" || clause == "JOIN")
 		s.applyClauseRules()
@@ -412,6 +415,7 @@ var clauseRules = []clauseRule{
 			keywordAliasPosition(keywordProjection(s.f.tokens[s.statementStart+1:]), s.f.start)
 	}, choices: fixedChoices("WHERE", "FROM"), complete: true},
 	{match: func(s *keywordScope) bool { return s.clause == "FOR" }, choices: forClauseChoices, complete: true},
+	{match: func(s *keywordScope) bool { return s.clause == "OUTPUT" && s.complete }, choices: outputFollowChoices, complete: true},
 	{match: lastIs("CROSS"), choices: fixedChoices("JOIN", "APPLY")},
 	{match: lastIs("OUTER"), choices: func(s *keywordScope) []string {
 		if len(s.f.tokens) > 1 {
@@ -552,6 +556,17 @@ func selectChoices(s *keywordScope) (choices []string) {
 		choices = []string{"FROM"}
 	}
 	return choices
+}
+
+// outputFollowChoices follows a finished expression of an OUTPUT clause.
+func outputFollowChoices(s *keywordScope) []string {
+	switch s.cc.output.Verb {
+	case "INSERT":
+		return []string{"INTO", "VALUES", "SELECT"}
+	case "MERGE":
+		return []string{"INTO"}
+	}
+	return []string{"INTO", "FROM", "WHERE"}
 }
 
 // nextClauseChoices follows a finished expression in the current clause.

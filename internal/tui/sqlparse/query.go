@@ -388,6 +388,8 @@ func (p *queryParser) parseBranch() *Query {
 		case t.Kind == TokenKeyword && t.Text == "SELECT":
 			p.i++
 			q.Select = p.parseSelectList(q)
+		case len(q.arms) > 0 && (isKeyword(t, "UPDATE") || isKeyword(t, "DELETE")):
+			p.i++ // a WHEN clause's action names no table: "DELETE OUTPUT …"
 		case t.Kind == TokenKeyword && refIntroducers[t.Text] && !IsDistinctFrom(p.toks, p.i):
 			if t.Text == "MERGE" && !isJoinHint(p.toks, p.i) {
 				merge = true
