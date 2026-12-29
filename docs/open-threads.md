@@ -192,6 +192,18 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 - Typing `.` with the popup open does not commit the selection (SSMS does):
   `FROM sa.` keeps `sa`. Only Tab/Enter commit; a tuikit commit-character
   feature.
+- Module `WITH` options (`sqlparse.ModuleOptionsAt`): `NATIVE_COMPILATION` and
+  a procedure's `SCHEMABINDING` are never executed (no memory-optimized
+  filegroup); `ON ALL SERVER` triggers are unprobed (a server-level change);
+  Fabric lists follow the docs only. CLR (`EXTERNAL NAME`) module options and
+  the trigger event list are not offered: `CREATE TRIGGER … FOR |` offers
+  SELECT's `FOR JSON, XML, BROWSE` instead of INSERT, UPDATE, DELETE.
+- Pre-existing, found while probing: `FROM t WITH (|` offers objects, not
+  table hints; `EXEC p WITH |` offers objects, not `RECOMPILE`/`RESULT SETS`;
+  `EXEC p @x = |` offers objects, not a value (no `''`).
+- Fabric `CORR`, `COVAR`, `COVARP`, `KURTOSIS`, `SKEWNESS`, `MIN_BY`, `MAX_BY`:
+  undocumented; taken as aggregates with a `PARTITION BY`-only `OVER`. Never
+  executed: the CLI refuses the Daily profile's entra-interactive login.
 
 ## Fabric DW: live verification
 

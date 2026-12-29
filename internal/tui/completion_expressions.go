@@ -14,6 +14,7 @@ type completionFrame struct {
 	tokens                      []sqlparse.Token
 	start                       int
 	window, predicate, subquery bool
+	partitionOnly               bool // the window of a PERCENTILE_CONT, MEDIAN or kin: no ORDER BY
 	having                      bool
 	aggregate, analytic         bool
 }
@@ -149,6 +150,7 @@ func completionFrames(buf []rune, tokens []sqlparse.Token, start, from int, fabr
 				}
 				if child.window {
 					child.analytic, child.having = false, false
+					child.partitionOnly = overFunctionKind(f.tokens)&builtinPartitionOnly != 0
 				}
 			}
 			stack = append(stack, child)
@@ -552,6 +554,16 @@ func expressionCompletionItems(buf []rune, cursor int, prefix string, cc complet
 			add(strings.TrimSuffix(function, "("), "predicate", false)
 		}
 	}
+	if cc.scalar && (cc.caseDepth > 0 || cc.clause != "ORDER" && cc.clause != "GROUP") {
+		// A string literal to start, the cursor between its quotes: after the
+		// columns, ahead of the functions (completionGroup). Not as a sort or
+		// grouping key: a constant there is Msg 408, 164 or 5309.
+		for _, literal := range []string{"''", "N''"} {
+			if !seen[literal] && strings.HasPrefix(literal, strings.ToUpper(prefix)) {
+				items = append(items, editor.CompletionItem{Text: literal, Label: literal, Detail: "string", CursorOffset: -1})
+			}
+		}
+	}
 	return items
 }
 
@@ -878,4 +890,17 @@ func keywordNextToken(buf []rune, cursor int) sqltext.Token {
 		}
 	}
 	return sqltext.Token{Kind: sqltext.KindEnd, Start: cursor, End: cursor}
+}
+
+// overFunctionKind is the kind of the builtin whose OVER ends tokens: a
+// call's arguments are a closed group, so "f ) [WITHIN GROUP )] OVER".
+func overFunctionKind(tokens []sqlparse.Token) builtinKind {
+	i := len(tokens) - 3
+	if i >= 3 && keywordIs(tokens[i], "GROUP") && keywordIs(tokens[i-1], "WITHIN") {
+		i -= 3
+	}
+	if i < 0 || tokens[i+1].Kind != sqlparse.TokenParenClose || tokens[i].Quoted || i > 0 && tokens[i-1].Kind == sqlparse.TokenDot {
+		return 0
+	}
+	return completionBuiltins[strings.ToUpper(tokens[i].Text)].kind
 }

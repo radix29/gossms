@@ -328,6 +328,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if items, done := p.returnValueCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
+	if items, done := p.moduleOptionCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
 	if items, done := p.routineSignatureCandidates(pos); done {
 		return items, pos.replaceFrom, post
 	}

@@ -38,6 +38,13 @@ const (
 	OptionsChangeTracking                           // ALTER TABLE ... ENABLE CHANGE_TRACKING WITH (
 	OptionsExternalFileFormat                       // CREATE EXTERNAL FILE FORMAT ... WITH (
 	OptionsStatistics                               // CREATE STATISTICS ... WITH, unparenthesised
+	OptionsView                                     // CREATE VIEW ... WITH, unparenthesised as the rest
+	OptionsProcedure                                // CREATE PROCEDURE ... WITH
+	OptionsScalarFunction                           // CREATE FUNCTION ... RETURNS type WITH
+	OptionsInlineFunction                           // ... RETURNS TABLE WITH
+	OptionsTableFunction                            // ... RETURNS @t TABLE (...) WITH
+	OptionsTrigger                                  // CREATE TRIGGER ... ON table WITH
+	OptionsDDLTrigger                               // ... ON DATABASE or ALL SERVER WITH
 	OptionOwners                                    // how many there are
 )
 
@@ -81,6 +88,79 @@ func OptionListAt(buf []rune, start, at int) (l OptionList, ok bool) {
 	}
 	l.Items = splitItems(withoutQualifierWords(groups[len(groups)-1]))
 	return l, true
+}
+
+// ModuleOptionsAt reads buf[start:at], a view's, procedure's, function's or
+// trigger's header up to the name being typed. ok is false outside its WITH
+// options: before the WITH, and from the body's AS (or a trigger's FOR) on.
+func ModuleOptionsAt(buf []rune, start, at int) (l OptionList, ok bool) {
+	groups := optionGroups(buf, start, at)
+	if len(groups) != 1 {
+		return l, false
+	}
+	owner, with, ok := moduleOwner(groups[0])
+	if !ok {
+		return l, false
+	}
+	words := groups[0][with+1:]
+	for i, w := range words {
+		if w == "FOR" && owner == OptionsProcedure && (i+1 == len(words) || i+2 == len(words) && words[i+1] == "REPLICATION") {
+			return OptionList{Owner: owner, Items: [][]string{words[i:]}}, true // after the options, before AS
+		}
+		if w == "AS" && (i == 0 || words[i-1] != "EXECUTE" && words[i-1] != "EXEC") ||
+			w == "FOR" || w == "AFTER" || w == "INSTEAD" || w == "BEGIN" || w == "RETURN" {
+			return l, false
+		}
+	}
+	return OptionList{Owner: owner, Items: splitItems(withoutQualifierWords(words))}, true
+}
+
+// moduleOwner is the owner of the WITH at lead[with], the first after a
+// module's name, when no body starts before it.
+func moduleOwner(lead []string) (owner OptionOwner, with int, ok bool) {
+	kind := 1
+	switch {
+	case len(lead) > 3 && lead[0] == "CREATE" && lead[1] == "OR" && lead[2] == "ALTER":
+		kind = 3
+	case len(lead) < 3 || lead[0] != "CREATE" && lead[0] != "ALTER":
+		return 0, 0, false
+	}
+	with = slices.Index(lead[kind+1:], "WITH")
+	if with < 0 {
+		return 0, 0, false
+	}
+	with += kind + 1
+	header := lead[kind+1 : with]
+	for i, w := range header {
+		if w == "AS" && (i == 0 || !HasSigil(header[i-1])) { // not a parameter's AS
+			return 0, 0, false
+		}
+	}
+	switch lead[kind] {
+	case "VIEW":
+		return OptionsView, with, true
+	case "PROC", "PROCEDURE":
+		return OptionsProcedure, with, true
+	case "FUNCTION":
+		r := slices.Index(header, "RETURNS")
+		switch {
+		case r < 0 || r+1 >= len(header):
+		case header[r+1] == "TABLE":
+			return OptionsInlineFunction, with, r+2 == len(header) // not a CLR function's TABLE (...)
+		case HasSigil(header[r+1]):
+			return OptionsTableFunction, with, true
+		default:
+			return OptionsScalarFunction, with, true
+		}
+	case "TRIGGER":
+		if on := slices.Index(header, "ON"); on >= 0 && on+1 < len(header) {
+			if header[on+1] == "DATABASE" || header[on+1] == "ALL" {
+				return OptionsDDLTrigger, with, true
+			}
+			return OptionsTrigger, with, true
+		}
+	}
+	return 0, 0, false
 }
 
 // optionGroups is the words outside parentheses, then those of each group open

@@ -467,16 +467,25 @@ func scanRoutineHeader(tail []sqlparse.Token, function bool) (h routineHeader, o
 					continue
 				}
 				if h.options {
-					if tok.Kind == sqlparse.TokenComma && !h.optionExpected {
+					// Any option's words (EXECUTE AS OWNER, INLINE = OFF,
+					// RETURNS NULL ON NULL INPUT) until the body's AS;
+					// moduleOptionCandidates knows which are valid.
+					executeAS := keywordIs(tok, "AS") && (keywordIs(tail[i-1], "EXECUTE") || keywordIs(tail[i-1], "EXEC"))
+					if (keywordIs(tok, "AS") || tok.Kind == sqlparse.TokenComma) && i >= 2 && keywordIs(tail[i-1], "AS") &&
+						(keywordIs(tail[i-2], "EXECUTE") || keywordIs(tail[i-2], "EXEC")) {
+						h.optionExpected = false // EXECUTE AS 'user' AS or ,: the literal is no token
+					}
+					switch {
+					case tok.Kind == sqlparse.TokenComma:
+						if h.optionExpected {
+							return h, false
+						}
 						h.optionExpected = true
 						continue
-					}
-					if h.optionExpected && (keywordIs(tok, "SCHEMABINDING") ||
-						keywordIs(tok, "ENCRYPTION") || keywordIs(tok, "RECOMPILE")) {
-						h.optionExpected = false
+					case !keywordIs(tok, "AS") || executeAS:
+						h.optionExpected = executeAS || keywordIs(tok, "EXECUTE") || keywordIs(tok, "EXEC")
 						continue
-					}
-					if !keywordIs(tok, "AS") || h.optionExpected {
+					case h.optionExpected:
 						return h, false
 					}
 				}

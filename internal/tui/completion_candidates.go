@@ -650,8 +650,10 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 			return 3
 		case "linked server":
 			return 4
+		case "string":
+			return 5
 		}
-		return 5
+		return 6
 	}
 	if item.Label == "*" && item.Detail == "keyword" {
 		return 2
@@ -659,6 +661,8 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 	switch item.Detail {
 	case "table reference", "system stored procedure":
 		return 0
+	case "string":
+		return 2
 	case "function", "table-valued function", "expression", "predicate":
 		return 3
 	case "schema", "table", "view", "CTE", "temp table", "table variable":
