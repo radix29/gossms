@@ -327,7 +327,7 @@ func DatabaseFragmentationRow(f *gosmo.DatabaseIndexFragmentation) []any {
 // AvailabilityGroupRow is one row of AvailabilityGroups' select (2017 and
 // later): a WSFC group, id its group_id, this replica its primary.
 func AvailabilityGroupRow(id, name string) []any {
-	return []any{id, name, "", "", "WSFC", "SECONDARY", 3, 30000, 1, false, false, false, false, 0, false, "srv", "ONLINE", "HEALTHY"}
+	return []any{id, name, "", "", "WSFC", "SECONDARY", 3, 30000, 1, false, false, false, false, 0, false, "srv", "ONLINE", "HEALTHY", "srv"}
 }
 
 // AvailabilityDatabaseRow is one row of AvailabilityGroup.Databases'

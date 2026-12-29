@@ -475,7 +475,7 @@ func TestSecurityCompletionTypedCatalogs(t *testing.T) {
 			f.On("WHERE r.type = 'R'", gosmotest.Rows([]any{"TargetServerRole", int64(10), false, "dbo", "[]", now, now}))
 			f.On("FROM   sys.endpoints", gosmotest.Rows([]any{int64(10), "TargetEndpoint", "dbo", "TCP", "DATABASE_MIRRORING", "STARTED", false, int64(5022)}))
 			f.On("FROM sys.availability_groups", gosmotest.Rows([]any{"guid", "TargetGroup", "", "", "WSFC", "PRIMARY",
-				int64(1), int64(1), int64(1), false, false, false, false, int64(0), false, "", "", ""}))
+				int64(1), int64(1), int64(1), false, false, false, false, int64(0), false, "", "", "", ""}))
 			f.On("FROM   sys.assemblies", gosmotest.Rows([]any{"TargetAssembly", int64(10), "dbo", "", "SAFE_ACCESS", true, true, now, now}))
 			f.On("FROM   sys.asymmetric_keys", gosmotest.Rows([]any{"TargetAsymmetric", int64(10), int64(1), "RSA_2048", int64(2048), "", []byte{1}, "dbo", "", ""}))
 			f.On("FROM   sys.symmetric_keys", gosmotest.Rows([]any{"TargetSymmetric", int64(10), int64(1), "dbo", "AES_256", int64(256), "guid", now, now, "", nil, nil, nil}))

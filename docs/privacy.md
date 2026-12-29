@@ -1,6 +1,6 @@
 # goSSMS Privacy Policy
 
-Last updated: 2026-12-02
+Last updated: 2026-12-29
 
 goSSMS is a free, open-source terminal application for Microsoft SQL Server,
 published by radix29. Source code:
@@ -34,7 +34,11 @@ folder.
   Microsoft Entra sign-in methods, goSSMS also contacts Microsoft's sign-in
   service to authenticate you; Microsoft's privacy statement applies to that
   exchange.
-- **Update check (direct download only).** When you choose *Help > Check for
+- **Azure Storage.** When you open in Details an external data source whose
+  location is in Azure Storage, goSSMS lists its files from that storage
+  account, with your Entra sign-in if you have one and anonymously otherwise.
+  The token is sent only to Azure's own storage hosts.
+- **Update check (not the Microsoft Store version).** When you choose *Help > Check for
   Updates*, goSSMS asks `api.github.com` for the latest release number. It
   runs only when you ask, sends no information about you or your data, and
   GitHub sees the request as it would from any client (see GitHub's privacy

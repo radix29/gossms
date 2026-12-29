@@ -640,3 +640,22 @@ func TestPeerOfAClosedParentRefuses(t *testing.T) {
 		}
 	}
 }
+
+// After a failover a listener's pool is on the new primary while the name read
+// at connect is still the old one's: Peer(old) must leave, Peer(new) must stay.
+func TestPeerGoesByTheInstanceTheListenerReachesNow(t *testing.T) {
+	currentTestName = "moved"
+	t.Cleanup(func() { currentTestName = "" })
+	sc := newTestConn("listener", "FAKE") // the fake's connect-time name
+	defer sc.Close()
+	old := newTestConn("FAKE")
+	defer old.Close()
+	sc.peers = map[string]*ServerConn{config.InstanceKey("FAKE"): old}
+
+	if got, err := sc.Peer(context.Background(), "moved"); err != nil || got != sc {
+		t.Errorf("Peer(the instance reached now) = %p, %v; want the connection itself", got, err)
+	}
+	if got, err := sc.Peer(context.Background(), "FAKE"); err != nil || got != old {
+		t.Errorf("Peer(the instance connected to at first) = %p, %v; want a peer, not the connection that left it", got, err)
+	}
+}

@@ -105,6 +105,8 @@ var readTimeoutSites = map[string]int{
 	"detail_browser_tables.go":      1,
 	"detail_browser_object_pane.go": 2,
 	"detail_browser_principal.go":   1,
+	// A group node's Refresh re-reading its role.
+	"explorer_alwayson.go": 1,
 	// A database node's Refresh re-reading its state.
 	"explorer_databases.go":        1,
 	"explorer_listings.go":         1,

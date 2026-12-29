@@ -4,6 +4,113 @@ All notable changes to goSSMS are documented in this file. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); detailed
 entries start with v0.0.2 onward.
 
+## [1.1.0] - 2026-12-29
+
+**Policy Management**, **Search Objects**, data import and export, a
+**Deadlocks** viewer, visible transactions and much wider IntelliSense, with
+fixes across the editor, availability groups and replication. Built on gosmo
+v0.7.0, tuikit v0.3.1 and gokit v0.0.4.
+
+### Added
+
+- **Policy Management** (Management): policies, conditions, facets and
+  categories; New and Properties dialogs with a condition expression editor;
+  Import and Export of SSMS policy files; Evaluate for the database, login,
+  server and naming facets (it changes nothing); View History; feature
+  properties. [Details](docs/policy-management.md).
+- **Search Objects** (View, Ctrl+P): find an object by name, column or
+  definition, in one database or all, and go to it or open its definition.
+- **Import Data** on a table (`.csv`, `.tsv`, `.jsonl`) and **Export Data** on
+  a table or view, both run as Background Tasks.
+- **Data scripting**: Generate Scripts writes schema, data or both, with
+  progress and Cancel; **Script Data as INSERT** on a table.
+- **Deadlocks** (Tools > Deadlocks): the deadlocks `system_health` recorded,
+  with who waited for what and the statements involved.
+- **Transactions**: query windows show open transactions (`TRAN n`), with
+  Query > Commit Transaction and Rollback Transaction. The status bar names the
+  active query's connection.
+- **Confirm destructive statements** option, off by default: asks before an
+  `UPDATE`/`DELETE` with no `WHERE` or join, `TRUNCATE TABLE`, `DROP TABLE`
+  and `DROP DATABASE`.
+- **IntelliSense**: variables, parameters and `@@` functions; procedure
+  parameters; foreign-key join conditions; `SELECT *` expansion and `INSERT`
+  column lists; `CREATE`/`ALTER`/`DROP`, DDL option lists, `SET` and
+  `ALTER DATABASE` options; security statements; statement templates,
+  control-of-flow, `PIVOT`, `APPLY` and `RETURN`; nested scopes and
+  parenthesised joins; names are bracketed when needed; an option underlines
+  unknown table names.
+- **Editor**: matching parenthesis and `BEGIN`/`CASE`/`END` highlighting, Go to
+  Line (Ctrl+G), line and column in the status bar, column selection, marks on
+  invisible characters, word-at-a-time undo/redo, whole-line copy and cut,
+  extra clipboard keys, and File > Reopen as Windows-1252.
+- **Results**: the cell menu's **Copy As** copies rows as `INSERT` statements
+  or a Markdown table, or a column as an `IN (...)` list.
+- **Activity Monitor**: `/` filters Sessions and Block, with `column:word`.
+- **External Data Sources**: Details lists the files of a folder on the SQL
+  Server host or in Azure Storage (Fabric Warehouse for storage), with a
+  right-click OPENROWSET query.
+- **Files**: the desktop's own open and save windows (the built-in dialog over
+  SSH or by option), several files opened at once, a SQL script folder option,
+  and a warning when a file changed on disk before Save.
+- **Query header**: a database picker (`db ▾`) and query tab previews.
+- **Connect**: **New** starts a `[NEW]` entry that **Profile...** names, and a
+  theme selector.
+- **Command line**: `job create`, `job set` and `job delete`.
+
+### Changed
+
+- **Classic** is the default theme.
+- New query tabs are named Q1, Q2, ... instead of Query 1, Query 2, ...
+- In a database, Programmability now comes directly after Views.
+- Delete confirmations default to **No**.
+- The query header shortens long names and shows the authenticated login for
+  Entra and Windows sign-ins.
+- **Help > Check for Updates** shows the upgrade command for Homebrew and APT
+  installs.
+- Changing permissions on a whole object warns that column permissions are
+  removed; on the command line it needs `--confirm`.
+- Grid rows follow edits in the detail fields below them.
+- Built on `gosmo` v0.7.0, `tuikit` v0.3.1 and `gokit` v0.0.4; Go
+  dependencies are bumped.
+
+### Fixed
+
+- **Files and text**: tabs inside string literals and quoted names are no
+  longer turned into spaces; files that are not UTF-8 are no longer damaged on
+  save; a `.jsonl` import that is truncated or not UTF-8 is refused; a
+  recovered query with a very long file name is saved; a pipe or device is
+  refused instead of hanging the app; Windows sharing violations on read.
+- **Editor**: Ctrl+Enter no longer takes a following `SET` or Service Broker
+  statement; XML, JSON and text panels no longer edit as T-SQL; indentation
+  after comments; message pane alignment with a lone carriage return.
+- **IntelliSense**: CTEs in DML statements, a `WITH` that is not a CTE, names
+  after a join's comma and control-of-flow expressions.
+- **Availability groups**: deleting a stale entry on a removed replica no
+  longer drops the live group; a distributed group no longer breaks group
+  lists; dashboard scroll position is kept across refreshes.
+- **Replication**: agent names, expired subscriptions, shared, anonymous and
+  merge pull agents, article and join filters, synonym articles, and clearer
+  permission messages.
+- **Security**: role membership is locked where the server would refuse it, in
+  New Login, New User, Login Properties and the role pages; index-owned
+  statistics no longer offer Delete or Script; permission-gated menus refresh
+  after Apply.
+- **Query execution**: `DBCC CHECKDB` after result sets no longer hangs; lost
+  connections and failed commits are reported; server warnings are shown;
+  invalid sqlcmd scripts are refused.
+- **Execution plans**: no false row misestimate under a merge join that stopped
+  early; scroll, Find row and value column layout.
+- **Object Explorer**: database snapshot details, shared user listing, F5 on
+  Details, collation of AUTO_CLOSE databases, filters after detach, rename and
+  drop, renumbered log archives, and deleting indexes that take others with
+  them.
+- **Connect**: small terminals, a hidden History list taking keys, and
+  instance names in Recent Connections.
+- **Other**: Database Properties script output, Extended Events values above
+  2^53, Format Document on dotted names, Activity Monitor F5 and tooltips,
+  Disk Usage readout in a narrow panel, picture Zoom, negative numbers as
+  command-line values, and `agent guide` output for names with line breaks.
+
 ## [1.0.3] - 2026-12-22
 
 Execution plans are rebuilt as **Plan**, **Tree**, **XML** and **Summary** views

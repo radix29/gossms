@@ -76,6 +76,19 @@ func TestValidateNewAG(t *testing.T) {
 				}
 				return rs
 			}},
+		{name: "configuration-only replica", groupName: "AAG2", clusterType: "EXTERNAL",
+			edit: func(rs []*newAGReplica) []*newAGReplica {
+				rs[1].availabilityMode, rs[1].failoverMode = "CONFIGURATION_ONLY", "MANUAL"
+				return rs
+			}},
+		// Msg 47114 otherwise.
+		{name: "configuration-only without an external cluster", groupName: "AAG2", clusterType: "NONE",
+			edit: func(rs []*newAGReplica) []*newAGReplica {
+				rs[0].failoverMode = "MANUAL"
+				rs[1].availabilityMode, rs[1].failoverMode = "CONFIGURATION_ONLY", "MANUAL"
+				return rs
+			},
+			wantErr: "only cluster type EXTERNAL"},
 		{name: "replica with no endpoint", groupName: "AAG2", clusterType: "EXTERNAL",
 			edit: func(rs []*newAGReplica) []*newAGReplica {
 				rs[1].endpointURL = ""
@@ -307,6 +320,21 @@ func TestNewAGScriptWithManualSeedingSecondaries(t *testing.T) {
 	}
 }
 
+// A configuration-only replica holds no databases: every option but its session
+// timeout is refused (Msg 47110), and there is nothing to grant.
+func TestNewAGScriptWithAConfigurationOnlyReplica(t *testing.T) {
+	got := scriptNewAG(t, func(rs []*newAGReplica) []*newAGReplica {
+		rs[1].availabilityMode, rs[1].sessionTimeout, rs[1].backupPriority = "CONFIGURATION_ONLY", 12, 50
+		return rs
+	})
+	if want := "N'ubusql2' WITH (ENDPOINT_URL = N'tcp://ubusql2:5022', AVAILABILITY_MODE = CONFIGURATION_ONLY, SESSION_TIMEOUT = 12)"; !strings.Contains(got, want) {
+		t.Errorf("script lacks %s:\n%s", want, got)
+	}
+	if !strings.Contains(got, "JOIN WITH (CLUSTER_TYPE = EXTERNAL)") || strings.Contains(got, "GRANT CREATE ANY DATABASE") {
+		t.Errorf("want the replica joined and granted nothing:\n%s", got)
+	}
+}
+
 // New Availability Group is reachable only from the Availability Groups
 // folder's context menu.
 func TestAvailabilityGroupsFolderOffersNewGroup(t *testing.T) {
@@ -328,6 +356,7 @@ func TestValidateEndpointURL(t *testing.T) {
 		"TCP://ubusql1:5022",
 		"tcp://sqlnode1.corp.example.com:5022",
 		"tcp://10.0.0.7:5022",
+		"tcp://[fe80::1]:5022",
 	}
 	for _, u := range good {
 		if err := validateEndpointURL(u); err != nil {
@@ -343,6 +372,8 @@ func TestValidateEndpointURL(t *testing.T) {
 		"tcp://ubusql1:abc",   // port is not a number
 		"tcp://ubusql1:0",     // out of range
 		"tcp://ubusql1:70000",
+		"tcp://fe80::1:5022", // IPv6 without brackets
+		"tcp://[fe80::1]",    // IPv6 without a port
 	}
 	for _, u := range bad {
 		if err := validateEndpointURL(u); err == nil {

@@ -54,7 +54,7 @@ func TestNewAGDatabasesRevertToTheLoadedInclusions(t *testing.T) {
 
 func TestNewAGReplicasRevertToTheLoadedList(t *testing.T) {
 	d := &NewAGDialog{replicas: newAGReplicaPair()}
-	rows, _ := d.replicaRows()
+	rows, _ := d.replicaRows(true)
 	f := propsheet.NewForm(rows...)
 
 	// The shape an Add Replica click leaves behind, without the round trip it

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -372,5 +373,28 @@ func TestAGRoutingUntouchedPageWritesNothing(t *testing.T) {
 	}
 	if stmts := inst.Statements(); len(stmts) != 0 {
 		t.Errorf("an untouched page wrote:\n%s", strings.Join(stmts, "\n"))
+	}
+}
+
+// ALTER refuses CONFIGURATION_ONLY for an existing replica (Msg 47113), and
+// anything but the session timeout on one that has it (Msg 47112).
+func TestAGGeneralNeverOffersConfigurationOnly(t *testing.T) {
+	replicas := agReplicasResponse()
+	replicas.rows[2][4] = "CONFIGURATION_ONLY"
+	sc, inst := newGConn(t, append([]fakeResponse{agGroupResponse(), replicas, agDatabasesResponse()}, agRoutingListResponses()...)...)
+	form, _ := loadPageG(t, pageAGGeneral(sc, agFixtureName), inst)
+	grid := agReplicaGrid(t, form)
+
+	selectReplica(t, grid, agSecondary)
+	mode := selectRow(t, form, "Availability mode")
+	if slices.Contains(mode.Items(), "CONFIGURATION_ONLY") || !mode.Focusable() {
+		t.Errorf("a commit-mode replica is offered %v, focusable %v", mode.Items(), mode.Focusable())
+	}
+	selectReplica(t, grid, agAsyncPeer)
+	if mode.Value() != "CONFIGURATION_ONLY" || mode.Focusable() {
+		t.Errorf("a configuration-only replica shows %q, focusable %v; want its own mode, fixed", mode.Value(), mode.Focusable())
+	}
+	if !textRow(t, form, "Session timeout").Enabled() {
+		t.Error("its session timeout, the one setting it has, is disabled")
 	}
 }

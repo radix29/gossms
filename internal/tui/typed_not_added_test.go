@@ -44,7 +44,7 @@ func TestTypedNameNotAddedIsRefused(t *testing.T) {
 	})
 	t.Run("new availability group replica", func(t *testing.T) {
 		d := &NewAGDialog{replicas: newAGReplicaPair()}
-		rows, _ := d.replicaRows()
+		rows, _ := d.replicaRows(true)
 		refused(t, propsheet.NewForm(rows...), "Instance to add",
 			"the replica extra is typed but not added: press Add Replica, or clear the name")
 	})

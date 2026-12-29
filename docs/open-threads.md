@@ -23,6 +23,13 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
   reruns pass.
 
+## Availability groups: not verified on WSFC
+
+No WSFC instance exists here. Suspected, unconfirmed: General's Apply writes a
+replica's availability mode before its failover mode (`applyAGReplicaEdits`), so
+going from synchronous/automatic to asynchronous/manual in one Apply should be
+refused, since asynchronous commit does not allow automatic failover.
+
 ## `monitor deadlocks`: truncated ring_buffer
 
 `deadlock.Read` reports a truncated `ring_buffer` and the Deadlocks viewer says

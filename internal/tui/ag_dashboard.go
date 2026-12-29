@@ -388,8 +388,8 @@ func (d *AGDashboard) setRows(g *controls.DataGrid, held *[][]string, columns []
 type agDatabaseMetrics struct {
 	DB *gosmo.AvailabilityDatabase
 
-	// DataLoss is how far this secondary's last hardened commit trails the
-	// primary's: what failing over now would lose.
+	// DataLoss is how far this secondary's last commit trails the primary's:
+	// what failing over now would lose. Zero while SYNCHRONIZED.
 	DataLoss    time.Duration
 	HasDataLoss bool
 
@@ -417,18 +417,27 @@ func agComputeDatabaseMetrics(dbs []*gosmo.AvailabilityDatabase) []agDatabaseMet
 			out = append(out, m)
 			continue
 		}
-		if pc, ok := primaryCommit[d.DatabaseName]; ok && !d.LastCommitTime.IsZero() {
+		pc, ok := primaryCommit[d.DatabaseName]
+		switch {
+		case d.SynchronizationState == gosmo.SyncSynchronized:
+			// Every commit is hardened here. A secondary's last_commit_time
+			// follows redo, so the difference below would report the redo
+			// backlog as loss.
+			m.HasDataLoss = true
+		case ok && !d.LastCommitTime.IsZero():
 			// A secondary can't lead its primary; a negative difference is
 			// clock skew, not "-3s of data loss".
 			loss := max(pc.Sub(d.LastCommitTime), 0)
 			m.DataLoss, m.HasDataLoss = loss, true
 		}
 		switch {
+		case d.RedoQueueKB == 0:
+			// Nothing queued is a known zero only while log is arriving: a
+			// replica that never connected has an empty queue too.
+			m.HasRecoveryTime = d.SynchronizationState == gosmo.SyncSynchronized ||
+				d.SynchronizationState == gosmo.SyncSynchronizing
 		case d.RedoRateKBps > 0:
 			m.RecoveryTime = time.Duration(float64(d.RedoQueueKB) / float64(d.RedoRateKBps) * float64(time.Second))
-			m.HasRecoveryTime = true
-		case d.RedoQueueKB == 0:
-			// Nothing queued is a known zero, not unknown.
 			m.HasRecoveryTime = true
 		}
 		out = append(out, m)

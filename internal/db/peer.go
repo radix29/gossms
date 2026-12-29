@@ -43,7 +43,14 @@ func (sc *ServerConn) Peer(ctx context.Context, server string) (*ServerConn, err
 	if !sc.IsOpen() {
 		return nil, ErrServerConnClosed
 	}
-	if sc.isSelf(server) {
+	self, err := sc.isSelf(ctx, server)
+	if err != nil {
+		if !sc.IsOpen() {
+			return nil, ErrServerConnClosed
+		}
+		return nil, err
+	}
+	if self {
 		return sc, nil
 	}
 	opts, err := sc.peerOptions(server)
@@ -268,18 +275,27 @@ func (sc *ServerConn) peerCredentials() PeerCredentials {
 }
 
 // isSelf reports whether server is sc's instance, compared against
-// @@SERVERNAME: host, FQDN and IP are one instance but only one matches
-// Opts.Server.
-func (sc *ServerConn) isSelf(server string) bool {
+// SERVERPROPERTY('ServerName'): host, FQDN and IP are one instance but only one
+// matches Opts.Server.
+//
+// The name is asked for, not Server.Name(): connected through a listener, the
+// pool lands on the new primary after a failover while the name read at connect
+// stays the old one's, and a write meant for the old instance ran on the new. A
+// name that cannot be read is an error for the same reason.
+func (sc *ServerConn) isSelf(ctx context.Context, server string) (bool, error) {
 	if server == "" {
-		return true
+		return true, nil
 	}
 	if sc.Server != nil {
-		if name := sc.Server.Name(); name != "" && strings.EqualFold(name, server) {
-			return true
+		name, err := sc.Server.CurrentName(ctx)
+		if err != nil {
+			return false, err
+		}
+		if name != "" && strings.EqualFold(name, server) {
+			return true, nil
 		}
 	}
-	return strings.EqualFold(sc.Opts.Server, server)
+	return strings.EqualFold(sc.Opts.Server, server), nil
 }
 
 // closePeers closes and drops every cached peer. Called by Close.
