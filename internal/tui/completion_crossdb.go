@@ -256,10 +256,10 @@ func (p *QueryPanel) databaseSchemaItems(other, sysInv *completionInventory, pre
 		}
 		for _, schema := range in.catalog.Schemas {
 			if ok, partial := nameMatch(schema, pl); ok {
-				items = append(items, editor.CompletionItem{
+				items = append(items, qualifierItem(editor.CompletionItem{
 					Text: gosmo.QuoteNameIfNeeded(schema), Label: schema, Detail: "schema", Icon: p.schemaIcon(),
 					Partial: partial,
-				})
+				}))
 			}
 		}
 	}

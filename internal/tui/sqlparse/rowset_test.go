@@ -1,6 +1,7 @@
 package sqlparse
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -141,6 +142,36 @@ func TestDMLStatementStartsWithParenIsNotACTE(t *testing.T) {
 		{"ALTER TABLE t WITH NOCHECK ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES u (a) ON DELETE CASCADE ON UPDATE SET NULL", 0},
 		{"ALTER TABLE t ADD CONSTRAINT k FOREIGN KEY (a) REFERENCES u (a) ON DELETE SET NULL ON UPDATE NO ACTION DELETE FROM t", 1},
 		{"ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES u (a) SET NOCOUNT ON DELETE FROM t", 1},
+		// A statistics' WITH takes options, not a CTE.
+		{"CREATE STATISTICS s ON t (a) WITH FULLSCAN, NORECOMPUTE", 0},
+		{"CREATE STATISTICS s ON t (a) WITH SAMPLE 50 PERCENT SELECT 1", 1},
+		{"UPDATE STATISTICS t WITH FULLSCAN", 1},
+		{"ALTER LOGIN l WITH DEFAULT_DATABASE = d, DEFAULT_LANGUAGE = us_english, CHECK_POLICY = OFF", 0},
+		{"CREATE STATISTICS s ON t (a) CREATE VIEW v AS WITH c AS (SELECT 1 x) SELECT x FROM c", 1},
+		// A module's WITH takes options; one in its body may be a CTE.
+		{"CREATE VIEW v WITH SCHEMABINDING AS", 0},
+		{"CREATE PROCEDURE p WITH RECOMPILE, ENCRYPTION AS", 0},
+		{"CREATE PROCEDURE p WITH EXECUTE AS OWNER AS SELECT 1", 1},
+		{"CREATE OR ALTER PROCEDURE p @a AS int WITH RECOMPILE AS SELECT 1", 1},
+		{"CREATE FUNCTION f() RETURNS int WITH INLINE = OFF, RETURNS NULL ON NULL INPUT AS BEGIN RETURN 1 END", 0},
+		{"CREATE TRIGGER tr ON t WITH EXECUTE AS CALLER AFTER INSERT AS SELECT 1", 1},
+		{"CREATE VIEW v WITH SCHEMABINDING AS WITH c AS (SELECT 1 x) SELECT x FROM c", 1},
+		{"WITH SCHEMABINDING AS (SELECT 1 AS x) SELECT x FROM SCHEMABINDING", 1},
+		{"WITH RECOMPILE AS (SELECT 1 AS x) SELECT x FROM RECOMPILE", 1},
+		{"GRANT CREATE VIEW TO u\nWITH c AS (SELECT 1 x) SELECT x FROM c", 2},
+		// A RESTORE's FROM names its backup, no query's sources; a login's
+		// FROM WINDOWS is followed by its options.
+		{"RESTORE DATABASE x FROM DISK = 'a.bak' WITH REPLACE", 0},
+		{"RESTORE DATABASE x FROM DATABASE_SNAPSHOT = 's'", 0},
+		{"RESTORE DATABASE x FROM DISK = 'a.bak' SELECT 1 FROM t", 1},
+		{"CREATE LOGIN l FROM WINDOWS WITH DEFAULT_DATABASE = d, DEFAULT_LANGUAGE = us_english", 0},
+		{"RESTORE HEADERONLY FROM DISK = 'a.bak'\nSELECT 1 FROM t", 1},
+		{"RESTORE VERIFYONLY FROM DISK = 'a.bak' WITH FILE = 1", 0},
+		// Only a RESTORE's own FROM: a FROM-first query after statistics
+		// or a BACKUP is one.
+		{"CREATE STATISTICS s ON t (a)\nFROM t SELECT *", 1},
+		{"BACKUP DATABASE x TO DISK = 'a'\nFROM t SELECT *", 1},
+		{"RESTORE DATABASE x FROM DISK = 'a'\nFROM t SELECT *", 1},
 		// A WITH right after a pending one continues its statement: one
 		// start, at the first WITH (FuzzScope found it reported twice, at
 		// the second).
@@ -151,6 +182,34 @@ func TestDMLStatementStartsWithParenIsNotACTE(t *testing.T) {
 		tokens, _, _, _ := TokenizeRange(buf, 0, len(buf), false)
 		if got := DMLStatementStarts(tokens); len(got) != c.want {
 			t.Errorf("%q: starts = %v, want %d", c.sql, got, c.want)
+		}
+	}
+	// A batch's tokens hold no ';': a CTE after statistics or a module's
+	// header still starts at its WITH.
+	for _, sql := range []string{
+		"UPDATE STATISTICS t WITH FULLSCAN; WITH c AS (SELECT 1 x) SELECT x FROM c",
+		"CREATE STATISTICS s ON t (a); WITH c AS (SELECT 1 x) SELECT x FROM c",
+		"UPDATE STATISTICS t; DECLARE @a int; WITH c AS (SELECT 1 x) SELECT x FROM c",
+		"CREATE VIEW v WITH SCHEMABINDING AS SELECT 1 x; WITH c AS (SELECT 1 x) SELECT x FROM c",
+	} {
+		buf := []rune(sql)
+		tokens, _, _, _ := TokenizeRange(buf, 0, len(buf), false)
+		if got := DMLStatementStarts(tokens); !slices.Contains(got, strings.Index(sql, "WITH c")) {
+			t.Errorf("%q: starts = %v, want one at the CTE's WITH", sql, got)
+		}
+	}
+	// Nor does a FROM-first query after them lose its start.
+	for _, sql := range []string{
+		"CREATE STATISTICS s ON t (a)\nFROM t SELECT *",
+		"BACKUP DATABASE x TO DISK = 'a'\nFROM t SELECT *",
+		"RESTORE DATABASE x FROM DISK = 'a'\nFROM t SELECT *",
+		"RESTORE LOG x WITH RECOVERY\nFROM t SELECT *",
+		"SELECT Restore, a FROM t\nFROM u SELECT *",
+	} {
+		buf := []rune(sql)
+		tokens, _, _, _ := TokenizeRange(buf, 0, len(buf), false)
+		if got := DMLStatementStarts(tokens); !slices.Contains(got, strings.LastIndex(sql, "FROM ")) {
+			t.Errorf("%q: starts = %v, want one at the query's FROM", sql, got)
 		}
 	}
 }

@@ -120,6 +120,20 @@ shows "The content cannot be listed" (storage: with its status) above the
 properties. An unreadable folder still lists empty, and whether `xp_fileexist`
 answers a non-sysadmin is not verified: if it answers 0, an empty Location shows
 "cannot be listed" and an empty subfolder goes back to the Location.
+A storage folder is listed whole, every page, within half of
+`childFetchTimeout` (15 s): one with tens of thousands of entries times out
+and shows "cannot be listed: timed out" instead of a first page.
+A OneLake Location lists and drills fine (the client token reads it), but on
+the Msit Fabric DW every OneLake OPENROWSET fails server-side with Msg 13840
+("Access token couldn't be fetched … unsupported URL"): the generated Query,
+a hand-written full https/abfss/blob URL, a wildcard and a Lakehouse `Files`
+path alike, while an ADLS Location's Query runs. A server/tenant limit, not a
+query-shape bug; the Query item is still offered for OneLake files.
+A Location naming one file (`…/multi/a.b.c.csv`), which Fabric DW accepts,
+lists that file, but its Query (`BULK N'a.b.c.csv'` + DATA_SOURCE) reads
+`…/a.b.c.csv/a.b.c.csv` and fails; no relative path reads it ('' is refused,
+'/' and '.' hang past 60 s), only the full URL without DATA_SOURCE. A user
+error Fabric allows; left as is.
 
 ## Emoji tree icons draw over a popup menu's left edge
 
@@ -161,6 +175,16 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
+- `expr AT |` offers the object list (an alias reading), not `TIME ZONE`.
+- `OUTPUT Cust|` in an UPDATE without FROM offers the target table as a table
+  reference; only `inserted`/`deleted` qualify there.
+- The DML splitter sees no `;`: `optionsWith` (statistics, BACKUP/RESTORE,
+  module headers) reads a WITH followed by an option word as options, so a CTE
+  named `NAME`, `FILE` or the like right after such a statement in the same
+  batch is not split there.
+- Typing `.` with the popup open does not commit the selection (SSMS does):
+  `FROM sa.` keeps `sa`. Only Tab/Enter commit; a tuikit commit-character
+  feature.
 
 ## Fabric DW: live verification
 

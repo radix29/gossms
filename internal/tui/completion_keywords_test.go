@@ -9,6 +9,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/controls/editor"
 )
 
 func TestSQLKeywordCompletionNewStatementWithoutSemicolon(t *testing.T) {
@@ -173,6 +174,13 @@ func TestSQLBeginChoicesFollowTheContext(t *testing.T) {
 		{"IF 1 = 1\nBEGIN\n  g|", []string{"GOTO", "GRANT"}, []string{"GO"}},
 		{"CREATE TABLE dbo.t (a INT REFERENCES dbo.Customers(Id) ON DELETE SET |", nil, []string{"NOCOUNT"}},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN DECLARE @x INT;\nbe|", nil, []string{"BEGIN TRY", "BEGIN TRAN"}},
+		// A view's body is a query.
+		{"CREATE VIEW test\nAS se|", []string{"SELECT"}, []string{"SET"}},
+		{"CREATE VIEW test\nAS |", []string{"SELECT", "WITH"}, []string{"FROM"}}, // FROM-first is Fabric DW's
+		{"CREATE OR ALTER VIEW dbo.v WITH SCHEMABINDING AS |", []string{"SELECT", "WITH"}, []string{"BEGIN", "INSERT"}},
+		{"ALTER VIEW dbo.v (a, b) AS w|", []string{"WITH"}, nil},
+		{"CREATE VIEW dbo.v AS SELECT * FROM |", []string{"dbo.Customers"}, nil},
+		{"CREATE VIEW dbo.v AS SELECT 1 AS |", nil, []string{"SELECT", "WITH"}},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -227,7 +235,7 @@ func TestSQLKeywordCompletionContexts(t *testing.T) {
 		{"CREATE OR al|", "ALTER", "ALTER"},
 		{"create v| dbo.NewView AS SELECT 1 AS Id", "VIEW", "VIEW"},
 		{"ALTER proc|", "PROCEDURE", "PROCEDURE"},
-		{"CREATE OR ALTER fun|", "FUNCTION", "FUNCTION"},
+		{"CREATE OR ALTER fun|", "FUNCTION", "FUNCTION  ()\nRETURNS\nAS"},
 		{"CREATE OR ALTER PROCEDURE dbo.p @id INT as|", "AS", "AS"},
 		{"CREATE PROCEDURE dbo.p as|", "AS", "AS"},
 		{"ALTER PROCEDURE dbo.p (@id INT) as|", "AS", "AS"},
@@ -711,9 +719,9 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"", "create", "", "CREATE "},
 		{"CREATE ", "ta", "", "CREATE TABLE "},
 		{"CREATE ", "vi", " dbo.NewView AS SELECT 1 AS Id", "CREATE VIEW dbo.NewView AS SELECT 1 AS Id"},
-		{"CREATE ", "ext", "", "CREATE EXTERNAL DATA SOURCE "},
-		{"CREATE EXTERNAL ", "da", "", "CREATE EXTERNAL DATA SOURCE "},
-		{"CREATE EXTERNAL DATA ", "so", "", "CREATE EXTERNAL DATA SOURCE "},
+		{"CREATE ", "ext", "", "CREATE EXTERNAL "},
+		{"CREATE EXTERNAL ", "da", "", "CREATE EXTERNAL DATA SOURCE \nWITH (LOCATION='')"},
+		{"CREATE EXTERNAL DATA ", "so", "", "CREATE EXTERNAL DATA SOURCE \nWITH (LOCATION='')"},
 		{"CREATE ", "ext", " DATA SOURCE RemoteData", "CREATE EXTERNAL DATA SOURCE RemoteData"},
 		{"CREATE ", "ext", " FILE FORMAT MyFmt", "CREATE EXTERNAL FILE FORMAT MyFmt"},
 		{"CREATE ", "ext", " FORMAT MyFmt", "CREATE EXTERNAL FILE FORMAT MyFmt"},
@@ -723,7 +731,7 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"CREATE EXTERNAL ", "da", " Source WITH (LOCATION = 'x')", "CREATE EXTERNAL DATA SOURCE Source WITH (LOCATION = 'x')"},
 		{"CREATE EXTERNAL ", "da", " Data WITH (LOCATION = 'x')", "CREATE EXTERNAL DATA SOURCE Data WITH (LOCATION = 'x')"},
 		{"DROP EXTERNAL ", "fi", " FILE", "DROP EXTERNAL FILE FORMAT "},
-		{"CREATE EXTERNAL ", "fi", "", "CREATE EXTERNAL FILE FORMAT "},
+		{"CREATE EXTERNAL ", "fi", "", "CREATE EXTERNAL FILE FORMAT \nWITH (\n    FORMAT_TYPE = )"},
 		{"ALTER EXTERNAL ", "da", "", "ALTER EXTERNAL DATA SOURCE "},
 		{"DROP ", "ext", "", "DROP EXTERNAL DATA SOURCE "},
 		{"DROP ", "ext", " Data;", "DROP EXTERNAL DATA SOURCE Data;"},
@@ -731,7 +739,7 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"DROP EXTERNAL ", "da", " DATA SOURCE RemoteData", "DROP EXTERNAL DATA SOURCE RemoteData"},
 		{"DROP EXTERNAL FILE ", "fo", "", "DROP EXTERNAL FILE FORMAT "},
 		{"ALTER ", "proc", "", "ALTER PROCEDURE "},
-		{"CREATE OR ALTER ", "fun", "", "CREATE OR ALTER FUNCTION "},
+		{"CREATE OR ALTER ", "fun", "", "CREATE OR ALTER FUNCTION  ()\nRETURNS\nAS"},
 		{"CREATE ", "or", "", "CREATE OR ALTER "},
 		{"CREATE FUNCTION dbo.f() ", "ret", "", "CREATE FUNCTION dbo.f() RETURNS "},
 		{"CREATE FUNCTION dbo.f() RETURNS TABLE ", "as", "", "CREATE FUNCTION dbo.f() RETURNS TABLE AS "},
@@ -822,6 +830,13 @@ func TestSQLExternalCompletionContinuesAfterExistingKeywords(t *testing.T) {
 		{"CREATE EXTERNAL ", "fi", " FORMAT", "CREATE EXTERNAL FILE FORMAT Src"},
 		{"CREATE EXTERNAL ", "da", " SOURCE", "CREATE EXTERNAL DATA SOURCE Src"},
 		{"CREATE ", "ext", " SOURCE", "CREATE EXTERNAL DATA SOURCE Src"},
+		// The CREATE header expands, caret on the name.
+		{"CREATE EXTERNAL ", "da", "", "CREATE EXTERNAL DATA SOURCE Src\nWITH (LOCATION='')"},
+		{"  CREATE EXTERNAL DATA ", "so", "", "  CREATE EXTERNAL DATA SOURCE Src\n  WITH (LOCATION='')"},
+		{"CREATE EXTERNAL ", "fi", "", "CREATE EXTERNAL FILE FORMAT Src\nWITH (\n    FORMAT_TYPE = )"},
+		{"ALTER EXTERNAL ", "da", "", "ALTER EXTERNAL DATA SOURCE Src"},
+		{"DROP EXTERNAL ", "da", "", "DROP EXTERNAL DATA SOURCE Src"},
+		{"DROP EXTERNAL FILE ", "fo", "", "DROP EXTERNAL FILE FORMAT Src"},
 	} {
 		for _, accept := range []struct {
 			name string
@@ -969,7 +984,8 @@ func TestSQLCompletionDDLSyntaxVersions(t *testing.T) {
 			for _, syntax := range []struct{ sql, label string }{
 				{"CREATE or|", "OR ALTER"},
 				{"DROP TABLE if|", "IF EXISTS"},
-				{"CREATE ext|", "EXTERNAL FILE FORMAT"},
+				{"CREATE ext|", "EXTERNAL"},
+				{"CREATE EXTERNAL fi|", "FILE FORMAT"},
 				{"DROP EXTERNAL fi|", "FILE FORMAT"},
 			} {
 				lines, row, col := linesAndCursor(t, syntax.sql)
@@ -1273,6 +1289,9 @@ func TestSQLCompletionOnlyKeywordsAfterSource(t *testing.T) {
 		{"UPDATE dbo.Customers se| SET Name = 'x'", false, nil},
 		{"SELECT * FROM dbo.Customers t |", false, []string{"JOIN", "WHERE", "GROUP BY"}},
 		{"FROM dbo.Customers t |", true, []string{"JOIN", "WHERE", "GROUP BY", "SELECT"}},
+		{"CREATE VIEW test\nAS |", true, []string{"SELECT", "WITH", "FROM"}},
+		{"CREATE VIEW test\nAS FR|", true, []string{"FROM"}},
+		{"CREATE VIEW test AS FROM dbo.Customers c |", true, []string{"WHERE", "SELECT"}},
 		{"SELECT * FROM dbo.Customers |", false, []string{"JOIN", "WHERE", "GROUP BY"}},
 		{"SELECT * FROM dbo.Customers AS t |", false, []string{"JOIN", "WHERE", "GROUP BY"}},
 		{"SELECT * FROM dbo.Customers [t] |", false, []string{"JOIN", "WHERE", "GROUP BY"}},
@@ -1542,6 +1561,129 @@ func TestSQLCompletionQualifyWindowPopupAcceptance(t *testing.T) {
 	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
 	if got, want := qp.editor.Text(), "SELECT Name FROM dbo.Customers QUALIFY ANY_VALUE() OVER ()"; got != want {
 		t.Fatalf("accepted text = %q, want %q", got, want)
+	}
+}
+
+// A schema is only a name's start: committed, it brings its '.' and the
+// popup reopens on the schema's objects; a '.' already after the caret is
+// replaced, not doubled.
+func TestSQLCompletionSchemaCommitsQualifier(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	qp.editor.SetText("SELECT * FROM ")
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+	for _, r := range "sales" {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	if got, want := qp.editor.Text(), "SELECT * FROM sales."; got != want {
+		t.Fatalf("accepted text = %q, want %q", got, want)
+	}
+	if !qp.editor.OverlayActive() {
+		t.Fatal("popup did not reopen after the schema")
+	}
+	lines, row, col := linesAndCursor(t, "SELECT * FROM |.Region")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	i := slices.IndexFunc(items, func(it editor.CompletionItem) bool { return it.Label == "sales" })
+	if i < 0 || items[i].Text != "sales." || items[i].ReplaceAfter != 1 || !items[i].Reopen {
+		t.Fatalf("sales item = %+v, want Text \"sales.\", ReplaceAfter 1, Reopen", items)
+	}
+	// Before "..", the default schema's empty part: reopened there, the popup
+	// would offer schemas for the part already left empty.
+	lines, row, col = linesAndCursor(t, "SELECT * FROM |..Customers")
+	items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	i = slices.IndexFunc(items, func(it editor.CompletionItem) bool { return it.Label == "testdb" })
+	if i < 0 || items[i].Text != "testdb." || items[i].ReplaceAfter != 1 || items[i].Reopen {
+		t.Fatalf("testdb item = %+v, want Text \"testdb.\", ReplaceAfter 1, no Reopen", items)
+	}
+}
+
+// In an expression a table reference only starts a column's name: committed,
+// it brings its '.' and the popup reopens on its columns. A DELETE's or
+// UPDATE's target alias names the table itself and stays bare.
+func TestSQLCompletionTableReferenceCommitsQualifier(t *testing.T) {
+	for _, tt := range []struct{ sql, typed, want string }{
+		{"SELECT * FROM dbo.Orders WHERE ", "Order", "SELECT * FROM dbo.Orders WHERE Orders."},
+		{"SELECT * FROM dbo.Customers cust ORDER BY ", "cus", "SELECT * FROM dbo.Customers cust ORDER BY cust."},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.editor.SetText(tt.sql)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			if got := qp.editor.Text(); got != tt.want {
+				t.Fatalf("accepted text = %q, want %q", got, tt.want)
+			}
+			if !qp.editor.OverlayActive() {
+				t.Fatal("popup did not reopen on the columns")
+			}
+		})
+	}
+	for _, sql := range []string{"DELETE | FROM dbo.Customers cust", "UPDATE | SET Name = 'x' FROM dbo.Customers cust"} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, strings.Replace(sql, "|", "cus|", 1))
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		for _, it := range items {
+			if it.Label == "cust" && (it.Text != "cust" || it.Reopen) {
+				t.Errorf("%q: cust item = %+v, want bare", sql, it)
+			}
+		}
+	}
+	// A name typed in full is soft for its qualifier too: Enter breaks the
+	// line, as for the same-named column, rather than adding the '.'.
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	for _, sql := range []string{"SELECT * FROM dbo.Orders WHERE Orders|", "SELECT * FROM dbo.Customers cust ORDER BY cust|"} {
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		for _, it := range items {
+			if it.Detail == "table reference" && !it.Soft {
+				t.Errorf("%q: %+v is not Soft", sql, it)
+			}
+		}
+	}
+}
+
+// A database a statement names whole takes no '.': committed, it stays bare.
+func TestSQLCompletionWholeDatabaseNameHasNoDot(t *testing.T) {
+	for _, sql := range []string{"USE ", "ALTER DATABASE ", "ALTER AUTHORIZATION ON DATABASE::",
+		"BACKUP DATABASE ", "BACKUP LOG ", "RESTORE DATABASE ", "DBCC CHECKDB (",
+		"ALTER LOGIN l WITH DEFAULT_DATABASE = ", "CREATE LOGIN l WITH PASSWORD = 'x', DEFAULT_DATABASE = ",
+		"CREATE LOGIN l FROM WINDOWS WITH DEFAULT_DATABASE = ", "CREATE LOGIN l FROM EXTERNAL PROVIDER WITH DEFAULT_DATABASE = ",
+		"DBCC CLONEDATABASE (", "RESTORE DATABASE x FROM DATABASE_SNAPSHOT = ",
+		// After an earlier statement of the batch, without a ';'.
+		"USE master\nRESTORE DATABASE ", "PRINT 1\nUSE ", "USE testdb\nDBCC CHECKDB (",
+		"DBCC CHECKDB (testdb)\nBACKUP DATABASE "} {
+		t.Run(sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			qp.editor.SetText(sql)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for _, r := range "testd" {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			if got, want := strings.TrimRight(qp.editor.Text(), " "), sql+"testdb"; got != want {
+				t.Fatalf("accepted text = %q, want %q", got, want)
+			}
+		})
+	}
+	// CHECKDB's second argument is no database, let alone a qualifier.
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, "DBCC CHECKDB (testdb, |")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	if slices.ContainsFunc(items, func(it editor.CompletionItem) bool { return it.Reopen }) {
+		t.Errorf("DBCC CHECKDB (testdb, |: items = %q, want no qualifier", labels(items))
+	}
+	// A USE or a DEFAULT_DATABASE elsewhere is no database position.
+	for sql, want := range map[string]string{
+		"SELECT AI_GENERATE_EMBEDDINGS(Name USE |":      "MODEL",
+		"UPDATE dbo.Customers SET DEFAULT_DATABASE = |": "Email",
+	} {
+		lines, row, col := linesAndCursor(t, sql)
+		if items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col)); !containsLabel(items, want) {
+			t.Errorf("%s: items = %q, want %s", sql, labels(items), want)
+		}
 	}
 }
 
@@ -2324,6 +2466,14 @@ func TestSQLClauseTemplatesPlaceTheCaret(t *testing.T) {
 		{"SELECT * FROM dbo.Customers ORDER BY Id ", "offs", "SELECT * FROM dbo.Customers ORDER BY Id OFFSET X ROWS"},
 		{"SELECT * FROM dbo.Customers ORDER BY Id OFFSET 5 ROWS ", "fetch", "SELECT * FROM dbo.Customers ORDER BY Id OFFSET 5 ROWS FETCH NEXT X ROWS ONLY"},
 		{"WAITFOR ", "del", "WAITFOR DELAY 'X'"},
+		{"CREATE ", "func", "CREATE FUNCTION X ()\nRETURNS\nAS"},
+		{"CREATE OR ALTER ", "func", "CREATE OR ALTER FUNCTION X ()\nRETURNS\nAS"},
+		{"SELECT 1;\n  CREATE ", "func", "SELECT 1;\n  CREATE FUNCTION X ()\n  RETURNS\n  AS"},
+		{"CREATE ", "vie", "CREATE VIEW X\nAS"},
+		{"CREATE OR ALTER ", "vie", "CREATE OR ALTER VIEW X\nAS"},
+		{"CREATE ", "procedu", "CREATE PROCEDURE X\nAS BEGIN\n\nEND"},
+		{"CREATE OR ALTER ", "procedu", "CREATE OR ALTER PROCEDURE X\nAS BEGIN\n\nEND"},
+		{"CREATE ", "statis", "CREATE STATISTICS X\nON "},
 	} {
 		t.Run(tt.want, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())

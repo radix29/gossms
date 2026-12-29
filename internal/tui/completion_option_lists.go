@@ -173,10 +173,30 @@ var optionLists = [sqlparse.OptionOwners][]setOption{
 	sqlparse.OptionsAlterColumn:    {optOnline},
 	sqlparse.OptionsSwitch:         {optLowPriority},
 	sqlparse.OptionsChangeTracking: {{name: "TRACK_COLUMNS_UPDATED =", on: settingSQLServer, values: settingOnOff}},
+	// FORMAT_TYPE's values by platform, the first that applies: DELTA since 2022
+	// and on Azure SQL Database; ORC and RCFILE (Hadoop) only before 2022.
+	sqlparse.OptionsExternalFileFormat: {
+		{name: "FORMAT_TYPE =", on: settingBoxed, since: gosmo.SQLServer2022, values: []string{"DELIMITEDTEXT", "PARQUET", "DELTA"}},
+		{name: "FORMAT_TYPE =", on: settingBoxed, values: []string{"DELIMITEDTEXT", "PARQUET", "ORC", "RCFILE"}},
+		{name: "FORMAT_TYPE =", on: settingAzureDB, values: []string{"DELIMITEDTEXT", "PARQUET", "DELTA"}},
+		{name: "FORMAT_TYPE =", on: settingManagedInstance | settingWarehouse, values: []string{"DELIMITEDTEXT", "PARQUET"}},
+	},
+	// A Warehouse takes FULLSCAN or SAMPLE n PERCENT alone.
+	sqlparse.OptionsStatistics: {
+		{name: "AUTO_DROP =", on: settingSQLServer, since: gosmo.SQLServer2022, values: settingOnOff},
+		{name: "FULLSCAN", on: settingAll, bare: true},
+		incrementalOptions[0],
+		optMaxDOP,
+		{name: "NORECOMPUTE", on: settingSQLServer, bare: true},
+		{name: "PERSIST_SAMPLE_PERCENT =", on: settingSQLServer, values: settingOnOff},
+		{name: "SAMPLE", on: settingSQLServer, values: []string{"# PERCENT", "# ROWS"}},
+		{name: "SAMPLE", on: settingWarehouse, values: []string{"# PERCENT"}},
+	},
 }
 
-// optionListCandidates answers inside the parentheses of an option list: the
-// options it takes on this server, the values of the one typed.
+// optionListCandidates answers inside the parentheses of an option list, or
+// after CREATE STATISTICS' WITH: the options it takes on this server, the
+// values of the one typed.
 func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
 	if sqlparse.HasSigil(pos.prefix) || !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
 		return tok.Start < pos.at && tok.Kind == sqlparse.TokenParenOpen
@@ -202,6 +222,14 @@ func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.Com
 	options := p.serverOptions(table)
 	for _, item := range l.Path {
 		options = p.serverOptions(insideOption(options, item))
+	}
+	if l.Owner == sqlparse.OptionsStatistics && slices.ContainsFunc(l.Items[:len(l.Items)-1], func(item []string) bool {
+		return len(item) > 0 && (item[0] == "FULLSCAN" || item[0] == "SAMPLE")
+	}) {
+		// One of FULLSCAN and SAMPLE, and on a Warehouse nothing else.
+		options = slices.DeleteFunc(options, func(o setOption) bool {
+			return o.name == "FULLSCAN" || o.name == "SAMPLE" || p.conn.IsFabricDW()
+		})
 	}
 	words, _ := optionWords(options, l.Items, false)
 	return securityKeywordItems(pos, words), true
