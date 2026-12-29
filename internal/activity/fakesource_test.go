@@ -14,6 +14,7 @@ import (
 type fakeSource struct {
 	counters []gosmo.PerformanceCounter
 	waits    []gosmo.WaitStat
+	tasks    []gosmo.WaitingTaskGroup
 	files    []gosmo.FileIOStat
 	clerks   []gosmo.MemoryClerk
 	scheds   []gosmo.Scheduler
@@ -84,6 +85,13 @@ func contains(list []string, s string) bool {
 
 func (f *fakeSource) WaitStats(context.Context) ([]gosmo.WaitStat, error) {
 	return f.waits, f.err("WaitStats")
+}
+
+func (f *fakeSource) WaitingTasks(_ context.Context, limit int) ([]gosmo.WaitingTaskGroup, error) {
+	if limit == 0 { // all, as gosmo reads it
+		limit = len(f.tasks)
+	}
+	return slices.Clone(f.tasks[:min(limit, len(f.tasks))]), f.err("WaitingTasks")
 }
 
 func (f *fakeSource) FileIOStats(context.Context) ([]gosmo.FileIOStat, error) {

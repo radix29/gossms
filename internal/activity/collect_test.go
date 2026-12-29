@@ -23,6 +23,7 @@ func snapshotSource() *fakeSource {
 			{WaitType: "LCK_M_X", WaitTimeMs: 400, SignalWaitTimeMs: 10, WaitingTasks: 3},
 			{WaitType: "LAZYWRITER_SLEEP", WaitTimeMs: 999999},
 		},
+		tasks: []gosmo.WaitingTaskGroup{{SessionID: 61, WaitType: "LCK_M_X", Tasks: 1, TotalWaitMs: 70}},
 		files: []gosmo.FileIOStat{
 			{DatabaseID: 5, FileID: 1, Database: "AppDB",
 				Reads: 11, BytesRead: 12, IOStallReadMs: 13, Writes: 14, BytesWritten: 15, IOStallWriteMs: 16},
@@ -71,6 +72,9 @@ func TestCollectReadsEveryPartOfASnapshot(t *testing.T) {
 		t.Errorf("counters = %v, want only the Batch Requests/sec row", snap.Counters)
 	}
 
+	if len(snap.Waiting.Rows) != 1 || snap.Waits["LCK_M_X"].totalMs() != 470 {
+		t.Errorf("waiting = %+v, LCK_M_X total %d; want its task and 400+70 ms", snap.Waiting, snap.Waits["LCK_M_X"].totalMs())
+	}
 	if w, ok := snap.Waits["PAGEIOLATCH_SH"]; !ok {
 		t.Error("PAGEIOLATCH_SH missing from the wait set")
 	} else if w.waitMs != 900 || w.signalMs != 30 || w.tasks != 12 {
