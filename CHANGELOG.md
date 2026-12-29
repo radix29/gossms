@@ -9,7 +9,7 @@ entries start with v0.0.2 onward.
 **Policy Management**, **Search Objects**, data import and export, a
 **Deadlocks** viewer, visible transactions and much wider IntelliSense, with
 fixes across the editor, availability groups and replication. Built on gosmo
-v0.7.0, tuikit v0.3.1 and gokit v0.0.4.
+v0.7.2, tuikit v0.3.1 and gokit v0.0.4.
 
 ### Added
 
@@ -56,6 +56,8 @@ v0.7.0, tuikit v0.3.1 and gokit v0.0.4.
 - **Connect**: **New** starts a `[NEW]` entry that **Profile...** names, and a
   theme selector.
 - **Command line**: `job create`, `job set` and `job delete`.
+- **Availability groups**: a configuration-only (witness) replica can be added,
+  in New Availability Group and Add Replica, under cluster type `EXTERNAL`.
 
 ### Changed
 
@@ -70,7 +72,7 @@ v0.7.0, tuikit v0.3.1 and gokit v0.0.4.
 - Changing permissions on a whole object warns that column permissions are
   removed; on the command line it needs `--confirm`.
 - Grid rows follow edits in the detail fields below them.
-- Built on `gosmo` v0.7.0, `tuikit` v0.3.1 and `gokit` v0.0.4; Go
+- Built on `gosmo` v0.7.2, `tuikit` v0.3.1 and `gokit` v0.0.4; Go
   dependencies are bumped.
 
 ### Fixed
@@ -88,6 +90,11 @@ v0.7.0, tuikit v0.3.1 and gokit v0.0.4.
 - **Availability groups**: deleting a stale entry on a removed replica no
   longer drops the live group; a distributed group no longer breaks group
   lists; dashboard scroll position is kept across refreshes.
+- **Availability groups after failover and suspend**: through a listener, a
+  write meant for the old instance no longer runs on the new primary; role
+  labels and folders refresh; Suspend and Resume follow this instance's own
+  copy and Resume names replicas still suspended; the dashboard's data loss and
+  recovery time are corrected; IPv6 endpoint URLs are accepted.
 - **Replication**: agent names, expired subscriptions, shared, anonymous and
   merge pull agents, article and join filters, synonym articles, and clearer
   permission messages.

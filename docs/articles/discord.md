@@ -13,11 +13,12 @@ Policy Management, object search, data import/export and much wider IntelliSense
 - Activity Monitor filter
 - Azure Storage and host folder listing
 - Desktop file dialogs
+- AG configuration-only replicas
 - CLI `job create/set/delete`
 
 ## 🔧 Fixes
 - Text damaged or lost in files and imports
-- Availability groups, including a stale delete that dropped the live group
+- Availability groups: failover, suspend/resume, and a stale delete that dropped the live group
 - Replication views
 - Statement selection, permissions, DBCC CHECKDB hang
 
@@ -25,7 +26,7 @@ Policy Management, object search, data import/export and much wider IntelliSense
 - Classic is the default theme
 - Query tabs named Q1, Q2
 - Delete confirmations default to No
-- `gosmo` v0.7.0, `tuikit` v0.3.1, `gokit` v0.0.4
+- `gosmo` v0.7.2, `tuikit` v0.3.1, `gokit` v0.0.4
 
 ## 📦 Install or upgrade
 ```

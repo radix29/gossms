@@ -99,7 +99,7 @@ show only SQL and add **Used by** when dependencies are found.
 ## Supported SQL Server versions
 
 goSSMS supports **SQL Server 2016 SP1 (13.0.4001) and later** on Windows and
-Linux, and **Azure SQL Managed Instance**. Features unavailable on the connected
+Linux, **Azure SQL Database** and **Azure SQL Managed Instance**. Features unavailable on the connected
 version or engine edition are hidden or disabled. An older instance still
 connects, with a warning that some folders and dialogs will fail.
 

@@ -48,7 +48,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 )
 
-//eplace github.com/radix29/gosmo => ../gosmo
+//replace github.com/radix29/gosmo => ../gosmo
 
 //replace github.com/radix29/tuikit => ../tuikit
 
