@@ -54,7 +54,9 @@ func statementFollowChoices(tokens []sqlparse.Token, fabric bool) (choices []str
 
 // clauseTemplate is what follows a keyword completed whole, "|" marking the
 // caret: OFFSET's row count, FETCH NEXT's, WAITFOR's quoted delay or time
-// (TIME is a data type everywhere else).
+// (TIME is a data type everywhere else), and the header a CREATE [OR ALTER]
+// FUNCTION, VIEW or PROCEDURE shares whatever its body, or CREATE STATISTICS'
+// (a line break takes the statement's indent).
 func clauseTemplate(label string, tokens []sqlparse.Token) string {
 	switch label {
 	case "OFFSET":
@@ -64,6 +66,20 @@ func clauseTemplate(label string, tokens []sqlparse.Token) string {
 	case "DELAY", "TIME":
 		if len(tokens) == 1 && keywordIs(tokens[0], "WAITFOR") {
 			return " '|'"
+		}
+	case "FUNCTION", "VIEW", "PROCEDURE", "PROC", "STATISTICS":
+		create := len(tokens) == 1 && keywordIs(tokens[0], "CREATE") ||
+			len(tokens) == 3 && keywordIs(tokens[0], "CREATE") && keywordIs(tokens[1], "OR") && keywordIs(tokens[2], "ALTER")
+		switch {
+		case !create:
+		case label == "FUNCTION":
+			return " | ()\nRETURNS\nAS"
+		case label == "VIEW":
+			return " |\nAS"
+		case label == "STATISTICS":
+			return " |\nON "
+		default:
+			return " |\nAS BEGIN\n\nEND"
 		}
 	}
 	return ""

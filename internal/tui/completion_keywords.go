@@ -149,8 +149,17 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if !strings.HasPrefix(strings.ToUpper(label), prefixUpper) || !function && (blocked[word] || nextIsWord) {
 			continue
 		}
-		if label == "EXTERNAL DATA SOURCE" || label == "EXTERNAL FILE FORMAT" {
-			if item, ok := externalDDLKeyword(buf, cursor, prefix, label, keywordIs(s.last, "DROP")); ok {
+		if label == "EXTERNAL DATA SOURCE" || label == "EXTERNAL FILE FORMAT" || label == "EXTERNAL" {
+			create := keywordIs(s.last, "CREATE")
+			if create && (label == "EXTERNAL") == externalKindFollows(buf, cursor) {
+				continue
+			}
+			if label == "EXTERNAL" {
+				items = append(items, editor.CompletionItem{Text: label, Label: label, Detail: "keyword", AppendSpace: true, Soft: prefix == ""})
+				continue
+			}
+			_, unit := p.completionIndent(buf, cursor)
+			if item, ok := externalDDLKeyword(buf, cursor, prefix, label, keywordIs(s.last, "DROP"), create, unit); ok {
 				items = append(items, item)
 			}
 			continue
@@ -202,6 +211,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		}
 		if template := clauseTemplate(label, f.tokens); template != "" && text == label && lineEnd {
 			// The caret lands on the "|" the template marks.
+			template = strings.ReplaceAll(template, "\n", "\n"+externalLineIndent(doc, cursor))
 			caret := strings.Index(template, "|")
 			insert := label + template[:caret] + template[caret+1:]
 			items = append(items, editor.CompletionItem{Text: insert, Label: label, Detail: "keyword",
@@ -473,11 +483,13 @@ func ddlObjectTypeChoices(s *keywordScope) []string {
 		}
 	}
 	if keywordIs(s.last, "CREATE") {
-		choices = append(choices, "OR ALTER")
+		// EXTERNAL alone; its DATA SOURCE or FILE FORMAT follows it
+		// (externalDDLKeyword), unless the kind is already on the right.
+		choices = append(choices, "OR ALTER", "EXTERNAL")
 	}
 	choices = append(choices, "EXTERNAL DATA SOURCE")
 	if !keywordIs(s.last, "ALTER") {
-		choices = append(choices, "EXTERNAL FILE FORMAT")
+		choices = append(choices, "EXTERNAL FILE FORMAT", "STATISTICS")
 	}
 	return choices
 }

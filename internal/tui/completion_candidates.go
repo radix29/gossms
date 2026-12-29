@@ -84,7 +84,7 @@ func (p *QueryPanel) ddlTargetCandidates(inv *completionInventory, action, objec
 			items = p.databaseSchemaItems(inv, nil, prefix)
 		}
 		if otherDatabase {
-			items = append(items, p.databaseItems(strings.ToLower(prefix))...)
+			items = append(items, qualifierItems(p.databaseItems(strings.ToLower(prefix)))...)
 		}
 	}
 	if action != "CREATE" {
@@ -381,7 +381,7 @@ func (p *QueryPanel) tableCandidates(inv, sysInv *completionInventory, ctes []sq
 	}
 	items = append(items, p.qualifiedObjectItems(inv.catalog.Objects, pl)...)
 	items = append(items, p.qualifiedObjectItems(inv.catalog.Functions, pl)...)
-	items = append(items, p.databaseItems(pl)...)
+	items = append(items, qualifierItems(p.databaseItems(pl))...)
 	items = append(items, p.linkedServerItems(pl)...)
 	sortCompletionItems(items)
 	return items
@@ -393,11 +393,28 @@ func (p *QueryPanel) schemaItems(schemas []string, pl string) []editor.Completio
 	var items []editor.CompletionItem
 	for _, schema := range schemas {
 		if ok, partial := nameMatch(schema, pl); ok {
-			items = append(items, editor.CompletionItem{
+			items = append(items, qualifierItem(editor.CompletionItem{
 				Text: gosmo.QuoteNameIfNeeded(schema), Label: schema, Detail: "schema", Icon: p.schemaIcon(),
 				Partial: partial,
-			})
+			}))
 		}
+	}
+	return items
+}
+
+// qualifierItem is item, a schema, database or linked server that starts a
+// multi-part name, committing with its '.' and reopening the popup on what
+// the name goes on with.
+func qualifierItem(item editor.CompletionItem) editor.CompletionItem {
+	item.Text += "."
+	item.Reopen = true
+	return item
+}
+
+// qualifierItems is items, databases, as qualifierItem makes them.
+func qualifierItems(items []editor.CompletionItem) []editor.CompletionItem {
+	for i := range items {
+		items[i] = qualifierItem(items[i])
 	}
 	return items
 }
@@ -468,9 +485,10 @@ func (p *QueryPanel) columnItemsFor(cols []gosmo.CatalogColumn, prefix string) [
 
 // scopedColumnCandidates offers the union of every in-scope relation's
 // columns (deduplicated by name — a column present on more than one joined
-// table shows once) plus each relation's own alias/table/CTE name, so typing
-// "c." after "c" was just offered still works — the unqualified SELECT/
-// WHERE/ON/GROUP BY/ORDER BY/HAVING/SET context. Whether two columns share a
+// table shows once) plus each relation's own alias/table/CTE name, committing
+// with its '.' (qualifierItem) so the popup goes on to that relation's
+// columns — the unqualified SELECT/WHERE/ON/GROUP BY/ORDER BY/HAVING/SET
+// context. Whether two columns share a
 // name is the panel's database collation's call: under a case-sensitive one
 // Id and ID are both offered.
 func (p *QueryPanel) scopedColumnCandidates(rels []relation, collation, prefix string) []editor.CompletionItem {
@@ -504,10 +522,10 @@ func (p *QueryPanel) scopedColumnCandidates(rels []relation, collation, prefix s
 		if rel.obj != nil {
 			objType = rel.obj.Type
 		}
-		items = append(items, editor.CompletionItem{
+		items = append(items, qualifierItem(editor.CompletionItem{
 			Text: gosmo.QuoteNameIfNeeded(rel.name), Label: rel.name, Detail: "table reference", Icon: p.tableIcon(objType),
 			Partial: partial,
-		})
+		}))
 	}
 	sortCompletionItemsInContext(items, false, false, false)
 	return items

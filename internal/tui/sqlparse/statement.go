@@ -31,7 +31,9 @@ import (
 //   - a DELETE or UPDATE after a foreign key's ON is its action ("REFERENCES
 //     t (a) ON DELETE CASCADE"), and a WITH before CHECK or NOCHECK is ALTER
 //     TABLE's, one before ROLLBACK ALTER DATABASE's, one before DEFAULT_SCHEMA,
-//     or in a CREATE or ALTER before LOGIN and the like, a user's options
+//     or in a CREATE or ALTER before LOGIN and the like, a user's options, one
+//     before SCHEMABINDING and its kin a module's, and one in a CREATE or
+//     UPDATE STATISTICS its options ("WITH FULLSCAN")
 //   - a WITH directly followed by '(' is a table hint ("t WITH (NOLOCK)") or a
 //     rowset function's column list ("OPENJSON(@j) WITH (a int)"), never a CTE,
 //     which names itself first; a WITH that is the last token is undecided and
@@ -73,6 +75,17 @@ type dmlSplitter struct {
 	with        Token
 	withPending bool
 
+	// optionsWith is set in a CREATE or UPDATE STATISTICS, a BACKUP or RESTORE
+	// DATABASE or LOG, and in a module's header (CREATE or ALTER PROC,
+	// FUNCTION, VIEW, TRIGGER) up to its AS or its WITH: a WITH there followed
+	// by an option word (withOptionWords) takes options (FULLSCAN,
+	// SCHEMABINDING, EXECUTE AS, REPLACE), not a CTE.
+	optionsWith bool
+
+	// restore is set from RESTORE's second word to its own FROM, which names
+	// the backup (FROM DISK, FROM DATABASE_SNAPSHOT) and starts no query.
+	restore bool
+
 	// references is set from a top-level REFERENCES to the next statement: an
 	// ON there comes before an action. A SET that is no action's own ends it
 	// ("SET NOCOUNT ON" and a DELETE below).
@@ -110,8 +123,14 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			s.advance(t)
 			return Token{}, false
 		}
-		userOption := isWord(t, "DEFAULT_SCHEMA") ||
-			(s.prevPrevKw == "CREATE" || s.prevPrevKw == "ALTER") && isWord(t, "LOGIN", "NAME", "PASSWORD", "SID")
+		userOption := isWord(t, "DEFAULT_SCHEMA", "DEFAULT_DATABASE", "DEFAULT_LANGUAGE", "CHECK_POLICY", "CHECK_EXPIRATION") ||
+			(s.prevPrevKw == "CREATE" || s.prevPrevKw == "ALTER") && isWord(t, "LOGIN", "NAME", "PASSWORD", "SID", "CREDENTIAL")
+		if s.optionsWith && isWord(t, withOptionWords...) {
+			s.optionsWith, s.restore = false, false // a RESTORE's FROM comes before its WITH
+			s.advance(t)
+			return Token{}, false
+		}
+		s.optionsWith, s.restore = false, false
 		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK", "ROLLBACK") && !userOption {
 			// advance may overwrite s.with — t can be another WITH — and
 			// may set a WITH pending; t continues this statement either way.
@@ -127,8 +146,22 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			return with, true
 		}
 	}
+	after := s.prevToken
 	if s.advance(t) {
+		s.optionsWith, s.restore = false, false
 		return t, true
+	}
+	switch {
+	case !s.security && isWord(after, "RESTORE") && s.depth == 0 &&
+		isWord(t, "DATABASE", "LOG", "HEADERONLY", "FILELISTONLY", "LABELONLY", "VERIFYONLY", "REWINDONLY", "MASTER", "SERVICE"):
+		s.optionsWith, s.restore = true, true // not a column named Restore
+	case !s.security && (isWord(t, "STATISTICS") && isWord(after, "CREATE", "UPDATE") ||
+		isWord(t, "PROC", "PROCEDURE", "FUNCTION", "VIEW", "TRIGGER") && isWord(after, "CREATE", "ALTER") ||
+		isWord(t, "DATABASE", "LOG") && isWord(after, "BACKUP")):
+		s.optionsWith = true // not GRANT CREATE VIEW's or BACKUP DATABASE's
+	case s.depth == 0 && (isWord(t, "CREATE", "ALTER", "DROP") ||
+		isWord(t, "AS") && !strings.HasPrefix(after.Text, "@") && !isWord(after, "EXECUTE", "EXEC")):
+		s.optionsWith, s.restore = false, false // the next statement, or the module's body (not a parameter's AS or EXECUTE AS)
 	}
 	return Token{}, false
 }
@@ -136,6 +169,24 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 // joinHintPrefixes are the keywords a MERGE join hint follows ("INNER MERGE
 // JOIN", "LEFT OUTER MERGE JOIN", "FULL MERGE JOIN").
 var joinHintPrefixes = map[string]bool{"INNER": true, "OUTER": true, "LEFT": true, "RIGHT": true, "FULL": true}
+
+// withOptionWords start an option after a WITH dmlSplitter.optionsWith
+// covers. Only they do: the splitter sees no ';', so a CTE after one of those
+// statements must still read as a CTE.
+var withOptionWords = []string{
+	"FULLSCAN", "SAMPLE", "RESAMPLE", "NORECOMPUTE", "INCREMENTAL", "MAXDOP", "PERSIST_SAMPLE_PERCENT",
+	"AUTO_DROP", "STATS_STREAM", "ROWCOUNT", "PAGECOUNT", "ALL", "COLUMNS", "INDEX",
+	"ENCRYPTION", "RECOMPILE", "EXECUTE", "EXEC", "SCHEMABINDING", "VIEW_METADATA", "NATIVE_COMPILATION",
+	"INLINE", "RETURNS", "CALLED",
+	// BACKUP and RESTORE.
+	"REPLACE", "RECOVERY", "NORECOVERY", "STANDBY", "MOVE", "FILE", "STATS", "CHECKSUM", "NO_CHECKSUM",
+	"CONTINUE_AFTER_ERROR", "STOP_ON_ERROR", "PARTIAL", "RESTRICTED_USER", "KEEP_REPLICATION", "KEEP_CDC",
+	"ENABLE_BROKER", "NEW_BROKER", "ERROR_BROKER_CONVERSATIONS", "STOPAT", "STOPATMARK", "STOPBEFOREMARK",
+	"FILESTREAM", "CREDENTIAL", "BLOCKSIZE", "BUFFERCOUNT", "MAXTRANSFERSIZE", "REWIND", "NOREWIND",
+	"UNLOAD", "NOUNLOAD", "MEDIANAME", "MEDIAPASSWORD", "PASSWORD", "LOADHISTORY", "DBO_ONLY",
+	"COMPRESSION", "NO_COMPRESSION", "INIT", "NOINIT", "FORMAT", "NOFORMAT", "COPY_ONLY", "DIFFERENTIAL",
+	"DESCRIPTION", "NAME", "EXPIREDATE", "RETAINDAYS", "SKIP", "NOSKIP", "NO_TRUNCATE", "MEDIADESCRIPTION",
+}
 
 var securityPermissionStarts = []string{
 	"ALL", "ADMINISTER", "ALTER", "AUTHENTICATE", "BACKUP", "CHECKPOINT",
@@ -232,9 +283,11 @@ func (s *dmlSplitter) advance(t Token) bool {
 		if temporalFrom || (s.prevKeyword == "DISTINCT" && (s.prevPrevKw == "IS" || s.prevPrevKw == "NOT")) {
 			break
 		}
-		if s.prevKeyword == "CREATE" {
+		if s.prevKeyword == "CREATE" || s.restore {
 			// CREATE TYPE s.n FROM base_type: an alias type's base, not a
-			// FROM-first query (TYPE and the name are not keywords).
+			// FROM-first query (TYPE and the name are not keywords); nor is
+			// a RESTORE's FROM DISK or FROM DATABASE_SNAPSHOT.
+			s.restore = false
 			break
 		}
 		starts = !s.started || (s.fromSeen && s.querySource)

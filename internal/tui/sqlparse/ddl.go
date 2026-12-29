@@ -130,6 +130,16 @@ var (
 	ddlIndexWords = []string{"UNIQUE", "CLUSTERED", "NONCLUSTERED", "COLUMNSTORE", "PRIMARY", "XML", "SPATIAL", "FULLTEXT", "JSON", "VECTOR"}
 )
 
+// dbccDatabase reports the open argument list of a DBCC command whose first
+// argument is a database named whole, and whether the name typed is that
+// first argument. tokens may hold earlier statements of the batch.
+func dbccDatabase(tokens []Token) (open, first bool) {
+	i := openParen(tokens)
+	open = i >= 2 && isWord(tokens[i-2], "DBCC") &&
+		isWord(tokens[i-1], "CHECKDB", "CHECKALLOC", "CHECKCATALOG", "SHRINKDATABASE", "UPDATEUSAGE", "CLONEDATABASE")
+	return open, open && i == len(tokens)-1
+}
+
 // DDLAt reads tokens, a statement's up to the name being typed, whose
 // qualifier may be the last of them. ok is false for another statement and for
 // the parts of these that have their own completion: the name after CREATE,
@@ -139,6 +149,23 @@ func DDLAt(tokens []Token) (d DDL, ok bool) {
 	tokens = withoutQualifier(tokens)
 	if len(tokens) == 1 && isWord(tokens[0], "ENABLE", "DISABLE") {
 		return DDL{Keywords: []string{"TRIGGER"}}, true
+	}
+	// Counted from the end: USE, PRINT, CHECKPOINT and DBCC don't split the
+	// batch's tokens, so an earlier statement may precede these.
+	n := len(tokens)
+	dbcc, dbccFirst := dbccDatabase(tokens)
+	if n >= 1 && isWord(tokens[n-1], "USE") && openParen(tokens) < 0 || // not AI_GENERATE_EMBEDDINGS's USE MODEL
+		n >= 2 && isWord(tokens[n-2], "BACKUP", "RESTORE") && isWord(tokens[n-1], "DATABASE", "LOG") ||
+		dbccFirst {
+		return DDL{Place: DDLObject, Kinds: DDLDatabase}, true
+	}
+	if dbcc {
+		return DDL{}, true // a later argument: options or numbers, no database
+	}
+	if n > 2 && (isWord(tokens[n-1], "DATABASE_SNAPSHOT") && isWord(tokens[n-2], "FROM") ||
+		isWord(tokens[n-1], "DEFAULT_DATABASE") && (isWord(tokens[n-2], "WITH") || tokens[n-2].Kind == TokenComma) &&
+			slices.ContainsFunc(tokens, func(t Token) bool { return isWord(t, "LOGIN") })) {
+		return DDL{Place: DDLObject, Kinds: DDLDatabase, Assigned: true}, true // a RESTORE's, a login's: not a column
 	}
 	if len(tokens) < 2 {
 		return d, false
@@ -339,7 +366,17 @@ func (r *ddlReader) create() (d DDL, ok bool) {
 		return d, r.done() // its FROM type has its own completion
 	}
 	if r.skip("STATISTICS") {
-		return r.index(false), true
+		// Past its columns, WHERE and WITH; WITH's own options, unparenthesised,
+		// are OptionListAt's. ON belongs to an index only.
+		d := r.index(false)
+		switch last := r.toks[len(r.toks)-1]; {
+		case d.Filter:
+			d.Keywords = slices.DeleteFunc(d.Keywords, func(w string) bool { return w == "ON" })
+		case d.Place == DDLNothing && d.Keywords == nil && last.Kind == TokenParenClose && openParen(r.toks) < 0 &&
+			!slices.ContainsFunc(r.toks, func(t Token) bool { return isWord(t, "WHERE", "WITH") }):
+			d.Keywords = []string{"WHERE", "WITH"}
+		}
+		return d, true
 	}
 	if r.skip("USER") {
 		return r.user(), true

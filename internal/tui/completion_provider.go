@@ -64,12 +64,30 @@ func (p *QueryPanel) sqlCompletionCandidates(req editor.CompletionRequest) ([]ed
 	items, replaceCol, post := p.baseCompletionCandidates(req)
 	items = post.apply(items)
 	items = slices.DeleteFunc(items, func(item editor.CompletionItem) bool { return hasControlChar(item.Label) })
+	reuseQualifierDots(items, req)
 	// Inside a closed bracket ("[Orders|]") a commit still moves the cursor past
 	// the ']', and Enter as a newline would split the name: nothing is Soft.
 	if post.shift == 0 {
 		softenExactMatches(items, req, replaceCol, post.collation)
 	}
 	return items, replaceCol
+}
+
+// reuseQualifierDots widens a qualifier's (qualifierItem) replaced span over
+// the '.' already after it, which its own would otherwise double ("sales..Region").
+// Before "..", a default schema's empty part, it does not reopen: the part
+// the popup would offer is the one left empty.
+func reuseQualifierDots(items []editor.CompletionItem, req editor.CompletionRequest) {
+	if req.Row < 0 || req.Row >= len(req.Lines) {
+		return
+	}
+	line := req.Lines[req.Row]
+	for i := range items {
+		if at := req.Col + items[i].ReplaceAfter; items[i].Reopen && at >= 0 && at < len(line) && line[at] == '.' {
+			items[i].ReplaceAfter++
+			items[i].Reopen = at+1 >= len(line) || line[at+1] != '.'
+		}
+	}
 }
 
 // hasControlChar reports a C0 control character or DEL in s. A catalog name
@@ -86,6 +104,8 @@ func hasControlChar(s string) bool {
 // [replaceCol, Col+ReplaceAfter) already equals under collation: committing it
 // would change nothing, so Enter after a name typed in full ("FROM
 // sys.tables⏎") must break the line, not swallow the key. Tab still commits.
+// A qualifier (qualifierItem) typed in full is soft too: its '.' is no reason
+// to take the Enter.
 // Under a case-sensitive collation `ORDERS` is not `Orders`, and Enter commits
 // the fix. Keywords are left alone: a fully typed one still commits on Enter,
 // upper-cased with its space (TestSQLKeywordCompletionKeepsFullyTypedKeywords).
@@ -107,7 +127,8 @@ func softenExactMatches(items []editor.CompletionItem, req editor.CompletionRequ
 			continue
 		}
 		if typed := string(line[replaceCol:end]); typed != "" &&
-			(gosmo.SameName(collation, typed, item.Text) || qualifiesTyped(collation, typed, item.Text)) {
+			(gosmo.SameName(collation, typed, item.Text) || qualifiesTyped(collation, typed, item.Text) ||
+				item.Reopen && gosmo.SameName(collation, typed, strings.TrimSuffix(item.Text, "."))) {
 			item.Soft = true
 		}
 	}
@@ -822,6 +843,13 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	}
 
 	switch {
+	case openQueryServer(pos):
+		items := p.linkedServerItems(strings.ToLower(prefix))
+		for i := range items {
+			items[i].Text, items[i].Reopen = strings.TrimSuffix(items[i].Text, "."), false
+		}
+		sortCompletionItems(items)
+		return items
 	case len(chain) >= 2:
 		return loadingOr(p.chainCandidates(inv, sysInv, chain, prefix))
 	case pos.hasQualifier:

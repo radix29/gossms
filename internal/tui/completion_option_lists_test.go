@@ -67,6 +67,16 @@ func TestSQLOptionListsExact(t *testing.T) {
 		{"ALTER TABLE dbo.Orders ALTER COLUMN Id int WITH (|", "ONLINE ="},
 		{"ALTER TABLE dbo.Orders SWITCH TO dbo.Customers WITH (|", "WAIT_AT_LOW_PRIORITY"},
 		{"ALTER TABLE dbo.Orders ENABLE CHANGE_TRACKING WITH (|", "TRACK_COLUMNS_UPDATED ="},
+		// External file formats.
+		{"CREATE EXTERNAL FILE FORMAT f WITH (|", "FORMAT_TYPE ="},
+		{"CREATE EXTERNAL FILE FORMAT f\nWITH (\n    FORMAT_TYPE = |)", "DELIMITEDTEXT, PARQUET, DELTA"},
+		{"CREATE EXTERNAL FILE FORMAT f WITH (FORMAT_TYPE = P|", "PARQUET"},
+		// CREATE STATISTICS: its WITH takes no parentheses; FULLSCAN and SAMPLE
+		// exclude each other.
+		{"CREATE STATISTICS s ON dbo.Orders (Id) WITH |", "AUTO_DROP =, FULLSCAN, INCREMENTAL =, MAXDOP =, NORECOMPUTE, PERSIST_SAMPLE_PERCENT =, SAMPLE"},
+		{"CREATE STATISTICS s ON dbo.Orders (Id) WHERE Id > 1\nWITH FULLSCAN, |", "AUTO_DROP =, INCREMENTAL =, MAXDOP =, NORECOMPUTE, PERSIST_SAMPLE_PERCENT ="},
+		{"CREATE STATISTICS s ON dbo.Orders (Id) WITH SAMPLE 50 |", "PERCENT, ROWS"},
+		{"CREATE STATISTICS s ON dbo.Orders (Id) WITH NORECOMPUTE, INCREMENTAL = |", "ON, OFF"},
 		{"CREATE TABLE dbo.x (id int) WITH (|", "DATA_COMPRESSION =, DURABILITY =, LEDGER =, MEMORY_OPTIMIZED =, SYSTEM_VERSIONING =, XML_COMPRESSION ="},
 		{"CREATE TABLE dbo.x (id int) WITH (LEDGER = ON (LEDGER_VIEW = dbo.v (T|", "TRANSACTION_ID_COLUMN_NAME ="},
 		{"CREATE TABLE dbo.x (id int, CONSTRAINT k PRIMARY KEY (id) WITH (|", inline},
@@ -147,6 +157,10 @@ func TestSQLOptionListsByServer(t *testing.T) {
 		{"Azure SQL Database", azure, tuning + "|", "CREATE_INDEX =, DROP_INDEX =, FORCE_LAST_GOOD_PLAN ="},
 		{"Azure SQL Database", azure, "ALTER TABLE dbo.Orders SET (|", "LOCK_ESCALATION =, SYSTEM_VERSIONING ="},
 		{"Warehouse", fabricConn, "CREATE TABLE dbo.x (id int) WITH (|", ""},
+		{"2017", v2017, "CREATE STATISTICS s ON dbo.Orders (Id) WITH |", "FULLSCAN, INCREMENTAL =, MAXDOP =, NORECOMPUTE, PERSIST_SAMPLE_PERCENT =, SAMPLE"},
+		{"Warehouse", fabricConn, "CREATE STATISTICS s ON dbo.Orders (Id) WITH |", "FULLSCAN, SAMPLE"},
+		{"Warehouse", fabricConn, "CREATE STATISTICS s ON dbo.Orders (Id) WITH SAMPLE 10 |", "PERCENT"},
+		{"Warehouse", fabricConn, "CREATE STATISTICS s ON dbo.Orders (Id) WITH FULLSCAN, |", ""},
 	} {
 		t.Run(tt.name+" "+tt.sql, func(t *testing.T) {
 			qp := newDDLTestPanel(t)

@@ -825,7 +825,7 @@ func TestSQLCompletionKeepsTypedBracket(t *testing.T) {
 		{"SELECT * FROM dbo.[Cust|", "SELECT * FROM dbo.[Customers]|"},
 		{"SELECT * FROM dbo.[Customers|] c", "SELECT * FROM dbo.[Customers]| c"},
 		{"SELECT * FROM [dbo].Cust|", "SELECT * FROM [dbo].Customers|"},
-		{"SELECT * FROM [sal|", "SELECT * FROM [sales]|"},
+		{"SELECT * FROM [sal|", "SELECT * FROM [sales].Region|"}, // the schema's popup reopens, and Enter takes its object
 		{"SELECT [Na|] FROM dbo.Customers", "SELECT [Name]| FROM dbo.Customers"},
 		{"SELECT c.[Na|] FROM dbo.Customers c", "SELECT c.[Name]| FROM dbo.Customers c"},
 		{"SELECT [Scalar|", "SELECT [dbo].[ScalarValue](|)"},

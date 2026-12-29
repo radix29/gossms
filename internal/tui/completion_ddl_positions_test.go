@@ -78,7 +78,8 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		owners    = "app, bob, db_owner, dbo, guest, team"
 	)
 	for _, tt := range []struct{ sql, want string }{
-		{"CREATE ext|", "EXTERNAL DATA SOURCE, EXTERNAL FILE FORMAT"},
+		{"CREATE ext|", "EXTERNAL"},
+		{"CREATE EXTERNAL |", "DATA SOURCE, FILE FORMAT"},
 		{"DROP ext|", "EXTERNAL DATA SOURCE, EXTERNAL FILE FORMAT"},
 		{"ALTER ext|", "EXTERNAL DATA SOURCE"},
 		{"ALTER EXTERNAL |", "DATA SOURCE"},
@@ -165,6 +166,7 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"DROP TYPE |", "IF EXISTS, dbo.Phone, sales.Ids"},
 		{"DROP TYPE sales.|", "sales.Ids"},
 		{"DROP DATABASE IF EXISTS |", "testdb"},
+		{"USE |", "testdb"},
 		{"ALTER SCHEMA |", "dbo, empty, sales"},
 		{"ALTER SCHEMA sales TRANSFER dbo.|", inDBO + ", dbo.GetCustomers, dbo.ScalarValue, dbo.TableValue"},
 		{"DROP FUNCTION |", "IF EXISTS, dbo.ScalarValue, dbo.TableValue, dbo, sales"},
@@ -208,6 +210,7 @@ func TestSQLDDLPositionsExact(t *testing.T) {
 		{"UPDATE STATISTICS Customers (st_a, |)", "IX_Email"},
 		{"UPDATE STATISTICS dbo.Customers st_a |", "WITH"},
 		{"UPDATE STATISTICS dbo.Customers\nSEL|", "SELECT"},
+		{"CREATE STATISTICS s ON dbo.Orders (Id) |", "WHERE, WITH"},
 		// Schemas, the empty ones too.
 		{"DROP SCHEMA |", "IF EXISTS, empty, sales"},
 		{"DROP SCHEMA IF EXISTS e|", "empty, sales"},
