@@ -13,6 +13,11 @@ type WaitAdvice struct {
 var batchHashAdvice = WaitAdvice{"Parallel batch-mode hash work",
 	"columnstore and batch-mode queries with uneven rows between threads, MAXDOP."}
 
+// logRateAdvice is one limit under a name per level: database, elastic pool,
+// managed instance.
+var logRateAdvice = WaitAdvice{"Azure is limiting the log rate",
+	"the service tier's log rate limit, large loads and index rebuilds, batch sizes."}
+
 // waitAdvice covers the wait types a busy server shows; an entry ending in *
 // covers a family, the longest matching prefix first.
 var waitAdvice = map[string]WaitAdvice{
@@ -55,8 +60,12 @@ var waitAdvice = map[string]WaitAdvice{
 		"log disk latency, many tiny transactions, unused indexes that every write must maintain."},
 	"LOGBUFFER": {"Waiting for space in the log buffer",
 		"log disk latency, large data changes run at the same time."},
-	"LOG_RATE_GOVERNOR": {"Azure is limiting the log rate",
-		"the service tier's log rate limit, large loads and index rebuilds, batch sizes."},
+	"LOG_RATE_GOVERNOR":               logRateAdvice,
+	"POOL_LOG_RATE_GOVERNOR":          logRateAdvice,
+	"INSTANCE_LOG_RATE_GOVERNOR":      logRateAdvice,
+	"HADR_THROTTLE_LOG_RATE_GOVERNOR": logRateAdvice,
+	"HADR_THROTTLE_LOG_RATE_*": {"Log rate held back for a replica or log space",
+		"how far the replicas are behind, free log space, large loads and index rebuilds, batch sizes."},
 	"HADR_SYNC_COMMIT": {"Commits waiting for a synchronous replica",
 		"the secondary's log disk latency, the network between replicas, sync or async commit mode."},
 	"HADR_DATABASE_FLOW_CONTROL": {"Log sending to a replica is throttled",

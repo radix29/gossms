@@ -360,7 +360,7 @@ var helpLines = []string{
 	"",
 	"Activity Monitor (Tools menu)",
 	"  Tab         Next tab (History, Sample, TempDB, Waits, Sessions, Block, ...)",
-	"  Ctrl+C      Sessions/Block: copy selected cells or viewer text",
+	"  Ctrl+C      Waits, Sessions, Block: copy selected cells or viewer text",
 	"  F6          Waits: next pane (charts, wait types, waiting tasks);",
 	"              selecting a wait type filters the tasks waiting now;",
 	"              click it again, or Enter, to clear the filter",

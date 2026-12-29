@@ -433,6 +433,7 @@ func (am *ActivityMonitor) Close() {
 	am.history = dashboard.HistoryView{}
 	am.sample = dashboard.SampleView{}
 	am.waits = dashboard.WaitsView{}
+	am.waitsPane.release()
 	am.tempdb = dashboard.TempDBView{}
 	am.instance = dashboard.InstanceView{}
 	am.fabric.State.Close()

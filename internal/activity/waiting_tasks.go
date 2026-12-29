@@ -22,16 +22,25 @@ type WaitingTasks struct {
 
 // collectWaitingTasks reads the waiting tasks, minus the waits the wait
 // statistics leave out too (IsBenignWait), so the two agree.
+//
+// Idle sessions wait the longest, so hundreds of them (WAITFOR, Service Broker
+// listeners) can fill a limited read and hide every real wait: then all are read
+// and the limit applies to what is left.
 func collectWaitingTasks(ctx context.Context, src Source) (WaitingTasks, error) {
 	rows, err := src.WaitingTasks(ctx, MaxWaitingTasks+1)
 	if err != nil {
 		return WaitingTasks{}, err
 	}
-	w := WaitingTasks{At: time.Now(), Truncated: len(rows) > MaxWaitingTasks}
-	if w.Truncated {
-		rows = rows[:MaxWaitingTasks]
+	benign := func(r gosmo.WaitingTaskGroup) bool { return IsBenignWait(r.WaitType) }
+	if len(rows) > MaxWaitingTasks && slices.ContainsFunc(rows, benign) {
+		if rows, err = src.WaitingTasks(ctx, 0); err != nil {
+			return WaitingTasks{}, err
+		}
 	}
-	w.Rows = slices.DeleteFunc(rows, func(r gosmo.WaitingTaskGroup) bool { return IsBenignWait(r.WaitType) })
+	w := WaitingTasks{At: time.Now(), Rows: slices.DeleteFunc(rows, benign)}
+	if len(w.Rows) > MaxWaitingTasks {
+		w.Rows, w.Truncated = w.Rows[:MaxWaitingTasks], true
+	}
 	return w, nil
 }
 

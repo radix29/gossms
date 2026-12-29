@@ -118,7 +118,10 @@ func WaitCategoryOf(waitType string) WaitCategory {
 		strings.HasPrefix(w, "TREE"):
 		return WaitLatch
 	case strings.HasPrefix(w, "WRITELOG"), strings.HasPrefix(w, "LOGBUFFER"),
-		strings.HasPrefix(w, "LOGMGR"), w == "LOG_RATE_GOVERNOR",
+		strings.HasPrefix(w, "LOGMGR"),
+		// Azure's log rate limits: LOG_RATE_GOVERNOR for a database, POOL_ and
+		// INSTANCE_ for what holds it, HADR_THROTTLE_LOG_RATE_* for its replicas.
+		strings.Contains(w, "LOG_RATE_"),
 		// Commit latency an AG adds: the log hardening on secondaries.
 		w == "HADR_SYNC_COMMIT", w == "HADR_DATABASE_FLOW_CONTROL", w == "HADR_TRANSPORT_FLOW_CONTROL":
 		return WaitLog

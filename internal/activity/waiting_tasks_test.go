@@ -50,3 +50,17 @@ func TestWaitTypeRatesCountAWaitAsItAccrues(t *testing.T) {
 		}
 	}
 }
+
+// Hundreds of idle listeners, which wait longest, filled the read and hid the
+// one session that was blocked.
+func TestCollectWaitingTasksFindsAWaitBehindIdleSessions(t *testing.T) {
+	tasks := make([]gosmo.WaitingTaskGroup, MaxWaitingTasks+50)
+	for i := range tasks {
+		tasks[i].WaitType = "BROKER_RECEIVE_WAITFOR"
+	}
+	tasks = append(tasks, gosmo.WaitingTaskGroup{SessionID: 61, WaitType: "LCK_M_X"})
+	w, err := collectWaitingTasks(t.Context(), &fakeSource{tasks: tasks})
+	if err != nil || len(w.Rows) != 1 || w.Rows[0].SessionID != 61 || w.Truncated {
+		t.Fatalf("%d rows, truncated %v, %v; want the lock wait alone", len(w.Rows), w.Truncated, err)
+	}
+}

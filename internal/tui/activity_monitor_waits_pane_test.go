@@ -444,3 +444,39 @@ func TestWaitsFollowTheMaxCellLengthOption(t *testing.T) {
 		t.Fatalf("application stays %d wide, was %d, after the option went to 10", after, before)
 	}
 }
+
+// Beside Object Explorer the advice is wider than the pane, and its end was cut
+// off with no way to read it.
+func TestWaitsAdviceWrapsInANarrowPane(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	p := am.waitsPane
+	clickWaitsType(t, am, "WRITELOG")
+	am.SetBounds(0, 0, 60, 50)
+	s := amRender(am, 60, 50)
+	b := p.tasks.Bounds()
+	var got []string
+	for y := b.Y - 2; y < b.Y; y++ {
+		got = append(got, strings.TrimSpace(s[y]))
+	}
+	if text := strings.Join(got, " "); text != waitCheck("WRITELOG") {
+		t.Fatalf("the advice reads %q, want %q", text, waitCheck("WRITELOG"))
+	}
+}
+
+// A short pane has no title, so the status alone says the tasks are filtered.
+func TestWaitsStatusNamesTheFilter(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	clickWaitsType(t, am, "LCK_M_X")
+	if got := am.waitsPane.tasks.Status(); got != "1 waiting on LCK_M_X at 12:00:00" {
+		t.Fatalf("status = %q", got)
+	}
+}
+
+func TestWaitsCloseDropsTheStatements(t *testing.T) {
+	_, am := newWaitsMonitor(t)
+	am.Close()
+	p := am.waitsPane
+	if p.read.Rows != nil || p.view.Rows != nil || p.shown != nil || p.tasks.Data().Rows.Len() != 0 || p.stats != nil {
+		t.Fatal("a closed monitor keeps the waiting tasks' statements")
+	}
+}

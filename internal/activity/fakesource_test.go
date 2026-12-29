@@ -88,6 +88,9 @@ func (f *fakeSource) WaitStats(context.Context) ([]gosmo.WaitStat, error) {
 }
 
 func (f *fakeSource) WaitingTasks(_ context.Context, limit int) ([]gosmo.WaitingTaskGroup, error) {
+	if limit == 0 { // all, as gosmo reads it
+		limit = len(f.tasks)
+	}
 	return slices.Clone(f.tasks[:min(limit, len(f.tasks))]), f.err("WaitingTasks")
 }
 

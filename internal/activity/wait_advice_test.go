@@ -13,6 +13,10 @@ func TestWaitAdviceForPrefersTheNameThenTheLongestFamily(t *testing.T) {
 		"PREEMPTIVE_OS_GETADDRINFO": "PREEMPTIVE_OS_*",
 		"HTBUILD":                   "HTBUILD*",
 		"HTBUILD_AGG":               "HTBUILD*",
+
+		"INSTANCE_LOG_RATE_GOVERNOR":      "LOG_RATE_GOVERNOR",
+		"HADR_THROTTLE_LOG_RATE_GOVERNOR": "LOG_RATE_GOVERNOR",
+		"HADR_THROTTLE_LOG_RATE_LOG_SIZE": "HADR_THROTTLE_LOG_RATE_*",
 	} {
 		if got, ok := WaitAdviceFor(wait); !ok || got != waitAdvice[key] {
 			t.Errorf("%s = %+v, want the advice of %s", wait, got, key)

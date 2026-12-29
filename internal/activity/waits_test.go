@@ -26,6 +26,11 @@ func TestCategorizeGroupsByWaitFamily(t *testing.T) {
 		"HADR_SYNC_COMMIT":            WaitLog,
 		"HADR_DATABASE_FLOW_CONTROL":  WaitLog,
 		"HADR_TRANSPORT_FLOW_CONTROL": WaitLog,
+
+		"LOG_RATE_GOVERNOR":               WaitLog,
+		"POOL_LOG_RATE_GOVERNOR":          WaitLog,
+		"INSTANCE_LOG_RATE_GOVERNOR":      WaitLog,
+		"HADR_THROTTLE_LOG_RATE_LOG_SIZE": WaitLog,
 	} {
 		if got := WaitCategoryOf(wait); got != want {
 			t.Errorf("WaitCategoryOf(%q) = %s, want %s", wait, WaitCategoryNames[got], WaitCategoryNames[want])

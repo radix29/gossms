@@ -109,7 +109,7 @@ func newAMWaitsPane(am *ActivityMonitor) *amWaitsPane {
 		Second: &containers.ReportNode{
 			Splitter: layout.NewStackSplitter(""), First: typeNode,
 			Second: &containers.ReportNode{
-				Rows: 2, ShowAbove: 6, First: &containers.ReportNode{Title: p.tasksTitle, TitleMinRows: 2, Paint: p.drawAdvice},
+				Measure: p.adviceRows, MinRows: 2, MaxShare: 0.4, ShowAbove: 6, First: &containers.ReportNode{Title: p.tasksTitle, TitleMinRows: 2, Paint: p.drawAdvice},
 				Second: taskNode,
 			},
 		},
@@ -158,6 +158,15 @@ func (p *amWaitsPane) HandleKey(ev *tcell.EventKey) bool {
 		}
 	}
 	return p.ReportRegions.HandleKey(ev)
+}
+
+// release drops the readings, which hold statement texts.
+func (p *amWaitsPane) release() {
+	p.stats, p.all, p.shown = nil, nil, nil
+	p.read, p.view = activity.WaitingTasks{}, activity.WaitingTasks{}
+	p.typesDirty, p.taskDirty = false, false
+	p.types.SetView(controls.GridData{})
+	p.tasks.SetView(controls.GridData{})
 }
 
 // Focus passes on losing the focus once. The tab group repeats it on every draw
@@ -344,7 +353,7 @@ func waitTypeCompare(col int) func(a, b string) int {
 const waitsHeld = " (held while in use)"
 
 func (p *amWaitsPane) typesStatus() string {
-	if p.types.Data().Rows == nil {
+	if p.all == nil {
 		return ""
 	}
 	status := fmt.Sprintf("%d wait types", p.types.Data().Rows.Len()-1)
@@ -363,9 +372,10 @@ func (p *amWaitsPane) tasksStatus() string {
 	status := fmt.Sprintf("%d waiting", len(p.shown))
 	if len(p.shown) == 0 {
 		status = "Nothing is waiting"
-		if p.selected != waitsAllTypes {
-			status += " on " + p.selected
-		}
+	}
+	// Also with rows: a short pane has no title to say they are filtered.
+	if p.selected != waitsAllTypes {
+		status += " on " + p.selected
 	}
 	if p.view.Truncated {
 		status = fmt.Sprintf("Only the %d longest waits read, %s", activity.MaxWaitingTasks, status)
@@ -378,6 +388,9 @@ func (p *amWaitsPane) tasksStatus() string {
 }
 
 func (p *amWaitsPane) typesTitle() string {
+	if p.seconds == 0 { // rates need a second sample
+		return "TOP WAIT TYPES"
+	}
 	return "TOP WAIT TYPES - LAST " + waitSpan(p.seconds)
 }
 
@@ -388,14 +401,25 @@ func (p *amWaitsPane) tasksTitle() string {
 	return fmt.Sprintf("WAITING NOW - %s (%d of %d)", p.selected, len(p.shown), len(p.view.Rows))
 }
 
-// drawAdvice says what to look at for the selected wait type.
-func (p *amWaitsPane) drawAdvice(s tcell.Screen, r core.Rect) {
-	text := "Select a wait type above to see only its tasks and what to check; click it again to see them all."
-	if p.selected != waitsAllTypes {
-		text = waitCheck(p.selected)
+// advice says what to look at for the selected wait type.
+func (p *amWaitsPane) advice() string {
+	if p.selected == waitsAllTypes {
+		return "Select a wait type above to see only its tasks and what to check; click it again to see them all."
 	}
+	return waitCheck(p.selected)
+}
+
+// adviceRows is the height of the tasks' title and the advice under it, wrapped:
+// beside Object Explorer it is wider than the pane.
+func (p *amWaitsPane) adviceRows(width int) int {
+	return 1 + len(core.WrapParagraphs(p.advice(), width-2))
+}
+
+func (p *amWaitsPane) drawAdvice(s tcell.Screen, r core.Rect) {
 	core.FillRect(s, r, ' ', theme.StylePanel())
-	core.DrawTextClipped(s, r.X+1, r.Y, r.W-1, theme.StylePanel(), text)
+	for i, line := range core.WrapParagraphsLimit(p.advice(), r.W-2, r.H) {
+		core.DrawTextClipped(s, r.X+1, r.Y+i, r.W-2, theme.StylePanel(), line)
+	}
 }
 
 // waitTaskRows hovers a statement in full even when its cell fits, as Sessions
