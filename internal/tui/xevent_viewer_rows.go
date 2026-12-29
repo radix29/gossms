@@ -428,7 +428,7 @@ func (v *XEventViewer) selectedColumn() (xevent.Column, bool) {
 
 // showValue is the grid's Show Value, given the whole value rather than the
 // cell's cut of it: statement text in a SQL panel, a plan in the plan viewer,
-// XML in an XML panel, anything the cell cut short in a text panel. What
+// XML as a tree (openValueTree), anything the cell cut short in a text panel. What
 // fitted in its cell is left to the grid's own popup.
 func (v *XEventViewer) showValue(col int, _ string, _ string) bool {
 	e, ok := v.selectedEvent()
@@ -444,7 +444,7 @@ func (v *XEventViewer) showValue(col int, _ string, _ string) bool {
 	case c.Name == "showplan_xml":
 		return v.openPlan(e)
 	case val.IsXML:
-		return v.app.openValuePanel(c.Name, format.LangXML, val.Value)
+		return v.app.openValueTree(c.Name, format.LangXML, val.Value, controls.XMLValue)
 	case slices.Contains(xeSQLFields, c.Name):
 		return v.app.openValuePanel(c.Name, format.LangSQL, val.Display())
 	case xeCellText(val.Display()) != val.Display():

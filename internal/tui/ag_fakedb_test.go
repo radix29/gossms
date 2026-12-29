@@ -29,17 +29,17 @@ const (
 
 var agEpoch = time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC)
 
-// agGroupResponse is the 18-column sys.availability_groups read; gosmo keeps
+// agGroupResponse is the 19-column sys.availability_groups read; gosmo keeps
 // the column count fixed across versions with typed literals, so one shape fits
-// all tests.
+// all tests. LocalServerName is "", so the connection's server name stands in.
 func agGroupResponse() fakeResponse {
-	return fakeResponse{match: "FROM sys.availability_groups ag", cols: 18, rows: [][]driver.Value{{
+	return fakeResponse{match: "FROM sys.availability_groups ag", cols: 19, rows: [][]driver.Value{{
 		"ag-0001", agFixtureName, "res-1", "resg-1",
 		"WSFC", "SECONDARY",
 		int64(3), int64(30000), int64(1),
 		false, false, false, false,
 		int64(0), false,
-		agPrimary, "ONLINE", "HEALTHY",
+		agPrimary, "ONLINE", "HEALTHY", "",
 	}}}
 }
 

@@ -120,16 +120,49 @@ shows "The content cannot be listed" (storage: with its status) above the
 properties. An unreadable folder still lists empty, and whether `xp_fileexist`
 answers a non-sysadmin is not verified: if it answers 0, an empty Location shows
 "cannot be listed" and an empty subfolder goes back to the Location.
+Minor, not fixed: a SQL Server on Linux given a Windows-style Location
+(`C:\data`) shows its properties, not a listing; an ALTER that only changes the
+Location's letter case returns to the Location (paths compare case-sensitively);
+a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing, not a permission
+message, until its role is known. A file with no extension offers no Query.
+A storage file name with `*` offers no Query: Fabric reads `*` in the `BULK`
+path as a wildcard (it would read other files too), and no escape is known.
+A storage subfolder that 404s and then a slow
+Location re-list can spend the whole detail budget, leaving the properties
+fallback a timeout error. Storage listing pages without a cap: a folder of
+hundreds of thousands of entries pages until the budget runs out and shows
+"timed out" instead of a partial listing (5,000+ entries list fine, ~15 s).
+A Query on a Fabric Warehouse's own OneLake `Tables/` file fails in the engine
+(13840, "Access token couldn't be fetched"), the same as a hand-written BULK.
+A Location naming a file (not a folder) lists that file, but its Query
+(`BULK N'name'`) fails on Fabric; only `BULK N'../name'` reads it.
 
-## Emoji tree icons draw over a popup menu's left edge
+## Value tree (Show Value on JSON/XML): deferred
 
-Seen on Windows Terminal with Emoji icons: a context menu opened over Object
-Explorer (e.g. on External Data Sources) whose left border falls on the second
-cell of a two-column emoji icon (🌐 on the data sources below) leaves the
-emoji drawn over the border. Not specific to data sources: any wide icon
-under an overlay's edge. Likely tuikit's overlay/blit compositing a wide glyph
-straddling the edge (`core.Buffer` already blanks one on Blit), or the terminal
-redrawing the cluster; not yet reproduced in a test.
+- tuikit's copy-only `core.ClipboardTarget` method set (`Cut`/`Paste`/
+  `SelectAll`/`Can*` returning false) is repeated in 5 places:
+  `PropertiesDialog`, `propsheet.StaticRow`, `controls.treeCopyTarget`,
+  `DeviceCodeDialog`, `planview.operatorPage`. An embeddable `core.CopyOnly`
+  would remove them.
+- Not driven in a real terminal (no tmux here): verified through the App's
+  Show Value path on a test screen against SqlServer/HealthClinic and Fabric
+  Daily/TextDW. The tree's own frame inside the dialog frame is unjudged by eye.
+  `TestLiveValueTree` (`livedb`, its own `health.HealthLogs` fixture) drives it.
+- A top-level FOR JSON / FOR XML result keeps the server's ~2,033-character
+  chunk rows everywhere (grid, text, export, CLI), as SSMS does; only the query
+  panel's Show Value joins them (`query.ForClauseValue`). A set cut at Max fetch
+  rows joins a fragment: cut FOR JSON opens as text ("Not valid JSON"); cut FOR
+  XML does too unless the cut falls between elements (then a shorter tree) or
+  the value is plain text from an empty-named PATH — neither says it was cut.
+- A character outside the BMP (an emoji) split by a chunk break comes back as
+  two U+FFFD in the joined value: go-mssqldb decodes each row's UTF-16 on its
+  own (`ucs22str`), so the halves are lost before `ForClauseValue` joins them.
+  Fixing it needs the rows' raw bytes from the driver.
+- Dialog vertical spacing, to consider for every dialog (shared, so not changed
+  for the value tree alone): `ModalDialog` keeps an empty row above the buttons
+  (the separator row, blank where no separator is drawn) and one below them
+  (`ButtonRowY = Y+H-3`). `TreeDialog` also pads a small tree with empty rows up
+  to `treeDialogMinH = 12`. A compact tree dialog showed all three gaps.
 
 ## Parallel-blocker live test gets no parallel request
 

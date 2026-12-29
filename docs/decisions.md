@@ -1066,8 +1066,10 @@ usability reason outweighs it.
 - **Results To File writes only on a clean run** (stop or any error discards,
   `csvSink.finish`; `TestCSVSinkFinishKeepsTheFileOnStopOrError`), unlike SSMS.
   The row cap is a notice, so capped runs are written.
-- Cell-viewer popup is unhighlighted; `<>`, `{}`, `[]` values open in a panel
-  with XML/JSON highlighting (`cell_value.go`).
+- Cell-viewer popup is unhighlighted; `<>`, `{}`, `[]` values open as a value
+  tree (`cell_value.go`, `value_tree_dialog.go`), whose Open in New Window, and
+  a value over 100 KB, invalid or with nothing to expand, give a panel with
+  XML/JSON highlighting.
 - **Redo stack is uncapped in bytes, `applyStep`'s slice unguarded, on purpose**
   (`editor_undo.go`, `TestEditorRedoStackBound`): a redo cap would drop history
   (undo cap bounds it); a clamp would hide corruption.

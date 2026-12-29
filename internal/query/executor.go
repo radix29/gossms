@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -791,6 +792,29 @@ func scanResultSet(rows *sql.Rows, prog *Progress, maxRows int) (ResultSet, erro
 		prog.AddRow()
 	}
 	return rs, nil
+}
+
+// ForClauseValue is a top-level FOR JSON or FOR XML result as the one value it
+// is: SQL Server streams it as rows of about 2,033 characters, kept as rows so
+// the grid, Results to Text and exports show what SSMS shows, and joined here
+// for Show Value, which on one row would see a fragment. isXML tells FOR XML
+// from FOR JSON. ok is false for any other set, told by the column name the
+// server gives it — the joined text alone can't tell: a set cut at Max fetch
+// rows is a fragment, and FOR XML PATH with an empty element name may be plain
+// text.
+func ForClauseValue(rs ResultSet) (value string, isXML, ok bool) {
+	if len(rs.Columns) != 1 {
+		return "", false, false
+	}
+	isXML = strings.EqualFold(rs.Columns[0], "XML_F52E2B61-18A1-11d1-B105-00805F49916B")
+	if !isXML && !strings.EqualFold(rs.Columns[0], "JSON_F52E2B61-18A1-11d1-B105-00805F49916B") {
+		return "", false, false
+	}
+	var b strings.Builder
+	for _, row := range rs.Rows {
+		b.WriteString(row[0])
+	}
+	return b.String(), isXML, true
 }
 
 // streamResultSet writes the current result set to sink, retaining nothing, and

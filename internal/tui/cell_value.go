@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/radix29/gossms/internal/format"
+	"github.com/radix29/tuikit/controls"
 )
 
 // cellValueKind is what a result-set cell's text was recognised as, and so
@@ -23,9 +24,9 @@ const (
 // Every test here is a shape sniff on the trimmed text, never a parse: this
 // runs on the UI goroutine and an xml/varchar(max) cell can be megabytes, so
 // the cost has to stay independent of the value's size. A malformed document
-// still opens in its own panel — brackets around the whole value are what the
-// user meant by XML or JSON even when it doesn't parse, and highlighting is
-// what makes the malformation visible.
+// still leaves the popup, for its own panel (openValueTree's text fallback) —
+// brackets around the whole value are what the user meant by XML or JSON even
+// when it doesn't parse, and highlighting is what makes the malformation visible.
 func classifyCellValue(s string) cellValueKind {
 	t := strings.TrimSpace(s)
 	if len(t) < 2 {
@@ -123,9 +124,11 @@ func classifySQLType(sqlType string) cellValueKind {
 	return cellPlain
 }
 
-// openCellValuePanel shows a structured cell value in a brand new query panel
-// with the matching highlighter — the same treatment File > Open gives a .xml
-// file (see openQueryFile), rather than the grid's fixed 60-column value popup.
+// openCellValuePanel shows a structured cell value outside the grid's fixed
+// 60-column value popup: JSON and XML as a tree (openValueTree), which offers
+// a brand new query panel with the matching highlighter — the same treatment
+// File > Open gives a .xml file (see openQueryFile) — and a picture in its own
+// panel.
 // Reports whether it took the value; a plain one is left to the popup.
 //
 // Deliberately a panel rather than a highlighted popup. The popup is an Editor in
@@ -140,9 +143,9 @@ func classifySQLType(sqlType string) cellValueKind {
 func (a *App) openCellValuePanel(sqlType, column, value string) bool {
 	switch classifyCellKind(sqlType, value) {
 	case cellXML:
-		return a.openValuePanel(column, format.LangXML, value)
+		return a.openValueTree(column, format.LangXML, value, controls.XMLValue)
 	case cellJSON:
-		return a.openValuePanel(column, format.LangJSON, value)
+		return a.openValueTree(column, format.LangJSON, value, controls.JSONValue)
 	case cellPicture:
 		return a.openPicturePanel(column, value)
 	}
