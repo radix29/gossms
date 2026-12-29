@@ -566,6 +566,8 @@ var lateStartScripts = []string{
 	"SELECT a FROM t\nALTER TABLE t WITH\nCHECK ADD CONSTRAINT k CHECK (a > 0)\nSELECT b FROM u",
 	"SELECT a FROM t\nGRANT\nSELECT ON dbo.t TO u\nWITH GRANT OPTION\nSELECT b FROM u",
 	"SELECT a FROM t\nSELECTX FROM u",
+	"UPDATE STATISTICS t\nWITH name AS (SELECT 1 x) SELECT x FROM name\nSELECT b FROM u",
+	"BACKUP LOG d TO DISK = 'a'\nWITH file\n(x, y)\nAS (SELECT 1, 2) SELECT x FROM file",
 }
 
 // TestPrefixCacheLateDecidedStart sweeps the cursor back over each script after

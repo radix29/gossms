@@ -17,6 +17,11 @@ const (
 	OptionsDatabase              OptionOwner = iota // ALTER DATABASE d SET option (
 	OptionsIndex                                    // CREATE INDEX ... WITH (
 	OptionsColumnstore                              // CREATE ... COLUMNSTORE INDEX ... WITH (
+	OptionsXMLIndex                                 // CREATE [PRIMARY] XML INDEX ... WITH (
+	OptionsSpatialIndex                             // CREATE SPATIAL INDEX ... WITH (
+	OptionsJSONIndex                                // CREATE JSON INDEX ... WITH (
+	OptionsVectorIndex                              // CREATE VECTOR INDEX ... WITH (
+	OptionsFullTextIndex                            // CREATE FULLTEXT INDEX ... WITH, its parentheses optional
 	OptionsRebuild                                  // ALTER INDEX ... REBUILD WITH (
 	OptionsRebuildPartition                         // ... REBUILD PARTITION = n WITH (
 	OptionsReorganize                               // ... REORGANIZE WITH (
@@ -57,15 +62,19 @@ type OptionList struct {
 	Path [][]string
 	// Items are the innermost list's, as Setting.Items has them.
 	Items [][]string
+	// Tessellation is a spatial index's USING, upper-cased: GEOMETRY_GRID.
+	Tessellation string
+	// Bare reports a list without parentheses, which nothing closes.
+	Bare bool
 }
 
 // OptionListAt reads buf[start:at], a statement up to the name being typed. ok
 // is false outside every option list it knows.
 func OptionListAt(buf []rune, start, at int) (l OptionList, ok bool) {
 	groups := optionGroups(buf, start, at)
-	if lead := groups[0]; len(groups) == 1 && len(lead) > 3 && lead[0] == "CREATE" && lead[1] == "STATISTICS" {
-		if with := slices.Index(lead, "WITH"); with >= 0 {
-			return OptionList{Owner: OptionsStatistics, Items: splitItems(withoutQualifierWords(lead[with+1:]))}, true
+	if owner, bare := bareOptionOwner(groups[0]); bare && len(groups) == 1 {
+		if with := slices.Index(groups[0], "WITH"); with >= 0 {
+			return OptionList{Owner: owner, Bare: true, Items: splitItems(withoutQualifierWords(groups[0][with+1:]))}, true
 		}
 	}
 	if len(groups) < 2 {
@@ -76,6 +85,9 @@ func OptionListAt(buf []rune, start, at int) (l OptionList, ok bool) {
 		return l, false
 	}
 	l.Owner = owner
+	if using := slices.Index(groups[0], "USING"); owner == OptionsSpatialIndex && using >= 0 {
+		l.Tessellation = groups[0][using+1] // before the WITH that ends it
+	}
 	for _, words := range groups[from : len(groups)-1] {
 		items := splitItems(words)
 		l.Path = append(l.Path, items[len(items)-1])
@@ -88,6 +100,18 @@ func OptionListAt(buf []rune, start, at int) (l OptionList, ok bool) {
 	}
 	l.Items = splitItems(withoutQualifierWords(groups[len(groups)-1]))
 	return l, true
+}
+
+// bareOptionOwner is the owner of the list a statement's WITH takes without
+// parentheses, lead being its words outside any.
+func bareOptionOwner(lead []string) (owner OptionOwner, ok bool) {
+	switch {
+	case len(lead) < 4 || lead[0] != "CREATE":
+		return 0, false
+	case lead[1] == "FULLTEXT":
+		return OptionsFullTextIndex, lead[2] == "INDEX"
+	}
+	return OptionsStatistics, lead[1] == "STATISTICS"
 }
 
 // ModuleOptionsAt reads buf[start:at], a view's, procedure's, function's or
@@ -247,8 +271,7 @@ func optionOwner(lead []string, inner [][]string) (owner OptionOwner, from int, 
 	return owner, 2, ok
 }
 
-// createIndexOptions is the owner after CREATE ... INDEX ... WITH. An XML,
-// spatial or full-text index's options are not known.
+// createIndexOptions is the owner after CREATE ... INDEX ... WITH.
 func createIndexOptions(lead []string) (OptionOwner, bool) {
 	index := slices.Index(lead, "INDEX")
 	if index < 0 || lead[len(lead)-1] != "WITH" {
@@ -259,7 +282,17 @@ func createIndexOptions(lead []string) (OptionOwner, bool) {
 		switch w {
 		case "COLUMNSTORE":
 			owner = OptionsColumnstore
-		case "UNIQUE", "CLUSTERED", "NONCLUSTERED":
+		case "XML":
+			owner = OptionsXMLIndex
+		case "SPATIAL":
+			owner = OptionsSpatialIndex
+		case "JSON":
+			owner = OptionsJSONIndex
+		case "VECTOR":
+			owner = OptionsVectorIndex
+		case "FULLTEXT":
+			owner = OptionsFullTextIndex
+		case "UNIQUE", "CLUSTERED", "NONCLUSTERED", "PRIMARY":
 		default:
 			return 0, false
 		}

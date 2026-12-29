@@ -430,15 +430,8 @@ func applyAGReplicaEdits(ctx context.Context, ag *gosmo.AvailabilityGroup, edits
 		if r == nil {
 			return agMissingReplicaErr(e.name)
 		}
-		if e.availabilityMode != e.origAvailabilityMode {
-			if err := r.SetAvailabilityMode(ctx, gosmo.AvailabilityMode(e.availabilityMode)); err != nil {
-				return err
-			}
-		}
-		if e.failoverMode != e.origFailoverMode {
-			if err := r.SetFailoverMode(ctx, gosmo.FailoverMode(e.failoverMode)); err != nil {
-				return err
-			}
+		if err := applyAGReplicaModes(ctx, r, e); err != nil {
+			return err
 		}
 		if e.primaryRole != e.origPrimaryRole {
 			if err := r.SetPrimaryRoleAllowConnections(ctx, gosmo.AllowConnections(e.primaryRole)); err != nil {
@@ -462,6 +455,33 @@ func applyAGReplicaEdits(ctx context.Context, ag *gosmo.AvailabilityGroup, edits
 		}
 	}
 	return nil
+}
+
+// applyAGReplicaModes writes the availability and failover modes. AUTOMATIC
+// failover is supported only with synchronous commit, so a replica leaving
+// AUTOMATIC does that before its availability mode changes, and any other
+// change writes the availability mode first.
+func applyAGReplicaModes(ctx context.Context, r *gosmo.AvailabilityReplica, e *agReplicaEdit) error {
+	setFailover := func() error {
+		if e.failoverMode == e.origFailoverMode {
+			return nil
+		}
+		return r.SetFailoverMode(ctx, gosmo.FailoverMode(e.failoverMode))
+	}
+	setAvailability := func() error {
+		if e.availabilityMode == e.origAvailabilityMode {
+			return nil
+		}
+		return r.SetAvailabilityMode(ctx, gosmo.AvailabilityMode(e.availabilityMode))
+	}
+	first, second := setAvailability, setFailover
+	if e.origFailoverMode == string(gosmo.FailoverAutomatic) {
+		first, second = setFailover, setAvailability
+	}
+	if err := first(); err != nil {
+		return err
+	}
+	return second()
 }
 
 func agAnyReplicaDirty(edits []*agReplicaEdit) bool {

@@ -76,11 +76,21 @@ type dmlSplitter struct {
 	withPending bool
 
 	// optionsWith is set in a CREATE or UPDATE STATISTICS, a BACKUP or RESTORE
-	// DATABASE or LOG, and in a module's header (CREATE or ALTER PROC,
+	// DATABASE or LOG, a CREATE or ALTER FULLTEXT, and in a module's header (CREATE or ALTER PROC,
 	// FUNCTION, VIEW, TRIGGER) up to its AS or its WITH: a WITH there followed
 	// by an option word (withOptionWords) takes options (FULLSCAN,
 	// SCHEMABINDING, EXECUTE AS, REPLACE), not a CTE.
 	optionsWith bool
+
+	// moduleHeader is set when optionsWith is a module header's: the AS after
+	// its options begins the body ("WITH SCHEMABINDING AS (SELECT ...)").
+	moduleHeader bool
+
+	// optionCTE is set after a WITH and an option word outside a module's
+	// header, until the token that settles them: an AS, straight after the
+	// word or after its one group, makes the word a CTE's name ("WITH NAME
+	// (a) AS (...)"), as no option there is followed by one.
+	optionCTE bool
 
 	// restore is set from RESTORE's second word to its own FROM, which names
 	// the backup (FROM DISK, FROM DATABASE_SNAPSHOT) and starts no query.
@@ -101,7 +111,8 @@ type dmlSplitter struct {
 
 // feed advances the splitter past t and reports the token that begins a new
 // statement, if any. Usually t itself, but a WITH is reported one token late,
-// when the next token shows what it is. A token that would start a statement
+// when the next token shows what it is, or at the AS when that token is an
+// option word naming a CTE (optionCTE). A token that would start a statement
 // right after such a WITH (no valid script has one) continues the WITH's.
 func (s *dmlSplitter) feed(t Token) (Token, bool) {
 	if s.securityPending {
@@ -126,24 +137,23 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 		userOption := isWord(t, "DEFAULT_SCHEMA", "DEFAULT_DATABASE", "DEFAULT_LANGUAGE", "CHECK_POLICY", "CHECK_EXPIRATION") ||
 			(s.prevPrevKw == "CREATE" || s.prevPrevKw == "ALTER") && isWord(t, "LOGIN", "NAME", "PASSWORD", "SID", "CREDENTIAL")
 		if s.optionsWith && isWord(t, withOptionWords...) {
+			s.optionCTE = !s.moduleHeader && !isWord(t, "EXECUTE", "EXEC")
 			s.optionsWith, s.restore = false, false // a RESTORE's FROM comes before its WITH
 			s.advance(t)
 			return Token{}, false
 		}
 		s.optionsWith, s.restore = false, false
 		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK", "ROLLBACK") && !userOption {
-			// advance may overwrite s.with — t can be another WITH — and
-			// may set a WITH pending; t continues this statement either way.
-			with := s.with
-			s.pendingMainSelect = true
-			s.pendingFromSelect = false
-			s.cteList, s.cteBody = true, false
-			s.started, s.references = true, false
-			s.fromSeen, s.querySource = false, true
-			s.security = false
-			s.advance(t)
-			s.withPending = false
-			return with, true
+			return s.beginCTE(t), true
+		}
+	}
+	if s.optionCTE && s.depth == 0 {
+		switch {
+		case isWord(t, "AS"):
+			s.optionCTE = false
+			return s.beginCTE(t), true
+		case t.Kind != TokenParenOpen || s.prevToken.Kind == TokenParenClose:
+			s.optionCTE = false
 		}
 	}
 	after := s.prevToken
@@ -154,16 +164,35 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 	switch {
 	case !s.security && isWord(after, "RESTORE") && s.depth == 0 &&
 		isWord(t, "DATABASE", "LOG", "HEADERONLY", "FILELISTONLY", "LABELONLY", "VERIFYONLY", "REWINDONLY", "MASTER", "SERVICE"):
-		s.optionsWith, s.restore = true, true // not a column named Restore
+		s.optionsWith, s.moduleHeader, s.restore = true, false, true // not a column named Restore
 	case !s.security && (isWord(t, "STATISTICS") && isWord(after, "CREATE", "UPDATE") ||
 		isWord(t, "PROC", "PROCEDURE", "FUNCTION", "VIEW", "TRIGGER") && isWord(after, "CREATE", "ALTER") ||
+		isWord(t, "FULLTEXT") && isWord(after, "CREATE", "ALTER") ||
 		isWord(t, "DATABASE", "LOG") && isWord(after, "BACKUP")):
 		s.optionsWith = true // not GRANT CREATE VIEW's or BACKUP DATABASE's
+		s.moduleHeader = !isWord(t, "STATISTICS", "FULLTEXT", "DATABASE", "LOG")
 	case s.depth == 0 && (isWord(t, "CREATE", "ALTER", "DROP") ||
 		isWord(t, "AS") && !strings.HasPrefix(after.Text, "@") && !isWord(after, "EXECUTE", "EXEC")):
 		s.optionsWith, s.restore = false, false // the next statement, or the module's body (not a parameter's AS or EXECUTE AS)
 	}
 	return Token{}, false
+}
+
+// beginCTE starts a CTE clause at the last WITH and advances past t, the token
+// that showed it is one, returning the WITH. advance may overwrite s.with (t
+// can be another WITH) and may set a WITH pending; t continues this statement
+// either way.
+func (s *dmlSplitter) beginCTE(t Token) Token {
+	with := s.with
+	s.pendingMainSelect = true
+	s.pendingFromSelect = false
+	s.cteList, s.cteBody = true, false
+	s.started, s.references = true, false
+	s.fromSeen, s.querySource = false, true
+	s.security = false
+	s.advance(t)
+	s.withPending = false
+	return with
 }
 
 // joinHintPrefixes are the keywords a MERGE join hint follows ("INNER MERGE
@@ -172,12 +201,15 @@ var joinHintPrefixes = map[string]bool{"INNER": true, "OUTER": true, "LEFT": tru
 
 // withOptionWords start an option after a WITH dmlSplitter.optionsWith
 // covers. Only they do: the splitter sees no ';', so a CTE after one of those
-// statements must still read as a CTE.
+// statements must still read as a CTE. One named like an option is told by its
+// AS (dmlSplitter.optionCTE).
 var withOptionWords = []string{
 	"FULLSCAN", "SAMPLE", "RESAMPLE", "NORECOMPUTE", "INCREMENTAL", "MAXDOP", "PERSIST_SAMPLE_PERCENT",
 	"AUTO_DROP", "STATS_STREAM", "ROWCOUNT", "PAGECOUNT", "ALL", "COLUMNS", "INDEX",
 	"ENCRYPTION", "RECOMPILE", "EXECUTE", "EXEC", "SCHEMABINDING", "VIEW_METADATA", "NATIVE_COMPILATION",
 	"INLINE", "RETURNS", "CALLED",
+	// Full-text catalogs and indexes.
+	"CHANGE_TRACKING", "STOPLIST", "SEARCH", "NO", "ACCENT_SENSITIVITY",
 	// BACKUP and RESTORE.
 	"REPLACE", "RECOVERY", "NORECOVERY", "STANDBY", "MOVE", "FILE", "STATS", "CHECKSUM", "NO_CHECKSUM",
 	"CONTINUE_AFTER_ERROR", "STOP_ON_ERROR", "PARTIAL", "RESTRICTED_USER", "KEEP_REPLICATION", "KEEP_CDC",

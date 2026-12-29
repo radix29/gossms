@@ -41,7 +41,8 @@ func monitorDeadlocksCommand(d Deps) *spec.Command {
 		Summary: "List the deadlocks the system_health event session recorded: when, who was killed, what each process ran",
 		Description: "Reads the xml_deadlock_report events of the system_health Extended Events session — its " +
 			"event_file target, the server keeping only those events, or its ring_buffer when it has no file " +
-			"target — newest first, --top deadlocks (default 20). --since and --until bound the window in " +
+			"target (a warning says when the server cut its contents, the oldest events missing) — newest first, " +
+			"--top deadlocks (default 20). --since and --until bound the window in " +
 			"UTC, as the events record it: a time with Z or an offset (+01:00) is converted, a time with no " +
 			"zone is taken as UTC; by default the 24 hours to the server's now. system_health keeps what its " +
 			"files hold (on 2019 and later up to 10 files of 100 MB, shared with every other event it " +
@@ -182,6 +183,12 @@ func (d Deps) monitorDeadlocks(ctx context.Context, inv *spec.Invocation) (*outp
 	read, err := deadlock.Read(ctx, sc.Server)
 	if err != nil {
 		return res, deadlockReadError(err)
+	}
+	if read.Truncated {
+		res.Warnings = append(res.Warnings, "system_health's ring_buffer came back cut to fit about 4 MB, its oldest "+
+			"events missing: older deadlocks may be left out. An event_file target keeps more, for deadlocks from "+
+			"then on: ALTER EVENT SESSION system_health ON SERVER ADD TARGET package0.event_file "+
+			"(SET filename = N'system_health.xel').")
 	}
 	found := decodeDeadlocks(read.Events, r.Since, r.Until, &res.Warnings)
 	inWindow := len(found)

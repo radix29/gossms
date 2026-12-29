@@ -101,7 +101,8 @@ type PrefixCache struct {
 
 // stmtStart is a statement start's offset and the offset just past the token
 // that decided it: the leader keyword itself, or, for a WITH or a GRANT, DENY
-// or REVOKE, the token after it. With the cursor before end it is not yet a
+// or REVOKE, the token after it, or the AS of a CTE named like an option
+// (dmlSplitter.optionCTE). With the cursor before end it is not yet a
 // start. It stays true while the text up to and including the rune at end is
 // unchanged: that rune ending the word is what made the token whole.
 type stmtStart struct{ off, end int }
@@ -184,10 +185,12 @@ func (c *PrefixCache) Scan(lines [][]rune, buf []rune, cursorRow, upTo int, rev 
 	}
 	tokens, state, _, quoteStart := TokenizeRange(buf, from, upTo, false)
 	// Past startsTo the starts are unknown, so record the ones found. A start at
-	// from is found again, so it is dropped first.
+	// from is found again, but keeps its entry: seen from its own WITH alone, a
+	// CTE named like an option is decided at its name, not at its AS, and a
+	// cursor between the two would take it for one too early.
 	record := upTo > c.startsTo
 	if record {
-		c.starts = c.starts[:sort.Search(len(c.starts), func(i int) bool { return c.starts[i].off >= from })]
+		c.starts = c.starts[:sort.Search(len(c.starts), func(i int) bool { return c.starts[i].off > from })]
 		c.startsTo = upTo
 	}
 	// The splitter runs even where every start is known: a cursor inside a word
@@ -199,7 +202,7 @@ func (c *PrefixCache) Scan(lines [][]rune, buf []rune, cursorRow, upTo int, rev 
 			continue
 		}
 		from = max(from, st.Start)
-		if record {
+		if n := len(c.starts); record && (n == 0 || c.starts[n-1].off < st.Start) {
 			// t, not st, decided the start. Its Text is unescaped, so its end
 			// comes from the lexer.
 			decided, _ := sqltext.Next(buf, t.Start, upTo, sqltext.State{})
