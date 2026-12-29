@@ -13,6 +13,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/xevent"
 	"github.com/radix29/tuikit/controls"
 
@@ -601,6 +602,51 @@ func TestEventTargetMenuOffersViewTargetDataOnlyWhereItCanRead(t *testing.T) {
 		items := eventTargetMenuItems(newTestApp(), nil, node, controls.MenuItem{Label: "New Query"}, controls.MenuItem{Label: "Refresh"})
 		if items[0].Label != "View Target Data" || items[0].Enabled() != want {
 			t.Errorf("%s: %q enabled=%v, want %v", name, items[0].Label, items[0].Enabled(), want)
+		}
+	}
+}
+
+// Show Value on an XML field opens it as a tree, like a results cell.
+func TestXEventViewerShowsXMLAsATree(t *testing.T) {
+	v := newTestXEventViewer(t, 4)
+	e := xeTestEvent("x", 1)
+	e.Fields = append(e.Fields, xevent.Value{Name: "report", Value: "<r><a>1</a></r>", IsXML: true})
+	v.applyBatch(xeBatch{events: []xevent.Event{e}})
+	col := slices.IndexFunc(v.columns, func(c xevent.Column) bool { return c.Name == "report" })
+	if col < 0 || !v.showValue(col, "", "") || !v.app.valueTreeDialog().Visible() || v.app.activeQueryPanel() != nil {
+		t.Fatalf("column %d: tree %v", col, v.app.valueTreeDialog().Visible())
+	}
+}
+
+// A plan goes to the plan viewer, never the tree; XML the tree won't take opens
+// as XML text; a value its cell cut short opens whole as text.
+func TestXEventViewerShowValueRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		field xevent.Value
+		lang  format.Language
+		title string
+	}{
+		{xevent.Value{Name: "showplan_xml", Value: "<x/>", IsXML: true}, 0, ""},
+		{xevent.Value{Name: "report", Value: "<a>", IsXML: true}, format.LangXML, "report.xml"},
+		{xevent.Value{Name: "note", Value: "a\nb"}, format.LangText, "note.txt"},
+	} {
+		v := newTestXEventViewer(t, 4)
+		e := xeTestEvent("x", 1)
+		e.Fields = append(e.Fields, tc.field)
+		v.applyBatch(xeBatch{events: []xevent.Event{e}})
+		col := slices.IndexFunc(v.columns, func(c xevent.Column) bool { return c.Name == tc.field.Name })
+		if col < 0 || !v.showValue(col, "", "") || v.app.valueTreeDialog().Visible() {
+			t.Fatalf("%s: column %d not taken, or opened the tree", tc.field.Name, col)
+		}
+		qp := v.app.activeQueryPanel()
+		if tc.title == "" {
+			if qp != nil || !strings.HasPrefix(v.app.statusText, "Could not parse the plan") {
+				t.Errorf("%s: panel %v, status %q; want the plan viewer's", tc.field.Name, qp, v.app.statusText)
+			}
+			continue
+		}
+		if qp == nil || qp.lang != tc.lang || qp.Title() != tc.title || qp.editor.Text() != tc.field.Value {
+			t.Errorf("%s: panel %v", tc.field.Name, qp)
 		}
 	}
 }

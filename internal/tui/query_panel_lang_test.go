@@ -42,26 +42,8 @@ func TestOpenQueryFilePicksLanguageByExtension(t *testing.T) {
 	}
 }
 
-// A cell value panel's language is the value's kind, and its title carries the
-// matching extension.
+// A text value panel's title is its language's extension.
 func TestValuePanelLanguage(t *testing.T) {
-	for _, tt := range []struct {
-		sqlType, value string
-		want           format.Language
-		title          string
-	}{
-		{"xml", "<a/>", format.LangXML, "c.xml"},
-		{"nvarchar", `{"a":1}`, format.LangJSON, "c.json"},
-	} {
-		a := newTestApp()
-		if !a.openCellValuePanel(tt.sqlType, "c", tt.value) {
-			t.Fatalf("%s value not opened", tt.sqlType)
-		}
-		qp := a.activeQueryPanel()
-		if qp.lang != tt.want || qp.Title() != tt.title {
-			t.Errorf("%s: lang = %v, title = %q; want %v, %q", tt.sqlType, qp.lang, qp.Title(), tt.want, tt.title)
-		}
-	}
 	a := newTestApp()
 	a.openValuePanel("", format.LangText, "plain")
 	if qp := a.activeQueryPanel(); qp.lang != format.LangText || qp.Title() != "TXT" {

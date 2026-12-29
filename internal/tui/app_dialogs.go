@@ -258,3 +258,4 @@ func (a *App) progressDialog() *dialogs.ProgressDialog { return dialogOf(a, newA
 func (a *App) deviceCodeDialog() *DeviceCodeDialog     { return dialogOf(a, NewDeviceCodeDialog) }
 func (a *App) backupDialog() *BackupDialog             { return dialogOf(a, NewBackupDialog) }
 func (a *App) restoreDialog() *RestoreDialog           { return dialogOf(a, NewRestoreDialog) }
+func (a *App) valueTreeDialog() *valueTreeDialog       { return dialogOf(a, newValueTreeDialog) }

@@ -68,6 +68,10 @@ func TestFabricOpenrowsetQueryReadsByDataSource(t *testing.T) {
 	if got, ok := fabricOpenrowsetQuery(other, "a.parquet", "ds"); ok {
 		t.Errorf("SQL Server offered %q", got)
 	}
+	// '*' is a Fabric wildcard: the query would read every file it matches.
+	if got, ok := fabricOpenrowsetQuery(fabric, "sub/a*b.parquet", "ds"); ok {
+		t.Errorf("a name with '*' offered %q", got)
+	}
 	if got, ok := fabricOpenrowsetQuery(fabric, "a.json", "ds"); !ok ||
 		!strings.Contains(got, "DATA_SOURCE = N'ds',\n                FORMAT = 'JSONL') AS r") {
 		t.Errorf("a.json: %q, %v", got, ok)

@@ -118,6 +118,7 @@ func everyDialog(a *App) []Dialog {
 		a.deviceCodeDialog(),
 		a.backupDialog(),
 		a.restoreDialog(),
+		a.valueTreeDialog(),
 	}
 }
 

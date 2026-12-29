@@ -104,8 +104,42 @@ contract.
   the Location.
 - A storage folder is listed whole within half of `childFetchTimeout` (15 s):
   tens of thousands of entries time out instead of showing a first page.
+- A SQL Server on Linux given a Windows-style Location (`C:\data`) shows its
+  properties, not a listing; an ALTER that only changes the Location's letter
+  case returns to the Location (paths compare case-sensitively).
+- A pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing, not a permission
+  message, until its role is known. A file with no extension offers no Query.
+- A storage subfolder that 404s and then a slow Location re-list can spend the
+  whole detail budget, leaving the properties fallback a timeout error.
 
 Current behaviour: `docs/decisions.md` § External Data Source folder listing.
+
+## Value tree (Show Value on JSON/XML): deferred
+
+- tuikit's copy-only `core.ClipboardTarget` method set (`Cut`/`Paste`/
+  `SelectAll`/`Can*` returning false) is repeated in 5 places:
+  `PropertiesDialog`, `propsheet.StaticRow`, `controls.treeCopyTarget`,
+  `DeviceCodeDialog`, `planview.operatorPage`. An embeddable `core.CopyOnly`
+  would remove them.
+- Not driven in a real terminal (no tmux here): verified through the App's
+  Show Value path on a test screen against SqlServer/HealthClinic and Fabric
+  Daily/TextDW. The tree's own frame inside the dialog frame is unjudged by eye.
+  `TestLiveValueTree` (`livedb`, its own `health.HealthLogs` fixture) drives it.
+- A top-level FOR JSON / FOR XML result keeps the server's ~2,033-character
+  chunk rows everywhere (grid, text, export, CLI), as SSMS does; only the query
+  panel's Show Value joins them (`query.ForClauseValue`). A set cut at Max fetch
+  rows joins a fragment: cut FOR JSON opens as text ("Not valid JSON"); cut FOR
+  XML does too unless the cut falls between elements (then a shorter tree) or
+  the value is plain text from an empty-named PATH — neither says it was cut.
+- A character outside the BMP (an emoji) split by a chunk break comes back as
+  two U+FFFD in the joined value: go-mssqldb decodes each row's UTF-16 on its
+  own (`ucs22str`), so the halves are lost before `ForClauseValue` joins them.
+  Fixing it needs the rows' raw bytes from the driver.
+- Dialog vertical spacing, to consider for every dialog (shared, so not changed
+  for the value tree alone): `ModalDialog` keeps an empty row above the buttons
+  (the separator row, blank where no separator is drawn) and one below them
+  (`ButtonRowY = Y+H-3`). `TreeDialog` also pads a small tree with empty rows up
+  to `treeDialogMinH = 12`. A compact tree dialog showed all three gaps.
 
 ## Parallel-blocker live test: no parallel request on 2022
 

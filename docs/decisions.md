@@ -548,6 +548,8 @@ Details and departures from SSMS: `docs/policy-management.md`.
   token that needs one (consent, Conditional Access). Only a connection's login
   opens the browser or shows a device code.
 - Query on a storage file is offered on Fabric DW only (verified there).
+  A name with `*` offers none: Fabric reads it as a wildcard in the `BULK`
+  path, and no escape is known.
 - An ALTER of the Location while in a subfolder lists the new Location on
   refresh.
 - The DMF lists a missing path or a file as an empty folder, so an empty listing
@@ -1076,8 +1078,10 @@ usability reason outweighs it.
 - **Results To File writes only on a clean run** (stop or any error discards,
   `csvSink.finish`; `TestCSVSinkFinishKeepsTheFileOnStopOrError`), unlike SSMS.
   The row cap is a notice, so capped runs are written.
-- Cell-viewer popup is unhighlighted; `<>`, `{}`, `[]` values open in a panel
-  with XML/JSON highlighting (`cell_value.go`).
+- Cell-viewer popup is unhighlighted; `<>`, `{}`, `[]` values open as a value
+  tree (`cell_value.go`, `value_tree_dialog.go`), whose Open in New Window, and
+  a value over 100 KB, invalid or with nothing to expand, give a panel with
+  XML/JSON highlighting.
 - **Redo stack is uncapped in bytes, `applyStep`'s slice unguarded, on purpose**
   (`editor_undo.go`, `TestEditorRedoStackBound`): a redo cap would drop history
   (undo cap bounds it); a clamp would hide corruption.
