@@ -12,8 +12,11 @@ import (
 // Each case is what the popup holds, exactly, on a 2025 server.
 func TestSQLOptionListsExact(t *testing.T) {
 	const (
-		waits  = "ABORT_AFTER_WAIT =, MAX_DURATION ="
-		inline = "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, DATA_COMPRESSION =, FILLFACTOR =, IGNORE_DUP_KEY =, " +
+		xml = "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, DROP_EXISTING =, FILLFACTOR =, IGNORE_DUP_KEY =, MAXDOP =, ONLINE =, " +
+			"PAD_INDEX =, SORT_IN_TEMPDB =, STATISTICS_NORECOMPUTE =, XML_COMPRESSION ="
+		fullText = "CREATE FULLTEXT INDEX ON dbo.Orders (Id) KEY INDEX PK_Orders ON cat\n"
+		waits    = "ABORT_AFTER_WAIT =, MAX_DURATION ="
+		inline   = "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, DATA_COMPRESSION =, FILLFACTOR =, IGNORE_DUP_KEY =, " +
 			"OPTIMIZE_FOR_SEQUENTIAL_KEY =, PAD_INDEX =, STATISTICS_INCREMENTAL =, STATISTICS_NORECOMPUTE =, XML_COMPRESSION ="
 	)
 	for _, tt := range []struct{ sql, want string }{
@@ -41,7 +44,35 @@ func TestSQLOptionListsExact(t *testing.T) {
 		{"CREATE UNIQUE CLUSTERED INDEX i\n  ON dbo.Orders (Id)\n  WITH (\n    PAD_INDEX = ON,\n    FI|", "FILLFACTOR ="},
 		{"CREATE NONCLUSTERED COLUMNSTORE INDEX i ON dbo.Orders (Id) WITH (|", "COMPRESSION_DELAY =, DATA_COMPRESSION =, DROP_EXISTING =, MAXDOP =, ONLINE ="},
 		{"CREATE CLUSTERED COLUMNSTORE INDEX i ON dbo.Orders WITH (DATA_COMPRESSION = |", "COLUMNSTORE, COLUMNSTORE_ARCHIVE"},
-		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (|", ""},
+		{"CREATE PRIMARY XML INDEX i ON dbo.Orders (Id) WITH (|", xml},
+		{"CREATE XML INDEX i ON dbo.Orders (Id) USING XML INDEX p FOR PATH WITH (|", xml},
+		{"CREATE XML INDEX i ON dbo.Orders (Id) USING XML INDEX p FOR PATH WITH (ONLINE = |", "OFF"},
+		{"CREATE PRIMARY XML INDEX i ON dbo.Orders (Id) WITH (XML_COMPRESSION = ON |", "ON PARTITIONS"},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (|", "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, BOUNDING_BOX =, " +
+			"CELLS_PER_OBJECT =, DATA_COMPRESSION =, DROP_EXISTING =, FILLFACTOR =, GRIDS =, IGNORE_DUP_KEY =, MAXDOP =, ONLINE =, " +
+			"PAD_INDEX =, SORT_IN_TEMPDB =, STATISTICS_NORECOMPUTE ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_GRID WITH (BOUNDING_BOX = (|", "XMAX =, XMIN =, YMAX =, YMIN ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_GRID WITH (BOUNDING_BOX = (0, 0, 9, 9), G|", "GRIDS ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_GRID WITH (GRIDS = (LEVEL_1 = LOW, |", "LEVEL_2 =, LEVEL_3 =, LEVEL_4 ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_GRID WITH (GRIDS = (LEVEL_1 = |", "LOW, MEDIUM, HIGH"},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_AUTO_GRID WITH (G|", ""},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOMETRY_AUTO_GRID WITH (B|", "BOUNDING_BOX ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOGRAPHY_GRID WITH (B|", ""},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) USING GEOGRAPHY_GRID WITH (G|", "GRIDS ="},
+		{"CREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (DATA_COMPRESSION = PAGE |", ""},
+		{"CREATE JSON INDEX i ON dbo.Orders (Id) FOR ('$.a') WITH (|", "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, DATA_COMPRESSION =, " +
+			"DROP_EXISTING =, FILLFACTOR =, MAXDOP =, OPTIMIZE_FOR_ARRAY_SEARCH =, PAD_INDEX ="},
+		{"CREATE VECTOR INDEX i ON dbo.Orders (Id) WITH (|", "MAXDOP =, METRIC =, TYPE ="},
+		{"CREATE VECTOR INDEX i ON dbo.Orders (Id) WITH (METRIC = 'cosine', T|", "TYPE ="},
+		{fullText + "WITH (|", "CHANGE_TRACKING =, SEARCH PROPERTY LIST =, STOPLIST ="},
+		{fullText + "WITH |", "CHANGE_TRACKING =, SEARCH PROPERTY LIST =, STOPLIST ="},
+		{fullText + "WITH CHANGE_TRACKING = |", "AUTO, MANUAL, OFF"},
+		{fullText + "WITH CHANGE_TRACKING = OFF, |", "NO POPULATION, SEARCH PROPERTY LIST =, STOPLIST ="},
+		{fullText + "WITH (CHANGE_TRACKING OFF, NO |", "POPULATION"},
+		{fullText + "WITH (CHANGE_TRACKING = AUTO, N|", ""},
+		{fullText + "WITH (SEARCH PROPERTY |", "LIST ="},
+		{fullText + "WITH (STOPLIST = |", "OFF, SYSTEM"},
+		{"CREATE PROCEDURE dbo.p AS\nCREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (C|", "CELLS_PER_OBJECT ="},
 		{"ALTER INDEX i ON dbo.Orders SET (|", "ALLOW_PAGE_LOCKS =, ALLOW_ROW_LOCKS =, COMPRESSION_DELAY =, IGNORE_DUP_KEY =, OPTIMIZE_FOR_SEQUENTIAL_KEY =, STATISTICS_NORECOMPUTE ="},
 		{"ALTER INDEX ALL ON testdb..Orders SET (IGN|", "IGNORE_DUP_KEY ="},
 		{"ALTER INDEX i ON dbo.Orders REBUILD WITH (DATA_COMPRESSION = |", "NONE, ROW, PAGE, COLUMNSTORE, COLUMNSTORE_ARCHIVE"},
@@ -120,6 +151,9 @@ func TestSQLOptionListsLeaveOtherGroups(t *testing.T) {
 		{"CREATE INDEX i ON dbo.Orders (Id) INCLUDE (|", "Total"},
 		{"ALTER TABLE dbo.Orders ADD CHECK (|", "Total"},
 		{"SELECT * FROM dbo.Orders WHERE (|", "Total"},
+		{"CREATE FULLTEXT INDEX ON dbo.Orders (Id) KEY INDEX PK_Orders WITH STOPLIST = SYSTEM\nSELECT * FROM dbo.Orders WHERE Id IN (|", "Total"},
+		{"CREATE FULLTEXT INDEX ON dbo.Orders (Id) KEY INDEX PK_Orders WITH STOPLIST = SYSTEM\nSEL|", "SELECT"},
+		{"CREATE STATISTICS s ON dbo.Orders (Id) WITH FULLSCAN\nSEL|", "SELECT"},
 		{"UPDATE STATISTICS dbo.Orders WITH FULLSCAN\nSELECT * FROM dbo.Orders WHERE Id IN (|", "Total"},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
@@ -156,6 +190,12 @@ func TestSQLOptionListsByServer(t *testing.T) {
 		{"2017", v2017, tuning + "FORCE_LAST_GOOD_PLAN = |", "ON, OFF"},
 		{"Azure SQL Database", azure, tuning + "|", "CREATE_INDEX =, DROP_INDEX =, FORCE_LAST_GOOD_PLAN ="},
 		{"Azure SQL Database", azure, "ALTER TABLE dbo.Orders SET (|", "LOCK_ESCALATION =, SYSTEM_VERSIONING ="},
+		{"2017", v2017, "CREATE PRIMARY XML INDEX i ON dbo.Orders (Id) WITH (X|", ""},
+		{"2017", v2017, "CREATE JSON INDEX i ON dbo.Orders (Id) WITH (|", ""},
+		{"2017", v2017, "CREATE VECTOR INDEX i ON dbo.Orders (Id) WITH (|", ""},
+		{"2016", v2016, "CREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (G|", "GRIDS ="},
+		{"Azure SQL Database", azure, "CREATE JSON INDEX i ON dbo.Orders (Id) WITH (O|", "OPTIMIZE_FOR_ARRAY_SEARCH ="},
+		{"Warehouse", fabricConn, "CREATE SPATIAL INDEX i ON dbo.Orders (Id) WITH (|", ""},
 		{"Warehouse", fabricConn, "CREATE TABLE dbo.x (id int) WITH (|", ""},
 		{"2017", v2017, "CREATE STATISTICS s ON dbo.Orders (Id) WITH |", "FULLSCAN, INCREMENTAL =, MAXDOP =, NORECOMPUTE, PERSIST_SAMPLE_PERCENT =, SAMPLE"},
 		{"Warehouse", fabricConn, "CREATE STATISTICS s ON dbo.Orders (Id) WITH |", "FULLSCAN, SAMPLE"},

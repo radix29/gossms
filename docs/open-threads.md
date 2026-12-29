@@ -161,8 +161,8 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- Options of XML, spatial, full-text, JSON and vector indexes, of a FileTable
-  and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
+- Options of a FileTable and Stretch, and names inside an option list
+  (`HISTORY_TABLE =`, `MOVE TO`, a full-text `STOPLIST =`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
 - Typing `.` with the popup open does not commit the selection (SSMS does):

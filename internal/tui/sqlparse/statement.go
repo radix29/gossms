@@ -76,7 +76,7 @@ type dmlSplitter struct {
 	withPending bool
 
 	// optionsWith is set in a CREATE or UPDATE STATISTICS, a BACKUP or RESTORE
-	// DATABASE or LOG, and in a module's header (CREATE or ALTER PROC,
+	// DATABASE or LOG, a CREATE or ALTER FULLTEXT, and in a module's header (CREATE or ALTER PROC,
 	// FUNCTION, VIEW, TRIGGER) up to its AS or its WITH: a WITH there followed
 	// by an option word (withOptionWords) takes options (FULLSCAN,
 	// SCHEMABINDING, EXECUTE AS, REPLACE), not a CTE.
@@ -167,9 +167,10 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 		s.optionsWith, s.moduleHeader, s.restore = true, false, true // not a column named Restore
 	case !s.security && (isWord(t, "STATISTICS") && isWord(after, "CREATE", "UPDATE") ||
 		isWord(t, "PROC", "PROCEDURE", "FUNCTION", "VIEW", "TRIGGER") && isWord(after, "CREATE", "ALTER") ||
+		isWord(t, "FULLTEXT") && isWord(after, "CREATE", "ALTER") ||
 		isWord(t, "DATABASE", "LOG") && isWord(after, "BACKUP")):
 		s.optionsWith = true // not GRANT CREATE VIEW's or BACKUP DATABASE's
-		s.moduleHeader = !isWord(t, "STATISTICS", "DATABASE", "LOG")
+		s.moduleHeader = !isWord(t, "STATISTICS", "FULLTEXT", "DATABASE", "LOG")
 	case s.depth == 0 && (isWord(t, "CREATE", "ALTER", "DROP") ||
 		isWord(t, "AS") && !strings.HasPrefix(after.Text, "@") && !isWord(after, "EXECUTE", "EXEC")):
 		s.optionsWith, s.restore = false, false // the next statement, or the module's body (not a parameter's AS or EXECUTE AS)
@@ -207,6 +208,8 @@ var withOptionWords = []string{
 	"AUTO_DROP", "STATS_STREAM", "ROWCOUNT", "PAGECOUNT", "ALL", "COLUMNS", "INDEX",
 	"ENCRYPTION", "RECOMPILE", "EXECUTE", "EXEC", "SCHEMABINDING", "VIEW_METADATA", "NATIVE_COMPILATION",
 	"INLINE", "RETURNS", "CALLED",
+	// Full-text catalogs and indexes.
+	"CHANGE_TRACKING", "STOPLIST", "SEARCH", "NO", "ACCENT_SENSITIVITY",
 	// BACKUP and RESTORE.
 	"REPLACE", "RECOVERY", "NORECOVERY", "STANDBY", "MOVE", "FILE", "STATS", "CHECKSUM", "NO_CHECKSUM",
 	"CONTINUE_AFTER_ERROR", "STOP_ON_ERROR", "PARTIAL", "RESTRICTED_USER", "KEEP_REPLICATION", "KEEP_CDC",

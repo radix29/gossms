@@ -1109,6 +1109,8 @@ usability reason outweighs it.
   is part of the name where required; no numbers or languages offered.
   `SCOPED CONFIGURATION` and parenthesised options (`option_list.go`,
   `completion_option_lists.go`) likewise. Rebuild lists both compressions.
+  An XML or spatial index's `ONLINE`/`IGNORE_DUP_KEY` offer only `OFF` (`ON` is
+  refused); a vector index's `METRIC`/`TYPE` strings aren't offered.
   `QUERY_STORE = OFF (FORCED)` omitted (2017 GDR refuses).
 - Catalog names with control characters aren't offered (`hasControlChar`).
 

@@ -89,7 +89,28 @@ var (
 	columnCompression = []string{"COLUMNSTORE", "COLUMNSTORE_ARCHIVE"}
 	anyCompression    = slices.Concat(rowCompression, columnCompression)
 	onPartitions      = []string{"ON PARTITIONS"}
+	gridDensities     = []string{"LOW", "MEDIUM", "HIGH"}
 )
+
+// The options indexOptionsAt drops where the rest of the statement rules them out.
+const (
+	boundingBox  = "BOUNDING_BOX ="
+	spatialGrids = "GRIDS ="
+	noPopulation = "NO POPULATION"
+)
+
+// optOffOnly is an option whose ON the server refuses.
+func optOffOnly(name string) setOption {
+	return setOption{name: name, on: settingSQLServer, values: []string{"OFF"}}
+}
+
+// since2025 is options, none of them on an earlier SQL Server.
+func since2025(options ...setOption) []setOption {
+	for i := range options {
+		options[i].since = gosmo.SQLServer2025
+	}
+	return options
+}
 
 func optMaxDuration(since gosmo.ServerVersion) setOption {
 	return setOption{name: "MAX_DURATION =", on: settingSQLServer, since: since, values: []string{"# MINUTES"}}
@@ -124,6 +145,38 @@ var optionLists = [sqlparse.OptionOwners][]setOption{
 		optPadIndex, optResumable(gosmo.SQLServer2019), optSortInTempdb, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
 	sqlparse.OptionsColumnstore: {optCompressionDelay, optCompression(columnCompression, onPartitions), optDropExisting, optMaxDOP,
 		optCreateWait, {name: "ONLINE =", on: settingSQLServer, since: gosmo.SQLServer2017, values: settingOnOff}},
+	// Of ONLINE and IGNORE_DUP_KEY an XML and a spatial index take OFF alone. An
+	// XML one also takes COMPRESSION_DELAY, which no document has: left out.
+	sqlparse.OptionsXMLIndex: {optAllowPageLocks, optAllowRowLocks, optDropExisting, optFillFactor, optOffOnly("IGNORE_DUP_KEY ="),
+		optMaxDOP, optOffOnly("ONLINE ="), optPadIndex, optSortInTempdb, optStatsNoRecompute, optXMLCompression(onPartitions)},
+	sqlparse.OptionsSpatialIndex: {optAllowPageLocks, optAllowRowLocks,
+		{name: boundingBox, on: settingSQLServer, inside: []setOption{
+			{name: "XMAX =", on: settingSQLServer},
+			{name: "XMIN =", on: settingSQLServer},
+			{name: "YMAX =", on: settingSQLServer},
+			{name: "YMIN =", on: settingSQLServer},
+		}},
+		{name: "CELLS_PER_OBJECT =", on: settingSQLServer},
+		optCompression(rowCompression, nil), optDropExisting, optFillFactor,
+		{name: spatialGrids, on: settingSQLServer, inside: []setOption{
+			{name: "LEVEL_1 =", on: settingSQLServer, values: gridDensities},
+			{name: "LEVEL_2 =", on: settingSQLServer, values: gridDensities},
+			{name: "LEVEL_3 =", on: settingSQLServer, values: gridDensities},
+			{name: "LEVEL_4 =", on: settingSQLServer, values: gridDensities},
+		}},
+		optOffOnly("IGNORE_DUP_KEY ="), optMaxDOP, optOffOnly("ONLINE ="), optPadIndex, optSortInTempdb, optStatsNoRecompute},
+	sqlparse.OptionsJSONIndex: since2025(optAllowPageLocks, optAllowRowLocks, optCompression(rowCompression, onPartitions),
+		optDropExisting, optFillFactor, optMaxDOP,
+		setOption{name: "OPTIMIZE_FOR_ARRAY_SEARCH =", on: settingSQLServer, values: settingOnOff}, optPadIndex),
+	// METRIC and TYPE take strings, which are not offered.
+	sqlparse.OptionsVectorIndex: since2025(optMaxDOP, setOption{name: "METRIC =", on: settingSQLServer},
+		setOption{name: "TYPE =", on: settingSQLServer}),
+	sqlparse.OptionsFullTextIndex: {
+		{name: "CHANGE_TRACKING =", on: settingSQLServer, values: []string{"AUTO", "MANUAL", "OFF"}},
+		{name: noPopulation, on: settingSQLServer, bare: true},
+		{name: "SEARCH PROPERTY LIST =", on: settingSQLServer, values: []string{"OFF"}},
+		{name: "STOPLIST =", on: settingSQLServer, values: []string{"OFF", "SYSTEM"}},
+	},
 	sqlparse.OptionsRebuild: {optAllowPageLocks, optAllowRowLocks, optCompression(anyCompression, onPartitions), optFillFactor,
 		optIgnoreDupKey, optMaxDuration(gosmo.SQLServer2017), optMaxDOP, optOnlineWait, optPadIndex, optResumable(gosmo.SQLServer2017),
 		optSortInTempdb, optStatsIncremental, optStatsNoRecompute, optXMLCompression(onPartitions)},
@@ -195,7 +248,7 @@ var optionLists = [sqlparse.OptionOwners][]setOption{
 }
 
 // optionListCandidates answers inside the parentheses of an option list, or
-// after CREATE STATISTICS' WITH: the options it takes on this server, the
+// after the WITH of CREATE STATISTICS or CREATE FULLTEXT INDEX: the options it takes on this server, the
 // values of the one typed.
 func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
 	if sqlparse.HasSigil(pos.prefix) || !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
@@ -231,8 +284,36 @@ func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.Com
 			return o.name == "FULLSCAN" || o.name == "SAMPLE" || p.conn.IsFabricDW()
 		})
 	}
+	if len(l.Path) == 0 {
+		options = indexOptionsAt(l, options)
+	}
 	words, _ := optionWords(options, l.Items, false)
-	return securityKeywordItems(pos, words), true
+	items := securityKeywordItems(pos, words)
+	if l.Bare && len(items) == 0 && pos.prefix != "" && len(l.Items[len(l.Items)-1]) > 0 {
+		return nil, false // a word past a whole option begins the next statement
+	}
+	return items, true
+}
+
+// indexOptionsAt is options without those the server refuses for what else l's
+// statement has: a geography index has no BOUNDING_BOX, an AUTO_GRID no GRIDS,
+// and NO POPULATION only follows CHANGE_TRACKING = OFF.
+func indexOptionsAt(l sqlparse.OptionList, options []setOption) []setOption {
+	return slices.DeleteFunc(options, func(o setOption) bool {
+		switch o.name {
+		case boundingBox:
+			return strings.HasPrefix(l.Tessellation, "GEOGRAPHY")
+		case spatialGrids:
+			return strings.HasSuffix(l.Tessellation, "_AUTO_GRID")
+		case noPopulation:
+			if len(l.Items) < 2 {
+				return true
+			}
+			last := l.Items[len(l.Items)-2]
+			return len(last) < 2 || last[0] != "CHANGE_TRACKING" || last[len(last)-1] != "OFF"
+		}
+		return false
+	})
 }
 
 // insideOption is the options of the group after item, one of options with what
