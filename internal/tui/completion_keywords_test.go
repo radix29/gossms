@@ -327,6 +327,21 @@ func TestSQLKeywordCompletionContexts(t *testing.T) {
 	}
 }
 
+func TestSQLCompletionPartitionOnlyWindow(t *testing.T) {
+	for _, sql := range []string{
+		"SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Id) OVER (|",
+		"SELECT CORR(Id, Id) OVER (|",
+		"SELECT MIN_BY(Id, Id, 2) OVER (PARTITION BY Id |",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			got := settingLabels(t, newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders()), sql)
+			if slices.Contains(got, "ORDER BY") || !strings.HasSuffix(sql, "(|") == slices.Contains(got, "PARTITION BY") {
+				t.Errorf("got %v", got)
+			}
+		})
+	}
+}
+
 func TestSQLRoutineSignatureCompletion(t *testing.T) {
 	for _, tt := range []struct{ sql, want, absent string }{
 		{"CREATE FUNCTION dbo.f(@id INT, @name nv|)", "NVARCHAR", "AS"},
@@ -372,6 +387,12 @@ func TestSQLRoutineSignatureCompletion(t *testing.T) {
 		{"CREATE PROCEDURE dbo.p @id INT WITH RECOMPILE as|", "AS", "OUTPUT"},
 		{"CREATE PROCEDURE dbo.p @id INT WITH RECOMPILE ou|", "", "OUTPUT"},
 		{"CREATE PROCEDURE dbo.p WITH ENCRYPTION, as|", "", "AS"},
+		{"CREATE PROCEDURE dbo.p WITH EXECUTE AS OWNER AS sel|", "SELECT", "OUTPUT"},
+		{"CREATE PROCEDURE dbo.p WITH EXECUTE AS 'dbo' AS sel|", "SELECT", "OUTPUT"},
+		{"CREATE PROCEDURE dbo.p WITH EXECUTE AS 'dbo', RECOMPILE AS sel|", "SELECT", "OUTPUT"},
+		{"CREATE FUNCTION dbo.f() RETURNS INT WITH INLINE = OFF AS be|", "BEGIN", "AS"},
+		{"CREATE FUNCTION dbo.f() RETURNS INT WITH RETURNS NULL ON NULL INPUT AS be|", "BEGIN", "IS NULL"},
+		{"CREATE FUNCTION dbo.f(@x INT) RETURNS INT WITH CALLED ON NULL INPUT, EXECUTE AS CALLER BEGIN RETURN ab| END", "ABS", "COUNT"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN ab| END", "ABS", "COUNT"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN RETURN 1 + ab| END", "ABS", "ROW_NUMBER"},
 		{"CREATE FUNCTION dbo.f() RETURNS INT AS BEGIN DECLARE @x INT; RETURN ab| END", "ABS", "COUNT"},

@@ -120,6 +120,7 @@ var sqlSystemFunctions = map[string]bool{
 	"STDEV": true, "STDEVP": true, "STRING_AGG": true, "SUM": true, "VAR": true,
 	"VARP":   true,
 	"MEDIAN": true, "QUANTILE": true, "APPROX_MEDIAN": true, "APPROX_QUANTILE": true,
+	"CORR": true, "COVAR": true, "COVARP": true, "KURTOSIS": true, "SKEWNESS": true, "MIN_BY": true, "MAX_BY": true,
 
 	"ASCII": true, "CHARINDEX": true, "CONCAT": true, "CONCAT_WS": true,
 	"DIFFERENCE": true, "FORMAT": true, "LEN": true, "LOWER": true, "LTRIM": true,

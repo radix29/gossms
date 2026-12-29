@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -343,6 +344,46 @@ func TestSQLCompletionWindowCallContinuationContexts(t *testing.T) {
 	}
 }
 
+// An expression offers a string literal to start, the cursor between its
+// quotes; a table name position does not.
+func TestSQLCompletionStringLiterals(t *testing.T) {
+	for _, tt := range []struct {
+		sql  string
+		want bool
+	}{
+		{"SELECT * FROM dbo.Customers WHERE Name = |", true},
+		{"SELECT |", true},
+		{"UPDATE dbo.Customers SET Name = |", true},
+		{"INSERT INTO dbo.Customers (Name) VALUES (|", true},
+		{"SELECT * FROM |", false},
+		{"SELECT Name FROM dbo.Customers ORDER BY |", false},
+		{"SELECT Name FROM dbo.Customers GROUP BY |", false},
+		{"SELECT ROW_NUMBER() OVER (ORDER BY |", false},
+		{"SELECT Name FROM dbo.Customers ORDER BY CASE WHEN Name = |", true},
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, tt.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if containsLabel(items, "''") != tt.want || containsLabel(items, "N''") != tt.want {
+			t.Errorf("%s: string literals present, want %v in %q", tt.sql, tt.want, labels(items))
+		}
+		if l := labels(items); tt.want && slices.Index(l, "N''") != slices.Index(l, "''")+1 {
+			t.Errorf("%s: '' and N'' apart in %q", tt.sql, l)
+		}
+		for _, it := range items {
+			if (it.Label == "''" || it.Label == "N''") && (it.Text != it.Label || it.CursorOffset != -1) {
+				t.Errorf("%s: %s inserts %q with the cursor at %d, want between the quotes", tt.sql, it.Label, it.Text, it.CursorOffset)
+			}
+		}
+	}
+	// Typing N narrows to the Unicode literal.
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, "SELECT * FROM dbo.Customers WHERE Name = n|")
+	if items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col)); !containsLabel(items, "N''") || containsLabel(items, "''") {
+		t.Errorf("n|: items = %q, want N'' and not ''", labels(items))
+	}
+}
+
 func TestSQLCompletionWindowClauseAccepts(t *testing.T) {
 	for _, tt := range []struct{ before, after, want string }{
 		{"SELECT ANY_VALUE(Name) ", "", "SELECT ANY_VALUE(Name) OVER (|)"},
@@ -359,6 +400,8 @@ func TestSQLCompletionWindowClauseAccepts(t *testing.T) {
 		{"SELECT AVG(Id) ", "", "SELECT AVG(Id) OVER (|)"},
 		{"SELECT COUNT(Id) ", "", "SELECT COUNT(Id) OVER (|)"},
 		{"SELECT MEDIAN(Id) ", "", "SELECT MEDIAN(Id) OVER (|)"},
+		{"SELECT CORR(Id, Id) ", "", "SELECT CORR(Id, Id) OVER (|)"},
+		{"SELECT MIN_BY(Name, Id, 2) ", "", "SELECT MIN_BY(Name, Id, 2) OVER (|)"},
 		{"SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Id) ", "", "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Id) OVER (|)"},
 		{"SELECT LAG(Id) IGNORE NULLS ", "", "SELECT LAG(Id) IGNORE NULLS OVER (ORDER BY |)"},
 		{"SELECT SUM(Id)", "", "SELECT SUM(Id) OVER (|)"},
@@ -816,6 +859,10 @@ func TestSQLRestoredBuiltinFamilies(t *testing.T) {
 		{"SELECT median|", "MEDIAN", false, false},
 		{"SELECT any_v|", "ANY_VALUE", true, true},
 		{"SELECT median|", "MEDIAN", true, true},
+		{"SELECT corr|", "CORR", false, false},
+		{"SELECT corr|", "CORR", true, true},
+		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING kurt|", "KURTOSIS", true, true},
+		{"SELECT max_b|", "MAX_BY", true, true},
 		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING median|", "MEDIAN", true, true},
 		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING percentile_c|", "PERCENTILE_CONT", false, false},
 		{"SELECT Name FROM dbo.Customers GROUP BY Name HAVING percentile_c|", "PERCENTILE_CONT", true, true},
