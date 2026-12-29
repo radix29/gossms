@@ -151,6 +151,10 @@ screenshots: **[the wiki](https://github.com/radix29/gossms/wiki)**.
   [tuikit](https://github.com/radix29/tuikit); main author of the Microsoft
   Fabric Data Warehouse support
 
+## Contributors
+
+- [Claudio Ferrari](https://github.com/cferr72)
+
 ## License
 
 goSSMS is © 2026 Radu Colceriu and licensed under

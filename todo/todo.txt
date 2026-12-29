@@ -1,3 +1,4 @@
+- contributors Claudio
 - decrease spinner refresh rate
 
 new tab: waits
