@@ -80,6 +80,11 @@ type amWaitsPane struct {
 	typesDirty, taskDirty bool
 	shown                 []gosmo.WaitingTaskGroup
 
+	// split is the bar under the charts, and autoRatio where SetBounds last put
+	// it: at another ratio the user has moved it.
+	split     *layout.Splitter
+	autoRatio float64
+
 	// chartTypes are the wait types TOP WAIT TYPES plots, by colour
 	// (topWaitSeries).
 	chartTypes [waitTopTypes]string
@@ -100,9 +105,9 @@ func newAMWaitsPane(am *ActivityMonitor) *amWaitsPane {
 	p.tasks.OnMenuItems = func() []controls.MenuItem { return p.killer.menuItems(p.selectedSession()) }
 
 	split := layout.NewStackSplitter("")
-	split.SetRatio(0.42) // the first chart row whole on a 50-row terminal
+	p.split = split
 	chartNode := &containers.ReportNode{Child: p.charts}
-	typeNode := &containers.ReportNode{Child: p.types, Title: p.typesTitle, Compact: true, TitleMinRows: 4}
+	typeNode := &containers.ReportNode{Child: p.types, Title: p.typesTitle, Compact: true, TitleMinRows: 6}
 	taskNode := &containers.ReportNode{Child: p.tasks}
 	p.ReportRegions = containers.NewReportRegions(&containers.ReportNode{
 		Splitter: split, First: chartNode,
@@ -118,6 +123,32 @@ func newAMWaitsPane(am *ActivityMonitor) *amWaitsPane {
 		containers.ReportStop[waitsFocus]{ID: waitsFocusTypes, Node: typeNode},
 		containers.ReportStop[waitsFocus]{ID: waitsFocusTasks, Node: taskNode})
 	return p
+}
+
+// waitsChartRatio is the charts' share of the tab: the first chart row whole on a
+// 50-row terminal.
+const waitsChartRatio = 0.42
+
+// waitsGridRows is the height both grids and the bar between them get before the
+// charts take their share, and waitsChartMinRows what stays for the charts.
+const (
+	waitsGridRows     = 14
+	waitsChartMinRows = 4
+)
+
+// SetBounds places the bar under the charts until the user moves it. By share
+// alone the grids had no room for a row on an 80x24 terminal, only headers and
+// status; the charts scroll.
+func (p *amWaitsPane) SetBounds(x, y, w, h int) {
+	if h > 0 && (p.autoRatio == 0 || p.split.Ratio() == p.autoRatio) {
+		ratio := waitsChartRatio
+		if at := max(waitsChartMinRows, h-waitsGridRows-1); at < int(float64(h)*ratio) {
+			ratio = (float64(at) + 0.5) / float64(h) // the cell's middle, as a drag sets it
+		}
+		p.split.SetRatio(ratio)
+		p.autoRatio = p.split.Ratio()
+	}
+	p.ReportRegions.SetBounds(x, y, w, h)
 }
 
 // newGrid builds a grid with the Sessions tab's behaviour: cell cursor, hover,
@@ -376,9 +407,6 @@ func (p *amWaitsPane) tasksStatus() string {
 	// Also with rows: a short pane has no title to say they are filtered.
 	if p.selected != waitsAllTypes {
 		status += " on " + p.selected
-	}
-	if p.view.Truncated {
-		status = fmt.Sprintf("Only the %d longest waits read, %s", activity.MaxWaitingTasks, status)
 	}
 	status += " at " + p.view.At.Format("15:04:05")
 	if p.taskDirty {

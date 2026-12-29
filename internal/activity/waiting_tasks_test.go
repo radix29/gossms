@@ -6,20 +6,10 @@ import (
 	gosmo "github.com/radix29/gosmo"
 )
 
-func TestCollectWaitingTasksLeavesOutIdleWaitsAndSaysWhenCut(t *testing.T) {
+func TestCollectWaitingTasksLeavesOutIdleWaits(t *testing.T) {
 	w, err := collectWaitingTasks(t.Context(), &fakeSource{tasks: []gosmo.WaitingTaskGroup{{SessionID: 60, WaitType: "WAITFOR"}, {SessionID: 61, WaitType: "LCK_M_X"}}})
-	if err != nil || len(w.Rows) != 1 || w.Rows[0].SessionID != 61 || w.Truncated {
+	if err != nil || len(w.Rows) != 1 || w.Rows[0].SessionID != 61 {
 		t.Fatalf("got %+v, %v; want only the lock wait", w, err)
-	}
-	many := make([]gosmo.WaitingTaskGroup, MaxWaitingTasks+1)
-	for i := range many {
-		many[i].WaitType = "LCK_M_X"
-	}
-	if w, _ = collectWaitingTasks(t.Context(), &fakeSource{tasks: many}); !w.Truncated || len(w.Rows) != MaxWaitingTasks {
-		t.Errorf("%d rows, truncated %v; want %d and true", len(w.Rows), w.Truncated, MaxWaitingTasks)
-	}
-	if w, _ = collectWaitingTasks(t.Context(), &fakeSource{tasks: many[1:]}); w.Truncated {
-		t.Error("exactly the limit reads as cut")
 	}
 }
 
@@ -51,16 +41,41 @@ func TestWaitTypeRatesCountAWaitAsItAccrues(t *testing.T) {
 	}
 }
 
-// Hundreds of idle listeners, which wait longest, filled the read and hid the
-// one session that was blocked.
-func TestCollectWaitingTasksFindsAWaitBehindIdleSessions(t *testing.T) {
-	tasks := make([]gosmo.WaitingTaskGroup, MaxWaitingTasks+50)
-	for i := range tasks {
-		tasks[i].WaitType = "BROKER_RECEIVE_WAITFOR"
+// Read only as far as the longest 500, the rest of a pile-up counted for nothing
+// while it lasted and then for its whole length in one sample, when the block
+// ended; and a shorter wait type was not listed.
+func TestAPileUpOfWaitsCountsInFull(t *testing.T) {
+	const blocked = 700
+	collect := func(ongoing, waited, threads int64) *Snapshot {
+		src := &fakeSource{waits: []gosmo.WaitStat{{WaitType: "LCK_M_X", WaitTimeMs: waited}, {WaitType: "THREADPOOL"}}}
+		if ongoing > 0 {
+			for i := range blocked {
+				src.tasks = append(src.tasks, gosmo.WaitingTaskGroup{SessionID: 100 + i, WaitType: "LCK_M_X", TotalWaitMs: ongoing})
+			}
+			src.tasks = append(src.tasks, gosmo.WaitingTaskGroup{WaitType: "THREADPOOL", TotalWaitMs: threads})
+		}
+		s, err := Collect(t.Context(), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	tasks = append(tasks, gosmo.WaitingTaskGroup{SessionID: 61, WaitType: "LCK_M_X"})
-	w, err := collectWaitingTasks(t.Context(), &fakeSource{tasks: tasks})
-	if err != nil || len(w.Rows) != 1 || w.Rows[0].SessionID != 61 || w.Truncated {
-		t.Fatalf("%d rows, truncated %v, %v; want the lock wait alone", len(w.Rows), w.Truncated, err)
+	during, later, after := collect(60_000, 0, 1), collect(62_000, 0, 1), collect(0, blocked*62_000, 0)
+	if last := later.Waiting.Rows[len(later.Waiting.Rows)-1]; last.WaitType != "THREADPOOL" {
+		t.Errorf("the shortest wait listed is %s, want THREADPOOL", last.WaitType)
+	}
+	lock := func(a, b *Snapshot) (ms float64) {
+		for _, r := range waitTypeRates(a.Waits, b.Waits, 2) {
+			if r.Type == "LCK_M_X" {
+				ms = r.MsSec
+			}
+		}
+		return ms
+	}
+	if got := lock(during, later); got != blocked*1000 {
+		t.Errorf("%v ms/sec while %d sessions are blocked, want a second each", got, blocked)
+	}
+	if got := lock(later, after); got != 0 {
+		t.Errorf("%v ms/sec when the block ends, want none: it was counted", got)
 	}
 }

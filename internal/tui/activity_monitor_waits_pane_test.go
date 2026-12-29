@@ -480,3 +480,33 @@ func TestWaitsCloseDropsTheStatements(t *testing.T) {
 		t.Fatal("a closed monitor keeps the waiting tasks' statements")
 	}
 }
+
+// On an 80x24 terminal the panel is 20 rows high, and both grids showed headers
+// and status without a single row.
+func TestWaitsShortPaneShowsRows(t *testing.T) {
+	a, am := newWaitsMonitor(t)
+	p := am.waitsPane
+	a.cfg.MaxCellLength = config.DefaultMaxCellLength
+	p.setTasks(p.read)
+	for h := 20; h <= 50; h++ {
+		am.SetBounds(0, 0, 58, h)
+		screen := strings.Join(amRender(am, 58, h), "\n")
+		for _, want := range []string{waitsAllTypes, "LCK_M_X", "      71|", "      57|"} {
+			if !strings.Contains(screen, want) {
+				t.Fatalf("%d rows high, no %q:\n%s", h, want, screen)
+			}
+		}
+		if p.charts.Bounds().H < waitsChartMinRows {
+			t.Fatalf("%d rows high, the charts have %d", h, p.charts.Bounds().H)
+		}
+	}
+	// A bar the user moved stays where it was put.
+	p.Focus(true)
+	p.HandleKey(tcell.NewEventKey(tcell.KeyUp, "", tcell.ModCtrl))
+	moved := p.split.Ratio()
+	am.SetBounds(0, 0, 58, 24)
+	amRender(am, 58, 24)
+	if p.split.Ratio() != moved {
+		t.Fatalf("a resize moved the bar from %v to %v", moved, p.split.Ratio())
+	}
+}
