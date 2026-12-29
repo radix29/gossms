@@ -116,6 +116,8 @@ func TestNarrowStatementForwardMatchesReference(t *testing.T) {
 // forwardCases are shapes whose statement continues past a keyword that would
 // otherwise start one, plus the boundaries that do end it.
 var forwardCases = []string{
+	"UPDATE STATISTICS t WITH name AS (SELECT 1 x) SELECT x FROM name\nSELECT b FROM u",
+	"BACKUP LOG d TO DISK = 'a' WITH file (x) AS (SELECT 1) SELECT x FROM file\nSELECT b FROM u",
 	"FROM t JOIN u ON t.id = u.id SELECT t.a\nSELECT b FROM v",
 	"FROM t SELECT a UNION ALL FROM u SELECT b\nSELECT c FROM v",
 	"WITH c AS (FROM t SELECT a) FROM c SELECT a",

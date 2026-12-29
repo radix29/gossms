@@ -165,10 +165,6 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
-- The DML splitter sees no `;`: `optionsWith` (statistics, BACKUP/RESTORE,
-  module headers) reads a WITH followed by an option word as options, so a CTE
-  named `NAME`, `FILE` or the like right after such a statement in the same
-  batch is not split there.
 - Typing `.` with the popup open does not commit the selection (SSMS does):
   `FROM sa.` keeps `sa`. Only Tab/Enter commit; a tuikit commit-character
   feature.
