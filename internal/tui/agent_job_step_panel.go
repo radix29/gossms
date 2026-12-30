@@ -5,27 +5,23 @@ import (
 
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqledit"
-	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
 )
 
-// agent_job_step_panel.go is the "Selected step" edit panel shared by Job
-// Properties' Steps page and New Job's.
+// agent_job_step_panel.go is JobStepDialog's fields and their mapping to and
+// from a jobStepEdit.
 //
-// Shared because both map the same ten rows to jobStepEdit, and a mapping wrong
-// in one copy writes wrong settings: action dropdowns are off by one against
-// sp_add_jobstep (index i is action i+1), the Database dropdown's index 0 is a
-// sentinel, and the numeric rows keep their old value on parse failure. The
-// pages differ only in the Database sentinel, whether the panel is gated
-// read-only, and the adjacent grid.
+// One mapping for both pages of the dialog, because a wrong one writes wrong
+// settings: action dropdowns are off by one against sp_add_jobstep (index i is
+// action i+1), the Database dropdown's index 0 is a sentinel, and the numeric
+// rows keep their old value on parse failure.
 
-// jobStepPanel is a job step's ten rows plus the command editor, with the
-// mapping to and from jobStepEdit.
+// jobStepPanel is a job step's ten rows plus the command editor.
 type jobStepPanel struct {
 	// sentinel leads the Database dropdown (unchangedDatabaseItem or
-	// defaultDatabaseItem); both mean "send no @database_name" (empty in
+	// defaultDatabaseItem, for a new step); both mean "send no @database_name" (empty in
 	// JobStepDefinition).
 	sentinel string
 	dbNames  []string
@@ -70,7 +66,7 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 		nameField:       propsheet.Text("Step name", "", 30),
 		databaseSelect:  propsheet.Select("Database", append([]string{sentinel}, dbNames...), 0),
 		commandEditor:   editor,
-		commandField:    propsheet.NewEditorRow("Command", editor, 12),
+		commandField:    propsheet.NewEditorRow("Command", editor, 18),
 		onSuccessSelect: propsheet.Select("On success action", jobStepOnActionItems, 2),
 		onSuccessStep:   propsheet.Int("On success go to step", 0, 0, 999, ""),
 		onFailSelect:    propsheet.Select("On failure action", jobStepOnActionItems, 1),
@@ -78,6 +74,10 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 		retryAttempts:   propsheet.Int("Retry attempts", 0, 0, 999, ""),
 		retryInterval:   propsheet.Int("Retry interval", 0, 0, 999, "minutes"),
 		outputFile:      propsheet.Text("Output file name", "", 40),
+	}
+	// "Quit the job reporting ..." is cut before its last word at the default width.
+	for _, r := range []*propsheet.SelectRow{p.databaseSelect, p.onSuccessSelect, p.onFailSelect} {
+		r.SetFitItems(true)
 	}
 	p.setTSQL(true)
 	return p
@@ -102,12 +102,20 @@ func (p *jobStepPanel) setTSQL(on bool) {
 	p.commandEditor.SetMarkInvisibles(on)
 }
 
-// rows returns the rows in both pages' order.
-func (p *jobStepPanel) rows() []propsheet.Row {
+// generalRows and advancedRows are the dialog's two pages, in SSMS's order.
+// typeName is the subsystem's display name.
+func (p *jobStepPanel) generalRows(typeName string) []propsheet.Row {
+	return []propsheet.Row{p.nameField, propsheet.Static("Type", typeName), p.databaseSelect, p.commandField}
+}
+
+func (p *jobStepPanel) advancedRows() []propsheet.Row {
 	return []propsheet.Row{
-		p.nameField, p.databaseSelect, p.commandField,
-		p.onSuccessSelect, p.onSuccessStep, p.onFailSelect, p.onFailStep,
-		p.retryAttempts, p.retryInterval, p.outputFile,
+		p.onSuccessSelect, p.onSuccessStep,
+		p.retryAttempts, p.retryInterval,
+		p.onFailSelect, p.onFailStep,
+		propsheet.Note("The \"go to step\" numbers take effect only with the action \"Go to step...\"."),
+		propsheet.Section("Transact-SQL script (T-SQL)"),
+		p.outputFile,
 	}
 }
 
@@ -119,40 +127,11 @@ func (p *jobStepPanel) database() string {
 	return ""
 }
 
-// setReadOnly gates the whole panel; any editable row under an unwritable step
-// would take typing that's discarded.
-func (p *jobStepPanel) setReadOnly(ro bool) {
-	p.nameField.SetReadOnly(ro)
-	p.databaseSelect.SetReadOnly(ro)
-	p.commandField.SetReadOnly(ro)
-	p.onSuccessSelect.SetReadOnly(ro)
-	p.onSuccessStep.SetReadOnly(ro)
-	p.onFailSelect.SetReadOnly(ro)
-	p.onFailStep.SetReadOnly(ro)
-	p.retryAttempts.SetReadOnly(ro)
-	p.retryInterval.SetReadOnly(ro)
-	p.outputFile.SetReadOnly(ro)
-}
-
-// clear resets the panel to a new step's defaults.
-func (p *jobStepPanel) clear() {
-	p.nameField.SetValue("")
-	p.databaseSelect.SetSelected(0)
-	p.commandField.SetValue("")
-	p.onSuccessSelect.SetSelected(2)
-	p.onSuccessStep.SetValue("0")
-	p.onFailSelect.SetSelected(1)
-	p.onFailStep.SetValue("0")
-	p.retryAttempts.SetValue("0")
-	p.retryInterval.SetValue("0")
-	p.outputFile.SetValue("")
-}
-
-// read writes the panel into e. Steps this page can't edit return before any
+// read writes the panel into e. Steps the dialog can't edit return before any
 // assignment, keeping them out of changed() and apply (sp_update_jobstep would
 // turn a PowerShell step into T-SQL).
 func (p *jobStepPanel) read(e *jobStepEdit) {
-	if e == nil || !e.editable() {
+	if !e.editable() {
 		return
 	}
 	e.name = p.nameField.Value()
@@ -175,12 +154,8 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	e.outputFileName = p.outputFile.Value()
 }
 
-// write loads e into the panel, or clears it for nil.
+// write loads e into the panel.
 func (p *jobStepPanel) write(e *jobStepEdit) {
-	if e == nil {
-		p.clear()
-		return
-	}
 	p.nameField.SetValue(e.name)
 	// indexOfOK, not indexOf: an unlisted database selects the sentinel, not
 	// the first database.
@@ -197,56 +172,4 @@ func (p *jobStepPanel) write(e *jobStepEdit) {
 	p.retryAttempts.SetValue(strconv.Itoa(e.retryAttempts))
 	p.retryInterval.SetValue(strconv.Itoa(e.retryInterval))
 	p.outputFile.SetValue(e.outputFileName)
-}
-
-// newStep builds a T-SQL step from the panel; the caller has checked the name.
-func (p *jobStepPanel) newStep() *jobStepEdit {
-	e := &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem}
-	p.read(e)
-	return e
-}
-
-// addStep is both Steps pages' New button: seed a step from the panel, refuse a
-// duplicate name, and select the new row.
-//
-// A duplicate selects the existing row and re-syncs rather than failing silently.
-//
-// It doesn't read the panel into the current step first (the name row is also the
-// seed, so that would misfile a typed name as a rename). Callers check
-// preconditions (e.g. a read-only step) first.
-func (p *jobStepPanel) addStep(grid *controls.DataGrid, hint *propsheet.HintRow,
-	cols []string, edits *propsheet.PendingEdits[*jobStepEdit], rowsFor func() [][]string, sync func()) {
-
-	name := p.nameField.Value()
-	if name == "" {
-		hint.Set("Type a step name first.")
-		return
-	}
-	if i := edits.Index(name); i >= 0 {
-		// Already present: say so and select it.
-		hint.Set("A step named " + name + " is already listed — its row is selected below.")
-		// resetGrid: the row left was showing the name typed over it.
-		resetGrid(grid, cols, rowsFor(), i)
-		sync()
-		return
-	}
-	hint.Clear()
-	edits.Add(p.newStep())
-	resetGrid(grid, cols, rowsFor(), len(edits.Visible())-1)
-	sync()
-}
-
-// newJobStepEdits is both Steps pages' pending-edit list. collation decides
-// whether a typed name duplicates a listed one: msdb's, which holds the steps.
-func newJobStepEdits(collation string, loaded []*jobStepEdit) *propsheet.PendingEdits[*jobStepEdit] {
-	return newPendingEdits(collation, loaded,
-		func(e *jobStepEdit) string { return e.name }, (*jobStepEdit).changed, (*jobStepEdit).reset)
-}
-
-// jobStepNamesRefusal is both Steps pages' Validate: Add refuses a duplicate,
-// but a step renamed in the panel is not checked until here, and
-// sp_add_jobstep / sp_update_jobstep refuse a name the job already has — in
-// New Job after the job and the steps before it were created.
-func jobStepNamesRefusal(collation string, edits *propsheet.PendingEdits[*jobStepEdit]) error {
-	return pendingRefusal(collation, edits, "step", func(e *jobStepEdit) string { return e.origName })
 }

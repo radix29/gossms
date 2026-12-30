@@ -58,14 +58,73 @@ func loadJobStepsPage(t *testing.T, first ...fakeResponse) (*gFake, propApply, *
 		// A reorder reads the start step (step 1) to carry it with its step.
 		fakeResponse{match: "SELECT start_step_id FROM msdb.dbo.sysjobs", cols: 1, rows: [][]driver.Value{{int64(1)}}})
 	sc, inst := newGConn(t, responses...)
-	dialog, _ := newFakeDialog(t)
+	dialog, app := newFakeDialog(t)
 	name := agentJobName
 	form, apply := loadPageG(t, pageJobSteps(dialog, sc, &name), inst)
 	grid := plainGrid(t, form)
+	stepDialogs[form] = app.jobStepDialog()
+	t.Cleanup(func() { delete(stepDialogs, form) })
 	if grid.Row(3) == nil {
 		t.Fatal("the step grid has fewer than four rows — the fake is under-scripted, not the page wrong")
 	}
 	return inst, apply, form, grid
+}
+
+// stepDialogs is the step dialog behind each Steps page a test loaded.
+var stepDialogs = map[*propsheet.Form]*JobStepDialog{}
+
+// openStep presses button ("New..." or "Edit...") on a Steps page and returns the
+// dialog it opens.
+func openStep(t *testing.T, form *propsheet.Form, button string) *JobStepDialog {
+	t.Helper()
+	d := stepDialogs[form]
+	if d.Visible() {
+		t.Fatal("the step dialog is already open")
+	}
+	clickButton(t, form, button)
+	if !d.Visible() {
+		t.Fatalf("%s opened no dialog", button)
+	}
+	return d
+}
+
+func (d *JobStepDialog) general() *propsheet.Form  { return d.forms[0] }
+func (d *JobStepDialog) advanced() *propsheet.Form { return d.forms[1] }
+
+// pressOK accepts the dialog, which must close.
+func (d *JobStepDialog) pressOK(t *testing.T) {
+	t.Helper()
+	d.OnOK()
+	if d.Visible() {
+		t.Fatalf("OK left the step dialog open: %s", d.Message())
+	}
+}
+
+// editStep edits the selected step through the dialog.
+func editStep(t *testing.T, form *propsheet.Form, edit func(d *JobStepDialog)) {
+	t.Helper()
+	d := openStep(t, form, "Edit...")
+	edit(d)
+	d.pressOK(t)
+}
+
+// addStep adds a step through the dialog; database "" leaves the default.
+func addStep(t *testing.T, form *propsheet.Form, name, command, database string) {
+	t.Helper()
+	d := openStep(t, form, "New...")
+	editText(t, d.general(), "Step name", name)
+	if command != "" {
+		editEditor(t, d.general(), "Command", command)
+	}
+	if database != "" {
+		editSelect(t, d.general(), "Database", database)
+	}
+	d.pressOK(t)
+}
+
+func setCommand(t *testing.T, form *propsheet.Form, command string) {
+	t.Helper()
+	editStep(t, form, func(d *JobStepDialog) { editEditor(t, d.general(), "Command", command) })
 }
 
 // sp_delete_jobstep renumbers later steps, so updates precede deletes, which
@@ -74,14 +133,12 @@ func TestJobStepsRunsUpdatesThenDescendingDeletesThenAdds(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	// Edit step 1, delete 2 and 4, add one.
-	editEditor(t, form, "Command", "DBCC CHECKDB WITH NO_INFOMSGS")
+	setCommand(t, form, "DBCC CHECKDB WITH NO_INFOMSGS")
 	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
 	clickButton(t, form, "Delete")
 	selectGridRow(t, grid, stepNameCol, "Update stats")
 	clickButton(t, form, "Delete")
-	editText(t, form, "Step name", "Reorganize")
-	editEditor(t, form, "Command", "EXEC dbo.usp_reorg")
-	clickButton(t, form, "New")
+	addStep(t, form, "Reorganize", "EXEC dbo.usp_reorg", "")
 
 	if err := apply(t.Context()); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -113,12 +170,10 @@ func TestJobStepsFailureRollsBackEveryPass(t *testing.T) {
 	refused := errors.New("Msg 14262")
 	inst, apply, form, grid := loadJobStepsPage(t, fakeResponse{match: "sp_delete_jobstep", err: refused})
 
-	editEditor(t, form, "Command", "DBCC CHECKDB WITH NO_INFOMSGS")
+	setCommand(t, form, "DBCC CHECKDB WITH NO_INFOMSGS")
 	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
 	clickButton(t, form, "Delete")
-	editText(t, form, "Step name", "Reorganize")
-	editEditor(t, form, "Command", "EXEC dbo.usp_reorg")
-	clickButton(t, form, "New")
+	addStep(t, form, "Reorganize", "EXEC dbo.usp_reorg", "")
 
 	if err := apply(t.Context()); !errors.Is(err, refused) {
 		t.Fatalf("apply = %v, want the delete's", err)
@@ -135,13 +190,12 @@ func TestJobStepsFailureRollsBackEveryPass(t *testing.T) {
 	}
 }
 
-// Moving the cursor files the panel to the row being left; committing to the
-// new row would copy one step's command onto another.
-func TestJobStepsCommitsTheStepTheGridMovedOffOf(t *testing.T) {
+// The dialog's OK files the edit under the step it was opened on.
+func TestJobStepsEditReachesTheStepItWasOpenedOn(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
-	editEditor(t, form, "Command", "EXEC dbo.usp_reindex_online")
+	setCommand(t, form, "EXEC dbo.usp_reindex_online")
 	selectGridRow(t, grid, stepNameCol, "Check integrity")
 
 	if err := apply(t.Context()); err != nil {
@@ -154,15 +208,39 @@ func TestJobStepsCommitsTheStepTheGridMovedOffOf(t *testing.T) {
 }
 
 // A PowerShell step written back through the T-SQL form would run its script as
-// T-SQL. Two guards (commitCurrent and planJobStepWrites' editable check) each
-// suffice; this test fails only if both go.
+// T-SQL: the dialog opens it read-only with only Close, says why, and an OK
+// that reached it anyway changes nothing.
 func TestJobStepsNeverWritesANonTSQLStep(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	editEditor(t, form, "Command", "SELECT 1")
-	selectGridRow(t, grid, stepNameCol, "Check integrity")
+	d := openStep(t, form, "Edit...")
+	for i := range d.forms {
+		d.SelectPage(i)
+		f := d.PageForm(i)
+		if !f.ReadOnly() {
+			t.Errorf("page %d of a PowerShell step takes edits", i)
+		}
+		if note, ok := f.Rows()[0].(*propsheet.NoteRow); !ok || !strings.Contains(note.Text(), "PowerShell") {
+			t.Errorf("page %d does not say why it is read-only", i)
+		}
+	}
+	// Going back to a page must not add its note again.
+	rows := len(d.general().Rows())
+	d.Refresh(0)
+	d.SelectPage(0)
+	d.Refresh(0)
+	if got := len(d.general().Rows()); got != rows {
+		t.Errorf("a refresh took the page from %d rows to %d", rows, got)
+	}
+	if got := editorRow(t, d.general(), "Command").Value(); got != "Send-MailMessage" {
+		t.Errorf("command shown = %q", got)
+	}
+	d.pressOK(t)
 
+	if form.Dirty() {
+		t.Error("looking at a read-only step made the page dirty")
+	}
 	if err := apply(t.Context()); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -177,10 +255,17 @@ func TestJobStepsUnchangedDatabaseIsNotSent(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	selectGridRow(t, grid, stepNameCol, "Update stats")
-	if got := selectRow(t, form, "Database").Value(); got != unchangedDatabaseItem {
-		t.Fatalf("a step on a database the list cannot show selects %q, want the sentinel", got)
+	// An OK with nothing edited is not a change, though the list cannot show the
+	// step's database.
+	editStep(t, form, func(d *JobStepDialog) {
+		if got := selectRow(t, d.general(), "Database").Value(); got != unchangedDatabaseItem {
+			t.Fatalf("a step on a database the list cannot show selects %q, want the sentinel", got)
+		}
+	})
+	if form.Dirty() {
+		t.Fatal("OK on an untouched step made the page dirty")
 	}
-	editEditor(t, form, "Command", "EXEC dbo.usp_stats @full = 1")
+	setCommand(t, form, "EXEC dbo.usp_stats @full = 1")
 
 	if err := apply(t.Context()); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -191,15 +276,11 @@ func TestJobStepsUnchangedDatabaseIsNotSent(t *testing.T) {
 	}
 }
 
-// New reads the same panel; a new step on the wrong database runs its T-SQL
-// somewhere unchosen.
+// A new step on the wrong database runs its T-SQL somewhere unchosen.
 func TestJobStepsAddCarriesTheDatabaseThatWasPicked(t *testing.T) {
 	inst, apply, form, _ := loadJobStepsPage(t)
 
-	editText(t, form, "Step name", "Purge archive")
-	editEditor(t, form, "Command", "EXEC dbo.usp_purge")
-	editSelect(t, form, "Database", "salesdb")
-	clickButton(t, form, "New")
+	addStep(t, form, "Purge archive", "EXEC dbo.usp_purge", "salesdb")
 
 	if err := apply(t.Context()); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -280,7 +361,7 @@ func TestJobStepsMoveSkipsPendingRemovalsAndRevertRestoresOrder(t *testing.T) {
 	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
 	clickButton(t, form, "Delete")
 	selectGridRow(t, grid, stepNameCol, "Update stats")
-	editText(t, form, "Step name", "Updated stats")
+	editStep(t, form, func(d *JobStepDialog) { editText(t, d.general(), "Step name", "Updated stats") })
 	clickButton(t, form, "Move Up")
 	if grid.Row(1)[stepNameCol] != "Updated stats" || grid.Row(2)[stepNameCol] != "Notify ops" ||
 		grid.SelectedRow() != 1 {
@@ -295,31 +376,6 @@ func TestJobStepsMoveSkipsPendingRemovalsAndRevertRestoresOrder(t *testing.T) {
 	}
 	if len(inst.Statements()) != 0 {
 		t.Fatal("editing/reverting wrote to the server")
-	}
-}
-
-func TestJobStepsMoveKeepsTheReadOnlySubsystemExplanation(t *testing.T) {
-	inst, _, form, grid := loadJobStepsPage(t)
-	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	want := hintText(t, form)
-	if !strings.Contains(want, "PowerShell") || !strings.Contains(want, "read-only") {
-		t.Fatal("setup did not explain the selected PowerShell step's restriction")
-	}
-	for _, button := range []string{"Move Up", "Move Down"} {
-		clickButton(t, form, button)
-		if row := grid.Row(grid.SelectedRow()); row == nil || row[stepNameCol] != "Notify ops" {
-			t.Fatalf("%s did not retain the moved step's selection", button)
-		}
-		if got := hintText(t, form); got != want {
-			t.Fatalf("%s changed the read-only explanation to %q", button, got)
-		}
-	}
-	selectGridRow(t, grid, stepNameCol, "Check integrity")
-	if got := hintText(t, form); got != "" {
-		t.Fatalf("the editable step retained the subsystem explanation: %q", got)
-	}
-	if len(inst.Statements()) != 0 {
-		t.Fatal("moving unsubmitted steps wrote to the server")
 	}
 }
 
@@ -363,13 +419,14 @@ func TestReorderedStepIDsUsesThePostApplyNumbering(t *testing.T) {
 	}
 }
 
-// The command's parentheses pair at the caret on a T-SQL step only, and again
-// once no step is selected, the panel then seeding a new T-SQL one.
+// The command's parentheses pair at the caret on a T-SQL step only, a new one
+// included, whatever step the dialog showed before.
 func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 	_, _, form, grid := loadJobStepsPage(t)
-	ed := editorRow(t, form, "Command").Editor()
-	check := func(when string, want bool) {
+	check := func(when, button string, want bool) {
 		t.Helper()
+		d := openStep(t, form, button)
+		ed := editorRow(t, d.general(), "Command").Editor()
 		ed.SetText("(1)")
 		ed.SetGutterVisible(false)
 		ed.SetBounds(0, 0, 10, 3)
@@ -379,15 +436,15 @@ func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 		if got := s.StyleAt(0, 0) == theme.StyleEditorPair() && s.StyleAt(2, 0) == theme.StyleEditorPair(); got != want {
 			t.Errorf("%s: pair marked = %v, want %v", when, got, want)
 		}
+		d.Dismiss()
 	}
-	check("the first step", true)
+	check("the first step", "Edit...", true)
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	check("a PowerShell step", false)
-	clickButton(t, form, "New")
-	check("New from a PowerShell step", true)
-	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	check("a PowerShell step", "Edit...", false)
+	check("New from a PowerShell step", "New...", true)
+	check("a PowerShell step again", "Edit...", false)
 	selectGridRow(t, grid, stepNameCol, "Update stats")
-	check("back on a T-SQL step", true)
+	check("back on a T-SQL step", "Edit...", true)
 }
 
 // A PowerShell command is shown with its own tabs, on the first selection too:
@@ -407,93 +464,138 @@ func TestANonTSQLStepsCommandKeepsItsTabs(t *testing.T) {
 	}
 }
 
-// A non-T-SQL step's command refuses typing that would be discarded (and whose
-// text a write-back would run).
-func TestANonTSQLStepsCommandRefusesTyping(t *testing.T) {
-	_, _, form, grid := loadJobStepsPage(t)
-	row := editorRow(t, form, "Command")
-	typeX := func() { row.HandleKey(tcell.NewEventKey(tcell.KeyRune, "X", tcell.ModNone)) }
-
-	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	before := row.Value()
-	typeX()
-	if row.Value() != before {
-		t.Errorf("a PowerShell step's command took typing: %q", row.Value())
-	}
-
-	// The gate lifts on a T-SQL step.
-	selectGridRow(t, grid, stepNameCol, "Check integrity")
-	before = row.Value()
-	typeX()
-	if row.Value() == before {
-		t.Error("a T-SQL step's command refused typing")
-	}
-}
-
-// The whole panel refuses typing for a non-T-SQL step (commitCurrent reads
-// every row), and the gate lifts again on a T-SQL step.
-func TestANonTSQLStepsWholeEditPanelRefusesTyping(t *testing.T) {
+// Every field of the dialog reaches the step, and comes back when it is opened
+// again.
+func TestJobStepDialogCarriesEveryField(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
-
+	general := [][2]string{{"Step name", "Renamed by the test"}}
 	texts := [][2]string{
-		{"Step name", "Renamed by the test"},
-		{"On success go to step", "7"},
-		{"On failure go to step", "9"},
+		{"On success go to step", "3"},
+		{"On failure go to step", "4"},
 		{"Retry attempts", "5"},
 		{"Retry interval", "6"},
 		{"Output file name", "/tmp/step.out"},
 	}
 	selects := [][2]string{
-		{"Database", "salesdb"},
-		{"On success action", jobStepOnActionItems[0]},
-		{"On failure action", jobStepOnActionItems[2]},
+		{"On success action", jobStepOnActionItems[3]},
+		{"On failure action", jobStepOnActionItems[3]},
+	}
+	editStep(t, form, func(d *JobStepDialog) {
+		for _, tc := range general {
+			editText(t, d.general(), tc[0], tc[1])
+		}
+		editSelect(t, d.general(), "Database", "salesdb")
+		editEditor(t, d.general(), "Command", "SELECT 1")
+		for _, tc := range texts {
+			editText(t, d.advanced(), tc[0], tc[1])
+		}
+		for _, tc := range selects {
+			editSelect(t, d.advanced(), tc[0], tc[1])
+		}
+	})
+	if got, want := grid.Row(0), []string{"1", "Renamed by the test", "TSQL", "Go to step 3", "Go to step 4"}; !slices.Equal(got, want) {
+		t.Errorf("listed as %q, want %q", got, want)
 	}
 
-	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	d := openStep(t, form, "Edit...")
 	for _, tc := range texts {
-		row := textRow(t, form, tc[0])
-		before := row.Value()
-		row.Edit(tc[1])
-		if row.Value() != before {
-			t.Errorf("a PowerShell step's %q took an edit: %q", tc[0], row.Value())
-		}
-		if row.Dirty() {
-			t.Errorf("a PowerShell step's %q went dirty", tc[0])
+		if got := textRow(t, d.advanced(), tc[0]).Value(); got != tc[1] {
+			t.Errorf("reopened: %s = %q, want %q", tc[0], got, tc[1])
 		}
 	}
-	for _, tc := range selects {
-		row := selectRow(t, form, tc[0])
-		before := row.Value()
-		row.Edit(slices.Index(row.Items(), tc[1]))
-		if row.Value() != before {
-			t.Errorf("a PowerShell step's %q took an edit: %q", tc[0], row.Value())
-		}
-		if row.Dirty() {
-			t.Errorf("a PowerShell step's %q went dirty", tc[0])
-		}
+	if got := selectRow(t, d.general(), "Database").Value(); got != "salesdb" {
+		t.Errorf("reopened: Database = %q", got)
 	}
+	d.Dismiss()
 
-	// Move off the row so commitCurrent runs, then apply: nothing may reach the
-	// step or server.
-	selectGridRow(t, grid, stepNameCol, "Check integrity")
 	if err := apply(t.Context()); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if stmts := inst.Statements(); len(stmts) != 0 {
-		t.Errorf("a read-only step's panel reached the server:\n%s", strings.Join(stmts, "\n"))
-	}
-
-	// The gate lifts on "Check integrity", selected above.
-	for _, tc := range texts {
-		editText(t, form, tc[0], tc[1])
-	}
-	for _, tc := range selects {
-		editSelect(t, form, tc[0], tc[1])
+	assertOneStatement(t, inst, "sp_update_jobstep")
+	for _, want := range []string{"@step_name = N'Renamed by the test'", "@database_name = N'salesdb'", "@command = N'SELECT 1'",
+		"@on_success_action = 4", "@on_success_step_id = 3", "@on_fail_action = 4", "@on_fail_step_id = 4",
+		"@retry_attempts = 5", "@retry_interval = 6", "@output_file_name = N'/tmp/step.out'"} {
+		if !strings.Contains(inst.Statements()[0], want) {
+			t.Errorf("the update lost %s:\n%s", want, inst.Statements()[0])
+		}
 	}
 }
 
-// TestJobStepsRefuseARenameOntoADeletedStepsName: Add refuses a duplicate, but
-// a rename in the panel is checked only before Apply — where updates run
+// The list's shorter texts stand for the same action codes as the dialog's.
+func TestJobStepActionText(t *testing.T) {
+	for code, want := range map[int]string{
+		1: "Quit with success", 2: "Quit with failure", 3: "Go to the next step", 4: "Go to step 7", 9: "9",
+	} {
+		if got := jobStepActionText(code, 7); got != want {
+			t.Errorf("action %d = %q, want %q", code, got, want)
+		}
+	}
+}
+
+// Cancel leaves the page as it was, for an edit and for a new step.
+func TestJobStepDialogCancelChangesNothing(t *testing.T) {
+	_, _, form, grid := loadJobStepsPage(t)
+	for _, button := range []string{"Edit...", "New..."} {
+		d := openStep(t, form, button)
+		editText(t, d.general(), "Step name", "abandoned")
+		d.Dismiss()
+		if form.Dirty() || grid.Row(4) != nil || grid.Row(0)[stepNameCol] != "Check integrity" {
+			t.Errorf("%s then Cancel changed the page", button)
+		}
+	}
+}
+
+// OK with a bad value stays open on the page at fault, one never opened too, and
+// leaves the step alone.
+func TestJobStepDialogRefusesABadValue(t *testing.T) {
+	_, _, form, grid := loadJobStepsPage(t)
+	d := openStep(t, form, "Edit...")
+	editText(t, d.advanced(), "Retry attempts", "many")
+	d.OnOK()
+	if !d.Visible() || d.CurrentPage() != 1 || d.Message() == "" {
+		t.Errorf("visible %v on page %d with message %q, want the Advanced page and a reason", d.Visible(), d.CurrentPage(), d.Message())
+	}
+	d.Dismiss()
+
+	d = openStep(t, form, "New...")
+	d.OnOK()
+	if !d.Visible() || !strings.Contains(d.Message(), "needs a name") {
+		t.Errorf("a nameless step: visible %v, message %q", d.Visible(), d.Message())
+	}
+	editText(t, d.general(), "Step name", "UPDATE stats")
+	d.OnOK()
+	if !d.Visible() || !strings.Contains(d.Message(), "two steps are named") {
+		t.Errorf("a duplicate name: visible %v, message %q", d.Visible(), d.Message())
+	}
+	if form.Dirty() || grid.Row(4) != nil {
+		t.Error("a refused step reached the page")
+	}
+}
+
+// A login that cannot write the job still reads its steps: Enter opens one from
+// the read-only page, and the dialog is read-only too.
+func TestJobStepsOpenFromAReadOnlyPage(t *testing.T) {
+	_, _, form, grid := loadJobStepsPage(t)
+	form.SetReadOnly(true)
+	for _, r := range form.Rows() {
+		if gr, ok := r.(*propsheet.GridRow); ok {
+			gr.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", tcell.ModNone))
+			gr.HandleKey(tcell.NewEventKey(tcell.KeyEnter, "", tcell.ModNone))
+		}
+	}
+	d := stepDialogs[form]
+	if grid.SelectedRow() != 1 || !d.Visible() {
+		t.Fatal("Enter opened no step")
+	}
+	if got := editorRow(t, d.general(), "Command").Value(); got != "EXEC dbo.usp_reindex" {
+		t.Errorf("command shown = %q", got)
+	}
+	if !d.general().ReadOnly() {
+		t.Error("the step can be edited from a read-only page")
+	}
+}
+
+// TestJobStepsRefuseARenameOntoADeletedStepsName: Apply's updates run
 // before deletes, so the deleted step still holds the name and
 // sp_update_jobstep would fail the whole transaction.
 func TestJobStepsRefuseARenameOntoADeletedStepsName(t *testing.T) {
@@ -501,30 +603,19 @@ func TestJobStepsRefuseARenameOntoADeletedStepsName(t *testing.T) {
 	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
 	clickButton(t, form, "Delete")
 	selectGridRow(t, grid, stepNameCol, "Check integrity")
-	editText(t, form, "Step name", "rebuild INDEXES")
-	form.Commit()
+	d := openStep(t, form, "Edit...")
+	editText(t, d.general(), "Step name", "rebuild INDEXES")
+	d.OnOK()
 
 	const want = "step Rebuild indexes is still in use until its removal is applied"
-	if err := form.Validate(); err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("validate = %v, want %q", err, want)
+	if !d.Visible() || !strings.Contains(d.Message(), want) {
+		t.Fatalf("visible %v, message %q, want %q", d.Visible(), d.Message(), want)
+	}
+	if got := grid.Row(0)[stepNameCol]; got != "Check integrity" {
+		t.Errorf("the refused rename is listed: %q", got)
 	}
 	if got := inst.Statements(); len(got) != 0 {
 		t.Errorf("statements:\n%s", strings.Join(got, "\n"))
-	}
-}
-
-// TestJobStepsGridShowsTheEditOnceMovedOff. The grid redraws after the
-// commit, so the step moved off shows the name Apply will send rather than the
-// one loaded.
-func TestJobStepsGridShowsTheEditOnceMovedOff(t *testing.T) {
-	_, _, form, grid := loadJobStepsPage(t)
-
-	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
-	editText(t, form, "Step name", "Rebuild indexes online")
-	selectGridRow(t, grid, stepNameCol, "Check integrity")
-
-	if gridRowIndex(t, grid, stepNameCol, "Rebuild indexes online") != 1 {
-		t.Error("the renamed step is not on its row")
 	}
 }
 
@@ -538,24 +629,28 @@ func TestJobStepNamesFollowTheMsdbCollation(t *testing.T) {
 		job := jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 0, "")
 		responses := append(agentJobResponses(job), jobStepsResponse(), agentDatabaseListResponse())
 		sc, inst := newGConnWithMsdb(t, tt.collation, responses...)
-		dialog, _ := newFakeDialog(t)
+		dialog, app := newFakeDialog(t)
 		name := agentJobName
 		form, _ := loadPageG(t, pageJobSteps(dialog, sc, &name), inst)
 		selectGridRow(t, plainGrid(t, form), stepNameCol, "Check integrity")
-		editText(t, form, "Step name", "REBUILD INDEXES")
-		form.Commit()
-		if err := form.Validate(); (err != nil) != tt.refused {
-			t.Errorf("Job Properties, msdb %s: rename onto a case variant: validate = %v, want refused %v", tt.collation, err, tt.refused)
+		stepDialogs[form] = app.jobStepDialog()
+		d := openStep(t, form, "Edit...")
+		editText(t, d.general(), "Step name", "REBUILD INDEXES")
+		d.OnOK()
+		if d.Visible() != tt.refused {
+			t.Errorf("Job Properties, msdb %s: rename onto a case variant: message %q, want refused %v", tt.collation, d.Message(), tt.refused)
 		}
 
 		sc, _ = newGConnWith(t, func(i *gosmotest.Info) { i.Collation = msdbOpposite(tt.collation) })
-		form, _, _ = buildNewJobStepsPage(sc, &njobPrefetch{msdbCollation: tt.collation}, func() string { return "j" }, 4)
-		editText(t, form, "Step name", "Purge")
-		clickButton(t, form, "New")
-		editText(t, form, "Step name", "PURGE")
-		clickButton(t, form, "New")
-		if got := strings.Contains(hintText(t, form), "already listed"); got != tt.refused {
-			t.Errorf("New Job, msdb %s: PURGE beside Purge refused = %v (hint %q), want %v", tt.collation, got, hintText(t, form), tt.refused)
+		app = newTestApp()
+		form, _, _ = buildNewJobStepsPage(app, sc, &njobPrefetch{msdbCollation: tt.collation}, func() string { return "j" })
+		stepDialogs[form] = app.jobStepDialog()
+		addStep(t, form, "Purge", "", "")
+		d = openStep(t, form, "New...")
+		editText(t, d.general(), "Step name", "PURGE")
+		d.OnOK()
+		if d.Visible() != tt.refused {
+			t.Errorf("New Job, msdb %s: PURGE beside Purge: message %q, want refused %v", tt.collation, d.Message(), tt.refused)
 		}
 	}
 }

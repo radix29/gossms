@@ -138,6 +138,7 @@ func (a *App) propsDialog() *PropertiesDialog            { return dialogOf(a, Ne
 func (a *App) propDialog() *PropDialog                   { return dialogOf(a, NewPropDialog) }
 func (a *App) newDatabaseDialog() *NewDatabaseDialog     { return dialogOf(a, NewNewDatabaseDialog) }
 func (a *App) newLoginDialog() *NewLoginDialog           { return dialogOf(a, NewNewLoginDialog) }
+func (a *App) jobStepDialog() *JobStepDialog             { return dialogOf(a, NewJobStepDialog) }
 func (a *App) newJobDialog() *NewJobDialog               { return dialogOf(a, NewNewJobDialog) }
 func (a *App) newScheduleDialog() *NewScheduleDialog     { return dialogOf(a, NewNewScheduleDialog) }
 func (a *App) newAlertDialog() *NewAlertDialog           { return dialogOf(a, NewNewAlertDialog) }

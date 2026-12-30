@@ -35,6 +35,13 @@ Reported empty charts and missing timestamps on History and other tabs (not the
 MI-only Instance tab; idleness does not explain it). Capture the collector error
 from the monitor's header note.
 
+## Bugs, cause known
+
+- **Job Properties > Steps, Start at Step** reads the grid's selection and the
+  step's name on the action's goroutine (`pageJobSteps`), racing the UI; a step
+  renamed but not applied is started by its new name, which the server refuses.
+  `asyncStatusButton` needs a step that runs on the UI goroutine first.
+
 ## Could be built: IntelliSense
 
 - Object names after `HISTORY_TABLE =`, `MOVE TO`, `STOPLIST =`; FileTable and

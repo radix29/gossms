@@ -255,7 +255,7 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 }
 
 // A changed() read-only step must still be refused; the guard covers the day
-// commitCurrent stops preventing it.
+// jobStepPanel.read stops preventing it.
 func TestPlanJobStepWritesRefusesAChangedNonTSQLStep(t *testing.T) {
 	e := jobStepEditFromStep(&gosmo.JobStep{StepID: 1, Name: "ssis", Subsystem: "SSIS", Command: "pkg.dtsx"})
 	e.command = "DROP TABLE dbo.orders"

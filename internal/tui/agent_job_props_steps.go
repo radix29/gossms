@@ -10,9 +10,7 @@ import (
 	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
-	"github.com/radix29/tuikit/widgets"
 )
 
 // jobStepOnActionItems is the on-success/on-failure dropdown in
@@ -25,7 +23,7 @@ var jobStepOnActionItems = []string{
 	"Go to step...",
 }
 
-// tsqlSubsystem is the only subsystem the Steps page can edit; others are
+// tsqlSubsystem is the only subsystem the step dialog can edit; others are
 // read-only (see jobStepEdit.editable).
 const tsqlSubsystem = "TSQL"
 
@@ -35,7 +33,7 @@ const tsqlSubsystem = "TSQL"
 // database and write it back. Maps to "", which gosmo reads as "leave it".
 const unchangedDatabaseItem = "(unchanged)"
 
-// defaultDatabaseItem is New Job's counterpart: a new step has nothing to leave
+// defaultDatabaseItem is a new step's counterpart: it has nothing to leave
 // alone, so it means "omit @database_name" and let sp_add_jobstep default.
 const defaultDatabaseItem = "(default)"
 
@@ -74,6 +72,12 @@ type jobStepEdit struct {
 	origOutputFileName  string
 }
 
+// newJobStepEdit is a step not yet added, with the defaults SSMS gives one: on to
+// the next step on success, quit the job reporting failure otherwise.
+func newJobStepEdit() *jobStepEdit {
+	return &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem, onSuccessAction: 3, onFailAction: 2}
+}
+
 func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 	return &jobStepEdit{
 		orig: s, stepID: s.StepID, subsystem: s.Subsystem,
@@ -88,8 +92,8 @@ func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 	}
 }
 
-// editable reports whether the page may write the step back: T-SQL only. The
-// panel has no CmdExec/PowerShell/SSIS fields and JobStepDefinition carries a
+// editable reports whether the dialog may write the step back: T-SQL only. It
+// has no CmdExec/PowerShell/SSIS fields and JobStepDefinition carries a
 // subsystem, so writing another type back would run its command text as T-SQL.
 func (e *jobStepEdit) editable() bool {
 	return e.IsNew || e.subsystem == tsqlSubsystem
@@ -215,14 +219,14 @@ func stepNumberText(e *jobStepEdit) string {
 	return strconv.Itoa(e.stepID)
 }
 
-// pageJobSteps is the Steps page: a grid of the job's steps with an inline edit
-// panel (database_props_files.go's Add/Remove idiom) plus Move Up/Down.
+// pageJobSteps is the Steps page: the job step list (jobStepList), whose steps
+// are added and edited in JobStepDialog, plus Start at Step.
 //
 // Reordering is a fourth pass, since it names ids the other three leave behind
 // (see reorderedStepIDs).
 //
 // Editing is T-SQL only, but listing isn't: every step is shown with a Type
-// column. Other subsystems are read-only (commitCurrent refuses to copy onto
+// column. Other subsystems open read-only (jobStepPanel.read refuses to copy onto
 // them, keeping them out of apply). New steps are T-SQL.
 func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 	return propPage{
@@ -241,112 +245,16 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				return nil, nil, err
 			}
 
-			loaded := slicex.Map(steps, jobStepEditFromStep)
-			collation := msdbCollation(ctx, sc)
-			edits := newJobStepEdits(collation, loaded)
-			visible := edits.Visible
-			cols := []string{"Step", "Name", "Type", "Database"}
-			rowsFor := func() [][]string {
-				vis := visible()
-				return slicex.Map(vis, func(e *jobStepEdit) []string { return []string{stepNumberText(e), e.name, e.subsystem, e.database} })
-			}
-
-			grid := controls.NewDataGrid()
-			grid.SetData(cols, rowsFor())
-
-			// Sentinel first, so index 0 is the "can't show" fallback (see
-			// unchangedDatabaseItem).
-			panel := newJobStepPanel(unchangedDatabaseItem, dbNames, d.app.cfg.IndentWidth)
-
-			hint := propsheet.Hint()
-
-			selected := func() *jobStepEdit {
-				vis := visible()
-				i := grid.SelectedRow()
-				if i < 0 || i >= len(vis) {
-					return nil
-				}
-				return vis[i]
-			}
-			var current *jobStepEdit
-			syncFieldsFromSelection := func() {
-				current = selected()
-				panel.setTSQL(current == nil || current.editable()) // a new step is always T-SQL
-				panel.write(current)
-				if current == nil {
-					panel.setReadOnly(false) // unlocked for a new step
-					return
-				}
-				// Explained on selection, when the gate applies.
-				if !current.editable() {
-					panel.setReadOnly(true)
-					hint.Set(current.subsystem + " steps are shown read-only — this page edits T-SQL steps only.")
-				} else {
-					panel.setReadOnly(false)
-					hint.Clear()
-				}
-			}
-			// BindGridDetail redraws after the commit, so the step moved off shows
-			// what Apply will send rather than its loaded name, type and database.
-			commit := func() { panel.read(current) }
-			propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
-			onDetailEdit([]propsheet.Row{panel.nameField, panel.databaseSelect}, func() {
-				previewEdit(current, commit, func() { redrawGrid(grid, cols, rowsFor()) })
-			})
-
-			var newBtn, deleteBtn *widgets.Button
-			newBtn = widgets.NewButton("New", func() {
-				// Don't read the panel into current first: the name row is both
-				// the old step's live edit and the new step's seed, so
-				// committing would misfile a typed name as a rename. A
-				// read-only step's panel can't seed a new one (its rows refuse
-				// typing), so clear and unlock it rather than disabling New.
-				if current != nil && !current.editable() {
-					current = nil
-					panel.clear()
-					panel.setReadOnly(false)
-					panel.setTSQL(true)
-					hint.Set("Type a name for the new step, then press New again.")
-					return
-				}
-				panel.addStep(grid, hint, cols, edits, rowsFor, syncFieldsFromSelection)
-			})
-			move := propsheet.BindGridMove(grid, cols, rowsFor, commit, syncFieldsFromSelection,
-				func(from, to int) bool {
-					vis := visible()
-					// Swap in the model, not its projection without pending removals.
-					edits.Swap(vis[from], vis[to])
-					return true
-				})
-			moveSelected := func(delta int) {
-				if move(delta) {
-					return
-				}
-				if e := selected(); e == nil {
-					hint.Set("Select a step in the grid above to move it.")
-				} else {
-					hint.Set("Step " + e.name + " is already " + map[int]string{-1: "first", 1: "last"}[delta] + ".")
-				}
-			}
-			moveUpBtn := widgets.NewButton("Move Up", func() { moveSelected(-1) })
-			moveDownBtn := widgets.NewButton("Move Down", func() { moveSelected(1) })
-
-			deleteBtn = widgets.NewButton("Delete", func() {
-				e := selected()
-				if e == nil {
-					hint.Set("Select a step in the grid above to delete it.")
-					return
-				}
-				hint.Clear()
-				edits.Remove(e)
-				current = nil
-				resetGrid(grid, cols, rowsFor(), 0)
-				syncFieldsFromSelection()
+			list := newJobStepList(d.app, jobStepListSpec{
+				jobName: func() string { return *jobName }, server: sc.Opts.Server,
+				dbNames: dbNames, collation: msdbCollation(ctx, sc),
+				loaded: slicex.Map(steps, jobStepEditFromStep),
+				number: func(_ int, e *jobStepEdit) string { return stepNumberText(e) },
 			})
 
 			statusRow := propsheet.Static("Last action", "")
 			startBtn := d.asyncStatusButton("Start at Step", statusRow, "Starting...", func(ctx context.Context) (string, error) {
-				e := selected()
+				e := list.selected()
 				if e == nil || e.IsNew {
 					return "", fmt.Errorf("select an existing step first")
 				}
@@ -360,28 +268,14 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				return "Job started at step " + e.name, nil
 			})
 
-			gridRow := propsheet.NewGridRow(grid, 10)
-			gridRow.DirtyFn = func() bool { return reorderedStepIDs(edits.All()) != nil || edits.Dirty() }
-			gridRow.ValidateFn = func() error { return jobStepNamesRefusal(collation, edits) }
-			gridRow.RevertFn = func() {
-				edits.Revert()
-				resetGrid(grid, cols, rowsFor(), 0)
-				syncFieldsFromSelection()
-			}
-
-			rows := []propsheet.Row{propsheet.Section("Job steps"), gridRow, propsheet.Section("Selected step")}
-			rows = append(rows, panel.rows()...)
-			rows = append(rows,
-				propsheet.Buttons(newBtn, deleteBtn, moveUpBtn, moveDownBtn, startBtn),
-				hint,
+			f := propsheet.NewForm(
+				propsheet.Section("Job step list"),
+				list.gridRow,
+				propsheet.Buttons(append(list.buttons(), startBtn)...),
+				list.hint,
 				statusRow,
-				propsheet.Note("Steps of other subsystems are listed but read-only; only T-SQL steps can be edited or created here. Database \"(unchanged)\" leaves the step's own database alone. \"Go to step\" fields only take effect when the matching action above is set to \"Go to step...\"."),
+				propsheet.Note("Enter or a double-click opens a step. Only T-SQL steps can be edited or created here; the others open read-only."),
 			)
-			f := propsheet.NewForm(rows...)
-			// The panel's fields reach the selected step here, on the UI
-			// goroutine before the pipeline runs — never in apply
-			// (docs/ui-rules.md).
-			f.SetCommit(func() { panel.read(current) })
 
 			// One transaction: a pass failing part-way would otherwise
 			// leave the earlier ones stored, and a delete renumbers the steps
@@ -390,7 +284,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			// own BEGIN/COMMIT batch nests in it.
 			apply := func(ctx context.Context) error {
 				return sc.Server.InTransaction(ctx, func(ctx context.Context) error {
-					return applyJobSteps(ctx, sc, *jobName, edits.All())
+					return applyJobSteps(ctx, sc, *jobName, list.edits.All())
 				})
 			}
 			return f, apply, nil

@@ -90,7 +90,7 @@ func (d *NewJobDialog) buildPages(pf *njobPrefetch) {
 	sc := d.sc
 
 	generalForm, generalApply, jobName, enabled := buildNewJobGeneralPage(sc, pf)
-	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(sc, pf, jobName, d.app.cfg.IndentWidth)
+	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(d.app, sc, pf, jobName)
 	schedulesForm, schedulesApply := buildNewJobSchedulesPage(sc, pf, jobName)
 	notificationsForm, notificationsApply := buildNewJobNotificationsPage(sc, pf, jobName)
 
