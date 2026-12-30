@@ -174,11 +174,6 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   never executed.
 - `EXEC p … WITH RESULT SETS (`: `AS OBJECT`, `AS TYPE`, `AS FOR XML` and the
   column list's types.
-- Object names offered after `CREATE PROC p AS (SELECT 1 a) |`, an inline
-  function's `RETURN (SELECT 1 a) |` and `SET @x = CASE WHEN 1=1 THEN 2 |`.
-- A view's query that starts with `SELECT` is completed without its `CREATE VIEW`
-  header, so it is offered what a view refuses: `FOR JSON`/`FOR XML` after a set
-  operator, `ORDER BY` after `… UNION (SELECT 2) |`.
 - `CREATE SECURITY POLICY` has no completion (`ADD FILTER PREDICATE … ON …
   WITH (STATE = ON)`); only the `(security predicate)` function snippet is
   offered.

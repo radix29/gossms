@@ -6,6 +6,7 @@ import (
 
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
+	"github.com/radix29/tuikit/controls/editor"
 )
 
 // statementFollowChoices completes the fixed words that follow a statement's
@@ -106,30 +107,120 @@ func endsInSetOperator(tokens []sqlparse.Token) bool {
 }
 
 // operandParen reports whether the '(' at tokens[open] opens an operand of a
-// set operator ("SELECT 1 UNION ("), the statement or a view's query, where
-// only a query fits; the parentheses around it are skipped, nested saying
-// there are some.
-func operandParen(tokens []sqlparse.Token, open int, view bool) (nested, ok bool) {
-	for open > 0 && tokens[open-1].Kind == sqlparse.TokenParenOpen {
-		open--
-		nested = true
+// set operator ("SELECT 1 UNION ("), the statement or an object's body
+// (opensQueryBody), where only a query fits, the parentheses around it
+// skipped. nested says it is inside others.
+func operandParen(tokens []sqlparse.Token, open int, objectType string) (nested, ok bool) {
+	at := open
+	for at > 0 && tokens[at-1].Kind == sqlparse.TokenParenOpen {
+		at--
 	}
-	before := tokens[:open]
-	if len(before) == 0 || endsInSetOperator(before) {
-		return nested, true
+	depth := 0
+	for _, tok := range tokens[:open] {
+		switch tok.Kind {
+		case sqlparse.TokenParenOpen:
+			depth++
+		case sqlparse.TokenParenClose:
+			depth--
+		}
 	}
-	// The view's own AS is the first; a later one is a CTE's.
-	as := func(tok sqlparse.Token) bool { return keywordIs(tok, "AS") }
-	return nested, view && slices.IndexFunc(before, as) == len(before)-1
+	return depth > 0, at == 0 || endsInSetOperator(tokens[:at]) || opensQueryBody(tokens[:at], objectType)
+}
+
+// opensQueryBody reports header, a CREATE or ALTER of an objectType, as whole
+// up to its query: a view's or procedure's AS, an inline function's RETURN.
+func opensQueryBody(header []sqlparse.Token, objectType string) bool {
+	if len(header) == 0 {
+		return false
+	}
+	last := len(header) - 1
+	switch objectType {
+	case "VIEW", "PROCEDURE":
+		// The body's AS is the first but for "@a AS int" and "EXECUTE AS"; a
+		// later one is a CTE's.
+		for i, tok := range header {
+			if keywordIs(tok, "AS") && i > 0 && !sqlparse.HasSigil(header[i-1].Text) &&
+				!keywordIs(header[i-1], "EXECUTE") && !keywordIs(header[i-1], "EXEC") {
+				return i == last
+			}
+		}
+	case "FUNCTION":
+		return keywordIs(header[last], "RETURN") && viewQuery(header, objectType)
+	}
+	return false
+}
+
+// viewQuery reports whether the query of the objectType tokens create is a
+// view's or an inline function's (RETURNS TABLE): it ends as a subquery does.
+func viewQuery(tokens []sqlparse.Token, objectType string) bool {
+	if objectType != "FUNCTION" {
+		return objectType == "VIEW"
+	}
+	returns := slices.IndexFunc(tokens, func(tok sqlparse.Token) bool { return keywordIs(tok, "RETURNS") })
+	return returns >= 0 && returns+1 < len(tokens) && keywordIs(tokens[returns+1], "TABLE")
+}
+
+// viewQueryChoices drops from items what the query of a view or an inline
+// function refuses: FOR BROWSE, FOR JSON|XML after a set operator (Msg 1086),
+// and those and ORDER BY after a parenthesized operand (Msg 156). The
+// statement's tokens begin at the query's SELECT, so the header is read from
+// the batch, and only where one of these is offered.
+func viewQueryChoices(pos *completionPosition, items []editor.CompletionItem) []editor.CompletionItem {
+	refusable := func(item editor.CompletionItem) bool {
+		switch item.Label {
+		case "ORDER BY", "FOR JSON", "FOR XML", "FOR BROWSE", "BROWSE":
+			return true
+		}
+		return false
+	}
+	if !slices.ContainsFunc(items, refusable) {
+		return items
+	}
+	tokens := batchObjectTokens(pos.buf, pos.pre, pos.at, "VIEW", "FUNCTION")
+	_, objectType, _ := ddlCompletionTarget(tokens, pos.at)
+	if !viewQuery(tokens, objectType) {
+		return items
+	}
+	_, operand, _ := parenOperandChoices(tokens, pos.at, objectType, false)
+	set := operand || afterSetOperator(tokens)
+	return slices.DeleteFunc(items, func(item editor.CompletionItem) bool {
+		switch item.Label {
+		case "ORDER BY":
+			return operand
+		case "FOR JSON", "FOR XML":
+			return set
+		}
+		return refusable(item)
+	})
+}
+
+// afterSetOperator reports a set operator in the innermost parentheses open
+// at the end of tokens.
+func afterSetOperator(tokens []sqlparse.Token) bool {
+	depth := 0
+	for i := len(tokens) - 1; i >= 0 && depth >= 0; i-- {
+		switch tokens[i].Kind {
+		case sqlparse.TokenParenClose:
+			depth++
+		case sqlparse.TokenParenOpen:
+			depth--
+		default:
+			if depth == 0 && endsInSetOperator(tokens[:i+1]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // parenOperandChoices completes around a parenthesized query operandParen
 // knows: the query's first word where it is still empty, "UNION (‸", and
 // after it, "UNION (SELECT 2) ‸", another operator or what ends the whole set.
-// ORDER BY, FOR JSON and FOR XML end the outermost query only: in a view or
-// a subquery they are a syntax error after a parenthesized operand (Msg 156).
+// ORDER BY, FOR JSON and FOR XML end the outermost query only: in a subquery,
+// a view or an inline function they are a syntax error after a parenthesized
+// operand (Msg 156). objectType is what the statement creates, if anything.
 // closed tells the two apart; ok is false elsewhere.
-func parenOperandChoices(tokens []sqlparse.Token, from int, nested, view, fabric bool) (choices []string, closed, ok bool) {
+func parenOperandChoices(tokens []sqlparse.Token, from int, objectType string, fabric bool) (choices []string, closed, ok bool) {
 	n := 0
 	for n < len(tokens) && tokens[n].Start < from {
 		n++
@@ -140,7 +231,7 @@ func parenOperandChoices(tokens []sqlparse.Token, from int, nested, view, fabric
 	open := n - 1
 	switch tokens[open].Kind {
 	case sqlparse.TokenParenOpen:
-		if _, ok := operandParen(tokens, open, view); !ok {
+		if _, ok := operandParen(tokens, open, objectType); !ok {
 			return nil, false, false
 		}
 		if fabric {
@@ -166,12 +257,12 @@ func parenOperandChoices(tokens []sqlparse.Token, from int, nested, view, fabric
 	for tokens[first].Kind == sqlparse.TokenParenOpen {
 		first++
 	}
-	inner, ok := operandParen(tokens, open, view)
+	nested, ok := operandParen(tokens, open, objectType)
 	if !ok || !keywordIs(tokens[first], "SELECT") && !(fabric && keywordIs(tokens[first], "FROM")) {
 		return nil, false, false
 	}
 	choices = []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}
-	if !nested && !inner && !view {
+	if !nested && !viewQuery(tokens, objectType) {
 		choices = append(choices, "ORDER BY", "FOR JSON")
 		if !fabric {
 			choices = append(choices, "FOR XML")

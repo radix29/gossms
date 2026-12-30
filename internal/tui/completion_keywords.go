@@ -69,8 +69,10 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	templateTokens := f.tokens // what a completed keyword's template follows
 	if cc.only {
 		s.choices, s.sourceComplete = cc.choices, true
-	} else if choices, closed, ok := parenOperandChoices(tokens, from, cc.queryDepth > 0, ddlType == "VIEW", fabric); ok {
+	} else if choices, closed, ok := parenOperandChoices(tokens, from, ddlType, fabric); ok {
 		s.choices, s.sourceComplete, s.ended = choices, true, closed
+	} else if len(cc.caseNext) > 0 {
+		s.choices, s.sourceComplete = slices.Clone(cc.caseNext), true
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
 		return nil, false
 	} else if len(f.tokens) == 0 {
@@ -113,7 +115,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	}
 
 	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
-	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control && !(cc.only && len(cc.choices) > 0) {
+	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control && len(cc.caseNext) == 0 && !(cc.only && len(cc.choices) > 0) {
 		var only bool
 		s.choices, _, only = predicateChoices(buf, cc.clauseStart, from, s.choices)
 		s.sourceComplete = s.sourceComplete || only
@@ -679,6 +681,8 @@ func nextClauseChoices(s *keywordScope) []string {
 		return []string{"AND", "OR", "GROUP BY", "ORDER BY"}
 	case "IF", "WHILE":
 		return []string{"AND", "OR"}
+	case "WHEN":
+		return []string{"THEN", "AND", "OR"}
 	case "ON":
 		if s.statement == "MERGE" {
 			return []string{"AND", "OR", "WHEN MATCHED THEN", "WHEN NOT MATCHED THEN", "WHEN NOT MATCHED BY SOURCE THEN"}

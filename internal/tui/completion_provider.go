@@ -304,8 +304,9 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a routine's RETURN value, a trigger's events and routine signatures (read
-// from the un-narrowed prefix), an option inside parentheses
+// or passing on: a routine's RETURN value, a trigger's events, what follows a RETURN's
+// value (afterReturnCandidates) and routine signatures (read from the
+// un-narrowed prefix), an option inside parentheses
 // (optionListCandidates), a table's hints (tableHintCandidates), the option a SET sets (settingCandidates), an @name
 // (variableCandidates), an empty procedure argument (callParameterCandidates),
 // a named one's value or the call's WITH options (callPlaceCandidates),
@@ -333,6 +334,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.moduleOptionCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.afterReturnCandidates(pos); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.routineSignatureCandidates(pos); done {
@@ -419,7 +423,7 @@ type completionPosition struct {
 	// completionPositionAt, then narrowed by scopeCompletionPosition.
 	tokens []sqlparse.Token
 	// routine is the un-narrowed batch up to the replaced span where it opens
-	// with a CREATE or ALTER of a procedure or function (routineCompletionTokens).
+	// with a CREATE or ALTER of a procedure or function (batchObjectTokens).
 	routine []sqlparse.Token
 
 	// Set by scopeCompletionPosition.
@@ -547,7 +551,7 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		tokens, pos.batchStart = sqlparse.TokensFrom(tokens, start), start
 	}
 	pos.tokens = tokens
-	pos.routine = routineCompletionTokens(buf, pos.pre, pos.at)
+	pos.routine = batchObjectTokens(buf, pos.pre, pos.at, "PROCEDURE", "PROC", "FUNCTION")
 	return pos, true
 }
 
@@ -653,7 +657,7 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 		}
 	case sqlparse.LexNormal:
 		keywords, sourceComplete := p.keywordCandidates(pos.stmt, pos.buf, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix)
-		keywords = append(options, keywords...)
+		keywords = viewQueryChoices(pos, append(options, keywords...))
 		for i := range keywords {
 			if strings.HasSuffix(keywords[i].Label, "DISTINCT FROM") {
 				keywords[i] = reuseDistinctCompletionTail(keywords[i], pos.buf, pos.upTo)
