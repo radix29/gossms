@@ -53,9 +53,12 @@ from the monitor's header note.
 - Completion tests cannot write `||` (Fabric string concatenation):
   `linesAndCursor` takes the first `|` as the cursor. `||` itself completes
   right (checked with an explicit cursor); the tests use `+`/`CONCAT`.
-- `SELECT TOP (5) WITH TIES x |` offers only columns (no `FROM`, set
-  operators or Fabric star modifiers), on every engine: `WITH TIES` breaks
-  the projection-complete check; plain `TOP (5)` works.
+- An unclosed `(` in the select list hides the `FROM` after it: `SELECT (Sc|
+  FROM dbo.t` offers only `SCHEMA_ID`/`SCHEMA_NAME`/…, not the column `Score`
+  (`SELECT Sc|` offers it). Same after `TOP n [WITH TIES]`.
+- After an unterminated `SELECT TOP n` line, a CTE named exactly `ties` with
+  a column list (`WITH ties (k) AS (…)`) reads as `WITH TIES` in both
+  splitters. Invalid SQL anyway: a CTE must follow `;`.
 
 ## Could be built: other
 

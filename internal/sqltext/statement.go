@@ -219,6 +219,8 @@ const (
 	pendNone       pendKind = iota
 	pendWith                // WITH: the next token decides hint, option or CTE
 	pendWithName            // WITH name: AS or ( next makes it a CTE
+	pendWithTies            // TOP n WITH TIES: only AS ( next makes it a CTE named ties
+	pendWithTiesAs          // WITH TIES AS: ( next makes it that CTE
 	pendSubClause           // ALTER/DROP inside an ALTER: objectTypes next makes it a statement
 	pendNotBefore           // UPDATE/DELETE/MERGE: notBefore next makes it no statement
 	pendOnlyBefore          // ENABLE/DISABLE/ADD/COPY: only onlyBefore next makes it a statement
@@ -227,6 +229,12 @@ const (
 	pendBroker              // brokerVerbs: CONVERSATION next makes it a statement
 	pendSendOn              // SEND ON: CONVERSATION next makes it a statement
 	pendElse                // ELSE after an uncut IF/WHILE body: a flowVerbs next keeps it in the statement
+)
+
+const (
+	topAfter = iota + 1 // TOP, its count next
+	topParen            // inside TOP's "(n)"
+	topDone             // past the count and a PERCENT
 )
 
 // stmtSplitter decides, one token at a time, where statements begin within a
@@ -253,6 +261,10 @@ type stmtSplitter struct {
 	pendTok  stmtToken
 	pendCont bool // the pending WITH continues the statement (CREATE VIEW v AS WITH ...)
 
+	top           int  // trackTop's state: topAfter, topParen, topDone
+	afterTopCount bool // the token being fed follows a TOP's count
+	withTies      bool // the pending WITH followed one
+
 	// cutBlocks makes a top-level END that closes no CASE, and a top-level ELSE
 	// outside one, begin a fragment of its own, so that a block's last statement
 	// does not take the END nor an IF body the ELSE: StatementAt's and
@@ -263,12 +275,33 @@ type stmtSplitter struct {
 }
 
 func (s *stmtSplitter) feed(t stmtToken) {
+	s.trackTop(t)
 	if s.pend != pendNone && s.resolve(t) {
 		s.shift(t)
 		return
 	}
 	s.advance(t)
 	s.shift(t)
+}
+
+// trackTop follows a top-level TOP's count ("TOP 5", "TOP (@n) PERCENT"):
+// afterTopCount is whether t comes right after one, where a WITH is WITH TIES.
+func (s *stmtSplitter) trackTop(t stmtToken) {
+	top := s.top
+	s.afterTopCount, s.top = top == topDone, 0
+	switch {
+	case top == topParen:
+		s.top = topParen
+		if t.kind == tokClose && s.depth == 1 {
+			s.top = topDone
+		}
+	case top == topAfter && t.kind == tokOpen && s.depth == 0:
+		s.top = topParen
+	case top == topAfter && t.kind == tokWord, top == topDone && t.kind == tokWord && t.text == "PERCENT":
+		s.top = topDone
+	case t.kind == tokWord && t.text == "TOP" && s.depth == 0:
+		s.top = topAfter
+	}
 }
 
 func (s *stmtSplitter) shift(t stmtToken) {
@@ -299,11 +332,28 @@ func (s *stmtSplitter) resolve(t stmtToken) bool {
 		switch {
 		case t.kind == tokWord && (statementLeaders[t.text] || moduleOptions[t.text]):
 			return true // WITH ROLLBACK IMMEDIATE, WITH GRANT OPTION, WITH EXECUTE AS
+		case t.kind == tokWord && t.text == "TIES" && s.withTies:
+			s.pend, s.pendTok, s.pendCont = pendWithTies, tok, cont
+			return true
 		case t.kind == tokWord || t.kind == tokIdent:
 			s.pend, s.pendTok, s.pendCont = pendWithName, tok, cont
 			return true
 		}
 		return false // WITH (NOLOCK), OPENJSON(...) WITH (...): a hint or column list
+	case pendWithTies:
+		if t.kind == tokWord && t.text == "AS" {
+			s.pend, s.pendTok, s.pendCont = pendWithTiesAs, tok, cont
+			return true
+		}
+		return false // TOP n WITH TIES (a) AS x: a select item, not a column list
+	case pendWithTiesAs:
+		if t.kind == tokOpen {
+			if !cont {
+				s.start(tok)
+			}
+			s.pendingCTEMain = true
+		}
+		return false
 	case pendWithName:
 		if (t.kind == tokWord && t.text == "AS") || t.kind == tokOpen {
 			if !cont {
@@ -463,7 +513,7 @@ func (s *stmtSplitter) advance(t stmtToken) {
 		(w == "FETCH" && (s.prev == "ROWS" || s.prev == "ROW")) {
 		switch {
 		case w == "WITH":
-			s.pend, s.pendTok, s.pendCont = pendWith, t, true
+			s.pend, s.pendTok, s.pendCont, s.withTies = pendWith, t, true, s.afterTopCount
 		case (s.prev == "AS" || s.prev == "THEN" || s.prev == "FOR") && dmlLeaders[w]:
 			s.leader, s.pendingMainSelect, s.setSeen = w, w == "INSERT", false
 			s.querySource = w == "SELECT" || w == "INSERT"
@@ -489,7 +539,7 @@ func (s *stmtSplitter) advance(t stmtToken) {
 	case w == "SET" && s.leader == "ALTER":
 		s.pend, s.pendTok = pendAlterSet, t
 	case w == "WITH":
-		s.pend, s.pendTok, s.pendCont = pendWith, t, false
+		s.pend, s.pendTok, s.pendCont, s.withTies = pendWith, t, false, s.afterTopCount
 	case s.leader == "ALTER" && (w == "ALTER" || w == "DROP"):
 		s.pend, s.pendTok = pendSubClause, t
 	case notBefore[w] != nil:

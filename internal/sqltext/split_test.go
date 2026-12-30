@@ -233,6 +233,28 @@ func TestStatementAtLeaderVerbs(t *testing.T) {
 	}
 }
 
+// A SELECT's TOP n WITH TIES, even before a parenthesized item, is no CTE:
+// Ctrl+Enter ran "SELECT TOP (5)" alone. A CTE named ties still is one, after
+// a TOP count only with "AS (".
+func TestStatementAtWithTies(t *testing.T) {
+	for _, tt := range []struct {
+		src  string
+		want int // the cursor's (end of text) statement's start column
+	}{
+		{"select top (5) with ties (a) from t order by a", 0},
+		{"select top 5 percent with ties (a + b) as x from t order by 1", 0},
+		{"select 1 with ties as (select 1 x) select x from ties", 9},
+		{"select 1 with ties (x) as (select 1) select x from ties", 9},
+		{"with ties (x) as (select 1) select x from ties", 0},
+		{"select top 5 with ties as (select 1 x) select x from ties", 13},
+	} {
+		lines := [][]rune{[]rune(tt.src)}
+		if _, c, _, _, ok := StatementAt(lines, 0, len(lines[0])); !ok || c != tt.want {
+			t.Errorf("%q: statement starts at column %d, want %d", tt.src, c, tt.want)
+		}
+	}
+}
+
 // A SET statement after an UPDATE STATISTICS or an ALTER is its own statement:
 // absorbed, Ctrl+Enter then F5 ran both.
 func TestStatementAtSetAfterAlterAndStatistics(t *testing.T) {

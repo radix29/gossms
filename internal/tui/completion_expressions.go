@@ -30,6 +30,7 @@ type completionContext struct {
 	scalar, condition, aggregate bool
 	analytic                     bool
 	apply                        bool
+	top                          bool // in a TOP's "(n)", a SELECT's or a DML verb's
 	datatype                     bool
 	choices                      []string
 	caseNext                     []string         // what follows a finished value inside a CASE
@@ -251,6 +252,7 @@ func (p *QueryPanel) parenthesizedPosition(buf []rune, stack []completionFrame, 
 		expressionParent, expressionStart = stack[i-1].tokens, stack[i].start
 	}
 	c.scalar = scalarParenthesizedPosition(buf, expressionParent, f.tokens, expressionStart, from, fabric, p.sourceFunctionKnown(expressionParent))
+	c.top = len(parent) > 0 && keywordIs(parent[len(parent)-1], "TOP")
 	if len(parent) > 0 && !parent[len(parent)-1].Quoted && (len(parent) < 2 || parent[len(parent)-2].Kind != sqlparse.TokenDot) {
 		name := strings.ToUpper(parent[len(parent)-1].Text)
 		for i, tok := range f.tokens {
@@ -411,6 +413,13 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		complete, _ := keywordExpressionComplete(buf, expressionStart, from, c.clause)
 		switch c.clause {
 		case "SELECT":
+			if keywordIs(last, "WITH") && c.selectStart >= 0 && c.selectStart < len(f.tokens) {
+				// TOP n [PERCENT] WITH TIES: the projection is the WITH alone after TOP n.
+				if p := f.tokens[c.selectStart:]; len(p) >= 3 && len(keywordProjection(p)) == 1 {
+					c.choices, c.only = []string{"TIES"}, true
+					return
+				}
+			}
 			if fabric && c.selectStart >= 0 && c.selectStart <= len(f.tokens) {
 				// A star's NOT takes LIKE, and its LIKE a pattern, which nothing completes.
 				if star, pending := starModifierTail(keywordProjection(f.tokens[c.selectStart:])); star && (pending == "NOT" || pending == "LIKE" && !complete) {
@@ -803,10 +812,13 @@ func scalarParenthesizedPosition(buf []rune, parent, current []sqlparse.Token, s
 			grouping = false
 		}
 	}
-	if insertTarget || fabric && grouping {
+	if fabric && grouping {
 		return false
 	}
 	last := parent[len(parent)-1]
+	if insertTarget && !keywordIs(last, "TOP") { // INSERT TOP (n): a count
+		return false
+	}
 	if keywordIs(last, "WITH") || keywordIs(last, "TABLESAMPLE") ||
 		keywordIs(last, "CONTAINS") || keywordIs(last, "FREETEXT") {
 		return false
