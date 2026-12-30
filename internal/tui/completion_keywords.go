@@ -111,7 +111,15 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if fabric && cc.selectStart < 0 && s.complete && (clause == "FROM" || clause == "ON") {
 			s.choices = append(s.choices, "SELECT")
 		}
-		s.trailingClauseChoices()
+		// "SELECT *| FROM t": the block's own FROM follows, so nothing may end
+		// it here.
+		if clause != "SELECT" || !keywordNextIs(buf, cursor, "FROM") {
+			s.trailingClauseChoices()
+		}
+		// A star takes no alias: a comma or the next clause, never a name.
+		if clause == "SELECT" && s.last.Kind == sqlparse.TokenStar && s.complete {
+			s.sourceComplete = true
+		}
 	}
 
 	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
@@ -216,10 +224,11 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			continue
 		}
 		text := label
-		if cc.apply && label == "VALUES" {
-			// A derived table needs its alias, and VALUES its column names.
-			items = append(items, editor.CompletionItem{Text: "(VALUES ()) AS v()", Label: label, Detail: "table-valued constructor",
-				CursorOffset: -len(")) AS v()")})
+		if s.sourceFunctions && label == "VALUES" {
+			// A derived table needs its alias, and VALUES its column names: three
+			// rows of three columns to fill, the caret in the first cell.
+			items = append(items, editor.CompletionItem{Text: valuesSourceTemplate, Label: label, Detail: "table-valued constructor",
+				CursorOffset: -len(valuesSourceTemplate[len("(VALUES ("):])})
 			continue
 		}
 		if function {
@@ -347,6 +356,10 @@ var statementTemplates = map[string]string{
 	"COPY INTO":   " FROM '' WITH ( )",
 	"BULK INSERT": " FROM ''",
 }
+
+// valuesSourceTemplate is VALUES as a data source (FROM, JOIN, APPLY, MERGE
+// USING): a derived table, so parenthesized and aliased with its columns.
+const valuesSourceTemplate = "(VALUES (, , ), (, , ), (, , )) AS v(a, b, c)"
 
 // securityPredicateLabel is no keyword but a snippet CREATE offers: the
 // schema-bound inline function a row-level security policy's predicate
@@ -521,10 +534,17 @@ var clauseRules = []clauseRule{
 			(lastIs("FROM", "JOIN", "APPLY")(s) || s.last.Kind == sqlparse.TokenComma)
 	}, choices: func(s *keywordScope) []string {
 		s.sourceFunctions = true
-		if s.cc.apply {
-			return append(slices.Clone(tableValuedCompletions), "VALUES(")
+		choices := slices.Clone(tableValuedCompletions)
+		// A DELETE's first FROM names its target; only a second one reads a source.
+		if s.statement != "DELETE" || slices.ContainsFunc(s.f.tokens[s.statementStart+1:len(s.f.tokens)-1],
+			func(tok sqlparse.Token) bool { return keywordIs(tok, "FROM") }) {
+			choices = append(choices, "VALUES(")
 		}
-		return tableValuedCompletions
+		return choices
+	}},
+	{match: func(s *keywordScope) bool { return s.statement == "MERGE" && lastIs("USING")(s) }, choices: func(s *keywordScope) []string {
+		s.sourceFunctions = true
+		return []string{"VALUES("}
 	}},
 	{match: func(s *keywordScope) bool { return s.clause == "SELECT" }, choices: selectChoices},
 	{match: func(s *keywordScope) bool { return s.clause == "HAVING" && !s.complete }, choices: func(s *keywordScope) []string {

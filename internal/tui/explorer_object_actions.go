@@ -373,6 +373,9 @@ func (a *App) runDeletes(sc *db.ServerConn, objs []nodeData, ops []*objectOp, op
 				for _, obj := range objs {
 					a.stalePrincipalDetails(sc, obj)
 					a.stalePolicyDetails(sc, obj)
+					if obj.Type == NodeSSISCatalog {
+						a.reloadAfterSSISCatalog(sc)
+					}
 				}
 			})
 		}

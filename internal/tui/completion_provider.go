@@ -221,8 +221,8 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 		items = append(leadingKeywords, items...)
 	}
 	if post.tvfApply {
-		// An APPLY source is a call first: the functions, then VALUES, then
-		// the names that qualify one.
+		// An APPLY source is a call first: the functions and VALUES, then the
+		// names that qualify one.
 		slices.SortStableFunc(items, func(a, b editor.CompletionItem) int {
 			// A prefix match still leads a substring match (Tab commits the first).
 			if a.Partial != b.Partial {
@@ -262,16 +262,14 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 // applySourceRank orders an APPLY source's candidates (completionPost.apply).
 func applySourceRank(item editor.CompletionItem) int {
 	switch {
-	case item.Detail == "table-valued function":
+	case item.Detail == "table-valued function", item.Detail == "table-valued constructor":
 		return 0
-	case item.Detail == "table-valued constructor":
-		return 1
 	case item.Detail == "schema":
-		return 2
+		return 1
 	case strings.HasPrefix(item.Detail, "database"):
-		return 3
+		return 2
 	}
-	return 4
+	return 3
 }
 
 // bracketNameParts brackets each bare part of the dotted name text starts with

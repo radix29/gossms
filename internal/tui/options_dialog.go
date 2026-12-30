@@ -44,6 +44,7 @@ type OptionsDialog struct {
 	cbDestructive  *propsheet.CheckRow
 	cbBuiltInFiles *propsheet.CheckRow
 	cbNeutralize   *propsheet.CheckRow
+	cbReconnect    *propsheet.CheckRow
 
 	// treeStyles is each theme's tree style as edited so far: ddTreeStyle shows
 	// the one for ddTheme's selection, and apply saves them all. buildPages fills
@@ -169,6 +170,7 @@ func (d *OptionsDialog) buildPages() {
 	d.fMaxTextLen = number("Max column characters (text)", cfg.MaxTextColumnLength, "")
 	d.fMaxFetchRows = number("Max fetch rows (0 = unlimited)", max(cfg.MaxFetchRows, 0), "")
 	d.cbNeutralize = propsheet.Check("Neutralize spreadsheet formulas on export", !cfg.ExportKeepFormulas)
+	d.cbReconnect = propsheet.Check("Reconnect when the connection is lost", cfg.AutoReconnect)
 
 	d.fXECapacity = number("Viewer holds", config.ClampXEventStoreCapacity(cfg.XEventStoreCapacity), "events")
 
@@ -183,7 +185,7 @@ func (d *OptionsDialog) buildPages() {
 		d.fScriptFolder,
 		propsheet.Buttons(d.btnFolder),
 	)
-	d.forms[optionsPageResults] = propsheet.NewForm(d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize)
+	d.forms[optionsPageResults] = propsheet.NewForm(d.fMaxCellLen, d.fMaxTextLen, d.fMaxFetchRows, d.cbNeutralize, d.cbReconnect)
 	d.forms[optionsPageXEvents] = propsheet.NewForm(d.fXECapacity)
 }
 
@@ -338,6 +340,8 @@ func (d *OptionsDialog) apply() {
 	d.app.cfg.BuiltInFileDialog = d.cbBuiltInFiles.Checked()
 	// Read when an export or a Results To File run starts.
 	d.app.cfg.ExportKeepFormulas = !d.cbNeutralize.Checked()
+	// Read when a run, or the Query menu's Commit/Rollback, finds the session lost.
+	d.app.cfg.AutoReconnect = d.cbReconnect.Checked()
 	d.app.saveConfig(func(err error) {
 		if err != nil {
 			d.app.logStatus("save config: %v", err)

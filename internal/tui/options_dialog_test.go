@@ -364,6 +364,25 @@ func TestOptionsExportNeutralizeFormulas(t *testing.T) {
 	}
 }
 
+// Auto-reconnect is off in a fresh config; the box follows the setting both ways
+// and shows it again on reopening.
+func TestOptionsAutoReconnect(t *testing.T) {
+	a := newTestApp()
+	d := withScreen(NewOptionsDialog(a), a.screen)
+	d.Show()
+	if d.cbReconnect.Checked() {
+		t.Fatal("a fresh config shows auto-reconnect on")
+	}
+	for _, on := range []bool{true, false} {
+		d.cbReconnect.SetChecked(on)
+		d.apply()
+		d.Show()
+		if a.cfg.AutoReconnect != on || d.cbReconnect.Checked() != on {
+			t.Errorf("set %v: AutoReconnect = %v, reopened box = %v", on, a.cfg.AutoReconnect, d.cbReconnect.Checked())
+		}
+	}
+}
+
 // Names for pressOptionsButton's buttons, in row order.
 const (
 	optionsOK = iota

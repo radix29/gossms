@@ -27,6 +27,14 @@ var ungatedWritablePages = map[string]string{
 	// carries propPage.refusal instead (TestRoleMembersPagesAskAboutTheirRole).
 	"pageServerRoleMembers": "asks about its role through refusal",
 	"pageRoleMembers":       "asks about its role through refusal",
+	// The catalog's rights are per object and beyond gate.Right: ssisRefusal,
+	// which TestSSISPagesAreRefusedToASQLLogin checks on each.
+	"pageSSISCatalogGeneral": "asks the catalog through refusal",
+	"pageSSISDescription":    "asks the catalog through refusal",
+	"pageSSISVariables":      "asks the catalog through refusal",
+	"pageSSISParameters":     "asks the catalog through refusal",
+	"pageSSISReferences":     "asks the catalog through refusal",
+	"pageSSISPermissions":    "asks the catalog through refusal",
 }
 
 // TestEveryWritablePropertyPageIsGated.

@@ -110,7 +110,9 @@ Query execution and database-context changes share `QueryPanel.launchSession`
 `postAndWake`. IntelliSense and
 catalog reads use the `ServerConn` pool, never the session, so they never
 queue behind a query. A lost session closes the panel's connection (Query >
-Reconnect opens a new one); closing, reconnecting or quitting with
+Reconnect opens a new one; with Options' auto-reconnect a run or a Query menu
+Commit/Rollback dials one at once, `QueryPanel.reconnectLost`, but a close or
+quit never does); closing, reconnecting or quitting with
 `@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`). A run whose
 state read failed leaves the count *unknown* (`QueryPanel.tranUnknown`), never
 the stale one: the prompt re-reads it (`Session.ReadState`, the script is never
@@ -345,6 +347,7 @@ gossms/
 │       ├── explorer_storage.go   # loaders: a database's Storage folder — Partition Functions, Partition Schemes
 │       ├── explorer_management.go # loaders: Server Objects folder (Backup Devices, Endpoints, Linked Servers, Server Triggers), Management folder, SQL Server Logs / Agent Error Logs file lists
 │       ├── explorer_policy_management.go # Management > Policy Management (state in the label): Policies and Conditions with their System folders, Facets from gosmo's catalogue; Enable/Disable of a policy and of the whole feature; hidden on Azure
+│       ├── explorer_ssis.go          # Integration Services Catalogs: SSISDB > folder > Projects > packages, and Environments; menus, delete/rename/move; ssisItem withholds changes from a SQL Server login
 │       ├── explorer_resource_governor.go # loaders: Management > Resource Governor (state in the label), Resource Pools > pool > Workload Groups, External Resource Pools; the unsupported-edition and not-visible rows
 │       ├── explorer_database_mail.go # Management > Database Mail: the leaf (state in the label, re-read in place on Refresh), its menu and Start/Stop; hidden on Azure SQL Database
 │       ├── explorer_fulltext.go  # database > Storage: Full Text Catalogs, Full Text Stoplists, Search Property Lists (one "not installed" row in their place without the component); read-only menus, and the table menu's Full-Text index cascade
@@ -478,6 +481,8 @@ gossms/
 │       ├── policy_history_rows.go     # its rows, no widgets: a row per target joined with its evaluation, and the details pane's clauses with their values
 │       ├── policy_evaluate.go         # PolicyEvaluationPanel (Policy Management ▸ Evaluate): the policy checklist, the run (one policy after another, rows as they come, Stop), filter, export; one panel per server. The evaluator is gosmo's Policy.Evaluate
 │       ├── policy_evaluate_rows.go    # its rows, no widgets: a row per target, or one saying why a policy has none, and the details pane's text
+│       ├── ssis_operations_panel.go  # SSISOperationsPanel: active operations, executions, validations, all operations; one opened to its messages, executables or parameters, re-read while it runs; Stop; one panel per server
+│       ├── ssis_operations_rows.go   # its reads and rows, no widgets
 │       ├── viewer_panel.go            # viewerPanel, the shell LogViewer, PolicyHistoryPanel, PolicyEvaluationPanel and XEventViewer embed: toolbar row over grid + splitter + details pane; the F5/Escape keys and Export all but the last share
 │       ├── xevent_session_dialog.go   # New Session / Session Properties: what the four pages share (catalog, edited events and targets, async column reads, alterXESession), the page set, New Session's create
 │       ├── xevent_session_general.go  # their General page: name, New Session's template (gosmo.XESessionTemplates), startup, start/watch after create, causality
@@ -548,6 +553,7 @@ gossms/
 │       ├── detail_browser_resource_governor.go # Resource Governor: stored vs in-force configuration, pool and group grids with live DMV counters (blank without VIEW SERVER STATE), one pool / group / external pool
 │       ├── detail_browser_database_mail.go # Database Mail: status, queues, profiles, accounts, latest failed items — each section "not visible" alone when its right is missing
 │       ├── detail_browser_policy_management.go # Policy Management: the Policies, Conditions (and System) and Facets grids, one facet with its dependent conditions and policies
+│       ├── detail_browser_ssis.go     # Integration Services: the dashboard (the catalog node), projects, packages with their last executions, environments and variables
 │       ├── detail_browser_xevents.go    # Extended Events: the Sessions folder (state, startup, events, targets, dropped), one session's events + targets, one target's settings + runtime counters
 │       ├── detail_browser_charts.go     # composition bars under the grid (a database's disk usage) and their pinned readout (charts.DrawReadout)
 │       ├── detail_browser_ops.go        # the pane's write path: Delete over the grid's block/Ctrl+click selection (SelectedRows, never SelectionBounds)
@@ -568,6 +574,7 @@ gossms/
 │       ├── agent_job_step_flow.go       # what a step does on success and failure: "go to step" kept as a reference to the step, numbered when shown or written
 │       ├── agent_job_step_type.go       # a job step's types: which JobStepDialog edits, their names, the proxies each can run as
 │       ├── agent_job_step_panel.go      # JobStepDialog's fields: the one mapping to and from a jobStepEdit
+│       ├── ssis_job_step.go            # the command of a job step that runs a catalog package: dtexec arguments as SSMS writes them
 │       ├── agent_job_props_schedules.go # Job Properties Schedules page: attach/detach toggle grid against every shared schedule on the server
 │       ├── agent_job_props_alerts.go    # Job Properties Alerts (job-response link toggle) and Notifications (e-mail operator/auto-delete condition) pages
 │       ├── agent_job_props_history.go   # Job Properties read-only History page: recent run-level outcomes + selected-run message detail
@@ -696,6 +703,9 @@ gossms/
 │       ├── policy_targets.go           # its targets model, no widgets: target sets with a condition per level, as grid lines and as a write takes them
 │       ├── policy_condition_props.go   # Condition Properties — expression, description, dependent policies; read-only for a system condition
 │       ├── policy_facet_props.go       # Facet Properties, read-only — the facet and its properties from gosmo's catalogue, dependent policies and conditions from the server
+│       ├── ssis_catalog_props.go      # Catalog Properties (SSISDB) — encryption, cleanup, logging level; also ssisRefusal and the Permissions page its contents share
+│       ├── ssis_environment_props.go  # Folder Properties and Environment Properties — description, variables with sensitive values masked, permissions
+│       ├── ssis_project_props.go      # Project Properties, which Configure opens at Parameters — parameters, connection managers, environment references, permissions
 │       ├── policy_condition_editor.go  # the Expression editor New Condition and Condition Properties share: clause grid, Add/Insert/Remove/Group/Ungroup, the selected clause's fields
 │       ├── policy_condition_clauses.go # its model, no widgets: an expression tree as clauses and groups and back, typed values by property type
 │       ├── security_policy_props.go # read-only Properties for a row-level security policy (state is the context menu's Enable/Disable)
@@ -768,6 +778,10 @@ gossms/
 │       ├── new_fulltext_catalog_dialog.go       # New Full-Text Catalog — owner, default, accent sensitivity
 │       ├── new_policy_dialog.go                 # New Policy (Policy Management) — name, the shared policy editor and texts; one write creates it with its targets
 │       ├── import_policy_dialog.go              # Import Policy (Policy Management ▸ Policies) — reads a policy file, shows what each object in it meets on the server, asks before replacing; one transaction
+│       ├── create_ssis_catalog_dialog.go       # Create Catalog — what the server lacks, CLR consent, startup clean-up, master key password, the steps; offers the key's backup after
+│       ├── deploy_ssis_project_dialog.go       # Deploy Project — an .ispac on this machine or a catalog project, reviewed, into a folder; a failure shows what its operation logged
+│       ├── execute_ssis_dialog.go              # Execute Package (environment, parameters for the run, logging, 32-bit), Create Job from the same choices, and Validate
+│       ├── ssis_object_dialogs.go              # New Folder, New Environment, Project Versions, Export Project
 │       ├── new_policy_condition_dialog.go       # New Condition (Policy Management) — name, facet, the shared expression editor, description; one statement
 │       ├── new_fulltext_stoplist_dialog.go      # New Full-Text Stoplist — empty, from the system stoplist or a copy of one (this database or another)
 │       ├── new_fulltext_property_list_dialog.go # New Search Property List — empty or a copy of one, in this database or another

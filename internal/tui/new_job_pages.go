@@ -14,8 +14,8 @@ import (
 // category, enabled, description. Mirrors pageJobGeneral's field shape
 // (agent_job_props.go) minus the read-only execution summary, which doesn't
 // exist for an uncreated job.
-func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch) (*propsheet.Form, propApply, func() string, func() bool) {
-	nameField := propsheet.Text("Name", "", 30)
+func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch, name string) (*propsheet.Form, propApply, func() string, func() bool) {
+	nameField := propsheet.Text("Name", name, 30)
 	ownerRow := propsheet.Select("Owner", pf.loginNames, connectedLoginIndex(sc, pf.loginNames))
 	catItems := append([]string{"[Uncategorized (Local)]"}, pf.categories...)
 	categoryRow := propsheet.Select("Category", catItems, 0)
@@ -68,12 +68,16 @@ func connectedLoginIndex(sc *db.ServerConn, names []string) int {
 }
 
 // buildNewJobStepsPage builds New Job's Steps page: pageJobSteps' list
-// (jobStepList), every row new. "Start at Step" is dropped (nothing to start yet).
-func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName func() string) (*propsheet.Form, propApply, func() int) {
+// (jobStepList), every row new, with first in it unless nil. "Start at Step" is dropped (nothing to start yet).
+func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName func() string, first *jobStepEdit) (*propsheet.Form, propApply, func() int) {
 	list := newJobStepList(app, jobStepListSpec{
 		jobName: jobName, server: sc.Opts.Server,
 		dbNames: pf.dbNames, types: pf.stepTypes, collation: pf.msdbCollation,
 	})
+	if first != nil {
+		list.edits.Add(first)
+		resetGrid(list.grid, jobStepListCols, list.rows(), 0)
+	}
 	f := propsheet.NewForm(
 		propsheet.Section("Job step list"),
 		list.gridRow,

@@ -712,6 +712,12 @@ var objectOps = map[NodeType]objectOp{
 		},
 	},
 
+	// Integration Services (explorer_ssis.go).
+	NodeSSISCatalog:     ssisCatalogOp(),
+	NodeSSISFolder:      ssisFolderOp(),
+	NodeSSISProject:     ssisProjectOp(),
+	NodeSSISEnvironment: ssisEnvironmentOp(),
+
 	NodeServerRole: {
 		noun: "Server Role",
 		solo: true,

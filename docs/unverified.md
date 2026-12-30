@@ -185,3 +185,7 @@ Failover dialogs (need the cluster) and "Cancelling …" (covered only by
   history). On an ordinary-locale instance: log-only and scheduled policy with a
   compliant and a violating database, compare View History with SSMS; prevent
   policy on a throwaway database.
+- **V13 — Integration Services met one server, 2025.** Create Catalog on 2016
+  takes another path (an asymmetric key and login where 2017+ trusts the
+  assembly by hash), and no 2016/2017 instance here has SSIS installed. Create,
+  deploy and execute on one. Nothing was compared with SSMS side by side.

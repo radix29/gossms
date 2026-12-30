@@ -232,7 +232,7 @@ func TestTheLastJobStepQuits(t *testing.T) {
 func TestTheLastStepOfANewJobQuits(t *testing.T) {
 	sc, inst := newGConn(t, agentJobResponses(jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 0, ""))...)
 	_, app := newFakeDialog(t)
-	form, apply, _ := buildNewJobStepsPage(app, sc, &njobPrefetch{}, func() string { return agentJobName })
+	form, apply, _ := buildNewJobStepsPage(app, sc, &njobPrefetch{}, func() string { return agentJobName }, nil)
 	stepDialogs[form] = app.jobStepDialog()
 	t.Cleanup(func() { delete(stepDialogs, form) })
 	addStep(t, form, "first", "SELECT 1", "")

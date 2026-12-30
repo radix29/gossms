@@ -465,6 +465,12 @@ type Config struct {
 	// included (query.WithMaxRows). Zero means unlimited; Load turns negatives
 	// into zero.
 	MaxFetchRows int `json:"max_fetch_rows"`
+	// AutoReconnect makes a query window that finds its session lost, after a
+	// run or the Query menu's Commit/Rollback, dial a new session at once, in
+	// the database it was in. Nothing is run again, and Messages (or the alert)
+	// says the old session's state is gone; close and quit never redial. Off by
+	// default: Query > Reconnect.
+	AutoReconnect bool `json:"auto_reconnect,omitempty"`
 	// ExportKeepFormulas turns off Results To File's, Export Results' and the
 	// XEvent viewer's CSV export's formula neutralization
 	// (export.RecordWriter.NeutralizeFormulas) for CSV and TSV. Inverted so the zero value keeps the protection on.

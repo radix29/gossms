@@ -61,6 +61,8 @@ from the monitor's header note.
   tens of thousands of entries.
 - Import into a new table (guess types from values); pgms's Copy Table To.
   Deferred by the author.
+- Integration Services: a `gossms ssis` CLI (deploy, execute, wait on the
+  result); deploying straight to or from another server's catalog.
 - Policy conditions: Advanced Edit for function clauses (`Len(@Name)`,
   `ExecuteSql(...)`). gosmo parses the XML, not the text form: needs a parser.
 - Object Explorer Databases: share the System Databases and Snapshots listings;

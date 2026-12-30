@@ -132,6 +132,7 @@ func NewBackupDialog(app *App) *BackupDialog {
 	d.StatusRows = 2
 	d.StatusFrame = func() widgets.StateFrame { return backupRestoreStatus(d.status, d.statusErr) }
 	d.OnCancel = d.Hide
+	d.SetContainer(true)
 	d.setFormButtons()
 	return d
 }
