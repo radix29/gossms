@@ -105,6 +105,17 @@ func completionCallItem(buf []rune, cursor int, label, detail string, window boo
 	return editor.CompletionItem{Text: text, Label: label, Detail: detail, ReplaceAfter: after, CursorOffset: offset}
 }
 
+// fabricExists makes a fresh EXISTS subquery FROM-first, as a Fabric
+// warehouse takes it: EXISTS (FROM |).
+func fabricExists(item editor.CompletionItem, fabric bool) editor.CompletionItem {
+	if fabric {
+		if body, ok := strings.CutSuffix(item.Text, "(SELECT 1 FROM )"); ok {
+			item.Text = body + "(FROM )"
+		}
+	}
+	return item
+}
+
 // consumed is an absolute buffer offset; caret is relative to inserted text.
 // Keep trivia and existing call contents verbatim when reusing the suffix.
 func completionCallEdit(buf []rune, cursor int, label string, rebuild bool) (text string, consumed, caret int, closed bool) {
@@ -141,8 +152,12 @@ func completionCallEdit(buf []rune, cursor int, label string, rebuild bool) (tex
 		text += "(, )"
 		return text, consumed, len([]rune(text)) - len(", )"), true
 	}
-	if label == "VALUES" || strings.HasSuffix(label, "EXISTS") {
+	if label == "VALUES" {
 		text += " "
+	}
+	if strings.HasSuffix(label, "EXISTS") && label != "JSON_PATH_EXISTS" {
+		text += " (SELECT 1 FROM )" // the caret on the table; fabricExists drops SELECT 1
+		return text, consumed, len([]rune(text)) - 1, true
 	}
 	text += "()"
 	caret = len([]rune(text))

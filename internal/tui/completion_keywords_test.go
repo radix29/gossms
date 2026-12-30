@@ -342,6 +342,186 @@ func TestSQLCompletionPartitionOnlyWindow(t *testing.T) {
 	}
 }
 
+func TestSQLCompletionTemplates(t *testing.T) {
+	const over = "SELECT SUM(Id) OVER (ORDER BY Id "
+	for _, tt := range []struct {
+		before, typed, after, want string
+		reopen, fabric             bool
+	}{
+		{"", "wit", "", "WITH | AS (\n    SELECT \n)", false, false},
+		{"", "wit", "", "WITH | AS (\n    FROM \n)\nFROM \nSELECT ", false, true},
+		{"SELECT * FROM dbo.Customers WHERE ", "exi", "", "SELECT * FROM dbo.Customers WHERE EXISTS (FROM |)", false, true},
+		{"SELECT * FROM dbo.Customers ", "unio", "", "SELECT * FROM dbo.Customers UNION SELECT * FROM |", true, false},
+		{"SELECT * FROM dbo.Customers ", "unio", "", "SELECT * FROM dbo.Customers UNION (FROM |)", false, true},
+		{"SELECT * FROM dbo.Customers UNION ", "al", "", "SELECT * FROM dbo.Customers UNION ALL SELECT * FROM |", true, false},
+		{"SELECT * FROM dbo.Customers UNION ", "al", "", "SELECT * FROM dbo.Customers UNION ALL (FROM |)", false, true},
+		{"SELECT * FROM dbo.Customers WHERE Id = 1 ", "exce", "", "SELECT * FROM dbo.Customers WHERE Id = 1 EXCEPT (FROM |)", false, true},
+		{"SELECT 1 ", "inters", "", "SELECT 1 INTERSECT SELECT * FROM |", true, false},
+		{"CREATE ", "sec", "", "CREATE FUNCTION | ()\n    RETURNS TABLE\nWITH SCHEMABINDING\nAS\n    RETURN SELECT 1 AS fn_securitypredicate_result\n    WHERE -- predicate using CAST(SESSION_CONTEXT(N'') AS int) or USER_NAME()", false, false},
+		{"CREATE ", "sec", "", "CREATE FUNCTION | ()\n    RETURNS TABLE\nWITH SCHEMABINDING\nAS\n    RETURN SELECT 1 AS fn_securitypredicate_result\n    WHERE -- predicate using CAST(SESSION_CONTEXT(N'') AS int) or USER_NAME()", false, true},
+		{"", "merg", "", "MERGE | AS t\nUSING () AS s ON \nWHEN MATCHED THEN UPDATE SET \nWHEN NOT MATCHED THEN INSERT () VALUES ();", false, false},
+		{"SELECT * FROM dbo.Customers WHERE Id ", "betw", "", "SELECT * FROM dbo.Customers WHERE Id BETWEEN | AND ", false, false},
+		{"SELECT * FROM dbo.Customers WHERE Rows ", "betw", "", "SELECT * FROM dbo.Customers WHERE Rows BETWEEN | AND ", false, false},
+		{"SELECT * FROM dbo.Customers WHERE Id NOT ", "i", "", "SELECT * FROM dbo.Customers WHERE Id NOT IN (|)", false, false},
+		{"SELECT * FROM dbo.Customers WHERE (Id ", "in", ")", "SELECT * FROM dbo.Customers WHERE (Id IN (|))", false, false},
+		{"SELECT ", "to", "", "SELECT TOP (|)", false, false},
+		{over, "rows", ")", over + "ROWS BETWEEN |)", true, false},
+		{over + "ROWS BETWEEN ", "unb", ")", over + "ROWS BETWEEN UNBOUNDED PRECEDING AND |)", true, false},
+		{over + "ROWS BETWEEN 3 ", "pre", ")", over + "ROWS BETWEEN 3 PRECEDING AND |)", true, false},
+		{over + "ROWS BETWEEN UNBOUNDED PRECEDING AND ", "cur", ")", over + "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW |)", false, false},
+		// Text already written after the cursor is not written again.
+		{"", "wit", "\nSELECT 1", "WITH | AS (\n    FROM \n)\nSELECT 1", false, true},
+		{"SELECT * FROM dbo.Customers\n", "unio", "\nSELECT * FROM dbo.Orders", "SELECT * FROM dbo.Customers\nUNION |\nSELECT * FROM dbo.Orders", false, false},
+		{"SELECT * FROM dbo.Customers\n", "unio", "\nSELECT * FROM dbo.Orders", "SELECT * FROM dbo.Customers\nUNION |\nSELECT * FROM dbo.Orders", false, true},
+		{"SELECT * FROM (SELECT 1 ", "unio", ")", "SELECT * FROM (SELECT 1 UNION SELECT * FROM |)", true, false},
+		{"SELECT * FROM dbo.Customers\nWHERE Id ", "betw", "\n  AND Name = 'x'", "SELECT * FROM dbo.Customers\nWHERE Id BETWEEN | AND \n  AND Name = 'x'", false, false},
+		{over + "ROWS BETWEEN ", "unb", "\n    AND CURRENT ROW)", over + "ROWS BETWEEN UNBOUNDED PRECEDING |\n    AND CURRENT ROW)", false, false},
+	} {
+		t.Run(tt.before+tt.typed, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				sc := fabricConn(t)
+				sc.Opts = qp.conn.Opts
+				qp.app.connections = append(qp.app.connections, sc)
+				qp.conn = sc
+			}
+			qp.editor.SetText(tt.before + tt.after)
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+			for range []rune(tt.after) {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+			}
+			for _, r := range tt.typed {
+				qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+			if got := qp.editor.OverlayActive(); got != tt.reopen {
+				t.Errorf("popup open = %v, want %v", got, tt.reopen)
+			}
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", tcell.ModNone))
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+			if got, want := qp.editor.Text(), strings.Replace(tt.want, "|", "x", 1); got != want {
+				t.Errorf("Text() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// CREATE's list leads with OR ALTER and the routine kinds; the security
+// predicate snippet among them writes the whole function, caret on its name.
+func TestSQLCreateOffersSecurityPredicate(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, "CREATE |")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	got := labels(items)
+	want := []string{"OR ALTER", "TABLE", "VIEW", "PROCEDURE", "FUNCTION", "(security predicate)", "TRIGGER"}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Fatalf("labels = %v, want %v first", got, want)
+	}
+	item := items[5]
+	if !strings.HasPrefix(item.Text, "FUNCTION  ()\n    RETURNS TABLE\nWITH SCHEMABINDING\nAS\n") ||
+		len(item.Text)+item.CursorOffset != len("FUNCTION ") {
+		t.Errorf("Text = %q, CursorOffset = %d", item.Text, item.CursorOffset)
+	}
+}
+
+func TestSQLCompletionColumnMasking(t *testing.T) {
+	const masks = "'default()', 'email()', 'partial(1, \"xxxxx\", 1)'"
+	for _, tt := range []struct{ sql, want string }{
+		{"CREATE TABLE t (Phone VARCHAR(12) |", "NULL, NOT NULL, MASKED"},
+		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = |", masks},
+		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = |)", masks},
+		{"CREATE TABLE t (n INT MASKED WITH (FUNCTION = |", "'default()', 'random(1, 100)'"},
+		{"CREATE TABLE t (d DATE MASKED WITH (FUNCTION = |", `'default()', 'datetime("Y")'`},
+		{"CREATE TABLE t (d TIME(0) MASKED WITH (FUNCTION = |", `'default()', 'datetime("h")'`},
+		{"CREATE TABLE t (d DATE MASKED WITH (FUNCTION |", ""},
+		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = 'default()') |", "NULL, NOT NULL"},
+		{"CREATE TABLE t (Phone VARCHAR(12) NOT NULL |", ""}, // NOT NULL MASKED is Msg 102
+		{"ALTER TABLE t ADD Phone VARCHAR(12) |", "NULL, NOT NULL, MASKED"},
+		{"ALTER TABLE t ALTER COLUMN Phone VARCHAR(12) MASKED WITH (FUNCTION = |", masks},
+		{"ALTER TABLE t ALTER COLUMN Phone ADD |", "MASKED"},
+		{"ALTER TABLE t ALTER COLUMN Phone DROP |", "MASKED"},
+		{"ALTER TABLE t ALTER COLUMN Phone ADD MASKED WITH (FUNCTION = |", masks + `, 'random(1, 100)', 'datetime("Y")'`},
+		{"ALTER TABLE t ALTER COLUMN Phone ADD MASKED WITH (FUNCTION = 'email()') |", ""},
+		{"CREATE TABLE t (a VARCHAR(10) | MASKED WITH (FUNCTION = 'email()'))", ""},
+		{"CREATE TABLE t (a VARCHAR(10) MASKED WITH (FUNCTION = | 'email()'))", ""},
+		{"DECLARE @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL"},
+		{"CREATE FUNCTION f() RETURNS @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL"},
+		{"CREATE PROCEDURE p @Phone VARCHAR(12) |", ""},
+		{"SELECT * FROM OPENJSON(@j) WITH (Phone VARCHAR(12) |", ""},
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, tt.sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		if got := strings.Join(labels(items), ", "); tt.want == "" && (strings.Contains(got, "MASKED") || strings.Contains(got, "'")) ||
+			tt.want != "" && got != tt.want {
+			t.Errorf("%q: labels = %v, want %v", tt.sql, got, tt.want)
+		}
+	}
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	lines, row, col := linesAndCursor(t, "CREATE TABLE t (Phone VARCHAR(12) ma|")
+	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+	if len(items) != 1 || items[0].Text != "MASKED WITH (FUNCTION = )" || items[0].CursorOffset != -1 || !items[0].Reopen {
+		t.Errorf("MASKED = %+v", items)
+	}
+	lines, row, col = linesAndCursor(t, "ALTER TABLE t ALTER COLUMN Phone DROP |")
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); len(items) != 1 || items[0].Text != "MASKED" || items[0].Reopen {
+		t.Errorf("DROP MASKED = %+v", items)
+	}
+	lines, row, col = linesAndCursor(t, "CREATE TABLE t (a VARCHAR(10) -- DROP\n|")
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); len(items) != 3 || !items[2].Reopen {
+		t.Errorf("MASKED after a -- DROP comment = %+v", items)
+	}
+	// datetime() is SQL Server 2022's, and Warehouse masks have none.
+	lines, row, col = linesAndCursor(t, "CREATE TABLE t (d DATE MASKED WITH (FUNCTION = |")
+	sc2019, _ := newGConnAtVersion(t, "15.0.4153.1")
+	qp.conn.Server = sc2019.Server
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); strings.Join(labels(items), ", ") != "'default()'" {
+		t.Errorf("SQL Server 2019 offers datetime(): %v", labels(items))
+	}
+	sc := fabricConn(t)
+	sc.Opts = qp.conn.Opts
+	qp.app.connections = append(qp.app.connections, sc)
+	qp.conn = sc
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); strings.Join(labels(items), ", ") != "'default()'" {
+		t.Errorf("Fabric masks = %v", labels(items))
+	}
+}
+
+func TestSQLCompletionWindowFrames(t *testing.T) {
+	const over = "SELECT SUM(Id) OVER (ORDER BY Id "
+	for _, tt := range []struct{ sql, want string }{
+		{"SELECT ROW_NUMBER() OVER (ORDER BY Id |", "ASC, DESC"},
+		{over + "DESC |", "ROWS BETWEEN, RANGE BETWEEN"},
+		{over + "ROWS |", "BETWEEN, UNBOUNDED PRECEDING, CURRENT ROW"},
+		{over + "ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
+		{over + "ROWS BETWEEN UNBOUNDED |", "PRECEDING"},
+		{over + "ROWS BETWEEN 3 |", "PRECEDING, FOLLOWING"},
+		{over + "ROWS BETWEEN 2 PRECEDING AND |", "CURRENT ROW, UNBOUNDED FOLLOWING"},
+		{over + "ROWS BETWEEN 2 PRECEDING AND 1 |", "PRECEDING, FOLLOWING"},
+		{over + "ROWS BETWEEN CURRENT ROW AND 1 |", "FOLLOWING"},
+		{over + "ROWS BETWEEN 2 FOLLOWING AND |", "UNBOUNDED FOLLOWING"},
+		{over + "RANGE BETWEEN 3 |", ""},
+		{over + "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW |", ""},
+		{over + "+ Rows |", "ASC, DESC, ROWS BETWEEN, RANGE BETWEEN"}, // a column named Rows
+		{over + "/* c */ ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
+		{over + "-- x-\n ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders()).sqlCompletionCandidates(completionReq(lines, row, col))
+			var got []string
+			for _, it := range items {
+				if it.Detail == "keyword" {
+					got = append(got, it.Label)
+				}
+			}
+			if strings.Join(got, ", ") != tt.want {
+				t.Errorf("got  %v\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSQLRoutineSignatureCompletion(t *testing.T) {
 	for _, tt := range []struct{ sql, want, absent string }{
 		{"CREATE FUNCTION dbo.f(@id INT, @name nv|)", "NVARCHAR", "AS"},
@@ -805,7 +985,7 @@ func TestSQLKeywordCompletionAcceptsPhrase(t *testing.T) {
 		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o ", "on", "", "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON "},
 		{"SELECT * FROM dbo.Customers c CROSS JOIN dbo.Orders o ", "whe", "", "SELECT * FROM dbo.Customers c CROSS JOIN dbo.Orders o WHERE "},
 		{"SELECT * FROM dbo.Customers WHERE Id = 1 ", "and", " Name = 'x' AND Email IS NOT NULL", "SELECT * FROM dbo.Customers WHERE Id = 1 AND Name = 'x' AND Email IS NOT NULL"},
-		{"SELECT ", "to", "", "SELECT TOP "},
+		{"SELECT ", "to", "", "SELECT TOP ()"},
 		{"SELECT ", "cou", "", "SELECT COUNT()"},
 		{"SELECT ", "av", "", "SELECT AVG()"},
 		{"SELECT ", "cou", "(Id)", "SELECT COUNT(Id)"},
@@ -1299,7 +1479,7 @@ func TestSQLCompletionOnlyKeywordsAfterSource(t *testing.T) {
 	}{
 		{"CREATE |", false, []string{"TABLE", "VIEW", "PROCEDURE", "FUNCTION", "INDEX"}},
 		{"ALTER |", false, []string{"TABLE", "VIEW", "PROCEDURE", "FUNCTION", "INDEX"}},
-		{"CREATE OR ALTER |", false, []string{"VIEW", "PROCEDURE", "FUNCTION", "TRIGGER"}},
+		{"CREATE OR ALTER |", false, []string{"VIEW", "PROCEDURE", "FUNCTION", "(security predicate)", "TRIGGER"}},
 		{"CREATE /* keep */ |", false, []string{"TABLE", "VIEW"}},
 		{"SELECT 1;\nALTER |", false, []string{"TABLE", "VIEW"}},
 		{"CREATE |", true, []string{"TABLE", "VIEW", "PROCEDURE", "FUNCTION", "SCHEMA"}},
@@ -2454,8 +2634,16 @@ func TestSQLStatementFollowChoices(t *testing.T) {
 		{"TRUNCATE |", []string{"TABLE"}, []string{"dbo.Customers"}},
 		{"MERGE |", []string{"INTO", "dbo.Customers"}, nil},
 		{"MERGE dbo.Customers AS t USING dbo.Orders AS s ON t.Id = s.Id |", []string{"WHEN MATCHED THEN", "WHEN NOT MATCHED THEN"}, []string{"WHERE", "JOIN"}},
-		{"SELECT * FROM dbo.Customers UNION |", []string{"ALL", "SELECT"}, []string{"WHERE", "JOIN"}},
+		{"SELECT * FROM dbo.Customers UNION |", []string{"ALL", "SELECT"}, []string{"WHERE", "JOIN", "FROM"}},
 		{"SELECT * FROM dbo.Customers UNION ALL |", []string{"SELECT"}, []string{"ALL"}},
+		{"SELECT * FROM dbo.Customers UNION al|", []string{"ALL"}, []string{"ALTER", "sales"}},
+		{"SELECT 1 EXCEPT se|", []string{"SELECT"}, []string{"SET"}},
+		{"SELECT * FROM dbo.Customers |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
+		{"SELECT 1 |", []string{"UNION", "EXCEPT"}, nil},
+		{"SELECT * FROM dbo.Customers WHERE Id = 1 |", []string{"UNION ALL", "INTERSECT"}, nil},
+		{"SELECT * FROM dbo.Customers ORDER BY Id |", nil, []string{"UNION", "EXCEPT"}},
+		{"DELETE FROM dbo.Customers WHERE Id = 1 |", nil, []string{"UNION", "EXCEPT"}},
+		{"UPDATE dbo.Customers SET Name = 'a' WHERE Id = 1 |", nil, []string{"UNION", "INTERSECT"}},
 		{"WITH c AS (SELECT 1 AS x) |", []string{"SELECT", "INSERT", "MERGE"}, nil},
 		{"WITH x AS (SELECT 1 AS a) SELECT * FROM dbo.Customers c WINDOW w AS (ORDER BY Id) |", []string{"ORDER BY"}, []string{"INSERT"}},
 		{"SELECT * FROM dbo.Customers ORDER BY Id |", []string{"ASC", "OFFSET"}, nil},
@@ -2463,6 +2651,23 @@ func TestSQLStatementFollowChoices(t *testing.T) {
 		{"SELECT * FROM dbo.Customers ORDER BY Id OFFSET 10 ROWS |", []string{"FETCH NEXT"}, []string{"ASC", "OFFSET"}},
 		{"SELECT ROW_NUMBER() OVER (ORDER BY Id |) FROM dbo.Customers", []string{"ASC"}, []string{"OFFSET"}},
 		{"DELETE FROM dbo.Customers |", []string{"WHERE"}, []string{"PIVOT"}},
+		{"WITH c AS (|", []string{"SELECT"}, []string{"FROM", "ABS"}},
+		{"WITH c AS (SELECT 1 n), d AS (|", []string{"SELECT"}, []string{"ABS"}},
+		{"INSERT INTO dbo.Orders |", []string{"SELECT", "VALUES", "EXEC", "DEFAULT VALUES", "OUTPUT", "WITH"}, []string{"FROM", "dbo.Customers"}},
+		{"INSERT TOP (5) dbo.Orders (Id, CustomerId) |", []string{"SELECT", "VALUES"}, []string{"dbo.Customers", "DEFAULT VALUES", "WITH"}},
+		{"INSERT INTO dbo.Orders WITH (TABLOCK) |", []string{"SELECT", "DEFAULT VALUES"}, []string{"WITH", "dbo.Customers"}},
+		{"INSERT INTO dbo.Orders WITH (TABLOCK) (Id) |", []string{"SELECT"}, []string{"DEFAULT VALUES", "dbo.Customers"}},
+		{"INSERT INTO dbo.Orders va|", []string{"VALUES"}, nil},
+		{"WITH XMLNAMESPACES ('urn:x' AS x), c (n) AS (|", []string{"SELECT"}, []string{"ABS"}},
+		{"CREATE TABLE t (a int MASKED WITH (FUNCTION = 'default()'), b AS (|", []string{"ABS"}, []string{"SELECT"}},
+		{"CREATE TABLE t (a int PRIMARY KEY WITH (FILLFACTOR = 80), b AS (|", []string{"ABS"}, []string{"SELECT"}},
+		{"ALTER TABLE dbo.Orders WITH CHECK ADD b AS (|", []string{"ABS"}, []string{"SELECT"}},
+		{"SELECT SUM(Id) OVER (PARTITION BY Range |) FROM dbo.Customers", []string{"ORDER BY"}, []string{"BETWEEN"}},
+		{"SELECT SUM(Id) OVER (ORDER BY Rows |) FROM dbo.Customers", []string{"ASC", "ROWS BETWEEN"}, []string{"BETWEEN"}},
+		{"SELECT SUM(Id) OVER (ORDER BY Id ROWS |) FROM dbo.Customers", []string{"BETWEEN", "UNBOUNDED PRECEDING", "CURRENT ROW"}, nil},
+		{"SELECT SUM(Id) OVER (ORDER BY Id ROWS 3 |) FROM dbo.Customers", []string{"PRECEDING"}, []string{"FOLLOWING"}},
+		{"SELECT SUM(Id) OVER (ORDER BY Id RANGE 3 |) FROM dbo.Customers", nil, []string{"PRECEDING"}},
+		{"SELECT SUM(Id) OVER w FROM dbo.Customers WINDOW w AS (ORDER BY Id |)", []string{"ROWS BETWEEN", "RANGE BETWEEN"}, nil},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -2476,6 +2681,48 @@ func TestSQLStatementFollowChoices(t *testing.T) {
 			for _, a := range tt.absent {
 				if containsLabel(items, a) {
 					t.Fatalf("unexpected %q in %v", a, labels(items))
+				}
+			}
+		})
+	}
+}
+
+// A Fabric warehouse's query may be FROM-first wherever one starts: a CTE's
+// body and the statement after its list, an inline function's RETURN, an
+// INSERT's source (Microsoft Learn, FROM - SELECT).
+func TestSQLFabricFromFirstChoices(t *testing.T) {
+	for _, tt := range []struct {
+		sql          string
+		want, absent []string
+	}{
+		{"WITH c AS (|", []string{"SELECT", "FROM"}, []string{"ABS"}},
+		{"WITH c AS (FROM dbo.Customers) |", []string{"SELECT", "FROM", "INSERT"}, nil},
+		{"WITH c AS (SELECT 1 n) FROM c WINDOW w AS (ORDER BY n) |", []string{"ORDER BY"}, []string{"INSERT", "SELECT"}},
+		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN |", []string{"SELECT", "FROM"}, nil},
+		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN (|", []string{"SELECT", "FROM"}, nil},
+		{"INSERT INTO dbo.Orders |", []string{"SELECT", "FROM", "VALUES"}, []string{"EXEC", "DEFAULT VALUES", "OUTPUT", "dbo.Customers"}},
+		{"INSERT INTO dbo.Orders (Id) f|", []string{"FROM"}, nil},
+		{"SELECT * FROM dbo.Customers WHERE EXISTS (|", []string{"SELECT", "FROM"}, nil},
+		{"SELECT * FROM dbo.Customers UNION |", []string{"ALL", "SELECT", "FROM"}, nil},
+		{"SELECT * FROM dbo.Customers EXCEPT |", []string{"SELECT", "FROM"}, nil},
+		{"FROM dbo.Customers c SELECT c.Id |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			sc := fabricConn(t)
+			sc.Opts = qp.conn.Opts
+			qp.app.connections = append(qp.app.connections, sc)
+			qp.conn = sc
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			for _, w := range tt.want {
+				if !containsLabel(items, w) {
+					t.Errorf("missing %q in %v", w, labels(items))
+				}
+			}
+			for _, a := range tt.absent {
+				if containsLabel(items, a) {
+					t.Errorf("unexpected %q in %v", a, labels(items))
 				}
 			}
 		})

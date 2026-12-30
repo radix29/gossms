@@ -32,6 +32,12 @@ func TestClassifyScriptClass(t *testing.T) {
 		{"(SELECT 1) UNION (SELECT 2)", read},
 		{"WITH c AS (SELECT 1 AS n) SELECT n FROM c", read},
 		{"WITH XMLNAMESPACES ('urn:x' AS x) SELECT 1", read},
+		// Fabric warehouse FROM-first queries: SELECT trails or is left out.
+		{"FROM sys.objects SELECT name WHERE type = 'U'", read},
+		{"FROM sys.objects", read},
+		{"WITH c AS (FROM sys.objects) FROM c SELECT name", read},
+		{"FROM t AS a SELECT a.x WHERE EXISTS (FROM u WHERE u.x = a.x)", read},
+		{"FROM t SELECT 1; FROM u", read},
 		{"USE master", read},
 		{"SET NOCOUNT ON", read},
 		{"SET TRANSACTION ISOLATION LEVEL SNAPSHOT", read},
@@ -133,6 +139,8 @@ func TestClassifyScriptClass(t *testing.T) {
 		{"SELECT * INTO #t FROM sys.objects", ddl},
 		{"SELECT a INTO dbo.copy FROM t UNION SELECT b FROM u", ddl},
 		{"WITH c AS (SELECT 1 AS n) SELECT n INTO #t FROM c", ddl},
+		{"FROM sys.objects SELECT name INTO #t", ddl},
+		{"WITH c AS (FROM sys.objects) FROM c SELECT name INTO #t", ddl},
 		{"CREATE TABLE t (id int REFERENCES p ON DELETE CASCADE ON UPDATE NO ACTION)", ddl},
 		{"CREATE UNIQUE CLUSTERED INDEX ix ON t(a)", ddl},
 		{"ALTER TABLE t ADD c int", ddl},
@@ -877,6 +885,7 @@ func TestUnquote(t *testing.T) {
 // every case has one, so a verb added to the switch is covered.
 var leaderSamples = map[string]string{
 	"SELECT": "SELECT a INTO t FROM s", "WITH": "WITH c AS (SELECT 1 AS n) DELETE FROM c",
+	"FROM":   "FROM s SELECT a INTO t",
 	"INSERT": "INSERT t VALUES (1)", "UPDATE": "UPDATE t SET a = 1", "DELETE": "DELETE t",
 	"MERGE": "MERGE t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
 	"BULK":  "BULK INSERT t FROM 'x'", "CREATE": "CREATE TABLE t (a int)",

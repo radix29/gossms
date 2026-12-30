@@ -226,9 +226,14 @@ func dataTypeChoices(buf []rune, tokens []sqlparse.Token, from int, types ddlTyp
 	}
 	switch kind {
 	case dataTypeTableVariable:
-		choices, handled = ddlColumnDefinitionChoices(rest, types)
+		choices, handled = ddlColumnDefinitionChoices(rest, types, false)
 		return choices, true, handled
 	case dataTypeColumn:
+		if len(rest) >= 2 && (keywordIs(rest[1], "ADD") || keywordIs(rest[1], "DROP")) {
+			// ALTER COLUMN c ADD MASKED WITH (FUNCTION = ‸) / DROP MASKED: any
+			// type's masks, the column's type unwritten.
+			return ddlAlterMaskChoices(rest[2:]), true, true
+		}
 		// ADD may start a constraint or another table element instead.
 		column, depth := rest, 0
 		for i, tok := range rest {
@@ -248,7 +253,7 @@ func dataTypeChoices(buf []rune, tokens []sqlparse.Token, from int, types ddlTyp
 				func(word string) bool { return keywordIs(column[0], word) }) {
 			return nil, false, false
 		}
-		choices, handled = ddlColumnDefinitionChoices(column, types)
+		choices, handled = ddlColumnDefinitionChoices(column, types, true)
 		return choices, true, handled
 	case dataTypeConversion, dataTypeParse, dataTypeAliasBase:
 		system := ddlDataTypes(types.fabric)
@@ -276,7 +281,7 @@ func dataTypeChoices(buf []rune, tokens []sqlparse.Token, from int, types ddlTyp
 			return []string{"USING"}, false, true
 		}
 		if kind == dataTypeAliasBase {
-			return ddlNullabilityChoices(rest, ddlTypes{fabric: types.fabric}), true, true
+			return ddlNullabilityChoices(rest, ddlTypes{fabric: types.fabric}, false), true, true
 		}
 		return nil, false, true
 	case dataTypeVariable:
