@@ -57,6 +57,7 @@ type jobStepPanel struct {
 	databaseSelect  *propsheet.SelectRow
 	commandEditor   *editor.Editor
 	commandField    *propsheet.EditorRow
+	command         string // as written into the panel; see read
 	onSuccessSelect *propsheet.SelectRow
 	onSuccessFlows  []jobStepFlow // what each item of onSuccessSelect means
 	onFailSelect    *propsheet.SelectRow
@@ -241,7 +242,12 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	} else if e.subsystem == e.origSubsystem {
 		e.successCode = e.origSuccessCode
 	}
-	e.command = p.commandField.Value()
+	// The editor folds CRLF and expands tabs as it loads the text, which an edit
+	// of another field must not write to the step.
+	e.command = p.command
+	if p.commandField.Dirty() {
+		e.command = p.commandField.Value()
+	}
 	e.onSuccess = p.onSuccessFlows[p.onSuccessSelect.Selected()]
 	e.onFail = p.onFailFlows[p.onFailSelect.Selected()]
 	if n, err := p.retryAttempts.IntValue(); err == nil {
@@ -271,6 +277,7 @@ func (p *jobStepPanel) write(e *jobStepEdit, steps []*jobStepEdit) {
 	} else {
 		p.databaseSelect.SetSelected(0)
 	}
+	p.command = e.command
 	p.commandField.SetValue(e.command)
 	p.checkTokens()
 	var items []string

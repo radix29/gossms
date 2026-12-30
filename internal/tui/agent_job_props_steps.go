@@ -385,7 +385,19 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 	start := j.StartStepID // what the server has
 	if ids != nil {
 		// gosmo has the "go to step" references and the start step follow.
-		if err := j.ReorderSteps(ctx, func(int) []int { return ids }); err != nil {
+		order := func(int) []int { return ids }
+		if gosmo.Scripting(ctx) {
+			// The server ran none of the above, and a moved step is written back
+			// from what is read: its edit would be undone by the script.
+			scripted, err := scriptedJobSteps(edits, plan, freshStep)
+			if err != nil {
+				return err
+			}
+			err = j.ReorderStepsFrom(ctx, scripted, order)
+			if err != nil {
+				return err
+			}
+		} else if err := j.ReorderSteps(ctx, order); err != nil {
 			return err
 		}
 		if i := slices.Index(ids, start); i >= 0 {
@@ -436,14 +448,53 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 	return nil
 }
 
+// scriptedJobSteps is the job's steps as Script Changes' updates and deletes leave
+// them, for the reorder scripted next. stored gives a step as the server has it.
+func scriptedJobSteps(edits []*jobStepEdit, plan jobStepWritePlan, stored func(stepID int) (*gosmo.JobStep, error)) ([]*gosmo.JobStep, error) {
+	left := slices.DeleteFunc(slices.Clone(edits), func(e *jobStepEdit) bool { return e.Removing || e.IsNew })
+	slices.SortFunc(left, func(a, b *jobStepEdit) int { return a.orig.StepID - b.orig.StepID })
+	number := func(e *jobStepEdit) int { return jobStepNumber(left, e) }
+	out := make([]*gosmo.JobStep, len(left))
+	for i, e := range left {
+		from, err := stored(e.orig.StepID)
+		if err != nil {
+			return nil, err
+		}
+		s := *from
+		if slices.Contains(plan.updates, e) {
+			def := e.redefinition(number, from)
+			s.Name, s.Subsystem, s.Command = def.Name, def.Subsystem, def.Command
+			s.Database = cmp.Or(def.Database, s.Database) // "" is sent as "keep"
+			if e.subsystem != e.origSubsystem {           // as msdb clears them
+				if e.subsystem == cmdExecSubsystem {
+					s.Database = ""
+				}
+				if e.subsystem != tsqlSubsystem {
+					s.DatabaseUserName = ""
+				}
+			}
+			s.RetryAttempts, s.RetryInterval, s.OutputFileName = def.RetryAttempts, def.RetryInterval, def.OutputFileName
+			s.Flags, s.ProxyName, s.ProxyID, s.CmdExecSuccessCode = def.Flags, def.ProxyName, def.ProxyID, def.CmdExecSuccessCode
+		}
+		s.StepID = i + 1
+		s.OnSuccessAction, s.OnSuccessStepID, s.OnFailAction, s.OnFailStepID = e.sentFlow(number)
+		out[i] = &s
+	}
+	return out, nil
+}
+
 // jobStartStep is the number, among the steps as applied, of the one the job
-// starts at, which was loaded; 0 when that is not one of them any more. msdb's
-// add and delete leave start_step_id alone, so it would name whichever step took
-// the number. A job starting at step 1 still does with a new step ahead of it:
+// starts at, which was loaded; 0, leaving the number as it is, when that is not
+// one of them any more. msdb's add and delete leave start_step_id alone, so it
+// names whichever step took the number, and where none did, past the last one,
+// the job would fail on a non-existent step: it starts at step 1 then. A job starting at step 1 still does with a new step ahead of it:
 // inserted first, it is there to run first.
 func jobStartStep(edits, steps []*jobStepEdit, loaded int) int {
 	i := slices.IndexFunc(edits, func(e *jobStepEdit) bool { return !e.IsNew && e.orig.StepID == loaded })
 	if i < 0 || edits[i].Removing {
+		if loaded > max(1, len(steps)) {
+			return 1
+		}
 		return 0
 	}
 	n := jobStepNumber(steps, edits[i])

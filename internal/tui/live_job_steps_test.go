@@ -186,3 +186,101 @@ func TestLiveJobSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestLiveJobStepsScript: Script Changes of an edit, a change of type, a delete, a
+// move and an insert, run, leaves a job as Apply leaves its twin. A script opens
+// its own transaction, so both jobs are committed, and dropped at the end.
+func TestLiveJobStepsScript(t *testing.T) {
+	sc, ctx := livePropConn(t)
+	result := func(name string, apply func(apply propApply) error) (string, error) {
+		j, err := sc.Server.CreateJob(ctx, gosmo.CreateJobRequest{Name: name})
+		if err != nil {
+			return "", err
+		}
+		t.Cleanup(func() {
+			if err := j.Drop(context.Background()); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		})
+		for _, s := range []gosmo.JobStepDefinition{
+			{Name: "one", Subsystem: "TSQL", OnSuccessAction: 4, OnSuccessStepID: 3, OnFailAction: 4, OnFailStepID: 9, Database: "model", DatabaseUserName: "dbo"},
+			{Name: "two", Subsystem: "TSQL", OnSuccessAction: 3, OnFailAction: 2},
+			{Name: "three", Subsystem: "TSQL", OnSuccessAction: 3, OnFailAction: 2, Database: "model", Flags: 4},
+			{Name: "four", Subsystem: "TSQL", OnSuccessAction: 1, OnFailAction: 4, OnFailStepID: 1, Database: "model", DatabaseUserName: "dbo"},
+			{Name: "five", Subsystem: "TSQL", OnSuccessAction: 1, OnFailAction: 2, Database: "model", DatabaseUserName: "dbo"},
+		} {
+			s.Command = "SELECT 1"
+			if _, err := j.AddStep(ctx, s); err != nil {
+				return "", err
+			}
+		}
+		if err := j.Alter(ctx, gosmo.JobChanges{StartStepID: new(4)}); err != nil {
+			return "", err
+		}
+		dialog, app := newFakeDialog(t)
+		form, applyPage, err := pageJobSteps(dialog, sc, &name).load(ctx)
+		if err != nil {
+			return "", err
+		}
+		stepDialogs[form] = app.jobStepDialog()
+		grid := plainGrid(t, form)
+		selectGridRow(t, grid, stepNameCol, "one")
+		editStep(t, form, func(d *JobStepDialog) { editSelect(t, d.general(), "Type", "PowerShell") })
+		selectGridRow(t, grid, stepNameCol, "three")
+		editStep(t, form, func(d *JobStepDialog) { editEditor(t, d.general(), "Command", "SELECT 3") })
+		clickButton(t, form, "Move Up")
+		clickButton(t, form, "Move Up")
+		for name, kind := range map[string]string{"four": "Operating system (CmdExec)", "five": "PowerShell"} {
+			selectGridRow(t, grid, stepNameCol, name)
+			editStep(t, form, func(d *JobStepDialog) { editSelect(t, d.general(), "Type", kind) })
+		}
+		selectGridRow(t, grid, stepNameCol, "four")
+		clickButton(t, form, "Move Up")
+		clickButton(t, form, "Move Up")
+		selectGridRow(t, grid, stepNameCol, "five")
+		clickButton(t, form, "Move Up")
+		clickButton(t, form, "Move Up")
+		selectGridRow(t, grid, stepNameCol, "two")
+		clickButton(t, form, "Delete")
+		insertStep(t, form, grid, "one", "new", "Go to step: [5] one")
+		if err := apply(applyPage); err != nil {
+			return "", err
+		}
+		if j, err = findAgentJob(ctx, sc, name); err != nil {
+			return "", err
+		}
+		steps, err := j.Steps(ctx)
+		if err != nil {
+			return "", err
+		}
+		got := fmt.Sprintf("start %d", j.StartStepID)
+		for _, s := range steps {
+			got += fmt.Sprintf("\n%d %s %s %q in %q as %q flags %d, %d/%d %d/%d", s.StepID, s.Name, s.Subsystem, s.Command,
+				s.Database, s.DatabaseUserName, s.Flags, s.OnSuccessAction, s.OnSuccessStepID, s.OnFailAction, s.OnFailStepID)
+		}
+		return got, nil
+	}
+	applied, err := result("gossms_live_job_steps_applied", func(apply propApply) error { return apply(ctx) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripted, err := result("gossms_live_job_steps_scripted", func(apply propApply) error {
+		sctx, script := gosmo.WithScript(ctx)
+		if err := apply(sctx); err != nil {
+			return err
+		}
+		for _, s := range script.Statements() {
+			if _, err := sc.Server.DB().ExecContext(ctx, s); err != nil {
+				return fmt.Errorf("%s: %w", s, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied != scripted {
+		t.Errorf("Apply left\n%s\nthe script left\n%s", applied, scripted)
+	}
+	t.Log(applied)
+}

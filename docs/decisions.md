@@ -1080,7 +1080,8 @@ usability reason outweighs it.
   added after it: the new one runs only once that is changed.
 - Job Properties > Steps is one transaction. The job's start step follows its
   step through inserts, moves and deletes, except that a job starting at step 1
-  starts at a step inserted first. Previous/Next in the step dialog keep the
+  starts at a step inserted first, and one whose start step is deleted keeps the
+  number, or goes to step 1 when that is past the last step. Previous/Next in the step dialog keep the
   edits of the step they leave, as OK does.
 
 ### Query windows and results

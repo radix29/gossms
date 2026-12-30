@@ -932,3 +932,54 @@ func TestJobStepsStartAtStep(t *testing.T) {
 		t.Error("a step not on the server was sent to it")
 	}
 }
+
+// Script Changes of a move together with an edit or a delete: the reorder puts a
+// moved step back whole, so it must have it as the script's earlier statements
+// leave it, which the server, having run none of them, does not.
+func TestJobStepsReorderScriptsOnTopOfTheOtherChanges(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t)
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	setCommand(t, form, "EXEC dbo.usp_new")
+	clickButton(t, form, "Move Up")
+	selectGridRow(t, grid, stepNameCol, "Notify ops")
+	clickButton(t, form, "Delete")
+	ctx, script := gosmo.WithScript(t.Context())
+	if err := apply(ctx); err != nil {
+		t.Fatalf("scripting: %v", err)
+	}
+	if len(inst.Statements()) != 0 {
+		t.Errorf("scripting ran %q", inst.Statements())
+	}
+	text := script.String()
+	add := strings.Index(text, "sp_add_jobstep")
+	if add < 0 {
+		t.Fatalf("no step re-added:\n%s", text)
+	}
+	for _, want := range []string{"@step_name = N'Rebuild indexes'", "@command = N'EXEC dbo.usp_new'", "@database_name = N'appdb'", "@step_id = 1"} {
+		if !strings.Contains(text[add:], want) {
+			t.Errorf("the moved step is re-added without %s:\n%s", want, text)
+		}
+	}
+}
+
+// A start step past the last one fails the job ("tried to run a non-existent
+// step"), and msdb leaves it there when the step it named is deleted.
+func TestJobStepsDeletingTheLastStepItStartsAt(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPageStartingAt(t, 4)
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	clickButton(t, form, "Delete")
+	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 4"},
+		[]string{"sp_update_jobstep", "@step_id = 3"}, // last now: quits
+		[]string{"sp_update_job ", "@start_step_id = 1"})
+}
+
+// The editor folds CRLF and expands tabs on load; an edit of another field must
+// not write that back.
+func TestJobStepsEditElsewhereKeepsTheCommandAsStored(t *testing.T) {
+	const command = "SELECT 1\r\n\t, 2"
+	r := jobStepsResponse()
+	r.rows[0][3] = command
+	inst, apply, form, _ := loadJobStepsPage(t, r)
+	editStep(t, form, func(d *JobStepDialog) { editText(t, d.advanced(), "Retry attempts", "2") })
+	wantStatements(t, inst, apply, []string{"sp_update_jobstep", "@retry_attempts = 2", "@command = N'" + command + "'"})
+}
