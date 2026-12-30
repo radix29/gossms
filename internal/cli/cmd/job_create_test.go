@@ -26,7 +26,7 @@ func TestJobCreate(t *testing.T) {
 	}
 	step := setRows(res.Sets[0])[0]
 	if step[1] != "Step 1" || step[2] != "TSQL" || step[3] != "master" || step[4] != "quit with success" ||
-		step[5] != "quit with failure" || step[13] != "EXEC dbo.Run;" {
+		step[5] != "quit with failure" || step[14] != "EXEC dbo.Run;" {
 		t.Errorf("step %q", step)
 	}
 	if sch := setRows(res.Sets[1]); len(sch) != 1 || sch[0][1] != "O'Load" {

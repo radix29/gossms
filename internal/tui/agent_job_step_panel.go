@@ -37,10 +37,10 @@ type jobStepPanel struct {
 	typeSelect     *propsheet.SelectRow
 	typeSubsystems []string // what each item of typeSelect means
 	runAsSelect    *propsheet.SelectRow
-	runAsProxies   []string // likewise; "" is no proxy
+	runAsProxies   []jobStepProxy // likewise
 	// proxy is the last one loaded or picked, which a type without it leaves
 	// unselected: going back to the first type selects it again.
-	proxy       string
+	proxy       jobStepProxy
 	successCode *propsheet.TextRow
 	tokenHint   *propsheet.HintRow // see checkTokens
 
@@ -129,26 +129,28 @@ func (p *jobStepPanel) checkTokens() {
 	}
 }
 
-func (p *jobStepPanel) subsystem() string     { return p.typeSubsystems[p.typeSelect.Selected()] }
-func (p *jobStepPanel) selectedProxy() string { return p.runAsProxies[p.runAsSelect.Selected()] }
+func (p *jobStepPanel) subsystem() string           { return p.typeSubsystems[p.typeSelect.Selected()] }
+func (p *jobStepPanel) selectedProxy() jobStepProxy { return p.runAsProxies[p.runAsSelect.Selected()] }
 
 // proxyChanged reports a Run as other than the step's. The row's own Dirty misses
 // one picked before the type was changed and changed back: setType refills the
 // row, which moves its baseline.
-func (p *jobStepPanel) proxyChanged() bool { return p.selectedProxy() != p.step.proxyName }
+func (p *jobStepPanel) proxyChanged() bool { return p.selectedProxy() != p.step.proxy }
 
 // setType fits the panel to a step of type subsystem: the rows it uses, its
 // proxies and its command's language.
 func (p *jobStepPanel) setType(subsystem string) {
-	p.runAsProxies = []string{""}
+	p.runAsProxies = []jobStepProxy{{}}
 	items := []string{noRunAsItem}
 	if subsystem != tsqlSubsystem {
-		p.runAsProxies = append(p.runAsProxies, p.types.proxies[subsystem]...)
-		// One the login is not shown, or since revoked, is still the step's.
-		if subsystem == p.step.origSubsystem && !slices.Contains(p.runAsProxies, p.step.origProxyName) {
-			p.runAsProxies = append(p.runAsProxies, p.step.origProxyName)
+		for _, name := range p.types.proxies[subsystem] {
+			p.runAsProxies = append(p.runAsProxies, jobStepProxy{name: name})
 		}
-		items = append([]string{agentServiceAccountItem}, p.runAsProxies[1:]...)
+		// One the login is not shown, or since revoked, is still the step's.
+		if subsystem == p.step.origSubsystem && !slices.Contains(p.runAsProxies, p.step.origProxy) {
+			p.runAsProxies = append(p.runAsProxies, p.step.origProxy)
+		}
+		items = slicex.Map(p.runAsProxies, jobStepProxy.String)
 	}
 	p.runAsSelect.SetItems(items)
 	p.runAsSelect.SetSelected(max(0, slices.Index(p.runAsProxies, p.proxy)))
@@ -226,7 +228,7 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	}
 	e.name = p.nameField.Value()
 	e.subsystem = p.subsystem()
-	e.proxyName = p.selectedProxy()
+	e.proxy = p.selectedProxy()
 	e.database = e.origDatabase
 	if e.subsystem == tsqlSubsystem {
 		e.database = p.database()
@@ -254,7 +256,7 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 // write loads e into the panel. steps is the page's list, e in its place, for the
 // steps e can go to.
 func (p *jobStepPanel) write(e *jobStepEdit, steps []*jobStepEdit) {
-	p.step, p.proxy = e, e.proxyName
+	p.step, p.proxy = e, e.proxy
 	p.nameField.SetValue(e.name)
 	subsystem := cmp.Or(e.subsystem, tsqlSubsystem)
 	p.typeSubsystems = p.types.choices(subsystem)

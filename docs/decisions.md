@@ -1071,8 +1071,9 @@ usability reason outweighs it.
 - **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
   Analysis Services steps open read-only. On Linux only T-SQL is offered: msdb
   accepts the others there, but Agent has no subsystem to run them.
-- A step's proxy the login is not granted reads as the Agent service account
-  (gosmo `JobStep.ProxyName`); an edit that leaves Run as alone does not send it.
+- A step's proxy the login is not granted has no name to it, only an id: the step
+  dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any
+  edit or move of such a step but taking it off the proxy (Msg 14516).
 - **A job's last step is saved quitting where it says "Go to the next step"**
   (`markLastJobStep`; Agent fails the job otherwise), as SSMS does but noted on
   the page, not asked. A stored last step that quits is left so when a step is

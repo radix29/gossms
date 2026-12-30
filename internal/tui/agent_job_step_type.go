@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -49,6 +50,25 @@ func canonicalSubsystem(subsystem string) string {
 		}
 	}
 	return subsystem
+}
+
+// jobStepProxy is the proxy a step runs as; the zero value is none, the Agent
+// service account.
+type jobStepProxy struct {
+	name string
+	// hiddenID is the id of one whose name the login may not see (gosmo
+	// JobStep.HasHiddenProxy), 0 for any other.
+	hiddenID int
+}
+
+func (p jobStepProxy) String() string {
+	switch {
+	case p.hiddenID != 0:
+		return fmt.Sprintf("Proxy %d (not granted to this login)", p.hiddenID)
+	case p.name == "":
+		return agentServiceAccountItem
+	}
+	return p.name
 }
 
 // jobStepTypes is what the step dialog offers on one server.

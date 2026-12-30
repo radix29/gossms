@@ -510,3 +510,36 @@ func TestJobStopDryRun(t *testing.T) {
 		t.Errorf("stopped %q, %d reads, fields %+v", s.stopped, s.reads["busy"], res.Fields)
 	}
 }
+
+// A step under a proxy the login may not see is not shown as under none.
+func TestJobShowProxies(t *testing.T) {
+	s := newJobServer(t)
+	s.steps["Backup"] = []*gosmo.JobStep{
+		{StepID: 1, Name: "none", Subsystem: "CmdExec"},
+		{StepID: 2, Name: "named", Subsystem: "CmdExec", ProxyName: "files", ProxyID: 4},
+		{StepID: 3, Name: "hidden", Subsystem: "CmdExec", ProxyID: 9},
+	}
+	res, _, err := runJob(t, s, "show", "Backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := res.Sets[0]
+	at := slices.IndexFunc(set.Columns, func(c output.Column) bool { return c.Name == "proxy" })
+	if at < 0 || set.Columns[at+1].Name != "proxy_id" {
+		t.Fatalf("columns %+v", set.Columns)
+	}
+	text := func(v *string) string {
+		if v == nil {
+			return "NULL"
+		}
+		return *v
+	}
+	for i, want := range []string{"NULL NULL", "files 4", "NULL 9"} {
+		if got := text(set.Rows[i][at]) + " " + text(set.Rows[i][at+1]); got != want {
+			t.Errorf("step %d: %s, want %s", i+1, got, want)
+		}
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "Step 3 [hidden] runs under proxy 9") {
+		t.Errorf("warnings %q, want one, for the hidden proxy", res.Warnings)
+	}
+}

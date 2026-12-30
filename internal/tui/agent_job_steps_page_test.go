@@ -22,9 +22,9 @@ import (
 
 const stepNameCol = 1
 
-// jobStepRow is one row of the 23-column sysjobsteps SELECT. The last six
+// jobStepRow is one row of the 24-column sysjobsteps SELECT. The last seven
 // (proxy, additional parameters, CmdExec success code, server, run-as user, OS
-// priority) are read because a reorder carries them back through
+// priority, proxy id) are read because a reorder carries them back through
 // sp_add_jobstep.
 func jobStepRow(id int64, name, subsystem, command, database string) []driver.Value {
 	return []driver.Value{
@@ -32,7 +32,7 @@ func jobStepRow(id int64, name, subsystem, command, database string) []driver.Va
 		int64(3), int64(0), int64(2), int64(0),
 		int64(1), int64(0), int64(0), int64(0),
 		int64(0), int64(0), "", int64(0),
-		"", "", int64(0), "", "", int64(0),
+		"", "", int64(0), "", "", int64(0), int64(0),
 	}
 }
 
@@ -42,7 +42,7 @@ func jobStepRow(id int64, name, subsystem, command, database string) []driver.Va
 func jobStepsResponse() fakeResponse {
 	last := jobStepRow(4, "Update stats", tsqlSubsystem, "EXEC dbo.usp_stats", "archivedb")
 	last[5] = int64(1) // quit with success
-	return fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 23, rows: [][]driver.Value{
+	return fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 24, rows: [][]driver.Value{
 		jobStepRow(1, "Check integrity", tsqlSubsystem, "DBCC CHECKDB", "appdb"),
 		jobStepRow(2, "Rebuild indexes", tsqlSubsystem, "EXEC dbo.usp_reindex", "appdb"),
 		jobStepRow(3, "Notify ops", "SSIS", `/FILE "notify.dtsx"`, ""),

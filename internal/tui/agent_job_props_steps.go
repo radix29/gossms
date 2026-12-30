@@ -32,8 +32,8 @@ type jobStepEdit struct {
 	last bool // see markLastJobStep
 
 	subsystem      string
-	proxyName      string // "" is the Agent service account
-	successCode    int    // the exit code a CmdExec step succeeds with
+	proxy          jobStepProxy
+	successCode    int // the exit code a CmdExec step succeeds with
 	name           string
 	database       string
 	command        string
@@ -44,7 +44,7 @@ type jobStepEdit struct {
 	outputFileName string
 
 	origSubsystem      string
-	origProxyName      string
+	origProxy          jobStepProxy
 	origSuccessCode    int
 	origName           string
 	origDatabase       string
@@ -69,9 +69,13 @@ func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 	onSuccess := jobStepFlow{action: s.OnSuccessAction, stepID: s.OnSuccessStepID}
 	onFail := jobStepFlow{action: s.OnFailAction, stepID: s.OnFailStepID}
 	subsystem := canonicalSubsystem(s.Subsystem)
+	proxy := jobStepProxy{name: s.ProxyName}
+	if s.HasHiddenProxy() {
+		proxy.hiddenID = s.ProxyID
+	}
 	return &jobStepEdit{
-		orig: s, subsystem: subsystem, proxyName: s.ProxyName, successCode: s.CmdExecSuccessCode,
-		origSubsystem: subsystem, origProxyName: s.ProxyName, origSuccessCode: s.CmdExecSuccessCode,
+		orig: s, subsystem: subsystem, proxy: proxy, successCode: s.CmdExecSuccessCode,
+		origSubsystem: subsystem, origProxy: proxy, origSuccessCode: s.CmdExecSuccessCode,
 		name: s.Name, database: s.Database, command: s.Command,
 		onSuccess: onSuccess, onFail: onFail,
 		retryAttempts: s.RetryAttempts, retryInterval: s.RetryInterval, outputFileName: s.OutputFileName,
@@ -91,7 +95,7 @@ func (e *jobStepEdit) editable() bool {
 // executionChanged reports a change to what JobStep.Alter leaves alone or msdb
 // checks along with it: these go through Redefine.
 func (e *jobStepEdit) executionChanged() bool {
-	return e.subsystem != e.origSubsystem || e.proxyName != e.origProxyName || e.successCode != e.origSuccessCode
+	return e.subsystem != e.origSubsystem || e.proxy != e.origProxy || e.successCode != e.origSuccessCode
 }
 
 // successFlow and failFlow are what the step does once the page is applied.
@@ -123,7 +127,7 @@ func (e *jobStepEdit) changed() bool {
 
 // reset undoes every change changed reports.
 func (e *jobStepEdit) reset() {
-	e.subsystem, e.proxyName, e.successCode = e.origSubsystem, e.origProxyName, e.origSuccessCode
+	e.subsystem, e.proxy, e.successCode = e.origSubsystem, e.origProxy, e.origSuccessCode
 	e.name, e.database, e.command = e.origName, e.origDatabase, e.origCommand
 	e.onSuccess, e.onFail = e.origOnSuccess, e.origOnFail
 	e.retryAttempts, e.retryInterval, e.outputFileName = e.origRetryAttempts, e.origRetryInterval, e.origOutputFileName
@@ -138,7 +142,7 @@ func (e *jobStepEdit) request(number func(*jobStepEdit) int) gosmo.JobStepDefini
 		OnSuccessAction: onSuccess, OnSuccessStepID: onSuccessStepID,
 		OnFailAction: onFail, OnFailStepID: onFailStepID,
 		RetryAttempts: e.retryAttempts, RetryInterval: e.retryInterval, OutputFileName: e.outputFileName,
-		ProxyName: e.proxyName, CmdExecSuccessCode: e.successCode,
+		ProxyName: e.proxy.name, ProxyID: e.proxy.hiddenID, CmdExecSuccessCode: e.successCode,
 	}
 }
 

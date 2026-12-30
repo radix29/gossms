@@ -29,7 +29,7 @@ func loadTypedSteps(t *testing.T) (*gFake, propApply, *propsheet.Form, *controls
 		return r
 	}
 	return loadJobSteps(t, 1, 3,
-		fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 23, rows: [][]driver.Value{tsql, cmd, ps}},
+		fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 24, rows: [][]driver.Value{tsql, cmd, ps}},
 		proxy(cmdExecSubsystem, "ops"), proxy(powerShellSubsystem, "ops", "ps"))
 }
 
@@ -266,4 +266,42 @@ func TestJobStepWarnsOfAnAgentToken(t *testing.T) {
 	check("reopened", true)
 	editEditor(t, d.general(), "Command", "Get-Date")
 	check("corrected", false)
+}
+
+// A proxy whose name the login may not see is not "no proxy": the step says so,
+// is saved without touching it, and can be taken off it.
+func TestJobStepUnderAHiddenProxy(t *testing.T) {
+	load := func() (*gFake, propApply, *propsheet.Form, *JobStepDialog) {
+		step := jobStepRow(1, "Copy", "CmdExec", "dir", "")
+		step[5], step[23] = int64(1), int64(9)
+		inst, apply, form, _ := loadJobSteps(t, 1, 1,
+			fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 24, rows: [][]driver.Value{step}})
+		return inst, apply, form, openStep(t, form, "Edit...")
+	}
+	const hidden = "Proxy 9 (not granted to this login)"
+
+	inst, apply, form, d := load()
+	runAs := selectRow(t, d.general(), "Run as")
+	if want := []string{agentServiceAccountItem, hidden}; !slices.Equal(runAs.Items(), want) || runAs.Value() != hidden {
+		t.Errorf("Run as %q of %q, want %q of %q", runAs.Value(), runAs.Items(), hidden, want)
+	}
+	d.pressOK(t)
+	if form.Dirty() {
+		t.Error("looking at the step changed it")
+	}
+	setCommand(t, form, "dir /b")
+	applyOneStatement(t, inst, apply, "@command = N'dir /b'")
+	if s := inst.Statements()[0]; strings.Contains(s, "@proxy") {
+		t.Errorf("sent:\n%s", s)
+	}
+
+	inst, apply, _, d = load()
+	editText(t, d.general(), "Success exit code", "2")
+	d.pressOK(t)
+	applyOneStatement(t, inst, apply, "@cmdexec_success_code = 2", "@proxy_id = 9")
+
+	inst, apply, _, d = load()
+	editSelect(t, d.general(), "Run as", agentServiceAccountItem)
+	d.pressOK(t)
+	applyOneStatement(t, inst, apply, "@proxy_name = N''")
 }

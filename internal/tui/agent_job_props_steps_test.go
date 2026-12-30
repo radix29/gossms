@@ -54,7 +54,7 @@ func TestJobStepEditFromStepIsUnchangedAndCarriesEveryField(t *testing.T) {
 func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 	edits := map[string]func(*jobStepEdit){
 		"subsystem":      func(e *jobStepEdit) { e.subsystem = cmdExecSubsystem },
-		"proxyName":      func(e *jobStepEdit) { e.proxyName = "px" },
+		"proxy":          func(e *jobStepEdit) { e.proxy.hiddenID = 9 },
 		"successCode":    func(e *jobStepEdit) { e.successCode = 9 },
 		"name":           func(e *jobStepEdit) { e.name = "other" },
 		"database":       func(e *jobStepEdit) { e.database = "msdb" },
@@ -91,7 +91,7 @@ func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := jobStepEditFromStep(sampleJobStep())
 			edit(e)
-			if !e.changed() || e.executionChanged() != slices.Contains([]string{"subsystem", "proxyName", "successCode"}, name) {
+			if !e.changed() || e.executionChanged() != slices.Contains([]string{"subsystem", "proxy", "successCode"}, name) {
 				t.Errorf("editing %s left changed() false — the edit is shown on the page but never written", name)
 			}
 		})
