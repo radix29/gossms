@@ -54,7 +54,7 @@ func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch) (*propsheet.For
 // connect read it) in names, or 0 when not listed. SSMS defaults a new job's
 // owner to the caller; index 0 alone was whatever sorts first, on a 2017
 // instance ##MS_AgentSigningCertificate##, so an untouched OK created a job
-// owned by a certificate login (B14). A Windows login can come back from
+// owned by a certificate login. A Windows login can come back from
 // SUSER_NAME() in a different case than sys.server_principals holds it, so the
 // match is the server collation's, not exact.
 func connectedLoginIndex(sc *db.ServerConn, names []string) int {

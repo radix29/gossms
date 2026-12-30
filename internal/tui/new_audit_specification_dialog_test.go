@@ -88,7 +88,7 @@ func TestNewDatabaseAuditSpecificationSendsTheTickedGroups(t *testing.T) {
 	checkTickedGroups(t, stmt)
 }
 
-// TestNewServerAuditSpecificationOffersOnlyFreeAudits pins T6 for the New
+// TestNewServerAuditSpecificationOffersOnlyFreeAudits covers the New
 // dialog: audits another server specification holds are not offered, and
 // when every audit is held the dialog says so instead of claiming the server
 // has none.

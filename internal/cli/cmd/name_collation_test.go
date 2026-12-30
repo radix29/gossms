@@ -49,9 +49,8 @@ var equalFoldAllowed = map[string]string{
 
 // TestCLIComparesNamesUnderCollation fails on any strings.EqualFold call in
 // this package's non-test files outside equalFoldAllowed, and on an entry
-// that no longer calls it. The rule was broken here three reviews running
-// (2026-11-23 B4, 2026-11-27 B3, 2026-11-27 second pass B3); package safety
-// has its own (TestSafetyComparesNoNamesCaseBlind).
+// that no longer calls it. The rule was broken here three reviews running;
+// package safety has its own (TestSafetyComparesNoNamesCaseBlind).
 func TestCLIComparesNamesUnderCollation(t *testing.T) {
 	clitest.CheckNoEqualFold(t, equalFoldAllowed)
 }

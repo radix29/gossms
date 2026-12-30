@@ -334,7 +334,7 @@ func TestPasteLandsOnlyInTheFieldItWasAimedAt(t *testing.T) {
 	}
 }
 
-// Quick copies reach the clipboard one at a time, and the last one wins (T71):
+// Quick copies reach the clipboard one at a time, and the last one wins:
 // with a goroutine each, a copy whose tool ran slow finished after the next
 // one and left the older text on the clipboard. One superseded while it
 // waited for the lock is not written at all.
@@ -384,7 +384,7 @@ func TestQuickCopiesLeaveTheLastOnTheClipboard(t *testing.T) {
 	}
 }
 
-// TestBracketedPasteDrawsOnceAtTheEnd pins B15: a frame per pasted key made a
+// TestBracketedPasteDrawsOnceAtTheEnd: a frame per pasted key made a
 // 10,001-line, 170 KB paste take ~6 minutes. The start marker may draw, the
 // buffered keys must not, and the end marker draws the result — a constant
 // number of frames whatever the paste's length.
@@ -428,10 +428,10 @@ func TestBracketedPasteDrawsOnceAtTheEnd(t *testing.T) {
 	}
 }
 
-// TestCopyFromEmptyResultsGridLeavesClipboardAlone pins review plan X6: Ctrl+C
-// in a results grid showing a set with no rows (`SELECT … WHERE 1 = 0`) indexed
-// the missing row 0 and took the process down. It must neither panic nor write
-// the clipboard (an empty write would blank whatever the user had copied).
+// TestCopyFromEmptyResultsGridLeavesClipboardAlone: Ctrl+C in a results grid
+// showing a set with no rows (`SELECT … WHERE 1 = 0`) indexed the missing row 0
+// and took the process down. It must neither panic nor write the clipboard (an
+// empty write would blank whatever the user had copied).
 func TestCopyFromEmptyResultsGridLeavesClipboardAlone(t *testing.T) {
 	a := newClipboardTestApp()
 	qp := NewQueryPanel(a, "Query 1")

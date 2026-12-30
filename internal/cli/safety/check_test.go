@@ -108,7 +108,7 @@ func TestCheckTransaction(t *testing.T) {
 	}
 }
 
-// D4: --max-rows-affected refuses a script whose row counts can be invisible.
+// --max-rows-affected refuses a script whose row counts can be invisible.
 func TestCheckMaxRowsAffectedBlindSpots(t *testing.T) {
 	for _, tt := range []struct {
 		script  string
@@ -128,7 +128,7 @@ func TestCheckMaxRowsAffectedBlindSpots(t *testing.T) {
 		{"UPDATETEXT dbo.t.x @p 0 NULL 'z'", true},
 		{"RECEIVE @h = conversation_handle FROM dbo.q", true},
 		{"IF @p IS NOT NULL WRITETEXT BULK dbo.t.x @p 'z'", true},
-		// C1: rows gone, no count — a TRUNCATE passed any limit and committed.
+		// Rows gone, no count — a TRUNCATE passed any limit and committed.
 		{"TRUNCATE TABLE t", true},
 		{"IF 1=1 TRUNCATE TABLE dbo.t", true},
 		{"UPDATE t SET a = 1 TRUNCATE TABLE u", true},
@@ -137,7 +137,7 @@ func TestCheckMaxRowsAffectedBlindSpots(t *testing.T) {
 		{"DROP TABLE #a, dbo.b", true},
 		{"ALTER TABLE t SWITCH PARTITION 2 TO t2 PARTITION 2", true},
 		{"ALTER TABLE [dbo].[t] SWITCH TO dbo.t2", true},
-		// D2: a column of every row gone or converted, no count.
+		// A column of every row gone or converted, no count.
 		{"ALTER TABLE t DROP COLUMN c", true},
 		{"ALTER TABLE t DROP COLUMN IF EXISTS c, d", true},
 		{"ALTER TABLE dbo.t ALTER COLUMN c varchar(5)", true},

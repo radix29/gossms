@@ -11,7 +11,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// The affinity half of the pool pages (N6): Automatic and the scheduler/CPU
+// The affinity half of the pool pages: Automatic and the scheduler/CPU
 // grid, through the fake driver.
 
 const rgSchedulersRead = "FROM   sys.dm_os_schedulers s"

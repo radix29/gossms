@@ -341,7 +341,7 @@ func TestFailedReprobeKeepsPreviousServerCapabilities(t *testing.T) {
 	}
 }
 
-// Connect probes under the dial's ctx (K11): cancelling it during the
+// Connect probes under the dial's ctx: cancelling it during the
 // probe must return at once, not wait out capabilityProbeTimeout, and keep the
 // earlier answer.
 func TestProbeCapabilitiesStopsAtTheCallersCancel(t *testing.T) {
@@ -425,7 +425,7 @@ func waitForWaiters(t *testing.T, sc *ServerConn, name string, n int) {
 	}
 }
 
-// R14: callers after the first must wait for its probe, not duplicate the round
+// Callers after the first must wait for its probe, not duplicate the round
 // trips.
 func TestConcurrentDatabaseProbesShareOneRoundTrip(t *testing.T) {
 	script := &capTestScript{access: 1}
@@ -577,7 +577,7 @@ func TestHasDatabaseCapabilities(t *testing.T) {
 	}
 }
 
-// T57: only Object Explorer's connection reads the server-scope capability
+// Only Object Explorer's connection reads the server-scope capability
 // set; the other roles never consult it.
 func TestOnlyExplorerConnectionsProbeServerCapabilities(t *testing.T) {
 	for _, role := range []Role{RoleExplorer, RoleQuery, RoleActivityMonitor, RoleXEventProfiler, RoleCLI} {

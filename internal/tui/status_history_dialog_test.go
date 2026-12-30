@@ -172,10 +172,10 @@ func shownStatusHistoryForTest(t *testing.T, n int) (*StatusHistoryDialog, *tuik
 	return d, screen
 }
 
-// TestStatusHistoryKeepsTheSelectionWhenAMessageArrives pins B1 of the
-// 2026-11-18 review: a sync rebuilt the editor with SetText, so every message
-// recorded while the dialog was open, its own "Copied to clipboard" included,
-// dropped the selection and a second Ctrl+C copied nothing.
+// TestStatusHistoryKeepsTheSelectionWhenAMessageArrives: a sync rebuilt the
+// editor with SetText, so every message recorded while the dialog was open, its
+// own "Copied to clipboard" included, dropped the selection and a second Ctrl+C
+// copied nothing.
 func TestStatusHistoryKeepsTheSelectionWhenAMessageArrives(t *testing.T) {
 	d, screen := shownStatusHistoryForTest(t, 5)
 	d.Editor().SelectRange(1, 0, 3, 0)
@@ -202,7 +202,7 @@ func TestStatusHistoryKeepsTheSelectionWhenAMessageArrives(t *testing.T) {
 	}
 }
 
-// TestStatusHistoryKeepsAScrolledViewWhenAMessageArrives is B1's other half: a
+// TestStatusHistoryKeepsAScrolledViewWhenAMessageArrives is the other half: a
 // background load recording a status snapped a user reading older messages
 // back to line 1.
 func TestStatusHistoryKeepsAScrolledViewWhenAMessageArrives(t *testing.T) {

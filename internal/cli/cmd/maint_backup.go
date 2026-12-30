@@ -17,10 +17,9 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The maint group (phase 8): maint backup (admin, as query run classes
-// BACKUP, D1) and maint backup-history (read), D4; maint restore is in
-// maint_restore.go, the index and statistics commands in maint_index.go,
-// maint checkdb in maint_checkdb.go.
+// The maint group: maint backup (admin, as query run classes BACKUP) and maint
+// backup-history (read); maint restore is in maint_restore.go, the index and
+// statistics commands in maint_index.go, maint checkdb in maint_checkdb.go.
 
 // The maint backup commands' own options; --to and --type are shared names
 // (security grant's --to, object list's --type).

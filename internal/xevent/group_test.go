@@ -192,7 +192,7 @@ func TestGroupTermsTellAFieldFromItsNamesakeAction(t *testing.T) {
 	}
 }
 
-// L7: groups use the filter's = equality — case-insensitive text, numbers by
+// Groups use the filter's = equality — case-insensitive text, numbers by
 // value — so App/app and 1/1.0 are one group each, and the group's Terms match
 // exactly its events rather than a sibling group's too.
 func TestGroupsMergeWhatTheFilterFindsEqual(t *testing.T) {

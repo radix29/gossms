@@ -7,11 +7,11 @@ import (
 	"github.com/radix29/tuikit/controls"
 )
 
-// The Programmability families added in Phase 3: Types (five sub-folders),
-// Assemblies, Rules, Defaults and Plan Guides. explorer_objects.go keeps
-// tables and their sub-objects; the module families that predate this file
-// (stored procedures, functions, sequences, synonyms) stayed there rather
-// than being moved, since moving working code buys nothing.
+// The Programmability families: Types (five sub-folders), Assemblies, Rules,
+// Defaults and Plan Guides. explorer_objects.go keeps tables and their
+// sub-objects; the module families that predate this file (stored procedures,
+// functions, sequences, synonyms) stayed there rather than being moved, since
+// moving working code buys nothing.
 
 // loadTypesChildren returns the supported type families SSMS files under
 // Programmability > Types, in SSMS's order. A static loader: each folder

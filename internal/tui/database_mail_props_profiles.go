@@ -401,7 +401,7 @@ func (g mailGrants) principals(h mailGrants) []string {
 // toggle changes principal's access to profile in the column the user
 // activated, keeping what the server enforces: a default is a granted
 // profile, and a principal has one default at most — the procedures clear
-// the previous one themselves (W8), so the page mirrors that rather than
+// the previous one themselves, so the page mirrors that rather than
 // refusing it.
 func (g mailGrants) toggle(principal, profile string, defaultColumn bool, profiles []string) {
 	v := g.get(principal, profile)
@@ -463,7 +463,7 @@ func mailGrantWrites(sc *db.ServerConn, orig, cur mailGrants, profiles []string)
 }
 
 // mailPrincipalCandidates is who Private profiles offers: msdb's users, less
-// the ones a grant cannot name — guest is public's SID (W8: adding it beside
+// the ones a grant cannot name — guest is public's SID (adding it beside
 // public breaks the primary key) — and the server's own ##…## certificate
 // users, which never send mail; plus anyone already granted, so a grant the
 // user list does not show still has a row.

@@ -373,7 +373,7 @@ func fullTextStartOp(kind gosmo.FullTextPopulationKind) fullTextIndexOp {
 			// Under AUTO the DMV always lists an AUTO population ("Starting")
 			// while TableFulltextPopulateStatus reads idle, and the server
 			// answers a START with only "ignored because a population is
-			// currently active" (14 and 17, W20). MANUAL starts it.
+			// currently active" (14 and 17). MANUAL starts it.
 			if i.ChangeTracking == gosmo.FullTextChangeTrackingAuto {
 				return fmt.Sprintf("Change tracking on %s is Automatic, and the server ignores %s while it is: changes reach the index as they happen.\n\n"+
 					"To repopulate it anyway, set Track Changes to Manual first.",

@@ -24,7 +24,7 @@ import (
 // Only an account whose authentication and user name are both untouched can
 // keep it: gosmo then sends @no_credential_change = 1. Any change to either
 // replaces the credential, and for Basic authentication that needs the
-// password typed again (W8: sysmail_update_account_sp would otherwise store
+// password typed again (sysmail_update_account_sp would otherwise store
 // an empty one). The typed password reaches the server only on the statement
 // that runs; Script Changes shows gosmo's PasswordPlaceholder.
 
@@ -89,15 +89,15 @@ func (e *mailAccountEdit) checkBasic() error {
 	return nil
 }
 
-// credentialRefusal is why applying e needs ALTER ANY CREDENTIAL, "" when it does
-// not. A Basic account's password is a server credential (W8, Msg 15247), and the
-// sysmail procedures find it by joining sys.credentials, which shows a login
-// without that right nothing (W14). Such a login is not refused by the server:
-// sysmail_delete_account_sp deletes the account and leaves its credential behind,
-// and sysmail_update_account_sp — @no_credential_change = 1 included — writes the
-// NULL it read back as the credential id, so a display-name edit leaves the
-// account its user name and no password. So an existing Basic account is
-// untouchable without the right, not only its credential fields.
+// credentialRefusal is why applying e needs ALTER ANY CREDENTIAL, "" when it
+// does not. A Basic account's password is a server credential (Msg 15247), and
+// the sysmail procedures find it by joining sys.credentials, which shows a
+// login without that right nothing. Such a login is not refused by the server:
+// sysmail_delete_account_sp deletes the account and leaves its credential
+// behind, and sysmail_update_account_sp — @no_credential_change = 1 included —
+// writes the NULL it read back as the credential id, so a display-name edit
+// leaves the account its user name and no password. So an existing Basic
+// account is untouchable without the right, not only its credential fields.
 func (e *mailAccountEdit) credentialRefusal() string {
 	basic := gosmo.MailAuthBasic
 	switch {
@@ -202,7 +202,7 @@ func pageMailAccounts(sc *db.ServerConn, model *mailModel) propPage {
 			}
 			// A Basic credential is a server credential: ALTER ANY
 			// CREDENTIAL, which CONTROL SERVER implies and msdb db_owner
-			// lacks (W8, Msg 15247). Asked here, for these fields alone.
+			// lacks (Msg 15247). Asked here, for these fields alone.
 			credsAllowed := gate.RightsAllow(sc.Capabilities(), func(name string) *gosmo.DatabaseCapabilities {
 				return sc.DatabaseCapabilities(ctx, name)
 			}, "", "", "", gate.AlterAnyCredential)
@@ -253,7 +253,7 @@ func pageMailAccounts(sc *db.ServerConn, model *mailModel) propPage {
 						return "", true
 					}
 					// The server removes it from every profile without a
-					// word (W8), so this page says it instead.
+					// word, so this page says it instead.
 					return e.orig.name + " is deleted on Apply, and leaves every profile that uses it.", true
 				},
 				Dirty: edits.Dirty,

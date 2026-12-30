@@ -137,7 +137,7 @@ func BenchmarkCompletionPrefixScanTypingFirstLine_1000Stmts(b *testing.B) {
 }
 
 // benchScriptNoSemicolon is benchScript's statements with no ';' and no GO:
-// one 20 k-line batch, the shape B11 measured. Before PrefixCache kept
+// one 20 k-line batch, the worst shape. Before PrefixCache kept
 // statement starts, its boundary pass resumed at offset 0 and the whole prefix
 // was tokenized on every keystroke here — the Uncached figure.
 func benchScriptNoSemicolon(n int) [][]rune {
@@ -271,11 +271,10 @@ func BenchmarkParseFromScopeReference(b *testing.B) {
 	}
 }
 
-// benchmarkBatchBindings is N3's measurement (closed by BatchCache): the
-// batch-wide binding scan one keystroke pays when a temp-table or
-// table-variable sigil is in play, on a ~20,000-line script with no GO in it,
-// typing on line 1 — the worst case, since the batch is the whole script and
-// nearly all of it lies below the cursor.
+// benchmarkBatchBindings measures the batch-wide binding scan one keystroke
+// pays when a temp-table or table-variable sigil is in play, on a ~20,000-line
+// script with no GO in it, typing on line 1 — the worst case, since the batch
+// is the whole script and nearly all of it lies below the cursor.
 //
 // The reference is the path BatchCache replaced: BatchEndOffset's forward lex
 // to the batch end, TokenizeRange over the batch, ScanBindings. Cached is

@@ -295,7 +295,7 @@ func TestControlCharactersNeverReachTheTerminal(t *testing.T) {
 	}
 }
 
-// TestJSONSpellsHiddenCharacters pins B2: DEL, C1 controls and bidi overrides
+// TestJSONSpellsHiddenCharacters: DEL, C1 controls and bidi overrides
 // in a key, cell or message leave json and jsonl as \uXXXX, whatever the
 // destination, and decode to the original.
 func TestJSONSpellsHiddenCharacters(t *testing.T) {

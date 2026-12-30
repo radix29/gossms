@@ -57,7 +57,7 @@ func TestServerInfoSharesAgentContextFields(t *testing.T) {
 }
 
 // Without VIEW SERVER STATE the DMV fields are null with one warning naming
-// the permission, and the rest of the record stands: exit 0 (D5, P5-5).
+// the permission, and the rest of the record stands: exit 0.
 func TestServerInfoNoViewServerState(t *testing.T) {
 	cat := newInstanceServer(t)
 	cat.noSysInfo = true
@@ -169,7 +169,7 @@ func TestServerMemoryRunningValuesAndMissingCounters(t *testing.T) {
 }
 
 // Every server memory figure but min/max is a DMV: without VIEW SERVER
-// STATE the command fails, exit 9, naming the permission (P5-6).
+// STATE the command fails, exit 9, naming the permission.
 func TestServerMemoryNoViewServerState(t *testing.T) {
 	for name, set := range map[string]func(*instanceServer){
 		"stats":    func(c *instanceServer) { c.stats, c.statsErr = nil, denied() },

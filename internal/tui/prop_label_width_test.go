@@ -122,7 +122,7 @@ func calleeName(fun ast.Expr) string {
 // TestNoPropertySheetPageTitleIsTruncated is LabelWidth's ratchet for the page
 // list. A title wider than propsheet.PageTitleWidth is clipped the same way,
 // with no ellipsis: "External Resource Pools" rendered as "External Resource
-// Pool" (B9, 2026-10-01).
+// Pool".
 //
 // Titles reach the sheet two ways, both checked: a propPage's title field, and
 // a create dialog's pages slice of string literals.

@@ -6,9 +6,10 @@ import "slices"
 
 // TableHintsAt reads the table hints a word starts at offset at in, tokens
 // being the statement up to there. The list's owner is what the hinted table is
-// to its statement, one of the OptionsHint values. ok is false in any other
-// parentheses, and after the sources that take no hint: a function's call (a
-// rowset function's WITH declares columns), a derived table, a table variable.
+// to its statement, one of the OptionsHint values, and Table is that table. ok
+// is false in any other parentheses, and after the sources that take no hint: a
+// function's call (a rowset function's WITH declares columns), a derived table,
+// a table variable.
 func TableHintsAt(buf []rune, tokens []Token, at int) (l OptionList, ok bool) {
 	for len(tokens) > 0 && tokens[len(tokens)-1].Start >= at {
 		tokens = tokens[:len(tokens)-1]
@@ -18,12 +19,12 @@ func TableHintsAt(buf []rune, tokens []Token, at int) (l OptionList, ok bool) {
 		if !isKeyword(tokens[open-1], "WITH") {
 			continue
 		}
-		owner, ok := hintOwner(tokens[:open-1])
+		owner, table, ok := hintOwner(tokens[:open-1])
 		if !ok {
 			return l, false
 		}
 		groups := optionGroups(buf, tokens[open].Start, at)
-		l.Owner = owner
+		l.Owner, l.Table = owner, table
 		for _, words := range groups[1 : len(groups)-1] {
 			items := splitItems(words)
 			l.Path = append(l.Path, items[len(items)-1])
@@ -34,8 +35,15 @@ func TableHintsAt(buf []rune, tokens []Token, at int) (l OptionList, ok bool) {
 	return l, false
 }
 
-// hintOwner is the owner of the hints after the table reference toks ends with.
-func hintOwner(toks []Token) (OptionOwner, bool) {
+// hintOwner is the owner of the hints after the table reference toks ends with,
+// and that table.
+func hintOwner(toks []Token) (owner OptionOwner, table FromRef, ok bool) {
+	source := func(ok bool, from int) (OptionOwner, FromRef, bool) {
+		if ok {
+			table, ok = hintableRef(toks, from)
+		}
+		return OptionsHintSource, table, ok
+	}
 	depth := 0
 	for i := len(toks) - 1; i >= 0; i-- {
 		t := toks[i]
@@ -45,7 +53,7 @@ func hintOwner(toks []Token) (OptionOwner, bool) {
 			continue
 		case TokenParenOpen:
 			if depth == 0 { // FROM (a WITH (NOLOCK) JOIN b ON ...)
-				return OptionsHintSource, opensJoin(toks, i) && hintableRef(toks, i+1)
+				return source(opensJoin(toks, i), i+1)
 			}
 			depth--
 			continue
@@ -55,31 +63,32 @@ func hintOwner(toks []Token) (OptionOwner, bool) {
 		}
 		target := false
 		if verb := dmlVerb(toks, i); verb {
-			_, next := dmlTarget(toks, i+1)
+			var next int
+			table, next = dmlTarget(toks, i+1)
 			target = next == len(toks) && !isVariable(toks[next-1])
 		}
 		switch {
 		case isKeyword(t, "INSERT"):
-			return OptionsHintInsert, target
+			return OptionsHintInsert, table, target
 		case isKeyword(t, "MERGE") && !isJoinHint(toks, i):
-			return OptionsHintMerge, target
+			return OptionsHintMerge, table, target
 		case isKeyword(t, "UPDATE"), isKeyword(t, "DELETE"):
-			return OptionsHintUpdate, target
+			return OptionsHintUpdate, table, target
 		case isKeyword(t, "FROM"):
 			if i > 0 && isWord(toks[i-1], "SYSTEM_TIME") || IsDistinctFrom(toks, i) || deleteTargetFrom(toks, i) {
 				continue // the DELETE before it answers
 			}
-			return OptionsHintSource, hintableRef(toks, i+1)
+			return source(true, i+1)
 		case isKeyword(t, "JOIN"), isKeyword(t, "APPLY"),
 			atMergeUsing(toks, i, slices.ContainsFunc(toks[:i], func(t Token) bool { return isKeyword(t, "MERGE") })):
-			return OptionsHintSource, hintableRef(toks, i+1)
+			return source(true, i+1)
 		case t.Kind == TokenComma:
-			return OptionsHintSource, inFromList(toks[:i]) && hintableRef(toks, i+1)
+			return source(inFromList(toks[:i]), i+1)
 		case isKeyword(t, "SELECT"), isKeyword(t, "WHERE"), isKeyword(t, "SET"):
-			return 0, false
+			return 0, table, false
 		}
 	}
-	return 0, false
+	return 0, table, false
 }
 
 // dmlVerb reports whether toks[i] is a verb a target follows; BULK INSERT's and
@@ -131,16 +140,16 @@ func inFromList(toks []Token) bool {
 	return false
 }
 
-// hintableRef reports whether toks[i:] is one table's name, with the period and
-// alias it may have.
-func hintableRef(toks []Token, i int) bool {
+// hintableRef is the table toks[i:] names. ok is false unless that is one
+// table's name, with the period and alias it may have.
+func hintableRef(toks []Token, i int) (ref FromRef, ok bool) {
 	if i >= len(toks) || toks[i].Kind != TokenIdent || isVariable(toks[i]) {
-		return false
+		return ref, false
 	}
 	p, q := queryParser{toks: toks, i: i}, Query{}
 	if !p.parseRef(&q) || p.i != len(toks) || len(q.From) != 1 {
-		return false
+		return ref, false
 	}
-	ref := q.From[0]
-	return !ref.Call && ref.Pivot == nil
+	ref = q.From[0]
+	return ref, !ref.Call && ref.Pivot == nil
 }

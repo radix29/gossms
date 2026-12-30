@@ -680,7 +680,7 @@ var objectOps = map[NodeType]objectOp{
 		func(s *gosmo.Server, name string) rgDroppable { return s.ResourcePoolRef(name) }),
 	// The drop is accepted with sessions in the group; applying it is what is
 	// refused (Msg 10904). On a disabled governor nothing is applied, so the
-	// refusal waits for the next Enable (verified live in W7).
+	// refusal waits for the next Enable (verified live).
 	NodeWorkloadGroup: rgObjectOp("Workload Group",
 		"Applying the drop is refused while a session is in the group: those sessions must end first (on a disabled governor, enabling it is refused until they do). "+rgDropApplied,
 		func(s *gosmo.Server, name string) rgDroppable { return s.WorkloadGroupRef(name) }),

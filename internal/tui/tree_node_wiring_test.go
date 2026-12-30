@@ -10,7 +10,7 @@ import (
 	"github.com/radix29/gossms/internal/config"
 )
 
-// A1: adding an Object Explorer family means touching a dozen switches and
+// Adding an Object Explorer family means touching a dozen switches and
 // maps. nodeKinds (tree_node_kinds.go) holds what a type is, one row per
 // type; this test checks every row is filled and agrees with the tables that
 // stay in feature files — childLoaders and filterProps. A new NodeType fails

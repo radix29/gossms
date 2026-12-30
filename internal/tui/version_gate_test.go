@@ -20,9 +20,9 @@ import (
 //
 // It also matches the derived form — a major from serverMajor (or any name
 // ending in major) compared with int(gosmo.SQLServerNNNN) or a version
-// literal, or tested for the unread 0 — which is how B3 of the 2026-11-23
-// review hid Resource Governor's tempdb rows on Managed Instance: nine copies
-// of `major == 0 || major >= int(gosmo.X)`, one without the `== 0`.
+// literal, or tested for the unread 0 — which once hid Resource Governor's
+// tempdb rows on Managed Instance: nine copies of `major == 0 || major >=
+// int(gosmo.X)`, one without the `== 0`.
 //
 // The word boundary leaves a backup header's SoftwareVersionMajor alone
 // (maint_restore.go): that is the version a backup was taken on, not the

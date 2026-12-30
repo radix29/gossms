@@ -168,9 +168,10 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
   not offered.
 - Trigger events: `ON ALL SERVER` (`LOGON` included) is from the docs, and Azure
   is offered SQL Server's `ON DATABASE` list, unprobed.
-- Table hints: the index names inside `INDEX (` and `FORCESEEK (`, and the old
-  `FROM t (NOLOCK)` form. `SNAPSHOT` (no memory-optimized filegroup) and the
-  `OPENROWSET(BULK)` hints were never executed.
+- Table hints: the key columns inside `FORCESEEK (i (`, a temp table's indexes
+  inside `INDEX (`, and the old `FROM t (NOLOCK)` form. `SNAPSHOT` and a hash
+  index (no memory-optimized filegroup) and the `OPENROWSET(BULK)` hints were
+  never executed.
 - `EXEC p … WITH RESULT SETS (`: `AS OBJECT`, `AS TYPE`, `AS FOR XML` and the
   column list's types.
 - Pre-existing: after a parenthesized query operand, `SELECT 1 UNION (SELECT
@@ -294,8 +295,6 @@ failing waiter's marker tries/wins before revisiting the ticket queue
   author.
 - Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
   never run there. `data import` does not refuse one.
-- A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),
-  so a load the server refuses after it leaves the table empty.
 
 ## Command line
 

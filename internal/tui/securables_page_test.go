@@ -169,8 +169,8 @@ func TestSecurablesWriteNothingWhenUntouched(t *testing.T) {
 
 // TestSecurablesListAndRevokeAProcedureGrant. The page once read tables and
 // views only, so a principal's EXECUTE on a procedure was neither listed nor
-// revocable here (review plan 2026-10-15 § P3). Listed with the procedure's
-// own catalog, it shows as granted and revokes against the procedure.
+// revocable here. Listed with the procedure's own catalog, it shows as granted
+// and revokes against the procedure.
 func TestSecurablesListAndRevokeAProcedureGrant(t *testing.T) {
 	inst, _, apply, form := loadSecurablesPage(t)
 

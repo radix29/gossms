@@ -162,7 +162,7 @@ func TestScriptingATypedDeleteNeedsNoTypedName(t *testing.T) {
 
 // Delete Database names what SQL Server leaves on disk when it drops a
 // database it cannot open: an OFFLINE database's data and log files, an
-// EMERGENCY one's log (X5, probed on 17). Any other state, RESTORING included,
+// EMERGENCY one's log (probed on 17). Any other state, RESTORING included,
 // deletes the files and says nothing more.
 func TestDeleteDatabaseSaysWhichFilesAnOfflineDropLeaves(t *testing.T) {
 	sc, inst := newGConn(t)

@@ -72,7 +72,7 @@ func TestFabricDWStatisticsFolderAndGeneral(t *testing.T) {
 					t.Errorf("%s = %q, want %q", label, got, value)
 				}
 			}
-			// AUTO_DROP and the persisted sample (B1, 2026-12-04).
+			// AUTO_DROP and the persisted sample.
 			autoDrop, persisted := "True", "24.68 %"
 			if fabric {
 				autoDrop, persisted = "False", "n/a"

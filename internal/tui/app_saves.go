@@ -10,7 +10,7 @@ import (
 )
 
 // app_saves.go writes config.json and tracked_queries.json off the UI
-// goroutine (T58). Both saves take a cross-instance file lock that waits up to
+// goroutine. Both saves take a cross-instance file lock that waits up to
 // two seconds for another gossms, read a key file, and fsync — all of it
 // stalled every keystroke and redraw while it ran on the UI goroutine.
 

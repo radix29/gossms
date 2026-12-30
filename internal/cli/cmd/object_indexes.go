@@ -13,7 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// object indexes' --fragmentation, off unless given (D5): the read scans.
+// object indexes' --fragmentation, off unless given: the read scans.
 const optFragmentation = "fragmentation"
 
 // tableOrViewArg is the object argument of the commands that read a table's

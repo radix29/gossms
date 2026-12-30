@@ -106,8 +106,8 @@ func TestJobStepsRunsUpdatesThenDescendingDeletesThenAdds(t *testing.T) {
 	}
 }
 
-// TestJobStepsFailureRollsBackEveryPass: the passes are one transaction
-// (N2), so the delete failing after the update ran rolls the update back
+// TestJobStepsFailureRollsBackEveryPass: the passes are one transaction,
+// so the delete failing after the update ran rolls the update back
 // too, and nothing runs after the failure.
 func TestJobStepsFailureRollsBackEveryPass(t *testing.T) {
 	refused := errors.New("Msg 14262")
@@ -530,7 +530,7 @@ func TestJobStepsGridShowsTheEditOnceMovedOff(t *testing.T) {
 
 // TestJobStepNamesFollowTheMsdbCollation: steps live in msdb, so a rename onto
 // another step's name differing only in case is a duplicate under a _CI_ msdb
-// and a new name under a _CS_ one, whatever the server's collation (C1). Both
+// and a new name under a _CS_ one, whatever the server's collation. Both
 // Steps pages: Job Properties' reads msdb's collation itself, New Job's takes
 // the one its prefetch read.
 func TestJobStepNamesFollowTheMsdbCollation(t *testing.T) {

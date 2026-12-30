@@ -429,10 +429,10 @@ func (lv *LogViewer) confirmDeleteMailLog(before time.Time) {
 	}
 	warn := "This cannot be undone."
 	if lv.mailOwnOnly {
-		// The purge is of the table, not of the filtered view this login reads (W14).
-		// Unreachable today (DatabaseMailConfigRights, which Delete needs, all read the
-		// whole log; docs/decisions.md) but kept for a login granted the purge
-		// procedure alone.
+		// The purge is of the table, not of the filtered view this login reads.
+		// Unreachable today (DatabaseMailConfigRights, which Delete needs, all
+		// read the whole log; docs/decisions.md) but kept for a login granted
+		// the purge procedure alone.
 		warn = "You see only the entries of your own mail items; this deletes the others too. It cannot be undone."
 	}
 	lv.busy = true

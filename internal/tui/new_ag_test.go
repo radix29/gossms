@@ -192,7 +192,7 @@ func newAGPagesOn(t *testing.T, major int) (*NewAGDialog, gosmo.CreateAvailabili
 	return d, req
 }
 
-// X7: CLUSTER_TYPE, REQUIRED_SYNCHRONIZED_SECONDARIES_TO_COMMIT and FAILOVER_MODE
+// CLUSTER_TYPE, REQUIRED_SYNCHRONIZED_SECONDARIES_TO_COMMIT and FAILOVER_MODE
 // = EXTERNAL are 2017 syntax and CONTAINED is 2022's, so a page offering them
 // everywhere made every create on SQL Server 2016 a syntax error. The page's
 // untouched defaults must give a CREATE the instance parses — gosmo refuses one

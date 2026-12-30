@@ -312,7 +312,7 @@ func TestDBInfo(t *testing.T) {
 	}
 }
 
-// P3-7: a database that is not ONLINE answers what the server catalog holds;
+// A database that is not ONLINE answers what the server catalog holds;
 // what needs the database itself is a warning, never a failed command.
 func TestDBInfoOffline(t *testing.T) {
 	cat := newDBFake()

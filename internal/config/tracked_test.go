@@ -204,7 +204,7 @@ func TestNilTrackedQueriesRefusesToWrite(t *testing.T) {
 	}
 }
 
-// T60: a file written under the old fold, ToLower(Server), loads into the
+// A file written under the old fold, ToLower(Server), loads into the
 // InstanceKey keys, pools sets that now name one instance, and is written back
 // in the new keys on the next save.
 func TestTrackedQueriesLoadAnOldFormatFile(t *testing.T) {
@@ -249,7 +249,7 @@ func TestTrackedQueriesLoadAnOldFormatFile(t *testing.T) {
 	}
 }
 
-// T58: Save must not hold the set's mutex while it waits for the file. The
+// Save must not hold the set's mutex while it waits for the file. The
 // Query Store panel reads the set on the UI goroutine, and a save waits up to
 // two seconds on another instance's lock. A Toggle made meanwhile stays in
 // memory and reaches the file on the next save.

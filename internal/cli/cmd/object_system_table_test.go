@@ -33,7 +33,7 @@ func TestResolveObjectFindsASystemBaseTable(t *testing.T) {
 	}
 }
 
-// TestTableCommandsRefuseASystemBaseTable pins B5: a command that reads a
+// TestTableCommandsRefuseASystemBaseTable: a command that reads a
 // table refuses a system base table up front, rather than resolving it and
 // then failing TableByName's sys.tables read with a not-found.
 func TestTableCommandsRefuseASystemBaseTable(t *testing.T) {

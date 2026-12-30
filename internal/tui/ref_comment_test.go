@@ -32,7 +32,7 @@ import (
 // justification is false passes — loadDatabaseTrigger's said "DatabaseByName,
 // not DatabaseRef: the pages show CreateDate and the definition", naming both
 // methods correctly while attributing two of the trigger's own fields to the
-// database (review plan P6, corrected 2026-09-18). Only a reader catches that.
+// database. Only a reader catches that.
 func TestNoCommentNamesARenamedGosmoHandle(t *testing.T) {
 	// Each pattern is a spelling that stopped existing in the rename, with
 	// what to write instead. The contrast forms ("X, not Y") are listed

@@ -15,7 +15,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The monitor querystore options (D5). The database is the connection's -d
+// The monitor querystore options. The database is the connection's -d
 // (--database). --since is server log's name, --top db table-sizes'.
 const (
 	optReport           = "report"

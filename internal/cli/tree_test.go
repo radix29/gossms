@@ -179,7 +179,7 @@ func checkCommandLine(tree *spec.Tree, line string) string {
 	return ""
 }
 
-// TestCommandMentionsParse is phase 0 D1's drift guard: every example parses,
+// TestCommandMentionsParse is the drift guard: every example parses,
 // and every `gossms …` named in the tree's text, in the rendered help, or in a
 // string literal of the command line's source (hints, usage, the TTY refusal
 // in cmd/gossms) names a command that exists. A pointer to a command that

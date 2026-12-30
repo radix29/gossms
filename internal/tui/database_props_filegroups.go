@@ -127,7 +127,7 @@ func pageDatabaseFilegroups(sc *db.ServerConn, dbName string) propPage {
 			// ("Cannot change the properties of empty filegroup"), and a new
 			// one is always empty: the Files page lists only the filegroups
 			// that existed at load. Refused here, or Apply creates the
-			// filegroup and then fails on the toggle (review plan M3).
+			// filegroup and then fails on the toggle.
 			fgRow.ValidateFn = func() error {
 				syncToggles()
 				for _, e := range visible() {

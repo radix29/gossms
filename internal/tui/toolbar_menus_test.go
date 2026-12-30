@@ -14,10 +14,10 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
-// Toolbar popups (P05): what an open More menu does when the row changes
+// Toolbar popups: what an open More menu does when the row changes
 // under it, which toolbar gates the keys follow, and where a menu for a tool
-// off the row opens. The W7 tests cover a click on a cell whose command or
-// target changed after the frame that drew it.
+// off the row opens. The stale-cell tests cover a click on a cell whose command
+// or target changed after the frame that drew it.
 
 // p05MenuOrigin draws the app's open context menu and returns its top-left
 // border cell.
@@ -55,7 +55,7 @@ func p05MenuItem(t *testing.T, a *App, label string) controls.MenuItem {
 	return controls.MenuItem{}
 }
 
-// TestP05StoppedFeedDisablesOpenMorePause (D1). More is open with Pause folded
+// TestP05StoppedFeedDisablesOpenMorePause. More is open with Pause folded
 // into it; the collector stops and Retry takes Pause's slot. The open menu's
 // Pause must be refused rather than pause a feed that no longer collects.
 func TestP05StoppedFeedDisablesOpenMorePause(t *testing.T) {
@@ -105,7 +105,7 @@ func TestP05StoppedFeedDisablesOpenMorePause(t *testing.T) {
 		t.Error("the open menu's Pause paused a stopped collector")
 	}
 
-	// The reverse (C10 G05): Retry is folded at the same width, and the
+	// The reverse: Retry is folded at the same width, and the
 	// collector runs again before the open menu's Retry is used.
 	am.tools.OverflowMenu(a.contextMenu, am.toolRect)
 	retry := p05MenuItem(t, a, "Retry")
@@ -120,7 +120,7 @@ func TestP05StoppedFeedDisablesOpenMorePause(t *testing.T) {
 	}
 }
 
-// TestP05OpenMoreUpdatesRecycleRefusal (D2). More opens while a read is out,
+// TestP05OpenMoreUpdatesRecycleRefusal. More opens while a read is out,
 // so Recycle is grey for that alone and names no right. The read ends with
 // More still open: Recycle stays grey, now because the login is outside
 // sysadmin, and the same open menu says so when drawn again.
@@ -161,7 +161,7 @@ func TestP05OpenMoreUpdatesRecycleRefusal(t *testing.T) {
 	}
 }
 
-// TestP05XEventMenuForMissingToolOpensAtFallback (basic C1 fix 2): a menu or checklist
+// TestP05XEventMenuForMissingToolOpensAtFallback: a menu or checklist
 // whose cell is not on the row opens at the panel's fallback, not under More.
 func TestP05XEventMenuForMissingToolOpensAtFallback(t *testing.T) {
 	for _, c := range []struct {
@@ -188,10 +188,10 @@ func TestP05XEventMenuForMissingToolOpensAtFallback(t *testing.T) {
 	}
 }
 
-// TestP05ActivityKeysFollowTheToolbar (C4-1, C10 G02/G04): a stopped
-// collector's toolbar offers only Retry, so p, + and - do nothing; a running
-// one's pause and slow it. A paused Fabric feed that stopped keeps its rate
-// choice, so + still changes the rate.
+// TestP05ActivityKeysFollowTheToolbar: a stopped collector's toolbar offers
+// only Retry, so p, + and - do nothing; a running one's pause and slow it. A
+// paused Fabric feed that stopped keeps its rate choice, so + still changes the
+// rate.
 func TestP05ActivityKeysFollowTheToolbar(t *testing.T) {
 	am := hostedActivityMonitor(t)
 	am.setTab(amTabHistory)
@@ -233,7 +233,7 @@ func TestP05ActivityKeysFollowTheToolbar(t *testing.T) {
 	}
 }
 
-// TestP05XEventOpenMoreStaleFeedItemIsInert (C2-3): More is open with Stop
+// TestP05XEventOpenMoreStaleFeedItemIsInert: More is open with Stop
 // Data Feed folded into it; the feed ends on its own, so the cell now offers
 // Start. The open menu's Stop must not start the feed again.
 func TestP05XEventOpenMoreStaleFeedItemIsInert(t *testing.T) {
@@ -260,7 +260,7 @@ func TestP05XEventOpenMoreStaleFeedItemIsInert(t *testing.T) {
 		t.Fatal("Stop Data Feed is withheld while the feed runs, so this proves nothing")
 	}
 
-	// C10 G10/G11: the feed pauses, so the cell now offers Resume.
+	// The feed pauses, so the cell now offers Resume.
 	pause := p05MenuItem(t, a, "Pause")
 	v.togglePause()
 	pause.Action()
@@ -304,7 +304,7 @@ func drawTools(panel interface{ Draw(tcell.Screen) }) {
 	panel.Draw(tuikittest.NewScreen(200, 60))
 }
 
-// W7: the feed ends after the frame that drew Stop Data Feed and before the
+// The feed ends after the frame that drew Stop Data Feed and before the
 // click on it. The click must not start the feed again.
 func TestXEventStalePaintedStopDoesNotStartTheFeed(t *testing.T) {
 	a := newTestApp()
@@ -329,7 +329,7 @@ func TestXEventStalePaintedStopDoesNotStartTheFeed(t *testing.T) {
 	}
 }
 
-// W7: the log family changes under an open More menu and under a painted
+// The log family changes under an open More menu and under a painted
 // Recycle cell. Neither may act on the new family's log.
 func TestLogViewerStaleRecycleIsInertAfterAFamilySwitch(t *testing.T) {
 	lv := newTestLogViewer()
@@ -366,7 +366,7 @@ func TestLogViewerStaleRecycleIsInertAfterAFamilySwitch(t *testing.T) {
 	}
 }
 
-// W7: a report read finishes and moves the cursor to another query, under an
+// A report read finishes and moves the cursor to another query, under an
 // open More menu and under a painted Track Query cell. Neither may pin the
 // query the user did not see.
 func TestQueryStoreStaleTrackDoesNotPinAnotherQuery(t *testing.T) {
@@ -448,7 +448,7 @@ func TestQueryStoreActionIDsNameTheirTarget(t *testing.T) {
 	changed("series mode", func() { p.seriesMode = true }, qsActPlot)
 }
 
-// W8: F5 runs Activity Monitor's Refresh on every kind of tab, through the
+// F5 runs Activity Monitor's Refresh on every kind of tab, through the
 // cell's gate, and is claimed even when refused so it never reaches the app's
 // Execute.
 func TestActivityMonitorF5RunsTheRefreshCell(t *testing.T) {
@@ -482,7 +482,7 @@ func TestActivityMonitorF5RunsTheRefreshCell(t *testing.T) {
 	}
 }
 
-// W8: an open cell menu owns F5; the refresh under it would close it.
+// An open cell menu owns F5; the refresh under it would close it.
 func TestActivityMonitorF5LeavesAnOpenGridMenuAlone(t *testing.T) {
 	am := hostedProcMonitor(t, amTabSessions)
 	pt := am.procTab()
@@ -501,7 +501,7 @@ func TestActivityMonitorF5LeavesAnOpenGridMenuAlone(t *testing.T) {
 	}
 }
 
-// W8: the Sessions switches' letters and Pool Activity's V run their toolbar
+// The Sessions switches' letters and Pool Activity's V run their toolbar
 // cell, so a cell the toolbar withholds withholds its key.
 func TestActivityMonitorKeysAreWithheldWithTheirCells(t *testing.T) {
 	am := hostedProcMonitor(t, amTabSessions)

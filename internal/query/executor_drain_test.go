@@ -158,7 +158,7 @@ func TestScanNextAbandonsAPlanSetThatFailsMidScan(t *testing.T) {
 
 // A grid row that fails to scan part-way (here a malformed uniqueidentifier)
 // keeps the rows before it, the way a Next() failure does: the grid *and* the
-// error (K12).
+// error.
 func TestScanNextKeepsTheRowsBeforeAScanError(t *testing.T) {
 	db := sql.OpenDB(&fakeRowsConnector{conn: &fakeRowsConn{
 		cols:  []string{"id"},
@@ -188,7 +188,7 @@ func TestScanNextKeepsTheRowsBeforeAScanError(t *testing.T) {
 }
 
 // A real column renders at float32 precision, not as the float64 the driver
-// widens it to (T10): CAST(0.1 AS real) shows 0.1, and float keeps 64 bits.
+// widens it to: CAST(0.1 AS real) shows 0.1, and float keeps 64 bits.
 func TestScanRendersRealAtItsOwnPrecision(t *testing.T) {
 	db := sql.OpenDB(&fakeRowsConnector{conn: &fakeRowsConn{
 		cols:  []string{"r", "f"},

@@ -187,7 +187,7 @@ func writableFile(inv *spec.Invocation, opt string) (string, error) {
 const maxSuggestions = 5
 
 // resolveObject finds the object n names in dbase. A two-part name is looked
-// up as given; a one-part name across every schema (D2): one match is that
+// up as given; a one-part name across every schema: one match is that
 // object, several are a usage error listing them. Nothing found is NOT_FOUND
 // with the objects whose names contain n's as the hint — which also catches a
 // case-only miss in a case-sensitive database.

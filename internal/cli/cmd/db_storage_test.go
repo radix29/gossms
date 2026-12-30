@@ -880,7 +880,7 @@ func TestDBSpaceUnitKB(t *testing.T) {
 }
 
 // --all lists the readable databases, a snapshot without log figures, and
-// names the unreadable ones under warnings (D3).
+// names the unreadable ones under warnings.
 func TestDBSpaceAll(t *testing.T) {
 	s := newSpaceServer(t)
 	res, err := runDBSpace(t, s, "--all")
@@ -931,8 +931,8 @@ func TestDBSpaceNoViewServerState(t *testing.T) {
 	}
 }
 
-// A named database that cannot be read fails: 8 for its state, 9 for access
-// (D3); a failed SpaceReport fails a named database and is a warning under
+// A named database that cannot be read fails: 8 for its state, 9 for access;
+// a failed SpaceReport fails a named database and is a warning under
 // --all.
 func TestDBSpaceUnreadable(t *testing.T) {
 	for argv, want := range map[string]output.Code{
@@ -1020,7 +1020,7 @@ func TestDBLogUsageOneDatabase(t *testing.T) {
 }
 
 // --all skips snapshots silently (no log) and names the unreadable databases
-// under warnings (D3); only a reuse wait other than NOTHING warns.
+// under warnings; only a reuse wait other than NOTHING warns.
 func TestDBLogUsageAll(t *testing.T) {
 	s := newLogServer(t)
 	res, err := runDBLogUsage(t, s, "--all --unit kb")

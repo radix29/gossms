@@ -178,10 +178,10 @@ func TestScriptMenuItemsOnSystemObjects(t *testing.T) {
 	}
 }
 
-// TestScriptToFileAndClipboardOpensInTheObjectsDatabase pins review plan X14:
-// File... and Clipboard wrote the bare object script, so a DROP copied from
-// one database and run in a window on another dropped that database's
-// namesake. Every destination is handed the same text, and it opens with USE.
+// TestScriptToFileAndClipboardOpensInTheObjectsDatabase: File... and Clipboard
+// wrote the bare object script, so a DROP copied from one database and run in a
+// window on another dropped that database's namesake. Every destination is
+// handed the same text, and it opens with USE.
 func TestScriptToFileAndClipboardOpensInTheObjectsDatabase(t *testing.T) {
 	const want = "USE [" + brokerDB + "];\nGO\n"
 	n := nodeData{Type: NodeMessageType, DBName: brokerDB, Name: "//claims/Submit"}

@@ -107,7 +107,7 @@ func Append(path string, r Record) error {
 // rotate renames the log at path to path+Rotated when appending n more
 // bytes would take it past MaxSize. An empty log is never rotated, so a
 // single line longer than MaxSize still lands. A failed rename is the
-// write's error: under D10 a line the log cannot take fails the call rather
+// write's error: a line the log cannot take fails the call rather
 // than growing the log past its cap unnoticed. Called under the lock.
 func rotate(path string, n int64) error {
 	fi, err := os.Stat(path)

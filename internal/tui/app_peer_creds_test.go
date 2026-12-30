@@ -113,7 +113,7 @@ func TestPeerCredentialsRefuseAmbiguousShortAliases(t *testing.T) {
 	}
 }
 
-// TestPeerCredentialsKeepTwoInstancesOnOneHostApart is R12: win10cli's
+// TestPeerCredentialsKeepTwoInstancesOnOneHostApart: win10cli's
 // default instance and its SQL2017 instance on port 55253 were one key, so the
 // later save answered for both and a peer read tried the other instance's
 // login first — a failed login that counts toward a CHECK_POLICY lockout. The

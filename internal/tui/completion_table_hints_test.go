@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
 )
 
@@ -56,8 +57,6 @@ func TestSQLTableHintsExact(t *testing.T) {
 		{"DELETE dbo.Orders WITH (READPAST, R|", "READCOMMITTED, READCOMMITTEDLOCK, REPEATABLEREAD, ROWLOCK"},
 		{"SELECT * FROM dbo.Orders WITH (NOLOCK |", ""},
 		// A hint's own group.
-		{"SELECT * FROM dbo.Orders WITH (INDEX (|", ""},
-		{"SELECT * FROM dbo.Orders WITH (INDEX = |", ""},
 		{"SELECT * FROM dbo.Orders WITH (FORCESEEK (1 (|", ""},
 		{"SELECT * FROM dbo.Orders WITH (SPATIAL_WINDOW_MAX_CELLS |", "="},
 	} {
@@ -77,6 +76,72 @@ func TestSQLTableHintsExact(t *testing.T) {
 			t.Errorf("got %v, want none", got)
 		}
 	})
+}
+
+// The popup holds the hinted table's indexes the server takes there, exactly.
+func TestSQLTableHintIndexes(t *testing.T) {
+	const all = "ix_cs, ix_json, ix_nc, ix_NC, ix_sp, PK my"
+	for _, tt := range []struct{ sql, want string }{
+		{"SELECT * FROM dbo.Orders WITH (INDEX (|", all},
+		{"SELECT * FROM dbo.Orders WITH (INDEX (|)) WHERE Id = 1", all},
+		{"SELECT * FROM dbo.Orders WITH (INDEX = |", all},
+		{"SELECT * FROM Orders o WITH (NOLOCK, INDEX (ix_|", "ix_cs, ix_json, ix_nc, ix_NC, ix_sp"},
+		{"SELECT * FROM testdb.dbo.Orders o WITH (INDEX (my|", "PK my"},
+		{"SELECT * FROM dbo.Orders WITH (INDEX ([PK|", "PK my"},
+		{"SELECT * FROM dbo.Customers c JOIN dbo.Orders o WITH (INDEX (|)) ON 1 = 1", all},
+		{"SELECT * FROM dbo.Orders o JOIN dbo.Customers c WITH (INDEX (|)) ON 1 = 1", "IX_Email, PK_Customers"},
+		{"MERGE dbo.Orders WITH (INDEX (|", all},
+		// A case-sensitive database's ix_nc and ix_NC are two; one listed
+		// leaves the other.
+		{"SELECT * FROM dbo.Orders WITH (INDEX (ix_nc, [PK my], |", "ix_cs, ix_json, ix_NC, ix_sp"},
+		{"SELECT * FROM dbo.Orders WITH (FORCESEEK (|", "ix_nc, ix_NC, PK my"},
+		{"SELECT * FROM dbo.Orders WITH (INDEX (ix_nc), FORCESEEK (|", "ix_nc, ix_NC, PK my"},
+		// No name goes here, or none is known.
+		{"SELECT * FROM dbo.Orders WITH (FORCESEEK (ix_nc, |", ""},
+		{"SELECT * FROM dbo.Orders WITH (FORCESEEK (ix_nc (|", ""},
+		{"SELECT * FROM dbo.Orders WITH (FORCESEEK = |", ""},
+		{"SELECT * FROM dbo.Orders WITH (INDEX = (|", ""},
+		{"SELECT * FROM dbo.Orders WITH (INDEX |", ""},
+		{"SELECT * FROM dbo.Orders WITH (INDEX (ix_nc |", ""},
+		{"SELECT * FROM dbo.Orders WITH (INDEX (dbo.|", ""},
+		{"SELECT * FROM dbo.Orders WITH (INDEX = ix_nc |", ""},
+		{"UPDATE dbo.Orders WITH (INDEX (|", ""},
+		{"SELECT * FROM #Orders WITH (INDEX (|", ""},
+		{"SELECT * FROM srv.testdb.dbo.Orders WITH (INDEX (|", ""},
+		{"SELECT * FROM dbo.Missing WITH (INDEX (|", ""},
+		{"WITH Orders AS (SELECT 1 a) SELECT * FROM Orders WITH (INDEX (|", ""},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newDDLTestPanel(t)
+			inv := qp.currentInventory()
+			inv.collation = "Latin1_General_CS_AS"
+			inv.applyCatalog(inv.catalog, inv.collation)
+			inv.named = inv.named[:0]
+			add := func(table, name string, typ gosmo.IndexType, disabled bool) {
+				inv.named = append(inv.named, gosmo.CatalogNamedObject{Kind: gosmo.CatalogIndex, Schema: "dbo", Parent: table,
+					Name: name, IndexType: typ, Disabled: disabled})
+			}
+			add("Customers", "IX_Email", gosmo.IndexTypeNonClustered, false)
+			add("Customers", "PK_Customers", gosmo.IndexTypeClustered, false)
+			add("Orders", "PK my", gosmo.IndexTypeClustered, false)
+			add("Orders", "ix_nc", gosmo.IndexTypeNonClustered, false)
+			add("Orders", "ix_NC", gosmo.IndexTypeNonClustered, false)
+			add("Orders", "ix_off", gosmo.IndexTypeNonClustered, true)
+			add("Orders", "ix_xml", gosmo.IndexTypeXML, false)
+			add("Orders", "ix_sp", gosmo.IndexTypeSpatial, false)
+			add("Orders", "ix_cs", gosmo.IndexTypeColumnStore, false)
+			add("Orders", "ix_json", gosmo.IndexTypeJSON, false)
+			inv.named = append(inv.named, gosmo.CatalogNamedObject{Kind: gosmo.CatalogTrigger, Schema: "dbo", Parent: "Orders", Name: "ix_tr"})
+			if got := strings.Join(settingLabels(t, qp, tt.sql), ", "); got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+	qp := newDDLTestPanel(t)
+	qp.currentInventory().loading = true
+	if got := settingLabels(t, qp, "SELECT * FROM dbo.Orders WITH (INDEX (|"); !slices.Equal(got, []string{loadingCompletionItem.Label}) {
+		t.Errorf("while loading: %v", got)
+	}
 }
 
 // A WITH ( that holds no hints offers none, and what follows hints completes as

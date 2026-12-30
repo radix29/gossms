@@ -21,15 +21,15 @@ import (
 	"github.com/radix29/gossms/internal/db"
 )
 
-// The dry-run fidelity harness (phase 8, D11): every writing command's
-// --dry-run must print the T-SQL its real run then sends. Each case runs a
-// command twice over fresh fakes — once with --dry-run, once without — and
-// compares the dry run's tsql with the script of what the real run sent.
-// Every writing command writes through gosmo directly: it sends its statements to gosmotest, and gosmo's statement observer
-// reports each as the server accepted it, and they are rendered as the
-// script gosmo.WithScript would have made. A new writing command adds a case
-// to fidelityCases; TestDryRunFidelityCoversEveryWriter fails until it
-// does.
+// The dry-run fidelity harness: every writing command's --dry-run must print
+// the T-SQL its real run then sends. Each case runs a command twice over fresh
+// fakes — once with --dry-run, once without — and compares the dry run's tsql
+// with the script of what the real run sent. Every writing command writes
+// through gosmo directly: it sends its statements to gosmotest, and gosmo's
+// statement observer reports each as the server accepted it, and they are
+// rendered as the script gosmo.WithScript would have made. A new writing
+// command adds a case to fidelityCases; TestDryRunFidelityCoversEveryWriter
+// fails until it does.
 
 // fidelityObserver collects what a run sent. In a real run each statement the
 // server accepted joins script; in a dry run any statement is a failure.

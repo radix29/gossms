@@ -149,7 +149,7 @@ func pageDatabaseChangeTracking(sc *db.ServerConn, dbName string) propPage {
 // changeTrackingReset reports whether moving a table's change tracking from
 // (wasOn, wasCols) to (on, cols) resets it: Track columns updated changed on a
 // table tracked before and after. There is no ALTER for that, so gosmo's
-// Table.SetChangeTracking disables and re-enables tracking (review plan M4).
+// Table.SetChangeTracking disables and re-enables tracking.
 func changeTrackingReset(wasOn, wasCols, on, cols bool) bool {
 	return wasOn && on && wasCols != cols
 }

@@ -605,7 +605,7 @@ func TestSetRowsPreservesScrollWhenTheShapeIsUnchanged(t *testing.T) {
 	}
 }
 
-// TestAGDashboardCursorFollowsItsRowAcrossRefreshes is C13: the cursor stayed on
+// TestAGDashboardCursorFollowsItsRowAcrossRefreshes: the cursor stayed on
 // its index, so one replica leaving as another joined moved it to a different
 // replica, and any change of row count sent it to row 0.
 func TestAGDashboardCursorFollowsItsRowAcrossRefreshes(t *testing.T) {
@@ -958,7 +958,7 @@ func agTestSnapshot() agSnapshot {
 	return agSnapshot{group: &gosmo.AvailabilityGroup{Name: "AAG1"}, replicas: replicas, dbs: agComputeDatabaseMetrics(dbs), at: time.Now()}
 }
 
-// TestAGDashboardDragFollowsTheGridThatClaimedThePress is T1: routing by
+// TestAGDashboardDragFollowsTheGridThatClaimedThePress: routing by
 // position only, a column-resize drag started on the top grid's header and
 // released over the bottom grid never reached the top grid again — it stayed
 // latched, and its next press resized instead of selecting. The gesture now
@@ -1079,7 +1079,7 @@ func testAGDashboardRefreshWaitsForHeldResize(t *testing.T) {
 	}
 }
 
-// TestAGDashboardOpenCellMenuGetsFirstRefusal is T2: with a cell menu open,
+// TestAGDashboardOpenCellMenuGetsFirstRefusal: with a cell menu open,
 // Enter drilled into the group instead of choosing the menu's item, and a
 // refresh rebuilt the grid under the menu and closed it. Keys go to the open
 // menu, and the reading waits until it closes.

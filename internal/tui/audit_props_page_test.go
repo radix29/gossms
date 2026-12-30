@@ -78,7 +78,7 @@ func TestAuditGeneralGatesFileRowsForALogAudit(t *testing.T) {
 	if textRow(t, form, "File path").Focusable() {
 		t.Error("File path is editable on an application-log audit")
 	}
-	// Disabled like the text rows beside them, not drawn flat (review plan K10).
+	// Disabled like the text rows beside them, not drawn flat.
 	if r := selectRow(t, form, "File count limit"); r.Enabled() || r.Focusable() {
 		t.Error("File count limit is editable on an application-log audit")
 	}

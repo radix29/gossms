@@ -51,7 +51,7 @@ func (st rgState) applyTo(n *explorerNode) {
 // "(Reconfiguration pending)" shows only while enabled. The pending flag is set by
 // any metadata change even with the governor disabled, and there it means only
 // "changed since the last DISABLE" — nothing is waiting to take effect, since
-// RECONFIGURE would enable the governor as well as apply it (W1). So a disabled
+// RECONFIGURE would enable the governor as well as apply it. So a disabled
 // governor says "(Disabled)" and nothing else.
 //
 // A failed read is not a reason to fail the Management folder: the stored
@@ -101,7 +101,7 @@ func loadResourceGovernorChildren(l loaderCtx, node *explorerNode) ([]*explorerN
 // came back empty. internal and default always exist (and the default
 // external pool), so an empty list is never "no pools": it is a login
 // without VIEW ANY DEFINITION, which SQL Server answers with zero rows and no
-// error (W1). An empty folder would say there is nothing to see.
+// error. An empty folder would say there is nothing to see.
 func resourceGovernorNotVisible(l loaderCtx) []*explorerNode {
 	return []*explorerNode{l.node("Not visible — VIEW ANY DEFINITION is needed", NodeError, "", "", "")}
 }
@@ -180,8 +180,7 @@ func loadWorkloadGroupsChildren(l loaderCtx, node *explorerNode) ([]*explorerNod
 }
 
 // loadExternalResourcePoolsChildren lists every external resource pool. There
-// is one built-in, default; unlike resource pools there is no internal one
-// (W1).
+// is one built-in, default; unlike resource pools there is no internal one.
 func loadExternalResourcePoolsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
 	return loadPoolChildren(l, l.sc.Server.ExternalResourcePools, NodeExternalResourcePool,
 		func(p *gosmo.ExternalResourcePool) string { return p.Name })
@@ -194,7 +193,7 @@ func loadExternalResourcePoolsChildren(l loaderCtx, node *explorerNode) ([]*expl
 // Script as come from objectOps and scriptables.
 //
 // Every write is Resource Governor DDL, which needs CONTROL SERVER and
-// nothing less (W1).
+// nothing less.
 
 // rgItem is one of this family's write items: gated on CONTROL SERVER, and
 // withheld on an edition without Resource Governor.
@@ -379,7 +378,7 @@ func (a *App) refreshResourceGovernorLabel(sc *db.ServerConn) {
 
 // applyResourceGovernor puts stored Resource Governor changes in force without
 // changing whether the governor is on: RECONFIGURE when it is enabled, and
-// DISABLE when it is not — RECONFIGURE would enable it (W1), and DISABLE
+// DISABLE when it is not — RECONFIGURE would enable it, and DISABLE
 // clears the pending flag, the next Enable applying everything stored. The
 // state is read here, under a script context too, since reads still reach
 // the server.

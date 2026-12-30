@@ -383,7 +383,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			// (docs/ui-rules.md).
 			f.SetCommit(func() { panel.read(current) })
 
-			// One transaction (N2): a pass failing part-way would otherwise
+			// One transaction: a pass failing part-way would otherwise
 			// leave the earlier ones stored, and a delete renumbers the steps
 			// the page still shows. sp_update/add/delete_jobstep run and roll
 			// back cleanly inside one (probed on 13, 14 and 17); the reorder's

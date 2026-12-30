@@ -10,7 +10,7 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
-// TestQueryListDialogLastRowAboveButtons pins B22: with more queries than fit,
+// TestQueryListDialogLastRowAboveButtons: with more queries than fit,
 // Down to the last one scrolls it onto a row above the button row, not onto
 // the button row itself, where DrawButtons overdrew it.
 func TestQueryListDialogLastRowAboveButtons(t *testing.T) {
@@ -35,7 +35,7 @@ func TestQueryListDialogLastRowAboveButtons(t *testing.T) {
 	}
 }
 
-// TestTasksDialogLastRowAboveButtons is B22 for TasksDialog.
+// TestTasksDialogLastRowAboveButtons is the same for TasksDialog.
 func TestTasksDialogLastRowAboveButtons(t *testing.T) {
 	a := newTestApp()
 	scr := tuikittest.NewScreen(80, 30)
@@ -57,10 +57,10 @@ func TestTasksDialogLastRowAboveButtons(t *testing.T) {
 	}
 }
 
-// TestUpdateDialogRowsAboveSeparator is B22 for UpdateDialog, whose rows must
-// also clear DrawSeparator's line one above the button row: at the smallest
-// height that still holds every line, the last one is drawn above it. (The
-// separator is drawn after the rows, so an overlap cannot be seen on the
+// TestUpdateDialogRowsAboveSeparator is the same for UpdateDialog, whose rows
+// must also clear DrawSeparator's line one above the button row: at the
+// smallest height that still holds every line, the last one is drawn above it.
+// (The separator is drawn after the rows, so an overlap cannot be seen on the
 // screen; this pins that the bound gives up no row it has room for.)
 func TestUpdateDialogRowsAboveSeparator(t *testing.T) {
 	a := newTestApp()
@@ -79,7 +79,7 @@ func TestUpdateDialogRowsAboveSeparator(t *testing.T) {
 	}
 }
 
-// TestListDialogsButtonRowIsTabReachable pins U13: Tab moves focus onto
+// TestListDialogsButtonRowIsTabReachable: Tab moves focus onto
 // Close and Enter then presses it (both dialogs' Enter had only ever run the
 // first button), and a key the dialog does nothing with reports unhandled.
 func TestListDialogsButtonRowIsTabReachable(t *testing.T) {

@@ -29,7 +29,7 @@ func (n ObjectName) String() string {
 // delimiters: one part (name), two (schema.name), or three
 // (database.schema.name) when the database is the connection's own, database
 // — another one is refused naming -d, since the commands look only in the
-// connection's database (D1). A three-part name's database is compared
+// connection's database. A three-part name's database is compared
 // under collation, the server's (serverCollation): database names compare
 // there, case-insensitively by default, so healthclinic names [HealthClinic]
 // unless the server is case-sensitive, where it may be another database. An

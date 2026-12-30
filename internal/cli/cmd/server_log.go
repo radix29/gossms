@@ -13,7 +13,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The server log options (D7).
+// The server log options.
 const (
 	optLines   = "lines"
 	optSearch  = "search"

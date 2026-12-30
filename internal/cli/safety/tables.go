@@ -174,7 +174,7 @@ var readMsdbProcs = map[string]bool{
 // ddlProcs are the system procedures that do what a ddl statement does, each
 // with the reason a classified call gives: sp_updatestats is UPDATE STATISTICS
 // over every table, sp_createstats CREATE STATISTICS — so maint update-stats
-// --all and query run agree (D1); sp_rename is ALTER … WITH NAME, sp_addtype
+// --all and query run agree; sp_rename is ALTER … WITH NAME, sp_addtype
 // CREATE TYPE, sp_bindrule and sp_tableoption an ALTER TABLE. sp_rename of a
 // database and sp_settriggerorder of a server trigger are admin
 // (execTarget).

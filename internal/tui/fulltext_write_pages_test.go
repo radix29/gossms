@@ -15,7 +15,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// W19: the full-text pages that write, and the four New dialogs. The
+// The full-text pages that write, and the four New dialogs. The
 // harness shows each page asked the right things and built the right
 // statements; the statements' text is gosmo's tests, and acceptance was a
 // live run.
@@ -494,7 +494,7 @@ func newCopyTestStoplistDialog(t *testing.T, sc *db.ServerConn) (*NewFullTextSto
 	return d, a
 }
 
-// N1: another database's stoplists are read when it is chosen, once, and the
+// Another database's stoplists are read when it is chosen, once, and the
 // copy names that database; going back to the dialog's own reads nothing.
 func TestNewFullTextStoplistCopiesFromAnotherDatabase(t *testing.T) {
 	created := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

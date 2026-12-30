@@ -11,7 +11,7 @@ import (
 	"github.com/radix29/tuikit/controls"
 )
 
-// B5: the class-1 Move to Schema gate, against the table probed live on
+// The class-1 Move to Schema gate, against the table probed live on
 // win10cli (major 17) on 2026-09-17, one WITHOUT LOGIN user per row and ALTER
 // on the destination schema held throughout. Every row below is one of those
 // users, as gosmo's probe reads it back, and what the server let it do with

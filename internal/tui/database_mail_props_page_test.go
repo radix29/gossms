@@ -200,7 +200,7 @@ func TestMailScriptChangesHidesThePassword(t *testing.T) {
 	}
 }
 
-// TestMailAccountKeepsOrReplacesItsCredential pins W8's rule: blank password
+// TestMailAccountKeepsOrReplacesItsCredential pins the rule: blank password
 // and unchanged user name keep the stored credential; a changed user name
 // needs the password again; switching to anonymous drops it.
 func TestMailAccountKeepsOrReplacesItsCredential(t *testing.T) {
@@ -254,7 +254,7 @@ func TestMailAccountKeepsOrReplacesItsCredential(t *testing.T) {
 }
 
 // TestMailCredentialFieldsNeedAlterAnyCredential: msdb db_owner configures
-// accounts, but a Basic credential is a server credential (W8, Msg 15247).
+// accounts, but a Basic credential is a server credential (Msg 15247).
 func TestMailCredentialFieldsNeedAlterAnyCredential(t *testing.T) {
 	responses := append(capabilityResponses(true, nil, []string{"ALTER ANY CREDENTIAL", "CONTROL SERVER"}, nil, nil),
 		mailPageReads()...)
@@ -289,7 +289,7 @@ func TestMailCredentialFieldsNeedAlterAnyCredential(t *testing.T) {
 // TestMailBasicAccountUntouchableWithoutAlterAnyCredential: without ALTER ANY
 // CREDENTIAL the sysmail procedures see no credential, so deleting a Basic
 // account orphans it and any update — even with @no_credential_change = 1 —
-// unlinks it (W14, live on 17). Neither may reach the server.
+// unlinks it (live on 17). Neither may reach the server.
 func TestMailBasicAccountUntouchableWithoutAlterAnyCredential(t *testing.T) {
 	responses := append(capabilityResponses(true, nil, []string{"ALTER ANY CREDENTIAL", "CONTROL SERVER"}, nil, nil),
 		mailPageReads()...)
@@ -483,7 +483,7 @@ func TestMailGeneralTurnsOnXPs(t *testing.T) {
 	}
 }
 
-// TestMailFailureMidPlanRollsBack: the msdb writes are one transaction (N2),
+// TestMailFailureMidPlanRollsBack: the msdb writes are one transaction,
 // so a procedure failing after another has run rolls both back, the failure
 // is not a committed one — the pages keep their edits — and 'Database Mail
 // XPs', which follows the COMMIT, never runs.

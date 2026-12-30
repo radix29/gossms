@@ -178,7 +178,7 @@ func carriedSpecs(script string) []string {
 	return specsOf(carried)
 }
 
-// A temp table outlives GO; a table variable does not (N1a).
+// A temp table outlives GO; a table variable does not.
 func TestCarryTempBindings(t *testing.T) {
 	cases := []struct {
 		name, sql string

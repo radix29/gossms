@@ -71,6 +71,8 @@ type OptionList struct {
 	Items [][]string
 	// Tessellation is a spatial index's USING, upper-cased: GEOMETRY_GRID.
 	Tessellation string
+	// Table is the table a list of hints is on (TableHintsAt).
+	Table FromRef
 	// Bare reports a list without parentheses, which nothing closes.
 	Bare bool
 }

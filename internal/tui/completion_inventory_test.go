@@ -792,7 +792,7 @@ func TestPurgeCompletionInventoriesAbandonsInFlightLoads(t *testing.T) {
 	}
 }
 
-// T9: two identities on one server — Windows and Entra Default, both with an
+// Two identities on one server — Windows and Entra Default, both with an
 // empty User — get their own catalogs and saved OE filters, and disconnecting
 // one leaves the other's alone. They shared one key when it was built from
 // User: the second connection was served a catalog filtered by the first's
@@ -866,7 +866,7 @@ func openPlaceholderPopup(t *testing.T, qp *QueryPanel, database string) *[]edit
 	return last
 }
 
-// B12: a run's USE moves the panel to another database while its popup waits
+// A run's USE moves the panel to another database while its popup waits
 // on the old one's load. When that load lands, the popup must be re-asked and
 // fill from the panel's new database. The refresh used to match panels by
 // server+database, so the moved panel matched neither and the placeholder

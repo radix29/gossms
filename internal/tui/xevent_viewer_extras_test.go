@@ -16,9 +16,9 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
-// Phase F of the Extended Events viewer: grouping and aggregation as
-// collapsible grid rows, Find and bookmarks, the export formats, saved
-// display settings, and Merge Extended Event Files' reader.
+// The Extended Events viewer: grouping and aggregation as collapsible grid
+// rows, Find and bookmarks, the export formats, saved display settings, and
+// Merge Extended Event Files' reader.
 
 var xeDuration = xevent.Column{Kind: xevent.ColField, Name: "duration"}
 
@@ -871,7 +871,7 @@ func TestXEventSummaryCountsOneInTheSingular(t *testing.T) {
 	}
 }
 
-// U5: grouped, each live batch rebuilt the grid with SetSource, which closes
+// Grouped, each live batch rebuilt the grid with SetSource, which closes
 // its overlay — the Show Value popup a user opened closed within a second.
 // The rebuild waits while the overlay is open and lands when it closes.
 func TestXEventViewerGroupedBatchWaitsForAnOpenOverlay(t *testing.T) {
@@ -923,7 +923,7 @@ func TestXEventInsertScriptHeaderIsCommentSafe(t *testing.T) {
 	}
 }
 
-// TestXEventInsertScriptTypesHashesAndWideText pins U4: a uint64 past
+// TestXEventInsertScriptTypesHashesAndWideText: a uint64 past
 // bigint's range is decimal(20,0), not a float that rounds two hashes equal,
 // and nvarchar is sized in UTF-16 code units, so an emoji counts twice.
 func TestXEventInsertScriptTypesHashesAndWideText(t *testing.T) {

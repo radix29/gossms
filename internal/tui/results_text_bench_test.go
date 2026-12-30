@@ -10,11 +10,11 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 )
 
-// The W8 measurement (review plan 2026-09-24): a million rows of eight
-// columns in Results to Text. BenchmarkResultsTextFormat is the part that runs
-// off the UI goroutine; BenchmarkResultsTextInstall is all that is left on it.
-// On an i5-2500K: 3.2 s and 1.8 ms. Before, all of 2.1 s formatting, 1.1 s of
-// SetText and 370 ms of the first Draw ran on the UI goroutine.
+// The measurement: a million rows of eight columns in Results to Text.
+// BenchmarkResultsTextFormat is the part that runs off the UI goroutine;
+// BenchmarkResultsTextInstall is all that is left on it. On an i5-2500K: 3.2 s
+// and 1.8 ms. Before, all of 2.1 s formatting, 1.1 s of SetText and 370 ms of
+// the first Draw ran on the UI goroutine.
 
 func resultsTextBenchSet(rows int) query.ResultSet {
 	set := query.ResultSet{Columns: []string{"id", "name", "created", "amount", "status", "code", "note", "flag"}}

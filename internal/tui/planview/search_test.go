@@ -402,7 +402,7 @@ func TestRetiredEstimateToggleDoesNotChangeRows(t *testing.T) {
 	}
 }
 
-// TestSearch_BackspaceRemovesWholeCharacter pins E3: Backspace used to cut
+// TestSearch_BackspaceRemovesWholeCharacter: Backspace used to cut
 // one byte, leaving half of a multi-byte character in the query.
 func TestSearch_BackspaceRemovesWholeCharacter(t *testing.T) {
 	v := newTreeTabView(t)

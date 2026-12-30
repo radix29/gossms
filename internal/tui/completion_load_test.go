@@ -89,7 +89,7 @@ func TestCompletionLoadDropsAnUnownedResult(t *testing.T) {
 	}
 }
 
-// K10: the database directory and the linked-server list say so when they
+// The database directory and the linked-server list say so when they
 // fail on a live connection, as the catalog loads always have, instead of
 // caching an empty list silently until Ctrl+R.
 func TestCompletionDirectoryFailuresAreReported(t *testing.T) {
@@ -127,7 +127,7 @@ func TestCompletionDirectoryFailuresAreReported(t *testing.T) {
 }
 
 // On a case-sensitive server, Sales and sales are two databases, and the
-// completion directory keeps them apart (T62): keyed by lowered name, the one
+// completion directory keeps them apart: keyed by lowered name, the one
 // listed last shadowed the other, so "sales." completed from Sales or not at
 // all. The panel's own database is matched under the same rule.
 func TestCompletionDirectoryFollowsServerCollation(t *testing.T) {

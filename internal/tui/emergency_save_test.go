@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// S12: a panic on the UI goroutine ends the process, and cmd/gossms's run
+// A panic on the UI goroutine ends the process, and cmd/gossms's run
 // recovers it only to restore the terminal and exit. This drives the same shape
 // — a posted callback panics while the loop drains it, a deferred recover calls
 // the save — and asserts the unsaved text reached disk.
@@ -138,7 +138,7 @@ func TestRecoveredFileStem(t *testing.T) {
 	}
 }
 
-// U6: SIGHUP/SIGTERM runs the save on the UI goroutine, which then quits.
+// SIGHUP/SIGTERM runs the save on the UI goroutine, which then quits.
 // newTestApp has no screen, so the "event loop" is this test draining pending.
 func TestSaveOnSignalSavesOnTheUIGoroutineAndQuits(t *testing.T) {
 	a := newTestApp()

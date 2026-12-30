@@ -18,10 +18,10 @@ import (
 	"github.com/radix29/tuikit/layout"
 )
 
-// The XEvent Profiler (Phase D): the sessions it creates, Launch Session's
-// create-then-start, the stop question on closing its viewer, and the Phase C
-// leftovers folded in — View Target Data newest file first, a live event_file
-// finding its file deleted by rollover, the event limit from Options.
+// The XEvent Profiler: the sessions it creates, Launch Session's
+// create-then-start, the stop question on closing its viewer, plus View Target
+// Data newest file first, a live event_file finding its file deleted by
+// rollover, the event limit from Options.
 
 func TestXEventProfilerShortcutRefusesFabricDW(t *testing.T) {
 	a := newTestApp()

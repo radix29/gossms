@@ -179,7 +179,7 @@ func DatabaseMailConfigRights() []Right {
 // DatabaseMailSendRights are what permits sp_send_dbmail (Send Test E-Mail).
 // DatabaseMailUserRole leads as the narrowest sufficient right (see
 // AgentWriteRights on order); a member sends through profiles granted to them,
-// the other two through any (W8).
+// the other two through any.
 func DatabaseMailSendRights() []Right {
 	return []Right{DatabaseMailUser, MsdbOwner, ControlServer}
 }

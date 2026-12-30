@@ -54,10 +54,10 @@ func pageDatabaseQueryStore(sc *db.ServerConn, dbName string) propPage {
 			maxSizeRow := propsheet.Int("Max size", qs.MaxStorageMB, 10, 2147483647, "MB")
 			cleanupRow := propsheet.Select("Size based cleanup mode", cleanupItems, indexOf(cleanupItems, string(qs.SizeCleanupMode)))
 			staleRow := propsheet.Int("Stale query threshold", int64(qs.StaleThresholdDays), 0, 999999, "days")
-			// The bounds below are the server's, probed live on 17.0 (review
-			// plan M6): a flush interval under 60 s is Msg 153, and so is an
-			// interval outside the seven INTERVAL_LENGTH_MINUTES takes — a
-			// free spinner offered 1440 values of which 7 could apply.
+			// The bounds below are the server's, probed live on 17.0: a flush
+			// interval under 60 s is Msg 153, and so is an interval outside the
+			// seven INTERVAL_LENGTH_MINUTES takes — a free spinner offered 1440
+			// values of which 7 could apply.
 			flushIntervalRow := propsheet.Int("Data flush interval", int64(qs.FlushIntervalSec), 60, 86400, "sec")
 			var intervalBase []string
 			for _, m := range gosmo.QueryStoreIntervalMinutes() {

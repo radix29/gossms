@@ -342,7 +342,7 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if items, done := p.optionListCandidates(pos); done {
 		return items, pos.replaceFrom, post
 	}
-	if items, done := p.tableHintCandidates(pos); done {
+	if items, done := p.tableHintCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.settingCandidates(pos, &post); done {

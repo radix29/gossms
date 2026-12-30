@@ -27,14 +27,14 @@ import (
 // to them, then renames, then drops. Renames follow the profile-account and grant
 // writes because those address existing objects by the names the server still has.
 //
-// The msdb writes are one transaction (gosmo's InTransaction, N2): every
+// The msdb writes are one transaction (gosmo's InTransaction): every
 // sysmail_* procedure, including the credential an account's password creates,
-// rolls back cleanly inside one (probed on 13, 14 and 17), so a failure part-way
-// stores nothing and the pages keep their edits. 'Database Mail XPs' is
-// sp_configure plus RECONFIGURE, which refuses to run inside a user transaction
-// (Msg 574), so it follows the COMMIT; a failure there leaves the msdb writes
-// stored, and the dialog reloads every page. No configuration procedure needs the
-// option on.
+// rolls back cleanly inside one (probed on 13, 14 and 17), so a failure
+// part-way stores nothing and the pages keep their edits. 'Database Mail XPs'
+// is sp_configure plus RECONFIGURE, which refuses to run inside a user
+// transaction (Msg 574), so it follows the COMMIT; a failure there leaves the
+// msdb writes stored, and the dialog reloads every page. No configuration
+// procedure needs the option on.
 //
 // # Pages that see each other's edits
 //
@@ -182,7 +182,7 @@ func (a *App) showDatabaseMailPropertiesFor(sc *db.ServerConn, page int) {
 }
 
 // databaseMailPropPages builds the page set. Configuration is ordinary msdb
-// permission (db_owner there, or CONTROL SERVER), not sysadmin (W8); 'Database
+// permission (db_owner there, or CONTROL SERVER), not sysadmin; 'Database
 // Mail XPs' is sp_configure, ALTER SETTINGS. The Accounts page asks ALTER ANY
 // CREDENTIAL itself, for the credential fields alone.
 func databaseMailPropPages(_ *PropDialog, sc *db.ServerConn) []propPage {
@@ -221,7 +221,7 @@ func planFrom(ctx context.Context) (*applyPlan, error) {
 
 // mailNotVisibleForm is a page whose configuration read was refused: Msg 229
 // on msdb's sysmail objects, which a DatabaseMailUserRole member or a login
-// with no msdb rights gets (W8). The page says so instead of failing.
+// with no msdb rights gets. The page says so instead of failing.
 func mailNotVisibleForm(section string) *propsheet.Form {
 	return propsheet.NewForm(
 		propsheet.Section(section),
@@ -233,7 +233,7 @@ func mailNotVisibleForm(section string) *propsheet.Form {
 
 // pageMailGeneral is Database Mail's state and its sp_configure switch. With
 // the switch off the rest of the dialog still works (every configuration
-// procedure runs with 'Database Mail XPs' at 0, W8), but nothing is sent and
+// procedure runs with 'Database Mail XPs' at 0), but nothing is sent and
 // Database Mail cannot be started.
 func pageMailGeneral(sc *db.ServerConn) propPage {
 	return propPage{

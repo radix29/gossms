@@ -411,8 +411,8 @@ func (p *QueryPanel) FilePath() string { return p.filePath }
 // can show a "*".
 //
 // The tab bar asks this from both tabSegments and Draw every frame, and Text()
-// materialises the whole script (a 20k-line script cost ~90 ms per keystroke,
-// B10). So the answer is cached per document version, and a recompute walks the
+// materialises the whole script (a 20k-line script cost ~90 ms per keystroke).
+// So the answer is cached per document version, and a recompute walks the
 // document's lines against savedText rather than building Text(). It compares
 // text rather than versions because undoing back to the saved text must read as
 // clean and the version never repeats.

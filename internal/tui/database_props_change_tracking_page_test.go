@@ -259,7 +259,7 @@ func TestChangeTrackingOffWithATableLeftTrackedIsRefused(t *testing.T) {
 
 // Track columns updated on a tracked table has no ALTER of its own, so gosmo
 // disables and re-enables tracking — a reset every syncing client must
-// reinitialise from (review plan M4). Apply asks first, for that edit only.
+// reinitialise from. Apply asks first, for that edit only.
 func TestChangeTrackingColumnsFlipOnATrackedTableAsksFirst(t *testing.T) {
 	sc, inst := newGConn(t, changeTrackingResponses()...)
 	form, _ := loadPageG(t, pageDatabaseChangeTracking(sc, "appdb"), inst)
@@ -300,8 +300,8 @@ func untrackedChangeTrackingResponses() []fakeResponse {
 
 // Switching tracking on took the untracked database's zeros as they read:
 // retention 0 was refused as out of range, and auto cleanup went out OFF, so
-// the side tables grew without limit (review plan R3). The page now opens on
-// SQL Server's own defaults for SET CHANGE_TRACKING = ON.
+// the side tables grew without limit. The page now opens on SQL Server's own
+// defaults for SET CHANGE_TRACKING = ON.
 func TestChangeTrackingOnAnUntrackedDatabaseUsesTheServerDefaults(t *testing.T) {
 	sc, inst := newGConn(t, untrackedChangeTrackingResponses()...)
 	form, apply := loadPageG(t, pageDatabaseChangeTracking(sc, "appdb"), inst)
