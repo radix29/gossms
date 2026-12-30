@@ -229,17 +229,17 @@ func TestFabricDWExternalDataSourcesAreDirectDatabaseChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := labelsOfNodes(listed); !slices.Equal(got, []string{"LakeSource"}) {
+	if got := labelsOfNodes(listed); !slices.Equal(got, []string{oneLakeFilesLabel, "LakeSource"}) {
 		t.Fatalf("direct folder expanded to %v, want its data sources", got)
 	}
-	assertCarriesDatabase(t, listed, NodeExternalDataSource)
+	assertCarriesDatabase(t, listed[1:], NodeExternalDataSource)
 	var objs []nodeData
 	cols, rows, err := fetchNodeDetails(context.Background(), sc, sources, &objs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(cols, "Location") || len(rows) != 1 || rows[0][0] != "LakeSource" ||
-		len(objs) != 1 || objs[0].Type != NodeExternalDataSource || objs[0].DBName != "appdb" {
+	if !slices.Contains(cols, "Location") || len(rows) != 2 || rows[1][0] != "LakeSource" ||
+		len(objs) != 2 || objs[1].Type != NodeExternalDataSource || objs[1].DBName != "appdb" {
 		t.Fatalf("direct data-source details = %v %v with %v objects", cols, rows, len(objs))
 	}
 }

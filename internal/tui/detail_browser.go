@@ -388,7 +388,7 @@ func (db *DetailBrowser) ShowNodeDetails(app *App, node *explorerNode) {
 	if prev != node {
 		db.grid.SetFillLastColumn(false)
 		db.grid.SetData(nil, nil)
-		if node.data.Type == NodeExternalDataSource {
+		if node.data.Type == NodeExternalDataSource || node.data.Type == NodeOneLakeFiles {
 			db.grid.SetData([]string{"Property", "Value"}, [][]string{{"Status", "Loading..."}})
 		}
 	}

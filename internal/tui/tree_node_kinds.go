@@ -268,6 +268,7 @@ var nodeKinds = [nodeTypeCount]nodeKind{
 	NodeExternalResources:           {kindFolder, "External Resources", 0, 0},
 	NodeExternalDataSources:         {kindFolder, "External Data Sources", 0, 0},
 	NodeExternalDataSource:          {kindLeaf, "External Data Source", '🌐', '⊙'},
+	NodeOneLakeFiles:                {kindLeaf, "OneLake Files", '🌐', '⊙'},
 	NodeExternalFileFormats:         {kindFolder, "External File Formats", 0, 0},
 	NodeExternalFileFormat:          {kindLeaf, "External File Format", '📃', '▧'},
 	NodeExternalLibraries:           {kindFolder, "External Libraries", 0, 0},

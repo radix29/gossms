@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -123,7 +124,7 @@ func storageListing(ctx context.Context, sc *dbconn.ServerConn, dir string) ([][
 	if fs == "" {
 		return listFileSystems(ctx, "https://"+host+"/", cred)
 	}
-	fsURL := "https://" + host + "/" + fs
+	fsURL := "https://" + host + "/" + url.PathEscape(fs)
 	opts := &filesystem.ListPathsOptions{}
 	if prefix != "" {
 		opts.Prefix = &prefix
@@ -254,19 +255,21 @@ func storageError(err error) string {
 	return line
 }
 
-// fabricOpenrowsetQuery reads the file rel, relative to data source ds's
-// Location, on Fabric DW, which infers the format from the extension; free text
-// (.txt, .xml, .fmt, …) is read line by line as CSV and .json as JSONL, which
-// Fabric does not infer (Msg 15853 for .json). Nothing elsewhere: no other
-// platform here has a verified form for storage. A name holding '*' gets
-// none: Fabric reads it as a wildcard, so the query would read other files too.
-func fabricOpenrowsetQuery(sc *dbconn.ServerConn, rel, ds string) (string, bool) {
-	if strings.Contains(rel, "*") {
+// fabricOpenrowsetQuery reads the file bulk — relative to data source ds's
+// Location, or with no ds a path OPENROWSET resolves itself (a OneLake Files
+// node's, oneLakeBulkPath) — on Fabric DW, which infers the format from the
+// extension; free text (.txt, .xml, .fmt, …) is read line by line as CSV and
+// .json as JSONL, which Fabric does not infer (Msg 15853 for .json). Nothing
+// elsewhere: no other platform here has a verified form for storage. A name
+// holding '*' gets none: Fabric reads it as a wildcard, so the query would read
+// other files too.
+func fabricOpenrowsetQuery(sc *dbconn.ServerConn, bulk, ds string) (string, bool) {
+	if strings.Contains(bulk, "*") {
 		return "", false
 	}
 	ext := ""
-	if i := strings.LastIndex(rel, "."); i >= 0 {
-		ext = strings.ToLower(rel[i:])
+	if i := strings.LastIndex(bulk, "."); i >= 0 {
+		ext = strings.ToLower(bulk[i:])
 	}
 	format, extra := "", ""
 	switch ext {
@@ -295,14 +298,21 @@ func fabricOpenrowsetQuery(sc *dbconn.ServerConn, rel, ds string) (string, bool)
 	if !sc.IsFabricDW() {
 		return "", false
 	}
-	opts := "DATA_SOURCE = " + gosmo.QuoteLiteral(ds)
+	var opts []string
+	if ds != "" {
+		opts = append(opts, "DATA_SOURCE = "+gosmo.QuoteLiteral(ds))
+	}
 	if format != "" {
-		opts += ",\n" + openrowsetIndent + "FORMAT = '" + format + "'"
+		opts = append(opts, "FORMAT = '"+format+"'")
 	}
 	if extra != "" {
-		opts += ",\n" + openrowsetIndent + extra
+		opts = append(opts, extra)
 	}
-	return "SELECT TOP 10 *\nFROM OPENROWSET(BULK " + gosmo.QuoteLiteral(rel) + ",\n" + openrowsetIndent + opts + ") AS r;\n", true
+	text := "SELECT TOP 10 *\nFROM OPENROWSET(BULK " + gosmo.QuoteLiteral(bulk)
+	if len(opts) > 0 {
+		text += ",\n" + openrowsetIndent + strings.Join(opts, ",\n"+openrowsetIndent)
+	}
+	return text + ") AS r;\n", true
 }
 
 // openrowsetIndent aligns OPENROWSET's options under BULK.

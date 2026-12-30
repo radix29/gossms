@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
@@ -26,13 +28,24 @@ func loadExternalResourcesChildren(l loaderCtx, node *explorerNode) ([]*explorer
 	), nil
 }
 
+// loadExternalDataSourcesChildren lists the data sources, on Fabric DW after
+// the item's own OneLake Files folder (oneLakeFilesNode) and without Fabric's
+// own (hiddenDataSource).
 func loadExternalDataSourcesChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {
-	return listDatabaseChildren(l, node, (*gosmo.Database).ExternalDataSources,
+	out, err := listDatabaseChildren(l, node, (*gosmo.Database).ExternalDataSources,
 		func(s *gosmo.ExternalDataSource) *explorerNode {
 			n := l.node(s.Name, NodeExternalDataSource, "", s.Name, node.data.DBName)
 			_, n.data.LocalFolder = listingRoot(l.sc, s)
 			return n
 		})
+	if err != nil {
+		return nil, err
+	}
+	out = slices.DeleteFunc(out, func(n *explorerNode) bool { return hiddenDataSource(l.sc, n.data.Name) })
+	if n := oneLakeFilesNode(l, node.data.DBName); n != nil {
+		out = append([]*explorerNode{n}, out...)
+	}
+	return out, nil
 }
 
 func loadExternalFileFormatsChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error) {

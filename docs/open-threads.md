@@ -111,6 +111,10 @@ contract.
   message, until its role is known. A file with no extension offers no Query.
 - A storage subfolder that 404s and then a slow Location re-list can spend the
   whole detail budget, leaving the properties fallback a timeout error.
+- Fabric's own Files node: the REST host for production (`api.`) and other
+  rings (`msitapi.`…) is derived, not verified (daily was); a workspace or item
+  name with a space or `#` is escaped in listing but untried in OPENROWSET;
+  and a failed lookup (but a timeout) is retried on every selection of Files.
 
 Current behaviour: `docs/decisions.md` § External Data Source folder listing.
 

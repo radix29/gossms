@@ -562,6 +562,34 @@ Details and departures from SSMS: `docs/policy-management.md`.
 - A Location naming one file (`…/multi/a.b.c.csv`) lists it, but its Query
   (`BULK N'a.b.c.csv'` + DATA_SOURCE) fails, and only the full URL without
   DATA_SOURCE reads it. A user error Fabric allows; left as is.
+- **Fabric DW's own Files folder** (`onelake_files.go`): a Fabric DW
+  database's External Data Sources always starts with a **Files** node (no
+  catalog row), shown at once with no network call. Selecting it looks up its
+  Lakehouse's OneLake Files folder: a SQL analytics endpoint's lists and
+  queries like a storage source; a Warehouse's shows a `Status` line "Files
+  are not accessible: …" with the reason. A failed workspace lookup (an API
+  host that does not answer — prod's documented `api.fabric.microsoft.com`
+  is untried — a refused token, a host naming no workspace) leaves Files out
+  of the tree and the Details until the next connect asks again; one already
+  shown says `Status: N/A: …`. The path is by names, as OneLake refuses a workspace GUID
+  beside an item name (FriendlyNameSupportDisabled): workspace GUID from the
+  SQL host (= @@SERVERNAME) → name and DFS endpoint from Fabric REST
+  `GET /v1/workspaces/{id}` (`dailyapi.` for daily, `msitapi.` for msit), asked once per host
+  right after connecting → `{ws}/{DB_NAME()}.Lakehouse/Files`. Whether that
+  exists is what tells a SQL analytics endpoint from a Warehouse — nothing in
+  SQL does; item names are unique in a workspace, so a Warehouse's is a 404:
+  Query is `BULK '/Files/…'` (the Lakehouse's implicit root), which a
+  Warehouse refuses (Msg 46548), and its absolute-URL read failed too.
+  Verified on Fabric daily and msit, 2026-12-30. The lookup's answer is remembered per
+  SQL host and database (found, or none: a Warehouse asks once) until a found
+  folder 404s, when the listing looks it up again (a renamed workspace); a
+  timed-out OneLake probe for 5 minutes; any other failure, or no
+  Entra identity, asks again on the next selection. Files does not drag: it
+  has no catalog name.
+- **Fabric's own data source is hidden**: on Fabric DW the tree and the
+  External Data Sources Details leave out `SystemDefinedOneLakeShortcut`,
+  which Fabric creates, not the user; elsewhere that name is the user's and
+  shows.
 
 ## Replication: read-only — settled, do not re-raise
 
