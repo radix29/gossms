@@ -26,7 +26,7 @@ func findAgentOperator(ctx context.Context, sc *db.ServerConn, name string) (*go
 func operatorPropPages(sc *db.ServerConn, operatorName string) []propPage {
 	name := &operatorName
 	return []propPage{
-		withRequires(pageOperatorGeneral(sc, name), "", gate.AgentWriteRights()...),
+		withRequires(pageOperatorGeneral(sc, name), "", gate.AgentAdminRights()...),
 		pageOperatorNotifications(sc, name),
 	}
 }
@@ -54,6 +54,7 @@ func pageOperatorGeneral(sc *db.ServerConn, operatorName *string) propPage {
 			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameField := propsheet.Text("Name", o.Name, 30)
+			nameField.SetValidate(agentNameValidate("operator"))
 			enabledCheck := propsheet.Check("Enabled", o.Enabled)
 			emailField := propsheet.Text("E-mail address", o.EmailAddress, 40)
 			catItems := append([]string{noneItem}, catNames...)
@@ -89,14 +90,12 @@ func pageOperatorGeneral(sc *db.ServerConn, operatorName *string) propPage {
 				if categoryRow.Dirty() {
 					ch.Category = new(categoryRow.PreservedValue())
 				}
-				if nameField.Dirty() {
-					ch.Name = new(nameField.Value())
-				}
+				ch.Name = agentRenameTo(nameField, *operatorName)
 				if err := o.Alter(ctx, ch); err != nil {
 					return err
 				}
-				if nameField.Dirty() {
-					commitRename(ctx, operatorName, nameField.Value())
+				if ch.Name != nil {
+					commitRename(ctx, operatorName, *ch.Name)
 				}
 				return nil
 			}

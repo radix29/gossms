@@ -543,3 +543,28 @@ func TestJobShowProxies(t *testing.T) {
 		t.Errorf("warnings %q, want one, for the hidden proxy", res.Warnings)
 	}
 }
+
+// A job set to delete itself is gone once its run ends: that is the run finished,
+// not a job not found. One not so set is still the error.
+func TestJobStartWaitForAJobThatDeletesItself(t *testing.T) {
+	for _, tc := range []struct {
+		level   gosmo.NotifyLevel
+		outcome string
+		code    output.Code
+	}{
+		{gosmo.NotifyOnSuccess, "succeeded", ""}, {gosmo.NotifyOnComplete, "", ""}, {gosmo.NotifyNever, "", output.CodeNotFound},
+	} {
+		fakeJobClock(t, 0)
+		s := newJobServer(t)
+		running, _ := etlRun(t, gosmo.JobOutcomeSucceeded)
+		s.jobs[2].DeleteLevel = tc.level
+		s.polls = []*gosmo.Job{running, nil}
+		res, _, err := runJob(t, s, "start", "Nightly ETL", "--wait", "60", "--allow", "admin")
+		if errCode(err) != tc.code || len(res.Warnings) != 1 {
+			t.Errorf("level %d: %v, warnings %q", tc.level, err, res.Warnings)
+		}
+		if tc.code == "" && (fieldValue(res, "finished") != "true" || fieldValue(res, "outcome") != tc.outcome) {
+			t.Errorf("level %d: fields %+v", tc.level, res.Fields)
+		}
+	}
+}

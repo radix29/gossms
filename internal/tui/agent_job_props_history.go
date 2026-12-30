@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/radix29/gokit/slicex"
+	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
@@ -23,20 +24,18 @@ func pageJobHistory(d *PropDialog, sc *db.ServerConn, jobName *string) propPage 
 			if err != nil {
 				return nil, nil, err
 			}
-			history, err := j.History(ctx, 0)
+			// Not Job.History, whose newest 100 rows are mostly steps: a job of many
+			// steps showed a run or two, and one past 99 steps none.
+			history, err := sc.Server.SearchJobHistory(ctx, gosmo.JobHistoryFilter{JobName: j.Name})
 			if err != nil {
 				return nil, nil, err
 			}
-			runs := make([]*jobHistoryRun, 0, len(history))
-			for _, h := range history {
-				if h.StepID != 0 {
-					continue // per-step detail row, not a run-level outcome
-				}
-				runs = append(runs, &jobHistoryRun{
+			runs := slicex.Map(history, func(h *gosmo.JobHistoryEntry) *jobHistoryRun {
+				return &jobHistoryRun{
 					date: formatSQLDate(h.RunDate), outcome: formatJobOutcome(h.Outcome),
 					duration: core.FormatClock(h.Duration), message: h.Message,
-				})
-			}
+				}
+			})
 
 			cols := []string{"Date/Time", "Outcome", "Duration"}
 			rows := slicex.Map(runs, func(r *jobHistoryRun) []string { return []string{r.date, r.outcome, r.duration} })

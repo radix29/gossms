@@ -57,6 +57,7 @@ func pageScheduleGeneral(sc *db.ServerConn, id int, scheduleName *string) propPa
 
 			freqForm := newScheduleFreqForm()
 			freqForm.populate(sch)
+			freqForm.nameField.SetValidate(agentNameValidate("schedule"))
 			ownerRow := propsheet.SelectPreserving("Owner", loginNames, sch.OwnerLoginName, unknownOwnerItem)
 
 			f := propsheet.NewForm(
@@ -94,14 +95,12 @@ func pageScheduleGeneral(sc *db.ServerConn, id int, scheduleName *string) propPa
 				if owner, ok := ownerRow.ChangedTo(); ok {
 					ch.OwnerLogin = new(owner)
 				}
-				if freqForm.nameField.Dirty() {
-					ch.Name = new(freqForm.name())
-				}
+				ch.Name = agentRenameTo(freqForm.nameField, *scheduleName)
 				if err := sch.Alter(ctx, ch); err != nil {
 					return err
 				}
-				if freqForm.nameField.Dirty() {
-					commitRename(ctx, scheduleName, freqForm.name())
+				if ch.Name != nil {
+					commitRename(ctx, scheduleName, *ch.Name)
 				}
 				return nil
 			}

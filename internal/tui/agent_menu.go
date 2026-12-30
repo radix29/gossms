@@ -54,12 +54,17 @@ func (a *App) showNewOperatorDialog(sc *db.ServerConn) {
 	a.newOperatorDialog().show(sc)
 }
 
-// agentGate gates an Agent write (folders' New items; leaves' Start/Stop,
-// Enable/Disable, Delete) on the msdb rights Rename gets via
+// agentGate gates a job or schedule write (folders' New items; leaves'
+// Start/Stop, Enable/Disable, Delete) on the msdb rights Rename gets via
 // serverScopedOpRights. Each is an msdb sp_* call refused to logins in no
 // SQLAgent* role.
 func agentGate(item controls.MenuItem, sc *db.ServerConn) controls.MenuItem {
 	return gate.Item(item, sc, "msdb", gate.AgentWriteRights()...)
+}
+
+// agentAdminGate is agentGate for an alert or operator write.
+func agentAdminGate(item controls.MenuItem, sc *db.ServerConn) controls.MenuItem {
+	return gate.Item(item, sc, "msdb", gate.AgentAdminRights()...)
 }
 
 // agentJobMenuItems builds the context menu for a NodeAgentJob leaf.
@@ -85,7 +90,7 @@ func agentJobMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refresh
 
 // agentScheduleMenuItems builds the context menu for a NodeAgentSchedule leaf.
 func agentScheduleMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refresh controls.MenuItem) []controls.MenuItem {
-	return agentToggleLeafMenu(sc, node, refresh, "Schedule",
+	return agentToggleLeafMenu(sc, node, refresh, "Schedule", agentGate,
 		func(on bool) { a.setAgentScheduleEnabled(sc, node, on) },
 		func() { a.deleteAgentSchedule(sc, node) },
 		func() { a.showScheduleProperties(sc, node.data.AgentScheduleID, node.data.Name) })
@@ -93,7 +98,7 @@ func agentScheduleMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, re
 
 // agentAlertMenuItems builds the context menu for a NodeAgentAlert leaf.
 func agentAlertMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refresh controls.MenuItem) []controls.MenuItem {
-	return agentToggleLeafMenu(sc, node, refresh, "Alert",
+	return agentToggleLeafMenu(sc, node, refresh, "Alert", agentAdminGate,
 		func(on bool) { a.setAgentAlertEnabled(sc, node, on) },
 		func() { a.deleteAgentAlert(sc, node) },
 		func() { a.showAlertProperties(sc, node.data.Name) })
@@ -101,7 +106,7 @@ func agentAlertMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refre
 
 // agentOperatorMenuItems builds the context menu for a NodeAgentOperator leaf.
 func agentOperatorMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, refresh controls.MenuItem) []controls.MenuItem {
-	return agentToggleLeafMenu(sc, node, refresh, "Operator",
+	return agentToggleLeafMenu(sc, node, refresh, "Operator", agentAdminGate,
 		func(on bool) { a.setAgentOperatorEnabled(sc, node, on) },
 		func() { a.deleteAgentOperator(sc, node) },
 		func() { a.showOperatorProperties(sc, node.data.Name) })
@@ -109,18 +114,18 @@ func agentOperatorMenuItems(a *App, sc *db.ServerConn, node *explorerNode, _, re
 
 // agentToggleLeafMenu is the menu of an Agent leaf that is only switched on
 // and off, deleted and opened: schedules, alerts and operators. The writes
-// are agentGate'd; noun names the object in the item labels.
+// go through gated; noun names the object in the item labels.
 func agentToggleLeafMenu(sc *db.ServerConn, node *explorerNode, refresh controls.MenuItem, noun string,
-	setEnabled func(bool), del, props func()) []controls.MenuItem {
+	gated func(controls.MenuItem, *db.ServerConn) controls.MenuItem, setEnabled func(bool), del, props func()) []controls.MenuItem {
 	enableLabel := "Disable " + noun
 	if !node.data.IsEnabled {
 		enableLabel = "Enable " + noun
 	}
 	return []controls.MenuItem{
-		agentGate(controls.MenuItem{Label: enableLabel, Action: func() { setEnabled(!node.data.IsEnabled) }}, sc),
+		gated(controls.MenuItem{Label: enableLabel, Action: func() { setEnabled(!node.data.IsEnabled) }}, sc),
 		{Divider: true},
 		refresh,
-		agentGate(controls.MenuItem{Label: "Delete " + noun + "...", Action: del}, sc),
+		gated(controls.MenuItem{Label: "Delete " + noun + "...", Action: del}, sc),
 		{Divider: true},
 		{Label: "Properties...", Action: props},
 	}
@@ -142,13 +147,13 @@ func agentSchedulesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQ
 
 func agentEventAlertsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
-		agentGate(controls.MenuItem{Label: "New Alert...", Action: func() { a.showNewAlertDialog(sc) }}, sc),
+		agentAdminGate(controls.MenuItem{Label: "New Alert...", Action: func() { a.showNewAlertDialog(sc) }}, sc),
 	)
 }
 
 func agentOperatorsMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return folderMenu(newQuery, refresh,
-		agentGate(controls.MenuItem{Label: "New Operator...", Action: func() { a.showNewOperatorDialog(sc) }}, sc),
+		agentAdminGate(controls.MenuItem{Label: "New Operator...", Action: func() { a.showNewOperatorDialog(sc) }}, sc),
 	)
 }
 
@@ -219,7 +224,7 @@ func (a *App) runAgentJobStateAction(sc *db.ServerConn, node *explorerNode, star
 		default:
 			a.setStatus(fmt.Sprintf("Job %q %s", name, doneVerb))
 		}
-		a.detailBrowser.Invalidate(a, node)
+		a.staleAgentDetails(sc)
 	})
 }
 
@@ -288,7 +293,7 @@ func (a *App) setAgentOperatorEnabled(sc *db.ServerConn, node *explorerNode, ena
 
 func (a *App) deleteAgentJob(sc *db.ServerConn, node *explorerNode) {
 	name := node.data.Name
-	msg := fmt.Sprintf("Delete SQL Server Agent job %q? This cannot be undone.", name)
+	msg := fmt.Sprintf("Delete SQL Server Agent job %q? This cannot be undone. Its history and any schedule no other job uses go with it.", name)
 	// A system job is offered Delete, as in SSMS, but asks for its name to be
 	// typed (docs/decisions.md § Delete/Rename): SQL Server or a feature
 	// created it, and nothing in goSSMS recreates it.

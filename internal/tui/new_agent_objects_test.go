@@ -669,3 +669,23 @@ func TestNewJobStepGoesToALaterOne(t *testing.T) {
 		t.Errorf("steps added out of order:\n%s", strings.Join(got, "\n"))
 	}
 }
+
+// Refused before the job exists: the page's own apply runs after it was made.
+func TestNewJobEmailWithNoOperatorsIsRefused(t *testing.T) {
+	form, _ := buildNewJobNotificationsPage(nil, &njobPrefetch{}, func() string { return newJobName })
+	if err := form.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	editCheck(t, form, "E-mail", true)
+	if err := form.Validate(); err == nil {
+		t.Error("E-mail is accepted with no operator to send to")
+	}
+}
+
+func TestNewJobListsTheDefaultCategoryOnce(t *testing.T) {
+	d, _ := newJobDialog(t)
+	form, _ := d.page(t, "General")
+	if got := selectRow(t, form, "Category").Items(); len(got) != 3 || got[0] != "[Uncategorized (Local)]" {
+		t.Errorf("Category offers %q", got)
+	}
+}

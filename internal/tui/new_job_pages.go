@@ -2,7 +2,8 @@ package tui
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"slices"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -17,7 +18,8 @@ import (
 func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch, name string) (*propsheet.Form, propApply, func() string, func() bool) {
 	nameField := propsheet.Text("Name", name, 30)
 	ownerRow := propsheet.Select("Owner", pf.loginNames, connectedLoginIndex(sc, pf.loginNames))
-	catItems := append([]string{"[Uncategorized (Local)]"}, pf.categories...)
+	const uncategorized = "[Uncategorized (Local)]" // msdb lists it too
+	catItems := append([]string{uncategorized}, slices.DeleteFunc(slices.Clone(pf.categories), func(c string) bool { return c == uncategorized })...)
 	categoryRow := propsheet.Select("Category", catItems, 0)
 	enabledRow := propsheet.Check("Enabled", true)
 	descRow := propsheet.Text("Description", "", 50)
@@ -55,16 +57,26 @@ func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch, name string) (*
 // SUSER_NAME() in a different case than sys.server_principals holds it, so the
 // match is the server collation's, not exact.
 func connectedLoginIndex(sc *db.ServerConn, names []string) int {
+	return max(0, findConnectedLogin(sc, names))
+}
+
+// findConnectedLogin is connectedLoginIndex with -1 for not listed.
+func findConnectedLogin(sc *db.ServerConn, names []string) int {
 	if sc == nil || sc.Server == nil || sc.Server.Info() == nil || sc.Server.Info().Login == "" {
-		return 0
+		return -1
 	}
 	collation, login := serverCollation(sc), sc.Server.Info().Login
-	for i, n := range names {
-		if gosmo.SameName(collation, n, login) {
-			return i
-		}
+	return slices.IndexFunc(names, func(n string) bool { return gosmo.SameName(collation, n, login) })
+}
+
+// withConnectedLogin is names led by the connected login where they lack it: a
+// Windows user who connects through a group is no server principal, yet owns the
+// jobs it makes, and without it here index 0 made them another login's.
+func withConnectedLogin(sc *db.ServerConn, names []string) []string {
+	if sc.Server.Info() == nil || sc.Server.Info().Login == "" || findConnectedLogin(sc, names) >= 0 {
+		return names
 	}
-	return 0
+	return append([]string{sc.Server.Info().Login}, names...)
 }
 
 // buildNewJobStepsPage builds New Job's Steps page: pageJobSteps' list
@@ -155,6 +167,12 @@ func buildNewJobNotificationsPage(sc *db.ServerConn, pf *njobPrefetch, jobName f
 	emailCheck := propsheet.Check("E-mail", false)
 	operatorSelect := propsheet.Select("Operator", pf.operatorNames, 0)
 	conditionSelect := propsheet.Select("When to e-mail", notifyConditionItems, 1)
+	emailCheck.SetValidate(func(on bool) error {
+		if on && len(pf.operatorNames) == 0 {
+			return errors.New("no operators exist to notify — create one first, or clear E-mail")
+		}
+		return nil
+	})
 	deleteCheck := propsheet.Check("Delete job", false)
 	deleteConditionSelect := propsheet.Select("When to delete", notifyConditionItems, 1)
 
@@ -182,9 +200,6 @@ func buildNewJobNotificationsPage(sc *db.ServerConn, pf *njobPrefetch, jobName f
 		}
 		var ch gosmo.JobChanges
 		if emailCheck.Checked() {
-			if len(pf.operatorNames) == 0 {
-				return fmt.Errorf("no operators exist to notify — create one first, or clear E-mail")
-			}
 			ch.NotifyEmailOperatorName = new(pf.operatorNames[operatorSelect.Selected()])
 			ch.NotifyLevelEmail = new(notifyConditionLevels[conditionSelect.Selected()])
 		}

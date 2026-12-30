@@ -124,3 +124,25 @@ func TestDeletingASystemJobNeedsItsNameTyped(t *testing.T) {
 		t.Error("a user job should keep the plain Yes/No confirmation")
 	}
 }
+
+// A toggle stales every Agent Details view of the connection, not the object's
+// alone: its folder's list shows Enabled too. Another connection's stay.
+func TestAgentToggleStalesTheFoldersDetails(t *testing.T) {
+	a := newTestApp()
+	a.detailBrowser = a.newDetailBrowser()
+	sc, _ := newGConn(t)
+	other, _ := newGConn(t)
+	folder := &explorerNode{data: nodeData{Type: NodeAgentUserJobs, conn: sc}}
+	foreign := &explorerNode{data: nodeData{Type: NodeAgentUserJobs, conn: other}}
+	logins := &explorerNode{data: nodeData{Type: NodeLogins, conn: sc}}
+	for _, n := range []*explorerNode{folder, foreign, logins} {
+		a.detailBrowser.cache[n] = &detailResult{cols: []string{"Name"}}
+	}
+	a.setAgentJobEnabled(sc, agentJobTestNode(sc), false)
+	waitAndDrain(t, a)
+	for n, want := range map[*explorerNode]bool{folder: false, foreign: true, logins: true} {
+		if _, ok := a.detailBrowser.cache[n]; ok != want {
+			t.Errorf("node type %v on %p cached = %v, want %v", n.data.Type, n.data.conn, ok, want)
+		}
+	}
+}

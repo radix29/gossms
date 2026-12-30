@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 
@@ -200,6 +201,16 @@ func pageJobNotifications(sc *db.ServerConn, jobName *string) propPage {
 			opItems := append([]string{noneItem}, opNames...)
 			operatorSelect := propsheet.SelectPreserving("Operator", opItems, j.NotifyEmailOperatorName, noneItem)
 			conditionSelect := propsheet.Select("When to e-mail", notifyConditionItems, notifyConditionIndex(j.NotifyLevelEmail))
+			// msdb stores a level with no operator as "never", and says nothing.
+			// On both rows: a row's rule runs only while it is dirty.
+			needOperator := func() error {
+				if emailCheck.Checked() && operatorSelect.PreservedValue() == "" {
+					return errors.New("choose the operator to e-mail, or clear E-mail")
+				}
+				return nil
+			}
+			emailCheck.SetValidate(func(bool) error { return needOperator() })
+			operatorSelect.SetValidate(func(string) error { return needOperator() })
 			deleteCheck := propsheet.Check("Delete job", j.DeleteLevel != gosmo.NotifyNever)
 			deleteConditionSelect := propsheet.Select("When to delete", notifyConditionItems, notifyConditionIndex(j.DeleteLevel))
 
@@ -233,11 +244,9 @@ func pageJobNotifications(sc *db.ServerConn, jobName *string) propPage {
 						emailLevel = notifyConditionLevels[conditionSelect.Selected()]
 					}
 					ch.NotifyLevelEmail = &emailLevel
-					// PreservedValue maps noneItem to "", sent as no operator at
-					// all — "leave it unchanged", since sp_update_job can't clear
-					// one. Otherwise ticking E-mail with no operator would send to
-					// the first operator.
-					if op := operatorSelect.PreservedValue(); op != "" {
+					// PreservedValue maps noneItem to "", which clears the operator:
+					// sent only when that was chosen.
+					if op := operatorSelect.PreservedValue(); op != "" || operatorSelect.Dirty() {
 						ch.NotifyEmailOperatorName = &op
 					}
 				}

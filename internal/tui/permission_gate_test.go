@@ -707,8 +707,6 @@ func TestTheSQLAgentMenusFollowTheGate(t *testing.T) {
 	}{
 		{NodeAgentUserJobs, "New Job..."},
 		{NodeAgentSchedules, "New Schedule..."},
-		{NodeAgentEventAlerts, "New Alert..."},
-		{NodeAgentOperators, "New Operator..."},
 		// The leaves' writes. A node's IsEnabled is false here, so the
 		// toggle reads "Enable …".
 		{NodeAgentJob, "Start Job"},
@@ -717,10 +715,6 @@ func TestTheSQLAgentMenusFollowTheGate(t *testing.T) {
 		{NodeAgentJob, "Delete Job..."},
 		{NodeAgentSchedule, "Enable Schedule"},
 		{NodeAgentSchedule, "Delete Schedule..."},
-		{NodeAgentAlert, "Enable Alert"},
-		{NodeAgentAlert, "Delete Alert..."},
-		{NodeAgentOperator, "Enable Operator"},
-		{NodeAgentOperator, "Delete Operator..."},
 	}
 	for _, it := range items {
 		nodeType, label := it.nodeType, it.label
@@ -733,6 +727,42 @@ func TestTheSQLAgentMenusFollowTheGate(t *testing.T) {
 			[]string{"SQLAgentUserRole"}, []string{"db_owner"})
 		if !enabledInMenu(t, allowed, nodeType, label) {
 			t.Errorf("%s was withheld from a member of SQLAgentUserRole", label)
+		}
+	}
+}
+
+// Alert and operator writes are sysadmin's: the procedures refuse every msdb role
+// and CONTROL SERVER (Msg 15003), which the job rights let through.
+func TestAgentAlertAndOperatorWritesNeedSysadmin(t *testing.T) {
+	refused := agentConn(t, []string{"CONTROL SERVER"}, nil, []string{"SQLAgentUserRole", "SQLAgentOperatorRole", "db_owner"}, nil)
+	responses := capabilityResponsesWithRoles(true, []string{"CONTROL SERVER"}, nil, nil, []string{"SQLAgentUserRole", "db_owner"})
+	for i := range responses {
+		if responses[i].match == "IS_SRVROLEMEMBER" {
+			responses[i].rows = append(responses[i].rows, []driver.Value{"R", "sysadmin", int64(1)})
+		}
+	}
+	sysadmin, _ := newGConn(t, responses...)
+	sysadmin.ProbeCapabilities(sysadmin.Server.Context())
+	sysadmin.DatabaseCapabilities(t.Context(), "msdb")
+	for _, it := range []struct {
+		nodeType NodeType
+		label    string
+	}{
+		{NodeAgentEventAlerts, "New Alert..."}, {NodeAgentOperators, "New Operator..."},
+		{NodeAgentAlert, "Enable Alert"}, {NodeAgentAlert, "Delete Alert..."},
+		{NodeAgentOperator, "Enable Operator"}, {NodeAgentOperator, "Delete Operator..."},
+	} {
+		if enabledInMenu(t, refused, it.nodeType, it.label) {
+			t.Errorf("%s is offered to a login that is not sysadmin", it.label)
+		}
+		if !enabledInMenu(t, sysadmin, it.nodeType, it.label) {
+			t.Errorf("%s is withheld from a sysadmin", it.label)
+		}
+	}
+	name := "x"
+	for _, p := range slices.Concat(alertPropPages(sysadmin, name), operatorPropPages(sysadmin, name)[:1], jobPropPages(nil, sysadmin, name)[3:4]) {
+		if got := rightNames(p.requires); !slices.Equal(got, []string{"sysadmin"}) {
+			t.Errorf("page %s requires %v", p.title, got)
 		}
 	}
 }
@@ -1426,8 +1456,11 @@ func TestServerScopedOpRightsMatchTheNewItemRights(t *testing.T) {
 			t.Errorf("objectOpRights(%v) = %v, want [%s]", tc.node, rights, tc.right.Name)
 		}
 	}
-	for _, n := range []NodeType{NodeAgentJob, NodeAgentSchedule, NodeAgentAlert, NodeAgentOperator} {
-		got, want := rightNames(objectOpRights(n)), rightNames(gate.AgentWriteRights())
+	for n, rights := range map[NodeType][]gate.Right{
+		NodeAgentJob: gate.AgentWriteRights(), NodeAgentSchedule: gate.AgentWriteRights(),
+		NodeAgentAlert: gate.AgentAdminRights(), NodeAgentOperator: gate.AgentAdminRights(),
+	} {
+		got, want := rightNames(objectOpRights(n)), rightNames(rights)
 		if !slices.Equal(got, want) {
 			t.Errorf("objectOpRights(%v) = %v, want %v", n, got, want)
 		}

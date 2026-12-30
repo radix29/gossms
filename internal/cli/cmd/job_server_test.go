@@ -187,7 +187,9 @@ func (s *jobServer) jobRows(q gosmotest.Query) [][]any {
 		}
 		s.reads[name]++
 		if n := s.reads[name]; n > 1 && len(s.polls) > 0 {
-			served = []*gosmo.Job{s.polls[min(n-2, len(s.polls)-1)]}
+			if j := s.polls[min(n-2, len(s.polls)-1)]; j != nil { // nil: gone
+				served = []*gosmo.Job{j}
+			}
 		} else if i := slices.IndexFunc(s.jobs, func(j *gosmo.Job) bool { return strings.EqualFold(j.Name, name) }); i >= 0 {
 			served = []*gosmo.Job{s.jobs[i]}
 		}

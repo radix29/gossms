@@ -122,6 +122,10 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   Gate an alert read on `gate.AgentAlertReadRights` and leave the UI out
   (`agentAlertsReadable`: no Alerts folder, a summary or note on the job and
   operator pages), as SSMS does — never an Access denied placeholder.
+- **Alert, operator and notification writes are sysadmin's**: the procedures
+  check `IS_SRVROLEMEMBER('sysadmin')` themselves (Msg 15003), so neither an msdb
+  role, db_owner nor CONTROL SERVER passes. Gate them on `gate.AgentAdminRights`;
+  `gate.AgentWriteRights` is for jobs and schedules.
 - **Move to Schema is not the Rename/Delete set.** `TRANSFER` needs CONTROL on
   the securable; ALTER on the database, db_ddladmin, ALTER ANY SCHEMA and
   ALTER on the source schema all permit drop and are refused the move (Msg

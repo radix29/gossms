@@ -110,21 +110,37 @@ func TestJobNotificationsDeleteConditionDoesNotRewriteTheEmailOperator(t *testin
 	assertOneStatement(t, inst, "@delete_level = 1")
 }
 
-// sp_update_job can't clear an operator, so "" means leave it; ticking E-mail
-// with no operator must not send the first operator.
-func TestJobNotificationsEmailWithNoOperatorSendsNoOperatorName(t *testing.T) {
-	inst, apply, form, _ := loadJobPage(t, agentOperatorResponses(), pageJobNotificationsFor)
-
+// msdb takes a level with no operator and stores "never": the page refuses it.
+func TestJobNotificationsEmailWithNoOperatorIsRefused(t *testing.T) {
+	_, _, form, _ := loadJobPage(t, agentOperatorResponses(), pageJobNotificationsFor)
+	if err := form.Validate(); err != nil {
+		t.Fatalf("untouched: %v", err)
+	}
 	editCheck(t, form, "E-mail", true)
-	editSelect(t, form, "When to e-mail", "When the job completes")
+	if err := form.Validate(); err == nil || !strings.Contains(err.Error(), "operator") {
+		t.Errorf("Validate = %v", err)
+	}
+	editSelect(t, form, "Operator", agentOperatorName)
+	if err := form.Validate(); err != nil {
+		t.Errorf("with an operator: %v", err)
+	}
+}
 
+// Choosing (None) clears the operator; it was "leave it", and nothing happened.
+func TestJobNotificationsNoneClearsTheOperator(t *testing.T) {
+	job := jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 2, agentOperatorName)
+	sc, inst := newGConn(t, append(agentJobResponses(job), agentOperatorResponses()...)...)
+	name := agentJobName
+	form, apply := loadPageG(t, pageJobNotifications(sc, &name), inst)
+	editCheck(t, form, "E-mail", false)
+	editSelect(t, form, "Operator", noneItem)
+	if err := form.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	if err := apply(t.Context()); err != nil {
-		t.Fatalf("apply: %v", err)
+		t.Fatal(err)
 	}
-	assertOneStatement(t, inst, "@notify_level_email = 3")
-	if stmts := inst.Statements(); strings.Contains(stmts[0], "@notify_email_operator_name") {
-		t.Errorf("no operator was chosen, so none should be sent:\n%s", stmts[0])
-	}
+	assertOneStatement(t, inst, "@notify_level_email = 0, @notify_email_operator_name = N''")
 }
 
 // Picks the second of three operators; ignoring the selection would still name
@@ -324,4 +340,51 @@ func TestJobSchedulesTellsTwinNamesApartByID(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	assertOneStatement(t, inst, "sp_attach_schedule @job_name = N'Nightly reindex', @schedule_id = 8")
+}
+
+// msdb trims a new name and takes an empty one as "no change", so the page must
+// too: the sheet reloads the job by the name it noted.
+func TestAgentRenameIsWhatMsdbStores(t *testing.T) {
+	inst, apply, form, name := loadJobPage(t, jobGeneralResponses(), pageJobGeneralFor)
+	editText(t, form, "Name", "  Nightly maintenance ")
+	if err := form.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOneStatement(t, inst, "@new_name = N'Nightly maintenance'")
+	if *name != "Nightly maintenance" {
+		t.Errorf("the shared name is %q", *name)
+	}
+
+	for _, bad := range []string{"", "   ", strings.Repeat("x", 129)} {
+		_, _, form, _ := loadJobPage(t, jobGeneralResponses(), pageJobGeneralFor)
+		editText(t, form, "Name", bad)
+		if form.Validate() == nil {
+			t.Errorf("name %q is accepted", bad)
+		}
+	}
+
+	inst, apply, form, name = loadJobPage(t, jobGeneralResponses(), pageJobGeneralFor)
+	editText(t, form, "Name", agentJobName+" ")
+	if err := apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if stmts := inst.Statements(); len(stmts) != 0 || *name != agentJobName {
+		t.Errorf("a trailing space alone wrote %q, name %q", stmts, *name)
+	}
+}
+
+// The History page asks for runs: the newest 100 rows of a job of many steps are
+// nearly all steps.
+func TestJobHistoryPageReadsRunsNotSteps(t *testing.T) {
+	_, _, form, _ := loadJobPage(t, []fakeResponse{
+		{match: "WHERE  h.step_id = 0", cols: 8, rows: [][]driver.Value{
+			{agentJobName, int64(20260801), int64(30000), int64(15), int64(0), "The job failed.", int64(0), "(Job outcome)"},
+		}},
+	}, func(sc *db.ServerConn, n *string) propPage { return pageJobHistory(nil, sc, n) })
+	if row := plainGrid(t, form).Row(0); row == nil || row[1] != "Failed" || plainGrid(t, form).Row(1) != nil {
+		t.Errorf("row 0 = %q", row)
+	}
 }

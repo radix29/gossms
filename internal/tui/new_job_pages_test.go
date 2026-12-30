@@ -35,3 +35,16 @@ func TestNewJobOwnerDefaultsToTheConnectedLogin(t *testing.T) {
 		}
 	}
 }
+
+// A Windows user connected through a group is no server principal: the job is
+// still theirs, not the first login's.
+func TestNewJobOffersAnUnlistedConnectedLoginFirst(t *testing.T) {
+	names := []string{"##MS_AgentSigningCertificate##", "sa"}
+	for login, want := range map[string]int{`CORP\\radu`: 3, "SA": 2, "": 2} {
+		sc, _ := newGConnWith(t, func(i *gosmotest.Info) { i.Collation, i.Login = "SQL_Latin1_General_CP1_CI_AS", login })
+		got := withConnectedLogin(sc, names)
+		if len(got) != want || want == 3 && (got[0] != login || connectedLoginIndex(sc, got) != 0) {
+			t.Errorf("%q: %q", login, got)
+		}
+	}
+}

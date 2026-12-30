@@ -42,7 +42,7 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	if err != nil {
 		return nil, err
 	}
-	loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
+	loginNames := withConnectedLogin(sc, slicex.Map(logins, func(l *gosmo.Login) string { return l.Name }))
 	cats, err := sc.Server.Categories(ctx, gosmo.CategoryClassJob)
 	if err != nil {
 		return nil, err

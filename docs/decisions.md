@@ -1012,7 +1012,9 @@ Known and left as they are; reopen only on a user's request.
   for it.
 
 - **Value tree:** a top-level FOR JSON/XML result keeps the server's
-  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does.
+  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does. One cut
+  at Max fetch rows opens in Show Value as text, or as a shorter XML tree, and
+  neither says it was cut.
 - **External Data Source listing:** a credential the login cannot see looks like
   none; a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing until its
   role is known; a file with no extension offers no Query; a Windows-style

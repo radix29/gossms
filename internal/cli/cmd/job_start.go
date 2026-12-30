@@ -271,6 +271,10 @@ func waitForJob(ctx context.Context, srv *gosmo.Server, res *output.Result, j *g
 				res.Warnings = append(res.Warnings, "stopped waiting: the job keeps running")
 				return nil
 			}
+			if errors.Is(err, gosmo.ErrNotFound) && j.DeleteLevel != gosmo.NotifyNever {
+				jobDeletedItself(res, j, jobNow().Sub(start))
+				return nil
+			}
 			res.Warnings = append(res.Warnings, "the job started, but it could not be read while waiting: "+err.Error())
 			return jobReadError(err)
 		}
@@ -286,6 +290,19 @@ func waitForJob(ctx context.Context, srv *gosmo.Server, res *output.Result, j *g
 				fmt.Sprintf("gossms job history %q shows the run once it ends; gossms job stop %q ends it.", j.Name, j.Name))
 		}
 	}
+}
+
+// jobDeletedItself is what --wait reports of a job whose automatic delete took it
+// at the end of its run, and its history along: the outcome only where the
+// delete's condition says it.
+func jobDeletedItself(res *output.Result, j *gosmo.Job, waited time.Duration) {
+	outcome := output.Field{Key: "outcome", Null: true}
+	if j.DeleteLevel == gosmo.NotifyOnSuccess {
+		outcome = output.Field{Key: "outcome", Value: jobOutcomeName(gosmo.JobOutcomeSucceeded)}
+	}
+	res.Fields = append(res.Fields, output.Field{Key: "finished", Value: "true"}, outcome,
+		output.Field{Key: "waitedS", Value: strconv.FormatInt(int64(waited/time.Second), 10)})
+	res.Warnings = append(res.Warnings, fmt.Sprintf("the job is gone, with its history: it is set to delete itself (%s)", notifyLevelName(j.DeleteLevel)))
 }
 
 // jobFinished is the outcome --wait reports: the job's last run as msdb
