@@ -148,7 +148,7 @@ func TestFabricDWServerFoldersAreConnectionScoped(t *testing.T) {
 		}
 		want := []string{"Databases", "Security"}
 		if !sc.IsFabricDW() {
-			want = append(want, "Server Objects", "Replication", "Management", alwaysOnRootLabel, agentRootLabel, ssisRootLabel)
+			want = append(want, "Server Objects", "Replication", alwaysOnRootLabel, "Management", ssisRootLabel, agentRootLabel)
 		}
 		if got := labelsOfNodes(children); !slices.Equal(got, want) {
 			t.Errorf("IsFabricDW = %v: root folders = %v, want %v", sc.IsFabricDW(), got, want)

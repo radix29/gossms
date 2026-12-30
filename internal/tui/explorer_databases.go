@@ -12,10 +12,10 @@ import (
 )
 
 // loadServerChildren returns a connected server's top-level folders: Databases,
-// Security, Server Objects (linked servers), Replication, Management (the SQL
-// Server logs), Always On High Availability, and SQL Server Agent — the last three
-// siblings of Databases rather than nested under Server Objects, matching SSMS's
-// own top-level placement. A static, no-query loader (unlike loadDatabasesChildren
+// Security, Server Objects (linked servers), Replication, Always On High
+// Availability, Management (the SQL Server logs), Integration Services Catalogs,
+// and SQL Server Agent — the last four siblings of Databases rather than nested
+// under Server Objects, in SSMS's own top-level order. A static, no-query loader (unlike loadDatabasesChildren
 // etc.) so it stays safe to call directly in tests; the Agent node's " (Stopped)"
 // label suffix is filled in by a follow-up async check — see
 // refreshAgentRootLabel in app_explorer_data.go. The Always On folder is listed
@@ -36,13 +36,13 @@ func loadServerChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error
 	if features.has(oeReplication) {
 		out = append(out, l.node("Replication", NodeReplication, "", "", ""))
 	}
+	out = append(out, l.folders("", explorerFolder{alwaysOnRootLabel, NodeAlwaysOn, oeAlwaysOn})...)
 	if features&oeManagementFeatures != 0 {
 		out = append(out, l.node("Management", NodeManagement, "", "", ""))
 	}
 	return append(out, l.folders("",
-		explorerFolder{alwaysOnRootLabel, NodeAlwaysOn, oeAlwaysOn},
-		explorerFolder{agentRootLabel, NodeAgentJobs, oeAgent},
 		explorerFolder{ssisRootLabel, NodeSSISCatalogs, oeSSISCatalogs},
+		explorerFolder{agentRootLabel, NodeAgentJobs, oeAgent},
 	)...), nil
 }
 
