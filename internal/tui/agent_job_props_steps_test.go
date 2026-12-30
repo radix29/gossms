@@ -124,7 +124,9 @@ func TestJobStepEditableIsAKnownTypeOrNew(t *testing.T) {
 		{"CmdExec", false, true},
 		{"CMDEXEC", false, true},
 		{"powershell", false, true},
-		{"SSIS", false, false},
+		{"ssis", false, true},
+		{"Distribution", false, false},
+		{"ANALYSISQUERY", false, false},
 		{"", true, true},
 		{"CmdExec", true, true},
 	} {
@@ -225,8 +227,8 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 	removed.Removing = true
 
 	// A read-only step isn't changed() anyway; the plan refuses it regardless.
-	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "pkg", Subsystem: "SSIS", Command: "/FILE a.dtsx"})
-	readOnly.command = "/FILE b.dtsx"
+	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "repl", Subsystem: "Distribution", Command: "-Publisher a"})
+	readOnly.command = "-Publisher b"
 
 	added := &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem, name: "added"}
 
@@ -248,14 +250,14 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 
 // A changed() read-only step must still be refused; the guard covers the day
 // jobStepPanel.read stops preventing it.
-func TestPlanJobStepWritesRefusesAChangedSSISStep(t *testing.T) {
-	e := jobStepEditFromStep(&gosmo.JobStep{StepID: 1, Name: "ssis", Subsystem: "SSIS", Command: "pkg.dtsx"})
+func TestPlanJobStepWritesRefusesAChangedReplicationStep(t *testing.T) {
+	e := jobStepEditFromStep(&gosmo.JobStep{StepID: 1, Name: "repl", Subsystem: "Distribution", Command: "-Publisher a"})
 	e.command = "DROP TABLE dbo.orders"
 	if !e.changed() {
 		t.Fatal("setup: the step should report changed()")
 	}
 	if plan := planJobStepWrites([]*jobStepEdit{e}); len(plan.updates) != 0 {
-		t.Error("an SSIS step reached the update pass")
+		t.Error("a replication step reached the update pass")
 	}
 }
 

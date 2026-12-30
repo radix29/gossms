@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/radix29/gossms/internal/config"
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/propsheet"
@@ -141,7 +142,7 @@ func TestOptionsApplyPushesIndentWidthToOpenSheetEditors(t *testing.T) {
 	a.cfg.IndentWidth = config.DefaultIndentWidth
 
 	step := a.jobStepDialog()
-	step.show(jobStepDialogSpec{step: newJobStepEdit()})
+	step.show(jobStepDialogSpec{sc: &db.ServerConn{}, step: newJobStepEdit()})
 	panel := step.panel
 	if got := panel.commandEditor.IndentWidth(); got != config.DefaultIndentWidth {
 		t.Fatalf("setup: command editor IndentWidth() = %d, want %d", got, config.DefaultIndentWidth)

@@ -53,7 +53,7 @@ func NewNewScheduleDialog(app *App) *NewScheduleDialog {
 		scriptDatabase: "msdb",
 		fetch:          fetchNewSchedulePrefetch,
 		build:          d.buildPages,
-		refresh:        func(sc *db.ServerConn) { d.app.explorer.ReloadFolders(sc, folderOf("", NodeAgentSchedules)) },
+		refresh:        func(sc *db.ServerConn) { d.app.reloadAgentFolders(sc, folderOf("", NodeAgentSchedules)) },
 	})
 	return d
 }
@@ -71,6 +71,9 @@ func (d *NewScheduleDialog) buildPages(pf *nschedulePrefetch) {
 	scheduleName := freqForm.name
 
 	generalApply := func(ctx context.Context) error {
+		if err := freqForm.refusePastOnce(ctx, sc); err != nil {
+			return err
+		}
 		freq := freqForm.readFrequency()
 		req := gosmo.CreateScheduleRequest{
 			Name: freqForm.name(), Enabled: freqForm.enabled(),
@@ -128,8 +131,8 @@ func (d *NewScheduleDialog) buildPages(pf *nschedulePrefetch) {
 	d.objectName = scheduleName
 	d.preflight = func() error {
 		name := scheduleName()
-		if name == "" {
-			return fmt.Errorf("schedule name is required")
+		if err := agentNameValidate("schedule")(name); err != nil {
+			return err
 		}
 		if pf.existingNames.Has(name) {
 			return fmt.Errorf("a schedule named %q already exists", name)

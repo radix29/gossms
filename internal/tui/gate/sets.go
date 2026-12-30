@@ -126,8 +126,8 @@ func ClassOneTransferRights() []Right {
 	return []Right{ControlOnObject, ControlDB}
 }
 
-// AgentWriteRights are what permits SQL Agent's New Job / New Schedule / New
-// Alert / New Operator. Any one of them.
+// AgentWriteRights are what permits SQL Agent's job and schedule writes. Any one
+// of them. Alerts and operators are AgentAdminRights'.
 //
 // Three facts shape this set; assuming any the other way breaks the gate:
 //
@@ -146,6 +146,14 @@ func ClassOneTransferRights() []Right {
 // sysadmin.
 func AgentWriteRights() []Right {
 	return []Right{SQLAgentUser, MsdbOwner, ControlServer}
+}
+
+// AgentAdminRights are what permits creating, changing or deleting an alert, an
+// operator or a notification: every such procedure asks IS_SRVROLEMEMBER itself
+// and refuses the SQLAgent* roles, msdb db_owner and CONTROL SERVER alike
+// (Msg 15003; its text on 17, 2026-12-30).
+func AgentAdminRights() []Right {
+	return []Right{Sysadmin}
 }
 
 // AgentAlertReadRights are what permits reading SQL Agent's alerts (the Alerts

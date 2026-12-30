@@ -330,11 +330,11 @@ func newScheduleResponses() []fakeResponse {
 	return append(rs, agentJobResponses(jobRow(agentJobName, "Database Maintenance", "sa", true, 0, 0, ""))...)
 }
 
-func newScheduleDialog(t *testing.T) (*NewScheduleDialog, *gFake) {
+func newScheduleDialog(t *testing.T, extra ...fakeResponse) (*NewScheduleDialog, *gFake) {
 	t.Helper()
 	a := newTestApp()
 	d := NewNewScheduleDialog(a)
-	sc, inst := newGConn(t, newScheduleResponses()...)
+	sc, inst := newGConn(t, append(extra, newScheduleResponses()...)...)
 	d.show(sc)
 	waitAndDrain(t, a)
 	if d.forms[0] == nil || d.forms[1] == nil {
@@ -667,5 +667,25 @@ func TestNewJobStepGoesToALaterOne(t *testing.T) {
 	assertStatementHas(t, onlyStatementWith(t, inst, "N'first'"), "@on_fail_action = 4, @on_fail_step_id = 3")
 	if got := inst.Statements(); len(got) != 3 || !strings.Contains(got[0], "N'first'") || !strings.Contains(got[2], "N'last'") {
 		t.Errorf("steps added out of order:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// Refused before the job exists: the page's own apply runs after it was made.
+func TestNewJobEmailWithNoOperatorsIsRefused(t *testing.T) {
+	form, _ := buildNewJobNotificationsPage(nil, &njobPrefetch{}, func() string { return newJobName })
+	if err := form.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	editCheck(t, form, "E-mail", true)
+	if err := form.Validate(); err == nil {
+		t.Error("E-mail is accepted with no operator to send to")
+	}
+}
+
+func TestNewJobListsTheDefaultCategoryOnce(t *testing.T) {
+	d, _ := newJobDialog(t)
+	form, _ := d.page(t, "General")
+	if got := selectRow(t, form, "Category").Items(); len(got) != 3 || got[0] != "[Uncategorized (Local)]" {
+		t.Errorf("Category offers %q", got)
 	}
 }

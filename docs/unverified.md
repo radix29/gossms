@@ -99,6 +99,9 @@ Whether `xp_fileexist` answers a non-sysadmin: if it answers 0, an empty
 Location shows "cannot be listed" and an empty subfolder goes back to the
 Location.
 
+Fabric's Files node: production's REST host (`api.`) is untried (daily and msit
+ran), as is a workspace or item name with a space or `#` in OPENROWSET.
+
 ## Command line
 
 - Kerberos off Windows never dialled with `go-krb5/krb5` (no KDC); only

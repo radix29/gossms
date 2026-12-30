@@ -56,7 +56,7 @@ func NewNewOperatorDialog(app *App) *NewOperatorDialog {
 		scriptDatabase: "msdb",
 		fetch:          fetchNewOperatorPrefetch,
 		build:          d.buildPages,
-		refresh:        func(sc *db.ServerConn) { d.app.explorer.ReloadFolders(sc, folderOf("", NodeAgentOperators)) },
+		refresh:        func(sc *db.ServerConn) { d.app.reloadAgentFolders(sc, folderOf("", NodeAgentOperators)) },
 	})
 	return d
 }
@@ -67,6 +67,7 @@ func (d *NewOperatorDialog) buildPages(pf *noperatorPrefetch) {
 	nameField := propsheet.Text("Name", "", 30)
 	enabledRow := propsheet.Check("Enabled", true)
 	emailField := propsheet.Text("E-mail address", "", 40)
+	emailField.SetValidate(agentTextValidate("the e-mail address", maxAgentEmailAddress))
 	catItems := append([]string{noneItem}, pf.categories...)
 	categoryRow := propsheet.Select("Category", catItems, 0)
 
@@ -83,8 +84,8 @@ func (d *NewOperatorDialog) buildPages(pf *noperatorPrefetch) {
 	d.objectName = func() string { return strings.TrimSpace(nameField.Value()) }
 	d.preflight = func() error {
 		name := d.objectName()
-		if name == "" {
-			return fmt.Errorf("operator name is required")
+		if err := agentNameValidate("operator")(name); err != nil {
+			return err
 		}
 		if pf.existingNames.Has(name) {
 			return fmt.Errorf("an operator named %q already exists", name)

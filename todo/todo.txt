@@ -1,6 +1,4 @@
-- SSIS suport
-- SSAS support over XMLA
-- Agent Job types
+- sqlpackage: research https://github.com/gsiems/bac-tract
 
 - Schema compare -> diff script?
 

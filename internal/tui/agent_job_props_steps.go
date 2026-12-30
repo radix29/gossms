@@ -86,8 +86,8 @@ func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 }
 
 // editable reports whether the dialog may write the step back: the types it has
-// the fields for (editableSubsystems). An SSIS or replication step's command is
-// arguments its own tool composes.
+// the fields for (editableSubsystems). A replication step's command is arguments
+// its own tool composes.
 func (e *jobStepEdit) editable() bool {
 	return e.IsNew || slices.Contains(editableSubsystems, e.subsystem)
 }
@@ -260,7 +260,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			}
 
 			list := newJobStepList(d.app, jobStepListSpec{
-				jobName: func() string { return *jobName }, server: sc.Opts.Server,
+				jobName: func() string { return *jobName }, sc: sc,
 				dbNames: dbNames, types: types, collation: msdbCollation(ctx, sc),
 				loaded: slicex.Map(steps, jobStepEditFromStep),
 			})
@@ -291,7 +291,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				propsheet.Buttons(append(list.buttons(), startBtn)...),
 				list.hint,
 				statusRow,
-				propsheet.Note("Enter or a double-click opens a step. T-SQL, CmdExec and PowerShell steps can be edited here; the others open read-only."),
+				propsheet.Note("Enter or a double-click opens a step. T-SQL, CmdExec, PowerShell and SSIS steps can be edited here; the others open read-only."),
 				propsheet.Note(lastJobStepNote),
 			)
 

@@ -120,6 +120,7 @@ var readTimeoutSites = map[string]int{
 	"properties_dialog.go":  1,
 	// The folders to move to, and a project's versions.
 	"explorer_ssis.go":       1,
+	"ssis_job_step.go":       1,
 	"ssis_object_dialogs.go": 1,
 	// The default data and log directories — RestoreDialog.loadDefaultPaths.
 	"restore_dialog_files.go": 1,

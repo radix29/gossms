@@ -29,7 +29,7 @@ func jobPropPages(d *PropDialog, sc *db.ServerConn, jobName string) []propPage {
 		withRequires(pageJobGeneral(sc, name), "", w...),
 		withRequires(pageJobSteps(d, sc, name), "", w...),
 		withRequires(pageJobSchedules(sc, name), "", w...),
-		withRequires(pageJobAlerts(sc, name), "", w...),
+		withRequires(pageJobAlerts(sc, name), "", gate.AgentAdminRights()...),
 		withRequires(pageJobNotifications(sc, name), "", w...),
 		pageJobTargets(sc),
 		pageJobHistory(d, sc, name),
@@ -41,7 +41,7 @@ func jobPropPages(d *PropDialog, sc *db.ServerConn, jobName string) []propPage {
 func (a *App) showJobPropertiesFor(sc *db.ServerConn, jobName string) {
 	a.propDialog().showReloading(sc, "msdb", "Job Properties", "Job: "+jobName, "Server: "+sc.Opts.Server,
 		func() []propPage { return jobPropPages(a.propDialog(), sc, jobName) },
-		folderOf("", NodeAgentUserJobs, NodeAgentSystemJobs))
+		folderOf("", NodeAgentUserJobs, NodeAgentSystemJobs), isAgentDetail)
 }
 
 // findAgentJob wraps gosmo.Server.JobByName for page closures.
@@ -70,10 +70,12 @@ func pageJobGeneral(sc *db.ServerConn, jobName *string) propPage {
 			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameRow := propsheet.Text("Name", j.Name, 30)
+			nameRow.SetValidate(agentNameValidate("job"))
 			ownerRow := propsheet.SelectPreserving("Owner", loginNames, j.OwnerLoginName, unknownOwnerItem)
 			categoryRow := propsheet.SelectPreserving("Category", catNames, j.Category, unsetItem)
 			enabledRow := propsheet.Check("Enabled", j.IsEnabled)
 			descRow := propsheet.Text("Description", j.Description, 50)
+			descRow.SetValidate(agentTextValidate("the description", maxAgentDescription))
 
 			f := propsheet.NewForm(
 				propsheet.Section("Job identity"),
@@ -111,14 +113,12 @@ func pageJobGeneral(sc *db.ServerConn, jobName *string) propPage {
 				if enabledRow.Dirty() {
 					ch.Enabled = new(enabledRow.Checked())
 				}
-				if nameRow.Dirty() {
-					ch.Name = new(nameRow.Value())
-				}
+				ch.Name = agentRenameTo(nameRow, *jobName)
 				if err := j.Alter(ctx, ch); err != nil {
 					return err
 				}
-				if nameRow.Dirty() {
-					commitRename(ctx, jobName, nameRow.Value())
+				if ch.Name != nil {
+					commitRename(ctx, jobName, *ch.Name)
 				}
 				return nil
 			}

@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
@@ -179,4 +180,63 @@ func TestScheduleReadsOnATwinNameUseTheNodesOwnID(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 	assertOneStatement(t, inst, "sp_update_schedule @schedule_id = 8, @enabled = 0")
+}
+
+// serverClock answers CurrentTime: 10:00 on 2026-11-03, two hours ahead of UTC.
+func serverClock() fakeResponse {
+	return fakeResponse{match: "SYSDATETIMEOFFSET()", cols: 1,
+		rows: [][]driver.Value{{time.Date(2026, 11, 3, 10, 0, 0, 0, time.FixedZone("", 2*3600))}}}
+}
+
+// msdb takes a one-time schedule already past and never runs it.
+func TestAPastOneTimeScheduleIsRefusedByTheServersClock(t *testing.T) {
+	for _, tc := range []struct {
+		date, clock string
+		enabled, ok bool
+	}{
+		{"2026-11-03", "10:00:00", true, false},
+		{"2026-11-03", "10:00:01", true, true},
+		{"2026-11-02", "23:00:00", true, false},
+		{"2026-11-02", "23:00:00", false, true},
+		{"", "09:00:00", true, false}, // no date is the server's today
+	} {
+		sc, _ := newGConn(t, serverClock())
+		f := newScheduleFreqForm()
+		f.occursSelect.SetSelected(0)
+		f.enabledCheck.SetChecked(tc.enabled)
+		f.startDateField.SetValue(tc.date)
+		f.startTimeField.SetValue(tc.clock)
+		if err := f.refusePastOnce(t.Context(), sc); (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+// One that has run can still be renamed; giving it another past time is refused.
+func TestScheduleGeneralChecksAOneTimeScheduleOnlyWhenItsTimingChanges(t *testing.T) {
+	once := scheduleRow(agentScheduleID, agentScheduleName, 1, 0, 0, "appuser") // 2026-01-01 01:00
+	responses := append(scheduleByIDResponses([][]driver.Value{once}), loginListResponse(), serverClock())
+	sc, inst := newGConn(t, responses...)
+	name := agentScheduleName
+	form, apply := loadPageG(t, pageScheduleGeneral(sc, agentScheduleID, &name), inst)
+	editText(t, form, "Start time (HH:MM:SS)", "02:00:00")
+	if apply(t.Context()) == nil || len(inst.Statements()) != 0 {
+		t.Errorf("a past time was accepted; wrote %q", inst.Statements())
+	}
+	form.Revert()
+	editText(t, form, "Name", "Ran already")
+	if err := apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOneStatement(t, inst, "@new_name = N'Ran already'")
+}
+
+func TestNewScheduleRefusesAPastOneTimeScheduleBeforeCreatingIt(t *testing.T) {
+	d, inst := newScheduleDialog(t, serverClock())
+	editText(t, d.forms[0], "Name", newScheduleName)
+	editSelect(t, d.forms[0], "Occurs", "Once")
+	editText(t, d.forms[0], "Start date (YYYY-MM-DD)", "2026-11-01")
+	if d.applyFns[0](t.Context()) == nil || len(inst.Reads("sp_add_schedule")) != 0 {
+		t.Error("the schedule was created")
+	}
 }

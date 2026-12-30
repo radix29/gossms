@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/widgets"
@@ -18,7 +19,7 @@ var jobStepListCols = []string{"Step", "Name", "Type", "On Success", "On Failure
 // jobStepListSpec is what differs between the two pages.
 type jobStepListSpec struct {
 	jobName   func() string
-	server    string
+	sc        *db.ServerConn
 	dbNames   []string
 	types     jobStepTypes
 	collation string // msdb's, which holds the steps
@@ -184,10 +185,10 @@ func (l *jobStepList) dialogSpec(e *jobStepEdit, title string, steps []*jobStepE
 	case l.grid.BrowseOnly(): // the page is read-only; its own note says why
 		readOnly = "This job's steps are read-only for this login."
 	case !e.editable():
-		readOnly = e.subsystem + " steps are shown read-only: only T-SQL, CmdExec and PowerShell steps can be edited here."
+		readOnly = e.subsystem + " steps are shown read-only: only T-SQL, CmdExec, PowerShell and SSIS steps can be edited here."
 	}
 	return jobStepDialogSpec{
-		title: title, job: l.spec.jobName(), server: l.spec.server,
+		title: title, job: l.spec.jobName(), sc: l.spec.sc,
 		step: e, steps: steps, dbNames: l.spec.dbNames, types: l.spec.types, readOnly: readOnly,
 	}
 }

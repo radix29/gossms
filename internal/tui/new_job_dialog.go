@@ -42,7 +42,7 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	if err != nil {
 		return nil, err
 	}
-	loginNames := slicex.Map(logins, func(l *gosmo.Login) string { return l.Name })
+	loginNames := withConnectedLogin(sc, slicex.Map(logins, func(l *gosmo.Login) string { return l.Name }))
 	cats, err := sc.Server.Categories(ctx, gosmo.CategoryClassJob)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func NewNewJobDialog(app *App) *NewJobDialog {
 		scriptDatabase: "msdb",
 		fetch:          fetchNewJobPrefetch,
 		build:          d.buildPages,
-		refresh:        func(sc *db.ServerConn) { d.app.explorer.ReloadFolders(sc, folderOf("", NodeAgentUserJobs)) },
+		refresh:        func(sc *db.ServerConn) { d.app.reloadAgentFolders(sc, folderOf("", NodeAgentUserJobs)) },
 	})
 	return d
 }
@@ -109,8 +109,8 @@ func (d *NewJobDialog) buildPages(pf *njobPrefetch) {
 	d.objectName = jobName
 	d.preflight = func() error {
 		name := jobName()
-		if name == "" {
-			return fmt.Errorf("job name is required")
+		if err := agentNameValidate("job")(name); err != nil {
+			return err
 		}
 		if pf.existingNames.Has(name) {
 			return fmt.Errorf("a job named %q already exists", name)

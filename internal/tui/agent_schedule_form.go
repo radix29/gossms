@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -61,13 +64,16 @@ func newScheduleFreqForm() *scheduleFreqForm {
 	f.endTimeField.SetValidate(validateAgentClock)
 	f.startDateField.SetValidate(validateAgentDate)
 	// The end date is ignored when "No end date" is checked, so its validator
-	// defers too.
-	f.endDateField.SetValidate(func(s string) error {
+	// defers too. On both rows: a row's rule runs only while it is dirty, and an
+	// end date left blank is no edit of its own.
+	needEndDate := func() error {
 		if f.noEndDateCheck.Checked() {
 			return nil
 		}
-		return validateAgentDate(s)
-	})
+		return requiredAgentDate("end date")(f.endDateField.Value())
+	}
+	f.endDateField.SetValidate(func(string) error { return needEndDate() })
+	f.noEndDateCheck.SetValidate(func(bool) error { return needEndDate() })
 	return f
 }
 
@@ -82,6 +88,16 @@ func validateAgentClock(s string) error {
 func validateAgentDate(s string) error {
 	_, err := parseAgentDate(s)
 	return err
+}
+
+// requiredAgentDate is validateAgentDate refusing a blank too.
+func requiredAgentDate(what string) func(string) error {
+	return func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("the %s is required, written YYYY-MM-DD", what)
+		}
+		return validateAgentDate(s)
+	}
 }
 
 // rows returns the Frequency, Daily frequency and Duration rows. Callers place
@@ -226,6 +242,28 @@ func (f *scheduleFreqForm) readActiveRange() (startDate, endDate time.Time, star
 		}
 	}
 	return startDate, endDate, startTime, endTime
+}
+
+// refusePastOnce refuses a one-time schedule whose moment is past by the server's
+// clock: msdb takes it and it never runs. A disabled one is let through.
+func (f *scheduleFreqForm) refusePastOnce(ctx context.Context, sc *db.ServerConn) error {
+	if f.readFrequency().FreqType != gosmo.FreqOnce || !f.enabled() {
+		return nil
+	}
+	now, err := sc.Server.CurrentTime(ctx)
+	if err != nil {
+		return err
+	}
+	date, _, clock, _ := f.readActiveRange()
+	if date.IsZero() { // msdb takes none as its today
+		date = now
+	}
+	at := time.Date(date.Year(), date.Month(), date.Day(), clock/10000, clock/100%100, clock%100, 0, now.Location())
+	if at.After(now) {
+		return nil
+	}
+	return fmt.Errorf("this one-time schedule would never run: %s is past, the server's clock reads %s. Give a later start date or time, or clear Enabled",
+		at.Format(time.DateTime), now.Format(time.DateTime))
 }
 
 // frequencyDirty reports whether any readFrequency field changed, so Schedule

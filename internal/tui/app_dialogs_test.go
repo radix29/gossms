@@ -101,6 +101,7 @@ func everyDialog(a *App) []Dialog {
 		a.newSSISObjectDialog(),
 		a.ssisVersionsDialog(),
 		a.deploySSISProjectDialog(),
+		a.ssisPackagesDialog(),
 		a.executeSSISDialog(),
 		a.validateSSISDialog(),
 		a.regenerateMasterKeyDialog(),

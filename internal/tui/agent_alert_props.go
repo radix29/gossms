@@ -25,7 +25,7 @@ func findAgentAlert(ctx context.Context, sc *db.ServerConn, name string) (*gosmo
 // alertPropPages builds the page set for Alert Properties.
 func alertPropPages(sc *db.ServerConn, alertName string) []propPage {
 	name := &alertName
-	w := gate.AgentWriteRights()
+	w := gate.AgentAdminRights()
 	return []propPage{
 		withRequires(pageAlertGeneral(sc, name), "", w...),
 		withRequires(pageAlertResponse(sc, name), "", w...),
@@ -36,7 +36,7 @@ func alertPropPages(sc *db.ServerConn, alertName string) []propPage {
 // menu.
 func (a *App) showAlertProperties(sc *db.ServerConn, alertName string) {
 	a.propDialog().showReloading(sc, "msdb", "Alert Properties", "Alert: "+alertName, "Server: "+sc.Opts.Server,
-		func() []propPage { return alertPropPages(sc, alertName) }, folderOf("", NodeAgentEventAlerts))
+		func() []propPage { return alertPropPages(sc, alertName) }, folderOf("", NodeAgentEventAlerts), isAgentDetail)
 }
 
 func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
@@ -59,6 +59,7 @@ func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
 			catNames := slicex.Map(cats, func(c *gosmo.Category) string { return c.Name })
 
 			nameField := propsheet.Text("Name", al.Name, 30)
+			nameField.SetValidate(agentNameValidate("alert"))
 			enabledCheck := propsheet.Check("Enabled", al.Enabled)
 			triggerIdx := 0
 			if al.Severity != 0 {
@@ -71,6 +72,7 @@ func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
 			dbRow := propsheet.SelectPreserving("Database", dbItems, al.DatabaseName, allDatabasesItem)
 			delayField := propsheet.Int("Delay between responses", int64(al.DelayBetweenResponses/time.Second), 0, 86400, "sec")
 			messageField := propsheet.Text("Notification message", al.NotificationMessage, 50)
+			messageField.SetValidate(agentTextValidate("the notification message", maxAgentDescription))
 			catItems := append([]string{noneItem}, catNames...)
 			categoryRow := propsheet.SelectPreserving("Category", catItems, al.Category, noneItem)
 
@@ -126,14 +128,12 @@ func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
 				if categoryRow.Dirty() {
 					ch.Category = new(categoryRow.PreservedValue())
 				}
-				if nameField.Dirty() {
-					ch.Name = new(nameField.Value())
-				}
+				ch.Name = agentRenameTo(nameField, *alertName)
 				if err := al.Alter(ctx, ch); err != nil {
 					return err
 				}
-				if nameField.Dirty() {
-					commitRename(ctx, alertName, nameField.Value())
+				if ch.Name != nil {
+					commitRename(ctx, alertName, *ch.Name)
 				}
 				return nil
 			}
@@ -160,10 +160,13 @@ func pageAlertResponse(sc *db.ServerConn, alertName *string) propPage {
 			if err != nil {
 				return nil, nil, err
 			}
-			notified := make(map[string]bool, len(notifs))
+			// The methods, not only whether there is one: an operator paged is not
+			// one e-mailed, and the page must keep the methods it does not show.
+			methods := make(map[string]gosmo.NotificationMethod, len(notifs))
 			for _, n := range notifs {
-				notified[n.OperatorName] = true
+				methods[n.OperatorName] = n.Method
 			}
+			emailed := func(operator string) bool { return methods[operator]&gosmo.NotifyMethodEmail != 0 }
 
 			opNames := make([]string, len(operators))
 			opText := make([][]string, len(operators))
@@ -171,7 +174,7 @@ func pageAlertResponse(sc *db.ServerConn, alertName *string) propPage {
 			for i, o := range operators {
 				opNames[i] = o.Name
 				opText[i] = []string{o.Name}
-				opVals[i] = []bool{notified[o.Name]}
+				opVals[i] = []bool{emailed(o.Name)}
 			}
 			notifyGrid := propsheet.NewToggleGrid([]string{"Notify", "Operator"}, []int{0}, 10)
 			notifyGrid.SetRows(opText, opVals)
@@ -198,14 +201,22 @@ func pageAlertResponse(sc *db.ServerConn, alertName *string) propPage {
 					return err
 				}
 				for i, v := range notifyGrid.Values() {
-					if v[0] == notified[opNames[i]] {
+					op := opNames[i]
+					if v[0] == emailed(op) {
 						continue
 					}
-					if v[0] {
-						if err := al.Notify(ctx, opNames[i], gosmo.NotifyMethodEmail); err != nil {
-							return err
-						}
-					} else if err := al.RemoveNotification(ctx, opNames[i]); err != nil {
+					var err error
+					switch others := methods[op] &^ gosmo.NotifyMethodEmail; {
+					case v[0] && others == 0:
+						err = al.Notify(ctx, op, gosmo.NotifyMethodEmail)
+					case v[0]:
+						err = al.SetNotification(ctx, op, others|gosmo.NotifyMethodEmail)
+					case others != 0:
+						err = al.SetNotification(ctx, op, others)
+					default:
+						err = al.RemoveNotification(ctx, op)
+					}
+					if err != nil {
 						return err
 					}
 				}

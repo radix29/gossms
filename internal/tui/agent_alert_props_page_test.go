@@ -170,3 +170,31 @@ func TestAlertResponseClearingTheJobSendsTheEmptySentinel(t *testing.T) {
 	}
 	assertOneStatement(t, inst, "sp_update_alert @name = N'Sev 20 errors', @job_name = N''")
 }
+
+// The page is about e-mail: an operator only paged reads unticked, and the pager
+// and net send methods it does not show survive a toggle.
+func TestAlertResponseKeepsTheOtherMethods(t *testing.T) {
+	for _, tc := range []struct {
+		had    int64
+		ticked bool
+		want   string
+	}{
+		{2, false, "sp_update_notification @alert_name = N'Sev 20 errors', @operator_name = N'dba-oncall', @notification_method = 3"},
+		{7, true, "sp_update_notification @alert_name = N'Sev 20 errors', @operator_name = N'dba-oncall', @notification_method = 6"},
+	} {
+		responses := agentAlertResponses()
+		responses[2].rows[0][1] = tc.had
+		sc, inst := newGConn(t, append(responses, alertResponseResponses()...)...)
+		name := agentAlertName
+		form, apply := loadPageG(t, pageAlertResponse(sc, &name), inst)
+		tg := toggleGrid(t, form)
+		if tg.Values()[0][0] != tc.ticked {
+			t.Errorf("method %d: ticked = %v", tc.had, !tc.ticked)
+		}
+		toggleByName(t, tg, "dba-oncall", 0)
+		if err := apply(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		assertOneStatement(t, inst, tc.want)
+	}
+}

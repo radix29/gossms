@@ -119,12 +119,16 @@ const (
 	ssisRunConnections
 )
 
-// ExecuteSSISDialog is Execute Package, and Create Job of a package.
+// ExecuteSSISDialog is Execute Package, Create Job of a package, and the options
+// of one a job step is to run.
 type ExecuteSSISDialog struct {
 	newObjectDialog[ssisRunPrefetch]
 
 	pkg    nodeData
 	forJob bool
+	// useCommand, when set, takes the step's command on OK, for a step that exists
+	// (showSSISStepDialog); forJob is set too.
+	useCommand func(string)
 
 	// job builds the step of the choices made; set by buildPages.
 	job func() (*jobStepEdit, error)
@@ -160,15 +164,25 @@ func NewExecuteSSISDialog(app *App) *ExecuteSSISDialog {
 // showExecuteSSISDialog opens Execute Package for the package n, or, forJob,
 // Create Job. The second needs no Windows login: only the run would.
 func (a *App) showExecuteSSISDialog(sc *db.ServerConn, n nodeData, forJob bool) {
-	if !a.requireConn(sc) {
-		return
-	}
-	d := a.executeSSISDialog()
-	d.pkg, d.forJob = n, forJob
 	title := "Execute Package"
 	if forJob {
 		title = "Create Job"
 	}
+	a.openExecuteSSISDialog(sc, n, title, forJob, nil)
+}
+
+// showSSISStepDialog asks how a job step is to run the package n, and hands use
+// the command.
+func (a *App) showSSISStepDialog(sc *db.ServerConn, n nodeData, use func(command string)) {
+	a.openExecuteSSISDialog(sc, n, "Package Options", true, use)
+}
+
+func (a *App) openExecuteSSISDialog(sc *db.ServerConn, n nodeData, title string, forJob bool, use func(string)) {
+	if !a.requireConn(sc) {
+		return
+	}
+	d := a.executeSSISDialog()
+	d.pkg, d.forJob, d.useCommand = n, forJob, use
 	d.SetTitle(title)
 	d.SetScriptChanges(!forJob)
 	d.show(sc)
@@ -286,7 +300,8 @@ func (d *ExecuteSSISDialog) buildPages(pf *ssisRunPrefetch) {
 	}
 }
 
-// createJob closes the dialog and opens New Job on the choices made.
+// createJob closes the dialog and opens New Job on the choices made, or hands
+// them to the step they are for.
 func (d *ExecuteSSISDialog) createJob() {
 	if !d.ready() {
 		return
@@ -297,7 +312,12 @@ func (d *ExecuteSSISDialog) createJob() {
 		return
 	}
 	a, sc, name := d.app, d.sc, "Run "+strings.TrimSuffix(d.pkg.Name, ".dtsx")
+	use := d.useCommand
 	d.Dismiss()
+	if use != nil {
+		use(step.command)
+		return
+	}
 	a.showNewJobWith(sc, name, step)
 }
 

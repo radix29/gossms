@@ -314,10 +314,9 @@ var serverScopedOpRights = map[NodeType][]gate.Right{
 	// The rest of the catalog checks its own permissions per object, which no
 	// gate.Right can ask about; see ssisItem.
 	NodeSSISCatalog: {gate.Sysadmin},
-	// The Agent objects live in msdb, and msdb role memberships permit them, the
-	// same set the Agent menus use.
+	// The Agent objects live in msdb, the same sets the Agent menus use.
 	NodeAgentJob:      gate.AgentWriteRights(),
 	NodeAgentSchedule: gate.AgentWriteRights(),
-	NodeAgentAlert:    gate.AgentWriteRights(),
-	NodeAgentOperator: gate.AgentWriteRights(),
+	NodeAgentAlert:    gate.AgentAdminRights(),
+	NodeAgentOperator: gate.AgentAdminRights(),
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/tuikit/propsheet"
 )
 
 // agent_common.go holds helpers shared by the SQL Server Agent files:
@@ -69,6 +71,78 @@ func formatNotifyLevel(n gosmo.NotifyLevel) string {
 	}
 }
 
+// agentNameValidate refuses, on a Properties page, a name msdb would not store as
+// typed: it takes an empty @new_name as "no change", and cuts one past a sysname.
+func agentNameValidate(noun string) func(string) error {
+	return func(s string) error {
+		name := strings.TrimSpace(s)
+		if name == "" {
+			return fmt.Errorf("%s name is required", noun)
+		}
+		if n := len(utf16.Encode([]rune(name))); n > 128 {
+			return fmt.Errorf("%s name is %d characters long: at most 128", noun, n)
+		}
+		return nil
+	}
+}
+
+// The lengths msdb keeps of an Agent object's texts. Its procedures cut a longer
+// one to the parameter's type and say nothing.
+const (
+	maxAgentDescription  = 512 // a job's description, an alert's notification message
+	maxAgentEmailAddress = 100
+	maxAgentOutputFile   = 200
+)
+
+// agentTextValidate refuses a text msdb would cut to most characters.
+func agentTextValidate(what string, most int) func(string) error {
+	return func(s string) error {
+		if n := len(utf16.Encode([]rune(s))); n > most {
+			return fmt.Errorf("%s is %d characters long: at most %d", what, n, most)
+		}
+		return nil
+	}
+}
+
+// renameAgentObject is the tree's Rename of an Agent object: the name checked and
+// trimmed as on its Properties page.
+func renameAgentObject(ctx context.Context, noun, newName string, rename func(context.Context, string) error) error {
+	if err := agentNameValidate(noun)(newName); err != nil {
+		return err
+	}
+	return rename(ctx, strings.TrimSpace(newName))
+}
+
+// agentRenameTo is the new name row asks for, nil for none. Trimmed, as msdb
+// stores it: under the name as typed the sheet's reload finds no object.
+func agentRenameTo(row *propsheet.TextRow, current string) *string {
+	if name := strings.TrimSpace(row.Value()); row.Dirty() && name != current {
+		return &name
+	}
+	return nil
+}
+
+// reloadAgentFolders reloads the Agent folders match picks after a write that
+// changed what they list, and drops every other Agent Details view with them.
+func (a *App) reloadAgentFolders(sc *db.ServerConn, match func(nodeData) bool) {
+	a.detailBrowser.batchInvalidations(a, func() {
+		a.explorer.ReloadFolders(sc, match)
+		a.staleAgentDetails(sc)
+	})
+}
+
+// isAgentDetail matches every Agent node, for showReloading's relatedDetails.
+func isAgentDetail(d nodeData) bool { return isAgentNode(d.Type) }
+
+// staleAgentDetails drops sc's cached Agent Details after a write: a job's state,
+// and an object's name, Enabled and existence, are in its own, its folder's, Job
+// Activity's and the reports'.
+func (a *App) staleAgentDetails(sc *db.ServerConn) {
+	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
+		return isAgentNode(n.data.Type) && resolveConn(n) == sc
+	})
+}
+
 // setAgentEnabled runs run (a gosmo Enable/Disable) behind the progress dialog,
 // then updates node's IsEnabled and redraws on success — shared by every Agent
 // entity. noun is the lowercase entity name for dialog and status.
@@ -97,13 +171,13 @@ func (a *App) setAgentEnabled(sc *db.ServerConn, node *explorerNode, noun string
 			// Re-read rather than assumed: the cancel may have arrived after
 			// the change committed.
 			a.setStatus(fmt.Sprintf("%s %q cancelled", doing, node.label))
-			a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+			a.reloadAgentFolders(sc, sameNodeAs(node.listingParent()))
 		case err != nil:
 			a.setStatus(fmt.Sprintf("Failed to %s %q: %v", word, node.label, err))
 		default:
 			node.data.IsEnabled = enable
 			a.explorer.rebuild()
-			a.detailBrowser.Invalidate(a, node)
+			a.staleAgentDetails(sc)
 			a.setStatus(fmt.Sprintf("%s %q is now %sd", Noun, node.label, word))
 		}
 	})
@@ -116,6 +190,13 @@ func (a *App) setAgentEnabled(sc *db.ServerConn, node *explorerNode, noun string
 func (a *App) deleteAgentEntity(sc *db.ServerConn, node *explorerNode, title, message, typed string, run func(ctx context.Context) error) {
 	if !a.requireConn(sc) {
 		return
+	}
+	// A job's delete takes the schedules only it used along.
+	reload := func() {
+		folder := sameNodeAs(node.listingParent())
+		a.reloadAgentFolders(sc, func(d nodeData) bool {
+			return folder(d) || node.data.Type == NodeAgentJob && d.Type == NodeAgentSchedules
+		})
 	}
 	confirm := a.confirmDialog().ShowConfirmDefaultNo
 	if typed != "" {
@@ -140,12 +221,12 @@ func (a *App) deleteAgentEntity(sc *db.ServerConn, node *explorerNode, title, me
 				// Refresh anyway: the cancel may have arrived after the delete
 				// committed.
 				a.setStatus(fmt.Sprintf("Delete of %q cancelled", node.label))
-				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				reload()
 			case err != nil:
 				a.setStatus(fmt.Sprintf("Delete failed: %v", withPermissionAdvice(err)))
 			default:
 				a.setStatus(fmt.Sprintf("%q deleted", node.label))
-				a.explorer.ReloadFolders(sc, sameNodeAs(node.listingParent()))
+				reload()
 			}
 		})
 	})

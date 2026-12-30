@@ -107,6 +107,8 @@ func TestJobCreateRefusals(t *testing.T) {
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--at", "25:00", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--every", "0", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--repeat-minutes", "1440", "--allow", "admin"}, output.CodeUsageError, 0},
+		{[]string{"J", "--sql", "x", "--schedule", "daily", "--at", "23:59:59", "--repeat-minutes", "5", "--allow", "admin"}, output.CodeUsageError, 0},
+		{[]string{"J", "--sql", "x", "--schedule", "daily", "--start-date", "1989-12-31", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x"}, output.CodeBlocked, 0},
 		{[]string{"J", "--sql", "x", "--dry-run"}, output.CodeBlocked, 0},
 		{[]string{"BACKUP", "--sql", "x", "--allow", "admin"}, output.CodeUsageError, 1},
@@ -192,6 +194,7 @@ func TestJobCreateStepTypes(t *testing.T) {
 		{"--step-type cmdexec --success-exit-code=-5 --proxy FILES", "@cmdexec_success_code = -5", "FILES", "CmdExec "},
 		{"--step-type cmdexec --proxy Ops", "@subsystem = N'CmdExec'", "Ops", "CmdExec "},
 		{"--step-type powershell", "@subsystem = N'PowerShell'", "", "PowerShell "},
+		{"--step-type ssis", "@subsystem = N'SSIS'", "", "SSIS "},
 		{"--step-type tsql", "@database_name = N'master'", "", "TSQL master"},
 	} {
 		s := newJobServer(t)
@@ -221,6 +224,8 @@ func TestJobCreateStepTypeRefusals(t *testing.T) {
 		{"--step-type cmdexec --proxy none", false, output.CodeNotFound},
 		{"--step-type powershell --proxy files", false, output.CodeNotFound},
 		{"--step-type cmdexec", true, output.CodeUnsupported},
+		{"--step-type ssis", true, output.CodeUnsupported},
+		{"--step-type ssis --proxy files", false, output.CodeNotFound},
 	} {
 		s := newJobServer(t)
 		if tc.linux {

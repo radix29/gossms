@@ -102,6 +102,8 @@ var helpLines = []string{
 	"              Catalog, New Folder, Deploy Project, Configure, Execute,",
 	"              Validate, Create Job, Active Operations and Reports.",
 	"              Operations: Enter opens one, Esc goes back, F5 reads again.",
+	"              A job step of the SSIS type: Choose Package... writes its",
+	"              command from the catalog, or type dtexec's arguments",
 	"              SSISDB refuses changes from a SQL Server login: connect",
 	"              with Windows authentication",
 	"  Ctrl+Left   Shrink explorer",

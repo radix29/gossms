@@ -1012,7 +1012,9 @@ Known and left as they are; reopen only on a user's request.
   for it.
 
 - **Value tree:** a top-level FOR JSON/XML result keeps the server's
-  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does.
+  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does. One cut
+  at Max fetch rows opens in Show Value as text, or as a shorter XML tree, and
+  neither says it was cut.
 - **External Data Source listing:** a credential the login cannot see looks like
   none; a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing until its
   role is known; a file with no extension offers no Query; a Windows-style
@@ -1073,6 +1075,16 @@ usability reason outweighs it.
   (`docs/testing.md` § Environment). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
+- XE cursor restoration stays apart from DataGrid's keyed refresh: its mutable
+  source, keyed columns, collapsed-group fallback and follow-tail block
+  substitution. No second grid or presenter.
+- Classic does not draw hotkey letters, shadows, double frames, gradients, the
+  menu icon gutter, hovered-item and completion-popup borders, or the red `N` of
+  `N'…'`; its highlighter makes one run per punctuation token. Norton does not
+  draw hotkey letters, shadows or double frames, and its drop-down lists have no
+  frame, so field brackets show beside them.
+- Bolding the current database rebuilds the tree per database change (~7 ms at
+  33k rows). Snapshots are not bolded.
 
 ### Objects, scripting and Restore
 
@@ -1101,9 +1113,10 @@ usability reason outweighs it.
 - `sp_delete_jobstep` resets references to the deleted step **and to the one
   after it** to quit (it renumbers first, then clears by the deleted number),
   hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
-- **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
-  Analysis Services steps open read-only, except the SSIS step a package's Create
-  Job puts in New Job, until the job exists. On Linux only T-SQL is offered: msdb
+- **The step dialog edits T-SQL, CmdExec, PowerShell and SSIS**; replication and
+  Analysis Services steps open read-only. An SSIS command is `dtexec`'s arguments
+  as text: Choose Package writes a new one from Execute Package's options, and
+  does not read the one there back into them. On Linux only T-SQL is offered: msdb
   accepts the others there, but Agent has no subsystem to run them.
 - A step's proxy the login is not granted has no name to it, only an id: the step
   dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any

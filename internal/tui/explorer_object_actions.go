@@ -459,6 +459,9 @@ func (a *App) runRename(sc *db.ServerConn, node *explorerNode, op *objectOp, old
 				a.stalePolicyDetails(sc, data)
 				a.staleTableChildDetails(sc, data.Type == NodeTable, data)
 				a.stalePrincipalPermissionDetails(sc, data)
+				if isAgentNode(data.Type) {
+					a.staleAgentDetails(sc)
+				}
 			}
 		})
 	})

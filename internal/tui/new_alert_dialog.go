@@ -68,7 +68,7 @@ func NewNewAlertDialog(app *App) *NewAlertDialog {
 		scriptDatabase: "msdb",
 		fetch:          fetchNewAlertPrefetch,
 		build:          d.buildPages,
-		refresh:        func(sc *db.ServerConn) { d.app.explorer.ReloadFolders(sc, folderOf("", NodeAgentEventAlerts)) },
+		refresh:        func(sc *db.ServerConn) { d.app.reloadAgentFolders(sc, folderOf("", NodeAgentEventAlerts)) },
 	})
 	return d
 }
@@ -85,6 +85,7 @@ func (d *NewAlertDialog) buildPages(pf *nalertPrefetch) {
 	dbRow := propsheet.Select("Database", dbItems, 0)
 	delayField := propsheet.Int("Delay between responses", 0, 0, 86400, "sec")
 	messageField := propsheet.Text("Notification message", "", 50)
+	messageField.SetValidate(agentTextValidate("the notification message", maxAgentDescription))
 	catItems := append([]string{noneItem}, pf.categories...)
 	categoryRow := propsheet.Select("Category", catItems, 0)
 
@@ -157,8 +158,8 @@ func (d *NewAlertDialog) buildPages(pf *nalertPrefetch) {
 	d.objectName = alertName
 	d.preflight = func() error {
 		name := alertName()
-		if name == "" {
-			return fmt.Errorf("alert name is required")
+		if err := agentNameValidate("alert")(name); err != nil {
+			return err
 		}
 		if pf.existingNames.Has(name) {
 			return fmt.Errorf("an alert named %q already exists", name)

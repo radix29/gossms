@@ -47,6 +47,21 @@ func TestAgentServerDetailCountsFromOneRead(t *testing.T) {
 	}
 }
 
+// Below SQLAgentOperatorRole the alerts alone are not countable.
+func TestAgentServerDetailDashesHiddenAlerts(t *testing.T) {
+	counts := agentCountsResponse(7, 5, 0, 0, 2)
+	counts.rows[0][2], counts.rows[0][3] = nil, nil
+	sc, _ := newGConn(t, fakeResponse{match: "sys.dm_server_services", cols: 2, rows: [][]driver.Value{{"Running", nil}}}, counts)
+	_, rows, err := agentServerDetail(context.Background(), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"Jobs", "7"}, {"Schedules", "5"}, {"Event alerts", "—"}, {"Operators", "2"}}
+	if !slices.EqualFunc(rows[2:], want, slices.Equal) {
+		t.Errorf("rows = %q, want %q", rows[2:], want)
+	}
+}
+
 // A failed count read dashes the counts and still shows the Agent's status.
 func TestAgentServerDetailFailedCountsDash(t *testing.T) {
 	failed := agentCountsResponse(0, 0, 0, 0, 0)
