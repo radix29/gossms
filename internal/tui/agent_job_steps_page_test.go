@@ -894,3 +894,35 @@ func TestJobStepsDeleteKeepsAGoToTheStepAfter(t *testing.T) {
 	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 2"},
 		[]string{"sp_update_jobstep", "@step_id = 1", "@on_success_action = 4, @on_success_step_id = 2"})
 }
+
+// Start at Step starts the step selected at the press, by the name the server
+// has: a pending rename is not there yet. A step not added yet is refused before
+// anything is sent.
+func TestJobStepsStartAtStep(t *testing.T) {
+	inst, _, form, grid := loadJobStepsPage(t)
+	app := stepDialogs[form].app
+
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	editStep(t, form, func(d *JobStepDialog) { editText(t, d.general(), "Step name", "Renamed") })
+	clickButton(t, form, "Start at Step")
+	selectGridRow(t, grid, stepNameCol, "Update stats") // the press decided already
+	waitAndDrain(t, app)
+	if got, want := staticValue(t, form, "Last action"), "Job started at step Rebuild indexes"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	args, ok := inst.ExecArgs("sp_start_job")
+	if !ok || !slices.Equal(args, []any{agentJobName, "Rebuild indexes"}) {
+		t.Errorf("sp_start_job arguments = %q", args)
+	}
+
+	addStep(t, form, "Brand new", "SELECT 1", "")
+	selectGridRow(t, grid, stepNameCol, "Brand new")
+	sent := inst.QueryCount()
+	clickButton(t, form, "Start at Step")
+	if got, want := staticValue(t, form, "Last action"), "Error: select an existing step first"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	if inst.QueryCount() != sent {
+		t.Error("a step not on the server was sent to it")
+	}
+}

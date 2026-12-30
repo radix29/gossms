@@ -221,19 +221,23 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 			})
 
 			statusRow := propsheet.Static("Last action", "")
-			startBtn := d.asyncStatusButton("Start at Step", statusRow, "Starting...", func(ctx context.Context) (string, error) {
+			startBtn := d.asyncStatusButtonFor("Start at Step", statusRow, "Starting...", func() (statusActionFunc, error) {
 				e := list.selected()
 				if e == nil || e.IsNew {
-					return "", fmt.Errorf("select an existing step first")
+					return nil, fmt.Errorf("select an existing step first")
 				}
-				j, err := findAgentJob(ctx, sc, *jobName)
-				if err != nil {
-					return "", err
-				}
-				if err := j.Start(ctx, e.name); err != nil {
-					return "", err
-				}
-				return "Job started at step " + e.name, nil
+				// The name the server has: a rename may be pending.
+				job, step := *jobName, e.origName
+				return func(ctx context.Context) (string, error) {
+					j, err := findAgentJob(ctx, sc, job)
+					if err != nil {
+						return "", err
+					}
+					if err := j.Start(ctx, step); err != nil {
+						return "", err
+					}
+					return "Job started at step " + step, nil
+				}, nil
 			})
 
 			f := propsheet.NewForm(

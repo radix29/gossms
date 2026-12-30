@@ -1320,3 +1320,5 @@ which owns them; the entries here say how goSSMS applies them.
   another latch. Keep showing-context acceptance, scripting/uncertain-write
   classification and post-write invalidation in goSSMS. Invalidation precedes
   the showing guard, so closing the dialog cannot hide a completed write.
+  An action on the page's selection or edits uses `asyncStatusButtonFor`, whose
+  `prepare` reads them on the UI goroutine.
