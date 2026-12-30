@@ -39,7 +39,7 @@ func (a *App) exportPolicy(sc *db.ServerConn, name string) {
 				return
 			}
 			a.setStatus("")
-			a.chooseSaveFile("Export Policy", core.SafeFileName(name)+".xml", func(path string) { a.writePolicyFile(name, path, data) }, nil)
+			a.chooseSaveFile("Export Policy", core.SafeFileName(name)+".xml", func(path string) { a.writeExport(fmt.Sprintf("Policy %q", name), path, data) }, nil)
 		})
 	})
 }
@@ -52,17 +52,18 @@ func policyFileOf(ctx context.Context, sc *db.ServerConn, name string) ([]byte, 
 	return gosmo.FormatPolicyFile(f)
 }
 
-// writePolicyFile writes off the UI goroutine: the path may be a slow share.
-func (a *App) writePolicyFile(name, path string, data []byte) {
+// writeExport writes data to a file on this machine, what naming it in the
+// status, off the UI goroutine: the path may be a slow share.
+func (a *App) writeExport(what, path string, data []byte) {
 	a.setStatus("Exporting to " + path + "...")
-	a.safegoRepair("writing a policy file", func() { a.setStatus("") }, func() {
+	a.safegoRepair("writing an exported file", func() { a.setStatus("") }, func() {
 		err := fileutil.WriteAtomic(path, data, 0o644)
 		a.postAndWake(func() {
 			if err != nil {
 				a.setStatus(fmt.Sprintf("Export failed: %v", err))
 				return
 			}
-			a.setStatus(fmt.Sprintf("Policy %q exported to %s", name, path))
+			a.setStatus(what + " exported to " + path)
 		})
 	})
 }

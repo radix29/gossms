@@ -1167,6 +1167,12 @@ func msdbRoleNames() []string {
 	return names
 }
 
+// catalogCheckedOpTypes are the objects of the Integration Services catalog. Its
+// permissions are rows of its own tables, held per object, so no gate.Right
+// answers for them: ssisItem withholds what a SQL Server login is refused, and
+// the server checks the rest.
+var catalogCheckedOpTypes = []NodeType{NodeSSISFolder, NodeSSISProject, NodeSSISEnvironment}
+
 // databaseScopedOpTypes is every objectOps node type that lives inside a
 // database, and so carries a DBName the gate can measure. It exists only to be
 // the other half of a total classification: a new objectOps entry in neither
@@ -1201,6 +1207,9 @@ func TestServerScopedOpsAreGated(t *testing.T) {
 	for nodeType := range objectOps {
 		_, server := serverScopedOpRights[nodeType]
 		database := slices.Contains(databaseScopedOpTypes, nodeType)
+		if slices.Contains(catalogCheckedOpTypes, nodeType) {
+			continue
+		}
 		switch {
 		case server && database:
 			t.Errorf("objectOps[%v] is classified both server- and database-scoped", nodeType)

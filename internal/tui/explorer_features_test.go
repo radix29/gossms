@@ -76,7 +76,7 @@ func TestExplorerRootSupportUsesEditionNotConnectionHostname(t *testing.T) {
 	sql.Opts.Server = "not-azure.database.windows.net"
 	mi.Opts.Server = "managed.database.windows.net"
 
-	full := []string{"Databases", "Security", "Server Objects", "Replication", "Management", alwaysOnRootLabel, agentRootLabel}
+	full := []string{"Databases", "Security", "Server Objects", "Replication", "Management", alwaysOnRootLabel, agentRootLabel, ssisRootLabel}
 	reduced := []string{"Databases", "Security"}
 	for _, tc := range []struct {
 		name string

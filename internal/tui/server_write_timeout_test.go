@@ -118,6 +118,9 @@ var readTimeoutSites = map[string]int{
 	"fulltext_index_ops.go": 3,
 	"policy_export.go":      1, // reads the policy to export; the file write has none
 	"properties_dialog.go":  1,
+	// The folders to move to, and a project's versions.
+	"explorer_ssis.go":       1,
+	"ssis_object_dialogs.go": 1,
 	// The default data and log directories — RestoreDialog.loadDefaultPaths.
 	"restore_dialog_files.go": 1,
 	"restore_dialog_ops.go":   6,

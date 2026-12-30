@@ -218,6 +218,18 @@ func (a *App) newSymmetricKeyDialog() *NewSymmetricKeyDialog {
 func (a *App) backupCertificateDialog() *BackupCertificateDialog {
 	return dialogOf(a, NewBackupCertificateDialog)
 }
+func (a *App) createSSISCatalogDialog() *CreateSSISCatalogDialog {
+	return dialogOf(a, NewCreateSSISCatalogDialog)
+}
+func (a *App) newSSISObjectDialog() *NewSSISObjectDialog {
+	return dialogOf(a, NewNewSSISObjectDialog)
+}
+func (a *App) ssisVersionsDialog() *SSISVersionsDialog { return dialogOf(a, NewSSISVersionsDialog) }
+func (a *App) deploySSISProjectDialog() *DeploySSISProjectDialog {
+	return dialogOf(a, NewDeploySSISProjectDialog)
+}
+func (a *App) executeSSISDialog() *ExecuteSSISDialog   { return dialogOf(a, NewExecuteSSISDialog) }
+func (a *App) validateSSISDialog() *ValidateSSISDialog { return dialogOf(a, NewValidateSSISDialog) }
 func (a *App) backupMasterKeyDialog() *BackupMasterKeyDialog {
 	return dialogOf(a, NewBackupMasterKeyDialog)
 }

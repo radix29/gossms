@@ -16,6 +16,7 @@ const (
 	oeLinkedServers
 	oeServerTriggers
 	oeAgent
+	oeSSISCatalogs
 	oeReplication
 	oeAlwaysOn
 	oeResourceGovernor
@@ -81,7 +82,7 @@ const (
 		oePolicyManagement
 	oeExternalResources = oeExternalFileFormats | oeExternalLibraries
 
-	oeInstanceFeatures = oeServerObjectFeatures | oeManagementFeatures | oeAgent |
+	oeInstanceFeatures = oeServerObjectFeatures | oeManagementFeatures | oeAgent | oeSSISCatalogs |
 		oeReplication | oeAlwaysOn | oeServerCredentials | oeCryptographicProviders |
 		oeServerAudits | oeBackup | oeRestore | oeBackupHistory
 )
@@ -110,7 +111,7 @@ func explorerSupport(sc *db.ServerConn) explorerFeatures {
 		f |= oeExternalFunctions
 	}
 	if info.IsDatabaseScoped() {
-		f &^= oeResourceGovernor | oeDatabaseMail | oePolicyManagement | oeReplication | oeServerXEvents
+		f &^= oeResourceGovernor | oeDatabaseMail | oePolicyManagement | oeReplication | oeServerXEvents | oeSSISCatalogs
 		f |= oeDatabaseXEvents
 	}
 	if info.IsManagedInstance() {
@@ -122,6 +123,11 @@ func explorerSupport(sc *db.ServerConn) explorerFeatures {
 		// triggers), but has no CLR, FileTables, ML libraries or SQL Server Audit.
 		f &^= oeInstanceFeatures | oeCreateServerRole | oeServiceBroker | oeCLR |
 			oeFileTables | oeExternalLibraries | oeDatabaseAudits
+	}
+	if info != nil && info.Platform == "Linux" {
+		// Integration Services has no catalog there: it is CLR code in an UNSAFE
+		// assembly.
+		f &^= oeSSISCatalogs
 	}
 	if !info.AtLeast(gosmo.SQLServer2017) {
 		f &^= oeGraphTables | oeExternalLibraries

@@ -31,7 +31,7 @@ var jobStepSubsystemNames = map[string]string{
 	tsqlSubsystem:       "Transact-SQL script (T-SQL)",
 	cmdExecSubsystem:    "Operating system (CmdExec)",
 	powerShellSubsystem: "PowerShell",
-	"SSIS":              "SQL Server Integration Services Package",
+	ssisSubsystem:       "SQL Server Integration Services Package",
 }
 
 func jobStepTypeName(subsystem string) string {
@@ -87,7 +87,8 @@ func loadJobStepTypes(ctx context.Context, sc *db.ServerConn) (jobStepTypes, err
 		return jobStepTypes{offered: []string{tsqlSubsystem}}, nil
 	}
 	t := jobStepTypes{offered: editableSubsystems, proxies: map[string][]string{}}
-	for _, s := range editableSubsystems {
+	// Not offered as a type, SSIS comes with a step made from a package.
+	for _, s := range append(slices.Clone(editableSubsystems), ssisSubsystem) {
 		if s == tsqlSubsystem {
 			continue // takes no proxy
 		}

@@ -221,6 +221,16 @@ const (
 	NodePolicyCondition
 	NodePolicyFacets
 	NodePolicyFacet
+	// Integration Services Catalogs: SSISDB, its folders, and in each a Projects
+	// and an Environments folder.
+	NodeSSISCatalogs
+	NodeSSISCatalog
+	NodeSSISFolder
+	NodeSSISProjects
+	NodeSSISProject
+	NodeSSISPackage
+	NodeSSISEnvironments
+	NodeSSISEnvironment
 	NodeReplication
 	NodeLocalPublications
 	NodePublication
@@ -464,6 +474,14 @@ type nodeData struct {
 	// nothing.
 	MailState      gosmo.MailState
 	MailStateKnown bool
+
+	// SSISFolder and SSISProject are the catalog folder and the project a node
+	// under them is in: names are unique only within those.
+	SSISFolder, SSISProject string
+	// SSISSQLLogin is set on every node of the catalog when this session signed in
+	// with SQL Server authentication, which the catalog refuses for every change to
+	// its contents (ssisItem).
+	SSISSQLLogin bool
 
 	// ReplPubType is the kind of publication a NodePublication is, or a
 	// NodeLocalSubscription subscribes to; a publication's icon shows it, as

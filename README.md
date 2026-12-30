@@ -95,6 +95,8 @@ Fabric external-function headings include **RETURNING** and the return type.
 policies, conditions, facets, categories, history, and SSMS's policy files;
 Evaluate covers the database, login, server and naming facets and changes
 nothing ([details](docs/policy-management.md)).
+**Integration Services Catalogs** creates, deploys to, configures, runs and
+monitors SSISDB; its contents change only under a Windows login (F1).
 Other procedures and functions initially
 show only SQL and add **Used by** when dependencies are found.
 

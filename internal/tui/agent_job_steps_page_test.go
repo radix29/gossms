@@ -658,7 +658,7 @@ func TestJobStepNamesFollowTheMsdbCollation(t *testing.T) {
 
 		sc, _ = newGConnWith(t, func(i *gosmotest.Info) { i.Collation = msdbOpposite(tt.collation) })
 		app = newTestApp()
-		form, _, _ = buildNewJobStepsPage(app, sc, &njobPrefetch{msdbCollation: tt.collation}, func() string { return "j" })
+		form, _, _ = buildNewJobStepsPage(app, sc, &njobPrefetch{msdbCollation: tt.collation}, func() string { return "j" }, nil)
 		stepDialogs[form] = app.jobStepDialog()
 		addStep(t, form, "Purge", "", "")
 		d = openStep(t, form, "New...")

@@ -206,7 +206,7 @@ func TestExportPolicyWritesTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "pol.xml")
-	a.writePolicyFile("pol", path, data)
+	a.writeExport(`Policy "pol"`, path, data)
 	// Wait for the result, not for the file: on Windows os.Stat sees it while the
 	// writer's rename still holds it, and opening it then fails.
 	drainUntil(t, a, func() bool { return !strings.HasPrefix(a.statusText, "Exporting to ") }, "the export to finish")

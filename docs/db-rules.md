@@ -203,6 +203,18 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   TUI adds the CASCADE itself (`db.CascadeOverColumns`), the CLI wants
   `--cascade`.
 
+- **SSISDB refuses a SQL Server login every change to its contents**, a
+  sysadmin's and `sa`'s included (Msg 27123; 2025, 2026-12-30), and
+  `get_project` (Export) with them. Reads, creating the catalog and dropping it
+  work under either kind. So the login's kind is asked first
+  (`IntegrationServices().Access`, `SQLLogin`): menus withhold through
+  `ssisItem`, property pages through `ssisRefusal`. From Linux a Windows login
+  is SQL Server Authentication with a `DOMAIN\user` name (NTLM).
+- **SSISDB's rights are its own**, not `HAS_PERMS_BY_NAME`'s: held per folder,
+  project and environment, all held by `ssis_admin` and sysadmin. A page asks
+  `Rights` on its object; a menu command is left to the server, whose refusal
+  reads the same for a missing object and a missing right.
+
 ## T-SQL and filters
 
 - **Quote names with gosmo's helpers, never `"[" + x + "]"` or

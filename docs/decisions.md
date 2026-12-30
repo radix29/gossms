@@ -978,6 +978,11 @@ and changing text breaks the `data import` round trip, so it's a switch
 
 Known and left as they are; reopen only on a user's request.
 
+- **Integration Services leaves out** Scale Out, SSISDB in an availability
+  group, customized logging levels, the legacy msdb package store and single
+  package deployment. Projects cannot be renamed: the catalog has no procedure
+  for it.
+
 - **Value tree:** a top-level FOR JSON/XML result keeps the server's
   ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does.
 - **External Data Source listing:** a credential the login cannot see looks like
@@ -1069,7 +1074,8 @@ usability reason outweighs it.
   after it** to quit (it renumbers first, then clears by the deleted number),
   hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
 - **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
-  Analysis Services steps open read-only. On Linux only T-SQL is offered: msdb
+  Analysis Services steps open read-only, except the SSIS step a package's Create
+  Job puts in New Job, until the job exists. On Linux only T-SQL is offered: msdb
   accepts the others there, but Agent has no subsystem to run them.
 - A step's proxy the login is not granted has no name to it, only an id: the step
   dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any

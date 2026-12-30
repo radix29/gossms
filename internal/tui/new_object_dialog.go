@@ -105,6 +105,10 @@ type newObjectDialog[P any] struct {
 	// Watch Live Data on the new session).
 	afterCreate func()
 
+	// handedOff is what the last run's create step passed to handOffCreated, for
+	// afterCreate (the id of the execution Execute Package started). Nil for none.
+	handedOff any
+
 	// created is set once the pipeline has run through successfully. Apply leaves
 	// the dialog open, so without it a second Apply, or Apply then OK, re-issues the
 	// CREATE and fails with "already exists".
@@ -219,7 +223,7 @@ func (d *newObjectDialog[P]) show(sc *db.ServerConn) {
 	d.applyFns = make([]propApply, len(d.pages))
 	d.objectName = nil
 	d.preflight = nil
-	d.afterCreate = nil
+	d.afterCreate, d.handedOff = nil, nil
 	d.created = false
 	d.fetching = false
 	d.waiting = nil
@@ -425,6 +429,7 @@ func (d *newObjectDialog[P]) runPipeline(runCtx context.Context, onSuccess func(
 			d.createFailed(runCtx, runErr, progress)
 			return
 		}
+		d.handedOff, _ = createdFrom[any](runCtx)
 		onSuccess(notes)
 	})
 }

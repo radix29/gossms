@@ -192,7 +192,7 @@ func pluralNoun(noun string) string {
 func gateDeleteSelection(item controls.MenuItem, sc *dbconn.ServerConn, objs []nodeData) controls.MenuItem {
 	firstDenied := func() (nodeData, bool) {
 		for _, n := range objs {
-			if n.IsSystem || n.IndexOwned {
+			if n.IsSystem || n.IndexOwned || ssisLoginRefuses(n) {
 				return n, true
 			}
 			if !gate.AllowsAllOn(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDropRightGroups(n)...) {
@@ -207,6 +207,8 @@ func gateDeleteSelection(item controls.MenuItem, sc *dbconn.ServerConn, objs []n
 			item.Note = objectDataName(n) + " is a system object"
 		} else if n.IndexOwned {
 			item.Note = objectDataName(n) + " " + indexOwnedNote
+		} else if ssisLoginRefuses(n) {
+			item.Note = ssisLoginNote
 		} else {
 			r, _ := gate.Missing(sc, n.DBName, objectDataSchema(n), objectDataObject(n), objectDropRightGroups(n)...)
 			item.Note = objectDataName(n) + " needs " + gate.NoteName(r)

@@ -74,6 +74,11 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 // NewJobDialog is the New Job creation dialog.
 type NewJobDialog struct {
 	newObjectDialog[njobPrefetch]
+
+	// startName and startStep are what the job starts with, for one opened from
+	// something it is to run (showNewJobWith).
+	startName string
+	startStep *jobStepEdit
 }
 
 // NewNewJobDialog creates the dialog and wires its callbacks.
@@ -94,8 +99,8 @@ func NewNewJobDialog(app *App) *NewJobDialog {
 func (d *NewJobDialog) buildPages(pf *njobPrefetch) {
 	sc := d.sc
 
-	generalForm, generalApply, jobName, enabled := buildNewJobGeneralPage(sc, pf)
-	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(d.app, sc, pf, jobName)
+	generalForm, generalApply, jobName, enabled := buildNewJobGeneralPage(sc, pf, d.startName)
+	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(d.app, sc, pf, jobName, d.startStep)
 	schedulesForm, schedulesApply := buildNewJobSchedulesPage(sc, pf, jobName)
 	notificationsForm, notificationsApply := buildNewJobNotificationsPage(sc, pf, jobName)
 

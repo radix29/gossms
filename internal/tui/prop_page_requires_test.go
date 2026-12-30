@@ -84,6 +84,10 @@ func propPageSets(sc *db.ServerConn, d *PropDialog) map[string][]propPage {
 		"Subscription":                 localSubscriptionPropPages(sc, "HealthClinic", "PUB1", "claims", "claims_pub"),
 		"Full-Text Catalog":            fullTextCatalogPropPages(sc, "HealthClinic", "ftc"),
 		"Policy Management":            policyManagementPropPages(sc),
+		"SSIS Catalog":                 ssisCatalogPropPages(sc),
+		"SSIS Folder":                  ssisFolderPropPages(sc, nodeData{SSISFolder: "f"}),
+		"SSIS Project":                 ssisProjectPropPages(sc, nodeData{SSISFolder: "f", SSISProject: "p"}),
+		"SSIS Environment":             ssisEnvironmentPropPages(sc, nodeData{SSISFolder: "f", Name: "e"}),
 		"Policy Categories":            policyCategoryPropPages(sc),
 		"Policy":                       policyPropPages(sc, "no_autoclose"),
 		"Policy Condition":             policyConditionPropPages(sc, "autoclose_off"),
@@ -125,6 +129,7 @@ var pagesThatOnlyRead = []string{
 	"Endpoint/General", "Endpoint/Type Properties",
 	"Job/Targets", "Job/History",
 	"Operator/Notifications",
+	"SSIS Project/General", // its name and description are the deployed project's
 	"Schedule/Jobs",
 	// The Programmability and related families. Every one of these is read-only
 	// because the object has no ALTER a form could build, or needs a binary
@@ -268,6 +273,7 @@ var propPageConstructors = []string{
 	"databaseScopedCredentialPropPages",
 	"schedulePropPages", "schemaPropPages", "securityPolicyPropPages",
 	"policyManagementPropPages", "policyCategoryPropPages",
+	"ssisCatalogPropPages", "ssisFolderPropPages", "ssisProjectPropPages", "ssisEnvironmentPropPages",
 	"serverPropPages", "serverRolePropPages", "statisticPropPages",
 	"tablePropPages", "userPropPages",
 	"userDefinedDataTypePropPages", "userDefinedTableTypePropPages",

@@ -17,11 +17,16 @@ import (
 
 // showNewJobDialog opens New Job, from Agent > Jobs > User Jobs (mirrors
 // showNewLoginDialog).
-func (a *App) showNewJobDialog(sc *db.ServerConn) {
+func (a *App) showNewJobDialog(sc *db.ServerConn) { a.showNewJobWith(sc, "", nil) }
+
+// showNewJobWith is showNewJobDialog with a name and a first step given.
+func (a *App) showNewJobWith(sc *db.ServerConn, name string, step *jobStepEdit) {
 	if !a.requireConn(sc) {
 		return
 	}
-	a.newJobDialog().show(sc)
+	d := a.newJobDialog()
+	d.startName, d.startStep = name, step
+	d.show(sc)
 }
 
 // showNewScheduleDialog opens New Schedule, from Agent > Schedules.

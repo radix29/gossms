@@ -42,6 +42,7 @@ func loadServerChildren(l loaderCtx, node *explorerNode) ([]*explorerNode, error
 	return append(out, l.folders("",
 		explorerFolder{alwaysOnRootLabel, NodeAlwaysOn, oeAlwaysOn},
 		explorerFolder{agentRootLabel, NodeAgentJobs, oeAgent},
+		explorerFolder{ssisRootLabel, NodeSSISCatalogs, oeSSISCatalogs},
 	)...), nil
 }
 

@@ -178,6 +178,15 @@ func applyPermEdits(changes func() []*permEdit, applyFn permApplyFn) propApply {
 func permissionsMatrix(
 	principals []permPrincipal, catalog []string, entries []permEntry,
 ) (f *propsheet.Form, changes func() []*permEdit) {
+	return permissionsMatrixOf(principals, catalog, entries, nextPermState, permStateCycleNote)
+}
+
+// permissionsMatrixOf is permissionsMatrix over a scope with another cycle of
+// states, which cycleNote spells out.
+func permissionsMatrixOf(
+	principals []permPrincipal, catalog []string, entries []permEntry,
+	next func(gosmo.PermissionState) gosmo.PermissionState, cycleNote string,
+) (f *propsheet.Form, changes func() []*permEdit) {
 	type entryKey struct{ principal, permission string }
 	existing := make(map[entryKey]permEntry, len(entries))
 	for _, e := range entries {
@@ -213,7 +222,7 @@ func permissionsMatrix(
 			return []string{e.entry.Permission, displayPermState(e.current)}
 		},
 	})
-	permissions.BindCellToggle(1, func(e *permEdit) { e.current = nextPermState(e.current) })
+	permissions.BindCellToggle(1, func(e *permEdit) { e.current = next(e.current) })
 
 	permSection := propsheet.Section("Explicit permissions")
 	principalList := propsheet.NewFilterGrid(propsheet.FilterGridSpec[permPrincipal]{
@@ -261,7 +270,7 @@ func permissionsMatrix(
 		permSection,
 		permissions.Filter,
 		permsRow,
-		propsheet.Note(permStateCycleNote+" Tab switches between the principal list and its permissions. The filter boxes narrow each grid as you type; a hidden row keeps whatever edit it already had."),
+		propsheet.Note(cycleNote+" Tab switches between the principal list and its permissions. The filter boxes narrow each grid as you type; a hidden row keeps whatever edit it already had."),
 	)
 
 	changes = func() []*permEdit {
