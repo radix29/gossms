@@ -2447,8 +2447,8 @@ func TestSQLCompletionUserDefinedTypes(t *testing.T) {
 }
 
 // An unqualified user-defined type resolves as the server resolves it: the
-// default schema, then dbo, never another schema (B2); and user-defined types
-// match like catalog names, anywhere in the name and after an open '[' (B3).
+// default schema, then dbo, never another schema; and user-defined types
+// match like catalog names, anywhere in the name and after an open '['.
 func TestSQLCompletionUserTypeResolution(t *testing.T) {
 	newPanel := func(t *testing.T, defaultSchema string) *QueryPanel {
 		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -2469,7 +2469,7 @@ func TestSQLCompletionUserTypeResolution(t *testing.T) {
 		sql, defaultSchema string
 		want, not          []string
 	}{
-		// B2: a.Dup sorts first but is not where "Dup" resolves.
+		// A.Dup sorts first but is not where "Dup" resolves.
 		{"CREATE TABLE dbo.T (Home Dup |", "", []string{"NULL", "NOT NULL"}, nil},
 		{"CREATE PROCEDURE dbo.p @rows Dup |", "", []string{"AS", "OUTPUT"}, []string{"READONLY"}},
 		{"DECLARE @x Dup |", "", []string{"="}, nil},
@@ -2481,7 +2481,7 @@ func TestSQLCompletionUserTypeResolution(t *testing.T) {
 		// The default schema comes before dbo.
 		{"CREATE PROCEDURE dbo.p @m Mine |", "x", []string{"READONLY"}, []string{"OUTPUT"}},
 		{"CREATE PROCEDURE dbo.p @m Mine |", "", []string{"AS", "OUTPUT"}, []string{"READONLY"}},
-		// B3: contains, and after an open '['.
+		// Contains, and after an open '['.
 		{"CREATE TABLE dbo.T (Home addr|", "", []string{"dbo.PostalAddress"}, []string{"dbo.Phone"}},
 		{"CREATE TABLE dbo.T (Home [ph|", "", []string{"dbo.Phone"}, []string{"dbo.PostalAddress", "INT", "NULL"}},
 		{"CREATE TABLE dbo.T (Home [ph|]", "", []string{"dbo.Phone"}, nil},

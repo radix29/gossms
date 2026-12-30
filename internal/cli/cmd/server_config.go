@@ -27,7 +27,7 @@ const (
 )
 
 // configAlias is one short name an agent may use for an sp_configure option
-// (§4.2's table, D9).
+// (§4.2's table).
 type configAlias struct {
 	Alias, Name string
 }
@@ -71,7 +71,7 @@ var (
 // them out.
 var versionParts = []string{"version high part of SQL Server", "version low part of SQL Server"}
 
-// maxConfigMatches bounds the names an unknown setting's hint suggests (D9).
+// maxConfigMatches bounds the names an unknown setting's hint suggests.
 const maxConfigMatches = 3
 
 const configDefaultsText = "default is the engine's own default on this major version (gosmo's table, from Microsoft's " +
@@ -291,7 +291,7 @@ func configSet(rows []*gosmo.ConfigurationOption) output.Set {
 // --- server config get ------------------------------------------------------
 
 // resolveConfig is the option in opts that name means: an alias, else a
-// sys.configurations name, ignoring case (D9). Anything else is NOT_FOUND
+// sys.configurations name, ignoring case. Anything else is NOT_FOUND
 // naming up to maxConfigMatches options or aliases that contain it.
 func resolveConfig(opts []*gosmo.ConfigurationOption, name string) (*gosmo.ConfigurationOption, error) {
 	want := name
@@ -431,7 +431,7 @@ type configChange struct {
 }
 
 // configUnits is the unit suffixes an option whose name carries a unit takes,
-// as multiples of that unit (D10); nil for any other option.
+// as multiples of that unit; nil for any other option.
 func configUnits(name string) map[string]int64 {
 	switch {
 	case strings.HasSuffix(name, "(MB)"):
@@ -560,7 +560,7 @@ func (d Deps) serverConfigReset(ctx context.Context, inv *spec.Invocation) (*out
 	return d.applyConfig(ctx, inv, true)
 }
 
-// applyConfig is server config set and reset (P5-3): one read, every check,
+// applyConfig is server config set and reset: one read, every check,
 // the one batch, and a second read for what the server now has.
 func (d Deps) applyConfig(ctx context.Context, inv *spec.Invocation, reset bool) (*output.Result, error) {
 	res := &output.Result{}
@@ -650,7 +650,7 @@ func pending(after []*gosmo.ConfigurationOption, changes []configChange) bool {
 	})
 }
 
-// riskyValues is D10's blocks for changes: what a mistyped unit or a value
+// riskyValues holds the blocks for changes: what a mistyped unit or a value
 // for another server would most likely do. A value that is the option's
 // default is never one, and a figure the login cannot read blocks (fail
 // closed). Values the same call also sets count for the max/min comparison.

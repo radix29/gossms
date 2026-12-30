@@ -699,10 +699,10 @@ func TestDecliningTheColumnRenameWarningWritesNothing(t *testing.T) {
 // Every database-scoped drop addresses its object by name in the statement
 // text and reads nothing off the *gosmo.Database, so every one of them goes
 // through dbOf and none should touch sys.databases. Two entries did not until
-// 2026-09-18 (review plan P2), spending a round trip each and failing with
-// "database not found" where the sibling would have emitted the DROP. The
-// assertion is a *read* count: assertNoStatementsIn sees writes only, and the
-// bug here was an extra read.
+// 2026-09-18, spending a round trip each and failing with "database not found"
+// where the sibling would have emitted the DROP. The assertion is a *read*
+// count: assertNoStatementsIn sees writes only, and the bug here was an extra
+// read.
 func TestDropsThroughDbOfReadNoCatalog(t *testing.T) {
 	for _, tc := range []struct {
 		nt NodeType

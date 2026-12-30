@@ -304,10 +304,11 @@ func bracketNameParts(text string) string {
 
 // baseCompletionCandidates is sqlCompletionCandidates before its
 // completionPost steps. Its phases run in a fixed order, each either answering
-// or passing on: a routine's RETURN value and routine signatures (both read
+// or passing on: a routine's RETURN value, a trigger's events and routine signatures (read
 // from the un-narrowed prefix), an option inside parentheses
-// (optionListCandidates), the option a SET sets (settingCandidates), an @name
+// (optionListCandidates), a table's hints (tableHintCandidates), the option a SET sets (settingCandidates), an @name
 // (variableCandidates), an empty procedure argument (callParameterCandidates),
+// a named one's value or the call's WITH options (callPlaceCandidates),
 // a select list's star (starCandidates), an INSERT's column list
 // (insertColumnCandidates), a place inside a CREATE, ALTER or DROP
 // (ddlPositionCandidates), the positional answers that need no inventory, the
@@ -328,6 +329,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if items, done := p.returnValueCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
+	if items, done := p.triggerEventCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
 	if items, done := p.moduleOptionCandidates(pos); done {
 		return items, pos.replaceFrom, post
 	}
@@ -336,6 +340,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	}
 	p.scopeCompletionPosition(pos)
 	if items, done := p.optionListCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.tableHintCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.settingCandidates(pos, &post); done {
@@ -348,6 +355,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.callParameterCandidates(pos); done {
+		return items, pos.replaceFrom, post
+	}
+	if items, done := p.callPlaceCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.starCandidates(pos); done {

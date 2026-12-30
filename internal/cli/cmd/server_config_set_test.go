@@ -141,7 +141,7 @@ func TestServerConfigSetArguments(t *testing.T) {
 	}
 }
 
-// D10's blocks: exit 7, nothing runs, unless --accept-risk.
+// Risky values: exit 7, nothing runs, unless --accept-risk.
 func TestServerConfigSetRisky(t *testing.T) {
 	for _, tc := range []struct {
 		argv, want string

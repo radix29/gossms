@@ -130,7 +130,7 @@ func TestCompatItemsForInsertsAnUnlistedLevel(t *testing.T) {
 	})
 }
 
-// A6: the dropdown must not offer a level the server rejects. On 2017 the
+// The dropdown must not offer a level the server rejects. On 2017 the
 // fixed list offered 150, 160 and 170, and the server answered "Valid values
 // of the database compatibility level are 100, 110, 120, 130 or 140. (15048)"
 // on both New Database and Database Properties.

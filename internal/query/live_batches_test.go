@@ -1,8 +1,7 @@
 //go:build livedb
 
-// Live check of review-plan Q1: a digit in a GO line's trailing comment is not
-// a repeat count, and a count on the script's last line, with no newline after
-// it, is honoured.
+// Live check: a digit in a GO line's trailing comment is not a repeat count,
+// and a count on the script's last line, with no newline after it, is honoured.
 //
 //	go test -tags livedb ./internal/query/ -run TestLiveGoBatchCounts -v \
 //	  -livedb 'sqlserver://sa:PASS@host?TrustServerCertificate=true'

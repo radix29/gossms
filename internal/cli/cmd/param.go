@@ -592,7 +592,7 @@ func readParams(values []string) ([]param, error) {
 	return ps, nil
 }
 
-// parameterize wraps script in sp_executesql with ps as its parameters (D13):
+// parameterize wraps script in sp_executesql with ps as its parameters:
 //
 //	EXEC sp_executesql N'<script>', N'@id int, …', @id = N'42', …;
 //

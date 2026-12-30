@@ -15,7 +15,7 @@ import (
 )
 
 // maint checkdb: DBCC CHECKDB, admin as query run classes a DBCC off its read
-// list (D1), with no repair option ever (D2): a repair needs SINGLE_USER and
+// list, with no repair option ever: a repair needs SINGLE_USER and
 // can lose data, a decision for a person.
 
 const (

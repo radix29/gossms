@@ -10,7 +10,7 @@ import (
 //
 // The key is the event_sequence action where the session collects it (unique
 // per session). Otherwise it is the timestamp, name and a hash of every field
-// and action (the fallback D1 records), and events identical in all of those
+// and action (the fallback), and events identical in all of those
 // are indistinguishable. They are counted rather than collapsed, so a read
 // holding the same event twice where the last held it once yields one new copy.
 type Deduper struct {

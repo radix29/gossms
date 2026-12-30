@@ -31,7 +31,7 @@ import (
 // Windows an unreachable server's error is logged after ~20 s while the item
 // still reads "retrying", so the wait ends on the first error row, not on
 // "failed" (~80 s); on Linux nothing is logged for over two minutes (the TCP
-// connect timeout) and the item is reported still queued (W8).
+// connect timeout) and the item is reported still queued.
 const (
 	mailTestWait      = 30 * time.Second
 	mailTestPollEvery = 2 * time.Second
@@ -42,7 +42,7 @@ type sendTestMailPrefetch struct {
 	state      gosmo.MailState
 	stateKnown bool
 	// profiles is nil when the login may not list them (a DatabaseMailUserRole
-	// member, Msg 229, W8); the profile is then typed, blank meaning the sender's
+	// member, Msg 229); the profile is then typed, blank meaning the sender's
 	// default.
 	profiles []string
 	// defaultProfile indexes the public default profile in profiles, or -1.
@@ -354,7 +354,7 @@ type mailTestResult struct {
 // it, it is failed, or wait has passed, reading it every every.
 //
 // The error row ends a failing wait, not the status: on Windows it is logged
-// while the item still reads "retrying", a minute before "failed" (W8). The
+// while the item still reads "retrying", a minute before "failed". The
 // reads are the sender's own (a DatabaseMailUserRole member sees their own
 // items and those items' log rows), so no further right is needed.
 func waitForTestMail(ctx context.Context, sc *db.ServerConn, id int, wait, every time.Duration) mailTestResult {
@@ -427,7 +427,7 @@ func (r mailTestResult) message() (string, bool) {
 // using Account 41 (...). Exception Message:", the message itself on later
 // lines), and leading with it pushed the cause off the hard-clipped message line
 // (live on 17). The whole text, several KB with .NET stack traces, is in the
-// Log Viewer's details pane (W8).
+// Log Viewer's details pane.
 func mailErrorSummary(desc string) string {
 	var summary string
 	for line := range strings.Lines(desc) {

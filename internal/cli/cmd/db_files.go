@@ -50,7 +50,7 @@ func fileTypeName(t gosmo.FileType) string {
 }
 
 // hasPages is whether f is a data or log file: a FILESTREAM or full-text
-// container has no pages, so no space used, growth or max_size (P4-7).
+// container has no pages, so no space used, growth or max_size.
 func hasPages(f *gosmo.DatabaseFileInfo) bool {
 	return f.Type == gosmo.FileRows || f.Type == gosmo.FileLog
 }
@@ -151,12 +151,12 @@ func volumeIndex(ctx context.Context, srv *gosmo.Server, res *output.Result) map
 }
 
 // databaseFileRows is t's files in file_id order: read inside the database
-// when it can be, else from sys.master_files with a warning in res (D3).
+// when it can be, else from sys.master_files with a warning in res.
 //
 // A snapshot is listed from sys.master_files with the filegroup and space
 // used of its inside read: sys.database_files in a snapshot is the source's
 // file list — the source's paths, its log and its FILESTREAM container —
-// while master_files holds the snapshot's own sparse files (P4-6).
+// while master_files holds the snapshot's own sparse files.
 func databaseFileRows(ctx context.Context, srv *gosmo.Server, t storageDB, res *output.Result) ([]fileRow, error) {
 	var files []*gosmo.DatabaseFileInfo
 	inside := t.Unreadable == ""

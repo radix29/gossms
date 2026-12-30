@@ -129,7 +129,7 @@ func gateResourceGovernorEdition(item controls.MenuItem, sc *db.ServerConn) cont
 // pre-2025 Standard refuse it, and the node there expands to a single row saying
 // so rather than to folders every read and write of would fail.
 //
-// From documentation only: no refusal was driven live (W1). No server info
+// From documentation only: no refusal was driven live (V5). No server info
 // answers yes, per gate.AllowsOn's fail-open rule.
 func resourceGovernorSupported(info *gosmo.ServerInfo) bool {
 	if info == nil {

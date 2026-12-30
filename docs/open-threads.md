@@ -116,21 +116,9 @@ Current behaviour: `docs/decisions.md` § External Data Source folder listing.
 
 ## Value tree (Show Value on JSON/XML): deferred
 
-- tuikit's copy-only `core.ClipboardTarget` method set (`Cut`/`Paste`/
-  `SelectAll`/`Can*` returning false) is repeated in 5 places:
-  `PropertiesDialog`, `propsheet.StaticRow`, `controls.treeCopyTarget`,
-  `DeviceCodeDialog`, `planview.operatorPage`. An embeddable `core.CopyOnly`
-  would remove them.
-- Not driven in a real terminal (no tmux here): verified through the App's
-  Show Value path on a test screen against SqlServer/HealthClinic and Fabric
-  Daily/TextDW. The tree's own frame inside the dialog frame is unjudged by eye.
-  `TestLiveValueTree` (`livedb`, its own `health.HealthLogs` fixture) drives it.
 - A top-level FOR JSON / FOR XML result keeps the server's ~2,033-character
   chunk rows everywhere (grid, text, export, CLI), as SSMS does; only the query
-  panel's Show Value joins them (`query.ForClauseValue`). A set cut at Max fetch
-  rows joins a fragment: cut FOR JSON opens as text ("Not valid JSON"); cut FOR
-  XML does too unless the cut falls between elements (then a shorter tree) or
-  the value is plain text from an empty-named PATH — neither says it was cut.
+  panel's Show Value joins them (`query.ForClauseValue`).
 - A character outside the BMP (an emoji) split by a chunk break comes back as
   two U+FFFD in the joined value: go-mssqldb decodes each row's UTF-16 on its
   own (`ucs22str`), so the halves are lost before `ForClauseValue` joins them.
@@ -164,7 +152,7 @@ SQL database to match Azure SQL Database. Other instance procedures MI may lack
 are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 15247 (permission), not 2812: kept instance-only, unproven.
 
-## IntelliSense in DDL: not offered
+## IntelliSense: not offered
 
 - Options of a FileTable and Stretch, and names inside an option list
   (`HISTORY_TABLE =`, `MOVE TO`, a full-text `STOPLIST =`).
@@ -176,12 +164,16 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 - Module `WITH` options (`sqlparse.ModuleOptionsAt`): `NATIVE_COMPILATION` and
   a procedure's `SCHEMABINDING` are never executed (no memory-optimized
   filegroup); `ON ALL SERVER` triggers are unprobed (a server-level change);
-  Fabric lists follow the docs only. CLR (`EXTERNAL NAME`) module options and
-  the trigger event list are not offered: `CREATE TRIGGER … FOR |` offers
-  SELECT's `FOR JSON, XML, BROWSE` instead of INSERT, UPDATE, DELETE.
-- Pre-existing, found while probing: `FROM t WITH (|` offers objects, not
-  table hints; `EXEC p WITH |` offers objects, not `RECOMPILE`/`RESULT SETS`;
-  `EXEC p @x = |` offers objects, not a value (no `''`).
+  Fabric lists follow the docs only. CLR (`EXTERNAL NAME`) module options are
+  not offered.
+- Trigger events: `ON ALL SERVER` (`LOGON` included) is from the docs, and Azure
+  is offered SQL Server's `ON DATABASE` list, unprobed.
+- Table hints: the key columns inside `FORCESEEK (i (`, a temp table's indexes
+  inside `INDEX (`, and the old `FROM t (NOLOCK)` form. `SNAPSHOT` and a hash
+  index (no memory-optimized filegroup) and the `OPENROWSET(BULK)` hints were
+  never executed.
+- `EXEC p … WITH RESULT SETS (`: `AS OBJECT`, `AS TYPE`, `AS FOR XML` and the
+  column list's types.
 - Pre-existing: after a parenthesized query operand, `SELECT 1 UNION (SELECT
   2) |` (and Fabric's `UNION (FROM t) |`, which the set-operator template
   writes) offers object names, not another set operator or `ORDER BY`.
@@ -303,8 +295,6 @@ failing waiter's marker tries/wins before revisiting the ticket queue
   author.
 - Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
   never run there. `data import` does not refuse one.
-- A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),
-  so a load the server refuses after it leaves the table empty.
 
 ## Command line
 

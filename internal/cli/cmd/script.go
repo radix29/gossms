@@ -67,7 +67,7 @@ var scriptDBVerbs = scriptVerbNames(scripting.Verbs(scripting.Database))
 
 // objectFamily is the Script As family of a sys.objects type: the
 // schema-scoped objects Object Explorer scripts. A constraint, an index or a
-// rule is not one (D6), and false.
+// rule is not one, and false.
 func objectFamily(typ string) (scripting.Family, bool) {
 	switch typ {
 	case "U":

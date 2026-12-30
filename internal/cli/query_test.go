@@ -75,9 +75,9 @@ func TestQueryClassifyAllow(t *testing.T) {
 	}
 }
 
-// B2/B3 of the 2026-11-22 review: a server trigger's DROP/DISABLE is admin,
-// so --allow ddl blocks it; ADD SENSITIVITY CLASSIFICATION is ddl, so --allow
-// write blocks it; COPY INTO is one write statement naming its target.
+// A server trigger's DROP/DISABLE is admin, so --allow ddl blocks it; ADD
+// SENSITIVITY CLASSIFICATION is ddl, so --allow write blocks it; COPY INTO is
+// one write statement naming its target.
 func TestQueryClassifyServerTriggerAndSensitivity(t *testing.T) {
 	for _, tt := range []struct{ script, allow, detected, stmt string }{
 		{"DROP TRIGGER audit_logon ON ALL SERVER", "ddl", "admin", "DROP TRIGGER audit_logon ON ALL SERVER (line 1): a server-scoped trigger"},
@@ -159,7 +159,7 @@ func TestSQLInput(t *testing.T) {
 	}
 }
 
-// csv and tsv put rows only on stdout and the full summary on stderr (D6).
+// csv and tsv put rows only on stdout and the full summary on stderr.
 func TestRowsOnlyFormatsSummaryOnStderr(t *testing.T) {
 	r := runWith(t, "", nil, "query", "classify", "-Q", "SELECT 1", "-o", "csv")
 	if r.exit != 0 {

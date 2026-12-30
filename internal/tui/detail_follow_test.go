@@ -26,7 +26,7 @@ func wantCells(t *testing.T, g *controls.DataGrid, row int, want map[int]string)
 }
 
 // A list's grid row follows the fields below it as they are edited, on every
-// page built that way, not only once the selection moves (C12).
+// page built that way, not only once the selection moves.
 func TestGridRowFollowsTheDetailFields(t *testing.T) {
 	t.Run("database files", func(t *testing.T) {
 		sc, inst := newGConn(t, filesPageResponses()...)

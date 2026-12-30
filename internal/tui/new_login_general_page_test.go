@@ -223,7 +223,7 @@ func TestNewLoginDefaultsReachAWindowsLogin(t *testing.T) {
 	}
 }
 
-// T4: the password policy rides in the CREATE, so a weak password with the
+// The password policy rides in the CREATE, so a weak password with the
 // policy unticked is accepted rather than refused (Msg 15118) by a CREATE
 // that ran under CHECK_POLICY = ON before a follow-up ALTER turned it off.
 func TestNewLoginPolicyOffGoesInTheCreate(t *testing.T) {
@@ -266,7 +266,7 @@ func TestNewLoginSourcesMatchGosmosOwn(t *testing.T) {
 	}
 }
 
-// T13: Script Changes opens a query window that is saved and shared, so the
+// Script Changes opens a query window that is saved and shared, so the
 // typed password is scripted as gosmo's placeholder — and a real Apply still
 // sends it. New Login passed the password through to gosmo with nothing
 // redacting it, so until gosmo redacted at its exec chokepoint the script

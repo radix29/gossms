@@ -14,10 +14,10 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The job group (phase 8, D8): SQL Server Agent's jobs read from msdb, and
-// started, stopped, created, changed or deleted through its procedures. Every
-// time a job read answers is the server's local wall clock, as msdb records it with no zone; gosmo
-// carries it stamped UTC, and gridTime prints that wall clock as it is.
+// The job group: SQL Server Agent's jobs read from msdb, and started, stopped,
+// created, changed or deleted through its procedures. Every time a job read
+// answers is the server's local wall clock, as msdb records it with no zone;
+// gosmo carries it stamped UTC, and gridTime prints that wall clock as it is.
 
 // The job commands' own options.
 const (

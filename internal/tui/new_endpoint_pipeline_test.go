@@ -445,7 +445,7 @@ func TestEndpointScriptSkipsAUserThatAlreadyExists(t *testing.T) {
 // dialog: preflight builds the request on the UI goroutine, the step captures
 // it, and a scripted step hands the groups back through the destination the
 // run put in its context (withEndpointScript). Writing them into a dialog
-// field from the pipeline goroutine was T6's race.
+// field from the pipeline goroutine was a race.
 func TestEndpointStepDeliversTheScriptThroughTheRun(t *testing.T) {
 	d, _, _ := newEndpointDialogForTest(t)
 	instances := d.instances

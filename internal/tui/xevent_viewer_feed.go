@@ -26,7 +26,7 @@ import (
 const (
 	// xePollFast is the interval while events are arriving, xePollIdle the
 	// one it backs off to over successive empty reads. With the session's
-	// dispatch latency (the Profiler sessions use 3 s — D2) that bounds the
+	// dispatch latency (the Profiler sessions use 3 s) that bounds the
 	// lag at a few seconds.
 	xePollFast = time.Second
 	xePollIdle = 5 * time.Second
@@ -587,7 +587,7 @@ func convertXEValues(vs []gosmo.XEValue) []xevent.Value {
 }
 
 // offerTarget is Watch Live Data on a session with no event_file or
-// ring_buffer target (D1): the offer to add one and start watching. An
+// ring_buffer target: the offer to add one and start watching. An
 // event_file named after the session, relative so it lands in the error-log
 // directory as SSMS's New Session puts one — the service account owns that
 // directory (Risk 4); a ring_buffer on a Managed Instance, which refuses a

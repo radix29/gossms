@@ -332,7 +332,7 @@ func TestDetailChartTooltipAlignsSizes(t *testing.T) {
 	}
 }
 
-// T3: the strip took events before the grid's overlay, so with the cell menu
+// The strip took events before the grid's overlay, so with the cell menu
 // open over the chart rows a click there pinned a readout instead of reaching
 // the menu. The open overlay gets first refusal.
 func TestDetailChartStripYieldsToAnOpenCellMenu(t *testing.T) {
@@ -356,7 +356,7 @@ func TestDetailChartStripYieldsToAnOpenCellMenu(t *testing.T) {
 	}
 }
 
-// C9-1: clearing the rows closes an open cell menu through the grid's own
+// Clearing the rows closes an open cell menu through the grid's own
 // DismissOverlay, so the menu cannot act on rows that are gone.
 func TestDetailClearRowsDismissesAnOpenCellMenu(t *testing.T) {
 	db := NewDetailBrowser("test")
@@ -375,7 +375,7 @@ func TestDetailClearRowsDismissesAnOpenCellMenu(t *testing.T) {
 	}
 }
 
-// T3: a grid drag released over the strip never reached the grid, leaving it
+// A grid drag released over the strip never reached the grid, leaving it
 // latched; and a held grid press drifting onto the strip pinned a readout.
 // The gesture belongs to the grid until the release, wherever it lands.
 func TestDetailGridDragEndingOverTheStripReleasesTheGrid(t *testing.T) {

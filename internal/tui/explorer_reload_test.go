@@ -256,7 +256,7 @@ func TestDetailPendingEndsWhenResultIsCached(t *testing.T) {
 	}
 }
 
-// -- R4: a Refresh of the server re-reads what the login may do -------------
+// -- A Refresh of the server re-reads what the login may do -------------
 
 // capsConn is a connected server whose capability answers a test can change
 // between two probes, as a GRANT to the connected login would.

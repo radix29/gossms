@@ -250,10 +250,10 @@ func TestSQLCompletionTableListOffersOnlineDatabases(t *testing.T) {
 	}
 }
 
-// TestSQLCompletionCaseSensitiveDatabase pins E4: in a case-sensitive database
+// TestSQLCompletionCaseSensitiveDatabase: in a case-sensitive database
 // dbo.Orders and dbo.orders are two tables, and lowered index keys let the
 // second shadow the first, so "Orders." offered orders' columns. Prefix
-// matching stays case-insensitive. H2 extends it to the resolvers that match
+// matching stays case-insensitive. It extends to the resolvers that match
 // a qualifier against the query's own FROM list: with both tables in FROM,
 // folding resolved `orders.` to whichever came first.
 func TestSQLCompletionCaseSensitiveDatabase(t *testing.T) {

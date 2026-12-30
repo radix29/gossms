@@ -361,7 +361,7 @@ func TestSetLiveWithoutAPlanWaits(t *testing.T) {
 	}
 }
 
-// C11-1: the progress row draws its bar with tuikit's DrawProgressBarStyled:
+// The progress row draws its bar with tuikit's DrawProgressBarStyled:
 // done cells in the success colour, the rest in the border colour, then the
 // percentage.
 func TestLiveRowDrawsTheTuikitProgressBar(t *testing.T) {

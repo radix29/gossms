@@ -62,7 +62,7 @@ type XEventViewer struct {
 	deadlocks     bool
 	databaseNames map[int]string
 	// profiler marks a viewer the XEvent Profiler opened: closing it offers
-	// to stop the session, which the Profiler started (D2).
+	// to stop the session, which the Profiler started.
 	profiler bool
 
 	store *xevent.Store

@@ -71,7 +71,7 @@ func showSchema(env Env, tree *spec.Tree, format output.Format, o output.Options
 }
 
 // showGuide is `agent guide [--brief] [--topic <t>]`: the manual, outside
-// the envelope. Markdown unless --output is given (D6): -o text is the same
+// the envelope. Markdown unless --output is given: -o text is the same
 // content as plain lines, -o markdown markdown, -o json the sections as a
 // JSON document; the row formats are refused.
 //

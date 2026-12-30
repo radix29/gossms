@@ -398,10 +398,10 @@ func applyWithNotes(t *testing.T, apply propApply) string {
 }
 
 // A smaller size is a shrink, not MODIFY FILE — that is Msg 5039 below the
-// current size (review plan M5). The second file, renamed in the same edit
-// with its growth changed: the Alter carries the rename and the growth but no
-// SIZE, and the shrink that follows names the file by its new name. Apply asks
-// first, naming the file.
+// current size. The second file, renamed in the same edit with its growth
+// changed: the Alter carries the rename and the growth but no SIZE, and the
+// shrink that follows names the file by its new name. Apply asks first, naming
+// the file.
 func TestFilesPageShrinksALoweredSize(t *testing.T) {
 	sc, inst := newGConn(t, append(filesPageResponses(), shrinkResponse(2048))...)
 	form, apply := loadPageG(t, pageDatabaseFiles(sc, "appdb"), inst)
@@ -437,8 +437,8 @@ func TestFilesPageShrinksALoweredSize(t *testing.T) {
 }
 
 // A shrink that stops above its target says where, for Apply's success report:
-// SHRINKFILE stops at the file's contents without an error (review plan N2).
-// 0 MB is sent as 1 MB (gosmo), and the 2816 KB the file reached is reported.
+// SHRINKFILE stops at the file's contents without an error. 0 MB is sent as 1
+// MB (gosmo), and the 2816 KB the file reached is reported.
 func TestFilesPageReportsWhereAShrinkStopped(t *testing.T) {
 	sc, inst := newGConn(t, append(filesPageResponses(), shrinkResponse(352))...)
 	form, apply := loadPageG(t, pageDatabaseFiles(sc, "appdb"), inst)

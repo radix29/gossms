@@ -81,7 +81,7 @@ func TestLogViewerToolbarConstantsMatchTheirCells(t *testing.T) {
 // confirmation and then failed at the server.
 //
 // The login holds CONTROL SERVER: probed on 13 and 17, sp_cycle_errorlog
-// refuses it Msg 15247 and sp_cycle_agent_errorlog Msg 14260 (W13), so a
+// refuses it Msg 15247 and sp_cycle_agent_errorlog Msg 14260, so a
 // CONTROL SERVER gate let exactly this login through to the failure.
 func TestLogViewerRecycleIsWithheldFromALoginThatCannotCycle(t *testing.T) {
 	a := newTestApp()
@@ -302,7 +302,7 @@ func TestExplorerLogFoldersOfferRecycle(t *testing.T) {
 
 // TestExplorerRecycleIsGatedOnSysadmin. CONTROL SERVER is not enough to cycle
 // either log — probed on 13 and 17, sp_cycle_errorlog refuses it Msg 15247
-// and sp_cycle_agent_errorlog Msg 14260 (W13) — so the tree's Recycle item
+// and sp_cycle_agent_errorlog Msg 14260 — so the tree's Recycle item
 // must be withheld from such a login, as the viewer's cell is.
 func TestExplorerRecycleIsGatedOnSysadmin(t *testing.T) {
 	a := newTestApp()

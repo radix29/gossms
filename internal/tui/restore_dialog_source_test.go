@@ -349,7 +349,7 @@ func TestRestoreKeepsTheServerItStartedOn(t *testing.T) {
 	}
 }
 
-// M7: Verify checks the set being restored, not VERIFYONLY's default of set 1
+// Verify checks the set being restored, not VERIFYONLY's default of set 1
 // — on a file appended to, the oldest backup — and asks for CHECKSUM exactly
 // when that set has checksums (the server refuses it on one without).
 func TestRestoreVerifiesTheSetBeingRestored(t *testing.T) {

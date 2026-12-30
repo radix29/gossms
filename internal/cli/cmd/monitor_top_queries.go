@@ -12,7 +12,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The monitor top-queries options (D4). --plan-database, not --database:
+// The monitor top-queries options. --plan-database, not --database:
 // that is the connection's -d. --top is db table-sizes' name.
 const (
 	optBy           = "by"
@@ -113,7 +113,7 @@ func hexCell(b []byte) *string {
 // microsMs is a microsecond figure as milliseconds, three decimals.
 func microsMs(us float64) *string { return ptr(strconv.FormatFloat(us/1000, 'f', 3, 64)) }
 
-// topQueriesSet is monitor top-queries' queries set: D4's figures, each total
+// topQueriesSet is monitor top-queries' queries set, each total
 // beside its average.
 func topQueriesSet(qs []*gosmo.CachedQueryStat) output.Set {
 	set := output.Set{Name: "queries", Columns: []output.Column{

@@ -1,8 +1,8 @@
 //go:build livedb
 
-// Live coverage of the Block tab's procedure on a parallel blocked request
-// (review plan 2026-10-16, U1): the lock wait sits on a worker task, which
-// the sysprocesses form lost, showing no blocking at all.
+// Live coverage of the Block tab's procedure on a parallel blocked request: the
+// lock wait sits on a worker task, which the sysprocesses form lost, showing no
+// blocking at all.
 //
 //	go test -tags livedb ./internal/activity/ -run TestLiveBlockProc -v \
 //	  -livedb 'sqlserver://sa:PASS@host?TrustServerCertificate=true'

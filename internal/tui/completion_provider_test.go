@@ -586,7 +586,7 @@ func TestSQLCompletionNestedScopes(t *testing.T) {
 		sql          string
 		want, absent []string
 	}{
-		// C29: APPLY reads its left operand, a derived table the queries around
+		// APPLY reads its left operand, a derived table the queries around
 		// its own; the alias is offered as well as its columns.
 		{"SELECT * FROM dbo.Customers outr CROSS APPLY (SELECT outr.| FROM dbo.Orders o) s", []string{"Name", "Email"}, []string{"Total"}},
 		{"SELECT * FROM dbo.Customers outr OUTER APPLY (SELECT ou| FROM dbo.Orders o) s", []string{"outr"}, nil},
@@ -606,7 +606,6 @@ func TestSQLCompletionNestedScopes(t *testing.T) {
 		{"SELECT * FROM (dbo.Customers outr JOIN dbo.Orders b ON 1 = 1) CROSS APPLY (SELECT ou|) s", []string{"outr"}, nil},
 		{"WITH c AS (SELECT ou| FROM dbo.Orders o) SELECT * FROM dbo.Customers outr", nil, []string{"outr"}},
 
-		// C30
 		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.|)", []string{"Name"}, []string{"Total"}},
 		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.|", []string{"Name"}, []string{"Total"}},
 		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON c.| WHERE c.Id = 1", []string{"Name"}, []string{"Total"}},
@@ -623,7 +622,6 @@ func TestSQLCompletionNestedScopes(t *testing.T) {
 		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON 1 = 1) WHERE o.|", []string{"Total"}, []string{"Name"}},
 		{"SELECT * FROM (dbo.Customers c JOIN dbo.Orders o ON EXISTS (SELECT c.|))", []string{"Name"}, nil},
 
-		// C31
 		{merge + "WHEN NOT MATCHED THEN INSERT (|", []string{"Name", "Email"}, []string{"Total", "CustomerId", "s"}},
 		{merge + "WHEN NOT MATCHED THEN INSERT (|) VALUES (s.Id)", []string{"Name"}, []string{"Total"}},
 		{merge + "WHEN NOT MATCHED THEN INSERT (Id) VALUES (|", []string{"Total", "s"}, []string{"Name", "t"}},
@@ -1029,7 +1027,7 @@ func TestSQLCompletionSysSchemaAliasColumnsResolve(t *testing.T) {
 	}
 }
 
-// TestSQLCompletionInformationSchemaViews pins I1: SystemCatalog carries
+// TestSQLCompletionInformationSchemaViews: SystemCatalog carries
 // INFORMATION_SCHEMA's views beside sys's, so the schema completes, its views
 // complete after it (whatever its case), and a view's columns resolve.
 func TestSQLCompletionInformationSchemaViews(t *testing.T) {
@@ -1234,7 +1232,7 @@ func TestSQLCompletionLoadingShowsPlaceholder(t *testing.T) {
 // Tokenizer / context-resolution unit tests
 // ---------------------------------------------------------------------------
 
-// A column whose name is a reserved keyword commits bracketed (T17). A bare
+// A column whose name is a reserved keyword commits bracketed. A bare
 // User is the USER function: the query runs and every row reads 'dbo'.
 // Desc and Plan were missing from the old partial keyword list too.
 func TestSQLCompletionBracketsReservedColumnNames(t *testing.T) {
@@ -1615,7 +1613,7 @@ func TestSQLCompletionTempTableMemberLookup(t *testing.T) {
 }
 
 // A temp table outlives GO, so a declaration in an earlier batch still
-// answers (N1a) — and #Orders never resolves to the catalog table that shares
+// answers — and #Orders never resolves to the catalog table that shares
 // its name without the sigil.
 func TestSQLCompletionTempTableCarriedAcrossGo(t *testing.T) {
 	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -1876,7 +1874,7 @@ func newCompletionInventory(cat *gosmo.Catalog) *completionInventory {
 }
 
 // BenchmarkCompletion20kNoSemicolon is one keystroke of the popup on a
-// 20 k-line script that ends no statement with ';', cursor on line 2 (B11):
+// 20 k-line script that ends no statement with ';', cursor on line 2:
 // 200–250 ms and 53 MB when the forward scan ran to the end of the script.
 func BenchmarkCompletion20kNoSemicolon(b *testing.B) {
 	qp := newTestQueryPanelWithInventory(b, "TestDB", testCustomersOrders())
@@ -1896,7 +1894,7 @@ func BenchmarkCompletion20kNoSemicolon(b *testing.B) {
 }
 
 // BenchmarkCompletionLowercaseLongStatement is one keystroke at the end of a
-// ~2000-token lower-case SELECT (O1): the DML-ender scan over every token
+// ~2000-token lower-case SELECT: the DML-ender scan over every token
 // before the cursor used to upper-case each one, one allocation per token.
 func BenchmarkCompletionLowercaseLongStatement(b *testing.B) {
 	qp := newTestQueryPanelWithInventory(b, "TestDB", testCustomersOrders())

@@ -375,9 +375,9 @@ func (a *App) showColumnEncryptionKeyPropertiesFor(sc *db.ServerConn, dbName, na
 		func() []propPage { return columnEncryptionKeyPropPages(sc, dbName, name) })
 }
 
-// The Phase 3 tree families' Properties, all read-only bar the plan guide's
-// General page; see type_props.go, assembly_props.go, rule_default_props.go,
-// plan_guide_props.go and external_resource_props.go.
+// The Programmability and related families' Properties, all read-only bar the
+// plan guide's General page; see type_props.go, assembly_props.go,
+// rule_default_props.go, plan_guide_props.go and external_resource_props.go.
 //
 // System Data Types has no entry on purpose: SSMS offers no Properties on a
 // built-in type either.

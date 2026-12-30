@@ -21,7 +21,7 @@ type Fragments struct{ Where, OrderBy string }
 
 // Compose is the clauses after FROM: WHERE (<where>\n) and ORDER BY
 // <order-by>\n. Each fragment ends at a line break, so a trailing -- comment
-// ends there and cannot swallow what follows (D9).
+// ends there and cannot swallow what follows.
 func (f Fragments) Compose() string {
 	var b strings.Builder
 	if f.Where != "" {
@@ -49,7 +49,7 @@ func SelectStatement(cols []string, object string, f Fragments) string {
 
 // OpenToken names what s leaves open at its end — a string, a quoted name, a
 // block comment — or "". Spliced into a statement, an open one would swallow
-// the rest of it (D9).
+// the rest of it.
 func OpenToken(s string) string {
 	buf := []rune(s)
 	st := sqltext.State{}
@@ -75,7 +75,7 @@ func OpenToken(s string) string {
 // NotOneRead is why stmt, a composed SELECT, is not one read statement in one
 // batch with no flag and no ';' outside a literal or comment, "" when it is:
 // what a fragment spliced in can then add is a condition or an ordering, never
-// another statement (D9). sc is stmt's classification.
+// another statement. sc is stmt's classification.
 func NotOneRead(stmt string) (sc *safety.Script, why string) {
 	sc = safety.Classify(stmt)
 	batches := 0

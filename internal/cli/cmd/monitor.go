@@ -32,7 +32,7 @@ func MonitorCommands(d Deps) []*spec.Command {
 	}
 }
 
-// The monitor sessions options (D2). --session-database, not --database:
+// The monitor sessions options. --session-database, not --database:
 // that is the connection's -d.
 const (
 	optActive          = "active"
@@ -42,7 +42,7 @@ const (
 )
 
 // viewServerStateDenied is a monitor read's refusal without VIEW SERVER
-// STATE. It is asked first (P7-3): without it the session DMVs return only
+// STATE. It is asked first: without it the session DMVs return only
 // the caller's own session, which ActiveSessions leaves out, so the answer
 // would be an empty list rather than a refusal. The other DMVs refuse (Msg
 // 300), but asking first gives every monitor read the one answer.
@@ -195,7 +195,7 @@ func (d Deps) monitorSessions(ctx context.Context, inv *spec.Invocation) (*outpu
 	return res, nil
 }
 
-// sessionsSet is monitor sessions' result set: D2's columns.
+// sessionsSet is monitor sessions' result set.
 func sessionsSet(sessions []*gosmo.ActiveSession) output.Set {
 	set := output.Set{Name: "sessions", Columns: []output.Column{
 		{Name: "spid", Type: "smallint"}, {Name: "login", Type: "nvarchar(128)"},
@@ -362,8 +362,7 @@ func blockingChains(sessions []*gosmo.ActiveSession) []chainRow {
 	return slices.Concat(chains...)
 }
 
-// blockingSet is monitor blocking's result set: D2's columns, cycle after
-// depth.
+// blockingSet is monitor blocking's result set, cycle after depth.
 func blockingSet(rows []chainRow) output.Set {
 	set := output.Set{Name: "blocking", Columns: []output.Column{
 		{Name: "head", Type: "smallint"}, {Name: "depth", Type: "int"}, {Name: "cycle", Type: "bit"},

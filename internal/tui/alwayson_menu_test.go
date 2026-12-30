@@ -174,7 +174,7 @@ func TestAGEligibleDatabases(t *testing.T) {
 	}
 }
 
-// X8: the picker promised ineligible databases "are listed below rather than
+// The picker promised ineligible databases "are listed below rather than
 // offered" but checked only recovery, state, group and log chain. Each case
 // here is a database ADD DATABASE refuses (Msgs 1466, 1469, 1488 driven live on
 // 2025; mirroring from the documentation), and each gets its own reason line.

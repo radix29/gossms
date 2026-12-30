@@ -106,7 +106,7 @@ func TestModuleFoldersShareCreatedAndModifiedDetails(t *testing.T) {
 	}
 }
 
-// The Detail Browser's view of the Phase 3 tree families.
+// The Detail Browser's view of the Programmability and related families.
 //
 // Two things are worth pinning here and nowhere else. A folder's rows must
 // carry the objs mapping — the pane's Delete is withheld entirely without it,
@@ -250,7 +250,7 @@ func TestExternalLibrariesFolderDetailReportsTheVersionRefusal(t *testing.T) {
 	}
 }
 
-// Every leaf the Phase 3 families added has to reach its own arm. The default
+// Every leaf of those families has to reach its own arm. The default
 // arm never errors and never queries, so a family missed in the dispatch
 // looks like a working pane that happens to say very little.
 func TestEveryNewLeafHasItsOwnDetailView(t *testing.T) {

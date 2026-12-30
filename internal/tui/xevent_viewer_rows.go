@@ -20,7 +20,7 @@ import (
 // xeMaxCellRunes is how much of a value a grid cell renders. A showplan or a
 // batch runs to megabytes; the grid shows a column's width of it, and
 // flattening the whole value for every drawn row would be the panel's cost.
-// The details pane, Show Value and Export use the whole value (D4).
+// The details pane, Show Value and Export use the whole value.
 const xeMaxCellRunes = 256
 
 // xeSQLFields are the fields holding statement text, which the cell menu

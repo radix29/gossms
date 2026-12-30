@@ -709,7 +709,7 @@ func TestTheSQLAgentMenusFollowTheGate(t *testing.T) {
 		{NodeAgentSchedules, "New Schedule..."},
 		{NodeAgentEventAlerts, "New Alert..."},
 		{NodeAgentOperators, "New Operator..."},
-		// The leaves' writes (R6). A node's IsEnabled is false here, so the
+		// The leaves' writes. A node's IsEnabled is false here, so the
 		// toggle reads "Enable …".
 		{NodeAgentJob, "Start Job"},
 		{NodeAgentJob, "Stop Job"},

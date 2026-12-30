@@ -115,6 +115,14 @@ func TestDeviceCodeDialogCopiesTheCode(t *testing.T) {
 	if target.SelectedText() != testDeviceCode.UserCode {
 		t.Errorf("after Paste: %q", target.SelectedText())
 	}
+	// Ctrl+X copies the code as Ctrl+C does; the menu still offers Copy alone.
+	if got := target.Cut(); got != testDeviceCode.UserCode || target.SelectedText() != got {
+		t.Errorf("Cut = %q, code now %q", got, target.SelectedText())
+	}
+	if !target.CanCopy() || target.CanCut() || target.CanPaste() || target.CanSelectAll() {
+		t.Errorf("CanCopy=%v CanCut=%v CanPaste=%v CanSelectAll=%v, want Copy only",
+			target.CanCopy(), target.CanCut(), target.CanPaste(), target.CanSelectAll())
+	}
 }
 
 func TestFirstErrorLineAndTidyErrorText(t *testing.T) {

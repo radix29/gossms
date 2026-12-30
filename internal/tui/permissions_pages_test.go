@@ -47,7 +47,7 @@ func permPrincipalResponses() []fakeResponse {
 }
 
 // permAppRole is the application role every database-scoped page must list
-// beside the users and roles (review A1: none of them did).
+// beside the users and roles (none of them did).
 const permAppRole = "billing_app"
 
 // permEntryResponse answers whichever sys.database_permissions read the page
@@ -273,7 +273,7 @@ func TestPermissionsMatrixGrantsToAnApplicationRole(t *testing.T) {
 }
 
 // TestPermissionsMatrixShowsAGranteeTheListLacks. A grant held by a principal
-// the page's list leaves out (application roles, before A1) was read and then
+// the page's list leaves out (application roles, once) was read and then
 // dropped: the page claimed it did not exist, and it could not be revoked.
 func TestPermissionsMatrixShowsAGranteeTheListLacks(t *testing.T) {
 	s := permScopes()[0]

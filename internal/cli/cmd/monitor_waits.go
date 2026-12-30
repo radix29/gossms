@@ -14,7 +14,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// The monitor waits options (D3). --top is db table-sizes' name.
+// The monitor waits options. --top is db table-sizes' name.
 const (
 	optInterval = "interval"
 	optAllWaits = "all"
@@ -207,7 +207,7 @@ func waitRows(stats []gosmo.WaitStat, all bool) (rows []waitRow, cats []category
 	return rows, cats, total
 }
 
-// waitsSet is monitor waits' waits set: D3's columns.
+// waitsSet is monitor waits' waits set.
 func waitsSet(rows []waitRow, total int64) output.Set {
 	set := output.Set{Name: "waits", Columns: []output.Column{
 		{Name: "wait_type", Type: "nvarchar(60)"}, {Name: "category", Type: "nvarchar(20)"},

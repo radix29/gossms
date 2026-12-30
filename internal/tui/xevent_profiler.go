@@ -64,13 +64,12 @@ const (
 
 // spec is the session to create for k: the template under gossms's name, with
 // a target the viewer reads. A Managed Instance refuses an event_file without
-// a blob URL (Msg 40538), so there it is a ring_buffer — Phase G's default,
-// pulled forward.
+// a blob URL (Msg 40538), so there it is a ring_buffer.
 func (k xeProfilerKind) spec(azure bool) gosmo.EventSessionDefinition {
 	spec := k.template()
 	spec.Name = k.session
 	spec.MaxDispatchLatency = xeProfilerLatency
-	// The ring_buffer is deduped on event_sequence (D1); SSMS's templates
+	// The ring_buffer is deduped on event_sequence; SSMS's templates
 	// already collect it, and a copy that did not would dedupe by content.
 	//
 	// The viewer's own connection is left out of every event: its poll is an

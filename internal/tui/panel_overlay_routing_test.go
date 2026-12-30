@@ -708,7 +708,7 @@ func (p *countingComparePanel) HandleMouse(ev *tcell.EventMouse) bool {
 	return p.PlanComparePanel.HandleMouse(ev)
 }
 
-// TestPlanCompareAppRouteRightClickFallThroughAndResendGate is T10: a
+// TestPlanCompareAppRouteRightClickFallThroughAndResendGate: a
 // right-click outside one grid's menu closes it and opens the other grid's
 // menu in the same App event, and a resend of that press over the first grid
 // never reaches the panel.

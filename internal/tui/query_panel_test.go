@@ -1597,7 +1597,7 @@ func TestClearResultsEmptiesPreviousRun(t *testing.T) {
 	}
 }
 
-// Dirty is cached per document version (B10), so it must still answer right
+// Dirty is cached per document version, so it must still answer right
 // through typing, undo back to the saved text, and a save — and must not
 // re-read the text while the version stands still.
 func TestQueryPanelDirtyCachesPerVersion(t *testing.T) {

@@ -287,7 +287,7 @@ func TestLoginGeneralWillNotRenameABuiltInLogin(t *testing.T) {
 	}
 }
 
-// T13: a password change scripts as gosmo's placeholder, not as what was
+// A password change scripts as gosmo's placeholder, not as what was
 // typed — Script Changes opens a query window that is saved and shared.
 func TestLoginGeneralScriptDoesNotCarryThePassword(t *testing.T) {
 	sc, inst := newGConn(t, loginGeneralResponses("appuser", "SQL_LOGIN")...)
@@ -315,7 +315,7 @@ func loginPolicyResponses(policy, expiration, mustChange bool) []fakeResponse {
 	return resps
 }
 
-// M1: on a login with CHECK_POLICY off, a new password with MUST_CHANGE and both
+// On a login with CHECK_POLICY off, a new password with MUST_CHANGE and both
 // policy rows ticked is one statement. Sent as the password first, MUST_CHANGE
 // over the policy-off login was Msg 15122; the policy first works only by luck
 // of order, and fails the other way round on a must-change login.
@@ -337,7 +337,7 @@ func TestLoginGeneralPolicyRidesInThePasswordStatement(t *testing.T) {
 	assertOneStatement(t, inst, "MUST_CHANGE, CHECK_POLICY = ON, CHECK_EXPIRATION = ON")
 }
 
-// M1: the combinations SQL Server refuses are refused before anything is sent.
+// The combinations SQL Server refuses are refused before anything is sent.
 func TestLoginGeneralRefusesPolicyCombinationsTheServerRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name                        string
@@ -358,8 +358,9 @@ func TestLoginGeneralRefusesPolicyCombinationsTheServerRefuses(t *testing.T) {
 			map[string]bool{"User must change password at next login": true}, "both password policy and expiration"},
 		{"policy off on a must-change login, no password (15128)", true, true, true, "",
 			map[string]bool{"Enforce password expiration": false, "User must change password at next login": false}, "15128"},
-		// R5: ALTER LOGIN takes UNLOCK and MUST_CHANGE only with PASSWORD =, so with no
-		// password typed Apply sent nothing for these boxes and said it succeeded.
+		// ALTER LOGIN takes UNLOCK and MUST_CHANGE only with PASSWORD =, so
+		// with no password typed Apply sent nothing for these boxes and said it
+		// succeeded.
 		{"unlock with no password", true, true, false, "",
 			map[string]bool{"Unlock login": true}, "\"Unlock login\" needs a new password"},
 		{"must change ticked with no password", true, true, false, "",
@@ -385,7 +386,7 @@ func TestLoginGeneralRefusesPolicyCombinationsTheServerRefuses(t *testing.T) {
 	}
 }
 
-// M1: turning the policy off on a must-change login is allowed with a new
+// Turning the policy off on a must-change login is allowed with a new
 // password, which clears the flag; gosmo sequences it on the server in one
 // statement.
 func TestLoginGeneralPolicyOffOnAMustChangeLoginWithAPassword(t *testing.T) {
@@ -409,7 +410,7 @@ func TestLoginGeneralPolicyOffOnAMustChangeLoginWithAPassword(t *testing.T) {
 	}
 }
 
-// R5: Unlock with a new password is the one form ALTER LOGIN accepts, and it
+// Unlock with a new password is the one form ALTER LOGIN accepts, and it
 // rides in the password statement.
 func TestLoginGeneralUnlockRidesInThePasswordStatement(t *testing.T) {
 	sc, inst := newGConn(t, loginPolicyResponses(true, true, false)...)

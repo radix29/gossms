@@ -444,7 +444,7 @@ func TestInventoryLoadsNamedObjects(t *testing.T) {
 				match := strings.Contains(q.Text, "o.type IN ('TR','TA','SO','SN')")
 				asked = asked || match
 				return match
-			}, gosmotest.Rows([]any{"SO", "dbo", "", "Loaded", false}))
+			}, gosmotest.Rows([]any{"SO", "dbo", "", "Loaded", false, "", false}))
 			empty := gosmotest.Set{Columns: []string{"unused"}}
 			f.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "o.type IN ('U','V')") },
 				gosmotest.Sets(empty, empty, empty, empty, empty, empty))

@@ -332,7 +332,7 @@ func TestScheduleFormClockAndDateValidators(t *testing.T) {
 		{"12:00:60", false}, // second out of range
 		{"12:30", false},    // not HH:MM:SS
 		{"noon", false}, {"", false},
-		// T13: Sscanf took each of these, and trailing junk silently.
+		// Sscanf took each of these, and trailing junk silently.
 		{" 08:30:00 ", true},
 		{"12:30:00pm", false}, {"12:30:00 junk", false}, {"1:2:3", false},
 		{"+1:00:00", false}, {"-1:00:00", false}, {"123:00:00", false}, {"12:30:00:00", false},
@@ -351,7 +351,7 @@ func TestScheduleFormClockAndDateValidators(t *testing.T) {
 		// date").
 		{"", true},
 		{"2026-13-01", false}, {"01-03-2026", false}, {"tomorrow", false},
-		// T13: surrounding space is no error; msdb's floor is.
+		// Surrounding space is no error; msdb's floor is.
 		{" 2026-03-01 ", true}, {"   ", true}, {"1990-01-01", true}, {"9999-12-31", true},
 		{"1989-12-31", false}, {"2026-02-30", false}, {"2026-3-1", false}, {"2026-03-01x", false},
 	} {

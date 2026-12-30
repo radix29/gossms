@@ -19,7 +19,7 @@ import (
 	"github.com/radix29/gossms/internal/deadlock"
 )
 
-// The monitor deadlocks options (D6). --since and --until are server log's
+// The monitor deadlocks options. --since and --until are server log's
 // and monitor querystore's names; here they are UTC.
 const (
 	optDeadlockFormat = "deadlock-format"
@@ -282,7 +282,7 @@ func deadlocksSet(found []foundDeadlock, names map[int]string) output.Set {
 
 // deadlockProcessesSet is monitor deadlocks' processes set: one row per task
 // of each deadlock, in the report's order. The server ends a page's
-// wait_resource with a space, trimmed here. ecid is beside spid (not in D6):
+// wait_resource with a space, trimmed here. ecid is beside spid:
 // a parallel plan's workers share the spid.
 func deadlockProcessesSet(found []foundDeadlock, names map[int]string) output.Set {
 	set := output.Set{Name: "processes", Columns: []output.Column{

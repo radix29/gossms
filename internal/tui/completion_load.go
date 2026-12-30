@@ -21,7 +21,7 @@ import (
 //   - an error after the starting connection closed evicts rather than
 //     poisons the entry (see startCompletionLoad);
 //   - every outcome that reaches the entry refreshes the server's popups, so
-//     one left on the placeholder fills in live (B12).
+//     one left on the placeholder fills in live.
 type completionLoad[T any] struct {
 	what    string // the panic label: "loading the autocomplete catalog"
 	timeout time.Duration

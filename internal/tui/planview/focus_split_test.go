@@ -92,7 +92,7 @@ func TestIneligibleFindInTwoRowSlotPaintsSurface(t *testing.T) {
 	}
 }
 
-// L6 dispatch: in a narrow one-row operator slot Enter cannot show the form;
+// Dispatch: in a narrow one-row operator slot Enter cannot show the form;
 // the first draw paints the Tree row and the form never takes focus.
 func TestEnterInNarrowOneRowSlotKeepsSurfacePainted(t *testing.T) {
 	v := newTreeTabView(t)

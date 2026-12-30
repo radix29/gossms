@@ -6,7 +6,7 @@ import (
 )
 
 // FuzzParseFilter feeds the Filter Events prompt arbitrary text: every input
-// returns (M1: a lone '!' looped forever on the UI goroutine), and an
+// returns (a lone '!' looped forever on the UI goroutine), and an
 // expression written back by groupsText — what AndTerms and "Filter by this
 // Value" produce — parses to the same groups. The seeds run in plain go test;
 // fuzzing is on demand:

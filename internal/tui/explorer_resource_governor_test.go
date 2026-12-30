@@ -133,7 +133,7 @@ func TestResourceGovernorLabelCarriesItsState(t *testing.T) {
 	}{
 		{"enabled, nothing pending", []fakeResponse{rgConfig(true), rgStatus(false)}, "Resource Governor", true},
 		{"enabled, pending", []fakeResponse{rgConfig(true), rgStatus(true)}, "Resource Governor (Reconfiguration pending)", true},
-		// Pending while disabled means only "changed since DISABLE" — W1.
+		// Pending while disabled means only "changed since DISABLE".
 		{"disabled, pending", []fakeResponse{rgConfig(false), rgStatus(true)}, "Resource Governor (Disabled)", false},
 		{"enabled, status unreadable", []fakeResponse{rgConfig(true),
 			{match: rgStatusRead, err: errors.New("Msg 300, VIEW SERVER STATE permission was denied")}}, "Resource Governor", true},
@@ -400,10 +400,10 @@ func TestResourceGovernorDetailDegradesEachHalfAlone(t *testing.T) {
 	}
 }
 
-// B3 of the 2026-11-23 review: the Details pane gated the two tempdb rows on
-// a hand `major >= 2025` that forgot Azure, so a Managed Instance (VersionMajor
-// 12, an 18.x engine) with both limits unset lost the rows its Properties page
-// offers. A known pre-2025 instance with both unset still omits them.
+// The Details pane gated the two tempdb rows on a hand `major >= 2025` that
+// forgot Azure, so a Managed Instance (VersionMajor 12, an 18.x engine) with
+// both limits unset lost the rows its Properties page offers. A known pre-2025
+// instance with both unset still omits them.
 func TestWorkloadGroupDetailTempdbRowsFollowAtLeast(t *testing.T) {
 	ctx := context.Background()
 	group := fakeResponse{match: rgGroupList, cols: 14, rows: [][]driver.Value{rgGroup(257, "adhoc", 256, "reports")}}

@@ -558,7 +558,7 @@ func TestActivityMonitorSessionsUsesWhoIsActive(t *testing.T) {
 // A tempdb copy an earlier gossms installed is replaced when its stored
 // definition differs, and left alone when it matches: the copy lives until a
 // restart, so without this a fixed body never reaches a server that already
-// has one (review plan 2026-10-16, U1).
+// has one.
 func TestActivityMonitorProcTabReplacesAStaleTempDBCopy(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestClauseWordsAreNotAliases pins U1: a reserved clause word after a table
+// TestClauseWordsAreNotAliases: a reserved clause word after a table
 // reference is the clause, not the reference's alias. Taken for an alias, the
 // table's own name stopped resolving ("SELECT Orders.| FROM Orders FOR JSON
 // PATH" offered nothing) and what followed the clause was lost.
@@ -84,7 +84,7 @@ func TestParseFromScopeSharesTheAliasRule(t *testing.T) {
 	}
 }
 
-// TestMergeScope pins U2: a MERGE's target and source are both in scope in
+// TestMergeScope: a MERGE's target and source are both in scope in
 // every clause after them, and the THEN action is part of the statement.
 func TestMergeScope(t *testing.T) {
 	const head = "MERGE dbo.Target AS t\nUSING dbo.Source AS s\nON t.id = s.id\n"
@@ -156,7 +156,7 @@ func TestMergeJoinHintIsNoStatement(t *testing.T) {
 	}
 }
 
-// TestQuotedIdentifiersAreUnescaped pins U3: a doubled closing delimiter
+// TestQuotedIdentifiersAreUnescaped: a doubled closing delimiter
 // inside a quoted identifier is one character of the name.
 func TestQuotedIdentifiersAreUnescaped(t *testing.T) {
 	for in, want := range map[string]string{

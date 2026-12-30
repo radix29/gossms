@@ -331,7 +331,7 @@ func TestSymmetricKeyEncryptionAddRefusals(t *testing.T) {
 	}
 }
 
-// The page is gated on the effective ALTER on the key, alone — B9. Each row
+// The page is gated on the effective ALTER on the key, alone. Each row
 // is what the server did on 13 and 17 (2026-09-22): an ALTER-on-key grantee
 // may ADD / DROP ENCRYPTION with no CONTROL, and CONTROL with ALTER denied is
 // refused (Msg 15151). The Delete set gated on CONTROL and got both wrong.

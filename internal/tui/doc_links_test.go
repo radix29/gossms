@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// D1: a plan document is deleted once it is implemented — the convention — and
+// A plan document is deleted once it is implemented — the convention — and
 // what survives it is the pointers. Five deleted plans were still cited from
 // .md files and from Go comments at the 2026-09-17 review, each sending a
 // reader to a path that has not existed for weeks. This walks every .md file

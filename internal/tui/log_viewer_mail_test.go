@@ -94,7 +94,7 @@ func TestLogViewerOffersDeleteInsteadOfRecycleOnTheMailLog(t *testing.T) {
 	}
 }
 
-// Purging the mail log is msdb permission, not CONTROL SERVER (W8): a login
+// Purging the mail log is msdb permission, not CONTROL SERVER: a login
 // in msdb db_owner and denied CONTROL SERVER may delete it, and still may not
 // cycle the SQL Server log from the same cell.
 func TestLogViewerMailLogDeleteIsGatedOnMsdbRights(t *testing.T) {

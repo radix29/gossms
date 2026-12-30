@@ -347,9 +347,8 @@ func TestRegressedQueriesComparesTheTwoHalvesOfItsWindow(t *testing.T) {
 	}
 }
 
-// D1 of the 2026-11-18 review: the value column is named from gosmo's
-// Effective, so a zero Metric or Statistic is labelled with the default the
-// query ranked by, not with nothing.
+// The value column is named from gosmo's Effective, so a zero Metric or
+// Statistic is labelled with the default the query ranked by, not with nothing.
 func TestQSValueLabelNamesGosmosDefaults(t *testing.T) {
 	for _, c := range []struct {
 		opts gosmo.QueryStoreReportOptions

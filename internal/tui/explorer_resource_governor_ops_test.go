@@ -11,7 +11,7 @@ import (
 	"github.com/radix29/tuikit/controls"
 )
 
-// Resource Governor's tree commands (W6): Delete applied at once without
+// Resource Governor's tree commands: Delete applied at once without
 // changing whether the governor is on, Script showing that apply, the node's
 // own Enable/Disable/Reconfigure/Reset Statistics, the New items, and the
 // Details pane's rows carrying their objects.
@@ -34,7 +34,7 @@ func TestDeletingAResourceGovernorObjectAppliesItAndKeepsTheGovernorState(t *tes
 	}{
 		{"pool, enabled", NodeResourcePool, "reports", true,
 			[]string{"DROP RESOURCE POOL [reports]", "ALTER RESOURCE GOVERNOR RECONFIGURE"}},
-		// RECONFIGURE would enable a disabled governor (W1).
+		// RECONFIGURE would enable a disabled governor.
 		{"pool, disabled", NodeResourcePool, "reports", false,
 			[]string{"DROP RESOURCE POOL [reports]", "ALTER RESOURCE GOVERNOR DISABLE"}},
 		{"group", NodeWorkloadGroup, "adhoc", true,
@@ -172,7 +172,7 @@ func TestResourceGovernorWriteItemsNeedControlServer(t *testing.T) {
 
 // The configuration row is invisible without VIEW ANY DEFINITION, which VIEW
 // SERVER STATE does not imply: the Script cascade is withheld with that
-// reason rather than failing "not visible" in the status line (N10).
+// reason rather than failing "not visible" in the status line.
 func TestScriptResourceGovernorNeedsViewAnyDefinition(t *testing.T) {
 	a := newTestApp()
 	for _, tc := range []struct {

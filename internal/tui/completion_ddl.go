@@ -575,6 +575,10 @@ var (
 	procedureFlowChoices = []string{"MERGE", "IF", "WHILE", "BEGIN TRY", "BEGIN TRAN", "PRINT", "RAISERROR", "THROW",
 		"COMMIT", "ROLLBACK", "TRUNCATE"}
 	functionFlowChoices = []string{"IF", "WHILE"}
+
+	// procedureBodyChoices start a procedure's or a trigger's body.
+	procedureBodyChoices = slices.Concat([]string{"BEGIN", "SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH"},
+		procedureFlowChoices)
 )
 
 // ddlRoutineBodyChoices completes the first keywords after a routine's AS:
@@ -589,8 +593,7 @@ func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, f
 			return []string{"RETURN"}, true
 		}
 		if !function {
-			return slices.Concat([]string{"BEGIN", "SELECT", "INSERT", "UPDATE", "DELETE", "DECLARE", "EXEC", "EXECUTE", "RETURN", "SET", "WITH"},
-				procedureFlowChoices), true
+			return procedureBodyChoices, true
 		}
 		return []string{"BEGIN"}, true
 	}

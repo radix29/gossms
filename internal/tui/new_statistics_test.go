@@ -163,9 +163,9 @@ func TestNewStatisticsOnAnUnindexedViewIsRefused(t *testing.T) {
 	}
 }
 
-// AUTO_DROP and PERSIST_SAMPLE_PERCENT (B1, 2026-12-04) reach the request;
-// Persist is offered only while Sampling has a sample to persist, since gosmo
-// refuses it without one.
+// AUTO_DROP and PERSIST_SAMPLE_PERCENT reach the request; Persist is offered
+// only while Sampling has a sample to persist, since gosmo refuses it without
+// one.
 func TestNewStatisticsAutoDropAndPersistSample(t *testing.T) {
 	d := nstatDialog(t, nstatTestPrefetch())
 	f := d.forms[0]

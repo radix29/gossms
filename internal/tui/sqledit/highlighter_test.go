@@ -422,12 +422,12 @@ func TestSQLHighlighterRealBlockCommentStillSwallowsFollowingLines(t *testing.T)
 	}
 }
 
-// Review plan T44: the highlighter lexes what the executor and Ctrl+Enter
-// lex. A keyword inside a [bracketed] or "quoted" identifier is a name, not a
-// keyword; a "/*" inside one opens no comment; and a literal or identifier
-// left open at the end of a line carries onto the next, as it does for the
-// server. Before sqltext.Next, "[a/*b]" commented out the rest of the document,
-// and a string ended at its line's end.
+// The highlighter lexes what the executor and Ctrl+Enter lex. A keyword inside
+// a [bracketed] or "quoted" identifier is a name, not a keyword; a "/*" inside
+// one opens no comment; and a literal or identifier left open at the end of a
+// line carries onto the next, as it does for the server. Before sqltext.Next,
+// "[a/*b]" commented out the rest of the document, and a string ended at its
+// line's end.
 func TestSQLHighlighterLexesQuotedIdentifiersAndCarriesLiterals(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -476,7 +476,7 @@ func TestSQLKeywordsFitTheFoldBuffer(t *testing.T) {
 	}
 }
 
-// T55: colouring a line allocates its run slice and nothing per word.
+// Colouring a line allocates its run slice and nothing per word.
 func TestSQLHighlighterDoesNotAllocatePerWord(t *testing.T) {
 	hl := Highlighter(&theme.Default)
 	doc := docOf([][]rune{[]rune("SELECT a, b, c FROM dbo.T WHERE x = 1 AND y IN (SELECT z FROM u) ORDER BY a DESC")})

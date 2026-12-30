@@ -345,7 +345,7 @@ func TestNewDatabaseFilegroupsAddOnlyTheOnesStillListed(t *testing.T) {
 	form, apply := d.page(t, "Filegroups")
 	for _, name := range []string{"FG_Archive", "FG_Scratch", "FG_Current"} {
 		editText(t, form, "New filegroup name", name)
-		// A first file, or Read-only/Default below is refused (M3).
+		// A first file, or Read-only/Default below is refused.
 		editText(t, form, "First file logical name", name+"_1")
 		clickButton(t, form, "Add")
 	}
@@ -452,8 +452,8 @@ func TestNewDatabaseWithNoDefaultDirectoryRefusesAnUnpathedFile(t *testing.T) {
 }
 
 // A filegroup added without a first file is created empty, and Read-only or
-// Default on it is Msg 5050 — after the database was created (review plan
-// M3). The form refuses the tick; with a first file it passes.
+// Default on it is Msg 5050 — after the database was created. The form refuses
+// the tick; with a first file it passes.
 func TestNewDatabaseEmptyFilegroupCannotBeReadOnlyOrDefault(t *testing.T) {
 	for _, col := range []int{0, 1} {
 		d, _ := newDatabaseDialog(t)
@@ -492,7 +492,7 @@ func TestNewDatabasePreflightRejectsANameThatExists(t *testing.T) {
 	}
 }
 
-// A6, the other call site: New Database's Compatibility level dropdown is
+// The other call site: New Database's Compatibility level dropdown is
 // capped the same way Database Properties' is. Two pages read the one helper,
 // and only one of them passing the server major would look right in every
 // unit test of the helper itself.

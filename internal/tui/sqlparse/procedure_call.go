@@ -1,6 +1,7 @@
 package sqlparse
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/radix29/gossms/internal/sqltext"
@@ -36,13 +37,7 @@ func ProcedureCallAt(buf []rune, tokens []Token, at, upTo int) (call ProcedureCa
 	if len(tokens) == 0 {
 		return call, false
 	}
-	start := tokens[0].Start
-	for i := len(tokens) - 1; i >= 0; i-- {
-		if isWord(tokens[i], "EXEC", "EXECUTE") {
-			start = tokens[i].Start + len([]rune(tokens[i].Text))
-			break
-		}
-	}
+	start, _ := callStart(tokens)
 	r := newCallReader(buf, start, at)
 	if r.variable() {
 		r.next()
@@ -99,6 +94,120 @@ func ProcedureCallAt(buf []rune, tokens []Token, at, upTo int) (call ProcedureCa
 		call.Named = append(call.Named, name)
 	}
 	return call, true
+}
+
+// callStart is the offset past the last EXEC in tokens, and its index; the start
+// of the batch and -1 when there is none.
+func callStart(tokens []Token) (start, exec int) {
+	for i := len(tokens) - 1; i >= 0; i-- {
+		if isWord(tokens[i], "EXEC", "EXECUTE") {
+			return tokens[i].Start + len([]rune(tokens[i].Text)), i
+		}
+	}
+	return tokens[0].Start, -1
+}
+
+// CallPlace is where in a call, past its name, a word starts.
+type CallPlace uint8
+
+const (
+	CallNone    CallPlace = iota
+	CallValue             // a named argument's value: EXEC p @a = |
+	CallOptions           // the options of its WITH: EXEC p 1 WITH |
+)
+
+// CallPlaceAt is the place offset at has in a call as ProcedureCallAt reads one,
+// tokens being the cursor's batch up to at. It also reads the options of
+// EXEC ('...') and EXEC @proc. l is the list at CallOptions.
+func CallPlaceAt(buf []rune, tokens []Token, at int) (place CallPlace, l OptionList) {
+	if len(tokens) == 0 {
+		return CallNone, l
+	}
+	start, exec := callStart(tokens)
+	r := newCallReader(buf, start, at)
+	l.Owner = OptionsExec
+	if insertsExec(tokens, exec) {
+		l.Owner = OptionsInsertExec
+	}
+	named := true
+	switch {
+	case exec >= 0 && r.punct('('):
+		if l.Owner == OptionsInsertExec || !r.group() || !r.word("WITH") {
+			return CallNone, l
+		}
+		l.Owner = OptionsExecString
+	case r.variable():
+		if exec < 0 {
+			return CallNone, l
+		}
+		r.next()
+		if named = r.punct('='); named {
+			r.next()
+		}
+	}
+	if l.Owner != OptionsExecString && named {
+		// EXECUTE AS CALLER, GRANT EXECUTE ON p TO u.
+		if r.word("AS") || r.word("ON") || r.word("TO") || r.word("FROM") || r.name() == nil {
+			return CallNone, l
+		}
+	}
+	for !r.word("WITH") {
+		if r.variable() {
+			r.next()
+			if r.punct('=') {
+				if r.next(); r.tok.Kind == sqltext.KindEnd {
+					return CallValue, l
+				}
+				if !r.value() {
+					return CallNone, l
+				}
+			} else {
+				r.output()
+			}
+		} else if !r.value() {
+			return CallNone, l
+		}
+		switch {
+		case r.punct(','):
+			r.next()
+			if r.word("WITH") {
+				return CallNone, l
+			}
+		case !r.word("WITH"):
+			return CallNone, l
+		}
+	}
+	words, open := settingWords(buf, r.tok.End, at)
+	if open || slices.ContainsFunc(words, func(w string) bool {
+		return !slices.Contains([]string{",", "RECOMPILE", "RESULT", "SETS", "NONE", "UNDEFINED", SettingGroup}, w)
+	}) {
+		return CallNone, l // in a result set's columns, or past the call
+	}
+	l.Bare, l.Items = true, splitItems(words)
+	return CallOptions, l
+}
+
+// insertsExec reports whether the EXEC at tokens[exec] is an INSERT's source.
+func insertsExec(tokens []Token, exec int) bool {
+	for i := exec - 1; i >= 0; i-- {
+		if !isKeyword(tokens[i], "INSERT") {
+			continue
+		}
+		_, next := dmlTarget(tokens[:exec], i+1)
+		if next < 0 {
+			return false
+		}
+		p := queryParser{toks: tokens[:exec], i: next}
+		if p.atKeyword("WITH") {
+			p.i++
+			p.skipParenGroup()
+		}
+		if p.at(TokenParenOpen) {
+			p.skipParenGroup()
+		}
+		return p.i == exec
+	}
+	return false
 }
 
 // callReader walks a procedure call's tokens, comments and newlines skipped.

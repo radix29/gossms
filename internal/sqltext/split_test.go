@@ -30,7 +30,7 @@ func TestSplitBatches(t *testing.T) {
 			[]Batch{{"select 'a\rGO\rb'\r", 1, 0}, {"select 2", 1, 0}}},
 		{"line comment ends at a lone CR", "select 1 -- x\rGO\rselect 2",
 			[]Batch{{"select 1 -- x\r", 1, 0}, {"select 2", 1, 0}}},
-		// The review-plan Q1 rows: batch.Split got every one of these wrong.
+		// batch.Split got every one of these rows wrong.
 		{"digit in trailing comment", "select 1\nGO -- step 2\nselect 3",
 			[]Batch{{"select 1\n", 1, 0}, {"select 3", 1, 0}}},
 		{"count on last line, no newline", "select 1\nGO 2", []Batch{{"select 1\n", 2, 0}}},

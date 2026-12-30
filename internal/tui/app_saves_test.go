@@ -60,7 +60,7 @@ func holdConfigLock(t *testing.T) (release func()) {
 	}
 }
 
-// T58: a config save must not run on the UI goroutine. Another instance
+// A config save must not run on the UI goroutine. Another instance
 // holding the file lock made Options' OK, a connect and every XEvent column
 // toggle freeze the screen for up to the two-second lock wait.
 func TestConfigSaveDoesNotBlockTheCaller(t *testing.T) {

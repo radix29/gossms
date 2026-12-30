@@ -21,8 +21,8 @@ import (
 // both call it.
 //
 // Every run entry point closes the completion popup first: running is never a
-// completion gesture, and a "Loading suggestions..." placeholder left open across
-// the run outlives its reason (B12).
+// completion gesture, and a "Loading suggestions..." placeholder left open
+// across the run outlives its reason.
 func (p *QueryPanel) Execute() {
 	p.editor.CloseCompletion()
 	p.runQuery(p.scriptToRun())
@@ -638,7 +638,7 @@ func (p *QueryPanel) noteSessionState(res *query.Result) (lost bool) {
 	if res.State != nil {
 		p.tranCount, p.tranUnknown = res.State.TranCount, false
 	} else {
-		// Not "unchanged": the run may have opened a transaction (S8).
+		// Not "unchanged": the run may have opened a transaction.
 		p.tranUnknown = true
 	}
 	return false

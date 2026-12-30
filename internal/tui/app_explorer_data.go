@@ -201,7 +201,7 @@ func (a *App) primeDatabaseCapabilities(node *explorerNode) {
 	// Agent nodes have no DBName, but their New-X actions need msdb roles, so
 	// their menu asks about msdb; otherwise the Agent gates read an unprobed
 	// msdb and fail open. Policy Management's and Database Mail's rights are
-	// msdb roles too (W8), and the Log Viewer's mail log Delete reads the same
+	// msdb roles too, and the Log Viewer's mail log Delete reads the same
 	// cache.
 	if isAgentNode(node.data.Type) || isPolicyNode(node.data.Type) || node.data.Type == NodeDatabaseMail {
 		dbName = "msdb"

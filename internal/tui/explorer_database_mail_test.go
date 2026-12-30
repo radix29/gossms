@@ -41,7 +41,7 @@ func mailStatus(status string) fakeResponse {
 }
 
 // mailRefused is the Msg 229 an msdb user outside the right role gets on a
-// sysmail_* object (W8).
+// sysmail_* object.
 func mailRefused(match, object string) fakeResponse {
 	return fakeResponse{match: match, err: mssql.Error{Number: 229, Class: 14,
 		Message: "The SELECT permission was denied on the object '" + object + "', database 'msdb', schema 'dbo'."}}
@@ -238,7 +238,7 @@ func TestDatabaseMailDetailSaysDisabledAndHowToEnable(t *testing.T) {
 	}
 }
 
-// A DatabaseMailUserRole-only login (W8): status and its own items, Msg 229
+// A DatabaseMailUserRole-only login: status and its own items, Msg 229
 // on the configuration reads and on the queue procedure. Each refused section
 // names its right; none fails the view.
 func TestDatabaseMailDetailDegradesPerSection(t *testing.T) {
@@ -298,7 +298,7 @@ func TestDetailBrowserRetitlesOnlyTheShownNode(t *testing.T) {
 }
 
 // msdb db_owner without VIEW SERVER STATE may execute the queue procedure and
-// is refused Msg 300 inside it (W8): that, and only that, names the server
+// is refused Msg 300 inside it: that, and only that, names the server
 // right.
 func TestDatabaseMailDetailNamesViewServerStateOnMsg300(t *testing.T) {
 	queueRefused := fakeResponse{match: mailQueueRead, err: mssql.Error{Number: 300, Class: 14,
@@ -314,8 +314,8 @@ func TestDatabaseMailDetailNamesViewServerStateOnMsg300(t *testing.T) {
 }
 
 // A login with no msdb access is refused the status procedure, which gosmo
-// calls only with 'Database Mail XPs' on — so the row still says it is (W14:
-// VIEW SERVER STATE alone showed no XPs row at all).
+// calls only with 'Database Mail XPs' on — so the row still says it is
+// (VIEW SERVER STATE alone showed no XPs row at all).
 func TestDatabaseMailDetailShowsXPsWhenStatusIsRefused(t *testing.T) {
 	sc, _ := newGConn(t,
 		mailRefused(mailStatusRead, "sysmail_help_status_sp"),
@@ -434,7 +434,7 @@ func TestDatabaseMailMenuFollowsTheState(t *testing.T) {
 
 // The gates wired to the items, not just the sets: Start/Stop are
 // configuration ({db_owner in msdb, CONTROL SERVER}), Send Test E-Mail
-// also admits DatabaseMailUserRole (W8), and View Database Mail Log also
+// also admits DatabaseMailUserRole, and View Database Mail Log also
 // msdb db_datareader — public alone is refused Msg 229 (live on 17).
 func TestDatabaseMailMenuGates(t *testing.T) {
 	a := newTestApp()

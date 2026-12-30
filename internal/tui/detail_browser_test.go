@@ -801,7 +801,7 @@ func TestUsableDiskVolumesDropsNonsenseAndDuplicates(t *testing.T) {
 	}
 }
 
-// B1: the "Not connected" branch is the one path onto the screen that goes
+// The "Not connected" branch is the one path onto the screen that goes
 // through neither applyResult nor postPartial nor showEmpty, so it used to
 // leave the previous node's row→object mapping, chart strip and pinned
 // tooltip in place under a one-row status grid. The visible half is a stale
@@ -860,9 +860,9 @@ func TestShowNodeDetailsNotConnectedDropsThePreviousNode(t *testing.T) {
 	}
 }
 
-// T1: the loading branch is B1's twin. A node that isn't cached used to get
-// only a "Loading..." status, so until its fetch landed — up to
-// childFetchTimeout — the previous node's rows, objects, charts and tooltip
+// The loading branch is the "Not connected" branch's twin. A node that isn't
+// cached used to get only a "Loading..." status, so until its fetch landed — up
+// to childFetchTimeout — the previous node's rows, objects, charts and tooltip
 // stayed live, and detailMenuItems paired those objects with the *new* node's
 // connection: Delete dropped server A's objects on server B.
 func TestShowNodeDetailsLoadingDropsThePreviousNode(t *testing.T) {
@@ -963,7 +963,8 @@ func TestDetailMenuRefusesObjectsOfAnotherNode(t *testing.T) {
 		t.Fatal("setup offers no Delete on the shown node")
 	}
 
-	// A path that swaps currentNode without resetting — the shape of B1 and T1.
+	// A path that swaps currentNode without resetting — the shape of both bugs
+	// above.
 	db.currentNode, _ = newConnectedNode("orders")
 	if items := a.detailMenuItems(db); items != nil {
 		t.Errorf("detailMenuItems = %d items with another node current, want none", len(items))

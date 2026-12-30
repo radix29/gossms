@@ -16,8 +16,8 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
-// fulltext_index_props.go is a table's Full-Text Index Properties (W15 read-only,
-// W19 writable) and the column editor it shares with New Full-Text Index
+// fulltext_index_props.go is a table's Full-Text Index Properties (read-only
+// and writable) and the column editor it shares with New Full-Text Index
 // (new_fulltext_index_dialog.go).
 //
 // Both pages write through ALTER FULLTEXT INDEX, gated on ALTER on the table

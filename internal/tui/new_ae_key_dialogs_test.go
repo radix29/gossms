@@ -296,7 +296,7 @@ func TestParseHexBytes(t *testing.T) {
 	}
 }
 
-// B2: ENCLAVE_COMPUTATIONS is SQL Server 2019 syntax and the parser rejects the
+// ENCLAVE_COMPUTATIONS is SQL Server 2019 syntax and the parser rejects the
 // whole CREATE below that, so the dialog must not offer the two controls on an
 // older instance — an ungated control that can only fail on Apply is what
 // docs/ui-rules.md rules out. The apply is exercised, not just the

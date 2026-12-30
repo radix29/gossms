@@ -14,7 +14,7 @@ import (
 // completion provider ran before NarrowStatementForward, kept here as half of
 // the reference that function is checked against: it lexes everything below
 // the cursor up to that boundary, which in a script with no ';' is the rest of
-// the batch (B11).
+// the batch.
 func statementEndOffset(lines [][]rune, buf []rune, cursorRow, upTo int) int {
 	r := lexSQL(buf, upTo, len(buf), true, nil,
 		goScan{lo: OffsetForCursor(lines, cursorRow+1, 0), hi: len(buf)}, nil, nil)
@@ -216,7 +216,7 @@ func TestNarrowStatementForwardContinuations(t *testing.T) {
 	}
 }
 
-// TestNarrowStatementForwardStopsEarly is B11's point: with no ';' anywhere,
+// TestNarrowStatementForwardStopsEarly checks that with no ';' anywhere,
 // the forward lex must stop at the next statement, not run to the end.
 func TestNarrowStatementForwardStopsEarly(t *testing.T) {
 	var b strings.Builder
@@ -239,7 +239,7 @@ func TestNarrowStatementForwardStopsEarly(t *testing.T) {
 // TestDMLEndersAreKeywords pins what NarrowToDMLStatement and the completion
 // provider's DML-ender scan rely on to test t.Text without upper-casing it:
 // every sqltext.EndsDML word, in any case, is a TokenKeyword whose Text is
-// the upper-case spelling, and a quoted one is not a keyword (O1).
+// the upper-case spelling, and a quoted one is not a keyword.
 func TestDMLEndersAreKeywords(t *testing.T) {
 	buf := []rune("declare Create aLTER drop TRUNCATE [create]")
 	toks, _, _, _ := TokenizeRange(buf, 0, len(buf), false)

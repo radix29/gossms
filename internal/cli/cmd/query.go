@@ -761,7 +761,7 @@ func collect(res *output.Result, qr *query.Result, cancelled bool) {
 		}
 	}
 	if qr.SessionLost && !cancelled {
-		// The connection broke mid-run (D11: CONNECTION_FAILED, exit 3); the
+		// The connection broke mid-run (CONNECTION_FAILED, exit 3); the
 		// driver's error, when there is one, says how.
 		lost := output.NewError(output.CodeConnectionFailed, query.ErrSessionLost.Error(),
 			"Nothing after the failure ran. The statement that was running may have finished, and what the script "+
@@ -778,7 +778,7 @@ func collect(res *output.Result, qr *query.Result, cancelled bool) {
 }
 
 // sqlError is a SQL Server error as the envelope reports it: SQL_ERROR, or
-// PERMISSION_DENIED when the server says the login lacks a permission (D11).
+// PERMISSION_DENIED when the server says the login lacks a permission.
 // A missing object stays SQL_ERROR: NOT_FOUND is for what the command line
 // names.
 func sqlError(se *gosmo.SQLError) *output.Error {

@@ -231,7 +231,7 @@ func TestLiveValueTree(t *testing.T) {
 	show("SELECT TOP 300 o.object_id, o.name, c.name AS col FROM sys.all_objects o " +
 		"JOIN sys.all_columns c ON c.object_id = o.object_id ORDER BY o.object_id, c.column_id FOR JSON PATH")
 	if p := a.activeQueryPanel(); d.Visible() || a.panels.Count() != panels+1 || p == nil ||
-		len(p.editor.Text()) < 3*2000 || a.statusText != "Not valid JSON — opened as text" {
+		len(p.editor.Text()) < 3*2000 || a.statusText != "Incomplete JSON: the result was cut at Max fetch rows (3)" {
 		t.Errorf("FOR JSON cut at Max fetch rows: tree %v, panels %d -> %d, status %q", d.Visible(), panels, a.panels.Count(), a.statusText)
 	}
 }

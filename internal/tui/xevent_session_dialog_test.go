@@ -536,7 +536,7 @@ func sectionTitles(f *propsheet.Form) string {
 	return strings.Join(out, " | ")
 }
 
-// xeStaleReadCase drives one B3 case: the columns read of an uncached object
+// xeStaleReadCase drives one case: the columns read of an uncached object
 // (object, the fixture's arg) is held and then fails, after act moved the
 // selection somewhere that starts no read. The failed read must not report
 // on the hint of what is selected now.

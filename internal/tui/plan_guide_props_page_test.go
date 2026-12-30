@@ -9,8 +9,8 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// Plan Guide Properties, driven through gosmotest_fixtures_test.go. The one writable
-// dialog among the Phase 3 tree families: General enables and disables the
+// Plan Guide Properties, driven through gosmotest_fixtures_test.go. The one
+// writable dialog among its tree families: General enables and disables the
 // guide with sp_control_plan_guide, and nothing else here writes.
 
 const propPlanGuide = "pg_reports"

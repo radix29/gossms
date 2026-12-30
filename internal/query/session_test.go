@@ -381,7 +381,7 @@ func errorsContain(res *Result, text string) bool {
 	return false
 }
 
-// S8: a post-run state read that fails or comes back empty leaves State nil on
+// A post-run state read that fails or comes back empty leaves State nil on
 // a session that is not lost, which owners must take as unknown; ReadState then
 // asks again without re-running the script.
 func TestSessionUnreadableStateIsUnknownAndReadStateRecovers(t *testing.T) {

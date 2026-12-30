@@ -15,8 +15,8 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// db create and db drop (phase 8, D9): both admin, as query run classes
-// CREATE and DROP DATABASE (D1).
+// db create and db drop: both admin, as query run classes CREATE and DROP
+// DATABASE.
 
 // db create's and db drop's own options.
 const (

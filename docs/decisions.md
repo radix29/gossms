@@ -342,12 +342,10 @@ Job-state read, load-bearing:
 - **`JobState.Running` is "unknown" for Unknown and Suspended** (ambiguous), so
   `jobStateRefusal` and `job start`/`stop` refuse nothing.
 
-## FILESTREAM: what the live run settled — do not re-raise
+## FILESTREAM — settled, do not re-raise
 
 `internal/tui/live_filestream_test.go` (`livedb`), win10cli.
 
-- `FileGroups` returns FILESTREAM filegroups like any other (no
-  `PreservingItems` widening needed).
 - **The filegroup alone makes a file FILESTREAM** (`ADD FILE` has no type
   keyword), so `addableFileTypes` stays two items.
 - **SIZE and FILEGROWTH are refused (Msg 5509), MAXSIZE accepted**: the page
@@ -476,7 +474,8 @@ Peer credentials, easy to undo:
 
 ## Clipboard in a dialog: what is deliberately out of it
 
-- A dialog with no text entry has an inert clipboard (not `core.ClipboardHost`).
+- A dialog with no text entry has an inert clipboard (not `core.ClipboardHost`),
+  unless it has text to copy (`DeviceCodeDialog`'s code, via `core.CopyOnly`).
 - **Key Diagnostics and Status History prepend (`dialogs.LogDialog.Sync`), never
   `SetText`**: they log the very copy, and `SetText` would drop the selection.
   Only `Show` uses `SetText`.
@@ -578,9 +577,8 @@ Details and departures from SSMS: `docs/policy-management.md`.
   `CanMonitor` and says what's missing.
 - A subscription is named by publisher, publisher database and publication,
   case-insensitively (`findLocalSubscription`).
-- **Live coverage is closed**: publisher/merge reads and Monitor met real rows on
-  17 only; 2016/2017 lack the feature (Msg 21028). Columns predate 2016.
-  Accepted unverified: the folder on MI (`replicationHidden`), Linux beyond
+- Publisher/merge reads and Monitor met real rows on 17 only (2016/2017 lack the
+  feature, Msg 21028); columns predate 2016. Accepted unverified: the folder on MI (`replicationHidden`), Linux beyond
   not-configured, the remote-distributor note.
 
 ## Database-scoped credentials: what the design settled
@@ -984,8 +982,6 @@ usability reason outweighs it.
 ### Explorer, Details pane and dialogs
 
 - Definition-only Details views get no artificial tabs.
-- An embedded Details child needs no `hostedTabs.CancelPageInput` on row
-  replacement: its `discardMouseGesture` (`detail_browser_sort.go`) suffices.
 - **The Details pane caches every node shown, uncapped** (`db.cache`), until
   Refresh, `Invalidate`/`InvalidateWhere`, `Forget` or `PurgeConn`.
 - **Databases folder reads sizes once** (`Server.DatabaseSizes`, only with user
@@ -1023,9 +1019,8 @@ usability reason outweighs it.
   (`TestGridCombiningMarkKeepsSeparatorColumn`).
 - **Fabric SQL database (edition 12) is kept apart from Azure SQL DB (5).**
   `explorerSupport` applies Azure exclusions to 5 only; 12 gets just the
-  `IsDatabaseScoped` branch. No edition-12 server has been connected: change only
-  on a live walk by Jovan Popovic (`docs/open-threads.md` § Environment). Pinned
-  by the `fabric-sql-database` rows in
+  `IsDatabaseScoped` branch. Change only after a live walk
+  (`docs/open-threads.md` § Environment). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
 

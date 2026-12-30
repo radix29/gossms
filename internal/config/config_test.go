@@ -1048,7 +1048,7 @@ func TestReenteredPasswordReplacesAnUnopenableOne(t *testing.T) {
 	}
 }
 
-// A key file that can't be used doesn't block the save (T68): settings and
+// A key file that can't be used doesn't block the save: settings and
 // connections are written, every stored ciphertext goes back as it was, and
 // only the passwords that would need the key are left out, named in the error.
 func TestABadKeyFileStillSavesEverythingButNewPasswords(t *testing.T) {
@@ -1424,7 +1424,7 @@ func TestAddOrUpdateReplacesEveryLegacyDuplicate(t *testing.T) {
 	}
 }
 
-// T58: the UI goroutine snapshots with BeginSave and adopts with EndSave while
+// The UI goroutine snapshots with BeginSave and adopts with EndSave while
 // Run writes the file elsewhere. A connection added and a setting changed in
 // between must stay in memory and reach the file on the next save — neither
 // adopted as written, nor overwritten by the adoption.

@@ -15,7 +15,7 @@ import (
 
 // TestTableOwnerTextMarksAnInheritedOwner: Table Properties' Owner names the
 // table's own owner as is, and says when the name is the schema's owner the
-// table inherits (review plan X2).
+// table inherits.
 func TestTableOwnerTextMarksAnInheritedOwner(t *testing.T) {
 	for _, c := range []struct {
 		d    gosmo.TableDetail

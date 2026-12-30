@@ -221,7 +221,7 @@ func (d Deps) dbInfo(ctx context.Context, inv *spec.Invocation) (*output.Result,
 	}
 	f = append(f, sizeFields...)
 
-	// Space used is read inside the database, which needs it ONLINE (P3-7).
+	// Space used is read inside the database, which needs it ONLINE.
 	spaceFields := []output.Field{{Key: "dataUnallocatedMb"}, {Key: "logAvailableMb"}}
 	if db.State != gosmo.DatabaseOnline {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("Space used was not read: the database is %s.", db.State))
