@@ -42,6 +42,7 @@ type jobStepPanel struct {
 	// unselected: going back to the first type selects it again.
 	proxy       string
 	successCode *propsheet.TextRow
+	tokenHint   *propsheet.HintRow // see checkTokens
 
 	// sentinel leads the Database dropdown (unchangedDatabaseItem or
 	// defaultDatabaseItem, for a new step); both mean "send no @database_name" (empty in
@@ -85,6 +86,7 @@ func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, inde
 		types:           types,
 		typeSelect:      propsheet.Select("Type", nil, 0),
 		runAsSelect:     propsheet.Select("Run as", nil, 0),
+		tokenHint:       propsheet.Hint(),
 		successCode:     propsheet.Int("Success exit code", 0, math.MinInt32, math.MaxInt32, ""),
 		sentinel:        sentinel,
 		dbNames:         dbNames,
@@ -106,8 +108,25 @@ func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, inde
 	}
 	p.typeSelect.SetOnChange(func(string) { p.setType(p.subsystem()) })
 	p.runAsSelect.SetOnChange(func(string) { p.proxy = p.selectedProxy() })
+	p.commandField.SetOnChange(func(string) { p.checkTokens() })
 	p.setTSQL(true)
 	return p
+}
+
+// checkTokens warns above the command of a $( that Agent will not start the step
+// with. It is a warning only: msdb takes the step. Set is called
+// on a new text alone, since each one scrolls the row into view.
+func (p *jobStepPanel) checkTokens() {
+	warning := ""
+	if slices.Contains(editableSubsystems, p.subsystem()) {
+		warning = sqltext.AgentTokenWarning(p.commandField.Value())
+	}
+	switch {
+	case warning == "":
+		p.tokenHint.Clear()
+	case warning != p.tokenHint.Text():
+		p.tokenHint.Set(warning)
+	}
 }
 
 func (p *jobStepPanel) subsystem() string     { return p.typeSubsystems[p.typeSelect.Selected()] }
@@ -147,6 +166,7 @@ func (p *jobStepPanel) setType(subsystem string) {
 	if subsystem == powerShellSubsystem {
 		p.commandEditor.SetLineComment("#")
 	}
+	p.checkTokens()
 }
 
 // setTSQL gives the command editor T-SQL's highlighting, paired-token marks,
@@ -175,7 +195,7 @@ func (p *jobStepPanel) setTSQL(on bool) {
 
 // generalRows and advancedRows are the dialog's two pages, in SSMS's order.
 func (p *jobStepPanel) generalRows() []propsheet.Row {
-	return []propsheet.Row{p.nameField, p.typeSelect, p.runAsSelect, p.databaseSelect, p.successCode, p.commandField}
+	return []propsheet.Row{p.nameField, p.typeSelect, p.runAsSelect, p.databaseSelect, p.successCode, p.tokenHint, p.commandField}
 }
 
 func (p *jobStepPanel) advancedRows() []propsheet.Row {
@@ -250,6 +270,7 @@ func (p *jobStepPanel) write(e *jobStepEdit, steps []*jobStepEdit) {
 		p.databaseSelect.SetSelected(0)
 	}
 	p.commandField.SetValue(e.command)
+	p.checkTokens()
 	var items []string
 	var selected int
 	items, p.onSuccessFlows, selected = jobStepFlowChoices(steps, e, e.successFlow())

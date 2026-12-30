@@ -16113,8 +16113,8 @@
     },
     {
       "path": "job create",
-      "summary": "Create an Agent job with one T-SQL step and, optionally, one schedule",
-      "description": "sp_add_job (with sp_add_jobserver for this server), sp_add_jobstep and, with --schedule, sp_add_jobschedule, all in msdb, through gosmo. The T-SQL (--sql, --file or --sql-base64) is the step's command, stored as given and neither run nor checked now: query parse checks its syntax. It runs in the connection's database (-d). The job is enabled unless --no-enabled, and owned by the login unless --owner. A name another job has is exit 2 before anything is sent. --schedule once needs --start-date, weekly --days, monthly --day-of-month (a month without that day is skipped); --at is the time of day (default 00:00), --every <n> makes it every n days, weeks or months, --repeat-minutes repeats it from --at to the end of the day; agent-start runs it whenever Agent starts. Dates and times are the server's local time. The record is the job read back, with the sets steps and schedules; --dry-run prints the statements and the job as it would be. The statements are not one transaction: when the step or the schedule is refused the job stays, a warning says what was created and what is missing, and the sets show it. Works with Agent stopped (a warning, when there is a schedule). Needs --allow admin, and sysadmin or an msdb Agent role; --owner another login needs sysadmin. Reading the jobs takes sysadmin or a role in msdb: SQLAgentUserRole sees the jobs the login owns, SQLAgentReaderRole and SQLAgentOperatorRole every job; another job is exit 8 (not found), and a login in none of them is exit 9.",
+      "summary": "Create an Agent job with one step and, optionally, one schedule",
+      "description": "sp_add_job (with sp_add_jobserver for this server), sp_add_jobstep and, with --schedule, sp_add_jobschedule, all in msdb, through gosmo. The text given (--sql, --file or --sql-base64) is the step's command, stored as given and neither run nor checked now: query parse checks T-SQL's syntax. T-SQL runs in the connection's database (-d). --step-type cmdexec makes it an operating system command and powershell a PowerShell script, both run on the server's host (Windows only: exit 11 on Linux) as the Agent service account or --proxy; Agent refuses to run one without a proxy when the job's owner is not sysadmin. Agent reads $( in any step's command as one of its tokens, so a step holding one, such as a PowerShell $(...), fails when it runs unless it is an escape macro, $(ESCAPE_NONE(DATE)) (a warning says so). A --proxy not active for the step's type, or not granted to the login, is exit 8, nothing created. The job is enabled unless --no-enabled, and owned by the login unless --owner. A name another job has is exit 2 before anything is sent. --schedule once needs --start-date, weekly --days, monthly --day-of-month (a month without that day is skipped); --at is the time of day (default 00:00), --every <n> makes it every n days, weeks or months, --repeat-minutes repeats it from --at to the end of the day; agent-start runs it whenever Agent starts. Dates and times are the server's local time. The record is the job read back, with the sets steps and schedules; --dry-run prints the statements and the job as it would be. The statements are not one transaction: when the step or the schedule is refused the job stays, a warning says what was created and what is missing, and the sets show it. Works with Agent stopped (a warning, when there is a schedule). Needs --allow admin, and sysadmin or an msdb Agent role; --owner another login needs sysadmin. Reading the jobs takes sysadmin or a role in msdb: SQLAgentUserRole sees the jobs the login owns, SQLAgentReaderRole and SQLAgentOperatorRole every job; another job is exit 8 (not found), and a login in none of them is exit 9.",
       "operationClass": "admin",
       "arguments": [
         {
@@ -16399,6 +16399,40 @@
           "help": "The step's name"
         },
         {
+          "name": "--step-type",
+          "short": null,
+          "type": "enum",
+          "enum": [
+            "tsql",
+            "cmdexec",
+            "powershell"
+          ],
+          "default": "tsql",
+          "negation": null,
+          "env": null,
+          "help": "What the step's command is"
+        },
+        {
+          "name": "--proxy",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "Agent proxy a cmdexec or powershell step runs as; default the Agent service account"
+        },
+        {
+          "name": "--success-exit-code",
+          "short": null,
+          "type": "int",
+          "enum": [],
+          "default": 0,
+          "negation": null,
+          "env": null,
+          "help": "Exit code a cmdexec step succeeds with"
+        },
+        {
           "name": "--schedule",
           "short": null,
           "type": "enum",
@@ -16497,7 +16531,9 @@
         "gossms job create \"Nightly ETL\" --sql \"EXEC dbo.LoadWarehouse;\" -d Sales --schedule daily --at 01:00 -p dev --allow admin --dry-run",
         "gossms job create \"Nightly ETL\" --sql \"EXEC dbo.LoadWarehouse;\" -d Sales --schedule daily --at 01:00 -p dev --allow admin",
         "gossms job create \"Weekly purge\" --file purge.sql -d Sales --schedule weekly --days sat,sun --at 03:30 -p dev --allow admin",
-        "gossms job create \"Poll queue\" --file poll.sql -d Sales --schedule daily --repeat-minutes 15 --no-enabled -p dev --allow admin"
+        "gossms job create \"Poll queue\" --file poll.sql -d Sales --schedule daily --repeat-minutes 15 --no-enabled -p dev --allow admin",
+        "gossms job create \"Copy files\" --step-type cmdexec --sql \"robocopy C:\\in C:\\out\" --success-exit-code 1 --proxy files -p dev --allow admin",
+        "gossms job create \"Report\" --step-type powershell --file report.ps1 --schedule daily --at 06:00 -p dev --allow admin"
       ]
     },
     {

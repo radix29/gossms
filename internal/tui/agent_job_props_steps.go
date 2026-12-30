@@ -29,6 +29,8 @@ type jobStepEdit struct {
 	orig *gosmo.JobStep
 	propsheet.PendingState
 
+	last bool // see markLastJobStep
+
 	subsystem      string
 	proxyName      string // "" is the Agent service account
 	successCode    int    // the exit code a CmdExec step succeeds with
@@ -96,6 +98,22 @@ func (e *jobStepEdit) executionChanged() bool {
 func (e *jobStepEdit) successFlow() jobStepFlow { return e.onSuccess.resolve(1) }
 func (e *jobStepEdit) failFlow() jobStepFlow    { return e.onFail.resolve(2) }
 
+// sentFlow is both as sent to the server; see jobStepFlow.send and atEnd.
+func (e *jobStepEdit) sentFlow(number func(*jobStepEdit) int) (onSuccess, onSuccessStepID, onFail, onFailStepID int) {
+	success, fail := e.successFlow(), e.failFlow()
+	if e.last {
+		success, fail = success.atEnd(1), fail.atEnd(2)
+	}
+	onSuccess, onSuccessStepID = success.send(number)
+	onFail, onFailStepID = fail.send(number)
+	return
+}
+
+// goesPastTheEnd reports a last step that goes to the next one.
+func (e *jobStepEdit) goesPastTheEnd() bool {
+	return e.last && (e.successFlow().action == goToNextAction || e.failFlow().action == goToNextAction)
+}
+
 func (e *jobStepEdit) changed() bool {
 	return e.executionChanged() || e.name != e.origName || e.database != e.origDatabase || e.command != e.origCommand ||
 		e.onSuccess != e.origOnSuccess || e.onFail != e.origOnFail ||
@@ -114,8 +132,7 @@ func (e *jobStepEdit) reset() {
 // request is the step to write, number giving each step's number on the server at
 // that point; see jobStepFlow.send.
 func (e *jobStepEdit) request(number func(*jobStepEdit) int) gosmo.JobStepDefinition {
-	onSuccess, onSuccessStepID := e.successFlow().send(number)
-	onFail, onFailStepID := e.failFlow().send(number)
+	onSuccess, onSuccessStepID, onFail, onFailStepID := e.sentFlow(number)
 	return gosmo.JobStepDefinition{
 		Name: e.name, Subsystem: cmp.Or(e.subsystem, tsqlSubsystem), Command: e.command, Database: e.database,
 		OnSuccessAction: onSuccess, OnSuccessStepID: onSuccessStepID,
@@ -271,6 +288,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				list.hint,
 				statusRow,
 				propsheet.Note("Enter or a double-click opens a step. T-SQL, CmdExec and PowerShell steps can be edited here; the others open read-only."),
+				propsheet.Note(lastJobStepNote),
 			)
 
 			// One transaction: a pass failing part-way would otherwise
@@ -293,7 +311,8 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 // at its place. Appending them and reordering would list them back from the
 // server, which Script Changes, running nothing, cannot. "Go to step" numbers
 // follow by themselves (sp_add_jobstep, sp_delete_jobstep, ReorderSteps), except
-// a step going to a new one or loosened by a delete: those are written at the end.
+// a step going to a new one or loosened by a delete, and a last step not written
+// otherwise that goes to the next: those are written at the end.
 func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits []*jobStepEdit) error {
 	j, err := findAgentJob(ctx, sc, jobName)
 	if err != nil {
@@ -321,6 +340,11 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 	}
 	// Passes and order are planJobStepWrites'.
 	plan := planJobStepWrites(edits)
+	ids := reorderedStepIDs(edits)
+	if len(plan.updates)+len(plan.deletes)+len(plan.adds) == 0 && ids == nil {
+		return nil
+	}
+	markLastJobStep(edits)
 	loadedNumber := func(e *jobStepEdit) int {
 		if e.IsNew {
 			return 0
@@ -355,7 +379,7 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 		}
 	}
 	start := j.StartStepID // what the server has
-	if ids := reorderedStepIDs(edits); ids != nil {
+	if ids != nil {
 		// gosmo has the "go to step" references and the start step follow.
 		if err := j.ReorderSteps(ctx, func(int) []int { return ids }); err != nil {
 			return err
@@ -369,7 +393,7 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 	steps := slices.DeleteFunc(slices.Clone(edits), func(e *jobStepEdit) bool { return e.Removing || e.IsNew })
 	number := func(e *jobStepEdit) int { return jobStepNumber(steps, e) }
 	for _, e := range steps {
-		if e.loosenedByDelete(plan.deletes) && !slices.Contains(rewrite, e) {
+		if (e.loosenedByDelete(plan.deletes) || e.goesPastTheEnd() && !slices.Contains(plan.updates, e)) && !slices.Contains(rewrite, e) {
 			rewrite = append(rewrite, e)
 		}
 	}
@@ -397,8 +421,7 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 		}
 	}
 	for _, e := range rewrite {
-		onSuccess, onSuccessStepID := e.successFlow().send(number)
-		onFail, onFailStepID := e.failFlow().send(number)
+		onSuccess, onSuccessStepID, onFail, onFailStepID := e.sentFlow(number)
 		if err := j.StepRef(number(e)).SetFlow(ctx, onSuccess, onSuccessStepID, onFail, onFailStepID); err != nil {
 			return err
 		}

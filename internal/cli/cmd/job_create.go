@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ import (
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
-// job create: a job with one T-SQL step and at most one schedule of its own.
+// job create: a job with one step (T-SQL, CmdExec or PowerShell) and at most one schedule of its own.
 // Three writes, not one transaction, so a failure after the first leaves a
 // job behind: jobCreate reads back what is there and says so.
 
@@ -24,6 +25,9 @@ const (
 	optDescription   = "description"
 	optOwner         = "owner"
 	optStepName      = "step-name"
+	optStepType      = "step-type"
+	optProxy         = "proxy"
+	optSuccessCode   = "success-exit-code"
 	optSchedule      = "schedule"
 	optScheduleName  = "schedule-name"
 	optAt            = "at"
@@ -33,6 +37,15 @@ const (
 	optStartDate     = "start-date"
 	optRepeatMinutes = "repeat-minutes"
 )
+
+// --step-type's values, and msdb's subsystem for each.
+const (
+	stepTSQL       = "tsql"
+	stepCmdExec    = "cmdexec"
+	stepPowerShell = "powershell"
+)
+
+var stepSubsystems = map[string]string{stepTSQL: "TSQL", stepCmdExec: "CmdExec", stepPowerShell: "PowerShell"}
 
 // --schedule's values.
 const (
@@ -86,11 +99,16 @@ func jobCreateCommand(d Deps) *spec.Command {
 	}
 	return &spec.Command{
 		Path:    []string{"job", "create"},
-		Summary: "Create an Agent job with one T-SQL step and, optionally, one schedule",
+		Summary: "Create an Agent job with one step and, optionally, one schedule",
 		Description: "sp_add_job (with sp_add_jobserver for this server), sp_add_jobstep and, with --schedule, " +
-			"sp_add_jobschedule, all in msdb, through gosmo. The T-SQL (--sql, --file or --sql-base64) is the step's " +
-			"command, stored as given and neither run nor checked now: query parse checks its syntax. It runs in the " +
-			"connection's database (-d). The job is enabled unless --no-enabled, and owned by the login unless " +
+			"sp_add_jobschedule, all in msdb, through gosmo. The text given (--sql, --file or --sql-base64) is the " +
+			"step's command, stored as given and neither run nor checked now: query parse checks T-SQL's syntax. T-SQL runs " +
+			"in the connection's database (-d). --step-type cmdexec makes it an operating system command and powershell a " +
+			"PowerShell script, both run on the server's host (Windows only: exit 11 on Linux) as the Agent service account " +
+			"or --proxy; Agent refuses to run one without a proxy when the job's owner is not sysadmin. Agent reads $( in any step's command " +
+			"as one of its tokens, so a step holding one, such as a PowerShell $(...), fails when it runs unless it is an " +
+			"escape macro, $(ESCAPE_NONE(DATE)) (a warning says so). A --proxy not active " +
+			"for the step's type, or not granted to the login, is exit 8, nothing created. The job is enabled unless --no-enabled, and owned by the login unless " +
 			"--owner. A name another job has is exit 2 before anything is sent. --schedule once needs --start-date, " +
 			"weekly --days, monthly --day-of-month (a month without that day is skipped); --at is the time of day " +
 			"(default 00:00), --every <n> makes it every n days, weeks or months, --repeat-minutes repeats it from " +
@@ -107,6 +125,10 @@ func jobCreateCommand(d Deps) *spec.Command {
 			{Name: optCategory, Type: spec.TypeString, Help: "An existing job category; default [Uncategorized (Local)]"},
 			{Name: optOwner, Type: spec.TypeString, Help: "Login that owns the job; default the connection's"},
 			{Name: optStepName, Type: spec.TypeString, Default: defaultStepName, Help: "The step's name"},
+			{Name: optStepType, Type: spec.TypeEnum, Default: stepTSQL, Enum: []string{stepTSQL, stepCmdExec, stepPowerShell},
+				Help: "What the step's command is"},
+			{Name: optProxy, Type: spec.TypeString, Help: "Agent proxy a cmdexec or powershell step runs as; default the Agent service account"},
+			{Name: optSuccessCode, Type: spec.TypeInt, Default: "0", Help: "Exit code a cmdexec step succeeds with"},
 			{Name: optSchedule, Type: spec.TypeEnum,
 				Enum: []string{scheduleOnce, scheduleDaily, scheduleWeekly, scheduleMonthly, scheduleAgentStart},
 				Help: "When the job runs; default no schedule"},
@@ -126,6 +148,8 @@ func jobCreateCommand(d Deps) *spec.Command {
 			"gossms job create \"Nightly ETL\" --sql \"EXEC dbo.LoadWarehouse;\" -d Sales --schedule daily --at 01:00 -p dev --allow admin",
 			"gossms job create \"Weekly purge\" --file purge.sql -d Sales --schedule weekly --days sat,sun --at 03:30 -p dev --allow admin",
 			"gossms job create \"Poll queue\" --file poll.sql -d Sales --schedule daily --repeat-minutes 15 --no-enabled -p dev --allow admin",
+			"gossms job create \"Copy files\" --step-type cmdexec --sql \"robocopy C:\\in C:\\out\" --success-exit-code 1 --proxy files -p dev --allow admin",
+			"gossms job create \"Report\" --step-type powershell --file report.ps1 --schedule daily --at 06:00 -p dev --allow admin",
 		},
 	}
 }
@@ -169,7 +193,9 @@ func readJobPlan(inv *spec.Invocation) (*jobPlan, error) {
 		}
 	}
 
-	p.step = gosmo.JobStepDefinition{Subsystem: "TSQL", OnSuccessAction: 1, OnFailAction: 2}
+	if p.step, err = readJobStepType(inv); err != nil {
+		return nil, err
+	}
 	if p.step.Name, err = agentName("--"+optStepName, inv.Values[optStepName].(string)); err != nil {
 		return nil, err
 	}
@@ -177,10 +203,72 @@ func readJobPlan(inv *spec.Invocation) (*jobPlan, error) {
 		return nil, err
 	}
 	if strings.TrimSpace(p.step.Command) == "" {
-		return nil, usageError("the T-SQL is empty", "Give the step's command with --sql, --file or --sql-base64.")
+		return nil, usageError("the step's command is empty", "Give it with --sql, --file or --sql-base64.")
 	}
 	p.schedule, err = readJobSchedule(inv, name)
 	return p, err
+}
+
+// readJobStepType is the step's type and what goes with it. An option the type
+// does not use is refused, not ignored.
+func readJobStepType(inv *spec.Invocation) (gosmo.JobStepDefinition, error) {
+	kind := inv.Values[optStepType].(string)
+	step := gosmo.JobStepDefinition{Subsystem: stepSubsystems[kind], OnSuccessAction: 1, OnFailAction: 2,
+		CmdExecSuccessCode: inv.Values[optSuccessCode].(int)}
+	if inv.Given[optProxy] {
+		if kind == stepTSQL {
+			return step, usageError("--"+optProxy+" does not apply to a T-SQL step", "Give --step-type cmdexec or powershell.")
+		}
+		var err error
+		if step.ProxyName, err = agentName("--"+optProxy, inv.Values[optProxy].(string)); err != nil {
+			return step, err
+		}
+	}
+	if inv.Given[optSuccessCode] && kind != stepCmdExec {
+		return step, usageError("--"+optSuccessCode+" applies to --step-type cmdexec only", "")
+	}
+	if n := step.CmdExecSuccessCode; n < math.MinInt32 || n > math.MaxInt32 {
+		return step, usageError(fmt.Sprintf("--%s %d is not an exit code", optSuccessCode, n), "")
+	}
+	return step, nil
+}
+
+// checkJobStepType refuses, before anything is written, a step the server would
+// not run or, for its proxy, refuse once the job exists.
+func checkJobStepType(ctx context.Context, srv *gosmo.Server, step gosmo.JobStepDefinition) error {
+	if step.Subsystem == stepSubsystems[stepTSQL] {
+		return nil
+	}
+	// msdb on Linux takes the step, but Agent there has no such subsystem.
+	if info := srv.Info(); info != nil && info.Platform == "Linux" {
+		return output.NewError(output.CodeUnsupported,
+			fmt.Sprintf("SQL Server Agent on Linux runs no %s steps", step.Subsystem), "Use a T-SQL step.")
+	}
+	if step.ProxyName == "" {
+		return nil
+	}
+	proxies, err := srv.AgentProxies(ctx, step.Subsystem)
+	if err != nil {
+		return jobReadError(err)
+	}
+	// msdb looks the name up under its own collation, normally the server's.
+	collation := serverCollation(srv)
+	if msdb, err := srv.DatabaseByName(ctx, "msdb"); err == nil && msdb.Collation != "" {
+		collation = msdb.Collation
+	}
+	var names []string
+	for _, p := range proxies {
+		if gosmo.SameName(collation, p.Name, step.ProxyName) {
+			return nil
+		}
+		names = append(names, gosmo.QuoteName(p.Name))
+	}
+	hint := "The login sees no proxy for that step type."
+	if len(names) > 0 {
+		hint = "Proxies for that step type: " + strings.Join(names, ", ") + "."
+	}
+	return output.NewError(output.CodeNotFound,
+		fmt.Sprintf("no proxy %s for %s steps", gosmo.QuoteName(step.ProxyName), step.Subsystem), hint)
 }
 
 // readJobSchedule is the schedule the options describe, nil without
@@ -338,7 +426,15 @@ func (d Deps) jobCreate(ctx context.Context, inv *spec.Invocation) (*output.Resu
 	if err != nil {
 		return res, err
 	}
-	p.step.Database = dbase.Name
+	if p.step.Subsystem == stepSubsystems[stepTSQL] {
+		p.step.Database = dbase.Name
+	}
+	if err := checkJobStepType(ctx, srv, p.step); err != nil {
+		return res, err
+	}
+	if w := sqltext.AgentTokenWarning(p.step.Command); w != "" {
+		res.Warnings = append(res.Warnings, w)
+	}
 	switch taken, err := srv.JobByName(ctx, p.job.Name); {
 	case err == nil:
 		return res, usageError(fmt.Sprintf("a job named %s already exists", gosmo.QuoteName(taken.Name)),
@@ -397,7 +493,7 @@ func (d Deps) jobCreate(ctx context.Context, inv *spec.Invocation) (*output.Resu
 		}
 		res.Fields = jobCreateFields(plan, p.step.Name, planned)
 		if b := sqltext.SplitBatches(p.step.Command); len(b) != 1 || strings.TrimSpace(b[0].Text) != strings.TrimSpace(p.step.Command) {
-			res.Warnings = append(res.Warnings, "The step's T-SQL has GO lines, inside a string in tsql: a client that splits on GO cannot run tsql as printed.")
+			res.Warnings = append(res.Warnings, "The step's command has GO lines, inside a string in tsql: a client that splits on GO cannot run tsql as printed.")
 		}
 		return res, applyWrite(ctx, inv, res, write)
 	}

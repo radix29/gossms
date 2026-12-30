@@ -117,6 +117,7 @@ var fidelityCases = []fidelityCase{
 	{"job create", "O'Load --sql-base64 RVhFQyBkYm8uUnVu --description d --owner sa --no-enabled --allow admin", jobFakes},
 	{"job create", "Load --sql-base64 RVhFQyBkYm8uUnVu --schedule weekly --days mon,fri --every 2 --at 01:30 --repeat-minutes 15 " +
 		"--schedule-name twice --allow admin", jobFakes},
+	{"job create", "Copy --sql-base64 RVhFQyBkYm8uUnVu --step-type cmdexec --proxy files --success-exit-code 1 --allow admin", jobFakes},
 	{"job set", "Backup --enabled --new-name O'Backup --allow admin", jobFakes},
 	{"job delete", "busy --confirm busy --allow admin", jobFakes},
 	{"maint backup", "app --compression --checksum --allow admin", backupFakes},

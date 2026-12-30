@@ -20,7 +20,7 @@ func loadTypedSteps(t *testing.T) (*gFake, propApply, *propsheet.Form, *controls
 	cmd := jobStepRow(2, "Copy", "CmdExec", "copy a b", "")
 	cmd[16], cmd[17], cmd[19], cmd[22] = int64(64), "ops", int64(3), int64(-1)
 	ps := jobStepRow(3, "Report", "PowerShell", "Get-Date", "")
-	ps[17] = "gone"
+	ps[5], ps[17] = int64(1), "gone"
 	proxy := func(subsystem string, names ...string) fakeResponse {
 		r := fakeResponse{match: "sysproxysubsystem", arg: subsystem, cols: 4}
 		for i, n := range names {
@@ -199,4 +199,71 @@ func TestJobStepFlagsFor(t *testing.T) {
 			t.Errorf("%d from %s to %s = %d, want %d", tc.flags, tc.from, tc.to, got, tc.want)
 		}
 	}
+}
+
+// Agent fails a job whose last step goes to the next one, after every step
+// succeeded. A save quits there instead, whichever step is last by then.
+func TestTheLastJobStepQuits(t *testing.T) {
+	const quits, goesOn = "@on_success_action = 1,", "@on_success_action = 3,"
+	broken := jobStepsResponse()
+	broken.rows[3][5], broken.rows[3][7] = int64(3), int64(3)
+
+	inst, apply, form, _ := loadJobStepsPage(t, broken)
+	setCommand(t, form, "SELECT 2")
+	wantStatements(t, inst, apply, []string{"sp_update_jobstep", "@step_id = 1", goesOn},
+		[]string{"@step_id = 4", quits, "@on_fail_action = 2"})
+
+	inst, apply, form, _ = loadJobStepsPage(t)
+	addStep(t, form, "one more", "SELECT 1", "")
+	addStep(t, form, "and another", "SELECT 1", "")
+	wantStatements(t, inst, apply, []string{"N'one more'", goesOn}, []string{"N'and another'", quits})
+
+	// Step 3 is last once 4 is deleted.
+	inst, apply, form, grid := loadJobStepsPage(t)
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	clickButton(t, form, "Delete")
+	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 4"}, []string{"sp_update_jobstep", "@step_id = 3", quits})
+
+	// A page with nothing to save saves nothing.
+	inst, apply, _, _ = loadJobStepsPage(t, broken)
+	wantStatements(t, inst, apply)
+}
+
+func TestTheLastStepOfANewJobQuits(t *testing.T) {
+	sc, inst := newGConn(t, agentJobResponses(jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 0, ""))...)
+	_, app := newFakeDialog(t)
+	form, apply, _ := buildNewJobStepsPage(app, sc, &njobPrefetch{}, func() string { return agentJobName })
+	stepDialogs[form] = app.jobStepDialog()
+	t.Cleanup(func() { delete(stepDialogs, form) })
+	addStep(t, form, "first", "SELECT 1", "")
+	addStep(t, form, "last", "SELECT 1", "")
+	wantStatements(t, inst, apply, []string{"N'first'", "@on_success_action = 3,"}, []string{"N'last'", "@on_success_action = 1,"})
+}
+
+// The warning follows the command as it is typed, on every type, and the step
+// opened.
+func TestJobStepWarnsOfAnAgentToken(t *testing.T) {
+	_, _, form, grid := loadTypedSteps(t)
+	selectGridRow(t, grid, stepNameCol, "Report")
+	d := openStep(t, form, "Edit...")
+	check := func(when string, want bool) {
+		t.Helper()
+		if got := d.panel.tokenHint.Text(); (got != "") != want {
+			t.Errorf("%s: warning %q, want one %v", when, got, want)
+		}
+	}
+	check("a plain command", false)
+	editEditor(t, d.general(), "Command", `"$(1+1)"`)
+	check("typed", true)
+	pickType(t, d, "Operating system (CmdExec)")
+	check("as CmdExec", true)
+	pickType(t, d, "Transact-SQL script (T-SQL)")
+	check("as T-SQL", true)
+	pickType(t, d, "PowerShell")
+	check("back to PowerShell", true)
+	d.pressOK(t)
+	d = openStep(t, form, "Edit...")
+	check("reopened", true)
+	editEditor(t, d.general(), "Command", "Get-Date")
+	check("corrected", false)
 }

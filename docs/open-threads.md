@@ -4,7 +4,7 @@ Open work only: bugs, and things that could be built. Close an item by deleting
 it. A check that could not be run goes to `docs/unverified.md`, an accepted
 limitation to `docs/decisions.md` § Accepted limitations.
 
-## Bugs
+## Bugs, cause unknown
 
 ### Intermittent test failures, cause unknown
 
@@ -22,13 +22,6 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `TestWaitersOnAStaleLockTakeTurns` (once "Access is denied" on
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
-
-### SQL Agent: a job's last step "Go to the next step" fails the job
-
-A new step defaults to it, and neither New Job nor Job Properties > Steps changes
-or questions it on the last step. Every step succeeds and the job then reports
-"JobManager tried to run a non-existent step". SSMS warns and makes the last step
-quit with success.
 
 ### Object Explorer: Fabric Users folder delay
 

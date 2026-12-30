@@ -173,7 +173,7 @@ func TestLiveJobSteps(t *testing.T) {
 		for _, s := range steps {
 			got = append(got, fmt.Sprintf("%d %s %d/%d %d/%d", s.StepID, s.Name, s.OnSuccessAction, s.OnSuccessStepID, s.OnFailAction, s.OnFailStepID))
 		}
-		want := []string{"1 first 3/0 4/6", "2 one 4/4 2/0", "3 5th 4/6 2/0", "4 three 4/5 2/0", "5 four 1/0 4/2", "6 late 3/0 2/0"}
+		want := []string{"1 first 3/0 4/6", "2 one 4/4 2/0", "3 5th 4/6 2/0", "4 three 4/5 2/0", "5 four 1/0 4/2", "6 late 1/0 2/0"}
 		if !slices.Equal(got, want) {
 			t.Errorf("steps (success, failure)\n got %q\nwant %q", got, want)
 		}

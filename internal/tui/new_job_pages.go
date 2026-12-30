@@ -80,6 +80,7 @@ func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName
 		propsheet.Buttons(list.buttons()...),
 		list.hint,
 		propsheet.Note("Enter or a double-click opens a step."),
+		propsheet.Note(lastJobStepNote),
 	)
 
 	apply := func(ctx context.Context) error {
@@ -90,6 +91,7 @@ func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName
 		// msdb numbers the steps as they are added, and only warns about a "Go to
 		// step" whose step comes later (Msg 14236, severity 0).
 		steps := list.edits.Visible()
+		markLastJobStep(steps)
 		number := func(e *jobStepEdit) int { return jobStepNumber(steps, e) }
 		for _, e := range steps {
 			if _, err := j.AddStep(ctx, e.request(number)); err != nil {

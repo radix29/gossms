@@ -46,6 +46,29 @@ func (f jobStepFlow) resolve(quit int) jobStepFlow {
 	return f
 }
 
+// atEnd is f as the last step is written: there is no next step to go to, and
+// Agent fails a job sent to one ("tried to run a non-existent step") after every
+// step succeeded. quit is as in resolve.
+func (f jobStepFlow) atEnd(quit int) jobStepFlow {
+	if f.action == goToNextAction {
+		return jobStepFlow{action: quit}
+	}
+	return f
+}
+
+// markLastJobStep sets last on the steps about to be written. Set then and not as
+// the list is edited, so that a step added after it still follows it.
+func markLastJobStep(edits []*jobStepEdit) {
+	last := true
+	for _, e := range slices.Backward(edits) {
+		e.last = last && !e.Removing
+		last = last && e.Removing
+	}
+}
+
+// lastJobStepNote is under both step lists.
+const lastJobStepNote = `The last step has no next step: "Go to the next step" is saved there as quitting, with success on success and with failure on failure.`
+
 // send is the action and step id to write, number giving each step's number at
 // that point. A target it has none for (0) is not on the server yet: that side
 // goes to the next step until applyJobSteps can name it.

@@ -40,11 +40,13 @@ func jobStepRow(id int64, name, subsystem, command, database string) []driver.Va
 // never written), and a T-SQL step whose database isn't listed (the
 // "(unchanged)" case).
 func jobStepsResponse() fakeResponse {
+	last := jobStepRow(4, "Update stats", tsqlSubsystem, "EXEC dbo.usp_stats", "archivedb")
+	last[5] = int64(1) // quit with success
 	return fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 23, rows: [][]driver.Value{
 		jobStepRow(1, "Check integrity", tsqlSubsystem, "DBCC CHECKDB", "appdb"),
 		jobStepRow(2, "Rebuild indexes", tsqlSubsystem, "EXEC dbo.usp_reindex", "appdb"),
 		jobStepRow(3, "Notify ops", "SSIS", `/FILE "notify.dtsx"`, ""),
-		jobStepRow(4, "Update stats", tsqlSubsystem, "EXEC dbo.usp_stats", "archivedb"),
+		last,
 	}}
 }
 
@@ -740,7 +742,8 @@ func TestJobStepsInsertAndMove(t *testing.T) {
 	clickButton(t, form, "Move Up")
 	wantStatements(t, inst, apply,
 		[]string{"@step_id = 4", "@step_name = N'Update stats'", "@step_id = 3"},
-		[]string{"@step_name = N'Warm up'", "@step_id = 2"})
+		[]string{"@step_name = N'Warm up'", "@step_id = 2"},
+		[]string{"sp_update_jobstep", "@step_id = 5", "@on_success_action = 1,"}) // now last
 }
 
 // A step going to one that is not on the server yet cannot name it: it is written

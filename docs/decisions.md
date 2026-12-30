@@ -1073,6 +1073,10 @@ usability reason outweighs it.
   accepts the others there, but Agent has no subsystem to run them.
 - A step's proxy the login is not granted reads as the Agent service account
   (gosmo `JobStep.ProxyName`); an edit that leaves Run as alone does not send it.
+- **A job's last step is saved quitting where it says "Go to the next step"**
+  (`markLastJobStep`; Agent fails the job otherwise), as SSMS does but noted on
+  the page, not asked. A stored last step that quits is left so when a step is
+  added after it: the new one runs only once that is changed.
 - Job Properties > Steps is one transaction. The job's start step follows its
   step through inserts, moves and deletes, except that a job starting at step 1
   starts at a step inserted first. Previous/Next in the step dialog keep the
