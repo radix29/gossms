@@ -230,9 +230,13 @@ func dataTypeChoices(buf []rune, tokens []sqlparse.Token, from int, types ddlTyp
 		return choices, true, handled
 	case dataTypeColumn:
 		if len(rest) >= 2 && (keywordIs(rest[1], "ADD") || keywordIs(rest[1], "DROP")) {
-			// ALTER COLUMN c ADD MASKED WITH (FUNCTION = ‸) / DROP MASKED: any
-			// type's masks, the column's type unwritten.
-			return ddlAlterMaskChoices(rest[2:]), true, true
+			// ALTER COLUMN c ADD MASKED WITH (FUNCTION = ‸) / DROP MASKED: the
+			// masks of c's type where the catalog has it, else every one.
+			typ := ""
+			if types.columnType != nil {
+				typ = types.columnType(tokens, rest[0].Text)
+			}
+			return ddlAlterMaskChoices(rest[2:], typ), true, true
 		}
 		// ADD may start a constraint or another table element instead.
 		column, depth := rest, 0

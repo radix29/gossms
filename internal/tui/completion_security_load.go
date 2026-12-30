@@ -16,7 +16,8 @@ import (
 type securityName struct {
 	class, schema, name string
 	objectClass         gosmo.SecurableClass
-	parent              string // the table or view a statistic is on
+	parent              string // the table or view a statistic or key column is on
+	index               string // a key column's index
 	// fixed is a fixed role, sa, or the PRIMARY filegroup (ddlRefused), or a
 	// fixed role's schema.
 	fixed bool
@@ -24,7 +25,7 @@ type securityName struct {
 
 // securityDDLKinds are the names only DDL takes (completion_ddl_names.go),
 // loaded when first asked for: a database can have a statistic per column.
-var securityDDLKinds = []string{"schemas", "statistics", "filegroups", "server-triggers"}
+var securityDDLKinds = []string{"schemas", "statistics", "filegroups", "server-triggers", "index-keys"}
 
 type securityInventory struct {
 	loading                   bool
@@ -388,6 +389,13 @@ func loadSecurityNames(ctx context.Context, sc *db.ServerConn, database, class s
 				kind = "AUTO-CREATED STATISTIC"
 			}
 			names = append(names, securityName{class: kind, schema: x.Schema, parent: x.Parent, name: x.Name})
+		}
+		return names, err
+	case "index-keys":
+		keys, err := d.IndexKeys(ctx)
+		var names []securityName
+		for _, x := range keys {
+			names = append(names, securityName{class: "KEY COLUMN", schema: x.Schema, parent: x.Table, index: x.Index, name: x.Column})
 		}
 		return names, err
 	case "filegroups":

@@ -41,7 +41,7 @@ var handVersionComparison = regexp.MustCompile(
 var versionComparisonAllowed = map[string]string{
 	// MAX_DURATION is offered only on a *known* on-prem SQL Server 2025: an
 	// unread version guessing "newest" would offer an option the server
-	// rejects, and Azure's support is unconfirmed (open-threads V3). The
+	// rejects, and Azure's support is unconfirmed (docs/unverified.md V3). The
 	// positive-known form AtLeast deliberately does not provide.
 	"internal/tui/xevent_session_advanced.go\x00major >= 1": "known on-prem 2025 only (V3)",
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gosmo"
@@ -410,5 +412,43 @@ func TestDatabaseDetailsRetryableDiskUsageFailureIsNotCached(t *testing.T) {
 				t.Fatalf("revisit re-read disk usage %d times, want a warm cache", reads)
 			}
 		})
+	}
+}
+
+// A database found RECOVERING (an AUTO_CLOSE one waking) is read again by
+// itself, a bounded number of times.
+func TestDatabaseDetailsReloadsARecoveringDatabase(t *testing.T) {
+	delay := recoveringRetryDelay
+	recoveringRetryDelay = time.Millisecond
+	t.Cleanup(func() { recoveringRetryDelay = delay })
+	const recovering = 2 // sys.databases.state
+	for _, wakes := range []bool{true, false} {
+		sc, inst := newGConn(t, databasesListResp(databaseRow(7, "app_a", recovering)))
+		a := newTestApp()
+		addTestConnOf(a, sc)
+		pane := NewDetailBrowser("Details")
+		a.detailBrowser = pane
+		node := &explorerNode{label: "app_a", data: nodeData{Type: NodeDatabase, DBName: "app_a", Name: "app_a", conn: sc}}
+		state := func() string {
+			for _, row := range pane.base.rows {
+				if row[0] == "State" || row[0] == "Status" {
+					return row[1]
+				}
+			}
+			return ""
+		}
+		pane.ShowNodeDetails(a, node)
+		drainUntil(t, a, func() bool { return pane.run.Idle() }, "first load")
+		if wakes {
+			inst.Rescript([]fakeResponse{databasesListResp(databaseRow(7, "app_a", 0))})
+			drainUntil(t, a, func() bool { return pane.run.Idle() && strings.EqualFold(state(), "ONLINE") }, "the reload")
+			continue
+		}
+		drainUntil(t, a, func() bool { return pane.recovering.tries == recoveringRetries && pane.run.Idle() }, "the last retry")
+		time.Sleep(20 * time.Millisecond)
+		a.drainPending()
+		if !pane.run.Idle() || pane.recovering.tries != recoveringRetries {
+			t.Fatalf("still retrying: tries = %d", pane.recovering.tries)
+		}
 	}
 }

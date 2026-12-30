@@ -343,7 +343,7 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	p.scopeCompletionPosition(pos)
-	if items, done := p.optionListCandidates(pos); done {
+	if items, done := p.optionListCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
 	if items, done := p.tableHintCandidates(pos, &post); done {

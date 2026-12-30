@@ -125,12 +125,12 @@ func ddlNullabilityChoices(rest []sqlparse.Token, types ddlTypes, masked bool) [
 }
 
 // ddlAlterMaskChoices completes ALTER COLUMN c ADD|DROP, rest after it.
-func ddlAlterMaskChoices(rest []sqlparse.Token) []string {
+func ddlAlterMaskChoices(rest []sqlparse.Token, typ string) []string {
 	if len(rest) == 0 {
 		return []string{"MASKED"}
 	}
 	if keywordIs(rest[0], "MASKED") && !slices.ContainsFunc(rest, func(tok sqlparse.Token) bool { return tok.Kind == sqlparse.TokenParenClose }) {
-		return ddlMaskWithChoices(rest, "")
+		return ddlMaskWithChoices(rest, typ)
 	}
 	return nil
 }
@@ -186,6 +186,9 @@ type ddlTypes struct {
 	// types, in the server's order: the login's default schema, then dbo
 	// (completionInventory.qualifierSchemas). Never another schema.
 	schemas []string
+	// columnType is the system type of a column of the table the statement in
+	// tokens alters, "" when not known (an alias type too).
+	columnType func(tokens []sqlparse.Token, column string) string
 }
 
 // ddlTypes is the type set p's database offers a DDL data-type position.
@@ -196,6 +199,7 @@ func (p *QueryPanel) ddlTypes() ddlTypes {
 	}
 	if inv := p.currentInventory(); inv != nil {
 		t.user, t.collation, t.schemas = inv.catalog.Types, inv.collation, inv.qualifierSchemas("")
+		t.columnType = func(tokens []sqlparse.Token, column string) string { return p.alteredColumnType(inv, tokens, column) }
 	}
 	return t
 }
@@ -739,4 +743,37 @@ func ddlRoutineSignatureChoices(buf []rune, tail []sqlparse.Token, h routineHead
 	}
 	choices, datatype := ddlParameterChoices(buf, tail, from, function, false, types)
 	return choices, datatype, true
+}
+
+// alteredColumnType is types.columnType for the ALTER TABLE in tokens.
+func (p *QueryPanel) alteredColumnType(inv *completionInventory, tokens []sqlparse.Token, column string) string {
+	var name []string
+	for i := len(tokens) - 2; i >= 0; i-- {
+		if !keywordIs(tokens[i], "ALTER") || !keywordIs(tokens[i+1], "TABLE") {
+			continue
+		}
+		for j := i + 2; j < len(tokens) && tokens[j].Kind == sqlparse.TokenIdent; j += 2 {
+			name = append(name, tokens[j].Text)
+			if j+1 >= len(tokens) || tokens[j+1].Kind != sqlparse.TokenDot {
+				break
+			}
+		}
+		break
+	}
+	if len(name) == 0 || len(name) > 3 {
+		return ""
+	}
+	pending := false
+	_, table := joinTable(p.panelResolveCtx(inv, nil, nil, &pending), targetRef(name))
+	if table == nil {
+		return ""
+	}
+	for _, c := range table.Columns {
+		if inv.sameName(c.Name, column) && slices.ContainsFunc(ddlDataTypes(false), func(t string) bool {
+			return strings.EqualFold(strings.TrimSuffix(t, "("), string(c.DataType))
+		}) {
+			return string(c.DataType)
+		}
+	}
+	return ""
 }

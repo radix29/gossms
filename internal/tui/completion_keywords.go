@@ -43,7 +43,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		return nil, false
 	}
 	// CREATE OR ALTER (2016 SP1) and DROP … IF EXISTS (2016) are at the
-	// supported floor (docs/open-threads.md § Version support), so every
+	// supported floor (docs/testing.md § Version support), so every
 	// server is offered both; the WINDOW clause is SQL Server 2022's, gated
 	// with the builtins (builtinDefinitions).
 	f := cc.frame

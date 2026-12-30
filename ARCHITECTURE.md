@@ -57,7 +57,8 @@ a sentence and link.
 | `docs/policy-management.md` | Policy Management: what SSMS 22 shows and emits, where goSSMS departs from it, and the server and policy-file rules behind it |
 | `ARCHITECTURE.md` | Package map, layering, data flow, threading, and the long-form *why* behind each idiom |
 | tuikit's `README.md` / `ARCHITECTURE.md` (`~/go/tuikit`) | Everything inside the library: package map, design principles, the gesture protocol, library-level widget and dialog rules |
-| `docs/open-threads.md` | Work knowingly left undone: bugs, deferred scope, release blockers |
+| `docs/open-threads.md` | Open work only: bugs, things that could be built, release blockers |
+| `docs/unverified.md` | Built but never proven against a live system |
 | `docs/decisions.md` | Settled decisions and exclusions — the "do not re-raise" record |
 
 `README.md` is user-facing and owns features; the F1 help dialog

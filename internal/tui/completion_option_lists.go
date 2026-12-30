@@ -365,7 +365,7 @@ func optionStatementStart(pos *completionPosition) int {
 // optionListCandidates answers inside the parentheses of an option list, or
 // after the WITH of CREATE STATISTICS or CREATE FULLTEXT INDEX: the options it takes on this server, the
 // values of the one typed.
-func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
+func (p *QueryPanel) optionListCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
 	if sqlparse.HasSigil(pos.prefix) || !optionsCutShort(pos) && !slices.ContainsFunc(pos.tokens, func(tok sqlparse.Token) bool {
 		return tok.Start < pos.at && tok.Kind == sqlparse.TokenParenOpen
 	}) {
@@ -404,6 +404,7 @@ func (p *QueryPanel) optionListCandidates(pos *completionPosition) ([]editor.Com
 	}
 	words, _ := optionWords(options, l.Items, false)
 	items := securityKeywordItems(pos, words)
+	items = append(items, p.optionNameItems(pos, post, l.Items[len(l.Items)-1], options)...)
 	if l.Bare && len(items) == 0 && pos.prefix != "" && len(l.Items[len(l.Items)-1]) > 0 {
 		return nil, false // a word past a whole option begins the next statement
 	}

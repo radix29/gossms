@@ -489,3 +489,60 @@ stream, and a bulk load as one `INSERTBULK` Exec per row. Package `cli`'s
 whose permission probes it answers through `clitest.ServerCapabilityRows`
 and `DatabaseCapabilityRows`: a probe gosmo returns always carries its role
 map, so "unprobed" is a failed probe, never a nil map.
+
+## Version support
+
+Target: SQL Server 2016 SP1+ (`CREATE OR ALTER` in `procedure.go`,
+`scripter_module.go`, `internal/activity/proc.go`). Live on-prem majors: 13
+(`win10cli\SQL2016` SP3), 14 (`win10cli\SQL2017`), 17. 15/16 cannot run here:
+argued from docs, pinned by tests. MI: `docs/decisions.md` § Azure SQL Managed
+Instance.
+
+Run `TestLiveVersionSweep` (`~/go/gosmo/live_versionsweep_test.go`) on the
+oldest instance after any query change; `go test ./...` will not catch a missing
+column. Expected refusals: all on-prem refuse the 7 Azure-only reads; 13 also
+refuses six 2017+ reads with `ErrUnsupportedVersion`. Compare failures, not call
+totals, and check the `call` labels were reached. Per-column gates:
+`~/go/gosmo/OPEN-THREADS.md` § Version support.
+
+## Environment: what the instances can and cannot do
+
+- win10cli cannot be an AG replica (no HADR/clustering); don't add it to AAG1.
+  It can host endpoints, certificates, principals and grants, so Add Replica's
+  Connect can read a real endpoint there.
+- win10cli is deliberately ubusql1's mirroring peer (certificates, login/user,
+  endpoint `AGEP` on 5022, matching `win10cli_*` objects on ubusql1). Leave it.
+- `xp_cmdshell`: on on win10cli, impossible on ubusql1/2 (Msg 15392; use ssh).
+  Linux still lists it, so `xpCmdshellRow` tests `ServerInfo.Platform`.
+- Live AG test teardown (and pre-create) runs `DROP AVAILABILITY GROUP`, so
+  `-liveag-create-name` drops groups; it refuses any cluster type but NONE.
+- `TestLiveAvailabilityGroupOperations` skips Drop and RemoveReplica on AAG1.
+- No instance has a case-sensitive server collation. To run on one (all pinned
+  offline):
+  - Login-database retarget (`connection_retarget.go`): connect with
+    `Database: "sales"` beside `Sales`, drop `Sales`, `InitialDatabase` stays
+    `sales`.
+  - Format Document keyword case (run live only in a CS database).
+  - V11.
+  - `Database.BackupRefusal` on a `DatabaseRef`: differential/log backups of
+    user databases `TempDB` and `Master` go through.
+  - CLI, connected to `sales`: `security grant CONNECT --on DATABASE::Sales` is
+    refused; `db drop Sales` is not refused as current nor blocked by an AG
+    holding `sales`.
+  - CLI, `Sales` and `sales` backed up: `maint backup-history sales --last`
+    reports `sales`; `--all` lists `TempDB`; `maint restore MASTER --from …
+    --dry-run` is not refused as master; `restore Sales` while in `sales` is not
+    refused; `restore sales --with-move` onto a `Sales` file is refused;
+    `restore sales --verify-only` of a `Sales` set warns.
+- SQL database in Fabric (EngineEdition 12) never connected; gosmo treats it as
+  Azure and `IsDatabaseScoped` from docs alone. Ask Jovan Popovic (Fabric DW
+  author). Connect, run `TestLiveVersionSweep`, walk Object Explorer
+  (`docs/decisions.md` § By design, Explorer), then check `gossms maint
+  index-rebuild --online`, the no-`--index` form with and without
+  `--reorganize`, and OE Rebuild All Indexes (table, indexed view). If Fabric
+  accepts `ALTER INDEX ALL`, drop the per-index expansion.
+- Fabric Warehouse vs Synapse serverless is told apart by hostname
+  (`detectFabricDW`), so an aliased Synapse pool reads as Fabric. With Jovan
+  Popovic: confirm EngineEdition 11 and compare `DATABASEPROPERTYEX(DB_NAME(),
+  'Edition')` and `@@VERSION`; if they differ, test those and keep the hostname
+  as fallback.
