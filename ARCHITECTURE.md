@@ -57,7 +57,8 @@ a sentence and link.
 | `docs/policy-management.md` | Policy Management: what SSMS 22 shows and emits, where goSSMS departs from it, and the server and policy-file rules behind it |
 | `ARCHITECTURE.md` | Package map, layering, data flow, threading, and the long-form *why* behind each idiom |
 | tuikit's `README.md` / `ARCHITECTURE.md` (`~/go/tuikit`) | Everything inside the library: package map, design principles, the gesture protocol, library-level widget and dialog rules |
-| `docs/open-threads.md` | Work knowingly left undone: bugs, deferred scope, release blockers |
+| `docs/open-threads.md` | Open work only: bugs, things that could be built, release blockers |
+| `docs/unverified.md` | Built but never proven against a live system |
 | `docs/decisions.md` | Settled decisions and exclusions — the "do not re-raise" record |
 
 `README.md` is user-facing and owns features; the F1 help dialog
@@ -429,6 +430,7 @@ gossms/
 │       ├── completion_ddl_positions.go # past the name: a CREATE/ALTER/DROP's table, columns, constraints, CHECK/DEFAULT/filter expressions (sqlparse.DDLAt)
 │       ├── completion_settings.go   # SET, ALTER DATABASE ... SET and SCOPED CONFIGURATION: the option tables (values, version, platform) and what goes at each place (sqlparse.SettingAt)
 │       ├── completion_option_lists.go # options inside parentheses: WITH (...) and SET (...) of an index or table, ALTER DATABASE options' own groups (sqlparse.OptionListAt)
+│       ├── completion_option_names.go # the catalog names an option takes: HISTORY_TABLE =, STOPLIST =, MOVE TO
 │       ├── completion_table_hints.go # a table reference's WITH (...) hints by its role, conflicts left out, and the indexes INDEX and FORCESEEK name (sqlparse.TableHintsAt)
 │       ├── completion_trigger_events.go # a trigger's FOR/AFTER/INSTEAD OF events, the DDL event groups included (sqlparse.TriggerEventsAt)
 │       ├── completion_datatypes.go  # data-type positions elsewhere: DECLARE, CAST/CONVERT, ALTER TABLE columns, CREATE TYPE … FROM

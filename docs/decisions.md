@@ -1,11 +1,11 @@
 # Decisions
 
 Settled decisions and deliberate exclusions: do not re-raise. Work knowingly
-left undone is in `docs/open-threads.md`.
+left undone is in `docs/open-threads.md`, unrun checks in `docs/unverified.md`.
 
 ## Azure SQL Managed Instance
 
-Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
+Supported. Live gaps: `docs/unverified.md` V2–V6, V8, V9.
 
 - **MI reports `ProductVersion` `12.0.2000.8`** on engine 18.0, so
   `VersionMajor` isn't a feature level on Azure. Version gates use
@@ -823,7 +823,7 @@ gosmo holds model, DDL, scripter, readers (`EventSession`, `XEvents.ReadFile`,
 ## Resource Governor and Database Mail: what the design settled — do not re-raise
 
 gosmo: `resource_governor*.go`, `database_mail*.go`, `ErrorLogDatabaseMail`.
-Unverified on MI and non-Enterprise (`docs/open-threads.md` V4, V5).
+Unverified on MI and non-Enterprise (`docs/unverified.md` V4, V5).
 
 - **Database Mail is one leaf with a Properties dialog** replacing SSMS's wizard
   (parts aren't independent objects). Pages see each other's unapplied edits
@@ -974,6 +974,23 @@ and changing text breaks the `data import` round trip, so it's a switch
   (selected lines may be inside a literal; SQL refuses via `sqledit.LineState`).
   Disabled for block selection and read-only.
 
+## Accepted limitations
+
+Known and left as they are; reopen only on a user's request.
+
+- **Value tree:** a top-level FOR JSON/XML result keeps the server's
+  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does.
+- **External Data Source listing:** a credential the login cannot see looks like
+  none; a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing until its
+  role is known; a file with no extension offers no Query; a Windows-style
+  Location on Linux shows its properties; an ALTER changing only the Location's
+  letter case returns to it; a subfolder 404 then a slow re-list can exhaust the
+  Details budget.
+- **Databases:** size columns (`sys.master_files`) undercount FILESTREAM data.
+- **Desktop pickers:** on macOS and Linux an open picker survives goSSMS's exit.
+- **Dialog spacing:** `ModalDialog`'s empty rows around the buttons and
+  `TreeDialog`'s minimum height are shared layout, not changed for one dialog.
+
 ## By design — not issues, do not re-raise
 
 **SSMS parity rule:** match SSMS unless that loses data or safety, or a stated
@@ -1020,7 +1037,7 @@ usability reason outweighs it.
 - **Fabric SQL database (edition 12) is kept apart from Azure SQL DB (5).**
   `explorerSupport` applies Azure exclusions to 5 only; 12 gets just the
   `IsDatabaseScoped` branch. Change only after a live walk
-  (`docs/open-threads.md` § Environment). Pinned by the `fabric-sql-database` rows in
+  (`docs/testing.md` § Environment). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
 

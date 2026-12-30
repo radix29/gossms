@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/radix29/gossms/internal/sqltext"
@@ -45,6 +46,42 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 	items := p.scalarFunctionCandidates(inv, pos.qualifier, pos.prefix, pos.buf, pos.forwardFrom)
 	if len(pos.chain) == 0 {
 		items = append(p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix)), items...)
+	}
+	return items, true
+}
+
+// afterReturnCandidates answers past the finished value of a procedure's
+// RETURN: no name continues it, so nothing, or a word begun on a later line as
+// the next statement's. The END of an open block, and all of a function's,
+// is ddlRoutineBlockChoices'.
+func (p *QueryPanel) afterReturnCandidates(pos *completionPosition) ([]editor.CompletionItem, bool) {
+	_, objectType, _ := ddlCompletionTarget(pos.routine, pos.at)
+	if objectType != "PROCEDURE" || len(pos.chain) > 0 || pos.state != sqlparse.LexNormal || sqlparse.HasSigil(pos.prefix) {
+		return nil, false
+	}
+	start, ok := sqlparse.ReturnValueAt(pos.buf, pos.routine, pos.at)
+	if !ok {
+		return nil, false
+	}
+	complete, last := keywordExpressionComplete(pos.buf, start, pos.at, "VALUE")
+	if !complete {
+		return nil, false
+	}
+	if phrase, _ := timeZonePhrase(pos.buf, pos.routine, start, pos.at); phrase != "" {
+		return nil, false
+	}
+	if _, _, block := p.completionTypeChoices(pos.buf, pos.routine, pos.at); block {
+		return nil, false
+	}
+	if pos.prefix == "" || !slices.Contains(pos.buf[last.End:pos.at], '\n') {
+		return nil, true
+	}
+	var items []editor.CompletionItem
+	for _, word := range statementKeywordChoices(p.conn.IsFabricDW()) {
+		if strings.HasPrefix(word, strings.ToUpper(pos.prefix)) {
+			items = append(items, editor.CompletionItem{Text: word, Label: word, Detail: "keyword", AppendSpace: true,
+				Soft: statementFinalWords[word] && strings.EqualFold(pos.prefix, word)})
+		}
 	}
 	return items, true
 }

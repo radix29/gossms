@@ -32,6 +32,12 @@ type DetailBrowser struct {
 	objectPane    *objectDetailPane
 	principalPane *principalDetailPane
 	onRowsChanged func()
+	// recovering counts the reloads of a database found RECOVERING
+	// (reloadRecovering).
+	recovering struct {
+		node  *explorerNode
+		tries int
+	}
 
 	// OnRefresh runs on a click of the title bar's refresh button — the same
 	// action as F5 / Edit > Refresh. Nil makes the button a no-op.

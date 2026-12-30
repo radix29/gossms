@@ -29,6 +29,12 @@ var (
 	// bulkHints are Msg 8171 but in INSERT ... SELECT FROM OPENROWSET(BULK ...).
 	bulkHints = []string{"IGNORE_CONSTRAINTS", "IGNORE_TRIGGERS", "KEEPDEFAULTS", "KEEPIDENTITY"}
 
+	// bareHints are the hints a source takes without WITH, alone (a comma list
+	// there is read as arguments, Msg 207): run on 2025.
+	bareHints = []string{"HOLDLOCK", "NOEXPAND", "NOLOCK", "NOWAIT", "PAGLOCK", "READCOMMITTED", "READCOMMITTEDLOCK",
+		"READPAST", "READUNCOMMITTED", "REPEATABLEREAD", "ROWLOCK", "SERIALIZABLE", "SNAPSHOT", "TABLOCK", "TABLOCKX",
+		"UPDLOCK", "XLOCK"}
+
 	// hintConflicts are the hints of which a table takes one (Msg 1047, 650 and
 	// 10746). HOLDLOCK is SERIALIZABLE and NOLOCK is READUNCOMMITTED: the server
 	// takes both of a pair, which says nothing more than one.
@@ -55,12 +61,16 @@ func hintOptions(names []string) []setOption {
 
 // tableHintCandidates answers inside a table reference's WITH (...): the hints
 // the table takes there beside those listed before the cursor, and the table's
-// indexes where INDEX or FORCESEEK names one. Inside any other group
-// (FORCESEEK's columns) it offers nothing.
+// indexes where INDEX or FORCESEEK names one, and that index's key columns in
+// FORCESEEK's inner group. Inside any other group it offers nothing.
 func (p *QueryPanel) tableHintCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
 	l, ok := sqlparse.TableHintsAt(pos.buf, pos.tokens, pos.at)
 	if !ok {
-		return nil, false
+		return p.bareHintCandidates(pos, post)
+	}
+	if len(l.Path) == 2 && len(l.Path[0]) == 1 && l.Path[0][0] == "FORCESEEK" &&
+		(l.Owner == sqlparse.OptionsHintSource || l.Owner == sqlparse.OptionsHintMerge) {
+		return p.hintKeyItems(pos, post, l), true
 	}
 	if hint := indexHintAt(l); hint != "" {
 		return p.hintIndexItems(pos, post, l, hint), true
@@ -144,6 +154,91 @@ func (p *QueryPanel) hintIndexItems(pos *completionPosition, post *completionPos
 	}
 	sortCompletionItems(items)
 	return items
+}
+
+// bareHintCandidates answers in the old form FROM t (NOLOCK), where t is a
+// temp table or a table or view of the catalog: a function's parentheses hold
+// its arguments, so anything else is left to the other answers. Past the one
+// hint that form takes, it offers nothing.
+func (p *QueryPanel) bareHintCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
+	ref, first, ok := sqlparse.BareHintAt(pos.tokens, pos.at)
+	if !ok || p.conn.IsFabricDW() || pos.hasQualifier || pos.memberAccess || sqlparse.HasSigil(pos.prefix) ||
+		ref.Server != "" {
+		return nil, false
+	}
+	// No function is named #x, so a temp table needs no catalog.
+	if !strings.HasPrefix(ref.Name, "#") {
+		if sqlparse.HasSigil(ref.Name) {
+			return nil, false
+		}
+		inv, wait := p.ddlInventory(post)
+		if inv == nil {
+			return wait, wait != nil
+		}
+		pending := false
+		_, table := joinTable(p.panelResolveCtx(inv, nil, nil, &pending), ref)
+		if table == nil || table.Type == gosmo.CatalogFunction {
+			return nil, false
+		}
+	}
+	if !first {
+		return nil, true
+	}
+	words, _ := optionWords(p.serverOptions(hintOptions(bareHints)), [][]string{nil}, false)
+	return securityKeywordItems(pos, words), true
+}
+
+// hintKeyItems is the next key column of the index FORCESEEK ( ix ( names: the
+// list is a leading run of the key, in order (Msg 362).
+func (p *QueryPanel) hintKeyItems(pos *completionPosition, post *completionPost, l sqlparse.OptionList) []editor.CompletionItem {
+	if pos.hasQualifier || pos.memberAccess || l.Table.Server != "" || l.Table.Database != "" || sqlparse.HasSigil(l.Table.Name) {
+		return nil
+	}
+	var listed []string
+	index := ""
+	for i, tok := range slices.Backward(pos.tokens) {
+		if tok.Start >= pos.at {
+			continue
+		}
+		if tok.Kind == sqlparse.TokenParenOpen {
+			if i > 0 {
+				index = pos.tokens[i-1].Text
+			}
+			break
+		}
+		if tok.Kind == sqlparse.TokenIdent {
+			listed = append(listed, tok.Text)
+		}
+	}
+	slices.Reverse(listed)
+	inv, wait := p.ddlInventory(post)
+	if inv == nil {
+		return wait
+	}
+	pending := false
+	_, table := joinTable(p.panelResolveCtx(inv, nil, nil, &pending), l.Table)
+	if table == nil {
+		return nil
+	}
+	names, loading := p.securityNames("index-keys")
+	var key []string
+	for _, n := range names {
+		if n.schema == table.Schema && n.parent == table.Name && inv.sameName(n.index, index) {
+			key = append(key, n.name)
+		}
+	}
+	if len(listed) >= len(key) || !slices.EqualFunc(listed, key[:len(listed)], inv.sameName) {
+		if loading {
+			return []editor.CompletionItem{loadingCompletionItem}
+		}
+		return nil
+	}
+	next := key[len(listed)]
+	ok, partial := nameMatch(next, strings.ToLower(pos.prefix))
+	if !ok {
+		return nil
+	}
+	return []editor.CompletionItem{{Text: gosmo.QuoteNameIfNeeded(next), Label: next, Detail: "key column", Partial: partial}}
 }
 
 // hintTakesIndex reports whether the server takes ix in hint, whatever the

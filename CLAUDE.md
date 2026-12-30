@@ -142,4 +142,7 @@ back end). Dead code inside gossms is ordinary cleanup.
 Turn mistakes into rules where they will be loaded again: a one-line rule →
 this file; longer → the owning doc (`docs/ui-rules.md`, `docs/db-rules.md`,
 `docs/testing.md`, `ARCHITECTURE.md`). Work knowingly left undone, or a bug
-found and not fixed → `docs/open-threads.md`.
+found and not fixed → `docs/open-threads.md`. **Only actionable work goes
+there**: a check that could not be run → `docs/unverified.md`; an accepted
+limitation → `docs/decisions.md` § Accepted limitations. Delete an item when
+you fix it.
