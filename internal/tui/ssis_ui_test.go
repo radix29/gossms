@@ -2,7 +2,9 @@ package tui
 
 import (
 	"database/sql/driver"
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -466,11 +468,12 @@ func TestSSISFollowReadsOnlyNewMessages(t *testing.T) {
 	msg := func(id int64) []driver.Value {
 		return []driver.Value{id, time.Now(), int64(70), "text", "", "", "", ""}
 	}
-	const operation, since, all = 0, 1, 2
+	const operation, since, all = 0, 1, 3
 	sc, g := newGConn(t,
 		fakeResponse{match: "catalog.operations", cols: 11, rows: op(gosmo.SSISStatusRunning)},
 		fakeResponse{match: "m.event_message_id > @p2", arg: "12", cols: 8, rows: [][]driver.Value{msg(14)}},
-		fakeResponse{match: "catalog.event_messages", cols: 8, rows: [][]driver.Value{msg(11), msg(12)}})
+		fakeResponse{match: "SELECT TOP (", cols: 8, rows: [][]driver.Value{msg(12), msg(11)}},
+		fakeResponse{match: "catalog.event_messages", cols: 8})
 	a := newTestApp()
 	a.connections = append(a.connections, sc)
 	p := NewSSISOperationsPanel(a, sc, ssisOpsView{})
@@ -488,15 +491,65 @@ func TestSSISFollowReadsOnlyNewMessages(t *testing.T) {
 	}
 	p.Show(ssisOpsView{}, 7)
 	check("opened", "msg11", "msg12")
-	p.load(p.lastMessage)
+	p.load(p.messages)
 	check("followed", "msg11", "msg12", "msg14")
-	if p.lastMessage != 14 {
-		t.Errorf("the next read starts after %d, want 14", p.lastMessage)
+	if p.messages.last != 14 {
+		t.Errorf("the next read starts after %d, want 14", p.messages.last)
 	}
 	p.stopFollowing()
 	g.responses[operation].rows = op(gosmo.SSISStatusSucceeded)
 	g.responses[all].rows = [][]driver.Value{msg(11), msg(12), msg(13), msg(14), msg(15)}
 	g.responses[since].arg = "14"
-	p.load(p.lastMessage)
+	p.load(p.messages)
 	check("ended", "msg11", "msg12", "msg13", "msg14", "msg15")
+}
+
+// Opening an operation reads its newest messages only. Following adds to them,
+// and the read at its end goes back no further than they did.
+func TestSSISOpenReadsTheNewestMessages(t *testing.T) {
+	op := func(status gosmo.SSISStatus) [][]driver.Value {
+		return [][]driver.Value{{int64(7), int64(301), "Main.dtsx", int64(status), time.Now(), time.Now(), nil, "me", "", int64(0), ""}}
+	}
+	msg := func(id int64) []driver.Value {
+		return []driver.Value{id, time.Now(), int64(70), "text", "", "", "", ""}
+	}
+	const first = 101
+	const last = first + ssisMessageLimit - 1
+	var newest [][]driver.Value
+	for id := int64(last); id >= first; id-- {
+		newest = append(newest, msg(id))
+	}
+	const operation, since = 0, 2
+	sc, g := newGConn(t,
+		fakeResponse{match: "catalog.operations", cols: 11, rows: op(gosmo.SSISStatusRunning)},
+		fakeResponse{match: fmt.Sprintf("SELECT TOP (%d) ", ssisMessageLimit), cols: 8, rows: newest},
+		fakeResponse{match: "m.event_message_id > @p2", arg: strconv.Itoa(last), cols: 8, rows: [][]driver.Value{msg(last + 1)}})
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	p := NewSSISOperationsPanel(a, sc, ssisOpsView{})
+	defer p.Close()
+	check := func(when string, n int, lastID int64) {
+		t.Helper()
+		waitAndDrain(t, a)
+		if len(p.entries) != n {
+			t.Fatalf("%s: %d rows, want %d (%s)", when, len(p.entries), n, p.Grid.Status())
+		}
+		if a, b := p.entries[0].key, p.entries[n-1].key; a != "msg101" || b != fmt.Sprintf("msg%d", lastID) {
+			t.Errorf("%s: %s to %s, want msg101 to msg%d", when, a, b, lastID)
+		}
+		if !strings.Contains(p.Grid.Status(), "the server has more") {
+			t.Errorf("%s: the status hides that there are more: %s", when, p.Grid.Status())
+		}
+	}
+	p.Show(ssisOpsView{}, 7)
+	check("opened", ssisMessageLimit, last)
+	p.load(p.messages)
+	check("followed", ssisMessageLimit+1, last+1)
+	p.stopFollowing()
+	g.responses[operation].rows = op(gosmo.SSISStatusSucceeded)
+	slices.Reverse(newest)
+	g.responses[since].arg = strconv.Itoa(first - 1)
+	g.responses[since].rows = append(newest, msg(last+1), msg(last+2))
+	p.load(p.messages)
+	check("ended", ssisMessageLimit+2, last+2)
 }

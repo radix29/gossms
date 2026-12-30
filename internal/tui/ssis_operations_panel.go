@@ -28,6 +28,10 @@ import (
 // ssisOpsLimit is how many operations one read returns, newest first.
 const ssisOpsLimit = 1000
 
+// ssisMessageLimit is how many of an operation's messages opening it reads, the
+// newest. Following it adds to them.
+const ssisMessageLimit = 5000
+
 // ssisFollowPeriod is how often an operation still running is read again while
 // it is open.
 const ssisFollowPeriod = 3 * time.Second
@@ -129,7 +133,7 @@ type SSISOperationsPanel struct {
 	columns        []string
 	entries, shown []ssisRowText
 	truncated      bool
-	lastMessage    int64 // the highest message id in entries, 0 for none
+	messages       ssisMessageSpan // the ones in entries
 
 	filter *widgets.InputField
 
@@ -300,7 +304,7 @@ func (p *SSISOperationsPanel) Show(view ssisOpsView, open int64) {
 
 // clear empties the grid, before a read of something else.
 func (p *SSISOperationsPanel) clear() {
-	p.columns, p.entries, p.shown, p.truncated, p.lastMessage = nil, nil, nil, false, 0
+	p.columns, p.entries, p.shown, p.truncated, p.messages = nil, nil, nil, false, ssisMessageSpan{}
 	p.Details.Invalidate()
 	p.Grid.SetData(nil, nil)
 }
@@ -333,11 +337,11 @@ func (p *SSISOperationsPanel) stopFollowing() {
 
 // Load reads what the panel shows, in the background. A read of the same rows
 // keeps the cursor where it is.
-func (p *SSISOperationsPanel) Load() { p.load(0) }
+func (p *SSISOperationsPanel) Load() { p.load(ssisMessageSpan{}) }
 
-// load is Load, reading of a running operation only the messages after the id
-// after: all of them again every few seconds is slow on a long run.
-func (p *SSISOperationsPanel) load(after int64) {
+// load is Load, reading of a running operation only the messages after the ones
+// shown: all of them again every few seconds is slow on a long run.
+func (p *SSISOperationsPanel) load(shown ssisMessageSpan) {
 	p.stopFollowing()
 	p.labelTools()
 	if !p.app.isConnected(p.conn) {
@@ -364,7 +368,7 @@ func (p *SSISOperationsPanel) load(after int64) {
 		var r ssisOpsRead
 		var err error
 		if open != 0 {
-			r, err = readSSISOperation(ctx, sc, open, drill, after)
+			r, err = readSSISOperation(ctx, sc, open, drill, shown)
 		} else {
 			r, err = readSSISOperations(ctx, sc, view, period)
 		}
@@ -383,7 +387,7 @@ func (p *SSISOperationsPanel) load(after int64) {
 			if r.more {
 				r.rows = append(p.entries, r.rows...)
 			}
-			p.op, p.columns, p.entries, p.truncated, p.lastMessage = r.op, r.columns, r.rows, r.truncated, r.lastMessage
+			p.op, p.columns, p.entries, p.truncated, p.messages = r.op, r.columns, r.rows, r.truncated, r.messages
 			if ended {
 				p.app.staleSSISRuns(p.conn)
 			}
@@ -402,7 +406,7 @@ func (p *SSISOperationsPanel) followSoon() {
 	p.follow = time.AfterFunc(ssisFollowPeriod, func() {
 		p.app.postAndWake(func() {
 			if !p.closed && !p.busy && p.open == open {
-				p.load(p.lastMessage)
+				p.load(p.messages)
 			}
 		})
 	})

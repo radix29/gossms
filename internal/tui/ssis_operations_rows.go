@@ -61,11 +61,15 @@ type ssisOpsRead struct {
 	rows      []ssisRowText
 	truncated bool
 
-	// lastMessage is the highest message id read. more reports rows that follow
-	// the ones shown, rather than replace them.
-	lastMessage int64
-	more        bool
+	// messages is what the panel shows once it has these rows. more reports rows
+	// that follow the ones shown, rather than replace them.
+	messages ssisMessageSpan
+	more     bool
 }
+
+// ssisMessageSpan is which of an operation's messages are shown: the ones after
+// the id after, 0 for all of them, up to the id last, 0 for none.
+type ssisMessageSpan struct{ after, last int64 }
 
 var ssisOpsColumns = []string{"ID", "Type", "Object", "Status", "Started ▼", "Duration", "Caller"}
 
@@ -161,10 +165,11 @@ func ssisTimeText(t time.Time) string {
 var ssisProblemTypes = []gosmo.SSISMessageType{gosmo.SSISMessageError, gosmo.SSISMessageWarning, gosmo.SSISMessageTaskFailed}
 
 // readSSISOperation reads one operation and what drill shows of it. An
-// execution is read as one, for its package and environment. While it runs, only
-// the messages after the id after are read, 0 for all of them. Once it has ended
-// all are: ids are not committed in order, so following can have passed one by.
-func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill ssisOpsDrill, after int64) (ssisOpsRead, error) {
+// execution is read as one, for its package and environment. With no
+// messages shown yet it reads the newest. While it runs, it then reads only the
+// ones after those shown. Once it has ended it reads the shown ones again too:
+// ids are not committed in order, so following can have passed one by.
+func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill ssisOpsDrill, shown ssisMessageSpan) (ssisOpsRead, error) {
 	is := sc.Server.IntegrationServices()
 	o, err := is.OperationByID(ctx, id)
 	if err != nil {
@@ -208,17 +213,27 @@ func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill s
 		if drill == ssisDrillErrors {
 			types = ssisProblemTypes
 		}
-		if !o.Status.Active() {
-			after = 0
+		var msgs []gosmo.SSISMessage
+		r.messages = shown
+		switch {
+		case shown.last == 0:
+			msgs, err = o.LatestMessages(ctx, ssisMessageLimit, types...)
+			if r.truncated = len(msgs) == ssisMessageLimit; r.truncated {
+				r.messages.after = max(msgs[0].ID-1, 0)
+			}
+		case o.Status.Active():
+			r.more, r.truncated = true, shown.after > 0
+			msgs, err = o.MessagesAfter(ctx, shown.last, types...)
+		default:
+			r.truncated = shown.after > 0
+			msgs, err = o.MessagesAfter(ctx, shown.after, types...)
 		}
-		msgs, err := o.MessagesAfter(ctx, after, types...)
 		if err != nil {
 			return ssisOpsRead{}, err
 		}
 		r.columns = []string{"Time", "Type", "Source", "Package", "Event", "Message"}
-		r.lastMessage, r.more = after, after > 0
 		for i, m := range msgs {
-			r.lastMessage = max(r.lastMessage, m.ID)
+			r.messages.last = max(r.messages.last, m.ID)
 			key := "msg" + strconv.FormatInt(m.ID, 10)
 			if m.ID == 0 {
 				key = "row" + strconv.Itoa(i)
