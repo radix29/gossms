@@ -1065,9 +1065,13 @@ usability reason outweighs it.
   job's latest.
 - Dropping a login can't orphan a job (refused); a schedule's owner can be
   dropped. Orphaned job owners come from restored msdb or removed AD principals.
-- `sp_delete_jobstep` resets references to later steps to "quit with success",
-  hence `ReorderSteps`' repair; the live test moves a middle step.
-- Job Properties > Steps is one transaction.
+- `sp_delete_jobstep` resets references to the deleted step **and to the one
+  after it** to quit (it renumbers first, then clears by the deleted number),
+  hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
+- Job Properties > Steps is one transaction. The job's start step follows its
+  step through inserts, moves and deletes, except that a job starting at step 1
+  starts at a step inserted first. Previous/Next in the step dialog keep the
+  edits of the step they leave, as OK does.
 
 ### Query windows and results
 

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/radix29/tuikit/controls"
@@ -21,9 +22,6 @@ type jobStepListSpec struct {
 	dbNames   []string
 	collation string // msdb's, which holds the steps
 	loaded    []*jobStepEdit
-
-	// number is the Step cell of the step at row i.
-	number func(i int, e *jobStepEdit) string
 }
 
 type jobStepList struct {
@@ -38,6 +36,7 @@ type jobStepList struct {
 }
 
 func newJobStepList(app *App, spec jobStepListSpec) *jobStepList {
+	linkJobStepFlows(spec.loaded)
 	l := &jobStepList{
 		app: app, spec: spec,
 		edits: newJobStepEdits(spec.collation, spec.loaded),
@@ -70,33 +69,16 @@ func newJobStepList(app *App, spec jobStepListSpec) *jobStepList {
 	return l
 }
 
+// rows numbers each step by its place, which is its number once applied and the
+// one a "Go to step" shows.
 func (l *jobStepList) rows() [][]string {
 	vis := l.edits.Visible()
 	out := make([][]string, len(vis))
 	for i, e := range vis {
-		out[i] = []string{l.spec.number(i, e), e.name, e.subsystem,
-			jobStepActionText(e.onSuccessAction, e.onSuccessStepID),
-			jobStepActionText(e.onFailAction, e.onFailStepID)}
+		out[i] = []string{strconv.Itoa(i + 1), e.name, e.subsystem,
+			jobStepFlowText(vis, e.successFlow()), jobStepFlowText(vis, e.failFlow())}
 	}
 	return out
-}
-
-// jobStepActionText is an On Success/On Failure cell for a sysjobsteps action
-// code and its "go to" step. Shorter than jobStepOnActionItems, whose "Quit the
-// job reporting ..." loses its last word, the one that matters, at the grid's
-// right edge.
-func jobStepActionText(action, stepID int) string {
-	switch action {
-	case 1:
-		return "Quit with success"
-	case 2:
-		return "Quit with failure"
-	case 3:
-		return "Go to the next step"
-	case 4:
-		return "Go to step " + strconv.Itoa(stepID)
-	}
-	return strconv.Itoa(action)
 }
 
 // selected is the step under the cursor, nil in an empty grid.
@@ -109,10 +91,11 @@ func (l *jobStepList) selected() *jobStepEdit {
 	return vis[i]
 }
 
-// buttons are New, Edit, Delete and the two moves. A page's own go after them.
+// buttons are New, Insert, Edit, Delete and the two moves. A page's own go after them.
 func (l *jobStepList) buttons() []*widgets.Button {
 	return []*widgets.Button{
-		widgets.NewButton("New...", l.add),
+		widgets.NewButton("New...", func() { l.add(nil) }),
+		widgets.NewButton("Insert...", l.insert),
 		widgets.NewButton("Edit...", l.edit),
 		widgets.NewButton("Delete", l.remove),
 		widgets.NewButton("Move Up", func() { l.moveSelected(-1) }),
@@ -120,20 +103,38 @@ func (l *jobStepList) buttons() []*widgets.Button {
 	}
 }
 
-// add opens the dialog on a new step, listed last once OK takes it.
-func (l *jobStepList) add() {
+// insert is add ahead of the selected step.
+func (l *jobStepList) insert() {
+	before := l.selected()
+	if before == nil {
+		l.hint.Set("Select a step in the grid above to insert one before it.")
+		return
+	}
+	l.add(before)
+}
+
+// add opens the dialog on a new step, listed ahead of before once OK takes it, or
+// last when before is nil.
+func (l *jobStepList) add(before *jobStepEdit) {
 	l.hint.Clear()
 	e := newJobStepEdit()
-	l.open(e, "New Job Step", func(read func(*jobStepEdit)) error {
+	steps := l.edits.Visible()
+	at := len(steps)
+	if before != nil {
+		at = slices.Index(steps, before)
+	}
+	spec := l.dialogSpec(e, "New Job Step", slices.Insert(steps, at, e))
+	spec.save = func(read func(*jobStepEdit)) error {
 		read(e)
-		l.edits.Add(e)
+		l.edits.InsertBefore(e, before)
 		if err := jobStepNamesRefusal(l.spec.collation, l.edits); err != nil {
 			l.edits.Remove(e)
 			return err
 		}
-		resetGrid(l.grid, jobStepListCols, l.rows(), len(l.edits.Visible())-1)
+		resetGrid(l.grid, jobStepListCols, l.rows(), at)
 		return nil
-	})
+	}
+	l.app.jobStepDialog().show(spec)
 }
 
 // edit opens the dialog on the selected step.
@@ -144,7 +145,15 @@ func (l *jobStepList) edit() {
 		return
 	}
 	l.hint.Clear()
-	l.open(e, "Job Step Properties - "+e.name, func(read func(*jobStepEdit)) error {
+	l.app.jobStepDialog().show(l.editSpec(e))
+}
+
+// editSpec is the dialog on a listed step. Its Previous and Next move the grid's
+// cursor along.
+func (l *jobStepList) editSpec(e *jobStepEdit) jobStepDialogSpec {
+	steps := l.edits.Visible()
+	spec := l.dialogSpec(e, "Job Step Properties - "+e.name, steps)
+	spec.save = func(read func(*jobStepEdit)) error {
 		saved := *e
 		read(e)
 		if err := jobStepNamesRefusal(l.spec.collation, l.edits); err != nil {
@@ -153,10 +162,22 @@ func (l *jobStepList) edit() {
 		}
 		redrawGrid(l.grid, jobStepListCols, l.rows())
 		return nil
-	})
+	}
+	spec.neighbor = func(delta int) (func() jobStepDialogSpec, bool) {
+		i := slices.Index(steps, e) + delta
+		if i < 0 || i >= len(steps) {
+			return nil, false
+		}
+		return func() jobStepDialogSpec {
+			l.grid.SetSelectedRow(i)
+			return l.editSpec(steps[i])
+		}, true
+	}
+	return spec
 }
 
-func (l *jobStepList) open(e *jobStepEdit, title string, save func(read func(*jobStepEdit)) error) {
+// dialogSpec is what adding and editing share. steps is the list with e in it.
+func (l *jobStepList) dialogSpec(e *jobStepEdit, title string, steps []*jobStepEdit) jobStepDialogSpec {
 	readOnly := ""
 	switch {
 	case l.grid.BrowseOnly(): // the page is read-only; its own note says why
@@ -164,10 +185,10 @@ func (l *jobStepList) open(e *jobStepEdit, title string, save func(read func(*jo
 	case !e.editable():
 		readOnly = e.subsystem + " steps are shown read-only: only T-SQL steps can be edited here."
 	}
-	l.app.jobStepDialog().show(jobStepDialogSpec{
+	return jobStepDialogSpec{
 		title: title, job: l.spec.jobName(), server: l.spec.server,
-		step: e, dbNames: l.spec.dbNames, readOnly: readOnly, save: save,
-	})
+		step: e, steps: steps, dbNames: l.spec.dbNames, readOnly: readOnly,
+	}
 }
 
 func (l *jobStepList) remove() {
@@ -178,6 +199,7 @@ func (l *jobStepList) remove() {
 	}
 	l.hint.Clear()
 	l.edits.Remove(e)
+	e.Removing = true // a new one too: a "Go to step" may still name it
 	resetGrid(l.grid, jobStepListCols, l.rows(), 0)
 }
 

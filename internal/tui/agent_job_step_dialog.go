@@ -22,6 +22,7 @@ type jobStepDialogSpec struct {
 	title, job, server string
 
 	step    *jobStepEdit
+	steps   []*jobStepEdit // the page's list with step in its place
 	dbNames []string
 
 	// readOnly says why the step cannot be edited; "" when it can.
@@ -30,6 +31,11 @@ type jobStepDialogSpec struct {
 	// save takes the edited step: read copies the dialog's fields into the step it
 	// is given. An error leaves the dialog open, showing it.
 	save func(read func(*jobStepEdit)) error
+
+	// neighbor is the step before (-1) or after (1) this one, ready to show; ok is
+	// false at the end of the list. nil on a step being added, which has no
+	// Previous and Next.
+	neighbor func(delta int) (spec func() jobStepDialogSpec, ok bool)
 }
 
 // JobStepDialog is the Job Step Properties dialog: General (name, type, database,
@@ -62,12 +68,37 @@ func NewJobStepDialog(app *App) *JobStepDialog {
 		d.SetPageForm(page, seq, d.forms[page])
 	}
 	d.OnOK = d.ok
+	d.CanStep = func(delta int) bool {
+		_, ok := d.spec.neighbor(delta)
+		return ok
+	}
+	d.OnStep = d.goTo
 	return d
 }
 
 // show opens the dialog on spec.step, whose fields it copies: the step itself
 // changes only in spec.save.
 func (d *JobStepDialog) show(spec jobStepDialogSpec) {
+	d.load(spec)
+	d.Show()
+}
+
+// goTo is Previous and Next: the edits go to the Steps page, as OK sends them,
+// and the neighbour shows on the same page of the dialog. A step that OK would
+// refuse stays.
+func (d *JobStepDialog) goTo(delta int) {
+	next, ok := d.spec.neighbor(delta)
+	if !ok || !d.commit() {
+		return
+	}
+	page := d.CurrentPage()
+	// Made after commit: it lists the steps by name.
+	d.load(next())
+	d.SelectPage(page)
+}
+
+// load sets the dialog's contents to spec, every page to be shown afresh.
+func (d *JobStepDialog) load(spec jobStepDialogSpec) {
 	d.spec = spec
 	sentinel := unchangedDatabaseItem
 	if spec.step.IsNew {
@@ -75,7 +106,7 @@ func (d *JobStepDialog) show(spec jobStepDialogSpec) {
 	}
 	d.panel = newJobStepPanel(sentinel, spec.dbNames, d.app.cfg.IndentWidth)
 	d.panel.setTSQL(spec.step.editable())
-	d.panel.write(spec.step)
+	d.panel.write(spec.step, spec.steps)
 
 	typeName := spec.step.subsystem
 	if n, ok := jobStepSubsystemNames[typeName]; ok {
@@ -86,19 +117,26 @@ func (d *JobStepDialog) show(spec jobStepDialogSpec) {
 	d.SetTitle(spec.title)
 	d.SetHeader("Job: "+orDefault(spec.job, "(unnamed)"), "Server: "+spec.server)
 	d.SetPages([]string{"General", "Advanced"})
-	d.Show()
+	d.SetStepButtons(spec.neighbor != nil)
 }
 
-// ok hands the fields to the Steps page and closes. Both forms are checked, not
-// only the pages opened: the sheet holds a form only once its page has shown.
 func (d *JobStepDialog) ok() {
+	if d.commit() {
+		d.Dismiss()
+	}
+}
+
+// commit hands the fields to the Steps page, or says why not and reports false.
+// Both forms are checked, not only the pages opened: the sheet holds a form only
+// once its page has shown.
+func (d *JobStepDialog) commit() bool {
 	dirty := false
 	for i, f := range d.forms {
 		dirty = dirty || f.Dirty()
 		if err := f.Validate(); err != nil {
 			d.SelectPage(i)
 			d.SetMessage(err.Error(), true)
-			return
+			return false
 		}
 	}
 	// An untouched loaded step is left alone: reading the fields back would turn a
@@ -108,8 +146,8 @@ func (d *JobStepDialog) ok() {
 			// Every refusal is about the name.
 			d.SelectPage(0)
 			d.SetMessage(err.Error(), true)
-			return
+			return false
 		}
 	}
-	d.Dismiss()
+	return true
 }

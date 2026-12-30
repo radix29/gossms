@@ -52,11 +52,18 @@ func jobStepsResponse() fakeResponse {
 // ahead of every other, such as a statement's failure.
 func loadJobStepsPage(t *testing.T, first ...fakeResponse) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
 	t.Helper()
+	return loadJobStepsPageStartingAt(t, 1, first...)
+}
+
+// loadJobStepsPageStartingAt is loadJobStepsPage for a job starting at step start.
+func loadJobStepsPageStartingAt(t *testing.T, start int64, first ...fakeResponse) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
+	t.Helper()
 	job := jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 0, "")
+	job[8] = start
 	responses := append(first, agentJobResponses(job)...)
 	responses = append(responses, jobStepsResponse(), agentDatabaseListResponse(),
-		// A reorder reads the start step (step 1) to carry it with its step.
-		fakeResponse{match: "SELECT start_step_id FROM msdb.dbo.sysjobs", cols: 1, rows: [][]driver.Value{{int64(1)}}})
+		// A reorder reads the start step to carry it with its step.
+		fakeResponse{match: "SELECT start_step_id FROM msdb.dbo.sysjobs", cols: 1, rows: [][]driver.Value{{start}}})
 	sc, inst := newGConn(t, responses...)
 	dialog, app := newFakeDialog(t)
 	name := agentJobName
@@ -395,26 +402,26 @@ func TestJobStepsMoveThereAndBackWritesNothing(t *testing.T) {
 	}
 }
 
-// reorderedStepIDs uses post-pass numbering: removed steps close gaps and new
-// steps go last.
+// reorderedStepIDs numbers the steps as the deletes leave them: removed ones close
+// gaps, and new ones are not there yet.
 func TestReorderedStepIDsUsesThePostApplyNumbering(t *testing.T) {
 	step := func(id int) *jobStepEdit {
-		return &jobStepEdit{orig: &gosmo.JobStep{StepID: id}, stepID: id}
+		return &jobStepEdit{orig: &gosmo.JobStep{StepID: id}}
 	}
 	a, b, c := step(1), step(2), step(3)
 	b.Removing = true
 	d := &jobStepEdit{IsNew: true, name: "added"}
 
-	// Page order c, a, d with b removed: a and c become 1 and 2, the new step
-	// 3.
-	got := reorderedStepIDs([]*jobStepEdit{c, a, b, d})
-	want := []int{2, 1, 3}
+	// Page order c, d, a with b removed: a and c become 1 and 2. The new step is
+	// inserted afterwards.
+	got := reorderedStepIDs([]*jobStepEdit{c, d, a, b})
+	want := []int{2, 1}
 	if !slices.Equal(got, want) {
 		t.Errorf("reorderedStepIDs = %v, want %v", got, want)
 	}
 
 	// The same set in its own order isn't a reorder.
-	if got := reorderedStepIDs([]*jobStepEdit{a, c, b, d}); got != nil {
+	if got := reorderedStepIDs([]*jobStepEdit{a, d, c, b}); got != nil {
 		t.Errorf("reorderedStepIDs = %v for an unchanged order, want nil", got)
 	}
 }
@@ -457,7 +464,7 @@ func TestANonTSQLStepsCommandKeepsItsTabs(t *testing.T) {
 		want string
 	}{{false, command}, {true, "if (1) {\n    Get-Date\n}"}} {
 		panel.setTSQL(tc.tsql)
-		panel.write(&jobStepEdit{command: command, onSuccessAction: 1, onFailAction: 1})
+		panel.write(&jobStepEdit{command: command}, nil)
 		if got := panel.commandField.Value(); got != tc.want {
 			t.Errorf("T-SQL %v: command = %q, want %q", tc.tsql, got, tc.want)
 		}
@@ -470,15 +477,13 @@ func TestJobStepDialogCarriesEveryField(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 	general := [][2]string{{"Step name", "Renamed by the test"}}
 	texts := [][2]string{
-		{"On success go to step", "3"},
-		{"On failure go to step", "4"},
 		{"Retry attempts", "5"},
 		{"Retry interval", "6"},
 		{"Output file name", "/tmp/step.out"},
 	}
 	selects := [][2]string{
-		{"On success action", jobStepOnActionItems[3]},
-		{"On failure action", jobStepOnActionItems[3]},
+		{"On success action", "Go to step: [3] Notify ops"},
+		{"On failure action", "Go to step: [4] Update stats"},
 	}
 	editStep(t, form, func(d *JobStepDialog) {
 		for _, tc := range general {
@@ -503,6 +508,11 @@ func TestJobStepDialogCarriesEveryField(t *testing.T) {
 			t.Errorf("reopened: %s = %q, want %q", tc[0], got, tc[1])
 		}
 	}
+	for _, tc := range selects {
+		if got := selectRow(t, d.advanced(), tc[0]).Value(); got != tc[1] {
+			t.Errorf("reopened: %s = %q, want %q", tc[0], got, tc[1])
+		}
+	}
 	if got := selectRow(t, d.general(), "Database").Value(); got != "salesdb" {
 		t.Errorf("reopened: Database = %q", got)
 	}
@@ -522,11 +532,11 @@ func TestJobStepDialogCarriesEveryField(t *testing.T) {
 }
 
 // The list's shorter texts stand for the same action codes as the dialog's.
-func TestJobStepActionText(t *testing.T) {
+func TestJobStepFlowText(t *testing.T) {
 	for code, want := range map[int]string{
 		1: "Quit with success", 2: "Quit with failure", 3: "Go to the next step", 4: "Go to step 7", 9: "9",
 	} {
-		if got := jobStepActionText(code, 7); got != want {
+		if got := jobStepFlowText(nil, jobStepFlow{action: code, stepID: 7}); got != want {
 			t.Errorf("action %d = %q, want %q", code, got, want)
 		}
 	}
@@ -653,4 +663,234 @@ func TestJobStepNamesFollowTheMsdbCollation(t *testing.T) {
 			t.Errorf("New Job, msdb %s: PURGE beside Purge: message %q, want refused %v", tt.collation, d.Message(), tt.refused)
 		}
 	}
+}
+
+// insertStep inserts a step ahead of the named one, going to the listed choice
+// (one of the On failure action items) on failure.
+func insertStep(t *testing.T, form *propsheet.Form, grid *controls.DataGrid, before, name, onFail string) {
+	t.Helper()
+	selectGridRow(t, grid, stepNameCol, before)
+	d := openStep(t, form, "Insert...")
+	editText(t, d.general(), "Step name", name)
+	if onFail != "" {
+		editSelect(t, d.advanced(), "On failure action", onFail)
+	}
+	d.pressOK(t)
+}
+
+// wantStatements checks apply's statements, in order, each by its fragments.
+func wantStatements(t *testing.T, inst *gFake, apply propApply, want ...[]string) {
+	t.Helper()
+	if err := apply(t.Context()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	stmts := inst.Statements()
+	if len(stmts) != len(want) {
+		t.Fatalf("want %d statements, got %d:\n%s", len(want), len(stmts), strings.Join(stmts, "\n"))
+	}
+	for i, fragments := range want {
+		for _, f := range fragments {
+			if !strings.Contains(stmts[i], f) {
+				t.Errorf("statement %d:\n%s\nwant it to contain: %s", i+1, stmts[i], f)
+			}
+		}
+	}
+}
+
+// Insert puts the step ahead of the selected one, numbered as it will be, and the
+// start step follows the step it names: sp_add_jobstep leaves it alone.
+func TestJobStepsInsert(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPageStartingAt(t, 3)
+	insertStep(t, form, grid, "Rebuild indexes", "Warm up", "Go to step: [5] Update stats")
+
+	if got, want := grid.Row(1), []string{"2", "Warm up", tsqlSubsystem, "Go to the next step", "Go to step 5"}; !slices.Equal(got, want) {
+		t.Errorf("listed as %q, want %q", got, want)
+	}
+	if grid.SelectedRow() != 1 || grid.Row(2)[0] != "3" {
+		t.Errorf("selected row %d, then step %q; want the new step selected and the rest renumbered", grid.SelectedRow(), grid.Row(2)[0])
+	}
+	wantStatements(t, inst, apply,
+		[]string{"sp_add_jobstep", "@step_name = N'Warm up'", "@on_fail_action = 4, @on_fail_step_id = 5", "@step_id = 2"},
+		[]string{"sp_update_job ", "@start_step_id = 4"})
+}
+
+// A job that starts at step 1 starts at a step inserted first.
+func TestJobStepsInsertFirstIsWhereTheJobStarts(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t)
+	insertStep(t, form, grid, "Check integrity", "Warm up", "")
+	wantStatements(t, inst, apply, []string{"sp_add_jobstep", "@step_name = N'Warm up'", "@step_id = 1"})
+}
+
+// sp_delete_jobstep leaves the start step alone too.
+func TestJobStepsStartStepFollowsADelete(t *testing.T) {
+	inst, apply, form, _ := loadJobStepsPageStartingAt(t, 3)
+	clickButton(t, form, "Delete")
+	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 1"}, []string{"@start_step_id = 2"})
+}
+
+// A move and an insert together: the reorder names only the steps the server has,
+// and the new step goes in at its place.
+func TestJobStepsInsertAndMove(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t)
+	insertStep(t, form, grid, "Rebuild indexes", "Warm up", "")
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	clickButton(t, form, "Move Up")
+	wantStatements(t, inst, apply,
+		[]string{"@step_id = 4", "@step_name = N'Update stats'", "@step_id = 3"},
+		[]string{"@step_name = N'Warm up'", "@step_id = 2"})
+}
+
+// A step going to one that is not on the server yet cannot name it: it is written
+// going to the next step, and again once the new step has a number.
+func TestJobStepsGoToANewStep(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t)
+	insertStep(t, form, grid, "Update stats", "Clean up", "")
+	insertStep(t, form, grid, "Rebuild indexes", "Warm up", "Go to step: [5] Clean up")
+	selectGridRow(t, grid, stepNameCol, "Check integrity")
+	editStep(t, form, func(d *JobStepDialog) {
+		editSelect(t, d.advanced(), "On success action", "Go to step: [5] Clean up")
+	})
+	wantStatements(t, inst, apply,
+		[]string{"sp_update_jobstep", "@step_id = 1", "@on_success_action = 3, @on_success_step_id = 0"},
+		[]string{"@step_name = N'Warm up'", "@on_fail_action = 3, @on_fail_step_id = 0", "@step_id = 2"},
+		[]string{"@step_name = N'Clean up'", "@step_id = 5"},
+		[]string{"sp_update_jobstep", "@step_id = 1", "@on_success_action = 4, @on_success_step_id = 5, @on_fail_action = 2"},
+		[]string{"sp_update_jobstep", "@step_id = 2", "@on_success_action = 3, @on_success_step_id = 0, @on_fail_action = 4, @on_fail_step_id = 5"})
+}
+
+// Script Changes writes nothing, so nothing on the way may expect the inserted
+// step to be on the server.
+func TestJobStepsInsertScripts(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t)
+	insertStep(t, form, grid, "Update stats", "Clean up", "")
+	insertStep(t, form, grid, "Rebuild indexes", "Warm up", "Go to step: [5] Clean up")
+	ctx, script := gosmo.WithScript(t.Context())
+	if err := apply(ctx); err != nil {
+		t.Fatalf("scripting: %v", err)
+	}
+	if script.Len() != 3 || len(inst.Statements()) != 0 {
+		t.Errorf("scripted %d statements and ran %d, want 3 and none", script.Len(), len(inst.Statements()))
+	}
+}
+
+// goToRows is jobStepsResponse with step 1 going to step 4 on success and step 3 (a
+// PowerShell one) going to step 2 on failure.
+func goToRows() fakeResponse {
+	r := jobStepsResponse()
+	r.rows[0][5], r.rows[0][6] = int64(4), int64(4)
+	r.rows[2][7], r.rows[2][8] = int64(4), int64(2)
+	return r
+}
+
+// A "go to" follows its step through inserts, moves and renames, with nothing to
+// write for it: msdb and gosmo do the same. Deleting its step makes it a quit.
+func TestJobStepsGoToFollowsItsStep(t *testing.T) {
+	inst, apply, form, grid := loadJobStepsPage(t, goToRows())
+	check := func(when string, row int, want ...string) {
+		t.Helper()
+		if got := grid.Row(row)[3:]; !slices.Equal(got, want) {
+			t.Errorf("%s: row %d goes %q, want %q", when, row, got, want)
+		}
+	}
+	check("loaded", 0, "Go to step 4", "Quit with failure")
+	insertStep(t, form, grid, "Rebuild indexes", "Warm up", "")
+	check("after an insert", 0, "Go to step 5", "Quit with failure")
+	check("after an insert", 3, "Go to the next step", "Go to step 3")
+	if err := apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOneStatement(t, inst, "sp_add_jobstep")
+
+	selectGridRow(t, grid, stepNameCol, "Update stats")
+	clickButton(t, form, "Delete")
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	clickButton(t, form, "Delete")
+	check("its step deleted", 0, "Quit with success", "Quit with failure")
+	check("its step deleted", 2, "Go to the next step", "Quit with failure")
+	selectGridRow(t, grid, stepNameCol, "Check integrity")
+	d := openStep(t, form, "Edit...")
+	row := selectRow(t, d.advanced(), "On success action")
+	if want := append(slices.Clone(jobStepOnActionItems), "Go to step: [2] Warm up", "Go to step: [3] Notify ops"); !slices.Equal(row.Items(), want) || row.Value() != want[0] {
+		t.Errorf("offers %q on %q, want %q", row.Items(), row.Value(), want)
+	}
+	d.Dismiss()
+	form.Revert()
+	check("reverted", 0, "Go to step 4", "Quit with failure")
+}
+
+// A number naming no step of the job is shown, and kept by an edit elsewhere.
+func TestJobStepsKeepAGoToThatNamesNoStep(t *testing.T) {
+	r := jobStepsResponse()
+	r.rows[0][5], r.rows[0][6] = int64(4), int64(9)
+	inst, apply, form, _ := loadJobStepsPage(t, r)
+	editStep(t, form, func(d *JobStepDialog) {
+		if got := selectRow(t, d.advanced(), "On success action").Value(); got != "Go to step 9" {
+			t.Errorf("shown as %q", got)
+		}
+		editEditor(t, d.general(), "Command", "SELECT 1")
+	})
+	wantStatements(t, inst, apply, []string{"@on_success_action = 4, @on_success_step_id = 9"})
+}
+
+// Next and Previous keep the edits of the step they leave, stay on the page they
+// were pressed on, read-only steps included, and stop at the ends; a step OK would
+// refuse is not left. Cancel then drops only the step it is pressed on.
+func TestJobStepDialogNextAndPrevious(t *testing.T) {
+	_, _, form, grid := loadJobStepsPage(t)
+	d := openStep(t, form, "Edit...")
+	if d.CanStep(-1) || !d.CanStep(1) {
+		t.Error("the first step: want Next only")
+	}
+	editText(t, d.general(), "Step name", "")
+	d.OnStep(1)
+	if d.spec.step.origName != "Check integrity" || d.Message() == "" {
+		t.Fatalf("a nameless step was left for %q, message %q", d.spec.step.name, d.Message())
+	}
+	editText(t, d.general(), "Step name", "Checked")
+	d.SelectPage(1)
+	d.OnStep(1)
+	if grid.Row(0)[stepNameCol] != "Checked" {
+		t.Errorf("Next dropped the edit: %q", grid.Row(0))
+	}
+	if d.spec.step.name != "Rebuild indexes" || d.CurrentPage() != 1 || grid.SelectedRow() != 1 {
+		t.Errorf("on %q, page %d, row %d; want Rebuild indexes on Advanced, selected", d.spec.step.name, d.CurrentPage(), grid.SelectedRow())
+	}
+	if items := selectRow(t, d.advanced(), "On success action").Items(); !slices.Contains(items, "Go to step: [1] Checked") {
+		t.Errorf("the rename is not in the list: %q", items)
+	}
+	d.OnStep(1)
+	if f := d.PageForm(1); d.spec.step.name != "Notify ops" || !f.ReadOnly() {
+		t.Errorf("on %q, read-only %v; want the PowerShell step read-only", d.spec.step.name, f.ReadOnly())
+	}
+	d.OnStep(1)
+	if f := d.PageForm(1); d.spec.step.name != "Update stats" || f.ReadOnly() || d.CanStep(1) {
+		t.Errorf("on %q, read-only %v, Next %v; want Update stats, writable, last", d.spec.step.name, f.ReadOnly(), d.CanStep(1))
+	}
+	d.OnStep(1)
+	d.OnStep(-1)
+	d.OnStep(-1)
+	editText(t, d.general(), "Step name", "abandoned")
+	d.Dismiss()
+	if grid.Row(0)[stepNameCol] != "Checked" || grid.Row(1)[stepNameCol] != "Rebuild indexes" {
+		t.Errorf("after Cancel: %q, %q", grid.Row(0), grid.Row(1))
+	}
+}
+
+// sp_delete_jobstep loses a "go to" the step after the deleted one as well as one
+// to the deleted step. Only that one is written back; the others msdb renumbers.
+func TestJobStepsDeleteKeepsAGoToTheStepAfter(t *testing.T) {
+	r := goToRows()
+	r.rows[2][7], r.rows[2][8] = int64(4), int64(4)
+	r.rows[3][7], r.rows[3][8] = int64(4), int64(1)
+	inst, apply, form, grid := loadJobStepsPage(t, r)
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	clickButton(t, form, "Delete")
+	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 2"})
+
+	r.rows[0][6] = int64(3) // the step after the deleted one
+	inst, apply, form, grid = loadJobStepsPage(t, r)
+	selectGridRow(t, grid, stepNameCol, "Rebuild indexes")
+	clickButton(t, form, "Delete")
+	wantStatements(t, inst, apply, []string{"sp_delete_jobstep", "@step_id = 2"},
+		[]string{"sp_update_jobstep", "@step_id = 1", "@on_success_action = 4, @on_success_step_id = 2"})
 }

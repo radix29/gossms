@@ -649,3 +649,23 @@ func TestNewJobAddsTheStepsInTheirListedOrder(t *testing.T) {
 		t.Errorf("steps added out of order:\n%s", stmts)
 	}
 }
+
+// TestNewJobStepGoesToALaterOne: the numbers sent are the final ones, a step not
+// yet added included, which msdb only warns about.
+func TestNewJobStepGoesToALaterOne(t *testing.T) {
+	d, inst := newJobDialog(t)
+	general, _ := d.page(t, "General")
+	editText(t, general, "Name", newJobName)
+	form, apply := d.page(t, "Steps")
+	stepDialogs[form] = d.app.jobStepDialog()
+	addStep(t, form, "last", "", "")
+	insertStep(t, form, plainGrid(t, form), "last", "middle", "")
+	insertStep(t, form, plainGrid(t, form), "middle", "first", "Go to step: [3] last")
+	if err := apply(context.Background()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	assertStatementHas(t, onlyStatementWith(t, inst, "N'first'"), "@on_fail_action = 4, @on_fail_step_id = 3")
+	if got := inst.Statements(); len(got) != 3 || !strings.Contains(got[0], "N'first'") || !strings.Contains(got[2], "N'last'") {
+		t.Errorf("steps added out of order:\n%s", strings.Join(got, "\n"))
+	}
+}

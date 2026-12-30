@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
@@ -74,9 +73,6 @@ func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName
 	list := newJobStepList(app, jobStepListSpec{
 		jobName: jobName, server: sc.Opts.Server,
 		dbNames: pf.dbNames, collation: pf.msdbCollation,
-		// msdb numbers the steps as they are added, in the page's order: this is the
-		// number a "Go to step" needs.
-		number: func(i int, _ *jobStepEdit) string { return strconv.Itoa(i + 1) },
 	})
 	f := propsheet.NewForm(
 		propsheet.Section("Job step list"),
@@ -91,8 +87,12 @@ func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName
 		if err != nil {
 			return err
 		}
-		for _, e := range list.edits.Visible() {
-			if _, err := j.AddStep(ctx, e.request()); err != nil {
+		// msdb numbers the steps as they are added, and only warns about a "Go to
+		// step" whose step comes later (Msg 14236, severity 0).
+		steps := list.edits.Visible()
+		number := func(e *jobStepEdit) int { return jobStepNumber(steps, e) }
+		for _, e := range steps {
+			if _, err := j.AddStep(ctx, e.request(number)); err != nil {
 				return err
 			}
 		}

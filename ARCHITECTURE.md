@@ -560,9 +560,10 @@ gossms/
 │       ├── agent_detail.go              # Object Explorer Details grids for every Agent node type (server/job/schedule/alert/operator/activity/history/categories)
 │       ├── agent_reports.go             # the "SQL-only administration" folder's canned reports, plus the View History query behind a job's History action
 │       ├── agent_job_props.go           # Job Properties dialog: page-set wiring + General/Targets page definitions
-│       ├── agent_job_props_steps.go     # Job Properties Steps page: agent_job_step_list.go's list plus Start at Step, ordered update/delete/add/reorder apply
-│       ├── agent_job_step_list.go       # the job step list (grid, New/Edit/Delete/Move) shared by Job Properties > Steps and New Job > Steps; opens JobStepDialog and takes its result
-│       ├── agent_job_step_dialog.go     # Job Step Properties dialog (General, Advanced), opened over either job dialog; writes to the list, never to the server
+│       ├── agent_job_props_steps.go     # Job Properties Steps page: agent_job_step_list.go's list plus Start at Step, ordered update/delete/reorder/insert apply
+│       ├── agent_job_step_list.go       # the job step list (grid, New/Insert/Edit/Delete/Move) shared by Job Properties > Steps and New Job > Steps; opens JobStepDialog and takes its result
+│       ├── agent_job_step_dialog.go     # Job Step Properties dialog (General, Advanced; Previous/Next through the list), opened over either job dialog; writes to the list, never to the server
+│       ├── agent_job_step_flow.go       # what a step does on success and failure: "go to step" kept as a reference to the step, numbered when shown or written
 │       ├── agent_job_step_panel.go      # JobStepDialog's fields: the one mapping to and from a jobStepEdit
 │       ├── agent_job_props_schedules.go # Job Properties Schedules page: attach/detach toggle grid against every shared schedule on the server
 │       ├── agent_job_props_alerts.go    # Job Properties Alerts (job-response link toggle) and Notifications (e-mail operator/auto-delete condition) pages

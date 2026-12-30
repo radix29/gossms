@@ -14,11 +14,11 @@ import (
 // from a jobStepEdit.
 //
 // One mapping for both pages of the dialog, because a wrong one writes wrong
-// settings: action dropdowns are off by one against sp_add_jobstep (index i is
-// action i+1), the Database dropdown's index 0 is a sentinel, and the numeric
-// rows keep their old value on parse failure.
+// settings: an action dropdown's index means what its flows list says, the
+// Database dropdown's index 0 is a sentinel, and the numeric rows keep their old
+// value on parse failure.
 
-// jobStepPanel is a job step's ten rows plus the command editor.
+// jobStepPanel is a job step's eight rows plus the command editor.
 type jobStepPanel struct {
 	// sentinel leads the Database dropdown (unchangedDatabaseItem or
 	// defaultDatabaseItem, for a new step); both mean "send no @database_name" (empty in
@@ -34,9 +34,9 @@ type jobStepPanel struct {
 	commandEditor   *editor.Editor
 	commandField    *propsheet.EditorRow
 	onSuccessSelect *propsheet.SelectRow
-	onSuccessStep   *propsheet.TextRow
+	onSuccessFlows  []jobStepFlow // what each item of onSuccessSelect means
 	onFailSelect    *propsheet.SelectRow
-	onFailStep      *propsheet.TextRow
+	onFailFlows     []jobStepFlow
 	retryAttempts   *propsheet.TextRow
 	retryInterval   *propsheet.TextRow
 	outputFile      *propsheet.TextRow
@@ -67,15 +67,14 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 		databaseSelect:  propsheet.Select("Database", append([]string{sentinel}, dbNames...), 0),
 		commandEditor:   editor,
 		commandField:    propsheet.NewEditorRow("Command", editor, 18),
-		onSuccessSelect: propsheet.Select("On success action", jobStepOnActionItems, 2),
-		onSuccessStep:   propsheet.Int("On success go to step", 0, 0, 999, ""),
-		onFailSelect:    propsheet.Select("On failure action", jobStepOnActionItems, 1),
-		onFailStep:      propsheet.Int("On failure go to step", 0, 0, 999, ""),
+		onSuccessSelect: propsheet.Select("On success action", nil, 0),
+		onFailSelect:    propsheet.Select("On failure action", nil, 0),
 		retryAttempts:   propsheet.Int("Retry attempts", 0, 0, 999, ""),
 		retryInterval:   propsheet.Int("Retry interval", 0, 0, 999, "minutes"),
 		outputFile:      propsheet.Text("Output file name", "", 40),
 	}
-	// "Quit the job reporting ..." is cut before its last word at the default width.
+	// "Quit the job reporting ..." is cut before its last word at the default width,
+	// and a "Go to step" before the step's name.
 	for _, r := range []*propsheet.SelectRow{p.databaseSelect, p.onSuccessSelect, p.onFailSelect} {
 		r.SetFitItems(true)
 	}
@@ -110,10 +109,9 @@ func (p *jobStepPanel) generalRows(typeName string) []propsheet.Row {
 
 func (p *jobStepPanel) advancedRows() []propsheet.Row {
 	return []propsheet.Row{
-		p.onSuccessSelect, p.onSuccessStep,
+		p.onSuccessSelect,
 		p.retryAttempts, p.retryInterval,
-		p.onFailSelect, p.onFailStep,
-		propsheet.Note("The \"go to step\" numbers take effect only with the action \"Go to step...\"."),
+		p.onFailSelect,
 		propsheet.Section("Transact-SQL script (T-SQL)"),
 		p.outputFile,
 	}
@@ -137,14 +135,8 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	e.name = p.nameField.Value()
 	e.database = p.database()
 	e.command = p.commandField.Value()
-	e.onSuccessAction = p.onSuccessSelect.Selected() + 1
-	e.onFailAction = p.onFailSelect.Selected() + 1
-	if n, err := p.onSuccessStep.IntValue(); err == nil {
-		e.onSuccessStepID = int(n)
-	}
-	if n, err := p.onFailStep.IntValue(); err == nil {
-		e.onFailStepID = int(n)
-	}
+	e.onSuccess = p.onSuccessFlows[p.onSuccessSelect.Selected()]
+	e.onFail = p.onFailFlows[p.onFailSelect.Selected()]
 	if n, err := p.retryAttempts.IntValue(); err == nil {
 		e.retryAttempts = int(n)
 	}
@@ -154,8 +146,9 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	e.outputFileName = p.outputFile.Value()
 }
 
-// write loads e into the panel.
-func (p *jobStepPanel) write(e *jobStepEdit) {
+// write loads e into the panel. steps is the page's list, e in its place, for the
+// steps e can go to.
+func (p *jobStepPanel) write(e *jobStepEdit, steps []*jobStepEdit) {
 	p.nameField.SetValue(e.name)
 	// indexOfOK, not indexOf: an unlisted database selects the sentinel, not
 	// the first database.
@@ -165,10 +158,14 @@ func (p *jobStepPanel) write(e *jobStepEdit) {
 		p.databaseSelect.SetSelected(0)
 	}
 	p.commandField.SetValue(e.command)
-	p.onSuccessSelect.SetSelected(e.onSuccessAction - 1)
-	p.onSuccessStep.SetValue(strconv.Itoa(e.onSuccessStepID))
-	p.onFailSelect.SetSelected(e.onFailAction - 1)
-	p.onFailStep.SetValue(strconv.Itoa(e.onFailStepID))
+	var items []string
+	var selected int
+	items, p.onSuccessFlows, selected = jobStepFlowChoices(steps, e, e.successFlow())
+	p.onSuccessSelect.SetItems(items)
+	p.onSuccessSelect.SetSelected(selected)
+	items, p.onFailFlows, selected = jobStepFlowChoices(steps, e, e.failFlow())
+	p.onFailSelect.SetItems(items)
+	p.onFailSelect.SetSelected(selected)
 	p.retryAttempts.SetValue(strconv.Itoa(e.retryAttempts))
 	p.retryInterval.SetValue(strconv.Itoa(e.retryInterval))
 	p.outputFile.SetValue(e.outputFileName)
