@@ -228,6 +228,7 @@ func (a *App) ssisVersionsDialog() *SSISVersionsDialog { return dialogOf(a, NewS
 func (a *App) deploySSISProjectDialog() *DeploySSISProjectDialog {
 	return dialogOf(a, NewDeploySSISProjectDialog)
 }
+func (a *App) ssisPackagesDialog() *SSISPackagesDialog { return dialogOf(a, NewSSISPackagesDialog) }
 func (a *App) executeSSISDialog() *ExecuteSSISDialog   { return dialogOf(a, NewExecuteSSISDialog) }
 func (a *App) validateSSISDialog() *ValidateSSISDialog { return dialogOf(a, NewValidateSSISDialog) }
 func (a *App) backupMasterKeyDialog() *BackupMasterKeyDialog {

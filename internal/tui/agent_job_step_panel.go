@@ -12,6 +12,7 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 	"github.com/radix29/tuikit/propsheet"
 	"github.com/radix29/tuikit/theme"
+	"github.com/radix29/tuikit/widgets"
 )
 
 // agent_job_step_panel.go is JobStepDialog's fields and their mapping to and
@@ -43,6 +44,8 @@ type jobStepPanel struct {
 	proxy       jobStepProxy
 	successCode *propsheet.TextRow
 	tokenHint   *propsheet.HintRow // see checkTokens
+	// choosePackage fills in an SSIS step's command; the dialog sets what it does.
+	choosePackage *widgets.Button
 
 	// sentinel leads the Database dropdown (unchangedDatabaseItem or
 	// defaultDatabaseItem, for a new step); both mean "send no @database_name" (empty in
@@ -88,6 +91,7 @@ func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, inde
 		typeSelect:      propsheet.Select("Type", nil, 0),
 		runAsSelect:     propsheet.Select("Run as", nil, 0),
 		tokenHint:       propsheet.Hint(),
+		choosePackage:   widgets.NewButton("Choose Package...", nil),
 		successCode:     propsheet.Int("Success exit code", 0, math.MinInt32, math.MaxInt32, ""),
 		sentinel:        sentinel,
 		dbNames:         dbNames,
@@ -95,7 +99,7 @@ func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, inde
 		nameField:       propsheet.Text("Step name", "", 30),
 		databaseSelect:  propsheet.Select("Database", append([]string{sentinel}, dbNames...), 0),
 		commandEditor:   editor,
-		commandField:    propsheet.NewEditorRow("Command", editor, 18),
+		commandField:    propsheet.NewEditorRow("Command", editor, 16),
 		onSuccessSelect: propsheet.Select("On success action", nil, 0),
 		onFailSelect:    propsheet.Select("On failure action", nil, 0),
 		retryAttempts:   propsheet.Int("Retry attempts", 0, 0, 999, ""),
@@ -165,6 +169,9 @@ func (p *jobStepPanel) setType(subsystem string) {
 	}
 	p.successCode.SetEnabled(subsystem == cmdExecSubsystem)
 
+	p.choosePackage.SetEnabled(subsystem == ssisSubsystem)
+	p.commandEditor.SetWrapMode(subsystem == ssisSubsystem) // one long line of arguments
+
 	p.setTSQL(subsystem == tsqlSubsystem)
 	if subsystem == powerShellSubsystem {
 		p.commandEditor.SetLineComment("#")
@@ -198,7 +205,8 @@ func (p *jobStepPanel) setTSQL(on bool) {
 
 // generalRows and advancedRows are the dialog's two pages, in SSMS's order.
 func (p *jobStepPanel) generalRows() []propsheet.Row {
-	return []propsheet.Row{p.nameField, p.typeSelect, p.runAsSelect, p.databaseSelect, p.successCode, p.tokenHint, p.commandField}
+	return []propsheet.Row{p.nameField, p.typeSelect, p.runAsSelect, p.databaseSelect, p.successCode,
+		propsheet.Buttons(p.choosePackage), p.tokenHint, p.commandField}
 }
 
 func (p *jobStepPanel) advancedRows() []propsheet.Row {

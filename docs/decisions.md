@@ -1101,9 +1101,10 @@ usability reason outweighs it.
 - `sp_delete_jobstep` resets references to the deleted step **and to the one
   after it** to quit (it renumbers first, then clears by the deleted number),
   hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
-- **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
-  Analysis Services steps open read-only, except the SSIS step a package's Create
-  Job puts in New Job, until the job exists. On Linux only T-SQL is offered: msdb
+- **The step dialog edits T-SQL, CmdExec, PowerShell and SSIS**; replication and
+  Analysis Services steps open read-only. An SSIS command is `dtexec`'s arguments
+  as text: Choose Package writes a new one from Execute Package's options, and
+  does not read the one there back into them. On Linux only T-SQL is offered: msdb
   accepts the others there, but Agent has no subsystem to run them.
 - A step's proxy the login is not granted has no name to it, only an id: the step
   dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any

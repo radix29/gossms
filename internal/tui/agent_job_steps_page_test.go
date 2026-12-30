@@ -36,7 +36,7 @@ func jobStepRow(id int64, name, subsystem, command, database string) []driver.Va
 	}
 }
 
-// jobStepsResponse scripts four steps: two T-SQL, an SSIS step (listed,
+// jobStepsResponse scripts four steps: two T-SQL, a replication step (listed,
 // never written), and a T-SQL step whose database isn't listed (the
 // "(unchanged)" case).
 func jobStepsResponse() fakeResponse {
@@ -45,7 +45,7 @@ func jobStepsResponse() fakeResponse {
 	return fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 24, rows: [][]driver.Value{
 		jobStepRow(1, "Check integrity", tsqlSubsystem, "DBCC CHECKDB", "appdb"),
 		jobStepRow(2, "Rebuild indexes", tsqlSubsystem, "EXEC dbo.usp_reindex", "appdb"),
-		jobStepRow(3, "Notify ops", "SSIS", `/FILE "notify.dtsx"`, ""),
+		jobStepRow(3, "Notify ops", "Distribution", "-Publisher [SRV]", ""),
 		last,
 	}}
 }
@@ -222,9 +222,9 @@ func TestJobStepsEditReachesTheStepItWasOpenedOn(t *testing.T) {
 	}
 }
 
-// The dialog has no fields for an SSIS step: it opens read-only with only Close, says why, and an OK
+// The dialog has no fields for a replication step: it opens read-only with only Close, says why, and an OK
 // that reached it anyway changes nothing.
-func TestJobStepsNeverWritesAnSSISStep(t *testing.T) {
+func TestJobStepsNeverWritesAReplicationStep(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
@@ -233,9 +233,9 @@ func TestJobStepsNeverWritesAnSSISStep(t *testing.T) {
 		d.SelectPage(i)
 		f := d.PageForm(i)
 		if !f.ReadOnly() {
-			t.Errorf("page %d of an SSIS step takes edits", i)
+			t.Errorf("page %d of a replication step takes edits", i)
 		}
-		if note, ok := f.Rows()[0].(*propsheet.NoteRow); !ok || !strings.Contains(note.Text(), "SSIS steps are") {
+		if note, ok := f.Rows()[0].(*propsheet.NoteRow); !ok || !strings.Contains(note.Text(), "Distribution steps are") {
 			t.Errorf("page %d does not say why it is read-only", i)
 		}
 	}
@@ -247,7 +247,7 @@ func TestJobStepsNeverWritesAnSSISStep(t *testing.T) {
 	if got := len(d.general().Rows()); got != rows {
 		t.Errorf("a refresh took the page from %d rows to %d", rows, got)
 	}
-	if got := editorRow(t, d.general(), "Command").Value(); got != `/FILE "notify.dtsx"` {
+	if got := editorRow(t, d.general(), "Command").Value(); got != "-Publisher [SRV]" {
 		t.Errorf("command shown = %q", got)
 	}
 	d.pressOK(t)
@@ -454,9 +454,9 @@ func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 	}
 	check("the first step", "Edit...", true)
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	check("an SSIS step", "Edit...", false)
-	check("New from an SSIS step", "New...", true)
-	check("an SSIS step again", "Edit...", false)
+	check("a replication step", "Edit...", false)
+	check("New from a replication step", "New...", true)
+	check("a replication step again", "Edit...", false)
 	selectGridRow(t, grid, stepNameCol, "Update stats")
 	check("back on a T-SQL step", "Edit...", true)
 }
@@ -866,7 +866,7 @@ func TestJobStepDialogNextAndPrevious(t *testing.T) {
 	}
 	d.OnStep(1)
 	if f := d.PageForm(1); d.spec.step.name != "Notify ops" || !f.ReadOnly() {
-		t.Errorf("on %q, read-only %v; want the SSIS step read-only", d.spec.step.name, f.ReadOnly())
+		t.Errorf("on %q, read-only %v; want the replication step read-only", d.spec.step.name, f.ReadOnly())
 	}
 	d.OnStep(1)
 	if f := d.PageForm(1); d.spec.step.name != "Update stats" || f.ReadOnly() || d.CanStep(1) {

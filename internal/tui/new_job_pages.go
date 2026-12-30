@@ -71,7 +71,7 @@ func connectedLoginIndex(sc *db.ServerConn, names []string) int {
 // (jobStepList), every row new, with first in it unless nil. "Start at Step" is dropped (nothing to start yet).
 func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName func() string, first *jobStepEdit) (*propsheet.Form, propApply, func() int) {
 	list := newJobStepList(app, jobStepListSpec{
-		jobName: jobName, server: sc.Opts.Server,
+		jobName: jobName, sc: sc,
 		dbNames: pf.dbNames, types: pf.stepTypes, collation: pf.msdbCollation,
 	})
 	if first != nil {

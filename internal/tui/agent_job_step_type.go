@@ -23,7 +23,7 @@ const (
 
 // editableSubsystems are the types the step dialog has the fields for; others
 // open read-only (see jobStepEdit.editable).
-var editableSubsystems = []string{cmdExecSubsystem, powerShellSubsystem, tsqlSubsystem}
+var editableSubsystems = []string{cmdExecSubsystem, powerShellSubsystem, ssisSubsystem, tsqlSubsystem}
 
 // jobStepSubsystemNames are SSMS's names for the subsystems in its Type list; one
 // not listed shows as msdb spells it.
@@ -80,15 +80,14 @@ type jobStepTypes struct {
 // loadJobStepTypes reads the proxies. A login msdb lets see none (outside the
 // Agent roles) is offered none, not refused the page.
 //
-// On Linux only T-SQL is offered: msdb there takes a CmdExec or PowerShell step,
-// but Agent has no such subsystem (sp_enum_sqlagent_subsystems, 17.0) to run it.
+// On Linux only T-SQL is offered: msdb there takes a step of the other types, but
+// Agent has no such subsystem (sp_enum_sqlagent_subsystems, 17.0) to run it.
 func loadJobStepTypes(ctx context.Context, sc *db.ServerConn) (jobStepTypes, error) {
 	if info := sc.Server.Info(); info != nil && info.Platform == "Linux" {
 		return jobStepTypes{offered: []string{tsqlSubsystem}}, nil
 	}
 	t := jobStepTypes{offered: editableSubsystems, proxies: map[string][]string{}}
-	// Not offered as a type, SSIS comes with a step made from a package.
-	for _, s := range append(slices.Clone(editableSubsystems), ssisSubsystem) {
+	for _, s := range editableSubsystems {
 		if s == tsqlSubsystem {
 			continue // takes no proxy
 		}

@@ -86,6 +86,11 @@ func TestLiveJobStepTypes(t *testing.T) {
 		editSelect(t, d.general(), "Type", "PowerShell")
 		editEditor(t, d.general(), "Command", "Get-Date")
 		d.pressOK(t)
+		d = openStep(t, form, "New...")
+		editText(t, d.general(), "Step name", "package")
+		editSelect(t, d.general(), "Type", "SQL Server Integration Services Package")
+		editEditor(t, d.general(), "Command", `/FILE "C:\a.dtsx" /REPORTING E`)
+		d.pressOK(t)
 		if err := apply(ctx); err != nil {
 			return err
 		}
@@ -98,7 +103,7 @@ func TestLiveJobStepTypes(t *testing.T) {
 		for _, s := range steps {
 			got = append(got, fmt.Sprintf("%s %s %q %d/%d", s.Name, s.Subsystem, s.ProxyName, s.CmdExecSuccessCode, s.Flags))
 		}
-		want := []string{`to cmd CmdExec "` + proxy + `" -7/32`, `off proxy CmdExec "" 0/64`, `to tsql TSQL "" 0/0`, `new PowerShell "" 0/0`}
+		want := []string{`to cmd CmdExec "` + proxy + `" -7/32`, `off proxy CmdExec "" 0/64`, `to tsql TSQL "" 0/0`, `new PowerShell "" 0/0`, `package SSIS "" 0/0`}
 		if !slices.Equal(got, want) {
 			t.Errorf("steps (type, proxy, exit code/flags)\n got %q\nwant %q", got, want)
 		}

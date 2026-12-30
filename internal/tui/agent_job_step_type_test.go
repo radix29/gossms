@@ -13,7 +13,7 @@ import (
 // loadTypedSteps loads the Steps page over three steps, T-SQL, CmdExec and
 // PowerShell, the last two under a proxy: ops, which is listed for both types, and
 // gone, which is not listed. ps is a proxy of PowerShell's only.
-func loadTypedSteps(t *testing.T) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
+func loadTypedSteps(t *testing.T, more ...fakeResponse) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
 	t.Helper()
 	tsql := jobStepRow(1, "Load", "tsql", "SELECT 1", "appdb")
 	tsql[16] = int64(4 + 2) // step output in the history, output file appended to
@@ -28,9 +28,9 @@ func loadTypedSteps(t *testing.T) (*gFake, propApply, *propsheet.Form, *controls
 		}
 		return r
 	}
-	return loadJobSteps(t, 1, 3,
+	return loadJobSteps(t, 1, 3, append(more,
 		fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 24, rows: [][]driver.Value{tsql, cmd, ps}},
-		proxy(cmdExecSubsystem, "ops"), proxy(powerShellSubsystem, "ops", "ps"))
+		proxy(cmdExecSubsystem, "ops"), proxy(powerShellSubsystem, "ops", "ps"), proxy(ssisSubsystem, "etl"))...)
 }
 
 func applyOneStatement(t *testing.T, inst *gFake, apply propApply, want ...string) {

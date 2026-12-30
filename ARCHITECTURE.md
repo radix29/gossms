@@ -574,7 +574,7 @@ gossms/
 │       ├── agent_job_step_flow.go       # what a step does on success and failure: "go to step" kept as a reference to the step, numbered when shown or written
 │       ├── agent_job_step_type.go       # a job step's types: which JobStepDialog edits, their names, the proxies each can run as
 │       ├── agent_job_step_panel.go      # JobStepDialog's fields: the one mapping to and from a jobStepEdit
-│       ├── ssis_job_step.go            # the command of a job step that runs a catalog package: dtexec arguments as SSMS writes them
+│       ├── ssis_job_step.go            # the command of a job step that runs a catalog package: dtexec arguments as SSMS writes them; Choose Package, which makes one for the step dialog
 │       ├── agent_job_props_schedules.go # Job Properties Schedules page: attach/detach toggle grid against every shared schedule on the server
 │       ├── agent_job_props_alerts.go    # Job Properties Alerts (job-response link toggle) and Notifications (e-mail operator/auto-delete condition) pages
 │       ├── agent_job_props_history.go   # Job Properties read-only History page: recent run-level outcomes + selected-run message detail
@@ -780,7 +780,7 @@ gossms/
 │       ├── import_policy_dialog.go              # Import Policy (Policy Management ▸ Policies) — reads a policy file, shows what each object in it meets on the server, asks before replacing; one transaction
 │       ├── create_ssis_catalog_dialog.go       # Create Catalog — what the server lacks, CLR consent, startup clean-up, master key password, the steps; offers the key's backup after
 │       ├── deploy_ssis_project_dialog.go       # Deploy Project — an .ispac on this machine or a catalog project, reviewed, into a folder; a failure shows what its operation logged
-│       ├── execute_ssis_dialog.go              # Execute Package (environment, parameters for the run, logging, 32-bit), Create Job from the same choices, and Validate
+│       ├── execute_ssis_dialog.go              # Execute Package (environment, parameters for the run, logging, 32-bit), Create Job or a job step's command from the same choices, and Validate
 │       ├── ssis_object_dialogs.go              # New Folder, New Environment, Project Versions, Export Project
 │       ├── new_policy_condition_dialog.go       # New Condition (Policy Management) — name, facet, the shared expression editor, description; one statement
 │       ├── new_fulltext_stoplist_dialog.go      # New Full-Text Stoplist — empty, from the system stoplist or a copy of one (this database or another)

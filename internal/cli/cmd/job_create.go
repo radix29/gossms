@@ -16,7 +16,7 @@ import (
 	"github.com/radix29/gossms/internal/sqltext"
 )
 
-// job create: a job with one step (T-SQL, CmdExec or PowerShell) and at most one schedule of its own.
+// job create: a job with one step (T-SQL, CmdExec, PowerShell or SSIS) and at most one schedule of its own.
 // Three writes, not one transaction, so a failure after the first leaves a
 // job behind: jobCreate reads back what is there and says so.
 
@@ -43,9 +43,10 @@ const (
 	stepTSQL       = "tsql"
 	stepCmdExec    = "cmdexec"
 	stepPowerShell = "powershell"
+	stepSSIS       = "ssis"
 )
 
-var stepSubsystems = map[string]string{stepTSQL: "TSQL", stepCmdExec: "CmdExec", stepPowerShell: "PowerShell"}
+var stepSubsystems = map[string]string{stepTSQL: "TSQL", stepCmdExec: "CmdExec", stepPowerShell: "PowerShell", stepSSIS: "SSIS"}
 
 // --schedule's values.
 const (
@@ -103,8 +104,8 @@ func jobCreateCommand(d Deps) *spec.Command {
 		Description: "sp_add_job (with sp_add_jobserver for this server), sp_add_jobstep and, with --schedule, " +
 			"sp_add_jobschedule, all in msdb, through gosmo. The text given (--sql, --file or --sql-base64) is the " +
 			"step's command, stored as given and neither run nor checked now: query parse checks T-SQL's syntax. T-SQL runs " +
-			"in the connection's database (-d). --step-type cmdexec makes it an operating system command and powershell a " +
-			"PowerShell script, both run on the server's host (Windows only: exit 11 on Linux) as the Agent service account " +
+			"in the connection's database (-d). --step-type cmdexec makes it an operating system command, powershell a " +
+			"PowerShell script and ssis the arguments of dtexec, which runs an Integration Services package, all run on the server's host (Windows only: exit 11 on Linux) as the Agent service account " +
 			"or --proxy; Agent refuses to run one without a proxy when the job's owner is not sysadmin. Agent reads $( in any step's command " +
 			"as one of its tokens, so a step holding one, such as a PowerShell $(...), fails when it runs unless it is an " +
 			"escape macro, $(ESCAPE_NONE(DATE)) (a warning says so). A --proxy not active " +
@@ -125,9 +126,9 @@ func jobCreateCommand(d Deps) *spec.Command {
 			{Name: optCategory, Type: spec.TypeString, Help: "An existing job category; default [Uncategorized (Local)]"},
 			{Name: optOwner, Type: spec.TypeString, Help: "Login that owns the job; default the connection's"},
 			{Name: optStepName, Type: spec.TypeString, Default: defaultStepName, Help: "The step's name"},
-			{Name: optStepType, Type: spec.TypeEnum, Default: stepTSQL, Enum: []string{stepTSQL, stepCmdExec, stepPowerShell},
-				Help: "What the step's command is"},
-			{Name: optProxy, Type: spec.TypeString, Help: "Agent proxy a cmdexec or powershell step runs as; default the Agent service account"},
+			{Name: optStepType, Type: spec.TypeEnum, Default: stepTSQL, Enum: []string{stepTSQL, stepCmdExec, stepPowerShell, stepSSIS},
+				Help: "What the step's command is; ssis takes dtexec's arguments"},
+			{Name: optProxy, Type: spec.TypeString, Help: "Agent proxy a cmdexec, powershell or ssis step runs as; default the Agent service account"},
 			{Name: optSuccessCode, Type: spec.TypeInt, Default: "0", Help: "Exit code a cmdexec step succeeds with"},
 			{Name: optSchedule, Type: spec.TypeEnum,
 				Enum: []string{scheduleOnce, scheduleDaily, scheduleWeekly, scheduleMonthly, scheduleAgentStart},
@@ -150,6 +151,7 @@ func jobCreateCommand(d Deps) *spec.Command {
 			"gossms job create \"Poll queue\" --file poll.sql -d Sales --schedule daily --repeat-minutes 15 --no-enabled -p dev --allow admin",
 			"gossms job create \"Copy files\" --step-type cmdexec --sql \"robocopy C:\\in C:\\out\" --success-exit-code 1 --proxy files -p dev --allow admin",
 			"gossms job create \"Report\" --step-type powershell --file report.ps1 --schedule daily --at 06:00 -p dev --allow admin",
+			"gossms job create \"Load\" --step-type ssis --sql '/FILE \"C:\\etl\\load.dtsx\" /REPORTING E' -p dev --allow admin",
 		},
 	}
 }
@@ -217,7 +219,7 @@ func readJobStepType(inv *spec.Invocation) (gosmo.JobStepDefinition, error) {
 		CmdExecSuccessCode: inv.Values[optSuccessCode].(int)}
 	if inv.Given[optProxy] {
 		if kind == stepTSQL {
-			return step, usageError("--"+optProxy+" does not apply to a T-SQL step", "Give --step-type cmdexec or powershell.")
+			return step, usageError("--"+optProxy+" does not apply to a T-SQL step", "Give --step-type cmdexec, powershell or ssis.")
 		}
 		var err error
 		if step.ProxyName, err = agentName("--"+optProxy, inv.Values[optProxy].(string)); err != nil {

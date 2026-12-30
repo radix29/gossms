@@ -2,6 +2,7 @@ package tui
 
 import (
 	"github.com/radix29/gokit/slicex"
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/propsheet"
 )
 
@@ -11,7 +12,8 @@ import (
 
 // jobStepDialogSpec is one showing of JobStepDialog.
 type jobStepDialogSpec struct {
-	title, job, server string
+	title, job string
+	sc         *db.ServerConn
 
 	step    *jobStepEdit
 	steps   []*jobStepEdit // the page's list with step in its place
@@ -98,14 +100,26 @@ func (d *JobStepDialog) load(spec jobStepDialogSpec) {
 		sentinel = defaultDatabaseItem
 	}
 	d.panel = newJobStepPanel(sentinel, spec.dbNames, spec.types, d.app.cfg.IndentWidth)
+	d.panel.choosePackage.OnClick = d.choosePackage
 	d.panel.write(spec.step, spec.steps)
 
 	d.pageRows = [][]propsheet.Row{d.panel.generalRows(), d.panel.advancedRows()}
 	d.forms = slicex.Map(d.pageRows, func(rows []propsheet.Row) *propsheet.Form { return propsheet.NewForm(rows...) })
 	d.SetTitle(spec.title)
-	d.SetHeader("Job: "+orDefault(spec.job, "(unnamed)"), "Server: "+spec.server)
+	d.SetHeader("Job: "+orDefault(spec.job, "(unnamed)"), "Server: "+spec.sc.Opts.Server)
 	d.SetPages([]string{"General", "Advanced"})
 	d.SetStepButtons(spec.neighbor != nil)
+}
+
+// choosePackage makes the command from a package of the server's catalog.
+func (d *JobStepDialog) choosePackage() {
+	panel := d.panel
+	d.app.chooseSSISPackage(d.spec.sc, func(text string) { d.SetMessage(text, true) }, func(command string) {
+		if d.Visible() && d.panel == panel {
+			d.SetMessage("", false)
+			panel.commandField.Edit(command)
+		}
+	})
 }
 
 func (d *JobStepDialog) ok() {

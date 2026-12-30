@@ -1,16 +1,22 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/sqltext"
+	"github.com/radix29/tuikit/dialogs"
 )
 
 // ssis_job_step.go is the command of an Agent job step that runs a package of
-// the catalog: dtexec's arguments, as SSMS writes them.
+// the catalog: dtexec's arguments, as SSMS writes them. The step dialog makes one
+// from a package picked here (chooseSSISPackage).
 
 // ssisSubsystem is msdb's name for the step's type.
 const ssisSubsystem = "SSIS"
@@ -78,9 +84,83 @@ func ssisJobCommand(server string, n nodeData, req gosmo.SSISExecuteRequest) (st
 	// The step waits for the package and fails with it.
 	option("SYNCHRONIZED(Boolean)", "True")
 	command := strings.Join(append(parts, "/CALLERINFO SQLAGENT /REPORTING E"), " ")
-	// The step dialog warns of it on other types, but opens this one read-only.
+	// The step dialog only warns of it, in a command someone typed; one made here
+	// would never have run.
 	if sqltext.AgentTokenWarning(command) != "" {
 		return "", fmt.Errorf("a value or a name has a $(, which Agent takes for a job token, and it won't start the step. Set the value on the project instead")
 	}
 	return command, nil
+}
+
+// SSISPackagesDialog lists the catalog's packages for a job step to run one.
+type SSISPackagesDialog struct {
+	*dialogs.ListDialog
+	packages []nodeData
+	pick     func(nodeData)
+}
+
+// NewSSISPackagesDialog creates the dialog.
+func NewSSISPackagesDialog(*App) *SSISPackagesDialog {
+	d := &SSISPackagesDialog{}
+	d.ListDialog = dialogs.NewListDialog(dialogs.ListDialogSpec{
+		Title: "Choose Package", W: 100, H: 24,
+		Buttons: []string{"Next...", "Cancel"},
+		Empty:   "(no packages)",
+		Count:   func() int { return len(d.packages) },
+		Item: func(i int) string {
+			n := d.packages[i]
+			return n.SSISFolder + `\` + n.SSISProject + `\` + n.Name
+		},
+		OnButton: func(_, sel int) bool {
+			if sel < 0 {
+				return false
+			}
+			d.Hide() // before the next dialog opens
+			d.pick(d.packages[sel])
+			return true
+		},
+	})
+	return d
+}
+
+// chooseSSISPackage asks for a package of sc's catalog, then for how to run it
+// (Execute Package's options), and hands use the job step command for that.
+// refuse takes why there is nothing to choose from.
+func (a *App) chooseSSISPackage(sc *db.ServerConn, refuse, use func(string)) {
+	if !a.requireConn(sc) {
+		return
+	}
+	var packages []nodeData
+	a.runWithProgress(progressJob{title: "Choose Package", message: "Reading the catalog's packages...", what: "listing catalog packages", sc: sc, timeout: childFetchTimeout},
+		func(ctx context.Context, _ progressReport) error {
+			is := sc.Server.IntegrationServices()
+			access, err := is.Access(ctx)
+			switch {
+			case err != nil:
+				return err
+			case !access.Exists:
+				return errors.New("this server has no SSISDB catalog. For a package in a file, type dtexec's arguments as the command")
+			case !access.Online:
+				return errors.New("SSISDB is not online")
+			case !access.Accessible:
+				return errors.New("this login has no user in SSISDB")
+			}
+			ks, err := is.Packages(ctx)
+			packages = slicex.Map(ks, func(k *gosmo.SSISPackage) nodeData {
+				return nodeData{Type: NodeSSISPackage, Name: k.Name, SSISProject: k.Project().Name, SSISFolder: k.Project().Folder().Name}
+			})
+			return err
+		},
+		func(err error, cancelled bool) {
+			switch {
+			case cancelled:
+			case err != nil:
+				refuse(fmt.Sprintf("No package to choose: %v", withPermissionAdvice(err)))
+			default:
+				d := a.ssisPackagesDialog()
+				d.packages = packages
+				d.pick = func(n nodeData) { a.showSSISStepDialog(sc, n, use) }
+				d.Show()
+			}
+		})
 }
