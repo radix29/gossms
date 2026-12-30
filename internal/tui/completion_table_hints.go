@@ -157,22 +157,32 @@ func (p *QueryPanel) hintIndexItems(pos *completionPosition, post *completionPos
 }
 
 // bareHintCandidates answers in the old form FROM t (NOLOCK), where t is a
-// table or view of the catalog: a function's parentheses hold its arguments,
-// so anything else is left to the other answers.
+// temp table or a table or view of the catalog: a function's parentheses hold
+// its arguments, so anything else is left to the other answers. Past the one
+// hint that form takes, it offers nothing.
 func (p *QueryPanel) bareHintCandidates(pos *completionPosition, post *completionPost) ([]editor.CompletionItem, bool) {
-	ref, ok := sqlparse.BareHintAt(pos.tokens, pos.at)
+	ref, first, ok := sqlparse.BareHintAt(pos.tokens, pos.at)
 	if !ok || p.conn.IsFabricDW() || pos.hasQualifier || pos.memberAccess || sqlparse.HasSigil(pos.prefix) ||
-		ref.Server != "" || sqlparse.HasSigil(ref.Name) {
+		ref.Server != "" {
 		return nil, false
 	}
-	inv, wait := p.ddlInventory(post)
-	if inv == nil {
-		return wait, wait != nil
+	// No function is named #x, so a temp table needs no catalog.
+	if !strings.HasPrefix(ref.Name, "#") {
+		if sqlparse.HasSigil(ref.Name) {
+			return nil, false
+		}
+		inv, wait := p.ddlInventory(post)
+		if inv == nil {
+			return wait, wait != nil
+		}
+		pending := false
+		_, table := joinTable(p.panelResolveCtx(inv, nil, nil, &pending), ref)
+		if table == nil || table.Type == gosmo.CatalogFunction {
+			return nil, false
+		}
 	}
-	pending := false
-	_, table := joinTable(p.panelResolveCtx(inv, nil, nil, &pending), ref)
-	if table == nil || table.Type == gosmo.CatalogFunction {
-		return nil, false
+	if !first {
+		return nil, true
 	}
 	words, _ := optionWords(p.serverOptions(hintOptions(bareHints)), [][]string{nil}, false)
 	return securityKeywordItems(pos, words), true

@@ -421,9 +421,10 @@ func TestDatabaseDetailsReloadsARecoveringDatabase(t *testing.T) {
 	delay := recoveringRetryDelay
 	recoveringRetryDelay = time.Millisecond
 	t.Cleanup(func() { recoveringRetryDelay = delay })
-	const recovering = 2 // sys.databases.state
+	recovering := databaseRow(7, "app_a", 0)
+	recovering[2] = "RECOVERING" // state_desc
 	for _, wakes := range []bool{true, false} {
-		sc, inst := newGConn(t, databasesListResp(databaseRow(7, "app_a", recovering)))
+		sc, inst := newGConn(t, databasesListResp(recovering))
 		a := newTestApp()
 		addTestConnOf(a, sc)
 		pane := NewDetailBrowser("Details")
@@ -440,15 +441,20 @@ func TestDatabaseDetailsReloadsARecoveringDatabase(t *testing.T) {
 		pane.ShowNodeDetails(a, node)
 		drainUntil(t, a, func() bool { return pane.run.Idle() }, "first load")
 		if wakes {
-			inst.Rescript([]fakeResponse{databasesListResp(databaseRow(7, "app_a", 0))})
+			inst.Rescript([]fakeResponse{databasesListResp(databaseRow(7, "app_a", 0)),
+				{match: "a.unused_mb", cols: 7, rows: [][]driver.Value{{
+					float64(100), float64(20), float64(30), float64(5), float64(40), float64(20), float64(10),
+				}}}})
 			drainUntil(t, a, func() bool { return pane.run.Idle() && strings.EqualFold(state(), "ONLINE") }, "the reload")
 			continue
 		}
-		drainUntil(t, a, func() bool { return pane.recovering.tries == recoveringRetries && pane.run.Idle() }, "the last retry")
+		// Reads, not tries: tries counts a retry when it is scheduled.
+		reads := func() int { return len(inst.Reads("compatibility_level, collation_name")) }
+		drainUntil(t, a, func() bool { return reads() == 1+recoveringRetries && pane.run.Idle() }, "the last retry")
 		time.Sleep(20 * time.Millisecond)
 		a.drainPending()
-		if !pane.run.Idle() || pane.recovering.tries != recoveringRetries {
-			t.Fatalf("still retrying: tries = %d", pane.recovering.tries)
+		if !pane.run.Idle() || reads() != 1+recoveringRetries {
+			t.Fatalf("still retrying: reads = %d", reads())
 		}
 	}
 }

@@ -41,8 +41,8 @@ from the monitor's header note.
   Stretch options.
 - `CREATE SECURITY POLICY` (only the predicate function snippet is offered).
 - `WITH RESULT SETS (`: column types, `AS OBJECT`/`TYPE`/`FOR XML`.
-- Table hints: `FORCESEEK (i (` columns, a temp table's indexes in `INDEX (`,
-  the old `FROM t (NOLOCK)` form (offers object names today).
+- Table hints: a temp table's indexes in `INDEX (`; the bare `(` after a system
+  view (`FROM sys.objects (ro`) offers database names, not hints.
 - `ADD MASKED`: filter masks by column type (all offered; a wrong pick is Msg
   16003).
 - `.` committing the selection, as SSMS does: a tuikit commit-character feature.

@@ -35,19 +35,21 @@ func TableHintsAt(buf []rune, tokens []Token, at int) (l OptionList, ok bool) {
 	return l, false
 }
 
-// BareHintAt is the table source whose parentheses the offset at opens with no
-// hint written yet: the old form FROM t (NOLOCK), without WITH. Whether t is a
-// table rather than a function is the caller's to say.
-func BareHintAt(tokens []Token, at int) (table FromRef, ok bool) {
+// BareHintAt is the table source in whose parentheses the offset at is, written
+// without WITH: the old form FROM t (NOLOCK). first is false once something is
+// written there, where the old form takes nothing more: it holds one hint, and
+// t (NOLOCK, NOWAIT) passes arguments (Msg 215). Whether t is a table rather
+// than a function is the caller's to say.
+func BareHintAt(tokens []Token, at int) (table FromRef, first, ok bool) {
 	for len(tokens) > 0 && tokens[len(tokens)-1].Start >= at {
 		tokens = tokens[:len(tokens)-1]
 	}
-	n := len(tokens) - 1
-	if n < 1 || tokens[n].Kind != TokenParenOpen {
-		return table, false
+	open := openParen(tokens)
+	if open < 1 {
+		return table, false, false
 	}
-	owner, table, ok := hintOwner(tokens[:n])
-	return table, ok && owner == OptionsHintSource
+	owner, table, ok := hintOwner(tokens[:open])
+	return table, open == len(tokens)-1, ok && owner == OptionsHintSource
 }
 
 // hintOwner is the owner of the hints after the table reference toks ends with,
