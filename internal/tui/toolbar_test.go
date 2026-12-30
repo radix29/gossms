@@ -421,3 +421,49 @@ func queryMenuItems(t *testing.T, menus []controls.Menu) []controls.MenuItem {
 	t.Fatal("no Query menu in buildMenus()")
 	return nil
 }
+
+// TestRunCommandsGreyWhileThePanelConnects: the run commands are greyed, and
+// F5 is a no-op, while the panel's dial is in flight; a panel with no
+// connection keeps them (running there opens the Connect dialog).
+func TestRunCommandsGreyWhileThePanelConnects(t *testing.T) {
+	a, _ := newStatusTestApp(t, 160, 40)
+	qp := NewQueryPanel(a, "Query")
+	a.panels.SetActiveIndex(a.panels.AddPanel(qp))
+	a.focusPanels()
+	menus, buttons := a.buildMenus(), a.buildToolbar()
+	query := findMenu(t, menus, "Query").Items
+	check := func(connecting bool) {
+		t.Helper()
+		for _, label := range []string{"Execute", "Estimated Execution Plan"} {
+			item := findMenuItem(query, label)
+			if got := (gatedItem{item.Enabled}).enabledNow(); got == connecting {
+				t.Errorf("connecting=%v: Query > %s enabled = %v", connecting, label, got)
+			}
+		}
+		for _, tip := range []string{"Execute", "Execute Selection", "Show Estimated Execution Plan"} {
+			if got := toolbarButtonTipped(t, buttons, tip).enabledNow(); got == connecting {
+				t.Errorf("connecting=%v: toolbar %s enabled = %v", connecting, tip, got)
+			}
+		}
+		for _, act := range a.queryStatusActions(qp) {
+			if act.key != "execute" && act.key != "execute-selection" && act.key != "estimated" {
+				continue
+			}
+			if got := (gatedItem{act.Enabled}).enabledNow(); got == connecting {
+				t.Errorf("connecting=%v: status %s enabled = %v", connecting, act.key, got)
+			}
+		}
+	}
+	check(false)
+	qp.connectingTo = "pending"
+	check(true)
+	qp.editor.SetText("SELECT 1")
+	qp.editor.SelectAll()
+	check(true)
+	a.handleEvent(tcell.NewEventKey(tcell.KeyF5, "", tcell.ModNone))
+	if qp.executing || qp.resultsNotice != "" {
+		t.Errorf("F5 while connecting: executing=%v notice=%q, want nothing", qp.executing, qp.resultsNotice)
+	}
+	qp.connectingTo = ""
+	check(false)
+}

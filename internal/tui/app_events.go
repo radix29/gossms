@@ -155,8 +155,8 @@ func (a *App) handleGlobalKey(ev *tcell.EventKey) (handled, quit bool) {
 		// A panel overlay owns F5 even when Explorer retains underlying focus.
 		// Explorer focused: refresh the selection. Otherwise the active panel
 		// sees F5 first (like Tab below), so panels that refresh rather than
-		// execute (the Always On dashboard) get it; QueryPanel's F5 executes
-		// anyway.
+		// execute (the Always On dashboard) get it; QueryPanel's F5 executes,
+		// unless its dial is in flight (QueryPanel.HandleKey).
 		switch {
 		case a.panels.OverlayActive():
 			a.panels.HandleKey(ev)

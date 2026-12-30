@@ -258,6 +258,13 @@ func (a *App) closeActivePanel() {
 	}
 }
 
+// activeQueryCanRun gates the run commands (Execute, Execute Selection,
+// Estimated Execution Plan): a query panel is active and not still connecting.
+func (a *App) activeQueryCanRun() bool {
+	qp := a.activeQueryPanel()
+	return qp != nil && !qp.connecting()
+}
+
 func (a *App) executeActiveQuery() {
 	a.withQueryPanel(func(qp *QueryPanel) { qp.Execute() })
 }
