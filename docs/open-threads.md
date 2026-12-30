@@ -201,6 +201,14 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 - Pre-existing, found while probing: `FROM t WITH (|` offers objects, not
   table hints; `EXEC p WITH |` offers objects, not `RECOMPILE`/`RESULT SETS`;
   `EXEC p @x = |` offers objects, not a value (no `''`).
+- Pre-existing: after a parenthesized query operand, `SELECT 1 UNION (SELECT
+  2) |` (and Fabric's `UNION (FROM t) |`, which the set-operator template
+  writes) offers object names, not another set operator or `ORDER BY`.
+- `CREATE SECURITY POLICY` has no completion (`ADD FILTER PREDICATE … ON …
+  WITH (STATE = ON)`); only the `(security predicate)` function snippet is
+  offered.
+- Masking: `ALTER COLUMN c ADD MASKED WITH (FUNCTION = |` offers every mask,
+  the column's type unwritten there (a wrong pick is Msg 16003).
 - Fabric `CORR`, `COVAR`, `COVARP`, `KURTOSIS`, `SKEWNESS`, `MIN_BY`, `MAX_BY`:
   undocumented; taken as aggregates with a `PARTITION BY`-only `OVER`. Never
   executed: the CLI refuses the Daily profile's entra-interactive login.
@@ -211,6 +219,10 @@ No live warehouse has been used.
 
 - IntelliSense: discovery of `queryinsights` views/columns via
   `sys.all_objects`/`sys.all_columns`, per role.
+- IntelliSense FROM-first templates (`WITH … AS (FROM …) FROM … SELECT`,
+  `EXISTS (FROM …)`, `UNION (FROM …)`) follow the Microsoft Learn FROM-first
+  page; not run live. Nor are Fabric's masks (default, email, random,
+  partial; no `datetime()`) or the security predicate snippet.
 - Activity Monitor (Query Insights reader, Fabric tab): both source schemas,
   role denial/empty, `datetime2`/`DATE_BUCKET` parameters, `GENERATE_SERIES`
   overlap expansion and scan cost (24 h at 5 min), warehouse identity, late

@@ -46,10 +46,12 @@ func ddlColumnTypeChoices(tokens []sqlparse.Token, types ddlTypes) ([]string, bo
 	if open < 1 || !keywordAliasPosition(tokens[:open], 0) {
 		return nil, false
 	}
-	return ddlColumnDefinitionChoices(tokens[open+1:], types)
+	return ddlColumnDefinitionChoices(tokens[open+1:], types, true)
 }
 
-func ddlColumnDefinitionChoices(tokens []sqlparse.Token, types ddlTypes) ([]string, bool) {
+// ddlColumnDefinitionChoices completes a column list; masked is a table's,
+// whose columns take MASKED WITH (a table variable's or TABLE result's not).
+func ddlColumnDefinitionChoices(tokens []sqlparse.Token, types ddlTypes, masked bool) ([]string, bool) {
 	depth, start := 1, 0
 	for i := start; i < len(tokens); i++ {
 		switch tokens[i].Kind {
@@ -68,6 +70,11 @@ func ddlColumnDefinitionChoices(tokens []sqlparse.Token, types ddlTypes) ([]stri
 	}
 	column := tokens[start:]
 	if depth > 1 {
+		if masked && len(column) > 1 {
+			if choices := ddlNullabilityChoices(column[1:], types, true); choices != nil {
+				return choices, true
+			}
+		}
 		return ddlMaxLengthChoices(column), true
 	}
 	if depth != 1 || len(column) == 0 || column[0].Kind != sqlparse.TokenIdent ||
@@ -78,13 +85,15 @@ func ddlColumnDefinitionChoices(tokens []sqlparse.Token, types ddlTypes) ([]stri
 	if len(column) == 1 {
 		return types.withUser(ddlDataTypes(types.fabric), false), true
 	}
-	return ddlNullabilityChoices(column[1:], types), true
+	return ddlNullabilityChoices(column[1:], types, masked), true
 }
 
 // ddlNullabilityChoices completes after a column's data type, written at
 // rest[0]: NULL and NOT NULL once the type and its length are, NULL after a
-// NOT. A table type takes neither.
-func ddlNullabilityChoices(rest []sqlparse.Token, types ddlTypes) []string {
+// NOT. A table type takes neither. A masked (table) column takes MASKED
+// right after its type only (NOT NULL MASKED is Msg 102), then the mask
+// functions its type supports inside MASKED WITH (FUNCTION = ‸.
+func ddlNullabilityChoices(rest []sqlparse.Token, types ddlTypes, masked bool) []string {
 	end, typ, ok := types.match(rest, 0)
 	if !ok || typ != nil && typ.Kind == gosmo.CatalogTableType {
 		return nil
@@ -93,13 +102,62 @@ func ddlNullabilityChoices(rest []sqlparse.Token, types ddlTypes) []string {
 	if !ok {
 		return nil
 	}
+	choices := []string{"NULL", "NOT NULL"}
+	if masked {
+		tail := rest[end:]
+		if len(tail) == 0 {
+			choices = append(choices, "MASKED")
+		} else if keywordIs(tail[0], "MASKED") {
+			close := slices.IndexFunc(tail, func(tok sqlparse.Token) bool { return tok.Kind == sqlparse.TokenParenClose })
+			if close < 0 {
+				return ddlMaskWithChoices(tail, rest[0].Text)
+			}
+			end += close + 1
+		}
+	}
 	if end == len(rest) {
-		return []string{"NULL", "NOT NULL"}
+		return choices
 	}
 	if end+1 == len(rest) && keywordIs(rest[end], "NOT") {
 		return []string{"NULL"}
 	}
 	return nil
+}
+
+// ddlAlterMaskChoices completes ALTER COLUMN c ADD|DROP, rest after it.
+func ddlAlterMaskChoices(rest []sqlparse.Token) []string {
+	if len(rest) == 0 {
+		return []string{"MASKED"}
+	}
+	if keywordIs(rest[0], "MASKED") && !slices.ContainsFunc(rest, func(tok sqlparse.Token) bool { return tok.Kind == sqlparse.TokenParenClose }) {
+		return ddlMaskWithChoices(rest, "")
+	}
+	return nil
+}
+
+// ddlMaskWithChoices completes an open MASKED WITH (FUNCTION = ‸ at tail[0]
+// with the masks a column of type typ takes, every one for "" (the "=" is
+// keywordCandidates' to check: tokens drop operators). email() and
+// partial() mask strings, random() numbers (Msg 16003 else); datetime()
+// dates, but a time only by hour, minute or second (Msg 16005).
+func ddlMaskWithChoices(tail []sqlparse.Token, typ string) []string {
+	if len(tail) != 4 || !keywordIs(tail[1], "WITH") || tail[2].Kind != sqlparse.TokenParenOpen || !keywordIs(tail[3], "FUNCTION") {
+		return nil
+	}
+	const email, partial, random, date, hour = `'email()'`, `'partial(1, "xxxxx", 1)'`, "'random(1, 100)'", `'datetime("Y")'`, `'datetime("h")'`
+	switch strings.ToUpper(typ) {
+	case "":
+		return []string{"'default()'", email, partial, random, date}
+	case "CHAR", "VARCHAR", "NCHAR", "NVARCHAR", "TEXT", "NTEXT":
+		return []string{"'default()'", email, partial}
+	case "TINYINT", "SMALLINT", "INT", "BIGINT", "DECIMAL", "NUMERIC", "FLOAT", "REAL", "MONEY", "SMALLMONEY":
+		return []string{"'default()'", random}
+	case "DATE", "DATETIME", "DATETIME2", "DATETIMEOFFSET", "SMALLDATETIME":
+		return []string{"'default()'", date}
+	case "TIME":
+		return []string{"'default()'", hour}
+	}
+	return []string{"'default()'"}
 }
 
 // ddlSkipTypeLength steps end, the index after a data type's name, past its
@@ -430,7 +488,7 @@ func ddlRoutineChoices(buf []rune, tail []sqlparse.Token, objectType string, fro
 		return []string{"AS"}, false, true
 	}
 	if h.as >= 0 {
-		choices, handled := ddlRoutineBodyChoices(buf, tail, h, from, function)
+		choices, handled := ddlRoutineBodyChoices(buf, tail, h, from, function, types.fabric)
 		return choices, false, handled
 	}
 	return ddlRoutineSignatureChoices(buf, tail, h, from, function, types)
@@ -521,8 +579,9 @@ var (
 
 // ddlRoutineBodyChoices completes the first keywords after a routine's AS:
 // RETURN for an inline function, BEGIN, the statements a BEGIN block opens
-// with, and END where the block can close.
-func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, from int, function bool) ([]string, bool) {
+// with, and END where the block can close. An inline function's query is
+// FROM-first too in a Fabric warehouse.
+func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, from int, function, fabric bool) ([]string, bool) {
 	inline := h.inline(tail)
 	body := tail[h.as+1:]
 	if len(body) == 0 {
@@ -547,6 +606,9 @@ func ddlRoutineBodyChoices(buf []rune, tail []sqlparse.Token, h routineHeader, f
 	}
 	if function && inline && keywordIs(body[0], "RETURN") &&
 		(len(body) == 1 || len(body) == 2 && body[1].Kind == sqlparse.TokenParenOpen) {
+		if fabric {
+			return []string{"SELECT", "FROM"}, true
+		}
 		return []string{"SELECT"}, true
 	}
 	if !inline && len(body) > 0 && keywordIs(body[0], "BEGIN") {
@@ -637,7 +699,7 @@ func ddlRoutineSignatureChoices(buf []rune, tail []sqlparse.Token, h routineHead
 				return nil, false, true
 			}
 			if h.depth > 0 {
-				choices, _ := ddlColumnDefinitionChoices(result[3:], types)
+				choices, _ := ddlColumnDefinitionChoices(result[3:], types, false)
 				return choices, true, true
 			}
 		}

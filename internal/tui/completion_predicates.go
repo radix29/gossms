@@ -137,6 +137,9 @@ func scanPredicate(buf []rune, start, end int) (predicateFrame, bool) {
 	return f, !f.comparison && !f.value && (len(stack) == 1 || f.group)
 }
 
+// predicateSubquery reports whether the parenthesis at open opens a query
+// alone: EXISTS (…), a quantified ALL/ANY/SOME (…), or a common table
+// expression's body (cteBodyOpens).
 func predicateSubquery(buf []rune, parent []sqlparse.Token, start, open int) bool {
 	n := len(parent)
 	if n == 0 {
@@ -145,6 +148,9 @@ func predicateSubquery(buf []rune, parent []sqlparse.Token, start, open int) boo
 	last := parent[n-1]
 	if keywordIs(last, "EXISTS") {
 		return true
+	}
+	if keywordIs(last, "AS") {
+		return cteBodyOpens(parent)
 	}
 	if !keywordIs(last, "ALL") && !keywordIs(last, "ANY") && !keywordIs(last, "SOME") ||
 		keywordNextToken(buf[:open], last.Start+len(last.Text)).Kind != sqltext.KindEnd {
@@ -157,6 +163,40 @@ func predicateSubquery(buf []rune, parent []sqlparse.Token, start, open int) boo
 	}
 	f, _ := scanPredicate(buf, start, open)
 	return f.quantified && !f.operand
+}
+
+// cteBodyOpens reports whether parent ends a common table expression list's
+// head, WITH [XMLNAMESPACES (…),] name [(columns)] AS [(…), name … AS], so
+// the parenthesis opens the expression's query. A parenthesis' contents are
+// its own frame's, leaving only ")" here; a column's WITH (…) option before a
+// computed column's AS (…) does not match.
+func cteBodyOpens(parent []sqlparse.Token) bool {
+	for w, tok := range parent {
+		if !keywordIs(tok, "WITH") {
+			continue
+		}
+		i := w + 1
+		if i+2 < len(parent) && keywordIs(parent[i], "XMLNAMESPACES") &&
+			parent[i+1].Kind == sqlparse.TokenParenClose && parent[i+2].Kind == sqlparse.TokenComma {
+			i += 3
+		}
+		for i < len(parent) && parent[i].Kind == sqlparse.TokenIdent {
+			if i++; i < len(parent) && parent[i].Kind == sqlparse.TokenParenClose {
+				i++
+			}
+			if i >= len(parent) || !keywordIs(parent[i], "AS") {
+				break
+			}
+			if i == len(parent)-1 {
+				return true
+			}
+			if i+2 >= len(parent) || parent[i+1].Kind != sqlparse.TokenParenClose || parent[i+2].Kind != sqlparse.TokenComma {
+				break
+			}
+			i += 3
+		}
+	}
+	return false
 }
 
 func predicateExpressionPosition(buf []rune, start, end int) (scalar, condition bool) {

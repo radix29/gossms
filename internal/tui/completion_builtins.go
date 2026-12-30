@@ -223,6 +223,9 @@ var builtinDefinitions = func() []completionBuiltin {
 		{name: "WINDOW", since: gosmo.SQLServer2022},
 		{name: "JSON", kind: builtinDataType | builtinSQLOnly, since: gosmo.SQLServer2025},
 		{name: "VECTOR", kind: builtinDataType | builtinNoWarehouse, since: gosmo.SQLServer2025},
+		// Masks gated like types: a datetime() mask is SQL Server 2022's.
+		{name: `'datetime("Y")'`, kind: builtinDataType | builtinNoWarehouse, since: gosmo.SQLServer2022},
+		{name: `'datetime("h")'`, kind: builtinDataType | builtinNoWarehouse, since: gosmo.SQLServer2022},
 	}
 	for _, name := range strings.Fields(
 		"ACOS ASIN ATAN ATN2 COS COT DEGREES EXP LOG LOG10 RADIANS RAND SIGN SIN SQUARE TAN " +

@@ -15,6 +15,7 @@ type completionFrame struct {
 	start                       int
 	window, predicate, subquery bool
 	partitionOnly               bool // the window of a PERCENTILE_CONT, MEDIAN or kin: no ORDER BY
+	framed                      bool // an aggregate's, FIRST_VALUE's or LAST_VALUE's: a ROWS or RANGE frame
 	having                      bool
 	aggregate, analytic         bool
 }
@@ -150,7 +151,13 @@ func completionFrames(buf []rune, tokens []sqlparse.Token, start, from int, fabr
 				}
 				if child.window {
 					child.analytic, child.having = false, false
-					child.partitionOnly = overFunctionKind(f.tokens)&builtinPartitionOnly != 0
+					name := overFunction(f.tokens)
+					kind := completionBuiltins[name].kind
+					child.partitionOnly = kind&builtinPartitionOnly != 0
+					// ROW_NUMBER, RANK, LAG and kin take no frame: Msg 10752. A
+					// WINDOW clause's definition serves functions not known here.
+					child.framed = !keywordIs(last, "OVER") || !child.partitionOnly &&
+						(kind&(builtinAggregate|builtinFabricAggregate) != 0 || name == "FIRST_VALUE" || name == "LAST_VALUE")
 				}
 			}
 			stack = append(stack, child)
@@ -528,7 +535,7 @@ func expressionCompletionItems(buf []rune, cursor int, prefix string, cc complet
 			return
 		}
 		seen[label] = true
-		items = append(items, completionCallItem(buf, cursor, label, detail, window))
+		items = append(items, fabricExists(completionCallItem(buf, cursor, label, detail, window), fabric))
 	}
 	if cc.scalar {
 		for _, function := range scalarCompletions {
@@ -892,15 +899,15 @@ func keywordNextToken(buf []rune, cursor int) sqltext.Token {
 	return sqltext.Token{Kind: sqltext.KindEnd, Start: cursor, End: cursor}
 }
 
-// overFunctionKind is the kind of the builtin whose OVER ends tokens: a
+// overFunction is the builtin whose OVER ends tokens, upper-cased, or "": a
 // call's arguments are a closed group, so "f ) [WITHIN GROUP )] OVER".
-func overFunctionKind(tokens []sqlparse.Token) builtinKind {
+func overFunction(tokens []sqlparse.Token) string {
 	i := len(tokens) - 3
 	if i >= 3 && keywordIs(tokens[i], "GROUP") && keywordIs(tokens[i-1], "WITHIN") {
 		i -= 3
 	}
 	if i < 0 || tokens[i+1].Kind != sqlparse.TokenParenClose || tokens[i].Quoted || i > 0 && tokens[i-1].Kind == sqlparse.TokenDot {
-		return 0
+		return ""
 	}
-	return completionBuiltins[strings.ToUpper(tokens[i].Text)].kind
+	return strings.ToUpper(tokens[i].Text)
 }

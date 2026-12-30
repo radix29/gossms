@@ -315,7 +315,7 @@ func leaderRule(st *Statement, toks []token, first bool) {
 	}
 	st.Leader = t.word
 	switch w := t.word; w {
-	case "SELECT":
+	case "SELECT", "FROM": // FROM: a Fabric warehouse's FROM-first query
 		st.Class = spec.ClassRead
 		selectInto(st, toks)
 	case "WITH":
