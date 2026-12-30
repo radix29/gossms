@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -325,17 +324,8 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	// from the active result set, since a value's text isn't a reliable XML
 	// tell (classifyCellKind).
 	results.OnShowValue = func(col int, column, value string) bool {
-		// Any row of a top-level FOR JSON/XML result shows the whole document,
-		// titled by its language rather than the server's GUID column name,
-		// and decoded by that language even when the joined text doesn't look
-		// like it (cut at Max fetch rows: "Not valid …", opened as text).
-		if rs, ok := p.activeResultSet(); ok {
-			if whole, isXML, ok := query.ForClauseValue(rs); ok && strings.TrimSpace(whole) != "" {
-				if isXML {
-					return app.openValueTree("", format.LangXML, whole, controls.XMLValue)
-				}
-				return app.openValueTree("", format.LangJSON, whole, controls.JSONValue)
-			}
+		if rs, ok := p.activeResultSet(); ok && app.openForClauseValue(rs) {
+			return true
 		}
 		return app.openCellValuePanel(p.columnType(col), column, value)
 	}

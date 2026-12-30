@@ -50,8 +50,8 @@ func TestHierarchicalCellOpensTreeThenPanel(t *testing.T) {
 
 // Any chunk row of a top-level FOR JSON/XML result shows the whole document,
 // titled by its language; Open in New Window opens that whole document. A
-// joined value the tree won't take (cut at Max fetch rows, or plain text from
-// FOR XML PATH with an empty element name) still opens whole, as its
+// joined value the tree won't take (plain text from FOR XML PATH with an empty
+// element name) still opens whole, as its
 // language's text; a blank one is left to the grid's popup.
 func TestForClauseChunkShowsTheWholeValue(t *testing.T) {
 	for _, tc := range []struct {
@@ -60,7 +60,6 @@ func TestForClauseChunkShowsTheWholeValue(t *testing.T) {
 	}{
 		{"JSON_F52E2B61-18A1-11d1-B105-00805F49916B", `[{"a":1}]`, "JSON", "", []string{`[{"a":`, `1}]`}},
 		{"XML_F52E2B61-18A1-11d1-B105-00805F49916B", `<r><a>1</a></r>`, "XML", "", []string{`<r><a>1</`, `a></r>`}},
-		{"JSON_F52E2B61-18A1-11d1-B105-00805F49916B", `[{"a":1},{"b`, "", "Not valid JSON — opened as text", []string{`[{"a":1}`, `,{"b`}},
 		{"XML_F52E2B61-18A1-11d1-B105-00805F49916B", `,a,b`, "", "Opened XML", []string{`,a`, `,b`}},
 		{"XML_F52E2B61-18A1-11d1-B105-00805F49916B", ` `, "", "", []string{``, ` `}},
 	} {
@@ -95,6 +94,41 @@ func TestForClauseChunkShowsTheWholeValue(t *testing.T) {
 		d.HandleKey(treeKey(tcell.KeyEnter))
 		if p := a.activeQueryPanel(); p == nil || p.editor.Text() != tc.whole {
 			t.Fatalf("%s: Open in New Window opened %v", tc.title, p)
+		}
+	}
+}
+
+// A FOR JSON/XML document cut at Max fetch rows says it is incomplete, even
+// where the fragment is well-formed XML and opens as a tree.
+func TestForClauseValueCutAtMaxFetchRowsSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		column, title, status string
+		chunks                [2]string
+	}{
+		{"JSON_F52E2B61-18A1-11d1-B105-00805F49916B", "", "Incomplete JSON: the result was cut at Max fetch rows (2)", [2]string{`[{"a":1}`, `,{"b`}},
+		{"XML_F52E2B61-18A1-11d1-B105-00805F49916B", "", "Incomplete XML: the result was cut at Max fetch rows (2)", [2]string{`<r>1</r>`, `<r>2</`}},
+		{"XML_F52E2B61-18A1-11d1-B105-00805F49916B", "XML - incomplete, cut at Max fetch rows", "Incomplete XML: the result was cut at Max fetch rows (2)", [2]string{`<r><a>1</a></r>`, `<r><a>2</a></r>`}},
+	} {
+		a := newTestApp()
+		qp := NewQueryPanel(a, "Query")
+		qp.SetBounds(0, 0, 100, 30)
+		qp.setResult(&query.Result{Sets: []query.ResultSet{{
+			Columns: []string{tc.column}, ColumnTypes: []string{"nvarchar(max)"},
+			Rows: [][]string{{tc.chunks[0]}, {tc.chunks[1]}}, Truncated: true,
+		}}}, false)
+		if !qp.results.OnShowValue(0, tc.column, tc.chunks[0]) {
+			t.Fatalf("%q: not taken", tc.chunks)
+		}
+		d, p := a.valueTreeDialog(), a.activeQueryPanel()
+		if a.statusText != tc.status {
+			t.Errorf("%q: status %q, want %q", tc.chunks, a.statusText, tc.status)
+		}
+		if tc.title != "" {
+			if !d.Visible() || d.Title() != tc.title {
+				t.Errorf("%q: tree %v, title %q, want %q", tc.chunks, d.Visible(), d.Title(), tc.title)
+			}
+		} else if d.Visible() || p == nil || p.editor.Text() != tc.chunks[0]+tc.chunks[1] {
+			t.Errorf("%q: tree %v, panel %v, want the joined text", tc.chunks, d.Visible(), p)
 		}
 	}
 }
