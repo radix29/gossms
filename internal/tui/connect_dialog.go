@@ -179,6 +179,7 @@ type ConnectDialog struct {
 func NewConnectDialog(app *App) *ConnectDialog {
 	d := &ConnectDialog{app: app}
 	d.InitModal(connectDialogTitle, connectOnePaneWidth, connectDialogHeight)
+	d.SetContainer(true) // hosts Connection Profile
 
 	label := func(s string) string { return core.PadRight(s, connectLabelWidth) }
 	d.fServer = widgets.NewInputField(label("Server Name"), connectValueWidth, false)

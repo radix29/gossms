@@ -189,6 +189,7 @@ func NewRestoreDialog(app *App) *RestoreDialog {
 	d.StatusRows = 2
 	d.StatusFrame = func() widgets.StateFrame { return backupRestoreStatus(d.status, d.statusErr) }
 	d.OnCancel = d.Hide
+	d.SetContainer(true)
 	d.FieldGesture = &d.drag
 	d.setModeButtons()
 	return d

@@ -127,3 +127,36 @@ func TestConnectThemeOverlayBlocksPreviewMenu(t *testing.T) {
 		t.Fatal("right-click did not open the preview menu after closing the Theme list")
 	}
 }
+
+// Under Norton, Connect to Server, a container, is grounded in NC's menu cyan
+// with its text boxes in the editor's blue; Connection Profile, opened from
+// it, stays a grey dialog.
+func TestConnectDialogNortonGround(t *testing.T) {
+	saved := *theme.Active()
+	t.Cleanup(func() { theme.SetPalette(saved) })
+	theme.SetPalette(theme.Norton)
+	a, d := connectDialogOnStack(t)
+	s := tuikittest.NewScreen(120, 40)
+	ground := func(x, y int) tcell.Color { return s.StyleAt(x, y).GetBackground() }
+	a.modals.Draw(s)
+	in := d.InnerRect()
+	if got := ground(in.X, in.Y+1); got != theme.Norton.ContainerDialogBg {
+		t.Errorf("Connect ground = %v, want %v", got, theme.Norton.ContainerDialogBg)
+	}
+	if x, y, ok := s.Find("Connect to Server"); !ok {
+		t.Error("Connect title not drawn")
+	} else if st := s.StyleAt(x, y); st.GetForeground() != theme.Norton.ContainerDialogBg || st.GetBackground() != theme.Norton.ContainerDialogTitleBg {
+		t.Errorf("Connect title = %v on %v, want NC's ground %v on %v", st.GetForeground(), st.GetBackground(), theme.Norton.ContainerDialogBg, theme.Norton.ContainerDialogTitleBg)
+	}
+	if r := d.fExtraProps.Bounds(); ground(r.X, r.Y) != theme.Norton.EditorBg {
+		t.Errorf("Custom Properties ground = %v, want %v", ground(r.X, r.Y), theme.Norton.EditorBg)
+	}
+	p := installDialog(a, NewProfileDialog())
+	a.modals.Register(p)
+	p.ShowProfile(config.Connection{Server: "x"}, func(string, config.AllowClass) error { return nil })
+	a.modals.Sync()
+	a.modals.Draw(s)
+	if pin := p.InnerRect(); ground(pin.X, pin.Y) != theme.Norton.DialogBg {
+		t.Errorf("Connection Profile ground = %v, want %v", ground(pin.X, pin.Y), theme.Norton.DialogBg)
+	}
+}
