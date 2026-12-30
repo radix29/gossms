@@ -116,11 +116,6 @@ Current behaviour: `docs/decisions.md` § External Data Source folder listing.
 
 ## Value tree (Show Value on JSON/XML): deferred
 
-- tuikit's copy-only `core.ClipboardTarget` method set (`Cut`/`Paste`/
-  `SelectAll`/`Can*` returning false) is repeated in 5 places:
-  `PropertiesDialog`, `propsheet.StaticRow`, `controls.treeCopyTarget`,
-  `DeviceCodeDialog`, `planview.operatorPage`. An embeddable `core.CopyOnly`
-  would remove them.
 - A top-level FOR JSON / FOR XML result keeps the server's ~2,033-character
   chunk rows everywhere (grid, text, export, CLI), as SSMS does; only the query
   panel's Show Value joins them (`query.ForClauseValue`).
