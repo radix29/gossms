@@ -107,7 +107,19 @@ type dmlSplitter struct {
 	// TABLE ... WITH CHECK ADD ... CHECK (...) look like a CTE clause up to
 	// there, and a DML verb after them is a statement of its own.
 	cteList, cteBody bool
+
+	// topArg follows a top-level TOP clause: topAfter right after TOP,
+	// topParen inside its "(n)", topDone once its count (and a PERCENT) ended.
+	// withTies marks a pending WITH there, tiesAs its TIES (1) and AS (2).
+	topArg, tiesAs int
+	withTies       bool
 }
+
+const (
+	topAfter = iota + 1
+	topParen
+	topDone
+)
 
 // feed advances the splitter past t and reports the token that begins a new
 // statement, if any. Usually t itself, but a WITH is reported one token late,
@@ -130,6 +142,8 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 	}
 	if s.withPending {
 		s.withPending = false
+		withTies := s.withTies
+		s.withTies = false
 		if s.security && !t.Quoted && strings.EqualFold(t.Text, "GRANT") {
 			s.advance(t)
 			return Token{}, false
@@ -143,8 +157,35 @@ func (s *dmlSplitter) feed(t Token) (Token, bool) {
 			return Token{}, false
 		}
 		s.optionsWith, s.restore = false, false
-		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK", "ROLLBACK") && !userOption {
+		// After a TOP count, WITH TIES: a CTE so named only with "AS (" next
+		// (tiesAs), a half-typed one with AS next (optionCTE). A keyword names
+		// no CTE.
+		if withTies && isWord(t, "TIES") {
+			s.tiesAs = 1
+			s.advance(t)
+			return Token{}, false
+		}
+		ties := withTies && t.Kind == TokenKeyword
+		if withTies && t.Kind == TokenIdent && !t.Quoted && strings.HasPrefix("TIES", strings.ToUpper(t.Text)) {
+			s.optionCTE = true
+			s.advance(t)
+			return Token{}, false
+		}
+		if t.Kind != TokenParenOpen && !isWord(t, "CHECK", "NOCHECK", "ROLLBACK") && !userOption && !ties {
 			return s.beginCTE(t), true
+		}
+	}
+	if s.tiesAs > 0 {
+		switch stage := s.tiesAs; {
+		case stage == 1 && isWord(t, "AS"):
+			s.tiesAs = 2
+			s.advance(t)
+			return Token{}, false
+		case stage == 2 && t.Kind == TokenParenOpen:
+			s.tiesAs = 0
+			return s.beginCTE(t), true
+		default:
+			s.tiesAs = 0
 		}
 	}
 	if s.optionCTE && s.depth == 0 {
@@ -234,6 +275,20 @@ func (s *dmlSplitter) advance(t Token) bool {
 	s.systemTime = !prev.Quoted && strings.EqualFold(prev.Text, "FOR") &&
 		!t.Quoted && strings.EqualFold(t.Text, "SYSTEM_TIME")
 	s.prevToken = t
+	top := s.topArg
+	switch {
+	case top == topParen:
+		if t.Kind == TokenParenClose && s.depth == 1 {
+			s.topArg = topDone
+		}
+	case top == topAfter && t.Kind == TokenParenOpen && s.depth == 0:
+		s.topArg = topParen
+	case top == topAfter && t.Kind == TokenIdent,
+		top == topDone && isWord(t, "PERCENT"):
+		s.topArg = topDone
+	default:
+		s.topArg = 0
+	}
 	switch t.Kind {
 	case TokenParenOpen:
 		if s.depth == 0 && prev.Kind == TokenKeyword && prev.Text == "AS" {
@@ -334,7 +389,9 @@ func (s *dmlSplitter) advance(t Token) bool {
 		s.pendingMainSelect, s.pendingFromSelect = false, false
 		s.started, s.fromSeen, s.querySource = false, false, false
 	case t.Text == "WITH":
-		s.with, s.withPending = t, true
+		s.with, s.withPending, s.withTies = t, true, top == topDone
+	case t.Text == "TOP":
+		s.topArg = topAfter
 	case sqltext.IsDMLLeader(t.Text):
 		switch {
 		case t.Text == "SELECT" && (s.pendingMainSelect || s.pendingFromSelect):

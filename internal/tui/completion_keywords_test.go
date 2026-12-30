@@ -704,6 +704,13 @@ func TestSQLCommonSyntaxReviewRound1(t *testing.T) {
 		{"SELECT DISTINCT TOP (5) * fr|", "FROM", ""},
 		{"SELECT ALL TOP (5) * fr|", "FROM", ""},
 		{"SELECT DISTINCT TOP (5) * ab| FROM dbo.Customers", "", "ABS"},
+		{"SELECT TOP (5) WITH TIES Name fr|", "FROM", ""},
+		{"SELECT TOP 5 PERCENT WITH TIES Name | FROM dbo.Customers ORDER BY Name", "AS", ""},
+		{"SELECT TOP (5) WITH |", "TIES", "Name"},
+		{"SELECT DISTINCT TOP 5 PERCENT WITH ti| FROM dbo.Customers ORDER BY Name", "TIES", ""},
+		{"UPDATE TOP (1) dbo.Customers WITH (ROWLOCK) SET | = 1", "Email", ""},
+		{"DELETE TOP (10) PERCENT dbo.Customers WHERE |", "Email", ""},
+		{"MERGE TOP (1) INTO dbo.Customers AS t USING dbo.Orders AS s ON t.|", "Email", ""},
 		{"SELECT * FROM dbo.Customers c CROSS APPLY STRING_SPLIT(c.Name, ',') s, ord|", "dbo.Orders", ""},
 		{"CREATE TABLE #stage (Id INT); DROP TABLE #st|", "#stage", ""},
 		{"CREATE TABLE #stage (Id INT); ALTER TABLE #st|", "#stage", ""},
@@ -721,6 +728,23 @@ func TestSQLCommonSyntaxReviewRound1(t *testing.T) {
 				t.Fatalf("unexpected %q in %v", tt.absent, labels(items))
 			}
 		})
+	}
+}
+
+// A DML verb's TOP (n) takes the count SELECT TOP (n) does, not the target:
+// UPDATE TOP (| listed tables first, INSERT TOP (| tables alone.
+func TestSQLDMLTopCount(t *testing.T) {
+	complete := func(sql string) []string {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		return labels(items)
+	}
+	want := complete("SELECT TOP (|")
+	for _, sql := range []string{"UPDATE TOP (|", "DELETE TOP (|", "MERGE TOP (|", "INSERT TOP (|"} {
+		if got := complete(sql); !slices.Equal(got, want) {
+			t.Errorf("%q offers %v, want SELECT TOP's %v", sql, got[:min(8, len(got))], want[:min(8, len(want))])
+		}
 	}
 }
 
@@ -1176,6 +1200,7 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 	for _, tt := range []struct{ sql, want, absent string }{
 		{"SELECT * |", "EXCLUDE", "EXCEPT"},
 		{"SELECT * ex| FROM dbo.Customers", "EXCLUDE", "EXCEPT"},
+		{"SELECT TOP (5) WITH TIES * | FROM dbo.Customers ORDER BY Name", "EXCLUDE", ""},
 		{"SELECT * li| FROM dbo.Customers", "LIKE", ""},
 		{"SELECT * not| FROM dbo.Customers", "NOT LIKE", ""},
 		{"FROM dbo.Customers SELECT * |", "EXCLUDE", "FROM"},

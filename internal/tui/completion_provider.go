@@ -603,6 +603,9 @@ func (p *QueryPanel) scopeCompletionPosition(pos *completionPosition) {
 	if pos.cc.apply {
 		pos.clause = sqlparse.ClauseTable
 	}
+	if pos.cc.top {
+		pos.clause = sqlparse.ClauseColumn // UPDATE TOP (|: a count, not the target
+	}
 	if predicateClause(pos.cc.clause) {
 		pos.clause = sqlparse.ClauseColumn
 	}

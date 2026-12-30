@@ -397,6 +397,9 @@ func (p *queryParser) parseBranch() *Query {
 			hint := t.Text == "MERGE" && isJoinHint(p.toks, p.i)
 			at, first := p.i, len(q.From)
 			p.i++
+			if t.Text != "FROM" && p.atKeyword("TOP") {
+				p.skipSelectModifiers() // UPDATE/DELETE/MERGE TOP (n) [PERCENT] target
+			}
 			p.parseFromRefs(q)
 			if t.Text == "INTO" {
 				for i := first; i < len(q.From); i++ {

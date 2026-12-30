@@ -53,9 +53,6 @@ from the monitor's header note.
 - Completion tests cannot write `||` (Fabric string concatenation):
   `linesAndCursor` takes the first `|` as the cursor. `||` itself completes
   right (checked with an explicit cursor); the tests use `+`/`CONCAT`.
-- `SELECT TOP (5) WITH TIES x |` offers only columns (no `FROM`, set
-  operators or Fabric star modifiers), on every engine: `WITH TIES` breaks
-  the projection-complete check; plain `TOP (5)` works.
 
 ## Could be built: other
 
