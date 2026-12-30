@@ -175,10 +175,11 @@ func (a *App) showExecuteSSISDialog(sc *db.ServerConn, n nodeData, forJob bool) 
 	d.SetHeader("Package: "+n.SSISFolder+"\\"+n.SSISProject+"\\"+n.Name, "Instance: "+sc.Opts.Server)
 }
 
-// staleSSISRuns drops the cached Details that count or list executions.
+// staleSSISRuns drops the cached Details that count or list executions, or say
+// how the last validation ended.
 func (a *App) staleSSISRuns(sc *db.ServerConn) {
 	a.detailBrowser.InvalidateWhere(a, func(n *explorerNode) bool {
-		return resolveConn(n) == sc && (n.data.Type == NodeSSISCatalog || n.data.Type == NodeSSISPackage || n.data.Type == NodeSSISProject)
+		return resolveConn(n) == sc && slices.Contains([]NodeType{NodeSSISCatalog, NodeSSISProjects, NodeSSISProject, NodeSSISPackage}, n.data.Type)
 	})
 }
 

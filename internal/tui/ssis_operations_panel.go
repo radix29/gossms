@@ -370,7 +370,12 @@ func (p *SSISOperationsPanel) Load() {
 				p.Grid.SetError(displayError(err))
 				return
 			}
+			// The Details reread when it started say that it runs.
+			ended := p.op != nil && r.op != nil && p.op.id == r.op.id && p.op.status.Active() && !r.op.status.Active()
 			p.op, p.columns, p.entries, p.truncated = r.op, r.columns, r.rows, r.truncated
+			if ended {
+				p.app.staleSSISRuns(p.conn)
+			}
 			p.applyFilter()
 			if p.op != nil && p.op.status.Active() {
 				p.followSoon()
@@ -550,12 +555,12 @@ func (o *ssisOpRow) name() string {
 	return fmt.Sprintf("%s %d (%s)", strings.ToLower(o.typ.String()), o.id, cmp.Or(o.object, "no object"))
 }
 
-// stoppable is whether the catalog would stop it: a run or a validation that
-// has started and not ended.
+// stoppable is whether the catalog would stop it: a run or a validation that is
+// running. It refuses one still pending (Msg 27124).
 func (o *ssisOpRow) stoppable() bool {
 	switch o.typ {
 	case gosmo.SSISOpExecute, gosmo.SSISOpValidateProject, gosmo.SSISOpValidatePackage:
-		return o.status == gosmo.SSISStatusRunning || o.status == gosmo.SSISStatusPending
+		return o.status == gosmo.SSISStatusRunning
 	}
 	return false
 }

@@ -156,6 +156,7 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 	}
 
 	readSource := func() {
+		d.sourceRead.Abandon() // also when there is nothing to read instead
 		d.read = nil
 		d.created = false // another project is another deployment
 		review()
@@ -170,7 +171,6 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 				return
 			}
 		} else if file == "" {
-			d.sourceRead.Abandon()
 			hint.SetError("Type or browse to a project file first.")
 			return
 		}
@@ -212,23 +212,28 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 			readSource()
 		}, func() bool { return d.Visible() && d.ctx == ctx && !d.Applying() })
 	})
+	var read *ssisDeployRead
+	var target string
+	// Another project or folder is another deployment too, but going back to the
+	// one last made is not.
+	var done *ssisDeployRead
+	var doneIn string
+	d.afterCreate = func() { done, doneIn = read, target }
+	again := func() {
+		d.created = done != nil && done == d.read && done.source == sourceKey() && doneIn == folder.Value()
+	}
 	source.SetOnChange(func(int) {
 		path.SetEnabled(!fromCatalog())
 		project.SetEnabled(fromCatalog())
+		again()
 		if fromCatalog() && (d.read == nil || d.read.source != sourceKey()) {
 			readSource() // the choice is made already, unlike a path's
 		}
 	})
+	path.SetOnChange(func(string) { again() })
 	project.SetOnChange(func(string) { readSource() })
-	var read *ssisDeployRead
-	var target string
-	// Another folder is another deployment too, but going back to the one last
-	// deployed to is not.
-	var done *ssisDeployRead
-	var doneIn string
-	d.afterCreate = func() { done, doneIn = read, target }
 	folder.SetOnChange(func(string) {
-		d.created = done != nil && done == d.read && doneIn == folder.Value()
+		again()
 		review()
 	})
 

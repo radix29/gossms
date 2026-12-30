@@ -157,6 +157,18 @@ func (e *ssisParameterEdit) changed() bool {
 	return false
 }
 
+// shown is the value of the source chosen, for the page. value is kept beside
+// it, to come back to.
+func (e *ssisParameterEdit) shown() string {
+	if e.source == ssisFromProject {
+		if e.p.DesignDefault == nil {
+			return ""
+		}
+		return *e.p.DesignDefault
+	}
+	return e.value
+}
+
 func (e *ssisParameterEdit) label() string {
 	return ssisParameterScope(&e.p) + " " + e.p.Name
 }
@@ -171,7 +183,9 @@ func (e *ssisParameterEdit) refusal() error {
 			return fmt.Errorf("%s: choose an environment variable; the environments the project references have none, or it references none", e.label())
 		}
 	case ssisFromValue:
-		if e.p.Sensitive && e.value == "" && e.p.DataType != "String" {
+		// There is no value set here to keep, and an empty one would replace the
+		// deployed project's.
+		if e.p.Sensitive && e.value == "" {
 			return fmt.Errorf("%s: type a value", e.label())
 		}
 		if err := gosmo.CheckSSISValue(e.p.DataType, e.value); err != nil {
@@ -194,7 +208,7 @@ func (e *ssisParameterEdit) apply(ctx context.Context) error {
 
 func (e *ssisParameterEdit) cells() []string {
 	owner, name := ssisParameterName(e.p.Name)
-	value := flattenLogText(e.value)
+	value := flattenLogText(e.shown())
 	switch {
 	case e.source == ssisFromVariable:
 		value = "@" + e.variable
@@ -256,7 +270,7 @@ func pageSSISParameters(project func() *gosmo.SSISProject, title string, connect
 					e = &ssisParameterEdit{source: ssisFromProject}
 				}
 				source.SetSelected(int(e.source))
-				values.show(e.value, e.p.Sensitive, e.source == ssisFromValue)
+				values.show(e.shown(), e.p.Sensitive, e.source == ssisFromValue)
 				items, at := variables, 0
 				if e.variable != "" {
 					items, at = propsheet.PreservingItems(variables, e.variable)

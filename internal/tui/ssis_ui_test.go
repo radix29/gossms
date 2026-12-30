@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -134,6 +135,18 @@ func TestSSISParameterEditSources(t *testing.T) {
 	bound.variable = ""
 	if bound.refusal() == nil {
 		t.Error("bound to no variable is accepted")
+	}
+	set := newSSISParameterEdit(&gosmo.SSISParameter{Name: "Region", DataType: "String", ValueSet: true, Value: new("APAC"), DesignDefault: new("EMEA")})
+	set.source = ssisFromProject
+	if cells := set.cells(); !slices.Contains(cells, "EMEA") || slices.Contains(cells, "APAC") {
+		t.Errorf("back to the deployed value shows %q", cells)
+	}
+	if set.source = ssisFromValue; set.changed() || set.shown() != "APAC" {
+		t.Errorf("the value set here is lost on the way: %q", set.shown())
+	}
+	unset := newSSISParameterEdit(&gosmo.SSISParameter{Name: "Key", DataType: "String", Sensitive: true})
+	if unset.source = ssisFromValue; unset.refusal() == nil {
+		t.Error("an empty sensitive value would replace the deployed one")
 	}
 	secret := newSSISParameterEdit(&gosmo.SSISParameter{Name: "Key", DataType: "String", Sensitive: true, ValueSet: true})
 	if secret.changed() || !slices.Contains(secret.cells(), ssisSensitiveText) {
@@ -296,6 +309,62 @@ func TestSSISDeployToAnotherFolderIsAnotherDeployment(t *testing.T) {
 	}
 	if folder.Edit(0); !d.created {
 		t.Error("back on folder a, OK would deploy again")
+	}
+	path := textRow(t, d.forms[0], "Project file")
+	if path.Edit("y.ispac"); d.created {
+		t.Error("another file counts as deployed")
+	}
+	if path.Edit("x.ispac"); !d.created {
+		t.Error("back on the file deployed, OK would deploy again")
+	}
+}
+
+// The Details were read again when the operation started, and say that it runs.
+func TestSSISOperationsEndDropsTheDetails(t *testing.T) {
+	sc, _ := newGConn(t, fakeResponse{match: "catalog.operations", cols: 11, rows: [][]driver.Value{
+		{int64(7), int64(301), "Main.dtsx", int64(7), time.Now(), time.Now(), time.Now(), "me", "", int64(0), ""}}},
+		fakeResponse{match: "catalog.event_messages", cols: 7})
+	a := newTestApp()
+	a.detailBrowser = NewDetailBrowser("test")
+	a.connections = append(a.connections, sc)
+	node := ssisTestNode(sc, NodeSSISProjects, "", false)
+	p := NewSSISOperationsPanel(a, sc, ssisOpsView{})
+	for _, was := range []gosmo.SSISStatus{gosmo.SSISStatusSucceeded, gosmo.SSISStatusRunning} {
+		a.detailBrowser.cache[node] = &detailResult{}
+		p.open, p.op = 7, &ssisOpRow{id: 7, typ: gosmo.SSISOpValidatePackage, status: was}
+		p.Load()
+		waitAndDrain(t, a)
+		if p.op.status != gosmo.SSISStatusSucceeded {
+			t.Fatalf("read as %v: %s", p.op.status, p.Grid.Status())
+		}
+		if _, cached := a.detailBrowser.cache[node]; cached != was.Finished() {
+			t.Errorf("after %v then Succeeded the Details are cached: %v", was, cached)
+		}
+	}
+}
+
+// The catalog refuses to stop an operation that is only pending (Msg 27124).
+func TestSSISOnlyARunningOperationStops(t *testing.T) {
+	for st, want := range map[gosmo.SSISStatus]bool{gosmo.SSISStatusRunning: true, gosmo.SSISStatusPending: false,
+		gosmo.SSISStatusStopping: false, gosmo.SSISStatusSucceeded: false} {
+		if got := (&ssisOpRow{typ: gosmo.SSISOpExecute, status: st}).stoppable(); got != want {
+			t.Errorf("%v: stoppable %v", st, got)
+		}
+	}
+}
+
+// A file still being read when the source changes to a catalog with no project
+// must not land as the project to deploy.
+func TestSSISDeploySourceChangeAbandonsTheRead(t *testing.T) {
+	sc, _ := newGConn(t)
+	d := newTestApp().deploySSISProjectDialog()
+	d.sc = sc
+	d.forms, d.applyFns = make([]*propsheet.Form, 1), make([]propApply, 1)
+	d.buildPages(&ssisDeployPrefetch{folders: []string{"a"}})
+	_, token := d.sourceRead.BeginTimeout(t.Context(), serverWriteTimeout)
+	radioRow(t, d.forms[0], "Deploy from").Edit(1)
+	if d.sourceRead.Done(token) {
+		t.Error("the file's read is still wanted")
 	}
 }
 
