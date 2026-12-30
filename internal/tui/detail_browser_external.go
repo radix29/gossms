@@ -39,10 +39,18 @@ func externalFolderDetail(ctx context.Context, sc *dbconn.ServerConn, node *expl
 		if err != nil {
 			return nil, nil, err
 		}
+		srcs = slices.DeleteFunc(slices.Clone(srcs), func(s *gosmo.ExternalDataSource) bool { return hiddenDataSource(sc, s.Name) })
 		rows := folderRows(n.Filter, srcs, objs, func(s *gosmo.ExternalDataSource) ([]string, nodeData) {
 			_, local := listingRoot(sc, s)
 			return []string{s.Name, s.Type, s.Location, s.Credential, s.DatabaseName}, nodeData{Type: NodeExternalDataSource, DBName: n.DBName, Name: s.Name, LocalFolder: local}
 		})
+		if sc.IsFabricDW() && !oneLakeFilesHidden(sc) {
+			obj := nodeData{Type: NodeOneLakeFiles, DBName: n.DBName, Name: oneLakeFilesLabel, LocalFolder: true}
+			if n.Filter.matches(obj) {
+				rows = append([][]string{{oneLakeFilesLabel, "OneLake", "", "", ""}}, rows...)
+				*objs = append([]nodeData{obj}, *objs...)
+			}
+		}
 		return []string{"Name", "Type", "Location", "Credential", "Database"}, rows, nil
 
 	case NodeExternalFileFormats:
@@ -138,8 +146,9 @@ func externalDetail(ctx context.Context, sc *dbconn.ServerConn, node *explorerNo
 var extColumns = []string{"Name", "Type", "Size", "Last Modified"}
 
 // externalDataSourceListing lists the folder dir ("" for the Location) of an
-// External Data Source whose Location listingRoot accepts. ok is false for any
-// other node or data source, which keep their Property/Value view.
+// External Data Source whose Location listingRoot accepts, or of a OneLake
+// Files node. ok is false for any other node or data source, which keep their
+// Property/Value view.
 //
 // A folder on the SQL Server host is listed by the server, through the
 // connection: the disk BULK INSERT reads, not the one gossms runs on (see
@@ -147,17 +156,31 @@ var extColumns = []string{"Name", "Type", "Size", "Last Modified"}
 // A subfolder that no longer exists lists the Location; any other failure shows
 // the data source's properties under a status line instead.
 func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap *explorerNode, dir string) (*detailResult, bool) {
-	if snap.data.Type != NodeExternalDataSource {
-		return nil, false
-	}
-	s, err := findExternalDataSource(ctx, sc, snap.data.DBName, snap.data.Name)
-	if err != nil {
-		// Not the fallback: its own read could succeed and cache Property/Value
-		// for a source that lists.
-		return &detailResult{err: err, uncacheable: true}, true
-	}
-	root, ok := listingRoot(sc, s)
-	if !ok {
+	var root string
+	switch snap.data.Type {
+	case NodeOneLakeFiles:
+		var err error
+		if root, err = oneLakeFilesRoot(ctx, sc, snap.data.DBName); err != nil {
+			status := err.Error() // errNoWorkspace reads "N/A: …"
+			if !errors.Is(err, errNoWorkspace) {
+				status = "Files are not accessible: " + status
+			}
+			return &detailResult{cols: propertyValueColumns, rows: [][]string{{"Status", status}}, uncacheable: true}, true
+		}
+		snap = snap.snapshot() // cannotList's Location is the root listed
+		snap.data.StorageRoot = root
+	case NodeExternalDataSource:
+		s, err := findExternalDataSource(ctx, sc, snap.data.DBName, snap.data.Name)
+		if err != nil {
+			// Not the fallback: its own read could succeed and cache Property/Value
+			// for a source that lists.
+			return &detailResult{err: err, uncacheable: true}, true
+		}
+		var ok bool
+		if root, ok = listingRoot(sc, s); !ok {
+			return nil, false
+		}
+	default:
 		return nil, false
 	}
 	// A folder the Location no longer holds (an ALTER moved it) lists the Location.
@@ -174,6 +197,13 @@ func externalDataSourceListing(ctx context.Context, sc *dbconn.ServerConn, snap 
 		if re, ok := errors.AsType[*azcore.ResponseError](err); ok && dir != "" && re.StatusCode == http.StatusNotFound {
 			// The folder went away: list the Location, not its properties.
 			return externalDataSourceListing(ctx, sc, snap, "")
+		} else if ok && re.StatusCode == http.StatusNotFound && snap.data.Type == NodeOneLakeFiles {
+			// A renamed workspace or item: look it up again, and list the new
+			// folder if there is one.
+			forgetOneLakeRoot(sc, snap.data.DBName, root)
+			if now, _ := oneLakeFilesRoot(ctx, sc, snap.data.DBName); now != "" && now != root {
+				return externalDataSourceListing(ctx, sc, snap, "")
+			}
 		}
 		if err != nil {
 			return cannotList(ctx, sc, snap, "The content cannot be listed: "+storageError(err)), true
@@ -232,8 +262,11 @@ func underRoot(dir, root string) bool {
 }
 
 // cannotList is a data source's properties under a status line, for a
-// Location that does not list.
+// Location that does not list; a OneLake Files node has only its folder.
 func cannotList(ctx context.Context, sc *dbconn.ServerConn, snap *explorerNode, status string) *detailResult {
+	if snap.data.Type == NodeOneLakeFiles {
+		return &detailResult{cols: propertyValueColumns, rows: [][]string{{"Status", status}, {"Location", snap.data.StorageRoot}}, uncacheable: true}
+	}
 	var objs []nodeData
 	cols, rows, err := fetchNodeDetails(ctx, sc, snap, &objs)
 	if err == nil {
@@ -343,7 +376,12 @@ func (a *App) extQueryItems(db *DetailBrowser) []controls.MenuItem {
 	path := fs.Join(cmp.Or(db.extDir, db.extRoot), cells[0])
 	text := openrowsetQuery(path, cells[0])
 	if isStorageURL(db.extRoot) {
-		if text, ok = fabricOpenrowsetQuery(sc, strings.TrimPrefix(path, db.extRoot+"/"), node.data.Name); !ok {
+		rel := strings.TrimPrefix(path, db.extRoot+"/")
+		bulk, ds := rel, node.data.Name
+		if node.data.Type == NodeOneLakeFiles {
+			bulk, ds = oneLakeBulkPath(rel), ""
+		}
+		if text, ok = fabricOpenrowsetQuery(sc, bulk, ds); !ok {
 			return nil
 		}
 	}

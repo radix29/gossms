@@ -135,6 +135,7 @@ var helpLines = []string{
 	"              files; Enter opens a subfolder; /.. (always shown) and Up go",
 	"              up one folder, then to the tree parent at the Location",
 	"              Right-click a file: Query (OPENROWSET; storage: Fabric DW only)",
+	"              Fabric DW: Files first = SQL endpoint's Lakehouse Files",
 	"",
 	"Query Editor",
 	"  F5          Execute (runs only the selection, if any)",

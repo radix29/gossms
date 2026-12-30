@@ -70,6 +70,9 @@ func (a *App) connectServer(ctx context.Context, opts config.Connection, phase f
 			a.warnIfUnsupported(info)
 			a.ensureSysCompletionInventory(sc)
 			a.ensureCompletionDirectory(sc)
+			if sc.IsFabricDW() {
+				a.safego("looking up the Fabric workspace", func() { warmOneLakeWorkspace(context.Background(), sc) })
+			}
 			a.rememberConnection(opts)
 			a.connectStartupPanel(sc)
 		})

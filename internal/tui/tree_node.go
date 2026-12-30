@@ -264,6 +264,11 @@ const (
 	NodeServerRolePermissions
 	NodeServerRoleOwnership
 	NodeFunctionParameters
+	// NodeOneLakeFiles is the Files node first under every Fabric DW
+	// database's External Data Sources (onelake_files.go): a leaf whose
+	// Details list its Lakehouse's OneLake Files folder like a storage data
+	// source's, or say why there is none (a Warehouse).
+	NodeOneLakeFiles
 
 	// nodeTypeCount is the number of NodeTypes, for tests that must cover every
 	// one (a hand-written list silently misses a new type; 0..nodeTypeCount can't).
@@ -334,9 +339,12 @@ type nodeData struct {
 	// Login.IsDisabled); see dimmed.
 	LoginDisabled bool
 	// LocalFolder marks a NodeExternalDataSource whose Details list its
-	// Location's folder, on the server host or in Azure Storage (listingRoot);
-	// nodeIcon draws it as a folder.
+	// Location's folder, on the server host or in Azure Storage (listingRoot),
+	// and every NodeOneLakeFiles; nodeIcon draws it as a folder.
 	LocalFolder bool
+	// StorageRoot is the https OneLake folder a NodeOneLakeFiles's listing
+	// looked up (set on its snapshot, for cannotList).
+	StorageRoot string
 
 	// IndexType and IsHypothetical are a NodeIndex's kind as read: a clustered
 	// index's Disable takes its data offline, and a hypothetical or hash index
