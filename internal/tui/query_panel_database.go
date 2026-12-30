@@ -121,7 +121,7 @@ func (p *QueryPanel) openDatabasePicker() {
 	if !p.canChangeDatabase() {
 		return
 	}
-	if dir := p.app.ensureCompletionDirectory(p.conn); !dir.loading && dir.byName == nil {
+	if dir := p.app.ensureCompletionDirectory(p.conn, p.openedAt); !dir.loading && dir.byName == nil {
 		p.app.refreshCompletionDirectory(p.conn)
 	}
 	anchor := p.connectionHeader.ActionRect()

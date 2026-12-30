@@ -60,6 +60,10 @@ type QueryPanel struct {
 	database     string         // the session's DB_NAME() as of its last run
 	app          *App
 
+	// openedAt is when the panel was made: IntelliSense metadata read before it
+	// is read again once (App.completionReloadDue).
+	openedAt time.Time
+
 	// session is the one SQL Server session every run of this panel executes on,
 	// taken out of conn's pool by connectForQueryPanel; nil exactly when conn is nil
 	// or closed. conn itself still serves IntelliSense. See query.Session.
@@ -273,6 +277,7 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	p := new(QueryPanel{
 		app:      app,
 		title:    title,
+		openedAt: time.Now(),
 		editor:   editor.NewEditor(sqledit.Highlighter(theme.Active())),
 		results:  results,
 		splitter: layout.NewStackSplitter("─── Results ─── " + layout.ResizeHint),

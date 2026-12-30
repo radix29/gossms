@@ -981,6 +981,7 @@ which owns them; the entries here say how goSSMS applies them.
   grids. Tab still cycles the monitor's tabs; F6 moves between its panes. Its
   grids refresh on a timer: a grid with a hover, menu, drag or block selection
   keeps its rows until let go (`amWaitsPane.held`), and says so in its status.
+  Progress is one such grid (`amProgressPane`), without a canvas.
   Procedure pages use a persistent `HeaderBar` for their credit line. Keep SQL
   column mapping and millisecond interpretation in the App; render clock values
   with `core.FormatClockSeconds` without narrowing them to `time.Duration`.
@@ -1205,6 +1206,12 @@ which owns them; the entries here say how goSSMS applies them.
   Button1` early return stays at the call site — Connect reads the wheel in
   between. `TestFieldGestureCallsAreOrderedCorrectly` fails a gesture-owning
   dialog whose `HandleMouse` type-asserts to `InputField` or `Editor`.
+- **A failed completion reload is retried by a keystroke, never by its own
+  landing**: refresh popups through `App.refreshSysCompletionPopups` and test
+  `completionReloadDue` before reading an entry again. The refresh asks the
+  provider again, so a stale list that fails to reload otherwise reloads without
+  end while the popup is open (`TestCompletionFailedReloadDoesNotRepeat`). An
+  entry's `loading` means nothing to answer from yet; a reload sets `reloading`.
 - **Not every mouse event draws.** `App.Run`'s `loop.EventLoop` (tuikit) skips
   the frame after motion-only events while more are queued (a grid drag fell 2.2 s behind). State a motion
   handler depends on is set in the handler, never in `Draw`.

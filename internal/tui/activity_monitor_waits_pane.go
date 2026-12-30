@@ -10,7 +10,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/activity"
-	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/gossms/internal/format"
 	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/containers"
@@ -92,13 +91,8 @@ type amWaitsPane struct {
 
 func newAMWaitsPane(am *ActivityMonitor) *amWaitsPane {
 	p := &amWaitsPane{am: am, selected: waitsAllTypes, charts: &amWaitsCharts{amCanvasPage: newAMCanvasPage(am, amTabWaits)}}
-	p.killer = &sessionKiller{am: am, killConn: func() *db.ServerConn { return am.feedConn },
-		killFabric: func() bool { return false }, killed: func() {
-			if am.act.runner != nil {
-				am.act.runner.Trigger()
-			}
-		}}
-	p.types, p.tasks = p.newGrid(), p.newGrid()
+	p.killer = am.newDashboardKiller()
+	p.types, p.tasks = am.newLiveGrid(), am.newLiveGrid()
 	p.types.SetRowSelect(true)
 	p.types.OnSelectRow = p.selectType
 	p.types.OnSelectedRowClick = func(int) { p.clearFilter() }
@@ -151,21 +145,22 @@ func (p *amWaitsPane) SetBounds(x, y, w, h int) {
 	p.ReportRegions.SetBounds(x, y, w, h)
 }
 
-// newGrid builds a grid with the Sessions tab's behaviour: cell cursor, hover,
+// newLiveGrid builds a grid the collector refreshes, with the Sessions
+// tab's behaviour: cell cursor, hover,
 // clipboard, and a statement opening in its own SQL editor.
-func (p *amWaitsPane) newGrid() *controls.DataGrid {
+func (am *ActivityMonitor) newLiveGrid() *controls.DataGrid {
 	g := controls.NewDataGrid()
 	g.SetCellCursor(true)
 	g.SetCellTooltips(true)
 	g.SetFrameEdges(true, true)
 	g.SetFrameBottom(true)
 	g.SetStatusStyle(theme.StyleGridStatus)
-	g.OnCopyRequest = p.am.app.copyWithStatus
+	g.OnCopyRequest = am.app.copyWithStatus
 	g.OnShowValue = func(_ int, column, value string) bool {
 		if column == waitsStatementCol && strings.TrimSpace(value) != "" {
-			return p.am.app.openValuePanel(column, format.LangSQL, value)
+			return am.app.openValuePanel(column, format.LangSQL, value)
 		}
-		return p.am.app.openCellValuePanel("", column, value)
+		return am.app.openCellValuePanel("", column, value)
 	}
 	return g
 }
@@ -262,8 +257,14 @@ func (p *amWaitsPane) rankTypes() [][]string {
 // menu, a hover, a drag, or a selection of several cells.
 func (p *amWaitsPane) held(g *controls.DataGrid) bool {
 	_, c0, _, c1 := g.SelectionBounds()
-	return p.InteractionBusy() || g.CellTooltipShown() || g.SelectedRowCount() > 1 ||
+	return liveGridHeld(p.InteractionBusy(), g) ||
 		(g == p.tasks && c0 != c1) // the types grid always selects a row whole
+}
+
+// liveGridHeld is held for any grid of a timed page; busy is its page's
+// InteractionBusy. A selection across columns is the caller's to add.
+func liveGridHeld(busy bool, g *controls.DataGrid) bool {
+	return busy || g.CellTooltipShown() || g.SelectedRowCount() > 1
 }
 
 // sync shows the newest readings in the grids that are not held.

@@ -688,7 +688,7 @@ func TestActivityMonitorStripPressKeepsWholePageNavigation(t *testing.T) {
 		am.HandleMouse(tcell.NewEventMouse(-1, -1, tcell.ButtonNone, 0))
 	}
 	am.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
-	if am.tab != amTabHistory || !group.ContentFocused() {
+	if am.tab != amTabProgress || !group.ContentFocused() {
 		t.Fatal("Tab after a strip press did not cycle whole pages")
 	}
 }
@@ -783,6 +783,9 @@ func TestActivityMonitorAppHostsMixedPagesAndOverlays(t *testing.T) {
 		if tab == amTabWaits {
 			want = "WAIT TIME"
 		}
+		if tab == amTabProgress {
+			want = "Not read yet"
+		}
 		if pt := am.procTab(); pt != nil {
 			want = "hosted " + amTabLabels[tab] + " row"
 			pt.grid.SetData([]string{"Session"}, [][]string{{want}})
@@ -794,6 +797,7 @@ func TestActivityMonitorAppHostsMixedPagesAndOverlays(t *testing.T) {
 		}
 		t.Logf("%s offline App capture:\n%s", amTabLabels[tab], screen.Snapshot())
 	}
+	am.setTab(amTabBlock)
 	grid := am.blk.grid
 	grid.ShowText("Hosted monitor value", "Activity Monitor App popup")
 	a.draw()
@@ -806,7 +810,7 @@ func TestActivityMonitorAppHostsMixedPagesAndOverlays(t *testing.T) {
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
 	a.handleKey(tcell.NewEventKey(tcell.KeyTab, "", 0))
-	if am.OverlayActive() || am.tab != amTabHistory || grid.Focused() {
+	if am.OverlayActive() || am.tab != amTabProgress || grid.Focused() {
 		t.Fatal("dismissing the overlay did not restore page navigation and focus")
 	}
 }

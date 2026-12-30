@@ -34,6 +34,9 @@ type Sample struct {
 	// Waiting is what sessions waited on at the sample's end. It holds statement
 	// texts, so a host showing it takes it off before storing the sample.
 	Waiting WaitingTasks
+	// Progress is the commands reporting progress at the sample's end, with their
+	// statement texts: taken off as Waiting is.
+	Progress Progress
 
 	// SQL SERVER MEMORY.
 	PageLifeExpectancy  float64
@@ -102,7 +105,7 @@ func Derive(prev, cur *Snapshot) Sample {
 	s.BlockedProcs = c.value(prevCounters, objGeneralStats, "Processes blocked", "", elapsed)
 	s.ActiveRequests = cur.Sessions.ActiveRequests
 
-	s.Waiting = cur.Waiting
+	s.Waiting, s.Progress = cur.Waiting, cur.Progress
 	s.WaitTypes = waitTypeRates(prevWaits, cur.Waits, elapsed)
 	s.Waits, s.WaitsSignal, s.CPUPctOfWaits = sumWaitRates(s.WaitTypes)
 

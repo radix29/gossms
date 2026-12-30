@@ -40,11 +40,16 @@ type completionCaches struct {
 	// (completion_linked.go).
 	linked   map[string]*linkedDirectory
 	security map[string]*securityInventory
+
+	// landing is set while the open popups are asked again after a load
+	// (refreshSysCompletionPopups); see completionReloadDue.
+	landing bool
 }
 
 // completionInventory is one database's cached metadata snapshot for SQL editor
-// autocomplete. loading is true from load start until its result lands; err is
-// set if it failed. byQualifiedName and bySchema are built once after a
+// autocomplete. loading is true from the first load's start until its result
+// lands; err is set if it failed. A reload leaves both alone and the old snapshot
+// answering (completionAge). byQualifiedName and bySchema are built once after a
 // successful load, so per-keystroke lookups never re-scan catalog.Objects.
 //
 // load guards this entry's in-flight fetch: a result arriving after a newer
@@ -53,6 +58,7 @@ type completionCaches struct {
 type completionInventory struct {
 	loading bool
 	err     error
+	completionAge
 
 	catalog          *gosmo.Catalog
 	procedures       []*gosmo.StoredProcedure
@@ -241,8 +247,7 @@ func completionInventoryKey(opts config.Connection, database string) string {
 }
 
 // currentInventory is p's database's inventory when it is ready to read: nil
-// while it is missing, loading (a refresh included, which keeps the previous
-// catalog) or failed. Unlike ensureCompletionInventory it never starts a load,
+// while it is missing, first loading or failed. Unlike ensureCompletionInventory it never starts a load,
 // so a lookup outside baseCompletionCandidates's own gate cannot either.
 func (p *QueryPanel) currentInventory() *completionInventory {
 	inv := p.app.completion.inventories[completionInventoryKey(p.conn.Opts, p.database)]
@@ -254,10 +259,15 @@ func (p *QueryPanel) currentInventory() *completionInventory {
 
 // ensureCompletionInventory returns the current inventory for sc+database,
 // possibly still loading or holding the last attempt's error, starting a
-// background load if there is no entry.
-func (a *App) ensureCompletionInventory(sc *db.ServerConn, database string) *completionInventory {
+// background load if there is no entry. One read before since, when the asking
+// editor opened, is read again so an object created in between is offered, and
+// answers meanwhile.
+func (a *App) ensureCompletionInventory(sc *db.ServerConn, database string, since time.Time) *completionInventory {
 	key := completionInventoryKey(sc.Opts, database)
 	if inv, ok := a.completion.inventories[key]; ok {
+		if a.completionReloadDue(&inv.completionAge, since) {
+			a.reloadCompletionInventory(sc, database, key, inv)
+		}
 		return inv
 	}
 	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts), database: database}
@@ -276,10 +286,15 @@ func (a *App) refreshCompletionInventory(sc *db.ServerConn, database string) {
 	key := completionInventoryKey(sc.Opts, database)
 	inv, ok := a.completion.inventories[key]
 	if !ok {
-		a.ensureCompletionInventory(sc, database)
+		a.ensureCompletionInventory(sc, database, time.Time{})
 		return
 	}
-	inv.loading = true
+	a.reloadCompletionInventory(sc, database, key, inv)
+}
+
+// reloadCompletionInventory reads inv, cached under key, again.
+func (a *App) reloadCompletionInventory(sc *db.ServerConn, database, key string, inv *completionInventory) {
+	inv.startLoad(&inv.loading)
 	a.loadCompletionInventory(sc, database, key, inv)
 }
 
@@ -365,6 +380,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
 	groups := systemProcedureGroups(sc)
+	started := time.Now()
 	startCompletionLoad(a, sc, inventoryLoad(a.completion.inventories, key, inv, completionInventoryTimeout,
 		"loading the autocomplete catalog",
 		func(ctx context.Context) (r result, err error) {
@@ -413,6 +429,10 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			return r, nil
 		},
 		func(r result, err error) {
+			if inv.landed(started, err) {
+				a.setStatus(fmt.Sprintf("Autocomplete not refreshed for %s: %v", database, err))
+				return
+			}
 			if err != nil {
 				inv.err = err
 				inv.loading = false
@@ -513,6 +533,8 @@ func (a *App) loadSysCompletionInventory(sc *db.ServerConn, key string, inv *com
 // while its popup waits on the old one's load, and a per-database match then
 // never refreshed it.
 func (a *App) refreshSysCompletionPopups(key string) {
+	a.completion.landing = true
+	defer func() { a.completion.landing = false }()
 	a.forServerQueryPanels(key, func(qp *QueryPanel) { qp.editor.RefreshCompletion() })
 }
 

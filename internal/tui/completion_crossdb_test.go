@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gosmo "github.com/radix29/gosmo"
 )
@@ -210,7 +211,7 @@ func TestCrossDatabaseLoadIsGatedOnAccess(t *testing.T) {
 		a := newTestApp()
 		before := inst.QueryCount()
 
-		inv := a.ensureCrossDatabaseInventory(sc, "Other")
+		inv := a.ensureCrossDatabaseInventory(sc, "Other", time.Time{})
 		drainUntil(t, a, func() bool { return !inv.loading }, "the cross-database load")
 
 		probes := len(inst.Reads("HAS_DBACCESS"))

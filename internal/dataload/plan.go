@@ -89,6 +89,14 @@ func (t *Target) SkipReason(c *gosmo.Column) string {
 	return ""
 }
 
+// Targets are the columns a file's can load into, in table order: what a file
+// that names none maps onto by position.
+func (t *Target) Targets() []*gosmo.Column {
+	return slices.DeleteFunc(slices.Clone(t.Columns), func(c *gosmo.Column) bool {
+		return t.SkipReason(c) != "" || !Loadable(c)
+	})
+}
+
 // Match is the table column a file column names: exactly, else the one that
 // matches ignoring case; nil for none.
 func (t *Target) Match(name string) *gosmo.Column {

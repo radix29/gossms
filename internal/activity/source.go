@@ -19,6 +19,7 @@ type Source interface {
 	PerformanceCounters(ctx context.Context, counters, instances []string) ([]gosmo.PerformanceCounter, error)
 	WaitStats(ctx context.Context) ([]gosmo.WaitStat, error)
 	WaitingTasks(ctx context.Context, limit int) ([]gosmo.WaitingTaskGroup, error)
+	RequestProgress(ctx context.Context) ([]gosmo.RequestProgress, error)
 	FileIOStats(ctx context.Context) ([]gosmo.FileIOStat, error)
 	MemoryClerks(ctx context.Context) ([]gosmo.MemoryClerk, error)
 	Schedulers(ctx context.Context) ([]gosmo.Scheduler, error)

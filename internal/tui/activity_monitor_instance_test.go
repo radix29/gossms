@@ -40,7 +40,7 @@ func tabLabels(am *ActivityMonitor) []string {
 
 func TestInstanceTabIsOfferedOnlyOnManagedInstance(t *testing.T) {
 	onPrem := newTestActivityMonitor(100, 40)
-	want := []string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block"}
+	want := []string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block", "Progress"}
 	if got := tabLabels(onPrem); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("on-premises tabs = %v, want %v", got, want)
 	}

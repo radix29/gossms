@@ -480,7 +480,7 @@ func (p *QueryPanel) securityTargetCandidates(pos *completionPosition, tokens []
 		return securityKeywordItems(pos, choices)
 	}
 	database := p.database
-	inv := p.app.ensureCompletionInventory(p.conn, database)
+	inv := p.app.ensureCompletionInventory(p.conn, database, p.openedAt)
 	if len(parts) > 1 {
 		if target.class != "OBJECT" || !p.conn.IsFabricDW() || len(parts) != 2 ||
 			!gosmo.SameName(serverCollation(p.conn), parts[0], database) {
@@ -524,7 +524,7 @@ func (p *QueryPanel) securityColumnCandidates(pos *completionPosition, target se
 	if len(parts) == 0 || len(parts) > 3 {
 		return nil
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if len(parts) == 3 {
 		if !p.conn.IsFabricDW() || !gosmo.SameName(serverCollation(p.conn), parts[0], p.database) {
 			return nil

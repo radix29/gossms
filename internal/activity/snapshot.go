@@ -12,6 +12,7 @@ type Snapshot struct {
 	Counters counterSet
 	Waits    waitSet
 	Waiting  WaitingTasks
+	Progress Progress
 	Files    fileSet
 	Memory   []MemoryComponent
 	Sched    SchedStats
@@ -37,6 +38,9 @@ func Collect(ctx context.Context, src Source) (*Snapshot, error) {
 		return nil, err
 	}
 	s.Waits.addOngoing(s.Waiting)
+	if s.Progress, err = collectProgress(ctx, src); err != nil {
+		return nil, err
+	}
 	if s.Files, err = collectFileIO(ctx, src); err != nil {
 		return nil, err
 	}

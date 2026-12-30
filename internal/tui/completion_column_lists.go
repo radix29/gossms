@@ -45,7 +45,7 @@ func (p *QueryPanel) starCandidates(pos *completionPosition) ([]editor.Completio
 	if len(refs) == 0 {
 		return nil, false
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return []editor.CompletionItem{loadingCompletionItem}, true
 	}
@@ -107,7 +107,7 @@ func (p *QueryPanel) insertColumnCandidates(pos *completionPosition, post *compl
 	if !ok || len(ins.Target) > 3 {
 		return nil, false
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return []editor.CompletionItem{loadingCompletionItem}, true
 	}

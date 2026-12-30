@@ -55,6 +55,7 @@ func TestLogViewerToolbarConstantsMatchTheirCells(t *testing.T) {
 	}
 	wantExact := map[int]string{
 		logToolRefresh: "Refresh",
+		logToolFollow:  "Follow: Off",
 		logToolSearch:  "Search...",
 		logToolRecycle: "Recycle...",
 		logToolExport:  "Export...",

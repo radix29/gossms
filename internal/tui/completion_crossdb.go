@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -29,8 +30,9 @@ import (
 // goes to the status bar, not the entry.
 type completionDirectory struct {
 	loading bool
-	byName  *nameMap[directoryEntry]
-	load    latest
+	completionAge
+	byName *nameMap[directoryEntry]
+	load   latest
 }
 
 // directoryEntry is one database as sys.databases lists it.
@@ -46,9 +48,13 @@ var errNoDatabaseAccess = errors.New("the login cannot open this database")
 // ensureCompletionDirectory returns sc's server database directory, starting
 // a background load if there is no entry. Primed at connect time alongside
 // the sys-schema inventory, so it is normally ready before a chain needs it.
-func (a *App) ensureCompletionDirectory(sc *db.ServerConn) *completionDirectory {
+// since is ensureCompletionInventory's.
+func (a *App) ensureCompletionDirectory(sc *db.ServerConn, since time.Time) *completionDirectory {
 	key := sysCompletionInventoryKey(sc.Opts)
 	if d, ok := a.completion.directories[key]; ok {
+		if a.completionReloadDue(&d.completionAge, since) {
+			a.refreshCompletionDirectory(sc)
+		}
 		return d
 	}
 	d := &completionDirectory{loading: true}
@@ -66,15 +72,16 @@ func (a *App) refreshCompletionDirectory(sc *db.ServerConn) {
 	key := sysCompletionInventoryKey(sc.Opts)
 	d, ok := a.completion.directories[key]
 	if !ok {
-		a.ensureCompletionDirectory(sc)
+		a.ensureCompletionDirectory(sc, time.Time{})
 		return
 	}
-	d.loading = true
+	d.startLoad(&d.loading)
 	a.loadCompletionDirectory(sc, key, d)
 }
 
 // loadCompletionDirectory reads sys.databases off the UI goroutine.
 func (a *App) loadCompletionDirectory(sc *db.ServerConn, key string, d *completionDirectory) {
+	started := time.Now()
 	startCompletionLoad(a, sc, completionLoad[[]*gosmo.Database]{
 		what: "loading the autocomplete database list", timeout: completionInventoryTimeout, load: &d.load,
 		owned: func() bool { return a.completion.directories[key] == d },
@@ -82,6 +89,7 @@ func (a *App) loadCompletionDirectory(sc *db.ServerConn, key string, d *completi
 		fetch: sc.Server.Databases,
 		apply: func(dbs []*gosmo.Database, err error) {
 			d.loading = false
+			d.landed(started, err)
 			if err != nil {
 				a.setStatus(fmt.Sprintf("Autocomplete database list unavailable: %v (Ctrl+R in a query editor retries)", err))
 				return
@@ -100,8 +108,7 @@ func (a *App) refreshCrossDatabaseInventories(sc *db.ServerConn) {
 	serverKey := sysCompletionInventoryKey(sc.Opts)
 	for key, inv := range a.completion.inventories {
 		if inv.gated && inv.serverKey == serverKey {
-			inv.loading = true
-			a.loadCompletionInventory(sc, inv.database, key, inv)
+			a.reloadCompletionInventory(sc, inv.database, key, inv)
 		}
 	}
 }
@@ -120,7 +127,7 @@ func (p *QueryPanel) databaseInventory(own *completionInventory, name string) (i
 	if gosmo.SameName(serverCollation(p.conn), name, p.database) {
 		return own, false
 	}
-	dir := p.app.ensureCompletionDirectory(p.conn)
+	dir := p.app.ensureCompletionDirectory(p.conn, p.openedAt)
 	if dir.loading {
 		return nil, true
 	}
@@ -128,7 +135,7 @@ func (p *QueryPanel) databaseInventory(own *completionInventory, name string) (i
 	if !ok || entry.state != gosmo.DatabaseOnline {
 		return nil, false
 	}
-	other := p.app.ensureCrossDatabaseInventory(p.conn, entry.name)
+	other := p.app.ensureCrossDatabaseInventory(p.conn, entry.name, p.openedAt)
 	if other.loading {
 		return nil, true
 	}
@@ -141,10 +148,10 @@ func (p *QueryPanel) databaseInventory(own *completionInventory, name string) (i
 // ensureCrossDatabaseInventory is ensureCompletionInventory for a database the
 // panel only names: the load is gated on HAS_DBACCESS first. An entry already
 // there — a panel connected to that database made it — is reused as is.
-func (a *App) ensureCrossDatabaseInventory(sc *db.ServerConn, database string) *completionInventory {
+func (a *App) ensureCrossDatabaseInventory(sc *db.ServerConn, database string, since time.Time) *completionInventory {
 	key := completionInventoryKey(sc.Opts, database)
-	if inv, ok := a.completion.inventories[key]; ok {
-		return inv
+	if _, ok := a.completion.inventories[key]; ok {
+		return a.ensureCompletionInventory(sc, database, since)
 	}
 	inv := &completionInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts), gated: true, database: database}
 	if a.completion.inventories == nil {
@@ -229,7 +236,7 @@ func (p *QueryPanel) orLinked(chain []string, prefix string, pending bool) ([]ed
 // name. Listing them also lets the '.' after one re-sync an open popup, since a
 // '.' never opens one from closed.
 func (p *QueryPanel) databaseItems(pl string) []editor.CompletionItem {
-	dir := p.app.ensureCompletionDirectory(p.conn)
+	dir := p.app.ensureCompletionDirectory(p.conn, p.openedAt)
 	var items []editor.CompletionItem
 	for e := range dir.byName.Values() {
 		if e.state != gosmo.DatabaseOnline {

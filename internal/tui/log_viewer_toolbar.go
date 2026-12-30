@@ -23,6 +23,7 @@ const (
 	logToolLogType = iota
 	logToolFile
 	logToolRefresh
+	logToolFollow
 	logToolSearch
 	logToolRecycle
 	logToolExport
@@ -35,6 +36,7 @@ func (lv *LogViewer) buildTools() {
 		{Action: lv.showLogTypeMenu},
 		{LiveID: func() string { return "file:" + lv.logType.String() }, Action: lv.showLogFileMenu},
 		{ID: logIDRefresh, Label: "Refresh", Action: lv.Refresh},
+		{LiveID: lv.followID, Action: func() { lv.setFollow(!lv.follow) }},
 		{Label: "Search...", Action: lv.showSearch},
 		// The ID lets an open More item name the live refusal, and the family in
 		// it keeps an item or painted cell off another family's log
@@ -100,7 +102,7 @@ func (lv *LogViewer) recycleOrDelete() {
 // toolDisabled reports whether cell i is inert now: the whole toolbar is, or
 // this cell alone is withheld.
 func (lv *LogViewer) toolDisabled(i int) bool {
-	return !lv.toolsEnabled() || (i == logToolRecycle && lv.recycleDenied())
+	return !lv.toolsEnabled() || lv.toolReason(i) != ""
 }
 
 // toolReason is what to tell the user about cell i while withheld, or "" when
@@ -111,17 +113,24 @@ func (lv *LogViewer) toolReason(i int) string {
 	if !lv.toolsEnabled() {
 		return ""
 	}
-	if i == logToolRecycle && lv.recycleDenied() {
+	switch {
+	case i == logToolRecycle && lv.recycleDenied():
 		return gate.RequiresText(lv.recycleRights()...)
+	case i == logToolFollow && !lv.follow:
+		return lv.followRefusal()
 	}
 	return ""
 }
 
 // refreshToolLabels updates the selectors' labels from the current selection,
-// and the Recycle cell's from the family it acts on.
+// the Recycle cell's from the family it acts on, and Follow's from its state.
 func (lv *LogViewer) refreshToolLabels() {
 	lv.Tools.Cells[logToolLogType].Label = "Log: " + lv.logType.String() + " ▾"
 	lv.Tools.Cells[logToolFile].Label = "File: " + lv.selectionLabel() + " ▾"
+	lv.Tools.Cells[logToolFollow].Label = "Follow: Off"
+	if lv.follow {
+		lv.Tools.Cells[logToolFollow].Label = "Follow: On"
+	}
 	lv.Tools.Cells[logToolRecycle].Label = "Recycle..."
 	if lv.logType == gosmo.ErrorLogDatabaseMail {
 		lv.Tools.Cells[logToolRecycle].Label = "Delete..."

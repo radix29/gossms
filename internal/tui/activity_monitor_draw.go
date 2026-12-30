@@ -57,6 +57,8 @@ func (am *ActivityMonitor) tabBar() *controls.TabGroup {
 				content = am.blk
 			case amTabWaits:
 				content = am.waitsPane
+			case amTabProgress:
+				content = am.progress
 			default:
 				content = newAMCanvasPage(am, tab)
 			}

@@ -119,10 +119,10 @@ func resolveRefs(rc resolveCtx, refs []sqlparse.FromRef) []relation {
 		if ok {
 			rels = append(rels, rel)
 		}
-		// A PIVOT's order, a remote table's hidden columns and the names given
-		// after an alias are not known.
+		// A PIVOT's order, a remote table's hidden columns and a list after an
+		// alias that is unread or not allowed there are not known.
 		if !ok || ref.Pivot != nil || ref.Server != "" ||
-			ref.Renamed && (ref.Derived != nil || ref.Rowset != nil || ref.Call) {
+			ref.Renamed && (ref.Derived != nil && ref.ColumnAliases == nil || ref.Rowset != nil || ref.Call) {
 			rc.doubtful()
 		}
 	}
@@ -143,13 +143,19 @@ func resolveRef(rc resolveCtx, ref sqlparse.FromRef) (relation, bool) {
 		return resolveLinkedRef(rc, ref)
 	}
 	if ref.Derived != nil {
-		cols := queryColumns(rc, ref.Derived)
+		if ref.ColumnAliases != nil {
+			rc.doubt = nil // the list names them, whatever the body does
+		}
+		cols := renamedColumns(queryColumns(rc, ref.Derived), ref.ColumnAliases)
 		return relation{name: ref.Alias, aliased: true, cols: cols}, len(cols) > 0
 	}
 	if ref.Rowset != nil && ref.Rowset.Function != "STRING_SPLIT" {
 		// A rowset function names no catalog object, so an unaliased one is
 		// unqualifiable like an unaliased derived table.
 		cols := declaredColumns(ref.Rowset.Columns)
+		if ref.Rowset.Function == "OPENROWSET" { // the others refuse a list (Msg 102)
+			cols = renamedColumns(cols, ref.ColumnAliases)
+		}
 		return relation{name: ref.Alias, aliased: true, cols: cols}, len(cols) > 0
 	}
 	name, aliased := ref.Alias, true
@@ -173,6 +179,11 @@ func resolveRef(rc resolveCtx, ref sqlparse.FromRef) (relation, bool) {
 			cols := cteColumns(rc, cte)
 			return relation{name: name, aliased: aliased, cols: cols}, len(cols) > 0
 		}
+	}
+	if ref.Call && ref.Schema != "" && ref.ColumnAliases != nil && strings.EqualFold(ref.Name, "nodes") {
+		// An xml column's "t.x.nodes('...') AS n(c)": no catalog holds it, and t
+		// is no database.
+		return relation{name: name, aliased: aliased, cols: renamedColumns(nil, ref.ColumnAliases)}, true
 	}
 	inv, schemas := rc.inv, []string{ref.Schema}
 	if ref.Database != "" {
@@ -529,9 +540,7 @@ func findRelation(collation string, rels []relation, qualifier string) (relation
 }
 
 // cteColumns computes one CTE's column list. An explicit "(a, b, c)" list names
-// the columns and the body types them positionally, but only when the counts
-// agree (a mismatch means one side was misparsed and pairing would be
-// arbitrary). The names still stand: the query refers to them.
+// the columns, typed by the body's (renamedColumns).
 func cteColumns(rc resolveCtx, cte sqlparse.CTE) []gosmo.CatalogColumn {
 	if cte.Body == nil {
 		return nil
@@ -546,15 +555,23 @@ func cteColumns(rc resolveCtx, cte sqlparse.CTE) []gosmo.CatalogColumn {
 	if cte.Columns != nil {
 		rc.doubt = nil // the list names them, whatever the body does
 	}
-	body := queryColumns(rc, cte.Body)
-	if cte.Columns == nil {
+	return renamedColumns(queryColumns(rc, cte.Body), cte.Columns)
+}
+
+// renamedColumns gives body's columns the names of an explicit list, a CTE's or
+// a derived table's; a nil list leaves them. body types them positionally, but
+// only when the counts agree (a mismatch means one side was misparsed, or body
+// holds unnamed columns, and pairing would be arbitrary). The names still stand:
+// the query refers to them.
+func renamedColumns(body []gosmo.CatalogColumn, names []string) []gosmo.CatalogColumn {
+	if names == nil {
 		return body
 	}
-	cols := make([]gosmo.CatalogColumn, len(cte.Columns))
-	if len(body) == len(cte.Columns) {
+	cols := make([]gosmo.CatalogColumn, len(names))
+	if len(body) == len(names) {
 		copy(cols, body)
 	}
-	for i, name := range cte.Columns {
+	for i, name := range names {
 		cols[i].Name = name
 	}
 	return cols

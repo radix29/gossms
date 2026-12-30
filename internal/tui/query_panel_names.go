@@ -148,7 +148,7 @@ func (p *QueryPanel) tableUnknown(n sqlparse.TableName) bool {
 	case n.Use != "" && !gosmo.SameName(serverCollation(p.conn), n.Use, p.database):
 		return false
 	}
-	if inv == nil || inv.tableNames == nil {
+	if inv == nil || inv.tableNames == nil || inv.reloading || inv.olderThan(p.openedAt) {
 		return false
 	}
 	if n.Schema == "" {

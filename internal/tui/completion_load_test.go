@@ -99,7 +99,7 @@ func TestCompletionDirectoryFailuresAreReported(t *testing.T) {
 	}{
 		"database list": {
 			start: func(a *App, sc *db.ServerConn) func() bool {
-				d := a.ensureCompletionDirectory(sc)
+				d := a.ensureCompletionDirectory(sc, time.Time{})
 				return func() bool { return d.loading }
 			},
 			want: "database list unavailable",
@@ -138,7 +138,7 @@ func TestCompletionDirectoryFollowsServerCollation(t *testing.T) {
 	}}
 	sc, _ := newGConnWith(t, func(i *gosmotest.Info) { i.Collation = "Latin1_General_CS_AS" }, dbs)
 	a := newTestApp()
-	d := a.ensureCompletionDirectory(sc)
+	d := a.ensureCompletionDirectory(sc, time.Time{})
 	drainUntil(t, a, func() bool { return !d.loading }, "the directory load")
 
 	for name, want := range map[string]gosmo.DatabaseState{"Sales": gosmo.DatabaseOnline, "sales": gosmo.DatabaseOffline} {

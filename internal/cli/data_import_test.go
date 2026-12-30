@@ -368,6 +368,26 @@ func TestDataImportRefusals(t *testing.T) {
 			"--allow", "write"}, 2, true, "line 3, column [Name]: 11 characters is longer than the column's 10"},
 		{"bare quote", []string{"Sales.Customer", "--in-file", writeFile(t, "s.csv", "id,Name\n1,a\"b\n"), "--allow", "write"}, 2, true,
 			"line 2"},
+		{"columns with a header", []string{"Sales.Customer", "--in-file", csv, "--columns", "id", "--allow", "write"}, 2, false,
+			"only with --no-header"},
+		{"long delimiter", []string{"Sales.Customer", "--in-file", csv, "--delimiter", ";;", "--allow", "write"}, 2, false,
+			"not a delimiter"},
+		{"quote delimiter", []string{"Sales.Customer", "--in-file", csv, "--delimiter", `"`, "--allow", "write"}, 2, false,
+			"not a delimiter"},
+		{"unknown encoding", []string{"Sales.Customer", "--in-file", csv, "--encoding", "latin", "--allow", "write"}, 2, false,
+			"windows-1252"},
+		{"jsonl has a header", []string{"Sales.Customer", "--in-file", "x.jsonl", "--no-header", "--allow", "write"}, 2, false,
+			"describes a .csv"},
+		{"header in another encoding", []string{"Sales.Customer", "--in-file", writeFile(t, "l.csv", "id,\xe9\n1,2\n"),
+			"--allow", "write"}, 2, false, "--encoding"},
+		{"cell in another encoding", []string{"Sales.Customer", "--in-file", writeFile(t, "l.csv", "id,Name\n1,Jos\xe9\n"),
+			"--allow", "write"}, 2, true, "Name the file's encoding with --encoding"},
+		{"headerless, too few", []string{"Sales.Customer", "--in-file", writeFile(t, "h.csv", "1,a\n"), "--no-header",
+			"--allow", "write"}, 2, true, "the file has 2 columns, and [Sales].[Customer] takes 5"},
+		{"headerless, --columns differs", []string{"Sales.Customer", "--in-file", writeFile(t, "h.csv", "1,a\n"), "--no-header",
+			"--columns", "id", "--allow", "write"}, 2, true, "the file has 2 columns, and --columns names 1"},
+		{"headerless, no such column", []string{"Sales.Customer", "--in-file", writeFile(t, "h.csv", "1,a\n"), "--no-header",
+			"--columns", "id,nope", "--allow", "write"}, 8, true, "has no column [nope]"},
 	} {
 		cat := newImportFake(t)
 		d, dialled := importDeps(t, cat)
@@ -384,6 +404,49 @@ func TestDataImportRefusals(t *testing.T) {
 		if !tc.dialed && len(cat.loads) != 0 {
 			t.Errorf("%s: loaded %v", tc.name, cat.loads)
 		}
+	}
+}
+
+// A file gossms did not write: a semicolon between fields, windows-1252, no
+// header row. Its fields go by position, into --columns or every loadable one.
+func TestDataImportForeignCSV(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		argv          []string
+		loadOf        string
+		rows          [][]any
+		part          string
+	}{
+		{"named columns", "7;Jos\xe9\n8;\n", []string{"--delimiter", ";", "--encoding", "Windows-1252", "--no-header",
+			"--columns", "id,name"}, "[Sales].[Customer] id,Name", [][]any{{int64(7), "José"}, {int64(8), nil}}, `"column2"`},
+		{"computed column named", "7|9|a\n", []string{"--delimiter", "|", "--no-header", "--columns", "id,pct,Name"},
+			"[Sales].[Customer] id,Name", [][]any{{int64(7), "a"}}, "[column2] (computed)"},
+		{"tab, with a header", "id\tName\n7\ta\n", []string{"--delimiter", "tab"},
+			"[Sales].[Customer] id,Name", [][]any{{int64(7), "a"}}, `"id"`},
+		{"utf-16 mark", "\xff\xfei\x00d\x00\n\x007\x00\n\x00", nil,
+			"[Sales].[Customer] id", [][]any{{int64(7)}}, `"id"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cat := newImportFake(t)
+			d, _ := importDeps(t, cat)
+			r := runData(t, d, append([]string{"import", "Sales.Customer", "--in-file", writeFile(t, "f.csv", tc.content),
+				"--allow", "write"}, tc.argv...)...)
+			if r.exit != 0 || len(cat.loadOf) != 1 {
+				t.Fatalf("exit %d, loads %v\n%s", r.exit, cat.loadOf, r.stdout)
+			}
+			if cat.loadOf[0] != tc.loadOf || !reflect.DeepEqual(cat.rows, tc.rows) || !strings.Contains(r.stdout, tc.part) {
+				t.Errorf("load %q, rows %#v\n%s", cat.loadOf[0], cat.rows, r.stdout)
+			}
+		})
+	}
+
+	// Without --columns: every column but the ones the server writes.
+	cat := newImportFake(t)
+	cat.tableColumns = cat.tableColumns[:5]
+	d, _ := importDeps(t, cat)
+	r := runData(t, d, "import", "Sales.Customer", "--in-file", writeFile(t, "f.csv", "7,a,b\n"), "--no-header", "--allow", "write")
+	if r.exit != 0 || !slices.Equal(cat.loadOf, []string{"[Sales].[Customer] id,Name,Code"}) {
+		t.Errorf("exit %d, loads %v\n%s", r.exit, cat.loadOf, r.stdout)
 	}
 }
 

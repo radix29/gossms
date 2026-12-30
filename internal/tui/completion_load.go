@@ -42,6 +42,56 @@ type completionLoad[T any] struct {
 	apply func(v T, err error)
 }
 
+// completionAge is how old a cache entry's data is, and the state of reading it
+// again. Embedded in the entries a reload replaces while they keep answering:
+// their loading latch means only that there is nothing to answer from yet.
+type completionAge struct {
+	// loadedAt is when the read of the data on show began. Zero until one
+	// succeeds: a first load's failure stands until Ctrl+R.
+	loadedAt  time.Time
+	reloading bool
+	reloadErr error // the last reload's, nil once one succeeds
+}
+
+// startLoad marks a load begun: the first one through loading, the entry's
+// latch, any other as a reload.
+func (g *completionAge) startLoad(loading *bool) {
+	if g.loadedAt.IsZero() {
+		*loading = true
+	} else {
+		g.reloading = true
+	}
+}
+
+// landed records the outcome of a load begun at started. kept reports a failed
+// reload: the old data stays on show.
+func (g *completionAge) landed(started time.Time, err error) (kept bool) {
+	g.reloading, g.reloadErr = false, nil
+	if err == nil {
+		g.loadedAt = started
+		return false
+	}
+	if g.loadedAt.IsZero() {
+		return false
+	}
+	g.reloadErr = err
+	return true
+}
+
+// olderThan reports data read before since: it may lack what was created
+// between.
+func (g *completionAge) olderThan(since time.Time) bool {
+	return !g.loadedAt.IsZero() && g.loadedAt.Before(since)
+}
+
+// completionReloadDue reports whether an entry is to be read again for an
+// editor opened at since. A reload that failed is tried again by the next
+// keystroke, never by a landing load's refresh of the open popups: its own
+// failure would otherwise start the next try, for as long as a popup stays open.
+func (a *App) completionReloadDue(g *completionAge, since time.Time) bool {
+	return g.olderThan(since) && !g.reloading && !(a.completion.landing && g.reloadErr != nil)
+}
+
 // startCompletionLoad runs c.fetch on a background goroutine bounded by c.timeout
 // under sc's context, and delivers the result on the UI goroutine.
 //

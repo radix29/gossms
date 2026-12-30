@@ -135,7 +135,7 @@ func pivotKeyword(tok sqlparse.Token) string {
 // pivotSourceColumns offers the columns of the sources in scope before the
 // PIVOT/UNPIVOT keyword at stmtTokens-relative index kw, less the ones listed.
 func (p *QueryPanel) pivotSourceColumns(pos *completionPosition, kw int, listed map[string]bool) ([]editor.CompletionItem, bool) {
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return []editor.CompletionItem{loadingCompletionItem}, true
 	}

@@ -132,7 +132,7 @@ func (p *QueryPanel) calledParameters(name []string) (params []string, positiona
 			return params, positional, sameName, false
 		}
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return nil, false, sameName, true
 	}

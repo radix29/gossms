@@ -120,6 +120,8 @@ Supported. Live gaps: `docs/unverified.md` V2–V6, V8, V9.
     refused "read-only", as SSMS does.
 - **System Data Types has no Properties dialog** (nor does SSMS).
 - **A Locks tab is not built.** Author's call.
+- **No Health Report** (panel or `maint health`) **and no SSH tunnel on the
+  Connect dialog**: pgms has both; not to be ported here. Author's call.
 
 ## Permission gating: what is settled — do not re-raise
 
@@ -428,6 +430,11 @@ Peer credentials, easy to undo:
 - **Filter and Search... differ; don't merge.** Filter narrows what was read;
   Search changes `xp_readerrorlog` args 3–6 (named in the status line). Date
   bounds go as **text** (`YYYY-MM-DD HH:MM:SS`); the two strings are AND-ed.
+- **Follow is for one current SQL Server or Agent log**, not a merged selection,
+  the mail log or a search with an end date. It re-reads from 10 s before the
+  newest entry and drops what is held; entries stamped earlier than that (the
+  hour repeated when daylight saving ends, a clock set back) appear on Refresh.
+  A held entry missing from the read means a recycle: the new log is read whole.
 - The busy latch is taken **before** the cycle confirmation (F5 would clear it);
   after a tree-started cycle an open viewer gets `Refresh`, never `Load` (which
   re-enumerates only one family).
@@ -1223,6 +1230,9 @@ usability reason outweighs it.
   rate; `activity.Poller` keeps pre-aggregated sources out of `rates.go`. IO
   ceilings are section-bar KPIs (MI reports a fixed limit, not a series). Tab
   and poller are MI-only: `sys.server_resource_stats` isn't on SQL Database.
+- **Progress rides on the activity collector** (its rate and Pause), like Waits.
+  Backup, restore, DBCC and rollback show before they report a percentage;
+  other statements only once they do.
 - Block tab listing its own session is intended; `spid <> @@spid` **rejected
   (author's call)**.
 - `sp_block`'s `cross apply dm_exec_sql_text` and no `ecid = 0` filter stay

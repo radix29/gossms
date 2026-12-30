@@ -169,8 +169,8 @@ func newCSVImport(r io.Reader, sep rune, encoding string, noHeader bool) (*csvIm
 		if name == "" {
 			return nil, fileErrorf(1, "header field %d is empty: every column needs a name", i+1)
 		}
-		if encoding != UTF8 && notDecoded(name) {
-			return nil, &FileError{Line: 1, Err: encodingError(encoding)}
+		if err := checkText(name, encoding); err != nil {
+			return nil, &FileError{Line: 1, Err: err}
 		}
 	}
 	c.cols = row.cells
@@ -200,11 +200,9 @@ func (c *csvImport) Next() ([]string, []bool, int, error) {
 	if len(row.cells) != len(c.cols) {
 		return nil, nil, 0, fileErrorf(row.line, "%d fields, and %s has %d", len(row.cells), c.width, len(c.cols))
 	}
-	if c.encoding != UTF8 {
-		for i, cell := range row.cells {
-			if notDecoded(cell) {
-				return nil, nil, 0, &FileError{Line: row.line, Column: c.cols[i], Err: encodingError(c.encoding)}
-			}
+	for i, cell := range row.cells {
+		if err := checkText(cell, c.encoding); err != nil {
+			return nil, nil, 0, &FileError{Line: row.line, Column: c.cols[i], Err: err}
 		}
 	}
 	return row.cells, row.isNull, row.line, nil

@@ -65,6 +65,7 @@ func (lv *LogViewer) Refresh() {
 // selector needs no second round trip.
 func (lv *LogViewer) Load() {
 	if !lv.app.isConnected(lv.conn) {
+		lv.stopFollow()
 		lv.entries, lv.shown, lv.readErrs = nil, nil, nil
 		lv.Grid.SetData(lv.gridColumns(), nil)
 		lv.setStatus("Not connected")
@@ -77,6 +78,10 @@ func (lv *LogViewer) Load() {
 	// from the read goroutine, which must not touch lv.
 	ctx, seq := lv.read.Begin(lv.conn.Server.Context())
 	lv.busy = true
+	lv.deferred = nil // a follow read is the superseded read's
+	if lv.follow && (lv.currentRef().Num != 0 || lv.followRefusal() != "") {
+		lv.stopFollow() // the new selection cannot be followed
+	}
 	lv.setStatus(fmt.Sprintf("Reading %s%s...", lv.scopeLabel(), lv.searchSuffix()))
 	lv.refreshToolLabels()
 
@@ -147,12 +152,18 @@ func (lv *LogViewer) Load() {
 			// archives unreadable the grid holds the other three and summary says how many
 			// landed.
 			if len(readErrs) == len(refs) && len(readErrs) > 0 {
+				lv.stopFollow()
+				lv.refreshToolLabels()
 				lv.entries, lv.shown, lv.readErrs = nil, nil, nil
 				lv.Grid.SetError(displayError(readErrs[0].err))
 				return
 			}
 			lv.readErrs = readErrs
 			lv.entries = sortLogRowsDesc(rows)
+			lv.keep, lv.dropped = max(logFollowKeep, len(lv.entries)), 0
+			if lv.follow {
+				lv.scheduleFollow()
+			}
 			lv.applyFilter() // resets detail.Scroll itself
 		})
 	})
@@ -213,18 +224,25 @@ func checkLogArchives(refs []logFileRef, enumerate func(gosmo.ErrorLogType) erro
 // reanchorAfterCycle does: kept, F5 could only refuse it again. The tree's folder
 // is reloaded with it, since the stale pick may have come from there.
 func (lv *LogViewer) refuseRead(err error) {
+	lv.stopFollow()
 	lv.entries, lv.shown, lv.readErrs = nil, nil, nil
 	lv.Grid.SetError(displayError(err))
 	if stale, ok := errors.AsType[errLogRenumbered](err); ok {
 		lv.logType = stale.ref.Type
 		lv.sel = []logFileRef{{Type: stale.ref.Type}}
 		lv.setStatus(stale.Error())
-		lv.app.explorer.ReloadFolders(lv.conn, func(d nodeData) bool {
-			return d.Type == NodeSQLServerLogs && stale.ref.Type == gosmo.ErrorLogSQLServer ||
-				d.Type == NodeAgentErrorLogs && stale.ref.Type == gosmo.ErrorLogAgent
-		})
+		lv.reloadLogFolder(stale.ref.Type)
 	}
 	lv.refreshToolLabels()
+}
+
+// reloadLogFolder reloads Object Explorer's folder of a family cycled outside
+// gossms, whose archives it still lists by their old numbers.
+func (lv *LogViewer) reloadLogFolder(t gosmo.ErrorLogType) {
+	lv.app.explorer.ReloadFolders(lv.conn, func(d nodeData) bool {
+		return d.Type == NodeSQLServerLogs && t == gosmo.ErrorLogSQLServer ||
+			d.Type == NodeAgentErrorLogs && t == gosmo.ErrorLogAgent
+	})
 }
 
 // readLogFiles reads every ref and returns the rows in ref order with whichever
@@ -291,6 +309,7 @@ func (lv *LogViewer) readPanicked(seq int) {
 		return
 	}
 	lv.busy = false
+	lv.stopFollow()
 	lv.refreshToolLabels()
 	lv.setStatus("Read stopped unexpectedly — see the log for details")
 }

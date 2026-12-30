@@ -22,6 +22,20 @@ import (
 // thousands of lines, so this is generous.
 const logReadTimeout = 60 * time.Second
 
+// logFollowInterval is the pause between two of Follow's reads.
+// xp_readerrorlog parses the whole file whatever it returns, so not every
+// second.
+const logFollowInterval = 5 * time.Second
+
+// logFollowOverlap is how far before the newest entry a follow read starts.
+// Sessions write the log side by side, so an entry can land behind one stamped a
+// little later; entries read twice are dropped (newLogRows).
+const logFollowOverlap = 10 * time.Second
+
+// logFollowKeep is how many entries Follow lets the grid grow to before it drops
+// the oldest. A read of more keeps them all, and Follow keeps that many.
+const logFollowKeep = 100_000
+
 // logFilterLabel and logFilterWidth size the toolbar's filter field, the only
 // editable control on the row; the policy viewers use them too. The log viewer
 // reserves this room (ReserveField); theirs shows only if the buttons leave it.
@@ -153,9 +167,21 @@ type LogViewer struct {
 	// Asked only when the selection holds the Database Mail log.
 	mailOwnOnly bool
 
+	// follow reads what the server adds to the current log every
+	// logFollowInterval (log_viewer_follow.go). followGen stops a superseded
+	// timer; keep is how many entries it keeps and dropped how many it has let go
+	// since the last whole read.
+	follow        bool
+	followGen     int
+	keep, dropped int
+	// held is a mouse button down on the panel, and deferred a follow read that
+	// landed during that gesture or under the grid's popup (receiveFollow).
+	held     bool
+	deferred *logFollowRead
+
 	filter *widgets.InputField
 
-	// read guards the in-flight file read: a superseded result applies only if
+	// read guards the in-flight file or follow read: a superseded result applies only if
 	// still the most recent, and Close cancels it so a closed panel doesn't leave
 	// the query running. See latest.
 	read latest
@@ -204,15 +230,21 @@ func NewLogViewer(app *App, sc *db.ServerConn, logType gosmo.ErrorLogType, logNu
 // Title returns the panel's tab title (Panel interface).
 func (lv *LogViewer) Title() string { return "Logs — " + lv.conn.Opts.Server }
 
-// SetActive marks this panel focused (Activatable interface).
+// SetActive marks this panel focused (Activatable interface). Losing the focus
+// ends the gesture, whose release may go elsewhere.
 func (lv *LogViewer) SetActive(v bool) {
 	lv.Focus(v)
+	if !v {
+		lv.held = false
+		lv.flushFollow()
+	}
 }
 
-// Close cancels any in-flight read and rejects its queued result.
+// Close stops Follow, cancels any in-flight read and rejects its queued result.
 // App.closePanelAt calls it. The connection belongs to App. Without cancellation
 // the query runs on the shared host connection until logReadTimeout.
 func (lv *LogViewer) Close() {
+	lv.stopFollow()
 	lv.CancelMouseDrag()
 	lv.read.Abandon()
 }

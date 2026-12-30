@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -1324,7 +1325,7 @@ func TestParseFromScopeHandlesMultipleJoinsAndCommas(t *testing.T) {
 		{Schema: "sales", Name: "Region", Alias: "r"},
 	}
 	for i, w := range want {
-		if refs[i] != w {
+		if !reflect.DeepEqual(refs[i], w) {
 			t.Errorf("refs[%d] = %+v, want %+v", i, refs[i], w)
 		}
 	}

@@ -10416,7 +10416,7 @@
     {
       "path": "data import",
       "summary": "Load a .csv, .tsv or .jsonl file into a table (bulk copy)",
-      "description": "Streams --in-file into the table through SQL Server's bulk copy, the way bcp and the Import wizard load. The file is what data export writes: .csv or .tsv with a header row (NULL an empty field, the empty string \"\"; a byte order mark is ignored), or gossms's .jsonl (a _resultSet line, one object per row, a _summary line); one result set per file. A .jsonl that is not the whole result — its _summary says a limit cut it or its command failed, or a cell ends in --max-col-width's marker, as query run -o jsonl writes by default — is exit 2, before any TRUNCATE; one with no _summary loads with a warning. A .csv or .tsv carries no such mark. --in-format names the format for stdin (--in-file -) or another extension. File columns are matched to the table's by name, exactly or else ignoring case; a name the table lacks is exit 2. The table's columns missing from the file take their defaults; computed, rowversion and GENERATED ALWAYS columns in the file are skipped with a warning, so an export loads back; an identity column in the file keeps the file's values. Each cell is converted to its column's type and checked before it is sent — range, length, scale, code page — and the first that fails is exit 2 naming the line and column. sql_variant, CLR (geography, geometry, hierarchyid) and Always Encrypted columns are exit 11 before loading. The load is one batch, all or nothing: on any failure the table is as it was. NULLs stay NULL (KEEPNULLS); CHECK and FOREIGN KEY constraints are checked unless --no-check-constraints; triggers fire only with --fire-triggers. Needs --allow write and INSERT on the table (exit 9 without). --truncate-first empties the table first (TRUNCATE TABLE): it is ddl, needs ALTER on the table, and needs --confirm with the table as given; it cannot share the load's transaction, so a load that then fails leaves the table empty. --dry-run reads and converts the whole file and loads nothing. A record — object, type, inFile, format, truncateFirst, rows, dryRun (and tsql, the TRUNCATE, on a dry run) — and set columns: each file column and the table column it loads (action load or skipped), then the table's columns left to their defaults (action default).",
+      "description": "Streams --in-file into the table through SQL Server's bulk copy, the way bcp and the Import wizard load. The file is what data export writes: .csv or .tsv with a header row (NULL an empty field, the empty string \"\"; a byte order mark is ignored), or gossms's .jsonl (a _resultSet line, one object per row, a _summary line); one result set per file. A .jsonl that is not the whole result — its _summary says a limit cut it or its command failed, or a cell ends in --max-col-width's marker, as query run -o jsonl writes by default — is exit 2, before any TRUNCATE; one with no _summary loads with a warning. A .csv or .tsv carries no such mark. A .csv or .tsv from elsewhere: --delimiter for fields separated by another character, --encoding for text that is not UTF-8 (without it, a UTF-16 byte order mark is honoured), --no-header for a file whose first row is data. --in-format names the format for stdin (--in-file -) or another extension. File columns are matched to the table's by name, exactly or else ignoring case; a name the table lacks is exit 2; with --no-header they are the table's columns in order, computed, rowversion and GENERATED ALWAYS ones left out, or those --columns names, and the file must have as many. The table's columns missing from the file take their defaults; computed, rowversion and GENERATED ALWAYS columns in the file are skipped with a warning, so an export loads back; an identity column in the file keeps the file's values. Each cell is converted to its column's type and checked before it is sent — range, length, scale, code page — and the first that fails is exit 2 naming the line and column. sql_variant, CLR (geography, geometry, hierarchyid) and Always Encrypted columns are exit 11 before loading. The load is one batch, all or nothing: on any failure the table is as it was. NULLs stay NULL (KEEPNULLS); CHECK and FOREIGN KEY constraints are checked unless --no-check-constraints; triggers fire only with --fire-triggers. Needs --allow write and INSERT on the table (exit 9 without). --truncate-first empties the table first (TRUNCATE TABLE): it is ddl, needs ALTER on the table, and needs --confirm with the table as given; it cannot share the load's transaction, so a load that then fails leaves the table empty. --dry-run reads and converts the whole file and loads nothing. A record — object, type, inFile, format, truncateFirst, rows, dryRun (and tsql, the TRUNCATE, on a dry run) — and set columns: each file column and the table column it loads (action load or skipped), then the table's columns left to their defaults (action default).",
       "operationClass": "write",
       "arguments": [
         {
@@ -10645,6 +10645,46 @@
           "help": "The file's format when its extension does not name one, or for stdin"
         },
         {
+          "name": "--delimiter",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "What separates a .csv's or .tsv's fields: one ASCII character, or tab (default: the format's)"
+        },
+        {
+          "name": "--encoding",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "A .csv's or .tsv's encoding: windows-1252, iso-8859-1, utf-16le...; an unknown name lists them (default: by its byte order mark, UTF-8 without one)"
+        },
+        {
+          "name": "--header",
+          "short": null,
+          "type": "bool",
+          "enum": [],
+          "default": true,
+          "negation": "--no-header",
+          "env": null,
+          "help": "The .csv's or .tsv's first row names its columns; --no-header reads it as data"
+        },
+        {
+          "name": "--columns",
+          "short": null,
+          "type": "string",
+          "enum": [],
+          "default": null,
+          "negation": null,
+          "env": null,
+          "help": "With --no-header: the table columns the file's fields load into, in the file's order, comma-separated (default: every column but computed, rowversion and GENERATED ALWAYS ones)"
+        },
+        {
           "name": "--truncate-first",
           "short": null,
           "type": "bool",
@@ -10708,6 +10748,7 @@
       "examples": [
         "gossms data import -p dev Sales.Customer --in-file customers.csv --allow write --dry-run",
         "gossms data import -p dev Sales.Customer --in-file customers.jsonl --allow write",
+        "gossms data import -p dev Sales.Customer --in-file bank.csv --delimiter ';' --encoding windows-1252 --no-header --columns CustomerID,Name --allow write",
         "gossms data import -p dev Sales.Customer --in-file customers.csv --truncate-first --confirm Sales.Customer --allow ddl"
       ]
     },
