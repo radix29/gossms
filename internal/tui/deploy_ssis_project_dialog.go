@@ -220,7 +220,17 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 		}
 	})
 	project.SetOnChange(func(string) { readSource() })
-	folder.SetOnChange(func(string) { review() })
+	var read *ssisDeployRead
+	var target string
+	// Another folder is another deployment too, but going back to the one last
+	// deployed to is not.
+	var done *ssisDeployRead
+	var doneIn string
+	d.afterCreate = func() { done, doneIn = read, target }
+	folder.SetOnChange(func(string) {
+		d.created = done != nil && done == d.read && doneIn == folder.Value()
+		review()
+	})
 
 	d.forms[0] = propsheet.NewForm(
 		propsheet.Section("Source"),
@@ -239,8 +249,6 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 		}
 		return d.read.file.Name
 	}
-	var read *ssisDeployRead
-	var target string
 	d.preflight = func() error {
 		switch {
 		case len(pf.folders) == 0:

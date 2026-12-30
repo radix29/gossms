@@ -635,12 +635,15 @@ func (f *followHint) target(prev *explorerNode, shown map[*explorerNode]bool) *e
 }
 
 // renamedKey is n's key once its object is renamed to newName. A database
-// node carries its name in DBName too.
+// node carries its name in DBName too, and a catalog folder in SSISFolder.
 func renamedKey(n nodeData, newName string) nodeKey {
 	k := n.key()
 	k.Name = newName
-	if n.Type == NodeDatabase {
+	switch n.Type {
+	case NodeDatabase:
 		k.DBName = newName
+	case NodeSSISFolder:
+		k.SSISFolder = newName
 	}
 	return k
 }

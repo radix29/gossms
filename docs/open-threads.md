@@ -55,6 +55,11 @@ from the monitor's header note.
   tens of thousands of entries.
 - Import into a new table (guess types from values); pgms's Copy Table To.
   Deferred by the author.
+- Integration Services, cancels: an encryption algorithm change cancelled
+  part-way leaves its operation Running, and the catalog then refuses another
+  (Msg 27139) until `catalog.startup` runs, as at a server restart. Create
+  Catalog cancelled during the restore can leave SSISDB there, which the next
+  try refuses; the user drops it.
 - Integration Services: a `gossms ssis` CLI (deploy, execute, wait on the
   result); deploying straight to or from another server's catalog.
 - Policy conditions: Advanced Edit for function clauses (`Len(@Name)`,

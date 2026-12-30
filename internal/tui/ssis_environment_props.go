@@ -133,7 +133,9 @@ func (e *ssisVariableEdit) changes() gosmo.SSISVariableChanges {
 	if e.sensitive != e.orig.Sensitive {
 		c.Sensitive = new(e.sensitive)
 	}
-	typed := e.value != e.origValue()
+	// Left empty, a sensitive value is the stored one, also when it was stored in
+	// the clear until now: sent, it would blank the value being protected.
+	typed := e.value != e.origValue() && (!e.sensitive || e.value != "")
 	retyped := !e.sensitive && (c.DataType != nil || c.Sensitive != nil)
 	if typed || retyped {
 		c.Value = new(e.value)

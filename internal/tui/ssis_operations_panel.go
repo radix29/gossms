@@ -395,6 +395,7 @@ func (p *SSISOperationsPanel) followSoon() {
 // applyFilter rebuilds the grid from the rows holding the filter's text in any
 // column.
 func (p *SSISOperationsPanel) applyFilter() {
+	before, had := p.selected()
 	p.Details.Invalidate()
 	needle := strings.ToLower(strings.TrimSpace(p.filter.Value()))
 	p.shown = nil
@@ -408,7 +409,11 @@ func (p *SSISOperationsPanel) applyFilter() {
 	if p.columns != nil {
 		redrawGrid(p.Grid, p.columns, rows)
 	}
-	p.Details.Scroll = 0
+	// A running operation is read again every few seconds: the row being read
+	// must not jump to its top each time.
+	if now, ok := p.selected(); !had || !ok || now.key != before.key {
+		p.Details.Scroll = 0
+	}
 	p.Grid.SetStatus(p.summary())
 }
 

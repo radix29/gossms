@@ -9,6 +9,7 @@ import (
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
 	"github.com/radix29/tuikit/controls"
+	"github.com/radix29/tuikit/propsheet"
 )
 
 // ssisAccessRow answers gosmo's IntegrationServices.Access.
@@ -235,5 +236,86 @@ func TestSSISValueRows(t *testing.T) {
 	r.show("v", false, true)
 	if !r.plain.Enabled() || r.secret.Enabled() || r.secret.Value() != "" || r.value(false) != "v" {
 		t.Error("a plain value is not in the plain row")
+	}
+}
+
+// Protecting a stored value and then clearing the masked field keeps the value,
+// as the page says: an empty one was once sent in its place.
+func TestSSISProtectedVariableKeepsItsValue(t *testing.T) {
+	e := newSSISVariableEdit(&gosmo.SSISVariable{Name: "key", DataType: "String", Value: new("abc")})
+	e.sensitive, e.value = true, ""
+	if c := e.changes(); e.refusal() != nil || c.Value != nil || c.Sensitive == nil || !*c.Sensitive {
+		t.Errorf("sends %+v, refusal %v; want the protection alone", c, e.refusal())
+	}
+}
+
+func TestRenamedSSISFolderKey(t *testing.T) {
+	folder := nodeData{Type: NodeSSISFolder, Name: "etl", SSISFolder: "etl"}
+	if got, want := renamedKey(folder, "new"), (nodeData{Type: NodeSSISFolder, Name: "new", SSISFolder: "new"}).key(); got != want {
+		t.Errorf("a renamed folder is looked for as %+v, listed as %+v", got, want)
+	}
+	env := nodeData{Type: NodeSSISEnvironment, Name: "prod", SSISFolder: "etl"}
+	if k := renamedKey(env, "new"); k.SSISFolder != "etl" || k.Name != "new" {
+		t.Errorf("a renamed environment = %+v", k)
+	}
+}
+
+// dtexec takes True and False alone; the page takes 1 and 0 too.
+func TestSSISJobCommandSpellsBooleans(t *testing.T) {
+	for value, want := range map[string]string{"1": "True", " true ": "True", "0": "False", "False": "False"} {
+		got, err := ssisJobCommand("SRV", nodeData{}, gosmo.SSISExecuteRequest{Package: "a.dtsx",
+			Parameters: []gosmo.SSISRunParameter{{Name: "Full", DataType: "Boolean", Value: value}}})
+		if err != nil || !strings.Contains(got, `/Par "\"Full(Boolean)\"";"\"`+want+`\""`) {
+			t.Errorf("%q: %s, %v; want %s", value, got, err, want)
+		}
+	}
+	got, err := ssisJobCommand("SRV", nodeData{}, gosmo.SSISExecuteRequest{Package: "a.dtsx",
+		Parameters: []gosmo.SSISRunParameter{{Name: "N", DataType: "Int32", Value: "1"}}})
+	if err != nil || !strings.Contains(got, `"\"1\""`) {
+		t.Errorf("a number is respelled: %s, %v", got, err)
+	}
+}
+
+// After Apply, OK on another folder deploys there; on the same one it closes.
+func TestSSISDeployToAnotherFolderIsAnotherDeployment(t *testing.T) {
+	sc, _ := newGConn(t)
+	d := newTestApp().deploySSISProjectDialog()
+	d.sc, d.at = sc, nodeData{SSISFolder: "a"}
+	d.forms, d.applyFns = make([]*propsheet.Form, 1), make([]propApply, 1)
+	d.buildPages(&ssisDeployPrefetch{folders: []string{"a", "b"}})
+	textRow(t, d.forms[0], "Project file").SetValue("x.ispac")
+	d.read = &ssisDeployRead{source: "file:x.ispac", file: &gosmo.SSISProjectFile{Name: "load"}}
+	if err := d.preflight(); err != nil {
+		t.Fatal(err)
+	}
+	d.created = true
+	d.afterCreate()
+	folder := selectRow(t, d.forms[0], "Folder")
+	if folder.Edit(1); d.created {
+		t.Error("folder b counts as deployed to")
+	}
+	if folder.Edit(0); !d.created {
+		t.Error("back on folder a, OK would deploy again")
+	}
+}
+
+// A running operation is read again every few seconds under the row being read.
+func TestSSISFollowKeepsTheDetailsScroll(t *testing.T) {
+	sc, _ := newGConn(t)
+	p := NewSSISOperationsPanel(newTestApp(), sc, ssisOpsView{})
+	p.SetBounds(0, 0, 120, 40)
+	p.columns = []string{"Message"}
+	row := func(key string) ssisRowText { return ssisRowText{key: key, cells: []string{key}} }
+	p.entries = []ssisRowText{row("msg0"), row("msg1")}
+	p.applyFilter()
+	p.Grid.SetSelectedRow(1)
+	p.Details.Scroll = 5
+	p.entries = append(slices.Clone(p.entries), row("msg2"))
+	if p.applyFilter(); p.Details.Scroll != 5 {
+		t.Errorf("a re-read scrolls the details to %d, want 5", p.Details.Scroll)
+	}
+	p.filter.SetValue("msg2")
+	if p.applyFilter(); p.Details.Scroll != 0 {
+		t.Errorf("another row keeps scroll %d", p.Details.Scroll)
 	}
 }

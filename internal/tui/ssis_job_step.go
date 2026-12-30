@@ -49,7 +49,14 @@ func ssisJobCommand(server string, n nodeData, req gosmo.SSISExecuteRequest) (st
 		if p.Project {
 			name = "$Project::" + name
 		}
-		value, err := quoted(p.Name, p.Value)
+		text := p.Value
+		if b, err := strconv.ParseBool(strings.ToLower(strings.TrimSpace(text))); p.DataType == "Boolean" && err == nil {
+			text = "False" // dtexec reads no other spelling, 1 and 0 included
+			if b {
+				text = "True"
+			}
+		}
+		value, err := quoted(p.Name, text)
 		if err != nil {
 			return "", err
 		}
