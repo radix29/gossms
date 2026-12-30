@@ -72,14 +72,14 @@ func connectedLoginIndex(sc *db.ServerConn, names []string) int {
 func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName func() string) (*propsheet.Form, propApply, func() int) {
 	list := newJobStepList(app, jobStepListSpec{
 		jobName: jobName, server: sc.Opts.Server,
-		dbNames: pf.dbNames, collation: pf.msdbCollation,
+		dbNames: pf.dbNames, types: pf.stepTypes, collation: pf.msdbCollation,
 	})
 	f := propsheet.NewForm(
 		propsheet.Section("Job step list"),
 		list.gridRow,
 		propsheet.Buttons(list.buttons()...),
 		list.hint,
-		propsheet.Note("Enter or a double-click opens a step. Only T-SQL steps are supported."),
+		propsheet.Note("Enter or a double-click opens a step."),
 	)
 
 	apply := func(ctx context.Context) error {

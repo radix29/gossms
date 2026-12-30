@@ -1068,6 +1068,11 @@ usability reason outweighs it.
 - `sp_delete_jobstep` resets references to the deleted step **and to the one
   after it** to quit (it renumbers first, then clears by the deleted number),
   hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
+- **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
+  Analysis Services steps open read-only. On Linux only T-SQL is offered: msdb
+  accepts the others there, but Agent has no subsystem to run them.
+- A step's proxy the login is not granted reads as the Agent service account
+  (gosmo `JobStep.ProxyName`); an edit that leaves Run as alone does not send it.
 - Job Properties > Steps is one transaction. The job's start step follows its
   step through inserts, moves and deletes, except that a job starting at step 1
   starts at a step inserted first. Previous/Next in the step dialog keep the

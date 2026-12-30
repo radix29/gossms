@@ -53,6 +53,9 @@ func TestJobStepEditFromStepIsUnchangedAndCarriesEveryField(t *testing.T) {
 // compared.
 func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 	edits := map[string]func(*jobStepEdit){
+		"subsystem":      func(e *jobStepEdit) { e.subsystem = cmdExecSubsystem },
+		"proxyName":      func(e *jobStepEdit) { e.proxyName = "px" },
+		"successCode":    func(e *jobStepEdit) { e.successCode = 9 },
 		"name":           func(e *jobStepEdit) { e.name = "other" },
 		"database":       func(e *jobStepEdit) { e.database = "msdb" },
 		"command":        func(e *jobStepEdit) { e.command = "SELECT 1" },
@@ -88,7 +91,7 @@ func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := jobStepEditFromStep(sampleJobStep())
 			edit(e)
-			if !e.changed() {
+			if !e.changed() || e.executionChanged() != slices.Contains([]string{"subsystem", "proxyName", "successCode"}, name) {
 				t.Errorf("editing %s left changed() false — the edit is shown on the page but never written", name)
 			}
 		})
@@ -109,23 +112,24 @@ func TestJobStepBlankingTheOutputFileIsAChange(t *testing.T) {
 	}
 }
 
-// editable keeps non-T-SQL steps out of updates; writing them back would run
-// their command as T-SQL.
-func TestJobStepEditableIsTSQLOrNew(t *testing.T) {
+// editable keeps the steps the dialog has no fields for out of updates. msdb
+// stores a type in the case it was given.
+func TestJobStepEditableIsAKnownTypeOrNew(t *testing.T) {
 	for _, tc := range []struct {
 		subsystem string
 		isNew     bool
 		want      bool
 	}{
 		{tsqlSubsystem, false, true},
-		{"CmdExec", false, false},
-		{"PowerShell", false, false},
+		{"CmdExec", false, true},
+		{"CMDEXEC", false, true},
+		{"powershell", false, true},
 		{"SSIS", false, false},
-		// New steps are T-SQL and editable.
 		{"", true, true},
 		{"CmdExec", true, true},
 	} {
-		e := &jobStepEdit{subsystem: tc.subsystem, IsNew: tc.isNew}
+		e := jobStepEditFromStep(&gosmo.JobStep{Subsystem: tc.subsystem})
+		e.IsNew = tc.isNew
 		if got := e.editable(); got != tc.want {
 			t.Errorf("editable() for subsystem %q isNew=%v = %v, want %v", tc.subsystem, tc.isNew, got, tc.want)
 		}
@@ -220,9 +224,9 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 	removed := loadedStep(3, "removed")
 	removed.Removing = true
 
-	// A non-T-SQL step isn't changed() anyway; the plan refuses it regardless.
-	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "ps", Subsystem: "PowerShell", Command: "Get-Date"})
-	readOnly.command = "rm -rf /"
+	// A read-only step isn't changed() anyway; the plan refuses it regardless.
+	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "pkg", Subsystem: "SSIS", Command: "/FILE a.dtsx"})
+	readOnly.command = "/FILE b.dtsx"
 
 	added := &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem, name: "added"}
 
@@ -244,14 +248,14 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 
 // A changed() read-only step must still be refused; the guard covers the day
 // jobStepPanel.read stops preventing it.
-func TestPlanJobStepWritesRefusesAChangedNonTSQLStep(t *testing.T) {
+func TestPlanJobStepWritesRefusesAChangedSSISStep(t *testing.T) {
 	e := jobStepEditFromStep(&gosmo.JobStep{StepID: 1, Name: "ssis", Subsystem: "SSIS", Command: "pkg.dtsx"})
 	e.command = "DROP TABLE dbo.orders"
 	if !e.changed() {
 		t.Fatal("setup: the step should report changed()")
 	}
 	if plan := planJobStepWrites([]*jobStepEdit{e}); len(plan.updates) != 0 {
-		t.Error("a non-T-SQL step reached the update pass — sp_update_jobstep would hand its command to the query processor as T-SQL")
+		t.Error("an SSIS step reached the update pass")
 	}
 }
 

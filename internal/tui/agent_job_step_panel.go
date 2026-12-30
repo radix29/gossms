@@ -1,8 +1,12 @@
 package tui
 
 import (
+	"cmp"
+	"math"
+	"slices"
 	"strconv"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqledit"
 	"github.com/radix29/tuikit/controls/editor"
@@ -18,8 +22,27 @@ import (
 // Database dropdown's index 0 is a sentinel, and the numeric rows keep their old
 // value on parse failure.
 
-// jobStepPanel is a job step's eight rows plus the command editor.
+// agentServiceAccountItem is Run as' first item, the step under no proxy, and
+// noRunAsItem its only one on a T-SQL step, which takes none.
+const (
+	agentServiceAccountItem = "SQL Server Agent Service Account"
+	noRunAsItem             = "(not used)"
+)
+
+// jobStepPanel is a job step's rows and the command editor.
 type jobStepPanel struct {
+	types jobStepTypes
+	step  *jobStepEdit // the one written into the panel
+
+	typeSelect     *propsheet.SelectRow
+	typeSubsystems []string // what each item of typeSelect means
+	runAsSelect    *propsheet.SelectRow
+	runAsProxies   []string // likewise; "" is no proxy
+	// proxy is the last one loaded or picked, which a type without it leaves
+	// unselected: going back to the first type selects it again.
+	proxy       string
+	successCode *propsheet.TextRow
+
 	// sentinel leads the Database dropdown (unchangedDatabaseItem or
 	// defaultDatabaseItem, for a new step); both mean "send no @database_name" (empty in
 	// JobStepDefinition).
@@ -45,7 +68,7 @@ type jobStepPanel struct {
 // newJobStepPanel builds the panel. The sentinel leads the Database dropdown,
 // so a database's dropdown index is its dbNames index plus one. indentWidth is
 // the configured indent size (cfg.IndentWidth).
-func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobStepPanel {
+func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, indentWidth int) *jobStepPanel {
 	// The command gets the query editor (highlighting, line numbers) so "line
 	// 12" errors can be found.
 	sqlHighlight := sqledit.Highlighter(theme.Active())
@@ -56,10 +79,13 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	// would be read from two places for one editor. Options pushes a later
 	// change in through the sheet (SetEditorIndentWidth). Ctrl+/ comments
 	// with T-SQL's prefix, as in the query editor.
-	editor.SetIndentRule(sqledit.IndentRule(editor))
-	editor.SetLineComment(sqledit.LineComment)
+	// setTSQL turns both off for another type of step.
 	editor.SetIndentWidth(indentWidth)
 	p := &jobStepPanel{
+		types:           types,
+		typeSelect:      propsheet.Select("Type", nil, 0),
+		runAsSelect:     propsheet.Select("Run as", nil, 0),
+		successCode:     propsheet.Int("Success exit code", 0, math.MinInt32, math.MaxInt32, ""),
 		sentinel:        sentinel,
 		dbNames:         dbNames,
 		sqlHighlight:    sqlHighlight,
@@ -75,15 +101,57 @@ func newJobStepPanel(sentinel string, dbNames []string, indentWidth int) *jobSte
 	}
 	// "Quit the job reporting ..." is cut before its last word at the default width,
 	// and a "Go to step" before the step's name.
-	for _, r := range []*propsheet.SelectRow{p.databaseSelect, p.onSuccessSelect, p.onFailSelect} {
+	for _, r := range []*propsheet.SelectRow{p.typeSelect, p.runAsSelect, p.databaseSelect, p.onSuccessSelect, p.onFailSelect} {
 		r.SetFitItems(true)
 	}
+	p.typeSelect.SetOnChange(func(string) { p.setType(p.subsystem()) })
+	p.runAsSelect.SetOnChange(func(string) { p.proxy = p.selectedProxy() })
 	p.setTSQL(true)
 	return p
 }
 
+func (p *jobStepPanel) subsystem() string     { return p.typeSubsystems[p.typeSelect.Selected()] }
+func (p *jobStepPanel) selectedProxy() string { return p.runAsProxies[p.runAsSelect.Selected()] }
+
+// proxyChanged reports a Run as other than the step's. The row's own Dirty misses
+// one picked before the type was changed and changed back: setType refills the
+// row, which moves its baseline.
+func (p *jobStepPanel) proxyChanged() bool { return p.selectedProxy() != p.step.proxyName }
+
+// setType fits the panel to a step of type subsystem: the rows it uses, its
+// proxies and its command's language.
+func (p *jobStepPanel) setType(subsystem string) {
+	p.runAsProxies = []string{""}
+	items := []string{noRunAsItem}
+	if subsystem != tsqlSubsystem {
+		p.runAsProxies = append(p.runAsProxies, p.types.proxies[subsystem]...)
+		// One the login is not shown, or since revoked, is still the step's.
+		if subsystem == p.step.origSubsystem && !slices.Contains(p.runAsProxies, p.step.origProxyName) {
+			p.runAsProxies = append(p.runAsProxies, p.step.origProxyName)
+		}
+		items = append([]string{agentServiceAccountItem}, p.runAsProxies[1:]...)
+	}
+	p.runAsSelect.SetItems(items)
+	p.runAsSelect.SetSelected(max(0, slices.Index(p.runAsProxies, p.proxy)))
+	p.runAsSelect.SetEnabled(subsystem != tsqlSubsystem)
+
+	p.databaseSelect.SetEnabled(subsystem == tsqlSubsystem)
+
+	if subsystem != cmdExecSubsystem && p.successCode.Validate() != nil {
+		// Nobody could correct it in a disabled row.
+		p.successCode.Edit(strconv.Itoa(p.step.successCode))
+	}
+	p.successCode.SetEnabled(subsystem == cmdExecSubsystem)
+
+	p.setTSQL(subsystem == tsqlSubsystem)
+	if subsystem == powerShellSubsystem {
+		p.commandEditor.SetLineComment("#")
+	}
+}
+
 // setTSQL gives the command editor T-SQL's highlighting, paired-token marks,
-// tab expansion, word rule and invisible-character marks, or none: colouring a
+// tab expansion, word rule, smart indent, line comment and invisible-character
+// marks, or none: colouring a
 // PowerShell step as T-SQL would claim it is. Call it before write, whose text
 // the expansion applies to.
 func (p *jobStepPanel) setTSQL(on bool) {
@@ -92,19 +160,22 @@ func (p *jobStepPanel) setTSQL(on bool) {
 		p.commandEditor.SetPairFinder(sqledit.PairAt)
 		p.commandEditor.SetTabExpansion(sqledit.TabData)
 		p.commandEditor.SetWordRune(sqltext.IsWordContinue)
+		p.commandEditor.SetIndentRule(sqledit.IndentRule(p.commandEditor))
+		p.commandEditor.SetLineComment(sqledit.LineComment)
 	} else {
 		p.commandEditor.SetHighlighter(nil)
 		p.commandEditor.SetPairFinder(nil)
 		p.commandEditor.SetTabExpansion(nil)
 		p.commandEditor.SetWordRune(nil)
+		p.commandEditor.SetIndentRule(nil)
+		p.commandEditor.SetLineComment("")
 	}
 	p.commandEditor.SetMarkInvisibles(on)
 }
 
 // generalRows and advancedRows are the dialog's two pages, in SSMS's order.
-// typeName is the subsystem's display name.
-func (p *jobStepPanel) generalRows(typeName string) []propsheet.Row {
-	return []propsheet.Row{p.nameField, propsheet.Static("Type", typeName), p.databaseSelect, p.commandField}
+func (p *jobStepPanel) generalRows() []propsheet.Row {
+	return []propsheet.Row{p.nameField, p.typeSelect, p.runAsSelect, p.databaseSelect, p.successCode, p.commandField}
 }
 
 func (p *jobStepPanel) advancedRows() []propsheet.Row {
@@ -112,7 +183,7 @@ func (p *jobStepPanel) advancedRows() []propsheet.Row {
 		p.onSuccessSelect,
 		p.retryAttempts, p.retryInterval,
 		p.onFailSelect,
-		propsheet.Section("Transact-SQL script (T-SQL)"),
+		propsheet.Section("Output"),
 		p.outputFile,
 	}
 }
@@ -126,14 +197,28 @@ func (p *jobStepPanel) database() string {
 }
 
 // read writes the panel into e. Steps the dialog can't edit return before any
-// assignment, keeping them out of changed() and apply (sp_update_jobstep would
-// turn a PowerShell step into T-SQL).
+// assignment, keeping them out of changed() and apply. A row the type does not
+// use is not read: the step keeps what it was loaded with, or after a change of
+// type nothing.
 func (p *jobStepPanel) read(e *jobStepEdit) {
 	if !e.editable() {
 		return
 	}
 	e.name = p.nameField.Value()
-	e.database = p.database()
+	e.subsystem = p.subsystem()
+	e.proxyName = p.selectedProxy()
+	e.database = e.origDatabase
+	if e.subsystem == tsqlSubsystem {
+		e.database = p.database()
+	}
+	e.successCode = 0
+	if e.subsystem == cmdExecSubsystem {
+		if n, err := p.successCode.IntValue(); err == nil {
+			e.successCode = int(n)
+		}
+	} else if e.subsystem == e.origSubsystem {
+		e.successCode = e.origSuccessCode
+	}
 	e.command = p.commandField.Value()
 	e.onSuccess = p.onSuccessFlows[p.onSuccessSelect.Selected()]
 	e.onFail = p.onFailFlows[p.onFailSelect.Selected()]
@@ -149,7 +234,14 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 // write loads e into the panel. steps is the page's list, e in its place, for the
 // steps e can go to.
 func (p *jobStepPanel) write(e *jobStepEdit, steps []*jobStepEdit) {
+	p.step, p.proxy = e, e.proxyName
 	p.nameField.SetValue(e.name)
+	subsystem := cmp.Or(e.subsystem, tsqlSubsystem)
+	p.typeSubsystems = p.types.choices(subsystem)
+	p.typeSelect.SetItems(slicex.Map(p.typeSubsystems, jobStepTypeName))
+	p.typeSelect.SetSelected(slices.Index(p.typeSubsystems, subsystem))
+	p.successCode.SetValue(strconv.Itoa(e.successCode))
+	p.setType(subsystem) // before the command: see setTSQL
 	// indexOfOK, not indexOf: an unlisted database selects the sentinel, not
 	// the first database.
 	if i, ok := indexOfOK(p.dbNames, e.database); ok {

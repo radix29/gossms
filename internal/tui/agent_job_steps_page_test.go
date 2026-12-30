@@ -36,14 +36,14 @@ func jobStepRow(id int64, name, subsystem, command, database string) []driver.Va
 	}
 }
 
-// jobStepsResponse scripts four steps: two T-SQL, a PowerShell step (listed,
+// jobStepsResponse scripts four steps: two T-SQL, an SSIS step (listed,
 // never written), and a T-SQL step whose database isn't listed (the
 // "(unchanged)" case).
 func jobStepsResponse() fakeResponse {
 	return fakeResponse{match: "FROM   msdb.dbo.sysjobsteps", cols: 23, rows: [][]driver.Value{
 		jobStepRow(1, "Check integrity", tsqlSubsystem, "DBCC CHECKDB", "appdb"),
 		jobStepRow(2, "Rebuild indexes", tsqlSubsystem, "EXEC dbo.usp_reindex", "appdb"),
-		jobStepRow(3, "Notify ops", "PowerShell", "Send-MailMessage", ""),
+		jobStepRow(3, "Notify ops", "SSIS", `/FILE "notify.dtsx"`, ""),
 		jobStepRow(4, "Update stats", tsqlSubsystem, "EXEC dbo.usp_stats", "archivedb"),
 	}}
 }
@@ -58,6 +58,12 @@ func loadJobStepsPage(t *testing.T, first ...fakeResponse) (*gFake, propApply, *
 // loadJobStepsPageStartingAt is loadJobStepsPage for a job starting at step start.
 func loadJobStepsPageStartingAt(t *testing.T, start int64, first ...fakeResponse) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
 	t.Helper()
+	return loadJobSteps(t, start, 4, first...)
+}
+
+// loadJobSteps is that for a job of n steps, first scripting them if not four.
+func loadJobSteps(t *testing.T, start int64, n int, first ...fakeResponse) (*gFake, propApply, *propsheet.Form, *controls.DataGrid) {
+	t.Helper()
 	job := jobRow(agentJobName, "Database Maintenance", "appuser", true, 0, 0, "")
 	job[8] = start
 	responses := append(first, agentJobResponses(job)...)
@@ -71,8 +77,8 @@ func loadJobStepsPageStartingAt(t *testing.T, start int64, first ...fakeResponse
 	grid := plainGrid(t, form)
 	stepDialogs[form] = app.jobStepDialog()
 	t.Cleanup(func() { delete(stepDialogs, form) })
-	if grid.Row(3) == nil {
-		t.Fatal("the step grid has fewer than four rows — the fake is under-scripted, not the page wrong")
+	if grid.Row(n-1) == nil {
+		t.Fatal("the step grid has too few rows — the fake is under-scripted, not the page wrong")
 	}
 	return inst, apply, form, grid
 }
@@ -214,10 +220,9 @@ func TestJobStepsEditReachesTheStepItWasOpenedOn(t *testing.T) {
 	}
 }
 
-// A PowerShell step written back through the T-SQL form would run its script as
-// T-SQL: the dialog opens it read-only with only Close, says why, and an OK
+// The dialog has no fields for an SSIS step: it opens read-only with only Close, says why, and an OK
 // that reached it anyway changes nothing.
-func TestJobStepsNeverWritesANonTSQLStep(t *testing.T) {
+func TestJobStepsNeverWritesAnSSISStep(t *testing.T) {
 	inst, apply, form, grid := loadJobStepsPage(t)
 
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
@@ -226,9 +231,9 @@ func TestJobStepsNeverWritesANonTSQLStep(t *testing.T) {
 		d.SelectPage(i)
 		f := d.PageForm(i)
 		if !f.ReadOnly() {
-			t.Errorf("page %d of a PowerShell step takes edits", i)
+			t.Errorf("page %d of an SSIS step takes edits", i)
 		}
-		if note, ok := f.Rows()[0].(*propsheet.NoteRow); !ok || !strings.Contains(note.Text(), "PowerShell") {
+		if note, ok := f.Rows()[0].(*propsheet.NoteRow); !ok || !strings.Contains(note.Text(), "SSIS steps are") {
 			t.Errorf("page %d does not say why it is read-only", i)
 		}
 	}
@@ -240,7 +245,7 @@ func TestJobStepsNeverWritesANonTSQLStep(t *testing.T) {
 	if got := len(d.general().Rows()); got != rows {
 		t.Errorf("a refresh took the page from %d rows to %d", rows, got)
 	}
-	if got := editorRow(t, d.general(), "Command").Value(); got != "Send-MailMessage" {
+	if got := editorRow(t, d.general(), "Command").Value(); got != `/FILE "notify.dtsx"` {
 		t.Errorf("command shown = %q", got)
 	}
 	d.pressOK(t)
@@ -447,9 +452,9 @@ func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 	}
 	check("the first step", "Edit...", true)
 	selectGridRow(t, grid, stepNameCol, "Notify ops")
-	check("a PowerShell step", "Edit...", false)
-	check("New from a PowerShell step", "New...", true)
-	check("a PowerShell step again", "Edit...", false)
+	check("an SSIS step", "Edit...", false)
+	check("New from an SSIS step", "New...", true)
+	check("an SSIS step again", "Edit...", false)
 	selectGridRow(t, grid, stepNameCol, "Update stats")
 	check("back on a T-SQL step", "Edit...", true)
 }
@@ -458,15 +463,13 @@ func TestJobStepCommandMarksPairsOnlyInTSQL(t *testing.T) {
 // what is a literal in T-SQL means nothing in it.
 func TestANonTSQLStepsCommandKeepsItsTabs(t *testing.T) {
 	const command = "if (1) {\n\tGet-Date\n}"
-	panel := newJobStepPanel(defaultDatabaseItem, nil, 4)
+	panel := newJobStepPanel(defaultDatabaseItem, nil, jobStepTypes{}, 4)
 	for _, tc := range []struct {
-		tsql bool
-		want string
-	}{{false, command}, {true, "if (1) {\n    Get-Date\n}"}} {
-		panel.setTSQL(tc.tsql)
-		panel.write(&jobStepEdit{command: command}, nil)
+		subsystem, want string
+	}{{powerShellSubsystem, command}, {tsqlSubsystem, "if (1) {\n    Get-Date\n}"}} {
+		panel.write(&jobStepEdit{subsystem: tc.subsystem, command: command}, nil)
 		if got := panel.commandField.Value(); got != tc.want {
-			t.Errorf("T-SQL %v: command = %q, want %q", tc.tsql, got, tc.want)
+			t.Errorf("%s: command = %q, want %q", tc.subsystem, got, tc.want)
 		}
 	}
 }
@@ -773,8 +776,8 @@ func TestJobStepsInsertScripts(t *testing.T) {
 	}
 }
 
-// goToRows is jobStepsResponse with step 1 going to step 4 on success and step 3 (a
-// PowerShell one) going to step 2 on failure.
+// goToRows is jobStepsResponse with step 1 going to step 4 on success and step 3 (an
+// SSIS one) going to step 2 on failure.
 func goToRows() fakeResponse {
 	r := jobStepsResponse()
 	r.rows[0][5], r.rows[0][6] = int64(4), int64(4)
@@ -860,7 +863,7 @@ func TestJobStepDialogNextAndPrevious(t *testing.T) {
 	}
 	d.OnStep(1)
 	if f := d.PageForm(1); d.spec.step.name != "Notify ops" || !f.ReadOnly() {
-		t.Errorf("on %q, read-only %v; want the PowerShell step read-only", d.spec.step.name, f.ReadOnly())
+		t.Errorf("on %q, read-only %v; want the SSIS step read-only", d.spec.step.name, f.ReadOnly())
 	}
 	d.OnStep(1)
 	if f := d.PageForm(1); d.spec.step.name != "Update stats" || f.ReadOnly() || d.CanStep(1) {

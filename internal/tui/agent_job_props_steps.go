@@ -12,10 +12,6 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// tsqlSubsystem is the only subsystem the step dialog can edit; others are
-// read-only (see jobStepEdit.editable).
-const tsqlSubsystem = "TSQL"
-
 // unchangedDatabaseItem is the Database dropdown's leading sentinel, selected
 // when database_name isn't listable: NULL (every non-T-SQL step) or a
 // dropped/renamed database. Without it, indexOf's 0 would select the first
@@ -33,9 +29,9 @@ type jobStepEdit struct {
 	orig *gosmo.JobStep
 	propsheet.PendingState
 
-	// subsystem is the step's own, carried through Update unchanged.
-	subsystem string
-
+	subsystem      string
+	proxyName      string // "" is the Agent service account
+	successCode    int    // the exit code a CmdExec step succeeds with
 	name           string
 	database       string
 	command        string
@@ -45,6 +41,9 @@ type jobStepEdit struct {
 	retryInterval  int
 	outputFileName string
 
+	origSubsystem      string
+	origProxyName      string
+	origSuccessCode    int
 	origName           string
 	origDatabase       string
 	origCommand        string
@@ -58,7 +57,7 @@ type jobStepEdit struct {
 // newJobStepEdit is a step not yet added, with the defaults SSMS gives one: on to
 // the next step on success, quit the job reporting failure otherwise.
 func newJobStepEdit() *jobStepEdit {
-	return &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem,
+	return &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem, origSubsystem: tsqlSubsystem,
 		onSuccess: jobStepFlow{action: goToNextAction}, onFail: jobStepFlow{action: 2}}
 }
 
@@ -67,8 +66,10 @@ func newJobStepEdit() *jobStepEdit {
 func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 	onSuccess := jobStepFlow{action: s.OnSuccessAction, stepID: s.OnSuccessStepID}
 	onFail := jobStepFlow{action: s.OnFailAction, stepID: s.OnFailStepID}
+	subsystem := canonicalSubsystem(s.Subsystem)
 	return &jobStepEdit{
-		orig: s, subsystem: s.Subsystem,
+		orig: s, subsystem: subsystem, proxyName: s.ProxyName, successCode: s.CmdExecSuccessCode,
+		origSubsystem: subsystem, origProxyName: s.ProxyName, origSuccessCode: s.CmdExecSuccessCode,
 		name: s.Name, database: s.Database, command: s.Command,
 		onSuccess: onSuccess, onFail: onFail,
 		retryAttempts: s.RetryAttempts, retryInterval: s.RetryInterval, outputFileName: s.OutputFileName,
@@ -78,11 +79,17 @@ func jobStepEditFromStep(s *gosmo.JobStep) *jobStepEdit {
 	}
 }
 
-// editable reports whether the dialog may write the step back: T-SQL only. It
-// has no CmdExec/PowerShell/SSIS fields and JobStepDefinition carries a
-// subsystem, so writing another type back would run its command text as T-SQL.
+// editable reports whether the dialog may write the step back: the types it has
+// the fields for (editableSubsystems). An SSIS or replication step's command is
+// arguments its own tool composes.
 func (e *jobStepEdit) editable() bool {
-	return e.IsNew || e.subsystem == tsqlSubsystem
+	return e.IsNew || slices.Contains(editableSubsystems, e.subsystem)
+}
+
+// executionChanged reports a change to what JobStep.Alter leaves alone or msdb
+// checks along with it: these go through Redefine.
+func (e *jobStepEdit) executionChanged() bool {
+	return e.subsystem != e.origSubsystem || e.proxyName != e.origProxyName || e.successCode != e.origSuccessCode
 }
 
 // successFlow and failFlow are what the step does once the page is applied.
@@ -90,7 +97,7 @@ func (e *jobStepEdit) successFlow() jobStepFlow { return e.onSuccess.resolve(1) 
 func (e *jobStepEdit) failFlow() jobStepFlow    { return e.onFail.resolve(2) }
 
 func (e *jobStepEdit) changed() bool {
-	return e.name != e.origName || e.database != e.origDatabase || e.command != e.origCommand ||
+	return e.executionChanged() || e.name != e.origName || e.database != e.origDatabase || e.command != e.origCommand ||
 		e.onSuccess != e.origOnSuccess || e.onFail != e.origOnFail ||
 		e.retryAttempts != e.origRetryAttempts || e.retryInterval != e.origRetryInterval ||
 		e.outputFileName != e.origOutputFileName
@@ -98,6 +105,7 @@ func (e *jobStepEdit) changed() bool {
 
 // reset undoes every change changed reports.
 func (e *jobStepEdit) reset() {
+	e.subsystem, e.proxyName, e.successCode = e.origSubsystem, e.origProxyName, e.origSuccessCode
 	e.name, e.database, e.command = e.origName, e.origDatabase, e.origCommand
 	e.onSuccess, e.onFail = e.origOnSuccess, e.origOnFail
 	e.retryAttempts, e.retryInterval, e.outputFileName = e.origRetryAttempts, e.origRetryInterval, e.origOutputFileName
@@ -113,7 +121,18 @@ func (e *jobStepEdit) request(number func(*jobStepEdit) int) gosmo.JobStepDefini
 		OnSuccessAction: onSuccess, OnSuccessStepID: onSuccessStepID,
 		OnFailAction: onFail, OnFailStepID: onFailStepID,
 		RetryAttempts: e.retryAttempts, RetryInterval: e.retryInterval, OutputFileName: e.outputFileName,
+		ProxyName: e.proxyName, CmdExecSuccessCode: e.successCode,
 	}
+}
+
+// redefinition is request for JobStep.Redefine, which writes every column: those
+// the dialog does not show come from stored, the step as the server has it.
+func (e *jobStepEdit) redefinition(number func(*jobStepEdit) int, stored *gosmo.JobStep) gosmo.JobStepDefinition {
+	def := e.request(number)
+	def.Flags = jobStepFlagsFor(stored.Flags, e.origSubsystem, e.subsystem)
+	def.AdditionalParameters, def.Server = stored.AdditionalParameters, stored.Server
+	def.DatabaseUserName, def.OSRunPriority = stored.DatabaseUserName, stored.OSRunPriority
+	return def
 }
 
 // goesToUnplaced reports whether the step goes to one number has none for: a new
@@ -194,9 +213,9 @@ func reorderedStepIDs(edits []*jobStepEdit) []int {
 // pageJobSteps is the Steps page: the job step list (jobStepList), whose steps
 // are added and edited in JobStepDialog, plus Start at Step.
 //
-// Editing is T-SQL only, but listing isn't: every step is shown with a Type
-// column. Other subsystems open read-only (jobStepPanel.read refuses to copy onto
-// them, keeping them out of apply). New steps are T-SQL.
+// Every step is listed, with a Type column; one of a type outside
+// editableSubsystems opens read-only (jobStepPanel.read refuses to copy onto it,
+// keeping it out of apply).
 func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 	return propPage{
 		title: "Steps",
@@ -214,9 +233,14 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				return nil, nil, err
 			}
 
+			types, err := loadJobStepTypes(ctx, sc)
+			if err != nil {
+				return nil, nil, err
+			}
+
 			list := newJobStepList(d.app, jobStepListSpec{
 				jobName: func() string { return *jobName }, server: sc.Opts.Server,
-				dbNames: dbNames, collation: msdbCollation(ctx, sc),
+				dbNames: dbNames, types: types, collation: msdbCollation(ctx, sc),
 				loaded: slicex.Map(steps, jobStepEditFromStep),
 			})
 
@@ -246,7 +270,7 @@ func pageJobSteps(d *PropDialog, sc *db.ServerConn, jobName *string) propPage {
 				propsheet.Buttons(append(list.buttons(), startBtn)...),
 				list.hint,
 				statusRow,
-				propsheet.Note("Enter or a double-click opens a step. Only T-SQL steps can be edited or created here; the others open read-only."),
+				propsheet.Note("Enter or a double-click opens a step. T-SQL, CmdExec and PowerShell steps can be edited here; the others open read-only."),
 			)
 
 			// One transaction: a pass failing part-way would otherwise
@@ -312,7 +336,12 @@ func applyJobSteps(ctx context.Context, sc *db.ServerConn, jobName string, edits
 		if err != nil {
 			return err
 		}
-		if err := step.Alter(ctx, e.request(loadedNumber)); err != nil {
+		if e.executionChanged() {
+			err = step.Redefine(ctx, e.redefinition(loadedNumber, step))
+		} else {
+			err = step.Alter(ctx, e.request(loadedNumber))
+		}
+		if err != nil {
 			return err
 		}
 	}

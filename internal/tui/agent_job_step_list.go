@@ -20,6 +20,7 @@ type jobStepListSpec struct {
 	jobName   func() string
 	server    string
 	dbNames   []string
+	types     jobStepTypes
 	collation string // msdb's, which holds the steps
 	loaded    []*jobStepEdit
 }
@@ -183,11 +184,11 @@ func (l *jobStepList) dialogSpec(e *jobStepEdit, title string, steps []*jobStepE
 	case l.grid.BrowseOnly(): // the page is read-only; its own note says why
 		readOnly = "This job's steps are read-only for this login."
 	case !e.editable():
-		readOnly = e.subsystem + " steps are shown read-only: only T-SQL steps can be edited here."
+		readOnly = e.subsystem + " steps are shown read-only: only T-SQL, CmdExec and PowerShell steps can be edited here."
 	}
 	return jobStepDialogSpec{
 		title: title, job: l.spec.jobName(), server: l.spec.server,
-		step: e, steps: steps, dbNames: l.spec.dbNames, readOnly: readOnly,
+		step: e, steps: steps, dbNames: l.spec.dbNames, types: l.spec.types, readOnly: readOnly,
 	}
 }
 

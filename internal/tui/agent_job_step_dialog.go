@@ -9,14 +9,6 @@ import (
 // Properties or New Job from their Steps page, as in SSMS. It writes nothing to
 // the server: OK puts the step on the Steps page, whose Apply sends it.
 
-// jobStepSubsystemNames are SSMS's names for the subsystems in its Type list; one
-// not listed shows as msdb spells it.
-var jobStepSubsystemNames = map[string]string{
-	tsqlSubsystem: "Transact-SQL script (T-SQL)",
-	"CmdExec":     "Operating system (CmdExec)",
-	"SSIS":        "SQL Server Integration Services Package",
-}
-
 // jobStepDialogSpec is one showing of JobStepDialog.
 type jobStepDialogSpec struct {
 	title, job, server string
@@ -24,6 +16,7 @@ type jobStepDialogSpec struct {
 	step    *jobStepEdit
 	steps   []*jobStepEdit // the page's list with step in its place
 	dbNames []string
+	types   jobStepTypes
 
 	// readOnly says why the step cannot be edited; "" when it can.
 	readOnly string
@@ -38,8 +31,8 @@ type jobStepDialogSpec struct {
 	neighbor func(delta int) (spec func() jobStepDialogSpec, ok bool)
 }
 
-// JobStepDialog is the Job Step Properties dialog: General (name, type, database,
-// command) and Advanced (actions, retries, output file).
+// JobStepDialog is the Job Step Properties dialog: General (name, type, run as,
+// database, exit code, command) and Advanced (actions, retries, output file).
 type JobStepDialog struct {
 	*propsheet.PropertySheet
 	app *App
@@ -101,18 +94,13 @@ func (d *JobStepDialog) goTo(delta int) {
 func (d *JobStepDialog) load(spec jobStepDialogSpec) {
 	d.spec = spec
 	sentinel := unchangedDatabaseItem
-	if spec.step.IsNew {
+	if spec.step.IsNew || spec.step.origSubsystem != tsqlSubsystem {
 		sentinel = defaultDatabaseItem
 	}
-	d.panel = newJobStepPanel(sentinel, spec.dbNames, d.app.cfg.IndentWidth)
-	d.panel.setTSQL(spec.step.editable())
+	d.panel = newJobStepPanel(sentinel, spec.dbNames, spec.types, d.app.cfg.IndentWidth)
 	d.panel.write(spec.step, spec.steps)
 
-	typeName := spec.step.subsystem
-	if n, ok := jobStepSubsystemNames[typeName]; ok {
-		typeName = n
-	}
-	d.pageRows = [][]propsheet.Row{d.panel.generalRows(typeName), d.panel.advancedRows()}
+	d.pageRows = [][]propsheet.Row{d.panel.generalRows(), d.panel.advancedRows()}
 	d.forms = slicex.Map(d.pageRows, func(rows []propsheet.Row) *propsheet.Form { return propsheet.NewForm(rows...) })
 	d.SetTitle(spec.title)
 	d.SetHeader("Job: "+orDefault(spec.job, "(unnamed)"), "Server: "+spec.server)
@@ -130,7 +118,7 @@ func (d *JobStepDialog) ok() {
 // Both forms are checked, not only the pages opened: the sheet holds a form only
 // once its page has shown.
 func (d *JobStepDialog) commit() bool {
-	dirty := false
+	dirty := d.panel.proxyChanged()
 	for i, f := range d.forms {
 		dirty = dirty || f.Dirty()
 		if err := f.Validate(); err != nil {
