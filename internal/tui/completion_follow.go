@@ -86,13 +86,98 @@ func setOperandChoices(tokens []sqlparse.Token, start int, fabric bool) ([]strin
 	if n == 0 {
 		return nil, nil, false
 	}
-	last := tokens[n-1]
-	if !keywordIs(last, "UNION") && !keywordIs(last, "EXCEPT") && !keywordIs(last, "INTERSECT") &&
-		!(keywordIs(last, "ALL") && n >= 2 && keywordIs(tokens[n-2], "UNION")) {
+	if !endsInSetOperator(tokens[:n]) {
 		return nil, nil, false
 	}
 	choices, _, ok := statementFollowChoices(tokens[:n], fabric)
 	return choices, tokens[:n], ok
+}
+
+// endsInSetOperator reports UNION [ALL], EXCEPT or INTERSECT as the last of
+// tokens.
+func endsInSetOperator(tokens []sqlparse.Token) bool {
+	n := len(tokens)
+	if n == 0 {
+		return false
+	}
+	last := tokens[n-1]
+	return keywordIs(last, "UNION") || keywordIs(last, "EXCEPT") || keywordIs(last, "INTERSECT") ||
+		keywordIs(last, "ALL") && n >= 2 && keywordIs(tokens[n-2], "UNION")
+}
+
+// operandParen reports whether the '(' at tokens[open] opens an operand of a
+// set operator ("SELECT 1 UNION ("), the statement or a view's query, where
+// only a query fits; the parentheses around it are skipped, nested saying
+// there are some.
+func operandParen(tokens []sqlparse.Token, open int, view bool) (nested, ok bool) {
+	for open > 0 && tokens[open-1].Kind == sqlparse.TokenParenOpen {
+		open--
+		nested = true
+	}
+	before := tokens[:open]
+	if len(before) == 0 || endsInSetOperator(before) {
+		return nested, true
+	}
+	// The view's own AS is the first; a later one is a CTE's.
+	as := func(tok sqlparse.Token) bool { return keywordIs(tok, "AS") }
+	return nested, view && slices.IndexFunc(before, as) == len(before)-1
+}
+
+// parenOperandChoices completes around a parenthesized query operandParen
+// knows: the query's first word where it is still empty, "UNION (‸", and
+// after it, "UNION (SELECT 2) ‸", another operator or what ends the whole set.
+// ORDER BY, FOR JSON and FOR XML end the outermost query only: in a view or
+// a subquery they are a syntax error after a parenthesized operand (Msg 156).
+// closed tells the two apart; ok is false elsewhere.
+func parenOperandChoices(tokens []sqlparse.Token, from int, nested, view, fabric bool) (choices []string, closed, ok bool) {
+	n := 0
+	for n < len(tokens) && tokens[n].Start < from {
+		n++
+	}
+	if n == 0 {
+		return nil, false, false
+	}
+	open := n - 1
+	switch tokens[open].Kind {
+	case sqlparse.TokenParenOpen:
+		if _, ok := operandParen(tokens, open, view); !ok {
+			return nil, false, false
+		}
+		if fabric {
+			return []string{"SELECT", "FROM"}, false, true
+		}
+		return []string{"SELECT"}, false, true
+	case sqlparse.TokenParenClose:
+	default:
+		return nil, false, false
+	}
+	for depth := 1; depth > 0; {
+		if open--; open < 0 {
+			return nil, false, false
+		}
+		switch tokens[open].Kind {
+		case sqlparse.TokenParenClose:
+			depth++
+		case sqlparse.TokenParenOpen:
+			depth--
+		}
+	}
+	first := open // the operand's first word
+	for tokens[first].Kind == sqlparse.TokenParenOpen {
+		first++
+	}
+	inner, ok := operandParen(tokens, open, view)
+	if !ok || !keywordIs(tokens[first], "SELECT") && !(fabric && keywordIs(tokens[first], "FROM")) {
+		return nil, false, false
+	}
+	choices = []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}
+	if !nested && !inner && !view {
+		choices = append(choices, "ORDER BY", "FOR JSON")
+		if !fabric {
+			choices = append(choices, "FOR XML")
+		}
+	}
+	return choices, true, true
 }
 
 // insertHead reports whether tokens are an INSERT's head, INSERT [TOP (n)
