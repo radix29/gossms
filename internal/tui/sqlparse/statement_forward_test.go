@@ -118,6 +118,11 @@ func TestNarrowStatementForwardMatchesReference(t *testing.T) {
 var forwardCases = []string{
 	"UPDATE STATISTICS t WITH name AS (SELECT 1 x) SELECT x FROM name\nSELECT b FROM u",
 	"BACKUP LOG d TO DISK = 'a' WITH file (x) AS (SELECT 1) SELECT x FROM file\nSELECT b FROM u",
+	"FROM t SELECT * EXCLUDE(a, b)\nSELECT c FROM u",
+	"SELECT * EXCLUDE(a, b) FROM t\nSELECT c FROM u",
+	"FROM t SELECT * REPLACE(a * 2 AS a) RENAME(b AS c)\nSELECT c FROM u",
+	"SELECT * RENAME(a AS b) LIKE 'x%' FROM t\nSELECT c FROM u",
+	"SELECT * EXCEPT SELECT c FROM u",
 	"FROM t JOIN u ON t.id = u.id SELECT t.a\nSELECT b FROM v",
 	"FROM t SELECT a UNION ALL FROM u SELECT b\nSELECT c FROM v",
 	"WITH c AS (FROM t SELECT a) FROM c SELECT a",

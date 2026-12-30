@@ -232,7 +232,11 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			kind := completionBuiltins[label].kind
 			window := !columnType && (clause == "QUALIFY" || kind&builtinWindow != 0 && kind&builtinAggregate == 0 &&
 				(!fabric || kind&builtinFabricAggregate == 0))
-			items = append(items, fabricExists(completionCallItem(buf, cursor, label, detail, window), fabric))
+			item := fabricExists(completionCallItem(buf, cursor, label, detail, window), fabric)
+			if s.starModifiers && (label == "EXCLUDE" || label == "REPLACE" || label == "RENAME") {
+				item.Detail, item.Soft = "keyword", prefix == ""
+			}
+			items = append(items, item)
 			continue
 		}
 		if phrase {
@@ -421,6 +425,7 @@ type keywordScope struct {
 	choices         []string
 	sourceComplete  bool
 	sourceFunctions bool // choices are table-valued functions
+	starModifiers   bool // choices include a star's modifiers (starModifierChoices)
 	jsonOptions     bool // choices are FOR JSON options, joined with ", "
 	jsonBefore      int  // blanks between the last option and the cursor
 }
@@ -627,9 +632,14 @@ func forClauseChoices(s *keywordScope) (choices []string) {
 	return choices
 }
 
-// selectChoices completes the projection list, or FROM after a finished one.
+// selectChoices completes the projection list, or FROM after a finished one;
+// on Fabric DW a finished star also takes its modifiers.
 func selectChoices(s *keywordScope) (choices []string) {
 	projection := keywordProjection(s.f.tokens[s.cc.selectStart:])
+	star := false
+	if s.fabric {
+		star, _ = starModifierTail(projection)
+	}
 	empty := len(projection) == 0 && s.tail.Kind != sqltext.KindString
 	if empty || !s.complete {
 		s.complete = false
@@ -645,6 +655,10 @@ func selectChoices(s *keywordScope) (choices []string) {
 		}
 	} else if !s.cc.hasFrom {
 		choices = []string{"FROM"}
+	}
+	if star && s.complete {
+		choices = append(choices, starModifierChoices...)
+		s.starModifiers = true
 	}
 	return choices
 }

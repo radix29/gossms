@@ -220,6 +220,12 @@ func completionFrames(buf []rune, tokens []sqlparse.Token, start, from int, fabr
 func (p *QueryPanel) parenthesizedPosition(buf []rune, stack []completionFrame, from int, fabric bool, c *completionContext) (done bool) {
 	f := c.frame
 	parent := stack[len(stack)-2].tokens
+	if p.conn.IsFabricDW() {
+		if mod := starModifierCall(buf, stack); mod != "" {
+			starModifierArgument(buf, mod, f, from, c)
+			return c.only
+		}
+	}
 	if len(parent) > 0 && (len(parent) < 2 || parent[len(parent)-2].Kind != sqlparse.TokenDot) {
 		fn := parent[len(parent)-1]
 		if keywordIs(fn, "JSON_VALUE") || keywordIs(fn, "JSON_QUERY") || keywordIs(fn, "JSON_MODIFY") {
@@ -405,6 +411,16 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 		complete, _ := keywordExpressionComplete(buf, expressionStart, from, c.clause)
 		switch c.clause {
 		case "SELECT":
+			if fabric && c.selectStart >= 0 && c.selectStart <= len(f.tokens) {
+				// A star's NOT takes LIKE, and its LIKE a pattern, which nothing completes.
+				if star, pending := starModifierTail(keywordProjection(f.tokens[c.selectStart:])); star && (pending == "NOT" || pending == "LIKE" && !complete) {
+					if pending == "NOT" {
+						c.choices = []string{"LIKE"}
+					}
+					c.only = true
+					return
+				}
+			}
 			c.scalar, c.aggregate = !complete && !keywordIs(last, "TOP"), !complete && !keywordIs(last, "TOP")
 		case "GROUP", "ORDER", "PARTITION":
 			c.scalar = !complete && (c.clause != "GROUP" || !fabric)
