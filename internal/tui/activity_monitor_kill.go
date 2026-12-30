@@ -29,6 +29,17 @@ type sessionKiller struct {
 	killed func()
 }
 
+// newDashboardKiller is the killer of a tab the activity collector feeds: on the
+// feeds' connection, reading again at once after a kill.
+func (am *ActivityMonitor) newDashboardKiller() *sessionKiller {
+	return &sessionKiller{am: am, killConn: func() *db.ServerConn { return am.feedConn },
+		killFabric: func() bool { return false }, killed: func() {
+			if am.act.runner != nil {
+				am.act.runner.Trigger()
+			}
+		}}
+}
+
 // lookUpSessionToKill reads the session afresh before asking: the grid may be
 // minutes old and a session id is reused once its session ends, so the
 // confirmation names its current login, host and database. Those are checked

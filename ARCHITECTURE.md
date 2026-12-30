@@ -463,9 +463,10 @@ gossms/
 │       ├── activity_monitor_sources.go # App/warehouse binding and Fabric integration with the common feed lifecycle; feature state, controls, rendering and pin resolution live in fabricdw/
 │       ├── activity_monitor_waits.go # Waits tab: charts and ranking from the activity store
 │       ├── activity_monitor_waits_pane.go # Waits tab: chart canvas over the wait-type grid over the waiting-tasks grid it filters (ReportRegions)
+│       ├── activity_monitor_progress.go # Progress tab: grid of the running commands that report progress, fed by the activity collector
 │       ├── activity_monitor_tooltip.go # click-pinned chart readout: each tab's bucket times for tuikit charts.Pin, which owns the pin (identity, drift, drop) and draws charts.DrawReadout (shared with the Detail Browser strip) and charts.DrawAxisCallout
 │       ├── activity_monitor_toolbar.go # toolbar cells per tab (rate, Pause/Continue, Refresh), overflow menu, and the collection-state summary and dashboard header
-│       ├── activity_monitor_kill.go # Kill Process and Show Live Execution Plan for the tabs that list sessions (Waits, Block, Sessions): fresh lookup, confirm, identity recheck, KILL
+│       ├── activity_monitor_kill.go # Kill Process and Show Live Execution Plan for the tabs that list sessions (Waits, Block, Sessions, Progress): fresh lookup, confirm, identity recheck, KILL
 │       ├── activity_monitor_proctab.go # Block and Sessions result grids: own connection, native procedure lookup/install, Refresh + Install in master, procedure options; Fabric Block bypasses procedures and native row actions
 │       ├── activity_monitor_filter.go # the / filter of Sessions and Block: terms and column:term over the read on screen, Block keeping each found session's chain, and its field over the status bar; Sessions' header sort
 │       ├── activity_monitor_block.go # Block-only logical SPIDs with display-only branches and documented lock-wait hints
@@ -474,6 +475,7 @@ gossms/
 │       ├── log_viewer.go              # LogViewer state, construction and layout: the selectors, the filter field and the grid; implements layout.Panel
 │       ├── log_viewer_toolbar.go      # the toolbar cells: labels, disabled reasons, and the wording that names the file or files on screen
 │       ├── log_viewer_load.go         # the read: which files the panel is pointed at, the concurrent read of each, and the recycle that renumbers them
+│       ├── log_viewer_follow.go       # Follow: the timed read of what the current log gained, a recycle noticed, a read held while the grid is in use
 │       ├── log_viewer_rows.go         # what the read becomes on screen: grid columns, the client-side filter, the summary line, the text helpers both use
 │       ├── log_viewer_files.go        # choosing files: the family menu, the file menu, the multi-file checklist, Export, and the App-level recycle/refresh entry points
 │       ├── log_viewer_draw.go         # toolbar row, entry grid, splitter, selected-entry details pane

@@ -501,8 +501,8 @@ func TestActivityMonitorProcTabKeyRouting(t *testing.T) {
 	if !amKey(am, tcell.KeyTab) {
 		t.Fatal("Tab was not handled on the Block tab")
 	}
-	if am.tab != amTabHistory {
-		t.Errorf("Tab from Block landed on tab %d, want History", am.tab)
+	if am.tab != amTabProgress {
+		t.Errorf("Tab from Block landed on tab %d, want Progress", am.tab)
 	}
 }
 

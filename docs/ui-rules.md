@@ -981,6 +981,7 @@ which owns them; the entries here say how goSSMS applies them.
   grids. Tab still cycles the monitor's tabs; F6 moves between its panes. Its
   grids refresh on a timer: a grid with a hover, menu, drag or block selection
   keeps its rows until let go (`amWaitsPane.held`), and says so in its status.
+  Progress is one such grid (`amProgressPane`), without a canvas.
   Procedure pages use a persistent `HeaderBar` for their credit line. Keep SQL
   column mapping and millisecond interpretation in the App; render clock values
   with `core.FormatClockSeconds` without narrowing them to `time.Duration`.

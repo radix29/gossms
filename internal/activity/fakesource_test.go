@@ -15,6 +15,7 @@ type fakeSource struct {
 	counters []gosmo.PerformanceCounter
 	waits    []gosmo.WaitStat
 	tasks    []gosmo.WaitingTaskGroup
+	progress []gosmo.RequestProgress
 	files    []gosmo.FileIOStat
 	clerks   []gosmo.MemoryClerk
 	scheds   []gosmo.Scheduler
@@ -92,6 +93,10 @@ func (f *fakeSource) WaitingTasks(_ context.Context, limit int) ([]gosmo.Waiting
 		limit = len(f.tasks)
 	}
 	return slices.Clone(f.tasks[:min(limit, len(f.tasks))]), f.err("WaitingTasks")
+}
+
+func (f *fakeSource) RequestProgress(context.Context) ([]gosmo.RequestProgress, error) {
+	return f.progress, f.err("RequestProgress")
 }
 
 func (f *fakeSource) FileIOStats(context.Context) ([]gosmo.FileIOStat, error) {

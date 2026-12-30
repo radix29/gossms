@@ -59,6 +59,33 @@ func (lv *LogViewer) cells(r logRow) []string {
 // applyFilter rebuilds shown from entries and hands it to the grid, matching a
 // case-insensitive substring over source and message. Empty shows everything.
 func (lv *LogViewer) applyFilter() {
+	lv.filterShown()
+	lv.Grid.SetData(lv.gridColumns(), lv.gridRows())
+	lv.Details.Scroll = 0
+	lv.setStatus(lv.summary())
+}
+
+// refreshShown is applyFilter for rows a follow read added: the cursor stays on
+// the entry it was on, unless that was the newest, where it stays to show what
+// arrives.
+func (lv *LogViewer) refreshShown() {
+	was, _ := lv.selectedLogRow()
+	stay := lv.Grid.SelectedRow() > 0
+	lv.filterShown()
+	redrawGrid(lv.Grid, lv.gridColumns(), lv.gridRows())
+	row := 0
+	if stay {
+		row = max(slices.IndexFunc(lv.shown, func(r logRow) bool { return r.entry == was.entry }), 0)
+	}
+	lv.Grid.SetSelectedRow(row)
+	if now, _ := lv.selectedLogRow(); now.entry != was.entry {
+		lv.Details.Scroll = 0
+	}
+	lv.setStatus(lv.summary())
+}
+
+// filterShown rebuilds shown from entries.
+func (lv *LogViewer) filterShown() {
 	lv.Details.Invalidate()
 	needle := strings.ToLower(strings.TrimSpace(lv.filter.Value()))
 	lv.shown = lv.shown[:0]
@@ -67,16 +94,16 @@ func (lv *LogViewer) applyFilter() {
 			lv.shown = append(lv.shown, r)
 		}
 	}
-	rows := slicex.Map(lv.shown, func(r logRow) []string { return lv.cells(r) })
-	lv.Grid.SetData(lv.gridColumns(), rows)
-	lv.Details.Scroll = 0
-	lv.setStatus(lv.summary())
 }
+
+func (lv *LogViewer) gridRows() [][]string { return slicex.Map(lv.shown, lv.cells) }
 
 // summary is the status line under the grid: how much of the file is shown,
 // which file, and the search in force. Naming the search matters: "no entries"
 // on a searched read means nothing matched, not that the log is empty.
-func (lv *LogViewer) summary() string {
+func (lv *LogViewer) summary() string { return lv.readSummary() + lv.followSuffix() }
+
+func (lv *LogViewer) readSummary() string {
 	switch {
 	case len(lv.entries) == 0:
 		return fmt.Sprintf("%s%s — no entries%s%s", lv.scopeLabel(), lv.searchSuffix(), lv.ownOnlySuffix(), lv.readErrSuffix())

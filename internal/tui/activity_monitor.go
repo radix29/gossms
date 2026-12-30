@@ -32,6 +32,7 @@ const (
 	amTabWaits
 	amTabSessions
 	amTabBlock
+	amTabProgress
 	amTabInstance
 	amTabFabricPools
 	amTabFabricWarehouse
@@ -39,22 +40,25 @@ const (
 )
 
 // amTabLabels are the tab-bar labels, indexed by amTab.
-var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block", "Instance", "Pool Activity", "Warehouse Activity"}
+var amTabLabels = [amTabCount]string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block", "Progress", "Instance", "Pool Activity", "Warehouse Activity"}
 
 // amAllTabs is every tab in bar order. Per-tab arrays stay indexed by amTab and
 // sized amTabCount (an unoffered tab just keeps an unreachable scroll
 // position); only the bar is a slice.
-var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabSessions, amTabBlock, amTabInstance, amTabFabricPools, amTabFabricWarehouse}
+var amAllTabs = []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabSessions, amTabBlock, amTabProgress, amTabInstance, amTabFabricPools, amTabFabricWarehouse}
 
 // dashboardTab reports whether t is fed by the shared activity collector
-// (History, Sample and Waits, one rate and Pause). TempDB and Instance have their own
-// feeds.
-func (t amTab) dashboardTab() bool { return t == amTabHistory || t == amTabSample || t == amTabWaits }
+// (History, Sample, Waits and Progress, one rate and Pause). TempDB and Instance
+// have their own feeds.
+func (t amTab) dashboardTab() bool {
+	return t == amTabHistory || t == amTabSample || t == amTabWaits || t == amTabProgress
+}
 
 func (t amTab) fabricTab() bool { return t == amTabFabricPools || t == amTabFabricWarehouse }
 
-// canvasTab reports whether t draws a scrolling canvas rather than a grid;
-// gates scrolling input and the toolbar's rate/Pause arm.
+// canvasTab reports whether t is fed on a timer rather than by Refresh alone;
+// gates the toolbar's rate/Pause arm. All draw a chart canvas but Progress, a
+// grid.
 func (t amTab) canvasTab() bool {
 	return t.dashboardTab() || t == amTabTempDB || t == amTabInstance || t.fabricTab()
 }
@@ -101,7 +105,7 @@ const defaultTempDBRateIdx = 1
 // Block are grids over sp_WhoIsActive and sp_block (read-only DMV SQL on Fabric).
 //
 // One collector feeds History, Sample (which draws History's newest sample) and
-// Waits, so one rate and Pause govern all three. TempDB has its own collector,
+// Waits and Progress, so one rate and Pause govern all four. TempDB has its own collector,
 // store and rate.
 type ActivityMonitor struct {
 	app  *App
@@ -135,6 +139,9 @@ type ActivityMonitor struct {
 
 	// waitsPane is the Waits tab: its charts over two grids.
 	waitsPane *amWaitsPane
+
+	// progress is the Progress tab, a grid.
+	progress *amProgressPane
 
 	// The TempDB tab's own store (slow ticks, hours retained).
 	tdStore activity.TempDBStore
@@ -319,6 +326,7 @@ func NewActivityMonitor(app *App, sc *db.ServerConn) *ActivityMonitor {
 		am.initFabric()
 	}
 	am.waitsPane = newAMWaitsPane(am)
+	am.progress = newAMProgressPane(am)
 	am.blk = am.newProcTab(activity.BlockProc, "")
 	am.sess = am.newProcTab(activity.WhoIsActiveProc, whoIsActiveCredit())
 	if sc.IsFabricDW() {
@@ -434,6 +442,7 @@ func (am *ActivityMonitor) Close() {
 	am.sample = dashboard.SampleView{}
 	am.waits = dashboard.WaitsView{}
 	am.waitsPane.release()
+	am.progress.release()
 	am.tempdb = dashboard.TempDBView{}
 	am.instance = dashboard.InstanceView{}
 	am.fabric.State.Close()
@@ -471,7 +480,7 @@ func (am *ActivityMonitor) feeds() []*amFeed {
 	return []*amFeed{&am.act, &am.td, &am.inst.amFeed}
 }
 
-// startActivityCollector starts the History/Sample/Waits collector.
+// startActivityCollector starts the History/Sample/Waits/Progress collector.
 func (am *ActivityMonitor) startActivityCollector() {
 	conn := am.feedConn
 	if conn == nil || conn.Server == nil {
@@ -669,7 +678,8 @@ func (am *ActivityMonitor) applySample(s activity.Sample) {
 		return
 	}
 	am.waitsPane.setTasks(s.Waiting)
-	s.Waiting = activity.WaitingTasks{}
+	am.progress.set(s.Progress)
+	s.Waiting, s.Progress = activity.WaitingTasks{}, activity.Progress{}
 	am.store.Append(s)
 	am.act.setSampleTime(s.At)
 	am.act.status = ""
@@ -789,6 +799,7 @@ func (am *ActivityMonitor) setTab(t amTab) {
 	}
 	am.waitsPane.types.ClearCellTooltip()
 	am.waitsPane.tasks.ClearCellTooltip()
+	am.progress.grid.ClearCellTooltip()
 	am.tab = t
 	am.rateChoice.Invalidate()
 	am.fabric.PoolPicker.Choice.Invalidate()

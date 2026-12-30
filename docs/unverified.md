@@ -192,3 +192,7 @@ Failover dialogs (need the cluster) and "Cancelling …" (covered only by
   takes another path (an asymmetric key and login where 2017+ trusts the
   assembly by hash), and no 2016/2017 instance here has SSIS installed. Create,
   deploy and execute on one. Nothing was compared with SSMS side by side.
+- **V14 — Follow never met a real recycle.** Every test instance holds as many
+  archives as it keeps, so a cycle would delete one; only the unit test shows the
+  Log File Viewer reading the new log whole
+  (`TestLogViewerFollowReadsARecycledLogWhole`).
