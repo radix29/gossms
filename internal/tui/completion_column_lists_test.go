@@ -101,8 +101,8 @@ func TestSQLStarExpansion(t *testing.T) {
 		{"SELECT *| FROM (SELECT * FROM dbo.Nope) d", ""},
 		{"SELECT *| FROM (SELECT x = Id FROM dbo.Orders) d", ""},
 		{"SELECT *| FROM (SELECT 'x', Id FROM dbo.Orders) d", ""},
-		{"SELECT *| FROM (SELECT Id FROM dbo.Orders) d (z)", ""},
-		{"SELECT *| FROM (VALUES (1, 2)) d (a, b)", ""},
+		{"SELECT *| FROM (SELECT Id FROM dbo.Orders) d (z)", "z"},
+		{"SELECT *| FROM (VALUES (1, 2)) d (a, b)", "a, b"},
 		{"SELECT *| FROM dbo.Orders PIVOT (MAX(Id) FOR CustomerId IN ([1])) p", ""},
 		{"SELECT *| FROM dbo.Ctl", ""},
 		// Not a star, or not right after it.

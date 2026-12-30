@@ -34,6 +34,10 @@ type Query struct {
 	// included, with the text each covers (select_shape.go).
 	spans []selectSpan
 
+	// chained is the first branch of the set operation q is a later branch of
+	// (order_by.go).
+	chained *Query
+
 	Start int // rune offset of the query's first token
 	End   int // rune offset just past its last token, or of its closing ')'
 
@@ -353,6 +357,7 @@ func (p *queryParser) parseChain() *Query {
 			p.i++
 		}
 		if next := p.parseBranch(); next != nil {
+			next.chained = head
 			head.Subqueries = append(head.Subqueries, next)
 		}
 	}
@@ -805,12 +810,18 @@ func refFromParts(parts []string) FromRef {
 // AS p"); the clause is checked first in each, because parseAlias would take the
 // bare word PIVOT for the alias. When a clause is found, the alias after it is
 // the reference's: a pivoted source's own alias is addressable only inside the
-// clause.
+// clause. The source's column names do reach the clause ("(...) s(m, n) PIVOT
+// (SUM(n) FOR m IN ...)"), and the pivoted alias takes none (Msg 102).
 func (p *queryParser) parseRefTail(ref *FromRef) {
 	p.skipSystemTime()
 	ref.Pivot = p.parsePivot()
 	ref.Alias = p.parseAlias()
-	ref.Renamed = ref.Alias != "" && p.at(TokenParenOpen)
+	if ref.Alias != "" && p.at(TokenParenOpen) {
+		ref.Renamed = true
+		// Read even for a legacy hint: left in place, it would end the FROM list
+		// before a ", t2" after it.
+		ref.ColumnAliases, _ = p.parseColumnNameList()
+	}
 	if ref.Pivot != nil {
 		return
 	}

@@ -129,8 +129,14 @@ type FromRef struct {
 
 	// Renamed is set when a parenthesised group follows the alias: a derived
 	// table's or function's new column names ("AS d (a, b)"), or a legacy hint
-	// ("t x (NOLOCK)"). The names are not kept. Only the tree parser sets it.
+	// ("t x (NOLOCK)"). Only the tree parser sets it.
 	Renamed bool
+
+	// ColumnAliases is that group's names, nil when it holds anything else or is
+	// still open. They name the columns of a derived table, an xml column's
+	// nodes() and OPENROWSET; the server refuses them after a table (Msg 321) and
+	// a table-valued function (Msg 317), so the caller must know which it has.
+	ColumnAliases []string
 
 	// Start and Last are the rune offsets of the name's first and last parts
 	// (the same for a one-part name). Only the tree parser sets them, and not on

@@ -44,9 +44,6 @@ from the monitor's header note.
   view (`FROM sys.objects (ro`) offers database names, not hints.
 - `.` committing the selection, as SSMS does: a tuikit commit-character feature.
 - CLR (`EXTERNAL NAME`) module options.
-- A derived table's column-alias list (`FROM (VALUES (1,2)) AS v(x, y)`) gives
-  no columns: `SELECT |`, and Fabric's `* EXCLUDE(|)`/`REPLACE(… AS |)` over
-  it, offer objects instead (a `(SELECT 1 AS x) AS v` derived table works).
 - Completion tests cannot write `||` (Fabric string concatenation):
   `linesAndCursor` takes the first `|` as the cursor. `||` itself completes
   right (checked with an explicit cursor); the tests use `+`/`CONCAT`.

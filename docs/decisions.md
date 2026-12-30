@@ -120,6 +120,8 @@ Supported. Live gaps: `docs/unverified.md` V2–V6, V8, V9.
     refused "read-only", as SSMS does.
 - **System Data Types has no Properties dialog** (nor does SSMS).
 - **A Locks tab is not built.** Author's call.
+- **No Health Report** (panel or `maint health`) **and no SSH tunnel on the
+  Connect dialog**: pgms has both; not to be ported here. Author's call.
 
 ## Permission gating: what is settled — do not re-raise
 

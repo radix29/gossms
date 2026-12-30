@@ -394,7 +394,8 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if items, done := p.catalogCandidates(pos, inv, &post); done {
 		return items, pos.replaceFrom, post
 	}
-	return p.relationCandidates(pos, inv), pos.replaceFrom, post
+	items = p.relationCandidates(pos, inv, &post)
+	return items, pos.replaceFrom, post
 }
 
 // completionPosition is what baseCompletionCandidates's phases share about the
@@ -758,7 +759,7 @@ func (p *QueryPanel) procedureCallCandidates(pos *completionPosition, inv *compl
 
 // relationCandidates answers from the statement's FROM scope: objects,
 // columns, members of a qualifier, and multi-part names.
-func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completionInventory) []editor.CompletionItem {
+func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completionInventory, post *completionPost) []editor.CompletionItem {
 	sysInv := p.app.ensureSysCompletionInventory(p.conn)
 	scope, refs, clause, tokens := pos.scope, pos.refs, pos.clause, pos.tokens
 	chain, qualifier, prefix := pos.chain, pos.qualifier, pos.prefix
@@ -779,6 +780,8 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	}
 	// An INSERT without INTO leaves its target out of the query's refs.
 	wantBindings = wantBindings || pos.cc.output != nil && refsUseSigil(refs)
+	order, ordering := orderNamesAt(pos)
+	wantBindings = wantBindings || ordering && order.Only && bindingsWanted(clause, order.Query, nil, scope.CTEs, "", "")
 	if wantBindings && sqlparse.ContainsSigil(pos.buf, 0) {
 		bindings = p.completionBatch.Bindings(pos.req.Lines, pos.buf, pos.req.Row)
 	}
@@ -787,6 +790,15 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	// loading row stands in until refreshSysCompletionPopups re-asks.
 	var pending bool
 	rc := p.panelResolveCtx(inv, scope.CTEs, bindings, &pending)
+	if ordering && order.Only {
+		// Nothing but the first branch's names is legal here, keywords included.
+		post.keywords = nil
+		items := p.columnItemsFor(orderColumns(rc, order.Query, pos.buf), prefix)
+		if pending {
+			return []editor.CompletionItem{loadingCompletionItem}
+		}
+		return items
+	}
 	var rels []relation
 	if pos.cc.output != nil && !pos.hasQualifier {
 		// An OUTPUT column needs its qualifier: names alone, resolved or not.
@@ -843,6 +855,10 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		return cc.scalar && !cc.only
 	}
 	scalarContext := scalarAllowed(pos.cc, pos.at)
+	var aliases []editor.CompletionItem
+	if ordering {
+		aliases = p.orderAliasItems(order.Query, pos.buf, rels, inv.collation, prefix)
+	}
 	// Classify before the schema, so AS/COLLATE stay name-only contexts.
 	if pos.hasQualifier && len(chain) == 1 {
 		for i := len(pos.tokens) - 1; i > 0; i-- {
@@ -919,6 +935,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		// Column context but nothing resolvable FROM'd yet: no columns to
 		// pull, so fall back to the object list.
 		items := append(p.tableCandidates(inv, sysInv, nil, bindings, prefix), scalarFunctions...)
+		items = append(aliases, items...)
 		return append(p.scopedColumnCandidates(outerRelations(scope, inv.collation), inv.collation, prefix), items...)
 	default:
 		items := p.scopedColumnCandidates(append(rels, outerRelations(scope, inv.collation)...), inv.collation, prefix)
@@ -930,6 +947,10 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 			}
 		}
 		items = append(items, scalarFunctions...)
+		if len(aliases) > 0 {
+			items = append(items, aliases...)
+			sortCompletionItemsInContext(items, false, false, false)
+		}
 		return append(p.joinConditionCandidates(pos, rc), items...)
 	}
 }

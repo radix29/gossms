@@ -1226,6 +1226,8 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 		{"FROM dbo.Customers SELECT * NOT LIKE 'N%' wh|", "WHERE", "LIKE"},
 		{"SELECT * EXCLUDE(|) FROM dbo.Customers", "Name", "COUNT"},
 		{"SELECT * EXCLUDE(Id, Na|) FROM dbo.Customers", "Name", "ABS"},
+		{"SELECT * EXCLUDE(|) FROM (VALUES (1, 2)) AS v(x, y)", "y", "dbo.Customers"},
+		{"SELECT * REPLACE(1 AS |) FROM (VALUES (1, 2)) AS v(x, y)", "y", "dbo.Customers"},
 		{"FROM dbo.Customers SELECT * EXCLUDE(Id, |)", "Name", "COUNT"},
 		{"SELECT * EXCLUDE([Na|]) FROM dbo.Customers", "Name", ""},
 		{"SELECT * EXCLUDE(Id) FROM dbo.Cus|", "dbo.Customers", "Name"},

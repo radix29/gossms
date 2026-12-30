@@ -21,8 +21,9 @@
 // OPENROWSET or OPENXML call (rowset.go). Given a cursor offset it reports the
 // innermost containing query, the refs an expression there can read (merge.go
 // narrows a MERGE's), the CTE definitions and outer queries visible from there,
-// and the clause state within that query. The tree is only structure: resolving names
-// to columns is the caller's job.
+// and the clause state within that query. OrderNamesAt (order_by.go) adds the select
+// list whose names an ORDER BY item can be. The tree is only structure: resolving
+// names to columns is the caller's job.
 //
 // ScanBindings is the one scan reaching past a statement: temp tables and table
 // variables are declared in one statement and used in the next, so it collects
