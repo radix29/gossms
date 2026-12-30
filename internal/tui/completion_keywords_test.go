@@ -1233,7 +1233,7 @@ func TestSQLKeywordCompletionStarAfterAcceptedSelect(t *testing.T) {
 	}
 }
 
-func TestSQLApplySourceOrdersFunctionsValuesSchemasDatabases(t *testing.T) {
+func TestSQLApplySourceOrdersFunctionsSchemasDatabases(t *testing.T) {
 	qp := newTestQueryPanelWithFunctions(t)
 	lines, row, col := linesAndCursor(t, "SELECT * FROM dbo.Customers c CROSS APPLY |")
 	items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
@@ -1248,7 +1248,7 @@ func TestSQLApplySourceOrdersFunctionsValuesSchemasDatabases(t *testing.T) {
 		}
 		last, user = rank, user || item.Label == "dbo.fnOrdersFor"
 	}
-	if !user || last != 3 || !containsLabel(items, "VALUES") || !containsLabel(items, "dbo") {
+	if !user || last != 2 || !containsLabel(items, "VALUES") || !containsLabel(items, "dbo") {
 		t.Fatalf("missing a group in %v", labels(items))
 	}
 	// A prefix match leads a substring one: Tab must not take dbo.fnOrdersFor for "d".
@@ -1279,6 +1279,13 @@ func TestSQLSmallAliasAndJSONOptions(t *testing.T) {
 		{"SELECT * FROM dbo.Customers CROSS APPLY |", "dbo.fnOrdersFor", false, true},
 		{"SELECT * FROM dbo.Customers CROSS APPLY |", "STRING_SPLIT", false, true},
 		{"SELECT * FROM dbo.Customers CROSS APPLY |", "VALUES", false, true},
+		{"SELECT * FROM |", "VALUES", false, true},
+		{"SELECT * FROM dbo.Customers c LEFT JOIN |", "VALUES", false, true},
+		{"SELECT * FROM dbo.Customers c, |", "VALUES", false, true},
+		{"DELETE FROM |", "VALUES", false, false},
+		{"DELETE c FROM dbo.Customers c JOIN |", "VALUES", false, true},
+		{"UPDATE dbo.Customers SET Name = 'x' FROM |", "VALUES", false, true},
+		{"MERGE dbo.Customers AS t USING |", "VALUES", false, true},
 		{"SELECT * FROM dbo.Customers OUTER APPLY dbo.|", "dbo.Customers", false, false},
 		{"SELECT * FROM dbo.Customers OUTER APPLY dbo.|", "dbo.fnOrdersFor", false, true},
 		{"SELECT * FROM dbo.Customers c CROSS APPLY dbo.fnOrdersFor(c.|)", "Id", false, true},
@@ -1979,12 +1986,21 @@ func TestSQLCompletionContextOrdering(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "aaa_db", testCustomersOrders())
 			lines, row, col := linesAndCursor(t, sql)
 			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-			want := "dbo,sales,dbo.Customers,dbo.Orders,dbo.vActiveCustomers,sales.Region,AI_GENERATE_CHUNKS,GENERATE_SERIES,OPENJSON,OPENROWSET,REGEXP_MATCHES,REGEXP_SPLIT_TO_TABLE,STRING_SPLIT,VECTOR_SEARCH,aaa_db"
+			want := "dbo,sales,dbo.Customers,dbo.Orders,dbo.vActiveCustomers,sales.Region,AI_GENERATE_CHUNKS,GENERATE_SERIES,OPENJSON,OPENROWSET,REGEXP_MATCHES,REGEXP_SPLIT_TO_TABLE,STRING_SPLIT,VALUES,VECTOR_SEARCH,aaa_db"
 			if got := strings.Join(labels(items), ","); got != want {
 				t.Fatalf("source ordering = %q, want %q", got, want)
 			}
 		})
 	}
+	t.Run("APPLY", func(t *testing.T) {
+		qp := newTestQueryPanelWithInventory(t, "aaa_db", testCustomersOrders())
+		lines, row, col := linesAndCursor(t, "SELECT * FROM dbo.Customers c CROSS APPLY |")
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		want := "AI_GENERATE_CHUNKS,GENERATE_SERIES,OPENJSON,OPENROWSET,REGEXP_MATCHES,REGEXP_SPLIT_TO_TABLE,STRING_SPLIT,VALUES,VECTOR_SEARCH,dbo,sales,aaa_db"
+		if got := strings.Join(labels(items), ","); got != want {
+			t.Fatalf("APPLY ordering = %q, want %q", got, want)
+		}
+	})
 	for _, sql := range []string{
 		"SELECT | FROM dbo.Customers z JOIN dbo.Orders a ON z.Id = a.CustomerId",
 		"SELECT * FROM dbo.Customers z JOIN dbo.Orders a ON z.Id = a.CustomerId WHERE |",
@@ -2640,6 +2656,14 @@ func TestSQLStatementFollowChoices(t *testing.T) {
 		{"SELECT 1 EXCEPT se|", []string{"SELECT"}, []string{"SET"}},
 		{"SELECT * FROM dbo.Customers |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
 		{"SELECT 1 |", []string{"UNION", "EXCEPT"}, nil},
+		// The select list's FROM follows: nothing can end the block before it.
+		{"SELECT * |\nFROM sys.objects", nil, []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT", "FOR JSON", "WINDOW"}},
+		// A star takes no alias: a comma or the next clause, never a name.
+		{"SELECT * | FROM dbo.Customers", nil, []string{"Id", "Name", "Customers", "AS"}},
+		{"SELECT c.* | FROM dbo.Customers c", nil, []string{"Id", "c"}},
+		{"SELECT Id, * | FROM dbo.Customers", nil, []string{"Id", "Customers"}},
+		{"SELECT * |", []string{"FROM", "UNION"}, []string{"dbo", "dbo.Customers"}},
+		{"SELECT Id * | FROM dbo.Customers", []string{"Name"}, nil},
 		{"SELECT * FROM dbo.Customers WHERE Id = 1 |", []string{"UNION ALL", "INTERSECT"}, nil},
 		// After a parenthesized operand: an operator or the set's own end, no name.
 		{"SELECT 1 UNION (SELECT 2) |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT", "ORDER BY", "FOR JSON", "FOR XML"}, []string{"dbo", "dbo.Customers", "WHERE", "FOR BROWSE"}},
@@ -2771,6 +2795,8 @@ func TestSQLFabricFromFirstChoices(t *testing.T) {
 		{"SELECT * FROM dbo.Customers UNION (FROM dbo.Orders) |", []string{"UNION", "ORDER BY", "FOR JSON"}, []string{"FOR XML", "dbo.Customers"}},
 		{"SELECT * FROM dbo.Customers UNION (|", []string{"SELECT", "FROM"}, []string{"dbo.Customers"}},
 		{"FROM dbo.Customers c SELECT c.Id |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
+		{"FROM dbo.Customers SELECT * |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
+		{"FROM dbo.Customers SELECT * |\nFROM dbo.Orders SELECT 1", []string{"UNION", "EXCEPT"}, nil},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -2840,7 +2866,7 @@ func TestSQLCompletionEnterAndTemplatesRespectTheLine(t *testing.T) {
 		{"", "\n  SELECT 1\nEND", "beg", tcell.KeyTab, "BEGIN \n  SELECT 1\nEND"},
 		{"SELECT * FROM dbo.Orders o ", "(SUM(Id) FOR Name IN ([1])) AS p", "piv", tcell.KeyTab, "SELECT * FROM dbo.Orders o PIVOT (SUM(Id) FOR Name IN ([1])) AS p"},
 		{"SELECT * FROM dbo.Orders ORDER BY Id ", " 5 ROWS", "offs", tcell.KeyTab, "SELECT * FROM dbo.Orders ORDER BY Id OFFSET 5 ROWS"},
-		{"SELECT *\nFROM dbo.Customers\nCROSS APPLY ", "", "val", tcell.KeyTab, "SELECT *\nFROM dbo.Customers\nCROSS APPLY (VALUES ()) AS v()"},
+		{"SELECT *\nFROM dbo.Customers\nCROSS APPLY ", "", "val", tcell.KeyTab, "SELECT *\nFROM dbo.Customers\nCROSS APPLY (VALUES (, , ), (, , ), (, , )) AS v(a, b, c)"},
 	} {
 		t.Run(tt.before+tt.typed+tt.after, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
