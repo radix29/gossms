@@ -229,7 +229,8 @@ func (a *App) explorerStatusActions() []statusAction {
 }
 
 func (a *App) queryStatusActions(qp *QueryPanel) []statusAction {
-	run := statusCommand("execute", "Execute", qp.Execute, nil).abbreviated("Exec")
+	canRun := func() bool { return !qp.connecting() }
+	run := statusCommand("execute", "Execute", qp.Execute, canRun).abbreviated("Exec")
 	switch {
 	case qp.executing:
 		run.key = "stop"
@@ -243,7 +244,7 @@ func (a *App) queryStatusActions(qp *QueryPanel) []statusAction {
 	return []statusAction{
 		run,
 		statusCommand("new", "New", a.newQueryPanel, nil),
-		statusCommand("estimated", "EstPlan", qp.ShowEstimatedPlan, func() bool { return !qp.executing }).abbreviated("EstP"),
+		statusCommand("estimated", "EstPlan", qp.ShowEstimatedPlan, func() bool { return !qp.executing && canRun() }).abbreviated("EstP"),
 		plan,
 		statusCommand("save", "Save", func() { a.saveQuery(false) }, nil),
 		statusCommand("close", "Close", a.closeActivePanel, nil),

@@ -1341,7 +1341,7 @@ func TestExecuteDisconnectedOpensConnectDialog(t *testing.T) {
 	}
 }
 
-// TestExecuteWhileConnectingSaysConnecting: an F5 in the seconds a new
+// TestExecuteWhileConnectingSaysConnecting: Execute in the seconds a new
 // window's connect is still in flight (an Entra token fetch makes them
 // noticeable) used to report "No active connection — use File > Connect",
 // and a Reconnect in that gap started a second dial. Both now say the

@@ -143,6 +143,10 @@ func (p *QueryPanel) connected() bool {
 	return p.app.isConnected(p.conn) && p.session != nil
 }
 
+// connecting reports whether a dial for this panel is still in flight; run
+// commands are greyed while it is.
+func (p *QueryPanel) connecting() bool { return p.connectingTo != "" }
+
 // Close cancels an in-flight query or plan fetch and ends the panel's session and
 // connection (layout.Disposable). Called from App.closePanelAt.
 func (p *QueryPanel) Close() {
