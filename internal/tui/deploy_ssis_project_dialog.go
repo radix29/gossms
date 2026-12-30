@@ -98,6 +98,12 @@ func (a *App) showDeploySSISProjectDialog(sc *db.ServerConn, at nodeData) {
 	d.show(sc)
 }
 
+// ssisIsProject reports whether p is the project name in folder. SSISDB's names
+// are case-insensitive, whatever the server's: it comes from a backup.
+func ssisIsProject(p *gosmo.SSISProject, folder, name string) bool {
+	return strings.EqualFold(p.Name, name) && strings.EqualFold(p.Folder().Name, folder)
+}
+
 func ssisProjectPath(p *gosmo.SSISProject) string { return p.Folder().Name + "\\" + p.Name }
 
 func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
@@ -131,7 +137,7 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 			return nil
 		}
 		for _, p := range pf.projects {
-			if p.Name == d.read.file.Name && p.Folder().Name == folder.Value() {
+			if ssisIsProject(p, folder.Value(), d.read.file.Name) {
 				return p
 			}
 		}
@@ -260,7 +266,7 @@ func (d *DeploySSISProjectDialog) buildPages(pf *ssisDeployPrefetch) {
 			return fmt.Errorf("the catalog has no folder: create one first")
 		case d.read == nil || d.read.source != sourceKey():
 			return fmt.Errorf("read the project first")
-		case fromCatalog() && project.Value() == folder.Value()+"\\"+d.read.file.Name:
+		case fromCatalog() && strings.EqualFold(project.Value(), folder.Value()+"\\"+d.read.file.Name):
 			return fmt.Errorf("the project is in that folder already")
 		}
 		read, target = d.read, folder.Value()

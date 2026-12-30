@@ -191,6 +191,7 @@ func TestSSISJobCommand(t *testing.T) {
 		{Name: "Key", DataType: "String", Sensitive: true, Value: "hush"},
 		{Name: "Path", DataType: "String", Value: `C:\in\`},
 		{Name: "Text", DataType: "String", Value: `say "hi"`},
+		{Name: "Token", DataType: "String", Value: `$(DATE)`}, // Agent does not start the step (17, 2026-12-30)
 	} {
 		_, err := ssisJobCommand("SRV", n, gosmo.SSISExecuteRequest{Package: "Main.dtsx", Parameters: []gosmo.SSISRunParameter{p}})
 		if err == nil || strings.Contains(err.Error(), "hush") {
@@ -386,5 +387,72 @@ func TestSSISFollowKeepsTheDetailsScroll(t *testing.T) {
 	p.filter.SetValue("msg2")
 	if p.applyFilter(); p.Details.Scroll != 0 {
 		t.Errorf("another row keeps scroll %d", p.Details.Scroll)
+	}
+}
+
+// A re-read list has moved: new operations on top, ended ones gone. The cursor,
+// and Stop with it, stays on its operation, also when its status changed.
+func TestSSISRefreshKeepsTheOperationSelected(t *testing.T) {
+	sc, _ := newGConn(t)
+	p := NewSSISOperationsPanel(newTestApp(), sc, ssisOpsView{})
+	p.SetBounds(0, 0, 120, 40)
+	p.columns = ssisOpsColumns
+	list := func(status gosmo.SSISStatus, ids ...int64) {
+		p.entries = nil
+		for _, id := range ids {
+			p.entries = append(p.entries, (&ssisOpRow{id: id, typ: gosmo.SSISOpExecute, status: status}).row(time.Now()))
+		}
+		p.applyFilter()
+	}
+	list(gosmo.SSISStatusPending, 9, 8, 7)
+	p.Grid.SetSelectedRow(1)
+	list(gosmo.SSISStatusRunning, 11, 10, 9, 8, 7)
+	if op := p.target(); op == nil || op.id != 8 {
+		t.Errorf("after two new operations the cursor is on %+v, want 8", op)
+	}
+	list(gosmo.SSISStatusRunning, 8, 7)
+	if op := p.target(); op == nil || op.id != 8 {
+		t.Errorf("after others ended the cursor is on %+v, want 8", op)
+	}
+}
+
+// Looking at another source and coming back keeps a value just typed.
+func TestSSISParameterSourceKeepsATypedValue(t *testing.T) {
+	sc, _ := newGConn(t,
+		fakeResponse{match: "catalog.object_parameters", cols: 11, rows: [][]driver.Value{
+			{int64(1), "", "Region", "String", false, false, "", "EMEA", "APAC", true, ""}}},
+		fakeResponse{match: "catalog.environment_references", cols: 5})
+	page := pageSSISParameters(func() *gosmo.SSISProject {
+		return ssisProjectOf(sc, nodeData{SSISFolder: "etl", SSISProject: "load"})
+	}, "Parameters", false)
+	f, _, err := page.load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, source := textRow(t, f, "Value"), selectRow(t, f, "Value from")
+	value.Edit("LATAM")
+	source.Edit(int(ssisFromProject))
+	if value.Value() != "EMEA" {
+		t.Errorf("the deployed project's value shows as %q", value.Value())
+	}
+	source.Edit(int(ssisFromValue))
+	if value.Value() != "LATAM" {
+		t.Errorf("back on the value set here it is %q, want the one typed", value.Value())
+	}
+}
+
+func TestSSISRequiredSensitiveParameterSaysItHasNoValue(t *testing.T) {
+	e := newSSISParameterEdit(&gosmo.SSISParameter{Name: "Key", DataType: "String", Required: true, Sensitive: true})
+	if cells := e.cells(); slices.Contains(cells, ssisSensitiveText) {
+		t.Errorf("a required parameter without a value reads %q", cells)
+	}
+}
+
+// The catalog finds a project whatever the case of its name.
+func TestSSISIsProjectIgnoresCase(t *testing.T) {
+	sc, _ := newGConn(t)
+	p := sc.Server.IntegrationServices().FolderRef("ETL").ProjectRef("Load")
+	if !ssisIsProject(p, "etl", "LOAD") || ssisIsProject(p, "etl", "Load2") || ssisIsProject(p, "other", "Load") {
+		t.Error("a project is not told by its folder and name")
 	}
 }

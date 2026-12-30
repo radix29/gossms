@@ -212,13 +212,13 @@ func (e *ssisParameterEdit) cells() []string {
 	switch {
 	case e.source == ssisFromVariable:
 		value = "@" + e.variable
+	case e.p.Required && e.source == ssisFromProject:
+		value = "(required: none set)"
 	case e.p.Sensitive:
 		value = ssisSensitiveText
 		if e.source == ssisFromValue && e.value != "" {
 			value += " (new)"
 		}
-	case e.p.Required && e.source == ssisFromProject:
-		value = "(required: none set)"
 	}
 	row := []string{ssisParameterScope(&e.p)}
 	if strings.HasPrefix(e.p.Name, ssisConnectionPrefix) {
@@ -280,6 +280,15 @@ func pageSSISParameters(project func() *gosmo.SSISProject, title string, connect
 				variable.SetEnabled(e.source == ssisFromVariable)
 				about.SetText(ssisParameterAbout(&e.p))
 			}
+			// take folds the row of the source e is on into e.
+			take := func(e *ssisParameterEdit) {
+				switch e.source {
+				case ssisFromValue:
+					e.value = values.value(e.p.Sensitive)
+				case ssisFromVariable:
+					e.variable = variable.Value()
+				}
+			}
 			list := propsheet.NewListEditor(propsheet.ListEditorSpec[*ssisParameterEdit]{
 				Noun:    "parameter",
 				Headers: ssisParameterHeaders(connections, "Value from", "Value"), GridHeight: 14,
@@ -288,12 +297,7 @@ func pageSSISParameters(project func() *gosmo.SSISProject, title string, connect
 				Show:  show,
 				Commit: func(e *ssisParameterEdit) {
 					e.source = ssisValueSource(source.Selected())
-					switch e.source {
-					case ssisFromValue:
-						e.value = values.value(e.p.Sensitive)
-					case ssisFromVariable:
-						e.variable = variable.Value()
-					}
+					take(e)
 				},
 				Dirty:  edits.Dirty,
 				Revert: edits.Revert,
@@ -311,6 +315,7 @@ func pageSSISParameters(project func() *gosmo.SSISProject, title string, connect
 				if e == nil {
 					return
 				}
+				take(e) // a value just typed is not in e yet, and comes back with its source
 				e.source = ssisValueSource(source.Selected())
 				if e.source == ssisFromVariable && e.variable == "" && len(variables) > 0 {
 					e.variable = variables[0]

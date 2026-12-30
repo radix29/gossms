@@ -155,7 +155,7 @@ func ssisPackageDetail(ctx context.Context, sc *dbconn.ServerConn, node *explore
 	}
 	for _, r := range runs {
 		text := r.Status.String() + ", " + dashIfZero(cmp.Or(r.StartTime, r.CreatedTime))
-		if r.Status.Finished() && !r.StartTime.IsZero() {
+		if r.Status.Finished() && !r.StartTime.IsZero() && !r.EndTime.IsZero() {
 			text += ", " + core.FormatClock(r.Duration(time.Time{}))
 		}
 		pairs = append(pairs, fmt.Sprintf("Execution %d", r.ExecutionID), text)

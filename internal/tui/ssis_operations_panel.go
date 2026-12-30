@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -414,9 +415,16 @@ func (p *SSISOperationsPanel) applyFilter() {
 	if p.columns != nil {
 		redrawGrid(p.Grid, p.columns, rows)
 	}
+	// The list is newest first and drops what has ended, so an operation moves:
+	// the cursor goes with it, or Stop would name another one.
+	if had {
+		if i := slices.IndexFunc(p.shown, before.same); i >= 0 && i != p.Grid.SelectedRow() {
+			p.Grid.SetSelectedRow(i)
+		}
+	}
 	// A running operation is read again every few seconds: the row being read
 	// must not jump to its top each time.
-	if now, ok := p.selected(); !had || !ok || now.key != before.key {
+	if now, ok := p.selected(); !had || !ok || !now.same(before) {
 		p.Details.Scroll = 0
 	}
 	p.Grid.SetStatus(p.summary())

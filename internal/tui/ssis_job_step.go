@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	gosmo "github.com/radix29/gosmo"
+	"github.com/radix29/gossms/internal/sqltext"
 )
 
 // ssis_job_step.go is the command of an Agent job step that runs a package of
@@ -76,5 +77,10 @@ func ssisJobCommand(server string, n nodeData, req gosmo.SSISExecuteRequest) (st
 	}
 	// The step waits for the package and fails with it.
 	option("SYNCHRONIZED(Boolean)", "True")
-	return strings.Join(append(parts, "/CALLERINFO SQLAGENT /REPORTING E"), " "), nil
+	command := strings.Join(append(parts, "/CALLERINFO SQLAGENT /REPORTING E"), " ")
+	// The step dialog warns of it on other types, but opens this one read-only.
+	if sqltext.AgentTokenWarning(command) != "" {
+		return "", fmt.Errorf("a value or a name has a $(, which Agent takes for a job token, and it won't start the step. Set the value on the project instead")
+	}
+	return command, nil
 }

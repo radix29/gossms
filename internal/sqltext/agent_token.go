@@ -17,7 +17,7 @@ var agentTokenMacro = regexp.MustCompile(`^\$\(ESCAPE_(?:SQUOTE|DQUOTE|RBRACKET|
 //
 // Agent looks for tokens before the step's own language sees the text, with one
 // scanner for T-SQL, CmdExec and PowerShell steps alike (17.0, 2026-12-30, the
-// cases in the test). It skips -- and /* */ comments but not strings or quoted
+// cases in the test); an SSIS step is refused for a $( too. It skips -- and /* */ comments but not strings or quoted
 // names, which only hide a comment's opening; so a PowerShell # comment is no
 // shelter, and an apostrophe in one opens a string. It is not Next's lexer: a
 // block comment does not nest, and a CR alone does not end a line comment.

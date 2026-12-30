@@ -25,6 +25,15 @@ type ssisRowText struct {
 	text  *ssisDetailText
 }
 
+// same reports whether o is the same operation, whatever its state now, or the
+// same row of one.
+func (r ssisRowText) same(o ssisRowText) bool {
+	if r.op != nil && o.op != nil {
+		return r.op.id == o.op.id
+	}
+	return r.key == o.key
+}
+
 // ssisDetailText is label and value pairs over a body.
 type ssisDetailText struct {
 	pairs []string

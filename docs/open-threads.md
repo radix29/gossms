@@ -57,6 +57,9 @@ from the monitor's header note.
   Deferred by the author.
 - Integration Services: a `gossms ssis` CLI (deploy, execute, wait on the
   result); deploying straight to or from another server's catalog.
+- Integration Services operations panel: a running execution's messages are all
+  read again every 3 seconds, which a long run logging Verbose makes slow. Read
+  the new ones only, or cap them (gosmo `SSISOperation.Messages` has no limit).
 - Policy conditions: Advanced Edit for function clauses (`Len(@Name)`,
   `ExecuteSql(...)`). gosmo parses the XML, not the text form: needs a parser.
 - Object Explorer Databases: share the System Databases and Snapshots listings;
