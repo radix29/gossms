@@ -324,7 +324,7 @@ func TestSSISDeployToAnotherFolderIsAnotherDeployment(t *testing.T) {
 func TestSSISOperationsEndDropsTheDetails(t *testing.T) {
 	sc, _ := newGConn(t, fakeResponse{match: "catalog.operations", cols: 11, rows: [][]driver.Value{
 		{int64(7), int64(301), "Main.dtsx", int64(7), time.Now(), time.Now(), time.Now(), "me", "", int64(0), ""}}},
-		fakeResponse{match: "catalog.event_messages", cols: 7})
+		fakeResponse{match: "catalog.event_messages", cols: 8})
 	a := newTestApp()
 	a.detailBrowser = NewDetailBrowser("test")
 	a.connections = append(a.connections, sc)
@@ -455,4 +455,48 @@ func TestSSISIsProjectIgnoresCase(t *testing.T) {
 	if !ssisIsProject(p, "etl", "LOAD") || ssisIsProject(p, "etl", "Load2") || ssisIsProject(p, "other", "Load") {
 		t.Error("a project is not told by its folder and name")
 	}
+}
+
+// Following a running operation reads only the messages logged since the last
+// read; once it has ended all are read, one that was passed by included.
+func TestSSISFollowReadsOnlyNewMessages(t *testing.T) {
+	op := func(status gosmo.SSISStatus) [][]driver.Value {
+		return [][]driver.Value{{int64(7), int64(301), "Main.dtsx", int64(status), time.Now(), time.Now(), nil, "me", "", int64(0), ""}}
+	}
+	msg := func(id int64) []driver.Value {
+		return []driver.Value{id, time.Now(), int64(70), "text", "", "", "", ""}
+	}
+	const operation, since, all = 0, 1, 2
+	sc, g := newGConn(t,
+		fakeResponse{match: "catalog.operations", cols: 11, rows: op(gosmo.SSISStatusRunning)},
+		fakeResponse{match: "m.event_message_id > @p2", arg: "12", cols: 8, rows: [][]driver.Value{msg(14)}},
+		fakeResponse{match: "catalog.event_messages", cols: 8, rows: [][]driver.Value{msg(11), msg(12)}})
+	a := newTestApp()
+	a.connections = append(a.connections, sc)
+	p := NewSSISOperationsPanel(a, sc, ssisOpsView{})
+	defer p.Close()
+	check := func(when string, want ...string) {
+		t.Helper()
+		waitAndDrain(t, a)
+		var got []string
+		for _, r := range p.entries {
+			got = append(got, r.key)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q (%s)", when, got, want, p.Grid.Status())
+		}
+	}
+	p.Show(ssisOpsView{}, 7)
+	check("opened", "msg11", "msg12")
+	p.load(p.lastMessage)
+	check("followed", "msg11", "msg12", "msg14")
+	if p.lastMessage != 14 {
+		t.Errorf("the next read starts after %d, want 14", p.lastMessage)
+	}
+	p.stopFollowing()
+	g.responses[operation].rows = op(gosmo.SSISStatusSucceeded)
+	g.responses[all].rows = [][]driver.Value{msg(11), msg(12), msg(13), msg(14), msg(15)}
+	g.responses[since].arg = "14"
+	p.load(p.lastMessage)
+	check("ended", "msg11", "msg12", "msg13", "msg14", "msg15")
 }

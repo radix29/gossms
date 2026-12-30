@@ -129,6 +129,7 @@ type SSISOperationsPanel struct {
 	columns        []string
 	entries, shown []ssisRowText
 	truncated      bool
+	lastMessage    int64 // the highest message id in entries, 0 for none
 
 	filter *widgets.InputField
 
@@ -299,7 +300,7 @@ func (p *SSISOperationsPanel) Show(view ssisOpsView, open int64) {
 
 // clear empties the grid, before a read of something else.
 func (p *SSISOperationsPanel) clear() {
-	p.columns, p.entries, p.shown, p.truncated = nil, nil, nil, false
+	p.columns, p.entries, p.shown, p.truncated, p.lastMessage = nil, nil, nil, false, 0
 	p.Details.Invalidate()
 	p.Grid.SetData(nil, nil)
 }
@@ -332,10 +333,16 @@ func (p *SSISOperationsPanel) stopFollowing() {
 
 // Load reads what the panel shows, in the background. A read of the same rows
 // keeps the cursor where it is.
-func (p *SSISOperationsPanel) Load() {
+func (p *SSISOperationsPanel) Load() { p.load(0) }
+
+// load is Load, reading of a running operation only the messages after the id
+// after: all of them again every few seconds is slow on a long run.
+func (p *SSISOperationsPanel) load(after int64) {
 	p.stopFollowing()
 	p.labelTools()
 	if !p.app.isConnected(p.conn) {
+		p.read.Abandon() // its messages may go after the ones cleared here
+		p.busy = false
 		p.clear()
 		p.Grid.SetStatus("Not connected")
 		return
@@ -357,7 +364,7 @@ func (p *SSISOperationsPanel) Load() {
 		var r ssisOpsRead
 		var err error
 		if open != 0 {
-			r, err = readSSISOperation(ctx, sc, open, drill)
+			r, err = readSSISOperation(ctx, sc, open, drill, after)
 		} else {
 			r, err = readSSISOperations(ctx, sc, view, period)
 		}
@@ -373,7 +380,10 @@ func (p *SSISOperationsPanel) Load() {
 			}
 			// The Details reread when it started say that it runs.
 			ended := p.op != nil && r.op != nil && p.op.id == r.op.id && p.op.status.Active() && !r.op.status.Active()
-			p.op, p.columns, p.entries, p.truncated = r.op, r.columns, r.rows, r.truncated
+			if r.more {
+				r.rows = append(p.entries, r.rows...)
+			}
+			p.op, p.columns, p.entries, p.truncated, p.lastMessage = r.op, r.columns, r.rows, r.truncated, r.lastMessage
 			if ended {
 				p.app.staleSSISRuns(p.conn)
 			}
@@ -392,7 +402,7 @@ func (p *SSISOperationsPanel) followSoon() {
 	p.follow = time.AfterFunc(ssisFollowPeriod, func() {
 		p.app.postAndWake(func() {
 			if !p.closed && !p.busy && p.open == open {
-				p.Load()
+				p.load(p.lastMessage)
 			}
 		})
 	})

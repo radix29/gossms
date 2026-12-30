@@ -60,6 +60,11 @@ type ssisOpsRead struct {
 	columns   []string
 	rows      []ssisRowText
 	truncated bool
+
+	// lastMessage is the highest message id read. more reports rows that follow
+	// the ones shown, rather than replace them.
+	lastMessage int64
+	more        bool
 }
 
 var ssisOpsColumns = []string{"ID", "Type", "Object", "Status", "Started ▼", "Duration", "Caller"}
@@ -156,8 +161,10 @@ func ssisTimeText(t time.Time) string {
 var ssisProblemTypes = []gosmo.SSISMessageType{gosmo.SSISMessageError, gosmo.SSISMessageWarning, gosmo.SSISMessageTaskFailed}
 
 // readSSISOperation reads one operation and what drill shows of it. An
-// execution is read as one, for its package and environment.
-func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill ssisOpsDrill) (ssisOpsRead, error) {
+// execution is read as one, for its package and environment. While it runs, only
+// the messages after the id after are read, 0 for all of them. Once it has ended
+// all are: ids are not committed in order, so following can have passed one by.
+func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill ssisOpsDrill, after int64) (ssisOpsRead, error) {
 	is := sc.Server.IntegrationServices()
 	o, err := is.OperationByID(ctx, id)
 	if err != nil {
@@ -201,14 +208,23 @@ func readSSISOperation(ctx context.Context, sc *db.ServerConn, id int64, drill s
 		if drill == ssisDrillErrors {
 			types = ssisProblemTypes
 		}
-		msgs, err := o.Messages(ctx, types...)
+		if !o.Status.Active() {
+			after = 0
+		}
+		msgs, err := o.MessagesAfter(ctx, after, types...)
 		if err != nil {
 			return ssisOpsRead{}, err
 		}
 		r.columns = []string{"Time", "Type", "Source", "Package", "Event", "Message"}
+		r.lastMessage, r.more = after, after > 0
 		for i, m := range msgs {
+			r.lastMessage = max(r.lastMessage, m.ID)
+			key := "msg" + strconv.FormatInt(m.ID, 10)
+			if m.ID == 0 {
+				key = "row" + strconv.Itoa(i)
+			}
 			text := strings.TrimSpace(m.Text)
-			r.rows = append(r.rows, ssisRowText{key: "msg" + strconv.Itoa(i),
+			r.rows = append(r.rows, ssisRowText{key: key,
 				cells: []string{ssisTimeText(m.Time), m.Type.String(), m.Source, m.Package, m.Event, flattenLogText(text)},
 				text: &ssisDetailText{pairs: []string{"Time", ssisTimeText(m.Time), "Type", m.Type.String(), "Source", m.Source,
 					"Package", m.Package, "Event", m.Event, "Path", m.ExecutionPath}, body: text}})
