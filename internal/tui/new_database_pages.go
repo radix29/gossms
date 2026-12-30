@@ -277,7 +277,7 @@ func buildNewDatabaseFilegroupsPage(sc *db.ServerConn, pf *ndbPrefetch, dbName, 
 		fgRow.SetRows(text, values)
 	}
 	// A filegroup without a first file is created empty, where Read-only and
-	// Default are Msg 5050 — after the database exists (review plan M3).
+	// Default are Msg 5050 — after the database exists.
 	fgRow.ValidateFn = func() error {
 		syncToggles()
 		for _, e := range edits.All() {

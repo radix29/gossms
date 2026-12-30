@@ -453,7 +453,7 @@ func statementAtMarker(t *testing.T, script string) string {
 
 func TestSelectStatementAtCursorLeaderBoundaries(t *testing.T) {
 	cases := []struct{ name, script, want string }{
-		// T2: a non-DML statement after the cursor's is no longer swept in.
+		// A non-DML statement after the cursor's is no longer swept in.
 		{"DDL and EXEC after a SELECT", "‸SELECT * FROM dbo.Orders\nDROP TABLE dbo.Staging\nEXEC dbo.Purge",
 			"SELECT * FROM dbo.Orders"},
 		{"the DROP itself", "SELECT 1\n‸DROP TABLE dbo.Staging\nEXEC dbo.Purge", "DROP TABLE dbo.Staging"},
@@ -462,7 +462,7 @@ func TestSelectStatementAtCursorLeaderBoundaries(t *testing.T) {
 		{"KILL after a SELECT", "‸SELECT 1\nKILL 55", "SELECT 1"},
 		{"IF after a DECLARE", "‸DECLARE @x int = 1\nIF @x = 1 PRINT 'a'", "DECLARE @x int = 1"},
 
-		// T3: a WITH followed by '(' is a hint or column list, never a CTE.
+		// A WITH followed by '(' is a hint or column list, never a CTE.
 		{"DELETE with a table hint", "‸DELETE FROM dbo.Orders WITH (ROWLOCK) WHERE OrderID = 42",
 			"DELETE FROM dbo.Orders WITH (ROWLOCK) WHERE OrderID = 42"},
 		{"hint on a later line", "DELETE FROM dbo.Orders\nWITH (ROWLOCK)\n‸WHERE OrderID = 42",

@@ -105,7 +105,7 @@ func TestConnectionAddressFoldsInTheDialogPort(t *testing.T) {
 	}
 }
 
-// T9: caches keyed by IdentityKey must not be shared by two identities on one
+// Caches keyed by IdentityKey must not be shared by two identities on one
 // server. User is empty for every method below but SQL and Entra Password, so
 // a User-keyed cache gave Windows, Entra Default, MSI and both service
 // principals one catalog.
@@ -133,7 +133,7 @@ func TestIdentityKeySeparatesIdentitiesOnOneServer(t *testing.T) {
 	}
 }
 
-// T60: the instance part folds as InstanceKey(ConnectionAddress(c)) does, so
+// The instance part folds as InstanceKey(ConnectionAddress(c)) does, so
 // one identity is one key however the address is spelled, and the database
 // (a per-database cache's own suffix) plays no part.
 func TestIdentityKeyFoldsTheAddress(t *testing.T) {

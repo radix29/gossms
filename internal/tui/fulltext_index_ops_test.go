@@ -18,7 +18,7 @@ import (
 	"github.com/radix29/tuikit/dialogs"
 )
 
-// The table's Full-Text index cascade (W18): what each action refuses on the
+// The table's Full-Text index cascade: what each action refuses on the
 // index's state, the statement it sends, and the Background Tasks entry that
 // follows a population. Statement text is gosmo's to test; the refusals are
 // the states the server answers with a warning and no error (probed on 17).

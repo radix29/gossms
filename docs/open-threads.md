@@ -1,9 +1,12 @@
 # Open threads
 
-Open work only, kept terse: what is open and what is needed to act on it.
-Close an item by deleting it. Settled answers move to `docs/decisions.md`.
+Open work only: bugs, and things that could be built. Close an item by deleting
+it. A check that could not be run goes to `docs/unverified.md`, an accepted
+limitation to `docs/decisions.md` § Accepted limitations.
 
-## Intermittent test failures, cause unknown
+## Bugs, cause unknown
+
+### Intermittent test failures, cause unknown
 
 None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
 
@@ -20,59 +23,52 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
 
-## Availability groups: not verified on WSFC
-
-No WSFC instance exists here, so AUTOMATIC failover mode has never been written
-live. General's Apply takes a replica out of AUTOMATIC before making it
-asynchronous (`applyAGReplicaModes`): pinned offline, from the documented rule.
-
-## Object Explorer: Fabric Users folder delay
+### Object Explorer: Fabric Users folder delay
 
 Reported live, unexplained. Measure pool acquisition/login, SQL execution and UI
 delivery on that connection first. Users is a full metadata read, not a name
 list.
 
-## Object Explorer Databases
+### Activity Monitor: Azure SQL Database empty feeds
 
-Deferred:
+Reported empty charts and missing timestamps on History and other tabs (not the
+MI-only Instance tab; idleness does not explain it). Capture the collector error
+from the monitor's header note.
 
-- System Databases and Database Snapshots are not shared listings.
-- RECOVERING is not retried until reselect or refresh.
-- Per-row reads remain: AG labels (members per group), dependency-list
-  `backfillRows`.
-- Size columns (`sys.master_files`) undercount FILESTREAM data.
+## Could be built: IntelliSense
 
-Not verified live: Managed Instance, Fabric SQL Database, Synapse (serverless
-has no unit case either), Bring Online/Take Offline from the app menu,
-snapshot-node Refresh, databases under System Databases, a login without
-CONNECT.
+- Object names after `HISTORY_TABLE =`, `MOVE TO`, `STOPLIST =`; FileTable and
+  Stretch options.
+- `CREATE SECURITY POLICY` (only the predicate function snippet is offered).
+- `WITH RESULT SETS (`: column types, `AS OBJECT`/`TYPE`/`FOR XML`.
+- Table hints: a temp table's indexes in `INDEX (`; the bare `(` after a system
+  view (`FROM sys.objects (ro`) offers database names, not hints.
+- `ADD MASKED`: filter masks by column type (all offered; a wrong pick is Msg
+  16003).
+- `.` committing the selection, as SSMS does: a tuikit commit-character feature.
+- CLR (`EXTERNAL NAME`) module options.
 
-Harness: `sys.dm_exec_query_stats` read counts are shared with other sessions;
-only repeated `1/1` runs are evidence.
+## Could be built: other
 
-## Standalone LivePlan: never verified populated
-
-The Activity Monitor Sessions entry installs/updates
-`tempdb.dbo.usp_WhoIsActive` on open, so it is not read-only: get authorization
-or use a server with a current helper.
+- External data source listing: flat (non-HNS) Blob accounts (`azblob`
+  hierarchy listing), s3://, UNC; show a first page instead of timing out on
+  tens of thousands of entries.
+- Import into a new table (guess types from values); pgms's Copy Table To.
+  Deferred by the author.
+- Policy conditions: Advanced Edit for function clauses (`Len(@Name)`,
+  `ExecuteSql(...)`). gosmo parses the XML, not the text form: needs a parser.
+- Object Explorer Databases: share the System Databases and Snapshots listings;
+  retry RECOVERING; batch the per-row reads (AG labels, dependency
+  `backfillRows`).
+- macOS `.sql` association: a launcher `goSSMS.app`
+  (`CFBundleDocumentTypes`, `UTImportedTypeDeclarations`), a Homebrew Cask,
+  Developer ID signing and notarization.
 
 ## Table/Schema summary: Form trial
 
 Under user evaluation, not accepted live with data. Focused rows have no
 clipboard dispatch or full-value viewer (Form's 300-character preview only).
 Never copy a neighboring grid on its behalf. Review before extending tuikit.
-
-## Policy conditions: no Advanced Edit
-
-Function clauses (`Len(@Name)`, `ExecuteSql(...)`, `DateAdd(...)`) are shown and
-stored back but cannot be written: gosmo parses the XML, not the text form.
-
-## Principal Details: live verification
-
-- User, Login, Database Role, Server Role (19 pages): offline only.
-- Login Details: restricted metadata visibility, inaccessible databases,
-  certificate/key-mapped logins.
-- Server Role Details: restricted metadata visibility.
 
 ## DataGrid/TabGroup: deferred refactoring
 
@@ -374,76 +370,13 @@ Fix one at a time, each with a failing regression first.
   `status_menu.go` footer slot padding/gates, `plan_compare_panel.go`
   `refreshPickerLabels`, `log_viewer_files.go` Select All/Clear rows.
 
-## Progress dialog: not driven live
+## Blocked on go-mssqldb (v1.12.0 is the latest release)
 
-Failover dialogs (need the cluster) and "Cancelling …" (covered only by
-`TestProgressDialogCancelAsksOnceAndStaysOpen`).
-
-## Desktop file pickers: gaps
-
-Local file prompts (`App.chooseSaveFile` and siblings, over tuikit's
-`ShowNative*`): the macOS `osascript` scripts are never run, nor zenity 3 on
-Linux. On macOS and
-Linux a desktop picker left open survives goSSMS's exit (Windows closes it ~2 s
-after).
-
-## Fix order
-
-Outstanding work by priority. **IDs are permanent, never reused** (commits cite
-them). Maintained on request only; delete an item when fixed.
-
-### Verification gaps
-
-- **V2 — Azure Extended Events not run end to end.** Azure SQL Database scoped
-  sessions (`xeScope`) are fake-driver only. Blob `event_file` write/watch/read
-  with real storage and SAS (MI: only CREATE has run), and the wildcard pattern
-  listing rollover blobs.
-- **V3 — MI low-privilege XE run unfinished** (t-qmi-01 refuses logins, Msg
-  40532). MI answers all 9 granular names via `HAS_PERMS_BY_NAME`, so
-  `gate.EventSession*` `Alt`s decide. To run: `xeReadsOnlyByPattern` live (Watch
-  Live Data, View Target Data, Merge on `system_health`); Properties read-only;
-  Profiler refused; `gossms_w6_alt` (Profiler works, Properties editable);
-  `gossms_w6_gran` (Profiler allowed, Delete and Events greyed). Drop from
-  t-qmi-01 afterwards: logins `gossms_w6_vss`, `gossms_w6_alt`, `gossms_w6_gran`
-  (password `W6-inSecure123!`), session `gossms_test_xe_w6`. Also whether MI
-  accepts `MAX_DURATION` (`xevent_session_advanced.go` hides it, gosmo reads
-  it); make it one gosmo capability.
-- **V4 — MI unverified** (all fake-driver only):
-  - Resource Governor: reads, `CREATE RESOURCE POOL`/`ALTER RESOURCE GOVERNOR`;
-    add an `edition_gate.go` entry if refused.
-  - Database Mail: `sysmail_*` reads, writes, test send.
-  - Version sweep of those reads and a tmux live pass (`explorerSupport`).
-  - Agent Properties ▸ Alert System: `xp_instance_regread`/
-    `sp_set_sqlagent_properties` for the mail profile.
-  - `TestLiveKillDatabaseSessionsLockWait`, `TestLiveCatalogCollation`,
-    `TestLiveGatedColumnsMatchTheCatalog` (catalog collation also on Azure SQL
-    Database `WITH CATALOG_COLLATION`).
-  - Details "Max tempdb data" rows show, limits unset.
-- **V5 — Edition gates never met a refusal** (all instances Developer). Needs
-  Standard/Web/Express: `resourceGovernorSupported`; Database Mail on Express
-  (test mail should stay `unsent` to the 30 s timeout); Back Up Compression
-  greyed (`SupportsBackupCompression`).
-- **V6 — Live Query Statistics never run on Azure.** MI: long query with Live on,
-  as `testgo` and without `VIEW SERVER STATE`; Azure SQL Database: `VIEW
-  DATABASE STATE` path. Activity Monitor Show Live Execution Plan likewise (MI
-  should match 2019+).
-- **V8 — Full-Text verified on 17 and 14 only** (cascade and
-  `STATISTICAL_SEMANTICS` 17 only; 2016 has no component). Unrun: Azure SQL
-  Database, MI, Linux (`mssql-server-fts`). Unknown: `index_version` floor (no
-  2019/2022 instance); `FULLTEXTSERVICEPROPERTY`/`sys.fulltext_document_types`
-  on Azure SQL Database; whether its `HAS_PERMS_BY_NAME` takes class words for
-  23/29/31 (rejection fails the whole database probe).
-- **V9 — New Login's Entra form:** run the dialog's `WITH OBJECT_ID` form on MI
-  (the bare form works there).
-- **V10 — gosmo per-database pools never met Azure SQL Database** (cap 2 idle
-  for 1 min, 8 cached, retired on drop/rename; cross-database in
-  `InTransaction` refuses). Browse 8+ databases watching
-  `sys.dm_exec_sessions`; drop and rename one, expand again.
-- **V11 — `--max-rows-affected` on a CS server never run.** With `Sales.dbo.x`
-  untriggered and `sales.dbo.x` triggered, `USE Sales; UPDATE dbo.x …; USE
-  sales; UPDATE dbo.x …` must be `BLOCKED`.
-- **V12 — Policy Management never met a server evaluation** (test instances
-  refuse on change/schedule, Msg 3991: `docs/policy-management.md` § Recorded
-  history). On an ordinary-locale instance: log-only and scheduled policy with a
-  compliant and a violating database, compare View History with SSMS; prevent
-  policy on a throwaway database.
+- CLR user-defined type columns other than hierarchyid/geometry/geography panic
+  in `ColumnTypeLength`; `gosmo.ColumnTypes` recovers it as `ErrUnsupported`.
+  Bump once microsoft/go-mssqldb#364 ships; keep the recover.
+- Bulk load cannot send a character outside the database code page to a varchar
+  column whose code page has it (`makeDecl` writes no COLLATE); gosmo refuses it
+  by name. Needs an upstream PR.
+- An emoji split by a FOR JSON/XML chunk break becomes two U+FFFD in Show Value
+  (each row's UTF-16 is decoded alone). Needs the rows' raw bytes.

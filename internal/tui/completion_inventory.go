@@ -511,7 +511,7 @@ func (a *App) loadSysCompletionInventory(sc *db.ServerConn, key string, inv *com
 //
 // Matched by server, not server+database: a run's USE moves a panel's database
 // while its popup waits on the old one's load, and a per-database match then
-// never refreshed it (B12).
+// never refreshed it.
 func (a *App) refreshSysCompletionPopups(key string) {
 	a.forServerQueryPanels(key, func(qp *QueryPanel) { qp.editor.RefreshCompletion() })
 }

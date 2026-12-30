@@ -16,10 +16,10 @@ import (
 	"github.com/radix29/gossms/internal/cli/spec"
 )
 
-// maint restore (phase 8 D5): one backup set per call, restored as a
-// database or verified (RESTORE VERIFYONLY), admin as query run classes
-// RESTORE (D1). Log and differential chains are the caller's to sequence,
-// call by call with --norecovery: no PlanRestore here.
+// maint restore: one backup set per call, restored as a database or verified
+// (RESTORE VERIFYONLY), admin as query run classes RESTORE. Log and
+// differential chains are the caller's to sequence, call by call with
+// --norecovery: no PlanRestore here.
 
 // maint restore's own options; --from, --confirm, --checksum and
 // --close-connections are shared names.
@@ -355,7 +355,7 @@ func targetsText(devices []gosmo.BackupTarget) string {
 }
 
 // restoreOverChecks are the refusals for restoring over target, a database
-// that exists: --confirm (D3), the connection's own database, and one in
+// that exists: --confirm, the connection's own database, and one in
 // an availability group. A differential or log set (places false) restored
 // onto a database left RESTORING continues its chain and overwrites
 // nothing, so it needs no --confirm.

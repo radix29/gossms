@@ -2447,8 +2447,8 @@ func TestSQLCompletionUserDefinedTypes(t *testing.T) {
 }
 
 // An unqualified user-defined type resolves as the server resolves it: the
-// default schema, then dbo, never another schema (B2); and user-defined types
-// match like catalog names, anywhere in the name and after an open '[' (B3).
+// default schema, then dbo, never another schema; and user-defined types
+// match like catalog names, anywhere in the name and after an open '['.
 func TestSQLCompletionUserTypeResolution(t *testing.T) {
 	newPanel := func(t *testing.T, defaultSchema string) *QueryPanel {
 		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -2469,7 +2469,7 @@ func TestSQLCompletionUserTypeResolution(t *testing.T) {
 		sql, defaultSchema string
 		want, not          []string
 	}{
-		// B2: a.Dup sorts first but is not where "Dup" resolves.
+		// A.Dup sorts first but is not where "Dup" resolves.
 		{"CREATE TABLE dbo.T (Home Dup |", "", []string{"NULL", "NOT NULL"}, nil},
 		{"CREATE PROCEDURE dbo.p @rows Dup |", "", []string{"AS", "OUTPUT"}, []string{"READONLY"}},
 		{"DECLARE @x Dup |", "", []string{"="}, nil},
@@ -2481,7 +2481,7 @@ func TestSQLCompletionUserTypeResolution(t *testing.T) {
 		// The default schema comes before dbo.
 		{"CREATE PROCEDURE dbo.p @m Mine |", "x", []string{"READONLY"}, []string{"OUTPUT"}},
 		{"CREATE PROCEDURE dbo.p @m Mine |", "", []string{"AS", "OUTPUT"}, []string{"READONLY"}},
-		// B3: contains, and after an open '['.
+		// Contains, and after an open '['.
 		{"CREATE TABLE dbo.T (Home addr|", "", []string{"dbo.PostalAddress"}, []string{"dbo.Phone"}},
 		{"CREATE TABLE dbo.T (Home [ph|", "", []string{"dbo.Phone"}, []string{"dbo.PostalAddress", "INT", "NULL"}},
 		{"CREATE TABLE dbo.T (Home [ph|]", "", []string{"dbo.Phone"}, nil},
@@ -2641,6 +2641,69 @@ func TestSQLStatementFollowChoices(t *testing.T) {
 		{"SELECT * FROM dbo.Customers |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
 		{"SELECT 1 |", []string{"UNION", "EXCEPT"}, nil},
 		{"SELECT * FROM dbo.Customers WHERE Id = 1 |", []string{"UNION ALL", "INTERSECT"}, nil},
+		// After a parenthesized operand: an operator or the set's own end, no name.
+		{"SELECT 1 UNION (SELECT 2) |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT", "ORDER BY", "FOR JSON", "FOR XML"}, []string{"dbo", "dbo.Customers", "WHERE", "FOR BROWSE"}},
+		{"SELECT 1 UNION ALL (SELECT 2) o|", []string{"ORDER BY"}, []string{"dbo.Orders"}},
+		{"(SELECT 1) |", []string{"UNION", "ORDER BY"}, []string{"dbo.Customers"}},
+		{"(SELECT 1) EXCEPT (SELECT 2) |", []string{"UNION", "ORDER BY"}, []string{"dbo.Customers"}},
+		{"SELECT 1 UNION ((SELECT 2) INTERSECT (SELECT 3)) |", []string{"UNION", "FOR JSON"}, []string{"dbo.Customers"}},
+		{"SELECT 1 UNION ((SELECT 2) |)", []string{"UNION"}, []string{"dbo.Customers", "ORDER BY", "FOR JSON"}},
+		{"SELECT * FROM (SELECT 1 a UNION (SELECT 2) |) x", []string{"UNION"}, []string{"dbo.Customers", "ORDER BY", "FOR JSON"}},
+		{"CREATE VIEW dbo.v AS (SELECT 1 a) |", []string{"UNION", "EXCEPT"}, []string{"dbo.Customers", "ORDER BY", "FOR JSON"}},
+		{"CREATE OR ALTER VIEW dbo.v (a) WITH SCHEMABINDING AS (SELECT 1 a) |", []string{"UNION"}, []string{"dbo.Customers"}},
+		{"CREATE VIEW dbo.v AS (SELECT 1 a) UNION (SELECT 2) |", []string{"UNION"}, []string{"dbo.Customers", "ORDER BY"}},
+		{"CREATE VIEW dbo.v AS WITH c AS (SELECT 1 a) |", []string{"SELECT"}, []string{"UNION"}},
+		// The header is outside the statement's own tokens.
+		{"CREATE VIEW dbo.v AS SELECT 1 a UNION (SELECT 2) |", []string{"UNION"}, []string{"ORDER BY", "FOR JSON"}},
+		{"CREATE VIEW dbo.v AS SELECT 1 a UNION SELECT 2 |", []string{"UNION", "FROM"}, []string{"FOR JSON", "FOR XML", "FOR BROWSE"}},
+		{"CREATE VIEW dbo.v AS SELECT 1 a |", []string{"FOR JSON", "FOR XML"}, []string{"FOR BROWSE"}},
+		{"CREATE VIEW dbo.v AS SELECT Id FROM (SELECT 1 Id UNION SELECT 2) x |", []string{"ORDER BY", "FOR JSON"}, nil},
+		{"CREATE VIEW dbo.v AS SELECT 1 a UNION SELECT 2\nGO\nSELECT 1 UNION SELECT 2 |", []string{"FOR JSON"}, nil},
+		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN (SELECT 1 a) |", []string{"UNION"}, []string{"dbo.Customers", "ORDER BY", "FOR JSON"}},
+		{"CREATE FUNCTION dbo.f() RETURNS TABLE AS RETURN SELECT 1 a UNION SELECT 2 |", []string{"UNION"}, []string{"FOR JSON"}},
+		{"CREATE FUNCTION dbo.f() RETURNS int AS BEGIN RETURN (SELECT 1) |", nil, []string{"UNION", "dbo.Customers"}},
+		{"CREATE PROC dbo.p AS (SELECT 1 a) |", []string{"UNION", "ORDER BY", "FOR JSON"}, []string{"dbo.Customers"}},
+		{"CREATE PROC dbo.p @a AS int WITH EXECUTE AS OWNER AS (SELECT 1 a) |", []string{"UNION"}, []string{"dbo.Customers"}},
+		{"CREATE PROC dbo.p AS WITH c AS (SELECT 1 a) |", []string{"SELECT"}, []string{"UNION"}},
+		{"CREATE PROC dbo.p AS SELECT * FROM (SELECT 1 a UNION (SELECT 2) |", []string{"UNION"}, []string{"ORDER BY", "FOR JSON"}},
+		// A procedure's finished RETURN value: nothing, or the next line's statement.
+		{"CREATE PROC dbo.p AS RETURN (SELECT 1) |", nil, []string{"dbo", "dbo.Customers", "UNION"}},
+		{"CREATE PROC dbo.p AS SELECT Id FROM dbo.Customers RETURN 1 |", nil, []string{"WHERE", "dbo.Customers"}},
+		{"CREATE PROC dbo.p AS RETURN 1\nse|", []string{"SELECT", "SET"}, []string{"dbo.Customers"}},
+		{"CREATE PROC dbo.p AS RETURN 1\ngo|", []string{"GO"}, nil},
+		{"CREATE PROC dbo.p AS BEGIN RETURN 1\nen|", []string{"END"}, []string{"ENABLE"}},
+		{"CREATE PROC dbo.p AS RETURN 1 + |", []string{"ABS"}, nil},
+		{"CREATE PROC dbo.p AS RETURN GETDATE() AT |", []string{"TIME ZONE"}, nil},
+		// A CASE's next keyword after a finished value or condition.
+		{"SET @x = CASE WHEN 1=1 THEN 2 |", []string{"WHEN", "ELSE", "END"}, []string{"dbo.Customers", "THEN"}},
+		{"SELECT CASE WHEN Id=1 THEN Name ELSE Email | FROM dbo.Customers", []string{"END"}, []string{"WHEN", "ELSE", "Name"}},
+		{"SELECT CASE Id | FROM dbo.Customers", []string{"WHEN"}, []string{"Name"}},
+		{"SELECT CASE Id WHEN 1 | FROM dbo.Customers", []string{"THEN"}, []string{"Name", "AND"}},
+		{"SELECT CASE WHEN Id=1 | FROM dbo.Customers", []string{"THEN", "AND", "OR"}, nil},
+		{"SELECT CASE WHEN Id | FROM dbo.Customers", []string{"=", "IS NULL"}, []string{"THEN"}},
+		{"SELECT CASE | FROM dbo.Customers", []string{"Id"}, nil},
+		{"SELECT CASE WHEN Id=1 THEN | FROM dbo.Customers", []string{"Name", "ABS"}, []string{"ELSE"}},
+		{"SELECT * FROM dbo.Customers WHERE Id = CASE WHEN Id=1 THEN 2 |", []string{"ELSE", "END"}, []string{"AND"}},
+		{"SELECT CASE WHEN Id=1 THEN GETDATE() AT | FROM dbo.Customers", []string{"TIME ZONE"}, []string{"END"}},
+		// An empty operand: a query, no name.
+		{"SELECT 1 UNION (|)", []string{"SELECT"}, []string{"dbo", "dbo.Customers", "FROM"}},
+		{"SELECT 1 UNION ALL (se|", []string{"SELECT"}, nil},
+		{"SELECT 1 UNION ((SELECT 2) EXCEPT (|", []string{"SELECT"}, []string{"ABS"}},
+		{"CREATE VIEW dbo.v AS (|", []string{"SELECT"}, []string{"ABS"}},
+		{"SELECT (|", []string{"ABS"}, nil},
+		{"SELECT * FROM (|", []string{"dbo.Customers"}, nil},
+		// A variable's finished value: nothing, or the next line's statement.
+		{"SET @x = (SELECT 1) |", nil, []string{"dbo", "dbo.Customers", "UNION"}},
+		{"SET @x = 1 |", nil, []string{"dbo", "dbo.Customers"}},
+		{"DECLARE @x int = (SELECT 1) |", nil, []string{"dbo", "dbo.Customers"}},
+		{"SET @x = (SELECT 1)\nse|", []string{"SELECT", "SET"}, nil},
+		{"SET @x = (SELECT 1) + |", []string{"ABS"}, nil},
+		{"UPDATE dbo.Customers SET Name = (SELECT 1) |", []string{"FROM", "WHERE"}, nil},
+		{"SELECT 1 UNION (SELECT 2) | ORDER BY 1", []string{"UNION"}, []string{"ORDER BY", "FOR JSON"}},
+		{"SELECT 1 UNION (SELECT 2)\nse|", []string{"SELECT", "SET"}, nil},
+		{"IF (SELECT 1) |", []string{"="}, []string{"UNION", "ORDER BY"}},
+		{"SELECT * FROM dbo.Orders WHERE ((SELECT 1) |", []string{"="}, []string{"UNION", "ORDER BY"}},
+		{"SELECT * FROM (SELECT 1 a) |", []string{"WHERE", "AS"}, nil},
 		{"SELECT * FROM dbo.Customers ORDER BY Id |", nil, []string{"UNION", "EXCEPT"}},
 		{"DELETE FROM dbo.Customers WHERE Id = 1 |", nil, []string{"UNION", "EXCEPT"}},
 		{"UPDATE dbo.Customers SET Name = 'a' WHERE Id = 1 |", nil, []string{"UNION", "INTERSECT"}},
@@ -2705,6 +2768,8 @@ func TestSQLFabricFromFirstChoices(t *testing.T) {
 		{"SELECT * FROM dbo.Customers WHERE EXISTS (|", []string{"SELECT", "FROM"}, nil},
 		{"SELECT * FROM dbo.Customers UNION |", []string{"ALL", "SELECT", "FROM"}, nil},
 		{"SELECT * FROM dbo.Customers EXCEPT |", []string{"SELECT", "FROM"}, nil},
+		{"SELECT * FROM dbo.Customers UNION (FROM dbo.Orders) |", []string{"UNION", "ORDER BY", "FOR JSON"}, []string{"FOR XML", "dbo.Customers"}},
+		{"SELECT * FROM dbo.Customers UNION (|", []string{"SELECT", "FROM"}, []string{"dbo.Customers"}},
 		{"FROM dbo.Customers c SELECT c.Id |", []string{"UNION", "UNION ALL", "EXCEPT", "INTERSECT"}, nil},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {

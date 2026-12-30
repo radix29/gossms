@@ -146,7 +146,7 @@ func (e *fileEdit) modify() gosmo.DatabaseFileChanges {
 
 // shrinks reports whether an existing file's size was lowered: written as DBCC
 // SHRINKFILE (DatabaseFileInfo.Shrink), as SSMS does, since MODIFY FILE refuses
-// a smaller SIZE (review plan M5).
+// a smaller SIZE.
 func (e *fileEdit) shrinks() bool {
 	return !e.IsNew && !e.Removing && e.sizeKB < e.origSizeKB
 }
@@ -231,9 +231,9 @@ func fileSizeText(kb int64) string {
 // shrinkStoppedNote says where a shrink to targetKB stopped when that is above
 // the target, "" otherwise: SHRINKFILE stops at the space the file's data
 // occupies, without an error, and without this the only sign is the reloaded
-// grid (review plan N2). The target is compared as sent — whole MB, rounded up
-// by the apply, at least 1 (gosmo's Shrink) — so 0 MB reaching 1 MB isn't reported. Under WithScript
-// reached is 0, never above.
+// grid. The target is compared as sent — whole MB, rounded up
+// by the apply, at least 1 (gosmo's Shrink) — so 0 MB reaching 1 MB isn't
+// reported. Under WithScript reached is 0, never above.
 func shrinkStoppedNote(name string, targetKB, reachedKB int64) string {
 	sentKB := max((targetKB+1023)/1024, 1) * 1024
 	if reachedKB <= sentKB {

@@ -12,8 +12,8 @@ import (
 // and the table menu's Full-Text index cascade. Every leaf opens its
 // Properties (fulltext_props.go); Script as and Delete are spliced in from
 // scripting.go and explorer_object_ops.go, gated in explorer_object_rights.go.
-// The cascade's actions are fulltext_index_ops.go (W18); the folders' New
-// items and Define open the new_fulltext_*_dialog.go dialogs (W19).
+// The cascade's actions are fulltext_index_ops.go; the folders' New
+// items and Define open the new_fulltext_*_dialog.go dialogs.
 
 // fullTextNotInstalledLabel is Storage's one row in place of the three
 // folders on an instance without the Full-Text Search component.

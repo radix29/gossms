@@ -2,8 +2,11 @@ package tui
 
 import (
 	"cmp"
+	"fmt"
+	"strings"
 
 	"github.com/radix29/gossms/internal/format"
+	"github.com/radix29/gossms/internal/query"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/dialogs"
 )
@@ -61,5 +64,33 @@ func (a *App) openValueTree(column string, lang format.Language, value string, d
 	d.column, d.lang, d.value = column, lang, value
 	d.SetTitle(cmp.Or(column, lang.String()))
 	d.Show()
+	return true
+}
+
+// openForClauseValue shows a top-level FOR JSON/XML result, from any of its
+// rows, as the whole document: titled by its language rather than the server's
+// GUID column name, and decoded by that language even when the joined text
+// doesn't look like it. False for any other set, and for a blank document.
+//
+// A set cut at Max fetch rows is a fragment, and says so: cut between elements,
+// XML is a well-formed but shorter tree, and cut JSON reads as "Not valid JSON",
+// which blames the server's document.
+func (a *App) openForClauseValue(rs query.ResultSet) bool {
+	whole, isXML, ok := query.ForClauseValue(rs)
+	if !ok || strings.TrimSpace(whole) == "" {
+		return false
+	}
+	lang, decode := format.LangJSON, controls.JSONValue
+	if isXML {
+		lang, decode = format.LangXML, controls.XMLValue
+	}
+	a.openValueTree("", lang, whole, decode)
+	if rs.Truncated {
+		// The title too: the tree is modal, over the status bar's message.
+		if d := a.valueTreeDialog(); d.Visible() {
+			d.SetTitle(lang.String() + " - incomplete, cut at Max fetch rows")
+		}
+		a.setStatus(fmt.Sprintf("Incomplete %s: the result was cut at Max fetch rows (%d)", lang, len(rs.Rows)))
+	}
 	return true
 }

@@ -694,7 +694,7 @@ which owns them; the entries here say how goSSMS applies them.
 - **A detail field with a column in the grid above follows each edit**, through
   `onDetailEdit` (`prop_detail_edit.go`): `BindGridDetail` and `ListEditor`
   redraw only when the selection moves. Use `previewEdit`, which leaves the item
-  alone, where the name field also names what Add makes (Files, Job Steps:
+  alone, where the name field also names what Add makes (Files:
   committing each key renames the selected row and Add finds the name taken)
   or where a field holds a number (typing 7 and clearing it left 7 behind).
 - **A read-only page's grids browse, so their `OnSelectRow` runs there too.**
@@ -1320,3 +1320,5 @@ which owns them; the entries here say how goSSMS applies them.
   another latch. Keep showing-context acceptance, scripting/uncertain-write
   classification and post-write invalidation in goSSMS. Invalidation precedes
   the showing guard, so closing the dialog cannot hide a completed write.
+  An action on the page's selection or edits uses `asyncStatusButtonFor`, whose
+  `prepare` reads them on the UI goroutine.

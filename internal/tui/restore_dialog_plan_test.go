@@ -248,7 +248,7 @@ func assertNoTailLog(t *testing.T, inst *gFake) {
 	}
 }
 
-// B1: every set's header is read before the tail-log backup. A backup file
+// Every set's header is read before the tail-log backup. A backup file
 // deleted since the history recorded it must refuse the plan while the
 // database is still online, not after the tail log has left it RESTORING.
 func TestRestorePlanReadsEverySetBeforeTheTailLog(t *testing.T) {
@@ -269,7 +269,7 @@ func TestRestorePlanReadsEverySetBeforeTheTailLog(t *testing.T) {
 	assertNoTailLog(t, inst)
 }
 
-// B1: with Verify ticked, every history set is verified before the tail-log
+// With Verify ticked, every history set is verified before the tail-log
 // backup, so a set that fails verification refuses the plan with the database
 // still online.
 func TestRestorePlanVerifiesEverySetBeforeTheTailLog(t *testing.T) {
@@ -293,7 +293,7 @@ func TestRestorePlanVerifiesEverySetBeforeTheTailLog(t *testing.T) {
 	assertNoTailLog(t, inst)
 }
 
-// B1: a plan that runs reads and verifies every history set, then backs up the
+// A plan that runs reads and verifies every history set, then backs up the
 // tail, then restores — and verifies the tail only once its file exists, just
 // before restoring it.
 func TestRestorePlanRunsInOrder(t *testing.T) {

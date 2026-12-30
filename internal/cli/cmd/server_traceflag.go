@@ -14,7 +14,7 @@ import (
 )
 
 // traceFlagText is what server traceflag on and off share in their
-// descriptions (D6).
+// descriptions.
 const traceFlagText = "Needs --allow admin, and sysadmin on the server (without it: exit 9). Always global " +
 	"(DBCC TRACEON/TRACEOFF(flag, -1)): a session flag would die with this command's connection. Flags apply " +
 	"in the order given; the first the server refuses stops the run (exit 5), and the change set still shows " +
@@ -145,7 +145,7 @@ func globalFlags(flags []gosmo.TraceFlag) map[int]bool {
 const restartNote = "Trace flags turned on here are lost when the SQL Server service restarts; a lasting one is a " +
 	"startup parameter (-T in the service's settings, or mssql-conf traceflag on Linux)."
 
-// setTraceFlags is server traceflag on and off (D6): one TRACESTATUS read,
+// setTraceFlags is server traceflag on and off: one TRACESTATUS read,
 // the DBCCs, and a second read for what took.
 func (d Deps) setTraceFlags(ctx context.Context, inv *spec.Invocation, on bool) (*output.Result, error) {
 	flags, err := parseTraceFlags(inv.Args)

@@ -92,7 +92,7 @@ func TestEveryDatabaseOptionRowWritesTheOptionItIsLabelled(t *testing.T) {
 			if label == "Containment type" {
 				// NeedsExclusiveAccess, and CONTAINMENT ignores WITH ROLLBACK
 				// IMMEDIATE: TerminationRollbackImmediate is gosmo's kill
-				// batch ahead of a bare SET (review plan M2).
+				// batch ahead of a bare SET.
 				if !strings.HasPrefix(got, "DECLARE @db int = DB_ID(N'appdb')") || !strings.HasSuffix(got, want+";") {
 					t.Errorf("got:  %s\nwant: the session kill batch, then %s;", got, want)
 				}
@@ -192,7 +192,7 @@ func TestRestrictAccessDoesNotGoThroughSetDatabaseOption(t *testing.T) {
 	}
 }
 
-// A6: the Compatibility level dropdown must offer only levels the connected
+// The Compatibility level dropdown must offer only levels the connected
 // server accepts. Against 2017 the fixed 100..170 list offered 150, 160 and
 // 170, and picking one got "Valid values of the database compatibility level
 // are 100, 110, 120, 130 or 140. (15048)" — a dropdown entry that can only
@@ -296,9 +296,9 @@ func TestDatabaseOptionsPageWritesOnlyWhatChanged(t *testing.T) {
 
 // Read committed snapshot needs the database to itself, and without a
 // termination clause its ALTER waits for as long as any other session stays —
-// a dialog that appears to hang (review plan S11). So the page applies it WITH
-// ROLLBACK IMMEDIATE, and asks first: the page's apply warning is raised by
-// that row and by no other.
+// a dialog that appears to hang. So the page applies it WITH ROLLBACK
+// IMMEDIATE, and asks first: the page's apply warning is raised by that row and
+// by no other.
 func TestReadCommittedSnapshotAsksBeforeClosingConnections(t *testing.T) {
 	sc, inst := newGConn(t, optionsPageResponses()...)
 	form, _ := loadPageG(t, pageDatabaseOptions(sc, "appdb"), inst)
@@ -314,10 +314,9 @@ func TestReadCommittedSnapshotAsksBeforeClosingConnections(t *testing.T) {
 	}
 }
 
-// Containment needs the database to itself too (review plan M2): on 17.0 it
-// failed Msg 5061 behind any other session. Its ALTER ignores WITH ROLLBACK
-// IMMEDIATE, so gosmo kills the sessions — and the question must say killed,
-// not rolled back.
+// Containment needs the database to itself too: on 17.0 it failed Msg 5061
+// behind any other session. Its ALTER ignores WITH ROLLBACK IMMEDIATE, so gosmo
+// kills the sessions — and the question must say killed, not rolled back.
 func TestContainmentAsksBeforeKillingSessions(t *testing.T) {
 	sc, inst := newGConn(t, optionsPageResponses()...)
 	form, _ := loadPageG(t, pageDatabaseOptions(sc, "appdb"), inst)

@@ -50,7 +50,7 @@ func (st mailNodeState) applyTo(n *explorerNode) {
 //
 // A failed read leaves the label bare and the state unknown, as the Resource
 // Governor node's does: sysmail_help_status_sp is refused to an msdb user
-// outside DatabaseMailUserRole and db_owner (Msg 229, W8), and that is no
+// outside DatabaseMailUserRole and db_owner (Msg 229), and that is no
 // reason to fail the Management folder. gosmo answers "disabled" itself, from
 // sys.configurations, without calling the procedure that would refuse it.
 func databaseMailState(ctx context.Context, sc *db.ServerConn) mailNodeState {
@@ -90,9 +90,9 @@ func (a *App) refreshDatabaseMailLabel(sc *db.ServerConn) {
 //
 // Start or Stop is offered by the state the label shows, both when it could not be
 // read. With 'Database Mail XPs' off the server refuses Send Test E-Mail, Start
-// and Stop (Msg 15281, W8), and the General page is where it is turned on; while
-// stopped it refuses the send too (Msg 14641 — nothing is queued), so the item is
-// withheld until Start.
+// and Stop (Msg 15281), and the General page is where it is turned on; while
+// stopped it refuses the send too (Msg 14641 — nothing is queued), so the item
+// is withheld until Start.
 func databaseMailMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	props := func() { a.showDatabaseMailPropertiesFor(sc, mailPageGeneral) }
 	send := mailNeedsStarted(node, gate.Item(controls.MenuItem{Label: "Send Test E-Mail...",

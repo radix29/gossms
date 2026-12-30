@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// tree_families_ops_test.go covers the Phase 3 tree families' operations: what
+// tree_families_ops_test.go covers these tree families' operations: what
 // the eleven new leaves offer under Script, Delete, Rename and Move, and the
 // one command beyond Properties any of them has (a plan guide's
 // Enable/Disable).

@@ -560,7 +560,7 @@ func JobStepRow(s *gosmo.JobStep) []any {
 		int(s.LastRunOutcome), date, clock, agentDuration(s.LastRunElapsed),
 		s.RetryAttempts, s.RetryInterval, s.OutputFileName, s.Flags,
 		s.ProxyName, s.AdditionalParameters, s.CmdExecSuccessCode,
-		s.Server, s.DatabaseUserName, s.OSRunPriority}
+		s.Server, s.DatabaseUserName, s.OSRunPriority, s.ProxyID}
 }
 
 // ScheduleRow is one row of a schedule read; a zero ActiveEndDate is msdb's

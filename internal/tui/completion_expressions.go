@@ -32,14 +32,17 @@ type completionContext struct {
 	apply                        bool
 	datatype                     bool
 	choices                      []string
+	caseNext                     []string         // what follows a finished value inside a CASE
 	output                       *sqlparse.Output // the OUTPUT clause the cursor is in
 }
 
 // completionCaseArm is one open CASE in clauseScan: when is where the
-// current searched WHEN's condition starts (-1 outside a condition).
+// current searched WHEN's condition starts (-1 outside a condition),
+// and last its latest keyword.
 type completionCaseArm struct {
 	when     int
 	searched bool
+	last     string
 }
 
 // analyzeCompletionContext classifies the cursor position at from. Its
@@ -283,7 +286,7 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 		word := strings.ToUpper(tok.Text)
 		switch word {
 		case "CASE":
-			cases = append(cases, completionCaseArm{-1, keywordNextIs(buf, tok.Start+len("CASE"), "WHEN")})
+			cases = append(cases, completionCaseArm{-1, keywordNextIs(buf, tok.Start+len("CASE"), "WHEN"), word})
 		case "END":
 			if len(cases) > 0 {
 				cases = cases[:len(cases)-1]
@@ -291,12 +294,15 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 				c.clause = ""
 			}
 		case "WHEN":
-			if len(cases) > 0 && cases[len(cases)-1].searched {
-				cases[len(cases)-1].when = tok.Start + len("WHEN")
+			if len(cases) > 0 {
+				cases[len(cases)-1].last = word
+				if cases[len(cases)-1].searched {
+					cases[len(cases)-1].when = tok.Start + len("WHEN")
+				}
 			}
 		case "THEN", "ELSE":
 			if len(cases) > 0 {
-				cases[len(cases)-1].when = -1
+				cases[len(cases)-1].when, cases[len(cases)-1].last = -1, word
 			} else if controlClause(c.clause) {
 				c.clause = ""
 			}
@@ -345,8 +351,8 @@ func (c *completionContext) clauseScan(buf []rune) []completionCaseArm {
 
 // caseArmPosition applies the innermost open CASE: inside a searched WHEN's
 // condition the clause becomes WHEN (a condition, even within parentheses);
-// in any other arm the position is a scalar value unless one is already
-// complete, and that answers (done).
+// in any other arm the position is a scalar value or, after a complete one,
+// the CASE's next keyword (caseNext), and that answers (done).
 func (c *completionContext) caseArmPosition(buf []rune, from int, cases []completionCaseArm) (done bool) {
 	c.caseDepth = len(cases)
 	if len(cases) == 0 {
@@ -359,6 +365,18 @@ func (c *completionContext) caseArmPosition(buf []rune, from int, cases []comple
 		return false
 	}
 	complete, _ := keywordExpressionComplete(buf, f.tokens[len(f.tokens)-1].Start, from, "VALUE")
+	if complete && !keywordIs(f.tokens[len(f.tokens)-1], "CASE") {
+		switch cases[len(cases)-1].last {
+		case "CASE":
+			c.caseNext = []string{"WHEN"}
+		case "WHEN":
+			c.caseNext = []string{"THEN"}
+		case "THEN":
+			c.caseNext = []string{"WHEN", "ELSE", "END"}
+		case "ELSE":
+			c.caseNext = []string{"END"}
+		}
+	}
 	c.scalar = !complete
 	c.aggregate = c.scalar && f.aggregate
 	c.analytic = c.scalar && f.analytic

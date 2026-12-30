@@ -246,8 +246,8 @@ func TestRemovingTwoFilegroupsRemovesBothTheOnesSelected(t *testing.T) {
 
 // A filegroup added here is created empty — the Files page lists only the
 // filegroups that existed at load — and Read-only or Default on an empty
-// filegroup is Msg 5050, which Apply hit after creating it (review plan M3).
-// The form refuses it instead; ticks on a filegroup with files still pass.
+// filegroup is Msg 5050, which Apply hit after creating it. The form refuses it
+// instead; ticks on a filegroup with files still pass.
 func TestReadOnlyOrDefaultOnANewFilegroupIsRefused(t *testing.T) {
 	for _, col := range []int{0, 1} {
 		sc, inst := newGConn(t, filegroupsPageResponses()...)
@@ -271,8 +271,8 @@ func TestReadOnlyOrDefaultOnANewFilegroupIsRefused(t *testing.T) {
 }
 
 // PRIMARY's Read-only is Msg 5047 on every server, and Apply reached it after
-// whatever else the page had to write (review plan R6). The form refuses it
-// first, and nothing is sent; Read-only elsewhere still passes.
+// whatever else the page had to write. The form refuses it first, and nothing
+// is sent; Read-only elsewhere still passes.
 func TestReadOnlyOnPrimaryIsRefused(t *testing.T) {
 	sc, inst := newGConn(t, filegroupsPageResponses()...)
 	form, _ := loadPageG(t, pageDatabaseFilegroups(sc, "appdb"), inst)

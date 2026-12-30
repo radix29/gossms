@@ -10,8 +10,8 @@ import (
 // The editors built without sqledit.Configure were left on tuikit's own word rule,
 // which cuts @id to id, and showed a zero-width space as nothing.
 func TestPropertySheetSQLEditorsTakeNamesWhole(t *testing.T) {
-	step := newJobStepPanel(defaultDatabaseItem, nil, 4)
-	powerShell := newJobStepPanel(defaultDatabaseItem, nil, 4)
+	step := newJobStepPanel(defaultDatabaseItem, nil, jobStepTypes{}, 4)
+	powerShell := newJobStepPanel(defaultDatabaseItem, nil, jobStepTypes{}, 4)
 	powerShell.setTSQL(false)
 	for _, tc := range []struct {
 		name string

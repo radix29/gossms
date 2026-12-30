@@ -34,9 +34,9 @@ func TestFoldedComparisonsMatchToLower(t *testing.T) {
 	}
 }
 
-// TestFilterMatchDoesNotAllocate pins T56's XEvent half: a filter runs over
-// every value of every event in the store on each edit, and lowering each
-// value into a copy made that an allocation per value per event.
+// TestFilterMatchDoesNotAllocate: a filter runs over every value of every event
+// in the store on each edit, and lowering each value into a copy made that an
+// allocation per value per event.
 func TestFilterMatchDoesNotAllocate(t *testing.T) {
 	e := ev("sql_batch_completed", 1, "duration", "1500", "batch_text", "SELECT * FROM dbo.Orders WHERE Id = 7")
 	e.Actions = []Value{{Name: "database_name", Value: "AppDB"}}
@@ -55,7 +55,7 @@ func TestFilterMatchDoesNotAllocate(t *testing.T) {
 	}
 }
 
-// TestFilterLoneBang pins M1: a '!' that opens neither != nor !~ is a word
+// TestFilterLoneBang: a '!' that opens neither != nor !~ is a word
 // character. It made an empty word the tokenizer never advanced past, so
 // ParseFilter("hello!") never returned and the filter prompt hung the UI.
 func TestFilterLoneBang(t *testing.T) {

@@ -93,7 +93,7 @@ func TestMissingIndexScript(t *testing.T) {
 }
 
 // Plan XML writes names QUOTENAME-style, so a ']' in one arrives doubled. The
-// script must re-quote the name, not the server's quoting of it (T34): with
+// script must re-quote the name, not the server's quoting of it: with
 // the old strings.Trim, "[Odd]]Name]" became "[Odd]]]]Name]", another table.
 func TestMissingIndexScriptKeepsABracketInAName(t *testing.T) {
 	xml := strings.NewReplacer(

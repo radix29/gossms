@@ -23,7 +23,7 @@ import (
 
 // --- xevent capture ---------------------------------------------------------
 
-// The xevent capture options (D9). --session-database, --login and --program
+// The xevent capture options. --session-database, --login and --program
 // are monitor sessions' names: -d/--database is the connection's.
 const (
 	optTemplate      = "template"

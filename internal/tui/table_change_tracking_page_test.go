@@ -113,8 +113,8 @@ func TestTableChangeTrackingUntouchedPageWritesNothing(t *testing.T) {
 }
 
 // Changing Track columns updated on a tracked table resets its tracking
-// (gosmo disables and re-enables it, review plan M4), so Apply asks first;
-// turning tracking off is not that question.
+// (gosmo disables and re-enables it), so Apply asks first; turning tracking off
+// is not that question.
 func TestTableChangeTrackingColumnsFlipAsksFirst(t *testing.T) {
 	_, _, form := loadTableChangeTrackingPage(t, trackedOn())
 

@@ -19,7 +19,7 @@ import (
 // quietLog). Nothing drains a.wake, so no completion ever runs: what is
 // under test is which runs are still current, not what they deliver.
 
-// T19: Restore's loads used to share one token, so a history load started
+// Restore's loads used to share one token, so a history load started
 // while OK's "Checking target database..." was out superseded the check, and
 // the restore never began.
 func TestRestoreHistoryLoadDoesNotDropTheTargetCheck(t *testing.T) {
@@ -127,7 +127,7 @@ func TestSnapshotNameChangeAbandonsTheDefaultsRead(t *testing.T) {
 	}
 }
 
-// T69: closing Object Dependencies stops its fetch rather than leaving it to
+// Closing Object Dependencies stops its fetch rather than leaving it to
 // run to childFetchTimeout.
 func TestDependenciesCloseAbandonsTheFetch(t *testing.T) {
 	a := newTestApp()
@@ -144,7 +144,7 @@ func TestDependenciesCloseAbandonsTheFetch(t *testing.T) {
 	}
 }
 
-// T28: a job runWithProgress refuses must still release the caller's latch —
+// A job runWithProgress refuses must still release the caller's latch —
 // neither done nor the panic repair runs, so without this the busy flag the
 // caller set before asking stays set for good.
 func TestRefusedProgressJobRunsRepair(t *testing.T) {
@@ -170,7 +170,7 @@ func TestRefusedProgressJobRunsRepair(t *testing.T) {
 	}
 }
 
-// T61: OK reloads nothing. InvalidateAll dispatches the current page's fetch at
+// OK reloads nothing. InvalidateAll dispatches the current page's fetch at
 // once, and the dialog OK is closing has no use for it; Apply, which stays
 // open, does reload.
 func TestPropDialogOKDoesNotReloadThePageItCloses(t *testing.T) {
@@ -198,7 +198,7 @@ func TestPropDialogOKDoesNotReloadThePageItCloses(t *testing.T) {
 	}
 }
 
-// T61: a backup or restore stopped by its Cancel button reads "cancelled", not
+// A backup or restore stopped by its Cancel button reads "cancelled", not
 // as a failure carrying the driver's or server's wording of the cancel.
 func TestCancelledTaskReadsCancelled(t *testing.T) {
 	a := newTestApp()

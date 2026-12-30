@@ -130,7 +130,7 @@ func (a *App) buildMenus() []controls.Menu {
 			{Label: "New Query", Shortcut: "Ctrl+N", Global: true, Action: func() { a.newQueryPanel() }},
 			{Divider: true},
 			{Label: "Execute", Shortcut: "F5", Action: func() { a.executeActiveQuery() },
-				Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				Enabled: a.activeQueryCanRun},
 			{Label: "Execute at Cursor", Shortcut: "Ctrl+Enter", Action: func() {
 				a.withQueryPanel(func(qp *QueryPanel) { qp.selectStatementAtCursor() })
 			}, Enabled: a.activePanelIsSQL},
@@ -151,7 +151,7 @@ func (a *App) buildMenus() []controls.Menu {
 				Enabled: func() bool { return a.activeQueryPanel() != nil }},
 			{Divider: true},
 			{Label: "Estimated Execution Plan", Action: func() { a.showEstimatedExecutionPlan() },
-				Enabled: func() bool { return a.activeQueryPanel() != nil }},
+				Enabled: a.activeQueryCanRun},
 			{Label: "Actual Execution Plan", Action: func() { a.toggleActualExecutionPlan() },
 				Checked: func() bool { return a.actualPlanEnabled }, Enabled: a.actualPlanAvailable},
 			{Label: "Live Query Statistics", Action: func() { a.toggleLiveQueryStatistics() },

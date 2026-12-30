@@ -17,7 +17,7 @@ const (
 	optAll  = "all"
 )
 
-// --- Units (D5) -------------------------------------------------------------
+// --- Units -------------------------------------------------------------
 
 // sizeUnit is --unit: the unit every size column of a storage command is in,
 // and the suffix of its name (size_mb, size_gb). The figures are read and
@@ -90,7 +90,7 @@ func pctCell(part, whole int64) *string {
 	return ptr(mbf(p))
 }
 
-// --- <name> or --all (D6) ---------------------------------------------------
+// --- <name> or --all ---------------------------------------------------
 
 // allOption is --all: every database instead of the named one.
 func allOption() spec.Option {
@@ -115,7 +115,7 @@ func nameOrAll(inv *spec.Invocation) (name string, all bool, err error) {
 	return name, all, nil
 }
 
-// --- Which databases can be read (D3) ---------------------------------------
+// --- Which databases can be read ---------------------------------------
 
 // storageDB is a database a storage command reports on, and whether the reads
 // that run inside it (Database.Files, SpaceReport, LogSpace) can.
@@ -217,7 +217,7 @@ func storageDatabases(ctx context.Context, srv *gosmo.Server, withSnapshots bool
 	return out, nil
 }
 
-// --- Warnings (D4) ----------------------------------------------------------
+// --- Warnings ----------------------------------------------------------
 
 // The fixed warning thresholds, documented in each command's description.
 const (

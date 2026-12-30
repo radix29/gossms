@@ -126,11 +126,11 @@ var pagesThatOnlyRead = []string{
 	"Job/Targets", "Job/History",
 	"Operator/Notifications",
 	"Schedule/Jobs",
-	// The Phase 3 tree families. Every one of these is read-only because the
-	// object has no ALTER a form could build, or needs a binary payload no
-	// dialog can supply — argued in each family's props file, and recorded in
-	// docs/decisions.md § Deferred scope. Plan Guide/General is the one
-	// exception and is deliberately absent from this list: it enables and
+	// The Programmability and related families. Every one of these is read-only
+	// because the object has no ALTER a form could build, or needs a binary
+	// payload no dialog can supply — argued in each family's props file, and
+	// recorded in docs/decisions.md § Deferred scope. Plan Guide/General is the
+	// one exception and is deliberately absent from this list: it enables and
 	// disables the guide, and declares gate.AlterDatabase for it.
 	"User-Defined Data Type/General",
 	"User-Defined Table Type/General", "User-Defined Table Type/Columns",

@@ -26,7 +26,7 @@ func wantCells(t *testing.T, g *controls.DataGrid, row int, want map[int]string)
 }
 
 // A list's grid row follows the fields below it as they are edited, on every
-// page built that way, not only once the selection moves (C12).
+// page built that way, not only once the selection moves.
 func TestGridRowFollowsTheDetailFields(t *testing.T) {
 	t.Run("database files", func(t *testing.T) {
 		sc, inst := newGConn(t, filesPageResponses()...)
@@ -48,24 +48,6 @@ func TestGridRowFollowsTheDetailFields(t *testing.T) {
 		row := g.SelectedRow()
 		chooseSelect(t, f, "File type", logFileType)
 		wantCells(t, g, row, map[int]string{0: "extra", 1: logFileType, 2: "", 6: "/data/extra.ldf"})
-	})
-
-	t.Run("job steps", func(t *testing.T) {
-		_, _, f, g := loadJobStepsPage(t)
-		selectGridRow(t, g, stepNameCol, "Rebuild indexes")
-		editText(t, f, "Step name", "Reindex")
-		editSelect(t, f, "Database", unchangedDatabaseItem)
-		wantCells(t, g, 1, map[int]string{1: "Reindex", 3: ""})
-	})
-
-	t.Run("new job steps", func(t *testing.T) {
-		sc, _ := newGConn(t)
-		f, _, _ := buildNewJobStepsPage(sc, &njobPrefetch{dbNames: []string{"appdb"}}, func() string { return "j" }, 4)
-		editText(t, f, "Step name", "one")
-		clickButton(t, f, "New")
-		editText(t, f, "Step name", "first")
-		editSelect(t, f, "Database", "appdb")
-		wantCells(t, plainGrid(t, f), 0, map[int]string{1: "first", 2: "appdb"})
 	})
 
 	t.Run("extended properties", func(t *testing.T) {
@@ -247,10 +229,6 @@ func TestFollowingTheNameFieldDoesNotRenameTheSelectedItem(t *testing.T) {
 		f, _ := loadPageG(t, pageDatabaseFiles(sc, "appdb"), inst)
 		g := plainGrid(t, f)
 		check(t, f, g, 0, "Logical name", "Add", "appdb_log", g.Row(0)[0])
-	})
-	t.Run("job steps", func(t *testing.T) {
-		_, _, f, g := loadJobStepsPage(t)
-		check(t, f, g, stepNameCol, "Step name", "New", "Rebuild indexes", "Check integrity")
 	})
 }
 

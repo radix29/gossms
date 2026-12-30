@@ -1,9 +1,9 @@
 //go:build livedb
 
-// Live checks of the executor's structured messages (phase 2.a of the CLI
-// plan): which counts SQL Server sends and in what order, whether the driver
-// reports nullability, and the error value on the header line. A fake can't
-// answer these — they are the server's and go-mssqldb's TDS behaviour.
+// Live checks of the executor's structured messages: which counts SQL Server
+// sends and in what order, whether the driver reports nullability, and the
+// error value on the header line. A fake can't answer these — they are the
+// server's and go-mssqldb's TDS behaviour.
 //
 //	go test -tags livedb ./internal/query/ -run TestLiveStructured -v \
 //	  -livedb 'sqlserver://sa:PASS@host?TrustServerCertificate=true'

@@ -14,10 +14,10 @@ import (
 	"github.com/radix29/gossms/internal/db"
 )
 
-// The shared write layer (phase 5, D1 and D2): what every command that
-// changes the server goes through. --allow and --dry-run are the writing
-// commands' own options, not globals, so a read command neither accepts nor
-// advertises a flag that would do nothing there.
+// The shared write layer: what every command that changes the server goes
+// through. --allow and --dry-run are the writing commands' own options, not
+// globals, so a read command neither accepts nor advertises a flag that would
+// do nothing there.
 
 // writeOptions is --allow and --dry-run: the options a writing command adds
 // to its own.
@@ -36,7 +36,7 @@ func dryRun(inv *spec.Invocation) bool {
 	return v
 }
 
-// gate is a writing command's class check (D1), made before it connects: a
+// gate is a writing command's class check, made before it connects: a
 // refused change never reaches the server, and --dry-run is refused alike.
 // The command's Class is checked against --allow capped by the profile's
 // ceiling, with query run's wording and hints. A refusal is BLOCKED (exit 7)
@@ -84,7 +84,7 @@ func (d Deps) connectGated(ctx context.Context, inv *spec.Invocation, res *outpu
 	return sc, err
 }
 
-// applyWrite runs write, the command's gosmo writes (D2). Under --dry-run it
+// applyWrite runs write, the command's gosmo writes. Under --dry-run it
 // runs them inside gosmo.WithScript instead: nothing reaches the server, and
 // the tsql field is the exact batch gosmo would have sent. res gains dryRun
 // either way, after the command's own fields, so a caller reads one shape;

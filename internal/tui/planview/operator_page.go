@@ -18,6 +18,7 @@ const (
 
 // operatorPage is the shared Plan/Tree child: a domain canvas and its Properties.
 type operatorPage struct {
+	core.CopyOnly
 	view                                               *PlanView
 	rect                                               core.Rect
 	active                                             bool
@@ -278,9 +279,3 @@ func (p *operatorPage) SelectedText() string {
 
 func (p *operatorPage) HasSelection() bool { return p.SelectedText() != "" }
 func (p *operatorPage) CanCopy() bool      { return p.HasSelection() }
-func (p *operatorPage) CanCut() bool       { return false }
-func (p *operatorPage) CanPaste() bool     { return false }
-func (p *operatorPage) CanSelectAll() bool { return false }
-func (p *operatorPage) Cut() string        { return "" }
-func (p *operatorPage) Paste(string)       {}
-func (p *operatorPage) SelectAll()         {}

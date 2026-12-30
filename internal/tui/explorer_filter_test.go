@@ -268,7 +268,7 @@ func TestFlattenMarksFilteredFolder(t *testing.T) {
 // A name with trailing spaces: SQL's `=` pads, so the pushed-down clause
 // returns `[Orders ]` for "equals Orders" and withholds it from "does not
 // equal Orders". The client pass has to agree, or the table shows under
-// neither (C2, 2026-12-03 review). Schema follows the same rule.
+// neither. Schema follows the same rule.
 func TestMatchCriterionTextIgnoresTrailingSpacesOnEquals(t *testing.T) {
 	d := nodeData{Schema: "sales ", Name: "Orders "}
 	tests := []struct {
@@ -430,7 +430,7 @@ func TestNodeFilterPushdown(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			// T73: the text arm sent every property but Schema as a Name, so
+			// The text arm sent every property but Schema as a Name, so
 			// a text property added later — Owner, say — would narrow by name.
 			name: "a text property with no server column is not pushable",
 			filter: &nodeFilter{criteria: []filterCriterion{{

@@ -341,7 +341,7 @@ func TestLoginAuthLabelNamesEachLoginType(t *testing.T) {
 	}
 }
 
-// TestLoginStatusCountsSessionsUnderTheServerCollation pins B2: a Windows
+// TestLoginStatusCountsSessionsUnderTheServerCollation: a Windows
 // session can report its login in a different case from the one
 // sys.server_principals holds, and on a case-insensitive server it is still
 // that login's session; on a case-sensitive one it is not.

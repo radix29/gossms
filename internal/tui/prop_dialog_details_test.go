@@ -13,7 +13,7 @@ import (
 
 // A saved Properties change must drop the Details pane's cached view of what
 // it edited — the node the dialog was opened over, its parent folder and its
-// children — or the pane keeps listing pre-edit values until ⟳ (B8: a symmetric
+// children — or the pane keeps listing pre-edit values until ⟳ (a symmetric
 // key's removed password still shown after OK). Script Changes writes nothing,
 // so it must leave the cache alone.
 func TestPropDialogApplyStalesTheDetailsItEdited(t *testing.T) {

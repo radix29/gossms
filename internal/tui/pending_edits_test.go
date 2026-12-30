@@ -72,7 +72,7 @@ func TestFilegroupAddFollowsTheDatabaseCollation(t *testing.T) {
 // TestFilegroupAddIgnoresTrailingSpaces: the server pads sysname, so
 // `STAGING ` beside STAGING is a duplicate under every collation, binary
 // ones included (Msg 5035 at Apply, after earlier phases ran, before gosmo's
-// NameKey dropped trailing spaces; B2 of the 2026-12-03 review).
+// NameKey dropped trailing spaces).
 func TestFilegroupAddIgnoresTrailingSpaces(t *testing.T) {
 	for _, collation := range []string{"SQL_Latin1_General_CP1_CI_AS", "Latin1_General_CS_AS", "Latin1_General_BIN2"} {
 		responses := filegroupsPageResponses()
@@ -110,7 +110,7 @@ func msdbResponse(collation string) fakeResponse {
 
 // TestMailProfileAndAccountAddFollowTheMsdbCollation: Database Mail profiles
 // and accounts live in msdb, so its collation decides a duplicate, not the
-// server's (C1 of the 2026-10-26 review).
+// server's.
 func TestMailProfileAndAccountAddFollowTheMsdbCollation(t *testing.T) {
 	for _, tt := range pendingAddCollations {
 		for _, c := range []struct {

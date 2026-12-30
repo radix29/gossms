@@ -54,6 +54,7 @@ func everyDialog(a *App) []Dialog {
 		a.newDatabaseDialog(),
 		a.newLoginDialog(),
 		a.newJobDialog(),
+		a.jobStepDialog(),
 		a.newScheduleDialog(),
 		a.newAlertDialog(),
 		a.newOperatorDialog(),

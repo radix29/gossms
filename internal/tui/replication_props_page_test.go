@@ -372,7 +372,7 @@ func TestLocalPublicationsDetailExplainsAnEmptyList(t *testing.T) {
 // TestSubscriptionMatchPrefersExactThenOneCaseVariant: on a _CS_ server two
 // publications differing only in case are two subscriptions, so the exact one
 // wins, a case variant is taken only when it is the one such row, and two
-// variants are ErrAmbiguous rather than whichever was listed first (C2).
+// variants are ErrAmbiguous rather than whichever was listed first.
 func TestSubscriptionMatchPrefersExactThenOneCaseVariant(t *testing.T) {
 	resp := []fakeResponse{
 		dbByNameResp("SubDB", 9),

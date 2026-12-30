@@ -120,8 +120,8 @@ func TestNamedConnectionsAreNotTrimmed(t *testing.T) {
 	}
 }
 
-// The done-when of phase 1: a sealed password still opens after the
-// connection is named, and the name survives a save and reload.
+// A sealed password still opens after the connection is named, and the name
+// survives a save and reload.
 func TestProfileRoundTripsAndKeepsThePassword(t *testing.T) {
 	scratchConfigDir(t)
 	cfg := Load()

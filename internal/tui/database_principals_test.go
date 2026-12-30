@@ -54,7 +54,7 @@ func TestLoadDatabasePrincipalsIsOneRead(t *testing.T) {
 		t.Errorf("application role = %q, want %q", p.ApplicationRoles[0].Name, principalAppRoleOwner)
 	}
 	// Every New dialog and Permissions page takes its grantee list from here,
-	// so this is where an application role must not drop out (review A1).
+	// so this is where an application role must not drop out.
 	if !slices.Contains(p.grantees(), permPrincipal{Name: principalAppRoleOwner, Type: gosmo.PrincipalApplicationRole}) {
 		t.Errorf("grantees() = %+v, want it to offer application role %s", p.grantees(), principalAppRoleOwner)
 	}

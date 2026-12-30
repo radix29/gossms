@@ -43,7 +43,7 @@ func TestJobStepEditFromStepIsUnchangedAndCarriesEveryField(t *testing.T) {
 		RetryAttempts: s.RetryAttempts, RetryInterval: s.RetryInterval,
 		OutputFileName: s.OutputFileName,
 	}
-	if got := e.request(); got != want {
+	if got := e.request(nil); got != want {
 		t.Errorf("request() =\n %+v\nwant %+v", got, want)
 	}
 }
@@ -53,16 +53,17 @@ func TestJobStepEditFromStepIsUnchangedAndCarriesEveryField(t *testing.T) {
 // compared.
 func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 	edits := map[string]func(*jobStepEdit){
-		"name":            func(e *jobStepEdit) { e.name = "other" },
-		"database":        func(e *jobStepEdit) { e.database = "msdb" },
-		"command":         func(e *jobStepEdit) { e.command = "SELECT 1" },
-		"onSuccessAction": func(e *jobStepEdit) { e.onSuccessAction = 1 },
-		"onSuccessStepID": func(e *jobStepEdit) { e.onSuccessStepID = 9 },
-		"onFailAction":    func(e *jobStepEdit) { e.onFailAction = 2 },
-		"onFailStepID":    func(e *jobStepEdit) { e.onFailStepID = 9 },
-		"retryAttempts":   func(e *jobStepEdit) { e.retryAttempts = 99 },
-		"retryInterval":   func(e *jobStepEdit) { e.retryInterval = 99 },
-		"outputFileName":  func(e *jobStepEdit) { e.outputFileName = "" },
+		"subsystem":      func(e *jobStepEdit) { e.subsystem = cmdExecSubsystem },
+		"proxy":          func(e *jobStepEdit) { e.proxy.hiddenID = 9 },
+		"successCode":    func(e *jobStepEdit) { e.successCode = 9 },
+		"name":           func(e *jobStepEdit) { e.name = "other" },
+		"database":       func(e *jobStepEdit) { e.database = "msdb" },
+		"command":        func(e *jobStepEdit) { e.command = "SELECT 1" },
+		"onSuccess":      func(e *jobStepEdit) { e.onSuccess.action = 1 },
+		"onFail":         func(e *jobStepEdit) { e.onFail.target = newJobStepEdit() },
+		"retryAttempts":  func(e *jobStepEdit) { e.retryAttempts = 99 },
+		"retryInterval":  func(e *jobStepEdit) { e.retryInterval = 99 },
+		"outputFileName": func(e *jobStepEdit) { e.outputFileName = "" },
 	}
 
 	// Every mirrored field must be in the table.
@@ -90,7 +91,7 @@ func TestJobStepChangedWatchesEveryMirroredField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := jobStepEditFromStep(sampleJobStep())
 			edit(e)
-			if !e.changed() {
+			if !e.changed() || e.executionChanged() != slices.Contains([]string{"subsystem", "proxy", "successCode"}, name) {
 				t.Errorf("editing %s left changed() false — the edit is shown on the page but never written", name)
 			}
 		})
@@ -106,28 +107,29 @@ func TestJobStepBlankingTheOutputFileIsAChange(t *testing.T) {
 	if !e.changed() {
 		t.Fatal("clearing the output file did not register as a change — the step would keep writing to the old path")
 	}
-	if got := e.request().OutputFileName; got != "" {
+	if got := e.request(nil).OutputFileName; got != "" {
 		t.Errorf("request().OutputFileName = %q, want empty so gosmo nulls the column", got)
 	}
 }
 
-// editable keeps non-T-SQL steps out of updates; writing them back would run
-// their command as T-SQL.
-func TestJobStepEditableIsTSQLOrNew(t *testing.T) {
+// editable keeps the steps the dialog has no fields for out of updates. msdb
+// stores a type in the case it was given.
+func TestJobStepEditableIsAKnownTypeOrNew(t *testing.T) {
 	for _, tc := range []struct {
 		subsystem string
 		isNew     bool
 		want      bool
 	}{
 		{tsqlSubsystem, false, true},
-		{"CmdExec", false, false},
-		{"PowerShell", false, false},
+		{"CmdExec", false, true},
+		{"CMDEXEC", false, true},
+		{"powershell", false, true},
 		{"SSIS", false, false},
-		// New steps are T-SQL and editable.
 		{"", true, true},
 		{"CmdExec", true, true},
 	} {
-		e := &jobStepEdit{subsystem: tc.subsystem, IsNew: tc.isNew}
+		e := jobStepEditFromStep(&gosmo.JobStep{Subsystem: tc.subsystem})
+		e.IsNew = tc.isNew
 		if got := e.editable(); got != tc.want {
 			t.Errorf("editable() for subsystem %q isNew=%v = %v, want %v", tc.subsystem, tc.isNew, got, tc.want)
 		}
@@ -137,20 +139,11 @@ func TestJobStepEditableIsTSQLOrNew(t *testing.T) {
 // A New step has no subsystem and sp_add_jobstep rejects an empty one, so
 // request() defaults it; a loaded step's subsystem must survive.
 func TestJobStepRequestSubsystemDefaultsToTSQLOnly(t *testing.T) {
-	if got := (&jobStepEdit{IsNew: true}).request().Subsystem; got != tsqlSubsystem {
+	if got := (&jobStepEdit{IsNew: true}).request(nil).Subsystem; got != tsqlSubsystem {
 		t.Errorf("a new step's request Subsystem = %q, want %q", got, tsqlSubsystem)
 	}
-	if got := (&jobStepEdit{subsystem: "CmdExec"}).request().Subsystem; got != "CmdExec" {
+	if got := (&jobStepEdit{subsystem: "CmdExec"}).request(nil).Subsystem; got != "CmdExec" {
 		t.Errorf("request() rewrote an existing subsystem to %q — an update would change the step's type", got)
-	}
-}
-
-func TestStepNumberText(t *testing.T) {
-	if got := stepNumberText(&jobStepEdit{IsNew: true}); got != "New" {
-		t.Errorf("a pending step shows %q, want \"New\" — its step_id is not assigned until Apply", got)
-	}
-	if got := stepNumberText(&jobStepEdit{stepID: 3}); got != "3" {
-		t.Errorf("stepNumberText = %q, want \"3\"", got)
 	}
 }
 
@@ -166,7 +159,6 @@ func TestJobStepOnActionLabelsMatchTheirCodes(t *testing.T) {
 		{"Quit the job reporting success", 1},
 		{"Quit the job reporting failure", 2},
 		{"Go to the next step", 3},
-		{"Go to step...", 4},
 	}
 	if len(jobStepOnActionItems) != len(want) {
 		t.Fatalf("jobStepOnActionItems has %d entries, want %d — the index-to-code mapping is positional", len(jobStepOnActionItems), len(want))
@@ -232,9 +224,9 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 	removed := loadedStep(3, "removed")
 	removed.Removing = true
 
-	// A non-T-SQL step isn't changed() anyway; the plan refuses it regardless.
-	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "ps", Subsystem: "PowerShell", Command: "Get-Date"})
-	readOnly.command = "rm -rf /"
+	// A read-only step isn't changed() anyway; the plan refuses it regardless.
+	readOnly := jobStepEditFromStep(&gosmo.JobStep{StepID: 4, Name: "pkg", Subsystem: "SSIS", Command: "/FILE a.dtsx"})
+	readOnly.command = "/FILE b.dtsx"
 
 	added := &jobStepEdit{IsNew: true, subsystem: tsqlSubsystem, name: "added"}
 
@@ -255,15 +247,15 @@ func TestPlanJobStepWritesSortsEveryEditIntoOnePass(t *testing.T) {
 }
 
 // A changed() read-only step must still be refused; the guard covers the day
-// commitCurrent stops preventing it.
-func TestPlanJobStepWritesRefusesAChangedNonTSQLStep(t *testing.T) {
+// jobStepPanel.read stops preventing it.
+func TestPlanJobStepWritesRefusesAChangedSSISStep(t *testing.T) {
 	e := jobStepEditFromStep(&gosmo.JobStep{StepID: 1, Name: "ssis", Subsystem: "SSIS", Command: "pkg.dtsx"})
 	e.command = "DROP TABLE dbo.orders"
 	if !e.changed() {
 		t.Fatal("setup: the step should report changed()")
 	}
 	if plan := planJobStepWrites([]*jobStepEdit{e}); len(plan.updates) != 0 {
-		t.Error("a non-T-SQL step reached the update pass — sp_update_jobstep would hand its command to the query processor as T-SQL")
+		t.Error("an SSIS step reached the update pass")
 	}
 }
 

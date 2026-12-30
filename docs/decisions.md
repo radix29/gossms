@@ -1,11 +1,11 @@
 # Decisions
 
 Settled decisions and deliberate exclusions: do not re-raise. Work knowingly
-left undone is in `docs/open-threads.md`.
+left undone is in `docs/open-threads.md`, unrun checks in `docs/unverified.md`.
 
 ## Azure SQL Managed Instance
 
-Supported. Live gaps: `docs/open-threads.md` V2–V6, V8, V9.
+Supported. Live gaps: `docs/unverified.md` V2–V6, V8, V9.
 
 - **MI reports `ProductVersion` `12.0.2000.8`** on engine 18.0, so
   `VersionMajor` isn't a feature level on Azure. Version gates use
@@ -342,12 +342,10 @@ Job-state read, load-bearing:
 - **`JobState.Running` is "unknown" for Unknown and Suspended** (ambiguous), so
   `jobStateRefusal` and `job start`/`stop` refuse nothing.
 
-## FILESTREAM: what the live run settled — do not re-raise
+## FILESTREAM — settled, do not re-raise
 
 `internal/tui/live_filestream_test.go` (`livedb`), win10cli.
 
-- `FileGroups` returns FILESTREAM filegroups like any other (no
-  `PreservingItems` widening needed).
 - **The filegroup alone makes a file FILESTREAM** (`ADD FILE` has no type
   keyword), so `addableFileTypes` stays two items.
 - **SIZE and FILEGROWTH are refused (Msg 5509), MAXSIZE accepted**: the page
@@ -476,7 +474,8 @@ Peer credentials, easy to undo:
 
 ## Clipboard in a dialog: what is deliberately out of it
 
-- A dialog with no text entry has an inert clipboard (not `core.ClipboardHost`).
+- A dialog with no text entry has an inert clipboard (not `core.ClipboardHost`),
+  unless it has text to copy (`DeviceCodeDialog`'s code, via `core.CopyOnly`).
 - **Key Diagnostics and Status History prepend (`dialogs.LogDialog.Sync`), never
   `SetText`**: they log the very copy, and `SetText` would drop the selection.
   Only `Show` uses `SetText`.
@@ -606,9 +605,8 @@ Details and departures from SSMS: `docs/policy-management.md`.
   `CanMonitor` and says what's missing.
 - A subscription is named by publisher, publisher database and publication,
   case-insensitively (`findLocalSubscription`).
-- **Live coverage is closed**: publisher/merge reads and Monitor met real rows on
-  17 only; 2016/2017 lack the feature (Msg 21028). Columns predate 2016.
-  Accepted unverified: the folder on MI (`replicationHidden`), Linux beyond
+- Publisher/merge reads and Monitor met real rows on 17 only (2016/2017 lack the
+  feature, Msg 21028); columns predate 2016. Accepted unverified: the folder on MI (`replicationHidden`), Linux beyond
   not-configured, the remote-distributor note.
 
 ## Database-scoped credentials: what the design settled
@@ -853,7 +851,7 @@ gosmo holds model, DDL, scripter, readers (`EventSession`, `XEvents.ReadFile`,
 ## Resource Governor and Database Mail: what the design settled — do not re-raise
 
 gosmo: `resource_governor*.go`, `database_mail*.go`, `ErrorLogDatabaseMail`.
-Unverified on MI and non-Enterprise (`docs/open-threads.md` V4, V5).
+Unverified on MI and non-Enterprise (`docs/unverified.md` V4, V5).
 
 - **Database Mail is one leaf with a Properties dialog** replacing SSMS's wizard
   (parts aren't independent objects). Pages see each other's unapplied edits
@@ -1004,6 +1002,23 @@ and changing text breaks the `data import` round trip, so it's a switch
   (selected lines may be inside a literal; SQL refuses via `sqledit.LineState`).
   Disabled for block selection and read-only.
 
+## Accepted limitations
+
+Known and left as they are; reopen only on a user's request.
+
+- **Value tree:** a top-level FOR JSON/XML result keeps the server's
+  ~2,033-character chunk rows (grid, text, export, CLI), as SSMS does.
+- **External Data Source listing:** a credential the login cannot see looks like
+  none; a pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing until its
+  role is known; a file with no extension offers no Query; a Windows-style
+  Location on Linux shows its properties; an ALTER changing only the Location's
+  letter case returns to it; a subfolder 404 then a slow re-list can exhaust the
+  Details budget.
+- **Databases:** size columns (`sys.master_files`) undercount FILESTREAM data.
+- **Desktop pickers:** on macOS and Linux an open picker survives goSSMS's exit.
+- **Dialog spacing:** `ModalDialog`'s empty rows around the buttons and
+  `TreeDialog`'s minimum height are shared layout, not changed for one dialog.
+
 ## By design — not issues, do not re-raise
 
 **SSMS parity rule:** match SSMS unless that loses data or safety, or a stated
@@ -1012,8 +1027,6 @@ usability reason outweighs it.
 ### Explorer, Details pane and dialogs
 
 - Definition-only Details views get no artificial tabs.
-- An embedded Details child needs no `hostedTabs.CancelPageInput` on row
-  replacement: its `discardMouseGesture` (`detail_browser_sort.go`) suffices.
 - **The Details pane caches every node shown, uncapped** (`db.cache`), until
   Refresh, `Invalidate`/`InvalidateWhere`, `Forget` or `PurgeConn`.
 - **Databases folder reads sizes once** (`Server.DatabaseSizes`, only with user
@@ -1051,9 +1064,8 @@ usability reason outweighs it.
   (`TestGridCombiningMarkKeepsSeparatorColumn`).
 - **Fabric SQL database (edition 12) is kept apart from Azure SQL DB (5).**
   `explorerSupport` applies Azure exclusions to 5 only; 12 gets just the
-  `IsDatabaseScoped` branch. No edition-12 server has been connected: change only
-  on a live walk by Jovan Popovic (`docs/open-threads.md` § Environment). Pinned
-  by the `fabric-sql-database` rows in
+  `IsDatabaseScoped` branch. Change only after a live walk
+  (`docs/testing.md` § Environment). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
 
@@ -1081,9 +1093,24 @@ usability reason outweighs it.
   job's latest.
 - Dropping a login can't orphan a job (refused); a schedule's owner can be
   dropped. Orphaned job owners come from restored msdb or removed AD principals.
-- `sp_delete_jobstep` resets references to later steps to "quit with success",
-  hence `ReorderSteps`' repair; the live test moves a middle step.
-- Job Properties > Steps is one transaction.
+- `sp_delete_jobstep` resets references to the deleted step **and to the one
+  after it** to quit (it renumbers first, then clears by the deleted number),
+  hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
+- **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
+  Analysis Services steps open read-only. On Linux only T-SQL is offered: msdb
+  accepts the others there, but Agent has no subsystem to run them.
+- A step's proxy the login is not granted has no name to it, only an id: the step
+  dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any
+  edit or move of such a step but taking it off the proxy (Msg 14516).
+- **A job's last step is saved quitting where it says "Go to the next step"**
+  (`markLastJobStep`; Agent fails the job otherwise), as SSMS does but noted on
+  the page, not asked. A stored last step that quits is left so when a step is
+  added after it: the new one runs only once that is changed.
+- Job Properties > Steps is one transaction. The job's start step follows its
+  step through inserts, moves and deletes, except that a job starting at step 1
+  starts at a step inserted first, and one whose start step is deleted keeps the
+  number, or goes to step 1 when that is past the last step. Previous/Next in the step dialog keep the
+  edits of the step they leave, as OK does.
 
 ### Query windows and results
 

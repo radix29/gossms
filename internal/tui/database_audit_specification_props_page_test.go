@@ -357,7 +357,7 @@ func TestDatabaseAuditSpecificationsFolderLabelsDisabledOnes(t *testing.T) {
 	}
 }
 
-// TestAuditActionFromFieldsSplitsNamesAsTSQLDoes pins T7: the securable is
+// TestAuditActionFromFieldsSplitsNamesAsTSQLDoes: the securable is
 // split on the dot T-SQL splits on, not the first one in the text, so a
 // bracketed name holding a dot reaches gosmo whole (it re-quotes each part),
 // and what is not one or two name parts is refused before Apply runs.

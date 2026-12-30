@@ -182,7 +182,7 @@ func TestWriteTargetsCaseSensitiveServer(t *testing.T) {
 // TestWriteTargetsUseSpellings: USE Sales and USE sales in one script are two
 // databases on a case-sensitive server, and the second's trigger refuses the
 // write. safety.UseDatabases once folded them into Sales, leaving sales
-// unchecked (2026-12-03 second review, C1).
+// unchecked.
 func TestWriteTargetsUseSpellings(t *testing.T) {
 	dbs := map[string][]writeTargetTable{
 		"run":   nil,

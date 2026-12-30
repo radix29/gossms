@@ -188,7 +188,7 @@ func rowLabels(f *propsheet.Form) []string {
 	return out
 }
 
-// A7: the page offered controls the server can only reject. CUSTOM capture
+// The page offered controls the server can only reject. CUSTOM capture
 // mode and the four Custom: rows write QUERY_CAPTURE_POLICY, which is 2019 and
 // later — and the CUSTOM keyword itself is too — while Wait stats capture
 // writes WAIT_STATS_CAPTURE_MODE, which is 2017 and later.
@@ -247,7 +247,7 @@ func TestQueryStorePageHidesControlsTheServerRejects(t *testing.T) {
 	})
 }
 
-// The other half of A7, and the one a row-presence test cannot reach: with the
+// The other half, and the one a row-presence test cannot reach: with the
 // row gone, Apply must not write the value anyway. indexOf resolved the 2016
 // read's empty wait-stats value to onOff[0] — "ON", which the server never
 // reported — and gosmo's allowlist then rejected the blank before that, so
@@ -282,10 +282,9 @@ func TestQueryStoreApplyOn2016WritesNoWaitStatsClause(t *testing.T) {
 }
 
 // The server takes only seven statistics intervals and narrower bounds than
-// the spinners once offered (review plan M6): 7 minutes was Msg 153, a 500
-// hour stale threshold Msg 12453, a flush under 60 s Msg 153, and a custom
-// count or CPU time of 0 Msg 12452. Each is now refused, or not offered,
-// before Apply.
+// the spinners once offered: 7 minutes was Msg 153, a 500 hour stale threshold
+// Msg 12453, a flush under 60 s Msg 153, and a custom count or CPU time of 0
+// Msg 12452. Each is now refused, or not offered, before Apply.
 func TestQueryStoreOffersOnlyWhatTheServerAccepts(t *testing.T) {
 	sc, inst := newGConn(t, queryStoreResponses()...)
 	form, _ := loadPageG(t, pageDatabaseQueryStore(sc, "appdb"), inst)

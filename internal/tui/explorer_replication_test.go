@@ -211,7 +211,7 @@ func TestPublicationIconShowsItsKind(t *testing.T) {
 }
 
 // TestReplicationMenusOpenPropertiesAndTheMonitor. The two leaves' Properties
-// open their dialogs (W12), and Launch Replication Monitor (W13) is live on
+// open their dialogs, and Launch Replication Monitor is live on
 // the publication and both folders.
 func TestReplicationMenusOpenPropertiesAndTheMonitor(t *testing.T) {
 	var newQuery, refresh controls.MenuItem

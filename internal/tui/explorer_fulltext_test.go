@@ -16,7 +16,7 @@ import (
 	"github.com/radix29/tuikit/propsheet"
 )
 
-// The full-text family (W15): Storage's three folders or the not-installed
+// The full-text family: Storage's three folders or the not-installed
 // row, the leaves' loaders and menus, the table's cascade, and the read-only
 // pages and Details views. Statement text is gosmo's to test; these pin what
 // the tree and the pages do with the answers.
@@ -387,7 +387,7 @@ func TestFullTextIndexPagesOnATableWithoutOne(t *testing.T) {
 	}
 }
 
-// fullTextLeaves are the three Storage leaf types W17 wires for Delete and
+// fullTextLeaves are the three Storage leaf types wired for Delete and
 // Script, with the class word their per-securable CONTROL is keyed by.
 // view is the catalog view its script reads first, which tells one family's
 // Scripter method from a sibling's.

@@ -331,7 +331,7 @@ func TestAppendRotationLosesNothing(t *testing.T) {
 }
 
 // TestAppendRotationFailureFailsTheWrite: a rename that fails — here .1 is a
-// non-empty directory — fails the write (D10) and leaves the log as it was,
+// non-empty directory — fails the write and leaves the log as it was,
 // the line not appended past the cap.
 func TestAppendRotationFailureFailsTheWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)

@@ -17,9 +17,9 @@ import (
 )
 
 // maint index-fragmentation (read), index-rebuild and update-stats (ddl, as
-// query run classes ALTER INDEX, UPDATE STATISTICS and sp_updatestats: D1),
-// D7. Each works in the connection's database (-d): a --database option
-// would clash with it, as phase 7 found.
+// query run classes ALTER INDEX, UPDATE STATISTICS and sp_updatestats).
+// Each works in the connection's database (-d): a --database option
+// would clash with it.
 
 const (
 	optMinPercent    = "min-percent"

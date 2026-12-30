@@ -437,7 +437,7 @@ func (d Deps) objectSearch(ctx context.Context, inv *spec.Invocation) (*output.R
 }
 
 // lookupObject is the start of every command naming one object: connect to
-// the connection's database and resolve inv's object argument there (D2).
+// the connection's database and resolve inv's object argument there.
 // The caller closes the connection through the returned func.
 func (d Deps) lookupObject(ctx context.Context, inv *spec.Invocation, res *output.Result) (*gosmo.Database, *gosmo.ObjectInfo, func(), error) {
 	sc, dbase, err := d.connectDatabase(ctx, inv, res)

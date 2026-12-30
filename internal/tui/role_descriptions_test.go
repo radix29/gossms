@@ -8,9 +8,10 @@ import (
 	gosmo "github.com/radix29/gosmo"
 )
 
-// R4: every role the Server Roles pages list used to fall back to "Low" when it
+// Every role the Server Roles pages list used to fall back to "Low" when it
 // had no entry — the SQL Server 2022 ##MS_*## roles (##MS_LoginManager## can
-// alter any login) and every user-defined role, even one holding CONTROL SERVER.
+// alter any login) and every user-defined role, even one holding CONTROL
+// SERVER.
 
 // The ##MS_*## roles as SQL Server 17 lists them. Each needs a description and
 // an impact of its own; a missing entry is the bug this pins.

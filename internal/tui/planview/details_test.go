@@ -617,7 +617,7 @@ func TestOperatorFormInterruptedPressKeepsItsOwner(t *testing.T) {
 	}
 }
 
-// W5: the Properties label column follows the widest label, so on a narrow
+// The Properties label column follows the widest label, so on a narrow
 // terminal one long XML attribute name left every value 0-1 columns.
 func TestOperatorDetailsKeepAValueColumnBesideALongAttribute(t *testing.T) {
 	for _, width := range []int{60, 80} {

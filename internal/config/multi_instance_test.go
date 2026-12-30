@@ -60,7 +60,7 @@ func TestSettingsMapsMergeOnlyChangedEntries(t *testing.T) {
 	}
 }
 
-// S13: two gossms instances each load config.json at start and save whenever
+// Two gossms instances each load config.json at start and save whenever
 // they connect. These pin that a save replays only its own process's changes
 // onto the file as it is now, instead of writing back the list it loaded.
 
@@ -210,10 +210,10 @@ func TestTrackedSaveKeepsAnotherInstancesPins(t *testing.T) {
 	}
 }
 
-// U9: two instances saving at the same instant. Each keeps re-saving its own
-// connection with a new ExtraProperties (outside the dedup name); after every save its latest value must be
-// on disk. Without the file lock the other instance's re-read can predate
-// this write and its own write then drops it.
+// Two instances saving at the same instant. Each keeps re-saving its own
+// connection with a new ExtraProperties (outside the dedup name); after every
+// save its latest value must be on disk. Without the file lock the other
+// instance's re-read can predate this write and its own write then drops it.
 func TestConcurrentSavesDoNotLoseEachOther(t *testing.T) {
 	scratchConfigDir(t)
 	const rounds = 200
@@ -253,7 +253,7 @@ func extraOf(conns []Connection, server string) string {
 	return "<missing>"
 }
 
-// U9 for tracked_queries.json: each instance pins its own ids; every pin
+// The same for tracked_queries.json: each instance pins its own ids; every pin
 // must survive.
 func TestConcurrentTrackedSavesDoNotLoseEachOther(t *testing.T) {
 	path := trackedPath(t)
@@ -282,7 +282,7 @@ func TestConcurrentTrackedSavesDoNotLoseEachOther(t *testing.T) {
 	}
 }
 
-// S1: base is a deep copy, so a setting changed in place — a map entry, or a
+// Base is a deep copy, so a setting changed in place — a map entry, or a
 // slice inside one — still differs from it and is saved. A shallow snapshot
 // shares the map, compares equal to itself, and drops the change.
 func TestSaveKeepsASettingChangedInPlace(t *testing.T) {

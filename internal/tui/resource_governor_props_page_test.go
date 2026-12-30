@@ -26,7 +26,7 @@ const (
 )
 
 // rgExternals answers the external pool list: default only, as every
-// instance in the estate has it (W1).
+// instance in the estate has it.
 func rgExternals() []fakeResponse {
 	return []fakeResponse{
 		{match: rgExternalList, cols: 6, rows: [][]driver.Value{
@@ -150,7 +150,7 @@ func TestRGApplyOrdersStatementsAcrossPages(t *testing.T) {
 	if got := inst.Statements(); !slices.Equal(got, want) {
 		t.Errorf("statements:\n  got  %q\n  want %q", got, want)
 	}
-	// The plan is one transaction (W21); RECONFIGURE cannot be in one
+	// The plan is one transaction; RECONFIGURE cannot be in one
 	// (Msg 574), so it follows the COMMIT.
 	if got, want := inst.StatementsInTx(), want[:len(want)-1]; !slices.Equal(got, want) {
 		t.Errorf("in the transaction:\n  got  %q\n  want %q", got, want)
@@ -160,7 +160,7 @@ func TestRGApplyOrdersStatementsAcrossPages(t *testing.T) {
 	}
 }
 
-// TestRGPoolPagesReachWorkloadGroupsBeforeApply (N9): a pool added on
+// TestRGPoolPagesReachWorkloadGroupsBeforeApply: a pool added on
 // Resource Pools takes a new group in the same Apply, pools being created
 // first; one removed there is no longer a destination, but stays listed while
 // a group is in it, with a hint to move it out. Workload Groups loaded first
@@ -216,7 +216,7 @@ func TestRGPoolPagesReachWorkloadGroupsBeforeApply(t *testing.T) {
 }
 
 // TestRGApplyKeepsADisabledGovernorDisabled: RECONFIGURE enables the
-// governor (W1), so an Apply on a disabled one ends in DISABLE instead.
+// governor, so an Apply on a disabled one ends in DISABLE instead.
 func TestRGApplyKeepsADisabledGovernorDisabled(t *testing.T) {
 	sc, inst := newGConn(t, rgReads(rgConfig(false))...)
 	f, apply := loadPageG(t, pageRGExternalPools(sc, &rgModel{}, ""), inst)
@@ -401,7 +401,7 @@ func TestRGScriptChangesWritesNothing(t *testing.T) {
 	}
 }
 
-// TestRGFailureMidPlanRollsBack: the plan is one transaction (W21), so a step
+// TestRGFailureMidPlanRollsBack: the plan is one transaction, so a step
 // failing after another has run rolls both back, and the failure is not a
 // committed one — the pages keep their edits to fix and apply again.
 func TestRGFailureMidPlanRollsBack(t *testing.T) {
@@ -464,7 +464,7 @@ func TestPlannedPageRefusesToApplyAlone(t *testing.T) {
 
 // TestRGNewClassifierClosesTheDialog: the dialog is modal, so the template
 // is only usable once it is gone — New classifier... closes it before opening
-// the query, and asks first when an edit would be lost with it (W7: the first
+// the query, and asks first when an edit would be lost with it (the first
 // version left it open, in front of a window no key could reach).
 func TestRGNewClassifierClosesTheDialog(t *testing.T) {
 	a := newTestApp()

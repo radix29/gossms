@@ -157,7 +157,7 @@ func TestSpecificationGeneralDoesNotSilentlyRebindAnOrphan(t *testing.T) {
 	}
 }
 
-// TestSpecificationGeneralOffersOnlyFreeAudits pins T6: an audit takes one
+// TestSpecificationGeneralOffersOnlyFreeAudits: an audit takes one
 // server audit specification (Msg 33230 on a second, CREATE or rebind,
 // verified live on 17), so the dropdown leaves out AppLogAudit, which AppSpec
 // holds, and keeps this specification's own HIPAA.

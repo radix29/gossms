@@ -114,7 +114,7 @@ func programmabilityFolderDetail(ctx context.Context, sc *dbconn.ServerConn, nod
 		rules = filterObjects(n.Filter, rules, func(r *gosmo.Rule) nodeData {
 			return nodeData{Name: r.Name, Schema: r.Schema, CreateDate: r.CreateDate}
 		})
-		// The listing carries no text (gosmo T52), so the column is one
+		// The listing carries no text (gosmo), so the column is one
 		// batch read beside it; see boundObjectDefinition for what a row
 		// without one shows.
 		texts, textErr := d.RuleDefinitions(ctx)

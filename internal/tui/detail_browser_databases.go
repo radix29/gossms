@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	gosmo "github.com/radix29/gosmo"
 	dbconn "github.com/radix29/gossms/internal/db"
@@ -235,6 +236,39 @@ func (db *DetailBrowser) loadDatabaseDetails(fetchCtx context.Context, app *App,
 		uncacheable := ctx.Err() != nil || summaryRetryable(usageErr) || d.State == gosmo.DatabaseRecovering
 		db.postFinalResult(app, node, seq, &detailResult{uncacheable: uncacheable, cols: []string{"Property", "Value"},
 			rows: append(rows, sizeRows(sizeStr, dataStr, logStr, availDataStr, availLogStr)...), charts: cs})
+		recovering := d.State == gosmo.DatabaseRecovering && ctx.Err() == nil
+		app.postAndWake(func() { db.reloadRecovering(app, node, seq, recovering) })
+	})
+}
+
+// Variables for the tests.
+var (
+	recoveringRetryDelay = time.Second
+	recoveringRetries    = 5
+)
+
+// reloadRecovering reads node's Details again shortly after load seq found its
+// database RECOVERING, which an AUTO_CLOSE database is only while it wakes. A
+// bounded count: a database in crash recovery stays so for minutes, and F5 or a
+// reselect still reads it.
+func (db *DetailBrowser) reloadRecovering(app *App, node *explorerNode, seq int, recovering bool) {
+	if !db.run.Current(seq) {
+		return
+	}
+	if !recovering || db.recovering.node != node {
+		db.recovering.node, db.recovering.tries = node, 0
+	}
+	if !recovering || db.recovering.tries >= recoveringRetries {
+		return
+	}
+	db.recovering.tries++
+	time.AfterFunc(recoveringRetryDelay, func() {
+		app.postAndWake(func() {
+			// Current: nothing else has been selected or reloaded since.
+			if db.run.Current(seq) && db.currentNode == node {
+				db.ShowNodeDetails(app, node)
+			}
+		})
 	})
 }
 

@@ -90,7 +90,7 @@ func TestWaitForTestMail(t *testing.T) {
 		{"sent", []fakeResponse{mailItem("sent")},
 			"Test e-mail sent (mail item 42).", false, func(n int) bool { return n == 1 }},
 		// Windows: the error row is logged ~20 s in, a minute before
-		// "failed" (W8). A wait for "failed" would never report it.
+		// "failed". A wait for "failed" would never report it.
 		{"retrying with an error logged", []fakeResponse{mailItem("retrying"), mailErrorEvent(mailConnectError)},
 			"Mail item 42 is retrying after an error: " + mailConnectCause, true, func(n int) bool { return n == 1 }},
 		{"failed with an error logged", []fakeResponse{mailItem("failed"), mailErrorEvent(mailConnectError)},
@@ -166,7 +166,7 @@ func TestSendTestMailOffersTheProfilesWithThePublicDefaultFirstChosen(t *testing
 	}
 }
 
-// A DatabaseMailUserRole member may send but not list profiles (W8): the
+// A DatabaseMailUserRole member may send but not list profiles: the
 // profile is typed, and blank sends through their default — no
 // @profile_name at all.
 func TestSendTestMailForARoleOnlyLoginTypesTheProfile(t *testing.T) {
@@ -264,8 +264,8 @@ func TestSendTestMailKeepsTheDialogWhenTheSendIsRefused(t *testing.T) {
 }
 
 // The errors sp_send_dbmail refuses a message with read as a plain sentence
-// rather than "gosmo: send test mail: mssql: profile name is not valid"
-// (N10); the numbers and texts are the server's own, live on 17.
+// rather than "gosmo: send test mail: mssql: profile name is not valid";
+// the numbers and texts are the server's own, live on 17.
 func TestSendTestMailExplainsTheRefusalsItKnows(t *testing.T) {
 	for _, tc := range []struct {
 		number  int32

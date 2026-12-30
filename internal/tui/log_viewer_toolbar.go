@@ -74,7 +74,7 @@ func (lv *LogViewer) recycleDenied() bool {
 // login is refused by sp_cycle_errorlog (Msg 15247) and sp_cycle_agent_errorlog
 // (Msg 14260), as is the Agent reload (gate.Sysadmin; probed on 13 and 17).
 // sysmail_delete_log_sp is plain msdb permission, which db_owner in msdb has
-// without any server right (W8).
+// without any server right.
 func (lv *LogViewer) recycleRights() []gate.Right {
 	if lv.logType == gosmo.ErrorLogDatabaseMail {
 		return mailLogDeleteRights

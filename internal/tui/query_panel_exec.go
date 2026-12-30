@@ -21,8 +21,8 @@ import (
 // both call it.
 //
 // Every run entry point closes the completion popup first: running is never a
-// completion gesture, and a "Loading suggestions..." placeholder left open across
-// the run outlives its reason (B12).
+// completion gesture, and a "Loading suggestions..." placeholder left open
+// across the run outlives its reason.
 func (p *QueryPanel) Execute() {
 	p.editor.CloseCompletion()
 	p.runQuery(p.scriptToRun())
@@ -142,6 +142,10 @@ func (p *QueryPanel) Reconnect() {
 func (p *QueryPanel) connected() bool {
 	return p.app.isConnected(p.conn) && p.session != nil
 }
+
+// connecting reports whether a dial for this panel is still in flight; run
+// commands are greyed while it is.
+func (p *QueryPanel) connecting() bool { return p.connectingTo != "" }
 
 // Close cancels an in-flight query or plan fetch and ends the panel's session and
 // connection (layout.Disposable). Called from App.closePanelAt.
@@ -638,7 +642,7 @@ func (p *QueryPanel) noteSessionState(res *query.Result) (lost bool) {
 	if res.State != nil {
 		p.tranCount, p.tranUnknown = res.State.TranCount, false
 	} else {
-		// Not "unchanged": the run may have opened a transaction (S8).
+		// Not "unchanged": the run may have opened a transaction.
 		p.tranUnknown = true
 	}
 	return false

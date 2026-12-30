@@ -13,15 +13,14 @@ import (
 	"github.com/radix29/gossms/internal/db"
 )
 
-// The Object Explorer wiring for the families Phase 3 added — Types
-// (five sub-folders), Assemblies, Rules, Defaults, Plan Guides, External
-// Resources (three sub-folders) and Service Broker (seven sub-folders, whose
-// placement and loaders are in explorer_service_broker_test.go). Same
-// per-family checklist
-// explorer_database_scoped_credentials_test.go runs, applied to a batch:
-// a family added to the tree but missed in one of the five touch points
-// reaches the user as a folder with no icon, no children, or a Filter menu
-// that offers nothing.
+// The Object Explorer wiring for Types (five sub-folders), Assemblies, Rules,
+// Defaults, Plan Guides, External Resources (three sub-folders) and Service
+// Broker (seven sub-folders, whose placement and loaders are in
+// explorer_service_broker_test.go). Same per-family checklist
+// explorer_database_scoped_credentials_test.go runs, applied to a batch: a
+// family added to the tree but missed in one of the five touch points reaches
+// the user as a folder with no icon, no children, or a Filter menu that offers
+// nothing.
 //
 // Every assertion here is about the tree. What each family's catalog read
 // actually returns is gosmo's own live tests; the fake answers by substring

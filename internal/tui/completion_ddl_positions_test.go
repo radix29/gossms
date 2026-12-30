@@ -48,6 +48,9 @@ func newDDLTestPanel(t *testing.T) *QueryPanel {
 	seed("", "server-logins", login, sa)
 	seed("", "server-principals", login, sa, securityName{class: "SERVER ROLE", name: "ops"},
 		securityName{class: "SERVER ROLE", name: "public"}, securityName{class: "SERVER ROLE", name: "sysadmin", fixed: true})
+	// Read and empty, so a position naming one is not left loading.
+	seed("testdb", "FULLTEXT STOPLIST")
+	seed("testdb", "index-keys")
 	seed("", "server-triggers", securityName{class: "SERVER TRIGGER", name: "srv_audit"})
 	seed("testdb", "database-principals", securityName{class: "USER", name: "dbo"}, securityName{class: "USER", name: "guest"},
 		securityName{class: "USER", name: "sys"}, securityName{class: "USER", name: "bob"},
@@ -444,7 +447,7 @@ func TestInventoryLoadsNamedObjects(t *testing.T) {
 				match := strings.Contains(q.Text, "o.type IN ('TR','TA','SO','SN')")
 				asked = asked || match
 				return match
-			}, gosmotest.Rows([]any{"SO", "dbo", "", "Loaded", false}))
+			}, gosmotest.Rows([]any{"SO", "dbo", "", "Loaded", false, "", false}))
 			empty := gosmotest.Set{Columns: []string{"unused"}}
 			f.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "o.type IN ('U','V')") },
 				gosmotest.Sets(empty, empty, empty, empty, empty, empty))

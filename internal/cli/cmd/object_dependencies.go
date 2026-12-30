@@ -31,7 +31,7 @@ const (
 const dependenciesSelect = "SELECT on sys.sql_expression_dependencies, which public lacks: db_datareader and " +
 	"db_owner have it, or GRANT SELECT ON sys.sql_expression_dependencies. A DENY on it refuses even those."
 
-// maxDepth bounds --depth (D7): each level is a read per object reached.
+// maxDepth bounds --depth: each level is a read per object reached.
 const maxDepth = 5
 
 func (d Deps) objectDependenciesCommand(nameArg spec.Arg) *spec.Command {
@@ -132,7 +132,7 @@ func (d Deps) objectDependencies(ctx context.Context, inv *spec.Invocation) (*ou
 }
 
 // walkDependencies appends to edges, breadth first, every edge read reaches
-// from root within depth levels (D7). Each object is expanded once: an edge
+// from root within depth levels. Each object is expanded once: an edge
 // back to one already reached — a cycle, or two paths to it — is listed but
 // not followed again. Catalog names are compared exactly.
 func walkDependencies(ctx context.Context, root *gosmo.ObjectInfo, depth int, direction string,

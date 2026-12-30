@@ -262,7 +262,7 @@ func TestObjectDescribeKinds(t *testing.T) {
 }
 
 func TestObjectDescribeResolution(t *testing.T) {
-	// D2: a one-part name in two schemas is a usage error listing both.
+	// A one-part name in two schemas is a usage error listing both.
 	exit, env := runObject(t, newObjectServer(t), "describe", "Customer")
 	if e := firstError(t, env); exit != 2 || !strings.Contains(e["message"].(string), "[Sales].[Customer], [dbo].[Customer]") {
 		t.Errorf("ambiguous: exit %d, %v", exit, e)

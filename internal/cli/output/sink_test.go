@@ -208,7 +208,7 @@ func TestJSONLLines(t *testing.T) {
 	}
 }
 
-// D8: whatever the cap, json and jsonl stay valid documents, never cut inside
+// Whatever the cap, json and jsonl stay valid documents, never cut inside
 // a value, and drop whole trailing rows (the last set's first).
 func TestMaxOutputBytesNeverBreaksJSON(t *testing.T) {
 	fixture := func() *Result {
@@ -290,7 +290,7 @@ func TestMaxOutputBytesDropsTrailingRows(t *testing.T) {
 	}
 }
 
-// The text helpers behind D10 and P2-12.
+// The text helpers behind clipping.
 func TestCells(t *testing.T) {
 	for in, want := range map[string]bool{"0": true, "-0": true, "12": true, "1.5": true, "1E+300": true, "-1.5E-05": true,
 		"1e5": true, "9007199254740991": true, "-9007199254740991": true, "9007199254740992": false, "-9007199254740993": false, "12345678901234567": false, "": false, "01": false, ".5": false, "1.": false, "+1": false, "1E": false, "NaN": false, "Inf": false, "1 ": false} {
@@ -306,7 +306,7 @@ func TestCells(t *testing.T) {
 		{"abc", 3, "abc"}, {"abcd", 3, "abcd"}, {"日本語です", 2, "日本語です"},
 		{"日本語です" + strings.Repeat("字", 12), 2, "日本…[+15 chars]"},
 		{strings.Repeat("x", 1300), 100, strings.Repeat("x", 100) + "…[+1,200 chars]"}, {"abcd", 0, "abcd"},
-		{"[abcdefghij]", 11, "[abcdefghij]"}, // B2: was "[abcdefghij…[+1 chars]", 22 characters
+		{"[abcdefghij]", 11, "[abcdefghij]"}, // Was "[abcdefghij…[+1 chars]", 22 characters
 	} {
 		if got := clip(tt.in, tt.width); got != tt.want {
 			t.Errorf("clip(%q, %d) = %q, want %q", tt.in, tt.width, got, tt.want)
@@ -467,7 +467,7 @@ func TestTextOptions(t *testing.T) {
 	}
 }
 
-// D6: csv and tsv write rows only; RenderSummary is the rest, for stderr.
+// Csv and tsv write rows only; RenderSummary is the rest, for stderr.
 func TestRenderSummary(t *testing.T) {
 	r := *goldenCases["sets"]
 	var out bytes.Buffer
@@ -506,7 +506,7 @@ func TestRenderSummaryNoMessages(t *testing.T) {
 	}
 }
 
-// D7: --out-file takes every row, unclipped, in its extension's format; a
+// --out-file takes every row, unclipped, in its extension's format; a
 // failed run leaves the destination as it was; an existing file needs --force.
 func TestOutFile(t *testing.T) {
 	dir := t.TempDir()

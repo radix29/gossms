@@ -100,7 +100,7 @@ func (h *writeHarness) run(t *testing.T, argv string) (*output.Result, error) {
 const adHoc = "--server srv --auth windows "
 
 // A refused write is BLOCKED before anything dials, --dry-run included, and
-// names both classes (D1).
+// names both classes.
 func TestWriteGateBlocksBeforeDial(t *testing.T) {
 	for _, argv := range []string{"", "--allow write", "--dry-run", "--allow ddl --dry-run"} {
 		fw := &fakeWriter{}
@@ -219,7 +219,7 @@ func TestWriteError(t *testing.T) {
 	}
 }
 
-// The dry-run envelope in text and json (D2): status ok, DRY_RUN beside the
+// The dry-run envelope in text and json: status ok, DRY_RUN beside the
 // command's fields, the batch as a verbatim TSQL section.
 func TestWriteDryRunEnvelope(t *testing.T) {
 	res := dryRunResult(t)

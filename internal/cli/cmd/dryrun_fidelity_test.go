@@ -21,15 +21,15 @@ import (
 	"github.com/radix29/gossms/internal/db"
 )
 
-// The dry-run fidelity harness (phase 8, D11): every writing command's
-// --dry-run must print the T-SQL its real run then sends. Each case runs a
-// command twice over fresh fakes — once with --dry-run, once without — and
-// compares the dry run's tsql with the script of what the real run sent.
-// Every writing command writes through gosmo directly: it sends its statements to gosmotest, and gosmo's statement observer
-// reports each as the server accepted it, and they are rendered as the
-// script gosmo.WithScript would have made. A new writing command adds a case
-// to fidelityCases; TestDryRunFidelityCoversEveryWriter fails until it
-// does.
+// The dry-run fidelity harness: every writing command's --dry-run must print
+// the T-SQL its real run then sends. Each case runs a command twice over fresh
+// fakes — once with --dry-run, once without — and compares the dry run's tsql
+// with the script of what the real run sent. Every writing command writes
+// through gosmo directly: it sends its statements to gosmotest, and gosmo's
+// statement observer reports each as the server accepted it, and they are
+// rendered as the script gosmo.WithScript would have made. A new writing
+// command adds a case to fidelityCases; TestDryRunFidelityCoversEveryWriter
+// fails until it does.
 
 // fidelityObserver collects what a run sent. In a real run each statement the
 // server accepted joins script; in a dry run any statement is a failure.
@@ -117,6 +117,7 @@ var fidelityCases = []fidelityCase{
 	{"job create", "O'Load --sql-base64 RVhFQyBkYm8uUnVu --description d --owner sa --no-enabled --allow admin", jobFakes},
 	{"job create", "Load --sql-base64 RVhFQyBkYm8uUnVu --schedule weekly --days mon,fri --every 2 --at 01:30 --repeat-minutes 15 " +
 		"--schedule-name twice --allow admin", jobFakes},
+	{"job create", "Copy --sql-base64 RVhFQyBkYm8uUnVu --step-type cmdexec --proxy files --success-exit-code 1 --allow admin", jobFakes},
 	{"job set", "Backup --enabled --new-name O'Backup --allow admin", jobFakes},
 	{"job delete", "busy --confirm busy --allow admin", jobFakes},
 	{"maint backup", "app --compression --checksum --allow admin", backupFakes},

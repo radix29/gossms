@@ -29,17 +29,17 @@ import (
 // still uses it, and those edits sit on different pages. The plan runs in rgPhase
 // order, and runResourceGovernorPlan ends every Apply with exactly one ALTER
 // RESOURCE GOVERNOR RECONFIGURE, or DISABLE when the governor is to stay off:
-// RECONFIGURE enables a disabled governor (W1), and briefly enabling one with a
+// RECONFIGURE enables a disabled governor, and briefly enabling one with a
 // classifier in place would classify every login that arrived meanwhile.
 //
-// The plan is one transaction (gosmo's InTransaction, W21): pool, group and
+// The plan is one transaction (gosmo's InTransaction): pool, group and
 // external-pool DDL, the classifier and the I/O cap are all transactional, so a
-// failure part-way stores nothing and the pages keep their edits. RECONFIGURE and
-// DISABLE refuse to run inside a user transaction (Msg 574), so they follow the
-// COMMIT; one failing there leaves the plan stored but not in force, and the
-// dialog reloads every page to show what the server has. A rolled-back classifier
-// change still sets the governor's pending flag (verified on 17), which the next
-// RECONFIGURE clears without changing anything.
+// failure part-way stores nothing and the pages keep their edits. RECONFIGURE
+// and DISABLE refuse to run inside a user transaction (Msg 574), so they follow
+// the COMMIT; one failing there leaves the plan stored but not in force, and
+// the dialog reloads every page to show what the server has. A rolled-back
+// classifier change still sets the governor's pending flag (verified on 17),
+// which the next RECONFIGURE clears without changing anything.
 //
 // # Pages that see each other's edits
 //
@@ -105,7 +105,7 @@ func (a *App) showResourceGovernorPropertiesFor(sc *db.ServerConn, focus rgFocus
 }
 
 // rgPropPages builds the page set. Every write is Resource Governor DDL, which
-// needs CONTROL SERVER and nothing less (W1: ALTER SETTINGS is refused).
+// needs CONTROL SERVER and nothing less (ALTER SETTINGS is refused).
 func rgPropPages(d *PropDialog, sc *db.ServerConn, focus rgFocus) []propPage {
 	model := &rgModel{}
 	return []propPage{
@@ -227,9 +227,9 @@ GO
 // rgNewClassifier is New classifier...: it closes the dialog, then opens the
 // template on master. The dialog is modal, so a template opened behind it could
 // not be typed in, run, or even reached until the dialog closed (the first version
-// left it open and told the user to "create the function, then F5 here", which no
-// key could do, W7). Edits on any page would be lost with the dialog, so they are
-// confirmed first.
+// left it open and told the user to "create the function, then F5 here", which
+// no key could do). Edits on any page would be lost with the dialog, so they
+// are confirmed first.
 func rgNewClassifier(d *PropDialog, sc *db.ServerConn) {
 	open := func() {
 		d.Dismiss()

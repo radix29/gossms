@@ -13,10 +13,10 @@ import (
 // stateToggleLabels is every label databaseStateToggle can produce.
 var stateToggleLabels = []string{"Take Database Offline", "Bring Database Online", "Restore With Recovery"}
 
-// K3 (review plan 2026-10-16): the online toggle follows the database's
-// state. A RESTORING database was offered Bring Database Online, whose ALTER
-// DATABASE ... SET ONLINE the server refuses on every restoring database
-// (Msg 5052); it gets Restore With Recovery instead.
+// The online toggle follows the database's state. A RESTORING database was
+// offered Bring Database Online, whose ALTER DATABASE ... SET ONLINE the server
+// refuses on every restoring database (Msg 5052); it gets Restore With Recovery
+// instead.
 func TestDatabaseMenuStateToggleFollowsTheState(t *testing.T) {
 	a := newTestApp()
 	sc := addTestConn(a, "server-one")

@@ -14,7 +14,7 @@ import (
 // disable the guide, and Query, which shows the statement it matches and the
 // hints it applies.
 //
-// The one writable page in the Phase 3 tree families. sp_control_plan_guide is
+// The one writable page among these families. sp_control_plan_guide is
 // the whole of what a form can do to a plan guide: sp_create_plan_guide has no
 // ALTER, and its arguments (the query text, verbatim to the character, and the
 // OPTION clause) are text a user writes rather than fields a form fills.

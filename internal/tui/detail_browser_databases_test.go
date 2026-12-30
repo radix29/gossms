@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql/driver"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/radix29/gosmo"
@@ -174,8 +176,8 @@ func TestFormatSizeShort(t *testing.T) {
 }
 
 // The Audits folder's Maximum file size spelled its MB with a bare FormatInt
-// ("10240 MB") while every other size column used formatMB ("10,240 MB") —
-// review 2026-11-12 S2. 0 is the catalog's UNLIMITED.
+// ("10240 MB") while every other size column used formatMB ("10,240 MB"). 0 is
+// the catalog's UNLIMITED.
 func TestAuditFileSizeTextUsesFormatMB(t *testing.T) {
 	for _, c := range []struct {
 		mb   int64
@@ -410,5 +412,49 @@ func TestDatabaseDetailsRetryableDiskUsageFailureIsNotCached(t *testing.T) {
 				t.Fatalf("revisit re-read disk usage %d times, want a warm cache", reads)
 			}
 		})
+	}
+}
+
+// A database found RECOVERING (an AUTO_CLOSE one waking) is read again by
+// itself, a bounded number of times.
+func TestDatabaseDetailsReloadsARecoveringDatabase(t *testing.T) {
+	delay := recoveringRetryDelay
+	recoveringRetryDelay = time.Millisecond
+	t.Cleanup(func() { recoveringRetryDelay = delay })
+	recovering := databaseRow(7, "app_a", 0)
+	recovering[2] = "RECOVERING" // state_desc
+	for _, wakes := range []bool{true, false} {
+		sc, inst := newGConn(t, databasesListResp(recovering))
+		a := newTestApp()
+		addTestConnOf(a, sc)
+		pane := NewDetailBrowser("Details")
+		a.detailBrowser = pane
+		node := &explorerNode{label: "app_a", data: nodeData{Type: NodeDatabase, DBName: "app_a", Name: "app_a", conn: sc}}
+		state := func() string {
+			for _, row := range pane.base.rows {
+				if row[0] == "State" || row[0] == "Status" {
+					return row[1]
+				}
+			}
+			return ""
+		}
+		pane.ShowNodeDetails(a, node)
+		drainUntil(t, a, func() bool { return pane.run.Idle() }, "first load")
+		if wakes {
+			inst.Rescript([]fakeResponse{databasesListResp(databaseRow(7, "app_a", 0)),
+				{match: "a.unused_mb", cols: 7, rows: [][]driver.Value{{
+					float64(100), float64(20), float64(30), float64(5), float64(40), float64(20), float64(10),
+				}}}})
+			drainUntil(t, a, func() bool { return pane.run.Idle() && strings.EqualFold(state(), "ONLINE") }, "the reload")
+			continue
+		}
+		// Reads, not tries: tries counts a retry when it is scheduled.
+		reads := func() int { return len(inst.Reads("compatibility_level, collation_name")) }
+		drainUntil(t, a, func() bool { return reads() == 1+recoveringRetries && pane.run.Idle() }, "the last retry")
+		time.Sleep(20 * time.Millisecond)
+		a.drainPending()
+		if !pane.run.Idle() || reads() != 1+recoveringRetries {
+			t.Fatalf("still retrying: reads = %d", reads())
+		}
 	}
 }

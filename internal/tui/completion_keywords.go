@@ -43,7 +43,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		return nil, false
 	}
 	// CREATE OR ALTER (2016 SP1) and DROP … IF EXISTS (2016) are at the
-	// supported floor (docs/open-threads.md § Version support), so every
+	// supported floor (docs/testing.md § Version support), so every
 	// server is offered both; the WINDOW clause is SQL Server 2022's, gated
 	// with the builtins (builtinDefinitions).
 	f := cc.frame
@@ -69,6 +69,10 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	templateTokens := f.tokens // what a completed keyword's template follows
 	if cc.only {
 		s.choices, s.sourceComplete = cc.choices, true
+	} else if choices, closed, ok := parenOperandChoices(tokens, from, ddlType, fabric); ok {
+		s.choices, s.sourceComplete, s.ended = choices, true, closed
+	} else if len(cc.caseNext) > 0 {
+		s.choices, s.sourceComplete = slices.Clone(cc.caseNext), true
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
 		return nil, false
 	} else if len(f.tokens) == 0 {
@@ -111,7 +115,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	}
 
 	// After ELSE a statement starts: "SET NOCOUNT ON ELSE" has no join ON.
-	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control && !(cc.only && len(cc.choices) > 0) {
+	if predicateClause(clause) && (clause != "QUALIFY" || fabric) && !control && len(cc.caseNext) == 0 && !(cc.only && len(cc.choices) > 0) {
 		var only bool
 		s.choices, _, only = predicateChoices(buf, cc.clauseStart, from, s.choices)
 		s.sourceComplete = s.sourceComplete || only
@@ -370,7 +374,7 @@ func statementKeywordChoices(fabric bool) []string {
 func (s *keywordScope) nextStatementChoices(prefix string) {
 	direction := s.clause == "ORDER" && (keywordIs(s.last, "ASC") || keywordIs(s.last, "DESC"))
 	afterControl := len(s.f.tokens) > 0 && controlLeader(s.f.tokens, 0)
-	if prefix == "" || s.statement != "SELECT" && !afterControl || !(s.complete || direction) ||
+	if prefix == "" || !s.ended && (s.statement != "SELECT" && !afterControl || !(s.complete || direction)) ||
 		s.cc.only || s.cc.caseDepth > 0 || s.cc.queryDepth > 0 || s.cc.parenthesized ||
 		s.f.window || s.f.predicate || s.f.subquery {
 		return
@@ -412,6 +416,7 @@ type keywordScope struct {
 	// trailing-clause steps read.
 	complete bool
 	tail     sqltext.Token
+	ended    bool // the statement may end here, so a new line may start the next one
 
 	choices         []string
 	sourceComplete  bool
@@ -441,7 +446,26 @@ func lastIs(words ...string) func(s *keywordScope) bool {
 	}
 }
 
+// variableAssigned reports a finished value of a SET @x = or a DECLARE @x
+// type =, where no name fits.
+func variableAssigned(s *keywordScope) bool {
+	if s.clause != "DECLARE" && (s.clause != "SET" || s.statement != "" || !keywordNextIsVariable(s.buf, s.cc.clauseStart)) {
+		return false
+	}
+	value, done := assignmentValue(s.buf, s.cc.clauseStart, s.from)
+	return value && done
+}
+
+func keywordNextIsVariable(buf []rune, at int) bool {
+	next := keywordNextToken(buf, at)
+	return next.Kind != sqltext.KindEnd && buf[next.Start] == '@'
+}
+
 var clauseRules = []clauseRule{
+	{match: variableAssigned, choices: func(s *keywordScope) []string {
+		s.ended = true // nothing continues the value: an operator is no keyword
+		return nil
+	}, complete: true},
 	{match: func(s *keywordScope) bool {
 		return len(s.f.tokens) == 1 && lastIs("CREATE", "ALTER", "DROP")(s)
 	}, choices: ddlObjectTypeChoices, complete: true},
@@ -657,6 +681,8 @@ func nextClauseChoices(s *keywordScope) []string {
 		return []string{"AND", "OR", "GROUP BY", "ORDER BY"}
 	case "IF", "WHILE":
 		return []string{"AND", "OR"}
+	case "WHEN":
+		return []string{"THEN", "AND", "OR"}
 	case "ON":
 		if s.statement == "MERGE" {
 			return []string{"AND", "OR", "WHEN MATCHED THEN", "WHEN NOT MATCHED THEN", "WHEN NOT MATCHED BY SOURCE THEN"}

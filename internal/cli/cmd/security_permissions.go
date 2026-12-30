@@ -15,9 +15,9 @@ import (
 )
 
 // security grant/deny/revoke and security role add-member/remove-member
-// (phase 8, D6): all admin, as query run classes GRANT, DENY, REVOKE and
-// ALTER [SERVER] ROLE (D1). Each is undone by its opposite, with --dry-run the
-// safeguard, so none asks for --confirm (D3) — but for a permission on a whole
+// are all admin, as query run classes GRANT, DENY, REVOKE and
+// ALTER [SERVER] ROLE. Each is undone by its opposite, with --dry-run the
+// safeguard, so none asks for --confirm — but for a permission on a whole
 // object that takes the principal's column entries with it: those its opposite
 // does not bring back (columnEntriesConfirmed).
 

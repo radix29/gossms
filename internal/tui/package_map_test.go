@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// D3: ARCHITECTURE.md § Package map opens "internal/tui is a flat package, so
+// ARCHITECTURE.md § Package map opens "internal/tui is a flat package, so
 // every file is listed individually with its purpose", and the section's value
 // rests entirely on that being true — it is what lets the same section promise
 // that "a file absent from a summarized directory has not been omitted". Ten

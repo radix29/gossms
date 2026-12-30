@@ -520,7 +520,7 @@ func TestConnInfoShowsSPIDAndOpenTransactions(t *testing.T) {
 	}
 }
 
-// L5: a connect that fails or is cancelled keeps the panel's previous
+// A connect that fails or is cancelled keeps the panel's previous
 // connection, so it must keep that connection's database too — Reconnect,
 // IntelliSense and the next Connect prompt all pair the two.
 func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
@@ -551,10 +551,10 @@ func TestFailedQueryPanelDialKeepsTheDatabase(t *testing.T) {
 	}
 }
 
-// L9: a COMMIT that failed because the connection dropped cannot be retried —
+// A COMMIT that failed because the connection dropped cannot be retried —
 // the session is gone — so the panel goes disconnected, instead of "the
-// transaction is still there". The answer was lost, not the COMMIT, so the alert
-// sends the user to the data rather than calling it rolled back (C32).
+// transaction is still there". The answer was lost, not the COMMIT, so the
+// alert sends the user to the data rather than calling it rolled back.
 func TestCommitFailedOnALostSessionDisconnectsThePanel(t *testing.T) {
 	a := newTestApp()
 	installDialog(a, dialogs.NewAlertDialog())
@@ -581,8 +581,8 @@ func TestCommitFailedOnALostSessionDisconnectsThePanel(t *testing.T) {
 	}
 }
 
-// B4 (review 2026-10-24): Stop while a close prompt's COMMIT or ROLLBACK runs
-// says it cannot be stopped, not that nothing is executing, and cancels nothing.
+// Stop while a close prompt's COMMIT or ROLLBACK runs says it cannot be
+// stopped, not that nothing is executing, and cancels nothing.
 func TestCancelDuringEndTransactionsSaysItCannotStop(t *testing.T) {
 	for _, c := range []struct {
 		commit bool
@@ -629,7 +629,7 @@ func TestExecPanickedClearsEnding(t *testing.T) {
 	}
 }
 
-// S8: a run whose post-run state read fails (a deadline, or an empty answer as
+// A run whose post-run state read fails (a deadline, or an empty answer as
 // SET NOEXEC ON gives) leaves the transaction count unknown, not at the zero
 // from before the run, which may have opened a transaction.
 func runWithUnreadableState(t *testing.T, a *App, inst *gFake, qp *QueryPanel, state fakeResponse) {

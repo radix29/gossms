@@ -132,7 +132,7 @@ func TestServerVolumesUnit(t *testing.T) {
 }
 
 // Without VIEW SERVER STATE — asked first, or refused by the DMV — the
-// command fails, exit 9, with a hint naming the permission (D7).
+// command fails, exit 9, with a hint naming the permission.
 func TestServerVolumesNoViewServerState(t *testing.T) {
 	hidden := newVolumesServer(t)
 	hidden.hidden = true

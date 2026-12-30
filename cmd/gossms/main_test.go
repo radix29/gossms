@@ -14,7 +14,7 @@ import (
 	"github.com/radix29/gossms/internal/version"
 )
 
-// TestWatchdogLeavesTheExitToMainOnceTheLoopReturned is K13: the watchdog's
+// TestWatchdogLeavesTheExitToMainOnceTheLoopReturned: the watchdog's
 // exit raced main's FlushSaves. Once the loop has returned, the watchdog must
 // not exit, however long main's flush takes.
 func TestWatchdogLeavesTheExitToMainOnceTheLoopReturned(t *testing.T) {

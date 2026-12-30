@@ -157,7 +157,7 @@ func (s *dataSource) fields() []output.Field {
 }
 
 // openDataSource connects, resolves inv's object argument in the
-// connection's database (D2) and checks it is a table or a view. The caller
+// connection's database and checks it is a table or a view. The caller
 // closes conn.
 func (d Deps) openDataSource(ctx context.Context, inv *spec.Invocation, res *output.Result) (*dataSource, error) {
 	cfg, profile, _, err := d.profileCeiling(inv)
@@ -238,7 +238,7 @@ func (d Deps) dataSession(ctx context.Context, s *dataSource) (Session, error) {
 // readFragments reads --where and, for a command that has it, --order-by.
 // Each must be something to splice: not blank, and closing every string,
 // quoted name and block comment it opens — an open one would swallow the
-// rest of the statement (D9). A trailing -- comment is fine: a line break
+// rest of the statement. A trailing -- comment is fine: a line break
 // follows each fragment.
 func readFragments(inv *spec.Invocation) (dataload.Fragments, error) {
 	var f dataload.Fragments
@@ -265,7 +265,7 @@ func readFragments(inv *spec.Invocation) (dataload.Fragments, error) {
 // checkOneRead refuses stmt, a composed SELECT, unless it classifies as one
 // read statement in one batch with no flag and no ';' outside a literal or
 // comment: what a fragment spliced in can then add is a condition or an
-// ordering, never another statement (D9). The answer is query run's refusal:
+// ordering, never another statement. The answer is query run's refusal:
 // BLOCKED, exit 7, with the record naming what was found.
 func checkOneRead(stmt string) (*output.Result, error) {
 	sc, why := dataload.NotOneRead(stmt)

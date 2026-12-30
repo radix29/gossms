@@ -23,6 +23,7 @@ type njobPrefetch struct {
 	loginNames    []string
 	categories    []string
 	dbNames       []string
+	stepTypes     jobStepTypes
 	schedules     []*gosmo.Schedule
 	operatorNames []string
 }
@@ -51,6 +52,10 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	if err != nil {
 		return nil, err
 	}
+	stepTypes, err := loadJobStepTypes(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
 	scheds, err := sc.Server.Schedules(ctx)
 	if err != nil {
 		return nil, err
@@ -62,7 +67,7 @@ func fetchNewJobPrefetch(ctx context.Context, sc *db.ServerConn) (*njobPrefetch,
 	opNames := slicex.Map(ops, func(o *gosmo.Operator) string { return o.Name })
 	return &njobPrefetch{
 		existingNames: existing, msdbCollation: msdbColl, loginNames: loginNames, categories: catNames,
-		dbNames: dbNames, schedules: scheds, operatorNames: opNames,
+		dbNames: dbNames, stepTypes: stepTypes, schedules: scheds, operatorNames: opNames,
 	}, nil
 }
 
@@ -90,7 +95,7 @@ func (d *NewJobDialog) buildPages(pf *njobPrefetch) {
 	sc := d.sc
 
 	generalForm, generalApply, jobName, enabled := buildNewJobGeneralPage(sc, pf)
-	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(sc, pf, jobName, d.app.cfg.IndentWidth)
+	stepsForm, stepsApply, stepCount := buildNewJobStepsPage(d.app, sc, pf, jobName)
 	schedulesForm, schedulesApply := buildNewJobSchedulesPage(sc, pf, jobName)
 	notificationsForm, notificationsApply := buildNewJobNotificationsPage(sc, pf, jobName)
 

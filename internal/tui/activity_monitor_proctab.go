@@ -396,7 +396,7 @@ func (pt *amProcTab) resolveProc() {
 			}
 		} else if err == nil && loc == activity.ProcTempDB {
 			// The tempdb copy is gossms's own and lives until a restart, so an
-			// earlier gossms's body would outlive every fix to it (U1's Block
+			// earlier gossms's body would outlive every fix to it (the Block
 			// tab showed no parallel blocking). Replace it when it differs;
 			// if that fails (another login installed it), the old copy still
 			// runs, so the error is not the tab's.

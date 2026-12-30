@@ -20,9 +20,9 @@ import (
 //
 // It also matches the derived form — a major from serverMajor (or any name
 // ending in major) compared with int(gosmo.SQLServerNNNN) or a version
-// literal, or tested for the unread 0 — which is how B3 of the 2026-11-23
-// review hid Resource Governor's tempdb rows on Managed Instance: nine copies
-// of `major == 0 || major >= int(gosmo.X)`, one without the `== 0`.
+// literal, or tested for the unread 0 — which once hid Resource Governor's
+// tempdb rows on Managed Instance: nine copies of `major == 0 || major >=
+// int(gosmo.X)`, one without the `== 0`.
 //
 // The word boundary leaves a backup header's SoftwareVersionMajor alone
 // (maint_restore.go): that is the version a backup was taken on, not the
@@ -41,7 +41,7 @@ var handVersionComparison = regexp.MustCompile(
 var versionComparisonAllowed = map[string]string{
 	// MAX_DURATION is offered only on a *known* on-prem SQL Server 2025: an
 	// unread version guessing "newest" would offer an option the server
-	// rejects, and Azure's support is unconfirmed (open-threads V3). The
+	// rejects, and Azure's support is unconfirmed (docs/unverified.md V3). The
 	// positive-known form AtLeast deliberately does not provide.
 	"internal/tui/xevent_session_advanced.go\x00major >= 1": "known on-prem 2025 only (V3)",
 }
