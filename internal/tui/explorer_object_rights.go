@@ -311,6 +311,9 @@ var serverScopedOpRights = map[NodeType][]gate.Right{
 	// Not msdb db_owner nor CONTROL SERVER; see gate.PolicyWriteRights.
 	NodePolicy:          gate.PolicyWriteRights(),
 	NodePolicyCondition: gate.PolicyWriteRights(),
+	// The rest of the catalog checks its own permissions per object, which no
+	// gate.Right can ask about; see ssisItem.
+	NodeSSISCatalog: {gate.Sysadmin},
 	// The Agent objects live in msdb, and msdb role memberships permit them, the
 	// same set the Agent menus use.
 	NodeAgentJob:      gate.AgentWriteRights(),

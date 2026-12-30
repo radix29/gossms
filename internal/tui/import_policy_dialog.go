@@ -3,8 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -223,16 +221,7 @@ func readPolicyImport(ctx context.Context, sc *db.ServerConn, path string) (*pol
 }
 
 func readPolicyFile(path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, policyFileLimit+1))
-	if err == nil && len(data) > policyFileLimit {
-		err = fmt.Errorf("%s is over %d MB, too large for a policy file", path, policyFileLimit>>20)
-	}
-	return data, err
+	return readLocalFile(path, "a policy file", policyFileLimit)
 }
 
 // replaces reports whether the import would change something on the server.

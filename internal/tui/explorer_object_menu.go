@@ -34,8 +34,8 @@ func (a *App) objectOpsMenuItems(node *explorerNode) []controls.MenuItem {
 
 	var items []controls.MenuItem
 	if op.rename != nil && (node.data.Type != NodeDatabase || features.has(oeDatabaseRename)) {
-		items = append(items, gate.ItemOnAll(controls.MenuItem{Label: "Rename...",
-			Action: func() { a.renameObject(node) }}, sc, dbName, schema, object, groups...))
+		items = append(items, ssisOpItem(gate.ItemOnAll(controls.MenuItem{Label: "Rename...",
+			Action: func() { a.renameObject(node) }}, sc, dbName, schema, object, groups...), node.data))
 	}
 	if op.transfer != nil {
 		// The source half only: the target is picked in the dialog and its
@@ -46,8 +46,8 @@ func (a *App) objectOpsMenuItems(node *explorerNode) []controls.MenuItem {
 	}
 	if (op.drop != nil || op.dropWithOption != nil) &&
 		(node.data.Type != NodeDatabase || features.has(oeDatabaseDrop)) {
-		items = append(items, withholdIndexOwned(gate.ItemOnAll(controls.MenuItem{Label: "Delete...",
-			Action: func() { a.deleteObject(node) }}, sc, dbName, schema, object, objectDropRightGroups(node.data)...), node.data))
+		items = append(items, ssisOpItem(withholdIndexOwned(gate.ItemOnAll(controls.MenuItem{Label: "Delete...",
+			Action: func() { a.deleteObject(node) }}, sc, dbName, schema, object, objectDropRightGroups(node.data)...), node.data), node.data))
 	}
 	return items
 }

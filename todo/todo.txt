@@ -1,3 +1,6 @@
+- SSIS suport
+- SSAS support over XMLA
+- Agent Job types
 
 - Schema compare -> diff script?
 

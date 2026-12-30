@@ -920,6 +920,10 @@ func TestEveryObjectOpNounPluralises(t *testing.T) {
 		"Application Role":             "Application Roles",
 		"Policy":                       "Policies",
 		"Condition":                    "Conditions",
+		"Integration Services Catalog": "Integration Services Catalogs",
+		"Folder":                       "Folders",
+		"Project":                      "Projects",
+		"Environment":                  "Environments",
 	}
 	for _, op := range objectOps {
 		w, ok := want[op.noun]

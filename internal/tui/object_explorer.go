@@ -344,7 +344,8 @@ func (a *App) reloadDatabasesFolder(sc *db.ServerConn) {
 // folder. TableName, AGName, XESession and RGPool each tell apart folders of one
 // type and database with different parents; AgentScheduleID tells apart schedules
 // of one name; ReplPublisher and ReplPublisherDB tell apart a database's
-// subscriptions to two publications of one name. GroupOf distinguishes schema
+// subscriptions to two publications of one name; SSISFolder and SSISProject tell
+// apart the catalog's projects, packages and environments. GroupOf distinguishes schema
 // groups of different object families. A node type whose name isn't
 // its identity adds its key here, so sameNodeAs and sameObject (the selection's
 // survivor) can't disagree; both once missed the schedule id.
@@ -354,11 +355,12 @@ type nodeKey struct {
 	DBName, Schema, Name, TableName, AGName, XESession, RGPool string
 	AgentScheduleID                                            int
 	ReplPublisher, ReplPublisherDB                             string
+	SSISFolder, SSISProject                                    string
 }
 
 func (d nodeData) key() nodeKey {
 	return nodeKey{d.Type, d.GroupOf, d.DBName, d.Schema, d.Name, d.TableName, d.AGName, d.XESession, d.RGPool, d.AgentScheduleID,
-		d.ReplPublisher, d.ReplPublisherDB}
+		d.ReplPublisher, d.ReplPublisherDB, d.SSISFolder, d.SSISProject}
 }
 
 // sameNodeAs matches, for ReloadFolders, the nodes standing for the same object
@@ -633,12 +635,15 @@ func (f *followHint) target(prev *explorerNode, shown map[*explorerNode]bool) *e
 }
 
 // renamedKey is n's key once its object is renamed to newName. A database
-// node carries its name in DBName too.
+// node carries its name in DBName too, and a catalog folder in SSISFolder.
 func renamedKey(n nodeData, newName string) nodeKey {
 	k := n.key()
 	k.Name = newName
-	if n.Type == NodeDatabase {
+	switch n.Type {
+	case NodeDatabase:
 		k.DBName = newName
+	case NodeSSISFolder:
+		k.SSISFolder = newName
 	}
 	return k
 }

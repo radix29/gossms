@@ -172,6 +172,13 @@ var childLoaders = map[NodeType]childLoader{
 	NodeSystemPolicyConditions: loadSystemPolicyConditionsChildren,
 	NodePolicyFacets:           loadPolicyFacetsChildren,
 
+	NodeSSISCatalogs:     loadSSISCatalogsChildren,
+	NodeSSISCatalog:      loadSSISCatalogChildren,
+	NodeSSISFolder:       loadSSISFolderChildren,
+	NodeSSISProjects:     loadSSISProjectsChildren,
+	NodeSSISProject:      loadSSISProjectChildren,
+	NodeSSISEnvironments: loadSSISEnvironmentsChildren,
+
 	NodeReplication:        loadReplicationChildren,
 	NodeLocalPublications:  loadLocalPublicationsChildren,
 	NodeLocalSubscriptions: loadLocalSubscriptionsChildren,
@@ -336,6 +343,15 @@ func init() {
 		NodePolicyConditions:      policyConditionsMenuItems,
 		NodePolicyCondition:       policyConditionMenuItems,
 		NodePolicyFacet:           policyFacetMenuItems,
+
+		NodeSSISCatalogs:     ssisCatalogsMenuItems,
+		NodeSSISCatalog:      ssisCatalogMenuItems,
+		NodeSSISFolder:       ssisFolderMenuItems,
+		NodeSSISProjects:     ssisProjectsMenuItems,
+		NodeSSISProject:      ssisProjectMenuItems,
+		NodeSSISPackage:      ssisPackageMenuItems,
+		NodeSSISEnvironments: ssisEnvironmentsMenuItems,
+		NodeSSISEnvironment:  ssisEnvironmentMenuItems,
 
 		NodeReplication:       replicationMenuItems,
 		NodeLocalPublications: localPublicationsMenuItems,
