@@ -151,6 +151,14 @@ func pageJobSchedules(sc *db.ServerConn, jobName *string) propPage {
 				attachedIDs[sch.ID] = true
 			}
 
+			// msdb lists a SQLAgentUserRole member only its own schedules, not one
+			// another login attached to its job.
+			for _, sch := range attachedScheds {
+				if !slices.ContainsFunc(all, func(s *gosmo.Schedule) bool { return s.ID == sch.ID }) {
+					all = append(all, sch)
+				}
+			}
+
 			edits := make([]*jobScheduleAttach, len(all))
 			for i, sch := range all {
 				a := attachedIDs[sch.ID]

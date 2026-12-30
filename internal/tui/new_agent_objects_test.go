@@ -330,11 +330,11 @@ func newScheduleResponses() []fakeResponse {
 	return append(rs, agentJobResponses(jobRow(agentJobName, "Database Maintenance", "sa", true, 0, 0, ""))...)
 }
 
-func newScheduleDialog(t *testing.T) (*NewScheduleDialog, *gFake) {
+func newScheduleDialog(t *testing.T, extra ...fakeResponse) (*NewScheduleDialog, *gFake) {
 	t.Helper()
 	a := newTestApp()
 	d := NewNewScheduleDialog(a)
-	sc, inst := newGConn(t, newScheduleResponses()...)
+	sc, inst := newGConn(t, append(extra, newScheduleResponses()...)...)
 	d.show(sc)
 	waitAndDrain(t, a)
 	if d.forms[0] == nil || d.forms[1] == nil {

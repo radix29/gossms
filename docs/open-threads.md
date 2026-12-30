@@ -37,14 +37,11 @@ from the monitor's header note.
 
 ## Could be built: IntelliSense
 
-- Object names after `HISTORY_TABLE =`, `MOVE TO`, `STOPLIST =`; FileTable and
-  Stretch options.
+- FileTable and Stretch options.
 - `CREATE SECURITY POLICY` (only the predicate function snippet is offered).
 - `WITH RESULT SETS (`: column types, `AS OBJECT`/`TYPE`/`FOR XML`.
 - Table hints: a temp table's indexes in `INDEX (`; the bare `(` after a system
   view (`FROM sys.objects (ro`) offers database names, not hints.
-- `ADD MASKED`: filter masks by column type (all offered; a wrong pick is Msg
-  16003).
 - `.` committing the selection, as SSMS does: a tuikit commit-character feature.
 - CLR (`EXTERNAL NAME`) module options.
 - A derived table's column-alias list (`FROM (VALUES (1,2)) AS v(x, y)`) gives
@@ -72,8 +69,7 @@ from the monitor's header note.
 - Policy conditions: Advanced Edit for function clauses (`Len(@Name)`,
   `ExecuteSql(...)`). gosmo parses the XML, not the text form: needs a parser.
 - Object Explorer Databases: share the System Databases and Snapshots listings;
-  retry RECOVERING; batch the per-row reads (AG labels, dependency
-  `backfillRows`).
+  batch the per-row reads (AG labels, dependency `backfillRows`).
 - macOS `.sql` association: a launcher `goSSMS.app`
   (`CFBundleDocumentTypes`, `UTImportedTypeDeclarations`), a Homebrew Cask,
   Developer ID signing and notarization.
@@ -84,12 +80,6 @@ Under user evaluation, not accepted live with data. Focused rows have no
 clipboard dispatch or full-value viewer (Form's 300-character preview only).
 Never copy a neighboring grid on its behalf. Review before extending tuikit.
 
-## DataGrid/TabGroup: deferred refactoring
-
-XE cursor restoration overlaps DataGrid keyed refresh, but its mutable source,
-keyed columns, collapsed-group fallback and follow-tail block substitution. Wait
-for a shared mechanism; no second grid or presenter.
-
 ## Object Explorer Details: SDK/editor contracts
 
 Open: B02 (lossless partial SQL Copy), B04 (catalog collation/identity), B06
@@ -99,10 +89,9 @@ contract.
 
 - B24, deferred by user: targeted temporal-history invalidation once the SDK
   exposes the relationship.
-- I12: Enable/Disable, Drop and Rename check the parent
-  (`Trigger.SetEnabledOn`/`DropOn`/`RenameOn`). Open: replacement on the same
-  parent, and a natively compiled trigger's Drop/Rename, which checks just before
-  the write because the server refuses both in a transaction.
+- I12: a trigger replaced on the same parent, and a natively compiled trigger's
+  Drop/Rename, which checks the parent just before the write because the server
+  refuses both in a transaction.
 
 ## Classic/Norton themes: deferred cleanups
 
@@ -116,13 +105,6 @@ Behaviour is correct.
 - `otherWaitColor`/`abs32` (`activity_monitor_history.go`) exist only because
   Classic's `ChartGrid` (#008200, SSMS's own) is too close to the CPU green.
   Removing them changes a colour on screen or needs a palette role: user's call.
-- Classic not drawn: hotkey letters, shadows, double frames, gradients, menu
-  icon gutter, hovered-item border, completion-popup border, red `N` of `N'…'`.
-  Norton: hotkey letters, shadows, double frames.
-- Norton drop-down lists have no frame, so field brackets show beside them.
-- Classic highlighter: one run per punctuation token.
-- Bold current database rebuilds the tree per database change (~7 ms at 33k
-  rows). Snapshots are not bolded.
 
 ## Toolbar and menu stale-command safety
 

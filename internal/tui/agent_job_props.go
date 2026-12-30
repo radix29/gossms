@@ -41,7 +41,7 @@ func jobPropPages(d *PropDialog, sc *db.ServerConn, jobName string) []propPage {
 func (a *App) showJobPropertiesFor(sc *db.ServerConn, jobName string) {
 	a.propDialog().showReloading(sc, "msdb", "Job Properties", "Job: "+jobName, "Server: "+sc.Opts.Server,
 		func() []propPage { return jobPropPages(a.propDialog(), sc, jobName) },
-		folderOf("", NodeAgentUserJobs, NodeAgentSystemJobs))
+		folderOf("", NodeAgentUserJobs, NodeAgentSystemJobs), isAgentDetail)
 }
 
 // findAgentJob wraps gosmo.Server.JobByName for page closures.
@@ -75,6 +75,7 @@ func pageJobGeneral(sc *db.ServerConn, jobName *string) propPage {
 			categoryRow := propsheet.SelectPreserving("Category", catNames, j.Category, unsetItem)
 			enabledRow := propsheet.Check("Enabled", j.IsEnabled)
 			descRow := propsheet.Text("Description", j.Description, 50)
+			descRow.SetValidate(agentTextValidate("the description", maxAgentDescription))
 
 			f := propsheet.NewForm(
 				propsheet.Section("Job identity"),

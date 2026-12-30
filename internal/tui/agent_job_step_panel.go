@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gossms/internal/sqltext"
@@ -114,6 +115,8 @@ func newJobStepPanel(sentinel string, dbNames []string, types jobStepTypes, inde
 	p.typeSelect.SetOnChange(func(string) { p.setType(p.subsystem()) })
 	p.runAsSelect.SetOnChange(func(string) { p.proxy = p.selectedProxy() })
 	p.commandField.SetOnChange(func(string) { p.checkTokens() })
+	p.nameField.SetValidate(agentNameValidate("step"))
+	p.outputFile.SetValidate(agentTextValidate("the output file name", maxAgentOutputFile))
 	p.setTSQL(true)
 	return p
 }
@@ -235,7 +238,7 @@ func (p *jobStepPanel) read(e *jobStepEdit) {
 	if !e.editable() {
 		return
 	}
-	e.name = p.nameField.Value()
+	e.name = strings.TrimSpace(p.nameField.Value()) // as msdb stores it
 	e.subsystem = p.subsystem()
 	e.proxy = p.selectedProxy()
 	e.database = e.origDatabase

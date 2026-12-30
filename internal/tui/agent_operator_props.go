@@ -35,7 +35,7 @@ func operatorPropPages(sc *db.ServerConn, operatorName string) []propPage {
 // context menu.
 func (a *App) showOperatorProperties(sc *db.ServerConn, operatorName string) {
 	a.propDialog().showReloading(sc, "msdb", "Operator Properties", "Operator: "+operatorName, "Server: "+sc.Opts.Server,
-		func() []propPage { return operatorPropPages(sc, operatorName) }, folderOf("", NodeAgentOperators))
+		func() []propPage { return operatorPropPages(sc, operatorName) }, folderOf("", NodeAgentOperators), isAgentDetail)
 }
 
 func pageOperatorGeneral(sc *db.ServerConn, operatorName *string) propPage {
@@ -57,6 +57,7 @@ func pageOperatorGeneral(sc *db.ServerConn, operatorName *string) propPage {
 			nameField.SetValidate(agentNameValidate("operator"))
 			enabledCheck := propsheet.Check("Enabled", o.Enabled)
 			emailField := propsheet.Text("E-mail address", o.EmailAddress, 40)
+			emailField.SetValidate(agentTextValidate("the e-mail address", maxAgentEmailAddress))
 			catItems := append([]string{noneItem}, catNames...)
 			categoryRow := propsheet.SelectPreserving("Category", catItems, o.Category, noneItem)
 

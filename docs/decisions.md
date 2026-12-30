@@ -1075,6 +1075,16 @@ usability reason outweighs it.
   (`docs/testing.md` § Environment). Pinned by the `fabric-sql-database` rows in
   `TestExplorerRootSupportUsesEditionNotConnectionHostname` and
   `TestExplorerFeatureMenusKeepManagedInstanceAndFabricDistinct`.
+- XE cursor restoration stays apart from DataGrid's keyed refresh: its mutable
+  source, keyed columns, collapsed-group fallback and follow-tail block
+  substitution. No second grid or presenter.
+- Classic does not draw hotkey letters, shadows, double frames, gradients, the
+  menu icon gutter, hovered-item and completion-popup borders, or the red `N` of
+  `N'…'`; its highlighter makes one run per punctuation token. Norton does not
+  draw hotkey letters, shadows or double frames, and its drop-down lists have no
+  frame, so field brackets show beside them.
+- Bolding the current database rebuilds the tree per database change (~7 ms at
+  33k rows). Snapshots are not bolded.
 
 ### Objects, scripting and Restore
 

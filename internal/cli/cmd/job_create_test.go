@@ -107,6 +107,8 @@ func TestJobCreateRefusals(t *testing.T) {
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--at", "25:00", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--every", "0", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x", "--schedule", "daily", "--repeat-minutes", "1440", "--allow", "admin"}, output.CodeUsageError, 0},
+		{[]string{"J", "--sql", "x", "--schedule", "daily", "--at", "23:59:59", "--repeat-minutes", "5", "--allow", "admin"}, output.CodeUsageError, 0},
+		{[]string{"J", "--sql", "x", "--schedule", "daily", "--start-date", "1989-12-31", "--allow", "admin"}, output.CodeUsageError, 0},
 		{[]string{"J", "--sql", "x"}, output.CodeBlocked, 0},
 		{[]string{"J", "--sql", "x", "--dry-run"}, output.CodeBlocked, 0},
 		{[]string{"BACKUP", "--sql", "x", "--allow", "admin"}, output.CodeUsageError, 1},

@@ -306,6 +306,10 @@ func readJobSchedule(inv *spec.Invocation, jobName string) (*gosmo.CreateSchedul
 		if req.ActiveStartDate, err = time.ParseInLocation(time.DateOnly, s, time.UTC); err != nil {
 			return nil, usageError(fmt.Sprintf("--%s %q is not a date", optStartDate, s), "Give YYYY-MM-DD, in the server's local time.")
 		}
+		// msdb's floor (Msg 14266), met only once the job exists.
+		if req.ActiveStartDate.Year() < 1990 {
+			return nil, usageError(fmt.Sprintf("--%s %s is before 1990-01-01, the earliest Agent accepts", optStartDate, s), "")
+		}
 	}
 	every := inv.Values[optEvery].(int)
 	if every < 1 {
@@ -349,6 +353,9 @@ func readJobSchedule(inv *spec.Invocation, jobName string) (*gosmo.CreateSchedul
 		n := inv.Values[optRepeatMinutes].(int)
 		if n < 1 || n >= 24*60 {
 			return nil, usageError(fmt.Sprintf("--%s %d: give 1 to %d", optRepeatMinutes, n, 24*60-1), "")
+		}
+		if req.ActiveStartTime == endOfDay { // msdb refuses an empty window (Msg 14266), once the job exists
+			return nil, usageError(fmt.Sprintf("--%s with --%s 23:59:59 leaves no time to repeat in", optRepeatMinutes, optAt), "Give an earlier --"+optAt+".")
 		}
 		req.FreqSubdayType, req.FreqSubdayInterval = gosmo.SubdayMinutes, n
 	}

@@ -214,6 +214,22 @@ func TestJobSchedulesShowsWhichAreAlreadyAttached(t *testing.T) {
 	}
 }
 
+// msdb lists a SQLAgentUserRole member only its own schedules: one another login
+// attached to its job is listed from the job, or the job would seem to have none.
+func TestJobSchedulesListsAnAttachedOneTheLoginDoesNotOwn(t *testing.T) {
+	others := scheduleRow(12, "Set by the DBA", 4, 1, 0, "")
+	inst, apply, form, _ := loadJobPage(t, []fakeResponse{
+		{match: "sysjobschedules js ON js.schedule_id", cols: 17, rows: [][]driver.Value{others}},
+		{match: "FROM   msdb.dbo.sysschedules sch", cols: 17, rows: [][]driver.Value{scheduleRow(3, "Daily 01:00", 4, 1, 0, "appuser")}},
+	}, func(sc *db.ServerConn, n *string) propPage { return pageJobSchedules(sc, n) })
+
+	activateGridCell(t, plainGrid(t, form), schedNameCol, "Set by the DBA", schedAttachCol)
+	if err := apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOneStatement(t, inst, "sp_detach_schedule @job_name = N'Nightly reindex', @schedule_id = 12")
+}
+
 // -- Alerts ------------------------------------------------------------------
 
 const (

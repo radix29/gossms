@@ -42,13 +42,17 @@ func agentServerDetail(ctx context.Context, sc *db.ServerConn) ([]string, [][]st
 	if counts == nil {
 		counts = &gosmo.AgentCounts{}
 	}
+	eventAlerts := countOrDash(counts.EventAlerts, cErr)
+	if counts.AlertsHidden {
+		eventAlerts = "—"
+	}
 
 	rows := [][]string{
 		{"Status", statusText},
 		{"Last startup", lastStartup},
 		{"Jobs", countOrDash(counts.Jobs, cErr)},
 		{"Schedules", countOrDash(counts.Schedules, cErr)},
-		{"Event alerts", countOrDash(counts.EventAlerts, cErr)},
+		{"Event alerts", eventAlerts},
 		{"Operators", countOrDash(counts.Operators, cErr)},
 	}
 	return propertyValueColumns, rows, nil

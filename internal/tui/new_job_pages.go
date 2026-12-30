@@ -23,6 +23,7 @@ func buildNewJobGeneralPage(sc *db.ServerConn, pf *njobPrefetch, name string) (*
 	categoryRow := propsheet.Select("Category", catItems, 0)
 	enabledRow := propsheet.Check("Enabled", true)
 	descRow := propsheet.Text("Description", "", 50)
+	descRow.SetValidate(agentTextValidate("the description", maxAgentDescription))
 
 	f := propsheet.NewForm(
 		propsheet.Section("Job identity"),

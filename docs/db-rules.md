@@ -126,6 +126,11 @@ Object Explorer filters, query execution. Each is a bug that shipped.
   check `IS_SRVROLEMEMBER('sysadmin')` themselves (Msg 15003), so neither an msdb
   role, db_owner nor CONTROL SERVER passes. Gate them on `gate.AgentAdminRights`;
   `gate.AgentWriteRights` is for jobs and schedules.
+- **msdb's procedures cut a text longer than their parameter and say nothing**,
+  and trim names: a job made under a 200-character name exists under 128 of them,
+  and the pages after its first do not find it. Every Agent name goes through
+  `agentNameValidate` and every other text through `agentTextValidate`. An
+  omitted date is not "unchanged" either: `@active_start_date = 0` is today.
 - **Move to Schema is not the Rename/Delete set.** `TRANSFER` needs CONTROL on
   the securable; ALTER on the database, db_ddladmin, ALTER ANY SCHEMA and
   ALTER on the source schema all permit drop and are refused the move (Msg

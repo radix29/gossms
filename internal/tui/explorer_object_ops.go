@@ -793,7 +793,7 @@ var objectOps = map[NodeType]objectOp{
 			if err != nil {
 				return err
 			}
-			return j.Rename(ctx, newName)
+			return renameAgentObject(ctx, "job", newName, j.Rename)
 		},
 	},
 	NodeAgentSchedule: {
@@ -803,7 +803,7 @@ var objectOps = map[NodeType]objectOp{
 			if err != nil {
 				return err
 			}
-			return s.Rename(ctx, newName)
+			return renameAgentObject(ctx, "schedule", newName, s.Rename)
 		},
 	},
 	NodeAgentAlert: {
@@ -813,7 +813,7 @@ var objectOps = map[NodeType]objectOp{
 			if err != nil {
 				return err
 			}
-			return al.Rename(ctx, newName)
+			return renameAgentObject(ctx, "alert", newName, al.Rename)
 		},
 	},
 	NodeAgentOperator: {
@@ -823,7 +823,7 @@ var objectOps = map[NodeType]objectOp{
 			if err != nil {
 				return err
 			}
-			return o.Rename(ctx, newName)
+			return renameAgentObject(ctx, "operator", newName, o.Rename)
 		},
 	},
 }

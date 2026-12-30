@@ -37,7 +37,7 @@ func schedulePropPages(sc *db.ServerConn, id int, scheduleName string) []propPag
 // context menu. database is "msdb" so Script Changes' window opens there.
 func (a *App) showScheduleProperties(sc *db.ServerConn, id int, scheduleName string) {
 	a.propDialog().showReloading(sc, "msdb", "Schedule Properties", "Schedule: "+scheduleName, "Server: "+sc.Opts.Server,
-		func() []propPage { return schedulePropPages(sc, id, scheduleName) }, folderOf("", NodeAgentSchedules))
+		func() []propPage { return schedulePropPages(sc, id, scheduleName) }, folderOf("", NodeAgentSchedules), isAgentDetail)
 }
 
 func pageScheduleGeneral(sc *db.ServerConn, id int, scheduleName *string) propPage {
@@ -58,6 +58,8 @@ func pageScheduleGeneral(sc *db.ServerConn, id int, scheduleName *string) propPa
 			freqForm := newScheduleFreqForm()
 			freqForm.populate(sch)
 			freqForm.nameField.SetValidate(agentNameValidate("schedule"))
+			// msdb takes no start date as today, on an update too.
+			freqForm.startDateField.SetValidate(requiredAgentDate("start date"))
 			ownerRow := propsheet.SelectPreserving("Owner", loginNames, sch.OwnerLoginName, unknownOwnerItem)
 
 			f := propsheet.NewForm(
@@ -70,6 +72,12 @@ func pageScheduleGeneral(sc *db.ServerConn, id int, scheduleName *string) propPa
 				sch, err := findAgentSchedule(ctx, sc, id)
 				if err != nil {
 					return err
+				}
+				// Not on an unrelated edit: a one-time schedule that has run is past.
+				if freqForm.enabledCheck.Dirty() || freqForm.frequencyDirty() || freqForm.rangeDirty() {
+					if err := freqForm.refusePastOnce(ctx, sc); err != nil {
+						return err
+					}
 				}
 				// One sp_update_schedule for the whole page — see the same
 				// batching in pageJobGeneral. A schedule is keyed by

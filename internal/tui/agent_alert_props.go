@@ -36,7 +36,7 @@ func alertPropPages(sc *db.ServerConn, alertName string) []propPage {
 // menu.
 func (a *App) showAlertProperties(sc *db.ServerConn, alertName string) {
 	a.propDialog().showReloading(sc, "msdb", "Alert Properties", "Alert: "+alertName, "Server: "+sc.Opts.Server,
-		func() []propPage { return alertPropPages(sc, alertName) }, folderOf("", NodeAgentEventAlerts))
+		func() []propPage { return alertPropPages(sc, alertName) }, folderOf("", NodeAgentEventAlerts), isAgentDetail)
 }
 
 func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
@@ -72,6 +72,7 @@ func pageAlertGeneral(sc *db.ServerConn, alertName *string) propPage {
 			dbRow := propsheet.SelectPreserving("Database", dbItems, al.DatabaseName, allDatabasesItem)
 			delayField := propsheet.Int("Delay between responses", int64(al.DelayBetweenResponses/time.Second), 0, 86400, "sec")
 			messageField := propsheet.Text("Notification message", al.NotificationMessage, 50)
+			messageField.SetValidate(agentTextValidate("the notification message", maxAgentDescription))
 			catItems := append([]string{noneItem}, catNames...)
 			categoryRow := propsheet.SelectPreserving("Category", catItems, al.Category, noneItem)
 

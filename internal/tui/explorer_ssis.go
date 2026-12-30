@@ -303,6 +303,7 @@ func ssisEnvironmentOp() objectOp {
 func (a *App) reloadAfterSSISCatalog(sc *db.ServerConn) {
 	a.detailBrowser.batchInvalidations(a, func() {
 		a.explorer.ReloadFolders(sc, folderOf("", NodeSSISCatalogs, NodeDatabases, NodeLogins, NodeAgentUserJobs))
+		a.staleAgentDetails(sc)
 	})
 }
 
