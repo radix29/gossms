@@ -164,7 +164,7 @@ SQL database to match Azure SQL Database. Other instance procedures MI may lack
 are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 15247 (permission), not 2812: kept instance-only, unproven.
 
-## IntelliSense in DDL: not offered
+## IntelliSense: not offered
 
 - Options of a FileTable and Stretch, and names inside an option list
   (`HISTORY_TABLE =`, `MOVE TO`, a full-text `STOPLIST =`).
@@ -176,12 +176,15 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 - Module `WITH` options (`sqlparse.ModuleOptionsAt`): `NATIVE_COMPILATION` and
   a procedure's `SCHEMABINDING` are never executed (no memory-optimized
   filegroup); `ON ALL SERVER` triggers are unprobed (a server-level change);
-  Fabric lists follow the docs only. CLR (`EXTERNAL NAME`) module options and
-  the trigger event list are not offered: `CREATE TRIGGER … FOR |` offers
-  SELECT's `FOR JSON, XML, BROWSE` instead of INSERT, UPDATE, DELETE.
-- Pre-existing, found while probing: `FROM t WITH (|` offers objects, not
-  table hints; `EXEC p WITH |` offers objects, not `RECOMPILE`/`RESULT SETS`;
-  `EXEC p @x = |` offers objects, not a value (no `''`).
+  Fabric lists follow the docs only. CLR (`EXTERNAL NAME`) module options are
+  not offered.
+- Trigger events: `ON ALL SERVER` (`LOGON` included) is from the docs, and Azure
+  is offered SQL Server's `ON DATABASE` list, unprobed.
+- Table hints: the index names inside `INDEX (` and `FORCESEEK (`, and the old
+  `FROM t (NOLOCK)` form. `SNAPSHOT` (no memory-optimized filegroup) and the
+  `OPENROWSET(BULK)` hints were never executed.
+- `EXEC p … WITH RESULT SETS (`: `AS OBJECT`, `AS TYPE`, `AS FOR XML` and the
+  column list's types.
 - Pre-existing: after a parenthesized query operand, `SELECT 1 UNION (SELECT
   2) |` (and Fabric's `UNION (FROM t) |`, which the set-operator template
   writes) offers object names, not another set operator or `ORDER BY`.

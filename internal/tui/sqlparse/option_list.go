@@ -50,6 +50,13 @@ const (
 	OptionsTableFunction                            // ... RETURNS @t TABLE (...) WITH
 	OptionsTrigger                                  // CREATE TRIGGER ... ON table WITH
 	OptionsDDLTrigger                               // ... ON DATABASE or ALL SERVER WITH
+	OptionsHintSource                               // FROM, JOIN, APPLY or USING t WITH (, read by TableHintsAt as the rest
+	OptionsHintInsert                               // INSERT t WITH (
+	OptionsHintUpdate                               // UPDATE or DELETE t WITH (
+	OptionsHintMerge                                // MERGE t WITH (
+	OptionsExec                                     // EXEC p ... WITH, unparenthesised, read by CallPlaceAt as the rest
+	OptionsInsertExec                               // INSERT t EXEC p ... WITH
+	OptionsExecString                               // EXEC ('...') WITH
 	OptionOwners                                    // how many there are
 )
 

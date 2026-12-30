@@ -261,6 +261,15 @@ var optionLists = [sqlparse.OptionOwners][]setOption{
 	sqlparse.OptionsTrigger:        {optEncryption(settingSQLServer), optExecuteAs, optNativeCompilation, optSchemaBinding(settingSQLServer)},
 	sqlparse.OptionsDDLTrigger: {optEncryption(settingSQLServer),
 		{name: "EXECUTE AS", on: settingSQLServer, values: []string{"CALLER", "SELF"}}},
+	// completion_table_hints.go
+	sqlparse.OptionsHintSource: hintOptions(sourceHints),
+	sqlparse.OptionsHintInsert: hintOptions(insertHints),
+	sqlparse.OptionsHintUpdate: hintOptions(updateHints),
+	sqlparse.OptionsHintMerge:  hintOptions(mergeHints),
+	// completion_call_options.go
+	sqlparse.OptionsExec:       {optRecompile, optResultSets},
+	sqlparse.OptionsInsertExec: {optRecompile},
+	sqlparse.OptionsExecString: {optResultSets},
 }
 
 var (
