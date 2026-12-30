@@ -644,7 +644,7 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 			return 0
 		case "table", "view", "CTE", "temp table", "table variable":
 			return 1
-		case "table-valued function":
+		case "table-valued function", "table-valued constructor":
 			return 2
 		case "database":
 			return 3
