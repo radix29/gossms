@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
@@ -28,8 +29,9 @@ type securityName struct {
 var securityDDLKinds = []string{"schemas", "statistics", "filegroups", "server-triggers", "index-keys"}
 
 type securityInventory struct {
-	loading                   bool
-	err                       error
+	loading bool
+	err     error
+	completionAge
 	serverKey, database, kind string
 	names                     []securityName
 	permissions               []gosmo.BuiltinPermission
@@ -49,9 +51,15 @@ func (p *QueryPanel) securityCollation(server bool) string {
 	return serverCollation(p.conn)
 }
 
-func (a *App) ensureSecurityInventory(sc *db.ServerConn, database, kind string) *securityInventory {
+// ensureSecurityInventory is ensureCompletionInventory for the names of kind. The
+// permissions are the server's own and are never out of date.
+func (a *App) ensureSecurityInventory(sc *db.ServerConn, database, kind string, since time.Time) *securityInventory {
 	key := securityInventoryKey(sc, database, kind)
 	if inv := a.completion.security[key]; inv != nil {
+		if kind != "permissions" && a.completionReloadDue(&inv.completionAge, since) {
+			inv.startLoad(&inv.loading)
+			a.loadSecurityInventory(sc, key, inv)
+		}
 		return inv
 	}
 	inv := &securityInventory{loading: true, serverKey: sysCompletionInventoryKey(sc.Opts), database: database, kind: kind}
@@ -68,6 +76,7 @@ func (a *App) loadSecurityInventory(sc *db.ServerConn, key string, inv *security
 		names       []securityName
 		permissions []gosmo.BuiltinPermission
 	}
+	started := time.Now()
 	startCompletionLoad(a, sc, completionLoad[result]{
 		what: "loading autocomplete metadata", timeout: completionInventoryTimeout, load: &inv.load,
 		owned: func() bool { return a.completion.security[key] == inv },
@@ -82,6 +91,7 @@ func (a *App) loadSecurityInventory(sc *db.ServerConn, key string, inv *security
 		},
 		apply: func(r result, err error) {
 			inv.loading, inv.err = false, err
+			inv.landed(started, err)
 			if err == nil {
 				inv.names, inv.permissions = r.names, r.permissions
 			} else if len(r.names) != 0 {
@@ -119,7 +129,7 @@ func (a *App) purgeSecurityCompletion(serverKey string) {
 func (a *App) refreshSecurityCompletion(sc *db.ServerConn) {
 	for key, inv := range a.completion.security {
 		if inv.serverKey == sysCompletionInventoryKey(sc.Opts) {
-			inv.loading = true
+			inv.startLoad(&inv.loading)
 			a.loadSecurityInventory(sc, key, inv)
 		}
 	}
@@ -127,7 +137,7 @@ func (a *App) refreshSecurityCompletion(sc *db.ServerConn) {
 
 func (p *QueryPanel) securityPermissionDefinitions() []gosmo.BuiltinPermission {
 	if !p.conn.IsFabricDW() && p.conn.Server != nil {
-		inv := p.app.ensureSecurityInventory(p.conn, "", "permissions")
+		inv := p.app.ensureSecurityInventory(p.conn, "", "permissions", p.openedAt)
 		if len(inv.permissions) > 0 {
 			return inv.permissions
 		}
@@ -225,8 +235,8 @@ func (p *QueryPanel) securityNamesInDatabase(database, class string) ([]security
 		// The catalog knows only the schemas that hold something: they stand in
 		// until the read is done, and when it failed. The fixed roles' schemas,
 		// nine ahead of dbo, are left out unless they do too.
-		all := p.app.ensureSecurityInventory(p.conn, database, "schemas")
-		inv := p.app.ensureCompletionInventory(p.conn, database)
+		all := p.app.ensureSecurityInventory(p.conn, database, "schemas", p.openedAt)
+		inv := p.app.ensureCompletionInventory(p.conn, database, p.openedAt)
 		var names []securityName
 		if len(all.names) > 0 {
 			for _, name := range all.names {
@@ -250,10 +260,10 @@ func (p *QueryPanel) securityNamesInDatabase(database, class string) ([]security
 	if slices.Contains([]string{"LOGIN", "SERVER ROLE", "ENDPOINT", "AVAILABILITY GROUP", "server-principals", "server-logins", "server-triggers"}, class) {
 		database = ""
 	}
-	inv := p.app.ensureSecurityInventory(p.conn, database, class)
+	inv := p.app.ensureSecurityInventory(p.conn, database, class, p.openedAt)
 	names := inv.names
 	if class == "OBJECT" && (inv.loading || inv.err != nil) {
-		catalog := p.app.ensureCompletionInventory(p.conn, database)
+		catalog := p.app.ensureCompletionInventory(p.conn, database, p.openedAt)
 		if catalog.catalog != nil {
 			names = slices.Clone(names)
 			for _, obj := range catalog.catalog.Objects {

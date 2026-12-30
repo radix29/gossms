@@ -65,8 +65,7 @@ func TestFileOptions(t *testing.T) {
 	}
 }
 
-// A UTF-16 mark is followed unless an encoding is named; the command line names
-// UTF-8, its format.
+// A UTF-16 mark is followed unless an encoding is named.
 func TestFileByteOrderMark(t *testing.T) {
 	utf16 := "\xff\xfea\x00\n\x001\x00\n\x00"
 	f, err := NewFile(strings.NewReader(utf16), CSV, Options{})

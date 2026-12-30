@@ -377,7 +377,7 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if items, done := p.positionalCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		// The common sys procedures need no catalog: offered at once, the
 		// placeholder says the rest are on the way.

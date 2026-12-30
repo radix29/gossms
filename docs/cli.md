@@ -632,7 +632,7 @@ second Ctrl+C kills the process.
 | `data sample <object> [-p <profile>] [connection options] [--rows <n>] [--columns <list>] [--where <expr>] [--timeout <sec>]` | As `data top`, the rows a random sample (§ Data) |
 | `data profile <object> [-p <profile>] [connection options] [--columns <list>] [--where <expr>] [--top-values <n>] [--timeout <sec>]` | Record: `object`, `type`, `tsql` (the aggregate SELECTs, `GO` between); set `columns` (`column type rows nulls null_pct distinct min max min_len max_len`), and with `--top-values` set `top_values` (`column value count`) (§ Data) |
 | `data export <object> \| (T-SQL input) --out-file <path> [-p <profile>] [connection options] [--columns <list>] [--where <expr>] [--order-by <list>] [--param …] [--timeout <sec>]` | Every row to `--out-file` (required; format by extension). Record: object form `object`, `type`, `tsql`; T-SQL form `detectedClass`, `statementCount`; each set's `totalRowCount` and `outFile` (§ Data) |
-| `data import <table> --in-file <path\|-> [-p <profile>] [connection options] --allow write [--in-format csv\|tsv\|jsonl] [--truncate-first --confirm <table>] [--no-check-constraints] [--fire-triggers] [--tablock] [--dry-run] [--timeout <sec>]` | Bulk-loads the file into the table; `--truncate-first` needs `--allow ddl`. Record: `object`, `type`, `inFile`, `format`, `truncateFirst`, `rows`, `dryRun`, `tsql` (the TRUNCATE, on a dry run); set `columns` (`file_column column type action`) (§ Data) |
+| `data import <table> --in-file <path\|-> [-p <profile>] [connection options] --allow write [--in-format csv\|tsv\|jsonl] [--delimiter <char>] [--encoding <name>] [--no-header [--columns a,b]] [--truncate-first --confirm <table>] [--no-check-constraints] [--fire-triggers] [--tablock] [--dry-run] [--timeout <sec>]` | Bulk-loads the file into the table; `--truncate-first` needs `--allow ddl`. Record: `object`, `type`, `inFile`, `format`, `truncateFirst`, `rows`, `dryRun`, `tsql` (the TRUNCATE, on a dry run); set `columns` (`file_column column type action`) (§ Data) |
 | `monitor sessions [--active] [--session-database <db>] [--login <l>] [--program <p>] [--include-system] [-p <profile>] [connection options]` | Set `sessions`, by spid (§ Monitoring): `spid`, `login`, `host`, `program`, `database`, `status`, `command`, `open_tran`, `cpu_ms`, `reads`, `writes`, `logical_reads`, `elapsed_ms`, `blocked_by`, `wait_type`, `wait_ms`, `wait_resource`, `text` |
 | `monitor blocking [-p <profile>] [connection options]` | Set `blocking`, in tree order (§ Monitoring): `head`, `depth`, `cycle`, `spid`, `blocked_by`, `wait_type`, `wait_ms`, `wait_resource`, `login`, `host`, `program`, `database`, `open_tran`, `text`. No blocking is an empty set, exit 0 |
 | `monitor waits [--top <n>] [--interval <sec>] [--all] [-p <profile>] [connection options]` | Record: `since`, `elapsedMs`. Sets `waits` (`wait_type`, `category`, `waiting_tasks`, `wait_ms`, `signal_ms`, `resource_ms`, `pct`, `avg_ms`) and `categories` (`category`, `waiting_tasks`, `wait_ms`, `signal_ms`, `resource_ms`, `pct`) (§ Monitoring) |
@@ -1283,8 +1283,17 @@ names its base object).
   refused: export to `.jsonl`. `--in-format` names the format for `--in-file
   -` (stdin, not with `--password-stdin`) or another extension. A blank line
   followed by more rows (a second set), a row with the wrong field count, a
-  malformed field, or a `.jsonl` line that is not UTF-8 is exit 2 naming the
-  line.
+  malformed field, or text that is not in the file's encoding is exit 2 naming
+  the line.
+  - **A `.csv` or `.tsv` from elsewhere.** `--delimiter` is one ASCII character
+    (not a quote or a line break) or `tab`; `--encoding` a name from Import
+    Data's list (an unknown one is exit 2, listing them), and without it a
+    UTF-16 byte order mark is followed, else UTF-8. `--no-header` reads the
+    first row as data: the file's columns are `column1`, `column2`… and load by
+    position into the columns `--columns` names, or into every column but the
+    computed, `rowversion` and `GENERATED ALWAYS` ones; a different number of
+    them is exit 2. `--columns` without `--no-header`, or any of the four with a
+    `.jsonl`, is exit 2 before connecting.
   - **A whole file.** A `.jsonl` that is not the whole result is exit 2,
     naming the line: its `_summary` has a `status` other than `ok` or a set
     with `truncated` true, or a cell ends in `--max-col-width`'s marker

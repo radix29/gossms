@@ -292,23 +292,16 @@ func (d *ImportDataDialog) buildFilePages() {
 	}
 	d.rows.SetValue(n)
 	d.items = importItems(d.sample, target, d.options.NoHeader)
-	d.forms[importColumnsPage] = importColumnsForm(d.items, importTargets(target))
+	d.forms[importColumnsPage] = importColumnsForm(d.items, target.Targets())
 	d.forms[importPreviewPage] = importPreviewForm(d.sample)
 	autoAlignFormGrids(d.forms[importColumnsPage])
 	autoAlignFormGrids(d.forms[importPreviewPage])
 }
 
-// importTargets are the columns a file's can load into.
-func importTargets(t *dataload.Target) []*gosmo.Column {
-	return slices.DeleteFunc(slices.Clone(t.Columns), func(c *gosmo.Column) bool {
-		return t.SkipReason(c) != "" || !dataload.Loadable(c)
-	})
-}
-
 // importItems are the file's columns, each matched to the table's column of its
 // name (dataload.Target.Match), or by position when the file names none.
 func importItems(s *dataload.Sample, t *dataload.Target, byPosition bool) []*importColumnItem {
-	targets := importTargets(t)
+	targets := t.Targets()
 	taken := map[*gosmo.Column]bool{}
 	items := make([]*importColumnItem, len(s.Columns))
 	for i, name := range s.Columns {

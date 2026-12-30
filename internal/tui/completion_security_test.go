@@ -310,7 +310,7 @@ func TestSecurityCompletionPermissionCatalogLifecycle(t *testing.T) {
 	f.OnFunc(func(gosmotest.Query) bool { return true }, gosmotest.Fail(errors.New("optional metadata unavailable")))
 	p := newSecurityCompletionPanel(t)
 	p.conn.Server = server
-	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions")
+	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions", p.openedAt)
 	drainUntil(t, p.app, func() bool { return !inv.loading }, "security permission vocabulary")
 	lines, row, col := linesAndCursor(t, "GRANT VIEW SERVER |")
 	items, _ := p.sqlCompletionCandidates(completionReq(lines, row, col))
@@ -323,7 +323,7 @@ func TestSecurityCompletionPermissionCatalogLifecycle(t *testing.T) {
 		t.Fatalf("catalog not filtered by target scope: %v", labels(items))
 	}
 	p.app.refreshSecurityCompletion(p.conn)
-	drainUntil(t, p.app, func() bool { return !inv.loading }, "refreshed security vocabulary")
+	drainUntil(t, p.app, func() bool { return !inv.loading && !inv.reloading }, "refreshed security vocabulary")
 	reads := 0
 	for _, query := range f.Queries() {
 		if strings.Contains(query.Text, "sys.fn_builtin_permissions") {
@@ -347,7 +347,7 @@ func TestSecurityCompletionPermissionCatalogFailure(t *testing.T) {
 		gosmotest.Fail(errors.New("metadata denied")))
 	p := newSecurityCompletionPanel(t)
 	p.conn.Server = server
-	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions")
+	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions", p.openedAt)
 	drainUntil(t, p.app, func() bool { return !inv.loading }, "failed security vocabulary read")
 	for _, marked := range []string{"GRANT |", "SELECT | FROM dbo.Customers"} {
 		lines, row, col := linesAndCursor(t, marked)
@@ -613,7 +613,7 @@ func TestSecurityCompletionNameLifecycle(t *testing.T) {
 			}
 			return gosmotest.Fail(errors.New("unexpected role read"))(q)
 		})
-		inv := p.app.ensureSecurityInventory(p.conn, "", "SERVER ROLE")
+		inv := p.app.ensureSecurityInventory(p.conn, "", "SERVER ROLE", p.openedAt)
 		waitAndDrain(t, p.app)
 		if inv.err != nil || len(inv.names) != 1 || inv.names[0].name != "OldRole" {
 			t.Fatal("initial name inventory did not load")
@@ -697,7 +697,7 @@ func TestSecurityCompletionPermissionFallbackAndPreservation(t *testing.T) {
 		}
 		return gosmotest.Fail(errors.New("refresh denied"))(q)
 	})
-	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions")
+	inv := p.app.ensureSecurityInventory(p.conn, "", "permissions", p.openedAt)
 	drainUntil(t, p.app, func() bool { return !inv.loading }, "empty vocabulary")
 	if !slices.ContainsFunc(p.securityPermissionDefinitions(), func(def gosmo.BuiltinPermission) bool {
 		return def.Class == "DATABASE" && def.Name == "CREATE TABLE"

@@ -74,7 +74,7 @@ func (p *QueryPanel) ddlPositionCandidates(pos *completionPosition, post *comple
 // ddlInventory is the panel's inventory when it can be read. Otherwise nil,
 // with the loading row while it is on its way.
 func (p *QueryPanel) ddlInventory(post *completionPost) (*completionInventory, []editor.CompletionItem) {
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return nil, []editor.CompletionItem{loadingCompletionItem}
 	}

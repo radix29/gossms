@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/gokit/textenc"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
@@ -32,7 +33,7 @@ type Options struct {
 
 // Encoding is a character encoding a file may be in.
 type Encoding struct {
-	Name  string // as Options.Encoding takes it
+	Name  string // as --encoding and Options.Encoding take it
 	About string // what it is for
 
 	enc encoding.Encoding // nil for UTF-8
@@ -73,8 +74,13 @@ var Encodings = []Encoding{
 	{"ibm866", "DOS, Cyrillic", charmap.CodePage866},
 }
 
-// encodingByName is the encoding called name.
-func encodingByName(name string) (Encoding, bool) {
+// EncodingNames are Encodings' names.
+func EncodingNames() []string {
+	return slicex.Map(Encodings, func(e Encoding) string { return e.Name })
+}
+
+// EncodingByName is the encoding called name.
+func EncodingByName(name string) (Encoding, bool) {
 	i := slices.IndexFunc(Encodings, func(e Encoding) bool { return e.Name == name })
 	if i < 0 {
 		return Encoding{}, false
@@ -88,8 +94,7 @@ var ErrEncoding = errors.New("the file is in another encoding")
 
 // decoded is r as UTF-8 without its byte order mark, and the name of the
 // encoding it was read as: name, or for "" the mark's. Bytes that are not in
-// the encoding come through: as U+FFFD, which the reader refuses, or, in UTF-8,
-// as they are, which a string column's parser refuses and ReadSample does.
+// the encoding come through for checkText to refuse.
 func decoded(r io.Reader, name string) (io.Reader, string, error) {
 	if name == "" {
 		br := bufio.NewReader(r)
@@ -102,7 +107,7 @@ func decoded(r io.Reader, name string) (io.Reader, string, error) {
 			name = encodingUTF16BE
 		}
 	}
-	e, ok := encodingByName(name)
+	e, ok := EncodingByName(name)
 	switch {
 	case !ok:
 		return nil, "", fmt.Errorf("unknown encoding %q", name)
@@ -112,8 +117,26 @@ func decoded(r io.Reader, name string) (io.Reader, string, error) {
 	return e.enc.NewDecoder().Reader(r), name, nil
 }
 
-// notDecoded reports text a decoder could not read: it writes U+FFFD there.
-func notDecoded(s string) bool { return strings.ContainsRune(s, utf8.RuneError) }
+// checkText refuses text that did not decode from encoding: a decoder writes
+// U+FFFD for what it cannot read, and UTF-8 is passed through as it is.
+func checkText(s, encoding string) error {
+	if encoding == UTF8 && !utf8.ValidString(s) || encoding != UTF8 && strings.ContainsRune(s, utf8.RuneError) {
+		return encodingError(encoding)
+	}
+	return nil
+}
+
+// ParseDelimiter reads a delimiter as typed: one ASCII character, or tab or \t
+// for a tab.
+func ParseDelimiter(s string) (rune, error) {
+	if s == "tab" || s == `\t` {
+		return '\t', nil
+	}
+	if len(s) != 1 || s[0] >= utf8.RuneSelf || strings.Contains("\"\r\n\x00", s) {
+		return 0, fmt.Errorf("%q is not a delimiter: give one ASCII character other than a quote or a line break, or tab", s)
+	}
+	return rune(s[0]), nil
+}
 
 func encodingError(encoding string) error {
 	return fmt.Errorf("text that is not valid %s: %w", encoding, ErrEncoding)

@@ -35,7 +35,7 @@ func (p *QueryPanel) returnValueCandidates(pos *completionPosition, post *comple
 		post.keywords = p.scalarOperandItems(pos)
 		post.keywordsNoPrefix = pos.prefix == ""
 	}
-	inv := p.app.ensureCompletionInventory(p.conn, p.database)
+	inv := p.app.ensureCompletionInventory(p.conn, p.database, p.openedAt)
 	if inv.loading {
 		return []editor.CompletionItem{loadingCompletionItem}, true
 	}

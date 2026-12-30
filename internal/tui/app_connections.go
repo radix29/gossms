@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/radix29/gosmo"
 
@@ -69,7 +70,7 @@ func (a *App) connectServer(ctx context.Context, opts config.Connection, phase f
 			a.setStatus(fmt.Sprintf("Opened Object Explorer connection to %s  |  %s %s", opts.Server, info.Edition, info.ProductVersion))
 			a.warnIfUnsupported(info)
 			a.ensureSysCompletionInventory(sc)
-			a.ensureCompletionDirectory(sc)
+			a.ensureCompletionDirectory(sc, time.Time{})
 			if sc.IsFabricDW() {
 				a.safego("looking up the Fabric workspace", func() { warmOneLakeWorkspace(context.Background(), sc) })
 			}
@@ -391,7 +392,7 @@ func (a *App) dialQueryPanelUsing(ctx context.Context, qp *QueryPanel, opts conf
 			qp.database = state.Database
 			a.setStatus(fmt.Sprintf("Opened query session %d on %s", sess.SPID(), opts.Server))
 			a.ensureSysCompletionInventory(newConn)
-			a.ensureCompletionDirectory(newConn)
+			a.ensureCompletionDirectory(newConn, time.Time{})
 			if onConnected != nil {
 				onConnected()
 			}

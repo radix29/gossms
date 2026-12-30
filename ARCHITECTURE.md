@@ -413,7 +413,7 @@ gossms/
 │       ├── live_plan_panel.go    # Activity Monitor's Show Live Execution Plan: another session's live plan, read-only
 │       ├── completion_provider.go   # SQL completion.Provider: cursor-context resolution (FROM-scope, qualifiers) against the cached inventory
 │       ├── completion_inventory.go  # per-database + per-server(sys schema) catalog cache and scalar UDF metadata for IntelliSense, async load
-│       ├── completion_load.go       # the one lazy-load lifecycle every IntelliSense cache shares: latest + timeout, panic eviction, closed-connection eviction, popup refresh
+│       ├── completion_load.go       # the one lazy-load lifecycle every IntelliSense cache shares: latest + timeout, panic eviction, closed-connection eviction, popup refresh; completionAge: a read older than the asking editor is repeated once, the old data answering meanwhile
 │       ├── completion_candidates.go # schema/table/column and scalar-function candidate lookup against the cached inventory
 │       ├── completion_variables.go  # @name completion: the batch's variables and parameters (sqlparse.ScanVariables, VariableUseAt) and the common @@ functions, no inventory
 │       ├── completion_parameters.go # "@name = " for a procedure call's next argument (sqlparse.ProcedureCallAt), each procedure's parameters read on first use and cached with its inventory
