@@ -17,7 +17,7 @@ import (
 
 // The Instance tab reads MI views, so these tests ask which connections see it.
 // The tab bar is a filtered slice, scroll arrays stay amTabCount-sized,
-// and setTab is the gate (docs/decisions.md § Azure SQL Managed Instance).
+// and setTab is the gate (docs/decisions.md § Activity Monitor).
 
 // newAzureActivityMonitor is newTestActivityMonitor against a Managed Instance;
 // the fake answers a real MI's connect-time row.
@@ -40,7 +40,7 @@ func tabLabels(am *ActivityMonitor) []string {
 
 func TestInstanceTabIsOfferedOnlyOnManagedInstance(t *testing.T) {
 	onPrem := newTestActivityMonitor(100, 40)
-	want := []string{"History", "Sample", "TempDB", "Sessions", "Block"}
+	want := []string{"History", "Sample", "TempDB", "Waits", "Sessions", "Block"}
 	if got := tabLabels(onPrem); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("on-premises tabs = %v, want %v", got, want)
 	}
@@ -50,7 +50,7 @@ func TestInstanceTabIsOfferedOnlyOnManagedInstance(t *testing.T) {
 
 	azure := newAzureActivityMonitor(t, 100, 40)
 	if got := tabLabels(azure); strings.Join(got, ",") != strings.Join(append(want, "Instance"), ",") {
-		t.Errorf("Managed Instance tabs = %v, want the on-premises five plus Instance", got)
+		t.Errorf("Managed Instance tabs = %v, want the on-premises tabs plus Instance", got)
 	}
 	rows := amRender(azure, 100, 40)
 	if !strings.Contains(rows[azure.tabBar().Bounds().Y], "Instance") {

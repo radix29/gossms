@@ -21,7 +21,7 @@ import (
 // PicturePanel shows one binary cell that holds a picture, rendered as
 // terminal art by gotuipic: what "Show Value" opens for a varbinary/image
 // cell whose bytes start like a PNG, JPEG, GIF, BMP, TIFF or WebP
-// (sniffPictureHex), as an XML cell opens in a highlighted query panel.
+// (sniffPictureHex), as an XML cell opens as a value tree.
 //
 // The picture is decoded and flattened once, off the UI goroutine
 // (decodePicture); every rendering after that — the panel resized, a zoom

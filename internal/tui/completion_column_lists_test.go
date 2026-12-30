@@ -89,6 +89,8 @@ func TestSQLStarExpansion(t *testing.T) {
 		{"WITH Orders AS (SELECT Id AS a FROM dbo.Nope) INSERT INTO dbo.Ship SELECT *| FROM Orders", "a"},
 		{"CREATE TABLE #t (a int IDENTITY, b int); SELECT *| FROM #t", "a, b"},
 		{"SELECT o.Id, o.CustomerId INTO #t FROM dbo.Orders o; SELECT *| FROM #t", "Id, CustomerId"},
+		// The batch scan sees no ';': a CTE named like a statistics option.
+		{"UPDATE STATISTICS dbo.Orders; WITH name AS (SELECT Id, CustomerId FROM dbo.Orders) SELECT * INTO #t FROM name;\nSELECT *| FROM #t", "Id, CustomerId"},
 
 		// Anything unsure.
 		{"SELECT *| FROM dbo.Nope", ""},

@@ -96,6 +96,7 @@ func TestVariableUseAt(t *testing.T) {
 			"EXEC dbo.p @|", "EXEC @rc = dbo.p @|", "EXEC p @a, @|", "SELECT * FROM t\nEXEC p @a OUTPUT, @|", "EXEC p @x = @|",
 			"sp_help @|", "SELECT CASE WHEN @|", "DECLARE @a int = @|", "THROW 50000, @|", "WAITFOR DELAY @|",
 			"DELETE FROM t OUTPUT deleted.a, @|",
+			"SELECT d AT TIME ZONE @|", "SELECT * FROM t WHERE d AT TIME ZONE 'UTC' AT TIME ZONE @|",
 		},
 	} {
 		for _, sql := range sqls {

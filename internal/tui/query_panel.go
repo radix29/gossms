@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -318,11 +319,24 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 	p.tabs.ContentFocusOnly = true
 	p.tabs.SetSharedContent(results)
 	results.OnSourceChanging = func() { p.tabs.CancelPageInput(p.tabs.ActiveIndex()) }
-	// An XML or JSON cell goes to its own query tab with matching highlighting
-	// instead of the grid's 60-column popup; anything else falls through to the
-	// popup. The declared column type comes from the active result set, since a
-	// value's text isn't a reliable XML tell (classifyCellKind).
+	// An XML or JSON cell opens as a value tree (or, as text, in its own query
+	// tab with matching highlighting) instead of the grid's 60-column popup;
+	// anything else falls through to the popup. The declared column type comes
+	// from the active result set, since a value's text isn't a reliable XML
+	// tell (classifyCellKind).
 	results.OnShowValue = func(col int, column, value string) bool {
+		// Any row of a top-level FOR JSON/XML result shows the whole document,
+		// titled by its language rather than the server's GUID column name,
+		// and decoded by that language even when the joined text doesn't look
+		// like it (cut at Max fetch rows: "Not valid …", opened as text).
+		if rs, ok := p.activeResultSet(); ok {
+			if whole, isXML, ok := query.ForClauseValue(rs); ok && strings.TrimSpace(whole) != "" {
+				if isXML {
+					return app.openValueTree("", format.LangXML, whole, controls.XMLValue)
+				}
+				return app.openValueTree("", format.LangJSON, whole, controls.JSONValue)
+			}
+		}
 		return app.openCellValuePanel(p.columnType(col), column, value)
 	}
 	// A double-click shows the clicked cell's value, as right-click > Show Value:

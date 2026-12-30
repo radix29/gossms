@@ -42,7 +42,7 @@ func fabricTestPool(name string, times []time.Time, usage ...float64) fabricdata
 }
 
 func TestNativeMonitorRefreshHeadingUpdatesOnPostedSamples(t *testing.T) {
-	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabInstance} {
+	for _, tab := range []amTab{amTabHistory, amTabSample, amTabTempDB, amTabWaits, amTabInstance} {
 		t.Run(amTabLabels[tab], func(t *testing.T) {
 			am := newTestActivityMonitor(150, 40)
 			am.app.panels.AddPanel(am)

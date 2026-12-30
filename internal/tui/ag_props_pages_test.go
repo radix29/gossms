@@ -376,6 +376,40 @@ func TestAGRoutingUntouchedPageWritesNothing(t *testing.T) {
 	}
 }
 
+// AUTOMATIC failover needs synchronous commit, and each setting is its own
+// ALTER: the state between the two must be legal in both directions.
+func TestAGGeneralNeverPassesThroughAsynchronousAutomatic(t *testing.T) {
+	for _, tt := range []struct {
+		name, replica, mode, failover string
+		want                          []string
+	}{
+		{"to asynchronous/manual", agSecondary, "ASYNCHRONOUS_COMMIT", "MANUAL",
+			[]string{"(FAILOVER_MODE = MANUAL)", "(AVAILABILITY_MODE = ASYNCHRONOUS_COMMIT)"}},
+		{"to synchronous/automatic", agAsyncPeer, "SYNCHRONOUS_COMMIT", "AUTOMATIC",
+			[]string{"(AVAILABILITY_MODE = SYNCHRONOUS_COMMIT)", "(FAILOVER_MODE = AUTOMATIC)"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inst, apply, form, grid := loadAGGeneralPage(t)
+			selectReplica(t, grid, tt.replica)
+			editSelect(t, form, "Availability mode", tt.mode)
+			editSelect(t, form, "Failover mode", tt.failover)
+
+			if err := apply(t.Context()); err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			stmts := inst.Statements()
+			if len(stmts) != len(tt.want) {
+				t.Fatalf("want %d statements, got %d:\n%s", len(tt.want), len(stmts), strings.Join(stmts, "\n"))
+			}
+			for i, w := range tt.want {
+				if !strings.Contains(stmts[i], "MODIFY REPLICA ON N'"+tt.replica+"' WITH "+w) {
+					t.Errorf("statement %d:\n%s\nwant it to contain: %s", i+1, stmts[i], w)
+				}
+			}
+		})
+	}
+}
+
 // ALTER refuses CONFIGURATION_ONLY for an existing replica (Msg 47113), and
 // anything but the session timeout on one that has it (Msg 47112).
 func TestAGGeneralNeverOffersConfigurationOnly(t *testing.T) {

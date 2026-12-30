@@ -129,6 +129,8 @@ func scanPredicate(buf []rune, start, end int) (predicateFrame, bool) {
 			f.comparison, f.operand, f.quantified = true, false, true
 		case "COLLATE", "ESCAPE":
 			f.operand = false
+		case "ZONE":
+			f.operand = !endsAtTimeZone(buf, tok.End)
 		default:
 			f.operand = true
 		}

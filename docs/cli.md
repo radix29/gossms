@@ -1436,7 +1436,8 @@ a session. Every `monitor` command is `read` except `kill`, which is `admin`.
   the `db set <db> --option QUERY_STORE=ON` hint; READ_ONLY reads. Plan
   forcing is not offered.
 - **`deadlocks`.** The `xml_deadlock_report` events of `system_health`: its
-  event_file, the server keeping only those events, else its ring_buffer.
+  event_file, the server keeping only those events, else its ring_buffer
+  (one the server cut at about 4 MB, its oldest events missing, is a warning).
   `--since`/`--until` are **UTC**, as the events record time: a time with no
   zone is UTC, one with `Z` or an offset converted; `--until` is exclusive;
   default the 24 hours to the server's now. The server still parses every

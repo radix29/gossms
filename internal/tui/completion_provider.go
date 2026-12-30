@@ -592,6 +592,9 @@ func (p *QueryPanel) scopeCompletionPosition(pos *completionPosition) {
 	if predicateClause(pos.cc.clause) {
 		pos.clause = sqlparse.ClauseColumn
 	}
+	if pos.cc.output != nil {
+		pos.refs, pos.clause = pos.cc.output.Refs, sqlparse.ClauseColumn
+	}
 
 	for _, tok := range pos.tokens {
 		if tok.Start >= pos.at {
@@ -759,6 +762,8 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 			wantBindings = wantBindings || bindingsWanted(clause, outer.Query, nil, outer.CTEs, qualifier, prefix)
 		}
 	}
+	// An INSERT without INTO leaves its target out of the query's refs.
+	wantBindings = wantBindings || pos.cc.output != nil && refsUseSigil(refs)
 	if wantBindings && sqlparse.ContainsSigil(pos.buf, 0) {
 		bindings = p.completionBatch.Bindings(pos.req.Lines, pos.buf, pos.req.Row)
 	}
@@ -767,7 +772,15 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	// loading row stands in until refreshSysCompletionPopups re-asks.
 	var pending bool
 	rc := p.panelResolveCtx(inv, scope.CTEs, bindings, &pending)
-	rels := resolveRefs(rc, refs)
+	var rels []relation
+	if pos.cc.output != nil && !pos.hasQualifier {
+		// An OUTPUT column needs its qualifier: names alone, resolved or not.
+		for _, ref := range refs {
+			rels = append(rels, relation{name: refName(ref)})
+		}
+	} else {
+		rels = resolveRefs(rc, refs)
+	}
 	sourceObject := clause == sqlparse.ClauseTable && !pos.cc.scalar
 	qualifiedRelation := false
 	if pos.hasQualifier && !sourceObject {
@@ -874,6 +887,12 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		}
 		if sourceObject {
 			rels = nil
+		}
+		if pos.cc.output != nil {
+			// A table outside the clause's refs, the target's own name included.
+			if _, ok := resolveQualifierToRelation(inv, sysInv, nil, qualifier); ok {
+				return nil
+			}
 		}
 		items, wait := p.memberCandidates(inv, sysInv, rels, qualifier, prefix)
 		return loadingOr(append(items, scalarFunctions...), wait || pending)

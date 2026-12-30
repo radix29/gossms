@@ -258,8 +258,12 @@ func storageError(err error) string {
 // Location, on Fabric DW, which infers the format from the extension; free text
 // (.txt, .xml, .fmt, …) is read line by line as CSV and .json as JSONL, which
 // Fabric does not infer (Msg 15853 for .json). Nothing elsewhere: no other
-// platform here has a verified form for storage.
+// platform here has a verified form for storage. A name holding '*' gets
+// none: Fabric reads it as a wildcard, so the query would read other files too.
 func fabricOpenrowsetQuery(sc *dbconn.ServerConn, rel, ds string) (string, bool) {
+	if strings.Contains(rel, "*") {
+		return "", false
+	}
 	ext := ""
 	if i := strings.LastIndex(rel, "."); i >= 0 {
 		ext = strings.ToLower(rel[i:])

@@ -19,22 +19,12 @@ None diagnosed; a passing rerun is not a fix. Run full suites with `-json`.
   `TestWaitersOnAStaleLockTakeTurns` (once "Access is denied" on
   `config.json.lock`), `TestAppendParallelProcesses`,
   `TestAppendRotationLosesNothing`. Not green; keep the log.
-- `TestExportPolicyWritesTheFile` (full suite, Windows): `readPolicyFile`
-  failed with `open <path>` right after `os.Stat` saw the file; 3 isolated
-  reruns pass.
 
 ## Availability groups: not verified on WSFC
 
-No WSFC instance exists here. Suspected, unconfirmed: General's Apply writes a
-replica's availability mode before its failover mode (`applyAGReplicaEdits`), so
-going from synchronous/automatic to asynchronous/manual in one Apply should be
-refused, since asynchronous commit does not allow automatic failover.
-
-## `monitor deadlocks`: truncated ring_buffer
-
-`deadlock.Read` reports a truncated `ring_buffer` and the Deadlocks viewer says
-so; the CLI ignores it, so the oldest deadlocks can be missing without a
-warning. Only a `system_health` without its event_file is affected.
+No WSFC instance exists here, so AUTOMATIC failover mode has never been written
+live. General's Apply takes a replica out of AUTOMATIC before making it
+asynchronous (`applyAGReplicaModes`): pinned offline, from the documented rule.
 
 ## Object Explorer: Fabric Users folder delay
 
@@ -106,58 +96,56 @@ contract.
 
 ## External Data Source folder listing: deferred
 
-Lists a credentialless local Location on the SQL Server host and, from the
-client, an Azure Storage Location (ADLS Gen2/OneLake DFS: abfss, adls, abs,
-wasbs, https dfs/blob; Azure's own hosts only, as the user's token goes there)
-as the connection's Entra user, anonymously without one or when the storage
-refuses that user. Query on a storage file is offered on
-Fabric DW only (verified there); elsewhere no form is verified. An interactive
-(MFA, device code) identity lists only while its sign-in is cached: after Clear
-sign-ins it lists anonymously, never starting a sign-in. A storage token that
-needs one (consent, Conditional Access) fails and lists anonymously too: only
-a connection's login opens the browser or shows a device code.
-Deferred: a non-HNS (flat) Blob account (DFS refuses it; needs `azblob`
-hierarchy listing), s3://, UNC paths, a credential the login cannot see
-(looks like none). An ALTER of the Location while in a subfolder lists the
-new Location on refresh. The DMF lists
-a missing path or a file as an empty folder, so an empty listing asks
-`xp_fileexist` (verified on 2022 as sysadmin). A subfolder found missing
-(`xp_fileexist` 0, or a storage 404) lists the Location; any other failure
-shows "The content cannot be listed" (storage: with its status) above the
-properties. An unreadable folder still lists empty, and whether `xp_fileexist`
-answers a non-sysadmin is not verified: if it answers 0, an empty Location shows
-"cannot be listed" and an empty subfolder goes back to the Location.
-A storage folder is listed whole, every page, within half of
-`childFetchTimeout` (15 s): one with tens of thousands of entries times out
-and shows "cannot be listed: timed out" instead of a first page.
-A OneLake Location lists and drills fine (the client token reads it), but on
-the Msit Fabric DW every OneLake OPENROWSET fails server-side with Msg 13840
-("Access token couldn't be fetched … unsupported URL"): the generated Query,
-a hand-written full https/abfss/blob URL, a wildcard and a Lakehouse `Files`
-path alike, while an ADLS Location's Query runs. A server/tenant limit, not a
-query-shape bug; the Query item is still offered for OneLake files.
-A Location naming one file (`…/multi/a.b.c.csv`), which Fabric DW accepts,
-lists that file, but its Query (`BULK N'a.b.c.csv'` + DATA_SOURCE) reads
-`…/a.b.c.csv/a.b.c.csv` and fails; no relative path reads it ('' is refused,
-'/' and '.' hang past 60 s), only the full URL without DATA_SOURCE. A user
-error Fabric allows; left as is.
+- A non-HNS (flat) Blob account (DFS refuses it; needs `azblob` hierarchy
+  listing), s3://, UNC paths.
+- A credential the login cannot see looks like none.
+- Whether `xp_fileexist` answers a non-sysadmin is not verified: if it answers 0,
+  an empty Location shows "cannot be listed" and an empty subfolder goes back to
+  the Location.
+- A storage folder is listed whole within half of `childFetchTimeout` (15 s):
+  tens of thousands of entries time out instead of showing a first page.
+- A SQL Server on Linux given a Windows-style Location (`C:\data`) shows its
+  properties, not a listing; an ALTER that only changes the Location's letter
+  case returns to the Location (paths compare case-sensitively).
+- A pre-2017 non-sysadmin (`xp_dirtree`) sees an empty listing, not a permission
+  message, until its role is known. A file with no extension offers no Query.
+- A storage subfolder that 404s and then a slow Location re-list can spend the
+  whole detail budget, leaving the properties fallback a timeout error.
 
-## Emoji tree icons draw over a popup menu's left edge
+Current behaviour: `docs/decisions.md` § External Data Source folder listing.
 
-Seen on Windows Terminal with Emoji icons: a context menu opened over Object
-Explorer (e.g. on External Data Sources) whose left border falls on the second
-cell of a two-column emoji icon (🌐 on the data sources below) leaves the
-emoji drawn over the border. Not specific to data sources: any wide icon
-under an overlay's edge. Likely tuikit's overlay/blit compositing a wide glyph
-straddling the edge (`core.Buffer` already blanks one on Blit), or the terminal
-redrawing the cluster; not yet reproduced in a test.
+## Value tree (Show Value on JSON/XML): deferred
 
-## Parallel-blocker live test gets no parallel request
+- tuikit's copy-only `core.ClipboardTarget` method set (`Cut`/`Paste`/
+  `SelectAll`/`Can*` returning false) is repeated in 5 places:
+  `PropertiesDialog`, `propsheet.StaticRow`, `controls.treeCopyTarget`,
+  `DeviceCodeDialog`, `planview.operatorPage`. An embeddable `core.CopyOnly`
+  would remove them.
+- Not driven in a real terminal (no tmux here): verified through the App's
+  Show Value path on a test screen against SqlServer/HealthClinic and Fabric
+  Daily/TextDW. The tree's own frame inside the dialog frame is unjudged by eye.
+  `TestLiveValueTree` (`livedb`, its own `health.HealthLogs` fixture) drives it.
+- A top-level FOR JSON / FOR XML result keeps the server's ~2,033-character
+  chunk rows everywhere (grid, text, export, CLI), as SSMS does; only the query
+  panel's Show Value joins them (`query.ForClauseValue`). A set cut at Max fetch
+  rows joins a fragment: cut FOR JSON opens as text ("Not valid JSON"); cut FOR
+  XML does too unless the cut falls between elements (then a shorter tree) or
+  the value is plain text from an empty-named PATH — neither says it was cut.
+- A character outside the BMP (an emoji) split by a chunk break comes back as
+  two U+FFFD in the joined value: go-mssqldb decodes each row's UTF-16 on its
+  own (`ucs22str`), so the halves are lost before `ForClauseValue` joins them.
+  Fixing it needs the rows' raw bytes from the driver.
+- Dialog vertical spacing, to consider for every dialog (shared, so not changed
+  for the value tree alone): `ModalDialog` keeps an empty row above the buttons
+  (the separator row, blank where no separator is drawn) and one below them
+  (`ButtonRowY = Y+H-3`). `TreeDialog` also pads a small tree with empty rows up
+  to `treeDialogMinH = 12`. A compact tree dialog showed all three gaps.
 
-`TestLiveBlockProcShowsAParallelBlocker`, parallel case, times out on the 2022
-instance: the blocked reader (`LCK_M_S`) runs DOP 1 despite 8 schedulers and
-MAXDOP 0; prebuilt statistics did not help. Diagnose the plan. The assertion is
-never reached, so parallel-worker coverage is unproven.
+## Parallel-blocker live test: no parallel request on 2022
+
+`TestLiveBlockProcShowsAParallelBlocker`, parallel case, passes on 13, 14 and 17
+but timed out on a 2022 instance: the blocked reader (`LCK_M_S`) ran DOP 1
+despite 8 schedulers and MAXDOP 0. Needs a 2022 instance to diagnose the plan.
 
 ## Built-in completion: service prerequisites
 
@@ -178,17 +166,10 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## IntelliSense in DDL: not offered
 
-- Options of XML, spatial, full-text, JSON and vector indexes, of a FileTable
-  and Stretch, and names inside an option list (`HISTORY_TABLE =`, `MOVE TO`).
+- Options of a FileTable and Stretch, and names inside an option list
+  (`HISTORY_TABLE =`, `MOVE TO`, a full-text `STOPLIST =`).
 - `BUCKET_COUNT` and `MEMORY_OPTIMIZED` lists parsed on the servers but never
   executed: no test database has a memory-optimized filegroup.
-- `expr AT |` offers the object list (an alias reading), not `TIME ZONE`.
-- `OUTPUT Cust|` in an UPDATE without FROM offers the target table as a table
-  reference; only `inserted`/`deleted` qualify there.
-- The DML splitter sees no `;`: `optionsWith` (statistics, BACKUP/RESTORE,
-  module headers) reads a WITH followed by an option word as options, so a CTE
-  named `NAME`, `FILE` or the like right after such a statement in the same
-  batch is not split there.
 - Typing `.` with the popup open does not commit the selection (SSMS does):
   `FROM sa.` keeps `sa`. Only Tab/Enter commit; a tuikit commit-character
   feature.
@@ -215,7 +196,7 @@ are unprobed. Azure SQL Database refuses `sp_add_trusted_assembly` with Msg
 
 ## Fabric DW: live verification
 
-No live warehouse has been used.
+Not run on a live warehouse:
 
 - IntelliSense: discovery of `queryinsights` views/columns via
   `sys.all_objects`/`sys.all_columns`, per role.
@@ -311,15 +292,15 @@ blocked by it.
 
 ## File lock (`fileutil.WithLock`)
 
-Starvation past the 10 s cap is possible (#56). On recurrence, record each
+Starvation past the 10 s cap is possible. On recurrence, record each
 failing waiter's marker tries/wins before revisiting the ticket queue
 `docs/decisions.md` declined (user's call).
 
 ## Import Data and Export Data: left out
 
 - Import into a new table (needs types guessed from the values) and pgms's Copy
-  Table To (rows to another table, database or server): left out of the first
-  version by the author, 2026-12-28.
+  Table To (rows to another table, database or server): deferred by the
+  author.
 - Import Data is not offered on a Fabric Warehouse: gosmo's `BulkInsert` was
   never run there. `data import` does not refuse one.
 - A TRUNCATE cannot share the bulk load's transaction (`BulkInsert` refuses one),

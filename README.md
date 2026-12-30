@@ -70,6 +70,8 @@ them. An option asks before a destructive statement runs. Details are in the wik
 
 Execution plans offer Plan, Tree, XML and Summary views with shared operator
 properties ([UI rules](docs/ui-rules.md)).
+**Show Value** on a JSON or XML cell opens it as an expandable tree (up to 100 KB),
+with **Open in New Window** for the text (F1).
 
 ## Object Explorer
 

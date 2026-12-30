@@ -21,13 +21,19 @@ type Sample struct {
 	BlockedProcs    float64
 	ActiveRequests  float64
 
-	// SQL SERVER WAITS: milliseconds of wait per second, by category.
+	// SQL SERVER WAITS: milliseconds of wait per second, by category, waits
+	// still going on included (waitTypeRates).
 	Waits [waitCategoryCount]float64
 	// WaitsSignal is the signal-wait part of Waits (included in it, not extra).
 	// Waits[i]-WaitsSignal[i] is the resource part, as the Sample tab splits
 	// each bar.
 	WaitsSignal   [waitCategoryCount]float64
 	CPUPctOfWaits float64
+	// WaitTypes is what Waits sums, one entry per wait type that moved.
+	WaitTypes []WaitTypeRate
+	// Waiting is what sessions waited on at the sample's end. It holds statement
+	// texts, so a host showing it takes it off before storing the sample.
+	Waiting WaitingTasks
 
 	// SQL SERVER MEMORY.
 	PageLifeExpectancy  float64
@@ -96,7 +102,9 @@ func Derive(prev, cur *Snapshot) Sample {
 	s.BlockedProcs = c.value(prevCounters, objGeneralStats, "Processes blocked", "", elapsed)
 	s.ActiveRequests = cur.Sessions.ActiveRequests
 
-	s.Waits, s.WaitsSignal, s.CPUPctOfWaits = waitDeltas(prevWaits, cur.Waits, elapsed)
+	s.Waiting = cur.Waiting
+	s.WaitTypes = waitTypeRates(prevWaits, cur.Waits, elapsed)
+	s.Waits, s.WaitsSignal, s.CPUPctOfWaits = sumWaitRates(s.WaitTypes)
 
 	s.PageLifeExpectancy = c.value(prevCounters, objBufferMgr, "Page life expectancy", "", elapsed)
 	s.BufferCacheHitPct = c.value(prevCounters, objBufferMgr, "Buffer cache hit ratio", "", elapsed)

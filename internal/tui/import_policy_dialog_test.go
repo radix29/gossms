@@ -2,6 +2,7 @@ package tui
 
 import (
 	"database/sql/driver"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -206,7 +207,12 @@ func TestExportPolicyWritesTheFile(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "pol.xml")
 	a.writePolicyFile("pol", path, data)
-	drainUntil(t, a, func() bool { _, err := os.Stat(path); return err == nil }, "the file")
+	// Wait for the result, not for the file: on Windows os.Stat sees it while the
+	// writer's rename still holds it, and opening it then fails.
+	drainUntil(t, a, func() bool { return !strings.HasPrefix(a.statusText, "Exporting to ") }, "the export to finish")
+	if want := fmt.Sprintf("Policy %q exported to %s", "pol", path); a.statusText != want {
+		t.Fatalf("status = %q, want %q", a.statusText, want)
+	}
 	got, err := readPolicyFile(path)
 	if err != nil {
 		t.Fatal(err)
