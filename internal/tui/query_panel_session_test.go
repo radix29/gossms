@@ -496,6 +496,77 @@ func TestLostSessionDisconnectsThePanel(t *testing.T) {
 	}
 }
 
+// With Options' auto-reconnect on, a lost run's panel dials a new session in the
+// database it was in, and Messages says the session is new and its temp tables
+// gone.
+func TestLostSessionReconnectsWhenAsked(t *testing.T) {
+	a := newTestApp()
+	a.cfg.AutoReconnect = true
+	qp, _ := hostedSessionPanel(t, a, 0)
+	defer qp.Close()
+	qp.database = "HealthClinic"
+	use := fakeResponse{match: "USE [", cols: 1, rows: [][]driver.Value{{"HealthClinic"}}}
+	state := fakeResponse{match: "@@TRANCOUNT", cols: 3, rows: [][]driver.Value{{int64(62), "HealthClinic", int64(0)}}}
+	next, inst := newGConn(t, use, state)
+	var asked string
+	dial := func(_ context.Context, opts config.Connection, _ db.Role) (*db.ServerConn, error) {
+		asked = opts.Database
+		inst.Rescript([]fakeResponse{use, state, {match: ""}}) // IntelliSense's catalog reads
+		next.Opts = opts
+		return next, nil
+	}
+	res := &query.Result{SessionLost: true}
+	qp.result = res
+	qp.noteSessionState(res)
+	if !strings.Contains(res.Messages[len(res.Messages)-1].Text, "reconnecting") {
+		t.Errorf("lost message = %q, want it to say a new session is coming", res.Messages[len(res.Messages)-1].Text)
+	}
+	qp.reconnectLost(res, dial)
+	drainUntil(t, a, func() bool { return !qp.connecting() }, "the reconnect dial")
+	if last := res.Messages[len(res.Messages)-1]; asked != "HealthClinic" || !qp.connected() || qp.session.SPID() != 62 ||
+		!strings.Contains(last.Text, "Reconnected") || !strings.Contains(last.Text, "temp tables") {
+		t.Errorf("dialed %q, connected=%v, last message %+v; want HealthClinic, SPID 62 and the lost state named",
+			asked, qp.connected(), last)
+	}
+}
+
+// A run that comes back lost dials again only when Options asks: through the real
+// launch, to a port that refuses at once, so the attempt shows as a failed one, in
+// the run's Messages, or in an alert for a run whose result is not shown (a USE).
+func TestLostRunReconnectsOnlyWhenAsked(t *testing.T) {
+	for _, c := range []struct {
+		auto, shown bool
+	}{{false, true}, {true, true}, {true, false}} {
+		a := newTestApp()
+		a.cfg.AutoReconnect = c.auto
+		installDialog(a, dialogs.NewAlertDialog())
+		qp, _ := hostedSessionPanel(t, a, 0)
+		qp.conn.Opts.Server = "127.0.0.1,1"
+		finished := false
+		qp.launch("a lost run", "Executing...", nil,
+			func(context.Context, *query.Session) *query.Result { return &query.Result{SessionLost: true} },
+			func(res *query.Result, _ bool) {
+				if finished = true; c.shown {
+					qp.setResult(res, false)
+				}
+			})
+		drainUntil(t, a, func() bool { return finished && !qp.connecting() }, "the lost run")
+		switch {
+		case !c.auto:
+			if n := len(qp.result.Messages); n != 1 || !strings.Contains(qp.result.Messages[0].Text, "use Query > Reconnect") {
+				t.Errorf("without auto-reconnect: messages %+v, want only the pointer at Reconnect", qp.result.Messages)
+			}
+		case c.shown:
+			drainUntil(t, a, func() bool { return strings.Contains(qp.messages.Text(), "use Query > Reconnect to try again") },
+				"the Messages pane to show the reconnect attempt failing")
+		default:
+			drainUntil(t, a, func() bool { return strings.Contains(a.alertDialog().Message(), "Could not connect") },
+				"an alert for the reconnect attempt failing")
+		}
+		qp.Close()
+	}
+}
+
 // The connection row carries the SPID, while transaction warnings go to the
 // header's badge rather than adding another connection-row field.
 func TestConnInfoShowsSPIDAndOpenTransactions(t *testing.T) {

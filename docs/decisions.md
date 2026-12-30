@@ -1115,7 +1115,11 @@ usability reason outweighs it.
 ### Query windows and results
 
 - **Session differs from SSMS three ways**: closing mid-run cancels and ends the
-  session unasked; a lost session disconnects rather than reconnecting on F5;
+  session unasked; a lost session disconnects rather than reconnecting on F5
+  (Options > Results > "Reconnect when the connection is lost", off by default,
+  dials a new session at once instead, saying that the old one's temp tables,
+  SET options and transaction are gone: in Messages after a run, in the alert
+  or status bar after Query > Commit/Rollback; close/quit never redial);
   commit-on-close loop is bounded by starting `@@TRANCOUNT`. If the post-run
   state read fails, close/reconnect/quit re-read only state, else ask "may have
   uncommitted transactions". Scripts are never retried.

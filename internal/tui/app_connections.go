@@ -241,6 +241,13 @@ func tidyErrorText(msg string) string {
 // reads never queue behind a query. The panel starts in the session's
 // DB_NAME(), the login default if none was asked.
 func (a *App) connectForQueryPanel(qp *QueryPanel, sc *db.ServerConn, database string, onConnected func()) {
+	a.connectForQueryPanelUsing(qp, sc, database, nil, onConnected, db.Connect)
+}
+
+// connectForQueryPanelUsing is connectForQueryPanel with dialQueryPanel's done
+// (QueryPanel.reconnectLost reports the outcome in Messages) and the dial.
+func (a *App) connectForQueryPanelUsing(qp *QueryPanel, sc *db.ServerConn, database string, done func(err error) bool,
+	onConnected func(), dial func(context.Context, config.Connection, db.Role) (*db.ServerConn, error)) {
 	opts := sc.CloneOpts()
 	if database != "" {
 		opts.Database = database
@@ -259,7 +266,7 @@ func (a *App) connectForQueryPanel(qp *QueryPanel, sc *db.ServerConn, database s
 	if parent.Err() != nil {
 		parent = context.Background()
 	}
-	a.dialQueryPanel(parent, qp, opts, a.queryPanelProfile(qp, sc), nil, nil, onConnected)
+	a.dialQueryPanelUsing(parent, qp, opts, a.queryPanelProfile(qp, sc), nil, done, onConnected, dial)
 }
 
 // queryPanelProfile is the profile name a query panel connecting from sc shows,
@@ -283,7 +290,8 @@ func (a *App) queryPanelProfile(qp *QueryPanel, sc *db.ServerConn) string {
 // the saved profile opts came from ("" for none), which the connection bar
 // shows in place of the server.
 //
-// phase and done are the dialog's, as for connectServer: phase (nil from
+// phase and done are the dialog's, as for connectServer, or done is
+// QueryPanel.reconnectLost's (through connectForQueryPanelUsing): phase (nil from
 // connectForQueryPanel) also runs the sign-in phase first; done reports whether
 // the caller still wants the attempt, and a failure it still wants gets an
 // alert as well as the status bar.

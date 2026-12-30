@@ -213,13 +213,80 @@ func TestCommitOnASessionAlreadyLostSaysRolledBack(t *testing.T) {
 	}
 }
 
+// With Options' auto-reconnect on, a Query menu COMMIT that finds the session lost
+// says so and dials a new session rather than pointing at Reconnect; the COMMIT
+// a close asks for does not, as the user asked to end the session.
+func TestCommitOnALostSessionReconnectsWhenAsked(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		close        bool
+		alert, state string
+	}{
+		{"menu", false, "A new session is being opened", "Connection failed"},
+		{"close", true, "use Query > Reconnect", "Connection lost"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newTestApp()
+			a.cfg.AutoReconnect = true
+			installDialog(a, dialogs.NewAlertDialog())
+			qp, _ := hostedSessionPanel(t, a, 1)
+			qp.conn.Opts.Server = "127.0.0.1,1" // refuses at once
+			defer qp.Close()
+			qp.session.Close()
+			if c.close {
+				a.requestClosePanel(0)
+				answer(a, 0)
+			} else {
+				qp.settleTransactions(true)
+			}
+			drainUntil(t, a, func() bool { return !qp.executing && !qp.connecting() }, "the commit and any redial to come back")
+			if msg := a.alertDialog().Message(); !strings.Contains(msg, c.alert) || !strings.HasPrefix(a.statusText, c.state) {
+				t.Errorf("alert = %q, status = %q; want %q and %q", msg, a.statusText, c.alert, c.state)
+			}
+		})
+	}
+}
+
+// A re-read that finds the session lost dials a new one from the Query menu's
+// Commit only with auto-reconnect on; closing the window never does, as the close
+// ends the session anyway.
+func TestRecheckFindingTheSessionLostReconnectsOnlyFromTheMenu(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		auto, close bool
+		dial        bool
+	}{{"menu", true, false, true}, {"menu off", false, false, false}, {"close", true, true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newTestApp()
+			a.cfg.AutoReconnect = c.auto
+			installDialog(a, dialogs.NewAlertDialog())
+			qp, inst := hostedSessionPanel(t, a, 0)
+			runWithUnreadableState(t, a, inst, qp, stateEmpty)
+			qp.conn.Opts.Server = "127.0.0.1,1" // refuses at once
+			defer qp.Close()
+			qp.session.Close()
+			if c.close {
+				a.requestClosePanel(0)
+				drainUntil(t, a, func() bool { return !a.panelHosted(qp) }, "the close")
+			} else {
+				qp.settleTransactions(true)
+				drainUntil(t, a, func() bool { return !qp.executing && !qp.connecting() }, "the re-read and any redial")
+			}
+			dialed := strings.Contains(a.alertDialog().Message(), "Could not connect") || strings.HasPrefix(a.statusText, "Connecting")
+			if dialed != c.dial {
+				t.Errorf("dialed = %v (alert %q, status %q), want %v", dialed, a.alertDialog().Message(), a.statusText, c.dial)
+			}
+		})
+	}
+}
+
 // A COMMIT cut short with the session alive and nothing left open may have
 // landed; the window does not call it failed.
 func TestCommitCutShortWithNothingLeftOpenIsUnknown(t *testing.T) {
 	a := newTestApp()
 	installDialog(a, dialogs.NewAlertDialog())
 	qp, _ := hostedSessionPanel(t, a, 1)
-	qp.endTransactionsFailed(qp.session, true, query.SessionState{}, nil, fmt.Errorf("%w: timeout", query.ErrCommitUnknown))
+	qp.endTransactionsFailed(qp.session, true, false, query.SessionState{}, nil, fmt.Errorf("%w: timeout", query.ErrCommitUnknown))
 	msg := a.alertDialog().Message()
 	if !strings.Contains(msg, "may have been committed or rolled back: check the data") || strings.Contains(msg, "could not be committed") {
 		t.Errorf("alert = %q, want the outcome called unknown", msg)
@@ -237,7 +304,7 @@ func TestFailedCommitOfAClosedWindowDoesNotAlert(t *testing.T) {
 	qp, _ := hostedSessionPanel(t, a, 1)
 	sess := qp.session
 	qp.closeConnection()
-	qp.endTransactionsFailed(sess, true, query.SessionState{}, nil, errors.New("context canceled"))
+	qp.endTransactionsFailed(sess, true, false, query.SessionState{}, nil, errors.New("context canceled"))
 	if a.alertDialog().Visible() || !strings.Contains(a.statusText, "was closed") {
 		t.Errorf("alert visible = %v, status = %q", a.alertDialog().Visible(), a.statusText)
 	}

@@ -110,7 +110,9 @@ Query execution and database-context changes share `QueryPanel.launchSession`
 `postAndWake`. IntelliSense and
 catalog reads use the `ServerConn` pool, never the session, so they never
 queue behind a query. A lost session closes the panel's connection (Query >
-Reconnect opens a new one); closing, reconnecting or quitting with
+Reconnect opens a new one; with Options' auto-reconnect a run or a Query menu
+Commit/Rollback dials one at once, `QueryPanel.reconnectLost`, but a close or
+quit never does); closing, reconnecting or quitting with
 `@@TRANCOUNT > 0` asks to commit first (`confirmOpenTransactions`). A run whose
 state read failed leaves the count *unknown* (`QueryPanel.tranUnknown`), never
 the stale one: the prompt re-reads it (`Session.ReadState`, the script is never
