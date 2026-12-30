@@ -437,6 +437,7 @@ gossms/
 │       ├── completion_datatypes.go  # data-type positions elsewhere: DECLARE, CAST/CONVERT, ALTER TABLE columns, CREATE TYPE … FROM
 │       ├── completion_builtins.go   # the built-in function table (kind, call shape, version, Fabric) and the keyword lists indexed from it
 │       ├── completion_expressions.go # lightweight shared expression context: clause/frame analysis, CASE, DATEPART, scalar positions
+│       ├── completion_star_modifiers.go # Fabric DW star modifiers: EXCLUDE/REPLACE/RENAME/LIKE/NOT LIKE after * and their arguments
 │       ├── completion_calls.go      # suffix-preserving call edits and function templates for completed built-ins
 │       ├── completion_function_options.go # contextual AI/JSON argument clauses and function-option completion
 │       ├── completion_bulk.go       # OPENROWSET(BULK) options and values, gated by engine, format and parser version
