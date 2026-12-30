@@ -1065,9 +1065,24 @@ usability reason outweighs it.
   job's latest.
 - Dropping a login can't orphan a job (refused); a schedule's owner can be
   dropped. Orphaned job owners come from restored msdb or removed AD principals.
-- `sp_delete_jobstep` resets references to later steps to "quit with success",
-  hence `ReorderSteps`' repair; the live test moves a middle step.
-- Job Properties > Steps is one transaction.
+- `sp_delete_jobstep` resets references to the deleted step **and to the one
+  after it** to quit (it renumbers first, then clears by the deleted number),
+  hence `ReorderSteps`' repair and `loosenedByDelete` (`TestLiveJobSteps`).
+- **The step dialog edits T-SQL, CmdExec and PowerShell**; SSIS, replication and
+  Analysis Services steps open read-only. On Linux only T-SQL is offered: msdb
+  accepts the others there, but Agent has no subsystem to run them.
+- A step's proxy the login is not granted has no name to it, only an id: the step
+  dialog shows "Proxy 9 (not granted to this login)". msdb refuses the owner any
+  edit or move of such a step but taking it off the proxy (Msg 14516).
+- **A job's last step is saved quitting where it says "Go to the next step"**
+  (`markLastJobStep`; Agent fails the job otherwise), as SSMS does but noted on
+  the page, not asked. A stored last step that quits is left so when a step is
+  added after it: the new one runs only once that is changed.
+- Job Properties > Steps is one transaction. The job's start step follows its
+  step through inserts, moves and deletes, except that a job starting at step 1
+  starts at a step inserted first, and one whose start step is deleted keeps the
+  number, or goes to step 1 when that is past the last step. Previous/Next in the step dialog keep the
+  edits of the step they leave, as OK does.
 
 ### Query windows and results
 

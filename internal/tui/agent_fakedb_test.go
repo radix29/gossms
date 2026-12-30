@@ -48,8 +48,8 @@ func jobRow(name, category, owner string, enabled bool, deleteLevel, notifyLevel
 // added with no row, so AddStep hands back its name-only handle — the pages
 // discard it. It has to come before any job by-name response: both queries
 // say "WHERE  j.name = @p1", and the job's jobCols columns do not scan into
-// a step's 23.
-var jobStepReadBack = fakeResponse{match: "AND s.step_name = @p2", cols: 23}
+// a step's 24.
+var jobStepReadBack = fakeResponse{match: "AND s.step_name = @p2", cols: 24}
 
 // agentJobResponses answers job reads. The by-name read is scripted before the
 // list read: they differ only by WHERE, so otherwise every by-name lookup would
@@ -65,6 +65,7 @@ func agentJobResponses(job []driver.Value) []fakeResponse {
 		// The Agent state read (gosmo's xp_sqlagent_enum_jobs): no job running.
 		// fakedb answered it empty unscripted; gosmotest fails on it.
 		{match: "xp_sqlagent_enum_jobs", cols: 2},
+		{match: "sysproxysubsystem", cols: 4}, // no proxies
 	}
 }
 

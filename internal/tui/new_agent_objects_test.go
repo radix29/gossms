@@ -3,7 +3,7 @@ package tui
 import (
 	"context"
 	"database/sql/driver"
-	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -517,15 +517,9 @@ func TestNewJobStepsCarryTheDatabaseEachStepWasGiven(t *testing.T) {
 	editText(t, general, "Name", newJobName)
 
 	form, apply := d.page(t, "Steps")
-	editText(t, form, "Step name", "load staging")
-	chooseSelect(t, form, "Database", "salesdb")
-	editEditor(t, form, "Command", "EXEC dbo.load_staging")
-	clickButton(t, form, "New")
-
-	editText(t, form, "Step name", "notify")
-	chooseSelect(t, form, "Database", defaultDatabaseItem)
-	editEditor(t, form, "Command", "EXEC dbo.notify")
-	clickButton(t, form, "New")
+	stepDialogs[form] = d.app.jobStepDialog()
+	addStep(t, form, "load staging", "EXEC dbo.load_staging", "salesdb")
+	addStep(t, form, "notify", "EXEC dbo.notify", "")
 
 	if err := apply(context.Background()); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -627,30 +621,51 @@ func TestNewJobPreflightRejectsAnEnabledJobWithNoSteps(t *testing.T) {
 	}
 }
 
-// TestNewJobRefusesTwoStepsRenamedAlike: New Job's steps run outside any
-// transaction after the job is created, so a duplicate the server refuses
-// left a half-built job. The dialog's validation stops it before any write.
-func TestNewJobRefusesTwoStepsRenamedAlike(t *testing.T) {
+// TestNewJobAddsTheStepsInTheirListedOrder: each step is numbered by its place in
+// the list, the number a "Go to step" names, so a move before the job exists is
+// only the order they are added in.
+func TestNewJobAddsTheStepsInTheirListedOrder(t *testing.T) {
 	d, inst := newJobDialog(t)
 	general, _ := d.page(t, "General")
 	editText(t, general, "Name", newJobName)
 
-	form, _ := d.page(t, "Steps")
-	editText(t, form, "Step name", "load staging")
-	clickButton(t, form, "New")
-	editText(t, form, "Step name", "notify")
-	clickButton(t, form, "New")
-	// The new row is selected; renaming it in the panel is not checked by New.
-	editText(t, form, "Step name", "Load Staging")
-	// The sheet validates the pages it holds: the ones the user opened, as
-	// anyone editing steps has.
-	d.SelectPage(slices.Index(d.pages, "Steps"))
-
-	d.runApply(false)
-	if msg := d.Message(); !strings.Contains(msg, "two steps are named Load Staging") {
-		t.Errorf("message = %q, want the duplicate refused", msg)
+	form, apply := d.page(t, "Steps")
+	stepDialogs[form] = d.app.jobStepDialog()
+	addStep(t, form, "second", "", "")
+	addStep(t, form, "first", "", "")
+	clickButton(t, form, "Move Up")
+	grid := plainGrid(t, form)
+	for i, want := range []string{"first", "second"} {
+		if got := grid.Row(i); got[0] != strconv.Itoa(i+1) || got[stepNameCol] != want {
+			t.Errorf("row %d = %q, want step %d %s", i, got, i+1, want)
+		}
 	}
-	if got := inst.Statements(); len(got) != 0 {
-		t.Errorf("wrote before validating:\n%s", strings.Join(got, "\n"))
+	if err := apply(context.Background()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	stmts := strings.Join(inst.Statements(), "\n")
+	first, second := strings.Index(stmts, "@step_name = N'first'"), strings.Index(stmts, "@step_name = N'second'")
+	if first < 0 || second < first {
+		t.Errorf("steps added out of order:\n%s", stmts)
+	}
+}
+
+// TestNewJobStepGoesToALaterOne: the numbers sent are the final ones, a step not
+// yet added included, which msdb only warns about.
+func TestNewJobStepGoesToALaterOne(t *testing.T) {
+	d, inst := newJobDialog(t)
+	general, _ := d.page(t, "General")
+	editText(t, general, "Name", newJobName)
+	form, apply := d.page(t, "Steps")
+	stepDialogs[form] = d.app.jobStepDialog()
+	addStep(t, form, "last", "", "")
+	insertStep(t, form, plainGrid(t, form), "last", "middle", "")
+	insertStep(t, form, plainGrid(t, form), "middle", "first", "Go to step: [3] last")
+	if err := apply(context.Background()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	assertStatementHas(t, onlyStatementWith(t, inst, "N'first'"), "@on_fail_action = 4, @on_fail_step_id = 3")
+	if got := inst.Statements(); len(got) != 3 || !strings.Contains(got[0], "N'first'") || !strings.Contains(got[2], "N'last'") {
+		t.Errorf("steps added out of order:\n%s", strings.Join(got, "\n"))
 	}
 }

@@ -429,13 +429,32 @@ func goPageActionOnce(app *App, what string, inFlight *bool, sessionCtx context.
 // busyText in statusRow while in flight and fn's returned text or "Error: ..." on
 // completion. afterWrite invalidates captured object metadata after a real
 // successful or uncertain cancelled write, even if the showing ended.
+//
+// fn must not read the page's rows, grids or pending edits: those are the UI
+// goroutine's. An action on what the page shows is asyncStatusButtonFor.
 func (d *PropDialog) asyncStatusButton(label string, statusRow *propsheet.StaticRow, busyText string, fn func(ctx context.Context) (string, error), afterWrite ...func()) *widgets.Button {
+	return d.asyncStatusButtonFor(label, statusRow, busyText, func() (statusActionFunc, error) { return fn, nil }, afterWrite...)
+}
+
+// statusActionFunc is the background half of an asyncStatusButton.
+type statusActionFunc = func(ctx context.Context) (string, error)
+
+// asyncStatusButtonFor is asyncStatusButton for an action on what the page shows:
+// prepare runs on the UI goroutine at each accepted press, reads the selection,
+// and returns the work holding only what it captured. Its error is shown as the
+// action's own, and nothing is run.
+func (d *PropDialog) asyncStatusButtonFor(label string, statusRow *propsheet.StaticRow, busyText string, prepare func() (statusActionFunc, error), afterWrite ...func()) *widgets.Button {
 	var inFlight bool
 	var action *propsheet.StatusAction
 	action = propsheet.NewStatusAction(propsheet.StatusActionSpec{
 		Label: label, Status: statusRow, BusyText: busyText,
 		Busy: func() bool { return inFlight },
 		Run: func() bool {
+			fn, err := prepare()
+			if err != nil {
+				action.Complete("", err)
+				return true // handled: false would clear the error
+			}
 			var result string
 			var mayHaveWritten bool
 			goPageActionOnce(d.app, "a properties page action", &inFlight, d.ctx, func() context.Context { return d.ctx }, func(ctx context.Context) error {

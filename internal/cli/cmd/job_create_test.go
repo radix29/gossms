@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	mssql "github.com/microsoft/go-mssqldb"
+	"github.com/radix29/gosmo/gosmotest"
 	"github.com/radix29/gossms/internal/cli/output"
 )
 
@@ -25,7 +26,7 @@ func TestJobCreate(t *testing.T) {
 	}
 	step := setRows(res.Sets[0])[0]
 	if step[1] != "Step 1" || step[2] != "TSQL" || step[3] != "master" || step[4] != "quit with success" ||
-		step[5] != "quit with failure" || step[13] != "EXEC dbo.Run;" {
+		step[5] != "quit with failure" || step[14] != "EXEC dbo.Run;" {
 		t.Errorf("step %q", step)
 	}
 	if sch := setRows(res.Sets[1]); len(sch) != 1 || sch[0][1] != "O'Load" {
@@ -177,5 +178,72 @@ func TestJobCreateAgentStopped(t *testing.T) {
 	res, _, err := runJob(t, s, "create", "J", "--sql", "SELECT 1", "--schedule", "daily", "--allow", "admin")
 	if err != nil || len(s.added) != 3 || !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "only while Agent runs") }) {
 		t.Errorf("%v, writes %q, warnings %q", err, s.added, res.Warnings)
+	}
+}
+
+func TestJobCreateStepTypes(t *testing.T) {
+	for _, tc := range []struct {
+		argv       string
+		want       string
+		wantProxy  string
+		wantStored string // the step's subsystem and database
+	}{
+		{"--step-type cmdexec --success-exit-code 3", "@cmdexec_success_code = 3", "", "CmdExec "},
+		{"--step-type cmdexec --success-exit-code=-5 --proxy FILES", "@cmdexec_success_code = -5", "FILES", "CmdExec "},
+		{"--step-type cmdexec --proxy Ops", "@subsystem = N'CmdExec'", "Ops", "CmdExec "},
+		{"--step-type powershell", "@subsystem = N'PowerShell'", "", "PowerShell "},
+		{"--step-type tsql", "@database_name = N'master'", "", "TSQL master"},
+	} {
+		s := newJobServer(t)
+		_, _, err := runJob(t, s, append([]string{"create", "J", "--sql", "x", "--allow", "admin"}, strings.Fields(tc.argv)...)...)
+		if err != nil || len(s.steps["J"]) != 1 {
+			t.Errorf("%s: %v, steps %v", tc.argv, err, s.steps["J"])
+			continue
+		}
+		st := s.steps["J"][0]
+		if got := st.Subsystem + " " + st.Database; got != tc.wantStored || st.ProxyName != tc.wantProxy || !strings.Contains(s.added[len(s.added)-1], tc.want) {
+			t.Errorf("%s: %q under %q, sent\n%s", tc.argv, got, st.ProxyName, s.added[len(s.added)-1])
+		}
+	}
+}
+
+// Refused before the job is made: msdb would refuse the step only after.
+func TestJobCreateStepTypeRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		argv  string
+		linux bool
+		code  output.Code
+	}{
+		{"--proxy files", false, output.CodeUsageError},
+		{"--success-exit-code 1", false, output.CodeUsageError},
+		{"--step-type powershell --success-exit-code 1", false, output.CodeUsageError},
+		{"--step-type cmdexec --success-exit-code 4294967296", false, output.CodeUsageError},
+		{"--step-type cmdexec --proxy none", false, output.CodeNotFound},
+		{"--step-type powershell --proxy files", false, output.CodeNotFound},
+		{"--step-type cmdexec", true, output.CodeUnsupported},
+	} {
+		s := newJobServer(t)
+		if tc.linux {
+			s.Info.Version = gosmotest.DefaultInfo.Version
+		}
+		_, _, err := runJob(t, s, append([]string{"create", "J", "--sql", "x", "--allow", "admin"}, strings.Fields(tc.argv)...)...)
+		if errCode(err) != tc.code || len(s.added) != 0 {
+			t.Errorf("%s: %v, writes %q; want %s", tc.argv, err, s.added, tc.code)
+		}
+	}
+}
+
+func TestJobCreateWarnsOfAnAgentToken(t *testing.T) {
+	for _, tc := range []struct {
+		kind, command string
+		want          int
+	}{{stepPowerShell, "$(1+1)", 1}, {stepPowerShell, "1+1", 0}, {stepTSQL, "SELECT '$(1+1)'", 1},
+		{stepTSQL, "SELECT 1 -- $(1+1)", 0}, {stepCmdExec, "echo $(1+1)", 1}} {
+		for _, extra := range [][]string{nil, {"--dry-run"}} {
+			res, _, err := runJob(t, newJobServer(t), append([]string{"create", "J", "--sql", tc.command, "--step-type", tc.kind, "--allow", "admin"}, extra...)...)
+			if err != nil || len(res.Warnings) != tc.want {
+				t.Errorf("%s %q %v: %v, warnings %q", tc.kind, tc.command, extra, err, res.Warnings)
+			}
+		}
 	}
 }

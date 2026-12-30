@@ -153,6 +153,12 @@ func (s *jobServer) rules() {
 		}
 		return rows
 	}, "JOIN   msdb.dbo.sysjobschedules js ON js.job_id = j.job_id", "WHERE  js.schedule_id = @p1")
+	read(func(q gosmotest.Query) [][]any {
+		if argString(q, 0) != "CmdExec" {
+			return nil
+		}
+		return [][]any{{1, "files", true, ""}, {2, "Ops", true, ""}}
+	}, "msdb.dbo.sysproxysubsystem")
 	read(s.historyRows, "FROM   msdb.dbo.sysjobhistory h")
 	s.OnFunc(func(q gosmotest.Query) bool { return has(q, "FROM   sys.dm_server_services") }, func(gosmotest.Query) gosmotest.Result {
 		if s.agentErr != nil {
@@ -334,7 +340,7 @@ func (s *jobServer) addJob(q gosmotest.Query) (gosmotest.Result, bool) {
 	p := agentParams(q)
 	if step {
 		s.steps[p["job_name"]] = append(s.steps[p["job_name"]], &gosmo.JobStep{StepID: 1, Name: p["step_name"],
-			Subsystem: p["subsystem"], Command: p["command"], Database: p["database_name"], OnSuccessAction: 1, OnFailAction: 2})
+			Subsystem: p["subsystem"], ProxyName: p["proxy_name"], Command: p["command"], Database: p["database_name"], OnSuccessAction: 1, OnFailAction: 2})
 		return gosmotest.Result{}, true
 	}
 	owner := p["owner_login_name"]
@@ -421,6 +427,8 @@ func newJobServer(t *testing.T) *jobServer {
 		clock: time.Date(2026, 11, 3, 10, 0, 0, 0, jobServerZone),
 	}
 	newCatalogServerWith(t, "master", func(c *catalogServer) { s.catalogServer = c; s.rules() })
+	// Windows: Agent on Linux has T-SQL steps only.
+	s.Info.Version = strings.Replace(s.Info.Version, "on Linux (Ubuntu 22.04.4 LTS)", "on Windows Server 2022 Standard 10.0", 1)
 	return s
 }
 

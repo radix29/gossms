@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/radix29/gokit/slicex"
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
-	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/propsheet"
-	"github.com/radix29/tuikit/widgets"
 )
 
 // buildNewJobGeneralPage builds New Job's General page: identity, owner,
@@ -70,100 +67,40 @@ func connectedLoginIndex(sc *db.ServerConn, names []string) int {
 	return 0
 }
 
-// buildNewJobStepsPage builds New Job's Steps page: the same grid + inline edit
-// panel as pageJobSteps (agent_job_props_steps.go), reusing its jobStepEdit/
-// jobStepOnActionItems/stepNumberText; every row is new. "Start at Step" is
-// dropped (nothing to start yet).
-func buildNewJobStepsPage(sc *db.ServerConn, pf *njobPrefetch, jobName func() string, indentWidth int) (*propsheet.Form, propApply, func() int) {
-	edits := newJobStepEdits(pf.msdbCollation, nil)
-	visible := edits.Visible
-	cols := []string{"Step", "Name", "Database"}
-	rowsFor := func() [][]string {
-		vis := visible()
-		return slicex.Map(vis, func(e *jobStepEdit) []string {
-			return []string{"New", e.name, orDefault(e.database, defaultDatabaseItem)}
-		})
-	}
-
-	grid := controls.NewDataGrid()
-	grid.SetData(cols, rowsFor())
-
-	// The sentinel goes first, so a step whose database the user never picked is
-	// created against the server's own default, not whichever database sorts first
-	// (defaultDatabaseItem).
-	panel := newJobStepPanel(defaultDatabaseItem, pf.dbNames, indentWidth)
-
-	selected := func() *jobStepEdit {
-		vis := visible()
-		i := grid.SelectedRow()
-		if i < 0 || i >= len(vis) {
-			return nil
-		}
-		return vis[i]
-	}
-	var current *jobStepEdit
-	syncFieldsFromSelection := func() {
-		current = selected()
-		panel.write(current)
-	}
-	commit := func() { panel.read(current) }
-	propsheet.BindGridDetail(grid, cols, rowsFor, commit, syncFieldsFromSelection)
-	onDetailEdit([]propsheet.Row{panel.nameField, panel.databaseSelect}, func() {
-		previewEdit(current, commit, func() { redrawGrid(grid, cols, rowsFor()) })
+// buildNewJobStepsPage builds New Job's Steps page: pageJobSteps' list
+// (jobStepList), every row new. "Start at Step" is dropped (nothing to start yet).
+func buildNewJobStepsPage(app *App, sc *db.ServerConn, pf *njobPrefetch, jobName func() string) (*propsheet.Form, propApply, func() int) {
+	list := newJobStepList(app, jobStepListSpec{
+		jobName: jobName, server: sc.Opts.Server,
+		dbNames: pf.dbNames, types: pf.stepTypes, collation: pf.msdbCollation,
 	})
-
-	hint := propsheet.Hint()
-	var newBtn, deleteBtn *widgets.Button
-	newBtn = widgets.NewButton("New", func() {
-		panel.addStep(grid, hint, cols, edits, rowsFor, syncFieldsFromSelection)
-	})
-	deleteBtn = widgets.NewButton("Delete", func() {
-		e := selected()
-		if e == nil {
-			hint.Set("Select a step in the grid above to delete it.")
-			return
-		}
-		hint.Clear()
-		edits.Remove(e)
-		current = nil
-		resetGrid(grid, cols, rowsFor(), 0)
-		syncFieldsFromSelection()
-	})
-
-	gridRow := propsheet.NewGridRow(grid, 10)
-	gridRow.DirtyFn = edits.Dirty
-	gridRow.ValidateFn = func() error { return jobStepNamesRefusal(pf.msdbCollation, edits) }
-	gridRow.RevertFn = func() {
-		edits.Revert()
-		resetGrid(grid, cols, rowsFor(), 0)
-		syncFieldsFromSelection()
-	}
-
-	rows := []propsheet.Row{propsheet.Section("Job steps"), gridRow, propsheet.Section("Selected step")}
-	rows = append(rows, panel.rows()...)
-	rows = append(rows,
-		propsheet.Buttons(newBtn, deleteBtn),
-		hint,
-		propsheet.Note("Only T-SQL steps are supported. Database \"(default)\" lets the server pick the step's database. \"Go to step\" fields only take effect when the matching action above is set to \"Go to step...\"."),
+	f := propsheet.NewForm(
+		propsheet.Section("Job step list"),
+		list.gridRow,
+		propsheet.Buttons(list.buttons()...),
+		list.hint,
+		propsheet.Note("Enter or a double-click opens a step."),
+		propsheet.Note(lastJobStepNote),
 	)
-	f := propsheet.NewForm(rows...)
-	// The panel's fields reach the selected step here on the UI goroutine before the
-	// pipeline runs, never in apply (docs/ui-rules.md).
-	f.SetCommit(commit)
 
 	apply := func(ctx context.Context) error {
 		j, err := scriptSafeJob(ctx, sc, jobName())
 		if err != nil {
 			return err
 		}
-		for _, e := range visible() {
-			if _, err := j.AddStep(ctx, e.request()); err != nil {
+		// msdb numbers the steps as they are added, and only warns about a "Go to
+		// step" whose step comes later (Msg 14236, severity 0).
+		steps := list.edits.Visible()
+		markLastJobStep(steps)
+		number := func(e *jobStepEdit) int { return jobStepNumber(steps, e) }
+		for _, e := range steps {
+			if _, err := j.AddStep(ctx, e.request(number)); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	stepCount := func() int { return len(visible()) }
+	stepCount := func() int { return len(list.edits.Visible()) }
 	return f, apply, stepCount
 }
 

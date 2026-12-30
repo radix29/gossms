@@ -140,16 +140,9 @@ func TestOptionsApplyPushesIndentWidthToOpenSheetEditors(t *testing.T) {
 	a := newTestApp()
 	a.cfg.IndentWidth = config.DefaultIndentWidth
 
-	panel := newJobStepPanel(unchangedDatabaseItem, []string{"master"}, a.cfg.IndentWidth)
-	sheet := withScreen(propsheet.NewPropertySheet("Job Properties"), tuikittest.NewScreen(120, 40))
-	pd := installDialog(a, &PropDialog{PropertySheet: sheet, app: a, pages: []propPage{{title: "Steps"}}})
-	a.modals.Register(pd)
-	pd.SetPages([]string{"Steps"})
-	pd.OnLoadPage = func(page, seq int) {
-		pd.SetPageForm(page, seq, propsheet.NewForm(panel.rows()...))
-	}
-	pd.Show()
-	pd.SelectPage(0)
+	step := a.jobStepDialog()
+	step.show(jobStepDialogSpec{step: newJobStepEdit()})
+	panel := step.panel
 	if got := panel.commandEditor.IndentWidth(); got != config.DefaultIndentWidth {
 		t.Fatalf("setup: command editor IndentWidth() = %d, want %d", got, config.DefaultIndentWidth)
 	}
