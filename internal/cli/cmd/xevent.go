@@ -15,7 +15,7 @@ func XEventCommands(d Deps) []*spec.Command {
 	return []*spec.Command{
 		{
 			Path:    []string{"xevent"},
-			Summary: "List the server's Extended Events sessions, or capture events for a while",
+			Summary: "List Extended Events sessions, or capture events for a while",
 			Class:   spec.ClassRead,
 		},
 		xeventSessionsCommand(d),

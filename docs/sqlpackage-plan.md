@@ -2,8 +2,8 @@
 
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S7).
 W01 (`gosmo/dac/testdata/README.md`), W02 (`gosmo/dac/dacpac`), W03
-(`gosmo/dac/model`) and W04 (`gosmo/dac/bcp`) done 2026-12-31. Next: W05. Facts it
-rests on:
+(`gosmo/dac/model`), W04 (`gosmo/dac/bcp`) and W05 (`internal/cli/sqlpackage`,
+`gosmo/dac`) done 2026-12-31, and with them phase 1. Next: W06. Facts it rests on:
 `docs/sqlpackage-format.md`.
 
 Goal: `gossms sqlpackage …` first, then the SSMS wizards in the TUI. The logic
@@ -188,13 +188,13 @@ type Change struct {
   case-insensitive, `True`/`False` values. A working sqlpackage command line
   should run with `gossms` put in front.
 - It needs its own argument reader ahead of the ordinary parser, which knows
-  only `--name`. `/@file` is read in Microsoft's form.
+  only `--name`. `@file` is read in Microsoft's form.
 
 | Difference | Why |
 |---|---|
 | `-a:` and `--Action:` are accepted too | Git Bash on Windows rewrites `/a:…` as a path |
 | `/SourceProfile:`, `/TargetProfile:` name a saved gossms connection | `/Profile:` already means a publish profile |
-| `/SourcePasswordEnv:`, `/TargetPasswordEnv:` and stdin | the advised way to pass a password (S1) |
+| `/SourcePasswordEnv:`, `/TargetPasswordEnv:`; `/SourcePasswordStdin`, `/TargetPasswordStdin` | the advised way to pass a password (S1) |
 | `/Action:Inspect`, `/Action:Compare`, `/OutputFormat:json` | ours |
 | `/ConfirmDatabase:<name>` | needed only for `CreateNewDatabase=True` over an existing database (S2) |
 | Exit codes are gossms's (`docs/cli.md`), 0 on success, non-zero otherwise | one table for every command |
@@ -334,10 +334,13 @@ reader.
   `BlobData-….BIN` files (MS writes one from 4,116,480 bytes); fuzzed.
   Test: decode every MS part and re-encode it to the same bytes; rows are as many
   as `Origin.xml` says. `model.Index.DataColumns` gives a table's columns for it.
-- **W05 (M)** The `gossms sqlpackage` argument reader, passwords as in S1, help,
-  and `Inspect`.
+- **W05 (M)** Done. The `gossms sqlpackage` argument reader, passwords as in S1, help,
+  and `Inspect` (`docs/cli.md` § sqlpackage; the check itself is `dac.Inspect`). The
+  tables of parameters and properties are complete for every action, each marked as
+  above. An action's step gives it a `run` in `actions`, its required parameters, its
+  connection (`Request.SourcePassword`, `TargetPassword`) and its audit class.
 
-*Usable:* inspect and validate any dacpac or bacpac. *Done when* every corpus
+*Usable:* inspect and validate any dacpac or bacpac. *Done:* every corpus
 package decodes with row counts equal to `Origin.xml`.
 
 ### Phase 2: Import

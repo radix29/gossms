@@ -50,15 +50,14 @@ func Main(ctx context.Context, argv []string, env Env) int {
 
 // run is Main over any tree, so tests can add commands (a panicking handler).
 func run(ctx context.Context, tree *spec.Tree, argv []string, env Env) int {
+	if len(argv) > 0 && argv[0] == sqlPackageName && sqlPackageCommand(tree) != nil {
+		return runSQLPackage(ctx, tree, argv[1:], env) // a syntax of its own
+	}
 	// Packages below cmd log.Printf, and log's default output is stderr: that
 	// chatter would land between the result and the summary line. The command
 	// line never opens the TUI's log file (two processes would share it).
 	verbose := hasFlag(argv, "--verbose")
-	if verbose {
-		log.SetOutput(env.Stderr)
-	} else {
-		log.SetOutput(io.Discard)
-	}
+	setLog(verbose, env)
 
 	// Scanned before parsing, so a usage error is rendered as JSON when asked.
 	format := scanOutput(argv)
@@ -120,6 +119,13 @@ func run(ctx context.Context, tree *spec.Tree, argv []string, env Env) int {
 	if oerr != nil {
 		return finish(env, &output.Result{Command: cmd.Name(), Errors: []*output.Error{oerr.(*output.Error)}}, o, nil)
 	}
+	return execute(ctx, tree, inv, env, o, verbose, cmd.Run)
+}
+
+// execute runs handler on a parsed command line, renders what it answers with o,
+// and writes the audit log.
+func execute(ctx context.Context, tree *spec.Tree, inv *spec.Invocation, env Env, o output.Options, verbose bool, handler spec.Handler) int {
+	cmd := inv.Command
 	// The Sink exists before the handler runs: an --out-file that cannot be
 	// written fails before anything connects.
 	sink, err := output.NewSink(env.Stdout, o)
@@ -135,7 +141,7 @@ func run(ctx context.Context, tree *spec.Tree, argv []string, env Env) int {
 	context.AfterFunc(ctx, stop)
 
 	start := time.Now()
-	res, err := call(ctx, inv, verbose, env.Stderr, inv.Command.Run)
+	res, err := call(ctx, inv, verbose, env.Stderr, handler)
 	if res == nil {
 		res = &output.Result{}
 	}
@@ -158,6 +164,14 @@ func run(ctx context.Context, tree *spec.Tree, argv []string, env Env) int {
 		logCall(env.AuditPath, tree, inv, res, exit, start)
 	}
 	return render(env, res, o, exit)
+}
+
+func setLog(verbose bool, env Env) {
+	if verbose {
+		log.SetOutput(env.Stderr)
+	} else {
+		log.SetOutput(io.Discard)
+	}
 }
 
 // logCall appends the call's line to the audit log at path when it is one
@@ -207,10 +221,13 @@ func logCall(path string, tree *spec.Tree, inv *spec.Invocation, res *output.Res
 // goes to stderr only under --verbose: it is for a bug report, not for the
 // agent reading stdout.
 func call(ctx context.Context, inv *spec.Invocation, verbose bool, stderr io.Writer,
-	handler func(context.Context, *spec.Invocation) (*output.Result, error)) (res *output.Result, err error) {
+	handler spec.Handler) (res *output.Result, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			hint := "Re-run with --verbose for the stack trace."
+			if inv.Command.Name() == sqlPackageName {
+				hint = "Re-run with /Diagnostics:True for the stack trace."
+			}
 			if verbose {
 				fmt.Fprintf(stderr, "panic: %v\n%s", r, debug.Stack())
 				hint = ""

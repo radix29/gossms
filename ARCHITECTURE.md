@@ -131,7 +131,8 @@ one command, one exit code. `cli.Main` (`cli.go`) owns the order; a handler
 1. **Parse.** `args.Parse` over the tree (`tree.go`, data in
    `internal/cli/spec`) gives an `Invocation`: typed option values, which
    were given, and the process's stdin/env/file reader. A usage error is
-   rendered in the `-o` format scanned before parsing.
+   rendered in the `-o` format scanned before parsing. `sqlpackage` has its own
+   reader (`internal/cli/sqlpackage`), and joins the others at `execute`.
 2. **Output first.** `renderOptions` (`render.go`) reads the global output
    options, and `output.NewSink` is made **before the handler runs**, so an
    `--out-file` that cannot be written fails before anything connects. The
@@ -247,6 +248,7 @@ gossms/
 │   │   ├── spec/                # the command tree as data: Command, Arg, Option, Class, Handler, Invocation. Parser, help, agent guide and agent schema read it — one source
 │   │   ├── agent/               # self-description for AI agents: schema.go builds `agent schema`'s catalog (also `help -o json`) from spec + output.ExitCodes + output.Formats; guide.go builds `agent guide` — rules and prose hand-written in guide/*.md (go:embed), command index, exit codes and group topics generated — and plain.go strips its markdown for `-o text`; Environment renders `agent context`'s answer as the guide's last section; Main prints both outside the envelope
 │   │   ├── args/                # the parser over spec: options, response files, did-you-mean; no I/O (ReadFile/Getenv injected)
+│   │   ├── sqlpackage/          # `gossms sqlpackage`: the reader of Microsoft's command line (read.go) over its tables of parameters and properties, help, and the actions; Main gives it the words before args sees them (../sqlpackage.go)
 │   │   ├── connect/             # a command line → a connection: the connection options, profile + overrides + password sources (Resolve; drops a saved password an override would redirect), the dial as db.RoleCLI and its failure → exit code (Open, Classify)
 │   │   ├── audit/               # the audit log: one JSON line per call above read or refused (Logged), args rebuilt from the parse with spec.Option.Audit's hash/omit marks applied (Args), Check before a change, Append under fileutil.WithLock; audit.jsonl beside config.json, 0600
 │   │   ├── safety/              # the T-SQL statement classifier (Classify: read|write|ddl|admin per statement, fails closed) over internal/sqltext, its flags, and Check: the refusals of a run (class vs --allow and the ceiling — Policy.Refuse, which a writing command's gate shares —, mode options, what a transaction or --max-rows-affected cannot hold); destructive.go is Destructive, the whole-table UPDATE/DELETE, TRUNCATE and DROP the query window asks about (the TUI's only import from cli), apart from the classes

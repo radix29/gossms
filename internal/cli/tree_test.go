@@ -13,6 +13,7 @@ import (
 
 	"github.com/radix29/gossms/internal/cli/args"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/cli/sqlpackage"
 )
 
 // TestCommandTreeWellFormed checks the shape rules spec documents but its
@@ -169,6 +170,12 @@ func checkCommandLine(tree *spec.Tree, line string) string {
 		}
 		return ""
 	}
+	if words[0] == sqlPackageName {
+		if _, err := sqlpackage.Read(words[1:], sqlpackage.Env{}); err != nil {
+			return "does not parse: " + err.Error()
+		}
+		return ""
+	}
 	inv, err := args.Parse(tree, words, args.Options{})
 	if err != nil {
 		return "does not parse: " + err.Error()
@@ -226,7 +233,7 @@ func TestCommandMentionsParse(t *testing.T) {
 	// String literals in the source: the fixed hints and messages. Hints
 	// built at run time are checked where tests produce them (TestUsageErrors).
 	files, _ := filepath.Glob("*.go")
-	for _, dir := range []string{"args", "output", "spec"} {
+	for _, dir := range []string{"args", "output", "spec", "sqlpackage"} {
 		more, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 		files = append(files, more...)
 	}
@@ -290,6 +297,9 @@ func TestCheckMentions(t *testing.T) {
 		"gossms profile test dev":                  true,
 		"gossms profile show":                      false, // <name> is required
 		"gossms data top x --where \"a >= 'b c'\"": true,
+		"gossms sqlpackage /?":                     true,
+		"gossms sqlpackage /a:Inspect /sf:x":       true,
+		"gossms sqlpackage /a:Inspect /tf:x":       false,
 		"gossms data top x --where \"a b\" c":      false, // a second <object>
 	} {
 		if got := checkCommandLine(tree, line) == ""; got != ok {

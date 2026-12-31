@@ -19,9 +19,10 @@ sessions/blocking/waits/top-queries/querystore/deadlocks/kill`, `xevent
 sessions/capture` and `security logins list/users list/roles
 list/role-members/permissions/grant/deny/revoke`, `security role
 add-member/remove-member`, `job list/show/history/start/stop/create/set/delete` and `maint
-backup/backup-history/restore/checkdb/index-fragmentation/index-rebuild/update-stats`; the formats `text`, `json`, `jsonl`, `csv`, `tsv` and
+backup/backup-history/restore/checkdb/index-fragmentation/index-rebuild/update-stats`,
+and `sqlpackage`, which has a syntax of its own (§ sqlpackage); the formats `text`, `json`, `jsonl`, `csv`, `tsv` and
 `markdown`. Every command but `version`, `help`, `agent guide/schema`,
-`profile list/show` and `query classify` connects to a server, and so does
+`profile list/show`, `query classify` and `sqlpackage /Action:Inspect` connects to a server, and so does
 `agent guide` given a profile.
 
 Code: `cmd/gossms/main.go` (mode switch), `internal/cli` (`Main`, help),
@@ -30,6 +31,7 @@ parser), `internal/cli/output` (envelope, renderers, exit codes),
 `internal/cli/connect` (connection options and resolution),
 `internal/cli/safety` (the T-SQL classifier and its check),
 `internal/cli/audit` (the audit log),
+`internal/cli/sqlpackage` (that command's reader, help and actions),
 `internal/cli/cmd` (the handlers), `internal/cli/agent` (`agent guide` and
 `agent schema`, built from the tree). The command tree itself is
 `internal/cli/tree.go`.
@@ -302,7 +304,7 @@ call is ad hoc: `--server` is required and there is no ceiling beyond
 They are options of the commands that connect, not globals: `gossms version
 --server x` is an unknown option.
 
-- **No password on the command line, ever** — it would reach process lists,
+- **No password on the command line, ever** (but for `sqlpackage`, § sqlpackage) — it would reach process lists,
   shell history and agent logs. A profile's saved password (Remember
   Password) is used as the TUI uses it; otherwise `--password-env` or
   `--password-stdin` (not both). SQL Server Authentication, Entra Password and
@@ -664,6 +666,7 @@ second Ctrl+C kills the process.
 | `maint index-fragmentation [--min-percent 10] [--min-pages 1000] [--mode limited\|sampled\|detailed] [--schema <s>] [--top 50] [-p <profile>] [connection options]` | Class `read`, the connection's database (`-d`). One `sys.dm_db_index_physical_stats(db, NULL, …)` read, thresholds filtered on the server (gosmo `Database.FragmentationStats`): user tables' and indexed views' indexes, heaps and disabled indexes out, partitions folded. Set `indexes`, most fragmented first: `schema object object_type (table\|view) index index_id type partitions avg_fragmentation_pct page_count fragment_count avg_page_space_used_pct suggestion`; `avg_page_space_used_pct` NULL under `limited` (no leaf read); `suggestion` = `none` under 5 %, `reorganize` to 30 %, `rebuild` above — Microsoft's guideline, advice only. `--schema` case-insensitive, after the read; `--top` 0 keeps all (`truncated` when cut). Record `mode minPercent minPages`. Without VIEW DATABASE STATE → exit 9 with a hint |
 | `maint index-rebuild <schema.table> [--index <name>] [--reorganize] [--online] [--maxdop <n>] [--fill-factor <n>] --allow ddl [--dry-run] [-p <profile>] [connection options]` | Class `ddl` (ALTER INDEX). A table or indexed view in the connection's database (another kind → 2). `ALTER INDEX <index>\|ALL ON … REBUILD [WITH (FILLFACTOR, ONLINE = ON, MAXDOP)]` or `REORGANIZE`. Before connecting: `--reorganize` with `--online`/`--maxdop`/`--fill-factor`, `--maxdop` outside 1–64, `--fill-factor` outside 1–100 → 2. Before sending: `--online` on an edition without online index operations (gosmo `SupportsOnlineIndexOperations`: Enterprise/Developer, Azure SQL Database, Managed Instance) → exit 11, dry run too; no index (a heap) → 2; `--index` missing → 8 listing the indexes (exact name, else case-insensitive); `--reorganize` of a disabled index → 2. Record `schema name type index (NULL = all) operation (rebuild\|reorganize) online maxdop fillFactor dryRun` (+ `tsql`). Set `indexes`: `index index_id type disabled fragmentation_before_pct fragmentation_after_pct page_count` — a LIMITED read before (dry run too; disabled indexes NULL) and after a real run (`page_count` the newer read's); a failed read is a warning and NULLs. A rebuild of a disabled index enables it (warning). Msg 1088 on the write (the object was just read) → `PERMISSION_DENIED`, exit 9 (ALTER on the object); 1712 → 11; 1222, 1973, 2552 → 5 with a hint |
 | `maint update-stats <schema.table>\|--all [--statistic <name>] [--fullscan\|--sample-percent <n>\|--resample] --allow ddl [--dry-run] [-p <profile>] [connection options]` | Class `ddl` (UPDATE STATISTICS; the classifier puts `sp_updatestats`/`sp_createstats` in `ddl` too). Exactly one of `<object>` or `--all` (exit 2). `<object>` (table or indexed view): `UPDATE STATISTICS <object> [<statistic>] [WITH FULLSCAN\|SAMPLE n PERCENT\|RESAMPLE]`; none of the three = the server's sample (gosmo `UpdateStatistics`/`Statistic.Update`, whose zero value sends no WITH). `--statistic` any statistic (an index's has the index's name), missing → 8 listing them. Record `schema name type statistic sampling (default\|fullscan\|sample n percent\|resample) dryRun` (+ `tsql`); set `statistics` `statistic origin last_updated [previous_update] rows rows_sampled modifications` — as read before a dry run, read back after a real run with `previous_update` beside. `--all`: `EXEC sys.sp_updatestats [@resample = 'resample']` in the connection's database (stale statistics only); with `--fullscan`/`--sample-percent`/`--statistic` → 2; a read-only database or snapshot → 2; record `database sampling dryRun`. Two sampling options → 2. Msg 1088 → 9 (ALTER on the object); 15247 from `sp_updatestats` → 9 (db_owner or sysadmin) |
+| `sqlpackage /Action:Inspect /SourceFile:<file>` | A DACPAC or BACPAC, offline (§ sqlpackage). Record: `file`, `name`, `version`, `description`, `platform`, `schemaVersion`, `collationLcid`, `caseSensitive`, `containsData`, `created`, `createdBy`, `sourceServer`, `modelChecksum` (`ok`, `wrong`), `rows`, `dataBytes`, `sound`. Sets: `objects` (`type`, `count`), `tables` with rows (`schema`, `table`, `rows`, `files`, `large_values`, `bytes`), `parts` (`name`, `bytes`, `compressed_bytes`), and when there are any `unknown` (`type`, `object`, `problem`) and `damage` (`problem`) |
 | `query classify` (T-SQL input) `[--allow <class>]` | Record: `detectedClass`, `allowedClass` (with `--allow`), `flags`, `statementCount`, and `statements` when blocked; then a set, one row per statement: `batch`, `repeat` (`GO n`), `line`, `class`, `leader`, `object`, `reason` (why the class is above the leader's), `flags`. Needs no connection. With `--allow`, a script it would refuse is `BLOCKED`, exit 7 (§ Safety) |
 
 No command ever prints a password or secret.
@@ -1729,6 +1732,44 @@ maintains indexes and statistics, through gosmo. `backup-history` and
   `--target-database <name>` makes the `backup` and `checkdb` rows answer for
   the database they will act on.
 
+## sqlpackage
+
+`gossms sqlpackage` takes the command line of Microsoft's sqlpackage, so that one
+which works there works with `gossms` in front. Today the only action is
+`Inspect`, which is ours; the others are read and checked in full, then refused
+(exit 2) until their step of `docs/sqlpackage-plan.md`.
+
+- `sqlpackage` must be the first word. Nothing of § Syntax and § Global options
+  holds after it: no `-o`, no `--max-rows`, and no limit on the answer.
+- A parameter is `/Name:value`, `-Name:value` or `--Name:value`, by its name or
+  short name, in any case. The dashes are for Git Bash on Windows, which rewrites
+  a word that starts with a slash as a path. A switch is `:True` or `:False`,
+  alone for true, or `/Quiet+` and `/Quiet-`.
+- `/p:Name=Value` is a property, `/v:Name=Value` a SQLCMD variable. Of a variable
+  given twice the first value counts, as with Microsoft's, with a warning; any
+  other parameter given twice is an error, as is an unknown one.
+- What gossms knows but does not support is accepted at its default and refused at
+  any other value. `/ThreadMaxStackSize:` and `/p:Storage=` are accepted
+  without effect, with a warning.
+- `@file` (or `/@file`) is a response file in Microsoft's form, not that of
+  § Response files: words parted by white space, `"…"` around those that hold any,
+  `#` at the start of a word for a comment. A backslash is only a backslash. A file
+  can name another, relative to the working directory.
+- `/?` is help, `/Action:Inspect /?` that of an action, `/version` the version.
+- Ours: `/OutputFormat:text|json`; `/SourceProfile:`, `/TargetProfile:`;
+  `/SourcePasswordEnv:<VAR>`, `/SourcePasswordStdin` and the same for the target;
+  `/ConfirmDatabase:`; `/p:AllowUnsupportedObjects`, `/p:SnapshotIsolation`.
+- **Secrets.** `/SourcePassword:`, `/TargetPassword:`, `/AccessToken:` and a
+  connection string with a password are accepted, with a warning on stderr. No
+  message shows one, nor the text after one that was cut at a space. The password
+  from a variable or from the first line of stdin is the better way.
+
+**Inspect** reads the whole package: the checksum of the model, every row against
+its table's columns, and every part to its end. A damaged one is `GENERAL_ERROR`,
+exit 1, with what could be read still shown, `sound` false and all the damage in
+its set. A model element that gossms does not know, or a row count other than that
+of `Origin.xml` (the source catalog's count), is a warning.
+
 ## Safety
 
 `internal/cli/safety` puts every statement into an operation class by its
@@ -1923,7 +1964,8 @@ field turns it off (`internal/cli/audit`).
   `sqlSha256` is the hash of the script as read (the file's text for
   `--file`, whose path is recorded as given). A password never reaches the
   command line (`--password-env` names a variable; `--password-stdin` reads
-  stdin), so it never reaches the log.
+  stdin), so it never reaches the log. `sqlpackage` does take one: its line has
+  `***` for every secret, and only the names of its `/p:` and `/v:`.
 - Lines are appended under the file's lock (`config.json`'s `WithLock`), so
   calls running at once never interleave.
 - **A change the log cannot record is not made.** Before a call above

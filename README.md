@@ -120,7 +120,7 @@ for scripts and AI agents; `-o json` gives a JSON envelope. It connects through
 named **profiles** (Connect dialog > **Profile...**), each with a ceiling on the
 statements it may run (Read, Write, DDL, Admin). Start with `gossms help` or
 `gossms help <group> <command>`; the full contract is in `docs/cli.md` and the
-wiki.
+wiki. `gossms sqlpackage` inspects DACPAC and BACPAC files.
 
 ## Configuration
 

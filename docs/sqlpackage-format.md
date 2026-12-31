@@ -420,6 +420,23 @@ on 2016 and 2025**. [O] It needs a connection, and an
 expression calling a user function fails (Msg 4121, 2016 and 2025). [O] Alias
 types need replacing by their base type. [I]
 
+## The command line of sqlpackage
+
+Seen with 170.4.83.3; its help is wrong or silent on most of it. [O]
+
+- The prefix is `/` or `-`; `--` is refused. The value follows a colon; `=` is
+  refused. A switch may have no value, or end in `+` or `-`; `yes` and `1` are
+  refused.
+- A parameter given twice is refused, but for `/p:TableData`, `ExcludeObjectType`,
+  `DoNotDropObjectType` and `/v:`, where the **first** value of a variable counts.
+  `/p:Name=` without a value is refused.
+- A response file is `@file`. The `/@file` of the help is refused. Words are parted
+  by white space, double quotes group and are dropped, a backslash is literal, `#`
+  at the start of a word begins a comment, and files nest, relative to the
+  working directory. One that names itself ends in a stack overflow.
+- `TableRowCountTotalTag` of `Origin.xml` is also in a DACPAC without data, so it is
+  the catalog's count and not one of the rows written.
+
 ## go-mssqldb bulk copy (v1.12.0)
 
 Probed live on 2025. [O]
@@ -447,7 +464,7 @@ BCP file wants. [I]
 | Project | Language, license | Covers | Wrong or missing |
 |---|---|---|---|
 | [gsiems/bac-tract](https://github.com/gsiems/bac-tract) | Go, MIT | reads an **unzipped** bacpac; CSV, DDL, Oracle, PostgreSQL output | Infers widths by stripping trailing zeros and special-cases "adulterated" columns through a hand-written exceptions file. All four "anomalies" in its README are the prefix rules above misread: `bit` NOT NULL has a prefix, and six stray `00` or `FF` bytes are the rest of an 8-byte `(max)` prefix read as 2. No `nchar`, `sql_variant`, `xml`, `image`, `datetimeoffset`, `hierarchyid`, `geometry` reader. No writing |
-| [StefanMaron/BusinessCentral.DbReader](https://github.com/StefanMaron/BusinessCentral.DbReader) | C#, MIT | reads bacpac and bak; checks `Origin.xml`; framing proved value by value against sqlpackage | Refuses types it never saw (`money`, `smalldatetime`, `datetimeoffset`, `xml`, CLR). Read only. Its `PROVENANCE.md` agrees with our table everywhere they overlap |
+| [StefanMaron/BusinessCentral.DbReader](https://github.com/StefanMaron/BusinessCentral.DbReader) | C#, MIT | reads bacpac and bak; checks `Origin.xml`; framing proved value by value against sqlpackage | Refuses types it never saw (`money`, `smalldatetime`, `datetimeoffset`, `xml`, CLR). Read only. Its provenance notes agree with our table everywhere they overlap |
 | [kineco-au/bacpac-importer](https://github.com/kineco-au/bacpac-importer) | TypeScript (Bun), MIT | to SQLite, PostgreSQL, MySQL | Refuses `sql_variant`, spatial, `hierarchyid`; its README lists many types as unconfirmed; decodes `varchar` with a code page option, though the data is UTF-16 |
 | [SchizoDuckie/BCPview](https://github.com/SchizoDuckie/BCPview) | C++, no license file found | views one `.BCP` file | Tries layouts until one parses; tested on synthetic files. **No license: do not copy** |
 | [Elfsquad/bacpac2sqlite](https://github.com/Elfsquad/bacpac2sqlite), [AdamRossWalker/BACPACToD](https://github.com/AdamRossWalker/BACPACToD) | C# MIT; D, no license | readers | source not examined |

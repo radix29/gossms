@@ -276,11 +276,11 @@
     },
     {
       "name": "monitor",
-      "summary": "Show the server's sessions, its blocking chains, its waits, its costliest cached statements, Query Store's history and the recorded deadlocks, and end a session"
+      "summary": "Show sessions, blocking chains, waits, the costliest cached statements, Query Store's history and recorded deadlocks, and end a session"
     },
     {
       "name": "xevent",
-      "summary": "List the server's Extended Events sessions, or capture events for a while"
+      "summary": "List Extended Events sessions, or capture events for a while"
     },
     {
       "name": "security",
@@ -314,7 +314,7 @@
   "commands": [
     {
       "path": "version",
-      "summary": "Show the gossms version and the command-line schema version",
+      "summary": "Show the gossms and command-line schema versions",
       "description": "Prints the build metadata `gossms --version` shows, plus the schema version of this command line's output.",
       "operationClass": "read",
       "arguments": [],
@@ -18921,6 +18921,26 @@
       "examples": [
         "gossms maint update-stats Sales.SalesOrderDetail --fullscan -p dev --allow ddl",
         "gossms maint update-stats --all -p dev --allow ddl --dry-run"
+      ]
+    },
+    {
+      "path": "sqlpackage",
+      "summary": "Inspect DACPAC and BACPAC packages",
+      "description": "Takes the command line of Microsoft's sqlpackage: /Name:value parameters, short names and @file included. It reads no option of the other commands, so --output and the rest do not apply; /OutputFormat:json gives the JSON envelope. /Action:Inspect checks a package offline (the checksum, every row, every part) and shows what is in it; a damaged one is exit 1. Run `gossms sqlpackage /?` for the actions and `gossms sqlpackage /Action:Inspect /?` for the parameters of one.",
+      "operationClass": "read",
+      "arguments": [
+        {
+          "name": "parameter",
+          "help": "A parameter of sqlpackage",
+          "format": "/Name:value",
+          "required": false,
+          "repeat": true
+        }
+      ],
+      "options": [],
+      "examples": [
+        "gossms sqlpackage /Action:Inspect /SourceFile:app.bacpac",
+        "gossms sqlpackage /a:Inspect /sf:app.dacpac /OutputFormat:json"
       ]
     }
   ]

@@ -48,7 +48,7 @@ func newCommandTree(d cmd.Deps) *spec.Tree {
 	tree.Commands = []*spec.Command{
 		{
 			Path:        []string{"version"},
-			Summary:     "Show the gossms version and the command-line schema version",
+			Summary:     "Show the gossms and command-line schema versions",
 			Description: "Prints the build metadata `gossms --version` shows, plus the schema version of this command line's output.",
 			Class:       spec.ClassRead,
 			Run:         runVersion,
@@ -138,6 +138,7 @@ func newCommandTree(d cmd.Deps) *spec.Tree {
 	tree.Commands = append(tree.Commands, cmd.SecurityCommands(d)...)
 	tree.Commands = append(tree.Commands, cmd.JobCommands(d)...)
 	tree.Commands = append(tree.Commands, cmd.MaintCommands(d)...)
+	tree.Commands = append(tree.Commands, newSQLPackageCommand())
 	guideCommand(tree).Options[1].Enum = agent.Topics(tree)
 	return tree
 }

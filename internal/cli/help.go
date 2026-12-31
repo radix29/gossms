@@ -15,6 +15,7 @@ import (
 	"github.com/radix29/gossms/internal/cli/args"
 	"github.com/radix29/gossms/internal/cli/output"
 	"github.com/radix29/gossms/internal/cli/spec"
+	"github.com/radix29/gossms/internal/cli/sqlpackage"
 	"github.com/radix29/gossms/internal/version"
 )
 
@@ -46,6 +47,8 @@ func showHelp(env Env, tree *spec.Tree, format output.Format, invoked string, cm
 		text = topHelp(tree)
 	case len(tree.Children(cmd.Path)) > 0:
 		text = groupHelp(tree, cmd)
+	case cmd.Name() == sqlPackageName:
+		text = sqlpackage.Help(0)
 	default:
 		text = commandHelp(tree, cmd)
 	}
