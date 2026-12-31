@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -974,13 +975,16 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 			r, _ := findRelation(inv.collation, rels, pos.cc.starRef)
 			rels = []relation{r}
 		}
-		items := withoutExcluded(p.scopedColumnCandidates(rels, inv.collation, prefix), pos.cc, inv.collation)
-		if pos.cc.starBare {
+		items := append(withoutExcluded(p.scopedColumnCandidates(rels, inv.collation, prefix), pos.cc, inv.collation), renamedItems(pos.cc, inv.collation, prefix)...)
+		// One source needs no qualifier; a JOIN's tells same-named columns apart.
+		if pos.cc.starBare || len(rels) == 1 {
 			items = slices.DeleteFunc(items, func(item editor.CompletionItem) bool { return item.Detail == "table reference" })
 		}
 		return items
 	default:
-		items := append(p.scopedColumnCandidates(rels, inv.collation, prefix), p.outerReferenceItems(scope, inv.collation, prefix)...)
+		items := append(withoutExcluded(p.scopedColumnCandidates(rels, inv.collation, prefix), pos.cc, inv.collation),
+			renamedItems(pos.cc, inv.collation, prefix)...)
+		items = append(items, p.outerReferenceItems(scope, inv.collation, prefix)...)
 		if scalarContext || pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
 			pl := strings.ToLower(prefix)
 			items = append(items, p.schemaItems(inv.catalog.Schemas, pl)...)
@@ -997,19 +1001,48 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 	}
 }
 
-// withoutExcluded drops the columns a star's EXCLUDE already names
-// (starModifierArgument).
+// withoutExcluded drops the columns a star's EXCLUDE already names, and those
+// its LIKE patterns leave out (starModifierArgument).
 func withoutExcluded(items []editor.CompletionItem, cc completionContext, collation string) []editor.CompletionItem {
-	if len(cc.excluded) == 0 {
+	if len(cc.excluded) == 0 && len(cc.starLikes) == 0 {
 		return items
 	}
 	excluded := newNameSet(collation)
 	for _, name := range cc.excluded {
 		excluded.Add(name)
 	}
+	type like struct {
+		re  *regexp.Regexp
+		not bool
+	}
+	var likes []like
+	for _, l := range cc.starLikes {
+		if re := likeRegexp(l.pattern, collation); re != nil {
+			likes = append(likes, like{re, l.not})
+		}
+	}
 	return slices.DeleteFunc(items, func(item editor.CompletionItem) bool {
-		return item.Detail != "table reference" && excluded.Has(item.Label)
+		if item.Detail == "table reference" {
+			return false
+		}
+		return excluded.Has(item.Label) || slices.ContainsFunc(likes, func(l like) bool { return l.re.MatchString(item.Label) == l.not })
 	})
+}
+
+// renamedItems are the names a star's RENAME gave its columns, which the later
+// modifiers see in place of the old ones, less any an EXCLUDE then took.
+func renamedItems(cc completionContext, collation, prefix string) []editor.CompletionItem {
+	excluded := newNameSet(collation)
+	for _, name := range cc.excluded {
+		excluded.Add(name)
+	}
+	var items []editor.CompletionItem
+	for _, name := range cc.renamed {
+		if !excluded.Has(name) && strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix)) {
+			items = append(items, editor.CompletionItem{Text: name, Label: name, Detail: "renamed column"})
+		}
+	}
+	return items
 }
 
 // outerReferenceItems offer the outer queries' references (outerRelations)

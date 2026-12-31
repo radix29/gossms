@@ -304,7 +304,13 @@ func derivedTableClose(doc []rune, cursor int, alias string) (text string, after
 var derivedTableFollowWords = map[string]bool{"WHERE": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
 	"FULL": true, "CROSS": true, "OUTER": true, "ON": true, "GROUP": true, "ORDER": true, "HAVING": true, "UNION": true,
 	"EXCEPT": true, "INTERSECT": true, "OPTION": true, "FOR": true, "WINDOW": true, "QUALIFY": true,
-	"PIVOT": true, "UNPIVOT": true, "GO": true}
+	"PIVOT": true, "UNPIVOT": true, "GO": true,
+	// the next statement's reserved first word
+	"INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true, "DECLARE": true, "SET": true, "EXEC": true,
+	"EXECUTE": true, "IF": true, "ELSE": true, "BEGIN": true, "END": true, "WHILE": true, "PRINT": true,
+	"RETURN": true, "TRUNCATE": true, "CREATE": true, "ALTER": true, "DROP": true, "USE": true, "GRANT": true,
+	"REVOKE": true, "DENY": true, "RAISERROR": true, "BREAK": true, "CONTINUE": true, "COMMIT": true,
+	"ROLLBACK": true, "WAITFOR": true, "GOTO": true}
 
 // parenOperandChoices completes around a parenthesized query operandParen
 // knows: the query's first word where it is still empty, "UNION (‸", and
