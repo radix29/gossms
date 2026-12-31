@@ -17,7 +17,8 @@ import (
 // workspace's Lakehouses by name, and the one committed writes its OneLake
 // root by GUIDs (fabricLakehouse). The list is read once per server+login, on
 // first use, and again after a Refresh of External Data Sources or the server
-// in Object Explorer, or Ctrl+R; a failure stays until then.
+// in Object Explorer, or Ctrl+R; a failure stays until then. Add Lakehouse
+// (add_lakehouse_dialog.go) lists the same directory.
 // ---------------------------------------------------------------------------
 
 // lakehouseDirectory is one server+login's Lakehouses.
@@ -36,6 +37,33 @@ func (a *App) purgeLakehouseCompletion(serverKey string) {
 		delete(a.completion.lakehouses, serverKey)
 		a.refreshSysCompletionPopups(serverKey)
 	}
+	if dlg := a.waitingAddLakehouse(serverKey); dlg != nil {
+		dlg.fill()
+	}
+}
+
+// waitingAddLakehouse is the open Add Lakehouse dialog on serverKey, if any.
+func (a *App) waitingAddLakehouse(serverKey string) *AddLakehouseDialog {
+	dlg, ok := builtDialog[*AddLakehouseDialog](a)
+	if !ok || !dlg.Visible() || dlg.sc == nil || sysCompletionInventoryKey(dlg.sc.Opts) != serverKey {
+		return nil
+	}
+	return dlg
+}
+
+// lakehousesSettled hands serverKey's finished load (nil: evicted) to an open
+// Add Lakehouse dialog waiting on it. An eviction of a load another
+// connection started — closed mid-fetch, say a query tab's — refills the
+// dialog on its own connection; one of the dialog's own load ends it.
+func (a *App) lakehousesSettled(serverKey string, from *db.ServerConn, d *lakehouseDirectory) {
+	dlg := a.waitingAddLakehouse(serverKey)
+	switch {
+	case dlg == nil:
+	case d == nil && dlg.sc != from && dlg.sc.IsOpen():
+		dlg.fill()
+	default:
+		dlg.settled(d)
+	}
 }
 
 // ensureLakehouses returns sc's Lakehouse list, starting its load if there is
@@ -53,10 +81,14 @@ func (a *App) ensureLakehouses(sc *db.ServerConn) *lakehouseDirectory {
 	startCompletionLoad(a, sc, completionLoad[[]fabricLakehouse]{
 		what: "loading the autocomplete Lakehouse list", timeout: oneLakeResolveTimeout, load: &d.load,
 		owned: func() bool { return a.completion.lakehouses[key] == d },
-		evict: func() { delete(a.completion.lakehouses, key) },
+		evict: func() {
+			delete(a.completion.lakehouses, key)
+			a.lakehousesSettled(key, sc, nil)
+		},
 		fetch: func(ctx context.Context) ([]fabricLakehouse, error) { return connLakehouses(ctx, sc) },
 		apply: func(list []fabricLakehouse, err error) {
 			d.loading, d.list, d.err = false, list, err
+			a.lakehousesSettled(key, sc, d)
 			switch {
 			case errors.Is(err, errNoOneLakeIdentity):
 				a.setStatus("Autocomplete Lakehouse list unavailable: " + err.Error())

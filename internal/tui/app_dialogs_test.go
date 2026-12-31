@@ -67,6 +67,8 @@ func everyDialog(a *App) []Dialog {
 		a.newAuditSpecificationDialog(),
 		a.newDBAuditSpecDialog(),
 		a.newDBScopedCredDialog(),
+		a.addLakehouseDialog(),
+		a.addExternalDataSourceDialog(),
 		a.newIndexDialog(),
 		a.newStatisticsDialog(),
 		a.newCMKDialog(),

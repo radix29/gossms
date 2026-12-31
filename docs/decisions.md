@@ -88,7 +88,8 @@ Supported. Live gaps: `docs/unverified.md` V2–V6, V8, V9.
   - Rules and Defaults: deprecated, no ALTER (use constraints).
   - Assemblies: need the binary; `PERMISSION_SET`/`VISIBILITY` are scripted.
   - Alias, table, CLR types: no ALTER.
-  - External data sources (ALTER exists, editing not offered), file formats (no
+  - External data sources (ALTER exists, editing not offered; created by the
+    folder's Add External Data Source / Add Lakehouse, § below), file formats (no
     ALTER), libraries (ALTER replaces a binary).
   - Exception: **Plan Guides**' General enables/disables
     (`sp_control_plan_guide`, needs ALTER on the database).
@@ -944,6 +945,29 @@ Unverified on MI and non-Enterprise (`docs/unverified.md` V4, V5).
 - Verified on Fabric daily, 2026-12-31: a data source at the committed root
   reads `OPENROWSET(BULK '/Files/…', DATA_SOURCE=…)` from a Lakehouse's SQL
   analytics endpoint (`TestLiveLakehouseLocation -live-onelake-write`).
+
+## Creating an external data source: two small dialogs — settled
+
+`internal/tui/add_external_data_source_dialog.go`, `add_lakehouse_dialog.go`.
+
+- The External Data Sources folder offers **Add External Data Source** on every
+  server and **Add Lakehouse** on Fabric DW. Both are ProfileDialog-sized forms
+  (Name, then the location), not property sheets.
+- **No TYPE, no other WITH options** (Shard Map Manager, RDBMS, PUSHDOWN,
+  CONNECTION_OPTIONS…): write the T-SQL for those. The one implicit TYPE: an
+  `https://` URL on SQL Server, Managed Instance and Azure SQL DB becomes
+  `BLOB_STORAGE` (without it the server reads a PolyBase GENERIC source and,
+  lacking PolyBase, refuses 46530). Synapse and Fabric DW take it as typed.
+- **Credential** only off Fabric DW (Fabric takes no CREDENTIAL), listing the
+  database scoped credentials after `(none)`. They are visible only under
+  CONTROL on the database, which binding one needs (46516 otherwise); the
+  menu is gated on `gate.ExternalDataSourceCreateRights`, enough without one.
+- Add Lakehouse lists the LOCATION IntelliSense's cached Lakehouses (same
+  refresh rules as above) and creates at the picked one's OneLake root; a pick
+  names an empty Name after the Lakehouse.
+- Verified live 2026-12-31: SqlServer/HealthClinic with a credential, Fabric
+  Daily/OpenRowsetLakehouse (`TestLiveAddExternalDataSource`,
+  `TestLiveAddLakehouse`).
 
 ## T-SQL lexing: one lexer, two statement splitters — settled, do not re-raise
 

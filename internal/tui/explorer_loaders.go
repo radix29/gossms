@@ -299,9 +299,10 @@ func init() {
 		NodeRemoteServiceBinding: remoteServiceBindingMenuItems,
 		NodeBrokerPriority:       brokerPriorityMenuItems,
 
-		NodeExternalDataSource: externalDataSourceMenuItems,
-		NodeExternalFileFormat: externalFileFormatMenuItems,
-		NodeExternalLibrary:    externalLibraryMenuItems,
+		NodeExternalDataSources: externalDataSourcesMenuItems,
+		NodeExternalDataSource:  externalDataSourceMenuItems,
+		NodeExternalFileFormat:  externalFileFormatMenuItems,
+		NodeExternalLibrary:     externalLibraryMenuItems,
 
 		NodeLogins:                    loginsMenuItems,
 		NodeLogin:                     loginMenuItems,
