@@ -232,7 +232,8 @@ func predicateChoices(buf []rune, start, end int, fallback []string) (choices []
 	case !f.comparison:
 		return predicateOperators, true, true
 	default:
-		return fallback, false, false
+		// A finished comparison takes AND, OR or the next clause, never a name.
+		return fallback, false, true
 	}
 }
 

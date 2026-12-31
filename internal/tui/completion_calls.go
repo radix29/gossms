@@ -9,13 +9,17 @@ import (
 	"github.com/radix29/tuikit/controls/editor"
 )
 
-func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, from, cursor int, prefix string, cc completionContext) []editor.CompletionItem {
-	if cc.only || !strings.HasPrefix("OVER", strings.ToUpper(prefix)) || keywordNextIs(buf, cursor, "OVER") {
-		return nil
+// windowContinuationItems is the OVER or WITHIN GROUP a finished call takes
+// next; required when nothing else may follow it (a ranking or offset
+// function's OVER, an ordered set's WITHIN GROUP), even where the prefix
+// matches neither.
+func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, from, cursor int, prefix string, cc completionContext) (items []editor.CompletionItem, required bool) {
+	if cc.only || keywordNextIs(buf, cursor, "OVER") || keywordNextIs(buf, cursor, "WITHIN") {
+		return nil, false
 	}
 	tail := cc.frame.tokens
 	if len(tail) < 2 {
-		return nil
+		return nil, false
 	}
 	end := keywordNextToken(buf, tail[len(tail)-1].Start).End
 	modifier := keywordIs(tail[len(tail)-1], "NULLS") &&
@@ -25,7 +29,7 @@ func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token
 	}
 	if len(tail) < 2 || tail[len(tail)-1].Kind != sqlparse.TokenParenClose ||
 		keywordNextToken(buf[:from], end).Kind != sqltext.KindEnd {
-		return nil
+		return nil, false
 	}
 	i := len(tail) - 2
 	ordered := i >= 3 && keywordIs(tail[i], "GROUP") && keywordIs(tail[i-1], "WITHIN") &&
@@ -36,41 +40,62 @@ func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token
 	}
 	function := tail[i]
 	if function.Quoted || i > 0 && tail[i-1].Kind == sqlparse.TokenDot {
-		return nil
+		return nil, false
 	}
 	name := strings.ToUpper(function.Text)
 	kind := completionBuiltins[name].kind
+	if !ordered && !modifier && (kind&builtinOrdered != 0 || name == "STRING_AGG") {
+		// An ordered set's WITHIN GROUP comes first (STRING_AGG's is optional).
+		open := keywordNextToken(buf, keywordNextToken(buf, function.Start).End)
+		if callEnd, closed := keywordCallEnd(buf, open); !closed || callEnd != close.Start+1 || !p.builtinCompletionSupported(name, false) {
+			return nil, false
+		}
+		required = kind&builtinOrdered != 0
+		if !strings.HasPrefix("WITHIN GROUP", strings.ToUpper(prefix)) {
+			return nil, required
+		}
+		item := editor.CompletionItem{Text: "WITHIN GROUP (ORDER BY )", Label: "WITHIN GROUP", Detail: "keyword", CursorOffset: -1, Soft: prefix == ""}
+		if from > 0 && !keywordWhitespace(buf[from-1]) {
+			item.Text = " " + item.Text
+		}
+		return []editor.CompletionItem{item}, required
+	}
 	if kind&builtinWindow == 0 || !p.builtinCompletionSupported(name, false) ||
 		ordered != (kind&builtinOrdered != 0) ||
 		modifier && !slices.Contains([]string{"LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE"}, name) {
-		return nil
+		return nil, false
 	}
 	open := keywordNextToken(buf, keywordNextToken(buf, function.Start).End)
 	callEnd, closed := keywordCallEnd(buf, open)
 	if !closed || callEnd != close.Start+1 {
-		return nil
+		return nil, false
 	}
 	if kind&builtinAggregate != 0 && keywordNextIs(buf, open.End, "DISTINCT") {
-		return nil
+		return nil, false
 	}
 	if ordered {
 		if !keywordNextIs(buf, callEnd, "WITHIN GROUP") {
-			return nil
+			return nil, false
 		}
 		group := keywordNextToken(buf, keywordNextToken(buf, callEnd).End)
 		groupEnd, closed := keywordCallEnd(buf, keywordNextToken(buf, group.End))
 		if !closed || groupEnd != tail[len(tail)-1].Start+1 {
-			return nil
+			return nil, false
 		}
 	}
 	if modifier && !keywordNextIs(buf, callEnd, "IGNORE NULLS") && !keywordNextIs(buf, callEnd, "RESPECT NULLS") {
-		return nil
+		return nil, false
 	}
 	// Check the call's original frame: WITHIN GROUP changes the later clause
 	// scan, but must not hide a valid window continuation.
 	callContext := p.analyzeCompletionContext(buf, tokens, query, function.Start)
 	if !callContext.frame.analytic {
-		return nil
+		return nil, false
+	}
+	// Only an aggregate goes without OVER; PERCENTILE_CONT is one on Fabric DW alone.
+	required = kind&builtinAggregate == 0 && (kind&builtinFabricAggregate == 0 || !p.conn.IsFabricDW())
+	if !strings.HasPrefix("OVER", strings.ToUpper(prefix)) {
+		return nil, required
 	}
 	item := completionCallItem(buf, cursor, "OVER", "keyword", false)
 	next := keywordNextToken(buf, cursor)
@@ -94,7 +119,7 @@ func (p *QueryPanel) windowContinuationItems(buf []rune, tokens []sqlparse.Token
 		item.Text = " " + item.Text
 	}
 	item.Soft = prefix == ""
-	return []editor.CompletionItem{item}
+	return []editor.CompletionItem{item}, required
 }
 
 func completionCallItem(buf []rune, cursor int, label, detail string, window bool) editor.CompletionItem {

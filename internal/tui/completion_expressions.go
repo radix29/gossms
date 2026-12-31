@@ -32,8 +32,14 @@ type completionContext struct {
 	apply                        bool
 	top                          bool // in a TOP's "(n)", a SELECT's or a DML verb's
 	datatype                     bool
+	starNot                      bool     // after a star's NOT: its LIKE, with the pattern's quotes
+	starColumn                   bool     // a column of the star's own (starModifierArgument)
+	starRef                      string   // the star's qualifier, t of t.*
+	starBare                     bool     // a column of the star's own that takes no qualifier
+	excluded                     []string // the columns its EXCLUDE lists already name
 	choices                      []string
 	caseNext                     []string         // what follows a finished value inside a CASE
+	argKeywords                  []string         // what an aggregate's first argument may start with: *, DISTINCT
 	output                       *sqlparse.Output // the OUTPUT clause the cursor is in
 }
 
@@ -222,8 +228,8 @@ func (p *QueryPanel) parenthesizedPosition(buf []rune, stack []completionFrame, 
 	f := c.frame
 	parent := stack[len(stack)-2].tokens
 	if p.conn.IsFabricDW() {
-		if mod := starModifierCall(buf, stack); mod != "" {
-			starModifierArgument(buf, mod, f, from, c)
+		if mod, star := starModifierCall(buf, stack); mod != "" {
+			starModifierArgument(buf, mod, star, f, from, c)
 			return c.only
 		}
 	}
@@ -247,6 +253,14 @@ func (p *QueryPanel) parenthesizedPosition(buf []rune, stack []completionFrame, 
 		return true
 	}
 	c.parenthesized = true
+	if len(f.tokens) == 0 && len(parent) > 0 && !parent[len(parent)-1].Quoted && (len(parent) < 2 || parent[len(parent)-2].Kind != sqlparse.TokenDot) {
+		switch name := strings.ToUpper(parent[len(parent)-1].Text); name {
+		case "COUNT", "COUNT_BIG":
+			c.argKeywords = []string{"*", "DISTINCT"}
+		case "AVG", "SUM", "MIN", "MAX", "STDEV", "STDEVP", "VAR", "VARP", "CHECKSUM_AGG":
+			c.argKeywords = []string{"DISTINCT"}
+		}
+	}
 	expressionParent, expressionStart := parent, f.start
 	for i := len(stack) - 2; len(expressionParent) == 0 && i > 0; i-- {
 		expressionParent, expressionStart = stack[i-1].tokens, stack[i].start
@@ -373,7 +387,10 @@ func (c *completionContext) caseArmPosition(buf []rune, from int, cases []comple
 		return false
 	}
 	complete, _ := keywordExpressionComplete(buf, f.tokens[len(f.tokens)-1].Start, from, "VALUE")
-	if complete && !keywordIs(f.tokens[len(f.tokens)-1], "CASE") {
+	if keywordIs(f.tokens[len(f.tokens)-1], "CASE") {
+		// A searched CASE's WHEN, or a simple one's value.
+		c.caseNext, complete = []string{"WHEN"}, false
+	} else if complete {
 		switch cases[len(cases)-1].last {
 		case "CASE":
 			c.caseNext = []string{"WHEN"}
@@ -424,7 +441,7 @@ func (c *completionContext) classifyPosition(buf []rune, from int, fabric bool) 
 				// A star's NOT takes LIKE, and its LIKE a pattern, which nothing completes.
 				if star, pending := starModifierTail(keywordProjection(f.tokens[c.selectStart:])); star && (pending == "NOT" || pending == "LIKE" && !complete) {
 					if pending == "NOT" {
-						c.choices = []string{"LIKE"}
+						c.choices, c.starNot = []string{"LIKE"}, true
 					}
 					c.only = true
 					return

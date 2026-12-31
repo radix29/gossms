@@ -699,6 +699,90 @@ func TestSQLStackedDDLCompletion(t *testing.T) {
 	}
 }
 
+// What follows a select item, a call's argument or a finished predicate is
+// what may come next there, nothing more: an alias only where the item has
+// none and needs no continuation, never a name after a finished operand.
+func TestSQLSelectListContinuations(t *testing.T) {
+	for _, tt := range []struct {
+		sql          string
+		want, absent []string
+		fabric       bool
+	}{
+		{sql: "SELECT Name + Email | FROM dbo.Customers c", want: []string{"AS"}, absent: []string{"Email"}},
+		{sql: "SELECT Name + ' ' + Email | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT Id * 2 | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT 'a' | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT Name + N'x' | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT TRIM(LEADING |) FROM dbo.Customers c", want: []string{"Name"}},
+		{sql: "SELECT COUNT(ALL |) FROM dbo.Customers c", want: []string{"Name"}},
+		{sql: "SELECT GETDATE() AT TIME ZONE 'UTC' | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT TOP (5) PERCENT WITH TIES Name | FROM dbo.Customers c ORDER BY Name", want: []string{"AS"}},
+		{sql: "SELECT DISTINCT TOP 5 Name | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT SUM(Total) OVER (ORDER BY Id) | FROM dbo.Orders o", want: []string{"AS"}, absent: []string{"OVER"}},
+		{sql: "SELECT CASE WHEN Name = 'a' THEN 1 END | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT CAST(Name AS int) | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT STRING_AGG(Name, ',') WITHIN GROUP (ORDER BY Name) | FROM dbo.Customers c", want: []string{"AS"}},
+		{sql: "SELECT Name 'N' | FROM dbo.Customers c", absent: []string{"AS"}},
+		{sql: "SELECT c.Name N | FROM dbo.Customers c", absent: []string{"AS"}},
+		{sql: "SELECT N = Name | FROM dbo.Customers c", absent: []string{"AS"}},
+		{sql: "SELECT * EXCLUDE(Id) | FROM dbo.Customers c", want: []string{"EXCLUDE"}, absent: []string{"AS"}, fabric: true},
+		{sql: "SELECT ROW_NUMBER() | FROM dbo.Orders o", want: []string{"OVER"}, absent: []string{"AS", "FROM"}},
+		{sql: "SELECT LAG(Total) | FROM dbo.Orders o", want: []string{"OVER"}, absent: []string{"AS"}},
+		{sql: "SELECT PERCENTILE_CONT(0.5) |", want: []string{"WITHIN GROUP"}, absent: []string{"AS", "FROM"}},
+		{sql: "SELECT STRING_AGG(Name, ',') | WITHIN GROUP (ORDER BY Name) FROM dbo.Customers c", absent: []string{"WITHIN GROUP"}},
+		{sql: "SELECT ROW_NUMBER() a|", absent: []string{"AS"}},
+		{sql: "SELECT COUNT(*) | FROM dbo.Orders o", want: []string{"OVER", "AS"}},
+		{sql: "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Total) | FROM dbo.Orders o", want: []string{"OVER"}, absent: []string{"AS"}},
+		{sql: "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY Total) | FROM dbo.Orders o", want: []string{"OVER", "AS"}, fabric: true},
+		{sql: "SELECT CASE | FROM dbo.Customers c", want: []string{"WHEN", "Name"}},
+		{sql: "SELECT CASE WHEN Name = 'a' | FROM dbo.Customers c", want: []string{"THEN"}, absent: []string{"Name"}},
+		{sql: "SELECT * FROM dbo.Customers c WHERE Id BETWEEN 1 AND 5 |", want: []string{"AND"}, absent: []string{"Name"}},
+		{sql: "SELECT UPPER(Name |) FROM dbo.Customers c", absent: []string{"Name"}},
+		{sql: "SELECT AI_SUMMARIZE(Name DEFAULT |) FROM dbo.Customers c", want: []string{"Name"}, fabric: true},
+		{sql: "SELECT SUM(Total) OVER (PARTITION BY CustomerId |) FROM dbo.Orders o", want: []string{"ORDER BY"}, absent: []string{"Total"}},
+		{sql: "SELECT * FROM dbo.Customers c ORDER BY Name |", want: []string{"DESC"}, absent: []string{"Email"}},
+		{sql: "SELECT Name FROM dbo.Customers c GROUP BY Name |", want: []string{"HAVING"}, absent: []string{"Email"}},
+		{sql: "SELECT COUNT(|) FROM dbo.Customers c", want: []string{"*", "DISTINCT", "Name"}},
+		{sql: "SELECT SUM(|) FROM dbo.Orders o", want: []string{"DISTINCT"}, absent: []string{"*"}},
+		{sql: "SELECT STRING_AGG(|) FROM dbo.Orders o", absent: []string{"DISTINCT"}},
+		{sql: "SELECT TOP | FROM dbo.Customers c", absent: []string{"dbo.Customers", "Name", "*"}},
+		{sql: "SELECT -| FROM dbo.Customers c", want: []string{"Name"}, absent: []string{"*", "DISTINCT", "TOP"}},
+		{sql: "SELECT DISTINCT | FROM dbo.Customers c", want: []string{"TOP", "Name"}, absent: []string{"DISTINCT"}},
+	} {
+		t.Run(tt.sql, func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				qp.conn.Server = fabricConn(t).Server
+			}
+			lines, row, col := linesAndCursor(t, tt.sql)
+			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+			for _, w := range tt.want {
+				if !containsLabel(items, w) {
+					t.Errorf("missing %q in %v", w, labels(items))
+				}
+			}
+			for _, a := range tt.absent {
+				if containsLabel(items, a) {
+					t.Errorf("unexpected %q in %v", a, labels(items))
+				}
+			}
+		})
+	}
+}
+
+// A star's LIKE brings its pattern's quotes, unless a pattern already follows.
+func TestSQLFabricStarLikeBeforePattern(t *testing.T) {
+	for sql, want := range map[string]string{"SELECT * l| FROM dbo.Customers c": "LIKE ''", "SELECT * l| 'N%' FROM dbo.Customers c": "LIKE"} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		qp.conn.Server = fabricConn(t).Server
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		i := slices.IndexFunc(items, func(item editor.CompletionItem) bool { return item.Label == "LIKE" })
+		if i < 0 || items[i].Text != want {
+			t.Errorf("%s: LIKE item %v, want text %q", sql, items, want)
+		}
+	}
+}
 func TestSQLCommonSyntaxReviewRound1(t *testing.T) {
 	for _, tt := range []struct{ sql, want, absent string }{
 		{"SELECT DISTINCT TOP (5) * fr|", "FROM", ""},
@@ -708,6 +792,13 @@ func TestSQLCommonSyntaxReviewRound1(t *testing.T) {
 		{"SELECT TOP 5 PERCENT WITH TIES Name | FROM dbo.Customers ORDER BY Name", "AS", ""},
 		{"SELECT TOP (5) WITH |", "TIES", "Name"},
 		{"SELECT DISTINCT TOP 5 PERCENT WITH ti| FROM dbo.Customers ORDER BY Name", "TIES", ""},
+		{"FROM dbo.Customers c\nSELECT TOP (10) wi|", "WITH TIES", ""},
+		{"SELECT TOP (10) pe| FROM dbo.Customers", "PERCENT", ""},
+		{"SELECT TOP 10 | FROM dbo.Customers", "WITH TIES", ""},
+		{"SELECT DISTINCT TOP 5 PERCENT | FROM dbo.Customers", "Name", "PERCENT"},
+		{"SELECT TOP 5 WITH TIES | FROM dbo.Customers ORDER BY Name", "Name", "WITH TIES"},
+		{"SELECT Name | FROM dbo.Customers", "AS", "Email"},
+		{"SELECT SUM(Total) | FROM dbo.Orders", "OVER", "Orders"},
 		{"UPDATE TOP (1) dbo.Customers WITH (ROWLOCK) SET | = 1", "Email", ""},
 		{"DELETE TOP (10) PERCENT dbo.Customers WHERE |", "Email", ""},
 		{"MERGE TOP (1) INTO dbo.Customers AS t USING dbo.Orders AS s ON t.|", "Email", ""},
@@ -1232,6 +1323,18 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 		{"FROM dbo.Customers SELECT * EXCLUDE(Id)\nSELECT | FROM dbo.Orders", "Total", "Name"},
 		{"FROM dbo.Customers SELECT * EXCLUDE(|)\nSELECT Total FROM dbo.Orders", "Name", "Total"},
 		{"WITH c AS (SELECT * EXCLUDE(|) FROM dbo.Customers) SELECT * FROM c", "Name", "COUNT"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(|)", "CustomerId", "Email"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(o.|)", "Total", "Email"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(Total, |)", "CustomerId", "Total"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(Total) RENAME(|)", "Id", "Total"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(Total) REPLACE(|)", "Email", ""},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(Total) REPLACE(Id * 2 AS |)", "CustomerId", "o"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT * EXCLUDE(c.Name, o.Total) REPLACE(1 AS |)", "Email", "c"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT * EXCLUDE(c.Name, o.Total) RENAME(|)", "c", "Total"},
+		{"FROM dbo.Customers c\nSELECT * EXCLUDE(Id)\n\tRENAME(Name AS N)\n\t|", "UNION", "Email"},
+		{"FROM dbo.Customers c\nSELECT * EXCLUDE(Id)\n\tRENAME(Name AS N)\n\t|", "WHERE", "c"},
+		{"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT * EXCLUDE(Name, o.|)", "Total", "Name"},
+		{"SELECT * EXCLUDE(o.To|) FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId", "Total", ""},
 		{"SELECT Name ex| FROM dbo.Customers", "", "EXCLUDE"},
 		{"SELECT COUNT(*) ex| FROM dbo.Customers", "", "EXCLUDE"},
 		{"SELECT 2 * ex| FROM dbo.Customers", "", "EXCLUDE"},
@@ -1277,6 +1380,9 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 		"SELECT * LIKE | FROM dbo.Customers", "SELECT * EXCLUDE(Id) NOT LIKE | FROM dbo.Customers",
 		"SELECT * RENAME(Id AS |) FROM dbo.Customers", "SELECT * RENAME(Id AS I |) FROM dbo.Customers",
 		"SELECT * REPLACE(Id * 2 AS Id |) FROM dbo.Customers", "SELECT * EXCLUDE(Id |) FROM dbo.Customers",
+		"SELECT * EXCLUDE(o.Total |) FROM dbo.Orders o", "SELECT * REPLACE(1 AS o.|) FROM dbo.Orders o",
+		"SELECT * EXCLUDE(dbo.Orders.|) FROM dbo.Orders",
+		"FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId\nSELECT o.* EXCLUDE(c.|)",
 	} {
 		t.Run(sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -1315,15 +1421,16 @@ func TestSQLFabricStarModifierCompletionInEditor(t *testing.T) {
 		{"SELECT * ", "ex", "", "SELECT * EXCLUDE(|)"},
 		{"SELECT * ", "ex", "(Id, Name) FROM dbo.Customers", "SELECT * EXCLUDE(|Id, Name) FROM dbo.Customers"},
 		{"FROM dbo.Customers SELECT * ", "ex", "", "FROM dbo.Customers SELECT * EXCLUDE(|)"},
-		{"SELECT * ", "li", "", "SELECT * LIKE |"},
-		{"SELECT * ", "not", "", "SELECT * NOT LIKE |"},
-		{"FROM dbo.Customers SELECT * ", "not", "", "FROM dbo.Customers SELECT * NOT LIKE |"},
+		{"SELECT * ", "li", "", "SELECT * LIKE '|' "},
+		{"SELECT * ", "not", "", "SELECT * NOT LIKE '|' "},
+		{"FROM dbo.Customers SELECT * ", "not", "", "FROM dbo.Customers SELECT * NOT LIKE '|' "},
 		{"SELECT * EXCLUDE(Id, ", "na", ") FROM dbo.Customers", "SELECT * EXCLUDE(Id, Name|) FROM dbo.Customers"},
-		{"FROM dbo.Customers\nSELECT * EXCLUDE(Id) ", "li", "", "FROM dbo.Customers\nSELECT * EXCLUDE(Id) LIKE |"},
-		{"FROM dbo.Customers\nSELECT * EXCLUDE(Id, Name) ", "not", "", "FROM dbo.Customers\nSELECT * EXCLUDE(Id, Name) NOT LIKE |"},
-		{"SELECT * EXCLUDE(Id) ", "li", " FROM dbo.Customers", "SELECT * EXCLUDE(Id) LIKE |FROM dbo.Customers"},
-		{"SELECT * ", "rep", "", "SELECT * REPLACE(|)"},
-		{"SELECT * EXCLUDE(Id) ", "ren", " FROM dbo.Customers", "SELECT * EXCLUDE(Id) RENAME(|) FROM dbo.Customers"},
+		{"FROM dbo.Customers\nSELECT * EXCLUDE(Id) ", "li", "", "FROM dbo.Customers\nSELECT * EXCLUDE(Id) LIKE '|' "},
+		{"FROM dbo.Customers\nSELECT * EXCLUDE(Id, Name) ", "not", "", "FROM dbo.Customers\nSELECT * EXCLUDE(Id, Name) NOT LIKE '|' "},
+		{"SELECT * EXCLUDE(Id) ", "li", " FROM dbo.Customers", "SELECT * EXCLUDE(Id) LIKE '|' FROM dbo.Customers"},
+		{"SELECT * ", "rep", "", "SELECT * REPLACE(| AS )"},
+		{"SELECT * EXCLUDE(Id) ", "ren", " FROM dbo.Customers", "SELECT * EXCLUDE(Id) RENAME(| AS ) FROM dbo.Customers"},
+		{"SELECT * ", "ren", "(Id AS I)", "SELECT * RENAME(|Id AS I)"},
 		{"SELECT * REPLACE(Id * 2 ", "a", ") FROM dbo.Customers", "SELECT * REPLACE(Id * 2 AS |) FROM dbo.Customers"},
 		{"SELECT * REPLACE(Id * 2 AS ", "na", ") FROM dbo.Customers", "SELECT * REPLACE(Id * 2 AS Name|) FROM dbo.Customers"},
 		{"SELECT * RENAME(", "na", ") FROM dbo.Customers", "SELECT * RENAME(Name|) FROM dbo.Customers"},
@@ -2139,27 +2246,72 @@ func TestSQLCompletionAcceptsKeywordAfterSourceAlias(t *testing.T) {
 	}
 }
 
-func TestSQLCompletionApplicableKeywordsAlwaysFirst(t *testing.T) {
-	for _, tt := range []struct{ sql, want string }{
-		{"SELECT | FROM dbo.Customers c", "TOP"},
-		{"SELECT * FROM dbo.Customers c WHERE Id = 1 |", "AND"},
-		{"SELECT * FROM dbo.Customers c ORDER BY Name |", "ASC"},
-		{"SELECT * FROM dbo.Customers c ORDER BY Name des|", "DESC"},
+// A query's own keywords lead, then everything else it takes; chaining it to
+// another (set operators), then ending it (a new statement's leaders), last.
+func TestSQLCompletionKeywordOrder(t *testing.T) {
+	setOperator := func(label string) bool {
+		return label == "UNION" || label == "UNION ALL" || label == "EXCEPT" || label == "INTERSECT"
+	}
+	for _, tt := range []struct {
+		sql, want string
+		fabric    bool
+		order     []string // in this order, among the rest
+	}{
+		{sql: "SELECT | FROM dbo.Customers c", want: "TOP"},
+		{sql: "SELECT * FROM dbo.Customers c WHERE Id = 1 |", want: "AND"},
+		{sql: "SELECT * FROM dbo.Customers c ORDER BY Name |", want: "ASC"},
+		{sql: "SELECT * FROM dbo.Customers c ORDER BY Name des|", want: "DESC"},
+		{sql: "FROM dbo.Customers c\nSELECT TOP 10 * EXCLUDE(Id)\n\tRENAME(Name AS N)\n\tre|", want: "REPLACE", fabric: true,
+			order: []string{"REPLACE", "RENAME", "RETURN", "REVERT"}},
+		{sql: "FROM dbo.Customers c\nSELECT TOP 10 * EXCLUDE(Id)\n\tRENAME(Name AS N)\n\te|", want: "EXCLUDE", fabric: true,
+			order: []string{"EXCLUDE", "EXCEPT", "EXEC"}},
+		{sql: "SELECT Id, SUM(Total)\no| FROM dbo.Orders", want: "OVER", order: []string{"OVER", "OPEN"}},
+		{sql: "SELECT TOP 10 SUM(Total) | FROM dbo.Orders", want: "OVER", order: []string{"OVER", "AS"}},
+		{sql: "SELECT STRING_AGG(Name, ',') | FROM dbo.Customers", want: "WITHIN GROUP", order: []string{"WITHIN GROUP", "AS"}},
+		{sql: "SELECT PERCENTILE_CONT(0.5) |", want: "WITHIN GROUP", order: []string{"WITHIN GROUP"}},
+		{sql: "SELECT * FROM dbo.Orders o WHERE Total > 1\nus|", want: "USE", order: []string{"USE"}},
+		{sql: "SELECT (SELECT | FROM dbo.Orders o) FROM dbo.Customers c", want: "TOP", order: []string{"o", "Total", "c", "ABS"}},
+		{sql: "|", want: "SELECT", fabric: true, order: []string{"SELECT", "FROM", "WITH", "INSERT", "EXEC", "CREATE", "COPY INTO"}},
+		{sql: "|", want: "SELECT", order: []string{"SELECT", "WITH", "INSERT", "EXEC", "CREATE", "BULK INSERT", "BACKUP"}},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				qp.conn.Server = fabricConn(t).Server
+			}
 			lines, row, col := linesAndCursor(t, tt.sql)
 			items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
 			if !containsLabel(items, tt.want) {
 				t.Fatalf("items %v missing keyword %q", labels(items), tt.want)
 			}
-			seenOther := false
-			for _, item := range items {
-				if item.Detail != "keyword" {
-					seenOther = true
-				} else if seenOther {
-					t.Fatalf("keyword %q follows other suggestions in %v", item.Label, labels(items))
+			tier := func(item editor.CompletionItem) int {
+				switch {
+				case item.Detail != "keyword":
+					return 1
+				case setOperator(item.Label):
+					return 2
+				case slices.Contains(statementKeywordChoices(tt.fabric), item.Label):
+					return 3
 				}
+				return 0
+			}
+			last := 0
+			for _, item := range items {
+				if item.Partial {
+					break
+				}
+				if tier(item) < last {
+					t.Fatalf("%q out of order in %v", item.Label, labels(items))
+				}
+				last = tier(item)
+			}
+			at := -1
+			for _, label := range tt.order {
+				i := slices.IndexFunc(items, func(item editor.CompletionItem) bool { return item.Label == label })
+				if i <= at {
+					t.Fatalf("%q not after %v in %v", label, tt.order, labels(items))
+				}
+				at = i
 			}
 		})
 	}

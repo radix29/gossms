@@ -661,7 +661,7 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 	switch item.Detail {
 	case "table reference", "system stored procedure":
 		return 0
-	case "string":
+	case "string", "outer reference":
 		return 2
 	case "function", "table-valued function", "expression", "predicate":
 		return 3

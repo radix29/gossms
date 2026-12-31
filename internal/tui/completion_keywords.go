@@ -50,7 +50,13 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	statement, statementStart := keywordDMLStatement(f.tokens)
 	defer func() {
 		if !bracket && !columnType {
-			items = append(items, p.windowContinuationItems(buf, tokens, query, from, cursor, prefix, cc)...)
+			// A call's own continuation (OVER, WITHIN GROUP) leads, or is all
+			// there is: ROW_NUMBER() takes no alias before its OVER.
+			continuation, required := p.windowContinuationItems(buf, tokens, query, from, cursor, prefix, cc)
+			if required {
+				items, sourceComplete = nil, true
+			}
+			items = append(continuation, items...)
 		}
 		if !sourceComplete && !bracket {
 			if cc.scalar && strings.HasPrefix("CASE", strings.ToUpper(prefix)) {
@@ -72,9 +78,24 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	} else if choices, closed, ok := parenOperandChoices(tokens, from, ddlType, fabric); ok {
 		s.choices, s.sourceComplete, s.ended = choices, true, closed
 	} else if len(cc.caseNext) > 0 {
-		s.choices, s.sourceComplete = slices.Clone(cc.caseNext), true
+		// A simple CASE's value may come first: "CASE Status WHEN".
+		s.choices, s.sourceComplete = slices.Clone(cc.caseNext), !cc.scalar
+	} else if len(cc.argKeywords) > 0 {
+		s.choices = slices.Clone(cc.argKeywords)
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
-		return nil, false
+		// A finished argument takes an operator, a comma or the close: no name.
+		// ALL, and TRIM's LEADING|TRAILING|BOTH, still take their operand.
+		argStart := f.start
+		for _, tok := range f.tokens {
+			if tok.Kind == sqlparse.TokenComma {
+				argStart = tok.Start + 1
+			}
+		}
+		_, last := keywordExpressionComplete(buf, argStart, from, "VALUE")
+		modifier := last.Kind == sqltext.KindWord &&
+			slices.Contains([]string{"ALL", "LEADING", "TRAILING", "BOTH"}, strings.ToUpper(string(buf[last.Start:last.End])))
+		return nil, cc.parenthesized && cc.caseDepth == 0 && !cc.scalar && !modifier && argumentExpressionComplete(buf, argStart, from) &&
+			!slices.ContainsFunc(f.tokens, func(tok sqlparse.Token) bool { return keywordIs(tok, "SELECT") })
 	} else if len(f.tokens) == 0 {
 		if f.window {
 			s.choices = []string{"PARTITION BY", "ORDER BY"}
@@ -105,7 +126,8 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			expressionStart = max(expressionStart, cc.clauseStart)
 		}
 		s.complete, s.tail = keywordExpressionComplete(buf, expressionStart, from, clause)
-		s.sourceComplete = s.complete && (clause == "FROM" || clause == "JOIN")
+		// A finished source or sort or grouping key takes no name next.
+		s.sourceComplete = s.complete && slices.Contains([]string{"FROM", "JOIN", "GROUP", "ORDER", "PARTITION"}, clause)
 		s.applyClauseRules()
 		s.aliasChoices()
 		if fabric && cc.selectStart < 0 && s.complete && (clause == "FROM" || clause == "ON") {
@@ -116,8 +138,9 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if clause != "SELECT" || !keywordNextIs(buf, cursor, "FROM") {
 			s.trailingClauseChoices()
 		}
-		// A star takes no alias: a comma or the next clause, never a name.
-		if clause == "SELECT" && s.last.Kind == sqlparse.TokenStar && s.complete {
+		// A finished item takes no column, only a comma or what may follow it:
+		// an alias is a new name, and a star or its modifiers take none.
+		if clause == "SELECT" && s.complete {
 			s.sourceComplete = true
 		}
 	}
@@ -244,12 +267,22 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			item := fabricExists(completionCallItem(buf, cursor, label, detail, window), fabric)
 			if s.starModifiers && (label == "EXCLUDE" || label == "REPLACE" || label == "RENAME") {
 				item.Detail, item.Soft = "keyword", prefix == ""
+				if label != "EXCLUDE" && item.ReplaceAfter == 0 && strings.HasSuffix(item.Text, "()") {
+					// REPLACE(expression AS column), RENAME(column AS name): the caret first.
+					item.Text, item.CursorOffset = strings.TrimSuffix(item.Text, ")")+" AS )", -len(" AS )")
+				}
 			}
 			items = append(items, item)
 			continue
 		}
 		if phrase {
 			text, _ = completionPhrasePrefix(buf, cursor, label)
+		}
+		if (s.starModifiers || cc.starNot) && (label == "LIKE" || label == "NOT LIKE") && nextToken.Kind != sqltext.KindString {
+			// A star's LIKE takes a pattern literal: the caret between its quotes.
+			items = append(items, editor.CompletionItem{Text: text + " ''", Label: label, Detail: "keyword",
+				AppendSpace: true, CursorOffset: -2, Soft: prefix == ""})
+			continue
 		}
 		before := 0
 		if s.jsonOptions && f.tokens[len(f.tokens)-1].Kind != sqlparse.TokenComma {
@@ -371,21 +404,30 @@ const (
 		"\tWHERE -- predicate using CAST(SESSION_CONTEXT(N'') AS int) or USER_NAME()"
 )
 
-// statementKeywordChoices are the words offered where a statement starts:
-// the common ones first, since the list keeps this order. Save points,
-// triggers (ENABLE/DISABLE TRIGGER), cursors and server administration are
-// not offered on Fabric DW, which has none of them; COPY INTO is Fabric DW's
-// own bulk load, beside BULK INSERT.
+// statementKeywordChoices are the words offered where a statement starts,
+// in the order the list keeps: by how often a query window writes them —
+// queries, data changes, script variables and flow, DDL, transactions, then
+// the rarer ones. Save points, triggers (ENABLE/DISABLE TRIGGER), cursors and
+// server administration are not offered on Fabric DW, which has none of
+// them; there FROM starts a FROM-first query, and COPY INTO is its own bulk
+// load, beside BULK INSERT.
 func statementKeywordChoices(fabric bool) []string {
-	choices := []string{"SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "DECLARE", "SET",
-		"IF", "BEGIN", "BEGIN TRY", "BEGIN TRAN", "WHILE", "BREAK", "CONTINUE", "RETURN", "GO", "GOTO", "WAITFOR",
-		"CREATE", "ALTER", "DROP", "TRUNCATE", "EXEC", "EXECUTE", "PRINT", "RAISERROR", "THROW",
-		"COMMIT", "ROLLBACK", "USE", "GRANT", "DENY", "REVOKE", "REVERT", "BULK INSERT"}
+	choices := []string{"SELECT"}
 	if fabric {
-		return append(choices, "FROM", "COPY INTO")
+		choices = append(choices, "FROM")
 	}
-	return append(choices, "SAVE", "ENABLE", "DISABLE", "OPEN", "FETCH", "CLOSE", "DEALLOCATE",
-		"BACKUP", "RESTORE", "DBCC", "CHECKPOINT", "KILL", "RECONFIGURE")
+	choices = append(choices, "WITH", "INSERT", "UPDATE", "DELETE", "EXEC", "DECLARE", "SET", "IF", "BEGIN",
+		"CREATE", "ALTER", "DROP", "TRUNCATE", "MERGE", "BEGIN TRAN", "COMMIT", "ROLLBACK", "BEGIN TRY",
+		"PRINT", "WHILE", "RETURN", "USE", "GO", "EXECUTE", "THROW", "RAISERROR")
+	if fabric {
+		choices = append(choices, "COPY INTO")
+	}
+	choices = append(choices, "BULK INSERT", "GRANT", "DENY", "REVOKE", "BREAK", "CONTINUE", "GOTO", "WAITFOR", "REVERT")
+	if fabric {
+		return choices
+	}
+	return append(choices, "BACKUP", "RESTORE", "DBCC", "KILL", "OPEN", "FETCH", "CLOSE", "DEALLOCATE",
+		"SAVE", "ENABLE", "DISABLE", "CHECKPOINT", "RECONFIGURE")
 }
 
 func (s *keywordScope) nextStatementChoices(prefix string) {
@@ -660,19 +702,27 @@ func selectChoices(s *keywordScope) (choices []string) {
 	if s.fabric {
 		star, _ = starModifierTail(projection)
 	}
-	empty := len(projection) == 0 && s.tail.Kind != sqltext.KindString
+	// "SELECT -" and "SELECT 'a' +" have begun an item sqlparse does not see.
+	empty := len(projection) == 0 && s.tail.Kind != sqltext.KindString &&
+		(s.tail.Kind != sqltext.KindPunct || s.buf[s.tail.Start] == ')')
 	if empty || !s.complete {
 		s.complete = false
 		if empty {
 			choices = []string{"*"}
 			if keywordIs(s.last, "SELECT") {
 				choices = append(choices, "DISTINCT", "TOP")
+			} else if keywordIs(s.last, "DISTINCT") || keywordIs(s.last, "ALL") {
+				choices = append(choices, "TOP")
 			}
+			choices = append(topTailChoices(s.f.tokens[s.cc.selectStart:]), choices...)
 		}
-		if !keywordIs(s.last, "TOP") {
-			choices = append(choices, projectionCompletions...)
-			choices = append(choices, scalarCompletions...)
+		if keywordIs(s.last, "TOP") {
+			// Its count: a number or a parenthesized expression, no name.
+			s.sourceComplete = true
+			return nil
 		}
+		choices = append(choices, projectionCompletions...)
+		choices = append(choices, scalarCompletions...)
 	} else if !s.cc.hasFrom {
 		choices = []string{"FROM"}
 	}
@@ -764,11 +814,13 @@ func (s *keywordScope) aliasChoices() {
 	if !s.complete || s.clause != "SELECT" && s.clause != "FROM" && s.clause != "JOIN" {
 		return
 	}
-	aliasTokens := s.f.tokens
 	if s.clause == "SELECT" {
-		aliasTokens = keywordProjection(aliasTokens[s.cc.selectStart:])
+		if selectItemAliasable(s.buf, s.cc.clauseStart, s.from) {
+			s.choices = append(s.choices, "AS")
+		}
+		return
 	}
-	if !keywordAliasPosition(aliasTokens, s.cc.clauseStart) {
+	if !keywordAliasPosition(s.f.tokens, s.cc.clauseStart) {
 		return
 	}
 	s.choices = append(s.choices, "AS")
@@ -926,6 +978,95 @@ func keywordStatementStart(buf []rune, start, end int) int {
 	return start
 }
 
+// selectItemAliasable reports whether the select list item ending at end
+// (the list starts at start, just past SELECT) may take an alias: it has
+// none yet ("alias = expr", or a name or string right after a finished
+// operand, AS's included) and ends no operator. It reads the raw text, since sqlparse drops
+// operators and strings: "FirstName + LastName" is one operand, not an
+// aliased one.
+func selectItemAliasable(buf []rune, start, end int) bool {
+	type atom struct {
+		kind sqltext.Kind
+		word string // a word's upper case, or a punctuation's rune
+	}
+	var item []atom
+	depth, cases := 0, 0
+	for i := start; i < end; {
+		tok, _ := sqltext.Next(buf, i, end, sqltext.State{})
+		if tok.Kind == sqltext.KindEnd {
+			break
+		}
+		i = tok.End
+		text := strings.ToUpper(string(buf[tok.Start:tok.End]))
+		switch {
+		case tok.Kind == sqltext.KindComment || tok.Kind == sqltext.KindNewline ||
+			text == "N" && i < end && buf[i] == '\'': // N'…' is one string
+			continue
+		case tok.Kind == sqltext.KindPunct && text == "(":
+			depth++
+			continue
+		case tok.Kind == sqltext.KindPunct && text == ")":
+			if depth--; depth == 0 && cases == 0 {
+				// A call's or a subquery's parentheses: one operand.
+				item = append(item, atom{sqltext.KindNumber, ")"})
+			}
+			continue
+		case depth > 0:
+			continue
+		case tok.Kind == sqltext.KindWord && text == "CASE":
+			cases++
+			continue
+		case tok.Kind == sqltext.KindWord && text == "END" && cases > 0:
+			if cases--; cases == 0 {
+				item = append(item, atom{sqltext.KindNumber, "END"})
+			}
+			continue
+		case cases > 0:
+			continue
+		case tok.Kind == sqltext.KindPunct && text == ",":
+			item = item[:0]
+			continue
+		}
+		item = append(item, atom{tok.Kind, text})
+	}
+	// The first item follows DISTINCT|ALL and TOP (n) [PERCENT] [WITH TIES].
+	if len(item) > 0 && (item[0].word == "DISTINCT" || item[0].word == "ALL") {
+		item = item[1:]
+	}
+	if len(item) > 1 && item[0].word == "TOP" {
+		item = item[2:]
+		for _, word := range []string{"PERCENT", "WITH", "TIES"} {
+			if len(item) > 0 && item[0].word == word {
+				item = item[1:]
+			}
+		}
+	}
+	operator := func(a atom) bool {
+		return a.kind == sqltext.KindPunct || a.kind == sqltext.KindWord && slices.Contains([]string{"AND", "OR", "NOT",
+			"IS", "LIKE", "IN", "BETWEEN", "ESCAPE", "COLLATE", "AT", "OVER", "WITHIN", "IGNORE", "RESPECT", "FOR",
+			"SELECT", "DISTINCT", "ALL", "TOP", "PERCENT", "WITH", "WHEN", "THEN", "ELSE"}, a.word)
+	}
+	if len(item) == 0 || operator(item[len(item)-1]) ||
+		len(item) > 1 && item[1].kind == sqltext.KindPunct && item[1].word == "=" {
+		return false
+	}
+	for i, a := range item {
+		// A star, t.* included, and its modifiers take no alias; Price * Qty does.
+		if a.word == "*" && (i == 0 || item[i-1].word == ".") {
+			return false
+		}
+	}
+	if n := len(item); n > 1 {
+		last, previous := item[n-1], item[n-2]
+		named := last.kind == sqltext.KindWord || last.kind == sqltext.KindQuotedIdent || last.kind == sqltext.KindString
+		zone := previous.word == "ZONE" && n > 3 && item[n-3].word == "TIME" && item[n-4].word == "AT"
+		if named && !operator(previous) && !zone {
+			return false // already aliased: "Name N", "Name 'N'"
+		}
+	}
+	return true
+}
+
 func keywordAliasPosition(tokens []sqlparse.Token, start int) bool {
 	first := 0
 	for i, tok := range tokens {
@@ -949,6 +1090,24 @@ func keywordAliasPosition(tokens []sqlparse.Token, start int) bool {
 		}
 	}
 	return len(tokens)%2 == 1
+}
+
+// topTailChoices follow a select list's TOP count: PERCENT, then WITH TIES,
+// each until written.
+func topTailChoices(tokens []sqlparse.Token) []string {
+	if len(tokens) > 0 && (keywordIs(tokens[0], "DISTINCT") || keywordIs(tokens[0], "ALL")) {
+		tokens = tokens[1:]
+	}
+	if len(tokens) < 2 || !keywordIs(tokens[0], "TOP") {
+		return nil
+	}
+	switch rest := tokens[2:]; {
+	case len(rest) == 0:
+		return []string{"PERCENT", "WITH TIES"}
+	case len(rest) == 1 && keywordIs(rest[0], "PERCENT"):
+		return []string{"WITH TIES"}
+	}
+	return nil
 }
 
 // Parenthesized TOP arguments have already collapsed to their closing token.

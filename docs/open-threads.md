@@ -56,6 +56,15 @@ from the monitor's header note.
 - After an unterminated `SELECT TOP n` line, a CTE named exactly `ties` with
   a column list (`WITH ties (k) AS (…)`) reads as `WITH TIES` in both
   splitters. Invalid SQL anyway: a CTE must follow `;`.
+- Completion popup group separators: a line between the query's own
+  continuations, the set operators and a new statement's leaders, or each
+  group in its own color. Needs a tuikit `CompletionItem` field the popup
+  draws (and, for a line, navigation skips).
+- Select list, not yet offered: `INTO` after a top-level item (`SELECT a
+  INTO #t FROM …`); collation names after `COLLATE`; time zone names after
+  `AT TIME ZONE` (it offers any expression); sequences after `NEXT VALUE
+  FOR` (SQL Server only). `JSON_OBJECT(|` lists its `NULL ON NULL` options
+  before the key-value columns.
 
 ## Could be built: other
 

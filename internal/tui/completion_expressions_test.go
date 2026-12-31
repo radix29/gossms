@@ -387,6 +387,24 @@ func TestSQLCompletionStringLiterals(t *testing.T) {
 	}
 }
 
+// An ordered set's WITHIN GROUP, required (PERCENTILE_CONT) or optional
+// (STRING_AGG), follows its call with the caret in the ORDER BY.
+func TestSQLCompletionWithinGroupAccepts(t *testing.T) {
+	for _, call := range []string{"SELECT PERCENTILE_CONT(0.5) ", "SELECT STRING_AGG(Name, ',') "} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		qp.conn.Server = fabricConn(t).Server
+		qp.editor.SetText(call)
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+		for _, r := range "wi" {
+			qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+		}
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "x", tcell.ModNone))
+		if got, want := qp.editor.Text(), call+"WITHIN GROUP (ORDER BY x)"; got != want {
+			t.Errorf("text = %q, want %q", got, want)
+		}
+	}
+}
 func TestSQLCompletionWindowClauseAccepts(t *testing.T) {
 	for _, tt := range []struct{ before, after, want string }{
 		{"SELECT ANY_VALUE(Name) ", "", "SELECT ANY_VALUE(Name) OVER (|)"},
