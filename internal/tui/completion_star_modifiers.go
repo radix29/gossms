@@ -120,6 +120,9 @@ func starModifierArgument(buf []rune, mod string, star []sqlparse.Token, f compl
 		}
 		if complete, _ := keywordExpressionComplete(buf, start, from, "VALUE"); complete {
 			c.choices, c.only = []string{"AS"}, true
+			if mod == "REPLACE" && collateFollows(buf, start, from) {
+				c.choices = append(c.choices, "COLLATE")
+			}
 		} else {
 			c.scalar = true
 		}

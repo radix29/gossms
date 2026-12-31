@@ -107,7 +107,7 @@ func (p *QueryPanel) joinConditionCandidates(pos *completionPosition, rc resolve
 			}
 		}
 	}
-	sortCompletionItemsInContext(items, false, false, false)
+	sortCompletionItemsInContext(items, false)
 	return items
 }
 

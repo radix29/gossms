@@ -176,11 +176,9 @@ type completionPost struct {
 	callBuf  []rune // the statement up to its end, for completionCallItem
 	callFrom int    // the forward-scan start, for completionCallItem
 
-	keywords           []editor.CompletionItem
-	keywordsNoPrefix   bool
-	keywordsTableSort  bool // clause == sqlparse.ClauseTable
-	keywordsHavingAgg  bool // a HAVING frame expecting an aggregate
-	keywordsQualifyWin bool // a QUALIFY frame expecting a window function
+	keywords          []editor.CompletionItem
+	keywordsNoPrefix  bool
+	keywordsTableSort bool // clause == sqlparse.ClauseTable
 
 	bracket bool
 	shift   int
@@ -221,7 +219,7 @@ func (post completionPost) apply(items []editor.CompletionItem) []editor.Complet
 				items = append(items, item)
 			}
 		}
-		sortCompletionItemsInContext(items, post.keywordsTableSort, post.keywordsHavingAgg, post.keywordsQualifyWin)
+		sortCompletionItemsInContext(items, post.keywordsTableSort)
 		items = append(leadingKeywords, items...)
 	}
 	if post.tvfApply {
@@ -351,6 +349,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 		return items, pos.replaceFrom, post
 	}
 	p.scopeCompletionPosition(pos)
+	if items, ok := p.collationCandidates(pos); ok {
+		return items, pos.replaceFrom, post
+	}
 	if items, done := p.optionListCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
@@ -688,6 +689,9 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 		}
 	case sqlparse.LexNormal:
 		keywords, sourceComplete := p.keywordCandidates(pos.stmt, pos.buf, pos.stmtTokens, pos.scope.Query, pos.at, pos.upTo, pos.prefix)
+		if i := slices.IndexFunc(keywords, func(it editor.CompletionItem) bool { return it.Label == "COLLATE" }); i >= 0 && p.collateTypeExcluded(pos) {
+			keywords = slices.Delete(keywords, i, i+1)
+		}
 		keywords = viewQueryChoices(pos, append(options, keywords...))
 		for i := range keywords {
 			if strings.HasSuffix(keywords[i].Label, "DISTINCT FROM") {
@@ -699,11 +703,7 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 		}
 		post.keywords = keywords
 		post.keywordsNoPrefix = pos.prefix == ""
-		post.keywordsTableSort = pos.clause == sqlparse.ClauseTable
-		post.keywordsHavingAgg = pos.cc.frame.having && pos.cc.aggregate
-		// QUALIFY allows analytic calls but not bare aggregates, including
-		// inside scalar parentheses where cc.clause is empty.
-		post.keywordsQualifyWin = pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW()
+		post.keywordsTableSort = pos.clause == sqlparse.ClauseTable && !pos.cc.scalar
 	}
 	return nil, false
 }
@@ -780,7 +780,7 @@ func (p *QueryPanel) procedureCallCandidates(pos *completionPosition, inv *compl
 		if explicit && len(pos.chain) == 0 && inv.catalog != nil {
 			items = append(items, p.schemaItems(inv.catalog.Schemas, strings.ToLower(pos.prefix))...)
 		}
-		sortCompletionItemsInContext(items, false, false, false)
+		sortCompletionItemsInContext(items, false)
 		return items, true
 	}
 	return nil, false
@@ -991,7 +991,7 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		items = append(items, scalarFunctions...)
 		if len(aliases) > 0 {
 			items = append(items, aliases...)
-			sortCompletionItemsInContext(items, false, false, false)
+			sortCompletionItemsInContext(items, false)
 		}
 		return append(p.joinConditionCandidates(pos, rc), items...)
 	}

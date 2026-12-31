@@ -58,10 +58,17 @@ from the monitor's header note.
   group in its own color. Needs a tuikit `CompletionItem` field the popup
   draws (and, for a line, navigation skips).
 - Select list, not yet offered: `INTO` after a top-level item (`SELECT a
-  INTO #t FROM …`); collation names after `COLLATE`; time zone names after
+  INTO #t FROM …`); time zone names after
   `AT TIME ZONE` (it offers any expression); sequences after `NEXT VALUE
   FOR` (SQL Server only). `JSON_OBJECT(|` lists its `NULL ON NULL` options
   before the key-value columns.
+- `COLLATE` is typed by a column, a variable, a CAST/CONVERT target and the
+  built-ins' results; a user function's result, and a CTE column computed by
+  an expression (`SELECT LEN(Name) AS n`), are untyped, so still offer it
+  (Msg 447 on run).
+- `TRIM('x' FROM |` reads as a FROM-first subquery (the literal is no token,
+  so `sqlparse.ScopeAt` sees `( FROM`): it lists tables, not an expression.
+  `TRIM(LEADING 'x' FROM |` is right.
 
 ## Could be built: other
 

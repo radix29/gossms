@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -48,6 +49,7 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 	// with the builtins (builtinDefinitions).
 	f := cc.frame
 	statement, statementStart := keywordDMLStatement(f.tokens)
+	collateStart := -1 // where the expression COLLATE may follow starts
 	defer func() {
 		if !bracket && !columnType {
 			// A call's own continuation (OVER, WITHIN GROUP) leads, or is all
@@ -57,6 +59,11 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 				items, sourceComplete = nil, true
 			}
 			items = append(continuation, items...)
+			if collateStart >= 0 && !required && collateFollows(buf, collateStart, from) {
+				if item, ok := collateItem(prefix); ok {
+					items = append(items, item)
+				}
+			}
 		}
 		if !sourceComplete && !bracket {
 			if cc.scalar && strings.HasPrefix("CASE", strings.ToUpper(prefix)) {
@@ -77,9 +84,17 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		s.choices, s.sourceComplete = cc.choices, true
 	} else if choices, closed, ok := parenOperandChoices(tokens, from, ddlType, fabric); ok {
 		s.choices, s.sourceComplete, s.ended = choices, true, closed
+	} else if len(f.tokens) == 0 && p.derivedTableParen(buf, tokens, query, f.start) {
+		// "FROM (‸": a derived table's query or row constructor, or a
+		// parenthesized join's first table.
+		s.choices, s.derivedValues = []string{"SELECT", "VALUES"}, true
+		if fabric {
+			s.choices = append(s.choices, "FROM")
+		}
 	} else if len(cc.caseNext) > 0 {
 		// A simple CASE's value may come first: "CASE Status WHEN".
 		s.choices, s.sourceComplete = slices.Clone(cc.caseNext), !cc.scalar
+		collateStart = f.start
 	} else if len(cc.argKeywords) > 0 {
 		s.choices = slices.Clone(cc.argKeywords)
 	} else if cc.caseDepth > 0 && clause != "WHEN" || cc.parenthesized {
@@ -94,7 +109,11 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		_, last := keywordExpressionComplete(buf, argStart, from, "VALUE")
 		modifier := last.Kind == sqltext.KindWord &&
 			slices.Contains([]string{"ALL", "LEADING", "TRAILING", "BOTH"}, strings.ToUpper(string(buf[last.Start:last.End])))
-		return nil, cc.parenthesized && cc.caseDepth == 0 && !cc.scalar && !modifier && argumentExpressionComplete(buf, argStart, from) &&
+		done := !cc.scalar && !modifier && argumentExpressionComplete(buf, argStart, from)
+		if done {
+			collateStart = argStart
+		}
+		return nil, cc.parenthesized && cc.caseDepth == 0 && done &&
 			!slices.ContainsFunc(f.tokens, func(tok sqlparse.Token) bool { return keywordIs(tok, "SELECT") })
 	} else if len(f.tokens) == 0 {
 		if f.window {
@@ -126,6 +145,19 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			expressionStart = max(expressionStart, cc.clauseStart)
 		}
 		s.complete, s.tail = keywordExpressionComplete(buf, expressionStart, from, clause)
+		// A predicate's operand takes it before its operator too; a clause's
+		// own word ("QUALIFY ‸") is no operand.
+		keywordTail := s.last.Kind == sqlparse.TokenKeyword && !keywordIs(s.last, "END") &&
+			strings.TrimSpace(string(buf[min(from, s.last.Start+len([]rune(s.last.Text))):from])) == ""
+		if (s.complete || predicateClause(clause)) && (slices.Contains(collateClauses, clause) || predicateClause(clause)) &&
+			(clause != "SELECT" || selectItemAliasable(buf, cc.clauseStart, from)) &&
+			(clause != "SET" || setValueStarted(buf, cc.clauseStart, from)) && !keywordTail {
+			collateStart = expressionStart
+			if cc.clauseStart >= 0 {
+				// Far enough back to see a COLLATE already there.
+				collateStart = min(collateStart, cc.clauseStart)
+			}
+		}
 		// A finished source or sort or grouping key takes no name next.
 		s.sourceComplete = s.complete && slices.Contains([]string{"FROM", "JOIN", "GROUP", "ORDER", "PARTITION"}, clause)
 		s.applyClauseRules()
@@ -247,6 +279,22 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			continue
 		}
 		text := label
+		if s.derivedValues && (label == "VALUES" || label == "SELECT" || label == "FROM") {
+			// Inside the derived table's own parentheses: the query or rows,
+			// then the ")" and alias it still lacks.
+			head, alias := label+" ", freeDerivedAlias(tokens, from, "t")
+			if label == "VALUES" {
+				head, alias = "VALUES (, , ), (, , ), (, , )", freeDerivedAlias(tokens, from, "v")+"(a, b, c)"
+			}
+			tail, after := derivedTableClose(doc, cursor, alias)
+			caret := -len(tail)
+			if label == "VALUES" {
+				caret = -len(head[len("VALUES ("):]) - len(tail)
+			}
+			items = append(items, editor.CompletionItem{Text: head + tail, Label: label, Detail: "keyword",
+				ReplaceAfter: after, CursorOffset: caret, Soft: prefix == ""})
+			continue
+		}
 		if s.sourceFunctions && label == "VALUES" {
 			// A derived table needs its alias, and VALUES its column names: three
 			// rows of three columns to fill, the caret in the first cell.
@@ -271,6 +319,8 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 					// REPLACE(expression AS column), RENAME(column AS name): the caret first.
 					item.Text, item.CursorOffset = strings.TrimSuffix(item.Text, ")")+" AS )", -len(" AS )")
 				}
+				// The popup opens on the columns the argument names.
+				item.Reopen = item.ReplaceAfter == 0
 			}
 			items = append(items, item)
 			continue
@@ -316,6 +366,11 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			insert := label + template[:caret] + template[caret+1:]
 			items = append(items, editor.CompletionItem{Text: insert, Label: label, Detail: "keyword",
 				CursorOffset: -(len(template) - caret - 1), Soft: templateSoft, Reopen: reopen})
+			continue
+		}
+		if label == "COLLATE" {
+			item, _ := collateItem(prefix)
+			items = append(items, item)
 			continue
 		}
 		items = append(items, editor.CompletionItem{Text: text, Label: label, Detail: "keyword", ReplaceBefore: before,
@@ -480,6 +535,7 @@ type keywordScope struct {
 	choices         []string
 	sourceComplete  bool
 	sourceFunctions bool // choices are table-valued functions
+	derivedValues   bool // VALUES is a derived table's row constructor, inside its "("
 	starModifiers   bool // choices include a star's modifiers (starModifierChoices)
 	jsonOptions     bool // choices are FOR JSON options, joined with ", "
 	jsonBefore      int  // blanks between the last option and the cursor
@@ -976,6 +1032,18 @@ func keywordStatementStart(buf []rune, start, end int) int {
 		}
 	}
 	return start
+}
+
+// freeDerivedAlias is base, or base1, base2… when the statement already has
+// that name (the word typed at prefix aside): "MERGE … AS t USING (" must not alias its source t too (Msg 1011).
+func freeDerivedAlias(tokens []sqlparse.Token, prefix int, base string) string {
+	alias := base
+	for n := 1; slices.ContainsFunc(tokens, func(tok sqlparse.Token) bool {
+		return tok.Kind == sqlparse.TokenIdent && tok.Start != prefix && strings.EqualFold(tok.Text, alias)
+	}); n++ {
+		alias = base + strconv.Itoa(n)
+	}
+	return alias
 }
 
 // selectItemAliasable reports whether the select list item ending at end
