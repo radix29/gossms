@@ -120,6 +120,10 @@ type completionInventory struct {
 	// failed or the user has none, which leaves dbo alone.
 	defaultSchema string
 
+	// collations is the server's (gosmo.Server.Collations), on the sys-schema
+	// entry only, for the names after COLLATE. nil when the read failed.
+	collations []string
+
 	load latest
 
 	// gated is set on an inventory a query panel only names, in a cross-database
@@ -529,17 +533,30 @@ func (a *App) retrySysCompletionInventory(sc *db.ServerConn) {
 // can reach.
 func (a *App) loadSysCompletionInventory(sc *db.ServerConn, key string, inv *completionInventory) {
 	srv := sc.Server
+	type sysCatalog struct {
+		cat        *gosmo.Catalog
+		collations []string
+	}
 	startCompletionLoad(a, sc, inventoryLoad(a.completion.sysInventories, key, inv, completionInventoryTimeout,
 		"loading the system autocomplete catalog",
-		srv.DatabaseRef("master").SystemCatalog,
-		func(cat *gosmo.Catalog, err error) {
+		func(ctx context.Context) (sysCatalog, error) {
+			cat, err := srv.DatabaseRef("master").SystemCatalog(ctx)
+			if err != nil {
+				return sysCatalog{}, err
+			}
+			// Optional: without it COLLATE offers gosmo.KnownCollations.
+			collations, _ := srv.Collations(ctx)
+			return sysCatalog{cat, collations}, nil
+		},
+		func(r sysCatalog, err error) {
 			if err != nil {
 				inv.err = err
 				inv.loading = false
 				a.setStatus(fmt.Sprintf("System-catalog autocomplete unavailable: %v (Ctrl+R in a query editor retries)", err))
 				return
 			}
-			inv.applyCatalog(cat, "")
+			inv.applyCatalog(r.cat, "")
+			inv.collations = r.collations
 		}))
 }
 

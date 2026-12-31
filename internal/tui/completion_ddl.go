@@ -103,6 +103,14 @@ func ddlNullabilityChoices(rest []sqlparse.Token, types ddlTypes, masked bool) [
 		return nil
 	}
 	choices := []string{"NULL", "NOT NULL"}
+	// A character type takes its collation first: COLLATE name NOT NULL.
+	if slices.Contains(characterTypes, strings.ToLower(rest[0].Text)) {
+		if end == len(rest) {
+			choices = append(choices, "COLLATE")
+		} else if end+1 < len(rest) && keywordIs(rest[end], "COLLATE") {
+			end += 2
+		}
+	}
 	if masked {
 		tail := rest[end:]
 		if len(tail) == 0 {

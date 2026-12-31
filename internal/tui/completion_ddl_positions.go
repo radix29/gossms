@@ -278,7 +278,7 @@ func (p *QueryPanel) constraintItems(inv *completionInventory, obj *gosmo.Catalo
 				Detail: constraintDetail(c.Kind), Icon: p.columnIcon(), Partial: partial})
 		}
 	}
-	sortCompletionItemsInContext(items, false, false, false)
+	sortCompletionItemsInContext(items, false)
 	return items
 }
 

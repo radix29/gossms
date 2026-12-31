@@ -213,6 +213,99 @@ func afterSetOperator(tokens []sqlparse.Token) bool {
 	return false
 }
 
+// derivedTableParen reports whether the "(" that ends before at opens a FROM
+// item: after FROM, JOIN, APPLY, USING or a FROM list's comma.
+func (p *QueryPanel) derivedTableParen(buf []rune, tokens []sqlparse.Token, query *sqlparse.Query, at int) bool {
+	open := -1
+	for i, tok := range tokens {
+		if tok.Start >= at {
+			break
+		}
+		open = i
+	}
+	if open < 1 || tokens[open].Kind != sqlparse.TokenParenOpen {
+		return false
+	}
+	prev := tokens[open-1]
+	if prev.Kind == sqlparse.TokenComma {
+		switch p.analyzeCompletionContext(buf, tokens, query, prev.Start).clause {
+		case "FROM":
+			return true
+		case "ON":
+			// "JOIN o ON c.Id = o.Id, (‸": the FROM list goes on, unless the
+			// comma is a call's.
+			depth := 0
+			for i := open - 2; i >= 0; i-- {
+				switch tokens[i].Kind {
+				case sqlparse.TokenParenClose:
+					depth++
+				case sqlparse.TokenParenOpen:
+					if depth == 0 {
+						return false
+					}
+					depth--
+				default:
+					if depth == 0 && keywordIs(tokens[i], "ON") {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	if keywordIs(prev, "FROM") {
+		// Not IS [NOT] DISTINCT FROM's operand, nor TRIM(chars FROM's.
+		if open >= 2 && keywordIs(tokens[open-2], "DISTINCT") {
+			return false
+		}
+		depth := 0
+		for i := open - 2; i >= 0; i-- {
+			switch tokens[i].Kind {
+			case sqlparse.TokenParenClose:
+				depth++
+			case sqlparse.TokenParenOpen:
+				if depth == 0 {
+					return i == 0 || !strings.EqualFold(tokens[i-1].Text, "TRIM")
+				}
+				depth--
+			}
+		}
+		return true
+	}
+	return keywordIs(prev, "JOIN") || keywordIs(prev, "APPLY") || keywordIs(prev, "USING")
+}
+
+// derivedTableClose is what a derived table opened by derivedTableParen still
+// needs after the caret: its ")" and alias. A ")" that follows is replaced
+// (after runes) unless an alias already follows it.
+func derivedTableClose(doc []rune, cursor int, alias string) (text string, after int) {
+	closing := keywordNextToken(doc, cursor)
+	if closing.Kind != sqltext.KindPunct || doc[closing.Start] != ')' {
+		if closing.Kind == sqltext.KindEnd || closing.Kind == sqltext.KindPunct && doc[closing.Start] == ';' ||
+			closing.Kind == sqltext.KindWord && derivedTableFollowWords[strings.ToUpper(string(doc[closing.Start:closing.End]))] {
+			return ") AS " + alias, 0
+		}
+		// Text already follows: the query goes on there.
+		return "", 0
+	}
+	end := closing.Start
+	next := keywordNextToken(doc, end+1)
+	// A FROM-first query's SELECT follows its source's alias.
+	if next.Kind == sqltext.KindQuotedIdent ||
+		next.Kind == sqltext.KindWord && !derivedTableFollowWords[strings.ToUpper(string(doc[next.Start:next.End]))] &&
+			!strings.EqualFold(string(doc[next.Start:next.End]), "SELECT") {
+		return "", 0
+	}
+	return ") AS " + alias, end + 1 - cursor
+}
+
+// derivedTableFollowWords may follow a derived table's ")" in place of its
+// alias: the alias is then still missing.
+var derivedTableFollowWords = map[string]bool{"WHERE": true, "JOIN": true, "INNER": true, "LEFT": true, "RIGHT": true,
+	"FULL": true, "CROSS": true, "OUTER": true, "ON": true, "GROUP": true, "ORDER": true, "HAVING": true, "UNION": true,
+	"EXCEPT": true, "INTERSECT": true, "OPTION": true, "FOR": true, "WINDOW": true, "QUALIFY": true,
+	"PIVOT": true, "UNPIVOT": true, "GO": true}
+
 // parenOperandChoices completes around a parenthesized query operandParen
 // knows: the query's first word where it is still empty, "UNION (‸", and
 // after it, "UNION (SELECT 2) ‸", another operator or what ends the whole set.

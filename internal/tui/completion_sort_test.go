@@ -68,21 +68,23 @@ func TestCompletionSortOrder(t *testing.T) {
 	exprs := func() []editor.CompletionItem {
 		return []editor.CompletionItem{
 			item("u", "dbo.abs", "function", false),
+			item("f", "dbo.fn", "function", false),
 			item("r", "ROW_NUMBER", "function", false),
 			item("s", "SUM", "function", false),
 			item("a", "ABS", "function", false),
 			item("c", "id", "int", false),
+			item("q", "''", "string", false),
+			item("o", "zz", "outer reference", false),
+			item("d", "dbo", "schema", false),
 		}
 	}
-	for _, c := range []struct {
-		aggregates, windows bool
-		want                string
-	}{{false, false, "carsu"}, {true, false, "scaru"}, {false, true, "crsau"}} {
-		items := exprs()
-		sortCompletionItemsInContext(items, false, c.aggregates, c.windows)
-		if got := texts(items); got != c.want {
-			t.Errorf("aggregates %v, windows %v: order = %s, want %s", c.aggregates, c.windows, got, c.want)
-		}
+	// Every expression, a HAVING's and a QUALIFY's included: columns, outer
+	// references, strings, UDFs, built-in scalars (a UDF named as one after
+	// it), aggregates and windows, then a 2-part name's schema.
+	items = exprs()
+	sortCompletionItemsInContext(items, false)
+	if got, want := texts(items), "coqfaursd"; got != want {
+		t.Errorf("expression order = %s, want %s", got, want)
 	}
 }
 

@@ -427,7 +427,7 @@ func TestSQLCreateOffersSecurityPredicate(t *testing.T) {
 func TestSQLCompletionColumnMasking(t *testing.T) {
 	const masks = "'default()', 'email()', 'partial(1, \"xxxxx\", 1)'"
 	for _, tt := range []struct{ sql, want string }{
-		{"CREATE TABLE t (Phone VARCHAR(12) |", "NULL, NOT NULL, MASKED"},
+		{"CREATE TABLE t (Phone VARCHAR(12) |", "NULL, NOT NULL, COLLATE, MASKED"},
 		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = |", masks},
 		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = |)", masks},
 		{"CREATE TABLE t (n INT MASKED WITH (FUNCTION = |", "'default()', 'random(1, 100)'"},
@@ -436,7 +436,7 @@ func TestSQLCompletionColumnMasking(t *testing.T) {
 		{"CREATE TABLE t (d DATE MASKED WITH (FUNCTION |", ""},
 		{"CREATE TABLE t (Phone VARCHAR(12) MASKED WITH (FUNCTION = 'default()') |", "NULL, NOT NULL"},
 		{"CREATE TABLE t (Phone VARCHAR(12) NOT NULL |", ""}, // NOT NULL MASKED is Msg 102
-		{"ALTER TABLE t ADD Phone VARCHAR(12) |", "NULL, NOT NULL, MASKED"},
+		{"ALTER TABLE t ADD Phone VARCHAR(12) |", "NULL, NOT NULL, COLLATE, MASKED"},
 		{"ALTER TABLE t ALTER COLUMN Phone VARCHAR(12) MASKED WITH (FUNCTION = |", masks},
 		{"ALTER TABLE t ALTER COLUMN Phone ADD |", "MASKED"},
 		{"ALTER TABLE t ALTER COLUMN Phone DROP |", "MASKED"},
@@ -444,8 +444,8 @@ func TestSQLCompletionColumnMasking(t *testing.T) {
 		{"ALTER TABLE t ALTER COLUMN Phone ADD MASKED WITH (FUNCTION = 'email()') |", ""},
 		{"CREATE TABLE t (a VARCHAR(10) | MASKED WITH (FUNCTION = 'email()'))", ""},
 		{"CREATE TABLE t (a VARCHAR(10) MASKED WITH (FUNCTION = | 'email()'))", ""},
-		{"DECLARE @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL"},
-		{"CREATE FUNCTION f() RETURNS @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL"},
+		{"DECLARE @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL, COLLATE"},
+		{"CREATE FUNCTION f() RETURNS @t TABLE (Phone VARCHAR(12) |", "NULL, NOT NULL, COLLATE"},
 		{"CREATE PROCEDURE p @Phone VARCHAR(12) |", ""},
 		{"SELECT * FROM OPENJSON(@j) WITH (Phone VARCHAR(12) |", ""},
 	} {
@@ -468,7 +468,7 @@ func TestSQLCompletionColumnMasking(t *testing.T) {
 		t.Errorf("DROP MASKED = %+v", items)
 	}
 	lines, row, col = linesAndCursor(t, "CREATE TABLE t (a VARCHAR(10) -- DROP\n|")
-	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); len(items) != 3 || !items[2].Reopen {
+	if items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col)); len(items) != 4 || !items[3].Reopen {
 		t.Errorf("MASKED after a -- DROP comment = %+v", items)
 	}
 	// datetime() is SQL Server 2022's, and Warehouse masks have none.
@@ -490,7 +490,7 @@ func TestSQLCompletionColumnMasking(t *testing.T) {
 func TestSQLCompletionWindowFrames(t *testing.T) {
 	const over = "SELECT SUM(Id) OVER (ORDER BY Id "
 	for _, tt := range []struct{ sql, want string }{
-		{"SELECT ROW_NUMBER() OVER (ORDER BY Id |", "ASC, DESC"},
+		{"SELECT ROW_NUMBER() OVER (ORDER BY Id |", "ASC, DESC, COLLATE"}, // Id: no FROM types it
 		{over + "DESC |", "ROWS BETWEEN, RANGE BETWEEN"},
 		{over + "ROWS |", "BETWEEN, UNBOUNDED PRECEDING, CURRENT ROW"},
 		{over + "ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
@@ -502,7 +502,7 @@ func TestSQLCompletionWindowFrames(t *testing.T) {
 		{over + "ROWS BETWEEN 2 FOLLOWING AND |", "UNBOUNDED FOLLOWING"},
 		{over + "RANGE BETWEEN 3 |", ""},
 		{over + "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW |", ""},
-		{over + "+ Rows |", "ASC, DESC, ROWS BETWEEN, RANGE BETWEEN"}, // a column named Rows
+		{over + "+ Rows |", "ASC, DESC, ROWS BETWEEN, RANGE BETWEEN, COLLATE"}, // a column named Rows
 		{over + "/* c */ ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
 		{over + "-- x-\n ROWS BETWEEN |", "UNBOUNDED PRECEDING, CURRENT ROW"},
 	} {
@@ -1895,7 +1895,9 @@ func TestSQLBulkLoadStatementsCompleteWhole(t *testing.T) {
 	}
 }
 
-func TestSQLCompletionHavingAggregatesFirst(t *testing.T) {
+// HAVING keeps the generic expression order: the names in scope and the
+// scalar functions lead its aggregates.
+func TestSQLCompletionHavingScalarsBeforeAggregates(t *testing.T) {
 	for _, fabric := range []bool{false, true} {
 		for _, sql := range []string{
 			"SELECT Name FROM dbo.Customers c GROUP BY Name HAVING |",
@@ -1913,13 +1915,6 @@ func TestSQLCompletionHavingAggregatesFirst(t *testing.T) {
 				}
 				lines, row, col := linesAndCursor(t, sql)
 				items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
-				first := "APPROX_COUNT_DISTINCT"
-				if fabric {
-					first = "ANY_VALUE"
-				}
-				if len(items) == 0 || items[0].Label != first {
-					t.Fatalf("first aggregate = %v, want %s", labels(items), first)
-				}
 				avg, name, scalar, ref, anyValue := -1, -1, -1, -1, -1
 				for i, item := range items {
 					switch item.Label {
@@ -1935,10 +1930,10 @@ func TestSQLCompletionHavingAggregatesFirst(t *testing.T) {
 						anyValue = i
 					}
 				}
-				if avg < 0 || name <= avg || scalar <= avg || ref <= avg {
-					t.Fatalf("AVG must precede columns, references and scalar functions: %v", labels(items))
+				if avg < 0 || name < 0 || scalar < 0 || ref < 0 || ref >= name || name >= scalar || scalar >= avg {
+					t.Fatalf("want references, columns, scalar functions, then AVG: %v", labels(items))
 				}
-				if fabric && (anyValue < 0 || anyValue >= avg) || !fabric && anyValue >= 0 {
+				if fabric && (anyValue <= scalar) || !fabric && anyValue >= 0 {
 					t.Fatalf("unexpected ANY_VALUE ordering/availability: %v", labels(items))
 				}
 			})
@@ -1946,7 +1941,7 @@ func TestSQLCompletionHavingAggregatesFirst(t *testing.T) {
 	}
 }
 
-func TestSQLCompletionQualifyWindowsAfterColumns(t *testing.T) {
+func TestSQLCompletionQualifyWindowsAfterScalars(t *testing.T) {
 	for _, sql := range []string{
 		"SELECT Name FROM dbo.Customers c QUALIFY |",
 		"SELECT Name FROM dbo.Customers c QUALIFY Id = 1 AND |",
@@ -1968,9 +1963,9 @@ func TestSQLCompletionQualifyWindowsAfterColumns(t *testing.T) {
 			for _, pair := range [][2]string{
 				{"Name", "AVG"},
 				{"Name", "ROW_NUMBER"},
-				{"ROW_NUMBER", "ABS"},
-				{"AVG", "ABS"},
-				{"ABS", "dbo"},
+				{"ABS", "ROW_NUMBER"},
+				{"ABS", "AVG"},
+				{"ROW_NUMBER", "dbo"},
 				{"dbo", "sys"},
 			} {
 				before, beforeOK := positions[pair[0]]
@@ -2056,7 +2051,9 @@ func TestSQLCompletionQualifyWindowPopupAcceptance(t *testing.T) {
 	qp.conn.Server = fabricConn(t).Server
 	qp.editor.SetText("SELECT Name FROM dbo.Customers QUALIFY ")
 	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
-	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, "a", tcell.ModNone))
+	for _, r := range "any_" {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
 	if !qp.editor.OverlayActive() {
 		t.Fatal("QUALIFY completion popup did not open")
 	}
@@ -3222,5 +3219,105 @@ func TestSQLCompletionEnterAndTemplatesRespectTheLine(t *testing.T) {
 				t.Fatalf("Text() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// completeTyped types typed at marked's "|" and commits the popup's first
+// item with Tab, returning the text with the caret marked.
+func completeTyped(t *testing.T, qp *QueryPanel, marked, typed string) string {
+	t.Helper()
+	before, after, _ := strings.Cut(marked, "|")
+	qp.editor.SetText(before + after)
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyEnd, "", tcell.ModCtrl))
+	for range []rune(after) {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyLeft, "", tcell.ModNone))
+	}
+	for _, r := range typed {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+	}
+	if !qp.editor.OverlayActive() {
+		qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyRune, " ", tcell.ModCtrl))
+	}
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	row, col := qp.editor.CursorPos()
+	lines := strings.Split(qp.editor.Text(), "\n")
+	line := []rune(lines[row])
+	lines[row] = string(line[:col]) + "|" + string(line[col:])
+	return strings.Join(lines, "\n")
+}
+
+// TestSQLDerivedTableOpen offers a derived table's query or rows inside
+// "FROM (", closing it with ")" and an alias it lacks.
+func TestSQLDerivedTableOpen(t *testing.T) {
+	for _, tt := range []struct {
+		fabric              bool
+		marked, typed, want string
+	}{
+		{false, "SELECT * FROM (|", "sel", "SELECT * FROM (SELECT |) AS t"},
+		{false, "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (|", "sel", "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (SELECT |) AS t"},
+		{false, "SELECT * FROM (|", "v", "SELECT * FROM (VALUES (|, , ), (, , ), (, , )) AS v(a, b, c)"},
+		{false, "SELECT * FROM (|)", "sel", "SELECT * FROM (SELECT |) AS t"},
+		{false, "SELECT * FROM (|) WHERE 1 = 1", "sel", "SELECT * FROM (SELECT |) AS t WHERE 1 = 1"},
+		{false, "SELECT * FROM (|;", "sel", "SELECT * FROM (SELECT |) AS t;"},
+		{false, "SELECT * FROM (|\nWHERE 1 = 1", "sel", "SELECT * FROM (SELECT |) AS t\nWHERE 1 = 1"},
+		{false, "SELECT * FROM (|) AS d", "sel", "SELECT * FROM (SELECT |) AS d"},
+		{false, "SELECT * FROM (|) [d]", "sel", "SELECT * FROM (SELECT |) [d]"},
+		{false, "SELECT * FROM (|) d", "v", "SELECT * FROM (VALUES (|, , ), (, , ), (, , )) d"},
+		{false, "SELECT * FROM dbo.Customers c JOIN (|", "sel", "SELECT * FROM dbo.Customers c JOIN (SELECT |) AS t"},
+		{false, "SELECT * FROM dbo.Customers c, (|", "sel", "SELECT * FROM dbo.Customers c, (SELECT |) AS t"},
+		{false, "SELECT * FROM dbo.Customers c CROSS APPLY (|", "v", "SELECT * FROM dbo.Customers c CROSS APPLY (VALUES (|, , ), (, , ), (, , )) AS v(a, b, c)"},
+		{true, "SELECT * FROM (|", "fr", "SELECT * FROM (FROM |) AS t"},
+		{true, "FROM (|", "fr", "FROM (FROM |) AS t"},
+		{true, "FROM (|)\nSELECT TOP (10) *", "fr", "FROM (FROM |) AS t\nSELECT TOP (10) *"},
+		{true, "FROM (|) AS a\nSELECT TOP (10) *", "fr", "FROM (FROM |) AS a\nSELECT TOP (10) *"},
+	} {
+		t.Run(fmt.Sprintf("fabric=%v/%s/%s", tt.fabric, tt.marked, tt.typed), func(t *testing.T) {
+			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+			if tt.fabric {
+				qp.conn.Server = fabricConn(t).Server
+			}
+			if got := completeTyped(t, qp, tt.marked, tt.typed); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	items, _ := qp.sqlCompletionCandidates(completionReq(linesAndCursor(t, "SELECT * FROM (|")))
+	if got := strings.Join(labels(items[:2]), " "); got != "SELECT VALUES" || containsLabel(items, "FROM") {
+		t.Fatalf("FROM ( leads with %q, FROM offered %v; want SELECT VALUES and no FROM-first outside Fabric", got, containsLabel(items, "FROM"))
+	}
+	// A scalar operand after FROM is no derived table: no SELECT … ) AS t.
+	for _, sql := range []string{
+		"SELECT * FROM dbo.Customers WHERE Name IS DISTINCT FROM (|",
+		"SELECT * FROM dbo.Customers WHERE Name IS NOT DISTINCT FROM (|",
+		"SELECT TRIM('x' FROM (|",
+	} {
+		items, _ := qp.sqlCompletionCandidates(completionReq(linesAndCursor(t, sql)))
+		if slices.ContainsFunc(items, func(it editor.CompletionItem) bool { return strings.Contains(it.Text, ") AS ") }) ||
+			!strings.Contains(sql, "TRIM") && !containsLabel(items, "CASE") {
+			t.Errorf("%s: derived-table items or no CASE: %v", sql, labels(items[:min(6, len(items))]))
+		}
+	}
+	// A row's value is an expression: the names in scope first, no schema.
+	items, _ = qp.sqlCompletionCandidates(completionReq(linesAndCursor(t, "INSERT INTO dbo.Customers VALUES (|")))
+	if len(items) == 0 || items[0].Detail == "schema" {
+		t.Fatalf("VALUES ( leads with %v", labels(items[:min(3, len(items))]))
+	}
+}
+
+// TestSQLFabricStarModifierReopens opens the popup on the columns once a
+// star modifier's template is committed.
+func TestSQLFabricStarModifierReopens(t *testing.T) {
+	qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+	qp.conn.Server = fabricConn(t).Server
+	if got, want := completeTyped(t, qp, "SELECT * | FROM dbo.Customers", "rep"), "SELECT * REPLACE(| AS ) FROM dbo.Customers"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if !qp.editor.OverlayActive() {
+		t.Fatal("no popup on REPLACE's expression")
+	}
+	qp.editor.HandleKey(tcell.NewEventKey(tcell.KeyTab, "", tcell.ModNone))
+	if got := qp.editor.Text(); got != "SELECT * REPLACE(Customers AS ) FROM dbo.Customers" && !strings.HasPrefix(got, "SELECT * REPLACE(Customers.") {
+		t.Fatalf("Tab in the reopened popup = %q, want the nearest name", got)
 	}
 }

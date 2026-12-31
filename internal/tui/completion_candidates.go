@@ -189,7 +189,7 @@ func procedureItems(inv *completionInventory, chain []string, prefix string, sys
 			Text: text, Label: label, Detail: detail, Partial: partial, AppendSpace: true,
 		})
 	}
-	sortCompletionItemsInContext(items, false, false, false)
+	sortCompletionItemsInContext(items, false)
 	return items
 }
 
@@ -479,7 +479,7 @@ func (p *QueryPanel) columnItemsFor(cols []gosmo.CatalogColumn, prefix string) [
 			Detail: formatColumnType(col), Icon: p.columnIcon(), Partial: partial,
 		})
 	}
-	sortCompletionItemsInContext(items, false, false, false)
+	sortCompletionItemsInContext(items, false)
 	return items
 }
 
@@ -527,7 +527,7 @@ func (p *QueryPanel) scopedColumnCandidates(rels []relation, collation, prefix s
 			Partial: partial,
 		}))
 	}
-	sortCompletionItemsInContext(items, false, false, false)
+	sortCompletionItemsInContext(items, false)
 	return items
 }
 
@@ -577,24 +577,18 @@ func indexLowerASCII(name, pl string) (i int, ascii bool) {
 }
 
 func sortCompletionItems(items []editor.CompletionItem) {
-	sortCompletionItemsInContext(items, true, false, false)
+	sortCompletionItemsInContext(items, true)
 }
 
 // Prefix matches stay ahead of partial matches so automatic selection never
 // commits a substring match when a prefix match is available.
-func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggregatesFirst, windowsFirst bool) {
+func sortCompletionItemsInContext(items []editor.CompletionItem, source bool) {
 	group := func(item *editor.CompletionItem) int {
-		if aggregatesFirst && item.Detail == "function" &&
-			completionBuiltins[strings.ToUpper(item.Label)].kind&(builtinAggregate|builtinFabricAggregate) != 0 {
-			return -1
-		}
-		if windowsFirst && item.Detail == "function" &&
-			completionBuiltins[strings.ToUpper(item.Label)].kind&builtinWindow != 0 {
-			return 4
-		}
 		rank := 2 * completionGroup(item, source)
-		// New UDFs must not displace existing expression templates on Tab.
-		if item.Detail == "function" && strings.Contains(item.Label, ".") {
+		if source || item.Detail != "function" {
+			return rank
+		}
+		if strings.Contains(item.Label, ".") {
 			rank++
 		}
 		return rank
@@ -634,9 +628,19 @@ func sortCompletionItemsInContext(items []editor.CompletionItem, source, aggrega
 	}
 }
 
+// completionGroupUDF is the expression rank of a user-defined scalar
+// function, T-SQL or external: after the names in scope and the string
+// literals, ahead of the built-in functions.
+const completionGroupUDF = 4
+
+// completionGroup ranks item. A source (FROM) lists schemas, objects, then
+// databases. An expression lists what is nearest first: the aliases, the
+// columns, the outer references, the string literals, the user's scalar
+// functions, the built-in scalar ones, the aggregate and window ones, then the
+// schemas and databases that start a 2- or 3-part name.
 func completionGroup(item *editor.CompletionItem, source bool) int {
 	if item.Placeholder {
-		return 8
+		return 12
 	}
 	if source {
 		switch item.Detail {
@@ -656,21 +660,35 @@ func completionGroup(item *editor.CompletionItem, source bool) int {
 		return 6
 	}
 	if item.Label == "*" && item.Detail == "keyword" {
-		return 2
+		return 3
 	}
 	switch item.Detail {
 	case "table reference", "system stored procedure":
 		return 0
-	case "string", "outer reference":
+	case "outer reference":
 		return 2
-	case "function", "table-valued function", "expression", "predicate":
+	case "string":
 		return 3
-	case "schema", "table", "view", "CTE", "temp table", "table variable":
-		return 4
-	case "database", "linked server":
+	case "function":
+		if _, name, udf := strings.Cut(item.Label, "."); udf {
+			// One named as a built-in ranks after it: "sum" Tabs to SUM.
+			if _, shadows := completionBuiltins[strings.ToUpper(name)]; !shadows {
+				return completionGroupUDF
+			}
+			item = &editor.CompletionItem{Label: name, Detail: item.Detail}
+		}
+		if completionBuiltins[strings.ToUpper(item.Label)].kind&(builtinAggregate|builtinFabricAggregate|builtinWindow) != 0 {
+			return 6
+		}
 		return 5
-	case "keyword":
+	case "table-valued function", "expression", "predicate":
+		return 5
+	case "schema", "table", "view", "CTE", "temp table", "table variable":
 		return 7
+	case "database", "linked server":
+		return 8
+	case "keyword":
+		return 10
 	}
 	return 1
 }
