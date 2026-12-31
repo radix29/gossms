@@ -276,11 +276,11 @@
     },
     {
       "name": "monitor",
-      "summary": "Show the server's sessions, its blocking chains, its waits, its costliest cached statements, Query Store's history and the recorded deadlocks, and end a session"
+      "summary": "Show sessions, blocking chains, waits, the costliest cached statements, Query Store's history and recorded deadlocks, and end a session"
     },
     {
       "name": "xevent",
-      "summary": "List the server's Extended Events sessions, or capture events for a while"
+      "summary": "List Extended Events sessions, or capture events for a while"
     },
     {
       "name": "security",
@@ -314,7 +314,7 @@
   "commands": [
     {
       "path": "version",
-      "summary": "Show the gossms version and the command-line schema version",
+      "summary": "Show the gossms and command-line schema versions",
       "description": "Prints the build metadata `gossms --version` shows, plus the schema version of this command line's output.",
       "operationClass": "read",
       "arguments": [],

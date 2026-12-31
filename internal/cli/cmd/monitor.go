@@ -19,7 +19,7 @@ func MonitorCommands(d Deps) []*spec.Command {
 	return []*spec.Command{
 		{
 			Path:    []string{"monitor"},
-			Summary: "Show the server's sessions, its blocking chains, its waits, its costliest cached statements, Query Store's history and the recorded deadlocks, and end a session",
+			Summary: "Show sessions, blocking chains, waits, the costliest cached statements, Query Store's history and recorded deadlocks, and end a session",
 			Class:   spec.ClassRead,
 		},
 		monitorSessionsCommand(d),

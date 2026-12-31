@@ -1,4 +1,6 @@
-- sqlpackage: research https://github.com/gsiems/bac-tract
+- sqlpackage: 
+	- selfcontaied
+		- 
 
 - Schema compare -> diff script?
 
@@ -80,6 +82,4 @@ show me the changes before you write any change.
 
 
 ------------------
-
-
 
