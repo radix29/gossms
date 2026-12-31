@@ -5,6 +5,7 @@ import (
 
 	gosmo "github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/db"
+	"github.com/radix29/gossms/internal/tui/gate"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -71,6 +72,20 @@ func loadExternalLibrariesChildren(l loaderCtx, node *explorerNode) ([]*explorer
 
 // The context menus for this family's nodes, looked up through nodeMenus
 // (explorer_loaders.go).
+
+// externalDataSourcesMenuItems is the folder's menu: Add External Data Source
+// everywhere, and Add Lakehouse on Fabric DW (add_external_data_source_dialog.go).
+func externalDataSourcesMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
+	item := func(label string, show func(*db.ServerConn, *explorerNode)) controls.MenuItem {
+		return gate.Item(controls.MenuItem{Label: label, Action: func() { show(sc, node) }}, sc, node.data.DBName,
+			gate.ExternalDataSourceCreateRights()...)
+	}
+	items := []controls.MenuItem{item("Add External Data Source...", a.showAddExternalDataSourceDialog)}
+	if sc.IsFabricDW() {
+		items = append(items, item("Add Lakehouse...", a.showAddLakehouseDialog))
+	}
+	return folderMenu(newQuery, refresh, items...)
+}
 
 func externalDataSourceMenuItems(a *App, sc *db.ServerConn, node *explorerNode, newQuery, refresh controls.MenuItem) []controls.MenuItem {
 	return propertiesOnlyMenu(newQuery, refresh, func() {

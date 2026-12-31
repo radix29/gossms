@@ -165,6 +165,10 @@ func (a *App) newDBAuditSpecDialog() *NewDatabaseAuditSpecificationDialog {
 func (a *App) newDBScopedCredDialog() *NewDatabaseScopedCredentialDialog {
 	return dialogOf(a, NewNewDatabaseScopedCredentialDialog)
 }
+func (a *App) addLakehouseDialog() *AddLakehouseDialog { return dialogOf(a, NewAddLakehouseDialog) }
+func (a *App) addExternalDataSourceDialog() *AddExternalDataSourceDialog {
+	return dialogOf(a, NewAddExternalDataSourceDialog)
+}
 func (a *App) newIndexDialog() *NewIndexDialog           { return dialogOf(a, NewNewIndexDialog) }
 func (a *App) newStatisticsDialog() *NewStatisticsDialog { return dialogOf(a, NewNewStatisticsDialog) }
 func (a *App) newCMKDialog() *NewColumnMasterKeyDialog {

@@ -18,6 +18,15 @@ func DBScopedCredentialRights() []Right {
 	return []Right{ControlDB}
 }
 
+// ExternalDataSourceCreateRights are what permits CREATE EXTERNAL DATA SOURCE
+// without a CREDENTIAL; any one (probed on HealthClinic, 2026-12-31). Binding
+// a credential needs DBScopedCredentialRights besides: under ALTER ANY
+// EXTERNAL DATA SOURCE or ALTER the credentials are invisible and naming one
+// is refused 46516.
+func ExternalDataSourceCreateRights() []Right {
+	return []Right{AlterAnyExtDataSource, AlterDatabase, ControlDB}
+}
+
 // DatabaseWriteRights are what permits the ALTER DATABASE-shaped writes every
 // Database Properties page but Permissions makes — any one of them.
 func DatabaseWriteRights() []Right {

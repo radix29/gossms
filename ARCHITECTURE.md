@@ -781,6 +781,8 @@ gossms/
 │       ├── new_backup_device_dialog.go         # New Backup Device — the disk or tape alias a backup destination can name
 │       ├── new_database_audit_specification_dialog.go # New Database Audit Specification — the audit to bind to, its action groups and its per-securable actions
 │       ├── new_database_scoped_credential_dialog.go   # New Database Scoped Credential
+│       ├── add_external_data_source_dialog.go  # Add External Data Source (External Data Sources folder) — a FormDialog like ProfileDialog: a name, a URL and, off Fabric DW, a database scoped credential; edsDialog, the base it shares with Add Lakehouse
+│       ├── add_lakehouse_dialog.go             # Add Lakehouse (Fabric DW's External Data Sources) — an edsDialog: a name and the workspace's Lakehouses from the LOCATION IntelliSense cache; creates an external data source at the chosen one's OneLake root
 │       ├── new_fulltext_catalog_dialog.go       # New Full-Text Catalog — owner, default, accent sensitivity
 │       ├── new_policy_dialog.go                 # New Policy (Policy Management) — name, the shared policy editor and texts; one write creates it with its targets
 │       ├── import_policy_dialog.go              # Import Policy (Policy Management ▸ Policies) — reads a policy file, shows what each object in it meets on the server, asks before replacing; one transaction
