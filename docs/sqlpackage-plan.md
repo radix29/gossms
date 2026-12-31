@@ -1,7 +1,8 @@
 # Plan: SqlPackage in pure Go
 
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S7).
-W01 done 2026-12-31 (`gosmo/dac/testdata/README.md`). Facts it rests on:
+W01 (`gosmo/dac/testdata/README.md`) and W02 (`gosmo/dac/dacpac`) done
+2026-12-31. Facts it rests on:
 `docs/sqlpackage-format.md`.
 
 Goal: `gossms sqlpackage …` first, then the SSMS wizards in the TUI. The logic

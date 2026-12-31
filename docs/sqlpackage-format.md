@@ -51,9 +51,17 @@ A zip in Open Packaging form. [O]
 - XML parts are UTF-8; some start with a byte-order mark. Deflate. [O]
 - Table folder names are percent-encoded: `dbo.[we ird.$%/x]` →
   `dbo.we%20ird.%24%25%2Fx`. [O]
+  All but ASCII letters, digits and `-_.~` is encoded, as UTF-8 bytes. [O]
+- **A folder does not name its table**: `[a.b].[c]` and `[a].[b.c]` share
+  `a.b.c`. Export fails when both have rows; with one, only `_rels/.rels` tells
+  whose they are. [O]
 - **A table with no rows has no folder.** [O]
 - **Export fails when two tables with rows differ only in case** (`dbo.Item`,
   `dbo.ITEM`): "Bacpac package part already exists". [O]
+- `BlobData` files have no relationship. [O]
+- `Script` accepts a package without `DacMetadata.xml`, with parts it does not
+  know, with folder entries, with `origin.xml` for `Origin.xml`, and with a
+  lower-case checksum. Without `[Content_Types].xml` it finds no part at all. [O]
 - `_rels/.rels` may be empty: Import still loaded every table. We write it
   anyway. [O]
 - Part order in the zip does not matter; Go's `archive/zip` output, both
@@ -68,8 +76,8 @@ A zip in Open Packaging form. [O]
 
 ### Origin.xml
 
-`DacOrigin` holds `PackageProperties` (`Version` 3.0.0.0 for a dacpac, 3.1.0.0
-for a bacpac with data; `ContainsExportedData`; `StreamVersions` with
+`DacOrigin` holds `PackageProperties` (`Version` 3.0.0.0 for most dacpacs, 3.1.0.0
+for a bacpac, a project-built package and the corpus's `14/server.dacpac`; `ContainsExportedData`; `StreamVersions` with
 `Data` 2.0.0.0 and `DeploymentContributors` 1.0.0.0), `Operation` (identity
 GUID, start, end, product name, version, schema), `Server` (`@@VERSION` text and
 `ObjectCounts`), `ExportStatistics` (`SourceDatabaseSize`,
