@@ -582,7 +582,10 @@ func (p *QueryPanel) routineSignatureCandidates(pos *completionPosition) ([]edit
 		return nil, false
 	}
 	if !pos.hasQualifier && len(pos.chain) == 0 {
-		if keywords, only := p.keywordCandidates(pos.buf, pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); only {
+		// A body's select list is the statement's (viewQueryChoices), not the
+		// signature's.
+		if keywords, only := p.keywordCandidates(pos.buf, pos.buf, pos.routine, nil, pos.at, pos.upTo, pos.prefix); only &&
+			p.analyzeCompletionContext(pos.buf, pos.routine, nil, pos.at).clause != "SELECT" {
 			return keywords, true
 		}
 	}
@@ -920,8 +923,11 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		return loadingOr(p.chainCandidates(inv, sysInv, chain, prefix))
 	case pos.hasQualifier:
 		if qualifiedRelation {
+			if pos.cc.starColumn && pos.cc.starRef != "" && !gosmo.SameName(inv.collation, qualifier, pos.cc.starRef) {
+				return nil
+			}
 			if r, ok := findRelation(inv.collation, rels, qualifier); ok {
-				return p.columnItemsFor(r.columns(), prefix)
+				return withoutExcluded(p.columnItemsFor(r.columns(), prefix), pos.cc, inv.collation)
 			}
 			return loadingOr(nil, pending)
 		}
@@ -955,9 +961,19 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		// pull, so fall back to the object list.
 		items := append(p.tableCandidates(inv, sysInv, nil, bindings, prefix), scalarFunctions...)
 		items = append(aliases, items...)
-		return append(p.scopedColumnCandidates(outerRelations(scope, inv.collation), inv.collation, prefix), items...)
+		return append(p.outerReferenceItems(scope, inv.collation, prefix), items...)
+	case pos.cc.starColumn:
+		if pos.cc.starRef != "" {
+			r, _ := findRelation(inv.collation, rels, pos.cc.starRef)
+			rels = []relation{r}
+		}
+		items := withoutExcluded(p.scopedColumnCandidates(rels, inv.collation, prefix), pos.cc, inv.collation)
+		if pos.cc.starBare {
+			items = slices.DeleteFunc(items, func(item editor.CompletionItem) bool { return item.Detail == "table reference" })
+		}
+		return items
 	default:
-		items := p.scopedColumnCandidates(append(rels, outerRelations(scope, inv.collation)...), inv.collation, prefix)
+		items := append(p.scopedColumnCandidates(rels, inv.collation, prefix), p.outerReferenceItems(scope, inv.collation, prefix)...)
 		if scalarContext || pos.cc.analytic && !pos.cc.frame.aggregate && p.conn.IsFabricDW() {
 			pl := strings.ToLower(prefix)
 			items = append(items, p.schemaItems(inv.catalog.Schemas, pl)...)
@@ -972,6 +988,31 @@ func (p *QueryPanel) relationCandidates(pos *completionPosition, inv *completion
 		}
 		return append(p.joinConditionCandidates(pos, rc), items...)
 	}
+}
+
+// withoutExcluded drops the columns a star's EXCLUDE already names
+// (starModifierArgument).
+func withoutExcluded(items []editor.CompletionItem, cc completionContext, collation string) []editor.CompletionItem {
+	if len(cc.excluded) == 0 {
+		return items
+	}
+	excluded := newNameSet(collation)
+	for _, name := range cc.excluded {
+		excluded.Add(name)
+	}
+	return slices.DeleteFunc(items, func(item editor.CompletionItem) bool {
+		return item.Detail != "table reference" && excluded.Has(item.Label)
+	})
+}
+
+// outerReferenceItems offer the outer queries' references (outerRelations)
+// after the query's own references and columns: the nearer scope first.
+func (p *QueryPanel) outerReferenceItems(s sqlparse.Scope, collation, prefix string) []editor.CompletionItem {
+	items := p.scopedColumnCandidates(outerRelations(s, collation), collation, prefix)
+	for i := range items {
+		items[i].Detail = "outer reference"
+	}
+	return items
 }
 
 // outerRelations is the references of the queries around s's that no nearer
