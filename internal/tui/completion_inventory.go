@@ -38,8 +38,9 @@ type completionCaches struct {
 	// linked caches each server+login's linked servers, their databases and the
 	// remote catalogs a four-part name has reached, keyed like sysInventories
 	// (completion_linked.go).
-	linked   map[string]*linkedDirectory
-	security map[string]*securityInventory
+	linked     map[string]*linkedDirectory
+	security   map[string]*securityInventory
+	lakehouses map[string]*lakehouseDirectory // completion_lakehouse.go
 
 	// landing is set while the open popups are asked again after a load
 	// (refreshSysCompletionPopups); see completionReloadDue.
@@ -329,6 +330,7 @@ func (a *App) purgeCompletionInventories(sc *db.ServerConn) {
 	}
 	a.purgeLinkedCompletion(serverKey)
 	a.purgeSecurityCompletion(serverKey)
+	a.purgeLakehouseCompletion(serverKey)
 	// A query panel keeps its own connection, so its popup may be waiting on a load
 	// just abandoned: re-asking starts a fresh one on that panel's connection, or
 	// closes the popup if it has none.
@@ -355,6 +357,7 @@ func (p *QueryPanel) refreshCompletionCache() {
 	p.app.refreshCompletionDirectory(p.conn)
 	p.app.refreshCrossDatabaseInventories(p.conn)
 	p.app.purgeLinkedCompletion(sysCompletionInventoryKey(p.conn.Opts))
+	p.app.purgeLakehouseCompletion(sysCompletionInventoryKey(p.conn.Opts))
 	p.app.refreshSecurityCompletion(p.conn)
 	p.app.setStatus(fmt.Sprintf("Refreshing autocomplete inventory for %s...", p.database))
 }

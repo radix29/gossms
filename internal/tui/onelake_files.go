@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -293,28 +294,11 @@ func fabricAPIHost(host string) (string, bool) {
 // fabricWorkspace reads workspace ws's name and OneLake DFS endpoint (https URL,
 // no trailing slash) from the Fabric REST API at host api.
 func fabricWorkspace(ctx context.Context, cred azcore.TokenCredential, api, ws string) (name, dfs string, err error) {
-	tk, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{"https://api.fabric.microsoft.com/.default"}})
-	if err != nil {
-		return "", "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+api+"/v1/workspaces/"+ws, nil)
-	if err != nil {
-		return "", "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+tk.Token)
-	resp, err := fabricAPIClient.Do(req)
-	if err != nil {
-		return "", "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("fabric API: %s", resp.Status)
-	}
 	var w struct {
 		DisplayName      string
 		OneLakeEndpoints struct{ DfsEndpoint string }
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&w); err != nil {
+	if err := fabricGet(ctx, cred, "https://"+api+"/v1/workspaces/"+ws, &w); err != nil {
 		return "", "", err
 	}
 	h, ok := strings.CutPrefix(strings.ToLower(strings.TrimSuffix(w.OneLakeEndpoints.DfsEndpoint, "/")), "https://")
@@ -323,6 +307,85 @@ func fabricWorkspace(ctx context.Context, cred azcore.TokenCredential, api, ws s
 		return "", "", errNoOneLake
 	}
 	return w.DisplayName, "https://" + h, nil
+}
+
+// fabricGet reads the Fabric REST API's JSON answer at u into v.
+func fabricGet(ctx context.Context, cred azcore.TokenCredential, u string, v any) error {
+	tk, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{"https://api.fabric.microsoft.com/.default"}})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tk.Token)
+	resp, err := fabricAPIClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fabric API: %s", resp.Status)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v)
+}
+
+// fabricLakehouse is a Lakehouse of the connection's workspace: Root is its
+// OneLake https URL by GUIDs, the parent of /Files — the LOCATION of an
+// external data source whose OPENROWSET reads BULK '/Files/…'.
+type fabricLakehouse struct{ Name, Root string }
+
+// fabricLakehouses lists workspace ws's Lakehouses, by name, from the Fabric
+// REST API at host api. A page past one on api is not read (the token goes
+// there), nor a Root off OneLake offered.
+func fabricLakehouses(ctx context.Context, cred azcore.TokenCredential, api, ws string) ([]fabricLakehouse, error) {
+	var out []fabricLakehouse
+	next := "https://" + api + "/v1/workspaces/" + ws + "/lakehouses"
+	for page := 0; next != "" && page < 100; page++ {
+		var p struct {
+			Value []struct {
+				DisplayName string
+				Properties  struct{ OneLakeFilesPath string }
+			}
+			ContinuationURI string `json:"continuationUri"`
+		}
+		if err := fabricGet(ctx, cred, next, &p); err != nil {
+			return nil, err
+		}
+		for _, lh := range p.Value {
+			root, ok := strings.CutSuffix(strings.TrimSuffix(lh.Properties.OneLakeFilesPath, "/"), "/Files")
+			if u, err := url.Parse(root); ok && err == nil && u.Scheme == "https" && isAzureDFSHost(strings.ToLower(u.Host)) {
+				out = append(out, fabricLakehouse{lh.DisplayName, root})
+			}
+		}
+		next = ""
+		if u, err := url.Parse(p.ContinuationURI); err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, api) {
+			next = p.ContinuationURI
+		}
+	}
+	slices.SortFunc(out, func(a, b fabricLakehouse) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out, nil
+}
+
+// connLakehouses lists the Lakehouses of sc's workspace, as sc's Entra user.
+func connLakehouses(ctx context.Context, sc *dbconn.ServerConn) ([]fabricLakehouse, error) {
+	cred, err := oneLakeCredential(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	if cred == nil {
+		return nil, errNoOneLakeIdentity
+	}
+	host := sqlHost(sc.Opts.Server)
+	ws, ok := fabricWorkspaceID(host)
+	api, ok2 := fabricAPIHost(host)
+	if !ok || !ok2 {
+		return nil, errors.New("the host names no Fabric workspace")
+	}
+	return fabricLakehouses(ctx, cred, api, ws)
 }
 
 // oneLakeFolderExists lists at most one entry of dir in the file system at

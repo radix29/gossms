@@ -102,6 +102,10 @@ Location.
 Fabric's Files node: production's REST host (`api.`) is untried (daily and msit
 ran), as is a workspace or item name with a space or `#` in OPENROWSET.
 
+Lakehouse LOCATION completion: a data source at the GUID root it writes, and
+`OPENROWSET(BULK '/Files/…', DATA_SOURCE=…)` through it, ran on daily only
+(`TestLiveLakehouseLocation -live-onelake-write`); msit and prod are untried.
+
 ## Command line
 
 - Kerberos off Windows never dialled with `go-krb5/krb5` (no KDC); only

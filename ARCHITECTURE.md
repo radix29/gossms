@@ -356,7 +356,7 @@ gossms/
 │       ├── explorer_alwayson.go # loaders: Always On High Availability — Availability Groups, Replicas, Databases, Listeners; follows the primary via db.ServerConn.Peer
 │       ├── explorer_programmability.go # loaders: Programmability > Types (five sub-folders), Assemblies, Rules, Defaults, Plan Guides
 │       ├── explorer_external.go  # loaders: External Resources — External Data Sources, File Formats, Libraries (Libraries omitted before 2017)
-│       ├── onelake_files.go      # Fabric DW: the Files node under External Data Sources (a SQL analytics endpoint's Lakehouse's own OneLake Files) — workspace name via Fabric REST, item type by probing OneLake, OPENROWSET path; hides Fabric's own data source
+│       ├── onelake_files.go      # Fabric DW: the Files node under External Data Sources (a SQL analytics endpoint's Lakehouse's own OneLake Files) — workspace name via Fabric REST, item type by probing OneLake, OPENROWSET path; hides Fabric's own data source; the workspace's Lakehouses via Fabric REST (paged, kept on the API host) for LOCATION completion
 │       ├── explorer_service_broker.go # loaders: a database's Service Broker folder — Message Types, Contracts, Queues, Services, Routes, Remote Service Bindings, Broker Priorities (listed whether or not the broker is enabled)
 │       ├── explorer_drag.go      # drag a tree node into a query editor as a quoted T-SQL identifier
 │       ├── explorer_group_schema.go # Group by Schema: a groupedFolderTypes folder's loaded children regrouped under one NodeSchemaGroup per schema, locally (no query), losslessly on toggle (explorerNode.flat)
@@ -450,6 +450,7 @@ gossms/
 │       ├── completion_relations.go  # resolves FROM-scope refs (CTEs, derived tables) to columns, with depth/cycle guards
 │       ├── completion_crossdb.go    # cross-database names: the per-server database directory, HAS_DBACCESS-gated loads of another database's inventory, "db.schema." chains
 │       ├── completion_linked.go     # linked-server four-part names: the linked-server list, a remote's databases and catalogs read through it (OPENQUERY, 10 s bound), "LS.db.schema." chains
+│       ├── completion_lakehouse.go  # Fabric DW: CREATE EXTERNAL DATA SOURCE … LOCATION = '|' lists the workspace's Lakehouses by name and writes the OneLake root; cached per server+login, dropped on OE Refresh of the server or External Data Sources, Ctrl+R and disconnect
 │       │
 │       │  ── Activity Monitor ──
 │       ├── activity_monitor.go        # ActivityMonitor state: tabs, toolbar, per-tab scroll, teardown; implements layout.Panel

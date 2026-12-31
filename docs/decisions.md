@@ -925,6 +925,25 @@ Unverified on MI and non-Enterprise (`docs/unverified.md` V4, V5).
 - An omitted part (`LS..s.t` etc.) answers nothing (server refuses, Msg 7313).
 - No remote TVFs or `sys`.
 
+## IntelliSense: a Lakehouse as an external data source's LOCATION — settled
+
+`internal/tui/completion_lakehouse.go`; listing in `onelake_files.go`.
+
+- **Fabric DW only, CREATE only**: inside `CREATE EXTERNAL DATA SOURCE … WITH
+  (… LOCATION = '|')` the popup lists the connection's workspace Lakehouses
+  (Fabric REST `GET /v1/workspaces/{id}/lakehouses`) **by name only**; commit
+  writes the `https://<onelake>/<ws>/<lakehouseId>` root by GUIDs, the parent
+  of `/Files` (`OPENROWSET(BULK '/Files/…', DATA_SOURCE=…)`). No `abfss://`,
+  no Warehouses, no `ALTER … SET LOCATION`. Every other string completes nothing.
+- Read once per server+login on first use; dropped on Refresh of the server or
+  External Data Sources node, Ctrl+R and disconnect. A failure (no Entra
+  identity, API refused) stays until then, reported once on the status bar.
+- Paging follows `continuationUri` only on the API host, and a root off Azure's
+  DFS hosts is not offered: the token and the user's data stay on Microsoft's.
+- Verified on Fabric daily, 2026-12-31: a data source at the committed root
+  reads `OPENROWSET(BULK '/Files/…', DATA_SOURCE=…)` from a Lakehouse's SQL
+  analytics endpoint (`TestLiveLakehouseLocation -live-onelake-write`).
+
 ## T-SQL lexing: one lexer, two statement splitters — settled, do not re-raise
 
 `internal/sqltext` (editor SQL pieces: `internal/tui/sqledit`).
