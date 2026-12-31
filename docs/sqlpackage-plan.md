@@ -1,8 +1,9 @@
 # Plan: SqlPackage in pure Go
 
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S7).
-W01 (`gosmo/dac/testdata/README.md`) and W02 (`gosmo/dac/dacpac`) done
-2026-12-31. Facts it rests on:
+W01 (`gosmo/dac/testdata/README.md`), W02 (`gosmo/dac/dacpac`), W03
+(`gosmo/dac/model`) and W04 (`gosmo/dac/bcp`) done 2026-12-31. Next: W05. Facts it
+rests on:
 `docs/sqlpackage-format.md`.
 
 Goal: `gossms sqlpackage …` first, then the SSMS wizards in the TUI. The logic
@@ -325,11 +326,14 @@ reader.
   package and requires the oracle to notice.
 - **W02 (S)** `dacpac`: open, list, checksum, metadata, create; size and path
   limits against hostile files.
-- **W03 (M)** `model`: graph, XML both ways, defaults table, typed views. Test:
-  read and rewrite an MS model, MS sees no difference.
-- **W04 (M)** `bcp`: decode and encode, every type, both `(max)` forms and the
-  `BlobData-….BIN` files (find the size at which MS writes one); fuzzed.
-  Test: decode every MS part and re-encode it to the same bytes.
+- **W03 (M)** Done. `model`: graph, XML both ways, defaults table, typed views. Test:
+  read and rewrite an MS model, MS sees no difference. The views list what is
+  known: `View` refuses an element with more, `Model.Check` reports them all. A
+  name is added only once a package in the corpus has it.
+- **W04 (M)** Done. `bcp`: decode and encode, every type, both `(max)` forms and the
+  `BlobData-….BIN` files (MS writes one from 4,116,480 bytes); fuzzed.
+  Test: decode every MS part and re-encode it to the same bytes; rows are as many
+  as `Origin.xml` says. `model.Index.DataColumns` gives a table's columns for it.
 - **W05 (M)** The `gossms sqlpackage` argument reader, passwords as in S1, help,
   and `Inspect`.
 
@@ -495,8 +499,7 @@ Each comparison uses a tool other than the code under test.
 | Packages built from SQL projects differ (author's text, references, no constraint names) | samples from W01 (S5); the normaliser, W27 |
 | License | no code from unlicensed projects, no decompiling of DacFx |
 
-Unknown until tested: zip64 with MS; the exact size at which MS chunks a value;
-AlwaysOn or read-only targets; Azure in general.
+Unknown until tested: zip64 with MS; AlwaysOn or read-only targets; Azure in general.
 
 ## Settled questions
 

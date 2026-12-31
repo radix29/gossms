@@ -113,9 +113,12 @@ A generic graph, not a schema per object type. [O]
 - **`SchemaVersion` rises with the features used**: the same tool wrote 2.9,
   3.3, 3.5 and 3.6 for different databases. A 3.5 model relabelled 2.9 was
   accepted; 9.9 was refused as "not supported". [O]
-- Most defaults are left out: `IsNullable` appears only when `False` (table
-  types reverse this), a clustered primary key has no `IsClustered`. [O]
-  Reading needs a table of defaults per element type.
+- Most defaults are left out: `IsNullable` appears only when `False`, a clustered
+  primary key has no `IsClustered`; table types reverse both. [O] The table of
+  defaults is the tags in `gosmo/dac/model/views_*.go`; written out in full, they
+  make no difference to `Script`. [O]
+- `Script` refuses a property name that its element type does not have, so it can
+  check a name. [O]
 - `Header` holds `CustomData` (`Category`) with `Metadata` name and value:
   `AnsiNulls`, `QuotedIdentifier`, `CompatibilityMode`, `SqlCmdVariables`. Only
   the project-built package had one; a variable's default was **not** carried. [O]
@@ -157,7 +160,32 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   `Disambiguator`. [O]
 - An identity column records its current value (`OnlinePropertyAnnotation`
   `[LastValue]`), a sequence its `[CurrentValue]`. [O]
-- An unresolved reference is a `PersistedResolvableAnnotation`. [O]
+- An unresolved reference is a `PersistedResolvableAnnotation`; one `Entry` can
+  hold several, one for each kind of object it could be. An `Entry` can be
+  empty: a dependency without an element. [O]
+- **Line ends in a script are kept raw inside the CDATA**, CR LF and lone CR
+  alike, and Publish restores them. In an attribute they are `&#xD;&#xA;`. An
+  XML reader that normalises line ends, Go's `encoding/xml` among them, loses
+  them. White space at the end of a module is dropped. [O]
+- A control character is written as `&#x1;`, outside the CDATA
+  (`]]>&#x1;<![CDATA[`), which XML 1.0 forbids and Go refuses. `]]>` is split into two
+  sections. Half a surrogate pair in a module makes Extract fail. [O]
+- `Length` counts the UTF-16 units of `HeaderContents` + body +
+  `FooterContents`. [O]
+- A reference is spelled as its target is declared, also in a project whose
+  source spells it otherwise. [O]
+- **An absent `Scale` is 0**, not the type's default: `datetime2` has `Scale="7"`,
+  `datetime2(0)` has none. [O]
+- An absent sequence `StartValue` is the server's default, the lowest value of an
+  ascending sequence and the highest of a descending one. [O]
+- An automatic spatial grid has no `Tessellation` and four densities of 0; a
+  manual one leaves out densities of `MEDIUM`. [O]
+- `RetentionUnit` is numbered as in `sys.tables`: 3 day to 6 year. [O]
+- Whether an absent `QueryStoreDesiredState` is off or on depends on the
+  platform. An absent `ServiceBrokerOption` is `DISABLE_BROKER`. [O]
+- **Extract loses, without a word**: that a unique constraint is disabled, and
+  its compression then; that an index inside a table type is clustered; the
+  scoped configurations `IDENTITY_CACHE` and `OPTIMIZE_FOR_AD_HOC_WORKLOADS`. [O]
 - `RetentionUnit="-1"` is written for an infinite temporal retention on 2017 and
   2025, not on 2016. [O]
 - An XML schema collection is stored as the server's rewritten XSD. [O]
@@ -239,7 +267,8 @@ surface area. [D]
 Rows only: no header, count, delimiter or trailer. Columns are in `model.xml`
 order. [O] Encoding was **identical from 2016, 2017 and 2025**. [O]
 
-Prefix = little-endian byte length. All bits set = NULL. Length 0 = empty.
+Prefix = little-endian byte length. All bits set = NULL, but for `sql_variant`.
+Length 0 = empty.
 
 | Type | Prefix, nullable | Prefix, NOT NULL | Value |
 |---|---|---|---|
@@ -260,11 +289,11 @@ Prefix = little-endian byte length. All bits set = NULL. Length 0 = empty.
 | `text` `ntext` / `image` | 4 | 4 | UTF-16LE / bytes |
 | `varchar(max)` `nvarchar(max)` `xml` `json` `vector` | 8 | 8 | UTF-16LE text; `xml` with no BOM; `vector` as `[1,2,3]` |
 | `varbinary(max)` `geometry` `geography` `hierarchyid` | 8 | 8 | bytes, the CLR serialization |
-| `sql_variant` | 4 | 4 | type byte, property-length byte, properties, value |
+| `sql_variant` | 4, **NULL is length 0** | 4 | type byte, property-length byte, properties, value |
 | alias type | as its base type | | the alias's own nullability applies |
 
-[O] for every row, from chosen values, except `rowversion` nullable [I] and an
-alias type's nullability rule when the column overrides it [I].
+[O] for every row, from chosen values. `gosmo/dac/bcp` reads every data file of
+the corpus and writes the same bytes again.
 
 - **All character data is UTF-16LE**, whatever the collation, UTF-8 and
   double-byte ones included. No code page is needed to decode. [O]
@@ -272,15 +301,18 @@ alias type's nullability rule when the column overrides it [I].
   `N'日本'` in a Japanese `char(8)` is 2 characters and 6 spaces. An importer
   must drop the surplus spaces. [O]
 - **8-byte prefix, chunked form**: `FE FF FF FF FF FF FF FF`, then chunks of
-  4-byte length + data, ended by a zero length. Microsoft used it, with 4 MiB
-  chunks, for a 24 MB value and a plain length up to 5 MB; the switch point is
-  between. [O] **Import accepts both forms** at 24 MB, and 2-byte chunks. [O]
+  4-byte length + data, ended by a zero length. Microsoft uses it, with 4 MiB
+  chunks, for `varchar(max)`, `nvarchar(max)` and `xml` of **more than 5 MiB**
+  (5,242,880 bytes of UTF-16 is still plain). [O] `json` and `vector` the same [I].
+  `image` (12 MB) and `geometry` (6.4 MB) stay plain. [O]
+  **Import accepts both forms** at 24 MB, and 2-byte chunks. [O]
 - `sql_variant`: `38` int, `7F` bigint, `34` smallint, `30` tinyint, `32` bit,
   `6A`/`6C` decimal/numeric (precision, scale; value sign + 16 bytes), `3C`
   money, `7A` smallmoney, `3E` float, `3B` real, `28` date, `29` time (scale;
   value 5 bytes at scale 7), `2A` datetime2, `2B` datetimeoffset, `3D` datetime,
   `3A` smalldatetime, `AF` char, `A7` varchar, `EF` nchar, `E7` nvarchar
-  (5-byte collation, 2-byte length), `AD` binary, `A5` varbinary (2-byte
+  (5-byte collation, 2-byte length: the value's own, not the declared one),
+  `AD` binary, `A5` varbinary (2-byte
   length), `24` uniqueidentifier. Text here **is** in its own code page. [O]
 
 ### Which columns are present
@@ -301,9 +333,10 @@ alias type's nullability rule when the column overrides it [I].
   one 24 MB file. [O] `MMMMM` counts on within one `NNN`: `000-00001` followed a 24 MB value. [O]
 - **A large binary value is a file of its own.** The `varbinary(max)` cell then
   holds the ASCII text `!BIN_FILE!:<GUID>` (47 bytes) and the value is
-  `BlobData-<GUID>.BIN` in the same folder, raw. Seen for 5,000,000 bytes; a 24 MB
-  `varchar(max)` value stayed in the row, chunked. The size at which it starts is
-  not known, nor what Import does with a real value of that text. [O]
+  `BlobData-<GUID>.BIN` in the same folder, raw. It starts at exactly **4,116,480
+  bytes** (512 × 8040), whatever else is in the row, and only for
+  `varbinary(max)`. A real value of that text is exported as it is, and Import
+  keeps it when there is no such file. [O]
 - Files of one table are independent of each other and unordered. [O]
 - sqlpackage buffers table data in a temporary directory "relative to the full
   size of the database". [D] Azure documents up to three times the database. [D]
