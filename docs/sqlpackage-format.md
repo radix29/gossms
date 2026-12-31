@@ -186,6 +186,17 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - **Extract loses, without a word**: that a unique constraint is disabled, and
   its compression then; that an index inside a table type is clustered; the
   scoped configurations `IDENTITY_CACHE` and `OPTIMIZE_FOR_AD_HOC_WORKLOADS`. [O]
+- **A boundary value of a date type is written `'02/03/2024 04:05:06'`, month
+  first**, so a session in German or `DATEFORMAT dmy` creates another partition
+  function without an error. Extract also drops its fraction of a second. [O]
+- `Filegroup` is written for all that is not in the default filegroup, and for an
+  index in the default one when its table is elsewhere. `FilegroupForTextImage` is
+  written even if it is the table's own; without it the texts are in the default
+  one, where `CREATE TABLE … ON fg2` alone would not put them. [O]
+- `MaskingFunction` has its quotes doubled, as in a literal. [O]
+- A `date` column has `IsMax="True"` in some packages; it means nothing. [O]
+- A disabled constraint has a `Name` also when the server made it up; the inline
+  annotation with the same name tells. Created again, the name is the user's. [O]
 - `RetentionUnit="-1"` is written for an infinite temporal retention on 2017 and
   2025, not on 2016. [O]
 - An XML schema collection is stored as the server's rewritten XSD. [O]

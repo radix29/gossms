@@ -3,8 +3,8 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S7).
 W01 (`gosmo/dac/testdata/README.md`), W02 (`gosmo/dac/dacpac`), W03
 (`gosmo/dac/model`), W04 (`gosmo/dac/bcp`) and W05 (`internal/cli/sqlpackage`,
-`gosmo/dac`) done 2026-12-31, and with them phase 1. Next: W06. Facts it rests on:
-`docs/sqlpackage-format.md`.
+`gosmo/dac`) done 2026-12-31, and with them phase 1; W06 (`gosmo/dac/ddl`) the
+same day. Next: W07. Facts it rests on: `docs/sqlpackage-format.md`.
 
 Goal: `gossms sqlpackage …` first, then the SSMS wizards in the TUI. The logic
 is a public part of gosmo; gossms parses the command line and draws. No CGO, no
@@ -345,10 +345,13 @@ package decodes with row counts equal to `Origin.xml`.
 
 ### Phase 2: Import
 
-- **W06 (M)** `ddl`: schemas, types, tables, columns, constraints, indexes,
-  partitioning, by target version.
-- **W07 (M)** `ddl`: modules, triggers, sequences, synonyms, XML schemas,
-  temporal, graph, row-level security.
+- **W06 (M)** Done. `ddl`: schemas, types, tables, columns, constraints, indexes,
+  partitioning, filegroups, by target version. `Generator.Create` gives the batches
+  of one element, unordered, and refuses an attribute that belongs to a later step.
+  A batch that disables an index is marked `AfterRows`. Test: MS extracts what we
+  created, on all three versions, and the models are equal.
+- **W07 (M)** `ddl`: modules, triggers, sequences, synonyms, XML schemas, rules,
+  defaults, temporal, graph, row-level security.
 - **W08 (S)** `ddl`: principals, permissions, extended properties, database
   options, change tracking.
 - **W09 (M)** Creation order from the model's dependencies, marked bound or
