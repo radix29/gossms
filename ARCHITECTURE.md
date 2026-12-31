@@ -451,6 +451,7 @@ gossms/
 │       ├── completion_crossdb.go    # cross-database names: the per-server database directory, HAS_DBACCESS-gated loads of another database's inventory, "db.schema." chains
 │       ├── completion_linked.go     # linked-server four-part names: the linked-server list, a remote's databases and catalogs read through it (OPENQUERY, 10 s bound), "LS.db.schema." chains
 │       ├── completion_lakehouse.go  # Fabric DW: CREATE EXTERNAL DATA SOURCE … LOCATION = '|' lists the workspace's Lakehouses by name and writes the OneLake root; cached per server+login, dropped on OE Refresh of the server or External Data Sources, Ctrl+R and disconnect
+│       ├── completion_literals.go   # the string literals completion answers in (an option's value, NAME = '|'): a Lakehouse LOCATION, and OPENROWSET(BULK …)/BULK INSERT's DATA_SOURCE listing the database's external data sources (read with its catalog)
 │       │
 │       │  ── Activity Monitor ──
 │       ├── activity_monitor.go        # ActivityMonitor state: tabs, toolbar, per-tab scroll, teardown; implements layout.Panel

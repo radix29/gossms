@@ -173,6 +173,9 @@ func TestSQLBulkOptionDialects(t *testing.T) {
 			if got, want := containsLabel(items, "FIELDQUOTE"), tt.name != "2016"; got != want {
 				t.Errorf("FIELDQUOTE present=%v, want %v", got, want)
 			}
+			if got, want := containsLabel(items, "DATA_SOURCE"), tt.name != "2016"; got != want {
+				t.Errorf("DATA_SOURCE present=%v, want %v", got, want)
+			}
 			lines, row, col = linesAndCursor(t, "SELECT * FROM OPENROWSET(BULK 'x', FORMAT = |)")
 			items, _ = qp.sqlCompletionCandidates(completionReq(lines, row, col))
 			if got, want := containsLabel(items, "'JSONL'"), tt.fabric; got != want {
@@ -189,7 +192,7 @@ func TestSQLFabricBulkFormatAndParserOptions(t *testing.T) {
 	for _, tt := range []struct {
 		sql, present, absent string
 	}{
-		{"SELECT * FROM OPENROWSET(BULK 'x.parquet', |)", "MAXERRORS,ROWS_PER_BATCH", "FIELDQUOTE,HEADER_ROW,SINGLE_CLOB,DATA_SOURCE"},
+		{"SELECT * FROM OPENROWSET(BULK 'x.parquet', |)", "MAXERRORS,ROWS_PER_BATCH,DATA_SOURCE", "FIELDQUOTE,HEADER_ROW,SINGLE_CLOB"},
 		{"SELECT * FROM OPENROWSET(BULK 'x.csv', PARSER_VERSION = '1.0', |)", "LASTROW,FIELDQUOTE", "HEADER_ROW,PARSER_VERSION"},
 		{"SELECT * FROM OPENROWSET(BULK 'x.csv', PARSER_VERSION = '2.0', |)", "HEADER_ROW,FIELDQUOTE", "LASTROW,PARSER_VERSION"},
 		{"SELECT * FROM OPENROWSET(BULK 'x.csv', PARSER_VERSION = N'2.0', |)", "HEADER_ROW", "LASTROW,PARSER_VERSION"},

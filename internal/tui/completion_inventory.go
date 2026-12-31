@@ -101,6 +101,11 @@ type completionInventory struct {
 	// names one. Empty when the read failed, and on Fabric Warehouse.
 	named []gosmo.CatalogNamedObject
 
+	// dataSources names the external data sources, for a BULK read's
+	// DATA_SOURCE (completion_literals.go). Empty when the read failed, and
+	// before SQL Server 2017.
+	dataSources []string
+
 	// parameters caches the parameters of each procedure a call has named
 	// (completion_parameters.go), until the next catalog.
 	parameters map[string]*procedureParameters
@@ -379,6 +384,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 		foreignKeys      []*gosmo.ForeignKey
 		constraints      []gosmo.CatalogConstraint
 		named            []gosmo.CatalogNamedObject
+		dataSources      []string
 	}
 	srv := sc.Server
 	fabric := sc.IsFabricDW()
@@ -425,6 +431,15 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			if !fabric {
 				r.named, _ = srv.DatabaseRef(database).NamedObjects(ctx)
 			}
+			// DATA_SOURCE came with 2017; sys.external_data_sources with 2016.
+			if srv.Info().AtLeast(gosmo.SQLServer2017) {
+				sources, _ := srv.DatabaseRef(database).ExternalDataSources(ctx)
+				for _, s := range sources {
+					if !hiddenDataSource(sc, s.Name) {
+						r.dataSources = append(r.dataSources, s.Name)
+					}
+				}
+			}
 			// Optional like the procedures, and last: no other read waits behind it.
 			fkCtx, cancel := context.WithTimeout(ctx, completionForeignKeysTimeout)
 			defer cancel()
@@ -447,6 +462,7 @@ func (a *App) loadCompletionInventory(sc *db.ServerConn, database, key string, i
 			inv.setForeignKeys(r.foreignKeys)
 			inv.setConstraints(r.constraints)
 			inv.named = r.named
+			inv.dataSources = r.dataSources
 			inv.compatibility = r.compatibility
 			inv.defaultSchema = r.schema
 			inv.procedures = r.procedures

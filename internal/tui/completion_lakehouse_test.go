@@ -182,6 +182,10 @@ func TestFabricLakehousesPagesAndKeepsTheTokenHome(t *testing.T) {
 	if slices.Contains(asked(), "/steal") {
 		t.Error("the continuationUri was followed")
 	}
+	// A failed page is an error, never a short list passed off as complete.
+	if got, err := fabricLakehouses(context.Background(), staticCred{}, "dailyapi.fabric.microsoft.com", "unknown-ws"); err == nil {
+		t.Errorf("a 404 gave %v and no error", got)
+	}
 }
 
 // The list is read once per server, and a Refresh of External Data Sources

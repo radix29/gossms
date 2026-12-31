@@ -317,6 +317,10 @@ func liveReadThroughLakehouse(ctx context.Context, t *testing.T, sc *db.ServerCo
 		}
 		for _, p := range page.Paths {
 			name := strings.ToLower(*p.Name)
+			// Spark writes x.parquet as a folder of part files.
+			if p.IsDirectory != nil && *p.IsDirectory {
+				continue
+			}
 			if strings.HasSuffix(name, ".parquet") || strings.HasSuffix(name, ".csv") {
 				file, format = strings.TrimPrefix(*p.Name, lh), strings.ToUpper(path.Ext(name)[1:])
 				break

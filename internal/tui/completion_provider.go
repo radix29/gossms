@@ -66,8 +66,9 @@ func (p *QueryPanel) sqlCompletionCandidates(req editor.CompletionRequest) ([]ed
 	items = slices.DeleteFunc(items, func(item editor.CompletionItem) bool { return hasControlChar(item.Label) })
 	reuseQualifierDots(items, req)
 	// Inside a closed bracket ("[Orders|]") a commit still moves the cursor past
-	// the ']', and Enter as a newline would split the name: nothing is Soft.
-	if post.shift == 0 {
+	// the ']', and Enter as a newline would split the name: nothing is Soft. Nor
+	// in a string, where the newline lands inside the value.
+	if post.shift == 0 && !post.literal {
 		softenExactMatches(items, req, replaceCol, post.collation)
 	}
 	return items, replaceCol
@@ -160,8 +161,8 @@ func qualifiesTyped(collation, typed, text string) bool {
 //  3. bracket: the user opened the name with '[', so bracket every part of the
 //     inserted name (bracketNameParts), needed or not.
 //  4. shift: in an unterminated bracket identifier whose ']' was found further
-//     on, extend every item's replaced span past it; in a Lakehouse LOCATION
-//     literal, up to its closing quote.
+//     on, extend every item's replaced span past it; in an option's string
+//     value (completion_literals.go), up to its closing quote.
 //
 // Last, the foreign-key join conditions lead whatever the steps left, keywords
 // included, unless they matched only mid-text.
@@ -183,6 +184,8 @@ type completionPost struct {
 
 	bracket bool
 	shift   int
+	// literal: the cursor is in a string's value (completion_literals.go).
+	literal bool
 
 	// collation is the database's (completionInventory.collation) once the
 	// inventory was read; softenExactMatches compares under it (empty folds).
@@ -326,8 +329,11 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if !ok {
 		return nil, req.Col, post
 	}
-	if pos.lakehouse {
+	switch pos.literal {
+	case literalLakehouse:
 		return p.lakehouseCandidates(pos), pos.replaceFrom, post
+	case literalDataSource:
+		return p.dataSourceCandidates(pos), pos.replaceFrom, post
 	}
 	if items, done := p.returnValueCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
@@ -411,9 +417,9 @@ type completionPosition struct {
 	buf   []rune
 	upTo  int // the cursor's offset in buf
 	state sqlparse.LexState
-	// lakehouse: the cursor is in a CREATE EXTERNAL DATA SOURCE's LOCATION
-	// literal, the one string completion answers (lakehouseCandidates).
-	lakehouse bool
+	// literal: the cursor is in a string literal completion answers, an
+	// option's value (completion_literals.go).
+	literal literalKind
 
 	qualifier, prefix string
 	hasQualifier      bool
@@ -445,8 +451,9 @@ type completionPosition struct {
 }
 
 // completionPositionAt lexes up to the cursor and finds the replaced span. It
-// reports false when nothing completes here (a comment, a string other than a
-// Lakehouse LOCATION, mid-word, a span the next token continues as a name);
+// reports false when nothing completes here (a comment, a string other than an
+// option's value completion_literals.go answers, mid-word, a span the next
+// token continues as a name);
 // post.shift is armed on the way.
 func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *completionPost) (*completionPosition, bool) {
 	lines, row, col := req.Lines, req.Row, req.Col
@@ -475,8 +482,8 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		pos.chain = sqlparse.QualifierChain(tokens, upTo)
 	case sqlparse.LexBracket:
 		// An unterminated bracket identifier ("FROM [Cus|") is one of the two
-		// non-normal lexer states completion works in (the other a Lakehouse
-		// LOCATION literal, below): everything after
+		// non-normal lexer states completion works in (the other an option's
+		// string value, below): everything after
 		// the '[' is the prefix, and the whole "[..." span is replaced on
 		// commit by a bracketed name (post.bracket).
 		post.bracket = true
@@ -485,12 +492,12 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		pos.prefix = string(buf[quoteStart+1 : upTo])
 		replaceFrom = quoteStart
 	case sqlparse.LexSingleQuote:
-		// Only a Lakehouse LOCATION completes in a string (completion_lakehouse.go).
-		from, after, ok := lakehouseLocationAt(buf, tokens, upTo)
-		if !ok {
+		// Only an option's value completes in a string (completion_literals.go).
+		kind, from, after := stringLiteralAt(buf, tokens, upTo)
+		if kind == literalNone {
 			return nil, false
 		}
-		pos.lakehouse, pos.prefix, replaceFrom, post.shift = true, string(buf[from:upTo]), from, after
+		pos.literal, pos.prefix, replaceFrom, post.shift, post.literal = kind, string(buf[from:upTo]), from, after, true
 	default:
 		return nil, false // inside a comment or a quoted identifier
 	}
@@ -506,7 +513,7 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		return nil, false
 	}
 	pos.at, pos.replaceFrom = replaceFrom, replaceFrom-pos.rowStart
-	if pos.lakehouse {
+	if pos.literal != literalNone {
 		return pos, true
 	}
 
