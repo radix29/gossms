@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -281,9 +282,9 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 		if s.derivedValues && (label == "VALUES" || label == "SELECT" || label == "FROM") {
 			// Inside the derived table's own parentheses: the query or rows,
 			// then the ")" and alias it still lacks.
-			head, alias := label+" ", "t"
+			head, alias := label+" ", freeDerivedAlias(tokens, from, "t")
 			if label == "VALUES" {
-				head, alias = "VALUES (, , ), (, , ), (, , )", "v(a, b, c)"
+				head, alias = "VALUES (, , ), (, , ), (, , )", freeDerivedAlias(tokens, from, "v")+"(a, b, c)"
 			}
 			tail, after := derivedTableClose(doc, cursor, alias)
 			caret := -len(tail)
@@ -1031,6 +1032,18 @@ func keywordStatementStart(buf []rune, start, end int) int {
 		}
 	}
 	return start
+}
+
+// freeDerivedAlias is base, or base1, base2… when the statement already has
+// that name (the word typed at prefix aside): "MERGE … AS t USING (" must not alias its source t too (Msg 1011).
+func freeDerivedAlias(tokens []sqlparse.Token, prefix int, base string) string {
+	alias := base
+	for n := 1; slices.ContainsFunc(tokens, func(tok sqlparse.Token) bool {
+		return tok.Kind == sqlparse.TokenIdent && tok.Start != prefix && strings.EqualFold(tok.Text, alias)
+	}); n++ {
+		alias = base + strconv.Itoa(n)
+	}
+	return alias
 }
 
 // selectItemAliasable reports whether the select list item ending at end

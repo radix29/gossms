@@ -3254,6 +3254,8 @@ func TestSQLDerivedTableOpen(t *testing.T) {
 		marked, typed, want string
 	}{
 		{false, "SELECT * FROM (|", "sel", "SELECT * FROM (SELECT |) AS t"},
+		{false, "MERGE dbo.Customers AS t USING (|", "sel", "MERGE dbo.Customers AS t USING (SELECT |) AS t1"},
+		{false, "SELECT * FROM dbo.Orders v JOIN (|", "v", "SELECT * FROM dbo.Orders v JOIN (VALUES (|, , ), (, , ), (, , )) AS v1(a, b, c)"},
 		{false, "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (|", "sel", "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (SELECT |) AS t"},
 		{false, "SELECT * FROM (|", "v", "SELECT * FROM (VALUES (|, , ), (, , ), (, , )) AS v(a, b, c)"},
 		{false, "SELECT * FROM (|)", "sel", "SELECT * FROM (SELECT |) AS t"},
