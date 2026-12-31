@@ -155,6 +155,10 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - An XML schema collection is stored as the server's rewritten XSD. [O]
 - Permission element names encode grant, permission, class, grantee, grantor and
   object: `[Grant.Select.Object].[app_role].[dbo].[dbo].[Customer]`. [O]
+- `SqlLogin` and `SqlApplicationRole` have a `Password`: random text, new in each
+  package, never the real one. [O]
+- A node or edge table's hidden index is there as `GRAPH_UNIQUE_INDEX_<32 hex>`,
+  a new name in each database. [O]
 - `rowversion`, not `timestamp`; geography is `[sys].[geography]`. [O]
 
 ### Packages built from a SQL project
@@ -312,6 +316,19 @@ How it treats foreign keys and triggers during the load was not observed.
 **Microsoft's Import loses `sql_variant` types**: decimal(5,2) and money came
 back `numeric(38,…)`, date and datetime2 as `datetime`, varchar as `nvarchar`,
 binary as `varbinary`. [O] Our row comparisons must expect it.
+
+It has other faults, all seen on 2025 with 170.4.83.3: [O]
+
+- An edge constraint (graph) comes back disabled and untrusted.
+- `COLUMNSTORE_ARCHIVE` on a partitioned, filtered nonclustered columnstore index
+  is lost.
+- Of two tables whose names differ only in case, one gets the other's rows:
+  "Parsing error", or wrong data if the layouts agree [I].
+- A table or column named like a SQLCMD variable (`[$(var)]`) fails: "The variable
+  var could not be found". Export wrote it without complaint.
+- A table with two `json` and two `vector` columns never loads: "The incoming
+  tabular data stream (TDS) protocol stream is incorrect", retried for more than
+  17 minutes. Two columns of either type, or one of each, load.
 
 ## Publish, as Microsoft does it
 

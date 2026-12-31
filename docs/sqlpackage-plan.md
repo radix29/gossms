@@ -1,6 +1,7 @@
 # Plan: SqlPackage in pure Go
 
-Status: questions settled 2026-12-31 (§ Settled questions, S1–S7). No code yet. Facts it rests on:
+Status: questions settled 2026-12-31 (§ Settled questions, S1–S7).
+W01 done 2026-12-31 (`gosmo/dac/testdata/README.md`). Facts it rests on:
 `docs/sqlpackage-format.md`.
 
 Goal: `gossms sqlpackage …` first, then the SSMS wizards in the TUI. The logic
@@ -325,7 +326,8 @@ reader.
   limits against hostile files.
 - **W03 (M)** `model`: graph, XML both ways, defaults table, typed views. Test:
   read and rewrite an MS model, MS sees no difference.
-- **W04 (M)** `bcp`: decode and encode, every type, both `(max)` forms; fuzzed.
+- **W04 (M)** `bcp`: decode and encode, every type, both `(max)` forms and the
+  `BlobData-….BIN` files (find the size at which MS writes one); fuzzed.
   Test: decode every MS part and re-encode it to the same bytes.
 - **W05 (M)** The `gossms sqlpackage` argument reader, passwords as in S1, help,
   and `Inspect`.
