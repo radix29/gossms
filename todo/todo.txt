@@ -1,4 +1,6 @@
-- sqlpackage: research https://github.com/gsiems/bac-tract
+- sqlpackage: 
+	- selfcontaied
+		- 
 
 - Schema compare -> diff script?
 
@@ -82,4 +84,36 @@ show me the changes before you write any change.
 ------------------
 
 
+Research, then write a plan file for a pure-Go implementation of SqlPackage. Write no code.
+
+Goal
+- `gossms sqlpackage <params>` on the command line first, then SSMS-style integration in the TUI.
+- Most or all of the logic lives in gosmo (public, reusable, no gossms or TUI dependencies). gossms holds only CLI parsing and UI.
+- Pure Go, no CGO, Linux/macOS/Windows. No runtime dependency on .NET, DacFx, sqlpackage or bcp.
+
+Research first (dont use subagents in parallel)
+- Microsoft docs for SqlPackage: every action (Extract, Publish, Export, Import, Script, DeployReport, DriftReport), its parameters, properties and publish profiles.
+- The DACPAC and BACPAC formats, including any published Microsoft specification: package layout, model.xml schema, Origin.xml, DacMetadata.xml, checksums, and the BCP native data encoding for every SQL type.
+- https://github.com/gsiems/bac-tract and other implementations in any language. For each: what it covers, what it gets wrong or skips, and its license.
+- https://github.com/microsoft/DacFx
+- Real packages: make them with Microsoft's sqlpackage from disposable databases on the test servers and inspect the bytes. It is installed here; check before.
+- What gosmo already offers that can be reused (catalog reads, scripting, bulk copy, types, dependencies), checked against the source.
+
+Save findings to docs/sqlpackage-format.md, marking each claim as documented, observed in a real package, or inferred.
+
+Then write the plan to docs/sqlpackage-plan.md
+- Feature matrix: each action, property and object type, marked v1, later or never, with the reason.
+- gosmo public API design and package layout; the gossms CLI surface (as close to SqlPackage's syntax as is practical, and where it differs); the TUI wizards mapped to SSMS's Tasks menu (Extract, Deploy, Export, Import, Upgrade Data-tier Application).
+- Phases that each end in something usable and verifiable, in dependency order.
+- Verification per phase: round trips both ways with Microsoft's sqlpackage (its packages open in ours, ours in its), schema and row comparison, on SQL Server 2016, 2017 and current.
+- Supported targets (on-prem, Azure SQL), large-data streaming, memory limits, cancellation, progress, and data-loss safeguards on Publish.
+- Risks, unknowns and the questions you need me to decide, each with your recommendation.
+
+Before finishing, have a subagent argue against the plan, especially the scope and phase order, and fix what holds up.
+
+Two choices to change if you disagree:
+- Scope: Publish (model comparison and upgrade scripts) is likely far harder than Export/Import. I need it too. Can be implemented after exp/imp. comparing model is a feature that I will reuse later in gossms, so i need it.
+- Compatibility: the prompt assumes your packages must interoperate with Microsoft's in both directions. Correct
+
+The implementation plan should have a clear phase/steps implementation order. Each step should have the prefix W.
 
