@@ -160,13 +160,14 @@ func qualifiesTyped(collation, typed, text string) bool {
 //  3. bracket: the user opened the name with '[', so bracket every part of the
 //     inserted name (bracketNameParts), needed or not.
 //  4. shift: in an unterminated bracket identifier whose ']' was found further
-//     on, extend every item's replaced span past it.
+//     on, extend every item's replaced span past it; in a Lakehouse LOCATION
+//     literal, up to its closing quote.
 //
 // Last, the foreign-key join conditions lead whatever the steps left, keywords
 // included, unless they matched only mid-text.
 //
-// keywords is armed only in normal lexer state, bracket and shift only in a
-// bracket, so step 2 never applies with 3 or 4.
+// keywords is armed only in normal lexer state, bracket only in a bracket and
+// shift only in a bracket or a string, so step 2 never applies with 3 or 4.
 type completionPost struct {
 	tvf      bool
 	tvfApply bool   // the cursor is an APPLY source (completionContext.apply)
@@ -325,6 +326,9 @@ func (p *QueryPanel) baseCompletionCandidates(req editor.CompletionRequest) (ite
 	if !ok {
 		return nil, req.Col, post
 	}
+	if pos.lakehouse {
+		return p.lakehouseCandidates(pos), pos.replaceFrom, post
+	}
 	if items, done := p.returnValueCandidates(pos, &post); done {
 		return items, pos.replaceFrom, post
 	}
@@ -407,6 +411,9 @@ type completionPosition struct {
 	buf   []rune
 	upTo  int // the cursor's offset in buf
 	state sqlparse.LexState
+	// lakehouse: the cursor is in a CREATE EXTERNAL DATA SOURCE's LOCATION
+	// literal, the one string completion answers (lakehouseCandidates).
+	lakehouse bool
 
 	qualifier, prefix string
 	hasQualifier      bool
@@ -438,8 +445,9 @@ type completionPosition struct {
 }
 
 // completionPositionAt lexes up to the cursor and finds the replaced span. It
-// reports false when nothing completes here (a string or comment, mid-word, a
-// span the next token continues as a name); post.shift is armed on the way.
+// reports false when nothing completes here (a comment, a string other than a
+// Lakehouse LOCATION, mid-word, a span the next token continues as a name);
+// post.shift is armed on the way.
 func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *completionPost) (*completionPosition, bool) {
 	lines, row, col := req.Lines, req.Row, req.Col
 	p.completionBuf = sqlparse.FlattenLinesInto(p.completionBuf, lines)
@@ -466,8 +474,9 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		pos.qualifier, pos.prefix, replaceFrom, pos.hasQualifier = sqlparse.TokenContext(tokens, upTo)
 		pos.chain = sqlparse.QualifierChain(tokens, upTo)
 	case sqlparse.LexBracket:
-		// An unterminated bracket identifier ("FROM [Cus|") is the one
-		// non-normal lexer state completion still works in: everything after
+		// An unterminated bracket identifier ("FROM [Cus|") is one of the two
+		// non-normal lexer states completion works in (the other a Lakehouse
+		// LOCATION literal, below): everything after
 		// the '[' is the prefix, and the whole "[..." span is replaced on
 		// commit by a bracketed name (post.bracket).
 		post.bracket = true
@@ -475,8 +484,15 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		pos.chain = sqlparse.QualifierChain(tokens, quoteStart)
 		pos.prefix = string(buf[quoteStart+1 : upTo])
 		replaceFrom = quoteStart
+	case sqlparse.LexSingleQuote:
+		// Only a Lakehouse LOCATION completes in a string (completion_lakehouse.go).
+		from, after, ok := lakehouseLocationAt(buf, tokens, upTo)
+		if !ok {
+			return nil, false
+		}
+		pos.lakehouse, pos.prefix, replaceFrom, post.shift = true, string(buf[from:upTo]), from, after
 	default:
-		return nil, false // inside a string literal or comment
+		return nil, false // inside a comment or a quoted identifier
 	}
 
 	// Everything above works in flattened-buffer offsets, but the
@@ -490,6 +506,9 @@ func (p *QueryPanel) completionPositionAt(req editor.CompletionRequest, post *co
 		return nil, false
 	}
 	pos.at, pos.replaceFrom = replaceFrom, replaceFrom-pos.rowStart
+	if pos.lakehouse {
+		return pos, true
+	}
 
 	// FROM-scope/clause analysis looks at the whole statement, not just the
 	// part already typed — a table named in "SELECT | FROM Customers c"

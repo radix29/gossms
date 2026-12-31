@@ -97,7 +97,8 @@ func OffsetForCursor(lines [][]rune, row, col int) int {
 //
 // The second return is the lexer's state on reaching upTo: LexBracket means
 // upTo sits inside an unterminated bracket identifier, which completion still
-// completes; any other non-normal state suppresses completion.
+// completes, as it does one string literal (a Lakehouse LOCATION); any other
+// non-normal state suppresses completion.
 //
 // stopAtSemicolon changes the third return and where scanning stops:
 //   - false (a whole-prefix scan, and the forward scan extending FROM-scope

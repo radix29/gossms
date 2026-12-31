@@ -451,7 +451,7 @@ func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool, lis
 // are retired and released by controls.TreeModel.Reload, or every Refresh leaked
 // them.
 //
-// Two connection-level extras ride along:
+// Three connection-level extras ride along:
 //   - on the server node, the cached capability answers are re-read. Rights
 //     granted to a connected login take effect on its existing sessions, so a
 //     Refresh that re-reads the objects must re-read what may be done with them,
@@ -459,7 +459,9 @@ func (oe *ObjectExplorer) staleDetailFolders(match func(*explorerNode) bool, lis
 //     answers are dropped (and the selection's re-primed); the server-scope set
 //     is re-probed off the UI goroutine.
 //   - in the Always On subtree, the cached peer connect failures are dropped
-//     (forgetPeerFailuresForRefresh).
+//     (forgetPeerFailuresForRefresh);
+//   - on the server and External Data Sources nodes, the autocomplete
+//     Lakehouse list (purgeLakehouseCompletion).
 //
 // And the node-level ones: the Policy Management, Resource Governor and Database
 // Mail nodes' labels carry their state, which Management's loader reads, so a
@@ -521,6 +523,9 @@ func (oe *ObjectExplorer) reloadTree(n *explorerNode) {
 	sc := resolveConn(n)
 	if n.data.Type == NodeServer && sc != nil {
 		oe.app.rereadRights(sc)
+	}
+	if (n.data.Type == NodeServer || n.data.Type == NodeExternalDataSources) && sc != nil {
+		oe.app.purgeLakehouseCompletion(sysCompletionInventoryKey(sc.Opts))
 	}
 	forgetPeerFailuresForRefresh(sc, n)
 	// A refreshed database folder re-lists its databases' states, so each
