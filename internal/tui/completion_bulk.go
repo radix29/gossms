@@ -18,9 +18,9 @@ type bulkCompletionOption struct {
 }
 
 var bulkCompletionOptions = []bulkCompletionOption{
-	// Fabric's syntax block lists DATA_SOURCE, but its explicit limitations
-	// still require absolute URIs and mark DATA_SOURCE unavailable.
-	{name: "DATA_SOURCE", since: gosmo.SQLServer2017, noWarehouse: true, text: true},
+	// Fabric's docs mark DATA_SOURCE unavailable, but a Fabric DW reads
+	// BULK '/Files/…' through a Lakehouse-rooted one (verified on daily).
+	{name: "DATA_SOURCE", since: gosmo.SQLServer2017, text: true},
 	{name: "CODEPAGE"},
 	{name: "DATAFILETYPE"},
 	{name: "FORMAT", since: gosmo.SQLServer2017},

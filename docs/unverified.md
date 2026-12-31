@@ -35,7 +35,8 @@ despite 8 schedulers and MAXDOP 0. Needs a 2022 instance to diagnose the plan.
   Always-up-to-date, `AI_GENERATE_CHUNKS` that or 2025. External-model setup,
   permissions and preview rollout are unprobed too.
 - AI and BULK argument suggestions never executed against Fabric/Azure. Fabric
-  OPENROWSET `DATA_SOURCE` is omitted per the docs' limitations.
+  OPENROWSET `DATA_SOURCE` is offered against the docs' limitations: it read a
+  Lakehouse-rooted source on daily only (msit/prod untried).
 
 ## System procedure groups: unprobed platforms
 

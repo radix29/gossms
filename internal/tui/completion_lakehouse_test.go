@@ -138,16 +138,20 @@ func fakeLakehouses(t *testing.T) func() []string {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/workspaces/8a04b8d0-c963-40af-8f01-ad6604f2e3de/lakehouses":
-			if r.URL.Query().Get("continuationToken") == "" {
+			switch r.URL.Query().Get("continuationToken") {
+			case "":
+				// Fabric may point continuationUri at another front-door host.
 				w.Write([]byte(`{"value":[
 					{"displayName":"TextLH","properties":{"oneLakeFilesPath":"` + textRoot + `/Files"}},
 					{"displayName":"Elsewhere","properties":{"oneLakeFilesPath":"https://evil.example.com/ws/x/Files"}},
 					{"displayName":"Provisioning","properties":{}}],
-					"continuationUri":"https://dailyapi.fabric.microsoft.com/v1/workspaces/8a04b8d0-c963-40af-8f01-ad6604f2e3de/lakehouses?continuationToken=2"}`))
-				return
+					"continuationToken":"a+b/2",
+					"continuationUri":"https://redirect.example.com/steal?continuationToken=a%2Bb%2F2"}`))
+			case "a+b/2":
+				w.Write([]byte(`{"value":[{"displayName":"LobLH","properties":{"oneLakeFilesPath":"` + lobRoot + `/Files"}}]}`))
+			default:
+				w.WriteHeader(http.StatusBadRequest)
 			}
-			w.Write([]byte(`{"value":[{"displayName":"LobLH","properties":{"oneLakeFilesPath":"` + lobRoot + `/Files"}}],
-				"continuationUri":"https://evil.example.com/steal"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -164,8 +168,8 @@ func fakeLakehouses(t *testing.T) func() []string {
 	return func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(asked) }
 }
 
-// Every page is read, only on the API host (the token goes there), and only
-// a OneLake root is offered: a foreign continuation or Files path is not.
+// Every page is read, by its token on the API host (the token goes there,
+// never to the continuationUri's), and only a OneLake root is offered.
 func TestFabricLakehousesPagesAndKeepsTheTokenHome(t *testing.T) {
 	asked := fakeLakehouses(t)
 	got, err := fabricLakehouses(context.Background(), staticCred{}, "dailyapi.fabric.microsoft.com", "8a04b8d0-c963-40af-8f01-ad6604f2e3de")
@@ -176,7 +180,11 @@ func TestFabricLakehousesPagesAndKeepsTheTokenHome(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 	if slices.Contains(asked(), "/steal") {
-		t.Error("the continuation on a foreign host was followed")
+		t.Error("the continuationUri was followed")
+	}
+	// A failed page is an error, never a short list passed off as complete.
+	if got, err := fabricLakehouses(context.Background(), staticCred{}, "dailyapi.fabric.microsoft.com", "unknown-ws"); err == nil {
+		t.Errorf("a 404 gave %v and no error", got)
 	}
 }
 

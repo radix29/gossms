@@ -946,3 +946,30 @@ func TestLoadPanickedClosesWaitingPopup(t *testing.T) {
 		t.Error("popup still open on the placeholder after its load panicked")
 	}
 }
+
+// The catalog load reads the external data sources' names, leaving out the
+// one Fabric keeps for its own OneLake shortcut (hiddenDataSource).
+func TestCompletionInventoryLoadsDataSources(t *testing.T) {
+	f := gosmotest.New(t)
+	f.Info.EngineEdition = gosmo.EngineAzureSynapseSrvls
+	srv := f.Server()
+	if !srv.IsFabricDW() {
+		t.Fatal("the fake is not a Fabric DW")
+	}
+	empty := gosmotest.Set{Columns: []string{"unused"}}
+	f.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "o.type IN ('U','V')") },
+		gosmotest.Sets(gosmotest.Set{Columns: []string{"object_id", "schema", "name", "type"}}, empty, empty, empty, empty, empty))
+	source := func(name string) []any { return []any{name, int64(1), "https://a", "", "", "", "", "", "", ""} }
+	f.OnFunc(func(q gosmotest.Query) bool { return strings.Contains(q.Text, "FROM   sys.external_data_sources") },
+		gosmotest.Sets(gosmotest.Set{Columns: strings.Fields("name id location type rm cred db shard opts pushdown"),
+			Rows: [][]any{source("Blob"), source("SystemDefinedOneLakeShortcut")}}))
+	f.OnFunc(func(gosmotest.Query) bool { return true }, gosmotest.Fail(errors.New("optional metadata unavailable")))
+	qp := newTestQueryPanelWithInventory(t, "warehouse", nil)
+	qp.conn.Server = srv
+	inv := qp.currentInventory()
+	qp.app.refreshCompletionInventory(qp.conn, qp.database)
+	drainUntil(t, qp.app, func() bool { return !inv.loading }, "the catalog to load")
+	if inv.err != nil || !slices.Equal(inv.dataSources, []string{"Blob"}) {
+		t.Errorf("data sources %v (%v), want [Blob]", inv.dataSources, inv.err)
+	}
+}

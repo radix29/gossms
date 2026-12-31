@@ -938,8 +938,9 @@ Unverified on MI and non-Enterprise (`docs/unverified.md` V4, V5).
 - Read once per server+login on first use; dropped on Refresh of the server or
   External Data Sources node, Ctrl+R and disconnect. A failure (no Entra
   identity, API refused) stays until then, reported once on the status bar.
-- Paging follows `continuationUri` only on the API host, and a root off Azure's
-  DFS hosts is not offered: the token and the user's data stay on Microsoft's.
+- Every page is asked of the API host by its `continuationToken`, never at
+  the `continuationUri` (Fabric may point it at another front-door host, and
+  the token would go there); a root off Azure's DFS hosts is not offered.
 - Verified on Fabric daily, 2026-12-31: a data source at the committed root
   reads `OPENROWSET(BULK '/Files/…', DATA_SOURCE=…)` from a Lakehouse's SQL
   analytics endpoint (`TestLiveLakehouseLocation -live-onelake-write`).

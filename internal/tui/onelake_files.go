@@ -337,18 +337,20 @@ func fabricGet(ctx context.Context, cred azcore.TokenCredential, u string, v any
 type fabricLakehouse struct{ Name, Root string }
 
 // fabricLakehouses lists workspace ws's Lakehouses, by name, from the Fabric
-// REST API at host api. A page past one on api is not read (the token goes
-// there), nor a Root off OneLake offered.
+// REST API at host api. Every page is asked of api by its continuationToken,
+// never at the continuationUri (the token would go to its host), and no Root
+// off OneLake is offered.
 func fabricLakehouses(ctx context.Context, cred azcore.TokenCredential, api, ws string) ([]fabricLakehouse, error) {
 	var out []fabricLakehouse
-	next := "https://" + api + "/v1/workspaces/" + ws + "/lakehouses"
+	list := "https://" + api + "/v1/workspaces/" + ws + "/lakehouses"
+	next := list
 	for page := 0; next != "" && page < 100; page++ {
 		var p struct {
 			Value []struct {
 				DisplayName string
 				Properties  struct{ OneLakeFilesPath string }
 			}
-			ContinuationURI string `json:"continuationUri"`
+			ContinuationToken string
 		}
 		if err := fabricGet(ctx, cred, next, &p); err != nil {
 			return nil, err
@@ -360,8 +362,8 @@ func fabricLakehouses(ctx context.Context, cred azcore.TokenCredential, api, ws 
 			}
 		}
 		next = ""
-		if u, err := url.Parse(p.ContinuationURI); err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, api) {
-			next = p.ContinuationURI
+		if p.ContinuationToken != "" {
+			next = list + "?continuationToken=" + url.QueryEscape(p.ContinuationToken)
 		}
 	}
 	slices.SortFunc(out, func(a, b fabricLakehouse) int {
