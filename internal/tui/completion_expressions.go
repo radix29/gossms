@@ -32,11 +32,13 @@ type completionContext struct {
 	apply                        bool
 	top                          bool // in a TOP's "(n)", a SELECT's or a DML verb's
 	datatype                     bool
-	starNot                      bool     // after a star's NOT: its LIKE, with the pattern's quotes
-	starColumn                   bool     // a column of the star's own (starModifierArgument)
-	starRef                      string   // the star's qualifier, t of t.*
-	starBare                     bool     // a column of the star's own that takes no qualifier
-	excluded                     []string // the columns its EXCLUDE lists already name
+	starNot                      bool       // after a star's NOT: its LIKE, with the pattern's quotes
+	starColumn                   bool       // a column of the star's own (starModifierArgument)
+	starRef                      string     // the star's qualifier, t of t.*
+	starBare                     bool       // a column of the star's own that takes no qualifier
+	excluded                     []string   // the columns its EXCLUDE lists already name
+	starLikes                    []starLike // the star's LIKE and NOT LIKE patterns a column must pass
+	renamed                      []string   // the names its RENAME lists gave columns
 	choices                      []string
 	caseNext                     []string         // what follows a finished value inside a CASE
 	argKeywords                  []string         // what an aggregate's first argument may start with: *, DISTINCT

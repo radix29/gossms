@@ -1362,6 +1362,22 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 		{"SELECT * RENAME(|) FROM dbo.Customers", "Name", "ABS"},
 		{"SELECT * RENAME(Id |) FROM dbo.Customers", "AS", "Name"},
 		{"SELECT * RENAME(Id AS I, |) FROM dbo.Customers", "Name", "ABS"},
+		{"SELECT * RENAME(| AS x) FROM dbo.Customers", "Name", "Customers"},
+		{"SELECT * EXCLUDE(|) FROM dbo.Customers", "Name", "Customers"},
+		{"SELECT c.* RENAME(| AS x) FROM dbo.Customers c JOIN dbo.Orders o ON o.CustomerId = c.Id", "Name", "c"},
+		{"SELECT * RENAME(Id AS I, | AS x) FROM dbo.Customers", "Name", "Id"},
+		{"SELECT * RENAME(Id AS I) RENAME(|) FROM dbo.Customers", "Name", "Id"},
+		{"SELECT * EXCLUDE(Name, Id) REPLACE(|) FROM dbo.Customers", "Name", ""},
+		{"SELECT * LIKE 'N%' REPLACE(|) FROM dbo.Customers", "Email", ""},
+		{"SELECT * EXCLUDE(Name) REPLACE(1 AS |) FROM dbo.Customers", "Email", "Name"},
+		{"SELECT * EXCLUDE(Name) RENAME(N|) FROM dbo.Customers", "", "Name"},
+		{"SELECT * RENAME(Name AS N) EXCLUDE(|) FROM dbo.Customers", "N", "Name"},
+		{"SELECT * RENAME(Name AS N) EXCLUDE(N) REPLACE(1 AS |) FROM dbo.Customers", "Email", "N"},
+		{"SELECT * LIKE 'N%' EXCLUDE(|) FROM dbo.Customers", "Name", "Email"},
+		{"FROM dbo.Customers SELECT * NOT LIKE 'N%' REPLACE(1 AS |)", "Email", "Name"},
+		{"SELECT * LIKE '[EI]%' RENAME(|) FROM dbo.Customers", "Id", "Name"},
+		{"SELECT * LIKE '_d' EXCLUDE(|) FROM dbo.Customers", "Id", "Email"},
+		{"SELECT * LIKE N'%a%' EXCLUDE(|) FROM dbo.Customers", "Email", "Id"},
 		{"SELECT REPLACE(|) FROM dbo.Customers", "ABS", ""},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
@@ -3254,6 +3270,8 @@ func TestSQLDerivedTableOpen(t *testing.T) {
 		marked, typed, want string
 	}{
 		{false, "SELECT * FROM (|", "sel", "SELECT * FROM (SELECT |) AS t"},
+		{false, "SELECT * FROM (|)\nINSERT dbo.Orders VALUES (1)", "sel", "SELECT * FROM (SELECT |) AS t\nINSERT dbo.Orders VALUES (1)"},
+		{false, "IF 1 = 1 BEGIN SELECT * FROM (|) END", "sel", "IF 1 = 1 BEGIN SELECT * FROM (SELECT |) AS t END"},
 		{false, "MERGE dbo.Customers AS t USING (|", "sel", "MERGE dbo.Customers AS t USING (SELECT |) AS t1"},
 		{false, "SELECT * FROM dbo.Orders v JOIN (|", "v", "SELECT * FROM dbo.Orders v JOIN (VALUES (|, , ), (, , ), (, , )) AS v1(a, b, c)"},
 		{false, "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (|", "sel", "SELECT * FROM dbo.Customers c JOIN dbo.Orders o ON c.Id = o.CustomerId, (SELECT |) AS t"},
