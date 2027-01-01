@@ -44,28 +44,42 @@ func (p *QueryPanel) callPlaceCandidates(pos *completionPosition, post *completi
 // no function or column, as an argument. A name starting with '@' is
 // variableCandidates', which adds the @@ functions.
 func (p *QueryPanel) callValueItems(pos *completionPosition, post *completionPost) []editor.CompletionItem {
-	var items []editor.CompletionItem
-	if pos.prefix == "" {
-		vars, _ := p.completionBatch.Variables(pos.req.Lines, pos.buf, pos.req.Row, pos.pre.BatchStart, pos.at)
-		post.collation = serverCollation(p.conn)
-		seen := map[string]bool{}
-		for _, v := range vars {
-			if key := gosmo.NameKey(post.collation, v.Name); !v.Table && !seen[key] {
-				seen[key] = true
-				items = append(items, editor.CompletionItem{Text: v.Name, Label: v.Name, Detail: v.Type, Icon: p.columnIcon()})
-			}
-		}
-		sortCompletionItems(items)
-	}
+	items := append(p.variableValueItems(pos, post), stringLiteralItems(pos.prefix)...)
 	typed := strings.ToUpper(pos.prefix)
-	for _, literal := range []string{"''", "N''"} {
-		if strings.HasPrefix(literal, typed) {
-			items = append(items, editor.CompletionItem{Text: literal, Label: literal, Detail: "string", CursorOffset: -1})
-		}
-	}
 	for _, word := range []string{"DEFAULT", "NULL"} {
 		if strings.HasPrefix(word, typed) {
 			items = append(items, editor.CompletionItem{Text: word, Label: word, Detail: "keyword", Soft: word == typed})
+		}
+	}
+	return items
+}
+
+// variableValueItems is the batch's scalar variables, offered before anything
+// is typed.
+func (p *QueryPanel) variableValueItems(pos *completionPosition, post *completionPost) []editor.CompletionItem {
+	if pos.prefix != "" {
+		return nil
+	}
+	var items []editor.CompletionItem
+	vars, _ := p.completionBatch.Variables(pos.req.Lines, pos.buf, pos.req.Row, pos.pre.BatchStart, pos.at)
+	post.collation = serverCollation(p.conn)
+	seen := map[string]bool{}
+	for _, v := range vars {
+		if key := gosmo.NameKey(post.collation, v.Name); !v.Table && !seen[key] {
+			seen[key] = true
+			items = append(items, editor.CompletionItem{Text: v.Name, Label: v.Name, Detail: v.Type, Icon: p.columnIcon()})
+		}
+	}
+	sortCompletionItems(items)
+	return items
+}
+
+// stringLiteralItems is '' and N'' matching prefix, the caret between the quotes.
+func stringLiteralItems(prefix string) []editor.CompletionItem {
+	var items []editor.CompletionItem
+	for _, literal := range []string{"''", "N''"} {
+		if strings.HasPrefix(literal, strings.ToUpper(prefix)) {
+			items = append(items, editor.CompletionItem{Text: literal, Label: literal, Detail: "string", CursorOffset: -1})
 		}
 	}
 	return items

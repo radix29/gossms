@@ -750,6 +750,14 @@ func TestSQLSelectListContinuations(t *testing.T) {
 		{sql: "SELECT TOP | FROM dbo.Customers c", absent: []string{"dbo.Customers", "Name", "*"}},
 		{sql: "SELECT -| FROM dbo.Customers c", want: []string{"Name"}, absent: []string{"*", "DISTINCT", "TOP"}},
 		{sql: "SELECT DISTINCT | FROM dbo.Customers c", want: []string{"TOP", "Name"}, absent: []string{"DISTINCT"}},
+		{sql: "DECLARE @n int; SELECT DATEADD(day, |) FROM dbo.Customers c", want: []string{"Name", "ABS"}, absent: []string{"''", "N''"}},
+		{sql: "SELECT ROUND(|, 2) FROM dbo.Customers c", want: []string{"Name", "''"}},
+		{sql: "DECLARE @s varchar(5); SELECT STRING_AGG(Name, |) FROM dbo.Customers c", want: []string{"''", "N''", "@s"}, absent: []string{"Name", "ABS"}},
+		{sql: "SELECT STRING_AGG(Name, ',' |) FROM dbo.Customers c", want: []string{"COLLATE"}, absent: []string{"''"}},
+		{sql: "SELECT STRING_AGG(Name, CH|) FROM dbo.Customers c", want: []string{"CHAR"}},
+		{sql: "DECLARE @n int; SELECT NTILE(|) OVER (ORDER BY Name) FROM dbo.Customers c", want: []string{"@n"}, absent: []string{"Name", "''", "ABS"}},
+		{sql: "SELECT TOP (|) Name FROM dbo.Customers c", absent: []string{"Name", "''"}},
+		{sql: "SELECT ROUND(ABS(|), 2) FROM dbo.Customers c", want: []string{"Name", "''"}},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())

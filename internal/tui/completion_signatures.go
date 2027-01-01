@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/radix29/gossms/internal/tui/sqlparse"
+)
 
 // builtinSignature is a builtin call's help: the skeleton a fresh call gets and
 // the hover hint. It is a helper, not a grammar: one common form, with the
@@ -59,9 +63,9 @@ var builtinSignatures = map[string]builtinSignature{
 	"CONCAT_WS": {"(|, , )", "CONCAT_WS(separator, value, value [, ...])", "Joins values with a separator, skipping NULLs.",
 		[]string{"separator: put between the values", "value: any number of values"}, "SQL Server 2017+."},
 	"STRING_SPLIT": {"(|, )", "STRING_SPLIT(string, separator [, enable_ordinal])", "Splits a string into a table of rows in column value.",
-		[]string{"string: the string to split", "separator: a single character", "enable_ordinal: 1 adds an ordinal column; optional"}, "enable_ordinal is SQL Server 2022+."},
+		[]string{"string: the string to split", "separator: a single character", "enable_ordinal: the constant 1 adds an ordinal column; optional"}, "enable_ordinal is SQL Server 2022+."},
 	"STRING_AGG": {"(|, )", "STRING_AGG(expression, separator) [WITHIN GROUP (ORDER BY ...)]", "Aggregates the group's strings into one, with a separator.",
-		[]string{"expression: the values joined", "separator: put between them"}, "SQL Server 2017+."},
+		[]string{"expression: the values joined", "separator: put between them; a constant expression or variable, not a column"}, "SQL Server 2017+."},
 	"FORMAT": {"(|, )", "FORMAT(value, format [, culture])", "Formats a value with a .NET format string.",
 		[]string{"value: a number or date", "format: e.g. 'yyyy-MM-dd', 'N2', 'C'", "culture: e.g. 'en-US'; optional"}, "Slow on large sets."},
 	"ROUND": {"(|, )", "ROUND(number, length [, function])", "Rounds a number to a number of decimal places.",
@@ -137,7 +141,7 @@ var builtinSignatures = map[string]builtinSignature{
 	"ROW_NUMBER": {"", "ROW_NUMBER() OVER ([PARTITION BY ...] ORDER BY ...)", "Numbers rows 1, 2, 3 … within each partition.", nil, "Ties get different numbers; RANK and DENSE_RANK share them."},
 	"RANK":       {"", "RANK() OVER ([PARTITION BY ...] ORDER BY ...)", "Ranks rows; ties share a rank and leave gaps (1, 1, 3).", nil, ""},
 	"DENSE_RANK": {"", "DENSE_RANK() OVER ([PARTITION BY ...] ORDER BY ...)", "Ranks rows; ties share a rank, with no gaps (1, 1, 2).", nil, ""},
-	"NTILE":      {"", "NTILE(groups) OVER ([PARTITION BY ...] ORDER BY ...)", "Splits the rows into numbered groups of equal size.", []string{"groups: how many groups"}, ""},
+	"NTILE":      {"", "NTILE(groups) OVER ([PARTITION BY ...] ORDER BY ...)", "Splits the rows into numbered groups of equal size.", []string{"groups: how many groups; a constant or variable"}, ""},
 	"LAG": {"", "LAG(expression [, offset [, default]]) OVER ([PARTITION BY ...] ORDER BY ...)", "Returns a value from a previous row.",
 		[]string{"expression: the value read", "offset: how many rows back, 1 by default", "default: returned when there is no such row"}, "IGNORE NULLS is SQL Server 2022+."},
 	"LEAD": {"", "LEAD(expression [, offset [, default]]) OVER ([PARTITION BY ...] ORDER BY ...)", "Returns a value from a following row.",
@@ -165,11 +169,11 @@ var builtinSignatures = map[string]builtinSignature{
 	"MEDIAN": {"", "MEDIAN(expression) [OVER (PARTITION BY ...)]", "Returns the group's middle value.",
 		[]string{"expression: a numeric or date expression"}, "Fabric Warehouse only. Like PERCENTILE_CONT(0.5)."},
 	"QUANTILE": {"(|, )", "QUANTILE(fraction, expression) [OVER (PARTITION BY ...)]", "Returns the interpolated value at a fraction of the sorted group.",
-		[]string{"fraction: a constant from 0 to 1, 0.5 is the median", "expression: the values"}, "Fabric Warehouse only."},
+		[]string{"fraction: 0 to 1, 0.5 is the median; a constant or variable, not a column", "expression: the values"}, "Fabric Warehouse only."},
 	"APPROX_MEDIAN": {"", "APPROX_MEDIAN(expression) [OVER (PARTITION BY ...)]", "Returns an approximate median, faster on large data.",
 		[]string{"expression: a numeric expression"}, "Fabric Warehouse only."},
 	"APPROX_QUANTILE": {"(|, )", "APPROX_QUANTILE(fraction, expression) [OVER (PARTITION BY ...)]", "Returns an approximate quantile, faster on large data.",
-		[]string{"fraction: a constant from 0 to 1", "expression: the values"}, "Fabric Warehouse only."},
+		[]string{"fraction: 0 to 1", "expression: the values"}, "Fabric Warehouse only."},
 	"CORR": {"(|, )", "CORR(y, x) [OVER (PARTITION BY ...)]", "Returns the correlation coefficient of two series, -1 to 1.",
 		[]string{"y: a numeric expression", "x: a numeric expression"}, "Fabric Warehouse only."},
 	"COVAR": {"(|, )", "COVAR(y, x) [OVER (PARTITION BY ...)]", "Returns the sample covariance of two series.",
@@ -185,21 +189,57 @@ var builtinSignatures = map[string]builtinSignature{
 	"MAX_BY": {"(|, )", "MAX_BY(value, key) [OVER (PARTITION BY ...)]", "Returns value from the row where key is largest.",
 		[]string{"value: what is returned", "key: what is maximized"}, "Fabric Warehouse only. E.g. MAX_BY(Name, Price): the dearest's name."},
 
-	// Fabric Warehouse AI functions; each takes an optional NULL ON ERROR | ERROR ON ERROR last.
-	"AI_ANALYZE_SENTIMENT": {"", "AI_ANALYZE_SENTIMENT(text [NULL | ERROR ON ERROR])", "Classifies the text's sentiment: positive, negative, mixed or neutral.",
+	// Fabric Warehouse AI functions; each takes an optional NULL | ERROR | DEFAULT value ON ERROR last.
+	"AI_ANALYZE_SENTIMENT": {"", "AI_ANALYZE_SENTIMENT(text [NULL | ERROR | DEFAULT value ON ERROR])", "Classifies the text's sentiment: positive, negative, mixed or neutral.",
 		[]string{"text: the text analyzed"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_CLASSIFY": {"(|, , )", "AI_CLASSIFY(text, label, label [, ...] [NULL | ERROR ON ERROR])", "Returns the label that fits the text best.",
+	"AI_CLASSIFY": {"(|, , )", "AI_CLASSIFY(text, label, label [, ...] [NULL | ERROR | DEFAULT value ON ERROR])", "Returns the label that fits the text best.",
 		[]string{"text: the text classified", "label: the candidate categories, as strings"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_EXTRACT": {"(|, )", "AI_EXTRACT(text, label [, ...] [NULL | ERROR ON ERROR])", "Extracts the values named by the labels from the text, as JSON.",
+	"AI_EXTRACT": {"(|, )", "AI_EXTRACT(text, label [, ...] [NULL | ERROR | DEFAULT value ON ERROR])", "Extracts the values named by the labels from the text, as JSON.",
 		[]string{"text: the text read", "label: what to extract, e.g. 'name', 'city'"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_FIX_GRAMMAR": {"", "AI_FIX_GRAMMAR(text [NULL | ERROR ON ERROR])", "Returns the text with spelling and grammar corrected.",
+	"AI_FIX_GRAMMAR": {"", "AI_FIX_GRAMMAR(text [NULL | ERROR | DEFAULT value ON ERROR])", "Returns the text with spelling and grammar corrected.",
 		[]string{"text: the text corrected"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_GENERATE_RESPONSE": {"", "AI_GENERATE_RESPONSE(prompt [, text] [NULL | ERROR ON ERROR])", "Returns an AI model's answer to a prompt.",
+	"AI_GENERATE_RESPONSE": {"", "AI_GENERATE_RESPONSE(prompt [, text] [NULL | ERROR | DEFAULT value ON ERROR])", "Returns an AI model's answer to a prompt.",
 		[]string{"prompt: the instruction", "text: the row's text the prompt is about; optional"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_SUMMARIZE": {"", "AI_SUMMARIZE(text [NULL | ERROR ON ERROR])", "Returns a summary of the text.",
+	"AI_SUMMARIZE": {"", "AI_SUMMARIZE(text [NULL | ERROR | DEFAULT value ON ERROR])", "Returns a summary of the text.",
 		[]string{"text: the text summarized"}, "Fabric Warehouse only; calls an AI model per row."},
-	"AI_TRANSLATE": {"(|, )", "AI_TRANSLATE(text, language [NULL | ERROR ON ERROR])", "Translates the text.",
-		[]string{"text: the text translated", "language: the target, e.g. 'fr', 'German'"}, "Fabric Warehouse only; calls an AI model per row."},
+	"AI_TRANSLATE": {"(|, )", "AI_TRANSLATE(text, language [NULL | ERROR | DEFAULT value ON ERROR])", "Translates the text.",
+		[]string{"text: the text translated", "language: de, en, fr, it, es, el, pl, sv, fi or cs"}, "Fabric Warehouse only; calls an AI model per row."},
+}
+
+// builtinArgKinds narrows the dropdown at a call's empty argument: one code
+// per argument in order, the last repeated. 'n' a number (no ” or N”), 's'
+// a string literal or variable, 'i' a number constant or variable, '_' as any
+// expression; a typed word at 's' or 'i' still gets functions, for a constant
+// expression (CHAR(10), ABS(@n)). TOP's "(n)" is keyed too
+// (TestBuiltinArgKindsAreBuiltins).
+var builtinArgKinds = map[string]string{
+	"STRING_AGG": "_s",
+	"NTILE":      "i", "TOP": "i", "QUANTILE": "i_",
+	"DATEADD": "_n_", "ROUND": "_nn", "SUBSTRING": "_nn", "LEFT": "_n", "RIGHT": "_n", "REPLICATE": "_n",
+	"CHARINDEX": "__n", "CHOOSE": "n_", "DATEFROMPARTS": "nnn", "STUFF": "_nn_", "EOMONTH": "_n",
+	"POWER": "nn", "LAG": "_n_", "LEAD": "_n_", "CONVERT": "__n", "TRY_CONVERT": "__n",
+}
+
+// builtinArgKind is builtinArgKinds' code for the call argument buf[start:from]
+// ends in, tokens the call's tokens before from; 0 past a typed value.
+func builtinArgKind(name string, tokens []sqlparse.Token, buf []rune, start, from int) byte {
+	kinds := builtinArgKinds[name]
+	if kinds == "" {
+		return 0
+	}
+	arg := 0
+	for _, tok := range tokens {
+		if tok.Kind == sqlparse.TokenComma {
+			arg, start = arg+1, tok.Start+1
+		}
+	}
+	if strings.TrimSpace(string(buf[start:from])) != "" {
+		return 0
+	}
+	if k := kinds[min(arg, len(kinds)-1)]; k != '_' {
+		return k
+	}
+	return 0
 }
 
 // builtinHover is the hover hint for builtin function name, "" for none.

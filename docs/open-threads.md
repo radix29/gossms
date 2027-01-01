@@ -66,6 +66,35 @@ from the monitor's header note.
   built-ins' results; a user function's result, and a CTE column computed by
   an expression (`SELECT LEN(Name) AS n`), are untyped, so still offer it
   (Msg 447 on run).
+- `*` modifiers are ignored in a derived table's, CTE's or view's columns:
+  `queryColumns` (`completion_relations.go:588`) expands `*` to the source's
+  columns and types. Live on Daily, over `v(a, b, c)` all int, `d.|` offers
+  `a b c` for `* EXCLUDE (b) RENAME (c AS cc)` (server: `a cc`) and for
+  `* REPLACE (… AS a) EXCLUDE (a)` (server: `b c`). REPLACE keeps the name
+  and position but changes the type, so over `sys.objects`,
+  `d.object_id |` after `* REPLACE (CAST(object_id AS varchar(20)) AS
+  object_id)` misses COLLATE. Fix: apply the modifiers in written order, as
+  the server does (EXCLUDE/LIKE drop, RENAME renames and keeps the type,
+  REPLACE leaves the column untyped); `completion_star_modifiers.go`
+  already reads them.
+- `LAG(Id) |OVER` offers nothing: IGNORE NULLS / RESPECT NULLS are missing.
+- Column-only arguments not narrowed and not checked live: CONTAINS/FREETEXT's
+  column list and UPDATE() in a trigger.
+- A variable offered for a builtin argument is not filtered by type (int vs
+  nvarchar); the server reports a mismatch.
+- Builtin arguments, beyond the planned number / string-or-variable /
+  number-or-variable narrowings (all live-checked):
+  - `GROUPING(|`/`GROUPING_ID(|` could offer only the GROUP BY columns
+    (8161 otherwise); needs a GROUP BY scan of the whole statement.
+  - Datepart abbreviations find nothing: `DATEADD(mm|` is empty, though the
+    server takes `mm`, `yy`, `dd`, … (not plurals like `days`).
+  - `AI_TRANSLATE(x, |` could offer its ten codes `'de'`, `'en'`, `'fr'`,
+    `'it'`, `'es'`, `'el'`, `'pl'`, `'sv'`, `'fi'`, `'cs'` (others: 31743).
+  - Literal-only arguments still offer everything: STRING_SPLIT's
+    enable_ordinal (8748, not even a variable), IDENTITY's seed and increment.
+  - `JSON_VALUE(x, |` (and JSON_QUERY/JSON_MODIFY's path) offers nothing; it
+    could offer `''`/`N''` and variables. Both the JSON block in
+    `parenthesizedPosition` and `jsonFunctionChoices` answer `only` there.
 
 ## Could be built: other
 

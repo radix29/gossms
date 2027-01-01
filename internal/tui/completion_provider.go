@@ -666,6 +666,15 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 			return options, true
 		}
 	}
+	if k := pos.cc.argKind; (k == 's' || k == 'i') && pos.prefix == "" && pos.state == sqlparse.LexNormal && !pos.hasQualifier && len(pos.chain) == 0 && !pos.memberAccess {
+		// A constant or variable argument: no column, no function until a word
+		// is typed (builtinArgKinds).
+		items := p.variableValueItems(pos, post)
+		if k == 's' {
+			items = append(items, stringLiteralItems("")...)
+		}
+		return items, true
+	}
 	if pos.cc.only && len(pos.cc.choices) == 0 {
 		return nil, true
 	}
