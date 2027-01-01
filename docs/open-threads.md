@@ -66,9 +66,6 @@ from the monitor's header note.
   built-ins' results; a user function's result, and a CTE column computed by
   an expression (`SELECT LEN(Name) AS n`), are untyped, so still offer it
   (Msg 447 on run).
-- `TRIM('x' FROM |` reads as a FROM-first subquery (the literal is no token,
-  so `sqlparse.ScopeAt` sees `( FROM`): it lists tables, not an expression.
-  `TRIM(LEADING 'x' FROM |` is right.
 
 ## Could be built: other
 

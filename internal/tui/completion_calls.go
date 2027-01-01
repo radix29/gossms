@@ -184,6 +184,11 @@ func completionCallEdit(buf []rune, cursor int, label string, rebuild bool) (tex
 		text += " (SELECT 1 FROM )" // the caret on the table; fabricExists drops SELECT 1
 		return text, consumed, len([]rune(text)) - 1, true
 	}
+	if args, rest, ok := strings.Cut(builtinSignatures[label].insert, "|"); ok {
+		text += args
+		caret = len([]rune(text))
+		return text + rest, consumed, caret, true
+	}
 	text += "()"
 	caret = len([]rune(text))
 	if completionBuiltins[label].kind&builtinNoArgs == 0 {

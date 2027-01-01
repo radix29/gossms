@@ -225,11 +225,7 @@ func (s *tableNameScan) query(toks []Token, q *Query) {
 
 func (s *tableNameScan) subqueries(toks []Token, q *Query) {
 	for _, sub := range q.Subqueries {
-		// TRIM('x' FROM y) reads as a query beginning with FROM: strings are no
-		// tokens.
-		if runeBefore(s.buf, sub.Start) != '\'' {
-			s.query(toks, sub)
-		}
+		s.query(toks, sub)
 	}
 }
 
