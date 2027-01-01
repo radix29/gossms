@@ -354,6 +354,12 @@ func NewQueryPanel(app *App, title string) *QueryPanel {
 		return p.lang == format.LangSQL && sqledit.SelectStatementAt(p.editor, row, col)
 	}
 	p.editor.SetCompletionProvider(p.newCompletionProvider())
+	p.editor.SetHoverProvider(func(row, col int) string {
+		if p.lang != format.LangSQL {
+			return ""
+		}
+		return builtinHover(sqledit.CallNameAt(p.editor.Document(), row, col))
+	})
 	return p
 }
 

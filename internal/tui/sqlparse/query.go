@@ -941,7 +941,9 @@ func (p *queryParser) skipSystemTime() {
 // nested groups included.
 func (p *queryParser) parseParenGroup(q *Query) {
 	p.i++ // '('
-	if p.atKeyword("SELECT") || p.atKeyword("WITH") || p.atKeyword("FROM") {
+	// TRIM('x' FROM y) is no FROM-first query: strings are no tokens.
+	trim := p.i >= 2 && !p.toks[p.i-2].Quoted && strings.EqualFold(p.toks[p.i-2].Text, "TRIM")
+	if p.atKeyword("SELECT") || p.atKeyword("WITH") || p.atKeyword("FROM") && !trim {
 		if sub := p.parseChain(); sub != nil {
 			q.Subqueries = append(q.Subqueries, sub)
 		}

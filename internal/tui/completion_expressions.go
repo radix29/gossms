@@ -213,6 +213,10 @@ func completionFrames(buf []rune, tokens []sqlparse.Token, start, from int, fabr
 					f.having = false
 					f.aggregate, f.analytic = false, len(stack) == 1 && fabric
 				case "FROM", "JOIN", "APPLY", "WHERE", "ON", "GROUP", "SET", "VALUES":
+					// TRIM('x' FROM y)'s FROM is no clause.
+					if parent := stack[max(0, len(stack)-2)].tokens; len(stack) > 1 && len(parent) > 0 && keywordIs(parent[len(parent)-1], "TRIM") && keywordIs(tok, "FROM") {
+						break
+					}
 					f.having = false
 					f.aggregate, f.analytic = false, false
 				}

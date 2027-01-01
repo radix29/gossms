@@ -315,9 +315,10 @@ func (p *QueryPanel) keywordCandidates(buf, doc []rune, tokens []sqlparse.Token,
 			item := fabricExists(completionCallItem(buf, cursor, label, detail, window), fabric)
 			if s.starModifiers && (label == "EXCLUDE" || label == "REPLACE" || label == "RENAME") {
 				item.Detail, item.Soft = "keyword", prefix == ""
-				if label != "EXCLUDE" && item.ReplaceAfter == 0 && strings.HasSuffix(item.Text, "()") {
-					// REPLACE(expression AS column), RENAME(column AS name): the caret first.
-					item.Text, item.CursorOffset = strings.TrimSuffix(item.Text, ")")+" AS )", -len(" AS )")
+				if open := strings.Index(item.Text, "("); label != "EXCLUDE" && item.ReplaceAfter == 0 && open >= 0 && strings.HasSuffix(item.Text, ")") {
+					// REPLACE(expression AS column), RENAME(column AS name): the caret
+					// first, not the REPLACE function's skeleton.
+					item.Text, item.CursorOffset = item.Text[:open]+"( AS )", -len(" AS )")
 				}
 				// The popup opens on the columns the argument names.
 				item.Reopen = item.ReplaceAfter == 0
