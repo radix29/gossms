@@ -72,7 +72,8 @@ type resolveCtx struct {
 
 	// doubt, when set, asks for exact columns: it becomes true if a ref resolves
 	// to nothing, or to columns that may not be all the server returns, or not
-	// under its names. buf is the text the refs' queries were parsed from.
+	// under its names. buf is the text the refs' queries were parsed from (a
+	// star's LIKE pattern is read from it).
 	doubt *bool
 	buf   []rune
 }
@@ -632,18 +633,19 @@ func queryColumns(rc resolveCtx, q *sqlparse.Query) []gosmo.CatalogColumn {
 		switch {
 		case item.Star && item.StarQual != "":
 			if r, ok := findRelation(rc.inv.collation, rels, item.StarQual); ok {
-				for _, col := range star(r.columns()) {
+				for _, col := range applyStarMods(rc, star(r.columns()), item.StarMods) {
 					add(col)
 				}
 			} else {
 				outer.doubtful()
 			}
 		case item.Star:
-			star(nil)
+			all := star(nil)
 			for _, r := range rels {
-				for _, col := range star(r.columns()) {
-					add(col)
-				}
+				all = append(all, star(r.columns())...)
+			}
+			for _, col := range applyStarMods(rc, all, item.StarMods) {
+				add(col)
 			}
 		default:
 			col, ok := selectItemColumn(rc.inv.collation, rels, item)

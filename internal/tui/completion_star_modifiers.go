@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gossms/internal/sqltext"
 	"github.com/radix29/gossms/internal/tui/sqlparse"
 )
@@ -169,6 +170,87 @@ func starModifierArgument(buf []rune, mod string, star []sqlparse.Token, f compl
 	default:
 		c.only = true // RENAME's new name, or past the target
 	}
+}
+
+// applyStarMods applies a star's modifiers to its columns in written order, as
+// the server does (Fabric daily, 2027-01-02): EXCLUDE and LIKE drop, RENAME
+// renames and keeps the type, REPLACE keeps the name but not the type, so the
+// column goes untyped.
+func applyStarMods(rc resolveCtx, cols []gosmo.CatalogColumn, mods []sqlparse.StarModifier) []gosmo.CatalogColumn {
+	if len(mods) == 0 {
+		return cols
+	}
+	cols = slices.Clone(cols)
+	collation := rc.inv.collation
+	named := func(name string) func(gosmo.CatalogColumn) bool {
+		return func(c gosmo.CatalogColumn) bool { return gosmo.SameName(collation, c.Name, name) }
+	}
+	for _, m := range mods {
+		if m.Kind == "LIKE" || m.Kind == "NOT LIKE" {
+			if m.Like.Start >= len(rc.buf) {
+				continue
+			}
+			pattern, ok := likePattern(rc.buf, m.Like)
+			re := likeRegexp(pattern, collation)
+			if ok && re != nil {
+				cols = slices.DeleteFunc(cols, func(c gosmo.CatalogColumn) bool { return re.MatchString(c.Name) == (m.Kind == "NOT LIKE") })
+			}
+			continue
+		}
+		for _, arg := range starModArgs(m.Args) {
+			before, after := lastName(arg[0]), lastName(arg[1])
+			switch m.Kind {
+			case "EXCLUDE":
+				cols = slices.DeleteFunc(cols, named(before))
+			case "RENAME":
+				if i := slices.IndexFunc(cols, named(before)); i >= 0 && after != "" {
+					cols[i].Name = after
+				}
+			case "REPLACE":
+				if i := slices.IndexFunc(cols, named(after)); i >= 0 {
+					cols[i] = gosmo.CatalogColumn{Name: cols[i].Name}
+				}
+			}
+		}
+	}
+	return cols
+}
+
+// starModArgs splits a modifier's arguments at their top-level commas, each
+// into the tokens before and after its last top-level AS (none after without).
+func starModArgs(args []sqlparse.Token) [][2][]sqlparse.Token {
+	var items [][2][]sqlparse.Token
+	depth, start, as := 0, 0, -1
+	for i := 0; i <= len(args); i++ {
+		if i == len(args) || depth == 0 && args[i].Kind == sqlparse.TokenComma {
+			if item := args[start:i]; len(item) > 0 {
+				if as < start {
+					items = append(items, [2][]sqlparse.Token{item, nil})
+				} else {
+					items = append(items, [2][]sqlparse.Token{args[start:as], args[as+1 : i]})
+				}
+			}
+			start = i + 1
+			continue
+		}
+		switch t := args[i]; {
+		case t.Kind == sqlparse.TokenParenOpen:
+			depth++
+		case t.Kind == sqlparse.TokenParenClose:
+			depth--
+		case depth == 0 && keywordIs(t, "AS"):
+			as = i
+		}
+	}
+	return items
+}
+
+// lastName is the name tokens end with ("b" of "v.b"), or "".
+func lastName(tokens []sqlparse.Token) string {
+	if n := len(tokens); n > 0 && tokens[n-1].Kind == sqlparse.TokenIdent {
+		return tokens[n-1].Text
+	}
+	return ""
 }
 
 // starNamed is the columns the star item's finished mod lists name (read by

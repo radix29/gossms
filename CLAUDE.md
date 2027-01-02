@@ -106,6 +106,8 @@ back end). Dead code inside gossms is ordinary cleanup.
 - `internal/db` follows gosmo's one-form rule: context first, no
   `Foo`/`FooContext` pairs.
 - Go 1.27: `new(T{...})`, `slices`, `errors.AsType`.
+- Never write `''` in a doc comment: gofmt turns it into `”` (say "an empty
+  string literal").
 - `core.DisplayWidth(s)`, never `len(s)`, for column-position math
   (`internal/cli`: `displaywidth.String`, core pulls tcell).
 - Property-sheet labels must fit `propsheet.LabelWidth`: shorten the label,

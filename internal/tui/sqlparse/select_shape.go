@@ -33,7 +33,7 @@ func (q *Query) StarAt(buf []rune, off int) (start int, qualifier string, ok boo
 		return 0, "", false
 	}
 	for _, s := range q.spans {
-		if !s.named || !s.item.Star || s.item.Alias != "" || off < s.start || s.end >= 0 && off >= s.end {
+		if !s.named || !s.item.Star || s.item.Alias != "" || len(s.item.StarMods) > 0 || off < s.start || s.end >= 0 && off >= s.end {
 			continue
 		}
 		toks := spanTokens(buf, s.start, off+1)

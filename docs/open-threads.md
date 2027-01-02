@@ -66,17 +66,6 @@ from the monitor's header note.
   built-ins' results; a user function's result, and a CTE column computed by
   an expression (`SELECT LEN(Name) AS n`), are untyped, so still offer it
   (Msg 447 on run).
-- `*` modifiers are ignored in a derived table's, CTE's or view's columns:
-  `queryColumns` (`completion_relations.go:588`) expands `*` to the source's
-  columns and types. Live on Daily, over `v(a, b, c)` all int, `d.|` offers
-  `a b c` for `* EXCLUDE (b) RENAME (c AS cc)` (server: `a cc`) and for
-  `* REPLACE (… AS a) EXCLUDE (a)` (server: `b c`). REPLACE keeps the name
-  and position but changes the type, so over `sys.objects`,
-  `d.object_id |` after `* REPLACE (CAST(object_id AS varchar(20)) AS
-  object_id)` misses COLLATE. Fix: apply the modifiers in written order, as
-  the server does (EXCLUDE/LIKE drop, RENAME renames and keeps the type,
-  REPLACE leaves the column untyped); `completion_star_modifiers.go`
-  already reads them.
 - `LAG(Id) |OVER` offers nothing: IGNORE NULLS / RESPECT NULLS are missing.
 - Column-only arguments not narrowed and not checked live: CONTAINS/FREETEXT's
   column list and UPDATE() in a trigger.
