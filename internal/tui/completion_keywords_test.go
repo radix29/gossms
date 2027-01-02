@@ -755,6 +755,7 @@ func TestSQLSelectListContinuations(t *testing.T) {
 		{sql: "DECLARE @s varchar(5); SELECT STRING_AGG(Name, |) FROM dbo.Customers c", want: []string{"''", "N''", "@s"}, absent: []string{"Name", "ABS"}},
 		{sql: "SELECT STRING_AGG(Name, ',' |) FROM dbo.Customers c", want: []string{"COLLATE"}, absent: []string{"''"}},
 		{sql: "SELECT STRING_AGG(Name, CH|) FROM dbo.Customers c", want: []string{"CHAR"}},
+		{sql: "SELECT STRING_AGG(Name, N|) FROM dbo.Customers c", want: []string{"N''", "NCHAR"}, absent: []string{"Name"}},
 		{sql: "DECLARE @n int; SELECT NTILE(|) OVER (ORDER BY Name) FROM dbo.Customers c", want: []string{"@n"}, absent: []string{"Name", "''", "ABS"}},
 		{sql: "SELECT TOP (|) Name FROM dbo.Customers c", absent: []string{"Name", "''"}},
 		{sql: "SELECT ROUND(ABS(|), 2) FROM dbo.Customers c", want: []string{"Name", "''"}},

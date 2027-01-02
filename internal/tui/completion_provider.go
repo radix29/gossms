@@ -642,6 +642,9 @@ func (p *QueryPanel) scopeCompletionPosition(pos *completionPosition) {
 	if pos.cc.output != nil {
 		pos.refs, pos.clause = pos.cc.output.Refs, sqlparse.ClauseColumn
 	}
+	if pos.cc.argKind == 's' || pos.cc.argKind == 'i' {
+		pos.refs = nil // a constant argument: a typed word gets no column (builtinArgKinds)
+	}
 
 	for _, tok := range pos.tokens {
 		if tok.Start >= pos.at {

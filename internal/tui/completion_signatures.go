@@ -173,7 +173,7 @@ var builtinSignatures = map[string]builtinSignature{
 	"APPROX_MEDIAN": {"", "APPROX_MEDIAN(expression) [OVER (PARTITION BY ...)]", "Returns an approximate median, faster on large data.",
 		[]string{"expression: a numeric expression"}, "Fabric Warehouse only."},
 	"APPROX_QUANTILE": {"(|, )", "APPROX_QUANTILE(fraction, expression) [OVER (PARTITION BY ...)]", "Returns an approximate quantile, faster on large data.",
-		[]string{"fraction: 0 to 1", "expression: the values"}, "Fabric Warehouse only."},
+		[]string{"fraction: 0 to 1; a constant or variable, not a column", "expression: the values"}, "Fabric Warehouse only."},
 	"CORR": {"(|, )", "CORR(y, x) [OVER (PARTITION BY ...)]", "Returns the correlation coefficient of two series, -1 to 1.",
 		[]string{"y: a numeric expression", "x: a numeric expression"}, "Fabric Warehouse only."},
 	"COVAR": {"(|, )", "COVAR(y, x) [OVER (PARTITION BY ...)]", "Returns the sample covariance of two series.",
@@ -207,14 +207,14 @@ var builtinSignatures = map[string]builtinSignature{
 }
 
 // builtinArgKinds narrows the dropdown at a call's empty argument: one code
-// per argument in order, the last repeated. 'n' a number (no ” or N”), 's'
-// a string literal or variable, 'i' a number constant or variable, '_' as any
-// expression; a typed word at 's' or 'i' still gets functions, for a constant
-// expression (CHAR(10), ABS(@n)). TOP's "(n)" is keyed too
-// (TestBuiltinArgKindsAreBuiltins).
+// per argument in order, the last repeated. 'n' a number (no empty string
+// literal), 's' a string literal or variable, 'i' a number constant or
+// variable, '_' as any expression. A typed word at 's' or 'i' gets functions
+// but no columns, for a constant expression (CHAR(10), ABS(@n)). TOP's "(n)"
+// is keyed too (TestBuiltinArgKindsAreBuiltins).
 var builtinArgKinds = map[string]string{
 	"STRING_AGG": "_s",
-	"NTILE":      "i", "TOP": "i", "QUANTILE": "i_",
+	"NTILE":      "i", "TOP": "i", "QUANTILE": "i_", "APPROX_QUANTILE": "i_",
 	"DATEADD": "_n_", "ROUND": "_nn", "SUBSTRING": "_nn", "LEFT": "_n", "RIGHT": "_n", "REPLICATE": "_n",
 	"CHARINDEX": "__n", "CHOOSE": "n_", "DATEFROMPARTS": "nnn", "STUFF": "_nn_", "EOMONTH": "_n",
 	"POWER": "nn", "LAG": "_n_", "LEAD": "_n_", "CONVERT": "__n", "TRY_CONVERT": "__n",

@@ -74,7 +74,8 @@ func (p *QueryPanel) variableValueItems(pos *completionPosition, post *completio
 	return items
 }
 
-// stringLiteralItems is '' and N'' matching prefix, the caret between the quotes.
+// stringLiteralItems is the empty string literals, plain and N-prefixed,
+// matching prefix, the caret between the quotes.
 func stringLiteralItems(prefix string) []editor.CompletionItem {
 	var items []editor.CompletionItem
 	for _, literal := range []string{"''", "N''"} {

@@ -81,7 +81,10 @@ from the monitor's header note.
 - Column-only arguments not narrowed and not checked live: CONTAINS/FREETEXT's
   column list and UPDATE() in a trigger.
 - A variable offered for a builtin argument is not filtered by type (int vs
-  nvarchar); the server reports a mismatch.
+  nvarchar); the server reports a mismatch. Likewise STRING_AGG's `N''`
+  separator beside a varchar expression is 8116 (SqlServer and Fabric, live):
+  `''` works for both.
+- `query_panel_test.go:1162`'s comment has a `”` gofmt made of `''`.
 - Builtin arguments, beyond the planned number / string-or-variable /
   number-or-variable narrowings (all live-checked):
   - `GROUPING(|`/`GROUPING_ID(|` could offer only the GROUP BY columns
