@@ -281,6 +281,7 @@ func refName(ref sqlparse.FromRef) string {
 // linked servers; pending is set when one a name needs is still loading.
 func (p *QueryPanel) panelResolveCtx(inv *completionInventory, ctes []sqlparse.CTE, bindings []sqlparse.Binding, pending *bool) resolveCtx {
 	rc := newResolveCtx(inv, p.app.ensureSysCompletionInventory(p.conn), ctes, bindings)
+	rc.buf = p.completionBuf
 	rc.otherDB = func(name string) (*completionInventory, bool) { return p.databaseInventory(inv, name) }
 	rc.linked = p.linkedObject
 	rc.pending = pending

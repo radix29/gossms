@@ -31,6 +31,7 @@ type completionContext struct {
 	analytic                     bool
 	apply                        bool
 	top                          bool // in a TOP's "(n)", a SELECT's or a DML verb's
+	argKind                      byte // builtinArgKind at a call's empty argument
 	datatype                     bool
 	starNot                      bool       // after a star's NOT: its LIKE, with the pattern's quotes
 	starColumn                   bool       // a column of the star's own (starModifierArgument)
@@ -275,6 +276,7 @@ func (p *QueryPanel) parenthesizedPosition(buf []rune, stack []completionFrame, 
 	c.top = len(parent) > 0 && keywordIs(parent[len(parent)-1], "TOP")
 	if len(parent) > 0 && !parent[len(parent)-1].Quoted && (len(parent) < 2 || parent[len(parent)-2].Kind != sqlparse.TokenDot) {
 		name := strings.ToUpper(parent[len(parent)-1].Text)
+		c.argKind = builtinArgKind(name, f.tokens, buf, f.start, from)
 		for i, tok := range f.tokens {
 			if completionBuiltins[name].kind&builtinWarehouseOnly != 0 && strings.HasPrefix(name, "AI_") &&
 				keywordIs(tok, "DEFAULT") && argumentExpressionComplete(buf, f.start, tok.Start) {
@@ -732,7 +734,7 @@ func expressionCompletionItems(buf []rune, cursor int, prefix string, cc complet
 			add(strings.TrimSuffix(function, "("), "predicate", false)
 		}
 	}
-	if cc.scalar && (cc.caseDepth > 0 || cc.clause != "ORDER" && cc.clause != "GROUP") {
+	if cc.scalar && cc.argKind != 'n' && (cc.caseDepth > 0 || cc.clause != "ORDER" && cc.clause != "GROUP") {
 		// A string literal to start, the cursor between its quotes: after the
 		// columns, ahead of the functions (completionGroup). Not as a sort or
 		// grouping key: a constant there is Msg 408, 164 or 5309.

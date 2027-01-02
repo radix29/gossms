@@ -16,6 +16,14 @@ func TestBuiltinSignaturesAreBuiltins(t *testing.T) {
 	}
 }
 
+func TestBuiltinArgKindsAreBuiltins(t *testing.T) {
+	for name := range builtinArgKinds {
+		if _, ok := completionBuiltins[name]; !ok && name != "TOP" {
+			t.Errorf("%s has argument kinds but no builtinDefinitions row", name)
+		}
+	}
+}
+
 func TestBuiltinHover(t *testing.T) {
 	got := builtinHover("iif")
 	for _, want := range []string{"IIF(condition, true_value, false_value)\n", "\n• condition: ", "\n• false_value: "} {

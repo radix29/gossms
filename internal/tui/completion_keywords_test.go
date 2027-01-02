@@ -750,6 +750,15 @@ func TestSQLSelectListContinuations(t *testing.T) {
 		{sql: "SELECT TOP | FROM dbo.Customers c", absent: []string{"dbo.Customers", "Name", "*"}},
 		{sql: "SELECT -| FROM dbo.Customers c", want: []string{"Name"}, absent: []string{"*", "DISTINCT", "TOP"}},
 		{sql: "SELECT DISTINCT | FROM dbo.Customers c", want: []string{"TOP", "Name"}, absent: []string{"DISTINCT"}},
+		{sql: "DECLARE @n int; SELECT DATEADD(day, |) FROM dbo.Customers c", want: []string{"Name", "ABS"}, absent: []string{"''", "N''"}},
+		{sql: "SELECT ROUND(|, 2) FROM dbo.Customers c", want: []string{"Name", "''"}},
+		{sql: "DECLARE @s varchar(5); SELECT STRING_AGG(Name, |) FROM dbo.Customers c", want: []string{"''", "N''", "@s"}, absent: []string{"Name", "ABS"}},
+		{sql: "SELECT STRING_AGG(Name, ',' |) FROM dbo.Customers c", want: []string{"COLLATE"}, absent: []string{"''"}},
+		{sql: "SELECT STRING_AGG(Name, CH|) FROM dbo.Customers c", want: []string{"CHAR"}},
+		{sql: "SELECT STRING_AGG(Name, N|) FROM dbo.Customers c", want: []string{"N''", "NCHAR"}, absent: []string{"Name"}},
+		{sql: "DECLARE @n int; SELECT NTILE(|) OVER (ORDER BY Name) FROM dbo.Customers c", want: []string{"@n"}, absent: []string{"Name", "''", "ABS"}},
+		{sql: "SELECT TOP (|) Name FROM dbo.Customers c", absent: []string{"Name", "''"}},
+		{sql: "SELECT ROUND(ABS(|), 2) FROM dbo.Customers c", want: []string{"Name", "''"}},
 	} {
 		t.Run(tt.sql, func(t *testing.T) {
 			qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
@@ -1433,6 +1442,31 @@ func TestSQLFabricStarModifiers(t *testing.T) {
 func starModifierMatch(label string) func(editor.CompletionItem) bool {
 	return func(it editor.CompletionItem) bool {
 		return it.Label == label && (label != "EXCEPT" || strings.HasPrefix(it.Text, "EXCEPT("))
+	}
+}
+
+// A derived table's or CTE's columns follow its star's modifiers in written
+// order, as Fabric returns them (daily, 2027-01-02).
+func TestSQLFabricStarModifiedColumns(t *testing.T) {
+	for sql, want := range map[string]string{
+		"SELECT d.| FROM (SELECT * EXCLUDE (Email) RENAME (Name AS Nm) FROM dbo.Customers) d":                             "Id:int, not null Nm:nvarchar(50), not null",
+		"SELECT d.| FROM (SELECT * REPLACE (Id + 1 AS Id) FROM dbo.Customers) d":                                          "Email:varchar(200) Id:column Name:nvarchar(50), not null",
+		"SELECT d.| FROM (SELECT * RENAME (Name AS Nm) LIKE 'N%' FROM dbo.Customers) d":                                   "Nm:nvarchar(50), not null",
+		"SELECT d.| FROM (SELECT * NOT LIKE 'N%' FROM dbo.Customers) d":                                                   "Email:varchar(200) Id:int, not null",
+		"SELECT d.| FROM (SELECT c.* EXCLUDE (c.Email), 1 AS one FROM dbo.Customers c) d":                                 "Id:int, not null Name:nvarchar(50), not null one:column",
+		"WITH d AS (SELECT * REPLACE (CAST(Id AS varchar(9)) AS Id) EXCLUDE (Name) FROM dbo.Customers) SELECT d.| FROM d": "Email:varchar(200) Id:column",
+	} {
+		qp := newTestQueryPanelWithInventory(t, "testdb", testCustomersOrders())
+		qp.conn.Server = fabricConn(t).Server
+		lines, row, col := linesAndCursor(t, sql)
+		items, _ := qp.sqlCompletionCandidates(completionReq(lines, row, col))
+		var got []string
+		for _, it := range items {
+			got = append(got, it.Label+":"+it.Detail)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s:\n got %s\nwant %s", sql, strings.Join(got, " "), want)
+		}
 	}
 }
 

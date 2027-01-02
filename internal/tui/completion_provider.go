@@ -642,6 +642,9 @@ func (p *QueryPanel) scopeCompletionPosition(pos *completionPosition) {
 	if pos.cc.output != nil {
 		pos.refs, pos.clause = pos.cc.output.Refs, sqlparse.ClauseColumn
 	}
+	if pos.cc.argKind == 's' || pos.cc.argKind == 'i' {
+		pos.refs = nil // a constant argument: a typed word gets no column (builtinArgKinds)
+	}
 
 	for _, tok := range pos.tokens {
 		if tok.Start >= pos.at {
@@ -665,6 +668,15 @@ func (p *QueryPanel) positionalCandidates(pos *completionPosition, post *complet
 		if only {
 			return options, true
 		}
+	}
+	if k := pos.cc.argKind; (k == 's' || k == 'i') && pos.prefix == "" && pos.state == sqlparse.LexNormal && !pos.hasQualifier && len(pos.chain) == 0 && !pos.memberAccess {
+		// A constant or variable argument: no column, no function until a word
+		// is typed (builtinArgKinds).
+		items := p.variableValueItems(pos, post)
+		if k == 's' {
+			items = append(items, stringLiteralItems("")...)
+		}
+		return items, true
 	}
 	if pos.cc.only && len(pos.cc.choices) == 0 {
 		return nil, true

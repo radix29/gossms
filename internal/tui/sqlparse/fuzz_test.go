@@ -39,6 +39,7 @@ func FuzzScope(f *testing.F) {
 	f.Add("INSERT INTO a..t WITH (TABLOCK) (x) EXEC @r = [p q] 1, @a = N'x', @b = @c OUT WITH RECOMPILE, RESULT SETS ((x int)), EXEC ('a') WITH EXEC @p WITH ")
 	f.Add("CREATE OR ALTER TRIGGER a.[b c] ON d..e WITH EXECUTE AS 'x', ENCRYPTION INSTEAD OF INSERT, UPDATE NOT FOR REPLICATION, AS ALTER TRIGGER ON ALL SERVER FOR LOGON")
 	f.Add("SELECT*")
+	f.Add("SELECT v.* EXCLUDE (a, v.b) RENAME (c AS d) REPLACE (f(x, 1) AS e) NOT LIKE N'x%', * LIKE 'y' FROM (SELECT * EXCLUDE (")
 	f.Add("CREATE FUNCTION Returns(@a int) RETURNS int BEGIN IF 1=1 RETURN 0 ELSE RETURN dbo.f(1) + CASE WHEN 1=1 THEN 2 END; END")
 	f.Add("USE a; WITH c AS (SELECT 1 x) INSERT dbo.t OUTPUT 1 INTO u SELECT * FROM c, [d e]..f WHERE EXISTS (FROM g)\nGO\nSELECT 1 FROM")
 	f.Fuzz(func(t *testing.T, text string) {

@@ -113,6 +113,10 @@ func TestSQLStarExpansion(t *testing.T) {
 		{"SELECT * | FROM dbo.Orders", ""},
 		{"SELECT 1 FROM dbo.Orders WHERE 2 *| 3 = 6", ""},
 		{"SELECT '*| FROM dbo.Orders", ""},
+		// A Fabric star's modifiers: its own text would be left behind, and a
+		// derived one is kept unsure.
+		{"SELECT *| EXCLUDE (Id) FROM dbo.Orders", ""},
+		{"SELECT *| FROM (SELECT * EXCLUDE (Id) FROM dbo.Orders) d", ""},
 	} {
 		all, items := allColumnsAt(t, newColumnListTestPanel(t), c.sql)
 		got := ""

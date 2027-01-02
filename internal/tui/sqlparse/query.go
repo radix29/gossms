@@ -128,6 +128,17 @@ type SelectItem struct {
 	Qualifier string // "a" in "a.col"
 	Name      string // "col" in "a.col" / "col"; "" for an expression
 	Alias     string // AS alias, or a trailing bare identifier
+	// StarMods are a Fabric star's modifiers, in written order.
+	StarMods []StarModifier
+}
+
+// StarModifier is one modifier of a Fabric star: EXCLUDE, REPLACE or RENAME
+// with the tokens inside its parentheses, or LIKE / NOT LIKE with its LIKE
+// token (the pattern is a literal the tokens omit).
+type StarModifier struct {
+	Kind string
+	Args []Token
+	Like Token
 }
 
 // CTE is one WITH binding.
@@ -545,10 +556,11 @@ func (p *queryParser) parseSelectList(q *Query) []SelectItem {
 	p.skipSelectModifiers()
 	var items []SelectItem
 	var item []Token
+	var mods []StarModifier
 	q.spans = nil
 	start := tokenEnd(p.toks[p.i-1])
 	flush := func() {
-		it, ok := classifySelectItem(item)
+		it, ok := classifySelectItem(item, mods)
 		if ok {
 			items = append(items, it)
 		}
@@ -557,7 +569,7 @@ func (p *queryParser) parseSelectList(q *Query) []SelectItem {
 			span.end, start = t.Start, t.Start+1
 		}
 		q.spans = append(q.spans, span)
-		item = item[:0]
+		item, mods = item[:0], nil
 	}
 	for p.i < len(p.toks) {
 		t := p.toks[p.i]
@@ -583,11 +595,25 @@ func (p *queryParser) parseSelectList(q *Query) []SelectItem {
 			// The group's contents are a sub-SELECT's or an expression's, not this item's
 			// shape; keeping the brackets alone makes "COUNT(*) c" read as an expression
 			// with a trailing alias.
+			open, word := p.i, len(item)-1
 			p.parseParenGroup(q)
 			item = append(item, t)
+			end := p.i
 			if p.i > 0 && p.toks[p.i-1].Kind == TokenParenClose {
 				item = append(item, p.toks[p.i-1])
+				end--
 			}
+			if word > 0 && isWord(item[word], "EXCLUDE", "REPLACE", "RENAME") {
+				mods = append(mods, StarModifier{Kind: strings.ToUpper(item[word].Text), Args: p.toks[open+1 : max(end, open+1)]})
+			}
+		case isWord(t, "LIKE"):
+			kind := "LIKE"
+			if n := len(item); n > 0 && isWord(item[n-1], "NOT") {
+				kind = "NOT LIKE"
+			}
+			mods = append(mods, StarModifier{Kind: kind, Like: t})
+			item = append(item, t)
+			p.i++
 		default:
 			item = append(item, t)
 			p.i++
@@ -637,10 +663,15 @@ func identFold(t Token, upper string) bool {
 
 // classifySelectItem reads one select-list item's tokens. Anything it does not
 // recognise is an expression: named only if it carries an alias, dropped
-// otherwise.
-func classifySelectItem(item []Token) (SelectItem, bool) {
+// otherwise. mods are the item's star modifiers, kept only on a star.
+func classifySelectItem(item []Token, mods []StarModifier) (SelectItem, bool) {
 	if len(item) == 0 {
 		return SelectItem{}, false
+	}
+	if len(mods) > 0 {
+		if it, ok := modifiedStar(item, mods); ok {
+			return it, true
+		}
 	}
 	var it SelectItem
 	if n := len(item); n >= 2 && item[n-1].Kind == TokenIdent {
@@ -667,6 +698,41 @@ func classifySelectItem(item []Token) (SelectItem, bool) {
 			return SelectItem{}, false
 		}
 	}
+	return it, true
+}
+
+// modifiedStar reads "*" or "q.*" followed by nothing but Fabric star
+// modifiers: EXCLUDE, REPLACE or RENAME with its parentheses, LIKE or NOT LIKE
+// (the pattern is a literal the tokens omit; N'…' leaves its N).
+func modifiedStar(item []Token, mods []StarModifier) (SelectItem, bool) {
+	var it SelectItem
+	j := 1
+	switch {
+	case item[0].Kind == TokenStar:
+	case len(item) >= 3 && item[0].Kind == TokenIdent && item[1].Kind == TokenDot && item[2].Kind == TokenStar:
+		it.StarQual, j = item[0].Text, 3
+	default:
+		return SelectItem{}, false
+	}
+	for j < len(item) {
+		switch {
+		case isWord(item[j], "EXCLUDE", "REPLACE", "RENAME") && j+1 < len(item) && item[j+1].Kind == TokenParenOpen:
+			j += 2
+			if j < len(item) && item[j].Kind == TokenParenClose {
+				j++
+			}
+		case isWord(item[j], "NOT") && j+1 < len(item) && isWord(item[j+1], "LIKE"):
+			j++
+		case isWord(item[j], "LIKE"):
+			j++
+			if j < len(item) && item[j].Kind == TokenIdent && !item[j].Quoted && strings.EqualFold(item[j].Text, "N") {
+				j++
+			}
+		default:
+			return SelectItem{}, false
+		}
+	}
+	it.Star, it.StarMods = true, mods
 	return it, true
 }
 
